@@ -204,15 +204,15 @@ theorem onEdge_after {prior : List (Machine SourcePt)} {xs ys : List (Act (R.set
     {held out : SValuation → Prop} {b : ArrivalAt (R.setting src)}
     (edge : OnEdge R src m prior s f (xs ++ ys) st a held)
     (taken : ActsTaken (R.setting src) st xs a b held out) : OnEdge R src m prior s f ys (st.applyAll xs) b out := by
-  obtain ⟨st0, before, after, inputs, mem, state, rfl, stands, first⟩ := edge
-  exact ⟨st0, before ++ xs, after, inputs, by simpa using mem, state, (State.applyAll_append _ _ _).symm, stands,
+  obtain ⟨st0, a0, before, after, inputs, mem, rfl, from_, first⟩ := edge
+  exact ⟨st0, a0, before ++ xs, after, inputs, by simpa using mem, (State.applyAll_append _ _ _).symm, from_,
     first.append taken⟩
 
 /-- The first acts of an edge are on it. -/
 theorem onEdge_first {prior : List (Machine SourcePt)} {xs ys : List (Act (R.setting src))} {held : SValuation → Prop}
     (edge : OnEdge R src m prior s f (xs ++ ys) st a held) : OnEdge R src m prior s f xs st a held := by
-  obtain ⟨st0, before, after, inputs, mem, state, same, stands, first⟩ := edge
-  exact ⟨st0, before, ys ++ after, inputs, by simpa using mem, state, same, stands, first⟩
+  obtain ⟨st0, a0, before, after, inputs, mem, same, from_, first⟩ := edge
+  exact ⟨st0, a0, before, ys ++ after, inputs, by simpa using mem, same, from_, first⟩
 
 /-- The row has at the roots of the state each reference the arrival has. -/
 theorem _root_.Kernel.KeepsComplete.keepsReferences {u t : Store} (keeps : KeepsComplete u t) {σ : StateSetting}

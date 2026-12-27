@@ -107,7 +107,7 @@ local macro "scope_quiet" : tactic => `(tactic|
     | exact hStart _ _ qResume
     | exact hUpdate _ _ _ _ _ _ _ _ (by assumption) qResume
     | refine hQuiet _ _ _ _ ?_ ?_
-    | refine hCallQuiet _ _ _ _ _ ?_ ?_
+    | refine hCallQuiet _ _ _ _ ?_ ?_
     | refine hObject _ _ _ _ _ False ?_ off_nil False.elim
     | exact qNext
     | exact qAgain
@@ -218,9 +218,9 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     refine kept_mk h off_nil (fun c e => ?_) fun x => .inr (.inr ⟨_, rfl, hb x⟩)
     cases e
     exact off
-  have hWith : ∀ est (k : Nat) q dc after holder (b : Prop), Flows f z pt.pos pt.phase est q b → Off z after →
-      (b → Binds z after) → Kept f z (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder b h off hb
+  have hWith : ∀ est (k : Nat) q dc after (b : Prop), Flows f z pt.pos pt.phase est q b → Off z after →
+      (b → Binds z after) → Kept f z (callEdgeWith est k q dc after) := by
+    intro est k q dc after b h off hb
     simp only [callEdgeWith]
     split
     · next made =>
@@ -228,11 +228,11 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
       cases e
       exact off
     · exact kept_nil
-  have hCall : ∀ (k : Nat) q dc after holder (b : Prop), Flows f z pt.pos pt.phase [] q b → Off z after →
-      (b → Binds z after) → Kept f z (callEdge k q dc after holder) :=
-    fun k q dc after holder b h off hb => hWith [] k q dc after holder b h off hb
-  have hCallQuiet : ∀ (k : Nat) q dc after holder, Flows f z pt.pos pt.phase [] q False → Off z after →
-      Kept f z (callEdge k q dc after holder) := fun _ _ _ _ _ h off => hCall _ _ _ _ _ False h off False.elim
+  have hCall : ∀ (k : Nat) q dc after (b : Prop), Flows f z pt.pos pt.phase [] q b → Off z after →
+      (b → Binds z after) → Kept f z (callEdge k q dc after) :=
+    fun k q dc after b h off hb => hWith [] k q dc after b h off hb
+  have hCallQuiet : ∀ (k : Nat) q dc after, Flows f z pt.pos pt.phase [] q False → Off z after →
+      Kept f z (callEdge k q dc after) := fun _ _ _ _ h off => hCall _ _ _ _ False h off False.elim
   have hObject : ∀ q e name holder after (b : Prop), Flows f z pt.pos pt.phase [] q b → Off z after →
       (b → Binds z after) → Kept f z (objectEdge q e name holder after) := by
     intro q e name holder after b h off hb
@@ -321,9 +321,9 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
       subst to
       exact hQuiet _ _ _ _ (out p via) (off_append off quiet)
   have hReturningCall : (∀ p, leavesVia prm f s pt (takenAt prm src f.name f.body s pt.pos pt.phase) = some p →
-      Flows f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False) → ∀ (k : Nat) dc after holder, Off z after →
-      Kept f z (returningCall k dc after holder) := by
-    intro out k dc after holder off
+      Flows f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False) → ∀ (k : Nat) dc after, Off z after →
+      Kept f z (returningCall k dc after) := by
+    intro out k dc after off
     simp only [returningCall]
     split
     · split
@@ -336,7 +336,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
       obtain ⟨p, to, via, quiet⟩ := hReturned _ hx
       have to : q = ((pt.pos, p), []) := to
       subst to
-      exact hCallQuiet _ _ _ _ _ (out p via) (off_append off quiet)
+      exact hCallQuiet _ _ _ _ (out p via) (off_append off quiet)
   have outKind : s.prod = "return_stmt" ∨ s.prod = "let_stmt" → Open f pt.pos pt.phase ∨ pt.phase = 13 → ∀ p,
       leavesVia prm f s pt (takenAt prm src f.name f.body s pt.pos pt.phase) = some p →
       Flows f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False := by
@@ -585,18 +585,18 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
         · split
           · next made =>
             obtain ⟨off, binds⟩ := hListed _ (by first | rfl | assumption)
-            exact hCall _ _ _ _ _ _ onResume off binds
+            exact hCall _ _ _ _ _ onResume off binds
           · exact kept_nil
         · exact kept_nil
       · split
         · next e he =>
           split
           · split
-            · exact hCall _ _ _ _ _ _ onAgain off_nil fun h => by
+            · exact hCall _ _ _ _ _ onAgain off_nil fun h => by
                 rw [he] at h
                 exact absurd h.2 (by simp)
-            · exact kept_append (hCall _ _ _ _ _ _ onNext (hSucceeded _).1 (hSucceeded _).2)
-                (hReturningCall out _ _ _ _ (hFailed _))
+            · exact kept_append (hCall _ _ _ _ _ onNext (hSucceeded _).1 (hSucceeded _).2)
+                (hReturningCall out _ _ _ (hFailed _))
           · split
             · next made =>
               have quiet : Off z _ := off_rootless (expr_rootless made)
@@ -618,7 +618,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
               exact binds_one
             dsimp only
             split
-            · refine hCall _ _ _ _ _ (z ∈ own f pt.pos) ?_ (off_one nofun) (binds _ _)
+            · refine hCall _ _ _ _ (z ∈ own f pt.pos) ?_ (off_one nofun) (binds _ _)
               split
               · exact onResume
               · exact onNext
@@ -670,7 +670,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
           exact binds_one
       dsimp only
       split
-      · refine hCall _ _ _ _ _ (z = binderName x q) ?_ (off_one nofun) (binds _ _)
+      · refine hCall _ _ _ _ (z = binderName x q) ?_ (off_one nofun) (binds _ _)
         split
         · exact onResumed
         · exact on
@@ -725,8 +725,8 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     split
     · split
       · split
-        · exact hCallQuiet _ _ _ _ _ qAgain off_nil
-        · exact hReturningCall out _ _ _ _ off_nil
+        · exact hCallQuiet _ _ _ _ qAgain off_nil
+        · exact hReturningCall out _ _ _ off_nil
       · exact hObject _ _ _ _ _ False qAgain off_nil False.elim
       · split
         · next made => exact hReturning out _ _ (off_rootless (expr_rootless made))
@@ -752,10 +752,10 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     split
     · split
       · split
-        · exact hCall _ _ _ _ _ _ (aAgain at_) off_nil fun h =>
+        · exact hCall _ _ _ _ _ (aAgain at_) off_nil fun h =>
             (waits (by rw [dispatched]; decide) (by rw [dispatched]; decide) h).elim
-        · exact kept_append (hCallQuiet _ _ _ _ _ (on 0 (by omega)) (off_one nofun))
-            (hCallQuiet _ _ _ _ _ (on 1 (by omega)) (off_one nofun))
+        · exact kept_append (hCallQuiet _ _ _ _ (on 0 (by omega)) (off_one nofun))
+            (hCallQuiet _ _ _ _ (on 1 (by omega)) (off_one nofun))
       · split
         · next made => exact hBranches dispatched o _ _ (off_rootless (expr_rootless made))
         · exact kept_nil
@@ -768,11 +768,11 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     split
     · split
       · split
-        · exact hCall _ _ _ _ _ _ (aAgain at_) off_nil fun h =>
+        · exact hCall _ _ _ _ _ (aAgain at_) off_nil fun h =>
             (waits (by rw [dispatched]; decide) (by rw [dispatched]; decide) h).elim
         · refine kept_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
           obtain ⟨offs, full, all⟩ := hSteps dispatched _ _ _ off_nil (value_off holder) steps est k hx
-          exact hWith _ _ _ _ _ _ _ (hOn plain still o est k full) offs all
+          exact hWith _ _ _ _ _ _ (hOn plain still o est k full) offs all
       · split
         · next made =>
           have quiet : Off z _ := off_rootless (expr_rootless made)

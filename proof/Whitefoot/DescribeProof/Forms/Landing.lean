@@ -79,14 +79,14 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts call owns, Continues (edge k q acts call owns) :=
     fun _ _ _ _ _ => continues_mk
-  have hWith : ∀ est (k : Nat) q dc after holder, Continues (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder
+  have hWith : ∀ est (k : Nat) q dc after, Continues (callEdgeWith est k q dc after) := by
+    intro est k q dc after
     simp only [callEdgeWith]
     split
     · exact continues_mk
     · exact continues_nil
-  have hCall : ∀ (k : Nat) q dc after holder, Continues (callEdge k q dc after holder) :=
-    fun k q dc after holder => hWith [] k q dc after holder
+  have hCall : ∀ (k : Nat) q dc after, Continues (callEdge k q dc after) :=
+    fun k q dc after => hWith [] k q dc after
   have hBranches : ∀ acts c, Continues (branches acts c) := by
     intro acts c
     exact continues_append (hEdge _ _ _ _ _) (hEdge _ _ _ _ _)
@@ -105,14 +105,14 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
     split
     · exact hEnding _ _ _
     · exact continues_flat fun _ _ => hEdge _ _ _ _ _
-  have hReturningCall : ∀ (k : Nat) dc after holder, Continues (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after, Continues (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _
       · exact continues_nil
-    · exact continues_flat fun _ _ => hCall _ _ _ _ _
+    · exact continues_flat fun _ _ => hCall _ _ _ _
   have hObject : ∀ q e name holder after, Continues (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
@@ -153,13 +153,13 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
       | exact continues_nil
       | exact hBranches _ _
       | exact hArms _ _ _ _
-      | (refine continues_flat fun ⟨⟨_, _⟩, _⟩ _ => hWith _ _ _ _ _ _)
+      | (refine continues_flat fun ⟨⟨_, _⟩, _⟩ _ => hWith _ _ _ _ _)
       | (refine continues_append ?_ ?_)
       | exact hEnding _ _ _
       | exact hReturning _ _
-      | exact hReturningCall _ _ _ _
+      | exact hReturningCall _ _ _
       | exact hEdge _ _ _ _ _
-      | exact hCall _ _ _ _ _
+      | exact hCall _ _ _ _
       | exact hObject _ _ _ _ _
       | exact hStart _ _
       | exact hApart _ rfl

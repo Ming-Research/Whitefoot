@@ -74,10 +74,10 @@ theorem made_good (h : Good (Passes q) C s acts) : AllGood C s (mkEdge f pt esta
   · have e : (none : Option (List (Act σ) × CallInfo σ)) = some x := e
     cases e
 
-theorem call_good {info : CallInfo σ} {after : List (Act σ)} (quiet : Rootless acts)
+theorem call_good {info : CallInfo σ} {after : List (Act σ)} {applies : Option String} (quiet : Rootless acts)
     (h : s.actsFormed acts = true → info.formedIn (s.applyAll acts) = true →
       Good (Passes q) C (callContinuation σ (s.applyAll acts) info) after) :
-    AllGood C s (mkEdge f pt established k q acts (some { info, after }) owns) := by
+    AllGood C s (mkEdge f pt established k q acts (some { info, after, applies }) owns) := by
   intro e he
   unfold mkEdge at he
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, rfl⟩ := List.mem_map.1 he
@@ -117,9 +117,9 @@ theorem ending_good {v : Option SymExit} (h : Good False C s acts) : AllGood C s
   exact ⟨fun _ => h.mono fun ne => ne rfl, fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ _ e => (nomatch e),
     fun _ e => (nomatch e)⟩
 
-theorem ending_call {v : Option SymExit} {info : CallInfo σ} {after : List (Act σ)} (quiet : Rootless acts)
-    (all : ∀ t, AllWanted C t after) : AllGood C s (v.toList.map fun x =>
-      ({ src := pt, k, dst := pt, passed := [], acts, call := some { info, after }, exit := some x } : SymEdge σ)) := by
+theorem ending_call {v : Option SymExit} {info : CallInfo σ} {after : List (Act σ)} {applies : Option String}
+    (quiet : Rootless acts) (all : ∀ t, AllWanted C t after) : AllGood C s (v.toList.map fun x =>
+      ({ src := pt, k, dst := pt, passed := [], acts, call := some { info, after, applies }, exit := some x } : SymEdge σ)) := by
   intro e he
   obtain ⟨x, _, rfl⟩ := List.mem_map.1 he
   refine ⟨fun e => (nomatch e), fun _ _ => silent_wanted (rootless_silent quiet), fun c e _ _ => ?_, fun _ c e => ?_,
@@ -139,10 +139,10 @@ theorem called_value (laws : StateLaws σ) (w : WF s) {info : CallInfo σ} (quie
     callContinuation_value laws (applyAll_wf laws w hf) hi⟩
 
 theorem named_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
-    {nm : String → String} {result site : String} {info : CallInfo σ} {after : List (Act σ)}
+    {nm : String → String} {result site : String} {info : CallInfo σ} {after : List (Act σ)} {applies : Option String}
     (h : callInfoOf rd fuel dc nm result site = some (acts, info))
     (good : ∀ t, WF t → valueTy t result = some dc.decl.resultTy → Good (Passes q) C t after) :
-    AllGood C s (mkEdge f pt established k q acts (some { info, after }) owns) := by
+    AllGood C s (mkEdge f pt established k q acts (some { info, after, applies }) owns) := by
   obtain ⟨r, ty⟩ := info_result h
   have quiet : Rootless acts := info_rootless (fun _ _ ⟨_, _⟩ e => atom_rootless e) h
   refine call_good quiet fun hf hi => ?_

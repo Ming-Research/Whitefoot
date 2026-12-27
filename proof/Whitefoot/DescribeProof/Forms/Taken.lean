@@ -207,7 +207,7 @@ theorem Along.inRow (h : Along R src m prior s f st0 inputs done a held) {acts :
     {acc : List RowEvent} (valid : ValidWith m s f.readAct acc (st0.applyAll done) a)
     (edge : OnEdge R src f st0 (done ++ acts)) : InRow R src m prior s f acc acts (st0.applyAll done) a held := by
   obtain ⟨after, edge⟩ := edge
-  exact ⟨⟨st0, done, after, inputs, edge, h.state, rfl, h.stands, h.taken⟩, valid, h.placed⟩
+  exact ⟨⟨st0, _, done, after, inputs, edge, rfl, .point _ _ h.state h.stands, h.taken⟩, valid, h.placed⟩
 
 variable (R src m s f st0) in
 /-- The strand's row came to stand before `row` with the store of the arrival
@@ -531,7 +531,7 @@ theorem does_write (writes : WritesTake R src env entryStart m prior) (ready : R
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ [act]))
     (typed : act.WritesTyped (st0.applyAll done))
     (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
-      WrittenAt (st0.applyAll done) v a p (some h) act)
+      WrittenAt (st0.applyAll done) v a p (some h) act ∧ WriteStands (st0.applyAll done) v a act)
     (stood : Stood R src m s f st0 strand (.write p h next) acc done a)
     (rest : ∀ b out acc, Along R src m prior s f st0 inputs (done ++ [act]) b out →
       Stood R src m s f st0 strand next acc (done ++ [act]) b → a.store.put p (some h) = some b.store →

@@ -292,14 +292,14 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts call owns, Closed acts → Shut (edge k q acts call owns) :=
     fun _ _ _ _ _ h => mkEdge_closed h
-  have hWith : ∀ est (k : Nat) q dc after holder, Shut (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder
+  have hWith : ∀ est (k : Nat) q dc after, Shut (callEdgeWith est k q dc after) := by
+    intro est k q dc after
     simp only [callEdgeWith]
     split
     · exact mkEdge_closed (closed_rootless (call_rootless (by assumption)))
     · exact shut_nil
-  have hCall : ∀ (k : Nat) q dc after holder, Shut (callEdge k q dc after holder) :=
-    fun k q dc after holder => hWith [] k q dc after holder
+  have hCall : ∀ (k : Nat) q dc after, Shut (callEdge k q dc after) :=
+    fun k q dc after => hWith [] k q dc after
   have hBranches : ∀ acts c, Closed acts → Shut (branches acts c) := fun acts c h =>
     shut_append (hEdge _ _ _ _ _ (closed_append h (closed_cons rfl closed_nil)))
       (hEdge _ _ _ _ _ (closed_append h (closed_cons rfl closed_nil)))
@@ -355,14 +355,14 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     split
     · exact hEnding _ _ _ h
     · exact shut_flat fun x hx => hEdge _ _ _ _ _ (closed_append h (hReturned x hx))
-  have hReturningCall : ∀ (k : Nat) dc after holder, Shut (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after, Shut (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _ (closed_rootless (call_rootless (by assumption)))
       · exact shut_nil
-    · exact shut_flat fun x _ => hCall _ _ _ _ _
+    · exact shut_flat fun x _ => hCall _ _ _ _
   have hObject : ∀ q e name holder after, Closed after → Shut (objectEdge q e name holder after) := by
     intro q e name holder after h
     simp only [objectEdge]
@@ -425,10 +425,10 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | with_reducible exact shut_nil
       | with_reducible exact closed_nil
       | exact absurd at_ (away (is_atomic dispatched))
-      | with_reducible exact hWith _ _ _ _ _ _
-      | with_reducible exact hCall _ _ _ _ _
+      | with_reducible exact hWith _ _ _ _ _
+      | with_reducible exact hCall _ _ _ _
       | with_reducible exact hStart _ _
-      | with_reducible exact hReturningCall _ _ _ _
+      | with_reducible exact hReturningCall _ _ _
       | with_reducible exact hApart _ rfl
       | with_reducible exact hApart _ (by assumption)
       | with_reducible exact hSucceeded _
@@ -450,7 +450,7 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | with_reducible refine closed_take ?_
       | with_reducible refine closed_filter ?_
       | with_reducible refine closed_drop ?_
-      | exact shut_zip fun ⟨_, _⟩ _ _ => hWith _ _ _ _ _ _
+      | exact shut_zip fun ⟨_, _⟩ _ _ => hWith _ _ _ _ _
       | (refine closed_parts (by assumption) ?_
          rintro ⟨_, _⟩ _ ⟨_, _⟩ found
          exact closed_rootless (expr_rootless found))
