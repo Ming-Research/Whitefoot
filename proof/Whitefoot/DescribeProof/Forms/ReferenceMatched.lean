@@ -447,12 +447,22 @@ theorem reference_match_takes
   rw [← isSaid] at takenS
   obtain ⟨middle, isMiddle⟩ : ∃ middle : SValuation → Prop,
       ActsTaken (R.setting src) (st0.applyAll as) [value, said] b b out middle := by
-    refine ⟨_, ActsTaken.append (xs := [value]) taken0 ?_⟩
     rw [State.applyAll_append] at takenS
-    exact takenS
+    exact ⟨_, ActsTaken.append (xs := [value]) taken0 takenS⟩
   have steadyV : Steady [value, said] :=
     steady_append (xs := [value]) (steady_one (reading_steady whole)) (steady_one (by rw [isSaid]; rfl))
   -- Each payload has its reference formed.
+  have formed_ : ∀ y ∈ zs.map part, ∃ ty, q.partForm y.name y.step ty = some y.act := by
+    intro y mem
+    obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
+    obtain ⟨⟨ty, form⟩, _⟩ := formOf_ z there
+    rw [← eq, isPart]
+    exact ⟨ty, form⟩
+  have leads_ : ∀ y ∈ zs.map part, StepsTo (R.setting src) ty v y.step y.index := by
+    intro y mem
+    obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
+    rw [← eq]
+    exact leads z there
   have shapes : ∀ y ∈ zs.map part, y.act.quiet = true ∧ naming y.act = true ∧ rooting y.act = false := by
     intro y mem
     obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
@@ -462,16 +472,12 @@ theorem reference_match_takes
   obtain ⟨last_, takenF, values⟩ := named_taken row.atReads (done := as)
     (fun y => .ref { h with path := h.path ++ [y.index] }) (zs.map part) [value, said] steadyV isMiddle shapes
     (fun y mem mid out' steady taken' on => by
-      obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
-      obtain ⟨⟨_, form⟩, _⟩ := formOf_ z there
-      refine (forms.part found steady taken' typed got (step := y.step) ?_ (name := y.name) ?_ on).2
-      · rw [← eq]
-        exact leads z there
-      · rw [← eq, isPart]
-        exact form) edgeF
+      obtain ⟨_, form⟩ := formed_ y mem
+      exact (forms.part found steady taken' typed got (leads_ y mem) form on).2)
+    edgeF
   have full : ∀ z ∈ zs, ∃ u, (partsOf v)[(part z).index]? = some (some u) := by
     intro z there
-    obtain ⟨⟨_, form⟩, _⟩ := formOf_ z there
+    obtain ⟨_, form⟩ := formed_ _ (List.mem_map_of_mem there)
     have on : OnEdge R src f st0 (as ++ [value, said] ++ (zs.map part).map PartTaken.act) := edgeF
     obtain ⟨before_, after_, cut⟩ := List.append_of_mem (List.mem_map_of_mem (f := part) there)
     rw [cut, List.map_append, List.map_cons,
@@ -488,19 +494,14 @@ theorem reference_match_takes
       (fun y => .ref { h with path := h.path ++ [y.index] }) before_ [value, said] steadyV isMiddle
       (fun y inside => shapes y (by rw [cut]; exact List.mem_append_left _ inside))
       (fun y mem mid out' steady taken' on => by
-        obtain ⟨z, there, eq⟩ := List.mem_map.1 (show y ∈ zs.map part by rw [cut]; exact List.mem_append_left _ mem)
-        obtain ⟨⟨_, form⟩, _⟩ := formOf_ z there
-        refine (forms.part found steady taken' typed got (step := y.step) ?_ (name := y.name) ?_ on).2
-        · rw [← eq]
-          exact leads z there
-        · rw [← eq, isPart]
-          exact form) on.before.before
-    refine (forms.part found steadyB (isMiddle.append (by rw [State.applyAll_append] at takenB; exact takenB)) typed got
-      (leads z there) (name := (part z).name) (act := (part z).act) ?_ (by
+        have mem : y ∈ zs.map part := by rw [cut]; exact List.mem_append_left _ mem
+        obtain ⟨_, form⟩ := formed_ y mem
+        exact (forms.part found steady taken' typed got (leads_ y mem) form on).2)
+      on.before.before
+    exact (forms.part found steadyB (isMiddle.append (by rw [State.applyAll_append] at takenB; exact takenB)) typed got
+      (leads z there) form (by
         rw [← List.append_assoc]
         exact on.before)).1
-    rw [isPart]
-    exact form
   have takenAll : ActsTaken (R.setting src) (st0.applyAll as) ([value, said] ++ (zs.map part).map PartTaken.act) b b out
       last_ := by
     refine isMiddle.append ?_

@@ -215,6 +215,8 @@ theorem never_launches {w : Witness R} {permits : HostPermits}
     {events : List RowEvent} {ms : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt} :
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] ≠ .ok store events (.overlap ms cells next) := by
   intro row
+  replace row : execRow st.reach (Code.rowAt (R.started src entryStart received) f.point f.act) m.store [] =
+      .ok store events (.overlap ms cells next) := row
   obtain ⟨fn, j, _, real⟩ := realizes_at (codeRealizes h.accepts h.ownership free)
     (show RunningFrame (R.started src entryStart received) env m s st f from ⟨reach, live, found, owes, runs, callers, frames⟩)
   rw [row] at real

@@ -73,9 +73,8 @@ structure Aside (acc : List RowEvent) (done : List (Act (R.setting src))) (a : A
 name of the read has the payload. -/
 theorem aside_part (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {o ver : String}
     {v u : Owned} {ty : (R.setting src).Ty} {y : PartTaken (R.setting src)}
-    (edge : OnEdge R src f st0 (done ++ [y.act])) (along : Along R src m prior s f st0 inputs done a held)
-    (aside : Aside R src m s f st0 acc done a o ver v ty) {variant field : String}
-    (step : y.step = .payload variant field)
+    (edge : OnEdge R src f st0 (done ++ [y.act])) (aside : Aside R src m s f st0 acc done a o ver v ty)
+    {variant field : String} (step : y.step = .payload variant field)
     (reads : y.act = .read y.name o [y.step]) (steps : StepsTo (R.setting src) ty v y.step y.index)
     (part : (partsOf v)[y.index]? = some (some u)) :
     ∃ out, ActsTaken (R.setting src) (st0.applyAll done) [y.act] a a held out ∧
@@ -163,7 +162,7 @@ theorem aside_parts (row : AtReads R src env entryStart m prior s f st0 strand f
     rw [all_] at edge ⊢
     obtain ⟨⟨variant, field, step⟩, reads, steps⟩ := each y List.mem_cons_self
     obtain ⟨u, part⟩ := full _ _ steps
-    obtain ⟨out, one, aside1, value⟩ := aside_part row edge.before along aside step reads steps part
+    obtain ⟨out, one, aside1, value⟩ := aside_part row edge.before aside step reads steps part
     obtain ⟨last, rest, aside2, values⟩ := aside_parts row full xs (along.step one) edge aside1
       fun z mem => each z (List.mem_cons_of_mem _ mem)
     refine ⟨last, ?_, aside2, fun z mem => ?_⟩

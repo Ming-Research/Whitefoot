@@ -73,7 +73,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 and `fuel`, `written` giving the tree the source wrote for one of its trees.
 Unlike `AtRow` it says nothing of the edges: those of a statement that moves a
 part are not `stmtEdges` of it. -/
-structure AtReads (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
+structure AtReads (R : Reader) (src : SourceProgram) (env : Env) (entryStart : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src))
     (strand : Strand SourcePt) (fn : SourceFn) (stmt : Tree) (rd : ActReads (R.setting src)) (fuel : Nat)
     (written : Tree → Tree) : Prop where
