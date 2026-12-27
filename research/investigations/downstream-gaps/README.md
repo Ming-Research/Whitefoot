@@ -36,6 +36,51 @@ four pairs and two loops lost and forty loops gained in that corpus. These
 are permissions before lowering, measured on the original sources. In
 particular the lost pair inside `rows` is distinct from the loop itself.
 
+### First rejection in each module and entry
+
+[switch-modules.tsv](switch-modules.tsv) gives the first diagnostic in each
+rejected unit. Run 52058728205 (`811efa7360`, compiler of `12c8a0aec6`)
+ran `whitefootc --check-modules --report` with a fresh cache on each pinned
+graph. All three commands exited 1. Every failure was a language rejection
+with a rule. A failure in an imported interface appears in each unit that
+reads it. A syntax error can precede identification of the function.
+
+| Graph | Modules rejected / checked | Entries rejected / checked | Earlier count reported by #2155 |
+|---|---:|---:|---:|
+| firn-test | 10 / 29 | 1 / 1 | 18 |
+| halo-e2e | 4 / 17 | 5 / 5 | 7 |
+| snowghost | 12 / 52 | 9 / 26 | 17 |
+
+The last column preserves the module counts reported during preparation
+(#480 message 14). The two inventories have not been matched unit by unit.
+The 11 Snowghost proof steps above can be hidden behind the first rejection
+in a module. Halo's pinned graph still fails EFF-1, so it gives no elapsed
+time for a successful build under both specifications.
+
+### Where lowering stops
+
+[switch-lowering.tsv](switch-lowering.tsv) records every declined split and
+every pair narrowed for unknown storage in the same run's `splits` job.
+It compiled each single-file corpus source separately with overlap on and
+read the permission report. Of 2,428 successful compilations, the reports
+gave 225 loop decisions, including 28 declined splits. Those loops update
+shared storage in a form the splitter cannot recombine and run in order.
+The site of a loop is its syntax path. The last column links 23 of these
+loops to the 40 newly permitted loops above by case and function. For
+the two map scans it uses the corresponding one-object cases. The original
+`x-buffer-borrowed-columns-run` stops at OP-5. Its `-test-undecided`
+counterpart splits `fold` under `+wrap`.
+
+The six pairs give the first and last source lines and the statement
+whose storage the report could not describe. A release may overlap a
+borrow there, so the group ends. A destructuring, propagating or value
+match binding, a general match, a loop, an atomic statement or a control
+transfer has unknown storage ends. A match on a call can also inherit
+unknown ends from its arms. The list sees reported conflicts only. A
+statement outside a permitted run or after an earlier stop may give no
+line. The lowering test `a_run_over_a_statement_with_no_described_ends_forms_no_group`
+also puts a destructuring binding between two calls in a supplied run.
+
 ## Earlier investigation
 
 Question: for each obligation and loop permission of Firn, Halo and Snowghost
@@ -411,11 +456,13 @@ the theory rose from 172,370 to 173,296 (0.54%) and literals from 5,438,240 to
 
 ## Reproducing the two-checker comparison
 
-The two checkers, their study and the workflow are together at `2137ff44ed`.
-Use the `compare` and `loops` jobs of that revision's
-`.github/workflows/downstream-compare.yml` for the pinned program. They print
-`SHORTCUT STUDY` lines for obligations and permissions respectively. The
-switch to v1.0 retired the comparison along with the former checker.
+Commit `2137ff44ed` keeps both checkers, the study and its original scripts.
+Once the workflow leaves the default branch, selecting that commit in
+Actions cannot dispatch it. To reproduce the comparison, use the project's
+temporary workflow procedure on that revision with the original jobs from
+`.github/workflows/downstream-compare.yml` and the program pins above.
+The `compare` and `loops` jobs print `SHORTCUT STUDY` lines for obligations
+and permissions respectively.
 
 ## Limits
 
