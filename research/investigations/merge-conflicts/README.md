@@ -345,3 +345,9 @@ After #2165 merged, the split was regenerated from main `c9b56b5fdb`,
 including `EntriesRead` and the new proof of `EntryArgumentsApart`.
 The historical conflict trial keeps `f6d57291b5` as its split target so
 that the #2165 conflict remains a test of the original input.
+
+[The scope keyword rerun](https://github.com/Ming-Research/Whitefoot/actions/runs/52053856969)
+on `82e1cfb732` reproduced the crash on a term using the identifier `end'`.
+With the fix, both `generate` and `migrate` preserve the declaration and
+exit 0. Both report the line of an unmatched `end` and exit 2. The complete
+migration test exits 0.
