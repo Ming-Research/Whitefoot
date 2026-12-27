@@ -143,6 +143,23 @@ def takesInterval (hi captured : Nat) : Bool :=
 #guard !takesInterval 1 0
 #guard !StatementInstances.slotsB σ (some partTy) refTy passed
 
+-- [REF-4] At the upper endpoint of the one-slot parameter, [1..1]
+-- captures no slots. [0..1] cannot substitute another slot of the array.
+def takesSelection (step : Act σ) (capture : Held) (a : ArrivalAt σ := arrived) : Bool :=
+  let v := { values 1 with own := fun x => if x == "same" then some capture else (values 1).own x }
+  (StatementInstances.takeAct (fun _ _ _ h => h) v (before 1) v a step).isSome
+
+def atEnd : Act σ :=
+  .formRange "same" "size" "part^" [] refTy (.interval .contiguous "hi" "hi" (some "&part"))
+    (.sub (.name "hi") (.name "hi"))
+
+#guard atEnd.formedIn (before 1)
+#guard takesSelection atEnd (.range base.run [])
+#guard !takesSelection atEnd first
+#guard takesSelection form first
+#guard !takesSelection form (.range base.run [base.below [Layout.slots, 1]])
+#guard !takesSelection form first { arrived with history := [] }
+
 /-- Even an empty interval cannot supply an owned value of the run type. -/
 theorem run_not_owned : ¬ ∃ w, σ.typed w partTy = true := by
   rintro ⟨w, h⟩

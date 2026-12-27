@@ -920,6 +920,29 @@ def fails (what source : String) (targets : List Target) : List String :=
     throw (IO.userError s!"a site of calls alone: {control}")
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
+-- [REF-2] A content write preserves r. Both children read it, but the
+-- source bound it only once, even when all copies name the same target.
+#eval show IO Unit from do
+  let source := text [] ["  let a = 1_u64;", "  let r = &a;", "  set r^ = 2_u64;",
+    "  if 0_u64 == 0_u64 {", "    let x = r^;", "    let y = r^;", "  }", "  let z = 3_u64;"]
+  let some tree := DeclaredPlaces.treeOf source | throw (IO.userError "no tree for shared reads")
+  let S := subject tree (some [{ fn := "main", first := [3], count := 2 },
+    { fn := "main", first := [3, 0, 0], count := 2 }])
+  let r := Root.binding ([], 0) (binderName "r" [1])
+  let a := Place.binding ([], 0) (binderName "a" [0])
+  let seen := (inOrder S.code).filterMap fun m => do
+    let f ← (m.strand? []).bind (·.frames.head?)
+    let w ← f.point.inside
+    guard (f.point.phase == 0 && w.given.contains (binderName "r" [1]) &&
+      (w.region == [3, 0, 0] || w.region == [3, 0, 1]))
+    let h := (m.asStatements S.code).trace
+    let bindings := h.filterMap fun e => match e.kind with
+      | .refBind q ts _ => if q == r then some ts else none
+      | _ => none
+    return (w.region, refValid h r, bindings)
+  unless whole S.code && seen == [([3, 0, 0], true, [[a]]), ([3, 0, 1], true, [[a]])] do
+    throw (IO.userError s!"source bindings at the two reads: {repr seen}")
+
 /-! ### A reference that ended before the launch -/
 
 /-- Two statements after `r`'s referent is moved away, of which the first names
