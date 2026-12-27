@@ -642,8 +642,8 @@ theorem address_steps {src : RangeSource} {idx : String → Option Int} {base : 
             | none => simp [RangeSource.elementAddress, hz, guard] at h
             | some c =>
               cases c with
-              | owned _ => simp [RangeSource.elementAddress, hz, h0, guard, derefStep] at h
-              | ref _ _ => simp [RangeSource.elementAddress, hz, h0, guard, derefStep] at h
+              | owned _ => simp [RangeSource.elementAddress, hz, guard, derefStep] at h
+              | ref _ _ => simp [RangeSource.elementAddress, hz, guard, derefStep] at h
               | range b es ks =>
                 cases hi : es[z.toNat]? with
                 | none => simp [RangeSource.elementAddress, hz, h0, guard, derefStep, hi] at h
@@ -652,10 +652,10 @@ theorem address_steps {src : RangeSource} {idx : String → Option Int} {base : 
                   | none => simp [RangeSource.elementAddress, hz, h0, guard, derefStep, hi, hr] at h
                   | some q0 =>
                     cases ht : refTy.bind σ.referent with
-                    | none => simp [RangeSource.elementAddress, hz, h0, guard, derefStep, hi, hr, ht] at h
+                    | none => simp [RangeSource.elementAddress, hz, h0, guard, derefStep, hi, ht] at h
                     | some arr =>
                       cases he : σ.element arr with
-                      | none => simp [RangeSource.elementAddress, hz, h0, guard, derefStep, hi, hr, ht, he] at h
+                      | none => simp [RangeSource.elementAddress, hz, h0, guard, derefStep, hi, ht, he] at h
                       | some el =>
                         cases rest with
                         | nil =>
@@ -667,7 +667,7 @@ theorem address_steps {src : RangeSource} {idx : String → Option Int} {base : 
                             have h' : some (e, q0) = some (p, q) := by
                               simpa [RangeSource.elementAddress, hz, h0, guard, derefStep, hi, hr, ht, he, hg] using h
                             cases h'
-                            exact ⟨b, es, ks, e, arr, el, z.toNat, x, [], q0, [], el, rfl, hi, rfl, rfl, he, hr,
+                            exact ⟨b, es, ks, p, arr, el, z.toNat, x, [], q, [], el, rfl, hi, rfl, rfl, he, hr,
                               (List.append_nil _).symm, .here _ _⟩
                         | cons s' rest =>
                           cases hc : w.at? q0 with
@@ -700,7 +700,7 @@ theorem address_steps {src : RangeSource} {idx : String → Option Int} {base : 
       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
       cases h
       obtain rfl : path = [] := List.isEmpty_iff.1 hn
-      exact ⟨p1, ks, el, q1, [], el, rfl, hel, hq, (List.append_nil _).symm, .here _ _⟩
+      exact ⟨p, ks, el, q, [], el, rfl, hel, hq, (List.append_nil _).symm, .here _ _⟩
     · obtain ⟨child, hc, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨tail, t⟩, hw, h⟩ := Option.bind_eq_some_iff.1 h
       cases h
@@ -741,7 +741,6 @@ theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option He
   rw [some_, ite_eq_right Bool.false_ne_true] at changes
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hl
   obtain ⟨c, hc, eq⟩ := mapM_to changes hi
-  dsimp only at eq
   split at eq
   · obtain ⟨⟨root, c'⟩, h1, rfl⟩ := Option.map_eq_some_iff.1 eq
     exact ⟨l, root, c', List.mem_of_getElem? hc, beq_iff_eq.1 mode, h1, placed⟩
