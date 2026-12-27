@@ -601,14 +601,17 @@ theorem open_away {m : Machine SourcePt} {z : Strand SourcePt} {x : ActId × Sou
 /-- Preparing a site changes no enclosing atomic statement. -/
 private theorem preparation_turns {q : SourcePt} (name : q.fn = p.fn)
     (stage : Staged src q) (kept : ∀ b, OpenAt src b q → OpenAt src b p) :
-    Turns src p (.goto q) := by
-  refine ⟨fun n mem => ?_, fun n mem => ?_, fun _ eq => by cases eq, ?_,
-    fun _ mem => by cases mem, fun _ _ _ eq => by cases eq⟩
-  · obtain rfl := List.mem_singleton.mp mem
+    Turns src p (.goto q) where
+  name n mem := by
+    obtain rfl := List.mem_singleton.mp mem
     exact name
-  · obtain rfl := List.mem_singleton.mp mem
+  goes n mem := by
+    obtain rfl := List.mem_singleton.mp mem
     exact ⟨stage, fun b open_ => .inl ⟨kept b open_, by intro _ eq; cases eq⟩⟩
-  · rintro _ (eq | ⟨_, eq⟩ | ⟨_, _, eq⟩) <;> cases eq
+  ends _ eq := by cases eq
+  waits := by rintro _ (eq | ⟨_, eq⟩ | ⟨_, _, eq⟩) <;> cases eq
+  begins _ mem := nomatch mem
+  first _ _ _ eq := by cases eq
 
 private theorem header_turns (staged : Staged src p) (phase : p.phase = 2) (fn : SourceFn) (act : ActId) :
     RowFinishes (Turns src p) (loopHeaderRow fn p act) := by
