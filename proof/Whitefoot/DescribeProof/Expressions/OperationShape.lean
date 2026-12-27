@@ -126,7 +126,7 @@ set_option maxHeartbeats 4000000 in
 /-- An operation goes on in the same row with its result. An unavailable
 continuation can also stop a row before the operands are reached. -/
 theorem stmtRow_operates {Q : Type} {mk : SourcePt → List Passed → Q} {info : PosLookup}
-    {name : String} {pos : SPos} {caller : Option ActId} {act : ActId} {f : SourceFn} {pi : PosInfo}
+    {name : String} {pos : SPos} {caller : Option SiteCaller} {act : ActId} {f : SourceFn} {pi : PosInfo}
     (one : pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1)
     (at_ : RowCall pi.stmt e) (kids : e.kids = [.node "call" ck])
     (resolved : resolveCall prm src (.node "call" ck) = .operation op) :

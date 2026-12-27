@@ -18,7 +18,7 @@ open EntryCalls
 open RootTypes (letParts one_among found_prod)
 
 variable {Q : Type} {mk : SourcePt → List Passed → Q} {prm : RowParams} {src : Source} {info : PosLookup}
-  {name : String} {pos : SPos} {caller : Option ActId} {act : ActId} {f : SourceFn} {pi : PosInfo} {s e : Tree}
+  {name : String} {pos : SPos} {caller : Option SiteCaller} {act : ActId} {f : SourceFn} {pi : PosInfo} {s e : Tree}
   {g : SourceFn} {as : List (String × Tree)}
 
 /-- The row is one of `C`, or stops itself for a reason that is none of an

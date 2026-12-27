@@ -149,7 +149,7 @@ theorem place_measured (laws : StateLaws σ)
       obtain ⟨is_, there⟩ := each v holds covers
       have later : Later st st v (v.supply batch) := .supply well fresh
       obtain ⟨valid, h, rty, held, refers, selected, kept, _⟩ := there.reads.through root ref through
-      obtain ⟨⟨_, _, place⟩, _⟩ := is_.2 ref through
+      obtain ⟨⟨_, _, place⟩, _, _⟩ := is_.2 ref through
       obtain ⟨known, has_⟩ := through_known place
       have leads := there.through root ref rty through refers
       obtain ⟨taken, ty', z', type, value', content, isVal⟩ := through_measure_taken laws counts well runs
@@ -246,7 +246,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       refine act_named (fun x => x = some (.ref p keys)) fun v holds covers => ?_
       obtain ⟨is_, there⟩ := each v holds covers
       obtain ⟨valid, carried, of_⟩ := there.through root ref through
-      obtain ⟨⟨t, one, place⟩, _⟩ := is_.2 ref through
+      obtain ⟨⟨t, one, place⟩, _, _⟩ := is_.2 ref through
       obtain ⟨known, has_⟩ := through_known place
       have inside : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
         rw [one]
@@ -286,10 +286,9 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
       Act σ).formedIn st = true) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc) {target base el : σ.Ty}
     (refers : σ.referent ty = some target) (elements : σ.element target = some el)
     (type : st.versionType root path = some base) (element : σ.element base = some el)
-    (holds : ∃ w, σ.typed w base = true) {p b : Place} {source : Held} (at_ : a.place root = some p)
+    (holds : parent = none → ∃ w, σ.typed w base = true) {p b : Place} {source : Held} (at_ : a.place root = some p)
     (from_ : rootSource st a root = some source) {r : RunBase} {es ks : List Place}
     (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
-    (slots : parent ≠ none → ∀ e ∈ es, ∃ k, e = r.below (σ.toRelSetting.slotPath base k))
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (each : ∀ v, prior v → CoversUnder σ st a v →
       (∀ ver, st.rootVer root = some ver → runBase σ st v a ver p source (path.canonical st.canon) = some b) ∧
@@ -318,7 +317,7 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
     formRange_taken (v := v.supply batch) laws well (coversUnder_supply batch fresh covers) formed cells refers elements
       type element holds at_ from_ (fun ver at_ => by rw [runBase_supply fresh]; exact leads ver at_)
       (by rw [evalAll_supply v st batch fresh]; exact selects) captured
-      (by rw [evalAll_supply v st batch fresh]; exact parentValid) slots counted own
+      (by rw [evalAll_supply v st batch fresh]; exact parentValid) counted own
   refine ⟨⟨_, own_fresh new _, (given_ _ (own_fresh new _) (own_given v name _)).1⟩, fun batch fresh taken => ?_⟩
   refine (given_ batch fresh ?_).2
   obtain ⟨_, _, ranged, _⟩ := taken
