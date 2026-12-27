@@ -494,7 +494,7 @@ theorem edgesReachArrivals
       rw [mode1, frames1]
       rfl
     have edge := stepsMade.goes describedMade s g left.2.1 nocall n1 st1 f
-      ((stepBy_started (R.started src entryStart received) env made s).symm.trans step) none1 found1 goesOn act1
+      ((stepBy_started (R.started src entryStart received) env made s).symm.trans step) live1 none1 found1 goesOn act1
       strand store events ctl running row
     have begun : ∀ u, (R.symbolic src).opens g.point = [u] →
         ∃ o, st1.holding = [o] ∧ referredPlace m.store f.readAct u.2 = some ⟨.state o, []⟩ := by
@@ -566,7 +566,7 @@ theorem edgesReachArrivals
         rfl
       obtain ⟨inputs, edge⟩ : R.EdgeTaken src made earlier s g f n1 st1 n1.view [] :=
         stepsMade.goes describedMade s g left.2.1 nocall n1 st1 f
-          ((stepBy_started (R.started src entryStart received) env made s).symm.trans step) none1 found1 goesOn
+          ((stepBy_started (R.started src entryStart received) env made s).symm.trans step) live1 none1 found1 goesOn
           (by rw [frame]) strand store events _ running row
       refine reached_of_edge h free covered known parts' ex ready arrives left left.1 (List.suffix_refl _)
         (.inl left.2.1) rfl rfl rfl edge (.inr ⟨made, earlier, g, strand, store, events, _, callRow, rfl, n1, sub1, rfl⟩)
