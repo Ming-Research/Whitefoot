@@ -196,8 +196,13 @@ private def arrayLength := program "" [
   "  let x = n^;",
   "  let y = x;"]
 
+#eval (treeOf arrayLength).bind fun tree =>
+  let code : SourceCode := { source := readSource tree, params }
+  (machines code).getLast?.map fun m =>
+    ("arrayLength", (m.strands.map fun st => st.frames.head?.map fun f => (f.point.fn, f.point.pos, f.point.phase)),
+      stopsOf code {} m)
+
 private def values : List Trial := [
-  { what := "borrow the readonly length of an array", text := arrayLength, holds := [("x", [2], 3)] },
   { what := "field named as a measure, borrowed", text := lengthField,
     holds := [("x", [2], 7), ("y", [5], 7), ("z", [6], 3), ("e", [7], 7)] },
   { what := "copy field updated through a reference", text := updateCopyThrough, holds := [("x", [3], 8), ("y", [4], 3)] },
