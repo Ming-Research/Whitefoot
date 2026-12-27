@@ -208,6 +208,7 @@ def programs : List Program := [
       ["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}"],
     watch := [("a", [0], u64V 7)] },
   { name := "iterations that add to one binding", source := summing [] [add], watch := [("s", [0], u64V 16)] },
+  { name := "a Bool marked True", source := markFound, watch := [("found", [0], .owned (.bool true))] },
   { name := "and write their own element", source := summing [array "a" 4] [add, "    set a[i] = i;"],
     watch := [("s", [1], u64V 16), ("a", [0], cells [0, 1, 2, 3])] },
   { name := "the old value as the right operand", source := summing [] ["    set s = i +wrap s;"],
