@@ -131,10 +131,11 @@ theorem stmtRow_join (five : pt.phase = 5) :
   all_goals first
     | (exfalso; omega)
     | (exfalso; contradiction)
-    | (split
-       · intro after
-         exact .finish _ rfl
-       · exact .outside _)
+    | exact .finish _ rfl
+    | exact .outside _
+    | (split <;> first
+       | exact .finish _ rfl
+       | exact .outside _)
 
 theorem listStage_join {who : String} {s : Tree} : listStage? prm src who s 5 = none := by
   unfold listStage?

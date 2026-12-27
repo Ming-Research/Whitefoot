@@ -120,7 +120,8 @@ theorem valid_before_more (s o : StrandId) (r : Root) : ∀ (evs : List RowEvent
   | e :: rest, t, only, valid => by
     obtain ⟨a, v, rfl⟩ := only e List.mem_cons_self
     rw [List.map_cons, Creation.append_cons] at valid
-    exact valid_before (last_unbinding fun _ _ _ h => nomatch h)
+    have quiet : Unbinding (⟨s, RowEvent.toEvKind (.access a v), o, false⟩ : Event) := fun _ _ _ h => by cases h
+    exact valid_before (last_unbinding quiet)
       (valid_before_more s o r rest _ (fun e h => only e (List.mem_cons_of_mem _ h)) valid)
 
 /-- An arrival that has the references valid after some records has those valid
@@ -205,6 +206,8 @@ theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (n
             | exact range _ _ _ _ last'
             | exact range _ _ _ _ last
             | exact element _ _ _ last'
+            | exact range _ _ _ _ (by rename_i same _; rw [← same]; exact last')
+            | exact element _ _ _ (by rename_i same _; rw [← same]; exact last')
             | (refine RowFinishes.read _ _ ?_; intro)
             | (refine RowFinishes.of_withAtom ?_; intro)
             | split
@@ -356,7 +359,7 @@ theorem read_where_takes {P : Type} {r : StrandReach} {p : Place} {k : Held → 
     cases root with
     | state o =>
       exact List.contains_iff_mem.mpr (ChildWrites.writeHolding_sub (List.contains_iff_mem.mp admits))
-    | word o => exact absurd admits (by decide)
+    | word o => exact absurd (show false = true from admits) (by decide)
     | _ => rfl
   intro k' acc
   simp [execRow, ok, there]
@@ -448,6 +451,10 @@ def takingWalk (h : DescribePremises w permits src env start received)
 
 variable {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
+/-- The record of an update's target taken at the place `p`, which held `x`. -/
+abbrev targetTaken (r : StrandReach) (p : Place) (x : Held) : RowEvent :=
+  .access { kind := .consume, place := p.redirectBy r.redirect, updateTarget := true } (some x)
+
 /-- A row that takes the target of an update stops while it finds the place, as
 the acts that read the target do, or takes the value `x` they name, which is an
 owned one, and goes on beside the arrival of the read with nothing left at the
@@ -479,11 +486,9 @@ theorem target_moved {h : DescribePremises w permits src env start received}
       b1.store.put (z.place.redirectBy strand.reach.redirect) none = some t ∧
       RowAdvance strand.reach (.consume z.place (enter z.place) true) b1.store
         { kind := .consume, place := z.place.redirectBy strand.reach.redirect, updateTarget := true }
-        [.access { kind := .consume, place := z.place.redirectBy strand.reach.redirect, updateTarget := true } (some y)]
-        (enter z.place y) t ∧
+        [targetTaken strand.reach z.place y] (enter z.place y) t ∧
       RowAt R src m s f strand False (enter z.place y)
-        (acc ++ evs ++ [.access { kind := .consume, place := z.place.redirectBy strand.reach.redirect,
-          updateTarget := true } (some y)]) (st.applyAll acts) b1 := by
+        (acc ++ evs ++ [targetTaken strand.reach z.place y]) (st.applyAll acts) b1 := by
   obtain ⟨ps, rfl⟩ := RootTypes.node_of is (by decide)
   have walkEq : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
       (.node "atom" [.node "place" ps]) : (Held → Row SourcePt) → Row SourcePt) = fun k =>
