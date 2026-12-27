@@ -1587,6 +1587,7 @@ import Whitefoot.DescribeProof.WaysKept.Walks
 import Whitefoot.DescribeProof.Returns.Arrival
 import Whitefoot.DescribeProof.Returns.Body
 import Whitefoot.DescribeProof.Returns.CallerRoots
+import Whitefoot.DescribeProof.Returns.Compared
 import Whitefoot.DescribeProof.Returns.End
 import Whitefoot.DescribeProof.Returns.EntryCopies
 import Whitefoot.DescribeProof.Returns.Parameters

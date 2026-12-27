@@ -56,7 +56,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (compared : comparedApart (R.setting src)
       { fn := info.callee, contract := info.contract, ctx := info.ctx,
         params := info.ctx.params.map fun (x, ty) => (x, ty, ((R.setting src).referent ty).isSome) }
-      a1.store (parameters k.act info passed) = true)
+      store (parameters k.act info passed) = true)
     (resolve : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
         ∀ e ∈ parameters k.act info passed, ∀ t ty,
@@ -100,7 +100,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=
     fun v hv cov => return_args k.act distinct (given.2.2.2.2.2 v hv cov)
-  obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, initial⟩ :=
+  obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, sameComparison, initial⟩ :=
     selected_at_call h covered free so passes selects row at_ given values
   have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution row at_.into
     at_.state ends running
@@ -126,7 +126,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       (parameters k.act info passed) = true := by
     unfold callCompared
     rw [accesses]
-    exact compared
+    exact (sameComparison _).trans compared
   have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
   have one : ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
       ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧

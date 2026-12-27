@@ -1,4 +1,5 @@
-import Whitefoot.DescribeProof.EntryArrivals
+import Whitefoot.DescribeProof.Returns.Compared
+import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.DescribeProof.InPlaceReturns
 
 /-!
@@ -33,6 +34,8 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
       ReturnArgs (R.setting src) (st.applyAll before) info v params) :
     info.valueAccesses = [] ∧ (st.applyAll before).WellFormed = true ∧ StoresFold a1 ∧
     (∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v) ∧
+    (∀ sig, comparedApart (R.setting src) sig a1.store params =
+      comparedApart (R.setting src) sig store params) ∧
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some ty →
       SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held ty ∧
@@ -45,9 +48,15 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have transfer := EntryRows.owed_transfer h.reads owed at_.state
   obtain ⟨well, folds, someValue⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
-  exact ⟨InPlaceCalls.accesses_none declared, well, folds, someValue,
+  refine ⟨InPlaceCalls.accesses_none declared, well, folds, someValue, ?_,
     fun v hv cov => EntryRows.passed_selection h selects at_.state owed at_.traced
     at_.taken gives hv cov (values v hv cov)⟩
+  obtain ⟨v, hv, cov⟩ := someValue
+  intro sig
+  refine comparison_at_call sig gives hv cov (values v hv cov) ?_
+  intro x ty k hk
+  have kept := ConstantsKept.execRow_consts strand.reach (Code.rowAt (R.code src) g.point g.act) row.row x
+  exact ((StateProof.acts_keepConstants at_.taken hv).2.2 x ty k hk).symm.trans kept.symm
 
 /-- The result binder cannot be the source of a referent. For an exit
 read, keep the very target selected at entry, including its backing root. -/
