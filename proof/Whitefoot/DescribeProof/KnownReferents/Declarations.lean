@@ -122,8 +122,8 @@ theorem fixed_declaration {sig : EntrySig σ} (entry : sp.entry f = some sig) (f
     (right : s.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs)
     (expr : rhs.kids.find? (·.prod == "expr") = some e) (point : Points f r R)
     (made : exprActs prm sp src (scopeReads prm sp src f q) σ.truth fuel name e = some (acts, v)) (x : String) :
-    Walks (sourceFixes sp f) (acts ++ [.declare x r v s!"{q}.0 version"]) := by
-  have version : Version f r s!"{q}.0 version" := .inr ⟨q, s, site, hs, by rw [is]; rfl⟩
+    Walks (sourceFixes sp f) (acts ++ [.declare x r v s!"{q}.{0} {"version"}"]) := by
+  have version : Version f r s!"{q}.{0} {"version"}" := .inr ⟨q, s, site, hs, by rw [is]; rfl⟩
   rcases Points.localOrigin reads hf point site hs with ⟨bad, _⟩ | ⟨p, local_, takes⟩
   · rw [is] at bad
     exact absurd bad (by decide)

@@ -350,7 +350,7 @@ theorem Points.localOrigin (h : Points f r R) (site : AtStmt f r q) (hs : stmtAt
 /-- The position of a handle in an atomic statement distinguishes its
 binding from the other handles' bindings on the same edge. -/
 def atomicTag (q : SPos) (i : Nat) (tag : String) : String :=
-  s!"{q}.0 {if i = 0 then tag else s!"{tag} {i}"}"
+  s!"{q}.{0} {if i = 0 then tag else s!"{tag} {i}"}"
 
 /-- A parameter enters once. Each declaration of a fixed local is on phase
 zero of the one statement introducing it. -/
@@ -359,7 +359,7 @@ def Version (f : SourceFn) (r v : String) : Prop :=
     ∃ q s, AtStmt f r q ∧ stmtAt f.body q = some s ∧
       v = (if s.stmt.prod == "atomic_stmt" then
         atomicTag q (((bindsIn s 0).map (binderName · (q ++ [0]))).idxOf r) "binding"
-        else s!"{q}.0 version")
+        else s!"{q}.{0} {"version"}")
 
 /-- The information about a function used by the induction over the code.
 The entry supplies the captures, while the source fixes the points-to relation

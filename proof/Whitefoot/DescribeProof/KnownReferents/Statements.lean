@@ -101,7 +101,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
       split
       · next acts v ty made _ =>
         have a := (evaluations I fuel).atom _ _ (object_arg args obj) (acts, v) made
-        exact edges_object _ (hEdge _ _ _ _ dest ((a.append (walks_one trivial)).append w))
+        exact edges_object _ (hEdge _ _ _ _ dest ((a.append (walks_one (a := .own name ty) trivial)).append w))
       · exact edges_nil
     · exact edges_nil
   have hStart : ∀ q e, ReachesSite f q → Args (Operand f pt.pos m) e →
@@ -118,9 +118,11 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     intro v
     simp only [failed]
     refine .calm trivial ?_
-    split
-    · exact .calm out (.calm trivial (.calm (local_leave reads hf formal _ _) (walks_one trivial)))
-    · exact .nil
+    cases failure with
+    | none => exact .nil
+    | some pair =>
+      cases pair
+      exact .calm out (.calm trivial (.calm (local_leave reads hf formal _ _) (walks_one trivial)))
   have hSucceeded : s.prod = "let_stmt" → ∀ e, propagated? s = some e → ∀ v,
       Walks (sourceFixes sp f) (succeeded v) := by
     intro is e prop v
@@ -439,9 +441,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
       · split
         · next made => exact hReturning _ _ (expr_walks I ok made)
         · exact edges_nil
-    · next es eq _ =>
-      rw [eq] at args
-      split
+    · split
       · next parts made =>
         dsimp only
         refine hReturning _ _ (Walks.append (walks_flat ?_) (hPacked _ _))

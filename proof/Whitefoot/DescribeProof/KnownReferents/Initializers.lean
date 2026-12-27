@@ -144,7 +144,7 @@ theorem initialized {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed 
     (init : Initializer prm sp src f q m rd s0 rhs e r) (expr : rhs.kids.find? (·.prod == "expr") = some e)
     {fuel : Nat} {name v : String} {acts : List (Act σ)}
     (made : exprActs prm sp src rd σ.truth fuel name e = some (acts, v)) (y : String) :
-    Walks (sourceFixes sp f) (acts ++ [.declare y r v s!"{q}.0 version"]) := by
+    Walks (sourceFixes sp f) (acts ++ [.declare y r v s!"{q}.{0} {"version"}"]) := by
   by_cases fixed : (sourceFixes sp f).Whole r
   · obtain ⟨rfl, right, _⟩ := init.fixed fixed
     obtain ⟨_, point⟩ := fixed
