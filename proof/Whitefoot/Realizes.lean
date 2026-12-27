@@ -1572,13 +1572,6 @@ def Body.isRefParam (b : Body Ty) (x : String) : Bool :=
 def Body.atomicBinders (b : Body Ty) : List String :=
   b.nodes.flatMap fun node => node.evs.flatMap Ev.begun
 
-/-- Whether a node is the end of the atomic statement whose binding is `x`,
-and nothing else. -/
-def Node.endsAtomic (node : Node Ty) (x : String) : Bool :=
-  match node.evs with
-  | [.atomicEnd y] => y == x
-  | _ => false
-
 /-- Whether a node's events are one scope exit that ends binding `x`. -/
 def Node.exitsAlone (node : Node Ty) (x : String) : Bool :=
   match node.evs with
