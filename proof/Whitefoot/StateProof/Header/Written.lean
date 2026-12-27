@@ -1,6 +1,6 @@
 import Whitefoot.StateProof.CallWrites.Fold
 import Whitefoot.StateProof.DomainAtom
-import Whitefoot.StateProof.Header.Overlaid
+import Whitefoot.StateProof.Header.Names
 
 /-!
 # What a write through a reference writes is a place its changes name (STATE-5, #2128)

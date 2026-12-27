@@ -1,5 +1,6 @@
 import Whitefoot.StateProof.Bounds.Places
 import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Header.Overlaid
 import Whitefoot.StateProof.Header.Written
 
 /-!

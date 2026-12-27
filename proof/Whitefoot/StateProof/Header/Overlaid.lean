@@ -4,9 +4,9 @@ import Whitefoot.StateProof.Header.Names
 # An overlay at listed places (STATE-5, #2128)
 
 The overlay of a content by another at the places of a list differs from it
-only at what they name (`overlay_differs`), holds the other's parts there
-(`overlay_takes`), and has its sequences as long as the other's where a
-measure is listed (`overlay_roomy`).
+only at what they name (`overlay_differs`). It holds the other's parts
+there and has sequences at least as long as the other's where a measure
+is listed (`overlay_takes`).
 -/
 
 namespace Kernel
@@ -282,8 +282,8 @@ theorem place_takesAt (laws : StateLaws σ) {cs : List ChangedPlace} {c : Change
   have either : namedAt σ [c] projected ty (tagsTo (some w) p) ∨ namedAt σ cs projected ty (tagsTo (some w) p) := by
     rcases named_back (named_closed _ _ _) d n with n | ⟨d, hd, rest⟩
     · exact .inl n
-    · rcases List.mem_cons.1 hd with rfl | hd
-      · exact .inl ⟨d, List.mem_singleton.2 rfl, rest⟩
+    · rcases List.mem_cons.1 hd with eq | hd
+      · exact .inl ⟨d, List.mem_singleton.2 eq, rest⟩
       · exact .inr ⟨d, hd, rest⟩
   rcases place_reaches laws hc before r1 r2 with e | r | ⟨q, i, rfl, room, n1, n2, _, _⟩
   · exact e
@@ -335,8 +335,9 @@ theorem place_long {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPla
     cases u with
     | agg hp' t' ps' =>
       simp only [Owned.shape, Option.some.injEq, Prod.mk.injEq] at e
-      obtain ⟨rfl, rfl, e⟩ := e
-      exact ⟨ps', hu, e⟩
+      obtain ⟨heap, tag, len⟩ := e
+      subst hp' t'
+      exact ⟨ps', hu, len⟩
     | _ => simp [Owned.shape] at e
   have roomLong : ∀ (x : Owned) (q : Path), LongAt h p hp t qs.length x → LongAt h p hp t qs.length (roomFrom h x q) := by
     rintro x q (e | ⟨ps, e, l⟩)
@@ -489,12 +490,13 @@ theorem place_roomy (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedP
       · exact unmapped_nil w
       · exact h
     refine place_long projected ty c hw hh plain ?_ hz
-    obtain ⟨d', hd, room⟩ := room
-    rcases List.mem_cons.1 hd with rfl | hd
-    · refine .inr ⟨named_roomsIn laws room r, fun h0 => rooms_ne_nil laws room ?_⟩
+    obtain ⟨d', hd, atRoom⟩ := room
+    rcases List.mem_cons.1 hd with eq | hd
+    · subst d'
+      refine .inr ⟨named_roomsIn laws atRoom r, fun h0 => rooms_ne_nil laws atRoom ?_⟩
       rw [h0]
       rfl
-    · exact .inl (before p hp t ps qs ⟨d', hd, room⟩ r r2 hw hh)
+    · exact .inl (before p hp t ps qs ⟨d', hd, atRoom⟩ r r2 hw hh)
   · rw [hz] at e
     cases e
 
