@@ -508,23 +508,22 @@ def siteAnswers (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p
 
 /-! ## Separation -/
 
-/-- The cells of the types of the places this file resolves: an `Array`, whose
-subscript selects slot `i` [TYPE-12] and whose ranges are runs of those slots
-[REF-4], and every other, of which nothing is said. -/
+/-- Arrays and runs select logical slot `i` [TYPE-12]. Their ranges keep
+the source's kind even when the same offsets select them [REF-4]. -/
 def siteCells : TypeCells String where
   copy := fun _ => false
   dropStatus := fun _ => .unavailable
   fields := fun _ => []
   variants := fun _ => []
-  elem := fun t => if t == arrayCell then some "element" else none
+  elem := fun t => (siteRangeKind t).map fun _ => "element"
   window := fun _ => false
   subscript := fun _ => directSubscript
-  rangeKind := fun t => if t == arrayCell then some .contiguous else none
+  rangeKind := siteRangeKind
   pageSize := fun _ => 0
   segmentExtent := fun _ _ _ => none
   segmented := fun _ => false
   handle := fun _ => false
-  primitive := fun t => t != arrayCell
+  primitive := fun t => (siteRangeKind t).isNone
   scalar := fun _ v => v.isInt 64 false
   releaseAction := fun _ => false
   word := "u64"

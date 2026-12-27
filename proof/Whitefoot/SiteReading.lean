@@ -34,8 +34,9 @@ not read here is refused, never permitted.
 What the parts of the model this reads that are not built yet would give stands
 in here, each on the side that refuses more: a call's boundary reaches a
 one-word cell [TYPE-12] unless every parameter and result type of its callee is
-a scalar; only an `Array` has elements; a field is known by its name alone,
-where one struct of the source declares it; and a place holds a shared handle
+a scalar; element steps are read on arrays, contiguous ranges and runs that
+may cross pages; a field is known by its name alone where one struct of the
+source declares it; and a place holds a shared handle
 unless its type is known to hold none (all part L3, #762).
 -/
 
@@ -91,13 +92,12 @@ def handleFree : MT → Bool
 /-- Whether a step is a field's or one element's. -/
 def isPlain : StepR String → Bool
   | .field _ => true
-  | .index t _ => t == arrayCell
+  | .index t _ => (siteRangeKind t).isSome
   | _ => false
 
-/-- Whether a step is a field, or an element or a range of an array, the steps
-the places of `MemberCtx.placesAt` have. -/
+/-- Whether a step selects a field, an element or a range of an array or run. -/
 def isKept : StepR String → Bool
-  | .range t _ _ => t == arrayCell
+  | .range t _ _ => (siteRangeKind t).isSome
   | s => isPlain s
 
 /-- Whether an entry of an effect row names a path at or above the steps

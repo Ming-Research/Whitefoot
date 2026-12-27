@@ -79,8 +79,18 @@ def ResolvedPlace.step (q : ResolvedPlace) (s : StepR String) (os : List SiteOff
     current := q.current.map fun t => { t with steps := t.steps ++ [s] }
     ty }
 
-/-- The name the cells of a site's reading give an `Array` (`siteCells`). -/
+/-- Arrays and contiguous ranges use the same slots. A run that may cross
+pages keeps its own kind through each range step [REF-4]. -/
 def arrayCell : String := "array"
+def pagedRunCell : String := "Run"
+
+def sequenceCell (ty : Option MT) : String :=
+  if ty.any isPagedRun then pagedRunCell else arrayCell
+
+def siteRangeKind (cell : String) : Option RangeKind :=
+  if cell == arrayCell then some .contiguous
+  else if cell == pagedRunCell then some .run
+  else none
 
 /-- The position of a field in its struct, where one struct of the source alone
 declares a field of that name and the name is no measure's. -/
@@ -108,10 +118,7 @@ def callsOut (prm : RowParams) (src : Source) (f : SourceFn) (p : SPos) : Bool :
 
 /-- The type of what a reference variable refers to, by its own. -/
 def referentTy (tys : List (String × MT)) (r : String) : Option MT :=
-  (tys.lookup r).bind fun
-    | .ref (.one u) => some (.owned u)
-    | .ref (.run paged e) => some (.owned (.run paged e))
-    | _ => none
+  (tys.lookup r).bind secondCaseReferent
 
 /-- What the reading of a function's places takes: the function and the type of
 each of its bindings. When reading a member, `inner` lists the bindings it
@@ -158,15 +165,16 @@ def selectSteps (p : SPos) : ResolvedPlace → List Tree → Option ResolvedPlac
       (fieldIndex c.src x.text).bind fun i => selectSteps p (q.step (.field i) [] none) rest
     | [.leaf _, a, .leaf _] =>
       match q.ty.bind elementOf?, c.offsetOf p a with
-      | some e, some o => selectSteps p (q.step (.index arrayCell (.at q.offsets.length)) [o] (some (.owned e))) rest
+      | some e, some o =>
+        selectSteps p (q.step (.index (sequenceCell q.ty) (.at q.offsets.length)) [o] (some (.owned e))) rest
       | _, _ => none
     | _ =>
-      match q.ty.bind elementOf?, rangeEnds? s with
-      | some e, some (lo, hi) =>
+      match q.ty.bind sliceOf?, rangeEnds? s with
+      | some run, some (lo, hi) =>
         match c.offsetOf p lo, c.offsetOf p hi with
         | some l, some h =>
           let n := q.offsets.length
-          selectSteps p (q.step (.range arrayCell (.at n) (.at (n + 1))) [l, h] (some (.owned (.run false e)))) rest
+          selectSteps p (q.step (.range (sequenceCell q.ty) (.at n) (.at (n + 1))) [l, h] (some run)) rest
         | _, _ => none
       | _, _ => none
 

@@ -56,6 +56,19 @@ def elementOf? (t : MT) : Option Ty :=
   | some e => some e
   | none => (arrayOf? t).map Prod.fst
 
+/-- A subrange of a run that may cross pages can itself cross pages [REF-4]. -/
+def isPagedRun (t : MT) : Bool := t matches .owned (.run true _)
+
+/-- The type selected by a range, including the kind of the source run. -/
+def sliceOf? (t : MT) : Option MT :=
+  (elementOf? t).map fun e => .owned (.run (isPagedRun t) e)
+
+/-- The type a referent step selects in both relations and places. -/
+def secondCaseReferent : MT → Option MT
+  | .ref (.one t) => some (.owned t)
+  | .ref (.run paged e) => some (.owned (.run paged e))
+  | _ => none
+
 /-- How many elements a value of a type with elements has: an array its
 type's length, a plain sequence its parts. -/
 def lengthOf? (t : MT) (w : Owned) : Option Nat :=
@@ -113,11 +126,7 @@ def secondCaseRelSetting : RelSetting where
   field _ _ := none
   payloadField _ _ _ := none
   accessible _ _ := true
-  referent t :=
-    match t with
-    | .ref (.one t) => some (MT.owned t)
-    | .ref (.run _ e) => some (MT.owned (.run false e))
-    | _ => none
+  referent := secondCaseReferent
   element t :=
     match runOf? t with
     | some e => some (MT.owned e)
@@ -274,18 +283,14 @@ def secondCasePlaceTy (env : List (String × MT)) (p : Tree) : Option MT :=
   | .node "pbase" [.leaf x] :: steps =>
     steps.foldl (fun t s =>
       t.bind fun t =>
-        if isReferentStep s then
-          match t with
-          | .ref (.one u) => some (MT.owned u)
-          | .ref (.run paged e) => some (MT.owned (.run paged e))
-          | _ => none
+        if isReferentStep s then secondCaseReferent t
         else
-          match s.kids, elementOf? t with
-          | .leaf _ :: a :: more, some e =>
+          match s.kids with
+          | .leaf _ :: a :: more =>
             if a.prod != "atom" then none
-            else if hasNode more "range_tail" then some (MT.owned (.run false e))
-            else some (MT.owned e)
-          | _, _ => none) (List.lookup x.text env)
+            else if hasNode more "range_tail" then sliceOf? t
+            else (elementOf? t).map MT.owned
+          | _ => none) (List.lookup x.text env)
   | _ => none
 
 /-- The type of an atom, given the bindings in scope by source name: a
