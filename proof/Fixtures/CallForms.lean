@@ -108,6 +108,14 @@ def params (handles : List (String × String)) : Kernel.RowParams :=
       (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, Owned.handles)
     resultRelease := fun _ _ => some Owned.handles }
 
+/-- The parameters where typing says of each atomic statement that its first
+handle may write a state that may change more than once, and that each other
+is a read-only handle of a cancellation state [TYPE-12, SHARE-2]. -/
+def besideCancellations (prm : Kernel.RowParams) : Kernel.RowParams :=
+  { prm with
+    settles := fun _ _ k => some (k != 0)
+    readOnlyTarget := fun _ _ k => some (k != 0) }
+
 /-- A selected instance: a prelude function at its type and const arguments. -/
 abbrev Pick := String × List Ty × List CArg
 
@@ -137,11 +145,11 @@ structure Linked where
 
 /-- Link a program's text; `noEnd` takes the end of the execution off
 `exit_now`, and `owners` are the bindings whose handles the bodies of the
-cancellation functions release. `own` are the types the program declares that an
-instance is at. -/
+cancellation functions release. `own` supplies the program's type declarations
+for specialization. `typed` adds typing information to `params`. -/
 def link (text : String) (picks : List Pick := []) (handles : List (String × String) := []) (env : Env := {})
     (noEnd : Bool := false) (owners : List (String × String × Ty) := cancellationOwners)
-    (own : List (String × Decl) := []) : Option Linked := do
+    (typed : Kernel.RowParams → Kernel.RowParams := id) (own : List (String × Decl) := []) : Option Linked := do
   let inv := Inventory.of own
   let src := readSource (← withCancellation (← treeOf text))
   let picks := if holdsCancellation src then picks ++ cancellationInstances else picks
@@ -149,7 +157,7 @@ def link (text : String) (picks : List Pick := []) (handles : List (String × St
   let apps : List Application := picks.zipIdx.map fun ((name, types, consts), i) =>
     { id := s!"{name}#{i}", name, types, consts }
   let tc := L3.actualCells inv L3.segmentsLengths
-  let prm := withCancellationReleases tc (params handles) owners
+  let prm := withCancellationReleases tc (typed (params handles)) owners
   let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
   return { src, code, prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
 
@@ -257,10 +265,10 @@ def check (code : Option (LinkedCode SourcePt)) (env : Env) (status : Int)
 
 /-- What is wrong with a program whose one host call is `exit_status` of the
 status it ends with. -/
-def checkEnd (text : String) (picks : List Pick) (status : Int) (handles : List (String × String) := []) :
-    List String :=
+def checkEnd (text : String) (picks : List Pick) (status : Int) (handles : List (String × String) := [])
+    (typed : Kernel.RowParams → Kernel.RowParams := id) : List String :=
   let env := answering [(([], 0), statusV status)]
-  check ((link text picks handles env).map (·.code)) env status [endCall status]
+  check ((link text picks handles env (typed := typed)).map (·.code)) env status [endCall status]
 
 /-- Why the running contexts of a program stop. -/
 def stops (text : String) (picks : List Pick := []) (handles : List (String × String) := [])
@@ -309,10 +317,11 @@ def caseNames : List String := [
   "own1-pos-explicit-affine-call", "pre1-pos-release-box", "wait3-pos-discarded-droppable-result",
   "share1-pos-shared-close-returns-a-droppable-state", "fn10-pos-key-set-release",
   "wait2-run-exit-from-nested-call", "wait2-run-exit-beside-false-guard", "fn1-run-calls-in-a-result-list",
-  "cancel-guard-run-firing-enables", "cancel-run-close-keeps-state"]
+  "cancel-guard-run-firing-enables", "cancel-run-close-keeps-state",
+  "share2-run-readiness-beside-an-unfired-cancellation", "share2-run-one-cancellation-named-twice"]
 
-/-- What is wrong with a case's run, given its text and the status its
-manifest entry gives, 0 for one the manifest accepts. -/
+/-- What is wrong with a case's run, given its text and the status the
+overlaid verdict table gives, 0 for a case it accepts. -/
 def caseProblems (name text : String) (status : Int) : List String :=
   let entered := fun (env : Env) (noEnd : Bool) => (link text [("shared_new", [u8], []), ("shared_share", [u8], [])] [] env noEnd
     <|> link text [] [] env noEnd).map (·.withInputs inputsV)
@@ -331,6 +340,14 @@ def caseProblems (name text : String) (status : Int) : List String :=
     | "fn1-run-calls-in-a-result-list" => checkEnd text [] status
     | "cancel-guard-run-firing-enables" =>
       checkEnd text [] status [("main", binderName "stop" [2])]
+    | "share2-run-readiness-beside-an-unfired-cancellation" =>
+      checkEnd text [("shared_new", [Ty.bool], []), ("shared_share", [Ty.bool], [])] status
+        [("supply", "ready"), ("main", binderName "source" [0]), ("main", binderName "watch" [1]),
+          ("main", binderName "stop" [2]), ("main", binderName "ready" [4])] besideCancellations
+    | "share2-run-one-cancellation-named-twice" =>
+      checkEnd text [("shared_new", [u8], [])] status
+        [("fire", "source"), ("main", binderName "watch" [1]), ("main", binderName "stop" [2]),
+          ("main", binderName "ready" [3])] besideCancellations
     | "cancel-run-close-keeps-state" =>
       let env := answering (closeKeepsState.zipIdx.map fun (c : ((String × List Owned) × Owned) × Nat) => (([], c.2), c.1.2))
       check (entered env false) env status (closeKeepsState.map fun (c : (String × List Owned) × Owned) => c.1)
