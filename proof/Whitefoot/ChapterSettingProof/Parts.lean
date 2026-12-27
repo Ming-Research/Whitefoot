@@ -534,10 +534,30 @@ theorem part_inside (ty el : MT) (a : Owned) (s : ObservationStep) (p : Path)
             rfl
           · cases fit
         | run _ _ => cases typed
-        | _ =>
-          have none_ := (scalar_elem (inv := I.inv) (fun _ _ _ _ is_ => nomatch is_)
-            fun _ _ is_ => nomatch is_).symm.trans elem
-          cases none_
+        | int b s =>
+          have none_ : L3.slotType I.inv (.int b s) = none :=
+            scalar_elem (fun _ _ _ _ is_ => by cases is_) fun _ _ is_ => by cases is_
+          have some_ : L3.slotType I.inv (.int b s) = some inner := elem
+          rw [none_] at some_
+          cases some_
+        | float b =>
+          have none_ : L3.slotType I.inv (.float b) = none :=
+            scalar_elem (fun _ _ _ _ is_ => by cases is_) fun _ _ is_ => by cases is_
+          have some_ : L3.slotType I.inv (.float b) = some inner := elem
+          rw [none_] at some_
+          cases some_
+        | unit =>
+          have none_ : L3.slotType I.inv (.unit) = none :=
+            scalar_elem (fun _ _ _ _ is_ => by cases is_) fun _ _ is_ => by cases is_
+          have some_ : L3.slotType I.inv (.unit) = some inner := elem
+          rw [none_] at some_
+          cases some_
+        | param k =>
+          have none_ : L3.slotType I.inv (.param k) = none :=
+            scalar_elem (fun _ _ _ _ is_ => by cases is_) fun _ _ is_ => by cases is_
+          have some_ : L3.slotType I.inv (.param k) = some inner := elem
+          rw [none_] at some_
+          cases some_
       | _ => cases element
     · cases part
   | _ => cases part

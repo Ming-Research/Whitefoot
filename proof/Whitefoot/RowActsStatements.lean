@@ -894,8 +894,7 @@ the arrival has the complete values the row can read at a walk
 does not change it (`FollowsAfter`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs →
-      OthersAndAtomic →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed StepsTakeEdges
 
 /-- From the step that executed a row to the strand's next arrival, the
@@ -905,16 +904,14 @@ passes the joins, headers and invariant statements between, its arrivals agreein
 with the moment (`Moment`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs →
-      OthersAndAtomic → FormsReachEdges →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → FormsReachEdges →
       EveryDescribed ArrivalsReached
 
 /-- Each form of a statement's row takes the acts of its edge, to its next
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs →
-      OthersAndAtomic →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed FormsTake
 
 end Kernel
