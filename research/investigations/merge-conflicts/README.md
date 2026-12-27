@@ -323,3 +323,8 @@ The fixed tool accepted the explicit empty range and both conflict cases
 returned exit 1 with the stages and conflicted result. The declaration check
 matched the namespace, variable scope, mutual groups and body of all 220
 declarations. The complete prose replay command above exited 0 locally.
+
+[The #2165 rerun](https://github.com/Ming-Research/Whitefoot/actions/runs/52050642962)
+ran the same command on `e6185010bc` and exited 0. The #2165 migration
+itself exited 1, reported `LEAN-L8.md` as an outside conflict and left it
+out of both application lists. It still exported `DescribeStatements/Common.lean`.
