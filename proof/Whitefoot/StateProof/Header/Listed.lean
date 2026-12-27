@@ -146,6 +146,214 @@ theorem listed_induction (laws : StateLaws σ) {entering input : State σ} (v : 
     cases List.mem_singleton.1 mem
     exact ⟨tyOld, base⟩
 
+/-! ## The content of a checked version -/
+
+/-- The comparison is of the contents the two versions give. Listing
+a path does not imply that the older version holds a value there. -/
+def AtPlaces (N R : PlaceSet) (o : Owned) (result : Option Held) : Prop :=
+  ∀ y, result = some (.owned y) → DiffersAt N R o y
+
+variable {v : SValuation} {memo : List (String × Option Held)} {types : String → Option σ.Ty}
+  {name old : String} {ty : σ.Ty} {o : Owned} {cs : List ChangedPlace} {projected : Bool}
+
+theorem AtPlaces.value {N R : PlaceSet} {w : Owned} (h : AtPlaces N R o (contentIn memo old))
+    (hw : contentValue memo old = some w) : DiffersAt N R o w :=
+  h w (contentValue_some hw)
+
+theorem written_at {N R : PlaceSet} {w : Owned} {q : Path} {put : Option Owned}
+    (prev : DiffersAt N R o w) (named : N (tagsTo (some o) q)) :
+    AtPlaces N R o ((w.writeAt q put).map Held.owned) := by
+  intro y got
+  obtain ⟨z, set, eq⟩ := Option.map_eq_some_iff.1 got
+  cases eq
+  have ok := writeAt_some set
+  exact prev.write named ok.2 ok.1
+
+theorem path_named {P : SPath} {s : Tagged} {t : σ.Ty}
+    (steps : TagSteps σ projected ty P s t) : namedAt σ [{ path := P }] projected ty s := by
+  obtain ⟨a, b, eq, named⟩ := TagSteps.named (c := { path := P }) rfl steps
+  exact ⟨_, List.mem_cons_self, a, b, eq, named⟩
+
+/-- A direct write follows the path in the old version. -/
+theorem direct_differs {path : SPath} {wk : WriteKind}
+    (ok : cs.any ChangedPlace.everyValue = false) (listed : placesListed cs [{ path := path }] = true)
+    (typed : types old = some ty)
+    (prev : AtPlaces (namedAt σ cs false ty) (roomsAt σ cs false ty) o (contentIn memo old)) :
+    AtPlaces (namedAt σ cs false ty) (roomsAt σ cs false ty) o
+      (nodeContent σ v memo types ⟨name, .ver (.write old path wk), ty⟩) := by
+  intro y got
+  cases empty : path.isEmpty with
+  | true =>
+    have nil := List.isEmpty_iff.1 empty
+    subst path
+    exact .named (listed_named ok listed (path_named (.here false ty)))
+  | false =>
+    simp only [nodeContent, empty, Bool.false_eq_true, ite_false, typed] at got
+    cases hw : contentValue memo old with
+    | none => rw [hw] at got; cases got
+    | some w =>
+      have prior := prev.value hw
+      simp only [hw] at got
+      cases walk : walkPath σ (contentIndex memo) w ty path with
+      | none => rw [walk] at got; cases got
+      | some pair =>
+        obtain ⟨q, t⟩ := pair
+        have named := listed_named ok listed (path_named (walkPath_tags path w ty walk))
+        have here := (named_back (named_closed cs false ty) prior named).elim id id
+        rw [walk] at got
+        split at got
+        · exact written_at prior here y got
+        · split at got
+          · cases got
+          · exact written_at prior here y got
+        · cases got
+
+/-- For a write through a reference, obtaining a new content requires the
+address in the old version. A location alone would not give that address. -/
+theorem slots_differs (laws : StateLaws σ) {src : RangeSource} {path : SPath} {wk : WriteKind}
+    (ok : cs.any ChangedPlace.everyValue = false)
+    (listed : (src.changes { path := path }).any (placesListed cs) = true)
+    (apart : ApartIn (src.projection.bind (contentIn memo)))
+    (refers : ∀ x, src.projection = some x → (types x).bind σ.referent = some ty)
+    (typed : types old = some ty)
+    (prev : AtPlaces (namedAt σ cs src.projection.isSome ty) (roomsAt σ cs src.projection.isSome ty) o
+      (contentIn memo old)) :
+    AtPlaces (namedAt σ cs src.projection.isSome ty) (roomsAt σ cs src.projection.isSome ty) o
+      (nodeContent σ v memo types ⟨name, .ver (.slots old src path wk), ty⟩) := by
+  intro y got
+  obtain ⟨places, changes, includes⟩ := CallWrites.any_some listed
+  simp only [nodeContent, typed] at got
+  split at got
+  case isFalse => cases got
+  next within =>
+    obtain ⟨w, hw, got⟩ := Option.bind_eq_some_iff.1 got
+    obtain ⟨⟨p, q⟩, address, got⟩ := Option.bind_eq_some_iff.1 got
+    rw [hw] at within
+    have named := address_named laws address apart (fun _ eq => ⟨by rw [eq]; rfl, refers _ eq⟩) within changes
+    have prior := prev.value hw
+    have here := (named_back (named_closed cs src.projection.isSome ty) prior
+      (listed_named ok includes named)).elim id id
+    dsimp only at got
+    split at got
+    · next empty =>
+      rw [List.isEmpty_iff.1 empty] at here
+      exact .named here
+    · exact written_at prior here y got
+
+/-- A nested header takes either the entering content or an overlay at its
+own listed places. A whole-root overlay is covered only by a list that
+names the root. -/
+theorem nested_differs {places : List ChangedPlace}
+    (ok : cs.any ChangedPlace.everyValue = false) (listed : placesListed cs places = true)
+    (typed : types old = some ty)
+    (prev : AtPlaces (namedAt σ cs projected ty) (roomsAt σ cs projected ty) o (contentIn memo old)) :
+    AtPlaces (namedAt σ cs projected ty) (roomsAt σ cs projected ty) o
+      (nodeContent σ v memo types ⟨name, .ver (.header old places projected), ty⟩) := by
+  intro y got
+  simp only [nodeContent, typed] at got
+  split at got
+  · next whole =>
+    obtain ⟨c, mem, all⟩ := List.any_eq_true.1 whole
+    have eq := ChangedPlace.eq_of_whole all
+    subst c
+    refine .named (listed_named ok listed ⟨_, mem, [], [], rfl, ?_⟩)
+    exact TagNames.part rfl (by simp) (.here projected ty)
+  · split at got
+    · next w x hw _ =>
+      cases got
+      exact (prev.value hw).trans ((overlay_differs projected w x ty places).mono
+        (fun _ => listed_named ok listed) (fun _ => listed_rooms listed))
+    · exact prev y got
+
+/-! ## Conditional writes and joins -/
+
+/-- The extra places of a window while the table row has yet to put its
+result there. The reference's place is read in version coordinates. -/
+def withWindow (N : PlaceSet) (o : Owned) (q : Path) : PlaceSet :=
+  fun s => N s ∨ tagsTo (some o) q <+: s
+
+/-- An effect can cover a whole window where a row changes only part of
+it. Until the row supplies that window, the content can differ anywhere
+in it. If the condition of no outstanding target holds, even that extra
+change is absent. -/
+def Tracks (v : SValuation) (memo : List (String × Option Held)) (N R : PlaceSet) (o : Owned) :
+    Differing → Option Held → Prop
+  | .listed, result => AtPlaces N R o result
+  | .window src _ due, result =>
+    (∀ p ks q, contentIn memo src.ref = some (.ref p ks) →
+      src.versionPath (v.place src.root) (src.projection.bind (contentIn memo)) p = some q →
+        AtPlaces (withWindow N o q) R o result) ∧
+    (∀ l, due = some l → (∀ pair ∈ l, (v.holds pair.1 && choiceHolds memo pair.2) = false) →
+      AtPlaces N R o result)
+
+variable {N R : PlaceSet} {known : String → Option Differing} {d : Differing}
+  {r : String} {projection : Option String}
+
+theorem tracks_listed {result : Option Held} (h : AtPlaces N R o result) (d : Differing) :
+    Tracks v memo N R o d result := by
+  cases d with
+  | listed => exact h
+  | window =>
+    refine ⟨fun _ _ _ _ _ y got => ?_, fun _ _ _ => h⟩
+    exact (h y got).mono (fun _ n => .inl n) (fun _ u => .inl u)
+
+/-- Only the arm the valuation takes needs to supply a content. A pending
+window in that arm remains pending under the arm's condition. -/
+theorem cond_tracks {c : Cond} {choice : Option TargetChoice} {yes no : String}
+    (prev : ∀ x e, known x = some e → Tracks v memo N R o e (contentIn memo x))
+    (checked : (Ver.cond c choice yes no).differing σ r projection cs known = some d) :
+    Tracks v memo N R o d (nodeContent σ v memo types ⟨name, .ver (.cond c choice yes no), ty⟩) := by
+  simp only [Ver.differing] at checked
+  simp only [nodeContent]
+  split at checked
+  · next left right =>
+    cases checked
+    split
+    · exact prev _ _ left
+    · exact prev _ _ right
+  · next src before left right =>
+    cases checked
+    split
+    · next active =>
+      refine ⟨(prev _ _ left).1, ?_⟩
+      rintro l eq off
+      cases eq
+      have bad := off _ List.mem_cons_self
+      exact absurd active (Bool.eq_false_iff.1 bad)
+    · exact tracks_listed (prev _ _ right) _
+  · next src before src' before' due left right =>
+    split at checked
+    · next eq =>
+      obtain ⟨rfl, rfl⟩ := eq
+      cases checked
+      split
+      · next active =>
+        refine ⟨(prev _ _ left).1, ?_⟩
+        rintro l eq off
+        cases eq
+        exact absurd active (Bool.eq_false_iff.1 (off _ List.mem_cons_self))
+      · refine ⟨(prev _ _ right).1, ?_⟩
+        rintro l eq off
+        cases eq
+        exact (prev _ _ right).2 due rfl fun pair mem => off pair (List.mem_cons_of_mem _ mem)
+    · cases checked
+  · cases checked
+
+theorem joined_differs {j : String} {ins : List String}
+    (prev : ∀ x ∈ ins, AtPlaces N R o (contentIn memo x)) :
+    AtPlaces N R o (nodeContent σ v memo types ⟨name, .ver (.joined j ins), ty⟩) := by
+  intro y got
+  simp only [nodeContent] at got
+  cases taken : v.took j with
+  | none => rw [taken] at got; cases got
+  | some i =>
+    rw [taken] at got
+    cases which : ins[i]? with
+    | none => rw [which] at got; cases got
+    | some x =>
+      rw [which] at got
+      exact prev x (List.mem_of_getElem? which) y got
+
 end HeaderPlaces
 end StateProof
 end Kernel
