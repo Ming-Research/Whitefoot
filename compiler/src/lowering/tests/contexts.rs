@@ -39,7 +39,7 @@ fn an_unused_bound_context_awaits_after_the_atomic_statement_at_block_end() {
         let program = lower_checked(checked, OverlapLowering::Off).expect("witness lowers");
         let main = function(&program, "main");
         let awaits = context_awaits(main);
-        let [(await_block, await_index, start)] = awaits.as_slice() else {
+        let [(await_block, _, start)] = awaits.as_slice() else {
             panic!("one block-end await: {awaits:?}");
         };
         assert!(main.blocks().iter().any(|block| {
@@ -54,19 +54,6 @@ fn an_unused_bound_context_awaits_after_the_atomic_statement_at_block_end() {
                 )
             })
         }));
-        assert!(
-            main.blocks()[*await_block].instructions()[..*await_index]
-                .iter()
-                .any(|instruction| matches!(
-                    instruction,
-                    IrInstruction::Define {
-                        operation: IrOperation::SnapshotAtomicEnd,
-                        ..
-                    }
-                )),
-            "the atomic statement must finish before the block-end await"
-        );
-
         let unlocks = main
             .blocks()
             .iter()

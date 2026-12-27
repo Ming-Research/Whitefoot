@@ -2,13 +2,13 @@ import Fixtures.StateCounterexamples
 import Fixtures.DeclaredPlaces
 
 /-!
-# Where a reference no binding holds may be used, by the draft
+# Where a reference no binding holds may be used, by the specification
 
 `EndedTemporaries.lean` judges lists of acts after one kind of write. Here the same
 question is put to `SymCode.formedAt`, which acceptance asks of each point, on each kind of
 edge a point has and after each kind of act that ends a reference.
 
-What is expected is read off the draft. A reference ends as a proper prefix of its path is
+What is expected is read off the specification. A reference ends as a proper prefix of its path is
 written, as its target or an ancestor is moved, and as its root leaves scope, and one
 that has ended is not used [REF-2]. An ordinary use, a second reference formed after
 the write, an exchange that writes its other place first [OP-11] and an in-place update
@@ -127,7 +127,7 @@ def again : List (Act σ) := [element, bind "b", .form "b2" "x^" [.index "j"] (T
 #guard refused (again ++ [replaced, .write "q" [] (.value "b2") "q2"]) == Edge.all
 #guard refused (again ++ [.write "q" [] (.value "b2") "q2", replaced]) == []
 
-/-! ## Uses the draft accepts -/
+/-! ## Uses the specification accepts -/
 
 -- An exchange writes one place, then the other through the run its operand formed [OP-11].
 #guard refused [run, .write "x^" [.index "j"] (.value "w") "x1", .through "run" [.index "i"] (.value "w") "x2"] == []
@@ -135,7 +135,7 @@ def again : List (Act σ) := [element, bind "b", .form "b2" "x^" [.index "j"] (T
 -- the one the edge before the call would form is formed again after it.
 #guard refused [run, .through "run" [.index "i"] (.value "w") "x1", element, bind "b"] == []
 
-/-! ## Programs of the draft
+/-! ## Programs of the specification
 
 Each uses a reference in the statement that makes it, or binds it as a block, an arm or
 a loop's turn ends. Each transfer of its code is formed. No conformance case the model

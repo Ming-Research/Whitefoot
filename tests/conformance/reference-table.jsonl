@@ -4,7 +4,7 @@
 # event, forms it again after it, or proves its bound after it.
 # `.github/check-reference-table.py` (make static) names a cell without a case,
 # a case with another verdict, and a construct, type form, column value or
-# writing prelude function of the draft that no line places.
+# writing prelude function of the specification that no line places.
 #
 # The table has no product of statements and reference paths, because the
 # checkers have none: a statement hands each place it writes, takes or leaves to
@@ -26,7 +26,7 @@
 # If a statement stops using these functions, or a new relation or kind of event
 # is added, judge the whole product of statements and reference paths again, as
 # research/investigations/reference-validity-table/README.md did: no check
-# notices that by itself. A selector the draft adds only in its prose, as `all`
+# notices that by itself. A selector the specification adds only in its prose, as `all`
 # is, is noticed when the new checker gains its step
 # (compiler/src/semantic/tests/reference_table.rs), not before.
 #
@@ -51,7 +51,7 @@
 # event/FORM and use/FORM: every form of event ends one plain reference, and
 #   every form of use uses one ended reference.
 #
-# `in` places an item of the draft at the cells below a prefix; `none` says why
+# `in` places an item of the specification at the cells below a prefix; `none` says why
 # it needs no cell. `cannot` says why no program fills a cell. `open` records a
 # verdict of today that the table promises nothing about.
 

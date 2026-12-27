@@ -2,17 +2,15 @@
 //! [EFF-5, OP-11, REF-2, OP-10], each answered once over the places the
 //! state gives its two sides.
 //!
-//! A judgment is answered where its places met: before the call or the write
-//! that reads or writes them, or, for what a call leaves of a window, after
-//! the call, where what it ensures holds. One it does not prove keeps one
-//! pair of places that is open, the first its walk met, which its rejection
-//! names. The records of a judgment, one for each pair of paths the active
-//! checker lists, take its answer once the walk is over: a record is proved
-//! where each of its judgments is.
+//! A judgment is answered where its places met: before the call or the write that reads or writes
+//! them, or, for what a call leaves of a window, after the call, where what it ensures holds. One
+//! it does not prove keeps one pair of places that is open, the first its walk met, which its
+//! rejection names. The records of a judgment, one for each pair of paths the front end lists, take
+//! its answer once the walk is over: a record is proved where each of its judgments is.
 
 use super::contracts::{Binder, started};
 use super::derivation::Derivation;
-use super::obligations::{self, RecordKind};
+use super::obligations;
 use super::{Answer, Claim, Goal, Slot, Unsupported, Walk, payloads};
 use crate::diagnostic_repairs::SeparationForm;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrRootKey};
@@ -329,7 +327,6 @@ fn posed(
             });
             Ok(Some(Posed { pairs, at: made.after }))
         }
-        CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => Ok(None),
     }
 }
 
@@ -645,8 +642,7 @@ pub(crate) fn question<'c>(function: &'c CheckedFunction, record: &ObligationRec
     };
     let (ObligationFamily::CallSeparation(query)
     | ObligationFamily::ExchangeSeparation(query)
-    | ObligationFamily::ReferencePreservation(query)
-    | ObligationFamily::AtomicTargetSeparation(query)) = family
+    | ObligationFamily::ReferencePreservation(query)) = family
     else {
         return None;
     };
@@ -670,8 +666,8 @@ pub(crate) fn unrecorded(function: &CheckedFunction) -> Vec<u32> {
         .collect()
 }
 
-/// Whether `walk`, which need not be over, proves each judgment of the
-/// separation `record`, one no rule of the draft judges never.
+/// Whether `walk`, which need not be over, proves each judgment of the separation `record`, one no
+/// rule of the specification judges never.
 pub(crate) fn proved(walk: &Walk<'_>, record: &ObligationRecord) -> bool {
     judgments(walk.context.function, record).is_some_and(|judgments| {
         !judgments.is_empty()
@@ -689,17 +685,8 @@ pub(crate) fn answer_records(walk: &mut Walk<'_>) -> Result<(), StateFailure> {
     let judged = std::mem::take(&mut walk.separations);
     for (index, record) in function.obligations.iter().enumerate() {
         let number = u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
-        match obligations::kind(function, record) {
-            RecordKind::HeldSeparation => {
-                walk.stop(number, Unsupported::HeldSeparation);
-                continue;
-            }
-            RecordKind::AtomicTargets => {
-                walk.stop(number, Unsupported::AtomicTargets);
-                continue;
-            }
-            RecordKind::CallSeparation | RecordKind::ExchangeSeparation | RecordKind::ReferencePreservation => {}
-            _ => continue,
+        if !obligations::kind(function, record).separation() {
+            continue;
         }
         let Some(judgments) = judgments(function, record).filter(|judgments| !judgments.is_empty()) else {
             return Err(StateFailure(format!("the separation record {number} has no judgment")));

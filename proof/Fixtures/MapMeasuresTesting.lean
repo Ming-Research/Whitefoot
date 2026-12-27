@@ -1,9 +1,9 @@
 import Fixtures.MeasureReferences
 
 /-!
-# The length of selected entries against the draft's own rules and cases
+# The length of selected entries against the specification's own rules and cases
 
-The references are the draft (`spec/next/`) and its conformance cases, named
+The references are the specification and its conformance cases, named
 at each program. A reference to `entries^.len` ends as any reference to a
 place below `entries^` does [REF-2], is an argument like any other [EFF-5,
 FN-10], carries the key sets that selected the entries [PRE-1], and is never
@@ -411,7 +411,7 @@ def nested (e : List (Ev T)) (p : RPlace T := via "r") : Lowered :=
 /-! ## A run a call writes and what lies beside or below it [REF-2, REF-4]
 
 The place a run names lies above its elements, and only what may lie among
-those ends: the draft judges prefix and overlap by OWN-7. The compiler gives
+those ends: the specification judges prefix and overlap by OWN-7. The compiler gives
 the same verdicts on the same programs. -/
 
 /-- `fn(run) writes(run) { }` over a run of the type `t`. -/

@@ -7,7 +7,7 @@ import Fixtures.PageSelectors
 length. Here the place goes on: to an element of the page, a field of that
 element, a page of a paged field of it, and a run of the page's elements.
 
-The reference is the draft. `pages` selects pages only after a place whose type
+The reference is the specification. `pages` selects pages only after a place whose type
 keeps its elements in pages, and is a field's name after any other [TYPE-10,
 TYPE-12]; a page is a contiguous run of the container's elements, which
 supplies no capacity, head or pages [REF-4, EFF-1], and its subscripts and

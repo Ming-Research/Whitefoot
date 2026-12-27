@@ -1,28 +1,17 @@
-//! Full-row extraction locks for the [OP-1] operation table and the [MSR-1]
-//! measure table.
+//! Full-row extraction locks for the [OP-17] operation table and for the
+//! measures of the [TYPE-12] property table.
 //!
-//! The `op` column has been locked to the compiler's family inventory for
-//! several versions (`resolution::catalog`), but `domain`, `signature`, and
-//! `effects` were re-encoded by hand in `semantic::model` and nothing compared
-//! them with the specification. The measured consequence of a one-sided mirror
-//! was sixteen unreachable match arms naming operation spellings the table had
-//! stopped containing; the same class covers an effect classification, a result
-//! type, or an operand domain drifting from its cell in silence.
+//! The compiler encodes each operation's operand types, result type and
+//! spelling, and each measure's class, as code. These locks compare them with
+//! the specification's own cells, in both directions: the variant-to-spelling
+//! maps are exhaustive matches with no wildcard arm, so a new compiler
+//! operation cannot be added without naming its row, and a row whose spelling
+//! matches no operation fails the coverage assertion. The windows' rows,
+//! called through their records, are the prelude's.
 //!
-//! These locks close that in both directions. Extraction keys on the
-//! ```` ```wf-ops ```` fence info string rather than on a prose anchor, so
-//! moving the table inside its rule cannot silently empty the extraction. The
-//! variant-to-spelling maps are exhaustive matches with no wildcard arm, so a
-//! new compiler operation cannot be added without naming its row, and a row
-//! whose spelling matches no operation fails the coverage assertion.
-//!
-//! A green run establishes that every modelled row's effect classification,
-//! result type, operand count, argument types, and operand domain agree with
-//! the specification's own cells, and that the modelled spellings and the
-//! table's spellings are the same set. It does not establish that the
-//! operations compute the right values — that is the business of the ordinary
-//! semantic and backend tests — and it says nothing about the rows this module
-//! deliberately does not model (see `UNMODELLED_ROW_SPELLINGS`).
+//! They do not establish that the operations compute the right values, which
+//! the semantic and backend tests do, and they say nothing about the rows this
+//! module deliberately does not model (see `UNMODELLED_ROW_SPELLINGS`).
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -31,93 +20,55 @@ use crate::semantic::model::{
     CheckedType, FloatType, IntegerType, MeasureCell, MeasuredKind,
 };
 
-/// One extracted row of the `wf-ops` table, cell for cell.
+/// The rows of the specification's tables whose header line starts with
+/// `header`, in its order, each as its cells: the type table's rows of the
+/// host's types are the appendix's.
+fn table_rows(header: &str) -> Vec<Vec<&'static str>> {
+    let marker = format!("\n{header}");
+    let tables = crate::ACTIVE_KERNEL_SPEC_TEXT.split(marker.as_str()).skip(1);
+    let rows = tables
+        .flat_map(|after| {
+            after
+                .lines()
+                .skip(1)
+                .take_while(|line| line.starts_with('|'))
+                .filter(|line| !line.starts_with("| ---"))
+                .map(|line| line.trim_matches('|').split('|').map(str::trim).collect())
+        })
+        .collect::<Vec<_>>();
+    assert!(!rows.is_empty(), "the specification has a table {header}");
+    rows
+}
+
+/// One extracted row of the operation table.
 #[derive(Debug, Eq, PartialEq)]
 struct OpsRow {
-    /// Every backticked spelling of the `op` cell, in written order.
+    /// Every backticked spelling of the Operation cell, in written order.
     ops: Vec<String>,
-    domain: String,
-    signature: String,
-    effects: String,
+    /// The operand types, as the Operand types cell's list writes them.
+    parameters: Vec<&'static str>,
+    /// What the rest of that cell says of the types it names.
+    domain: &'static str,
+    result: &'static str,
 }
 
-impl OpsRow {
-    /// The parameter list of the `signature` cell, `(T, u32)` for
-    /// `` `(T, u32) -> own T` ``. A nullary row writes `()`. Every v0.60 row
-    /// writes one: the measure readers that wrote none are retired, a measure
-    /// being a place form [OP-15] and not a table row.
-    fn parameters(&self) -> Option<Vec<&str>> {
-        let list = self.signature.strip_prefix('(')?.split_once(')')?.0;
-        Some(if list.is_empty() {
-            Vec::new()
-        } else {
-            list.split(", ").collect()
-        })
-    }
-
-    /// The written result of the `signature` cell, `T` for
-    /// `` `(T, T) -> own T` ``. Every row's result is `own`.
-    fn result(&self) -> &str {
-        self.signature
-            .split_once("-> own ")
-            .expect("every wf-ops signature writes one `own` result")
-            .1
-    }
-}
-
-/// The `wf-ops` table, extracted from the active specification by fence info
-/// string.
+/// The operation table's rows that no record of the prelude is called for.
 fn ops_rows() -> Vec<OpsRow> {
-    let mut fences = crate::ACTIVE_KERNEL_SPEC_TEXT.split("\n```wf-ops\n");
-    let _before = fences.next().expect("the split always yields a first part");
-    let body = fences
-        .next()
-        .expect("the active specification has one wf-ops fence")
-        .split_once("\n```")
-        .expect("the wf-ops fence is terminated")
-        .0;
-    assert!(
-        fences.next().is_none(),
-        "the wf-ops schema names exactly one table"
-    );
-
-    let mut lines = body.lines();
-    assert_eq!(
-        lines.next(),
-        Some("| op | domain | signature | effects |"),
-        "the first row of a wf-ops fence is its column schema"
-    );
-    assert_eq!(lines.next(), Some("|---|---|---|---|"));
-
-    lines
-        .map(|line| {
-            let cells: Vec<&str> = line
-                .strip_prefix("| ")
-                .and_then(|rest| rest.strip_suffix(" |"))
-                .expect("a wf-ops row is pipe-delimited")
-                .split(" | ")
-                .collect();
-            let [ops, domain, signature, effects] = cells.as_slice() else {
-                panic!("a wf-ops row has exactly four cells, found {}", cells.len());
-            };
-            let ops: Vec<String> = ops
-                .split('`')
-                .enumerate()
-                .filter(|(index, _)| index % 2 == 1)
-                .map(|(_, part)| part.to_owned())
-                .collect();
-            assert!(!ops.is_empty(), "a wf-ops op cell names at least one op");
+    table_rows("| Operation | Operand types | Result type |")
+        .into_iter()
+        .filter(|cells| !cells[0].contains("called through its record"))
+        .map(|cells| {
+            let ops = cells[0].split('`').skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>();
+            assert!(!ops.is_empty(), "a row names at least one operation");
+            let (list, domain) = cells[1]
+                .strip_prefix('(')
+                .and_then(|rest| rest.split_once(')'))
+                .expect("a row lists its operand types");
             OpsRow {
                 ops,
-                domain: (*domain).to_owned(),
-                // A signature cell's signature is its backticked span; any
-                // surrounding prose is a gloss and not part of the cell.
-                signature: signature
-                    .split('`')
-                    .nth(1)
-                    .expect("a wf-ops signature cell is backticked")
-                    .to_owned(),
-                effects: (*effects).to_owned(),
+                parameters: if list.is_empty() { Vec::new() } else { list.split(", ").collect() },
+                domain: domain.trim_start_matches(", "),
+                result: cells[2],
             }
         })
         .collect()
@@ -130,18 +81,18 @@ fn row_of<'rows>(rows: &'rows [OpsRow], spelling: &str) -> &'rows OpsRow {
         .filter(|row| row.ops.iter().any(|op| op == spelling));
     let row = found
         .next()
-        .unwrap_or_else(|| panic!("no wf-ops row names {spelling}"));
+        .unwrap_or_else(|| panic!("no operation table row names {spelling}"));
     assert!(
         found.next().is_none(),
-        "{spelling} appears in more than one wf-ops row"
+        "{spelling} appears in more than one operation table row"
     );
     row
 }
 
-/// The [OP-1] spelling of each integer operation, from the compiler's own
+/// The [OP-7] spelling of each integer operation, from the compiler's own
 /// exhaustive map.
 ///
-/// The map moved to `CheckedIntegerOperation::spelling` when FN-8 began
+/// The map moved to `CheckedIntegerOperation::spelling` when REL-3 began
 /// rendering its goal in source terms: one map serves the diagnostic and this
 /// lock, so a diagnostic can never print a spelling this test has not compared
 /// with the specification table.
@@ -209,7 +160,7 @@ const INTEGER_OPERATIONS: [CheckedIntegerOperation; 54] = {
     ]
 };
 
-/// The [OP-1] spelling of each float operation, from the compiler's own
+/// The [OP-7] spelling of each float operation, from the compiler's own
 /// exhaustive map.
 const fn float_spelling(operation: CheckedFloatOperation) -> &'static str {
     operation.spelling()
@@ -292,16 +243,9 @@ const ALL_INTEGER_TYPES: [IntegerType; 8] = [
 /// Every table spelling is either modelled by a scalar operation or explicitly
 /// excluded, and nothing is both.
 #[test]
-fn the_wf_ops_table_and_the_compilers_operations_name_the_same_spellings() {
+fn the_operation_table_and_the_compilers_operations_name_the_same_spellings() {
     let rows = ops_rows();
-    let table: Vec<String> = rows.iter().flat_map(|row| row.ops.clone()).collect();
-    // Each conversion mode has its own family and uniform result shape.
-    let distinct: BTreeSet<&String> = table.iter().collect();
-    assert_eq!(
-        table.len() - distinct.len(),
-        0,
-        "every wf-ops row now has a distinct family spelling"
-    );
+    let table: BTreeSet<String> = rows.iter().flat_map(|row| row.ops.clone()).collect();
 
     let mut modelled: BTreeSet<String> = BTreeSet::new();
     for operation in INTEGER_OPERATIONS {
@@ -326,49 +270,27 @@ fn the_wf_ops_table_and_the_compilers_operations_name_the_same_spellings() {
         );
     }
 
-    let table: BTreeSet<String> = distinct.into_iter().cloned().collect();
     assert_eq!(
         table, modelled,
-        "the wf-ops op column and the compiler's operations disagree"
+        "the table's Operation column and the compiler's operations disagree"
     );
 }
 
-/// Every integer row is statically total or proof-required and therefore pure.
+/// The Operand types and Result type cells of every modelled row decide the
+/// operand count, the argument types, and the result type.
 #[test]
-fn the_effects_column_keeps_every_modelled_row_pure() {
-    let rows = ops_rows();
-    for operation in INTEGER_OPERATIONS {
-        let spelling = integer_spelling(operation);
-        let row = row_of(&rows, spelling);
-        assert_eq!(row.effects, "pure", "{spelling}");
-    }
-    // [OP-3]: every float row rounds or is exact, and all are pure.
-    for operation in FLOAT_OPERATIONS {
-        let spelling = float_spelling(operation);
-        assert_eq!(row_of(&rows, spelling).effects, "pure", "{spelling}");
-    }
-    for (spelling, _) in BOOLEAN_SPELLINGS {
-        assert_eq!(row_of(&rows, spelling).effects, "pure", "{spelling}");
-    }
-}
-
-/// Column 3 of every modelled row decides the operand count, the argument
-/// types, and the result type.
-#[test]
-fn the_signature_column_decides_arity_argument_types_and_results() {
+fn the_operand_and_result_cells_decide_arity_argument_types_and_results() {
     let rows = ops_rows();
     let mut checked_rows = 0;
     for operation in INTEGER_OPERATIONS {
         let spelling = integer_spelling(operation);
         let row = row_of(&rows, spelling);
-        let parameters = row
-            .parameters()
-            .unwrap_or_else(|| panic!("{spelling} writes a parameter list"));
+        let parameters = &row.parameters;
         assert_eq!(
             parameters.len(),
             operation.operand_count(),
-            "{spelling} is written {} but the compiler expects {} operands",
-            row.signature,
+            "{spelling} is written {:?} but the compiler expects {} operands",
+            row.parameters,
             operation.operand_count()
         );
 
@@ -391,7 +313,7 @@ fn the_signature_column_decides_arity_argument_types_and_results() {
         }
         assert_eq!(operation.argument_type(selected, parameters.len()), None);
 
-        match row.result() {
+        match row.result {
             "T" => assert_eq!(operation.scalar_result_type(selected), Some(selected)),
             "Bool" => assert_eq!(
                 operation.scalar_result_type(selected),
@@ -423,7 +345,7 @@ fn the_signature_column_decides_arity_argument_types_and_results() {
                 checked_rows += 1;
             }
         }
-        if !row.result().starts_with("Result<") {
+        if !row.result.starts_with("Result<") {
             assert_eq!(
                 operation.checked_error(),
                 None,
@@ -438,22 +360,20 @@ fn the_signature_column_decides_arity_argument_types_and_results() {
     for operation in FLOAT_OPERATIONS {
         let spelling = float_spelling(operation);
         let row = row_of(&rows, spelling);
-        let parameters = row
-            .parameters()
-            .unwrap_or_else(|| panic!("{spelling} writes a parameter list"));
+        let parameters = &row.parameters;
         assert_eq!(
             parameters.len(),
             operation.operand_count(),
-            "{spelling} is written {}",
-            row.signature
+            "{spelling} is written {:?}",
+            row.parameters
         );
         assert!(
-            parameters.iter().all(|written| *written == "T"),
-            "{spelling} writes a non-T float parameter"
+            parameters.iter().all(|written| *written == "F"),
+            "{spelling} writes a float operand that is not its type"
         );
         let selected = CheckedType::Float(FloatType::F64);
-        let expected = match row.result() {
-            "T" => selected,
+        let expected = match row.result {
+            "F" => selected,
             "Bool" => CheckedType::Bool,
             written => panic!("{spelling} writes an unmodelled result {written}"),
         };
@@ -462,24 +382,22 @@ fn the_signature_column_decides_arity_argument_types_and_results() {
 
     for (spelling, arity) in BOOLEAN_SPELLINGS {
         let row = row_of(&rows, spelling);
-        let parameters = row
-            .parameters()
-            .expect("a Bool row writes a parameter list");
+        let parameters = &row.parameters;
         assert_eq!(parameters.len(), arity, "{spelling}");
         assert!(parameters.iter().all(|written| *written == "Bool"));
-        assert_eq!(row.result(), "Bool", "{spelling}");
+        assert_eq!(row.result, "Bool", "{spelling}");
     }
 }
 
-/// Column 2 of every modelled integer row decides which operand types the
-/// operation accepts.
+/// What a modelled integer row says of its type decides which operand types
+/// the operation accepts.
 ///
 /// The domain tokens are sampled at their boundaries rather than swept: `i8`
-/// versus `i16` is the whole content of `width>=16`, and one signed and one
-/// unsigned type is the whole content of `signed int T`. Bool stands in for
+/// versus `i16` is the whole content of `width 16 or more`, and one signed and one
+/// unsigned type is the whole content of `T signed integer`. Bool stands in for
 /// every non-integer operand, which every integer row must refuse.
 #[test]
-fn the_domain_column_decides_which_operand_types_are_accepted() {
+fn the_operand_cell_decides_which_types_are_accepted() {
     let rows = ops_rows();
     let mut domains: HashSet<&str> = HashSet::new();
     for operation in INTEGER_OPERATIONS {
@@ -492,21 +410,21 @@ fn the_domain_column_decides_which_operand_types_are_accepted() {
             CheckedIntegerOperation::Equal | CheckedIntegerOperation::NotEqual
         );
         if equality {
-            assert_eq!(row.domain, "one equality type T [OP-16]");
+            assert_eq!(row.domain, "T an equality type [OP-16]");
         } else {
-            domains.insert(row.domain.as_str());
+            domains.insert(row.domain);
         }
         let accepted: Vec<IntegerType> = ALL_INTEGER_TYPES
             .into_iter()
             .filter(|integer| operation.accepts_operand_type(CheckedType::Integer(*integer)))
             .collect();
-        let expected: Vec<IntegerType> = match row.domain.as_str() {
-            "all int T" | "one equality type T [OP-16]" => ALL_INTEGER_TYPES.to_vec(),
-            "signed int T" => ALL_INTEGER_TYPES
+        let expected: Vec<IntegerType> = match row.domain {
+            "T integer" | "T an equality type [OP-16]" => ALL_INTEGER_TYPES.to_vec(),
+            "T signed integer" => ALL_INTEGER_TYPES
                 .into_iter()
                 .filter(|integer| integer.signed())
                 .collect(),
-            "int T, width>=16" => ALL_INTEGER_TYPES
+            "T integer of width 16 or more" => ALL_INTEGER_TYPES
                 .into_iter()
                 .filter(|integer| integer.width() >= 16)
                 .collect(),
@@ -524,172 +442,69 @@ fn the_domain_column_decides_which_operand_types_are_accepted() {
 
     for operation in FLOAT_OPERATIONS {
         let spelling = float_spelling(operation);
-        assert_eq!(row_of(&rows, spelling).domain, "f32 f64", "{spelling}");
+        let row = row_of(&rows, spelling);
+        // An operation of no operand is written with its type.
+        let expected = if row.parameters.is_empty() { "written <F>, F float" } else { "F float" };
+        assert_eq!(row.domain, expected, "{spelling}");
     }
     for (spelling, _) in BOOLEAN_SPELLINGS {
-        assert_eq!(row_of(&rows, spelling).domain, "Bool", "{spelling}");
+        assert_eq!(row_of(&rows, spelling).domain, "", "{spelling}");
     }
 }
 
-/// One extracted row of the `wf-measures` table [MSR-1].
-#[derive(Debug, Eq, PartialEq)]
-struct MeasureRow {
-    measured: String,
-    cells: Vec<String>,
-}
-
-/// [MSR-1]'s measure table, extracted from the active specification by fence
-/// info string exactly as the operation table above is.
-fn measure_rows() -> Vec<MeasureRow> {
-    let mut fences = crate::ACTIVE_KERNEL_SPEC_TEXT.split("\n```wf-measures\n");
-    let _ = fences.next();
-    let body = fences
-        .next()
-        .expect("the active specification has one wf-measures fence")
-        .split("\n```")
-        .next()
-        .expect("the wf-measures fence is terminated");
-    assert!(
-        fences.next().is_none(),
-        "the wf-measures schema names exactly one table"
-    );
-    let mut lines = body.lines().filter(|line| line.starts_with('|'));
-    let schema = lines.next().expect("the table has a column schema");
-    assert_eq!(
-        schema
-            .trim_matches('|')
-            .split('|')
-            .map(str::trim)
-            .collect::<Vec<_>>(),
-        vec!["measured type", "len", "cap", "head", "bytes"],
-        "the first row of a wf-measures fence is its column schema"
-    );
-    lines
-        .filter(|line| !line.trim_matches('|').starts_with('-'))
-        .map(|line| {
-            let mut cells = line
-                .trim_matches('|')
-                .split('|')
-                .map(|cell| cell.trim().to_owned())
-                .collect::<Vec<_>>();
-            assert_eq!(cells.len(), 5, "a wf-measures row has exactly five cells");
-            let measured = cells.remove(0);
-            MeasureRow { measured, cells }
-        })
-        .collect()
-}
-
-/// The measure table the compiler reads is the one the specification writes.
-///
-/// The compiler's table is code [`CheckedMeasure::cell`], and [MSR-1] says the
-/// table is data the rule requires to exist rather than rule text. Nothing
-/// else compares the two, and a cell that drifts is exactly the class of
-/// defect the operation-table lock above was added for: a measure would keep
-/// proving a standing fact the specification no longer states.
+/// The measures the compiler reads are those the specification's property
+/// table gives each type [TYPE-12], each of the class written there.
 #[test]
-fn the_wf_measures_table_and_the_compilers_measure_table_agree() {
-    let rows = measure_rows();
-    // [MSR-1]'s ten rows are ten identities: the two placements of one
-    // shape answer `cap` differently, so a constant-capacity row and a
-    // runtime-capacity row of the same shape are two rows and two kinds
-    // [TYPE-9].
-    let expected = [
-        (MeasuredKind::ConstantArray, "Array<T, N>"),
-        (MeasuredKind::RuntimeArray, "Array<T>"),
-        (MeasuredKind::ConstantSlots, "Slots<T, N>"),
-        (MeasuredKind::RuntimeSlots, "Slots<T>"),
-        (MeasuredKind::ConstantRing, "Ring<T, N>"),
-        (MeasuredKind::RuntimeRing, "Ring<T>"),
-        (MeasuredKind::Paged, "Paged<T>"),
-        (MeasuredKind::Segments, "Segments<T>"),
-        (MeasuredKind::KeySet, "KeySet"),
-        (MeasuredKind::Entries, "Entries<V>"),
-        (MeasuredKind::Range, "&[T]"),
-        (MeasuredKind::Range, "&Run<T>"),
+fn the_property_table_and_the_compilers_measures_agree() {
+    let kinds = [
+        (MeasuredKind::ConstantArray, "`Array<T, N>`"),
+        (MeasuredKind::RuntimeArray, "`Array<T>`"),
+        (MeasuredKind::ConstantSlots, "`Slots<T, N>`"),
+        (MeasuredKind::RuntimeSlots, "`Slots<T>`"),
+        (MeasuredKind::ConstantRing, "`Ring<T, N>`"),
+        (MeasuredKind::RuntimeRing, "`Ring<T>`"),
+        (MeasuredKind::Segments, "`Segments<T>`"),
+        (MeasuredKind::Paged, "`Paged<T>`"),
+        (MeasuredKind::KeySet, "`KeySet`"),
+        (MeasuredKind::Entries, "`Entries<V>`"),
+        (MeasuredKind::Range, "the run a `&[T]` names"),
+        (MeasuredKind::Range, "the run a `&Run<T>` names"),
     ];
-    assert_eq!(
-        rows.iter()
-            .map(|row| row.measured.as_str())
-            .collect::<Vec<_>>(),
-        expected.iter().map(|(_, name)| *name).collect::<Vec<_>>(),
-        "the measure table gives every measured type this version has a row"
-    );
     let measures = [
         CheckedMeasure::Length,
         CheckedMeasure::Capacity,
         CheckedMeasure::Head,
         CheckedMeasure::Bytes,
+        CheckedMeasure::Pages,
     ];
-    // [MSR-1]: Ring head and KeySet len and bytes are bounded cells.
-    let mut bounded = 0_usize;
-    for (row, (measured, name)) in rows.iter().zip(expected) {
-        for (cell, measure) in row.cells.iter().zip(measures) {
-            let (written, classification) = cell
-                .rsplit_once(", ")
-                .unwrap_or((cell.as_str(), cell.as_str()));
-            let compiled = measure.cell(measured);
-            assert_eq!(
-                classification,
-                compiled.classification(),
-                "{name}'s {} cell writes {classification} where the compiler reads {compiled:?}",
-                measure.spelling()
-            );
-            match compiled {
-                MeasureCell::ExactConstant(value) => assert_eq!(
-                    written,
-                    value.to_string(),
-                    "{name}'s {} cell is the constant the compiler folds",
-                    measure.spelling()
-                ),
-                MeasureCell::ExactTypeConstant => assert_eq!(
-                    written,
-                    "N",
-                    "{name}'s {} cell is the type's own written constant",
-                    measure.spelling()
-                ),
-                // No v0.60 row reads a measured value's own extent as a
-                // separate class, so `ExactExtent` shares the runtime arm:
-                // a row that reaches it still has to write one of these
-                // runtime quantities.
-                MeasureCell::ExactExtent | MeasureCell::ExactRuntime => assert!(
-                    matches!(
-                        written,
-                        "allocated slots"
-                            | "len"
-                            | "initialized slots"
-                            | "slots taken"
-                            | "segments"
-                            | "named entries"
-                            | "range elements"
-                    ),
-                    "{name}'s {} cell is a runtime quantity of the block, written {written}",
-                    measure.spelling()
-                ),
-                MeasureCell::Bounded => {
-                    bounded += 1;
-                    assert_eq!(
-                        written,
-                        if measure == CheckedMeasure::Bytes {
-                            "retained heap bytes"
-                        } else if measured == MeasuredKind::KeySet {
-                            "keys"
-                        } else {
-                            "window origin"
-                        },
-                        "the bounded cells name a Ring origin, key count, or retained heap bytes"
-                    );
-                }
-                MeasureCell::Absent => assert_eq!(
-                    written,
-                    "absent",
-                    "{name}'s {} cell is absent in both",
-                    measure.spelling()
-                ),
-            }
-        }
-    }
+    // Measures is the table's ninth column.
+    let measured = table_rows("| Type form | Parts | Copy | Drop |")
+        .into_iter()
+        .map(|cells| (cells[0], cells[8]))
+        .filter(|(_, cell)| *cell != "none")
+        .collect::<Vec<_>>();
     assert_eq!(
-        bounded, 4,
-        "the two Ring rows and the KeySet len and bytes cells are bounded"
+        measured.iter().map(|(form, _)| *form).collect::<Vec<_>>(),
+        kinds.iter().map(|(_, form)| *form).collect::<Vec<_>>(),
+        "the forms the table gives measures, in its order"
     );
+    for ((kind, form), (_, cell)) in kinds.into_iter().zip(measured) {
+        let compiled = measures
+            .into_iter()
+            .filter_map(|measure| {
+                let class = match measure.cell(kind) {
+                    MeasureCell::Absent => return None,
+                    MeasureCell::Bounded => "bounded",
+                    MeasureCell::ExactConstant(_) | MeasureCell::ExactTypeConstant => "constant",
+                    MeasureCell::ExactExtent | MeasureCell::ExactRuntime => "exact",
+                };
+                Some(match (kind, measure) {
+                    (MeasuredKind::Range, CheckedMeasure::Length) => "run len".to_owned(),
+                    (_, CheckedMeasure::Pages) => "page count".to_owned(),
+                    _ => format!("{} {class}", measure.spelling()),
+                })
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(compiled.join("; "), cell, "{form}");
+    }
 }
