@@ -370,7 +370,6 @@ def referenceTracking (R : Realized C P Ty) (runs : Nat → String → Option Bo
     change R.nodeOf (Code.entry R.code) = some (fn, j) at pt
     obtain ⟨same, _⟩ := Prod.mk.inj (Option.some.inj (he.symm.trans pt))
     subst same
-    have user := RowTail.declared_name reach.1.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? hb)
     refine ⟨fun x t decl _ k ts support last sel hs => ?_, fun i y t param _ k ts support last sel hs => ?_⟩
     · obtain ⟨y, v, root, arg, ht, rfl⟩ := StartState.last_argument last
       have same := (Root.binding.inj root).2
@@ -384,11 +383,12 @@ def referenceTracking (R : Realized C P Ty) (runs : Nat → String → Option Bo
       · have nodup := StateRuns.names_nodup reach hb
         unfold Body.boundNames at nodup
         have look := (SelfTransfer.lookup_param _ b.locals (List.nodup_append.mp nodup).1 par).1
-        have plain := user (y := w) (m := (t', .ref)) (by rw [Body.decl?, look]; rfl)
+        have plain := RowTail.declared_name reach.1.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? hb) (y := w)
+          (m := (t', .ref)) (by rw [Body.decl?, look]; rfl)
         rw [← eq, Creation.argument_machine] at plain
         cases plain
       · exact entry_ne_argument w i eq.symm
-  landing {m s st f callers u es ctl} reach run stack res _ input := by
+  landing {m s st f callers u es ctl} reach run stack res idle input := by
     obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
     have kept : ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
         RecordedSo b (runs fn) u (m.afterRow s u es).trace f.act := fun fn j b point body =>
