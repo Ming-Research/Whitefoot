@@ -1,0 +1,214 @@
+import Whitefoot.DescribeProof.Forms.ListJump
+import Whitefoot.DescribeProof.Forms.Simple
+
+/-!
+# Ordinary expressions in a staged return (#2122)
+
+The expression names its result by the stage, even if its operands
+were held on an earlier row. The edge appends the leaves of exactly
+those operands.
+-/
+
+namespace Kernel.FormsProof.ListStage
+
+open DescribeProof DescribeProof.Formed
+
+-- The expression naming and call lemmas follow #2124's Direct and Stages.
+section Named
+
+open DescribeProof.Formed
+
+variable {σ : StateSetting}
+
+/-- The acts of an atom give its value the name they are asked to. -/
+private theorem atom_named (rd : ActReads σ) (name : String) : ∀ (fuel : Nat) (a : Tree),
+    Gives (atomActs rd name fuel a) fun x => x.2 = name
+  | 0, _ => by
+    unfold atomActs
+    exact gives_none
+  | fuel + 1, a => by
+    unfold atomActs
+    split
+    · split
+      · exact gives_map (gives_any _) fun _ _ => rfl
+      · exact gives_none
+    · split
+      · exact gives_map (gives_any _) fun _ _ => rfl
+      · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+        refine gives_bind (gives_any _) fun _ _ => ?_
+        dsimp only
+        split
+        · exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+        · exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+    · exact gives_none
+    · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+      dsimp only
+      split
+      · split
+        · exact gives_some rfl
+        · exact gives_none
+      · exact gives_none
+    · split
+      · exact gives_map (gives_any _) fun _ _ => rfl
+      · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+        exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+    · exact gives_none
+
+/-- So do the acts of an expression. -/
+private theorem expr_named {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {truth : σ.Ty}
+    {fuel : Nat} {name x : String} {e : Tree} {acts : List (Act σ)}
+    (h : exprActs prm sp src rd truth fuel name e = some (acts, x)) : x = name := by
+  suffices Gives (exprActs prm sp src rd truth fuel name e) fun x => x.2 = name from this _ h
+  unfold exprActs
+  dsimp only
+  split
+  · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+    refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+    exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+  · exact atom_named rd name fuel _
+  · exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+  · split
+    · split
+      · exact gives_none
+      · refine gives_bind (gives_any _) fun _ _ => ?_
+        exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+    · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+      dsimp only
+      unfold exchangeActs
+      refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+      refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+      refine gives_bind (gives_any _) fun _ _ => ?_
+      refine gives_bind (gives_any _) fun _ _ => ?_
+      refine gives_bind (gives_any _) fun _ _ => ?_
+      refine gives_bind (gives_any _) fun _ _ => ?_
+      exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+    · exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+    · refine gives_bind (gives_any _) fun _ _ => ?_
+      refine gives_bind (gives_any _) fun _ _ => ?_
+      exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+    · exact gives_none
+  · exact gives_none
+
+end Named
+
+private theorem no_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
+    {truth : σ.Ty} {fuel : Nat} {tag : String} {e : Tree} {r : List (Act σ) × String}
+    (gives : exprActs prm sp src rd truth fuel tag e = some r) : callOf prm src e = none := by
+  unfold callOf
+  split
+  · rename_i ck kids
+    split
+    · rfl
+    · split
+      · rename_i callee resolved
+        exfalso
+        unfold exprActs at gives
+        exact absurd gives (by simp [kids, resolved])
+      · rfl
+  · rfl
+
+variable {R : Reader} {program : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+  {st0 : State (R.setting program)} {inputs : SValuation → Prop}
+
+variable {fn : SourceFn} {s0 e value stmt : Tree} {es : List Tree} {i : Nat}
+  {second : Bool} {written : Tree → Tree} {gone : List String}
+variable {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits}
+
+theorem ordinary_row {rd : ActReads (R.setting program)}
+    (premises : DescribePremises w permits program env start received)
+    (free : RaceFreeRuns (R.started program start received) env)
+    (reach : Reaches (R.started program start received) env (Machine.start (R.started program start received)) m)
+    (others : OthersKeep R program env m prior) (here : Here R program m prior s f strand fn s0 st0 inputs)
+    (expressions : ExpressionsTake R program env start m prior) (writes : WritesTake R program env start m prior)
+    (jumps : PlainJump R program m f strand)
+    (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (item : es[i]? = some e)
+    (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
+      f.point.pos s0.stmt e second stmt rd written value gone)
+    (object : objectOf (R.params program) (R.source program) value = none)
+    (inside : (f.point.pos, written value) ∈ typedExprs fn)
+    (name : (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es)[i]? =
+      some (stageName f.point "value"))
+    (spent : ∀ fuel t evs ctl, execRow strand.reach
+      (withExpr (Q := SourcePt) (R.params program) (R.source program) f.readAct rd.names fuel value fun h =>
+        .write (listSlot f.readAct i) h (.finish (.goto { f.point with phase := afterListed es.length i })))
+      m.store [] = .ok t evs ctl →
+      ∀ z ∈ gone, (R.reading program m prior s f).place z = some (.binding f.readAct z) ∧
+        referentBinding z = none ∧ Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace (.binding f.readAct z)) :
+    Continues R program env m prior s f strand := by
+  obtain ⟨is, from_⟩ := stage_phase stageAt
+  have phase := from_
+  unfold leavePhase at phase
+  rcases here.row (by unfold runLeavePhase; omega) jumps with row | blocked
+  rotate_left
+  · exact blocked _ _
+  obtain ⟨pi, info, stmtEq, scope, fuels, _⟩ := position_info here.stands
+  have atReads := here.atReads premises expressions writes (form.reads here.stands here.named here.caller stageAt item)
+  let fuel := s0.stmt.tokens.length * 4 + 8
+  let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
+  have stages : symEdgesOf (R.params program) (R.stateParams program) (R.source program) fn f.point =
+      listEdges (R.params program) (R.stateParams program) (R.source program) fn f.point base fuel es i second := by
+    unfold symEdgesOf
+    simp only [here.stands, ← here.named, stageAt]
+    rfl
+  have nonempty := (here.listed premises.accepts premises.reads).1
+  rw [stages] at nonempty
+  obtain ⟨edge, mem⟩ := List.exists_mem_of_ne_nil _ nonempty
+  have closed := Opening.opens_closed (Opening.listEdges_shut _ _ _ _ _ _ _ _ edge mem)
+  have member := mem
+  rw [← stages] at member
+  have edgeAt (acts : List (Act (R.setting program))) := stage_edge (acts := acts) (σ := R.setting program) (ph := afterListed es.length i) here.caller here.stands info
+    (by rw [stmtEq]; exact is) (by rw [stmtEq]; exact statement_grown premises.reads here.mem here.stands) from_
+    (by unfold afterListed leavePhase; split <;> omega)
+  have made : ∃ acts x,
+      exprActs (R.params program) (R.stateParams program) (R.source program) rd (R.setting program).truth fuel
+        (stageName f.point "value") value = some (acts, x) ∧
+      edge.acts = acts ++ gone.map .leave ∧
+      edge.dst = { f.point with phase := afterListed es.length i } ∧ edge.call = none ∧ edge.exit = none := by
+    unfold listEdges at mem
+    dsimp only [base] at mem
+    cases form with
+    | direct none_ =>
+      simp only [item, none_, object] at mem
+      split at mem
+      · next gives =>
+        rw [edgeAt] at mem
+        obtain rfl := List.mem_singleton.1 mem
+        exact ⟨_, _, gives, rfl, rfl, rfl, rfl⟩
+      · cases mem
+    | held move moves later =>
+      simp only [item, moves, later, ↓reduceIte, object] at mem
+      split at mem
+      · next gives =>
+        rw [edgeAt] at mem
+        obtain rfl := List.mem_singleton.1 mem
+        refine ⟨_, _, gives, ?_, rfl, rfl, rfl⟩
+        rw [List.map_map]
+        rfl
+      · cases mem
+  obtain ⟨acts, x, gives, eq, dst, noCall, noExit⟩ := made
+  obtain rfl := expr_named gives
+  have call := no_call gives
+  have instance_ := no_instance gives f.point.fn none
+  have steps : Code.rowAt (R.code program) f.point f.act =
+      withExpr (R.params program) (R.source program) f.readAct rd.names fuel value fun h =>
+        .write (listSlot f.readAct i) h (.finish (.goto { f.point with phase := afterListed es.length i })) := by
+    rw [row, ← here.own]
+    unfold sourceRowOf sourceRowWith
+    simp only [here.caller, here.fn_, info, stmtEq, stageAt]
+    unfold listRow
+    rw [show pi.scope = base.names from scope]
+    dsimp only [base]
+    cases form with
+    | direct none_ =>
+      simp only [item, none_, call, instance_, object, fuels, fuel, here.caller]
+    | held move moves later =>
+      simp only [item, moves, later, ↓reduceIte, call, instance_, object, fuels, fuel, here.caller]
+  refine value_takes premises free reach others here atReads stageAt item name inside gives steps ?_
+    member eq dst noCall noExit closed
+  rw [steps]
+  exact spent fuel
+
+end Kernel.FormsProof.ListStage
