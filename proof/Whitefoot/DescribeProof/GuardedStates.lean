@@ -335,7 +335,7 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
           E.waited h covered free so0 ready0
         obtain ⟨_, _, _, sub', one', type', _⟩ := begun_type h covered free (soFar_before so within)
           found mode frames edge atomic
-        obtain rfl := OneType.same earlier_ sub ((List.suffix_cons _ _).trans within) one one'
+        obtain rfl := OneType.same earlier_ sub (sub'.trans ((List.suffix_cons _ _).trans within)) one one'
         exact meets_other h.types type' type E.met
     obtain ⟨live, value⟩ := met unheld
     obtain ⟨ob, found, alive⟩ := all_live h free _ m so.execution st mem o (.inr (by rw [mode]; simp [Mode.begun]))
