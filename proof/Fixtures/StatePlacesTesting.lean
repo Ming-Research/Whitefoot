@@ -223,6 +223,7 @@ def readingProblems (exprTy : SourceFn → SPos → Tree → Option σ.Ty)
           | some _, none => [s!"no type of the value matched with {n.text}"]
           | _, _ => []
         | none => []
+      let scrutinee := if (armsOf s).isEmpty || matched.isSome then [] else ["no type of a scrutinee"]
       let integers := (armsOf s).flatMap fun arm => match firstLeaf? arm.kids with
         | some n => if n.shape == .upper || n.text == "else" then [] else match matched with
           | some t => if (σ.range t).isSome then [] else [s!"integer arm {n.text}"]

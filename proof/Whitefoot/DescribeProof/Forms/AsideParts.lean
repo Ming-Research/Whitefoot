@@ -30,6 +30,71 @@ theorem partsList_get : ∀ (ps : Parts) (i : Nat), (partsOf.partsList ps)[i]? =
     rw [List.getElem?_cons_succ]
     exact partsList_get r i
 
+section Written
+
+variable {P : Type} {r : StrandReach} {Post : Store → List RowEvent → Control P → Prop} {Site : Prop} {z : Root}
+  {next : Row P}
+
+/-- Writes of other roots, and a row after them that changes no store, leave what
+a root holds. -/
+theorem writes_kept (quiet : ∀ t acc t' events c, execRow r next t acc = .ok t' events c → t' = t) :
+    ∀ (ws : List (Place × Held)) {t t' : Store} {acc events : List RowEvent} {c : Control P},
+      (∀ x ∈ ws, (x.1.redirectBy r.redirect).root ≠ z) → execRow r (writeAll ws next) t acc = .ok t' events c →
+        t'.root? z = t.root? z
+  | [], _, _, _, _, _, _, runs => by rw [quiet _ _ _ _ _ runs]
+  | (p, v) :: ws, t, t', acc, events, c, apart, runs => by
+    have runs : execRow r (.write p v (writeAll ws next)) t acc = .ok t' events c := runs
+    cases hd : ({ kind := .write, place := p.redirectBy r.redirect } : Access).defined t r.writeHolding with
+    | false =>
+      simp only [execRow, hd] at runs
+      cases runs
+    | true =>
+      cases hp : t.put (p.redirectBy r.redirect) (some v) with
+      | none =>
+        simp only [execRow, hd, hp] at runs
+        cases runs
+      | some t1 =>
+        simp only [execRow, hd, hp] at runs
+        refine (writes_kept quiet ws (fun x mem => apart x (List.mem_cons_of_mem _ mem)) runs).trans ?_
+        exact get?_put_apart (q := ⟨z, []⟩) hp (overlaps_root (apart _ List.mem_cons_self))
+
+/-- Such a row stops at none of the undefined operations a site has. -/
+theorem writes_stop (stop : ∀ t acc why, execRow r next t acc = .stuck why → stuckOwner why ≠ some .operations) :
+    ∀ (ws : List (Place × Held)) {t : Store} {acc : List RowEvent} {why : String},
+      execRow r (writeAll ws next) t acc = .stuck why → stuckOwner why ≠ some .operations
+  | [], _, _, _, runs => stop _ _ _ runs
+  | (p, v) :: ws, t, acc, why, runs => by
+    have runs : execRow r (.write p v (writeAll ws next)) t acc = .stuck why := runs
+    have unowned : whyWriteUndefined = why → stuckOwner why ≠ some .operations := by
+      intro eq owner
+      rw [← eq, ownership_owns.2.2.2] at owner
+      cases owner
+    cases hd : ({ kind := .write, place := p.redirectBy r.redirect } : Access).defined t r.writeHolding with
+    | false =>
+      simp only [execRow, hd] at runs
+      exact unowned (RowResult.stuck.inj runs)
+    | true =>
+      cases hp : t.put (p.redirectBy r.redirect) (some v) with
+      | none =>
+        simp only [execRow, hd, hp] at runs
+        exact unowned (RowResult.stuck.inj runs)
+      | some t1 =>
+        simp only [execRow, hd, hp] at runs
+        exact writes_stop stop ws runs
+
+/-- What such a row does may be shown where it ends, with what the root `z` then
+holds. -/
+theorem does_writes_ended {ws : List (Place × Held)} {t : Store} {acc : List RowEvent}
+    (apart : ∀ x ∈ ws, (x.1.redirectBy r.redirect).root ≠ z)
+    (quiet : ∀ t acc t' events c, execRow r next t acc = .ok t' events c → t' = t)
+    (stop : ∀ t acc why, execRow r next t acc = .stuck why → stuckOwner why ≠ some .operations)
+    (rest : ∀ t' events c, execRow r (writeAll ws next) t acc = .ok t' events c → t'.root? z = t.root? z →
+      Does r Post Site (writeAll ws next) t acc) : Does r Post Site (writeAll ws next) t acc :=
+  ⟨fun t' events c runs => (rest _ _ _ runs (writes_kept quiet ws apart runs)).1 _ _ _ runs,
+    fun _ runs owner => absurd owner (writes_stop stop ws runs)⟩
+
+end Written
+
 section Aside
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}

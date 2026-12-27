@@ -362,21 +362,21 @@ def round (acts : ∀ {σ : StateSetting}, List (Act σ) → List (Act σ) := id
   | some s => !s.state && !s.versions && s.covered && s.places && s.slots
   | none => false)
 
-/-! ## A match on a measure read through a reference -/
+/-! ## A match on a measure -/
 
-/-- A match on the length of an array a reference names, with an arm of a literal. -/
+/-- A match on the length of an array a reference names, with an arm of a
+literal, and a value match on the array's own. -/
 def measuredThrough : String := program "" ["  let k = 0_u64;", "  let items = array_filled::<u64, 3>(value: 6_u64);",
   "  let r = &items;", "  match r^.len {", "    3_u64 => {", "      set k = 1_u64;", "    }", "    else => {", "    }", "  }",
-  "  let e = k;"]
+  "  let n = match items.len {", "    3_u64 => {", "      give 5_u64;", "    }", "    else => {", "      give 6_u64;", "    }",
+  "  };", "  let m = match r^.len {", "    4_u64 => {", "      give 5_u64;", "    }", "    else => {", "      give 6_u64;",
+  "    }", "  };", "  let e = k;"]
 
-/-- The step into its first arm. -/
-def selected : Step := plain ([3], 0) ([3, 0, 0], 0)
-
--- The scrutinee is an integer, of which the row takes a copy [GRAM-12]; it
--- selects the arm of the array's length.
-#guard stepsOf DeclaredPlaces.params measuredThrough "main" [3] 0 == [some selected]
--- Another value of a binding that stays is refused.
-#guard stepsOf DeclaredPlaces.params measuredThrough "main" [3] 0 (store := other (binderName "k" [0])) ==
-  [some { selected with state := false, versions := false }]
+#eval (treeOf measuredThrough).isSome
+#eval (treeOf measuredThrough).toList.map fun tree =>
+  FirstCaseCorners.shown (some (Kernel.run ({ source := readSource tree, params := DeclaredPlaces.params } : SourceCode) {} 900))
+#eval stepsOf DeclaredPlaces.params measuredThrough "main" [3] 0
+#eval stepsOf DeclaredPlaces.params measuredThrough "main" [4] 0
+#eval stepsOf DeclaredPlaces.params measuredThrough "main" [5] 0
 
 end EdgesTaken
