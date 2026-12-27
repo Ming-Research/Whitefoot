@@ -54,7 +54,7 @@ private theorem alive_or_absent (begun : Begun w first before args)
     rw [root] at old
     obtain ⟨same, lt⟩ : a.1 = w.call.act.1 ∧ a.2 < w.call.act.2 := old
     have active : w.call.act ∈ first.store.acts := by
-      rw [begun.stored, (bindArgs_roots _ _ _).1]
+      rw [begun.stored, (FrameStep.bindArgs_roots _ _ _).1]
       exact List.mem_cons_self
     obtain ⟨count, reserved⟩ := start.acts _ active
     have used : Allocated first a := by
