@@ -240,9 +240,10 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("{issue:?}")
         };
         assert_eq!(residual, "at < blocks^.len");
+        // The loop header cannot name the body's local binding `at`.
         assert_eq!(
             mechanical_fix,
-            "add an invariant that gives `at < blocks^.len` to the enclosing loop, so that each iteration establishes it; or guard `blocks^[at]` with `if at < blocks^.len { ... }`, so that it is reached only where `at < blocks^.len` holds"
+            "guard `blocks^[at]` with `if at < blocks^.len { ... }`, so that it is reached only where `at < blocks^.len` holds"
         );
     });
 }

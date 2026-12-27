@@ -208,7 +208,7 @@ fn a_payload_spells_each_constant_as_written() {
             "a truth value",
             need("b: Bool, x: Bool", "b == x", "", "x: Bool", "b: yes, x: x")
                 .replace("  need(b", "  let yes = True();\n  need(b"),
-            "x",
+            "x is True",
         ),
         (
             "a named constant's element",
