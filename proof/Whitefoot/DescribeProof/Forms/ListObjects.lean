@@ -136,6 +136,15 @@ theorem slot_absent (premises : DescribePremises w permits src env start receive
   · exact apart _ _ eq
   · exact apart _ _ eq
 
+/-- At the start of the row, no state root occupies any result slot. -/
+theorem slot_unplaced (premises : DescribePremises w permits src env start received)
+    (others : OthersKeep R src env m prior) (here : Here R src m prior s f strand fn s0 st0 inputs) (i : Nat) :
+    ∀ r ∈ st0.roots, ∀ p, (R.reading src m prior s f).place r.1 = some p →
+      p.root ≠ (listSlot f.readAct i).root := by
+  intro r mem p at_ is
+  have own := others.placed s f here.ready st0 here.state r mem p at_ (.inl ⟨_, is⟩)
+  exact slot_absent premises here i r mem (Root.binding.inj ((congrArg Place.root own).symm.trans is)).2
+
 /-- The argument can take values, but it cannot introduce a reference to
 the slot. Nor can its acts place a root at that binding. -/
 theorem slot_separate (premises : DescribePremises w permits src env start received)
@@ -165,8 +174,7 @@ theorem slot_separate (premises : DescribePremises w permits src env start recei
   · obtain ⟨r', mem', eq⟩ := rootless_roots rootless st0 r mem
     rw [← eq, places] at at_
     rw [← here.own] at is
-    have own := others.placed s f here.ready st0 here.state r' mem' p at_ (.inl ⟨_, is⟩)
-    exact slot_absent premises here i r' mem' (Root.binding.inj ((congrArg Place.root own).symm.trans is)).2
+    exact slot_unplaced premises others here i r' mem' p at_ is
 
 /-- An object control and the edge's own-value act agree on the exact
 handle. In particular a creation cannot choose a different fresh object. -/
