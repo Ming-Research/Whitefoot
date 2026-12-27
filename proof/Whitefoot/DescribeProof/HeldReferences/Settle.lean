@@ -188,7 +188,7 @@ theorem ledFrom_shared {cov : List Place} {s t : Store} (same : Shared cov s t) 
   refine ⟨q, rfl, leads_congr way fun d _ _ => ?_⟩
   show tagAt t (u.below d) = tagAt s (u.below d)
   unfold tagAt
-  rw [same y my _ (covers_through over (covers_iff.2 ⟨rfl, List.prefix_append u.path d⟩))]
+  rw [same y my (u.below d) (covers_through over (covers_iff.2 ⟨rfl, List.prefix_append u.path d⟩))]
 
 theorem wordlike_shared {cov : List Place} {s t : Store} (same : Shared cov s t) {A : Place → σ.Ty → Prop}
     (inside : ∀ x tx, A x tx → ∃ y ∈ cov, y.covers x = true) {x : Place} (word : Wordlike σ s A x) : Wordlike σ t A x := by

@@ -163,6 +163,26 @@ theorem targetsOf_canon {st : State σ} (n : Nat) {x : String} (h : st.canon (st
     unfold State.targetsOf State.targetsVia
     rw [h]
 
+theorem referenceValid_held {S : State σ} {a : ArrivalAt σ} {u : SValuation} {ref : String}
+    (valid : referenceValid S a u ref = true) (held : S.holdersOf ref ≠ []) : heldReferenceValid S a u ref = true := by
+  unfold referenceValid at valid
+  rcases Bool.or_eq_true_iff.1 valid with one | one
+  · exact one
+  · exact absurd (holder_kept (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 one).1).1) held
+
+/-- A name and its canonical value select the same target. -/
+theorem tracked_name {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {ref : String}
+    (canon : st.canon (st.canon ref) = st.canon ref) (tracked : Tracked σ st v s A (st.canon ref))
+    {h : Held} {tr ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
+    (typed : st.tyOf (st.canon ref) = some tr) (refers : σ.referent tr = some ty) (known : st.placesKnown ref = true) :
+    ∃ tg, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg] ∧
+      Settled σ st v s A tg h ty := by
+  rw [← targetsOf_canon _ canon]
+  refine tracked h tr ty content typed refers ?_
+  unfold State.placesKnown
+  rw [known_canon st _ canon]
+  exact known
+
 /-- Steps lead to a place that a place no steps lead below is not above. -/
 theorem wordlike_below {s : Store} {A : Place → σ.Ty → Prop} {u x : Place} (word : Wordlike σ s A u)
     (over : u.covers x = true) : Wordlike σ s A x := by
@@ -242,16 +262,8 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
               · exact .inl up
               · exact .inr ⟨word, by rw [← same]; exact settled.word u spot word⟩
             · cases spot
-  · have valid' : heldReferenceValid st a v ref = true := by
-      unfold referenceValid at valid
-      rcases Bool.or_eq_true_iff.1 valid with one | one
-      · exact one
-      · exact absurd (holder_kept (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 one).1).1) held
-    obtain ⟨tg, one', settled⟩ := tracked_ref laws wf cover al valid' held h tr ty content typed ref' (by
-      unfold State.placesKnown at known ⊢
-      rw [known_canon st _ canon]
-      exact known)
-    rw [targetsOf_canon _ canon] at one'
+  · have tracked := tracked_ref laws wf cover al (referenceValid_held valid held) held
+    obtain ⟨tg, one', settled⟩ := tracked_name canon tracked content typed ref' known
     obtain rfl : t = tg := (List.cons.inj (one.symm.trans one')).1
     rcases settled.places y mem with up | word
     · exact .inl ⟨y.1, y.2, up, ledFrom_self _ _ _⟩
