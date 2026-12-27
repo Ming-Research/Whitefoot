@@ -1002,6 +1002,7 @@ import Whitefoot.CallProof.Members
 import Whitefoot.CallProof.Kept
 import Whitefoot.CallProof.Arguments
 import Whitefoot.CallProof.RowComposes
+import Whitefoot.CallProof.WrittenClimb
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
@@ -1373,6 +1374,7 @@ import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
 import Whitefoot.WrittenPaths
+import Whitefoot.CalleeWrites
 import Whitefoot.ViewsProof.Order
 import Whitefoot.ViewsProof.Program
 import Whitefoot.ViewsProof.Pairs
