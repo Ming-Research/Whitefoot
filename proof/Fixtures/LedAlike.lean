@@ -6,7 +6,7 @@ import Fixtures.StateJudgments
 /-!
 # Where the acts of an edge are led below a parameter's referent
 
-`ledAlike` (`Whitefoot/RowActsStatements.lean`) says that the version of a parameter's
+`ledAlike` (`Whitefoot/RowActsStatements/Evaluation.lean`) says that the version of a parameter's
 referent leads the acts still to come where the store leads them. It is decided here
 before each act at the indicated statements, including after a nested call and
 after an atomic statement. The acts of `StoreWays.lean`, which are of no

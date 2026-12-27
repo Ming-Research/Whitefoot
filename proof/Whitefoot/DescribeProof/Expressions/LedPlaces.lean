@@ -5,10 +5,10 @@ import Whitefoot.DescribeProof.Expressions.LaterUses
 # Where a parameter's referent is led to, and what its versions hold (part L8, #2181)
 
 The lemmas at a found place ask, below a parameter's referent, that the version's path and the
-capture's lead to one place (`leadsAlike`, `formalPlace`), and, for a measure, that each
-version read has a content of its type (`VersionsTyped`). `led_forms` gives the first from
-what the acts to come say of their paths (`ledAlike`), and `versions_typed` the second for
-every root that is no parameter's referent.
+capture's lead to one place (`leadsAlike`, `formalPlace`). `led_forms` gives this from
+what the acts to come say of their paths (`ledAlike`). For ordinary roots,
+`versions_typed` types the contents used by a measure where present.
+`own_version_typed` gives both presence and typing where the store holds a value.
 -/
 
 namespace Kernel
@@ -113,8 +113,30 @@ theorem led_part {st : State σ} {a : ArrivalAt σ} {v : SValuation} {later : Li
     rw [both, leads]
     simp
 
-/-- Each version of a root that is no parameter's referent has a content of its type, so what a
-measure takes of the versions is asked of the parameters' referents alone. -/
+/-- An ordinary root's version is typed wherever it has an owned value. -/
+theorem own_read_base {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
+    {root ver : String} {ty : σ.Ty} (own : st.formal? root = none) (at_ : st.rootVer root = some ver)
+    (typed : st.tyOf ver = some ty) : ReadBase σ ty (contentValue (evalAll σ v st) ver) false := by
+  obtain ⟨_, _, agrees⟩ := covers.2.2.2.1 (root, ver) (StateProof.mem_of_lookup _ at_)
+  dsimp only at agrees
+  unfold RootAgreement at agrees
+  rw [own] at agrees
+  intro w value
+  exact typed_of_typedHeld (agrees.2.1 _ ty (agrees.1.trans (contentValue_some value)) typed)
+
+/-- For a whole ordinary root in either arm of `FormsAt`, the stored value
+supplies the version's content and root agreement gives its type. -/
+theorem own_version_typed {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
+    {root ver : String} {p : Place} {w : Owned} (own : st.formal? root = none) (at_ : st.rootVer root = some ver)
+    (here : a.place root = some p) (stored : a.store.get? p = some (.owned w)) :
+    (st.rootVer root).bind (contentValue (evalAll σ v st)) = some w ∧
+      ∀ ty, st.tyOf ver = some ty → σ.typed w ty = true := by
+  have place : v.place root = some p := by rw [covers.2.1, here]
+  have value := contentValue_of ((own_version covers own at_ place).symm.trans stored)
+  exact ⟨by rw [at_, Option.bind_some, value], fun _ typed => own_read_base covers own at_ typed w value⟩
+
+/-- A measure needs a separate `ReadBase` premise only for formal referents.
+Ordinary roots may have been consumed. -/
 theorem versions_typed {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
     (referents : ∀ root d ver ty, st.formal? root = some d → st.rootVer root = some ver → st.tyOf ver = some ty →
       ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf root).isSome) :
@@ -124,22 +146,7 @@ theorem versions_typed {st : State σ} {a : ArrivalAt σ} {v : SValuation} (cove
   | some d => exact referents root d ver ty own at_ typed
   | none =>
     rw [unprojected own]
-    show ReadBase σ ty _ false
-    unfold ReadBase
-    rw [ite_eq_right Bool.false_ne_true]
-    intro w value
-    obtain ⟨p, _, agrees⟩ := covers.2.2.2.1 (root, ver) (StateProof.mem_of_lookup _ at_)
-    dsimp only at agrees
-    unfold RootAgreement at agrees
-    rw [own] at agrees
-    have content : contentIn (evalAll σ v st) ver = some (.owned w) := by
-      unfold contentValue at value
-      split at value
-      · next content =>
-        cases value
-        exact content
-      · cases value
-    exact typed_of_typedHeld (agrees.2.1 _ ty (agrees.1.trans content) typed)
+    exact own_read_base covers own at_ typed
 
 end FormsProof
 
