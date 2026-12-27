@@ -85,7 +85,7 @@ theorem update_parts {a : Tree} (args : dc.args = (u.param, a) :: u.rest)
     (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (formed : info.argumentsFormed st = true) (is : u.place.prod = "place") (none_ : rd.measure u.place = none) :
-    ∃ value (head : Part σ) (ps : List (Part σ)),
+    ∃ (value : String → Tree → Option (List (Act σ) × String)) (head : Part σ) (ps : List (Part σ)),
       Made value nm info.ctx.params ((u.param, a) :: u.rest) (head :: ps) ∧
       acts = (head :: ps).flatMap (·.2.1) ∧
       info.values = ((head :: ps).filterMap fun p => if p.2.2.2 then none else some (p.1, p.2.2.1)) ∧
@@ -250,8 +250,8 @@ private theorem at_measure (at_ : At R src f.point fn tree rd fuel written) :
         cases is
         rfl
       · split at listed
-        · cases List.mem_singleton.1 listed
-          rfl
+        · exact congrArg (fun item : Tree × ActReads (R.setting src) × Nat × SPos × (Tree → Tree) =>
+            item.2.1.measure) (List.mem_singleton.1 listed)
         · cases listed
 
 /-- A successful update, including a move of a field or element, passes
@@ -277,7 +277,10 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
   let enter := fun q y => withArgs (R.params src) (R.source src) f.readAct rd.names fuel' u.rest
     (enterUpdate u resume q y)
   have actual : Code.rowAt (R.code src) f.point f.act = takeUpdated (R.params src) (R.source src)
-      f.readAct rd.names fuel' u.place u.moves enter := row
+      f.readAct rd.names fuel' u.place u.moves enter := by
+    rw [row]
+    unfold updateRow enter enterUpdate
+    cases resume <;> first | rfl | (unfold entryOf; cases entryWith u.fn; rfl)
   have none_ : measured? (R.params src) (R.source src) u.place = none := by
     apply Classical.byContradiction
     intro some_
