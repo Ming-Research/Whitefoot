@@ -2,6 +2,10 @@ import Whitefoot.DescribeProof.Expressions.CallPoints
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.Expressions.CallRows
 import Whitefoot.OwnProofs.ExitHistory
+import Whitefoot.OwnProofs.CallSteps
+import Whitefoot.OwnProofs.EntryKeySets
+import Whitefoot.OwnProofs.RowAgrees
+import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # What the row of a call takes (part L8, #2154)
@@ -502,6 +506,29 @@ theorem start_leads (H : Known w permits src env start received m prior) (ready 
     exact .inl startRow_evaluates
   · exact .inr stops
 
+/-- The caller can evaluate a row even where exhaustion would prevent the
+machine from pushing the new frame. Use the completed row itself. -/
+theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty}
+    {m : Machine P} {s : StrandId} {strand : Strand P} {f : Frame P}
+    (reach : A.Reached m) (history : A.AgreedRun m) (run : RunningFrame A.code A.env m s strand f)
+    {store : Store} {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (res : A.result m strand f = .ok store events (.call entry args dests resume)) :
+    ∀ x p keys, (x, Held.ref p keys) ∈ args → store.placeExists p = true := by
+  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+  obtain ⟨_, fa, e, ws, _, _, enter, last, calls, _⟩ :=
+    callEdge (R := A) (m := m) (f := f) here.atNode here.control
+  have ordinary := SharesKept.ordinary_of reach here fun callee i eq => by
+    rw [last] at eq
+    rw [Option.some.inj eq] at calls
+    simp [Ev.callee] at calls
+  obtain ⟨_, stack⟩ := run.2.2.2.2.2
+  let d := SharesKept.contextOf reach history run stack res here ordinary
+  obtain ⟨callee, cb, body, at_, _⟩ := call_entries reach.1 run res
+  have same : callee = fa := (Prod.mk.inj (Option.some.inj (at_.symm.trans enter))).1
+  rw [same] at body
+  exact d.callTargets rowEventsAgreeShared rowBoundarySelected (entry := entry) (resume := resume)
+    (args := args) (dests := dests) rfl last calls body
+
 /-- What the row of a call into a function of the source takes of the arguments. -/
 theorem entered_given (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
@@ -515,8 +542,6 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
-    (passed : ∀ entry args dests resume, c = .call entry args dests resume →
-      ∀ x p keys, (x, Held.ref p keys) ∈ args → store.placeExists p = true)
     (evaluates : c.evaluatesArguments = true) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨hg, ck, kids, sub⟩ := callOf_args is
@@ -530,8 +555,12 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
   rw [← same.2] at leads sub
   have present : Present H ready found rd dc.args (Entered g) := by
     refine present_of_end H ready found ran ?_
-    rintro args ⟨entry, dests, resume, eq⟩ x p keys mem
-    exact passed entry _ dests resume eq x p keys (List.mem_append_left _ mem)
+    rintro args ⟨entry, dests, resume, rfl⟩ x p keys mem
+    obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
+    obtain rfl := Option.some.inj (found'.symm.trans found)
+    obtain ⟨reach, history⟩ := Others.owned_reached H.base H.free H.reach
+    exact call_targets (A := w.realized src env start received) reach history
+      ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys (List.mem_append_left _ mem)
   have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads present).ok ran
   refine arguments_given H state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ends fun args q => ?_
   obtain ⟨entry, dests, resume, rfl⟩ := q

@@ -2622,7 +2622,7 @@ theorem unused_act (store : Store) :
 /-- What the step of a row that ends in a call checks of the values it
 passes, read from the row itself. The activation the values are bound in is
 any the store does not use. -/
-private theorem RowDone.checkedCall (d : RowDone C P Ty) {entry resume : P}
+theorem RowDone.checkedCall (d : RowDone C P Ty) {entry resume : P}
     {bindings : List (String × Held)} {dests : List Place} {e : Ev Ty} {fa : Nat}
     {ws : List (RPlace Ty)} {cb : Body Ty}
     (ctl : d.ctl = .call entry bindings dests resume) (last : d.node.evs.getLast? = some e)
