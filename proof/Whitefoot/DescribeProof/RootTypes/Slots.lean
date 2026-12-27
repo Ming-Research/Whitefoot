@@ -205,9 +205,9 @@ theorem made_row {established : List String} {k : Nat} {q : Option Arrival} {own
 
 /-- An edge that makes a call leaves them after it. -/
 theorem called_row {established : List String} {k : Nat} {q : Option Arrival} {owns : List (String × String)}
-    {info : CallInfo σ} {after : List (Act σ)} (quiet : Rootless acts) (h : ∀ t, Leaving False C gone t after)
-    (no : ¬Passes q) :
-    ∀ e ∈ mkEdge f pt established k q acts (some { info, after }) owns, RowGood C gone st e := by
+    {info : CallInfo σ} {after : List (Act σ)} {applies : Option String}
+    (quiet : Rootless acts) (h : ∀ t, Leaving False C gone t after) (no : ¬Passes q) :
+    ∀ e ∈ mkEdge f pt established k q acts (some { info, after, applies }) owns, RowGood C gone st e := by
   intro e he
   unfold mkEdge at he
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, rfl⟩ := List.mem_map.1 he
