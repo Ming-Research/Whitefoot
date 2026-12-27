@@ -1,0 +1,120 @@
+import Whitefoot.SafetyProof.Ownership
+
+namespace Kernel
+
+open ReadyArrivalsProof
+
+variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+
+/-- A choice permitted at each launch of an execution from `start` is
+permitted at each launch of the code that carries `start`. -/
+theorem permittedLaunches_started {views : SourcePt → SiteView R.OverlapPlace} {J : Judges R.OverlapPlace}
+    (choice : PermittedLaunches (R.code src) env J views (R.startOf src start)) :
+    PermittedLaunches (R.started src start received) env J views (Machine.start (R.started src start received)) :=
+  fun m st f members cells next reach site taken =>
+    choice m st f members cells next ((reaches_started (c := R.started src start received)).mp reach) site taken
+
+/-- Every machine one step from one whose trace has no race is faithful to
+the views read at its launches, where the caller keeps no binding under a name
+of a member's copy. -/
+theorem ContextPremises.faithful (h : ContextPremises w src env start received) (plain : start.CallerPlain) :
+    AfterRaceFree (R.started src start received) env fun m =>
+      StepsFaithful (R.started src start received) env (R.judges src) (viewsAt (R.started src start received) (R.views src) m)
+        (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m :=
+  .of_parts h.covered
+    (launchWordsApart (c := R.started src start received) (r := w.launchReading src) h.views h.own7 h.facts h.apart
+      h.spared)
+    (siteCode_launchesFit (c := R.started src start received) h.sites h.views
+      (launchDenotes (w.launchReading src))) h.waits h.places h.counted
+    (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed (c := R.started src start received) h.names plain h.places)
+
+/-- No execution has a race, by induction on its steps: the start makes
+no access, and a step from a machine with no race is faithful, so chapter 12's
+statement gives the next machine none. -/
+theorem racesExcluded (races : ChapterTwelveRaceFree)
+    (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
+      (Machine.start (R.started src start received)))
+    (h : ContextPremises w src env start received) (plain : start.CallerPlain) :
+    RaceFreeRuns (R.started src start received) env := by
+  have separate : LaunchesSeparate (R.started src start received) env (R.judges src) (R.views src)
+      (launchDenotes (w.launchReading src)) :=
+    launchesSeparate (c := R.started src start received) (r := w.launchReading src) h.views h.own7 h.facts h.apart
+  have along : ∀ m n : Machine SourcePt, Reaches (R.started src start received) env m n →
+      Reaches (R.started src start received) env (Machine.start (R.started src start received)) m → ¬ Race m.trace → ¬ Race n.trace := by
+    intro m n reach
+    induction reach with
+    | refl m => intro _ free; exact free
+    | step m m' n s hs _ ih =>
+      intro past free
+      have next := past.tail hs
+      exact ih next (races (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src)
+        (viewsAt (R.started src start received) (R.views src) m')
+        (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m') m'
+        (separate m m' s past free hs) (LaunchViews.permittedChoice_viewsAt choice next)
+        (siteCode_startArgsAreValues (R.code src)) next (h.faithful plain m m' s past free hs))
+  intro m reach
+  exact along _ m reach (.refl _) (start_raceFree _)
+
+/-- No member's next step waits, since the choice overlaps only what the
+judgment permits (`membersNeverWait`). -/
+theorem noMemberWaits
+    (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
+      (Machine.start (R.started src start received)))
+    (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (s : StrandId) :
+    ¬ MemberWaits (R.started src start received) m s := by
+  rcases reach.last with rfl | ⟨u, taken, before, step⟩
+  · rintro ⟨_, st, _, _, _, _, _, found, member, _⟩
+    obtain rfl := List.mem_singleton.mp (List.mem_of_find?_eq_some found)
+    cases member
+  · have faithful := h.faithful plain u m taken before (free u before) step
+    exact membersNeverWait (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src)
+      (viewsAt (R.started src start received) (R.views src) m)
+      (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m
+      (LaunchViews.permittedChoice_viewsAt choice reach) reach faithful.sites faithful.stayLocal s
+
+/-- Chapter 12's judgments reject nothing of the source the code is of. -/
+theorem sourceJudged (accepts : R.Accepts src) :
+    sourceRejections (R.code src).base.params (R.code src).base.source (R.typing src) = [] := accepts.contexts
+
+/-- SHARE-2: each atomic statement of an accepted source begins outside every
+other, on an object with a handle that has not ended. -/
+theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env start received)
+    (h : ContextPremises w src env start received) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
+    StatementsAreDefined (P := SourcePt) (R.started src start received) env := fun free _ _ _ reach stuck =>
+  StatementStops.statementStops_never (R := w.realized src env start received)
+    (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts)
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+    (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
+
+/-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
+reads one-word cells only before the statement's point. -/
+theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env start received)
+    (h : ContextPremises w src env start received) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
+    GuardsAreDefined (P := SourcePt) (R.started src start received) env := fun free _ _ _ reach stuck =>
+  StatementStops.guardStops_never (R := w.realized src env start received)
+    (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts)
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+    (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
+    own.transfers own.named
+    (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
+
+/-- No strand is stuck for a reason of chapter 12's: at a join or for what the
+code is, for what acceptance judges (`siteCode_contextStops`), and where an
+atomic statement begins or at its guard, for that and what the bodies and
+their states say. No member waits, by the choice. -/
+theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises w src env start received)
+    (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
+      (Machine.start (R.started src start received)))
+    (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (free : RaceFreeRuns (R.started src start received) env) :
+    StopsExcluded (R.started src start received) env .contexts := by
+  intro m s why reach stuck owner
+  rcases siteCode_contextStops (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts reach
+      (noMemberWaits choice h plain free reach s) stuck owner with statement | guard
+  · exact statementsDefined accepts own h texts free m s why reach stuck statement
+  · exact guardsDefined accepts own h texts free m s why reach stuck guard
+
+end Kernel

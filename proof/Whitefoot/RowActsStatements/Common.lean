@@ -1,0 +1,283 @@
+import Whitefoot.DescribeStatements
+import Whitefoot.PathStands
+
+/-!
+# The walks and writes of a row (part L8)
+
+The row and its symbolic edge each walk expressions, places and guards and
+make writes. `LEAN-L8/1881.md` compares their orders. The parts distinguish
+what a walk or write does from the order in which a statement's form uses it.
+A walk reads the expressions and places at the positions where they are typed
+(`typedExprs`, `Walked`); `PlaceAt.InUse` identifies a place still in use.
+-/
+
+namespace Kernel
+
+/-! ## A walk of a row -/
+
+/-- A guard's test `W`, which goes on with the value it finds, ends as the walk's
+end says from the store `s`, as a part of a row does (`Walks`). It writes
+nothing [SHARE-3]. -/
+def TestWalks {α : Type} (holding : List ObjId) (s : Store) (W : (α → Row Bool) → Row Bool) : WalkEnd α → Prop
+  | .gives s' _ x => s' = s ∧
+      ∀ k acc, ∃ acc', evalTest holding (rowTest (W k)) s acc = evalTest holding (rowTest (k x)) s acc'
+  | .stops why => ∀ k acc, evalTest holding (rowTest (W k)) s acc = .error why
+
+section Taken
+
+variable {σ : StateSetting}
+
+/-- The acts of a walk, from the arrival `a` in the state `st`, are what the
+walk's end says. A walk that gives a value takes them all, in the store the
+walk left; `leaves` holds of its events and the arrival the acts leave, and
+`says` of the value. A walk that stops for a reason of an
+operation's takes the acts before a site that is undefined, and asks nothing of
+the acts after it; the site is an act of the walk, or the act after the walk
+that uses the place it was to find (`target`). -/
+def WalkTaken {α : Type} (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (held : SValuation → Prop)
+    (leaves : List RowEvent → ArrivalAt σ → Prop) (says : ArrivalAt σ → SValuation → α → Prop)
+    (target : List ActPath) : WalkEnd α → Prop
+  | .gives store events x => ∃ a1 out, ActsTaken σ st acts a a1 held out ∧ a1.store = store ∧ leaves events a1 ∧
+      ∀ v, out v → CoversUnder σ (st.applyAll acts) a1 v → says a1 v x
+  | .stops why => stuckOwner why = some .operations →
+      (∃ pre rest act post a1 out, acts = pre ++ rest ++ act :: post ∧ ActsTaken σ st pre a a1 held out ∧
+        ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v → UndefinedBefore σ (st.applyAll pre) v pre rest act) ∨
+      ∃ pre rest a1 out, acts = pre ++ rest ∧ ActsTaken σ st pre a a1 held out ∧ target ≠ [] ∧
+        ∀ v, out v → CoversUnder σ (st.applyAll pre) a1 v →
+          ∀ act p, p ∈ target → act.place? = some p →
+            UndefinedBefore σ (st.applyAll pre) v pre rest act
+
+/-- The paths by which an act can use a place: below its root, and through the
+reference it is reached by. -/
+def PlaceAt.paths (q : PlaceAt) : List ActPath :=
+  (q.root.map fun r => ⟨.root r, q.path⟩).toList ++ (q.through.map fun ref => ⟨.through ref, q.path⟩).toList
+
+/-- A place as the acts reach it is the storage `p`: the root's path selects
+it, and so does the one target the reference has, whichever the code knows. A
+place reached through no reference is of a binding of the function's own, and
+the reference another is reached through is valid at the arrival and resolves
+in its store [REF-2]. The walk that found the place says so of the reference:
+it read the binding, or an act of the walk made the value. -/
+def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p : Place) : Prop :=
+  (∀ r, q.root = some r → placeUnder σ st v r q.path = some p ∧ (q.through = none → referentBinding r = none)) ∧
+    ∀ ref, q.through = some ref → (∃ t,
+      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+        throughPlace σ st v a.store ref t q.path = some p) ∧
+      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
+
+/-- The state and the acts still to come on the edge have the place in use. A
+place reached through no reference has its root in the state, and a place with
+steps is one that a later act goes to, or to a part of it. Without the first,
+a name whose binding has left the state, as at the end of an edge that leaves
+its block, would have to be found there. Without the second, so would a
+payload of a value that an act has replaced by one of another variant. -/
+def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :=
+  (q.through = none → ∀ r, q.root = some r → (st.rootVer r).isSome = true) ∧
+    (q.path = [] ∨ ∃ act ∈ later, ∃ p ∈ q.paths, ∃ more, act.place? = some ⟨p.base, p.path ++ more⟩)
+
+/-- What the walks of a statement read names by, as `symEdgesOf` gives it to
+the edges: the statement's own trees and the reads of the point; the trees
+over held values, where the statement or the expression its stage evaluates
+moves a part (`heldMoves`); and an atomic statement's guard, which reads the
+binding of its block. With each are the position its types are read at and the
+tree the source wrote for one of its trees, by which the reading types it. -/
+def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) :
+    List (Tree × ActReads σ × Nat × SPos × (Tree → Tree)) :=
+  match stmtAt f.body pt.pos with
+  | none => []
+  | some s0 =>
+    let s := s0.stmt
+    let fuel := s.tokens.length * 4 + 8
+    let rd : ActReads σ :=
+      { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos,
+        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src }
+    (s, rd, fuel, pt.pos, id) ::
+      ((heldMoves prm src f pt.pos pt.phase).map fun m =>
+        (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
+          fuel, pt.pos, m.written)) ++
+      (atomicTargets s).map fun (x, _) =>
+        let binder := binderName x (pt.pos ++ [0])
+        let state := referentName binder
+        (s, { rd with
+          names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
+          place := fun r => if r == binder then some { root := state } else rd.place r,
+          exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }, fuel, pt.pos ++ [0, 0], id)
+
+/-- A place that is a binding, or the referent of one, with no step below it.
+The rows walk such places that the source does not write: the held value a
+destructuring takes apart, and the place an exchange's or an update's operand
+refers to where the operand is a reference variable. Its walk reads at most
+that reference, so it takes nothing of the reading's types. Any name in scope
+is such a place, whether or not the statement mentions it. -/
+def barePlace (p : Tree) : Bool :=
+  match p.kids with
+  | [.node "pbase" [.leaf _]] => true
+  | [.node "pbase" [.leaf _], s] => isReferentStep s
+  | _ => false
+
+/-- A place whose steps the reading speaks of at the position `q`, `written`
+giving the tree the source wrote: one it types there, or one with no steps to
+speak of. -/
+def Walked (f : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
+  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true
+
+/-- The value named `x` after the acts has the type the reading gives the
+expression `e`, where it gives one. -/
+def TypedAfter (rd : ActReads σ) (st : State σ) (acts : List (Act σ)) (e : Tree) (x : String) : Prop :=
+  ∀ t, rd.exprTy e = some t → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t
+
+/-- What the name `x` stands for has a content of its node's type, where it has
+one. -/
+def ValueTyped (st : State σ) (v : SValuation) (x : String) : Prop :=
+  ∀ h t, contentIn (evalAll σ v st) (st.canon x) = some h → st.tyOf (st.canon x) = some t → typedHeld σ h t = true
+
+/-- The name `x` stands in the state for `h`, a value of the type the reading
+gives the expression `e`, where it gives one. An operation's operands are typed
+by it, and so is what a return hands on. -/
+def StandsFor (rd : ActReads σ) (st : State σ) (e : Tree) (x : String) (v : SValuation) (h : Held) : Prop :=
+  contentIn (evalAll σ v st) (st.canon x) = some h ∧ ∀ t, rd.exprTy e = some t → typedHeld σ h t = true
+
+end Taken
+
+/-! ## Part of the way along an edge -/
+
+/-- From where the acts of an edge of the point of frame `f` are taken: the
+state `st0` there, the arrival and the valuations.
+
+- `point`: the frame's point, at the reading of the newest machine.
+- `called`: after the call the frame's row makes in place, at the call's
+  continuation. The acts that evaluate its arguments lead to `a1`, where the
+  call's evaluation leaves the row (`CalledInPlace`), and the arrival after the
+  call is that one with the history the evaluation's records leave. The acts
+  that follow are the row's own still: it takes the result, and may read more
+  places before it writes. -/
+inductive EdgeFrom (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) :
+    State (R.setting src) → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop
+  | point (st0 : State (R.setting src)) (inputs : SValuation → Prop) :
+      R.stateAt src (SPt.of f.point) = some st0 →
+      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
+      EdgeFrom R src m prior s f st0 (R.reading src m prior s f) inputs
+  | called (q : SPt) (before after : List (Act (R.setting src))) (info : CallInfo (R.setting src))
+      (st : State (R.setting src)) (inputs args : SValuation → Prop) (a1 : ArrivalAt (R.setting src))
+      (targs : List String) (own : List RowEvent) (r : Owned) :
+      SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after →
+      R.stateAt src (SPt.of f.point) = some st →
+      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
+      ActsTaken (R.setting src) st before (R.reading src m prior s f) a1 inputs args →
+      CalledInPlace R src m s f info.callee targs a1.store own r → ValidAs m s f.readAct own (st.applyAll before) a1 →
+      EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info)
+        { a1 with history := R.history src (m.afterRow s a1.store own).trace }
+        (FromCall (st.applyAll before) info a1 { a1 with history := R.history src (m.afterRow s a1.store own).trace }
+          (.owned r) args)
+
+/-- The arrival `a`, in the state `st`, is part of the way along an edge from
+the point of frame `f`, `acts` being what the edge does next: the acts before
+them are taken from where the edge's acts are (`EdgeFrom`). -/
+def OnEdge (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) (acts : List (Act (R.setting src))) (st : State (R.setting src))
+    (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop :=
+  ∃ st0 a0 before after inputs,
+    (SPt.of f.point, some st0, before ++ acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) ∧
+      st = st0.applyAll before ∧ EdgeFrom R src m prior s f st0 a0 inputs ∧
+      ActsTaken (R.setting src) st0 before a0 a inputs held
+
+/-- Whether each reference of the state's roots that is valid after the trace
+`t` is valid at the arrival. -/
+def keepsValid {σ : StateSetting} (st : State σ) (act : ActId) (t : Array Event) (a : ArrivalAt σ) : Bool :=
+  st.roots.all fun r => !Kernel.refValid t (.binding act r.1) || σ.refValid a.history (.binding act r.1)
+
+/-- Each reference of the state's roots that is valid after the records `acc` of
+the strand's row is valid at the arrival. -/
+def ValidWith {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act : ActId) (acc : List RowEvent)
+    (st : State σ) (a : ArrivalAt σ) : Prop :=
+  keepsValid st act (m.emit s (acc.map RowEvent.toEvKind)).trace a = true
+
+/-- What a part of the row with the events `events`, begun after the records
+`acc`, leaves of validity. Its acts lead from the arrival `a` in the state `st`
+to `a1` in `st1`. The references valid with its events too are valid at `a1`,
+as `InRow` asks of the next part. Where `a` had exactly the references valid
+then, so has `a1`: with the first alone, a reference that the part ends could
+stay valid, and the moment of the next arrival (`Moment`) would not follow. -/
+def ValidOn {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act : ActId) (acc events : List RowEvent)
+    (st : State σ) (a : ArrivalAt σ) (st1 : State σ) (a1 : ArrivalAt σ) : Prop :=
+  ValidWith m s act (acc ++ events) st1 a1 ∧ (ValidAs m s act acc st a → ValidAs m s act (acc ++ events) st1 a1)
+
+/-- The arrival has each root where the reading of the frame has it, but for the
+states of objects that atomic statements open on the way: such a root, named for the
+binding that refers to the object (`referentBinding`), is at the object's state. An
+act that places a root is taken wherever the place is fresh (`FreshPlacement`), and
+the row puts a binding at the activation's own. -/
+def RootsPlaced (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (a : ArrivalAt (R.setting src)) : Prop :=
+  ∀ r, a.place r = (R.reading src m prior s f).place r ∨
+    referentBinding r ≠ none ∧ ∃ o, a.place r = some { root := .state o, path := [] }
+
+/-- The strand's row, which made the records `acc` so far, stands at the
+arrival `a` on an edge from the point of its frame (`OnEdge`): each reference
+of the state's roots that is valid after those records is valid there [REF-2].
+Without it the acts may be taken into an arrival under which no reference is
+valid, where a walk's reads through one could not be taken. Where the row left
+releases of owners the next state still has, which the last acts make, the
+records before each of these acts have those before it too (`RowReleases`).
+
+The other direction does not hold part of the way: a row that consumes first
+has ended a reference that the acts, which consume last, have not. The acts
+that read then read what the row read before it. Where the run
+admits a valuation there, the roots are where the row has them (`RootsPlaced`). -/
+def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) (acc : List RowEvent) (acts : List (Act (R.setting src))) (st : State (R.setting src))
+    (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop :=
+  OnEdge R src m prior s f acts st a held ∧ ValidWith m s f.readAct acc st a ∧
+    ∀ v, held v → CoversUnder (R.setting src) st a v → RootsPlaced R src m prior s f a
+
+/-! ## The complete values of two stores -/
+
+mutual
+/-- Whether a value has every part, no part of it consumed. A map's entry that
+was consumed has a cell with no payload (`Sparse`), and a mark's copy has
+entries that hold no value from the start. -/
+def Owned.complete : Owned → Bool
+  | .agg _ _ ps => Parts.complete ps
+  | .keyed s => Sparse.complete s
+  | _ => true
+
+def Parts.complete : Parts → Bool
+  | .nil => true
+  | .vacant _ => false
+  | .full v r => Owned.complete v && Parts.complete r
+
+def Sparse.complete : Sparse → Bool
+  | .nil numbers => decide (numbers ≠ .filled .hole)
+  | .cell _ ps r => (ps.length != 0 && Parts.complete ps) && Sparse.complete r
+end
+
+/-- The same of what a place holds. A reference has no parts. -/
+def Held.complete : Held → Bool
+  | .owned v => v.complete
+  | _ => true
+
+/-- Whether what a place holds has no parts: a scalar, a handle or a
+reference. A consumption below a place leaves none there. -/
+def Held.isLeaf : Held → Bool
+  | .owned (.agg ..) | .owned (.keyed _) => false
+  | _ => true
+
+/-- What the store `t` of an arrival has of the store `s` a row reads. The
+other direction is not said: `s` may lack what a row has consumed and an act
+has not (`DescribeProof/Complete.lean`).
+
+- `kept`: each complete value `s` holds at a place, `t` holds there.
+- `references`: each reference `t` holds at a root, `s` holds there. A row takes
+  owned values alone, so it leaves the binding of a reference as it was.
+- `leaves`: where both hold something at a place and `t` holds a value of no
+  parts or a reference, they hold the same. A walk from the arrival goes on by
+  the index or the reference it finds in `t`, and the row by what it finds in
+  `s`: without this, `s` could hold a value with a part missing where `t` holds
+  an index, and the two would go on to different places. -/
+structure KeepsComplete (s t : Store) : Prop where
+  kept : ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
+  references : ∀ r h, t.root? r = some h → h.targets.isNone = false → s.root? r = some h
+  leaves : ∀ p h h', s.get? p = some h → t.get? p = some h' → h'.isLeaf = true → h = h'
+
+end Kernel
