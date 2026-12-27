@@ -81,7 +81,8 @@ theorem base_cases (laws : StateLaws σ) (wf : E.WellFormed = true)
     (first : E.rootVer r = some ev) (type : E.tyOf ev = some ty)
     (base : (headerBases E h).rootVer r = some bv)
     (summed : h.summaries.any (·.1 == r) = false → (headerSummaries E h).rootVer r = some bv) :
-    bv = ev ∨ (w.own bv = rootContent E a r ∧
+    (bv = ev ∧ (h.summaries.any (·.1 == r) = true ∨ h.placesOf r = [])) ∨
+      (w.own bv = rootContent E a r ∧
       (⟨bv, .ver (.header ev (patterns h r) (E.projectionOf r).isSome), ty⟩ : SNode σ) ∈
         (headerSummaries E h).nodes) := by
   cases hs : h.summaries.any (·.1 == r) with
@@ -89,7 +90,7 @@ theorem base_cases (laws : StateLaws σ) (wf : E.WellFormed = true)
     obtain ⟨x, hx, eq⟩ := List.any_eq_true.1 hs
     have mem : r ∈ h.summaries.map (·.1) := List.mem_map.2 ⟨x, hx, beq_iff_eq.1 eq⟩
     have eq := (summariesShape (headerFormed_of formed)).summarized r mem
-    exact .inl (Option.some.inj (base.symm.trans (eq.trans first)))
+    exact .inl ⟨Option.some.inj (base.symm.trans (eq.trans first)), .inl rfl⟩
   | false =>
     have now := summed hs
     rcases root_cases wf (headerParts_of laws formed)
@@ -101,7 +102,8 @@ theorem base_cases (laws : StateLaws σ) (wf : E.WellFormed = true)
           List.mem_map.2 ⟨z, List.mem_filter.2 ⟨hz, beq_iff_eq.2 eq⟩, rfl⟩
         rw [show patterns h r = [] from empty] at one
         cases one
-      exact .inl (Option.some.inj (now.symm.trans ((HeaderBinder.headerSummaries_rootVer hs no).trans first)))
+      exact .inl ⟨Option.some.inj (now.symm.trans ((HeaderBinder.headerSummaries_rootVer hs no).trans first)),
+        .inr empty⟩
     · have eq : bv = versionName h r := named
       have sameVer : x = ev := Option.some.inj (found.symm.trans first)
       subst x
@@ -131,7 +133,7 @@ theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g 
   have kept := A.kept (has_of_tyOf typed)
   have mix : OMix (contentValue (evalAll σ v E) ev) (ownedOf (rootContent E a root))
       (contentValue (evalAll σ w (headerSummaries E h)) bv) := by
-    rcases base_cases A.laws A.wf A.formed A.inputs first typed base summed with rfl | ⟨own, node⟩
+    rcases base_cases A.laws A.wf A.formed A.inputs first typed base summed with ⟨rfl, _⟩ | ⟨own, node⟩
     · left
       unfold contentValue
       rw [kept]
@@ -168,7 +170,7 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
     (roots : ∀ r ev ty, E.rootVer r = some ev → E.tyOf ev = some ty →
       ∃ ver, I.rootVer r = some ver ∧ I.tyOf ver = some ty)
     (n : PlacesNamed I v a)
-    (transfer : ∀ x root g, NamedReference I v a x root g →
+    (transfer : ∀ x root g, (∃ old, E.rootVer root = some old) → NamedReference I v a x root g →
       let B := headerBases E h
       let S := headerSummaries E h
       let w := h.atArrival E I a v (h.indexValues I v)
@@ -180,7 +182,7 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
     HeaderPlaced σ E I h v a := by
   have ok := headerFormed_of formed
   apply headerPlaced laws wf formed empty describes
-  intro r ls hr p hp live t one x hx g hg
+  intro r ls hr p hp live t one located x hx g hg
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
   rw [hx, Option.any_some] at check
@@ -193,7 +195,7 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   have type := ht.trans hrt.symm
   have ref := ok.referent r ls hr
   rw [← type] at ref
-  have step := transfer x t.root g (n r x hx check.1.1.1 ref p hp live t one g hg)
+  have step := transfer x t.root g located (n r x hx check.1.1.1 ref p hp live t one g hg)
   rw [type] at step
   exact step
 
@@ -205,6 +207,6 @@ theorem entering_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (formed
   have A : Arrived E E h nexts a a v v w :=
     ⟨laws, wf, formed, ⟨wf, rfl, fun rv hm => ⟨rv.2, hm, rfl⟩, fun _ _ _ _ => rfl⟩,
       fun _ ev _ first typed => ⟨ev, first, typed⟩, cover, .first h cover, describes, rfl⟩
-  exact placed_of_named laws wf formed empty describes A.roots n fun _ _ _ => named_entering A
+  exact placed_of_named laws wf formed empty describes A.roots n fun _ _ _ _ => named_entering A
 
 end Kernel.DescribeProof.SavedPlaces

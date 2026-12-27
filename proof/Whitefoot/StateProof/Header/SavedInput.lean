@@ -173,7 +173,7 @@ def NamesAtHeader (E I : State σ) (h : HeaderInfo) (v : SValuation) (a : Arriva
   let w := h.atArrival E I a v (h.indexValues I v)
   let memo := evalAll σ w S
   ∀ r ls, (r, ls) ∈ h.summaries → ∀ p, a.place r = some p → σ.refValid a.history p.root = true →
-    ∀ t, incomingTargets I v r = [t] → ∀ ver, I.rootVer r = some ver →
+    ∀ t, incomingTargets I v r = [t] → (∃ old, E.rootVer t.root = some old) → ∀ ver, I.rootVer r = some ver →
     ∀ g, a.store.get? p = some g →
     let x := (B.rootVer t.root).getD ""
     let proj := B.projectionOf t.root
@@ -199,7 +199,7 @@ theorem headerPlaced (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : 
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
   obtain ⟨ver, hv, _⟩ := (Option.any_eq_true _ _).1 check
-  have at_ := n r ls hr b hb live u one ver hv g hg
+  have at_ := n r ls hr b hb live u one (by rw [root]; exact ok.located r ls hr l hl) ver hv g hg
   rw [root] at at_
   obtain ⟨d, hd, dr, _, q, T, bt, el, path, hbt, type, ns⟩ := at_ p hp
   obtain ⟨c, hc, named⟩ := ns _ (List.mem_singleton_self _)
