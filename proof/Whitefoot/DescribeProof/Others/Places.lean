@@ -164,7 +164,7 @@ variable {w : Witness R} {permits : HostPermits}
 theorem given_here (h : DescribePremises w permits src env entryStart received) (free : RaceFreeRuns (R.started src entryStart received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env (m :: prior))
     {y : Strand SourcePt} (mem : y ∈ m.strands) {g : Frame SourcePt} {rest : List (Frame SourcePt)}
-    (sub : (g :: rest) <:+ y.frames) : Given R src (m :: prior) (w.realized src env entryStart received) y.holding g rest := by
+    (sub : (g :: rest) <:+ y.frames) : Parameters.Given R src (m :: prior) (w.realized src env entryStart received) y.holding g rest := by
   by_cases live : m.ended = none
   · exact given h free prior m ex live y mem g rest sub
   cases prior with
@@ -177,7 +177,7 @@ theorem given_here (h : DescribePremises w permits src env entryStart received) 
     have live0 := running_of_stepAt step
     rw [ending_strands step live0 live] at mem
     obtain ⟨r, record, facts, objects⟩ := given h free before m0 earlier live0 y mem g rest sub
-    obtain ⟨r', record', entry⟩ := record_kept m m0 before record
+    obtain ⟨r', record', entry⟩ := Parameters.record_kept m m0 before record
     exact ⟨r', record', by rw [entry]; exact facts, by rw [entry]; exact objects⟩
 
 /-- What the record of a strand's top frame `f`, above the frames `rest`, places the
