@@ -113,6 +113,23 @@ def outcome (src : Source) : List (String × Bool) :=
      (sitesOf secondCaseParams src).any fun s => s.form == .certified && s.fn == l.f.name && s.first == l.loop)
 
 def expected : List (String × Source × List (String × Bool)) := [
+  ("a wrapping sum made only in iteration zero cannot separate two writes after the join",
+    fill [] ["if i == 0_u64 {", "  let t = i +wrap 1_u64;", "  let u = t;", "}", "set a^[0_u64] = i;"]
+      (range := "2_u64"), [("PAR-3: write a[0], write a[0]", false)]),
+  ("the same sum under two joins",
+    fill [] ["if i < 2_u64 {", "  if i == 0_u64 {", "    let t = i +wrap 1_u64;", "    let u = t;", "  }",
+      "}", "set a^[0_u64] = i;"] (range := "3_u64"), [("PAR-3: write a[0], write a[0]", false)]),
+  ("a local proof before the first step of the body",
+    fill [] ["invariant low: i < 2_u64;", "set a^[i] = i;"] (range := "2_u64"), [("holds", true)]),
+  ("a product after leading local proofs, defined at entry",
+    fill row (["invariant low: i < count;", "invariant pos: 1_u64 <= words;", "let o = words * i;"] ++ guarded "o"),
+    [("holds", true)]),
+  ("one of two inner invariants fails at entry, the other still gives the separation",
+    belowTen ["let m = i;", "for (", "  j in 0_u64..2_u64,", "  invariant same: m == i,",
+      "  invariant low: i <= 9_u64", ") {", "  set m = m + 0_u64;", "}", "set a^[m] = i;"], [("holds", false)]),
+  ("a fill the row reader does not read cannot give a rejection",
+    fill [] ["let seed = i == 0_u64;", "let flags = array_filled::<Bool, 1>(value: seed);",
+      "if flags[0_u64] {", "  set a^[0_u64] = i;", "}"] (range := "2_u64"), [("none", false)]),
   ("the binder's element", fill [] (guarded "i"), [("holds", true)]),
   ("one element", fill [] ["set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
   ("the next iteration's element",
