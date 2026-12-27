@@ -42,8 +42,8 @@ another activation.
 
 What the parts of the model this reads that are not built yet would give stands
 in here, each on the side that refuses more: a call's boundary reaches a
-one-word cell [TYPE-12] unless every parameter and result type of its callee is
-a scalar; only an `Array` has elements; a field of a place whose type is not
+one-word cell [TYPE-12] unless the values of every parameter and result type of
+its callee hold integers, `Bool`s and `unit`s alone; only an `Array` has elements; a field of a place whose type is not
 known is found by its name alone, where one struct of the source declares it;
 and a place holds a shared handle unless its type is known to hold none (all
 part L3, #762).
@@ -315,6 +315,15 @@ def cellOf (q : ResolvedPlace) : Option Nat := c.cells.findIdx? (·.meets q.shap
 def partOf (q : ResolvedPlace) : Option Nat :=
   (c.cellOf q).filter fun i => (c.cells[i]?).any (·.covers q.shape)
 
+/-- The cell a place is one of the places of, or holds each place of below steps
+of these forms, by its number, with those steps, if any. -/
+def holdsCell (q : ResolvedPlace) : Option (Nat × List CellStep) :=
+  (c.cellOf q).bind fun i => (c.cells[i]?).bind fun s =>
+    if q.shape.steps.length ≤ s.steps.length &&
+        ({ s with steps := s.steps.take q.shape.steps.length } : CellShape).covers q.shape then
+      some (i, s.steps.drop q.shape.steps.length)
+    else none
+
 /-- An access of use `u` as one of cell `i` that does not accumulate it. -/
 def otherUse (i : Nat) (u : Use) : Use := if u.writes then .markWrite i "" false else .cellRead i false
 
@@ -497,11 +506,12 @@ def referredPlace (p : SPos) (a : Tree) : Option ResolvedPlace :=
     c.placeAt p (.node "place" [.node "pbase" [.leaf x], .node "psuffix" [wordLeaf "^"]])
   | _ => none
 
-/-- Whether an argument passes a place of a cell on: it borrows one, or it is a
-reference parameter that leads to one or a reference the member formed of one,
-whose uses are all told (`followed`). -/
+/-- Whether an argument passes a cell on: it borrows a place of one or a whole
+that holds each of them, or it is a reference parameter that leads to such a
+place or a reference the member formed of one, whose uses are all told
+(`followed`). -/
 def passes (p : SPos) (a : Tree) : Bool :=
-  ((c.referredPlace p a).bind c.partOf).isSome &&
+  ((c.referredPlace p a).bind c.holdsCell).isSome &&
     match a.kids with
     | [.node "borrow_expr" _] => true
     | [.node "place" [b]] => (c.baseAt p b).any fun r => c.f.refParams.contains r || c.followed r
@@ -540,7 +550,8 @@ def passedThrough (p : SPos) (args : List (String × Tree)) : List (FootAccess S
 the place its actual refers to [EFF-5]; an entry whose actual refers to no
 resolved place, or whose path selects below the parameter, has no place. A
 write of a cell the call passes on is one the callee's body makes, which says
-whether it accumulates (`bodyUses`). -/
+whether it accumulates what lies below the parameter by the same steps
+(`bodyUses`). -/
 def calleeRow (p : SPos) (name : String) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
   match c.src.fnDecl? name with
   | none => [unresolvedWrite]
@@ -554,7 +565,7 @@ def calleeRow (p : SPos) (name : String) (args : List (String × Tree)) : List (
           match c.cellOf q with
           | some i =>
             if e.writes && (args.lookup e.param).any (c.passes p) then
-              { c.access u q with use := .callWrite i name e.param }
+              { c.access u q with use := .callWrite i name ⟨e.param, ((c.holdsCell q).map (·.2)).getD []⟩ }
             else c.access u q
           | none => c.access u q
         | none => { use := u, place := none }
@@ -904,15 +915,16 @@ def of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
     (cells : List CellShape := []) : MemberCtx :=
   withCells { prm, src, f, outer, member := m, tys := siteBindings src f, inner := declaredInside m f } cells
 
-/-- The reading of a function's whole body, whose cell is what its reference
-parameter `x` leads to. -/
-def body (prm : RowParams) (src : Source) (f : SourceFn) (x : String) : MemberCtx :=
+/-- The reading of a function's whole body, whose cell is the part `x` of what a
+reference parameter leads to. -/
+def body (prm : RowParams) (src : Source) (f : SourceFn) (x : ParamPart) : MemberCtx :=
   let m : SoloMember := .statement [] []
   let tys := siteBindings src f
-  let ty := match tys.lookup x with
-    | some (.ref (.one u)) => cellTy? (.owned u)
+  let ty := match tys.lookup x.param with
+    | some (.ref (.one u)) => (stepsTy src (.owned u) x.steps).bind cellTy?
     | _ => none
-  withCells { prm, src, f, outer := [], member := m, tys, inner := declaredInside m f } [{ root := .refParam x, ty }]
+  withCells { prm, src, f, outer := [], member := m, tys, inner := declaredInside m f }
+    [{ x.shape with ty }]
 
 /-- What the temporaries hold of cell `i` before the statement at a position;
 none where that is not known. -/
@@ -1064,25 +1076,21 @@ def leaves : Bool :=
 end MemberCtx
 
 /-- The types a function declaration writes for its parameters and results,
-each as its tokens' bytes, a reference's `&` left out. -/
-def declTypes (d : Tree) : List String :=
-  let typeText : Tree → String := fun n =>
-    String.join (((n.tokens.drop 2).map (·.text)).filter (· != "&"))
+each as its tokens, a reference's `&` left out. -/
+def declTypes (d : Tree) : List (List String) :=
+  let typeText : Tree → List String := fun n => ((n.tokens.drop 2).map (·.text)).filter (· != "&")
   let params : List Tree := match d.kids.find? (·.prod == "param_list") with
     | some pl => pl.kids.filter (·.prod == "param")
     | none => []
   (params ++ d.kids.filter (·.prod == "result_binding")).map typeText
 
-/-- The scalar types, whose values hold no one-word cell. -/
-def scalarTypes : List String :=
-  ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "bool", "unit"]
-
 /-- The boundary nodes of a call of function `name` that part L3's
 shared-access cell would judge [TYPE-12], standing in: one type node unless
-every parameter and result type of its declaration is a scalar. -/
+every parameter and result type of its declaration is one whose values hold
+integers, `Bool`s and `unit`s alone (`plainTyOf`). -/
 def boundaryNodesOf (src : Source) (name : String) : List BNode :=
   match src.fnDecl? name with
-  | some d => if (declTypes d).all scalarTypes.contains then [] else [.type 0]
+  | some d => if (declTypes d).all fun ts => (plainTyOf src (typeFuel src) ts).isSome then [] else [.type 0]
   | none => [.type 0]
 
 namespace MemberCtx
@@ -1151,25 +1159,43 @@ def unseen : List (FootAccess SitePlace) :=
   else if c.accesses.any (·.place.isNone) || !c.outerRefs.isEmpty then c.cells.zipIdx.map fun (s, i) => c.otherRead i s
   else (c.cells.zipIdx.filter fun (_, i) => ((c.held[i]?).bind id).isNone).map fun (s, i) => c.otherRead i s
 
-/-- The places a node of the member names where it may accumulate one: an
-assignment's target, and what a call of a function of the source is passed a
-reference to. -/
-def mayCell (p : SPos) (n : Tree) : List ResolvedPlace :=
+/-- The shapes of the places of a cell's type that a node of the member names where
+it may accumulate one: an assignment's target, and what a call of a function of the
+source is passed a reference to, or the parts of it that `below` says that
+function may write below that parameter. -/
+def mayCell (below : String → String → List CellShape) (p : SPos) (n : Tree) : List CellShape :=
   match n with
-  | .node "set_stmt" (_ :: t :: _) => (c.placeAt p t).toList
+  | .node "set_stmt" (_ :: t :: _) => ((c.placeAt p t).toList.map (·.shape)).filter (·.ty.isSome)
   | .node "call" ck =>
     match resolveCall c.prm c.src n with
-    | .function _ => (callArgs ck).filterMap fun (_, a) => c.referredPlace p a
+    | .function name =>
+      match c.src.fn? name with
+      | none => []
+      | some g => (namedArgs g ck).flatMap fun (x, a) => (c.referredPlace p a).toList.flatMap fun q =>
+          if q.shape.ty.isSome then [q.shape]
+          else (below name x).map fun s => { q.shape with steps := q.shape.steps ++ s.steps, ty := s.ty }
     | _ => []
   | _ => []
+
+/-- The shapes of the places of a cell's type that the function named `g` may
+write below what its reference parameter `x` leads to, itself or by a call.
+`fuel` bounds the chain of calls. -/
+def writtenBelow (prm : RowParams) (src : Source) : Nat → String → String → List CellShape
+  | 0, _, _ => []
+  | fuel + 1, g, x =>
+    match src.fn? g with
+    | none => []
+    | some f =>
+      let c := MemberCtx.of prm src f [] (.statement [] [])
+      (c.nodes.flatMap fun (p, n) => c.mayCell (writtenBelow prm src fuel) p n).filter (·.root == .refParam x)
 
 /-- The shapes of the places of a cell's type below a root outside the member
 that it may accumulate. -/
 def candidates : List CellShape :=
-  c.nodes.flatMap fun (p, n) => ((c.mayCell p n).map (·.shape)).filter fun s =>
-    s.ty.isSome && match s.root with
-      | .binding r => !c.inner.contains r
-      | _ => true
+  c.nodes.flatMap fun (p, n) => (c.mayCell (writtenBelow c.prm c.src (c.src.fns.length + 1)) p n).filter fun s =>
+    match s.root with
+    | .binding r => !c.inner.contains r
+    | _ => true
 
 /-- The place of a cell's type an assignment gives a constant, with the
 constant. -/
@@ -1208,19 +1234,20 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
 
 /-! ## What a callee does with a reference parameter's referent -/
 
-/-- What the body of the function named `g` does with what its reference
-parameter `x` leads to [PAR-4]. Its other parameters hold nothing of it: a call
-that also gives a reference to the cell under another one tells that one's
+/-- What the body of the function named `g` does with the part `x` of what a
+reference parameter leads to [PAR-4]. Its other parameters hold nothing of it: a
+call that also gives a reference to the cell under another one tells that one's
 entries of the row as reads or writes of the cell. A write of a constant counts
-as another use (#2157), and so does everything of a body that this file does not
+as another use (#2157), and so does one below the parameter beside that part,
+since the call's one write is told of the cell alone, and so does everything of a body that this file does not
 follow: one with an access of no place, one that gives `x` another referent, and
 one that a tail transfer leaves. -/
-def bodyUses (prm : RowParams) (src : Source) (g x : String) : List BodyUse :=
+def bodyUses (prm : RowParams) (src : Source) (g : String) (x : ParamPart) : List BodyUse :=
   match src.fn? g with
   | none => [.other]
   | some f =>
     let c := MemberCtx.body prm src f x
-    if !f.refParams.contains x || rebindsRoot f (fnPositions f) x ||
+    if !f.refParams.contains x.param || rebindsRoot f (fnPositions f) x.param ||
         c.nodes.any (fun (_, n) => n.prod == "call" && hasLeaf n.kids "musttail") then [.other]
     else
       c.view.accesses.filterMap fun a =>
@@ -1230,6 +1257,6 @@ def bodyUses (prm : RowParams) (src : Source) (g x : String) : List BodyUse :=
         | _, .cellRead _ old => some (.oldRead old)
         | _, .callWrite _ h y => some (.call h y)
         | _, .markWrite .. => some .other
-        | _, _ => none
+        | some q, u => if u.writes && q.place.root == .refParam x.param then some .other else none
 
 end Kernel

@@ -67,7 +67,7 @@ gives of a resolved place, a write of a cell that a call makes among them. -/
 structure Holds (K : FootAccess SitePlace → Prop) : Prop where
   plain : ∀ a, a.use.cell? = none → K a
   access : ∀ (u : Use) (q : ResolvedPlace) (d : Bool), u.cell? = none → K { c.access u q with defines := d }
-  call : ∀ (u : Use) (q : ResolvedPlace) (i : Nat) (g x : String), u.cell? = none → c.cellOf q = some i →
+  call : ∀ (u : Use) (q : ResolvedPlace) (i : Nat) (g : String) (x : ParamPart), u.cell? = none → c.cellOf q = some i →
     K { c.access u q with use := .callWrite i g x }
 
 variable {c}
@@ -355,7 +355,7 @@ theorem memberOf_cellsTold {prm : RowParams} {src : Source} {f : SourceFn} {oute
 /-! ## The judges of a source's sites -/
 
 theorem bodyAcc_congr {Q : Type} {J J' : Judges Q} (body : J.body = J'.body) :
-    ∀ (fuel : Nat) (seen : List (String × String)) (f x : String),
+    ∀ (fuel : Nat) (seen : List (String × String)) (f : String) (x : ParamPart),
       J.bodyAcc fuel seen f x = J'.bodyAcc fuel seen f x
   | 0, _, _, _ => rfl
   | fuel + 1, seen, f, x => by

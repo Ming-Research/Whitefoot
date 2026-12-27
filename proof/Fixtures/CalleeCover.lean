@@ -127,8 +127,7 @@ def onElement (name : String) (body : List String) : List String :=
 def elements (others body : List String) : Source := mainWith others (array "a" 3 :: times 3 body)
 
 /-- `wrap` calls `call` over an array of its own, and two calls of `wrap` stand
-beside each other. A call that takes an array is itself no member
-(`boundaryNodesOf`). -/
+beside each other. -/
 def wrapped (callee : List String) (call : String) : Source :=
   mainWith (callee ++ onElement "wrap" [array "h" 3, call, "  let e = h[2_u64];", "  set s^ = e;"])
     ["  let x = 0_u64;", "  let y = 0_u64;", "  wrap(s: &x, v: 1_u64);", "  wrap(s: &y, v: 0_u64);"]

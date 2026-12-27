@@ -113,30 +113,6 @@ def constant? (prm : RowParams) (src : Source) (e : Tree) : Option Owned :=
 
 /-! ## The places a cell stands for -/
 
-/-- A step of a cell's places below their root: a field, the element at a
-literal subscript, or any element. -/
-inductive CellStep where
-  | field (i : Nat)
-  | at (n : Nat)
-  | any
-  deriving DecidableEq, Repr
-
-/-- Whether two steps may select one part. A field and an element are parts of
-no one type. -/
-def CellStep.meets : CellStep → CellStep → Bool
-  | .field i, .field j => i == j
-  | .at n, .at m => n == m
-  | _, _ => true
-
-/-- Whether a step selects every part that another may. -/
-def CellStep.covers : CellStep → CellStep → Bool
-  | .any, .field _ => false
-  | .any, _ => true
-  | s, t => s == t
-
-/-- A step that covers two that meet. -/
-def CellStep.join (s t : CellStep) : CellStep := if s == t then s else .any
-
 /-- The places a cell stands for: those below a root by steps of these forms,
 of a type a cell can have. -/
 structure CellShape where
@@ -180,6 +156,9 @@ def joined (shapes : List CellShape) : List CellShape :=
   apart ((List.range shapes.length).foldl (fun l _ => l.foldl (fun acc s => add s acc) []) shapes)
 
 end CellShape
+
+/-- The shape of a part of what a reference parameter leads to. -/
+def ParamPart.shape (x : ParamPart) : CellShape := { root := .refParam x.param, steps := x.steps }
 
 /-! ## What a temporary holds of a cell -/
 

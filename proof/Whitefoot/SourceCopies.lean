@@ -1305,20 +1305,29 @@ private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {s : CellSha
     RootPlain s.root := by
   unfold MemberCtx.candidates at h
   obtain ⟨⟨p, n⟩, _, h⟩ := List.mem_flatMap.mp h
-  obtain ⟨q, named, rfl⟩ := List.mem_map.mp (List.mem_filter.mp h).1
-  show RootPlain q.place.root
-  have placed : ∀ t, c.placeAt p t = some q → RootPlain q.place.root := fun t => readPlace_plain hf _ p t q
+  have named := (List.mem_filter.mp h).1
+  have placed : ∀ t q, c.placeAt p t = some q → RootPlain q.place.root := fun t q => readPlace_plain hf _ p t q
   unfold MemberCtx.mayCell at named
   split at named
-  · exact placed _ (Option.mem_toList.mp named)
+  · obtain ⟨q, at_, rfl⟩ := List.mem_map.mp (List.mem_filter.mp named).1
+    exact placed _ q (Option.mem_toList.mp at_)
   · split at named
-    · obtain ⟨⟨_, a⟩, _, at_⟩ := List.mem_filterMap.mp named
-      have at_ : c.referredPlace p a = some q := at_
-      unfold MemberCtx.referredPlace at at_
-      split at at_
-      · exact placed _ at_
-      · exact placed _ at_
-      · cases at_
+    · split at named
+      · cases named
+      · obtain ⟨⟨x, a⟩, _, named⟩ := List.mem_flatMap.mp named
+        obtain ⟨q, at_, named⟩ := List.mem_flatMap.mp named
+        have at_ : c.referredPlace p a = some q := Option.mem_toList.mp at_
+        have plain : RootPlain q.place.root := by
+          unfold MemberCtx.referredPlace at at_
+          split at at_
+          · exact placed _ q at_
+          · exact placed _ q at_
+          · cases at_
+        split at named
+        · rw [List.mem_singleton.mp named]
+          exact plain
+        · obtain ⟨t, _, rfl⟩ := List.mem_map.mp named
+          exact plain
     · cases named
   · cases named
 

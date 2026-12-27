@@ -61,9 +61,21 @@ def tally (body : List String) (others : List String := []) : Source :=
   mainWith (record ++ others) ("  let s = Tally(count: 1_u64, other: 2_u64);" :: times 4 body)
 
 /-- The loop over an array of structs `h`, the seventh statement of `main`. -/
-def tallies (body : List String) : Source :=
-  mainWith record (["  let s = Tally(count: 1_u64, other: 2_u64);", "  let h = array_filled::<Tally, 4>(value: s);"] ++
+def tallies (body : List String) (others : List String := []) : Source :=
+  mainWith (record ++ others) (["  let s = Tally(count: 1_u64, other: 2_u64);", "  let h = array_filled::<Tally, 4>(value: s);"] ++
     subscripts.drop 1 ++ guarded body)
+
+/-- A function over an array of four elements and a subscript, with the statements
+`body`. -/
+def onArray (name : String) (body : List String) : List String :=
+  [s!"fn {name}(h: &Array<u64, 4>, k: u64) -> result: unit writes(h) \{"] ++ body ++ ["  return unit;", "}"]
+
+/-- Adds to the element of a number below four. -/
+def hit : List String := onArray "hit" ["  if k < 4_u64 {", "    set h^[k] = h^[k] +wrap 1_u64;", "  }"]
+
+/-- A function `note` over a `Tally`, with the statements `body`. -/
+def onTally (body : List String) : List String :=
+  ["fn note(s: &Tally, v: u64) -> result: unit writes(s) {"] ++ body ++ ["  return unit;", "}"]
 
 /-- A loop over an array of arrays, where each iteration adds to the elements of
 one of them, whose number `row` gives. -/
@@ -121,6 +133,19 @@ def accepted : List Accepted := [
   { name := "one element passed to a call",
     source := mainWith adder (array "h" 4 :: times 4 ["    add(p: &h[1_u64], v: i);"]), first := [1],
     cells := [(below "h" 0 "[1]", "+wrap u64")] },
+  { name := "an array passed to a call that adds to an element", source := histogram ["    hit(h: &h, k: k);"] hit },
+  { name := "the same by a second call and a reference the member forms",
+    source := histogram ["    let r = &h;", "    pass(h: r, k: k);"]
+      (hit ++ ["fn pass(h: &Array<u64, 4>, k: u64) -> result: unit writes(h) {", "  hit(h: h, k: k);", "  return unit;", "}"]) },
+  { name := "an array passed to a call that adds to each element",
+    source := mainWith (onArray "all" (times 4 ["    set h^[i] = h^[i] +wrap k;"])) (array "h" 4 :: times 4 ["    all(h: &h, k: i);"]),
+    first := [1] },
+  { name := "a struct passed to a call that adds to a field and reads another",
+    source := tally ["    note(s: &s, v: i);"] (onTally ["  set s^.count = s^.count +wrap s^.other;"]), first := [1],
+    cells := [(below "s" 0 ".0", "+wrap u64")] },
+  { name := "a struct of an array passed to a call that adds to a field",
+    source := tallies ["    note(s: &h[k], v: i);"] (onTally ["  set s^.count = s^.count +wrap v;"]), first := [6],
+    cells := [(below "h" 1 "[*].0", "+wrap u64")] },
   { name := "one constant", source := histogram ["    set h[k] = 7_u64;"], cells := [(below "h" 0 "[*]", "7 u64")] },
   { name := "the old value of an element in a temporary",
     source := histogram ["    let t = h[k];", "    set h[k] = t +wrap 1_u64;"] },
@@ -189,6 +214,19 @@ def refused : List Refused := [
   { name := "a callee that compares a field",
     source := tally ["    below(p: &s.count, v: i);"]
       (over "below" ["  if p^ < 100_u64 {", "    set p^ = p^ +wrap v;", "  }"]), first := [1] },
+  { name := "an array passed to a call that writes an element plainly",
+    source := histogram ["    put(h: &h, k: k);"] (onArray "put" ["  if k < 4_u64 {", "    set h^[k] = k;", "  }"]) },
+  { name := "an array passed to a call that compares an element",
+    source := histogram ["    cap(h: &h, k: k);"] (onArray "cap" ["  if k < 4_u64 {", "    if h^[k] < 9_u64 {",
+      "      set h^[k] = h^[k] +wrap 1_u64;", "    }", "  }"]) },
+  { name := "an array passed to a call beside a read of an element",
+    source := histogramWith ["    hit(h: &h, k: k);", "    set a[i] = h[0_u64];"] hit, first := [6] },
+  { name := "a struct passed to a call that adds to a field and writes another plainly",
+    source := tally ["    note(s: &s, v: i);"]
+      (onTally ["  set s^.count = s^.count +wrap v;", "  set s^.other = v;"]), first := [1] },
+  { name := "a struct passed to a call that adds to two fields, a limit of the model",
+    source := tally ["    note(s: &s, v: i);"]
+      (onTally ["  set s^.count = s^.count +wrap v;", "  set s^.other = s^.other +wrap v;"]), first := [1] },
   { name := "two constants",
     source := histogram ["    set h[k] = 7_u64;", "    set h[k] = 8_u64;"] },
   { name := "a constant and a row", source := histogram [addOne, "    set h[k] = 7_u64;"] },
