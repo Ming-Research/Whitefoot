@@ -431,7 +431,8 @@ private theorem RowDone.ordinaryValues (ctx : RowDone C P Ty)
     ctx.callPassed selected he ctl pend cut facts same
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial (row_output ctx he) row good
     (ctx.reached.targetsBeforeLast ctx.body ctx.atNode ctx.state) facts shared passed
-  exact CheckedCall.valuesAtCall (d := ctx) call selected he hc hcb cut good shared facts bind roots
+  exact CheckedCall.valuesAtCall (d := ctx) (e := .call fa actuals ws name false)
+    call selected he hc hcb cut good shared facts bind roots
 
 private theorem RowDone.updateValues (ctx : RowDone C P Ty)
     (row : RowEventsAgreeShared) (selected : RowBoundarySelected)
@@ -499,7 +500,8 @@ private theorem RowDone.updateValues (ctx : RowDone C P Ty)
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial (row_output ctx he) row good
     (ctx.reached.targetsBeforeLast ctx.body ctx.atNode ctx.state) facts shared passed
   refine ⟨position, ?_⟩
-  exact CheckedCall.valuesAtCall (d := ctx) call selected he hc hcb cut good shared facts bind roots
+  exact CheckedCall.valuesAtCall (d := ctx) (e := .update p fa actuals ws)
+    call selected he hc hcb cut good shared facts bind roots
 
 /-- A completed row passes only references to existing places, including the
 copies made under entry names. This uses only the caller's machine. -/
