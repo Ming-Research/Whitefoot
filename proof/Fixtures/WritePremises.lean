@@ -245,6 +245,46 @@ theorem ends_refused : ¬ AllSelectionsEnd below [(SPt.of point, some enteredBel
   rw [formal, Option.all_some, ends] at not
   cases not
 
+/-! A part is compared along with the length it selects by. -/
+
+def lastPath : CodePath := ⟨.refParam "w", [.part .last]⟩
+def lengthPath : CodePath := ⟨.refParam "w", [.measure "len"]⟩
+
+def removal (length : Bool) : Boundary FTy Clause :=
+  bnd [refP "w"] (ent .writes "w" lastPath.steps ::
+    if length then [ent .writes "w" lengthPath.steps] else [])
+
+theorem with_length : LengthsListed (removal true) (ComparedCalls.answers false) "w" := by
+  intro w c ts k r mem resolved at_ byLength
+  change (w, c) ∈ [(true, lastPath), (true, lengthPath)] at mem
+  rcases List.mem_cons.mp mem with eq | mem
+  · cases eq
+    change some (Loc.path ⟨.refParam "w", [.part FTy.u64 .last]⟩) = _ at resolved
+    cases resolved
+    cases k with
+    | zero => exact ⟨true, lengthPath, [.measure Layout.len], by decide +kernel, rfl, .inl rfl⟩
+    | succ => cases at_
+  · cases List.mem_singleton.mp mem
+    change some (Loc.path (Ty := FTy) ⟨.refParam "w", [.measure Layout.len]⟩) = _ at resolved
+    cases resolved
+    cases k with
+    | zero =>
+      cases at_
+      cases byLength
+    | succ => cases at_
+
+theorem without_length : ¬ LengthsListed (removal false) (ComparedCalls.answers false) "w" := by
+  intro listed
+  obtain ⟨w, c, us, mem, resolved, covers⟩ :=
+    listed true lastPath [.part .u64 .last] 0 (.part .u64 .last) (List.mem_singleton_self _) rfl rfl rfl
+  change (w, c) ∈ [(true, lastPath)] at mem
+  cases List.mem_singleton.mp mem
+  change some (Loc.path ⟨.refParam "w", [.part FTy.u64 .last]⟩) = _ at resolved
+  cases resolved
+  rcases covers with eq | above
+  · cases eq
+  · cases List.prefix_nil.mp above
+
 end Regions
 
 /-! ## One node and one value for a point -/

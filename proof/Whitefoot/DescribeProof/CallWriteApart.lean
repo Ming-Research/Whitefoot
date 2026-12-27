@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.HeaderCounters
 import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.StateProof.CallAttributed
@@ -164,7 +165,7 @@ theorem call_written (K : RowFacts R w permits src env entryStart received m pri
   refine ⟨reaches.writable, CallAttributed.call_attributed (k := k) F.listed F.read
     (K.reach.evaluated [] _ a held on z.1 d hd).1 entry ?_ hd F.held hver hty F.mode F.sel stands reaches.variants
     reaches.fits (CallProof.deref_of.1 direct) reaches.measures hq under reaches.around
-    fun row mem goes => found ver ty t' h k hver hty member F.held row mem goes⟩
+    (found ver ty t' h k hver hty member F.held)⟩
   rw [res', ← root]
   rfl
 
@@ -252,6 +253,37 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
       rw [← protected_at (a := a) (b := { a with store := t }) F.held F.held rfl rfl content ver z.2 true]
       exact formal_spared_call K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hty writable ne
         source
+
+/-- The call is made in a machine preceding this arrival. Its arguments
+are evaluated on the edge from the calling frame's point. -/
+theorem _root_.Kernel.callWritesApartBefore : CallWritesApartBefore := by
+  intro frames reach covered formed _ _ _ _ _ _ R w permits src env start received h free m prior so
+    s f _ _ made earlier g strand store events c row q before info after st inputs a1 args atArgs v hv cover z hz
+  have soMade := soFar_before so row.before
+  have outside := EntryRecords.reading_outside h free soMade.execution row.ready
+  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of h free soMade.execution soMade.inOrder row.ready
+  obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free made earlier soMade s g row.ready
+    i j node.node body fn b n o node.code node.view
+  have K : RowFacts R w permits src env start received made earlier s g i j body fn b n o rt :=
+    ⟨h, runsKnown covered formed h, node, reaches⟩
+  have on : OnEdge R src made earlier s g [] (st.applyAll before) a1 args :=
+    ⟨st, R.reading src made earlier s g, before, [], inputs,
+      by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,
+      .point st inputs atArgs.state ⟨_, atArgs.traced, .inl rfl⟩, atArgs.taken⟩
+  exact call_apart K outside atArgs.into atArgs.state on (fun r => .inl (congrFun atArgs.place r)) hv cover hz
+
+/-- Combine the two conclusions only after specializing to the same call,
+arrival and valuation. -/
+theorem _root_.Kernel.callWritesApart (frames : FramesAgree) (reach : ParametersReachStorage)
+    (later : CallWritesApartAfter) : CallWritesApart := by
+  intro covered formed typed others rows ways refs reads R w permits src env start received h free m prior so
+    s f ready arrives made earlier g strand store events c row q before info after st inputs a1 args atArgs v hv cover
+  exact ⟨callWritesApartBefore frames reach covered formed typed others rows ways refs reads R w permits src env
+      start received h free m prior so s f ready arrives made earlier g strand store events c row q before info
+      after st inputs a1 args atArgs v hv cover,
+    later frames reach covered formed typed others rows ways refs reads R w permits src env start received h free
+      m prior so s f ready arrives made earlier g strand store events c row q before info after st inputs a1 args
+      atArgs v hv cover⟩
 
 end DescribeProof.CallWriteApart
 end Kernel

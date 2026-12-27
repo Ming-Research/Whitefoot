@@ -535,6 +535,20 @@ structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStar
 
 /-! ## What the ownership views say of the storage a row's acts reach -/
 
+/-- The physical path of one write reaches its place. For a compared
+write to a prefix of that path, the matching state entry supplies its
+places. Merely sharing a shorter prefix does not ask for a lookup. -/
+structure CallWriteReached {σ : StateSetting} {T : Type} [DecidableEq T] (tc : TypeCells T) (rt : Root → Option T)
+    (val : Valuation) (st : State σ) (a : ArrivalAt σ) (root : String) (d : FormalReads) (body : Body T)
+    (compared : List (Bool × CodePath)) (resolve : CodePath → Option (Loc T))
+    (x : Sel) (ts : List (StepR T)) (p : Place) : Prop where
+  reaches : CallReaches tc rt val a.store (RegionReads.Shaped tc) x ts p
+  found : ∀ ver ty t h k, st.rootVer root = some ver → st.tyOf ver = some ty →
+    (d.parameter, t, BindMode.ref) ∈ body.params → a.capture d = some h → ∀ row ∈ d.writes,
+    let eval := frozenIndex st a.entry (a.inputs d) d
+    RegionReads.CallEntryMatches σ tc compared resolve d eval val ty t row (ts.take k) →
+      (row.reached.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).isSome = true
+
 /-- What chapters 7 and 9 say of the storage the reference parameters of a running
 frame lead to, at the machine that runs its row and at each arrival part of the way
 along an edge from there. `fn` is chapter 9's function, `n` its node with the
@@ -557,10 +571,9 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
   before the write.
 - `called`: so does each place a call of the row writes of the parameter's storage
   (`callPlaces`), where the arguments are evaluated, with the path read as the call
-  reaches it (`CallReaches`). The state finds there the places of each entry of the
-  function's row that goes the way of a beginning of the path, read so too
-  (`RowRegion.reached`). A call of a function of the source, of a library and of the
-  host are alike in it, since each writes what its row says through what it is passed.
+  reaches it (`CallReaches`). The state finds the places of the matching written
+  entries of the caller's row, read so too (`CallWriteReached`). Every continuation
+  is included, for source, library and host functions alike.
 - `owned`: what is written through a reference is an owned value, since no reference
   refers to a place for another [TYPE-8].
 - `rooted`: a state that an act declares a binding in has the parameters its
@@ -619,15 +632,9 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
         ∃ y ∈ nodeContributes (R.functions src) b n, y.write = true ∧ y.path.root = .refParam d.parameter ∧
           o.stepwise y.path = true ∧
           ∃ l x, o.resolve y.path = some l ∧ rootSel m.store f.act (.refParam d.parameter) = some x ∧
-            CallReaches (R.cells src) rt (w.callVal m f) a.store (RegionReads.Shaped (R.cells src)) x l.known.steps z.2 ∧
-            ∀ ver ty t h k, (st0.applyAll before).rootVer z.1 = some ver → (st0.applyAll before).tyOf ver = some ty →
-              (d.parameter, t, BindMode.ref) ∈ body.params → a.capture d = some h → ∀ row ∈ d.writes,
-              let eval := frozenIndex (st0.applyAll before) a.entry (a.inputs d) d
-              letI := R.bodyTypes src
-              RegionReads.CallEntryMatches (R.setting src) (R.cells src) (comparedCovers fn.boundary) o.resolve
-                d eval (w.callVal m f) ty t row (l.known.steps.take k) →
-              (row.reached.places (R.setting src) (fun x => eval (.name x)) ty h
-                (captureContents a.store h)).isSome = true
+            letI := R.bodyTypes src
+            CallWriteReached (R.cells src) rt (w.callVal m f) (st0.applyAll before) a z.1 d body
+              (comparedCovers fn.boundary) o.resolve x l.known.steps z.2
   owned : ∀ ref path what ver st a held, OnEdge R src m prior s f [.through ref path what ver] st a held → ∀ v,
     held v → CoversUnder (R.setting src) st a v → ∀ p h, WrittenAt st v a p (some h) (.through ref path what ver) →
       ∃ x, h = .owned x

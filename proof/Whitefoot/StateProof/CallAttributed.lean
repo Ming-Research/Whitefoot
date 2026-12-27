@@ -496,13 +496,13 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
     (one : MeasuresOne tc val a.store x (stepsDuringCall ts)) {e z : Place} (he : e ∈ X.places)
     (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt a.store c).isSome = true)
-    (found : ∀ row ∈ d.writes, Goes σ tc d (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) val ty t
-        (row.region (frozenIndex S a.entry (a.inputs d) d)) (ts.take k) →
+    (found : ∀ row ∈ d.writes, CallEntryMatches σ tc (comparedCovers self) o.resolve d
+        (frozenIndex S a.entry (a.inputs d) d) val ty t row (ts.take k) →
       (row.reached.places σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) ty h
         (captureContents a.store h)).isSome = true) :
     attributedWrite S a root z = true := by
   obtain ⟨row, mem, goes, whole, measured⟩ := listed.counted _ val read c _ entry res
-  obtain ⟨ps, places⟩ := Option.isSome_iff_exists.1 (found row mem goes)
+  obtain ⟨ps, places⟩ := Option.isSome_iff_exists.1 (found row mem ⟨⟨c, entry, res⟩, goes, whole, measured⟩)
   obtain ⟨Y, front, back⟩ := stands_take k stands
   have ndd : .deref ∉ stepsDuringCall ts := CallProof.reached_deref (Or.inr rfl) nd
   obtain ⟨c', hc', cov⟩ := stands_within back (fun hm => ndd (List.mem_of_mem_drop hm)) (measures_drop one k front.2) e he

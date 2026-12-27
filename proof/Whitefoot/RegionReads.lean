@@ -255,12 +255,29 @@ def Whole (val : Valuation) (o : ObservationPath) (ts : List (StepR T)) : Prop :
     ∀ (i : Nat) (z : Int) (b : T) (s : Sym), o[i]? = some (.index z) → ts[i]? = some (.index b s) →
       z = ((val s : Nat) : Int)
 
+/-- A written region and the path counted for it end together at a place
+or name a measure. -/
+def CountedRow (σ : StateSetting) (tc : TypeCells T) (d : FormalReads) (eval : Term → Option Int)
+    (val : Valuation) (ty : σ.Ty) (t : T) (row : RowRegion) (ts : List (StepR T)) : Prop :=
+  Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts ∧
+    (row.measured = false → Whole val (row.region eval) ts) ∧
+    (row.measured = true → ∃ m, StepR.measure m ∈ ts)
+
 /-- When a written entry of the caller has to supply its places for the
 prefix `ts` of a call's write. -/
-def CallEntryMatches (σ : StateSetting) (tc : TypeCells T) (_compared : List (Bool × CodePath))
-    (_resolve : CodePath → Option (Loc T)) (d : FormalReads) (eval : Term → Option Int) (val : Valuation)
+def CallEntryMatches (σ : StateSetting) (tc : TypeCells T) (compared : List (Bool × CodePath))
+    (resolve : CodePath → Option (Loc T)) (d : FormalReads) (eval : Term → Option Int) (val : Valuation)
     (ty : σ.Ty) (t : T) (row : RowRegion) (ts : List (StepR T)) : Prop :=
-  Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts
+  (∃ c, (true, c) ∈ compared ∧ resolve c = some (.path ⟨.refParam d.parameter, ts⟩)) ∧
+    CountedRow σ tc d eval val ty t row ts
+
+/-- Every comparison by a window part or page also names the length or
+an enclosing place [EFF-1]. -/
+def LengthsListed [TypeSys T] [ContractReads K] (own : Boundary T K) (o : OverlapAt T) (parameter : String) : Prop :=
+  ∀ w c ts k r, (w, c) ∈ comparedCovers own → o.resolve c = some (.path ⟨.refParam parameter, ts⟩) →
+    ts[k]? = some r → lengthStep r = true →
+      ∃ w' c' us, (w', c') ∈ comparedCovers own ∧ o.resolve c' = some (.path ⟨.refParam parameter, us⟩) ∧
+        (us = ts.take k ++ [.measure Layout.len] ∨ us <+: ts.take k)
 
 /-- The regions of the parameter `d` are the compared paths of `own` at it, where `ty`
 is the state's type for what it refers to and `t` chapter 7's type of the parameter.
@@ -287,14 +304,9 @@ structure ParameterListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc 
       Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts
   counted : ∀ eval val, CoversRead own o (positionTerms σ d) eval val →
     ∀ c ts, (true, c) ∈ comparedCovers own → o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) →
-      ∃ row ∈ d.writes, Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts ∧
-        (row.measured = false → Whole val (row.region eval) ts) ∧
-        (row.measured = true → ∃ m, StepR.measure m ∈ ts)
+      ∃ row ∈ d.writes, CountedRow σ tc d eval val ty t row ts
   selects : ∀ row ∈ d.rows, row.Selects σ ty
-  lengths : ∀ w c ts k r, (w, c) ∈ comparedCovers own → o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) →
-    ts[k]? = some r → lengthStep r = true →
-      ∃ w' c' us, (w', c') ∈ comparedCovers own ∧ o.resolve c' = some (.path ⟨.refParam d.parameter, us⟩) ∧
-        (us = ts.take k ++ [.measure Layout.len] ∨ us <+: ts.take k)
+  lengths : LengthsListed own o d.parameter
 
 /-- The regions the states of the symbolic code read of each parameter are compared
 paths of chapter 9, at each point, in the state after any of the acts of an edge.

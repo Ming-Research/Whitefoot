@@ -1,6 +1,7 @@
 import Fixtures.Calls
 import Fixtures.Lowering
 import Fixtures.SelectedReferences
+import Fixtures.States
 import Whitefoot.DescribeStatements
 import Whitefoot.FirstCaseBodies
 import Whitefoot.FirstCaseState
@@ -196,6 +197,42 @@ private def marks : List Kernel.Entry := [Probe.Calls.ent .writes "slot" []]
 -- `main` passes bindings of its own, for which no path of a parameter is asked.
 #eval expectRun "a call that writes the caller's own binding" listed
   (callsListed passing "main" [] (path "p" "left"))
+
+/-! A contribution at another node does not list the call's write. -/
+
+namespace AtNode
+
+abbrev setting : StateSetting :=
+  { StateProbe.stSetting with rowWrites := fun _ => [("slot", { path := [.field "left"] })] }
+
+def point : SourcePt := { fn := "pass", pos := [] }
+
+def caller : State setting :=
+  entryRoots setting { fn := "pass", params := [("p", RelProbe.T.ref .pair, true)],
+    ctx := { params := [("p", RelProbe.T.ref .pair)] },
+    contract := { params := ["p"], result := "r", requires := [], ensures := [] } }
+
+def info : CallInfo setting :=
+  { callee := "mark", refs := [("slot", "&p")], values := [], result := "r", resultTy := RelProbe.u64,
+    site := "call", contract := { params := ["slot"], result := "r", requires := [], ensures := [] } }
+
+def ListedAt (where_ : Nat) : Prop :=
+  CallWritesListed [(SPt.of point, some caller, info)] (fun _ => some (0, 1))
+    (fun _ j => if j == where_ then [path "p" "left"] else [])
+
+theorem here : ListedAt 1 := by
+  intro p st call mem _ _ fn j node
+  cases List.mem_singleton.mp mem
+  cases node
+  rfl
+
+theorem elsewhere : ¬ ListedAt 2 := by
+  intro listed
+  have ok := listed _ _ _ (List.mem_singleton_self _) point rfl 0 1 rfl
+  change false = true at ok
+  cases ok
+
+end AtNode
 
 /-- The steps of an entry that ends in this selection. -/
 private def code (selection : SRowSelection) : List RStep :=

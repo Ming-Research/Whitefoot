@@ -1,4 +1,6 @@
 import Fixtures.ArgumentRuns
+import Fixtures.States
+import Whitefoot.EntryReturnStatements
 import Whitefoot.PathStands
 import Whitefoot.RegionReads
 import Whitefoot.StateProof.Edges
@@ -121,5 +123,99 @@ theorem outside {p : Place} (apart : (slot 0).covers p = false) (apart' : (slot 
 theorem free : ¬ Reaches last (slot 2) := outside (by decide +kernel) (by decide +kernel)
 
 theorem length : ¬ Reaches last (w.below [Layout.len]) := outside (by decide +kernel) (by decide +kernel)
+
+/-! ## The caller's written length entry -/
+
+open RegionReads StateProbe
+
+def lenRow : RowRegion := { path := [], selection := .measure "len" }
+
+def formal : FormalReads :=
+  { parameter := "p", capture := "&p", mode := none, params := ["p"], byValue := [], result := "r",
+    reads := [], writes := [lenRow], requirements := [], postconditions := [] }
+
+def lenPath : CodePath := ⟨.refParam "p", [.measure "len"]⟩
+
+def resolve (_ : CodePath) : Option (Loc T) := some (.path ⟨.refParam "p", [.measure Layout.len]⟩)
+
+/-- The only descriptor in this setting is the length. -/
+abbrev layout (shown : Bool) : StateSetting :=
+  { stSetting with measurePath := fun _ _ _ => if shown then some [Layout.len] else none }
+
+def ty := RelProbe.T.arr RelProbe.u64
+
+theorem words : WordsBesideSlots (layout true) ty := by
+  intro a q wd mem
+  change wd ∈ [[Layout.len]] at mem
+  obtain rfl := List.mem_singleton.mp mem
+  refine ⟨_, _, rfl, by decide, fun _ => ?_⟩
+  cases q with
+  | slot _ | segment _ => exact .inl rfl
+  | rowSlots sel => exact .inr (.inl ⟨sel, rfl⟩)
+  | measure m => exact .inr (.inr ⟨m, rfl, rfl⟩)
+
+/-- The same word supplied only as extra support has no lookup attached. -/
+theorem no_lookup : ¬ WordsBesideSlots
+    { layout false with layoutSupport := fun _ _ _ => [[Layout.len]] } ty := by
+  intro all
+  obtain ⟨i, rest, eq, _, found⟩ := all (window 2 4) (.slot 0) [Layout.len] (List.mem_singleton_self _)
+  cases eq
+  rcases found rfl with h | ⟨_, h⟩ | ⟨_, h, _⟩ <;> cases h
+
+def state (shown : Bool) : State (layout shown) :=
+  { nodes := [⟨"v", .ver .base, ty⟩], roots := [("p^", "v")], known := [("p^", formal)] }
+
+def arrival (shown : Bool) : ArrivalAt (layout shown) :=
+  { store := st, entry := storeOf [("p", .ref w [])], history := [], place := fun r => some (pl r),
+    took := fun _ => none }
+
+def reachedLength (shown : Bool) : Prop :=
+  CallWriteReached cells types positions (state shown) (arrival shown) "p^" formal
+    { params := [("p", "Slots<u64>", .ref)] } [(true, lenPath)] resolve (.one w) [.measure Layout.len]
+    (w.below [Layout.len])
+
+theorem listed_length : reachedLength true := by
+  refine ⟨measured, ?_⟩
+  intro ver t b h k root typed _ captured row mem
+  change some "v" = some ver at root
+  cases root
+  change some ty = some t at typed
+  cases typed
+  change some (Held.ref w []) = some h at captured
+  cases captured
+  obtain rfl := List.mem_singleton.mp mem
+  exact fun _ => rfl
+
+/-- Physical reach and the compared write still hold without the descriptor
+path, but the state's entry cannot supply any places. -/
+theorem absent_length : ¬ reachedLength false := by
+  intro h
+  have matched : ∀ eval, CallEntryMatches (layout false) cells [(true, lenPath)] resolve formal eval positions
+      ty "Slots<u64>" lenRow [.measure Layout.len] := by
+    intro eval
+    refine ⟨⟨lenPath, List.mem_singleton_self _, rfl⟩, ?_, fun no => by cases no,
+      fun _ => ⟨Layout.len, List.mem_singleton_self _⟩⟩
+    have beside : WordsBesideSlots (layout false) ty := by
+      intro a q wd mem
+      change wd ∈ ([] : List Path) at mem
+      cases mem
+    exact And.intro (.measure (fun _ _ no => by cases no) beside)
+      (.measure (u := "u64") Layout.len rfl rfl)
+  have found := h.found "v" ty "Slots<u64>" (.ref w []) 1 rfl rfl (List.mem_singleton_self _) rfl
+    lenRow (List.mem_singleton_self _) (matched _)
+  change false = true at found
+  cases found
+
+/-! ## The shared statement is applied through the coverage proof -/
+
+example {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (h : CallWriteApart R src env start m prior) :
+    CallWriteApartBefore R src env start m prior ∧ CallWriteApartAfter R src env start m prior := by
+  constructor <;>
+    intro s f ready arrived made earlier g strand store events c row q before info after st inputs a1 args atArgs v hv cover
+  · exact (h s f ready arrived made earlier g strand store events c row q before info after st inputs a1 args
+      atArgs v hv cover).1
+  · exact (h s f ready arrived made earlier g strand store events c row q before info after st inputs a1 args
+      atArgs v hv cover).2
 
 end CallReach
