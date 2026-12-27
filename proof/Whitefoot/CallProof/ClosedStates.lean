@@ -70,7 +70,7 @@ theorem member_calls_calm (laid : Laid prog c r env)
 
 /-- Every function that the run identifies as the function of `a` is
 declared not to wait. -/
-def Calm (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n : Nat)
+def DoesNotWait (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n : Nat)
     (a : ActId) : Prop :=
   ∀ {t : Nat} {fn : String} {f : Fn T K}, t ≤ n → Began prog r c env ms t a fn → prog.fn? fn = some f →
     f.boundary.waits = false
@@ -82,7 +82,7 @@ private theorem calm_step (laid : Laid prog c r env)
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {next : ActId}
     (begins' : BeginsAt c env (ms j) s st g (ms (j + 1)) next) (lt : j < n)
-    (prior : Calm prog r c env ms n g.act) : Calm prog r c env ms n next := by
+    (prior : DoesNotWait prog r c env ms n g.act) : DoesNotWait prog r c env ms n next := by
   intro t fn f le began found
   rcases began.how with first | ⟨_, _, st₁, _, gn, k, gf, gb, site, begins₁, at₀, reached, node, lt', rfl⟩ |
       ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, reached, node, lt'⟩
@@ -123,8 +123,8 @@ private theorem calm_step (laid : Laid prog c r env)
 theorem calm_below (laid : Laid prog c r env)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
-    {A a : ActId} (h : BegunFrom c env ms n A a) (initial : Calm prog r c env ms n A) :
-    Calm prog r c env ms n a := by
+    {A a : ActId} (h : BegunFrom c env ms n A a) (initial : DoesNotWait prog r c env ms n A) :
+    DoesNotWait prog r c env ms n a := by
   induction h with
   | self => exact initial
   | step _ begins lt ih => exact calm_step laid self run begins lt ih
@@ -144,17 +144,16 @@ theorem callee_waits_not (laid : Laid prog c r env)
   induction h with
   | self => exact fun no => absurd rfl no
   | @step j' s' st' g next before begins' lt ih =>
-    intro _
+    intro _ t fn f le began found
     by_cases own : g.act = (y, 0)
-    · intro t fn f le began found
-      rcases began.how with first | ⟨_, _, st₁, _, gn, k, gf, gb, site, begins₁, at₀, reached, node, lt', rfl⟩ |
+    · rcases began.how with first | ⟨_, _, st₁, _, gn, k, gf, gb, site, begins₁, at₀, reached, node, lt', rfl⟩ |
           ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, reached, node, lt'⟩
       · exact absurd first (begun_not_first run begins' lt)
       · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
         exact member_calls_calm laid self run launched reads begins lt begins₁ own at₀ node found
       · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
         exact (reads.calls j j' s₀ s' st₀ st₁ g₀ g y key next fn k gf gb begins lt begins₁ own at₀ node).elim
-    · exact calm_step laid self run begins' lt (ih own)
+    · exact calm_step laid self run begins' lt (ih own) le began found
 
 /-- No activation begun below a member of a taken run runs a node at which its
 function has a state open. -/

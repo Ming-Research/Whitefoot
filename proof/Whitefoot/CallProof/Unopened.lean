@@ -28,7 +28,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [DecidableEq T
   {R : Realized C P Ty} {w : Ongoing R} {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j e : Nat}
 
 /-- No frame begun by a nonwaiting function has an open state. -/
-theorem Calm.unopened {c : C} {env : Env} {A : ActId} (calm : Calm prog r c env ms p A)
+theorem DoesNotWait.unopened {c : C} {env : Env} {A : ActId} (calm : DoesNotWait prog r c env ms p A)
     (M : RowPremises prog c r env ms p) (opens : OpensOnlyWhereWaiting prog r)
     (le : e ≤ p) (o : ObjId) : ¬ OpenedUnder c env r ms p A e o := by
   rintro ⟨t, y, h, fn, i, _, he, hy, hh, from_, site, _, a, ha, _⟩
@@ -65,7 +65,7 @@ theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Fra
   have first := (M.laid.began M.paths.selfTail (M.run.before (show j + 1 ≤ p from lt)) ready
     (agree.1 _ _ _ point)).1
   rw [is] at first
-  refine Calm.unopened ?_ M opens le o
+  refine DoesNotWait.unopened ?_ M opens le o
   intro t fn f bound began found
   obtain rfl := Began.same M.run starts lt began bound first lt
   cases waitsF : f.boundary.waits with
