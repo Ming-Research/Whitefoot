@@ -1536,6 +1536,7 @@ import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.PartReads
+import Whitefoot.DescribeProof.Forms.FoundRoots
 import Whitefoot.DescribeProof.Forms.PlaceTaken
 import Whitefoot.DescribeProof.Forms.Destructured
 import Whitefoot.DescribeProof.Forms.Selection
@@ -1641,6 +1642,7 @@ import Whitefoot.DescribeProof.Expressions.ThroughMeasures
 import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.DescribeProof.Expressions.UpdateKept
 import Whitefoot.DescribeProof.Expressions.ReadsValid
+import Whitefoot.DescribeProof.Expressions.ReadingRoots
 import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Expressions.RowReads
 import Whitefoot.DescribeProof.Expressions.Walking
