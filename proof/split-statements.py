@@ -248,6 +248,8 @@ def split(module, source, adjustments, base=None):
             raise ValueError("entry readings and call premises share a boundary; provide a placement")
         cuts[1] = ("Premises", CALL_PREMISES)
     cuts = [(part, adjustments.pop(anchor, anchor)) for part, anchor in cuts]
+    if module == S:
+        safety_first = adjustments.pop(SAFETY_FIRST, SAFETY_FIRST)
     if adjustments:
         raise ValueError(f"unknown boundaries: {', '.join(adjustments)}")
 
@@ -265,7 +267,9 @@ def split(module, source, adjustments, base=None):
     opening = ""
     initial = start + 1
     if module == S:
-        initial = find(lines, SAFETY_FIRST)
+        initial = find(lines, safety_first)
+        if not start < initial < offsets[1] or not lines[initial].startswith("/--"):
+            raise ValueError(f"safety scope must end at the composition doc comment: {safety_first!r}")
         for i in range(start + 1, initial):
             line = lines[i]
             if line.strip() and not line.startswith("open "):

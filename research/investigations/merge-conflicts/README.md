@@ -259,6 +259,9 @@ keeps them with the forms:
 
 Pass that file as `--boundaries boundaries.json` before `migrate`. Use
 `base` for an ancestor-specific anchor and `source` for regeneration.
+In `SafetyProof` the prefix `/-- The composition, for every start of the entry`
+marks where the shared `open` commands end. If the comment changed, give its
+new prefix under `SafetyProof` in the applicable role.
 To regenerate after a change to unsplit main, run
 `python3 proof/split-statements.py generate <unsplit-main> <fresh-directory>`.
 The output's `proof/` holds the generated files. Review `old-comments/`
@@ -292,7 +295,9 @@ and projected Git trees, leaving the index and checkout untouched.
   boundary and a duplicated boundary each produce a diagnostic.
 - #2122 and #2161 still edit the same proof in `DescribeProof/Compose.lean`.
   The layout leaves that proof together.
-- Three review regressions exercise an attributed declaration at a boundary,
-  a longer `open` command, and a split module renamed on the main side.
-  The tool requires placement for the declaration, copies the whole scope
-  command and exports the clean merge under the new path.
+- Review regressions exercise an attributed declaration at a boundary,
+  a longer `open` command, an edited composition doc comment, and a split
+  module renamed on the main side. The tool requires placement for the
+  declaration, copies the whole scope command, preserves the comment with
+  an explicit boundary in both modes and exports the clean merge under
+  the new path.

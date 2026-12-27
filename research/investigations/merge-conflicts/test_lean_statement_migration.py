@@ -196,6 +196,32 @@ def test_open_scope():
         assert "Kernel" not in part.splitlines()
 
 
+def test_safety_scope_boundary(scratch):
+    path = f"{ROOT}/SafetyProof.lean"
+    composition = f"{ROOT}/SafetyProof/Composition.lean"
+    anchor = "/-- The composition, for every start of the entry"
+    replacement = anchor.replace("every", "each")
+    source = blob(LAYOUT_BASE, path)
+    edited = source.replace(anchor.encode(), replacement.encode())
+    assert source != edited
+    work_tree = tree(LAYOUT_BASE, {path: edited}, scratch)
+    work = object_id("commit-tree", work_tree, "-p", LAYOUT_BASE, "-m", "Edit the composition doc comment")
+    boundary = scratch / "safety-boundary.json"
+    mapping = {"SafetyProof": {anchor: replacement}}
+    boundary.write_text(json.dumps({"source": mapping, "work": mapping}))
+
+    generated = scratch / "safety-generated"
+    migrated = scratch / "safety-migrated"
+    assert anchor in command(2, "generate", work, generated)
+    assert anchor in command(2, "migrate", work, "HEAD", migrated)
+    command(0, "--boundaries", boundary, "generate", work, generated)
+    command(0, "--boundaries", boundary, "migrate", work, "HEAD", migrated)
+    expected = blob("HEAD", composition).replace(anchor.encode(), replacement.encode())
+    assert (generated / composition).read_bytes() == expected
+    assert (migrated / "apply" / composition).read_bytes() == expected
+    assert (migrated / "apply.txt").read_text().splitlines() == [composition]
+
+
 def test_renamed_destination(scratch):
     # Make two test commits without moving refs or changing the checkout.
     row = f"{ROOT}/RowActsStatements"
@@ -228,6 +254,7 @@ def main():
         test_declarations()
         test_attributed_insertion()
         test_open_scope()
+        test_safety_scope_boundary(scratch)
         test_renamed_destination(scratch)
     assert git("status", "--porcelain").stdout == status
     assert index_hash() == index
