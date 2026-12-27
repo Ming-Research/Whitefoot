@@ -112,7 +112,7 @@ def domainAtProduct (early : Bool) : Nat × Nat :=
   | some f =>
     let code := siteSym secondCaseParams src f
     let owed := code.table.filter fun x => x.2 matches .invariant ..
-    (owed.length, (invariantRejections code (siteDerives src)).length)
+    (owed.length, (invariantRejections code (siteDerivationFor src code)).length)
 
 #eval show IO Unit from do
   let early := domainAtProduct true
@@ -195,7 +195,7 @@ def refusedOf (body : List String) : Nat × Nat :=
     let owed := code.table.filter fun x => match x.2 with
       | .invariant .. => true
       | _ => false
-    (owed.length, (invariantRejections code (siteDerives src)).length)
+    (owed.length, (invariantRejections code (siteDerivationFor src code)).length)
 
 def bySum (x at_ : String) : List String := [s!"    let m = {at_} + 0_u64;", s!"    set {x} = m;"]
 def byCall (x at_ : String) : List String := [s!"    let m = same(k: {at_});", s!"    set {x} = m;"]

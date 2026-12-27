@@ -258,18 +258,44 @@ def boundTo {σ : StateSetting} (st : State σ) (name v : String) : State σ :=
 reads a term's name as a binding. -/
 def heldName (v : String) : String := "%held " ++ v
 
-/-- The exact products a state has, each as its operands and its result. Where
-the step a product comes from is the member's, its domain is an obligation of the
-member, and is asked again here, so that no fact rests on it unproved. -/
-def heldProducts (src : Source) (st : State (siteStateSetting src)) : List (String × String × String) :=
-  st.nodes.filterMap fun n =>
-    match n.kind with
-    | .val (.row r [x, y]) =>
-      if (rowKeyParts r).1 == "*" &&
-          (judgeRowAct (siteStateParams src) ObligationProblem.derives st r [x, y]).isEmpty then
-        some (x, y, n.name)
-      else none
-    | _ => none
+/-- Exact products available on every path so far, with one result
+representing each pair of operands [STATE-3, PRF-1]. -/
+abbrev HeldProducts := List (String × String × String)
+
+def HeldProducts.hasPair (made : HeldProducts) (x y : String) : Bool :=
+  made.any fun (a, b, _) => (a == x && b == y) || (a == y && b == x)
+
+/-- Ask the domain immediately before each application. Even a result
+aliased to a node from a single earlier arm can be established here. -/
+def productsAfter (src : Source) (st : State (siteStateSetting src)) (acts : List (Act (siteStateSetting src)))
+    (made : HeldProducts) : HeldProducts :=
+  (st.walkActs acts).foldl (init := made) fun acc (here, act) =>
+    match act with
+    | .row name r [a, b] _ =>
+      let x := here.canon a
+      let y := here.canon b
+      if (rowKeyParts r).1 == "*" && !acc.hasPair x y &&
+          (judgeRowAct (siteStateParams src) ObligationProblem.derives here r [a, b]).isEmpty then
+        (x, y, (here.perform act).canon name) :: acc
+      else acc
+    | _ => acc
+
+/-- The join's fork is not an extra path. Header entry suffices since a
+back edge cannot supply a product missing on the first visit. -/
+def productsInto (src : Source) (states : List (SPt × State (siteStateSetting src)))
+    (available : List (SPt × HeldProducts)) (into : Into (siteStateSetting src) SPt) : HeldProducts :=
+  let incoming := into.edges.map fun (q, acts) =>
+    match states.lookup q with
+    | none => []
+    | some st =>
+      let made := productsAfter src st acts ((available.lookup q).getD [])
+      match into with
+      | .continuation _ _ info after =>
+        productsAfter src (callContinuation _ (st.applyAll acts) info) after made
+      | _ => made
+  match incoming with
+  | [] => []
+  | first :: rest => first.filter fun (x, y, _) => rest.all fun arm => arm.hasPair x y
 
 /-- What part L10 reads at a local invariant's certificate of a source, `made`
 being the products the state has. No
@@ -291,13 +317,51 @@ def stepScope (src : Source) (st : State (siteStateSetting src)) : Scope (siteSt
 
 /-- The one derivation, of a source's states, an obligation with a certificate
 judged with its steps, in the state with each product it has named [PRF-1]. -/
-def siteDerives (src : Source) (st : State (siteStateSetting src)) (o : Obligation) : Bool :=
+def derivesWith (src : Source) (made : HeldProducts) (st : State (siteStateSetting src)) (o : Obligation) : Bool :=
   match o with
   | .holds _ _ _ (some _) =>
-    let made := heldProducts src st
     let named := made.foldl (init := st) fun st (_, _, v) => boundTo st (heldName v) v
     (certified (stepSetting src made) fun _ => stepScope src st).derives named o
   | o => ObligationProblem.derives st o
+
+/-- Without an entering path there is no product to fold. -/
+def siteDerives (src : Source) := derivesWith src []
+
+/-- The derivation callback of L8 gets the entering state, not the point.
+Identify its history by the names of its acts (including aliases) and joins.
+Where several points have the same history, require coverage at all of them. -/
+def productHistory {σ : StateSetting} (st : State σ) :=
+  (st.nodes.map (·.name), st.aliases, st.joins.map (·.2.1))
+
+/-- Carry products beside the states in dependency order, so that a
+multiplication can itself use an earlier proved invariant. Only a scaled
+local step needs this walk. Use the actual code after entering a member and
+withholding its unproved operations. -/
+def siteDerivationFor (src : Source) (c : SrcCode (siteStateSetting src)) :
+    State (siteStateSetting src) → Obligation → Bool :=
+  let products := Thunk.mk fun _ => Id.run do
+    let mut states : List (SPt × State (siteStateSetting src)) := []
+    let mut available : List (SPt × HeldProducts) := []
+    let mut atProof := []
+    for p in c.order do
+      let into := SymCode.into c p
+      let made := productsInto src states available into
+      if let .invariant q acts _ _ := into then
+        if let some st := states.lookup q then
+          atProof := (productHistory (st.applyAll acts), made) :: atProof
+      if let some st := transfer _ (derivesWith src made) (fun q => states.lookup q) into then
+        states := (p, st) :: states
+        available := (p, made) :: available
+    return atProof
+  fun st o =>
+    match o with
+    | .holds _ _ _ (some steps) =>
+      if steps.any (fun | .scaled .. => true | _ => false) then
+        let key := productHistory st
+        let paths := products.get.filter fun x => x.1 == key
+        !paths.isEmpty && paths.all fun x => derivesWith src x.2 st o
+      else siteDerives src st o
+    | _ => siteDerives src st o
 
 /-! ## What the operation table says of a row's result
 
@@ -438,7 +502,7 @@ obligation was read and derived. -/
 def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
     (c : SrcCode (siteStateSetting src)) : List String :=
   let sp := siteStateParams src
-  let derives := siteDerives src
+  let derives := siteDerivationFor src c
   let states := statesOf c derives
   let mine := m.holds f.name
   let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
@@ -471,9 +535,13 @@ prevent the others from entering the body, even at a header inside another
 one. Only after this walk can the next-header inputs be judged [PAR-1]. -/
 def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
     (dropped : List (SPt × Nat)) : List (SPt × Nat) :=
-  let derives := siteDerives src
+  let derives := siteDerivationFor src c
   let initial : List (SPt × State (siteStateSetting src)) := []
-  let (states, failed) := c.order.foldl (init := (initial, dropped)) fun (states, failed) p =>
+  let track := c.table.any fun x => match x.2 with
+    | .invariant _ _ inv _ => (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false)
+    | _ => false
+  let coverage : List (SPt × HeldProducts) := []
+  let (states, _, failed) := c.order.foldl (init := (initial, coverage, dropped)) fun (states, available, failed) p =>
     let into := SymCode.into c p
     let (into, failed) := match into with
       | .header e acts h =>
@@ -487,9 +555,10 @@ def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteSt
           let h := { h with invariants := kept.map (·.1) }
           (Into.header e acts h, failed ++ (lost.map fun x => (p, x.2)).filter (!failed.contains ·))
       | _ => (into, failed)
-    match transfer _ derives (fun q => states.lookup q) into with
-    | some st => ((p, st) :: states, failed)
-    | none => (states, failed)
+    let made := if track then productsInto src states available into else []
+    match transfer _ (derivesWith src made) (fun q => states.lookup q) into with
+    | some st => ((p, st) :: states, (p, made) :: available, failed)
+    | none => (states, available, failed)
   failed ++ c.table.flatMap fun (p, i) =>
     match i with
     | .header _ _ h =>
@@ -591,7 +660,7 @@ one derivation does not derive on the code `c`, but for those withheld already. 
 def SoloMember.refuses (m : SoloMember) (src : Source) (fn : String) (c : SrcCode (siteStateSetting src))
     (w : Withheld) : Withheld :=
   let c := c.withholding w
-  let derives := siteDerives src
+  let derives := siteDerivationFor src c
   let states := statesOf c derives
   let rows := ((c.transfers derives).filter fun x => m.holds fn x.1).flatMap fun (_, st, acts) =>
     (st.toList.flatMap fun st => st.walkActs acts).filterMap fun
