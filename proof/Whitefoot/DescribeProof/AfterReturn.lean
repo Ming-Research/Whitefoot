@@ -198,8 +198,8 @@ theorem return_leaves (running : n.strand? s = some under) (due : under.pending 
   refine ⟨?_, ?_, sizes, M, M.originOf s, dropped.originOf s,
     Machine.afterRow_store n s store events, ?_⟩
   · rw [ExitOthers.commit_strand?]
-    refine FrameStep.strand?_setStrand_self y (st := { under with steps := under.steps + 1,
-      frames := below :: callers }) (y := under) sid ?_
+    refine FrameStep.strand?_setStrand_self y
+      (st := { under with steps := under.steps + 1, frames := below :: callers }) (y := under) sid ?_
     unfold Machine.strand?
     rw [same]
     exact running
@@ -207,9 +207,8 @@ theorem return_leaves (running : n.strand? s = some under) (due : under.pending 
     exact puts
   · have recorded : dropped.record = true := (Machine.emit_record M s (activationEnd M h.act)).trans here
     have trace := writes_trace (h.dests.zip (rs.map Held.owned)) recorded (fun x hx => by
-        obtain ⟨w, _, eq⟩ := List.mem_map.mp (List.of_mem_zip hx).2
-        rw [← eq]
-        rfl) wrote
+        obtain ⟨_, _, eq⟩ := List.mem_map.mp (List.of_mem_zip hx).2
+        exact congrArg Held.targets eq.symm) wrote
     have ended : dropped.trace = Creation.appendEvents M.trace s (M.originOf s) (activationEnd M h.act) := by
       show (M.emit s (activationEnd M h.act)).trace = _
       unfold Machine.emit
@@ -383,7 +382,7 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
       (newest_reached (execution_suffix (m :: prior) _ (made :: earlier) ex sub0)) ?_ sid, ⟨[], callee, rfl, rfl⟩⟩
     show waiting ∈ u.strands
     rw [strands, ReplaySteps.rowMachine_strands]
-    exact List.mem_map.2 ⟨strand, List.mem_of_find?_eq_some row.running, by simp⟩
+    exact List.mem_map.2 ⟨strand, List.mem_of_find?_eq_some row.running, by simp [waiting, callee]⟩
   -- The caller executes no row until the callee returned.
   have waits : ∀ x rest, (x :: rest) <:+ prior → earlier.length < rest.length →
       ¬ Ready x s ({ g with point := resume } : Frame SourcePt) := by
