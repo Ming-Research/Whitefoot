@@ -311,8 +311,23 @@ def afterRelease := beforeRelease.bind fun m => stepBy (frozenMembers true) take
 #guard afterRelease.any (coveredInB twoReaders)
 #guard obligationsSoundB pathJudges frozenReads (frozenMembers false) takeAll 2
 
--- Keep the program reads, writes and scope releases subject to cover.
+-- The second reader owns its handle. Its only external program access is
+-- the frozen read. The final consumption is the machine's cleanup.
+#guard afterRelease.any fun m =>
+  let external := m.trace.toList.zipIdx.filterMap fun (e, i) =>
+    match e.kind with
+    | .access a =>
+      if e.origin == [1] && !ownRootB [1] a.place.root && !m.objectReleaseAt i then some a else none
+    | _ => none
+  external == [{ kind := .read, place := objectValue }]
 #guard afterRelease.any fun m => !coveredInB frozenReads m
+
+-- Here the reader borrows the starter's handle. Its binding still needs a
+-- listed read, even when both values reached through it are frozen.
+#guard (afterSteps (throughFrozen true) takeAll [[], [], [], [0]]).any fun m =>
+  coveredInB frozenReads m && !coveredInB (oneSite [{ accesses := [] }, { accesses := [] }]) m
+
+-- Keep writes and scope releases subject to cover.
 #guard (afterSteps (lastHandle false true) takeAll [[], [], [0], [0]]).any fun m =>
   !coveredInB twoReaders m
 def rejectsInPlaceOfRelease (y : StrandId) (a : Access) := beforeRelease.any fun m =>
