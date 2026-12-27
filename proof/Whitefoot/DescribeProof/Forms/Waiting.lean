@@ -136,8 +136,7 @@ theorem started_waiting {made : Machine SourcePt} {earlier : List (Machine Sourc
     obtain ⟨strand, store', events, entry, dest, next', rel, at_, starts⟩ := row.row
     obtain rfl := ready_frame ready row.ready
     obtain rfl := Option.some.inj (found.symm.trans at_)
-    rw [ran.row] at starts
-    cases starts
+    cases ran.row.symm.trans starts
   · refine started n later g args acts info (start_within row (sub.trans (List.suffix_cons _ _)) ?_)
       (inReach_within reach (sub.trans (List.suffix_cons _ _)))
     have := tail.length_le
