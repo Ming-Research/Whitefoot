@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.Expressions.GuardWalks
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.Forms.Plain
+import Whitefoot.DescribeProof.Forms.PlainTrees
 
 /-!
 # The walks of the edge into an atomic statement's block (part L8, #2123)
@@ -134,6 +135,86 @@ theorem guard_takes {start : EntryStart} {env : Env} (expressions : ExpressionsT
     rw [State.applyAll_append]
     exact branch
 
+open DeliveryProof
+
+private theorem skip_targets (tail : List Tree) : ∀ prefix_ : List Tree,
+    (∀ k ∈ prefix_, k.isLeafOf "when" = false) →
+    (prefix_ ++ tail).dropWhile (fun k => !k.isLeafOf "when") = tail.dropWhile (fun k => !k.isLeafOf "when")
+  | [], _ => rfl
+  | k :: ks, free => by
+    simp only [List.cons_append, List.dropWhile_cons, free k List.mem_cons_self, Bool.not_false, ↓reduceIte]
+    exact skip_targets tail ks fun x mem => free x (List.mem_cons_of_mem _ mem)
+
+/-- The targets may repeat, but none contains a direct child spelled
+`when`. The optional guard is followed only by the block. -/
+theorem guard_expression {tree g : Tree} (grown : Grown tree) (kind : tree.prod = "atomic_stmt")
+    (guard_ : atomicGuard? tree = some g) : g.prod = "expr" := by
+  obtain ⟨ks, rfl⟩ := node_of_prod (by decide) kind
+  obtain ⟨prod, lookup, shape⟩ := shapes_kids (grown _ _ rfl)
+  rw [rhs_of chk_atomic lookup] at shape
+  obtain ⟨targets, tail, rfl, before, after⟩ := inv_seqApp (xs := atomicPre.take 6)
+    (ys := .opt (.seq [Ebnf.k "when", Ebnf.r "expr"]) :: blockTail []) shape
+  have free := unguarded_kids before (by decide +kernel)
+  unfold atomicGuard? at guard_
+  change (match (targets ++ tail).dropWhile fun k => !k.isLeafOf "when" with
+    | _ :: x :: _ => some x
+    | _ => none) = some g at guard_
+  rw [skip_targets tail targets free] at guard_
+  obtain ⟨test, body, rfl, opt, block⟩ := inv_seqCons after
+  rcases inv_opt opt with rfl | present
+  · have empty := skip_targets [] body (unguarded_kids block (by decide +kernel))
+    rw [List.append_nil] at empty
+    simp [empty] at guard_
+  obtain ⟨_, _, rfl, word, rest⟩ := inv_seqCons present
+  obtain ⟨tok, rfl, sat⟩ := inv_term word
+  obtain ⟨_, _, rfl, expr, _⟩ := inv_seqCons rest
+  obtain ⟨_, _, rfl, _, _⟩ := inv_ref expr
+  have text : tok.text = "when" := text_of_fixed sat
+  simp [List.dropWhile_cons, Tree.isLeafOf, text] at guard_
+  subst g
+  rfl
+
+/-- The first target occurs before the guard. When the realization gives
+one target, this is the place whose walk the waiting strand must repeat. -/
+theorem single_handle_walked {fn : SourceFn} {pos : SPos} {s0 p : Tree} {x : String}
+    (grown : Grown s0.stmt) (kind : s0.stmt.prod = "atomic_stmt")
+    (here : pos ∈ fnPositions fn) (stands : stmtAt fn.body pos = some s0)
+    (single : atomicTargets s0.stmt = [(x, p)]) : Walked fn pos id p := by
+  obtain ⟨ks, eq⟩ := node_of_prod (by decide) kind
+  obtain ⟨prod, lookup, shape⟩ := shapes_kids (grown _ _ eq)
+  rw [rhs_of chk_atomic lookup] at shape
+  obtain ⟨_, _, rfl, first, rest⟩ := inv_seqCons shape
+  obtain ⟨keyword, rfl, keyword_⟩ := inv_term first
+  obtain ⟨_, _, rfl, binder, rest⟩ := inv_seqCons rest
+  obtain ⟨name, rfl, name_⟩ := inv_term binder
+  obtain ⟨_, _, rfl, equals, rest⟩ := inv_seqCons rest
+  obtain ⟨equal, rfl, equal_⟩ := inv_term equals
+  obtain ⟨_, _, rfl, amp, rest⟩ := inv_seqCons rest
+  obtain ⟨amp, rfl, amp_⟩ := inv_term amp
+  obtain ⟨_, tail, rfl, target, _⟩ := inv_seqCons rest
+  obtain ⟨_, kids, rfl, _, _⟩ := inv_ref target
+  have key : keyword.text = "atomic" := text_of_fixed keyword_
+  have ident : name.text ≠ "when" := wordless_text (x := .ident) rfl name_
+  have sign : equal.text = "=" := text_of_fixed equal_
+  have ref_ : amp.text = "&" := text_of_fixed amp_
+  have found : (name.text, Tree.node "place" kids) ∈ atomicTargets s0.stmt := by
+    rw [eq]
+    unfold atomicTargets
+    refine List.mem_filterMap.2 ⟨1, List.mem_range.2 ?_, ?_⟩
+    · simp [Tree.stmt, Tree.kids]
+    · simp [Tree.stmt, Tree.kids, Tree.prod, sign, ref_]
+  rw [single, List.mem_singleton] at found
+  obtain rfl : Tree.node "place" kids = p := (Prod.mk.inj found).2
+  have mem : Tree.node "place" kids ∈ (beforeGuard s0).kids := by
+    simp [beforeGuard, eq, Tree.kids, Tree.isLeafOf, List.takeWhile_cons, key, ident, sign, ref_]
+  refine .inl (Listed.typed_at here stands (Listed.trees_place
+    (Listed.own_near (Listed.own_kid (n := 1) mem ?_ ?_ (Listed.own_self ?_)) (by omega)) rfl))
+  · show Listed.erased true s0.stmt.prod = false
+    rw [kind]
+    decide
+  · simp [Listed.nestedIn, Tree.prod]
+  · decide
+
 private theorem guard_truth {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {fn : SourceFn} {pos : SPos} {s0 g : Tree} (types : TypesRead source prm sp) (mem : fn ∈ source.fns)
     (here : pos ∈ fnPositions fn) (stands : stmtAt fn.body pos = some s0)
@@ -172,7 +253,6 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
     {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn) (mem : fn ∈ (R.source src).fns)
     {s0 : Tree} (here : f.point.pos ∈ fnPositions fn) (stands : stmtAt fn.body f.point.pos = some s0)
     (kind : s0.stmt.prod = "atomic_stmt") (targets : (atomicTargets s0.stmt).isEmpty = false)
-    (shape : ∀ g, atomicGuard? s0.stmt = some g → g.prod = "expr")
     {pi : PosInfo} (stmt : pi.stmt = s0.stmt) (scope : pi.scope = scopeAt fn f.point.pos)
     (fuel : pi.fuel = s0.stmt.tokens.length * 4 + 8) {readOnly : Bool}
     (source : header = atomicHeader (R.params src) (R.source src) f.point f.readAct pi readOnly)
@@ -215,7 +295,8 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
       refine List.mem_append_right _ ?_
       simp only [targets, Bool.false_eq_true, ↓reduceIte]
       exact List.mem_singleton.2 rfl
-    have inside := Listed.guard_typed here stands (original.trans guard_) (shape g guard_)
+    have inside := Listed.guard_typed here stands (original.trans guard_)
+      (guard_expression (grown_at reads mem stands) kind guard_)
     have typed : rd.exprTy g = some (R.setting src).truth := guard_truth reads.types mem here stands kind guard_
     simp only [guard_] at made ⊢
     cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth pi.fuel name g with
