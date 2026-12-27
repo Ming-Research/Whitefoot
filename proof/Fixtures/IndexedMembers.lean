@@ -26,19 +26,59 @@ def addingFirst (offset : Nat) : Source :=
     guarded ["    if k < 3_u64 {", s!"      let j = k + {offset}_u64;",
       "      set h[j] = h[j] +wrap h[0_u64];", "    }"])
 
+/-- Isolate the intervening write from the reading of Box and its length. -/
+def intervening (bucket : Nat) (repeatWrite : Bool := true) : Source :=
+  let increment := "    set h[1_u64] = h[1_u64] +wrap 1_u64;"
+  mainOf (array "h" 4 :: times 4 ([s!"    let bucket = {bucket}_u64;",
+    "    let amount = 1_u64;", increment, "    let updated = h[bucket] +wrap amount;"] ++
+    (if repeatWrite then [increment] else []) ++ ["    set h[bucket] = updated;"]))
+
+/-- Only the count passed to the constructor can prove the index in bounds. -/
+def byCount (guardedIndex : Bool) : Source :=
+  let update := "    set cells.inner[0_u64] = cells.inner[0_u64] +wrap 1_u64;"
+  let body := if guardedIndex then ["    if 0_u64 < n {", update, "    }"] else [update]
+  programOf (["fn reduce(n: u64) -> result: unit pure {",
+    "  let cells = box_array_filled::<u64>(count: n, value: 0_u64);"] ++
+    times 2 body ++ ["  return unit;", "}"])
+
+/-- Change exactly one occurrence in an existing case to make its control. -/
+def control (id before after : String) : IO Source := do
+  let source ← IO.FS.readFile s!"../tests/conformance/cases/par2-{id}.wf"
+  let [a, b] := source.splitOn before | throw <| IO.userError s!"{id}: expected one occurrence of {before}"
+  return readSource (.node "program" (judgedItems ((a ++ after ++ b).toUTF8.toList.map (·.toNat))))
+
 #eval show IO Unit from do
   let boxed ← reduction "pos-indexed-add-wrap" "cells" ".0[0]"
   let guardedBox ← reduction "pos-indexed-measures" "cells" ".0[*]"
   let copied ← reduction "neg-indexed-copied-cell-root-read" "counts" "[*]"
+  let temporary ← reduction "neg-indexed-temporary-root-write" "cells" ".0[*]"
+  let same ← control temporary.name "let bucket = 0_u64;" "let bucket = 1_u64;"
+  let helper ← reduction "pos-indexed-helper-call" "filters" ".0[*]"
+  let call := "mark(flags: &filters, span: 2_u64, bits: 3_u8);"
+  let caller ← control helper.name call ("if 0_u64 < filters.inner.len { " ++ call ++ " }")
   let cases : List Accepted := [
+    { name := "temporary without an intervening write", source := intervening 0 false, first := [1] },
+    { name := "temporary across a disjoint write", source := intervening 0, first := [1] },
+    temporary, { helper with cells := [(below "filters" 0 ".0[*]", "ior u8")] },
+    { name := "bound from constructor count", source := byCount true, fn := "reduce", first := [1],
+      cells := [(below "cells" 0 ".0[0]", "+wrap u64")] },
     { name := "operand outside the accumulated range", source := addingFirst 1, first := [6] },
     boxed, guardedBox, copied,
     { name := "fixed array length", source := histogram ["    if k < h.len {", "  " ++ AccumulatedPlaces.addOne, "    }"] },
     { name := "read before the accumulated range", source := observing 1, first := [6] }]
   let clashes : List Refused := [
+    { name := "temporary across a write of its element", source := intervening 1, first := [1] },
+    { name := "boxed temporary across a write of its element", source := same, fn := "reduce", first := [1] },
+    { name := "caller reads inside the declared write", source := caller, fn := "reduce", first := [1] },
     { name := "operand in the accumulated range", source := addingFirst 0, first := [6] },
     { name := "read in the accumulated range", source := observing 0, first := [6] }]
-  let problems := clashes.filterMap Refused.problem ++ cases.filterMap Accepted.problem
+  let unguarded := byCount false
+  let loop : SourceSite := { fn := "reduce", first := [1], form := .loop }
+  let missingBound := match loop.members DerivedSites.params unguarded with
+    | some [(m, false)] => m.accesses.all (·.place.isSome) && !sitePermitted DerivedSites.params unguarded loop
+    | _ => false
+  let problems := cases.filterMap Accepted.problem ++ clashes.filterMap Refused.problem ++
+    (if missingBound then [] else ["the unguarded index needs a bound on the constructor count"])
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end IndexedMembers
