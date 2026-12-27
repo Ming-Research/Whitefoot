@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.MemberRows
+import Whitefoot.OwnProofs.MemberStack
 
 /-!
 # The edges read by the ownership induction
@@ -97,6 +97,49 @@ theorem member_matches [PointReading P] {f : Frame P} {rest : List (Frame P)} {k
           exact call_matches c fn prog val a evs store act entry args f.act (g :: gs) edge
         · cases ok
   | _ => simp [MemberControl.read, different] at ok
+
+end
+
+section
+variable [PointReading P] [DecidableEq Ty]
+
+/-- The continuation of an ordinary call stays in its own frame. A call
+made by a member saves the frames the empty return will expose. -/
+def saved (f : Frame P) (rest : List (Frame P)) : Option (ActId × List (Frame P)) :=
+  if f.readAct == f.act then none else some (f.act, rest)
+
+/-- Check the machine's control before reading the row in the starter.
+In particular, a launch cannot become a goto just by naming a valid first
+member, and the last call cannot resume at an unrelated point. -/
+def checkedRow (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (n : NodeMap P Ty)
+    (val : Valuation) (a : AState Ty) (node : Node Ty) (st : Store) (before : Nat → Option Store)
+    (f : Frame P) (rest : List (Frame P)) (started : Nat) (res : RowResult P) : Bool :=
+  let allowed := match res with
+    | .stuck _ => true
+    | .ok _ _ ctl => (MemberControl.read c.body fn n f rest started node ctl).isSome
+  allowed && stepRealizesAt (some (c, a, node)) val prog (nodes n) fn st f.readAct before
+    (stack n (f :: rest)) (result (control (saved f rest)) res)
+
+/-- At a defined row the control checked in the induction is the one
+the source check follows. The two checks also agree on a wrong callee. -/
+theorem checked_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {val : Valuation}
+    {a : AState Ty} {node : Node Ty} {st store : Store} {before : Nat → Option Store}
+    {f : Frame P} {rest : List (Frame P)} {started : Nat} {es : List RowEvent} {ctl : Control P}
+    (ok : checkedRow c fn prog n val a node st before f rest started (.ok store es ctl) = true) :
+    ∃ seen, MemberControl.read c.body fn n f rest started node ctl = some seen ∧
+      controlMatches c fn prog n val a node.evs store f.readAct seen = true := by
+  obtain ⟨allowed, acts⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨seen, read⟩ := Option.isSome_iff_exists.mp allowed
+  refine ⟨seen, read, ?_⟩
+  simp only [result, stepRealizesAt, stepActs, Bool.and_eq_true] at acts
+  have matched := acts.1.1.2
+  by_cases eq : f.readAct = f.act
+  · rw [show saved f rest = none by simp [saved, eq],
+      starter_matches c fn prog val a node.evs store f.readAct eq read] at matched
+    exact matched
+  · rw [show saved f rest = some (f.act, rest) by simp [saved, eq],
+      member_matches c fn prog val a node.evs store f.readAct eq read] at matched
+    exact matched
 
 end
 

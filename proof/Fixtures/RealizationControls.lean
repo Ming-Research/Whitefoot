@@ -4,6 +4,7 @@ import Whitefoot.MemberKinds
 import Whitefoot.OverlapCase
 import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.MemberClock
+import Whitefoot.OwnProofs.MemberControls
 import Whitefoot.WalkTests
 
 /-!
@@ -300,7 +301,7 @@ initialized locals. A member must pass the starter's slot to the callee.
 Changing just the slot in the ownership body must break the match. -/
 private def matchesRow (j : Nat) (swap : Bool) (m : Machine SourcePt) : Option Bool := do
   let st ← m.strand? []
-  let f :: _ := st.frames | none
+  let f :: rest := st.frames | none
   guard (layout f.point == some (0, j) && st.pending.isEmpty)
   let b := body 1
   let node ← b.nodes[j]?
@@ -309,8 +310,8 @@ private def matchesRow (j : Nat) (swap : Bool) (m : Machine SourcePt) : Option B
   let input : AState String := { live := [left, right] }
   let res := execRow st.reach (Code.rowAt overlapCaseCode f.point f.act) m.store []
   let .ok _ _ _ := res | none
-  return stepRealizesAt (some (c, input, node)) (fun _ => 0) [b, signature] layout 0 m.store f.act
-    (rowStoreBefore overlapCaseCode m st f) st.frames res
+  return InOrder.checkedRow c 0 [b, signature] layout (fun _ => 0) input node m.store
+    (rowStoreBefore overlapCaseCode m st f) f rest (m.counts f.origin).started res
 
 private def rowSeen (env : Env) (j : Nat) (swap : Bool) : Bool :=
   anyWithin overlapCaseCode env (fun m => matchesRow j swap m == some (!swap))
