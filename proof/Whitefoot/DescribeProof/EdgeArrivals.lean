@@ -460,13 +460,6 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
     have eq : f.point = q := List.mem_singleton.mp goes
     rw [← eq]
     exact ready_plain h free (newest_reached ex) ready
-  have passes : match ctl with
-    | .call .. | .host .. | .joinOne .. => PassesCall (R.symbolic src) (SPt.of g.point)
-    | _ => True := by
-    rcases here.row row ordinary with source | ⟨_, _, rfl⟩
-    · rw [source] at row
-      exact EntryCalls.row_passes h.accepts h.reads here.caller here.state row
-    · exact True.intro
   have alone : ∀ o hd next, ctl = .atomicBegin o hd next → hd.beside = [] := by
     rintro o hd next rfl
     obtain ⟨_, st, _, found, _, _, mode, _⟩ := Began.begins_after left.2.1 running row step
@@ -540,9 +533,11 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
     | ret => cases goes
     | tail => cases goes
     | endExecution => cases goes
-    | call => exact absurd passes nocall
-    | joinOne => exact absurd passes nocall
-    | host => exact absurd passes nocall
+    | call | joinOne | host =>
+      rcases here.row row ordinary with source | ⟨_, _, jump⟩
+      · rw [source] at row
+        exact False.elim (nocall (EntryCalls.row_passes h.accepts h.reads here.caller here.state row))
+      · cases jump
     | overlap =>
       obtain ⟨liveMade, y, foundY, _, owes, runs, callers, frames⟩ := left.2.1
       obtain rfl := Option.some.inj (running.symm.trans foundY)
