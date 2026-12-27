@@ -16,15 +16,15 @@ namespace Kernel.DescribeProof.RootKeys
 open StateProof StateProof.Growing StateProof.ValueActs KnownReferents
 open StateProof.Extend hiding Plain
 
-variable {σ : StateSetting} {F : Fixes} {st T : State σ} {u v w : SValuation}
+variable {σ : StateSetting} {F : KnownReferents.Fixes} {st T : State σ} {v w : SValuation}
   {a b c : ArrivalAt σ} {r R ver : String}
 
-def keys (F : Fixes) (st : State σ) (v : SValuation) (R : String) : List Place :=
+def keys (F : KnownReferents.Fixes) (st : State σ) (v : SValuation) (R : String) : List Place :=
   match F.known.lookup R with
   | none => []
   | some d => ((contentIn (evalAll σ v st) (entryVerName d.parameter)).map Held.selectors).getD []
 
-def Carries (F : Fixes) (st : State σ) (v : SValuation) : Prop :=
+def Carries (F : KnownReferents.Fixes) (st : State σ) (v : SValuation) : Prop :=
   ∀ r R ver, F.refers r R → st.rootVer r = some ver →
     ∀ h, contentIn (evalAll σ v st) ver = some h → h.selectors = keys F st v R
 
@@ -92,7 +92,7 @@ theorem kept_act (laws : StateLaws σ) (wf : WF st) (formed : act.formedIn st = 
   obtain ⟨adds, wt⟩ := perform_addsWF laws wf act formed
   exact ⟨v, h, cover, kept_of_sub wf wt adds.nodes keeps⟩
 
-def At (F : Fixes) (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) : Prop :=
+def At (F : KnownReferents.Fixes) (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) : Prop :=
   ∀ v, prior v → CoversUnder σ st a v → Carries F st v
 
 theorem calm_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F st)
