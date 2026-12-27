@@ -2,6 +2,7 @@ import Fixtures.SuppliedCallStates
 import Fixtures.CallValues
 import Fixtures.LedAlike
 import Fixtures.SelectedReferences
+import Whitefoot.StateTypesProof
 
 /-!
 # What the version of a parameter's referent holds along real runs (#2199)
@@ -144,15 +145,16 @@ end Check
 
 /-- The state, arrival and valuation after the last act, and what was seen
 at every cut, including the one before the first act. -/
-def cuts {d : TypeDecls} (edge : String) (later : SValuation) (st : State (tracedOf d))
-    (a : ArrivalAt (tracedOf d)) (v : SValuation) (acts : List (Act (tracedOf d))) :
-    Except String (List Seen × State (tracedOf d) × ArrivalAt (tracedOf d) × SValuation) := do
+def cuts {σ : StateSetting} [DecidableEq σ.Ty] (history : HistoryOf σ)
+    (edge : String) (later : SValuation) (st : State σ)
+    (a : ArrivalAt σ) (v : SValuation) (acts : List (Act σ)) :
+    Except String (List Seen × State σ × ArrivalAt σ × SValuation) := do
   let mut now := st
   let mut b := a
   let mut w := v
   let mut passed := [seenOf st v a acts]
   for (act, i) in acts.zipIdx do
-    let some (next, u) := takeActsWith recorded later now [act] b w
+    let some (next, u) := takeActsWith history later now [act] b w
       | throw s!"{edge}: act {i + 1} of {acts.length} is not taken"
     now := now.perform act
     b := next
@@ -191,7 +193,7 @@ def seen (fn text : String) : Except String (List (String × List Seen)) := do
     let along ← edges.mapM fun (e : SymEdge (tracedOf r.d)) => do
       let edge := s!"{at_} to {g.point.pos} {g.point.phase}"
       let later := r.value k' g
-      let (passed, before, b, w) ← cuts edge later st a v e.acts
+      let (passed, before, b, w) ← cuts (recorded (d := r.d)) edge later st a v e.acts
       let some c := e.call | return (edge, passed)
       let some (last, result) := returnedAt r (rest.take j) | throw s!"{edge}: no return from {c.info.callee}"
       let writes := callPlaces (tracedOf r.d) before c.info w b.store
@@ -200,7 +202,7 @@ def seen (fn text : String) : Except String (List (String × List Seen)) := do
       let atReturn := { b with store := taken, history := last.trace }
       let next := callContinuation (tracedOf r.d) before c.info
       let values := placed ((renewed before w later).supply [(c.info.result, some (.owned result))]) atReturn
-      let (after, _) ← cuts (edge ++ " after return") later next atReturn values c.after
+      let (after, _) ← cuts (recorded (d := r.d)) (edge ++ " after return") later next atReturn values c.after
       let first :: more := after | throw s!"{edge}: missing return"
       let raw := seenOf next values { atReturn with store := last.store } c.after
       return (edge, passed ++ ({ first with beforeWriteback := raw.unlike } :: more))
@@ -433,6 +435,8 @@ private def takingWhole : SuppliedCallStates.Prog :=
     parts := []
     through := [("f", ["p"])] }
 
+/- Inspect the first map made by derivesHeld separately from the
+postcondition map. The latter uses the callee's parameter names. -/
 private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run do
   let some l := p.linked | return []
   let c := p.sym l
@@ -440,15 +444,69 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
     guard (pt.fn == "f" && info.callee == "take_back#0")
     let st := (← Kernel.stateAt c p.derives pt).applyAll before
     let r ← st.known.head?
-    let (_, args) := callArgView st info
+    let (view, args) := callArgView st info
+    let owed := (info.owed args).map fun o =>
+      let us := o.readUses
+      let (_, m) := view.valuesFor (us.map (·.root)) (ObligationProblem.entryVersion view) (some us)
+      (us.map (·.root), m.inputs.map (·.root), p.derives view o)
     let (_, reads) := callReadMap p.setting st info
-    return s!"{r.1} len={st.measureKnown r.1 [] "len"} whole={st.versionRead r.1 []} args={args.length} private={reads.inputs.length}"
+    return s!"{r.1} len={st.measureKnown r.1 [] "len"} whole={st.versionRead r.1 []} owed={repr owed} post={repr (reads.inputs.map fun i => (i.root, i.atEntry))}"
 
 #eval show IO Unit from do
   for p in [takingStates, takingWhole] do
     IO.println s!"{p.what}: {removalReads p}, failures={p.failures}"
 
-#eval SuppliedCallStates.report "linked window return" [takingStates, takingWhole]
+#eval SuppliedCallStates.report "linked window return" [takingWhole]
+
+private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) : Except String Unit := do
+  let some l := p.linked | throw "missing link"
+  let some decl := l.src.fn? fn | throw s!"missing {fn}"
+  letI : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq MT)
+  let c := p.sym l
+  let ks := p.carried_ l c (p.run l)
+  let read := fun (k : FactsCarry) (f : Frame SourcePt) =>
+    let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding (some k.records) [] f k.prev
+    (a, witnessValuation l.src a f.act f.point ((k.wits.lookup f.act).getD { last := f.point }))
+  let history := recordedWith (σ := p.setting) ValidityDigest.step
+  let mut changed := false
+  for (k, i) in ks.zipIdx do
+    let some f := atPoint k.prev | continue
+    if f.point.fn != fn then continue
+    let some st := Kernel.stateAt c p.derives (SPt.of f.point) | throw "missing state"
+    let (a, v) := read k f
+    let check := fun (ss : List Seen) => ss.all fun s =>
+      s.ended.isEmpty && s.unheld.isEmpty && s.unlike.isEmpty && s.selected.all id
+    unless check [seenOf st v a []] do throw s!"disagreement at {f.point.pos}"
+    let rest := ks.drop (i + 1)
+    let some (later, g, j) := rest.zipIdx.findSome? (fun (next, j) =>
+      (atPoint next.prev).bind fun g => if g.act == f.act then some (next, g, j) else none) | continue
+    let (_, u) := read later g
+    let [edge] := (symEdgesOf l.prm (p.stateParams l) l.src decl f.point).filter
+        (fun e => e.dst == g.point) | throw s!"expected one edge at {f.point.pos}"
+    let (ss, before, b, w) ← cuts history fn u st a v edge.acts
+    unless check ss do throw s!"before call at {f.point.pos}"
+    let some call := edge.call | continue
+    let some (last, callee) := (rest.take j).reverse.findSome? (fun t => (atPoint t.prev).map (t.prev, ·))
+      | throw "missing call frame"
+    let some (.ok store events (.ret vs)) := SuppliedCallStates.rowOf l last [] callee
+      | throw "missing return"
+    let writes := callPlaces p.setting before call.info w b.store
+    let some written := (writes.map (·.2)).foldlM (fun s q => s.put q (store.get? q)) b.store
+      | throw "cannot apply written parts"
+    let returned := { b with store := written, history := ValidityDigest.ofTrace (last.afterRow [] store events).trace }
+    let next := callContinuation p.setting before call.info
+    let values := placed ((renewed before w u).supply [(call.info.result, some (.owned (packResults vs)))]) returned
+    let (after, _) ← cuts history fn u next returned values call.after
+    unless check after do throw s!"after {call.info.callee}: {repr after}"
+    if p.setting.rowOp call.info.callee == some op then
+      unless writes.any (fun (r, _) => (before.formal? r).isSome && !ownWritesB before w returned r) do
+        throw s!"{op} did not distinguish the old version"
+      changed := true
+  unless changed do throw s!"no change by {op}"
+
+#eval show IO Unit from do
+  for p in [takingStates, takingWhole] do
+    if let .error why := linkedCuts p "f" "take_back" then throw (IO.userError s!"{p.what}: {why}")
 
 /-! ## Instances that fail
 

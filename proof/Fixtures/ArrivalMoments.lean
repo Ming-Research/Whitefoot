@@ -66,14 +66,17 @@ def tracedParams (tree : Tree) : SourceStateParams (tracedOf (typeDeclsOf tree))
 
 /-- The history after an act: the events the machine records for the write, the
 consumption or the scope's end it stands for. -/
-def recorded {d : TypeDecls} : HistoryOf (tracedOf d) := fun act place content (t : History) =>
-  let push := fun (t : History) (kinds : List EvKind) => kinds.foldl (fun t e => t.push ⟨[], e, [], false⟩) t
+def recordedWith {σ : StateSetting} (step : σ.History → Event → σ.History) : HistoryOf σ := fun act place content t =>
+  let push := fun (t : σ.History) (kinds : List EvKind) => kinds.foldl (fun t e => step t ⟨[], e, [], false⟩) t
   match act, place, content with
   | .leave _, some p, _ => push t [.scopeEnd [p.root]]
   | .write _ _ .consumed _, some p, _ => push t [.access { kind := .consume, place := p }]
   | _, some p, some h => push t (EvKind.ofWrite { kind := .write, place := p } p h)
   | _, some p, none => push t [.access { kind := .write, place := p }]
   | _, none, _ => t
+
+def recorded {d : TypeDecls} : HistoryOf (tracedOf d) :=
+  recordedWith (σ := tracedOf d) (fun t e => t.push e)
 
 section Walk
 
