@@ -26,7 +26,7 @@ def NamedReference (S : State σ) (v : SValuation) (a : ArrivalAt σ)
   let memo := evalAll σ v S
   let proj := S.projectionOf root
   ∃ ev, S.rootVer root = some ev ∧
-    NamesHeld σ (S.locations x) root proj (v.place root) (proj.bind (contentIn memo))
+    NamesHeld σ (S.locationsOf x) root proj (v.place root) (proj.bind (contentIn memo))
       (S.tyOf ev) (S.tyOf x) g [contentValue memo ev, ownedOf (rootContent S a root)]
 
 /-- The assertion at a point of a run. Only a reference actually held
@@ -110,7 +110,7 @@ theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g 
     let memo := evalAll σ w S
     let proj := B.projectionOf root
     let ver := (B.rootVer root).getD ""
-    NamesHeld σ (E.locations x) root proj (w.place root) (proj.bind (contentIn memo))
+    NamesHeld σ (E.locationsOf x) root proj (w.place root) (proj.bind (contentIn memo))
       (S.tyOf ver) (E.tyOf x) g [contentValue memo ver] := by
   obtain ⟨ev, first, named⟩ := n
   have wf := Extend.wellFormed_iff.1 A.wf
@@ -150,13 +150,13 @@ theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g 
 
 /-- The first arrival needs the assertion on the input only. -/
 theorem entering_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true)
-    (describes : h.describesInput E = true) (cover : CoversUnder σ E a v) (n : PlacesNamed E v a) :
+    (empty : NoSuffix h) (describes : h.describesInput E = true) (cover : CoversUnder σ E a v) (n : PlacesNamed E v a) :
     HeaderPlaced σ E E h v a := by
   let w := h.atArrival E E a v (h.indexValues E v)
   have A : Arrived E E h nexts a a v v w :=
     ⟨laws, wf, formed, ⟨wf, rfl, fun rv hm => ⟨rv.2, hm, rfl⟩, fun _ _ _ _ => rfl⟩,
       fun _ ev _ first typed => ⟨ev, first, typed⟩, cover, .first h cover, describes, rfl⟩
-  apply headerPlaced laws wf formed describes
+  apply headerPlaced laws wf formed empty describes
   intro r ls hr p hp live t one x hx g hg
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check

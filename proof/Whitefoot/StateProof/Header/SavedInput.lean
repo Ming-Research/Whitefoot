@@ -53,7 +53,7 @@ theorem selected_input (laws : StateLaws σ) (wf : E.WellFormed = true)
 the very location selected at the header. -/
 theorem takes_location (ok : HeaderFormed h E nexts) (describes : h.describesInput I = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) {ver : String} (hv : I.rootVer r = some ver)
-    {d : HeaderLoc} (hd : d ∈ I.locations ver) (root : d.root = l.root) :
+    {d : HeaderLoc} (hd : d ∈ I.locationsOf ver) (root : d.root = l.root) :
     l.takesIn d = true := by
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
@@ -70,15 +70,15 @@ theorem takes_location (ok : HeaderFormed h E nexts) (describes : h.describesInp
 can be widened to the header's location without enumerating its parents. -/
 theorem placed_of_named (laws : StateLaws σ) (ok : HeaderFormed h E nexts)
     (describes : h.describesInput I = true) (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls)
-    {ver : String} (hv : I.rootVer r = some ver) {d : HeaderLoc} (hd : d ∈ I.locations ver)
+    {ver : String} (hv : I.rootVer r = some ver) {d : HeaderLoc} (hd : d ∈ I.locationsOf ver)
     (root : d.root = l.root) {t : RefTarget} {base : Option Place} {parent : Option Held}
     {p : Place} {q : Path} {w : Owned} {ty el : σ.Ty} {tail_ : SPath}
-    (path : RangeSource.versionPath ⟨t.root, "", t.projection⟩ base parent p = some q)
-    (named : Named σ d t.projection.isSome w ty tail_ el q) :
+    (path : RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some q)
+    (empty : l.suffix = []) (named : Named σ d t.projection.isSome w ty tail_ el q) :
     t.placed σ l base parent (some ty) (some w) (some el) p = true := by
-  unfold RefTarget.placed
+  unfold RefTarget.placed RangeSource.placed
   rw [path]
-  exact named.names laws (takes_location ok describes hr hl hv hd root) (laws.same_ty_refl el)
+  exact named.names laws (takes_location ok describes hr hl hv hd root) empty
 
 /-- The type at a held place is the element type for a run and the
 referent type for a single place. -/
@@ -95,7 +95,7 @@ def NamesHeld (σ : StateSetting) (locs : List HeaderLoc) (root : String) (proje
     (contents : List (Option Owned)) : Prop :=
   ∀ p ∈ heldPlaces g, ∃ d ∈ locs, d.root = root ∧
     d.mode.isSome = (match g with | .range .. => true | _ => false) ∧
-    ∃ q T t el, RangeSource.versionPath ⟨root, "", projection⟩ base parent p = some q ∧
+    ∃ q T t el, RangeSource.versionPath ⟨root, "", projection, []⟩ base parent p = some q ∧
       ty = some t ∧ placeType σ refTy g = some el ∧
       ∀ c ∈ contents, ∃ w, c = some w ∧ Named σ d projection.isSome w t T el q
 
@@ -145,14 +145,19 @@ def NamesAtHeader (E I : State σ) (h : HeaderInfo) (v : SValuation) (a : Arriva
     ∀ g, a.store.get? p = some g →
     let x := (B.rootVer t.root).getD ""
     let proj := B.projectionOf t.root
-    NamesHeld σ (I.locations ver) t.root proj (w.place t.root) (proj.bind (contentIn memo))
+    NamesHeld σ (I.locationsOf ver) t.root proj (w.place t.root) (proj.bind (contentIn memo))
       (S.tyOf x) (E.versionType r []) g [contentValue memo x]
+
+/-- Settled summaries start with no steps below an unknown tail.
+A projection can add them to an input location later. -/
+def NoSuffix (h : HeaderInfo) : Prop :=
+  ∀ r ls, (r, ls) ∈ h.summaries → ∀ l ∈ ls, l.suffix = []
 
 /-- Both kinds of arrival use the same reduction to the live incoming
 reference. In particular, the typing of a choice is obtained from formation
 alone, without assuming that the header already covers this arrival. -/
 theorem headerPlaced (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true)
-    (describes : h.describesInput I = true) (n : NamesAtHeader E I h v a) :
+    (empty : NoSuffix h) (describes : h.describesInput I = true) (n : NamesAtHeader E I h v a) :
     HeaderPlaced σ E I h v a := by
   intro r ls hr l hl _
   let w := h.atArrival E I a v (h.indexValues I v)
@@ -181,6 +186,6 @@ theorem headerPlaced (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : 
   have hbt' : S.tyOf t.ver = some bt := hbt
   have hc' : contentValue memo t.ver = some c := hc
   rw [choice, type, hbt', hc']
-  exact placed_of_named (t := t) laws ok describes hr hl hv hd dr path named
+  exact placed_of_named (t := t) laws ok describes hr hl hv hd dr path (empty r ls hr l hl) named
 
 end Kernel.StateProof.SavedInput

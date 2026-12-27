@@ -127,6 +127,7 @@ import Whitefoot.TypeSteps
 import Whitefoot.StateSources
 import Whitefoot.StateJoin
 import Whitefoot.StateCall
+import Whitefoot.StateListed
 import Whitefoot.StateCode
 import Whitefoot.StateSource
 import Whitefoot.StateSourceEdges
@@ -184,6 +185,15 @@ import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.SavedNames
 import Whitefoot.StateProof.Header.SavedPaths
+import Whitefoot.StateProof.Header.Differs
+import Whitefoot.StateProof.Header.Names
+import Whitefoot.StateProof.Header.Refill
+import Whitefoot.StateProof.Header.Overlaid
+import Whitefoot.StateProof.Header.Written
+import Whitefoot.StateProof.Header.RowWindow
+import Whitefoot.StateProof.Header.Listed
+import Whitefoot.StateProof.Header.Stored
+import Whitefoot.StateProof.Header.Backedge
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Header.SummaryInputs
 import Whitefoot.StateProof.Header.Windows
@@ -1550,7 +1560,9 @@ import Whitefoot.DescribeProof.SiteTargets
 import Whitefoot.DescribeProof.SiteOnward
 import Whitefoot.DescribeProof.SiteReturns
 import Whitefoot.DescribeProof.AlikeContents
+import Whitefoot.DescribeProof.AlikeOverlay
 import Whitefoot.DescribeProof.VersionsKept
+import Whitefoot.DescribeProof.HeaderParts
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets

@@ -274,72 +274,68 @@ theorem Named.mixed {l : HeaderLoc} {projected : Bool} {a b c : Owned} {ty el : 
   · rw [e]
     rfl
 
-/-- A location that takes in the one that names a place names it. -/
-theorem Named.names (laws : StateLaws σ) {l d : HeaderLoc} {projected : Bool} {w : Owned} {ty el at_ : σ.Ty}
-    {T : SPath} {q : Path} (takes : l.takesIn d = true) (n : Named σ d projected w ty T el q)
-    (same : σ.sameTy el at_ = true) : l.names σ projected w ty at_ q = true := by
+/-- The part following a cover includes the suffix added after the
+reference was saved. Only the intervening steps are arbitrary. -/
+theorem Named.names_self (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned}
+    {ty el : σ.Ty} {T : SPath} {q : Path} (n : Named σ l projected w ty T el q) :
+    l.names σ projected w ty el q = true := by
+  have along := n.along
+  unfold HeaderLoc.names
+  refine List.any_eq_true.2 ⟨(q, el), ?_, by rw [laws.same_ty_refl, beq_self_eq_true]; rfl⟩
+  by_cases cover : l.cover = true
+  · rw [ite_eq_left cover]
+    have path : trail l T = (l.storage ++ T) ++ (shapeStorage l.suffix ++ lastOf l.mode) := by
+      simp [trail, cover, List.append_assoc]
+    rw [path] at along
+    obtain ⟨y, hy, z, hz, eq⟩ := wildParts_append _ along
+    have eq : (q, el) = (y.1 ++ z.1, z.2) := eq
+    have split : q = y.1 ++ z.1 := congrArg Prod.fst eq
+    have present : (w.at? y.1).isSome = true := by
+      cases tail_ : z.1 with
+      | nil =>
+        have empty := stepsTo_isEmpty (wildParts_steps _ _ _ _ z hz)
+        rw [tail_, List.isEmpty_nil] at empty
+        have single : l.mode = none := by
+          cases mode : l.mode with
+          | none => rfl
+          | some k => simp [lastOf, mode] at empty
+        rw [tail_, List.append_nil] at split
+        rw [← split]
+        exact n.value single
+      | cons i r =>
+        obtain ⟨_, _, _, e, _⟩ := n.stands y.1 i r (by rw [split, tail_])
+        exact Option.isSome_iff_exists.2 ⟨_, e⟩
+    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 present
+    have e : ((some w).bind fun a => a.at? y.1) = some v := hv
+    have flag := stepsTo_isEmpty (wildParts_steps _ _ _ _ y hy)
+    rw [e, ← flag] at hz
+    exact List.mem_flatMap.2 ⟨(y.1, v, y.2), below_listed laws hy hv, List.mem_map.2 ⟨z, hz, eq.symm⟩⟩
+  · rw [ite_eq_right cover]
+    unfold trail at along
+    rw [ite_eq_right cover, List.nil_append] at along
+    exact along
+
+/-- A header discards the suffix of a covered location when joining it.
+The discarded steps become part of the witness below the common prefix. -/
+theorem Named.names (laws : StateLaws σ) {l d : HeaderLoc} {projected : Bool} {w : Owned} {ty el : σ.Ty}
+    {T : SPath} {q : Path} (takes : l.takesIn d = true) (empty : l.suffix = [])
+    (n : Named σ d projected w ty T el q) : l.names σ projected w ty el q = true := by
   unfold HeaderLoc.takesIn at takes
   rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at takes
   obtain ⟨⟨_, mode⟩, takes⟩ := takes
-  have found : ∀ L : List (Path × σ.Ty), (q, el) ∈ L → (L.any fun x => x.1 == q && σ.sameTy x.2 at_) = true :=
-    fun L mem => List.any_eq_true.2 ⟨(q, el), mem, by rw [same, beq_self_eq_true]; rfl⟩
-  have along := n.along
-  unfold HeaderLoc.names
+  suffices path : ∃ U, trail l U = trail d T by
+    obtain ⟨U, he⟩ := path
+    exact Named.names_self laws (T := U) ⟨by rw [he]; exact n.along, n.stands, fun m => n.value (mode ▸ m)⟩
   by_cases cover : l.cover = true
   · rw [ite_eq_left cover] at takes
-    dsimp only
-    rw [ite_eq_left cover]
     obtain ⟨X, steps⟩ := List.isPrefixOf_iff_prefix.1 takes
     have storage : d.storage = l.storage ++ shapeStorage X := by
       unfold HeaderLoc.storage
       rw [← steps, storage_append]
-    refine found _ (List.mem_flatMap.2 ?_)
-    cases m : l.mode with
-    | none =>
-      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 (n.value (mode ▸ m))
-      have path : trail d T = l.storage ++
-          (shapeStorage X ++ (if d.cover then T ++ shapeStorage d.suffix else [])) := by
-        unfold trail lastOf
-        rw [← mode, m, storage]
-        simp [List.append_assoc]
-      rw [path] at along
-      refine ⟨(q, v, el), below_listed laws along hv, List.mem_map.2 ⟨([], el), by simp [wildParts], ?_⟩⟩
-      simp
-    | some k =>
-      have path : trail d T = (l.storage ++
-          (shapeStorage X ++ (if d.cover then T ++ shapeStorage d.suffix else []))) ++ [.index "*"] := by
-        unfold trail lastOf
-        rw [← mode, m, storage]
-        simp [List.append_assoc]
-      rw [path] at along
-      obtain ⟨y, hy, z, hz, eq⟩ := wildParts_append _ along
-      have eq : (q, el) = (y.1 ++ z.1, z.2) := eq
-      have flag := stepsTo_isEmpty (wildParts_steps _ _ _ _ y hy)
-      cases hv : w.at? y.1 with
-      | none =>
-        have e : ((some w).bind fun a => a.at? y.1) = none := hv
-        rw [e, wildParts] at hz
-        cases he : σ.element y.2 with
-        | none =>
-          rw [he] at hz
-          cases hz
-        | some _ =>
-          rw [he] at hz
-          cases hz
-      | some v =>
-        have e : ((some w).bind fun a => a.at? y.1) = some v := hv
-        rw [e, ← flag] at hz
-        exact ⟨(y.1, v, y.2), below_listed laws hy hv, List.mem_map.2 ⟨z, hz, eq.symm⟩⟩
+    refine ⟨shapeStorage X ++ (if d.cover then T ++ shapeStorage d.suffix else []), ?_⟩
+    simp [trail, cover, storage, mode, empty, shapeStorage, List.append_assoc]
   · rw [ite_eq_right cover, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at takes
-    dsimp only
-    rw [ite_eq_right cover]
-    refine found _ ?_
-    have path : trail d T = l.storage ++ lastOf l.mode := by
-      unfold trail HeaderLoc.storage
-      rw [takes.1, takes.2, mode]
-      simp
-    rw [path] at along
-    exact along
+    exact ⟨[], by simp [trail, HeaderLoc.storage, cover, takes.1, takes.2, mode]⟩
 
 /-! ## Parts of what a location names -/
 

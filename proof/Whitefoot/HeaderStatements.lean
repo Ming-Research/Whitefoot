@@ -92,7 +92,7 @@ def HeadersLedAlike : Prop :=
 
 /-- #2195. A header's formation asks that its locations take in those of each incoming
 reference (`HeaderInfo.describesInput`), which follow what it was taken of
-(`State.locations`). It is to be proved along the references each was taken of,
+(`State.locationsOf`). It is to be proved along the references each was taken of,
 that each place it holds is one those locations name in the store, whose steps
 the header's version has too (`HeadersLedAlike` below a parameter). -/
 def SavedPlacesNamed : Prop :=

@@ -135,8 +135,7 @@ def rows (ring : Bool) : StateSetting :=
         | .arr _ => some (if ring || op == "place_front" || op == "take_front" then ringTy else slotsTy)
         | t => tableTy op t
       let r ← row.eval Layouts.machine (← operands.mapM fun o => ty o.1) (operands.map (·.2))
-      some (r.windows, r.result)
-    rowRefs := fun f => (paramsOf f).zipIdx.filterMap fun ((x, isRef), i) => if isRef then some (x, i) else none }
+      some (r.windows, r.result) }
 
 /-- `window_parts`, on the values `ws`. -/
 def partsApart (σ : StateSetting) (ty : σ.Ty) (ws : List Owned) : Bool :=

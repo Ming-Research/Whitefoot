@@ -7,7 +7,7 @@ import Whitefoot.StateSource
 A reference variable the loop rebinds has at the header one location for each
 root it may refer below [REF-1]: a static shape, or every place at or below a
 known prefix. This file joins those locations, which a state's reference values
-give whatever aliases, joins and parts gave them (`State.locations`). The rounds
+give whatever aliases, joins and parts gave them (`State.locationsOf`). The rounds
 that settle the locations of a function's headers are in
 `StateSourceCode.lean`.
 -/
@@ -31,13 +31,5 @@ def joinLoc (ls : List HeaderLoc) (l : HeaderLoc) : List HeaderLoc :=
       else { d with steps := commonShape d.steps l.steps, cover := true }
   else ls ++ [{ l with suffix := [] }]
 
-/-- What a change of `row` below a reference at the location changes: the
-row's place below the location's (`ReferentPlace.changed`), and below a known
-prefix that place under any value at or below the prefix [STATE-5]. -/
-def HeaderLoc.changed (l : HeaderLoc) (row : RowRegion) : Option (String × ChangedPlace) :=
-  let base := if l.cover then shapeStorage l.suffix else l.storage
-  (({ root := l.root, path := base, elements := l.mode.isSome } : ReferentPlace).changed row).map fun c =>
-    let c := { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step }
-    (l.root, if l.cover then c.belowAny l.storage else c)
 
 end Kernel

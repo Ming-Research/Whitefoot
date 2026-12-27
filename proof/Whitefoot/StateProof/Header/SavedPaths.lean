@@ -521,7 +521,7 @@ theorem sourceAt_below (hpar : ParentAt proj p parent) (hin : parentIn memo proj
     Option.some.inj (h1.symm.trans hin)
   rcases h with ⟨_, _, g, h1, h2⟩ | ⟨_, _, h2⟩ | ⟨par, below, held, srcTy, _, _, _, _, h3, h4⟩
   · obtain rfl := same_parent h1
-    refine ⟨_, hin, ⟨q, ?_, covers_refl _⟩, fun r => selected_version (src := ⟨t.root, r, proj⟩) hpar h2⟩
+    refine ⟨_, hin, ⟨q, ?_, covers_refl _⟩, fun r => selected_version (src := ⟨t.root, r, proj, []⟩) hpar h2⟩
     by_cases he : t.path = []
     · rw [he] at h2 ⊢
       rcases hpar with ⟨_, rfl⟩ | ⟨_, _, _, _, _, rfl, _⟩
@@ -637,7 +637,7 @@ theorem targetAt_of {st : State σ} {v : SValuation} {ver : String}
       have h8 : (!t.capture.isRun &&
           (if t.path.isEmpty then some p
             else selectedPlace σ S (contentIndex (evalAll σ v st)) baseTy x t.path).any (·.covers q) &&
-          ((⟨t.root, st.canon "", st.projectionOf t.root⟩ : RangeSource).versionPath (some p) (some x) q).isSome) =
+          ((⟨t.root, st.canon "", st.projectionOf t.root, []⟩ : RangeSource).versionPath (some p) (some x) q).isSome) =
             true := by
         rw [h2, h6, h7]
         rfl
@@ -672,7 +672,7 @@ theorem targetAt_of {st : State σ} {v : SValuation} {ver : String}
         rw [he, hc]
         rfl
     have h10 : (es.all fun q => (b : Place).covers q &&
-        ((⟨t.root, st.canon "", st.projectionOf t.root⟩ : RangeSource).versionPath (some p) (some x) q).isSome) =
+        ((⟨t.root, st.canon "", st.projectionOf t.root, []⟩ : RangeSource).versionPath (some p) (some x) q).isSome) =
           true := by
       refine List.all_eq_true.2 fun q hq => ?_
       obtain ⟨h11, h12⟩ := h7 q hq
@@ -684,7 +684,7 @@ theorem targetAt_of {st : State σ} {v : SValuation} {ver : String}
             (fun q => t.capture.leadsTo q b) &&
         (t.path.isEmpty && (st.projectionOf t.root).isSome || (ownedAt S b).isSome) &&
         es.all fun q => (b : Place).covers q &&
-          ((⟨t.root, st.canon "", st.projectionOf t.root⟩ : RangeSource).versionPath (some p) (some x) q).isSome)) =
+          ((⟨t.root, st.canon "", st.projectionOf t.root, []⟩ : RangeSource).versionPath (some p) (some x) q).isSome)) =
         true := by
       rw [hleads, h1, h3, h8, h9, h10, decide_eq_true h2]
       rfl

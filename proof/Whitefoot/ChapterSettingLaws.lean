@@ -169,7 +169,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   range_ordered := ChapterInput.range_ordered
   variants_distinct := ChapterInput.variants_distinct L
   layout_stable := ChapterInput.layout_stable
-  len_path := ChapterInput.len_path
+  measure_path := ChapterInput.measure_path
   slot_admitted := ChapterInput.slot_admitted
   segment_admitted := ChapterInput.segment_admitted
   layout_apart := ChapterInput.layout_apart

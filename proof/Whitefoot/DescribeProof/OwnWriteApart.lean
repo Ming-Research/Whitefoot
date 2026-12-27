@@ -388,7 +388,12 @@ theorem throughPlace_val {u v : SValuation} (place : u.place = v.place) (holds :
   unfold throughPlace
   dsimp only
   rw [same, selected_val holds]
-  simp only [Writes.placeAtPath_val place same, Writes.rangeAddress_val place same]
+  have within : ∀ r x, heldWithin σ S u r x = heldWithin σ S v r x := by
+    intro r x
+    unfold heldWithin
+    dsimp only
+    rw [same, place]
+  simp only [Writes.placeAtPath_val place same, Writes.rangeAddress_val place same, within]
 
 /-- A write that a run takes with inputs of its own: the place and the content are
 those the valuation before them gives, and the write is attributed to the row. -/

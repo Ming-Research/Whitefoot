@@ -140,11 +140,11 @@ theorem ThroughInv.start {st : State σ} (w : WF st) : ThroughInv st st := ⟨Ro
 
 /-- One write of the call, whatever writes of the same call came before. -/
 theorem writeThrough_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {targets : List RefTarget}
-    {place : SPath} {wk : WriteKind} {ver : String} {region : Option (RowRegion × List (String × String))}
+    {place : SPath} {wk : WriteKind} {ver : String} {region : State.ThroughSource}
     (ht : ∀ t ∈ targets, TargetOk s t)
     (hn : ∀ i, VersionName st (State.writtenVersion ver i) ∧ VersionName st (ver ++ "?" ++ toString i))
     (href : st.has (st.canon ref) = true) (hw : WriteReads st place wk)
-    (hrow : ∀ e, region = some e → RowReads st e) :
+    (hrow : ∀ e, region.entry = some e → RowReads st e) :
     ThroughInv st (s.writeThrough ref targets place wk ver region) := by
   rw [writeThrough_eq]
   exact (foldl_inv (fun u => ThroughInv st u ∧ ∀ t ∈ targets, TargetOk u t) targets.zipIdx
@@ -190,7 +190,8 @@ before the call it names. -/
 theorem tableTarget_spec {st : State σ} {info : CallInfo σ} {op : String} {t : TableTarget}
     (h : t ∈ (tableCall st info op).targets) :
     ∃ p r before, (p, r) ∈ info.refs ∧ t.target ∈ st.targetsOf st.nodes.length (st.canon r) ∧
-      st.rootVer t.target.root = some before ∧ t = ⟨t.target, st.rangeSource t.target.root (st.canon r), before⟩ := by
+      st.rootVer t.target.root = some before ∧
+        t = ⟨t.target, st.writeSource st.locationsOf t.target.root (st.canon r), before⟩ := by
   obtain ⟨o, ho, ht⟩ := List.mem_flatMap.1 h
   obtain ⟨x, _, hx⟩ := List.mem_filterMap.1 ho
   cases hr : info.refs.lookup x with

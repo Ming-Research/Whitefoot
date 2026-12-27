@@ -142,16 +142,16 @@ def step (S : State σ) (n : Nat) : List HeaderLoc × Memo → RefTarget → Lis
     match t.capture, t.capture.parent? with
     | .saved l, _ => (ls ++ [l], seen)
     | .element p path, _ =>
-      let (ps, next) := S.locationsIn n p seen
+      let (ps, next) := S.locationsIn (fun _ l => some l) n p seen
       (ls ++ (ps.filter (·.root == t.root)).map (fun l => childLoc l path), next)
     | _, some p =>
-      let (ps, next) := S.locationsIn n p seen
+      let (ps, next) := S.locationsIn (fun _ l => some l) n p seen
       (ls ++ (ps.filter (·.root == t.root)).map below, next)
     | _, none => (ls ++ [below { root := t.root, steps := t.path.shape }], seen)
 
 def Correct (S : State σ) (n : Nat) : Prop :=
   ∀ x, Enough S n x → ∀ seen, Valid S seen →
-    (S.locationsIn n x seen).1 = direct S n x ∧ Valid S (S.locationsIn n x seen).2
+    (S.locationsIn (fun _ l => some l) n x seen).1 = direct S n x ∧ Valid S (S.locationsIn (fun _ l => some l) n x seen).2
 
 theorem step_correct (ih : Correct S n) {seen : Memo} (ok : Valid S seen) (ls : List HeaderLoc)
     (t : RefTarget) (older : ∀ y, t.capture.parent? = some y → Enough S n y) :
@@ -213,7 +213,7 @@ theorem correct (wf : S.WellFormed = true) (n : Nat) : Correct S n := by
       · exact valid y ls old k bound
 
 theorem locations_eq (wf : S.WellFormed = true) (hx : S.has x = true) :
-    S.locations x = direct S S.nodes.length x := by
+    S.locationsOf x = direct S S.nodes.length x := by
   have small := enough_of_has hx
   have big := small.mono (Nat.le_succ _)
   exact ((correct wf _ x big [] (fun _ _ h => by cases h)).1).trans (direct_same wf big small)
@@ -221,7 +221,7 @@ theorem locations_eq (wf : S.WellFormed = true) (hx : S.has x = true) :
 /-- A parent contributes all its locations at full depth, even when it
 was first visited along a longer chain. -/
 theorem locations_fold (wf : S.WellFormed = true) (hx : S.has x = true) :
-    S.locations x = ((S.targetsOf S.nodes.length x).flatMap (one S.locations)).eraseDups := by
+    S.locationsOf x = ((S.targetsOf S.nodes.length x).flatMap (one S.locationsOf)).eraseDups := by
   have big := (enough_of_has hx).mono (Nat.le_succ _)
   refine ((correct wf _ x big [] (fun _ _ h => by cases h)).1).trans ?_
   rw [direct]
@@ -234,8 +234,8 @@ theorem locations_fold (wf : S.WellFormed = true) (hx : S.has x = true) :
 parent that is no longer the version of any binding. -/
 theorem locations_in {T : State σ} (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (sub : ∀ a ∈ S.nodes, a ∈ T.nodes) (has : S.has x = true) :
-    T.locations x = S.locations x := by
-  suffices all : ∀ n x, Enough S n x → T.locations x = S.locations x from
+    T.locationsOf x = S.locationsOf x := by
+  suffices all : ∀ n x, Enough S n x → T.locationsOf x = S.locationsOf x from
     all _ _ (enough_of_has has)
   intro n
   induction n with
@@ -250,18 +250,18 @@ theorem locations_in {T : State σ} (wf : S.WellFormed = true) (wt : T.WellForme
       ih z (parent_older wf enough t ht z hz))
 
 theorem locations_copy (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.has y = true)
-    (copy : S.targetsOf S.nodes.length x = S.targetsOf S.nodes.length y) : S.locations x = S.locations y := by
+    (copy : S.targetsOf S.nodes.length x = S.targetsOf S.nodes.length y) : S.locationsOf x = S.locationsOf y := by
   rw [locations_fold wf hx, locations_fold wf hy, copy]
 
 theorem mem_locations (wf : S.WellFormed = true) (hx : S.has x = true) {l : HeaderLoc} :
-    l ∈ S.locations x ↔ ∃ t ∈ S.targetsOf S.nodes.length x, l ∈ one S.locations t := by
+    l ∈ S.locationsOf x ↔ ∃ t ∈ S.targetsOf S.nodes.length x, l ∈ one S.locationsOf t := by
   rw [locations_fold wf hx, List.mem_eraseDups, List.mem_flatMap]
 
 /-- A join prefixes the target's condition, which does not enter its
 location. Every location of the chosen input is therefore available. -/
 theorem locations_joined (wf : S.WellFormed = true) {j : String} {ins : List String} {ty : σ.Ty}
     (joined : (⟨x, .ver (.joined j ins), ty⟩ : SNode σ) ∈ S.nodes)
-    (hy : S.has y = true) {i : Nat} (input : ins[i]? = some y) : S.locations y ⊆ S.locations x := by
+    (hy : S.has y = true) {i : Nat} (input : ins[i]? = some y) : S.locationsOf y ⊆ S.locationsOf x := by
   intro l hl
   obtain ⟨t, ht, found⟩ := (mem_locations wf hy).1 hl
   apply (mem_locations wf (has_of_mem joined)).2
@@ -273,22 +273,22 @@ theorem locations_joined (wf : S.WellFormed = true) {j : String} {ins : List Str
 below a known prefix if a previous header hid the rest. -/
 theorem locations_child (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
     (ht : t ∈ S.targetsOf S.nodes.length x) {way : SPath} (cap : t.capture = .element y way)
-    {d : HeaderLoc} (mem : d ∈ S.locations y) (root : d.root = t.root) : childLoc d way ∈ S.locations x := by
+    {d : HeaderLoc} (mem : d ∈ S.locationsOf y) (root : d.root = t.root) : childLoc d way ∈ S.locationsOf x := by
   refine (mem_locations wf hx).2 ⟨t, ht, ?_⟩
   simp only [one, cap]
   exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨mem, beq_iff_eq.2 root⟩, rfl⟩
 
 theorem locations_slice (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
     (ht : t ∈ S.targetsOf S.nodes.length x) {mode : RangeMode} {lo hi : String}
-    (cap : t.capture = .interval mode lo hi (some y)) {d : HeaderLoc} (mem : d ∈ S.locations y)
-    (root : d.root = t.root) : runLoc d [.range] (some mode) ∈ S.locations x := by
+    (cap : t.capture = .interval mode lo hi (some y)) {d : HeaderLoc} (mem : d ∈ S.locationsOf y)
+    (root : d.root = t.root) : runLoc d [.range] (some mode) ∈ S.locationsOf x := by
   refine (mem_locations wf hx).2 ⟨t, ht, ?_⟩
   simp only [one, cap, Capture.parent?]
   exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨mem, beq_iff_eq.2 root⟩, rfl⟩
 
 theorem locations_saved (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
     (ht : t ∈ S.targetsOf S.nodes.length x) {l : HeaderLoc} (cap : t.capture = .saved l) :
-    l ∈ S.locations x := by
+    l ∈ S.locationsOf x := by
   refine (mem_locations wf hx).2 ⟨t, ht, ?_⟩
   simp [one, cap]
 

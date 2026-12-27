@@ -932,10 +932,10 @@ def overlayRooms (σ : StateSetting) (projected : Bool) (h : Owned) (ty : σ.Ty)
 is an allocation, or no aggregate. -/
 def Owned.header (w : Owned) : Option (Bool × Nat) := w.shape.map fun s => (s.1, s.2.1)
 
-/-- The content `o` has a part at `q`, which may hold no value, that can hold
-`h`'s there, and `h` holds the value the part is directly in. -/
+/-- The content `o` has a part at `q`, inside no map, which may hold no value,
+that can hold `h`'s there, and `h` holds the value the part is directly in. -/
 def PartOfBoth (o h : Owned) (q : Path) : Prop :=
-  q = [] ∨ ((o.setAt q (h.at? q)).isSome = true ∧ (h.at? q.dropLast).isSome = true)
+  q = [] ∨ ((o.setAt q (h.at? q)).isSome = true ∧ (h.at? q.dropLast).isSome = true ∧ o.unmapped q = true)
 
 /-- STATE-5 of a header version, for every valuation, where the loop does not
 change the whole root. The version is the entering content with parts taken
