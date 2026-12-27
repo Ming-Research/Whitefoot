@@ -69,4 +69,23 @@ def named : Sites :=
 #guard !accessCoveredB site frozenMachine [0] (key 0) (readAt (.frozen ([1], 0)))
 #guard accessCoveredB site frozenMachine [0] (key 0) { kind := .write, place := ⟨.frozen ([0], 0), []⟩ }
 
+-- Proposed accesses below a root. Neither a write of the whole value nor
+-- an unresolved write can justify changing or taking one of its parts.
+def part (r : Root) (kind : AccessKind) : Access := { kind, place := ⟨r, [0]⟩ }
+
+def listsRoot (r : Root) : Sites := { named with place := fun _ _ _ _ => some ⟨r, []⟩ }
+
+#guard accessCoveredB site frozenMachine [0] (key 0) (part (.constant "k") .read)
+#guard accessCoveredB site frozenMachine [1] (key 1) (part (.frozen firstObject) .read)
+#guard [Root.constant "k", .frozen firstObject].all fun r =>
+  [broad, listsRoot r].all fun s =>
+    !accessCoveredB s frozenMachine [0] (key 0) (part r .write) &&
+    !accessCoveredB s frozenMachine [0] (key 0) (part r .consume)
+
+-- The same covering entries still work on ordinary storage. A sibling's
+-- private frozen root stays out of reach even with an unresolved entry.
+#guard [broad, listsRoot (.binding ([], 0) "h")].all fun s =>
+  accessCoveredB s frozenMachine [0] (key 0) (part (.binding ([], 0) "h") .consume)
+#guard !accessCoveredB broad frozenMachine [0] (key 0) (part (.frozen ([1], 0)) .read)
+
 end Probe.MemberReads

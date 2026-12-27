@@ -320,7 +320,7 @@ def afterRelease := beforeRelease.bind fun m => stepBy (frozenMembers true) take
       if e.origin == [1] && !ownRootB [1] a.place.root && !m.objectReleaseAt i then some a else none
     | _ => none
   external == [{ kind := .read, place := objectValue }]
-#guard afterRelease.any fun m => !coveredInB frozenReads m
+#guard afterRelease.any (coveredInB frozenReads)
 
 -- Here the reader borrows the starter's handle. Its binding still needs a
 -- listed read, even when both values reached through it are frozen.
