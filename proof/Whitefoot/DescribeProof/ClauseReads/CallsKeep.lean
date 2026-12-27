@@ -39,7 +39,7 @@ theorem stepFrom_of (reach : R.run.Reached m) (next : R.run.Reached m') (step : 
   have run := allAgree_of_agreeing returnAgrees R.run m reach
   exact ⟨st, reach, run.agree, found, step, run.share, run, next.2.2.2.2, step⟩
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 /-- While a call is under way its strand has more frames than those that wait. -/
 theorem call_deep (at' : w.At m) : ∀ x, m.strand? w.call.strand = some x → w.call.depth < x.frames.length := by
   intro x found
