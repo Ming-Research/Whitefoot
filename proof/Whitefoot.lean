@@ -212,7 +212,10 @@ import Whitefoot.StateProof.UnderRow
 import Whitefoot.StateProof.AwayMidRow
 import Whitefoot.StateProof.RowPlaces
 import Whitefoot.StateProof.OwnEntry
+import Whitefoot.StateProof.Reached
 import Whitefoot.StateProof.RowTrail
+import Whitefoot.StateProof.CallSpared
+import Whitefoot.StateProof.CallAttributed
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -1000,6 +1003,7 @@ import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.KeptPaths
 import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Answers
+import Whitefoot.CallProof.Widened
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
@@ -1432,6 +1436,7 @@ import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
+import Whitefoot.KnownReferents
 import Whitefoot.RowWalks
 import Whitefoot.LedPlaces
 import Whitefoot.DescribeStatements
@@ -1517,6 +1522,7 @@ import Whitefoot.DescribeProof.HeaderCounters
 import Whitefoot.DescribeProof.RootsFrom
 import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.OwnWriteApart
+import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.OwnWriteHistory
 import Whitefoot.DescribeProof.OwnWriteTaken
 import Whitefoot.DescribeProof.OwnWriteTyped
@@ -1570,6 +1576,7 @@ import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
 import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.DescribeProof.Expressions.HoldersKept
+import Whitefoot.DescribeProof.Expressions.ThroughMeasures
 import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.DescribeProof.Expressions.UpdateKept
 import Whitefoot.DescribeProof.Expressions.ReadsValid
@@ -1580,6 +1587,22 @@ import Whitefoot.DescribeProof.Expressions.Evaluated
 import Whitefoot.DescribeProof.Expressions.ActsRead
 import Whitefoot.DescribeProof.Expressions.Atoms
 import Whitefoot.DescribeProof.Expressions.GuardWalks
+import Whitefoot.DescribeProof.Forms.MovedRead
+import Whitefoot.DescribeProof.Expressions.FoundPlaces
+import Whitefoot.DescribeProof.Expressions.ReadRoutes
+import Whitefoot.DescribeProof.Expressions.TargetReads
+import Whitefoot.DescribeProof.Expressions.FoundForms
+import Whitefoot.DescribeProof.Expressions.FoundMeasures
+import Whitefoot.DescribeProof.Expressions.KnownMeasures
+import Whitefoot.DescribeProof.Expressions.FoundReads
+import Whitefoot.DescribeProof.Expressions.FoundRuns
+import Whitefoot.DescribeProof.Expressions.StaysFound
+import Whitefoot.DescribeProof.Expressions.LaterReads
+import Whitefoot.DescribeProof.Expressions.LaterUses
+import Whitefoot.DescribeProof.Expressions.PartReads
+import Whitefoot.DescribeProof.Expressions.LedPlaces
+import Whitefoot.DescribeProof.Expressions.ObservedMeasures
+import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations

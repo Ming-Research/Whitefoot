@@ -7,7 +7,8 @@ import Fixtures.LeavingAtomic
 `ReferencesSelect` (`Whitefoot/DescribeStatements.lean`) says of each arrival a
 run's edges pass that a live reference, and the version a root with a valid
 binding has, selects one target, which resolves to the place the reference holds
-(`SelectedSource`). Here the acts of every edge the runs of these programs take
+(`SelectedSource`), and that a read through it finds that target (`TargetKept`).
+Here the acts of every edge the runs of these programs take
 are taken one by one, and at each arrival both clauses of the statement are
 decided of every reference node and root they speak of.
 
@@ -40,7 +41,7 @@ def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a
     let valid := heldReferenceValid st a v ref
     guard (valid || !source.has ref)
     let selects := match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v memo) with
-      | [t] => targetAt σ st v a.store t h ty
+      | [t] => targetAt σ st v a.store t h ty && decide (InputsKept st t.cond)
       | _ => false
     guard !selects
     return (ref, h, valid)
@@ -57,7 +58,7 @@ def versions {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
     guard (σ.refValid a.history p.root)
     let h ← contentIn memo ver
     let selects := match (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
-      | [t] => targetAt σ st v a.store t h ty
+      | [t] => targetAt σ st v a.store t h ty && decide (InputsKept st t.cond)
       | _ => false
     return (root, ver, selects)
 
@@ -189,6 +190,54 @@ def boundAlong (prm : RowParams) (text : String) : Except String (List Bound) :=
     return bound st (r.read k f) (r.value k f)
   return found.flatten
 
+/-! ## The join inputs a selected target's conditions name -/
+
+/-- The input of one join under which a reference variable's current version has its
+target, and what the state's joins record of that join. -/
+structure Entered where
+  root : String
+  /-- Whether the state records the input (`InputsKept`). -/
+  kept : Bool
+  /-- The same, with the input taken out of each record of the join. -/
+  without : Bool
+  /-- Whether a record of the join leaves out one of its inputs. -/
+  fewer : Bool
+  /-- Whether a record of the join is under an input of another join. -/
+  under : Bool
+  deriving BEq, Repr
+
+/-- The records of a state's joins without one input of one join. -/
+def withoutInput {σ : StateSetting} (st : State σ) (w : Took) : State σ :=
+  { st with joins := st.joins.map fun (c, j, inputs) =>
+      (c, j, if j == w.join then inputs.filter (· != w.input) else inputs) }
+
+/-- The number of inputs of a join, by the versions it made. -/
+def inputCount {σ : StateSetting} (st : State σ) (j : String) : Nat :=
+  st.nodes.foldl (fun most n => match n.kind with
+    | .ver (.joined j' ins) => if j' == j then max most ins.length else most
+    | _ => most) 0
+
+def entered {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) :
+    List Entered :=
+  (versions st a v).flatMap fun (root, ver, _) =>
+    if !st.placesKnown ver then [] else
+    ((st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st))).flatMap fun t =>
+      t.cond.filterMap fun w =>
+        let records := st.joins.filter (·.2.1 == w.join)
+        if records.isEmpty then none else
+        some { root, kept := decide (InputsKept st t.cond), without := decide (InputsKept (withoutInput st w) t.cond),
+               fewer := records.any fun e => e.2.2.length < inputCount st w.join,
+               under := records.any fun e => !e.1.isEmpty }
+
+/-- `entered` at each point where the run's `main` executes a row next. -/
+def enteredAlong (prm : RowParams) (text : String) : Except String (List Entered) := do
+  let r ← followRun prm text
+  let found ← r.carries.mapM fun (k : FactsCarry) => do
+    let some f := atPoint k.prev | return []
+    let st ← r.stateOf f
+    return entered st (r.read k f) (r.value k f)
+  return found.flatten
+
 /-! ## The end of another passage's call -/
 
 /-- At each arrival after a call that ran a body, for each such arrival at the
@@ -278,6 +327,34 @@ def copiedUnknown : String := program "fn four() -> made: u64 pure {\n  return 4
   ["  let k = 1_u64;", "  let r = &k;", "  let z = four();", "  for (i in 0_u64..2_u64) {", "    if z == 5_u64 {",
    "      let t = 3_u64;", "      set r = &t;", "    }", "    let q = r;", "  }", "  let e = k;"]
 
+/-- Three ways to a join, of which one returns. -/
+def returned : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let k = 7_u64;", "  let p = &k;", "  let z = four();",
+   "  if z == 4_u64 {", "    set p = &s.left;", "  } else {", "    if z == 5_u64 {",
+   "      return std::process::exit_status(code: 1_u8);", "    } else {", "      set p = &s.right;", "    }", "  }",
+   "  let a = p^;", "  let e = a;"]
+
+/-- A join in an arm of another conditional. -/
+def nestedJoin : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let k = 7_u64;", "  let p = &k;", "  let z = four();",
+   "  let y = four();", "  if z == 4_u64 {", "    if y == 4_u64 {", "      set p = &s.left;", "    } else {",
+   "      set p = &s.right;", "    }", "    let c = p^;", "  } else {", "    set p = &k;", "  }", "  let a = p^;",
+   "  let e = a;"]
+
+/-- A join in a loop, whose version a later loop reads. -/
+def nextLoop : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let q = &s.left;", "  let z = four();",
+   "  for (i in 0_u64..2_u64) {", "    if z == 4_u64 {", "      set q = &s.right;", "    } else {",
+   "      set q = &s.left;", "    }", "    let b = q^;", "  }", "  for (j in 0_u64..2_u64) {", "    let c = q^;", "  }",
+   "  let e = q^;"]
+
+/-- A loop with three ways out, of which the last is never taken: the state at its
+end has a condition that contradicts the loop's range. -/
+def leftOut : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let k = 7_u64;", "  let q = &k;", "  let z = four();",
+   "  for (i in 0_u64..2_u64) {", "    if z == 4_u64 {", "      set q = &s.right;", "      break;", "    }",
+   "    if i == 5_u64 {", "      set q = &s.left;", "      break;", "    }", "  }", "  let a = q^;", "  let e = a;"]
+
 /-- Fails the build unless what `found` is of a program is as expected. -/
 def expect (what : String) (ok : List Failure → Bool) (found : Except String (List Failure)) : IO Unit :=
   match found with
@@ -333,6 +410,13 @@ would be valid in its own binding, and the state has no target it selects. -/
 -- The copy is live and selects no target, but its place is not known.
 #eval expect "copiedUnknown" (fun fs => fs.any (·.live) && fs.all fun f => !(f.live && f.known))
   (failures DeclaredPlaces.params copiedUnknown)
+
+/-- So the referent of the copy is no place in use, though no step of its path and no
+root of the code's says so. With the rest of `PlaceAt.InUse` alone a walk of it would
+owe `PlaceAt.Is`, which asks for the target selected. -/
+theorem unknown_unused {σ : StateSetting} {st : State σ} {ref : String} (unknown : st.placesKnown ref = false)
+    (later : List (Act σ)) : ¬ ({ root := none, path := [], through := some ref } : PlaceAt).InUse st later := fun used =>
+  Bool.false_ne_true (unknown.symm.trans (used.2.2 rfl ref rfl))
 -- The edge of `let q = p;` stops at the read of `p`, after the block that ended it.
 #eval expectStuckRead "copiedEnded" "main [3] 0 to [4] 0" "p@[1]" (failures DeclaredPlaces.params copiedEnded)
 
@@ -354,6 +438,29 @@ def expectRun {α : Type} [Repr α] (what : String) (ok : α → Bool) (found : 
 #eval expectRun "bound reboundLater"
   (fun bs => (bs.any fun b => !b.selects) && bs.all fun b => !b.counted && b.known == b.selects)
   (boundAlong DeclaredPlaces.params reboundLater)
+
+/-! ## The inputs a read through a reference finds its target by
+
+`State.readTargets` passes over a join's input that no record of the join has. Along
+these runs the records have each input the current version of a reference variable was
+given by, and the check fails where that input is taken out of them. In `leftOut` a
+condition known at the join leaves an input out of its record, in `returned` an arm
+returns, in `nestedJoin` the record of the inner join is under an input of the outer
+one, and in `nextLoop` a version a loop's join made goes on to another loop. -/
+
+#eval expect "returned" (·.isEmpty) (failures DeclaredPlaces.params returned)
+#eval expect "nestedJoin" (·.isEmpty) (failures DeclaredPlaces.params nestedJoin)
+#eval expect "nextLoop" (·.isEmpty) (failures DeclaredPlaces.params nextLoop)
+#eval expect "leftOut" (·.isEmpty) (failures DeclaredPlaces.params leftOut)
+
+def keptWhereRecorded (es : List Entered) : Bool := !es.isEmpty && es.all fun e => e.kept && !e.without
+
+#eval expectRun "entered leftOut" (fun es => keptWhereRecorded es && es.any (·.fewer))
+  (enteredAlong DeclaredPlaces.params leftOut)
+#eval expectRun "entered returned" keptWhereRecorded (enteredAlong DeclaredPlaces.params returned)
+#eval expectRun "entered nestedJoin" (fun es => keptWhereRecorded es && es.any (·.under))
+  (enteredAlong DeclaredPlaces.params nestedJoin)
+#eval expectRun "entered nextLoop" keptWhereRecorded (enteredAlong DeclaredPlaces.params nextLoop)
 
 /-! ## The end of another passage's call
 
