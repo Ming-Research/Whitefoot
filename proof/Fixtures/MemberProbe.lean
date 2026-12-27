@@ -80,6 +80,32 @@ def picks : List (Nat → Nat → Nat) := [fun _ _ => 0, fun _ k => k - 1, fun n
 def staysLocal {C : Type} [Code C SourcePt] (c : C) (env : Env) (m : Machine SourcePt) : Bool :=
   rowsStayLocalAt c env m && soloRowsAt c env.solo m
 
+/-- A loop expected once in the execution. Independent initializers can
+launch a site of their own, so match the members to this launch. -/
+structure LoopCheck where
+  fn : String
+  pos : SPos
+  count : Nat
+  cells : List Cell → Bool
+
+def LoopCheck.matches (l : LoopCheck) (pt : SourcePt) : Bool :=
+  pt.fn == l.fn && pt.pos == l.pos && pt.phase == loopLaunchPhase
+
+def LoopCheck.atLaunch (l : LoopCheck) (c : SiteCode) (m : Machine SourcePt) : Bool :=
+  m.strands.all fun st => st.frames.head?.all fun f =>
+    !l.matches f.point ||
+      match c.rowAt f.point f.act with
+      | .finish (.overlap ms cs _) => ms.length == l.count && l.cells cs
+      | _ => false
+
+def LoopCheck.recorded (l : LoopCheck) (taken : Bool) (m : Machine SourcePt) : Bool :=
+  match (m.launches.filter fun (_, pt) => l.matches pt) with
+  | [((o, site), _)] =>
+    let keys := m.members.filterMap fun (_, k) => if k.origin == o && k.site == site then some k else none
+    keys.map (·.index) == List.range l.count && keys.all (·.taken == taken)
+  | [] => l.count == 0
+  | _ => false
+
 structure Program where
   name : String
   source : Source
@@ -88,6 +114,7 @@ structure Program where
   every : Bool := false
   /-- The sites, where they are not the derived ones. -/
   sites : Option (List SourceSite) := none
+  loopCheck : Option LoopCheck := none
 
 def Program.code (p : Program) : SiteCode :=
   match p.sites with
@@ -119,10 +146,13 @@ def wrong (p : Program) : List String :=
       (if ref.ended.isSome && vs == expected then [] else [s!"{p.name}: the source ends otherwise"]) ++
       ([("in order", ({} : Env), false), ("taken", taking, true)].flatMap fun (what, env, takes) =>
         picks.zipIdx.flatMap fun (pick, i) =>
-          match along c env.unordered pick (staysLocal c env.unordered) ps fuel true first start with
+          let check := fun m => staysLocal c env.unordered m && p.loopCheck.all (·.atLaunch c m)
+          match along c env.unordered pick check ps fuel true first start with
           | none => [s!"{p.name}, {what}, schedule {i}: out of steps"]
           | some (ok, vs, m) =>
-            (if ok then [] else [s!"{p.name}, {what}, schedule {i}: a row of a place that is not its own"]) ++
+            (if ok then [] else [s!"{p.name}, {what}, schedule {i}: wrong row or launch cells"]) ++
+              (if p.loopCheck.all (·.recorded takes m) then []
+                else [s!"{p.name}, {what}, schedule {i}: wrong loop members"]) ++
               (if alike vs m && m.members.any (·.2.taken) == takes then []
                 else [s!"{p.name}, {what}, schedule {i}: ends otherwise, stopped at {reprStr (m.strands.map fun st =>
                   (st.id, st.frames.map (·.point)))}"])) ++

@@ -47,6 +47,25 @@ def control (id before after : String) : IO Source := do
   let [a, b] := source.splitOn before | throw <| IO.userError s!"{id}: expected one occurrence of {before}"
   return readSource (.node "program" (judgedItems ((a ++ after ++ b).toUTF8.toList.map (·.toNat))))
 
+/-- The private family must include all three possible buckets and must
+leave the operand in the original array. The two initializations are a
+separate site. Removing the loop must fail even when they overlap. -/
+def operandRuns : List String :=
+  let a : Accepted := { name := "operand outside the accumulated range", source := addingFirst 1,
+                        first := [6], watch := bins [5, 5, 5, 10] }
+  let check : MemberProbe.LoopCheck := {
+    fn := a.fn
+    pos := a.first
+    count := 4
+    cells := fun cs => a.listed cs && cs.all fun c => c.elements.any fun e =>
+      !e.takes 0 && e.takes 1 && e.takes 2 && e.takes 3 }
+  let p : MemberProbe.Program := { name := a.name, source := a.source, watch := [a.watch], loopCheck := some check }
+  let rest := p.code.sites.filter fun s => !(s.fn == a.fn && s.first == a.first && s.form == .loop)
+  let control := MemberProbe.wrong { p with sites := some rest }
+  MemberProbe.wrong p ++
+    (if !rest.isEmpty && control.any (·.endsWith "wrong loop members") then []
+     else ["removing the loop must fail the launch check"])
+
 #eval show IO Unit from do
   let boxed ← reduction "pos-indexed-add-wrap" "cells" ".0[0]"
   let guardedBox ← reduction "pos-indexed-measures" "cells" ".0[*]"
@@ -86,7 +105,7 @@ def control (id before after : String) : IO Source := do
       let missing := (c.accesses.filter fun x => x.place.isNone).length
       let owes := m.unproved DerivedSites.params a.source f (soloCode DerivedSites.params a.source f [m])
       s!"{problem}, unresolved {missing}, obligations {owes}"
-  let problems := failures ++ clashes.filterMap Refused.problem ++
+  let problems := failures ++ clashes.filterMap Refused.problem ++ operandRuns ++
     (if missingBound then [] else ["the unguarded index needs a bound on the constructor count"])
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
