@@ -145,7 +145,9 @@ theorem not_given (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)}
   intro act mem
   obtain ⟨pre, post, rfl⟩ := List.append_of_mem mem
   rw [actsFormed_append, Bool.and_eq_true] at formed
-  have first : act.formedIn (st.applyAll pre) = true := (Bool.and_eq_true.1 formed.2).1
+  have next := formed.2
+  rw [State.actsFormed, Bool.and_eq_true] at next
+  have first := next.1
   have still := (canon_kept laws well formed.1 (fun a h => named a (List.mem_append_left _ h)) known).2
   exact Bool.eq_false_iff.2 fun given_ => fresh_unknown (gives_fresh first given_
     (apart act (List.mem_append_right _ List.mem_cons_self))) still
