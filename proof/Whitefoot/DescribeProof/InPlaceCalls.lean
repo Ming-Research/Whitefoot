@@ -510,15 +510,15 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
   obtain ⟨s0, stands⟩ := edge_stands here
   constructor
   · rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-      ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩
+      ⟨joins, _⟩ | ⟨_, _, _, _, _, _, _, sited, _, callEq, actsEq⟩
     · exact absurd (by rw [at_]; exact joins) five
     · rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-      rcases sited.1 c' called' with joins | ⟨_, dc, _, one⟩
+      rcases sited.1 c' called' with joins | ⟨_, dc, ⟨_, _, declared⟩, one⟩
       · cases joins
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
         rw [acts, given]
-        exact ⟨dc, one⟩
+        exact ⟨dc, one.given (CallEdges.declared_of declared)⟩
   · have mem := into_mem into fun _ _ is => nomatch is
     have reached : q ∈ topo (R.symbolic src).table :=
       (topo_spec _ (table_nodup R src reads)).2.2.2 _ mem fun d hd => table_fed R src accepts reads _ mem d hd

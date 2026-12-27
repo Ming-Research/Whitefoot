@@ -77,7 +77,7 @@ private theorem before_consume {s t : Store} {p q : Place} (put : s.put p none =
   intro lt
   obtain ⟨root, more, eq⟩ := ov_covers_iff.mp covers
   unfold Store.placeExists at exists_
-  have held := List.all_eq_true.mp (Bool.and_eq_true.mp (Bool.and_eq_true.mp exists_).1).2
+  have held := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp exists_).1).2
     p.path.length (List.mem_range.mpr lt)
   have same : (⟨q.root, q.path.take p.path.length⟩ : Place) = p := by
     rw [root, ← eq, List.take_left]
