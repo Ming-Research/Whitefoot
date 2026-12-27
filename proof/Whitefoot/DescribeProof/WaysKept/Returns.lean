@@ -164,16 +164,8 @@ theorem body_heads (h : DescribePremises w permits src env start received)
   · obtain ⟨x, hx, cover⟩ := over
     have mem' : z ∈ heldPlaces held ++ held.support.places := List.mem_append.mpr (at_.imp_left And.left)
     have refers := held_targets mem'
-    obtain ⟨ver', found⟩ : ∃ ver', (st.applyAll before).rootVer root = some ver' := by
-      cases found : (st.applyAll before).rootVer root with
-      | some ver' => exact ⟨ver', rfl⟩
-      | none =>
-        have none_ : (st.applyAll before).roots.lookup root = none := found
-        have other := List.lookup_eq_none_iff.1 none_ _ mem
-        simp at other
-    obtain ⟨places, kept⟩ := operands_kept h.laws taken wf formed reads ⟨v, admits, covers⟩
-    obtain ⟨_, back⟩ := kept root ver' found
-    obtain ⟨before_, _, heads⟩ := back _ held _ ((places root).symm.trans place) holds refers valid1
+    obtain ⟨before_, _, heads⟩ := binding_before h.laws taken wf formed reads ⟨v, admits, covers⟩
+      mem place holds refers valid1
     rw [from_] at before_ heads
     have atRoot : made.store.root? (.binding act root) = some held := before_
     have still : refValid atEnd.trace (.binding act root) = true := by

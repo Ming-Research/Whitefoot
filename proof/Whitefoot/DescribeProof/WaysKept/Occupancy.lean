@@ -15,7 +15,7 @@ survives, the callee leaves it occupied [REF-2].
 
 namespace Kernel.WaysKept
 
-open DescribeProof
+open DescribeProof DescribeProof.Formed StateProof.Extend
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
@@ -107,5 +107,49 @@ theorem returned_present {σ : StateSetting} {st : State σ} {info : CallInfo σ
   · have same := head_eq (head_unwritten (d := q) returned fun x hx =>
       Bool.eq_false_iff.mpr fun above => covered ⟨x, hx, above⟩)
     simpa only [Option.isSome_map, present] using congrArg Option.isSome same
+
+/-- The symbolic return keeps the places of a caller's surviving reference
+occupied. Only the argument table belonging to this valuation is used to
+locate the passed references. -/
+theorem body_present (h : DescribePremises w permits src env start received)
+    (know : FormalsApart.RunsKnown R src) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {act : ActId}
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
+    {dests : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {k : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
+    (ends : CalleeEnds R src prior s act earlier k rs atEnd)
+    {q : SPt} {a1 a2 : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
+    (leaves : R.CallLeaves src atEnd atEnd (SPt.of g.point) q a1 args a2)
+    (actual : R.BodyArguments src (SPt.of g.point) q a1 args store passed dests)
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (state : R.stateAt src (SPt.of g.point) = some st)
+    (taken : ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args)
+    {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
+    (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
+    (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
+    (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
+    (z : Place) (hz : z ∈ heldPlaces held) :
+    (ownedAt a1.store z).isSome = true → (ownedAt a2.store z).isSome = true := by
+  obtain ⟨_, formed, well, _⟩ := call_continues know h.accepts into state
+  have refers := held_targets (h := held) (List.mem_append_left _ hz)
+  have atRoot : made.store.root? (.binding act root) = some held :=
+    (binding_before h.laws taken (wellFormed_iff.mp (know.states _ _ state)) formed
+      (call_operands h.reads into) ⟨v, admits, covers⟩ mem place holds refers valid1).1
+  have still : refValid atEnd.trace (.binding act root) = true := by
+    rw [← (h.validity atEnd.trace _).1, ← leaves.1]
+    exact valid2
+  obtain ⟨sent, given, passedAt⟩ := actual.2 _ _ _ _ into state v admits covers
+  refine returned_present (wellFormed_iff.mp well) (ClauseReads.continuation_formed know.formed into state)
+    returned given (leaves.2 _ _ _ _ into state v admits covers) ?_
+  intro e he p hp over
+  exact body_occupied h free ex row ends atRoot refers still actual.1 (passedAt e he)
+    (held_targets (h := e.held) (List.mem_append_left _ hp)) hp over hz
 
 end Kernel.WaysKept

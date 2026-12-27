@@ -25,10 +25,10 @@ def headIn (a : Owned) (u : Path) : Option (Option Nat × Nat) := (a.at? u).map 
 /-- Each value strictly above `r` has the same tag and number of parts in `b` as in `a`. -/
 def HeadsAbove (a b : Owned) (r : Path) : Prop := ∀ u, u <+: r → u ≠ r → headIn b u = headIn a u
 
-/-- Each slot at or above `r` that an offset selects in `a` is the one it selects in `b`. -/
+/-- At a step with an element type, an offset reaching a slot above or at `r` in `a` reaches the same slot in `b`. -/
 def SlotsAbove (σ : StateSetting) (ty : σ.Ty) (a b : Owned) (r : Path) : Prop :=
   ∀ (u : Path) (el : σ.Ty) (c d : Owned) (z : Int) (k : Nat), TypeLeads σ (tagsIn a) ty u el → a.at? u = some c →
-    b.at? u = some d → σ.slot el c z = some k → (u ++ σ.toRelSetting.slotPath el k) <+: r → σ.slot el d z = some k
+    b.at? u = some d → (σ.element el).isSome = true → σ.slot el c z = some k → (u ++ σ.toRelSetting.slotPath el k) <+: r → σ.slot el d z = some k
 
 theorem headIn_some {a b : Owned} {u : Path} {c : Owned} (same : headIn b u = headIn a u) (here : a.at? u = some c) :
     ∃ d, b.at? u = some d ∧ d.tag? = c.tag? ∧ d.partCount = c.partCount := by
@@ -76,8 +76,8 @@ theorem heads_below {a b c d : Owned} {t r : Path} (heads : HeadsAbove a b (t ++
 
 theorem slots_below {a b c d : Owned} {ty el : σ.Ty} {t r : Path} (slots : SlotsAbove σ ty a b (t ++ r))
     (step : TypeStep σ (tagsIn a []) ty t el) (here : a.at? t = some c) (there : b.at? t = some d) :
-    SlotsAbove σ el c d r := fun u el' c' d' z k leads at1 at2 slot pre => by
-  refine slots (t ++ u) el' c' d' z k (.cons t u el el' step (by rw [tagsIn_below here]; exact leads)) ?_ ?_ slot ?_
+    SlotsAbove σ el c d r := fun u el' c' d' z k leads at1 at2 element slot pre => by
+  refine slots (t ++ u) el' c' d' z k (.cons t u el el' step (by rw [tagsIn_below here]; exact leads)) ?_ ?_ element slot ?_
   · rw [rel_at?_append, here, Option.bind_some]
     exact at1
   · rw [rel_at?_append, there, Option.bind_some]
@@ -117,7 +117,8 @@ theorem walk_same {idx : String → Option Int} : ∀ (p : SPath) (a b : Owned) 
             have eq : σ.toRelSetting.slotPath ty k = t := by
               simp only [ObservationStep.part, he, hs, Option.some.injEq, Prod.mk.injEq] at part
               exact part.1
-            have hs' := slots [] ty a b z k (.nil _ _) (at_nil a) (at_nil b) hs (by rw [List.nil_append, eq]; exact pre)
+            have hs' := slots [] ty a b z k (.nil _ _) (at_nil a) (at_nil b)
+              (by rw [he]; rfl) hs (by rw [List.nil_append, eq]; exact pre)
             simp only [ObservationStep.part, he, hs, hs']
       | _ => rfl
     rw [walk_cons, step, Option.bind_some, part, Option.bind_some] at h

@@ -70,11 +70,11 @@ theorem slots_of_history (laws : StateLaws σ) (valid : refValid history root = 
     (here : ownedAt s p = some a) (there : ownedAt t p = some b) (along : LiesAlong h (p.below r))
     (words : ∀ (u : Path) (el : σ.Ty) (c d : Owned) (z : Int) (k : Nat),
       TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → b.at? u = some d →
-      σ.slot el c z = some k → (u ++ σ.toRelSetting.slotPath el k) <+: r →
+      (σ.element el).isSome = true → σ.slot el c z = some k → (u ++ σ.toRelSetting.slotPath el k) <+: r →
       (∀ path ∈ σ.layoutSupport el c (.slot z), c.at? path = d.at? path) ∧
       LengthChange σ history i (p.below (u ++ σ.toRelSetting.slotPath el k)) el c d z) :
     SlotsAbove σ ty a b r := by
-  intro u el c d z k leads left right selected pre
+  intro u el c d z k leads left right element selected pre
   have above : (p.below (u ++ σ.toRelSetting.slotPath el k)).covers (p.below r) = true :=
     ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj p.path).mpr pre⟩
   have strict : u ≠ r := by
@@ -87,7 +87,7 @@ theorem slots_of_history (laws : StateLaws σ) (valid : refValid history root = 
   obtain ⟨d', at_, tag, count⟩ := headIn_some same left
   have eq := Option.some.inj (at_.symm.trans right)
   subst d'
-  obtain ⟨support, length⟩ := words u el c d z k leads left right selected pre
+  obtain ⟨support, length⟩ := words u el c d z k leads left right element selected pre
   exact slot_of_history laws valid bound along above tag.symm count.symm support length selected
 
 end Kernel.WaysKept

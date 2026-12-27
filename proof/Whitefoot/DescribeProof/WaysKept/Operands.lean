@@ -155,4 +155,24 @@ theorem operands_kept (laws : StateLaws σ) {acts : List (Act σ)} {prior out : 
     obtain ⟨holds0, valid0, heads0⟩ := operand_keeps is one (mem_of_lookup _ atOld) at0 holds' refers valid'
     exact ⟨holds0, valid0, fun z hz d above => (heads0 z hz d above).trans (heads' z hz d above)⟩
 
+/-- Recover the actual binding in the machine that evaluated the arguments. -/
+theorem binding_before (laws : StateLaws σ) {acts : List (Act σ)} {prior out : SValuation → Prop}
+    (taken : ActsTaken σ st acts a b prior out) (wf : WF st) (formed : st.actsFormed acts = true)
+    (reads : Operands acts) (inputs : ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) b v)
+    {root ver : String} {held : Held} {ts : List Place} {p : Place} (mem : (root, ver) ∈ (st.applyAll acts).roots)
+    (place : b.place root = some p) (holds : b.store.get? p = some held) (refers : held.targets = some ts)
+    (valid : σ.refValid b.history p.root = true) :
+    a.store.get? p = some held ∧ σ.refValid a.history p.root = true ∧
+      ∀ z ∈ ts ++ held.support.places, ∀ d : Place, d.covers z = true → SameHead (a.store.get? d) (b.store.get? d) := by
+  obtain ⟨ver', found⟩ : ∃ ver', (st.applyAll acts).rootVer root = some ver' := by
+    cases found : (st.applyAll acts).rootVer root with
+    | some ver' => exact ⟨ver', rfl⟩
+    | none =>
+      have none_ : (st.applyAll acts).roots.lookup root = none := found
+      have other := List.lookup_eq_none_iff.1 none_ _ mem
+      simp at other
+  obtain ⟨places, kept⟩ := operands_kept laws taken wf formed reads inputs
+  obtain ⟨_, back⟩ := kept root ver' found
+  exact back _ held _ ((places root).symm.trans place) holds refers valid
+
 end Kernel.WaysKept
