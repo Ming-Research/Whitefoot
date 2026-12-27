@@ -492,27 +492,42 @@ def SrcCode.without {σ : StateSetting} (c : SrcCode σ) (dropped : List (SPt ×
         invariants := (h.invariants.zipIdx.filter fun x => !dropped.contains (p, x.2)).map (·.1) }
     | _ => i) }
 
-/-- Of the headers inside a member, each invariant that its entering state or
-one of its next-header inputs does not derive in the states `c.without dropped`
-has, those dropped already among them [STATE-5, REL-6]. No other invariant of
-the header is a fact of either state. -/
+/-- Walk in the order of `statesOf`, testing each candidate at the base
+of its header before publishing any of that batch. A failed base must not
+prevent the others from entering the body, even at a header inside another
+one. Only after this walk can the next-header inputs be judged [PAR-1]. -/
 def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
     (dropped : List (SPt × Nat)) : List (SPt × Nat) :=
-  let states := statesOf (c.without dropped) (siteDerives src)
-  let after := fun (q : SPt) (acts : List (Act (siteStateSetting src))) =>
-    (states.lookup q).map fun (st : State (siteStateSetting src)) => st.applyAll acts
-  c.table.flatMap fun (p, i) =>
+  let derives := siteDerives src
+  let initial : List (SPt × State (siteStateSetting src)) := []
+  let (states, failed) := c.order.foldl (init := (initial, dropped)) fun (states, failed) p =>
+    let into := SymCode.into c p
+    let (into, failed) := match into with
+      | .header e acts h =>
+        if !m.holds fn p || h.invariants.isEmpty then (into, failed)
+        else
+          let base := (states.lookup e).map fun st => baseBatchState (st.applyAll acts) h
+          let (kept, lost) := h.invariants.zipIdx.partition fun (inv, k) =>
+            !failed.contains (p, k) && base.any fun st =>
+              let one := { h with invariants := [inv] }
+              one.batch.all (derives st)
+          let h := { h with invariants := kept.map (·.1) }
+          (Into.header e acts h, failed ++ (lost.map fun x => (p, x.2)).filter (!failed.contains ·))
+      | _ => (into, failed)
+    match transfer _ derives (fun q => states.lookup q) into with
+    | some st => ((p, st) :: states, failed)
+    | none => (states, failed)
+  failed ++ c.table.flatMap fun (p, i) =>
     match i with
-    | .header e acts h =>
-      if !m.holds fn p then []
+    | .header _ _ h =>
+      if !m.holds fn p || h.invariants.isEmpty then []
       else
-        let nexts := ((c.nexts.lookup p).getD []).map fun (q, acts) => after q acts
+        let nexts := ((c.nexts.lookup p).getD []).map fun (q, acts) =>
+          (states.lookup q).map fun (st : State (siteStateSetting src)) => nextBatchState (st.applyAll acts) h
         h.invariants.zipIdx.filterMap fun (inv, k) =>
           let one := { h with invariants := [inv] }
-          let holds := !dropped.contains (p, k) &&
-            (after e acts).any (fun st => one.batch.all (siteDerives src (baseBatchState st h))) &&
-            nexts.all fun st => st.any fun st => one.batch.all (siteDerives src (nextBatchState st h))
-          if holds then none else some (p, k)
+          if failed.contains (p, k) || nexts.all (fun st => st.any fun x => one.batch.all (derives x))
+          then none else some (p, k)
     | _ => []
 
 /-- The invariants of the loops inside a member that the member does not derive
@@ -563,6 +578,9 @@ not; and the header invariants left out for want of those facts, as in
 `SrcCode.without`. -/
 structure Withheld where
   rows : List String := []
+  /-- Rows among these whose judgment is missing, even after their acts
+  have been replaced by unknown values. They prevent a verdict. -/
+  unread : List String := []
   calls : List SPt := []
   headers : List (SPt × Nat) := []
   deriving DecidableEq, Repr
@@ -609,11 +627,16 @@ def SoloMember.refuses (m : SoloMember) (src : Source) (fn : String) (c : SrcCod
   let c := c.withholding w
   let derives := siteDerives src
   let states := statesOf c derives
-  { rows := (((c.transfers derives).filter fun x => m.holds fn x.1).flatMap fun (_, st, acts) =>
-      (st.toList.flatMap fun st => st.walkActs acts).filterMap fun
-        | (here, .row name r args _) =>
-          if (judgeRowAct (siteStateParams src) derives here r args).isEmpty then none else some name
-        | _ => none).eraseDups
+  let rows := ((c.transfers derives).filter fun x => m.holds fn x.1).flatMap fun (_, st, acts) =>
+    (st.toList.flatMap fun st => st.walkActs acts).filterMap fun
+      | (here, .row name r args _) =>
+        let faults := judgeRowAct (siteStateParams src) derives here r args
+        if faults.isEmpty then none else some (name, faults.any fun
+          | .unread _ => true
+          | _ => false)
+      | _ => none
+  { rows := (rows.map (·.1)).eraseDups
+    unread := ((rows.filter (·.2)).map (·.1)).eraseDups
     calls := ((c.owedCalls.filter fun x => m.holds fn x.1 && !w.calls.contains x.1).filter fun (p, before, info) =>
       (callRejection derives (states.lookup p) before info).isSome).map (·.1) }
 
@@ -628,7 +651,10 @@ def SoloMember.withheldFrom (m : SoloMember) (src : Source) (fn : String) (c : S
     let more := m.refuses src fn c w
     if more.rows.isEmpty && more.calls.isEmpty then w
     else
-      let w := { w with rows := w.rows ++ more.rows, calls := w.calls ++ more.calls }
+      let w := { w with
+        rows := w.rows ++ more.rows
+        unread := w.unread ++ more.unread
+        calls := w.calls ++ more.calls }
       let c' := c.withholding { w with headers := [] }
       m.withheldFrom src fn c fuel
         { w with headers := undrawn src fn m c' (innerInvariants fn m c' + 1) w.headers }

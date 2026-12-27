@@ -5,7 +5,7 @@ import Whitefoot.SourceSites
 Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests. A line marked
-#2149, #2167 or #2190 is a limit of the model, not the draft's answer:
+#2149, #2166, #2167 or #2190 is a limit of the model, not the draft's answer:
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -121,6 +121,22 @@ def taking (callee : String) : Source :=
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 
+/-- Programs whose sites and executions are both checked (see `MemberProbe`). -/
+def afterWrap : Source :=
+  mainOf (array "a" 2 :: times 2 ["    if i == 0_u64 {", "      let t = i +wrap 1_u64;",
+    "      let u = t;", "    }", "    set a[0_u64] = i;"])
+
+def oneWrite : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a[0_u64] = i;", "    }"])
+
+def wholeWrite : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];",
+    "      set a = array_filled::<u64, 3>(value: x);", "    }"])
+
+def laterRead : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
+    "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"])
+
 def expected : List (String × Source × List Listed) := [
   ("each iteration writes its own element", mainOf (array "a" 3 :: times 3 ["    set a[i] = i;"]), [([1], 1, .loop)]),
   ("each iteration writes one element", mainOf (array "a" 3 :: times 3 ["    set a[0_u64] = i;"]), []),
@@ -134,6 +150,10 @@ def expected : List (String × Source × List Listed) := [
     mainOf (array "a" 6 :: times 3 ["    let k = i * 2_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("an offset each iteration computes alike",
     mainOf (array "a" 3 :: times 3 ["    let k = i - i;", "    set a[k] = i;"]), []),
+  -- The branch and the write can run together within one iteration.
+  -- The writes of different iterations still conflict.
+  ("a wrapping sum in one arm cannot make the writes after it mutually exclusive",
+    afterWrap, [([1, 0, 0], 2, .run)]),
   ("a bound only an earlier member establishes", bounded [], []),
   ("the same bound before the run", bounded unlessBelow, [([1], 2, .run)]),
   ("a member whose obligation needs its inner loop's invariant", held (noted "j <= q") "j",
@@ -149,6 +169,14 @@ def expected : List (String × Source × List Listed) := [
   ("one that a subscript needs",
     bounded [] ["  if k != 7_u64 {", "    let gap = 0_u64;", "    invariant low: k < 3_u64;", "    set a^[k] = 1_u64;", "  }"], []),
   ("an inner certificate that only an earlier member's fact gives", rowed "", [([1], 1, .certified)]),
+  ("an unrelated local invariant after the inner certificate needs the preceding member",
+    bounded [] ["  if k != 7_u64 {", "    for (", "      i in 0_u64..2_u64,", "      apart(p, q) {",
+      "      }", "    ) {", "      set a^[i] = i;", "    }", "    invariant low: k < 3_u64;", "  }"],
+    [([0], 2, .run), ([1, 0, 0], 1, .certified)]),
+  ("the same local invariant before the inner certificate, which does not need it",
+    bounded [] ["  if k != 7_u64 {", "    invariant low: k < 3_u64;", "    for (", "      i in 0_u64..2_u64,",
+      "      apart(p, q) {", "      }", "    ) {", "      set a^[i] = i;", "    }", "  }"],
+    [([0], 2, .run), ([1, 0, 1], 1, .certified)]),
   ("the same given by a requirement", rowed "  requires 1_u64 <= words;", [([0], 2, .run), ([1], 1, .certified)]),
   ("a bound the inner binder's range gives", held ["    for (q in 0_u64..3_u64) {"] "q",
     [([0], 2, .run), ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)]),
@@ -168,15 +196,13 @@ def expected : List (String × Source × List Listed) := [
     [([1], 1, .loop)]),
   ("a fixed element of the range", mainOf (array "a" 3 :: times 3 ["    let x = a[0_u64];", "    set a[i] = x;"]), []),
   ("one element written where one iteration goes",
-    mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a[0_u64] = i;", "    }"]), [([1], 1, .loop)]),
+    oneWrite, [([1], 1, .loop)]),
   ("the same where two do",
     mainOf (array "a" 3 :: times 3 ["    if i < 2_u64 {", "      set a[0_u64] = i;", "    }"]), []),
   ("a whole array written where one iteration goes, beside a read of one element there",
-    mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];",
-      "      set a = array_filled::<u64, 3>(value: x);", "    }"]), [([1], 1, .loop)]),
+    wholeWrite, [([1], 1, .loop)]),
   ("the read where another iteration goes",
-    mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
-      "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"]), [([1, 0, 0], 2, .run)]),
+    laterRead, [([1, 0, 0], 2, .run)]),
   ("two statements apart by the conditions of their branches", split "x < 4_u64", [([0], 2, .run)]),
   ("two whose conditions one value meets", split "x < 5_u64", []),
   ("two elements", two 0 1, [([1], 2, .run)]),
@@ -274,13 +300,13 @@ def expected : List (String × Source × List Listed) := [
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;"]), [([3], 2, .run)]),
   ("the same beside the run's name for it",
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]), []),
-  ("a call of a function with no source body (#2149)", taking "host_one", [lets]),
+  ("a call of a function with no source body (#2166)", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
   ("the binder's element, written by a call (#2167)",
     programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
       "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 ["    put(s: &a[i], v: i);"] ++
       ["  let x = a[0_u64];", "  return x;", "}"]), []),
-  ("a declaration by a conditional (#2167)",
+  ("a declaration by a conditional (#2149)",
     mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
       "  set y = 1_u64;"]), [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
@@ -292,7 +318,7 @@ def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
   ((src.fn? fn).bind fun f => memberOf secondCaseParams src f [] (.statement here here)).any fun m =>
     m.1.accesses.any fun a => a.use == .write && a.place.isNone
 
--- A call of a function with no source body (#2149).
+-- A call of a function with no source body (#2166).
 #guard writesUnplaced (taking "host_one") "main" [2]
 #guard !writesUnplaced (taking "one") "main" [2]
 

@@ -538,7 +538,7 @@ declares (`declares`). A call takes the row its callee's class selects and,
 when it calls a function of the source, that function's effect row at its
 actuals [EFF-5] and the reads of the key sets its reference arguments depend on
 (`dependencyReads`). A call of a function with no source body gives a write with
-no place, though its declared row names what it writes (#2149). Any other node
+no place, though its declared row names what it writes (#2166). Any other node
 takes its own row's accesses, which have no place (`unplaced`), and its
 children's; a node whose row gives no footprint gives a write with no place. `fuel` bounds the depth. -/
 def treeAccesses (p : SPos) : Nat → Tree → List (FootAccess SitePlace)
@@ -731,7 +731,7 @@ it declares one, or assigns one declared outside, or a variable whose type is
 not known. The machine takes a reference a member forms to be of its own
 activation (`RowEvent.validOrigin`), so such a statement is no member here;
 #2116 admits it. The type of a declaration by a conditional or a `match` is not
-read, so it is none either (#2167). A reference declared inside the member is its own. -/
+read, so it is none either. A reference declared inside the member is its own. -/
 def bindsReference : Bool :=
   let outlives := fun (r : String) => !c.inner.contains r &&
     match c.tys.lookup r with

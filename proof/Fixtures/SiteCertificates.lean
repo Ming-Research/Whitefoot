@@ -9,7 +9,7 @@ this reading does not form what [PAR-3] judges. "Left out" is listed where it
 forms all of that and withholds the verdict for what it leaves out
 (`onlyLeftOut`). A holding certificate makes its loop a site unless another of
 [PAR-1]'s conditions refuses it, an obligation of the iteration that rests on what
-an earlier one establishes among them. An entry marked #2115, #2149 or #2190 is a limit
+an earlier one establishes among them. An entry marked #2115, #2190 or #2207 is a limit
 of the model: the draft judges its certificate, and this reading gives no verdict.
 `SiteComparisons.lean` lists those whose verdict rests on the branches taken.
 
@@ -26,9 +26,9 @@ open Kernel
 its certificate. The lines `first` stand before the loop, `clause` is one more
 line of the contract, `header` are the invariants the loop's header states before
 its certificate, `second` adds a parameter `b` that the row reads, and `range` is
-the end of the loop's range. -/
+the end of the loop's range. The lines `last` follow the loop. -/
 def fill (steps body : List String) (before after first clause header : List String := []) (second : Bool := false)
-    (range : String := "count") : Source :=
+    (range : String := "count") (last : List String := []) : Source :=
   readSource (.node "program" (judgedItems (linesBytes (before ++ [
     "fn fill(a: &Array<u64, 64>, " ++ (if second then "b: &Array<u64, 64>, " else "") ++
       "words: u64, count: u64) -> result: unit " ++ (if second then "reads(b), " else "") ++ "writes(a) contract {",
@@ -41,7 +41,7 @@ def fill (steps body : List String) (before after first clause header : List Str
     "    apart(p, q) {"] ++ steps.map ("      " ++ ·) ++ [
     "    }",
     "  ) {"] ++ body.map ("    " ++ ·) ++ [
-    "  }",
+    "  }"] ++ last ++ [
     "  return unit;",
     "}"] ++ after))))
 
@@ -182,7 +182,7 @@ def retainsLaunch (src : Source) : Option Bool := do
   let table := readTable secondCaseParams src (key :: viewKeys [v.iteration])
   let R := table.look secondCaseParams src
   let r ← R key
-  let st ← l.stateWith src r
+  let st ← l.stateWith secondCaseParams src r
   let [h] ← r.captured.get | none
   return h.present st && qs.length == 2 &&
     qs.all fun q => (pairMerged R true p q).any fun m => h.present m.state
@@ -327,7 +327,7 @@ point frame. Read the actual launch node, not a hand-built type. -/
 def savedRoot (src : Source) : Option Bool := do
   let l ← (certifiedOf src).head?
   let r := (l.pair.key false).of secondCaseParams src l.f
-  let st ← l.stateWith src r
+  let st ← l.stateWith secondCaseParams src r
   let [h] ← r.captured.get | none
   let value := Owned.agg false 0 (.full (.int 64 false 4) .nil)
   let w : SValuation :=
@@ -435,9 +435,52 @@ def outcome (src : Source) : List (String × Bool) :=
       | .rejected r => if r.rule == "PAR-3" then "PAR-3: " ++ "; ".intercalate (pairNamed src l r) else r.rule,
      (sitesOf secondCaseParams src).any fun s => s.form == .certified && s.fn == l.f.name && s.first == l.loop)
 
+-- Give the inner join its own destination. If both branches end at the
+-- write there is only one join, with three inputs.
+def nestedSum : Source :=
+  fill [] ["if i < 2_u64 {", "  if i == 0_u64 {", "    let t = i +wrap 1_u64;", "    let u = t;", "  }",
+    "  let v = i;", "}", "set a^[0_u64] = i;"] (range := "3_u64")
+
+-- Keep the comparisons, including both choices on each side. Merely
+-- dropping the row after a join would also pass the rejection below.
+def sumPaths (src : Source) : Bool :=
+  (certifiedOf src).any fun l => ((l.ctx secondCaseParams src).accesses.filter (·.use.writes)).any fun a =>
+    a.place.any fun p => (pairMerged (memberReads secondCaseParams src) true p p).any fun m =>
+      let sums := m.state.nodes.filter fun n => match n.kind with
+        | .val (.row r _) => (rowKeyParts r).1 == "+wrap"
+        | _ => false
+      sums.length == 2 && sums.all fun n =>
+        let fs := m.state.facts.filter fun f => f.source == .row && f.stated.names.contains n.name
+        !fs.isEmpty && fs.all fun f => f.cond.length == 2
+
+#guard sumPaths nestedSum
+
+def leading : Source :=
+  fill row (["invariant low: i < count;", "invariant pos: 1_u64 <= words;", "let o = words * i;"] ++ guarded "o")
+
+-- Only the range, never the leading local proofs, may help the steps.
+#guard (certifiedOf leading).any fun l => (l.state secondCaseParams leading).any fun st =>
+  !st.facts.any (·.source == .invariant)
+
 def expected : List (String × Source × List (String × Bool)) := [
   ("an external write of an aggregate of integers", externalWrite "u64", [("holds", true)]),
   ("an external write of an aggregate of handles", externalWrite "Shared<Bool>", [("holds", false)]),
+  ("a wrapping sum made only in iteration zero cannot separate two writes after the join",
+    fill [] ["if i == 0_u64 {", "  let t = i +wrap 1_u64;", "  let u = t;", "}", "set a^[0_u64] = i;"]
+      (range := "2_u64"), [("PAR-3: write a[0], write a[0]", false)]),
+  ("the same sum under two joins", nestedSum, [("PAR-3: write a[0], write a[0]", false)]),
+  ("a local proof before the first step of the body",
+    fill [] ["invariant low: i < 2_u64;", "set a^[i] = i;"] (range := "2_u64"), [("holds", true)]),
+  ("a product after leading local proofs, defined at entry", leading, [("holds", true)]),
+  ("an unresolved proof after the loop cannot reach its certificate",
+    fill [] (guarded "i") (last := ["  invariant known: 1_u64 <= words {", "    use small(a);", "  }"]),
+    [("holds", true)]),
+  ("one of two inner invariants fails at entry, the other still gives the separation",
+    belowTen ["let m = i;", "for (", "  j in 0_u64..2_u64,", "  invariant same: m == i,",
+      "  invariant low: i <= 9_u64", ") {", "  set m = m + 0_u64;", "}", "set a^[m] = i;"], [("holds", false)]),
+  ("a fill the row reader does not read cannot give a rejection",
+    fill [] ["let seed = i == 0_u64;", "let flags = array_filled::<Bool, 1>(value: seed);",
+      "if flags[0_u64] {", "  set a^[0_u64] = i;", "}"] (range := "2_u64"), [("none", false)]),
   ("the binder's element", fill [] (guarded "i"), [("holds", true)]),
   ("one element", fill [] ["set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
   ("the next iteration's element",
@@ -460,7 +503,7 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("the binder's element after a local invariant with an unresolved name",
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words {", "    use small(words);", "  }"]),
     [("none", true)]),
-  ("the binder's element after one whose step may name a type's invariant (#2149)",
+  ("the binder's element after one whose step may name a type's invariant",
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words {", "    use small(a);", "  }"]),
     [("none", true)]),
   ("an iteration that needs its loop's own invariant for an obligation, not for the separation",

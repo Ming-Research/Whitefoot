@@ -88,7 +88,7 @@ structure Program where
   every : Bool := false
   /-- The sites, where they are not the derived ones. -/
   sites : Option (List SourceSite) := none
-  /-- Sites that are among the derived ones. -/
+  /-- Sites that must be derived and reached on every schedule checked. -/
   among : List Listed := []
   /-- Whether its iterations declare a reference. The rows release none
   (`codeOf`), so the last one stays in the store of the source run without
@@ -137,7 +137,10 @@ def wrong (p : Program) : List String :=
           | none => [s!"{p.name}, {what}, schedule {i}: out of steps"]
           | some (ok, vs, m) =>
             (if ok then [] else [s!"{p.name}, {what}, schedule {i}: a row of a place that is not its own"]) ++
-              (if alike vs m && m.members.any (·.2.taken) == takes then []
+              (p.among.filter fun x => !m.launches.any fun (_, pt) =>
+                (c.siteAt pt).any fun s => (s.first, s.count, s.form) == x).map (fun x =>
+                  s!"{p.name}, {what}, schedule {i}: never launched {reprStr x}") ++
+              (if alike vs m && (!takes || !m.members.isEmpty) && m.members.all (·.2.taken == takes) then []
                 else [s!"{p.name}, {what}, schedule {i}: ends otherwise, stopped at {reprStr (m.strands.map fun st =>
                   (st.id, st.frames.map (·.point)))}"])) ++
       if !p.every || walk c taking.unordered (staysLocal c taking.unordered) (last ps) alike 60 first start then []
@@ -170,7 +173,23 @@ def moved (n : Nat) : Program :=
     watch := [("z", [2], u64V 3), ("b", [4], cells [0, 0, 0])],
     sites := some [{ fn := "main", first := [5], count := 2 }] }
 
-def programs : List Program := [
+/-- Use the exact sources whose site lists are checked in `DerivedSites`. -/
+def arrayRuns : List Program := [
+  { name := "the inner invariant bounds the read of c[j]", source := held (noted "j <= q") "j",
+    watch := [("a", [0], cells [2, 2, 2]), ("c", [1], cells [0, 0, 0])], among := [lets, ([2], 1, .loop)] },
+  { name := "the read of c[q] runs beside the assignment of j", source := held (noted "j <= q") "q",
+    watch := [("a", [0], cells [2, 2, 2]), ("c", [1], cells [0, 0, 0])],
+    among := [lets, ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)] },
+  { name := "a wrapping sum beside the write", source := afterWrap,
+    watch := [("a", [0], cells [1, 0])], among := [([1, 0, 0], 2, .run)] },
+  { name := "one iteration writes the first element", source := oneWrite,
+    watch := [("a", [0], cells [1, 0, 0])], among := [([1], 1, .loop)] },
+  { name := "one iteration fills the array from the first element", source := wholeWrite,
+    watch := [("a", [0], cells [0, 0, 0])], among := [([1], 1, .loop)] },
+  { name := "a read in a later iteration than the write", source := laterRead,
+    watch := [("a", [0], cells [1, 1, 1])], among := [([1, 0, 0], 2, .run)] }]
+
+def programs : List Program := arrayRuns ++ [
   { name := "two declarations", source := mainOf ["  let x = 1_u64;", "  let y = 2_u64;"],
     watch := [("x", [0], u64V 1), ("y", [1], u64V 2)], every := true },
   { name := "two assignments",

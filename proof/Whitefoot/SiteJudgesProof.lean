@@ -65,7 +65,7 @@ retains the original indices and leaves the written-body checks enabled. -/
 theorem judge_formation {prm : RowParams} {R : SoloReader src}
     {j : StepJudge} (got : l.judge prm src R = some j) :
     j.written = true ∧ ∃ reader st, R (l.pair.key false) = some reader ∧
-      l.stateWith src reader = some st ∧ ∀ steps,
+      l.stateWith prm src reader = some st ∧ ∀ steps,
         j.form steps = (formSteps (l.settingWith src reader) (l.scope src) steps).map
           (fun ss => ss.filter fun s => !inactiveStep src (SiteTypes.read src) (l.scope src) s) := by
   unfold judge at got
