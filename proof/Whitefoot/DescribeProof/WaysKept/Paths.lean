@@ -47,7 +47,7 @@ theorem head_eq {d : Place} (same : RowKept.SameHead (s.get? d) (t.get? d)) :
   generalize t.get? d = y at same ⊢
   cases same with
   | same => rfl
-  | agg len => simp [Owned.partCount, len]
+  | agg len => simp [Owned.tag?, Owned.partCount, len]
   | keyed => rfl
 
 theorem HeadsKept.above (heads : HeadsKept s t h) {p : Place} {r : Path} {a b : Owned}
