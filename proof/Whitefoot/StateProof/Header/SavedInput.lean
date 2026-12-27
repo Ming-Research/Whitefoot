@@ -111,14 +111,15 @@ theorem NamesHeld.within (laws : StateLaws σ) (ref : String) {c : Option Owned}
       (some g) refTy ty c = true := by
   let src : RangeSource := ⟨root, ref, projection, locs.filter (·.root == root)⟩
   unfold RangeSource.within
-  refine Bool.or_eq_true.2 (.inr ?_)
+  rw [Bool.or_eq_true]
+  right
   rw [Option.any_some]
   refine List.all_eq_true.2 fun p hp => ?_
   obtain ⟨d, hd, dr, mode, q, T, t, el, path, ht, he, all⟩ := n p hp
   obtain ⟨w, hw, named⟩ := all c hc
   have addr : src.versionPath base parent p = some q := path
-  refine Bool.and_eq_true.2 ⟨List.any_eq_true.2 ⟨d, List.mem_filter.2 ⟨hd, beq_iff_eq.2 dr⟩,
-    Bool.and_eq_true.2 ⟨beq_iff_eq.2 mode, ?_⟩⟩, ?_⟩
+  refine Bool.and_eq_true_iff.2 ⟨List.any_eq_true.2 ⟨d, List.mem_filter.2 ⟨hd, beq_iff_eq.2 dr⟩,
+    Bool.and_eq_true_iff.2 ⟨beq_iff_eq.2 mode, ?_⟩⟩, ?_⟩
   · change src.placed σ d base parent ty c (placeType σ refTy g) p = true
     unfold RangeSource.placed
     rw [addr, ht, hw, he]

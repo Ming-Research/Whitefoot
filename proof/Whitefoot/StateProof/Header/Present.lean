@@ -29,7 +29,7 @@ theorem listed_partial (ok : cs.any ChangedPlace.everyValue = false)
   obtain ⟨p, w, a⟩ := c
   cases a <;> cases w <;> cases p <;>
     simp_all [ChangedPlace.whole, ChangedPlace.everyValue, ChangedPlace.takesIn, ChangedPlace.ownTakesIn,
-      SPath.anyOffsets, List.range_succ, List.isPrefixOf]
+      SPath.anyOffsets, List.range_succ]
 
 /-- Every version approved by the list check needs content in one
 of its predecessors to have content of its own. -/
@@ -97,6 +97,7 @@ theorem listed_absent {memo : List (String × Option Held)} {types : String → 
       cases which : v.took j with
       | none => rfl
       | some i =>
+        dsimp only
         cases found : ins[i]? with
         | none => rfl
         | some x => exact prev x _ (beq_iff_eq.1 (List.all_eq_true.1 all x (List.mem_of_getElem? found)))
