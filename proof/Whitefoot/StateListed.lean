@@ -55,18 +55,27 @@ def HeaderLoc.changed (l : HeaderLoc) (row : RowRegion) : Option (String × Chan
 
 /-! ## The places a list takes in -/
 
+/-- Whether what `d`'s own path names is at or below what `c`'s names, or is the
+same measure's word. -/
+def ChangedPlace.ownTakesIn (c d : ChangedPlace) : Bool :=
+  if c.word.isNone then c.path.anyOffsets.isPrefixOf d.path.anyOffsets
+  else c.path.anyOffsets == d.path.anyOffsets && c.word == d.word
+
 /-- Whether the place `d` is at or below the listed place `c`, or is the same
 measure's word. Below a known prefix any value may have `c`'s own path. -/
 def ChangedPlace.takesIn (c d : ChangedPlace) : Bool :=
-  let own := fun (p : SPath) =>
-    if c.word.isNone then c.path.anyOffsets.isPrefixOf p.anyOffsets
-    else c.path.anyOffsets == p.anyOffsets && c.word == d.word
   match c.above, d.above with
-  | none, none => own d.path
+  | none, none => c.ownTakesIn d
   | none, some R => c.word.isNone && c.path.anyOffsets.isPrefixOf R.anyOffsets
-  | some R, none => R.anyOffsets.isPrefixOf d.path.anyOffsets && !(c.path.isEmpty && c.word.isNone) &&
-      (List.range (d.path.length + 1)).any fun k => R.length ≤ k && own (d.path.drop k)
-  | some R, some R' => R.anyOffsets.isPrefixOf R'.anyOffsets && !(c.path.isEmpty && c.word.isNone) && own d.path
+  | some R, none => (List.range (d.path.length + 1)).any fun k =>
+      R.anyOffsets.isPrefixOf (SPath.anyOffsets (d.path.take k)) && c.ownTakesIn { d with path := d.path.drop k }
+  | some R, some R' => R.anyOffsets.isPrefixOf R'.anyOffsets && c.ownTakesIn d
+
+/-- Whether the place is every value at or below a known prefix. All of those
+is all of the prefix, and a place says so by the prefix alone
+(`ChangedPlace.belowAny`): the values a content has at or below it do not
+include a part that holds none, which a write may fill. -/
+def ChangedPlace.everyValue (c : ChangedPlace) : Bool := c.above.isSome && c.path.isEmpty && c.word.isNone
 
 /-- Whether the list has each of the places. -/
 def placesListed (listed places : List ChangedPlace) : Bool :=
@@ -174,10 +183,11 @@ def HeaderInfo.placesOf (h : HeaderInfo) (r : String) : List ChangedPlace :=
 /-- The roots of the entering state of which a next-header input's version is
 not known to differ from the entering one at the places the header lists alone
 [STATE-5]. A header that takes the root whole, or gives it a version of its
-own, needs no list of it, nor does a root the input no longer has. -/
+own, needs no list of it, nor does a root the input no longer has. A list with
+a place that says no part it names (`ChangedPlace.everyValue`) is none. -/
 def HeaderInfo.unlisted {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : List String :=
   (entering.roots.filter fun (r, ver) => h.takesPart r &&
-    (input.rootVer r).any fun now =>
+    (input.rootVer r).any fun now => (h.placesOf r).any ChangedPlace.everyValue ||
       (entering.listedVersions input r ver (h.placesOf r)).lookup now != some .listed).map (·.1)
 
 end Kernel

@@ -31,7 +31,7 @@ theorem alike_taken : ∀ (n : Nat) {N R : PlaceSet} {free : Path → Bool} {at_
   | succ n ih =>
     intro N R free at_ o y z x size ends laid takes roomy mix alike
     refine Classical.byCases (p := N []) (fun here => ?_) fun apart => ?_
-    · have whole : z = x := by simpa [Owned.at?] using takes [] here (.inl rfl)
+    · have whole : z = x := by simpa [Owned.at?] using takes [] here (.nil z) (.nil x)
       rw [whole]
       exact alike_self x at_
     by_cases isFree : free at_ = true
@@ -56,17 +56,16 @@ theorem alike_taken : ∀ (n : Nat) {N R : PlaceSet} {free : Path → Bool} {at_
         rcases room with h | ⟨r, h⟩
         · rcases room' with h' | ⟨r, h'⟩
           · omega
-          · have more := roomy [] hp t rs xs r (by simp [Owned.at?]) (by simp [Owned.at?])
+          · have more := roomy [] hp t rs xs r (.nil _) (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
             rcases mix.header with ⟨_, e⟩ | ⟨_, e⟩ <;> simp only [Owned.partCount] at e <;> omega
-        · have more := roomy [] hp t rs xs r (by simp [Owned.at?]) (by simp [Owned.at?])
+        · have more := roomy [] hp t rs xs r (.nil _) (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
           rcases mix.header with ⟨_, e⟩ | ⟨_, e⟩ <;> simp only [Owned.partCount] at e <;> omega
       refine alike_agg (slots_parts rs xs 0 even fun i => ?_)
       have slot := slots i
       refine Classical.byCases (p := N [(some t, i)]) (fun here => ?_) fun beside => ?_
       · have eq : (rs.get? i).join = (xs.get? i).join := by
           by_cases below : i < rs.length
-          · have one := takes [i] (by rw [tagsTo_agg]; exact here)
-              (.inr ⟨[], i, hp, hp, t, t, rs, xs, rfl, by simp [Owned.at?], below, by simp [Owned.at?]⟩)
+          · have one := takes [i] (by rw [tagsTo_agg]; exact here) (.one below) (.one (even ▸ below))
             rw [at_part, at_part] at one
             exact one
           · have none_ : ∀ ps : Parts, ps.length ≤ i → ps.get? i = none := by

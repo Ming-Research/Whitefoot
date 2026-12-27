@@ -15,7 +15,10 @@ payload step names a part only of its own variant.
 - `DiffersAt.trans`, `DiffersAt.mono`: one change after another, and more places.
 - `DiffersAt.tags`: below no place of `N` the two contents have the same tags
   along a path.
-- `DiffersAt.within`: a content with one part replaced by one that differs from it.
+- `DiffersAt.at_`: and what they hold there differs so too.
+- `DiffersAt.refill`, `DiffersAt.write`, `DiffersAt.grow`: a content with one
+  part replaced, or a sequence of it made longer.
+- `TakesAt`, `Roomy`: what an overlay of the first content takes of a third.
 -/
 
 namespace Kernel
@@ -138,122 +141,6 @@ theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r →
           · exact .inl h
           · exact .inr (congrArg _ h)
 
-/-- A content with a part replaced differs from it where the new part differs
-from the old one. No value above the part is a map. -/
-theorem DiffersAt.within : ∀ (rest : Path) (i : Nat) {N R : PlaceSet} {a b : Owned} {v : Option Owned},
-    a.setAt (i :: rest) v = some b →
-    (∀ (q : Path) (m : Sparse), q <+: i :: rest → q ≠ i :: rest → a.at? q ≠ some (.keyed m)) →
-    SlotDiffers (placesBelow N (tagsTo (some a) (i :: rest))) (placesBelow R (tagsTo (some a) (i :: rest)))
-      (a.at? (i :: rest)) v → DiffersAt N R a b := by
-  have step : ∀ {N R : PlaceSet} {hp : Bool} {t i : Nat} {ps : Parts} {b : Owned}
-      {v : Option Owned}, (Owned.agg hp t ps).setAt [i] v = some b →
-      SlotDiffers (placesBelow N [(some t, i)]) (placesBelow R [(some t, i)]) (ps.get? i).join v →
-      DiffersAt N R (.agg hp t ps) b := by
-    intro N R hp t i ps b v h inner
-    obtain ⟨qs, hs, rfl⟩ := WinFacts.setAt_one_agg h
-    have mine : (qs.get? i).join = v := by rw [WinFacts.get?_set?_self ps i v qs hs]; rfl
-    refine .parts (.inl (parts_set_length i ps qs v hs)) (fun j n => ?_) fun j u w hu hw => ?_
-    · by_cases e : j = i
-      · subst e
-        rw [mine]
-        rcases inner with n' | ⟨h1, h2⟩ | ⟨_, _, h1, h2, _⟩
-        · exact absurd n' n
-        · rw [h1, h2]
-        · rw [h1, h2]
-          exact ⟨(nomatch ·), (nomatch ·)⟩
-      · rw [WinFacts.get?_set?_ne ps i v qs j hs e]
-    · by_cases e : j = i
-      · subst e
-        rw [mine] at hw
-        rcases inner with n' | ⟨h1, _⟩ | ⟨_, _, h1, h2, d⟩
-        · exact .named n'
-        · rw [h1] at hu
-          cases hu
-        · rw [h1] at hu
-          rw [h2] at hw
-          cases hu
-          cases hw
-          exact d
-      · rw [WinFacts.get?_set?_ne ps i v qs j hs e, hu] at hw
-        cases hw
-        exact .same _
-  intro rest
-  induction rest with
-  | nil =>
-    intro i N R a b v h plain inner
-    cases a with
-    | agg hp t ps =>
-      rw [tagsTo_agg, at_part] at inner
-      exact step h inner
-    | keyed m => exact absurd (by simp [Owned.at?]) (plain [] m List.nil_prefix (fun e => nomatch e))
-    | _ => simp [Owned.setAt] at h
-  | cons k ks ih =>
-    intro i N R a b v h plain inner
-    obtain ⟨c, c', hc, hset, hz⟩ := setAt_cons h
-    cases a with
-    | agg hp t ps =>
-      have hc' := hc
-      rw [at_part] at hc'
-      refine step hz ?_
-      rw [hc']
-      refine .inr (.inr ⟨c, c', rfl, rfl, ih k hset (fun q m pre ne at_ => ?_) ?_⟩)
-      · refine plain (i :: q) m (List.cons_prefix_cons.2 ⟨rfl, pre⟩) (fun e => ne (List.cons.inj e).2) ?_
-        rw [at_cons, hc]
-        exact at_
-      · rw [tagsTo_agg, at_cons, hc, hc', Option.bind_some] at inner
-        exact inner
-    | keyed m => exact absurd (by simp [Owned.at?]) (plain [] m List.nil_prefix (fun e => nomatch e))
-    | _ => simp [Owned.setAt] at h
-
-/-! ## What an overlay of the first content is -/
-
-/-- The value `z` can take `x`'s part at the path: each has a sequence the part
-is directly in, and `z`'s has the part. -/
-def Fits (z x : Owned) (p : Path) : Prop :=
-  p = [] ∨ ∃ (q : Path) (i : Nat) (hp hp' : Bool) (t t' : Nat) (ps qs : Parts), p = q ++ [i] ∧
-    z.at? q = some (.agg hp t ps) ∧ i < ps.length ∧ x.at? q = some (.agg hp' t' qs)
-
-/-- The value `z` holds what `x` does at the places of `N`. -/
-def TakesAt (N : PlaceSet) (z x : Owned) : Prop :=
-  ∀ p, N (tagsTo (some z) p) → Fits z x p → z.at? p = x.at? p
-
-/-- The sequences of `z` at the places of `R` are as long as those of `x`. -/
-def Roomy (R : PlaceSet) (z x : Owned) : Prop :=
-  ∀ p hp t ps qs, R (tagsTo (some z) p) → z.at? p = some (.agg hp t ps) → x.at? p = some (.agg hp t qs) →
-    qs.length ≤ ps.length
-
-theorem TakesAt.child {hp hp' : Bool} {t t' i : Nat} {rs xs : Parts} {w u : Owned}
-    (h : TakesAt N (.agg hp t rs) (.agg hp' t' xs)) (hw : (rs.get? i).join = some w) (hu : (xs.get? i).join = some u) :
-    TakesAt (placesBelow N [(some t, i)]) w u := by
-  have atw : (Owned.agg hp t rs).at? [i] = some w := (at_part hp t rs i).trans hw
-  have atu : (Owned.agg hp' t' xs).at? [i] = some u := (at_part hp' t' xs i).trans hu
-  intro p n fits
-  have one := h (i :: p) (by rw [tagsTo_agg, hw]; exact n) ?_
-  · rw [at_cons, atw, at_cons, atu] at one
-    exact one
-  · rcases fits with rfl | ⟨q, j, hp1, hp2, t1, t2, ps, qs, rfl, h1, h2, h3⟩
-    · refine .inr ⟨[], i, hp, hp', t, t', rs, xs, rfl, by simp [Owned.at?], ?_, by simp [Owned.at?]⟩
-      cases hg : rs.get? i with
-      | none =>
-        rw [hg] at hw
-        cases hw
-      | some o => exact get?_lt rs i o hg
-    · refine .inr ⟨i :: q, j, hp1, hp2, t1, t2, ps, qs, rfl, ?_, h2, ?_⟩
-      · rw [at_cons, atw]
-        exact h1
-      · rw [at_cons, atu]
-        exact h3
-
-theorem Roomy.child {hp hp' : Bool} {t t' i : Nat} {rs xs : Parts} {w u : Owned}
-    (h : Roomy R (.agg hp t rs) (.agg hp' t' xs)) (hw : (rs.get? i).join = some w) (hu : (xs.get? i).join = some u) :
-    Roomy (placesBelow R [(some t, i)]) w u := by
-  intro p hp1 t1 ps qs r h1 h2
-  refine h (i :: p) hp1 t1 ps qs (by rw [tagsTo_agg, hw]; exact r) ?_ ?_
-  · rw [at_cons, at_part, hw]
-    exact h1
-  · rw [at_cons, at_part, hu]
-    exact h2
-
 /-- What differs from a sequence is one, of the same tag. -/
 theorem DiffersAt.from_agg {hp : Bool} {t : Nat} {ps : Parts} {b : Owned} (h : DiffersAt N R (.agg hp t ps) b) :
     N [] ∨ ∃ qs, b = .agg hp t qs ∧ (ps.length = qs.length ∨ (R [] ∧ ps.length ≤ qs.length)) ∧
@@ -283,6 +170,248 @@ theorem DiffersAt.to_agg {hp : Bool} {t : Nat} {qs : Parts} {a : Owned} (h : Dif
     cases hv
     exact .same u
   | parts room one kids => exact .inr ⟨_, rfl, room, one, kids⟩
+
+/-- What two such contents hold along a path differs so too. -/
+theorem DiffersAt.at_ {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → N (r ++ s)) → ∀ p : Path,
+    SlotDiffers (placesBelow N (tagsTo (some a) p)) (placesBelow R (tagsTo (some a) p)) (a.at? p) (b.at? p) := by
+  induction h with
+  | named here => exact fun closed p => .inl (by simpa [placesBelow] using closed [] (tagsTo _ p) here)
+  | same a =>
+    intro _ p
+    cases a.at? p with
+    | none => exact .inr (.inl ⟨rfl, rfl⟩)
+    | some u => exact .inr (.inr ⟨u, u, rfl, rfl, .same u⟩)
+  | @parts N R hp t ps qs room one kids ih =>
+    intro closed p
+    cases p with
+    | nil => exact .inr (.inr ⟨_, _, by simp [Owned.at?], by simp [Owned.at?], .parts room one kids⟩)
+    | cons i p =>
+      rw [tagsTo_agg, at_cons, at_cons, at_part, at_part]
+      refine Classical.byCases (fun n => .inl ?_) fun n => ?_
+      · exact (by simpa [placesBelow] using closed [(some t, i)] (tagsTo (ps.get? i).join p) n)
+      · cases hu : (ps.get? i).join with
+        | none =>
+          rw [(one i n).1 hu]
+          exact .inr (.inl ⟨rfl, rfl⟩)
+        | some u =>
+          cases hv : (qs.get? i).join with
+          | none =>
+            rw [(one i n).2 hv] at hu
+            cases hu
+          | some v => exact ih i u v hu hv (fun r s => closed ((some t, i) :: r) s) p
+
+/-- The second of two contents that differ at the places of `N'`, with a part
+replaced by one that differs from the first content's there as `N` admits:
+the two then differ at the places of `N`, where every other place of `N'` is
+one. No value above the part is a map. -/
+theorem DiffersAt.refill : ∀ (q : Path) {N' N R : PlaceSet} {a b c : Owned} {v : Option Owned},
+    DiffersAt N' R a b → (∀ s, N' s → N s ∨ tagsTo (some a) q <+: s) → b.setAt q v = some c →
+    b.unmapped q = true →
+    SlotDiffers (placesBelow N (tagsTo (some a) q)) (placesBelow R (tagsTo (some a) q)) (a.at? q) v →
+      DiffersAt N R a c := by
+  intro q
+  induction q with
+  | nil =>
+    intro _ _ _ _ b _ _ _ _ h
+    cases b <;> simp [Owned.setAt] at h
+  | cons i rest ih =>
+    intro N' N R a b c v differs places set plain inner
+    refine Classical.byCases (p := N []) (.named ·) fun apart => ?_
+    have apart' : ¬ N' [] := fun n => (places [] n).elim apart fun h => by simp [tagsTo] at h
+    cases b with
+    | keyed m =>
+      exact absurd (by simp [Owned.at?]) (unmapped_iff.1 plain [] (i :: rest) rfl (List.cons_ne_nil _ _) m)
+    | agg hp t qs =>
+      rcases differs.to_agg with h | ⟨ps, rfl, room, one, kids⟩
+      · exact absurd h apart'
+      rw [tagsTo_agg] at places inner
+      have beside : ∀ j r, j ≠ i → N' ((some t, j) :: r) → N ((some t, j) :: r) := fun j r ne n =>
+        (places _ n).elim id fun h => absurd (Prod.mk.inj (List.cons_prefix_cons.1 h).1).2.symm ne
+      have step : ∀ v' : Option Owned, (Owned.agg hp t qs).setAt [i] v' = some c →
+          SlotDiffers (placesBelow N [(some t, i)]) (placesBelow R [(some t, i)]) (ps.get? i).join v' →
+          DiffersAt N R (.agg hp t ps) c := by
+        intro v' h inner
+        obtain ⟨rs, hs, rfl⟩ := WinFacts.setAt_one_agg h
+        have mine : (rs.get? i).join = v' := by rw [WinFacts.get?_set?_self qs i v' rs hs]; rfl
+        have len := parts_set_length i qs rs v' hs
+        refine .parts (by rw [← len]; exact room) (fun j n => ?_) fun j u w hu hw => ?_
+        · by_cases e : j = i
+          · subst e
+            rw [mine]
+            rcases inner with n' | ⟨h1, h2⟩ | ⟨_, _, h1, h2, _⟩
+            · exact absurd n' n
+            · rw [h1, h2]
+            · rw [h1, h2]
+              exact ⟨(nomatch ·), (nomatch ·)⟩
+          · rw [WinFacts.get?_set?_ne qs i v' rs j hs e]
+            exact one j fun n' => n (beside j [] e n')
+        · by_cases e : j = i
+          · subst e
+            rw [mine] at hw
+            rcases inner with n' | ⟨h1, _⟩ | ⟨_, _, h1, h2, d⟩
+            · exact .named n'
+            · rw [h1] at hu
+              cases hu
+            · rw [h1] at hu
+              rw [h2] at hw
+              cases hu
+              cases hw
+              exact d
+          · rw [WinFacts.get?_set?_ne qs i v' rs j hs e] at hw
+            exact (kids j u w hu hw).mono (fun r => beside j r e) fun _ r => .inl r
+      cases rest with
+      | nil =>
+        rw [at_part] at inner
+        exact step v set inner
+      | cons k ks =>
+        obtain ⟨c0, c1, hc, hset, hz⟩ := setAt_cons set
+        refine step (some c1) hz ?_
+        refine Classical.byCases (fun n => .inl n) fun n => ?_
+        have n' : ¬ N' [(some t, i)] := fun m => (places _ m).elim n fun h => by
+          simp [tagsTo, List.cons_prefix_cons] at h
+        have hc' : (qs.get? i).join = some c0 := (at_part hp t qs i).symm.trans hc
+        cases hu : (ps.get? i).join with
+        | none =>
+          rw [(one i n').1 hu] at hc'
+          cases hc'
+        | some u =>
+          rw [hu] at places inner
+          rw [at_cons, at_part, hu, Option.bind_some] at inner
+          refine .inr (.inr ⟨u, c1, rfl, rfl, ih (kids i u c0 hu hc') (fun s m => ?_) hset ?_ inner⟩)
+          · exact (places _ m).imp id fun h => (List.cons_prefix_cons.1 h).2
+          · refine unmapped_iff.2 fun x r e hr m hm => ?_
+            refine unmapped_iff.1 plain (i :: x) r (by rw [e]; rfl) hr m ?_
+            rw [at_cons, hc]
+            exact hm
+    | _ => simp [Owned.setAt] at set
+
+/-- A write at a place of `N`. -/
+theorem DiffersAt.write {a b c : Owned} {q : Path} {v : Option Owned} (h : DiffersAt N R a b)
+    (named : N (tagsTo (some a) q)) (set : b.setAt q v = some c) (plain : b.unmapped q = true) :
+    DiffersAt N R a c :=
+  h.refill q (fun _ => .inl) set plain (.inl (by simpa [placesBelow] using named))
+
+/-- A sequence made longer at a place of `R`, by vacant parts. -/
+theorem DiffersAt.grow {a b c : Owned} {q : Path} {hp : Bool} {t n : Nat} {ps : Parts}
+    (closed : ∀ r s, N r → N (r ++ s)) (h : DiffersAt N R a b)
+    (named : N (tagsTo (some a) q) ∨ R (tagsTo (some a) q)) (at_ : b.at? q = some (.agg hp t ps))
+    (set : b.setAt q (some (.agg hp t (ps.withRoom n))) = some c) (plain : b.unmapped q = true) :
+    DiffersAt N R a c := by
+  rcases named with named | room
+  · exact h.write named set plain
+  refine h.refill q (fun _ => .inl) set plain ?_
+  rcases h.at_ closed q with h | ⟨_, h2⟩ | ⟨u, w, h1, h2, d⟩
+  · exact .inl h
+  · rw [at_] at h2
+    cases h2
+  · rw [at_] at h2
+    cases h2
+    refine .inr (.inr ⟨u, _, h1, rfl, d.trans (.parts (.inr ⟨by simpa [placesBelow] using room, ?_⟩) (fun i _ => ?_)
+      fun i x y hx hy => ?_)⟩)
+    · rw [withRoom_length]
+      omega
+    · rw [withRoom_get]
+    · rw [withRoom_get, hx] at hy
+      cases hy
+      exact .same x
+
+/-! ## What an overlay of the first content is -/
+
+/-- The values above the path in `w` are sequences, each with the part the path
+goes on to. -/
+def Reaches (w : Owned) (p : Path) : Prop :=
+  ∀ q i, q ++ [i] <+: p → ∃ hp t ps, w.at? q = some (.agg hp t ps) ∧ i < ps.length
+
+/-- The value `z` holds what `x` does at the places of `N`, where both have the
+part. -/
+def TakesAt (N : PlaceSet) (z x : Owned) : Prop :=
+  ∀ p, N (tagsTo (some z) p) → Reaches z p → Reaches x p → z.at? p = x.at? p
+
+/-- The sequences of `z` at the places of `R` are as long as those of `x`. -/
+def Roomy (R : PlaceSet) (z x : Owned) : Prop :=
+  ∀ p hp t ps qs, R (tagsTo (some z) p) → Reaches z p → Reaches x p → z.at? p = some (.agg hp t ps) →
+    x.at? p = some (.agg hp t qs) → qs.length ≤ ps.length
+
+theorem Reaches.nil (w : Owned) : Reaches w [] := fun q i h => by simp at h
+
+theorem Reaches.above {w : Owned} {p q : Path} (h : Reaches w q) (le : p <+: q) : Reaches w p :=
+  fun x i pre => h x i (pre.trans le)
+
+theorem Reaches.one {hp : Bool} {t i : Nat} {ps : Parts} (h : i < ps.length) : Reaches (.agg hp t ps) [i] := by
+  intro q j pre
+  cases q with
+  | nil =>
+    obtain rfl : j = i := (List.cons_prefix_cons.1 pre).1
+    exact ⟨hp, t, ps, by simp [Owned.at?], h⟩
+  | cons k q => simp [List.cons_prefix_cons] at pre
+
+theorem Reaches.cons {hp : Bool} {t i : Nat} {ps : Parts} {w : Owned} {p : Path} (hw : (ps.get? i).join = some w)
+    (h : Reaches w p) : Reaches (.agg hp t ps) (i :: p) := by
+  intro q j pre
+  cases q with
+  | nil =>
+    obtain rfl : j = i := (List.cons_prefix_cons.1 pre).1
+    refine ⟨hp, t, ps, by simp [Owned.at?], ?_⟩
+    cases hg : ps.get? j with
+    | none =>
+      rw [hg] at hw
+      cases hw
+    | some o => exact get?_lt ps j o hg
+  | cons k q =>
+    obtain ⟨rfl, pre⟩ := List.cons_prefix_cons.1 pre
+    rw [at_cons, at_part, hw]
+    exact h q j pre
+
+theorem Reaches.value {o : Owned} {x y : Path} (h : Reaches o (x ++ y)) (hy : y ≠ [] ∨ x = []) :
+    ∃ w, o.at? x = some w := by
+  by_cases hx : x = []
+  · exact ⟨o, by rw [hx]; simp [Owned.at?]⟩
+  · cases y with
+    | nil => exact absurd rfl (hy.resolve_right hx)
+    | cons i y =>
+      obtain ⟨_, _, _, h1, _⟩ := h x i ⟨y, by rw [List.append_assoc]; rfl⟩
+      exact ⟨_, h1⟩
+
+theorem Reaches.below {o w : Owned} {x y : Path} (h : Reaches o (x ++ y)) (hw : o.at? x = some w) : Reaches w y := by
+  intro q i pre
+  obtain ⟨hp, t, ps, h1, h2⟩ := h (x ++ q) i (by
+    rw [List.append_assoc]
+    exact (List.prefix_append_right_inj x).2 pre)
+  rw [rel_at?_append, hw] at h1
+  exact ⟨hp, t, ps, h1, h2⟩
+
+theorem Reaches.part {w : Owned} {p : Path} (h : Reaches w p) (x : Option Owned) :
+    p = [] ∨ ((w.setAt p x).isSome = true ∧ (w.at? p.dropLast).isSome = true ∧ w.unmapped p = true) := by
+  by_cases hp : p = []
+  · exact .inl hp
+  obtain ⟨q, i, rfl⟩ := snoc_of_ne hp
+  obtain ⟨hp', t, ps, h1, h2⟩ := h q i (List.prefix_refl _)
+  refine .inr ⟨(setAt_isSome q w i x).2 ⟨_, h1, setAt_lt h2 x⟩, by rw [List.dropLast_concat, h1]; rfl,
+    unmapped_iff.2 fun a r e hr m hm => ?_⟩
+  cases r with
+  | nil => exact hr rfl
+  | cons j r =>
+    obtain ⟨_, _, _, h3, _⟩ := h a j ⟨r, by rw [e, List.append_assoc]; rfl⟩
+    rw [hm] at h3
+    cases h3
+
+theorem TakesAt.child {hp hp' : Bool} {t t' i : Nat} {rs xs : Parts} {w u : Owned}
+    (h : TakesAt N (.agg hp t rs) (.agg hp' t' xs)) (hw : (rs.get? i).join = some w) (hu : (xs.get? i).join = some u) :
+    TakesAt (placesBelow N [(some t, i)]) w u := by
+  intro p n r1 r2
+  have one := h (i :: p) (by rw [tagsTo_agg, hw]; exact n) (r1.cons hw) (r2.cons hu)
+  rw [at_cons, at_part, hw, at_cons, at_part, hu] at one
+  exact one
+
+theorem Roomy.child {hp hp' : Bool} {t t' i : Nat} {rs xs : Parts} {w u : Owned}
+    (h : Roomy R (.agg hp t rs) (.agg hp' t' xs)) (hw : (rs.get? i).join = some w) (hu : (xs.get? i).join = some u) :
+    Roomy (placesBelow R [(some t, i)]) w u := by
+  intro p hp1 t1 ps qs r r1 r2 h1 h2
+  refine h (i :: p) hp1 t1 ps qs (by rw [tagsTo_agg, hw]; exact r) (r1.cons hw) (r2.cons hu) ?_ ?_
+  · rw [at_cons, at_part, hw]
+    exact h1
+  · rw [at_cons, at_part, hu]
+    exact h2
 
 /-- A content that is no sequence differs from another only as a whole. -/
 theorem DiffersAt.plain {a b : Owned} (h : DiffersAt N R a b) (no : ∀ hp t ps, a ≠ .agg hp t ps) : N [] ∨ a = b := by

@@ -182,6 +182,8 @@ import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Differs
+import Whitefoot.StateProof.Header.Names
+import Whitefoot.StateProof.Header.Overlaid
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
