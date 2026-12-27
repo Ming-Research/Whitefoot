@@ -113,8 +113,11 @@ theorem joined (laws : StateLaws σ) (S : F.Sound) {j : String} {fork : State σ
   obtain ⟨v, admit, before, _⟩ := from_
   obtain ⟨wf, g⟩ := each st (List.mem_of_getElem? input)
   obtain ⟨wt, gt⟩ := good_join laws S formed each
-  exact same_store S wf g before wt gt (FormsProof.covers_down laws wt.wellFormed cover)
-    rfl rfl (fun r _ => joined_old (j := j) (fork := fork) input possible r) (held v admit before)
+  obtain ⟨wm, gm⟩ := good_measures laws S wt gt
+  refine same_store S wf g before wm gm cover rfl rfl ?_ (held v admit before)
+  intro r _
+  rw [(readMeasures_more laws wt).quiet.rootVer]
+  exact joined_old (j := j) (fork := fork) input possible r
 
 /-- A loop counter cannot be a reference. The other bindings come from
 the entering state, and a back edge must supply each of them too. -/

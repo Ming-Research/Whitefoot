@@ -1592,6 +1592,7 @@ import Whitefoot.DescribeProof.KnownReferents.Code
 import Whitefoot.DescribeProof.HeldReferences.Runs
 import Whitefoot.DescribeProof.RootKeys.Acts
 import Whitefoot.DescribeProof.RootKeys.Transfers
+import Whitefoot.DescribeProof.RootKeys.Steps
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
