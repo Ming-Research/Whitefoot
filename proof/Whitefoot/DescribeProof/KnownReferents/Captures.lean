@@ -11,14 +11,14 @@ borrow of a whole root, even through a copy, always has a plain capture:
 
 namespace Kernel.DescribeProof.KnownReferents
 
-open RootTypes (Each Derived node_of)
+open RootTypes (Each node_of)
 open DeliveryProof (production_mem kid_ref)
 open StateProof
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {consts : List (String × Owned)} {f : SourceFn} {q : SPos} {p : Tree} {R : String}
 
-theorem param_type {t n : Tree} (shape : Derived t) (param : t.prod = "param")
+theorem param_type {t n : Tree} (shape : RootTypes.Derived t) (param : t.prod = "param")
     (ty : typeNodeAmong t.kids = some n) : t.kids.find? (·.prod == "type") = some n := by
   obtain ⟨ks, rfl⟩ := node_of param (by decide)
   obtain ⟨pr, hp, kids⟩ := shape
@@ -28,7 +28,8 @@ theorem param_type {t n : Tree} (shape : Derived t) (param : t.prod = "param")
     intro is
     obtain ⟨_, rfl⟩ := node_of is (by decide)
     exact direct pr (production_mem hp).1 (production_mem hp).2 (kid_ref kids (List.mem_of_find?_eq_some hk))
-  rw [if_neg (by exact fun h => ne (eq_of_beq h))] at eq
+  have notResult : ¬ (k.prod == "rtype") = true := fun h => ne (eq_of_beq h)
+  rw [if_neg notResult] at eq
   subst n
   obtain ⟨test, i, hi, at_, before⟩ := List.find?_eq_some_iff_getElem.1 hk
   refine List.find?_eq_some_iff_getElem.2 ⟨by simpa [ne] using test, i, hi, at_, fun j hj => ?_⟩
@@ -36,7 +37,7 @@ theorem param_type {t n : Tree} (shape : Derived t) (param : t.prod = "param")
   simp at prev
   simp [prev.1]
 
-theorem range_written {d : Tree} (D : Each Derived d) {x : String} {mode : RangeMode}
+theorem range_written {d : Tree} (D : Each RootTypes.Derived d) {x : String} {mode : RangeMode}
     (mem : (x, mode) ∈ writtenRanges d) : x ∈ (readFn d).rangeParams := by
   obtain ⟨⟨y, n, ks⟩, hp, he⟩ := List.mem_filterMap.1 mem
   unfold writtenParams at hp
@@ -48,6 +49,8 @@ theorem range_written {d : Tree} (D : Each Derived d) {x : String} {mode : Range
     cases eq
     have first := param_type ((D.kid (List.mem_of_find?_eq_some found)).kid (List.mem_filter.1 ht).1).self
       (eq_of_beq (List.mem_filter.1 ht).2) hty
+    unfold readFn
+    dsimp only
     apply List.mem_filterMap.2
     refine ⟨t, by rw [found]; exact ht, ?_⟩
     dsimp only at he
@@ -88,7 +91,7 @@ theorem plain_of_not_range (no : f.rangeParams.any (referentName · == R) = fals
       rw [reads.rows.ranges decl hd fn sig entry] at mode
       have written := range_written (RootTypes.declaration_derived reads hd) (lookup_some_mem mode)
       rw [List.any_eq_false] at no
-      exact Bool.noConfusion ((no _ written).symm.trans (beq_self_eq_true _))
+      exact False.elim (no _ written (beq_self_eq_true _))
 
 /-- An unprojected borrow is either of a binding or of a single referent
 that the reading allows to be borrowed whole. -/

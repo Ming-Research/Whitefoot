@@ -229,7 +229,9 @@ theorem update_walks (I : Inputs F rd A) (args : Arguments A dc.args) {u : Updat
   all_goals
     obtain ⟨⟨before, call⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
     cases h
-    refine ⟨info_walks (given _ trivial) args made, ?_⟩
+    refine ⟨info_walks ?_ args made, ?_⟩
+    · apply given
+      exact trivial
     first | exact trivial | exact out.root rfl _ (by assumption)
 
 end Kernel.DescribeProof.KnownReferents
