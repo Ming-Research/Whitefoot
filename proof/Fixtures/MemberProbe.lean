@@ -124,7 +124,7 @@ def wrong (p : Program) : List String :=
           | some (ok, vs, m) =>
             (if ok then [] else [s!"{p.name}, {what}, schedule {i}: a row of a place that is not its own"]) ++
               (if alike vs m && m.members.any (·.2.taken) == takes then []
-                else [s!"{p.name}, {what}, schedule {i}: ends otherwise, stopped at {reprStr (m.strands.map fun st =>
+                else [s!"{p.name}, {what}, schedule {i}: ends otherwise, values {reprStr vs}, store differences {reprStr (m.store.roots.filter fun x => ref.store.root? x.1 != some x.2)} vs {reprStr (ref.store.roots.filter fun x => m.store.root? x.1 != some x.2)}, race {racesE m.trace.toList}, stopped at {reprStr (m.strands.map fun st =>
                   (st.id, st.frames.map (·.point)))}"])) ++
       if !p.every || walk c taking.unordered (staysLocal c taking.unordered) (last ps) alike 60 first start then []
       else [s!"{p.name}: some schedule ends otherwise"]

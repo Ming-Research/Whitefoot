@@ -1424,6 +1424,8 @@ private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (p
   rename_i f fn
   have hf := fnOf rd.source fn
   unfold cellsOf at hy
+  have hy := (List.mem_filter.mp hy).1
+  unfold eligibleCells at hy
   dsimp only at hy
   obtain ⟨r, mem, hy⟩ := List.mem_filterMap.mp hy
   have plain : RootPlain r.root := by
