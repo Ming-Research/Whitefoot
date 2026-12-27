@@ -5,11 +5,11 @@ import Fixtures.SelectedReferences
 
 `SelectedTargetsKept` (`Whitefoot/DescribeStatements.lean`) says that a state's joins
 record each input that a reference's selected target names, wherever the run went
-after the join. The runs of `SelectedReferences.lean` have a loop's header, a
-returning arm and nested joins after one. Here a run goes on by a call whose body
-runs, by an atomic statement and by the wait for another strand, a callee has a join
-of its caller's join's name, and a loop is left by two ways after one join, so that
-the state has two records of it.
+after the join. The runs of `SelectedReferences.lean` have a returning arm and nested
+joins. Here a run goes on past a loop's header, by a call whose body runs, by an
+atomic statement and by the wait for another strand, a callee has a join of its
+caller's join's name, and a loop is left by two ways after one join, so that the state
+has two records of it.
 
 At each point looked at, a reference variable has its target by an input of a join, so
 the check is not empty, and it fails where that input is taken out of the records.
@@ -28,6 +28,20 @@ private def at_ (fn : String) (pos : SPos) (found : List (SourcePt × List Enter
 private def inputs (es : List Entered) : List Nat := (es.map (·.took.input)).eraseDups
 
 private def everywhere (found : List (SourcePt × List Entered)) : Bool := keptWhereRecorded (found.flatMap (·.2))
+
+/-! ## After a loop's header -/
+
+/-- A join before a loop that does not bind the reference again. The header is passed
+as the loop is entered, gone round and left. -/
+def beforeLoop : String := program (pairDecl ++ fourDecl)
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let z = four();", "  let p = &s.left;", "  if z == 4_u64 {",
+   "    set p = &s.right;", "  } else {", "    set p = &s.left;", "  }", "  for (i in 0_u64..2_u64) {", "    let b = p^;",
+   "  }", "  let e = p^;"]
+
+#eval expect "beforeLoop" (·.isEmpty) (failures DeclaredPlaces.params beforeLoop)
+#eval expectRun "entered beforeLoop"
+  (fun found => everywhere found && (at_ "main" [4, 0, 0] found).length == 2 && !(at_ "main" [5] found).isEmpty)
+  (enteredAt DeclaredPlaces.params beforeLoop)
 
 /-! ## After a call -/
 
@@ -94,6 +108,24 @@ def twoBreaks : String := program (pairDecl ++ fourDecl)
 #eval expectRun "entered twoBreaks" (fun found => everywhere found && (at_ "main" [5] found).any (·.varied))
   (enteredAt DeclaredPlaces.params twoBreaks)
 #eval expectRun "the code of these programs" (·.isEmpty)
-  (.ok (unfinished "beforeCall" beforeCall ++ unfinished "oneName" oneName ++ unfinished "twoBreaks" twoBreaks))
+  (.ok (unfinished "beforeLoop" beforeLoop ++ unfinished "beforeCall" beforeCall ++ unfinished "oneName" oneName ++
+    unfinished "twoBreaks" twoBreaks))
+
+/-! ## A limit of the model: one join under different conditions -/
+
+/-- A loop left by two `break`s after one join: the first stands in an arm with it, and
+the second after the conditional of that arm. The ways out have the join's record under
+different conditions, which `joinFormed` refuses and [STATE-4] does not. This is a limit
+of the model, which #2113 is to remove, and no rule of the language. -/
+def nestedBreaks : String := program (pairDecl ++ fourDecl)
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let q = &s.left;", "  let z = four();", "  let y = four();",
+   "  for (i in 0_u64..2_u64) {", "    if z == 4_u64 {", "      if y == 4_u64 {", "        set q = &s.right;",
+   "      } else {", "        set q = &s.left;", "      }", "      if i == 1_u64 {", "        break;", "      }",
+   "    } else {", "      set q = &s.left;", "    }", "    if y == 5_u64 {", "      break;", "    }", "  }",
+   "  let a = q^;", "  let e = a;"]
+
+#eval expectRun "the code of nestedBreaks"
+  (· == ["nestedBreaks: main at [5], phase 0: the transfer into it is not formed in the states before it"])
+  (.ok (unfinished "nestedBreaks" nestedBreaks))
 
 end JoinInputs
