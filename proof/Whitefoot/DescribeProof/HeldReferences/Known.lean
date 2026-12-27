@@ -204,7 +204,8 @@ theorem joined_selected {T : State σ} (wT : T.WellFormed = true) {x y j : Strin
     rw [size, State.targetsKnown, self, found] at known
     rw [size, ← depth]
     change (!ins.isEmpty && ins.all (T.targetsKnown k)) = true at known
-    exact List.all_eq_true.1 (Bool.and_eq_true.1 known).2 y mem
+    rw [Bool.and_eq_true] at known
+    exact List.all_eq_true.1 known.2 y mem
   · rw [size, ← targets]
     conv => lhs; unfold State.targetsOf State.targetsVia
     rw [self, found]
@@ -216,8 +217,9 @@ theorem joined_selected {T : State σ} (wT : T.WellFormed = true) {x y j : Strin
       refine List.filter_eq_nil_iff.2 fun t ht => ?_
       obtain ⟨u, _, rfl⟩ := List.mem_map.1 ht
       intro hit
-      have wrong : v.took j = some n :=
-        beq_iff_eq.1 (List.all_eq_true.1 (Bool.and_eq_true.1 hit).1 ⟨j, n⟩ List.mem_cons_self)
+      change (v.holds (⟨j, n⟩ :: u.cond) && choiceHolds memo u.choice) = true at hit
+      simp only [SValuation.holds, List.all_cons, Bool.and_eq_true, beq_iff_eq] at hit
+      have wrong : v.took j = some n := hit.1.1
       exact ne (Option.some.inj (took.symm.trans wrong))
     rw [only_input (fun p => (arm p).filter (RefTarget.selected v memo)) skip input]
     have active : (RefTarget.selected v memo ∘ fun t : RefTarget => { t with cond := ⟨j, i⟩ :: t.cond }) =
