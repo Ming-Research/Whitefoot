@@ -145,7 +145,8 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
 /-- The four parts give what an activation's first arrival and a call's return
 are of the symbolic code. -/
 theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (known : CodeKnown R src) (sites : SitesFormed (R.code src))
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) (known : CodeKnown R src)
     (so : DescribedSoFar (R := R) src env entryStart received m prior) (reads : ReadsThere R src m prior)
     (states : ∀ p a inputs, R.Run src p a inputs → ∃ st, R.stateAt src p = some st)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env entryStart n later)
@@ -195,7 +196,9 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
       have tookOf : (R.reading src made earlier s g).took = R.tookBefore src (m0 :: during) s f.readAct :=
         took_left own record same
       have described : R.Described src env entryStart (made :: earlier) := so.before _ sub
-      obtain ⟨inputs, traced, _, _, started⟩ := described.1 s g ready0 (SiteCode.has_of_ran sites row)
+      have plain := Others.ready_plain h free (newest_reached (soFar_before so sub).execution) ready0
+      obtain ⟨inputs, traced, _, _, started⟩ :=
+        described.1 s g ready0 (SiteCode.has_of_ran h.contexts.sites plain row)
       have call' : PassesCall (R.symbolic src) (SPt.of g.point) := by rw [here]; exact call
       -- The arguments of a call that evaluates them are taken at the row.
       have argued : c.evaluatesArguments = true → ∀ start before info after,
@@ -303,7 +306,7 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
   intro covered formed typed others rows reads parts R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h
   have ways := ways covered formed typed
-  exact entersAndReturns known h.contexts.sites so (reads covered formed R w permits src env start received h free m prior so)
+  exact entersAndReturns h free known so (reads covered formed R w permits src env start received h free m prior so)
     (fun p a inputs run => by
       obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs h.laws h.sound
         h.accepts.headers (formed R src h.accepts h.reads) run

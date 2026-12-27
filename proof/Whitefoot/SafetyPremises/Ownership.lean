@@ -89,7 +89,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   (`InvariantReadsListed`; #2169).
 - `certifiedSteps`: the steps of the certified loops acceptance judges are
   steps the source writes, whose reads `invariantReads` lists
-  (`CertifiedStepsWritten`; #762, and #2108 for which loop each is).
+  (`CertifiedStepsWritten`; #762, for whose loops `certifiedOf_written` says
+  also which loop of the source each is).
 - `copies`: what a return leaves in a binding of a copied type owns nothing
   (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
   live at a return, since a returned copy is read and not moved.

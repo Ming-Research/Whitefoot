@@ -387,7 +387,7 @@ execution's newest machine. The activation that reached the site is at that
 statement already. -/
 def Launches (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
-    a.how = .enter ∧ f.point.caller.isSome = true
+    a.how = .enter ∧ f.point.callAct?.isSome = true
 
 /-- The edges the joins took that activation `act` of strand `s` had recorded
 before the newest machine: none where it had not arrived. -/
@@ -411,7 +411,7 @@ the activation that reached it (`Launches`), so a loop's iteration whose body
 begins with a site is counted once. -/
 def Arrives (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
-    ¬ (a.how = .enter ∧ f.point.caller.isSome = true)
+    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true)
 
 /-- An arrival of a run reads a machine of the execution: its store, its
 history and where the activation's roots are there. -/
@@ -483,8 +483,8 @@ def RowReleases {P : Type} (r : StrandReach) (start : Row P) (initial : Store) (
 /-- The row by which activation `act` of strand `s` left the machine `made`
 for a call: the last machine before the newest at which the activation
 executed a row next, and what that row ended with, `c` its control. A row of a
-member run in order is one of the activation that reached the site
-(`Frame.readAct`). -/
+call member launched outside any member and run in order belongs to the
+activation that reached the site (`Frame.readAct`). -/
 structure CallRow (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (act : ActId) (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
     (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop where
@@ -530,12 +530,14 @@ write. The next machine must record this answer at the row's exact trace
 offset. As in `applyControl`, the call has used its number before the event. -/
 def hostNowEnd? (after seen : Machine SourcePt) (s : StrandId) (origin : StrandId)
     (strand : Strand SourcePt) (events : List RowEvent) (fn : HostFn) (args : List Owned)
-    (v : Held) (given : List (Place × Held)) : Option (Machine SourcePt) := do
+    (v : Held) : List (Place × Held) → Option (Machine SourcePt) := fun pairs =>
   let c := after.counts origin
-  let event := EvKind.hostNow fn args c.hostCalls v (given.map Prod.snd) (RowEvent.accesses events)
-  guard (seen.trace[after.trace.size]? = some { strand := s, kind := event, origin })
-  let counted := after.setCounts origin { c with hostCalls := c.hostCalls + 1 }
-  (writePairs (counted.emit s [event]) s strand.writes given).toOption
+  let ev := EvKind.hostNow fn args c.hostCalls v (pairs.map Prod.snd) (RowEvent.accesses events)
+  let expected : Event := { strand := s, kind := ev, origin }
+  if seen.trace[after.trace.size]? = some expected then
+    let counted := after.setCounts origin { c with hostCalls := c.hostCalls + 1 }
+    (writePairs (counted.emit s [ev]) s strand.writes pairs).toOption
+  else none
 
 /-- The host has given its outcome and written through the arguments, before
 the destination write. The execution `ms` includes the newest machine, which
