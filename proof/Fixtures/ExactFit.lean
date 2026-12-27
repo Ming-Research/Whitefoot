@@ -101,6 +101,7 @@ private def two : List (Option Owned) := [some (b8 1), some (b8 2)]
 -- A `Box` is an allocation, and a struct is none and has no tag.
 #guard fitsTy program boxT (node true 0 [some (b8 1)])
 #guard !fitsTy program boxT (node false 0 [some (b8 1)])
+#guard !fitsTy program boxT (node true 1 [some (b8 1)])
 #guard fitsTy program pairT (node false 0 two)
 #guard !fitsTy program pairT (node true 0 two)
 #guard !fitsTy program pairT (node false 1 two)

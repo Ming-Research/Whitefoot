@@ -120,6 +120,10 @@ anything, and its siblings are still judged. -/
 #guard fitsTy cells "Outer" (strct [strct [u 1], u 2])
 #guard !fitsTy cells "Outer" (strct [u 1, u 2])
 #guard fitsTy cells "Box<u64>" (boxed (u 1))
+-- The array owns the elements. A run can only refer to them [REF-4].
+#guard fitsTy cells "Array<u64>" (full [u 1])
+#guard !fitsTy cells "Run<u64>" (full [u 1])
+#guard !fitsTy cells "Range<u8>" (full [.int 8 false 1])
 #guard !fitsTy cells "Slots<u64>" (storage 3 2 0 [some (u 1), some (u 2)])
 #guard !fitsTy cells "Slots<u64>" (storage 2 2 0 [some (u 1), some (strct [u 1])])
 #guard fitsTyExcept cells "Outer" (strct [u 7, u 2]) [[0]]
