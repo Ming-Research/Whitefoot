@@ -132,28 +132,8 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     rw [refers] at m
     exact m
 
-/-- Each clause the state's type carries is formed where an atomic statement's act
-is. -/
-theorem carried_formed {σ : StateSetting} {st : State σ} {root ver site : String} {ty : σ.Ty}
-    (formed : (Act.atomic root ver ty site : Act σ).formedIn st = true) : carriedUnformed σ ty = [] := by
-  simp only [Act.formedIn, Bool.and_eq_true] at formed
-  have all := List.all_eq_true.1 formed.2
-  unfold carriedUnformed
-  rw [List.findSome?_eq_none_iff.2 fun k carried => ?_]
-  · rfl
-  · obtain ⟨body, some_⟩ := Option.isSome_iff_exists.1 (all k carried)
-    unfold State.atomicInvariant? at some_
-    obtain ⟨_, guarded, _⟩ := Option.bind_eq_some_iff.1 some_
-    have ok : carriedFormed σ { consts := (σ.carriedClause k).2.names } ty k = true := by
-      cases is : carriedFormed σ { consts := (σ.carriedClause k).2.names } ty k with
-      | true => rfl
-      | false =>
-        rw [is] at guarded
-        cases guarded
-    exact Option.isNone_iff_eq_none.1 ok
-
-/-- The type the act of a waiting strand's statement gives the state is one the map gives
-the object's one type, and each clause it carries is formed. -/
+/-- The type of the waiting statement's opening act maps to the object's
+unique creation type. -/
 theorem begun_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
@@ -164,7 +144,7 @@ theorem begun_type {w : Witness R} {permits : HostPermits} (h : DescribePremises
     (transfer : (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (act : Act.atomic root ver ty site ∈ acts) :
     ∃ made earlier own, (made :: earlier) <:+ prior ∧ OneType w src env start received made o own ∧
-      R.ownType src ty = some own ∧ carriedUnformed (R.setting src) ty = [] := by
+      R.ownType src ty = some own := by
   obtain ⟨made, earlier, x, f', callers', store, evs, sub, ready, found, ran, eq, _⟩ :=
     waited prior m so.execution st seen look mode
   rw [frames] at eq
@@ -178,10 +158,8 @@ theorem begun_type {w : Witness R} {permits : HostPermits} (h : DescribePremises
   rw [targets] at targets'
   obtain ⟨rfl, _⟩ := Prod.mk.inj (List.mem_singleton.1 targets')
   obtain ⟨pre, post, rfl⟩ := List.append_of_mem act
-  refine ⟨made, earlier, own, sub, one,
-    gives ty (act_typed h.accepts h.reads h.laws hf (mem_bodyPositions stands) stands kind targets named transfer), ?_⟩
-  have formed := transfers_formed R src h.accepts h.reads _ _ _ transfer
-  exact carried_formed (Bool.and_eq_true_iff.1 (RootTypes.formed_append (xs := pre) formed).2).1
+  exact ⟨made, earlier, own, sub, one,
+    gives ty (act_typed h.accepts h.reads h.laws hf (mem_bodyPositions stands) stands kind targets named transfer)⟩
 
 /-- A state that meets a type meets each other type the map gives the same. -/
 theorem meets_other {sp : SourceStateParams (R.setting src)} {tc : TypeCells R.BodyTy}
@@ -192,15 +170,14 @@ theorem meets_other {sp : SourceStateParams (R.setting src)} {tc : TypeCells R.B
     let ⟨typed, invariants⟩ := (met unheld).2 v there
     ⟨types.typed t u own ht hu v typed, types.invariants t u own ht hu _ _ _ _ invariants⟩⟩
 
-/-- An object the described machine `m` records meets each type the map gives its one
-type, if each clause of the type is formed. -/
+/-- An object recorded at `m` meets every type mapped to its creation type. -/
 theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {o : ObjId} {own : R.BodyTy} (sub : (made :: earlier) <:+ (m :: prior))
-    (one : OneType w src env start received made o own) {ty : (R.setting src).Ty} (type : R.ownType src ty = some own)
-    (formed : carriedUnformed (R.setting src) ty = []) : R.StateMeets src m o ty := by
+    (one : OneType w src env start received made o own) {ty : (R.setting src).Ty} (type : R.ownType src ty = some own) :
+    R.StateMeets src m o ty := by
   have reach := newest_reached so.execution
   obtain ⟨owned, _⟩ := owned_reached h free reach
   have inv : ∀ n later, (n :: later) <:+ (m :: prior) → OtherStep.Inv n := fun n later sub =>
@@ -214,7 +191,7 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
     have get : start.objects[i]? = some x := get
     obtain ⟨objectTy, gives, meets⟩ := h.started
     have shared := ((StartState.realized (R := w.realized src env start received) owned.1).objects i x get).1
-    refine described.2.brought m rfl objectTy (fun m1 mem s1 g i1 brought waits => ?_) meets i x ty get shared ?_ formed
+    refine described.2.brought m rfl objectTy (fun m1 mem s1 g i1 brought waits => ?_) meets i x ty get shared ?_
     · obtain ⟨st1, callers, hd, seen, next, look, _, mode, frames⟩ := waits
       obtain ⟨before, after, eq⟩ := List.append_of_mem mem
       have at1 : (m1 :: after) <:+ (m :: prior) := ⟨before, eq.symm⟩
@@ -224,7 +201,7 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
           exact so
         · exact soFar_before so shorter
       intro st0 acts transfer root ver ty1 site act
-      obtain ⟨_, _, own1, _, one1, type1, _⟩ := begun_type h covered free so1 look mode frames transfer act
+      obtain ⟨_, _, own1, _, one1, type1⟩ := begun_type h covered free so1 look mode frames transfer act
       obtain ⟨x1, get1⟩ := Option.isSome_iff_exists.1 brought
       rw [type1, ← one1.one (objectTy i1) (.inl ⟨i1, x1, rfl, get1, gives i1 x1 get1⟩)]
     · rw [type, ← one.one (objectTy i) (.inl ⟨i, x, rfl, get, gives i x get⟩)]
@@ -316,7 +293,7 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
       rw [holds]
       exact List.not_mem_nil
     · exact alone y hy same
-  obtain ⟨made, earlier, own, sub, one, type, formed⟩ := begun_type h covered free so look mode frames transfer act
+  obtain ⟨made, earlier, own, sub, one, type⟩ := begun_type h covered free so look mode frames transfer act
   cases prior with
   | nil => exact absurd (List.suffix_nil.1 sub) (List.cons_ne_nil _ _)
   | cons m0 before =>
@@ -330,14 +307,14 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
     have met : R.StateMeets src m o ty := by
       by_cases unheld0 : ∀ y ∈ m0.strands, o ∉ y.holding
       · exact UnheldStates.stateMeets_step h free reach0 step unheld0 there0
-          (recorded_meets h covered free so0 described0 sub one type formed)
+          (recorded_meets h covered free so0 described0 sub one type)
       · obtain ⟨y, hy, held⟩ : ∃ y ∈ m0.strands, o ∈ y.holding := by
           refine Classical.byContradiction fun none_ => unheld0 fun y hy held => none_ ⟨y, hy, held⟩
         obtain ⟨s0, g, fn, b, t, x, target, ty1, ready0, E⟩ := ended_state h covered free so0 described0 step hy held unheld
         -- The statement that ended began on the object at its one type.
         obtain ⟨n, rest, k, _, _, _, _, within, ⟨_, _, _, _, _, found, _, mode, frames⟩, edge, atomic⟩ :=
           E.waited h covered free so0 ready0
-        obtain ⟨_, _, _, sub', one', type', _⟩ := begun_type h covered free (soFar_before so within)
+        obtain ⟨_, _, _, sub', one', type'⟩ := begun_type h covered free (soFar_before so within)
           found mode frames edge atomic
         obtain rfl := OneType.same earlier_ sub (sub'.trans ((List.suffix_cons _ _).trans within)) one one'
         exact meets_other h.types type' type E.met

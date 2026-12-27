@@ -118,7 +118,7 @@ theorem made (h : DescribePremises w permits src env start received) (covered : 
     have prev := (so.before _ (List.suffix_refl _)).2.made m rfl o _ acts x st ty old listed at_ type own u as_ to_
     refine preserved h covered free so there to_ prev ?_
     rintro a earlier t g _ _ _ _ _ _ within ⟨_, _, _, _, _, look, _, mode, frames⟩ edge atomic
-    obtain ⟨_, _, _, sub', one, mapped, _⟩ := GuardedStates.begun_type h covered free (soFar_before so within)
+    obtain ⟨_, _, _, sub', one, mapped⟩ := GuardedStates.begun_type h covered free (soFar_before so within)
       look mode frames edge atomic
     have eq := creation_type h free ex shorter birth listed at_ type (sub'.trans ((List.suffix_cons _ _).trans within)) one
     exact mapped.trans (eq.symm.trans as_)
