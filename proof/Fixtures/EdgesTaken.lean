@@ -25,6 +25,58 @@ namespace EdgesTaken
 
 open Kernel Fixture DeclaredPlaces
 
+/-! ## The last step of main -/
+
+/-- What the machine and the outgoing edges say after one row. -/
+structure MainStep where
+  returns : Bool
+  ended : Bool
+  samePoint : Bool
+  ready : Bool
+  exits : Bool
+  continues : Bool
+  deriving BEq, Repr
+
+/-- Check the frame and step conditions of `GroupTakesEdges.goes` directly.
+There is no later arrival to read a valuation from when the program ends. -/
+def firstMainStep (body : List String) (group : RowGroup) : Option MainStep := do
+  let tree ← treeOf (program "" body)
+  let src := readSource tree
+  let prm := DeclaredPlaces.params
+  let sp := declaredParams tree none
+  let code := siteCodeOf { source := src, params := prm }
+  let m : Machine SourcePt := Machine.start code
+  let (s, f) ← (readyOf m).head?
+  guard (s.isEmpty && decide (pointGroup prm sp src f.point = group))
+  let sym := symOf tree none prm
+  let calls := sym.table.any fun p => match p.2 with
+    | .continuation from_ _ _ _ => from_ == SPt.of f.point
+    | _ => false
+  guard (!calls)
+  let st ← m.strand? s
+  let .ok _ _ ctl := execRow st.reach (Code.rowAt code f.point f.act) m.store [] | none
+  let m1 ← stepBy code {} m s
+  let st1 ← m1.strand? s
+  let g ← st1.goesOn
+  guard (m1.members.isEmpty && g.act == f.act)
+  let fn ← src.fn? f.point.fn
+  let edges := symEdgesOf prm sp src fn f.point
+  return {
+    returns := (ctl matches .ret _)
+    ended := m1.ended.isSome
+    samePoint := g.point == f.point
+    ready := !(readyOf m1).isEmpty
+    exits := edges.any (·.exit.isSome)
+    continues := edges.any fun e => e.dst == g.point && e.call.isNone && e.exit.isNone }
+
+-- The final return keeps the frame that goesOn reads. Only an exit is
+-- present, so no edge can meet the destination and exit tests of EdgeTakenBy.
+#guard firstMainStep [] .returning == some {
+  returns := true, ended := true, samePoint := true, ready := false, exits := true, continues := false }
+-- In the same activation an ordinary binding really does go to another row.
+#guard firstMainStep ["  let n = 0_u64;"] .plain == some {
+  returns := false, ended := false, samePoint := false, ready := true, exits := false, continues := true }
+
 section Check
 
 variable {σ : StateSetting}
