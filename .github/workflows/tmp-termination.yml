@@ -19,21 +19,17 @@ jobs:
           persist-credentials: false
           ref: ${{ matrix.mode == 'firn' && '2137ff44edd2aa7f81d1d39cd039ffb60cd56b09' || github.sha }}
       - name: Source of the script loop
-        if: matrix.mode == 'firn'
         env:
           MEASURE_CANDIDATE: ${{ github.workspace }}
           MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
         run: |
-          sh .github/host-toolchain.sh start
+          if [ "${{ matrix.mode }}" = firn ]; then sh .github/host-toolchain.sh start; fi
           d=$(python3 -B .github/measure-firn.py source firn-test)
           echo "FIRN=$d" >> "$GITHUB_ENV"
           cd "$d"
           grep '^firn-test ' "$GITHUB_WORKSPACE/.github/measure-programs.pin"
-          nl -ba firn/scripting/entry.wf | sed -n '295,310p;351,368p;510,541p;584,602p;675,702p'
-          cd deps/halo-wf/lib/halo/vm
-          nl -ba state.wf | sed -n '752,770p'
-          grep -nE 'budget|184467' module.wfm | head -16
-          nl -ba handlers.wf | sed -n '2149,2172p'
+          grep -nE 'set (budget|retry)|kill_requested|loop |if whole|set whole' firn/scripting/entry.wf
+          grep -nE 'fn (drive|resume)|set .*budget = budget' deps/halo-wf/lib/halo/{embed,vm}/*.wf | cut -c1-180 | head -24
       - name: Inspect completed concrete inventories
         run: |
           cat > "$RUNNER_TEMP/observe" <<'RS'
@@ -110,12 +106,32 @@ jobs:
           WF
           sed 's/at + 1_u64/at + 0_u64/' "$RUNNER_TEMP/finite.wf" > "$RUNNER_TEMP/stuck.wf"
           sed 's@let rest = n / 2_u64;@let rest = n;@' "$RUNNER_TEMP/finite.wf" > "$RUNNER_TEMP/reset.wf"
-          sed '/^  apply::/d' "$RUNNER_TEMP/finite.wf" > "$RUNNER_TEMP/acyclic.wf"
+          echo '
+          fn invoke(n: u64) -> result: unit pure {
+            apply::<fn visit_client>(n: n);
+            return unit;
+          }' >> "$RUNNER_TEMP/finite.wf"
+          sed '/^  apply::.*n: rest/d' "$RUNNER_TEMP/finite.wf" > "$RUNNER_TEMP/acyclic.wf"
           for file in tests/programs/{recursive_tree,tail_list}.wf "$RUNNER_TEMP"/{finite,acyclic,stuck,reset}.wf; do
             status=0
             perl .github/run-check.pl trial compiler/target/gate/whitefootc --check "$file" || status=$?
             echo "$file exit $status"
           done
+      - name: Try mechanical migration and check resulting graph
+        if: matrix.mode == 'current'
+        run: |
+          cp -R "$FIRN" "$RUNNER_TEMP/copy"
+          graph="$RUNNER_TEMP/copy/firn/modules.wfg"
+          for option in --delete-redundant --check-modules --check; do
+            status=0
+            more=()
+            if [ "$option" = --check-modules ]; then more=(--report); fi
+            if [ "$option" = --check ]; then more=(--entry firn); fi
+            perl .github/run-check.pl trial compiler/target/gate/whitefootc --graph "$graph" "$option" "${more[@]}" > "$RUNNER_TEMP/results" 2>&1 || status=$?
+            echo "$option exit $status"
+            grep -E '^GRAPH|error\[|rejected:|^== END' "$RUNNER_TEMP/results" | cut -c1-200 | tail -36
+          done
+          diff -qr "$FIRN" "$RUNNER_TEMP/copy" | head -20
       - name: Build unmodified Firn
         if: matrix.mode == 'firn'
         run: |
@@ -134,9 +150,11 @@ jobs:
               try: return s.recv(512)
               except TimeoutError: return 'pending'
           def connect():
-              return socket.create_connection(('127.0.0.1',16379),0.5)
+              return socket.create_connection(('127.0.0.1',port),0.5)
+          port=16379
           for name,code in [('done',"redis.call('SET',KEYS[1],'v'); return 7"),('before','while true do end'),('after',"redis.call('SET',KEYS[1],'v'); while true do end"),('global',"redis.call('SET','x','v'); while true do end")]:
-              with subprocess.Popen(['./firn','--port','16379'],start_new_session=True) as p:
+              port+=1
+              with subprocess.Popen(['./firn','--port',str(port)],start_new_session=True) as p:
                   try:
                       for attempt in range(100):
                           try:
