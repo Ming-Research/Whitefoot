@@ -641,8 +641,8 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         | none => exact absurd called has
         | some c => exact (sited.1 c called).elim (fun h => .inr ⟨h, rfl⟩) fun h => .inl h.1
       · exact absurd started has
-  have give : ∀ {s : Tree} {rd : ActReads σ} {fuel : Nat} {x : SymEdge σ}, Sited prm sp src rd fuel s 0 x →
-      ∀ {written : Tree → Tree}, Rowed f pt s0 s → NamedAt f pt s0 rd written →
+  have give : ∀ {s : Tree} {rd : ActReads σ} {fuel : Nat} {x : SymEdge σ} {written : Tree → Tree},
+      Sited prm sp src rd fuel s 0 x → Rowed f pt s0 s → NamedAt f pt s0 rd written →
       ((SPt.of pt).phase = pt.phase → (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) →
       x.start = ed.start ∧ x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts) →
       ∃ s rd fuel, Rowed f pt s0 s ∧ (∃ written, NamedAt f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
