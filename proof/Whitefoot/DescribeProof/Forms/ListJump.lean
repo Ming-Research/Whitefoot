@@ -158,4 +158,71 @@ theorem write_slot {startRow next : Row SourcePt} {v : Held} {i : Nat}
     · exact go.1 _ _ _ eq
     · exact go.2 _ eq
 
+/-- For an ordinary expression the row itself fills the slot. Keep
+the store just before that write to compare the earlier slots. -/
+theorem value_takes {es : List Tree} {e stmt value : Tree} {second : Bool} {x tag : String}
+    {i fuel : Nat} {rd : ActReads (R.setting src)} {written : Tree → Tree}
+    (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (others : OthersKeep R src env m prior) (here : Here R src m prior s f strand fn s0 st0 inputs)
+    (row : AtReads R src env start m prior s f st0 strand fn stmt rd fuel written)
+    (stageAt : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (item : es[i]? = some e)
+    (name : (listedValues (R.params src) (R.source src) f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
+    (inside : (f.point.pos, written value) ∈ typedExprs fn)
+    (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel tag value =
+      some (acts, x))
+    (steps : Code.rowAt (R.code src) f.point f.act =
+      withExpr (R.params src) (R.source src) f.readAct rd.names fuel value fun h =>
+        .write (listSlot f.readAct i) h (.finish (.goto { f.point with phase := afterListed es.length i })))
+    (spent : ∀ u evs ctl, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok u evs ctl →
+      ∀ z ∈ gone, (R.reading src m prior s f).place z = some (.binding f.readAct z) ∧
+        referentBinding z = none ∧ Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace (.binding f.readAct z))
+    (member : edge ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    (made : edge.acts = acts ++ gone.map .leave)
+    (dst : edge.dst = { f.point with phase := afterListed es.length i })
+    (noCall : edge.call = none) (noExit : edge.exit = none) (noState : edge.opens = []) :
+    Continues R src env m prior s f strand := by
+  have rootless := expr_rootless gives
+  have onEdge : OnEdge R src f st0 acts := by
+    obtain ⟨_, begins, mem⟩ := (here.listed premises.accepts premises.reads).2.1 edge member
+    obtain ⟨after, eq⟩ := begins.1 _ _ made rootless.plain
+    exact ⟨after, eq ▸ mem⟩
+  have does : Does strand.reach (fun u evs ctl =>
+      ctl = .goto { f.point with phase := afterListed es.length i } ∧
+      ∃ b out h, Along R src m prior s f st0 inputs acts b out ∧
+        b.store.put (listSlot f.readAct i) (some h) = some u ∧
+        RowLeaves m s f.readAct evs u (st0.applyAll acts) b [] [s!"#list{i}"] [] ∧
+        ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll acts) b v →
+          contentIn (evalAll (R.setting src) v (st0.applyAll acts)) ((st0.applyAll acts).canon x) = some h)
+      (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+    have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand)
+      premises.validity
+    rw [steps] at stood ⊢
+    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives here.along onEdge stood
+      fun h b out acc along _ after says => ?_
+    rw [List.nil_append] at along after says
+    refine write_slot (f := f) (a := b) (strand := strand) (i := i) (machine_plain premises free reach)
+      (SiteCode.rowAt_plain premises.contexts.names f.point f.act) here.reach_plain after.path after.valid ?_
+      fun u more put left => does_finish ⟨rfl, b, out, h, along, put, left, fun v hv cov => (says v hv cov).1⟩
+    intro r mem
+    obtain ⟨r', mem', eq⟩ := rootless_roots rootless st0 r mem
+    rw [← eq]
+    exact slot_absent premises here i r' mem'
+  refine ⟨fun u evs ctl ran => ?_, does.2⟩
+  obtain ⟨rfl, b, out, h, along, put, left, says⟩ := does.ok ran
+  refine ⟨fun _ eq => nomatch eq, fun _ _ _ eq => nomatch eq, ?_⟩
+  intro m1 st1 g step found on
+  refine jump_finished premises free reach row.writes others here ran step along onEdge rootless left
+    (spent _ _ _ ran) member made dst rfl noCall noExit noState ?_ found on
+  obtain ⟨tail, transfer⟩ := onEdge
+  have formed := here.formed _ transfer
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  refine filled_slots (m1 := { m with store := u }) here premises.reads premises.laws stageAt item name along
+    ⟨tail, transfer⟩ (rootless_naming rootless) ?_ put (fun _ => rfl) says
+  intro j _
+  exact keeps_slot premises.laws along.taken here.wellFormed formed.1 along.admits rootless
+    (slot_unplaced premises others here j)
+
 end Kernel.FormsProof.ListStage
