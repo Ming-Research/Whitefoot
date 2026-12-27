@@ -26,6 +26,44 @@ theorem ReferentVersionsAt.versionsTyped {later : List (Act σ)}
 
 namespace ReferentVersions
 
+/-- A captured element has a value, even if its type and the length
+of the run are the only information available to the caller. -/
+def FilledSlots (h : Held) (x : Option Owned) : Prop :=
+  ∀ b es ks, h = .range b es ks → ∀ (i : Nat) p, es[i]? = some p →
+    ∀ w, x = some w → (w.at? [i]).isSome = true
+
+theorem filled_capture {s : Store} {h : Held} {ty : σ.Ty} {mode : Option RangeMode} {p : Place}
+    (hc : captureTyped σ ty mode s p h = true) : FilledSlots h (captureContents s h) := by
+  intro b es ks eq i q slot w val
+  subst h
+  change some (projectRange s es) = some w at val
+  cases val
+  simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at hc
+  obtain ⟨_, _, _, each⟩ := hc
+  obtain ⟨_, _, hw, _⟩ := each q (List.mem_of_getElem? slot)
+  rw [projectRange_get, slot]
+  change (ownedAt s q).isSome = true
+  rw [hw]
+  rfl
+
+/-- The binding itself is an ordinary root with an entry version. Its
+current value need not still be the one captured on entry. -/
+def ParameterRoot (st : State σ) (d : FormalReads) : Prop :=
+  (∃ ver, (d.parameter, ver) ∈ st.roots) ∧ st.formal? d.parameter = none
+
+theorem captured {r ver : String} {d : FormalReads} {h : Held} (laws : StateLaws σ)
+    (cover : CoversUnder σ st a v) (formal : st.formal? r = some d) (root : st.rootVer r = some ver)
+    (param : ParameterRoot st d) (cap : contentIn (evalAll σ v st) d.capture = some h) :
+    a.capture d = some h := by
+  obtain ⟨_, _, agreement⟩ := cover.2.2.2.1 (r, ver) (mem_of_lookup _ root)
+  dsimp only at agreement
+  unfold RootAgreement at agreement
+  rw [formal] at agreement
+  obtain ⟨c, _, parts⟩ := Iterations.formalParts_of laws agreement
+  obtain ⟨⟨_, mem⟩, plain⟩ := param
+  have same := Iterations.entry_held cover mem plain (Iterations.has_of_content parts.parameter)
+  exact same.symm.trans (parts.parameter.trans (parts.capture.symm.trans cap))
+
 theorem capture_content {s : Store} {h : Held} {ty : σ.Ty} {mode : Option RangeMode} {p : Place}
     (hc : captureTyped σ ty mode s p h = true) :
     ∃ V, captureContents s h = some V ∧ ReadBase σ ty (some V) mode.isSome := by
@@ -80,7 +118,7 @@ and the known parameters of the signature. -/
 theorem at_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival σ sig a)
     (like : Extend.QuietWF (entryRoots σ sig) st) (cover : CoversUnder σ st a v)
     {r : String} {d : FormalReads} (formal : st.formal? r = some d) :
-    ReferentContent st v r ∧ formalValid st a r = true := by
+    ReferentContent st v r ∧ formalValid st a r = true ∧ ParameterRoot st d := by
   have lookup := formal
   rw [Iterations.formal?_known (Extend.wellFormed_iff.2 like.2) r, like.1.known] at lookup
   have mem := mem_of_lookup _ lookup
@@ -92,7 +130,7 @@ theorem at_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival
   change (referentName x, formalReads σ sig x) = (r, d) at eq
   cases eq
   have param := List.mem_reverse.1 inx
-  refine ⟨unchanged laws cover formal ?_, ?_⟩
+  refine ⟨unchanged laws cover formal ?_, ?_, ?_⟩
   · rw [like.1.rootVer]
     exact entryRoots_rootVer_ref entry.1 param
   · obtain ⟨p, _, placed, _, _, _, valid⟩ := entry.2.2.2.1 x ty true param
@@ -101,22 +139,45 @@ theorem at_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival
     change (a.place x).any (fun q => σ.refValid a.history q.root) = true
     rw [placed]
     exact (valid rfl).1
+  · have name : st.names.lookup x = some x := by
+      rw [like.1.names]
+      exact entryRoots_names_param entry.1 param
+    exact ⟨⟨entryVerName x, by rw [like.1.roots]; exact entryRoots_root_param entry.1 param⟩, formal?_of_name name⟩
+
+theorem entry_filled (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival σ sig a)
+    (like : Extend.QuietWF (entryRoots σ sig) st) (cover : CoversUnder σ st a v)
+    {r ver : String} {d : FormalReads} {h : Held} (formal : st.formal? r = some d)
+    (root : st.rootVer r = some ver) (cap : a.capture d = some h) :
+    FilledSlots h (contentValue (evalAll σ v st) ver) := by
+  have mem := mem_of_lookup _ root
+  have name : ver = entryVerName r := (entryRoots_root_mem entry.1 (like.1.roots ▸ mem)).1
+  obtain ⟨_, _, agreement⟩ := cover.2.2.2.1 (r, ver) mem
+  dsimp only at agreement
+  unfold RootAgreement at agreement
+  rw [formal] at agreement
+  obtain ⟨c, _, parts⟩ := Iterations.formalParts_of laws agreement
+  have actual := captured laws cover formal root (at_entry laws entry like cover formal).2.2 parts.capture
+  have eq := Option.some.inj (actual.symm.trans cap)
+  rw [← eq, name, parts.snapshot]
+  exact filled_capture parts.held
 
 theorem entry_versions (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival σ sig a)
     (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v) (later : List (Act σ)) :
     ReferentVersionsAt (stateAtEntry σ sig).readMeasures v a later ∧
       ParametersValidAt (stateAtEntry σ sig).readMeasures a later := by
   have like := DescribeProof.entry_state laws entry.1
-  refine ⟨⟨?_, ?_⟩, ?_⟩
+  refine ⟨⟨?_, ?_, ?_⟩, ?_⟩
   · intro r d ver ty formal root type
     exact (at_entry laws entry like cover formal).1.typed root type
   · intro use mem r path place steps known valid
     obtain ⟨d, formal⟩ := Option.isSome_iff_exists.mp known
     exact (at_entry laws entry like cover formal).1
+  · intro _ _ r i rest _ _ d formal _ _ b es ks cap z q _ _ slot ver w root value
+    exact entry_filled laws entry like cover formal root cap b es ks rfl z.toNat q slot w value
   · intro use mem r path place
     cases formal : (stateAtEntry σ sig).readMeasures.formal? r with
     | none => unfold formalValid; rw [formal]; rfl
-    | some d => exact (at_entry laws entry like cover formal).2
+    | some d => exact (at_entry laws entry like cover formal).2.1
 
 /-- At a cut the trace gives validity through the row's `ValidWith` field,
 even when the remaining formation has no event of its own. -/

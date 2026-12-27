@@ -41,6 +41,7 @@ structure ReferentVersionsAt (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf r).isSome
   direct : ∀ use ∈ later, ∀ r path, use.place? = some ⟨.root r, path⟩ → path ≠ [] →
     (st.formal? r).isSome = true → formalValid st a r = true → ReferentContent st v r
+  projected : ProjectedElementsHeld σ st v a later
 
 /-- The content required to walk below a valid parameter at any cut of
 a transfer. -/
@@ -88,6 +89,12 @@ theorem ReferentContent.typed {r ver : String} {ty : σ.Ty} (content : ReferentC
   rw [value]
   exact fits
 
+/-- Restriction keeps the selected element at the same cut, with the
+same capture and evaluated offset. -/
+theorem ReferentVersionsAt.restrict {part : List (Act σ)} (all : ReferentVersionsAt st v a later)
+    (mem : ∀ act ∈ part, act ∈ later) : ReferentVersionsAt st v a part :=
+  ⟨all.bases, fun act h => all.direct act (mem act h), fun act h => all.projected act (mem act h)⟩
+
 /-- A row may use only an initial segment of the remaining acts.
 In particular a call within the row starts this segment at its continuation. -/
 theorem OnEdge.versionsAt {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
@@ -102,7 +109,7 @@ theorem OnEdge.versionsAt {R : Reader} {src : SourceProgram} {env : Env} {start 
   subst state
   have all := versions (SPt.of f.point) initial first inputs (.inr ⟨s, f, rfl, from_⟩) _ before
     (acts ++ after) transfer (List.append_assoc _ _ _) b held taken v given covers
-  exact ⟨all.bases, fun act mem => all.direct act (List.mem_append_left _ mem)⟩
+  exact all.restrict fun _ mem => List.mem_append_left _ mem
 
 /-- The part of `LeadsAlike` needed by a row. Its remaining acts may
 be just a prefix of the transfer's remaining acts. -/

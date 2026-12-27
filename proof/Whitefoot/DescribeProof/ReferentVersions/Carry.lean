@@ -121,6 +121,9 @@ An indirect read of a target only uses the first conclusion. -/
 theorem AtFormals.versions (before : AtFormals st v P) (laws : StateLaws σ) (cover : CoversUnder σ st a v)
     {later : List (Act σ)}
     (typed : ∀ r d ty h x, P r d ty h x → ReadBase σ ty x d.mode.isSome)
+    (params : ∀ r d, st.formal? r = some d → ParameterRoot st d)
+    (slots : ∀ (r : String) (d : FormalReads) ty h x, d.mode.isSome = true → formalValid st a r = true →
+      P r d ty h x → FilledSlots h x)
     (present : ∀ use ∈ later, ∀ r path, use.place? = some ⟨.root r, path⟩ → path ≠ [] →
       formalValid st a r = true → ∀ d ty h x, st.formal? r = some d → P r d ty h x → x.isSome = true) :
     ReferentVersionsAt st v a later := by
@@ -140,6 +143,12 @@ theorem AtFormals.versions (before : AtFormals st v P) (laws : StateLaws σ) (co
     refine ⟨ver, ty, V, root, type, value, ?_⟩
     rw [Iterations.projection_mode formal, ← value]
     exact typed r d ty h _ holds
+  · intro _ _ r i rest _ _ d formal mode valid b es ks cap z q _ _ slot e w root value
+    obtain ⟨ver, ty, h, found, _, capture, holds⟩ := before.current laws cover formal
+    have same := Option.some.inj (found.symm.trans root)
+    subst ver
+    have actual := captured laws cover formal root (params r d formal) capture
+    exact slots r d ty h _ mode valid holds b es ks (Option.some.inj (actual.symm.trans cap)) z.toNat q slot w value
 
 end ReferentVersions
 end Kernel

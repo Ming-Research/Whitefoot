@@ -1609,6 +1609,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Apart
 import Whitefoot.DescribeProof.ReferentVersions.Entry
 import Whitefoot.DescribeProof.ReferentVersions.Carry
 import Whitefoot.DescribeProof.ReferentVersions.InPlace
+import Whitefoot.DescribeProof.ReferentVersions.Slots
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.StateProof.JudgedViews
