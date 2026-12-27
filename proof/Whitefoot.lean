@@ -926,10 +926,20 @@ import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls
 import Whitefoot.OwnProofs.StepSharesOwed
 import Whitefoot.OwnProofs.SavedKeys
+import Whitefoot.OwnProofs.CallSpares
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.ReturnWrites
+import Whitefoot.OwnProofs.WritesUnder
+import Whitefoot.OwnProofs.CallWrites
+import Whitefoot.OwnProofs.CallMoves
+import Whitefoot.OwnProofs.CallKeeps
+import Whitefoot.OwnProofs.CallBegins
+import Whitefoot.OwnProofs.PassedValid
+import Whitefoot.OwnProofs.PassedApart
+import Whitefoot.OwnProofs.PassedFits
+import Whitefoot.OwnProofs.StartBegun
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.Numeric
@@ -1435,6 +1445,7 @@ import Whitefoot.ViewsProof.Typed
 import Whitefoot.ViewsProof.Written
 import Whitefoot.ViewsProof.Guarded
 import Whitefoot.ViewsProof.Grounds
+import Whitefoot.ViewsProof.ReadApart
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
@@ -1483,6 +1494,17 @@ import Whitefoot.DescribeProof.ClauseReads.Uses
 import Whitefoot.DescribeProof.ClauseReads.FormedUses
 import Whitefoot.DescribeProof.ClauseReads.Selected
 import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.DescribeProof.ClauseReads.ReturnUses
+import Whitefoot.DescribeProof.ClauseReads.Joined
+import Whitefoot.DescribeProof.ClauseReads.Declared
+import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+import Whitefoot.DescribeProof.ClauseReads.Begins
+import Whitefoot.DescribeProof.ClauseReads.OwedReads
+import Whitefoot.DescribeProof.ClauseReads.ParameterNames
+import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
+import Whitefoot.DescribeProof.ClauseReads.Return
+import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 import Whitefoot.DescribeProof.ClauseReads.EntryFree
 import Whitefoot.DescribeProof.ClauseReads.AtState
 import Whitefoot.DescribeProof.ClauseReads.HeaderReads
@@ -1499,6 +1521,11 @@ import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 import Whitefoot.DescribeProof.ClauseReads.RootsAfter
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.ClauseReads.RootsLive
+import Whitefoot.DescribeProof.ClauseReads.CallsKeep
+import Whitefoot.DescribeProof.ReferencesSelect.Halves
+import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
+import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
+import Whitefoot.DescribeProof.ReferencesSelect.JoinRecords
 import Whitefoot.DescribeProof.ReferencesSelect.Leads
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.Walks
@@ -1517,6 +1544,7 @@ import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.CallerRecords
+import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.EntryRecords
@@ -1702,7 +1730,7 @@ import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
 
 /-!
-The model of the redesigned specification in `spec/next/`
+The model of the specification
 (`research/investigations/spec-redesign/SKELETON.md`, "The Lean model"). This
 file only imports its modules; each module's header says what it holds.
 `Whitefoot/coverage.txt` lists what each part covers, and `lake exe theorems`

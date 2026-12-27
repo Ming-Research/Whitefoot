@@ -1,7 +1,6 @@
-//! The shapes of the checked body that the loop split and the storage ends
-//! are read from, and the active checker's permission while it lasts: calls,
-//! conditional calls, the places expressions name, and the combining updates
-//! [PAR-2] admits. Each is read off the checked tree; none asks for a proof.
+//! The shapes of the checked body that the loop split and the storage ends are read from, namely
+//! calls, conditional calls, the places expressions name, and the combining updates [PAR-2] admits.
+//! Each is read off the checked tree; none asks for a proof.
 
 use super::{LoopCombine, PlaceMap};
 use crate::NodePath;
@@ -169,16 +168,14 @@ pub(in crate::semantic) fn named_binding(expression: &CheckedExpression) -> Opti
         CheckedExpression::BorrowAddressed { root, .. }
         | CheckedExpression::ContainerMeasure { root, .. }
         | CheckedExpression::ReadStorage { root, .. } => root.binding(),
-        CheckedExpression::BufferMeasure { root, .. }
-        | CheckedExpression::BufferIndex { root, .. } => Some(root.binding),
+        CheckedExpression::BufferIndex { root, .. } => Some(root.binding),
         CheckedExpression::RangeMeasure { root, .. } => Some(root.binding),
         CheckedExpression::RangeElementMeasure { place, .. }
         | CheckedExpression::RangeIndex { place, .. }
         | CheckedExpression::BorrowRangeIndex { place, .. } => Some(place.root.binding),
         CheckedExpression::BorrowSegment { root, .. } => root.binding(),
         CheckedExpression::RangeOf { source, .. } => source.binding(),
-        CheckedExpression::ArrayMeasure { root, .. }
-        | CheckedExpression::ArrayIndex { root, .. } => match root {
+        CheckedExpression::ArrayIndex { root, .. } => match root {
             CheckedArrayRoot::Binding { binding, .. } => Some(*binding),
             CheckedArrayRoot::Constant(_) => None,
         },
@@ -257,18 +254,6 @@ pub(in crate::semantic) fn same_update_atom(left: &CheckedExpression, right: &Ch
             },
         ) => am == bm && a.root == b.root && same_update_path(&a.path, &b.path),
         (
-            CheckedExpression::ArrayMeasure {
-                measure: am,
-                root: a,
-                ..
-            },
-            CheckedExpression::ArrayMeasure {
-                measure: bm,
-                root: b,
-                ..
-            },
-        ) => am == bm && a == b,
-        (
             CheckedExpression::RangeMeasure {
                 measure: am,
                 root: a,
@@ -278,16 +263,6 @@ pub(in crate::semantic) fn same_update_atom(left: &CheckedExpression, right: &Ch
                 root: b,
             },
         ) => am == bm && a == b,
-        (
-            CheckedExpression::BufferMeasure {
-                measure: am,
-                root: a,
-            },
-            CheckedExpression::BufferMeasure {
-                measure: bm,
-                root: b,
-            },
-        ) => am == bm && a.binding == b.binding && same_update_path(&a.path, &b.path),
         (
             CheckedExpression::RangeElementMeasure {
                 measure: am,

@@ -27,7 +27,6 @@
 use std::collections::HashSet;
 
 use super::super::super::check::repairs::apart_overlap_repair;
-use super::super::certificate::recording::NotPosed;
 use super::super::certificate::rejection::{Condition, Rejection as Prf};
 use super::super::certificate::{self, Owed};
 use super::super::derive::{self, Shortcuts};
@@ -108,18 +107,9 @@ fn attempt(
 ) -> Result<(Apart, Option<Vec<SharedWrite>>), StateFailure> {
     let gap = |why: String| Ok((Apart::Gap(why), None));
     let function = read.function;
-    // The unit's contract table keeps a certificate that has steps, whether or
-    // not the active checker's instance of the function states anything for it.
+    // The table holds a certificate where steps are written.
     let written = read.contracts.certificate(function.id, &certificate.node);
-    if written.is_none() && !certificate.uses.is_empty() {
-        return gap("the unit's contract table holds no certificate for it".to_owned());
-    }
-    let steps = match written.map_or_else(|| Ok(Vec::new()), |written| read.contracts.steps(function.id, written)) {
-        Ok(steps) => steps,
-        Err(NotPosed::Retired(retired)) => {
-            return gap(format!("a step written {retired:?}, which the draft's grammar does not admit"));
-        }
-    };
+    let steps = written.map_or_else(Vec::new, |written| read.contracts.steps(function.id, written));
     let state = &mut *judged.state;
     let Iterations::Counted(mut counted) = state.counted_loop(region)? else {
         return gap("the loop has no two iterations in the state of the fact sources".to_owned());

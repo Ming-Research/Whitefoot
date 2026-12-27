@@ -1,7 +1,5 @@
-//! [PAR-1, PAR-2, SHARE-2] the new checker over the rows of
-//! `permission/key_sets.rs` and the loops of
-//! `loop_permission/key_set_corners.rs`, and what it separates that the
-//! active checker does not.
+//! [PAR-1, PAR-2, SHARE-2] the checker over the rows of `permission/key_sets.rs` and the loops of
+//! `loop_permission/key_set_corners.rs`, and what it separates by the state each place is read in.
 
 use super::super::loop_permission::key_set_corners::LOOPS;
 use super::super::permission::key_sets::{CHANGED_INDEX, ROWS, Row, source};

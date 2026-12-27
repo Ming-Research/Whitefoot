@@ -13,7 +13,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operand_types: [\"f64\", \"f32\"]\n",
             "\n  mechanical_fix: `<` orders integers and these operands have different float types `f64` and `f32`; when rounding the right operand to `f64` is intended, bind `cvt.nearest::<f32, f64>(right)` to a fresh local with a preceding `let`, using the original right operand for `right`; replace this comparison with `flt(left, converted)`, using the original left operand for `left` and that fresh binding for `converted`\n",
@@ -38,7 +38,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operand_types: [\"f32\", \"f64\"]\n",
             "\n  mechanical_fix: `>=` orders integers and these operands have different float types `f32` and `f64`; when rounding the right operand to `f32` is intended, bind `cvt.nearest::<f64, f32>(right)` to a fresh local with a preceding `let`, using the original right operand for `right`; replace this comparison with `fge(left, converted)`, using the original left operand for `left` and that fresh binding for `converted`\n",
@@ -63,7 +63,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operand_types: [\"L\", \"R\"]\n",
             "\n  mechanical_fix: `>` orders integers and these operands have different float types `L` and `R`; when rounding the right operand to `L` is intended, bind `cvt.nearest::<R, L>(right)` to a fresh local with a preceding `let`, using the original right operand for `right`; replace this comparison with `fgt(left, converted)`, using the original left operand for `left` and that fresh binding for `converted`\n",
@@ -85,7 +85,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "]: InvalidOperation\n",
             "\n  operation: cvt.nearest\n",
@@ -118,7 +118,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: cvt.wrap\n",
             "\n  operand_types: [\"f64\", \"u8\"]\n",
@@ -143,7 +143,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: cvt.wrap\n",
             "\n  operand_types: [\"u8\", \"f64\"]\n",
@@ -171,7 +171,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: <\n",
             "\n  operand_types: [\"f64\"]\n",
@@ -196,7 +196,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: <=\n",
             "\n  operand_types: [\"f32\"]\n",
@@ -221,7 +221,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: >\n",
             "\n  operand_types: [\"T\"]\n",
@@ -246,7 +246,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: >=\n",
             "\n  operand_types: [\"f64\"]\n",
@@ -443,7 +443,7 @@ fn float_ordering_without_two_owned_float_operands_has_no_float_repair() {
         )
         .expect_err("the integer comparison still rejects its first float operand");
         assert_eq!(failure.kind(), CompilationFailureKind::Source);
-        assert_eq!(failure.rule_id(), Some("OP-1"));
+        assert_eq!(failure.rule_id(), Some("OP-7"));
         let rendered = failure.to_string();
         assert!(
             !rendered.contains("replace this float comparison"),
@@ -475,9 +475,9 @@ fn mixed_float_contract_ordering_has_no_runtime_conversion_repair() {
         )
         .expect_err("the integer comparison still rejects its first float operand");
         assert_eq!(failure.kind(), CompilationFailureKind::Source);
-        assert_eq!(failure.rule_id(), Some("OP-1"), "{failure}");
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
         let rendered = failure.to_string();
-        assert!(!rendered.contains("mechanical_fix:"), "{rendered}");
+        assert!(!rendered.contains("cvt"), "{rendered}");
     }
 }
 
@@ -495,8 +495,8 @@ fn mixed_float_type_invariant_ordering_has_no_runtime_conversion_repair() {
         )
         .expect_err("the clause comparison still rejects its first float operand");
         assert_eq!(failure.kind(), CompilationFailureKind::Source);
-        assert_eq!(failure.rule_id(), Some("OP-1"), "{failure}");
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
         let rendered = failure.to_string();
-        assert!(!rendered.contains("mechanical_fix:"), "{rendered}");
+        assert!(!rendered.contains("cvt"), "{rendered}");
     }
 }

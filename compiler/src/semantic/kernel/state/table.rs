@@ -214,6 +214,14 @@ impl State<'_> {
                 value: CheckedValue::ConstGeneric { declaration, ty },
                 ..
             } => self.const_generic(*declaration, *ty),
+            IrAnalysisInstruction::Literal {
+                value: CheckedValue::NumericIdentity { ty: CheckedType::GenericInt(parameter), one },
+                ..
+            } => {
+                let value = self.values.intern(Node::Identity { parameter: *parameter, one: *one });
+                self.values.note_type(value, CheckedType::GenericInt(*parameter))?;
+                Ok(value)
+            }
             IrAnalysisInstruction::Literal { .. } | IrAnalysisInstruction::Borrow { .. } => {
                 Ok(self.values.intern(Node::Opaque(value)))
             }
@@ -2078,6 +2086,7 @@ impl State<'_> {
             | Node::Product(_)
             | Node::Constant(_)
             | Node::ConstGeneric(_)
+            | Node::Identity { .. }
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Iteration(_)
