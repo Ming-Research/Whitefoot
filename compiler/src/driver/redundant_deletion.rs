@@ -187,7 +187,7 @@ pub(crate) fn judgment(
                 .redundant
                 .iter()
                 .flat_map(|found| &found.repairs)
-                .map(|repair| relocated(repair.clone(), &span))
+                .map(|repair| relocated(repair.clone(), span))
                 .collect::<Option<Vec<_>>>()
                 .filter(|repairs| !repairs.is_empty());
             let Some(repairs) = repairs else {

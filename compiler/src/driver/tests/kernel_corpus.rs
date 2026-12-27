@@ -179,8 +179,6 @@ const fn outcome_name(outcome: &Outcome) -> &'static str {
     }
 }
 
-/// Each kind of the fact sources' records the refuted cross-check claims,
-
 /// A kind's name, its conjunct apart.
 fn kind_name(kind: RecordKind) -> String {
     match kind {

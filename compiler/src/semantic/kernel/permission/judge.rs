@@ -508,6 +508,9 @@ pub(super) enum Facts {
 /// inside a statement.
 type Seen = HashMap<Option<IrBlockId>, HashMap<ValueId, bool>>;
 
+/// The iteration and program point of each access in a pair.
+type AccessPoints = Vec<(u8, Point)>;
+
 /// What the pairs of two members read, and what they have found.
 struct Pairing<'s, 'f, 'a> {
     state: &'s mut State<'f>,
@@ -519,7 +522,7 @@ struct Pairing<'s, 'f, 'a> {
     /// The point of each member's access of the pair being compared, whose
     /// facts that access is judged under [PAR-1], with the iteration it is
     /// of, 0 for a statement; none where only the facts before both hold.
-    reached: Vec<(u8, Point)>,
+    reached: AccessPoints,
     /// What each condition posed so far comes to, over the iterations its
     /// two operand groups are of, at the two iterations' accesses.
     answers: Answers,
@@ -528,7 +531,7 @@ struct Pairing<'s, 'f, 'a> {
     met: bool,
     /// Whether the two accesses at each `reached` asked of are ever both
     /// made, and the ceiling the facts that would say not exceed.
-    together: HashMap<Vec<(u8, Point)>, (bool, Option<Ceiling>)>,
+    together: HashMap<AccessPoints, (bool, Option<Ceiling>)>,
     /// The ceiling a problem of the pair being compared exceeds, the atoms'
     /// where problems of it exceed both [DER-2].
     ceiling: Option<Ceiling>,

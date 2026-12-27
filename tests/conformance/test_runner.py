@@ -37,14 +37,14 @@ class ActiveSpecificationTests(unittest.TestCase):
             runner.specification_rules("[META-1] rule\nSee [META-2].\n")
 
     def test_sub_rule_references_resolve_to_the_exact_anchor(self):
-        text = "[ENT-3] rule\n[ENT-3.S1] clause\nSee [ENT-3.S1].\n"
-        self.assertEqual(runner.specification_rules(text), {"ENT-3"})
-        with self.assertRaisesRegex(ValueError, r"unresolved.*ENT-3.S2"):
-            runner.specification_rules(text + "See [ENT-3.S2].\n")
+        text = "[DER-1] rule\n[DER-1.S1] clause\nSee [DER-1.S1].\n"
+        self.assertEqual(runner.specification_rules(text), {"DER-1"})
+        with self.assertRaisesRegex(ValueError, r"unresolved.*DER-1.S2"):
+            runner.specification_rules(text + "See [DER-1.S2].\n")
 
     def test_duplicate_sub_rule_anchor_is_not_another_parent_definition(self):
-        with self.assertRaisesRegex(ValueError, r"duplicate.*ENT-3.S1"):
-            runner.specification_rules("[ENT-3] rule\n[ENT-3.S1] one\n[ENT-3.S1] two\n")
+        with self.assertRaisesRegex(ValueError, r"duplicate.*DER-1.S1"):
+            runner.specification_rules("[DER-1] rule\n[DER-1.S1] one\n[DER-1.S1] two\n")
 
     def make_repository(self, directory: Path) -> None:
         copy_authorities(directory)
@@ -80,7 +80,8 @@ class ActiveSpecificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             self.make_repository(directory)
-            (directory / APPENDIX).write_text("[APX-1] An appendix rule.\n")
+            appendix = directory / APPENDIX
+            appendix.write_bytes(appendix.read_bytes() + b"\n[APX-1] An appendix rule.\n")
             core = directory / CORE
             core.write_bytes(core.read_bytes() + b"\nSee [APX-1].\n")
 
@@ -90,24 +91,22 @@ class ActiveSpecificationTests(unittest.TestCase):
             self.assertIn("PROG-2", rules)
 
     def test_sub_rule_ids_are_recognized(self):
-        # Forward compatibility for the migration that introduces `[FAM-N.Sk]`
-        # sub-ids: the regex already reads them, so the corpus can cite them
-        # the release they exist.
+        # Add a synthetic sub-rule to a real parent in the active core.
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             self.make_repository(directory)
             active = directory / CORE
-            active.write_bytes(active.read_bytes() + b"\n[ENT-3.S10] sub-rule body.\n")
+            active.write_bytes(active.read_bytes() + b"\n[DER-1.S10] sub-rule body.\n")
 
             rules, _ = runner.spec_rule_ids(directory)
 
             # A sub-id line is an addressable anchor, not a rule: it must not
             # enter the coverage denominator, and a citation of it must fold
             # onto its parent rule.
-            self.assertNotIn("ENT-3.S10", rules)
-            self.assertIn("ENT-3", rules)
-            self.assertEqual(runner.base_rule("ENT-3.S10"), "ENT-3")
-            self.assertEqual(runner.base_rule("ENT-3"), "ENT-3")
+            self.assertNotIn("DER-1.S10", rules)
+            self.assertIn("DER-1", rules)
+            self.assertEqual(runner.base_rule("DER-1.S10"), "DER-1")
+            self.assertEqual(runner.base_rule("DER-1"), "DER-1")
 
 
 class ManifestValidationTests(unittest.TestCase):
@@ -324,7 +323,7 @@ class ManifestValidationTests(unittest.TestCase):
              ["sample: diagnostics[0]: reject rule must appear in case rules"]),
             ("an unknown rule id", "file", ["PROG-2", "NOPE-1"], {"kind": "accept"},
              ["sample: unknown rules: NOPE-1"]),
-            ("a sub-id citation", "file", ["ENT-3.S7"], {"kind": "accept"}, []),
+            ("a sub-id citation", "file", ["DER-1.S7"], {"kind": "accept"}, []),
             ("empty rules", "file", [], {"kind": "accept"},
              ["sample: rules must be a nonempty list"]),
             ("rules not a list", "file", "PROG-2", {"kind": "accept"},

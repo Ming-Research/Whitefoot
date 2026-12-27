@@ -442,7 +442,7 @@ fn collision_issue(
         return Ok(Some(collision(
             declaration,
             prelude_conflicts,
-            declaration_collision_rule(declaration),
+            ResolutionRule::Type6,
             COLLIDES_WITH_PRELUDE,
         )));
     }
@@ -485,7 +485,7 @@ fn collision_issue(
         return Ok(Some(collision(
             declaration,
             same_scope,
-            declaration_collision_rule(declaration),
+            ResolutionRule::Type6,
             COLLIDES_IN_ONE_SCOPE,
         )));
     }
@@ -530,7 +530,7 @@ fn collision_issue(
         collision(
             declaration,
             shadows,
-            declaration_collision_rule(declaration),
+            ResolutionRule::Type6,
             if shadows_prelude {
                 COLLIDES_WITH_PRELUDE
             } else if shadows_top_level {
@@ -540,16 +540,6 @@ fn collision_issue(
             },
         )
     }))
-}
-
-fn declaration_collision_rule(
-    declaration: &DeclarationRecord,
-) -> ResolutionRule {
-    if matches!(declaration.role(), DeclarationRole::Invariant) {
-        ResolutionRule::Type6
-    } else {
-        ResolutionRule::Type6
-    }
 }
 
 fn meta_for_record(

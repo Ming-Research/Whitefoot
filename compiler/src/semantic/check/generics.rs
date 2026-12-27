@@ -1184,9 +1184,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return Err(SemanticCompilerFailure::UnsupportedGenericHostAbi.into());
         }
-        let symbol = if host {
-            base
-        } else if template.generic_parameters.is_empty() {
+        let symbol = if host || template.generic_parameters.is_empty() {
             base
         } else {
             // An instance's symbol names its template and a digest of its
