@@ -30,7 +30,7 @@ private theorem parent_let {t : Tree} (derived : RootTypes.Derived t)
 open RootTypes in
 theorem row_propagation (reads : R.Reads src) (hf : fn ∈ (R.source src).fns)
     (stands : stmtAt fn.body pos = some s0)
-    (prop : (propagated? (rowStmt fn pos s0)).isSome = true) :
+    (prop : (propagated? (RootTypes.rowStmt fn pos s0)).isSome = true) :
     s0.stmt.prod = "let_stmt" ∧ hasNode s0.stmt.kids "propagate_let_rhs" = true := by
   obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 prop
   obtain ⟨rhs, found, _⟩ := Option.bind_eq_some_iff.1 he
