@@ -880,7 +880,7 @@ private theorem owed_spares (at' : w.At m) (h : R.StepFrom m s st m')
   | drop a =>
     obtain ⟨_, ours, _⟩ := origin
     have none := direct.drops st acts a (by rw [pending]; exact List.mem_cons_self)
-    obtain ⟨_, _, _, _, eq⟩ := OwedRetire.drop_step_shape step found pending
+    obtain ⟨_, _, _, _, _, eq⟩ := OwedRetire.drop_step_shape step found pending
     obtain ⟨new, grows, ends⟩ := ExitSeparate.emit_new m s (activationEnd m a) agree.1
     refine ⟨new, by rw [eq]; exact grows, fun e he => .of_apart ?_⟩
     obtain ⟨roots, kind, named⟩ := OwedRetire.activationEnd_own (ends e he)
