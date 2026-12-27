@@ -41,7 +41,7 @@ theorem part_at_head {idx i : String → Option Int} {s : SStep} {t : Observatio
         | none => simp only [ObservationStep.part, variants, field]
         | some pair =>
           obtain ⟨k, el⟩ := pair
-          exact PartAlike.payload (payload_named variants field same) vn f
+          exact PartAlike.payload (idx := idx) (payload_named variants field same) vn f
     · next z name =>
       cases element : σ.element ty with
       | none =>
