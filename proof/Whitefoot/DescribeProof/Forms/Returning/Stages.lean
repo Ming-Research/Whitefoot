@@ -34,25 +34,6 @@ theorem no_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ
       · rfl
   · rfl
 
-/-- A list with a row for each expression has two or more. -/
-theorem stage_many {prm : RowParams} {src : Source} {caller : String} {t : Tree} {ph i : Nat} {es : List Tree}
-    {second : Bool} (stage : listStage? prm src caller t ph = some (es, i, second)) : 2 ≤ es.length := by
-  unfold listStage? at stage
-  dsimp only at stage
-  split at stage
-  · split at stage
-    · rename_i many
-      have many := of_decide_eq_true (Bool.and_eq_true_iff.1 many).1
-      split at stage
-      · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj stage)
-        exact many
-      · split at stage
-        · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj stage)
-          exact many
-        · cases stage
-    · cases stage
-  · cases stage
-
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
@@ -101,18 +82,16 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     simp only [at_, names, whole, object, gives]
   | some found =>
     obtain ⟨acts, x⟩ := found
-    have two : 0 + 1 < es.length := stage_many stage
-    have after : leavePhase 0 ≤ afterListed es.length 0 := by
+    have after : afterListed es.length 0 = 17 ∨ leavePhase 0 ≤ afterListed es.length 0 := by
       unfold afterListed
-      rw [ite_eq_left two]
-      decide
+      split <;> decide
     have edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
         [{ src := f.point, k := 0, dst := { f.point with phase := afterListed es.length 0 }, passed := [], acts }] := by
       rw [stages]
       unfold listEdges
       simp only [at_, names, whole, object, gives, List.append_nil]
       exact stage_edge h.caller h.stands info (by rw [stmt]; exact is)
-        (by rw [stmt]; exact statement_grown premises.reads h.mem h.stands) from_ after
+        (by rw [stmt]; exact statement_grown premises.reads h.mem h.stands) from_ after []
     have holds : Code.rowAt (R.code src) f.point f.act =
         withExpr (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos) (s0.stmt.tokens.length * 4 + 8) e
           fun v => .write (Place.binding f.readAct s!"#list{0}") v
