@@ -129,8 +129,8 @@ def offsetValues (ns : List (Option Nat)) : Option Valuation :=
 /-- What a variable referred to, by the name of its target, at the last arrival
 at a loop's header. -/
 def headerTarget (L : Ledger) (st : Store) (act : ActId) (key : String) : Option Sel :=
-  (L.headers act key).bind fun e => e.target.place.bind fun q =>
-    if q.current.isSome then none else (offsetValues e.values).bind fun v => concretize siteCells v st act q.place
+  (L.headers act key).bind fun e => e.whole.bind fun q =>
+    (offsetValues (q.offsets.map (launchOffset L act))).bind fun v => concretize siteCells v st act q.place
 
 /-! ## What the outer references of a member hold -/
 

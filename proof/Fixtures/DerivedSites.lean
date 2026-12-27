@@ -114,6 +114,12 @@ def turning (before body : List String) : Source :=
 def unlike (body : List String) : Source :=
   turning ["  let p = &a[0_u64..6_u64];", "  let r = &a[0_u64..4_u64];"] body
 
+/-- The two targets of `unlike`, then the lines `before`, and a loop over `j`
+whose body is the lines `first` and a loop over `k` with the lines `body`. -/
+def nested (before body : List String) (first : List String := []) : Source :=
+  turning (["  let p = &a[0_u64..6_u64];", "  let r = &a[0_u64..4_u64];"] ++ before)
+    (first ++ ["    for (k in 0_u64..2_u64) {"] ++ body ++ ["    }"])
+
 /-- The lines `body` where `x` leads to `n` elements or more. -/
 def reaching (n : Nat) (x : String) (body : List String) : List String :=
   [s!"  if {n}_u64 <= {x}^.len \{"] ++ body.map ("  " ++ ·) ++ ["  }"]
@@ -311,6 +317,17 @@ def expected : List (String × Source × List Listed) := [
   ("the same beside an element of its own",
     unlike ["    if 3_u64 <= r^.len {", "      set r^[0_u64] = 1_u64;", "      set a[5_u64] = 2_u64;", "    }",
       "    set r = &p^[1_u64..5_u64];"], [lets]),
+  ("a reference that each of two loops, one in the other, rebinds to another shape",
+    nested [] (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]),
+    [lets, ([4, 0, 0, 0, 0, 0, 0], 1, .loop)]),
+  ("one element through it",
+    nested [] (over "r" "set r^[0_u64] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
+  ("what it led to in the outer loop's round beside another array",
+    nested [] (first := ["    let q = r;"]) (reaching 3 "q" ["  set q^[0_u64] = 1_u64;", "  set b[1_u64] = 2_u64;"] ++
+      ["    set r = &p^[1_u64..5_u64];"]), [lets, ([4, 0, 1, 0, 0, 0, 0], 2, .run)]),
+  ("the same beside another element of what it leads to in the inner loop's",
+    nested [] (first := ["    let q = r;"]) (reaching 3 "q" (reaching 3 "r"
+      ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]) ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
   ("the elements of a parameter that is a run",
     pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[i] = i;"]), [([0], 1, .loop)]),
   ("one element of it", pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[0_u64] = i;"]), []),

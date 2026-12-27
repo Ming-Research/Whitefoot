@@ -19,9 +19,10 @@ keeps it too. Entry to the body of a loop that rebinds a variable declared
 outside it gives the variable one description for all the iterations
 (`crossed`): where its targets below one root have one shape, that shape with
 offsets that belong to the loop's header, and otherwise the steps they share
-and a current target of which nothing else is known. A description of another
-loop's header in that second form is not summed up again: such a target is not
-read, and neither is any where one of the targets is not found.
+and a current target of which nothing else is known. A target of that second form
+that arrives at another loop's header is described there by its known steps and
+that header's own current target. Where one of the targets is not found, none
+is read.
 
 The union is what the ways of the table give and no more where each edge's
 source hands on nothing its target lacks (`RefFlow.closed`), which is checked
@@ -382,12 +383,12 @@ def FnReads.formed (c : FnReads) (p : SPos) (r : String) (t : Option Tree) (targ
 
 /-- The description at the header of `loop` of a place that the variable `r`
 may refer to there, `all` being its places from every way to the header
-[REF-1]. -/
+[REF-1]. Of a place below another header's current target the steps are the ones
+known, and the description is a current target too. -/
 def described (loop : SPos) (r : String) (all : List TargetPlace) (q : TargetPlace) : Option TargetPlace :=
   let same := all.filter (·.place.root == q.place.root)
   let opaque_ := fun (n : Nat) => (List.range n).map (SiteOffset.header loop r q.place.root ·)
-  if same.any (·.current.any fun t => !decide (t.loop = loop)) then none
-  else if same.all fun x => x.current.isNone && x.place.steps == q.place.steps then
+  if same.all fun x => x.current.isNone && x.place.steps == q.place.steps then
     some { q with offsets := opaque_ q.offsets.length }
   else
     let known := same.foldl (fun ss x => commonPrefix ss x.place.steps) q.place.steps

@@ -10,7 +10,10 @@ evaluated were then. This file follows an execution and keeps both, for each
 variable of each activation (`Ledger`): the target the variable has in the
 words of `ReferenceFlow.lean`, and the number of each offset at its formation.
 It also keeps what a variable referred to as control last arrived at the header
-of a loop that rebinds it, whose iterations have one description of it.
+of a loop that rebinds it, whose iterations have one description of it. A
+description leaves steps out, and the header that gave it may be reached again
+while a variable still has a target below it, so the ledger keeps the whole path
+of each variable beside its target, with the numbers of all its offsets.
 
 The first frame of a member finds each variable as the frame that launched it
 does. Nothing else hands a reference from one activation to another under its
@@ -24,10 +27,12 @@ namespace Kernel
 
 /-- What a reference variable was last bound to: its target, and the number each
 offset of the target's place had at the formation that evaluated it, none for
-one that was no `u64` then. -/
+one that was no `u64` then. `whole` is the path the variable names from its root
+down, no header's description of it, each offset the literal of its number. -/
 structure LastBound where
   target : BoundTarget
   values : List (Option Nat) := []
+  whole : Option TargetPlace := none
 
 /-- The number the variable keeps of what `root` held where the statement at
 `formed` formed a reference. -/
@@ -49,7 +54,7 @@ instance : Nonempty Ledger := ⟨{}⟩
 /-- What a variable refers to in an activation: what it was last bound to, or
 what it has on entry. -/
 def Ledger.now (L : Ledger) (c : FnReads) (act : ActId) (r : String) : LastBound :=
-  (L.refs act r).getD { target := c.atEntry r }
+  (L.refs act r).getD { target := c.atEntry r, whole := (c.atEntry r).place }
 
 /-- The place of the binding `r` that a frame of a member names. -/
 def memberBinding (g : Frame SourcePt) (r : String) : Place :=
@@ -64,6 +69,15 @@ def countIn (st : Store) (f : Frame SourcePt) (r : String) : Option Nat :=
   | some (.owned (.int 64 false n)) => some n.toNat
   | _ => none
 
+/-- A place with the number of each offset for the offset, where a frame's
+statement evaluates those not yet numbers. -/
+def TargetPlace.counted (q : TargetPlace) (st : Store) (f : Frame SourcePt) : Option TargetPlace :=
+  let number : SiteOffset → Option Nat := fun
+    | .lit n => some n
+    | .value root _ => countIn st f root
+    | _ => none
+  (q.offsets.mapM number).map fun ns => { q with offsets := ns.map SiteOffset.lit }
+
 namespace RefFlow
 
 variable (w : RefFlow)
@@ -72,7 +86,7 @@ variable (w : RefFlow)
 the words of the header passed, if one is. -/
 def leaves (n : FlowNode) (now : String → LastBound) (r : String) : LastBound :=
   let x := (w.reads.stepAt w.names n).passed r (w.at_ n r) (now r).target
-  { target := x, values := (now r).values.take ((x.place.map (·.offsets.length)).getD 0) }
+  { target := x, values := (now r).values.take ((x.place.map (·.offsets.length)).getD 0), whole := (now r).whole }
 
 /-- What a variable refers to after the row of a frame at a node, in a store
 where the statement there begins. -/
@@ -89,7 +103,8 @@ def binds (n : FlowNode) (st : Store) (f : Frame SourcePt) (now : String → Las
         values := kept ++ written.map fun
           | .lit n => some n
           | .value root _ => countIn st f root
-          | _ => none }
+          | _ => none
+        whole := (t.bind fun t => w.reads.readFrom n.1 t (base.bind (·.whole))).bind (·.toTargetPlace.counted st f) }
     else w.leaves n now r
   | none => w.leaves n now r
 

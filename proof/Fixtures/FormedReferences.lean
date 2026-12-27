@@ -64,7 +64,7 @@ def Case.code (c : Case) : SiteCode := ⟨{ source := c.source, params := params
 /-- What `f` says of the case's reference at its launch: the variable and the
 places listed for it. -/
 def Case.ask {A : Type} (c : Case) (f : Launch → String → List (Option ResolvedPlace) → A) : Option A :=
-  (launchFrom c.code c.site.first 400 c.turn (Machine.start c.code) {}).bind fun l =>
+  (launchFrom c.code c.site.first 1000 c.turn (Machine.start c.code) {}).bind fun l =>
     let scope := ((c.source.fn? c.site.fn).map (scopeAt · c.site.first)).getD []
     ((c.code.outerReferences c.site).find? fun (r, _) => scope.contains (c.name, r)).map fun (r, qs) => f l r qs
 
@@ -78,7 +78,12 @@ def selected (l : Launch) (q : Option ResolvedPlace) : Option (List Place) :=
 
 /-- A ledger with one more in every number it keeps. -/
 def shifted (L : Ledger) : Ledger :=
-  let more := fun (e : LastBound) => { e with values := e.values.map (·.map (· + 1)) }
+  let next : SiteOffset → SiteOffset := fun
+    | .lit n => .lit (n + 1)
+    | o => o
+  let more := fun (e : LastBound) => { e with
+    values := e.values.map (·.map (· + 1))
+    whole := e.whole.map fun q => { q with offsets := q.offsets.map next } }
   { refs := fun act r => (L.refs act r).map more, headers := fun act key => (L.headers act key).map more }
 
 /-- A ledger whose targets at the headers are what the variables refer to
@@ -128,6 +133,22 @@ def rounds : Source :=
 
 def alias : Source := unlike (["    let q = r;", "    set r = &p^[1_u64..5_u64];"] ++ over "q" "set q^[i] = i;")
 
+/-- In the inner of two loops that rebind it, `r` leads to four elements of `a`,
+then to a part of `p` that starts at the round's number and one. -/
+def deeper : Source :=
+  nested [] (over "r" "set r^[i] = i;" ++ ["    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
+
+/-- `q`, declared before both loops, keeps what `r` led to in the round before,
+in the last round of the inner loop too. -/
+def kept : Source :=
+  nested ["  let q = r;"]
+    (over "q" "set q^[i] = i;" ++ ["    set q = r;", "    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
+
+/-- Each round makes `r` lead to a part of what it led to. -/
+def narrowing : Source :=
+  turning ["  let r = &a[0_u64..6_u64];"] (over "r" "set r^[i] = i;" ++
+    ["    if 5_u64 <= r^.len {", "      set r = &r^[1_u64..5_u64];", "    }"])
+
 def cases : List Case := [
   { what := "a copy of a reference rebound since", source := copied, site := run [6] 2, name := "q", array := ("a", [0]),
     slots := [1], numbers := [[some 1]] },
@@ -142,7 +163,18 @@ def cases : List Case := [
   { what := "the first round's target through a copy, the reference rebound since", source := alias,
     site := loop [4, 0, 2, 0, 0], name := "q", array := ("a", [0]), slots := [0, 1, 2, 3], numbers := [[some 0, some 4]] },
   { what := "the second round's", source := alias, site := loop [4, 0, 2, 0, 0], turn := 1, name := "q",
-    array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] }]
+    array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
+  { what := "the first round of two loops that rebind a reference", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0],
+    name := "r", array := ("a", [0]), slots := [0, 1, 2, 3], numbers := [[some 0, some 4]] },
+  { what := "the inner loop's second round", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0], turn := 1,
+    name := "r", array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
+  { what := "the outer loop's second round", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0], turn := 2,
+    name := "r", array := ("a", [0]), slots := [2, 3, 4], numbers := [[some 0, some 6]] },
+  { what := "a copy of the inner loop's target in the outer loop's second round, the inner header reached since",
+    source := kept, site := loop [5, 0, 0, 0, 0, 0, 0], turn := 2, name := "q", array := ("a", [0]),
+    slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
+  { what := "a part of its own target that a round takes", source := narrowing, site := loop [3, 0, 0, 0, 0], turn := 1,
+    name := "r", array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] }]
 
 #eval show IO Unit from do
   let problems := cases.flatMap Case.wrong

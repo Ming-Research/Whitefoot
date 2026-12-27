@@ -849,7 +849,10 @@ gives:
   or what the iteration knows where it makes the access and not where the offsets
   are evaluated (#2148);
 - two accesses left overlapping although no two iterations run, or none that
-  makes both (`contradicts`, #2167).
+  makes both (`contradicts`, #2167);
+- two accesses left overlapping of which one is to a place whose target, or an
+  offset of it, a loop's header gave a variable: of either this reading knows only
+  that it is one for the round (`pairPartial`).
 
 A program with a certificate that has no verdict is neither accepted nor rejected
 under [PAR-3]: the reader's list of certified loops must not leave it out
