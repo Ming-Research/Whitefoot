@@ -340,3 +340,8 @@ ran on `41b5c7aa2f` and exited 0. The old tool accepted a tracked split
 destination and a cross-block `open Nat`. Both `generate` and `migrate`
 now exit 2 with a path or scope diagnostic and create no output directory.
 An `open Nat` inside a section wholly within a block is preserved.
+
+After #2165 merged, the split was regenerated from main `c9b56b5fdb`,
+including `EntriesRead` and the new proof of `EntryArgumentsApart`.
+The historical conflict trial keeps `f6d57291b5` as its split target so
+that the #2165 conflict remains a test of the original input.

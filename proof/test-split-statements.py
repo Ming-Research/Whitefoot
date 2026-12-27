@@ -14,7 +14,9 @@ import tempfile
 
 
 BASE = "ffb1849141e616403e03c8930aba86007ba8927f"
-LAYOUT_BASE = "b2bd93f292d07ee8e468433eef9772cf772a3750"
+LAYOUT_BASE = "c9b56b5fdbdd89b47ab50fa5133f494efb0f33f2"
+# #2165 now belongs to main. Replay against the split snapshot before it merged.
+HISTORICAL_SPLIT = "f6d57291b5def4b0f10ac0560e683052c120e245"
 CALLS = "a320c424db68ccc153710aa908a4cb88333af7dd"
 ENTRY = "48668984f8f3783cfb22566f1dc93f2228e6934c"
 FORMS = "baafb3ca1e68bf3059a31a4dfb1279c778312d87"
@@ -206,7 +208,7 @@ def test_declarations():
         after = sum((declarations(part.read_text()) for part in path.glob("*.lean")), Counter())
         assert before == after, module
         counts[module] = sum(len(group) * count for group, count in before.items())
-    assert counts == {"DescribeStatements": 136, "RowActsStatements": 52,
+    assert counts == {"DescribeStatements": 137, "RowActsStatements": 52,
                       "SafetyPremises": 15, "SafetyProof": 17}, counts
     print(f"Declaration source, namespaces, parameters and mutual groups match: {counts}")
     actual = "namespace Kernel\nvariable (α : Type)\nmutual\ndef a := α\ndef b := α\nend\nend Kernel\n"
@@ -367,7 +369,7 @@ def main():
     index = index_hash()
     with tempfile.TemporaryDirectory() as directory:
         scratch = Path(directory)
-        test_replay(scratch, "HEAD")
+        test_replay(scratch, HISTORICAL_SPLIT)
         test_sources(scratch)
         test_declarations()
         test_attributed_insertion()
