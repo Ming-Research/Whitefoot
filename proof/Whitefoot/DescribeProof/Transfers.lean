@@ -117,7 +117,7 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
     split at none'
     · rename_i formed
       simp only [Bool.and_eq_true] at formed
-      exact formed.1.1
+      exact formed.1.1.1
     · cases none'
 
 /-! ## Acts taken from a covered arrival -/

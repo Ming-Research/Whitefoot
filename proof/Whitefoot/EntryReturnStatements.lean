@@ -12,7 +12,10 @@ proves that they do, and
 proved.
 
 - `EntriesDescribed` (#1992): the first arrival of an activation meets what
-  its function's entry asks (`EntryArrival`).
+  its function's entry asks (`EntryArrival`). It takes that the row that enters
+  a function passes it live references to typed places (`RowsPassArguments`,
+  #2162), and that the places a callee's effects select from its arguments are
+  apart where one is written (`EntryArgumentsApart`, #2165).
 - `ReturnsKeepStore` (#2179): what a call that ran a body did to the store
   (`StoreKept`).
 - `ReturnsGiveGuarantees`: what its callee guarantees, and the way on
@@ -293,9 +296,8 @@ way of one step (`Reader.StepWay`), agreeing with its moment (`Moment`,
 `Reader.ValidIn`). There the versions follow the store and the hidden slots
 hold what the run names. The program's first activation has it from the trusted
 base; another from the state of its caller, which covers the call or the start
-and derived the requirements there. The arguments are apart where a caller's row writes one of
-them (`comparedApart`), by EFF-5's judgment of the call over the same boundary
-(`CallReading`). -/
+and derived the requirements there. That the arguments are apart where the
+callee's row writes one of them (`comparedApart`) is `EntryArgumentsApart`. -/
 def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
@@ -308,7 +310,72 @@ def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
         VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_ ∧
         R.SlotsHold src f (R.reading src m prior s f) to_
 
-def EntriesDescribed : Prop := OfEntries EntryDescribed
+/-- What a row that enters a function, by a call or a start, passes it: `before`
+are the acts that evaluate the call's arguments, taken from the row's arrival
+to `a1`, and `store` is the row's own store.
+
+- `names`: each name it binds is a parameter's, or keeps what a reference
+  parameter was given (`entryName`) [FN-1, REF-1].
+- `references`: each reference passed is live where the arguments are
+  evaluated (`LiveReference`), holds in the row's store what a capture of its
+  referent's type gives [REF-4], in the mode the callee's entry observes it in,
+  and holds there what it held where the arguments were evaluated: the row
+  writes nothing below it after.
+
+What the row was accepted by, chapter 7's judgment of its call, says this of
+the places the call names; #2162 proves it of the step. -/
+structure ArgumentsPassed (R : Reader) (src : SourceProgram) (st : State (R.setting src))
+    (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
+    (inputs : SValuation → Prop) (store : Store) (args : List (String × Held)) (a1 : ArrivalAt (R.setting src))
+    (values : SValuation → Prop) : Prop where
+  names : ∀ b ∈ args, ∃ x ∈ info.contract.params, b.1 = x ∨ b.1 = entryName x
+  references : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ x r h ty rty, info.refs.lookup x = some r →
+      contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) = some h →
+      (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty → (R.setting src).referent ty = some rty →
+      LiveReference st a inputs before a1 values v r ∧
+      (∀ g ∈ (R.source src).fns, g.name = info.callee → ∀ sig, (R.stateParams src).entry g = some sig →
+        ∃ q, captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true) ∧
+      ∀ q ∈ heldPlaces h, a1.store.get? q = store.get? q
+
+/-- Each row that enters a function passes it what `ArgumentsPassed` says. -/
+def RowPassesArguments (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  R.Described src env start (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
+    ∀ st before info inputs, R.stateAt src (SPt.of f.point) = some st →
+      (SPt.of f.point, before, info) ∈ (R.symbolic src).owedCalls →
+      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
+    ∀ store events c args,
+      execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
+      c.passed = some args →
+    ∀ a1 values, ArgumentsGiven R src st before info (R.reading src m prior s f) inputs store events c a1 values →
+      ArgumentsPassed R src st before info (R.reading src m prior s f) inputs store args a1 values
+
+def RowsPassArguments : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+    EveryDescribed RowPassesArguments
+
+/-- Where a caller's row entered a function, the places the function's row and
+contract select from the arguments are apart where one is written
+(`comparedApart`), in the store the activation begins in. The program's first
+activation is left out: it has this from the trusted base.
+
+EFF-5's judgment of the call says it of chapter 9's places
+(`DescribePremises.compared`), over the same boundary (`CallReading`).
+`comparedApart_of_apart` takes it to the places the states compare, where an
+effect chapter 9 compares chooses each of them (`chosen`). That is left to #2165,
+with a range whose end is past the window's length: chapter 9's path does not
+stand there, and the states still select the elements the window has. -/
+def EntryComparedApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  prior ≠ [] → ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
+    ∀ g ∈ (R.source src).fns, f.point = entryOf g → ∀ sig, (R.stateParams src).entry g = some sig →
+      comparedApart (R.setting src) sig (R.reading src m prior s f).entry
+        (entryFrame (R.setting src) sig (R.reading src m prior s f)).roots = true
+
+def EntryArgumentsApart : Prop := RowsPassArguments → OfEntries EntryComparedApart
+
+def EntriesDescribed : Prop := RowsPassArguments → EntryArgumentsApart → OfEntries EntryDescribed
 
 /-! ## The store after a call that ran a body (#2179) -/
 
