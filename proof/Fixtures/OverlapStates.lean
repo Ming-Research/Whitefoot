@@ -9,6 +9,7 @@ import Whitefoot.StateAnswers
 import Whitefoot.DescribeStatements
 import Whitefoot.MemberView
 import Fixtures.DerivedSites
+import Fixtures.SiteCertificates
 
 /-!
 # The states of a program with an overlap site, executed in order
@@ -170,6 +171,9 @@ records and the activations' witnesses there, whether it begins a site, which
 leaves its activation at the statement it was at, and, where it is a callee's
 return, the store before the return and the value returned. -/
 structure Visit where
+  index : Nat
+  synthetic : Bool
+  actualRecords : ArrivalState SourcePt
   raw : Machine SourcePt
   m : Machine SourcePt
   records : ArrivalState SourcePt
@@ -192,6 +196,8 @@ each activation's witness, the value a call gave a member whose statement's
 edge has not ended, what a call gave that returned where a member ends, the
 arrivals so far and what is wrong with them. -/
 structure Carried where
+  index : Nat := 0
+  actualRecords : ArrivalState SourcePt := []
   prev : Option (Machine SourcePt) := none
   records : ArrivalState SourcePt := []
   wits : List (ActId × Wit) := []
@@ -214,9 +220,12 @@ def Subject.returned (S : Subject σ) (prev : Machine SourcePt) (a : StepArrival
 witness of an activation goes along the edges of its statements: a site's
 beginning takes none, and a member's return is on the way along one, which the
 next arrival ends. -/
-def Subject.arrive (S : Subject σ) (raw : Machine SourcePt) (k : Carried) (a : StepArrival SourcePt) : Carried :=
+def Subject.arrive (S : Subject σ) (raw : Machine SourcePt) (k : Carried) (a : StepArrival SourcePt)
+    (synthetic : Bool := false) : Carried :=
   let m := S.view raw
   let records := arrivalsInto S.F.sym.joinOf S.F.sym.preds S.F.sym.opens k.records [a] m
+  let actualRecords := if synthetic then k.actualRecords else
+    arrivalStep S.F.sym.joinOf S.F.sym.preds S.F.sym.opens k.actualRecords a m
   let act := a.frame.readAct
   let pt := a.frame.point
   let here := PointReading.statement pt
@@ -225,7 +234,7 @@ def Subject.arrive (S : Subject σ) (raw : Machine SourcePt) (k : Carried) (a : 
   let owed := (given.map fun x => (act, x.2)).toList ++ k.owed
   let old := (k.wits.lookup act).getD { last := here }
   let visit := fun (w : Wit) =>
-    ({ raw, m, records, strand := a.strand, frame := a.frame, wit := w, launch, given } : Visit)
+    ({ raw, m, records, synthetic, index := k.index, actualRecords, strand := a.strand, frame := a.frame, wit := w, launch, given } : Visit)
   let (w, problems) :=
     if launch || midCall pt || (k.wits.lookup act).isNone then (old, [])
     else
@@ -240,6 +249,7 @@ def Subject.arrive (S : Subject σ) (raw : Machine SourcePt) (k : Carried) (a : 
       | es, st => ({ old with last := here },
           [s!"{es.length} edges from {old.last.pos}, {old.last.phase} to {pt.pos}, {pt.phase}, state {st.isSome}"])
   { k with
+    actualRecords
     records
     kept := k.kept.filter (·.1 != act)
     owed := if midCall pt then owed else owed.filter (·.1 != act)
@@ -264,9 +274,9 @@ def Subject.passes (S : Subject σ) (prev : Option (Machine SourcePt)) (m : Mach
         ({ a with
             frame := { f with point := { fn := w.fn, pos := w.region.dropLast, phase, caller := some (.member w) } }
             how := .transfer, stepped := none } : StepArrival SourcePt)
-      let k := S.arrive prev k (at_ f 3)
+      let k := S.arrive prev k (at_ f 3) true
       if S.between a.frame.point then k
-      else S.arrive m k (at_ a.frame 2)
+      else S.arrive m k (at_ a.frame 2) true
     | _, _ => k
   if S.between a.frame.point then
     match prev.bind fun prev => S.returned prev a with
@@ -280,7 +290,7 @@ def Subject.run (S : Subject σ) : Carried :=
     let as := match k.prev with
       | none => startArrivals m
       | some prev => stepArrivals prev m
-    { as.foldl (S.passes k.prev m) k with prev := some m }
+    { as.foldl (S.passes k.prev m) k with prev := some m, index := k.index + 1 }
 
 variable [DecidableEq σ.Ty]
 
@@ -380,6 +390,57 @@ def Subject.ends (S : Subject σ) (x : Visit) : Option Bool := do
 
 def label (x : Visit) : String :=
   s!"{x.frame.point.fn} {x.frame.point.pos}, {x.frame.point.phase}{if x.frame.point.callAct?.isSome then " of a site" else ""}"
+
+/-- The two traversals operate on the same execution, so even private roots
+and activation identities must agree. -/
+def storesAgree (a b : Store) : Bool :=
+  a.acts == b.acts && decide (a.roots = b.roots)
+
+def recordsAgree (a b : ArrivalState SourcePt) : Bool :=
+  a.length == b.length && (a.zip b).all fun (x, y) =>
+    x.1 == y.1 && storesAgree x.2.entry y.2.entry &&
+      PointReading.statement x.2.last == PointReading.statement y.2.last &&
+      x.2.took == y.2.took && x.2.opened == y.2.opened
+
+/-- Compare the real traversal used in FactsHoldAt with the raw traversal
+above. Only the latter inserts the source's missing loop edges. Compare
+indices before zipping so losing one arrival fails at that very machine. -/
+def Subject.projectionError (S : Subject σ) (ms : List (Machine SourcePt)) : Option (Nat × String) := Id.run do
+  let expected := S.run.visits.filter (!·.synthetic)
+  let sym := S.F.sym
+  let records := arrivalRecords sym.joinOf sym.preds sym.opens ms
+  let readings := arrivalsOf σ S.F.hist sym.joinOf sym.preds sym.opens S.F.referent ms
+  let mut i := 0
+  for (m, j) in ms.zipIdx do
+    let visits := expected.filter (·.index == j)
+    let actual := arrivalsAt ms j
+    if actual.length != visits.length then return some (j, "arrival count")
+    for (x, a) in visits.zip actual do
+      let some (pt, read) := readings[i]? | return some (j, "missing reading")
+      let some rs := records[j]? | return some (j, "missing records")
+      if recordKey x.strand x.frame != recordKey a.strand a.frame ||
+          pt != a.frame.point || PointReading.statement pt != PointReading.statement x.frame.point then
+        return some (j, "point or activation")
+      if !recordsAgree x.actualRecords rs then return some (j, "record")
+      let want := arrivalRead σ S.F.hist S.F.referent (some x.actualRecords) x.strand x.frame x.m
+      if !storesAgree want.entry read.entry || !storesAgree want.store read.store then
+        return some (j, "store")
+      let some st := S.state (SPt.of pt) | return some (j, "state")
+      for (n, _) in st.roots do
+        let r := Root.binding x.frame.readAct n
+        if want.place n != read.place n || refValid x.m.trace r != refValid m.trace r then
+          return some (j, s!"place or validity of {n}")
+      if let some recd := rs.get (recordKey a.strand a.frame) then
+        for (name, edge) in recd.took do
+          if read.took name != some edge then return some (j, s!"edge of {name}")
+      i := i + 1
+  if i != expected.length || i != readings.length then return some (ms.length, "length")
+  return none
+
+def Subject.projectionFailures (S : Subject σ) : List String :=
+  match S.projectionError ((inOrder S.code).map (Machine.asStatements S.code)) with
+  | none => []
+  | some (j, why) => [s!"machine {j}: projected {why}"]
 
 /-- What fails of a run: its end, its arrivals, its steps, the rows that
 return, and the index a join took. -/
@@ -553,7 +614,7 @@ def member (fn : String) (p : SPos) : List (String × SPos × Nat) := [(fn, p, 0
 private def checkRun {σ : StateSetting} [DecidableEq σ.Ty] (what : String) (S : Subject σ)
     (members : List Visit → List String) : List String :=
   let ms := inOrder S.code
-  (S.failures ++ S.differs.map (fun d => s!"{d.what} otherwise at {d.at_}: {d.name}") ++
+  (S.failures ++ S.projectionFailures ++ S.differs.map (fun d => s!"{d.what} otherwise at {d.at_}: {d.name}") ++
     rowFailures ms S.code ++ frameFailures ms ++ members S.run.visits).map (s!"{what}: " ++ ·)
 
 /-- A run with the given arrivals at call members. -/
@@ -620,32 +681,151 @@ def endedLocal (cond after : String) : List String := ["  let a = 1_u64;", "  le
 def endedInside : String := text [] (["  let x = 0_u64;", "  let y = x;", "  if x == 0_u64 {", "    let z = 0_u64;"] ++
   (endedLocal "z" "x").map ("  " ++ ·) ++ ["  }", "  if y == 0_u64 {", "    set y = 3_u64;", "  }"])
 
+/-- Both members are calls, and each reads the reference parameter. Only
+these two statements form a site, so no earlier member can affect the test. -/
+def callsReading : String :=
+  given "  let a = 7_u64;" "&u64) -> result: unit reads(r)"
+    ["  let b = 0_u64;", "  let c = 0_u64;", "  store(slot: &b, value: r^);", "  store(slot: &c, value: r^);"]
+
+/-- Expected dynamic entries at a particular site. A loop with no entries
+must still have its own header and exit. -/
+structure Target where
+  fn : String
+  pos : SPos
+  form : SiteForm
+  count : Nat := 1
+  binders : List Int := []
+  parent : Option SPos := none
+  repeats : Nat := 1
+
+def runAt (fn : String) (pos : SPos) (parent : Option SPos := none) (count : Nat := 2) (repeats : Nat := 1) : Target :=
+  { fn, pos, parent, count, repeats, form := .run }
+
+def loopAt (fn : String) (pos : SPos) (binders : List Int := [0, 1, 2])
+    (parent : Option SPos := none) (form : SiteForm := .loop) : Target :=
+  { fn, pos, form, binders, parent }
+
+def Target.check (t : Target) (code : SiteCode) (visits : List Visit) : List String := Id.run do
+  let some site := code.sites.find? (fun s =>
+      s.fn == t.fn && s.first == t.pos && s.form == t.form && s.count == t.count) |
+    return [s!"missing site {t.fn} {t.pos} {repr t.form}, got {repr code.sites}"]
+  let real := visits.filter fun x => !x.synthetic && x.frame.point.fn == t.fn
+  let entries := real.filter fun x =>
+    let pt := x.frame.point
+    pt.phase == 0 && match pt.caller with
+      | some (.member w) => if t.form == .run then site.positions.contains w.region && pt.pos == w.region
+          else w.region == t.pos ++ [0] && pt.pos == w.region ++ [0]
+      | some (.call _) => t.form == .run && site.positions.contains pt.pos
+      | _ => false
+  let width := if t.form == .run then t.count else t.binders.length
+  if entries.length != t.repeats * width then
+    return [s!"{t.fn} {t.pos}: expected {t.repeats * width} entries, got {entries.map label}"]
+  if t.form != .run then
+    for phase in [2, leavePhase 1] do
+      unless real.any (fun x => x.frame.point.pos == t.pos && x.frame.point.sourcePhase == phase) do
+        return [s!"{t.fn} {t.pos}: missing loop phase {phase}"]
+  for (x, i) in entries.zipIdx do
+    let k := i % width
+    let f := x.frame
+    let some key := x.raw.members.lookup f.origin | return [s!"{label x}: missing member identity"]
+    if f.act != (f.origin, 0) || key.index != k || key.taken then return [s!"{label x}: wrong member {repr key}"]
+    if let some parent := t.parent then
+      let below := (x.raw.strand? x.strand).any fun st => st.frames.tail.any fun g =>
+        g.origin == key.origin && g.point.inside.any fun w => w.fn == t.fn && w.region == parent
+      unless below do return [s!"{label x}: outside {parent}"]
+    if t.form == .run then
+      unless site.positions[k]? == some f.point.pos do return [s!"{label x}: wrong statement {k}"]
+    else
+      let name := binderName "i" (t.pos ++ [0])
+      let want := t.binders[k]?.map fun n => Held.owned (.int 64 false n)
+      unless sameHeld (x.raw.store.root? (.binding f.act name)) want &&
+          sameHeld (x.m.store.root? (.binding f.readAct name)) want do
+        return [s!"{label x}: wrong binder at iteration {k}"]
+  return []
+
 open DerivedSites in
 /-- The programs, by what each shows. Each has a site. -/
-def programs : List (String × String) := [
-  ("two declarations", text [] ["  let x = 1_u64;", "  let y = 2_u64;"]),
-  ("two assignments", text [] ["  let x = 0_u64;", "  let y = x;", "  set x = 1_u64;", "  set y = 2_u64;"]),
-  ("two elements", text [] [array "a" 3, "  set a[0_u64] = 1_u64;", "  set a[1_u64] = 2_u64;"]),
+def programs : List (String × String × List Target) := [
+  ("two declarations", text [] ["  let x = 1_u64;", "  let y = 2_u64;"],
+    [runAt "main" [0]]),
+  ("two assignments", text [] ["  let x = 0_u64;", "  let y = x;", "  set x = 1_u64;", "  set y = 2_u64;"],
+    [runAt "main" [2]]),
+  ("two elements", text [] [array "a" 3, "  set a[0_u64] = 1_u64;", "  set a[1_u64] = 2_u64;"],
+    [runAt "main" [1]]),
   ("two conditionals", text [] ["  let x = 0_u64;", "  let y = x;", "  if x == 0_u64 {", "    let k = 5_u64;",
-    "    set x = k;", "  }", "  if y == 0_u64 {", "    let k = 6_u64;", "    set y = k;", "  }"]),
-  ("a conditional that writes through a reference to its local", localText),
-  ("a conditional that lends its local to a function", lentText),
-  ("two elements through a reference parameter", throughText),
-  ("two elements through a reference parameter in a conditional that is a member", throughInside),
+    "    set x = k;", "  }", "  if y == 0_u64 {", "    let k = 6_u64;", "    set y = k;", "  }"],
+    [runAt "main" [2]]),
+  ("a conditional that writes through a reference to its local", localText,
+    [runAt "main" [2]]),
+  ("a conditional that lends its local to a function", lentText, [runAt "main" [2]]),
+  ("two elements through a reference parameter", throughText, [runAt "f" [0]]),
+  ("two elements through a reference parameter in a conditional that is a member", throughInside,
+    [runAt "f" [0], runAt "f" [0, 0, 0] (some [0])]),
   ("a run that ends a scope", text [] ["  let x = 0_u64;", "  let y = x;", "  if 0_u64 == 0_u64 {",
-    "    let k = 5_u64;", "    set x = k;", "    set y = k;", "  }"]),
-  ("a loop", text [] (array "a" 3 :: times 3 ["    set a[i] = i;"])),
-  ("a loop with a local", text [] (array "a" 4 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"])),
+    "    let k = 5_u64;", "    set x = k;", "    set y = k;", "  }"], [runAt "main" [2, 0, 1]]),
+  ("a loop", text [] (array "a" 3 :: times 3 ["    set a[i] = i;"]), [loopAt "main" [1]]),
+  ("a loop with a local", text [] (array "a" 4 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]),
+    [loopAt "main" [1]]),
   ("a loop over an empty range", text [] [array "a" 3, "  for (i in 2_u64..2_u64) {", "    set a[i] = 1_u64;", "  }",
-    "  let x = 1_u64;", "  let y = 2_u64;"]),
-  ("a site of calls in a conditional that is a member", scopeBefore "  let sum = one +wrap one;"),
+    "  let x = 1_u64;", "  let y = 2_u64;"], [loopAt "main" [1] []]),
+  ("a site of calls in a conditional that is a member", scopeBefore "  let sum = one +wrap one;",
+    [runAt "main" [1, 0, 2] (some [1])]),
   ("a loop whose iterations end in a call",
     text ["fn ignore(value: u64) -> result: unit pure {", "  return unit;", "}", ""]
-      (array "a" 3 :: times 3 ["    set a[i] = i;", "    ignore(value: i);"])),
+      (array "a" 3 :: times 3 ["    set a[i] = i;", "    ignore(value: i);"]),
+    [loopAt "main" [1]]),
   ("two loops, each a site inside a member", text []
-    ([array "a" 3, array "b" 3] ++ times 3 ["    set a[i] = i;"] ++ times 3 ["    set b[i] = i;"])),
+    ([array "a" 3, array "b" 3] ++ times 3 ["    set a[i] = i;"] ++ times 3 ["    set b[i] = i;"]),
+    [runAt "main" [2], loopAt "main" [2] [0, 1, 2] (some [2]), loopAt "main" [3] [0, 1, 2] (some [3])]),
   ("a loop through a reference beside another", given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
-    ([array "b" 3] ++ times 3 ["    set r^[i] = i;"] ++ times 3 ["    set b[i] = i;"]))]
+    ([array "b" 3] ++ times 3 ["    set r^[i] = i;"] ++ times 3 ["    set b[i] = i;"]),
+    [runAt "f" [1], loopAt "f" [1] [0, 1, 2] (some [1]), loopAt "f" [2] [0, 1, 2] (some [2])])]
+
+open DerivedSites in
+def parameterPair (copy : Bool) : String :=
+  let row := if copy then "reads(b), writes(a)" else "writes(a), writes(b)"
+  let body := if copy then times 3 ["    let x = b^[i];", "    set a^[i] = x;"]
+    else ["  set a^[0_u64] = 1_u64;", "  set b^[0_u64] = 2_u64;"]
+  text ([s!"fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit {row} \{"] ++ body ++
+    ["  return unit;", "}", ""]) [array "a" 3, "  let b = array_filled::<u64, 3>(value: 5_u64);", "  pour(a: &a, b: &b);"]
+
+open DerivedSites in
+def innerLoop (header : List String) (x : String) : String :=
+  text [] ([array "a" 3, array "c" 3] ++ times 3 (["    let j = 0_u64;"] ++ header ++
+    [s!"      let v = c[{x}];", "      set j = q;", "    }", "    set a[i] = j;"]))
+
+open DerivedSites in
+/-- The remaining executable sites of MemberProbe and DerivedSites. Supply
+a caller to the function-only cases. -/
+def morePrograms : List (String × String × List Target) := [
+  ("two iterations", text [] (array "a" 2 :: times 2 ["    set a[i] = i;"]), [loopAt "main" [1] [0, 1]]),
+  ("a multiple", text [] (array "a" 6 :: times 3 ["    let k = i * 2_u64;", "    set a[k] = i;"]), [loopAt "main" [1]]),
+  ("a guarded sum", text [] (array "a" 4 :: times 3 ["    let k = i +wrap 1_u64;", "    if k < 4_u64 {",
+    "      set a[k] = i;", "    }"]), [loopAt "main" [1]]),
+  ("a fixed element", text [] [array "a" 3, "  for (i in 1_u64..3_u64) {", "    let x = a[0_u64];",
+    "    set a[i] = x;", "  }"], [loopAt "main" [1] [1, 2]]),
+  ("rows", text (SiteCertificates.fillLines SiteCertificates.row ("let o = words * i;" :: SiteCertificates.guarded "o"))
+    [array "a" 64, "  fill(a: &a, words: 4_u64, count: 3_u64);"], [loopAt "fill" [0] [0, 1, 2] none .certified]),
+  ("copy parameters", parameterPair true, [loopAt "pour" [0]]),
+  ("write parameters", parameterPair false, [runAt "pour" [0]]),
+  ("read a parameter twice", callsReading, [runAt "f" [2]]),
+  ("a conditional beside an assignment", text [] (words ++ ["  if x == 0_u64 {", "    set x = 1_u64;", "  }",
+    "  set y = 2_u64;"]), [runAt "main" [2]]),
+  ("an unchanged reference", text [] (words ++ ["  let r = &x;"] ++ times 2 ["    let z = i;"]),
+    [loopAt "main" [3] [0, 1]]),
+  ("by its own name", text [] ([array "a" 3, "  let r = &a;"] ++ times 3 ["    set a[i] = i;"]), [loopAt "main" [2]]),
+  ("three declarations", text [] (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]), [runAt "main" [0] none 3]),
+  ("a call with a body", text ["fn one() -> result: u64 pure {", "  return 1_u64;", "}"]
+    (words ++ ["  set x = one();", "  set y = 1_u64;"]), [runAt "main" [2]]),
+  ("a bound before the run", text ["fn ask(k: u64) -> result: unit pure contract {", "  ensures k < 3_u64;", "} {",
+    "  if k < 3_u64 {", "    return unit;", "  }", "  loop {", "  }", "}",
+    "fn write(a: &Array<u64, 3>, k: u64) -> result: unit writes(a) {", "  if 3_u64 <= k {", "    return unit;", "  }",
+    "  ask(k: k);", "  set a^[k] = 1_u64;", "  return unit;", "}"] [array "a" 3, "  write(a: &a, k: 1_u64);"],
+    [runAt "write" [1]]),
+  ("an inner invariant needed", innerLoop noted "j", [runAt "main" [0]]),
+  ("an inner invariant unused", innerLoop noted "q", [runAt "main" [2, 0, 1, 0, 0] none 2 9]),
+  ("an inner bound", innerLoop ["    for (q in 0_u64..3_u64) {"] "q",
+    [loopAt "main" [2], runAt "main" [2, 0, 1, 0, 0] (some [2, 0]) 2 9])]
 
 /-- The run must actually enter a member that is no call. A site that is
 never launched, or a run of calls alone, cannot witness the reading. -/
@@ -654,13 +834,15 @@ def entersMember (visits : List Visit) : List String :=
   else ["no statement of a non-call member ran"]
 
 /-- What fails of a program that exercises the reading of a member. -/
-def fails (what source : String) : List String :=
+def fails (what source : String) (targets : List Target) : List String :=
   match DeclaredPlaces.treeOf source with
   | none => [s!"{what}: the source has no tree"]
-  | some tree => checkRun what (subject tree) entersMember
+  | some tree =>
+    let S := subject tree
+    checkRun what S fun visits => entersMember visits ++ targets.flatMap fun t => t.check S.code visits
 
 #eval show IO Unit from do
-  let bad := programs.flatMap fun (what, source) => fails what source
+  let bad := (programs ++ morePrograms).flatMap fun (what, source, targets) => fails what source targets
   let some tree := DeclaredPlaces.treeOf caseText | throw (IO.userError "no tree for the two calls")
   let calls := subject tree (some [{ fn := "main", first := [2], count := 2 }])
   let control := checkRun "calls" calls entersMember
@@ -714,12 +896,6 @@ def nestedValidity (c : SiteCode) : List (String × Bool) :=
       !(seen.drop 3).isEmpty && (seen.drop 3).all (· == ("after", false)) do
     throw (IO.userError s!"validity of r across the inner launch: {repr seen}, ended: {whole S.code}")
 
-/-- Both members are calls, and each reads the reference parameter. Only
-these two statements form a site, so no earlier member can affect the test. -/
-def callsReading : String :=
-  given "  let a = 7_u64;" "&u64) -> result: unit reads(r)"
-    ["  let b = 0_u64;", "  let c = 0_u64;", "  store(slot: &b, value: r^);", "  store(slot: &c, value: r^);"]
-
 #eval show IO Unit from do
   let some tree := DeclaredPlaces.treeOf callsReading | throw (IO.userError "no tree for calls reading r")
   let S := subject tree (some [{ fn := "f", first := [2], count := 2 }])
@@ -744,6 +920,30 @@ def callsReading : String :=
       sameHeld (m.store.root? (.binding act "%arg.r")) (some (Held.ref (Place.binding w.base "r"))) &&
       sameHeld (m.store.root? (.binding act "r")) (m.store.root? (.binding w.base "r"))
   unless found do throw (IO.userError "no member holds both the private input and the copy of r")
+
+-- A real binding by the outer member has to move to the base even while
+-- the member is suspended. Removing just that binding exposes the old target.
+#eval show IO Unit from do
+  let source := text [] ["  let x = 1_u64;", "  let y = x;", "  if x == 1_u64 {",
+    "    let r = &x;", "    set r = &y;", "    let k = 3_u64;", "    let l = 4_u64;", "    set r^ = k;", "  }",
+    "  let z = 5_u64;"]
+  let some tree := DeclaredPlaces.treeOf source | throw (IO.userError "no tree for rebinding")
+  let S := subject tree (some [{ fn := "main", first := [2], count := 2 },
+    { fn := "main", first := [2, 0, 2], count := 2 }])
+  let r := Root.binding ([], 0) (binderName "r" [2, 0, 0])
+  let x := Place.binding ([], 0) (binderName "x" [0])
+  let y := Place.binding ([], 0) (binderName "y" [1])
+  let targets := (inOrder S.code).filterMap fun m => do
+    let f ← (m.strand? []).bind (·.frames.head?)
+    let w ← f.point.inside
+    guard (f.point.phase == 0 && w.region == [2, 0, 2])
+    let h := (m.asStatements S.code).trace
+    let old := h.filter fun e => match e.kind with
+      | .refBind q ts _ => !(q == r && ts == [y])
+      | _ => true
+    return ((lastBind h r).map (·.2.1), (lastBind old r).map (·.2.1))
+  unless whole S.code && targets == [(some [y], some [x])] do
+    throw (IO.userError s!"rebinding at the inner entry: {repr targets}")
 
 /-! ### A reference to a local of an ended block -/
 
@@ -796,6 +996,26 @@ def loopRefused (view : Machine SourcePt → Machine SourcePt) (between : Source
   | some tree =>
     let S := { subject tree with view, between }
     ((S.steps.filter (·.value.isNone)).map (·.here.frame.point.phase), S.run.problems.length)
+
+-- Expose the first iteration's end or hide its first statement. In each
+-- case change only the mode of one strand at one machine.
+#eval show IO Unit from do
+  let some tree := DeclaredPlaces.treeOf loopOfThree | throw (IO.userError "no loop tree")
+  let S := subject tree
+  let ms := inOrder S.code
+  let actual := ms.map (Machine.asStatements S.code)
+  unless (S.projectionError actual).isNone do throw (IO.userError "wrong projected loop arrivals")
+  for phase in [memberReturnPhase, 0] do
+    let some j := ms.findIdx? (fun m => ((m.strand? []).bind (·.frames.head?)).any fun f =>
+      f.point.phase == phase && f.point.inside.any (·.region == [1, 0])) |
+      throw (IO.userError s!"missing iteration phase {phase}")
+    let changed := actual.zipIdx.map fun (m, k) =>
+      if j != k then m else
+        { m with strands := m.strands.map fun st => match st.frames with
+          | f :: _ => { st with mode := if phase == 0 then .joining [] [] f.point else .run }
+          | [] => st }
+    unless S.projectionError changed == some (j, "arrival count") do
+      throw (IO.userError s!"phase {phase} at {j}: {repr (S.projectionError changed)}")
 
 /-! ### What a launch leaves of the names -/
 
@@ -852,7 +1072,7 @@ def launchNames (source : String) (view : Machine SourcePt → Machine SourcePt 
 -- is a member of a site in a member is entered as that member. In each
 -- reading refused above, the part of it that the reading breaks fails.
 #eval show IO Unit from do
-  let sources := programs ++ [("a site at a join", joinText), ("a site in a member's callee", nestedText),
+  let sources := ((programs ++ morePrograms).map fun x => (x.1, x.2.1)) ++ [("a site at a join", joinText), ("a site in a member's callee", nestedText),
     ("a reference to a local of an ended block", endedOutside), ("the same inside a member", endedInside)]
   let seen := sources.map fun (what, source) => (what, launchNames source)
   let bad := seen.flatMap fun (what, xs) => (xs.filter (!·.2.isEmpty)).map fun x => s!"{what}: {repr x}"
@@ -910,9 +1130,7 @@ def refusedFor (source what : String) (names : List String) (view : Machine Sour
       else some "a reading by the names in scope alone is not refused at a launch after an ended block") ++
     (if loopRefused Machine.asSource betweenStatements == ([], 0) then [] else ["the loop is refused as it is read"]) ++
     (if (loopRefused keepsLower betweenStatements).1.contains (leavePhase 1) then []
-      else ["a loop left with its binder at the lower endpoint is not refused"]) ++
-    if (loopRefused Machine.asSource fun _ => false).2 == 0 then ["a member's end read at its statement is not refused"]
-    else []
+      else ["a loop left with its binder at the lower endpoint is not refused"])
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ## The second member's entry, and the controls -/
@@ -982,7 +1200,8 @@ def failuresReleasing (what source : String) : List String :=
   | none => [s!"{what}: the source has no tree"]
   | some tree =>
     let S := subjectReleasing tree
-    (S.failures ++ (if (membersOf S.run.visits).isEmpty then ["no member is passed"] else [])).map (s!"{what}: " ++ ·)
+    (S.failures ++ S.projectionFailures ++
+      (if (membersOf S.run.visits).isEmpty then ["no member is passed"] else [])).map (s!"{what}: " ++ ·)
 
 #eval show IO Unit from do
   let bad := failuresReleasing "case" caseText ++ failuresReleasing "arm" armText ++ failuresReleasing "loop" loopText ++

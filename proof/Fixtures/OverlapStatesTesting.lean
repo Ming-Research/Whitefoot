@@ -43,7 +43,7 @@ def withSites {σ : StateSetting} (S : Subject σ) (sites : List SourceSite) : S
 def failuresOf {σ : StateSetting} [DecidableEq σ.Ty] (S : Subject σ) (entries : List (String × SPos)) : List String :=
   let begun := (membersOf S.run.visits).filterMap fun (fn, p, phase) => if phase == 0 then some (fn, p) else none
   let ms := inOrder S.code
-  S.failures ++ drifted S ++ rowFailures ms S.code ++ frameFailures ms ++
+  S.failures ++ S.projectionFailures ++ drifted S ++ rowFailures ms S.code ++ frameFailures ms ++
     if begun == entries then [] else [s!"the members begun are {begun}"]
 
 /-- A program under the sites the judgment derives, which are to be

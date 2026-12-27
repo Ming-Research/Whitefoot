@@ -27,9 +27,9 @@ open Kernel
 its certificate. The lines `first` stand before the loop, `clause` is one more
 line of the contract, `second` adds a parameter `b` that the row reads, and
 `range` is the end of the loop's range. -/
-def fill (steps body : List String) (before after first clause : List String := []) (second : Bool := false)
-    (range : String := "count") : Source :=
-  readSource (.node "program" (judgedItems (linesBytes (before ++ [
+def fillLines (steps body : List String) (first clause : List String := []) (second : Bool := false)
+    (range : String := "count") : List String :=
+  [
     "fn fill(a: &Array<u64, 64>, " ++ (if second then "b: &Array<u64, 64>, " else "") ++
       "words: u64, count: u64) -> result: unit " ++ (if second then "reads(b), " else "") ++ "writes(a) contract {",
     "  requires 1_u64 <= words;",
@@ -43,7 +43,12 @@ def fill (steps body : List String) (before after first clause : List String := 
     "  ) {"] ++ body.map ("    " ++ ·) ++ [
     "  }",
     "  return unit;",
-    "}"] ++ after))))
+    "}"]
+
+def fill (steps body : List String) (before after first clause : List String := []) (second : Bool := false)
+    (range : String := "count") : Source :=
+  let lines := before ++ fillLines steps body first clause second range ++ after
+  readSource (.node "program" (judgedItems (linesBytes lines)))
 
 def row : List String := ["use words times (p + 1_u64 <= q);"]
 def guarded (x : String) : List String := ["if " ++ x ++ " < 64_u64 {", "  set a^[" ++ x ++ "] = i;", "}"]
