@@ -613,7 +613,7 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
     (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m) (attempts : RowsAttemptTheirNode R)
     (headers : HeadersMatchTheirStatements R) (transfers : transfersFollowTailCalls R.prog = true)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (refs : ReferencesKinded R runs) :
-    ReadsTyped R.code R.env R.tc R.pr R.prog R.nodeOf runs := by
+    ReadsTyped R.code R.env R.tc R.pr R.prog R.nodeOf.node runs := by
   intro m s x f fs reach live look _ none_ frames
   refine ⟨fun run => ?_, fun o h seen next waits all others => ?_⟩
   · have running : RunningFrame R.code R.env m s x f := ⟨reach, live, look, none_, run, fs, frames⟩

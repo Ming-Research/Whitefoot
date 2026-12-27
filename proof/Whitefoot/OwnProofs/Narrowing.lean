@@ -284,7 +284,7 @@ theorem prepared_under (d : RowWhole C P Ty) {e : RowEntry} (he : e ∈ d.b.row)
 
 /-- An ordinary node prepares arguments and forms source references, so it
 records no reference for an entry name. -/
-private theorem entry_kept (d : RowWhole C P Ty) (x : String) {ts : List Place} {support : RefSupport}
+theorem entry_kept (d : RowWhole C P Ty) (x : String) {ts : List Place} {support : RefSupport}
     (bind : RowEvent.refBind (.binding d.f.act (entryName x)) ts support ∈ d.events) : False := by
   have record := reserved_record d (Creation.entry_machine x) bind
   simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
@@ -531,6 +531,7 @@ theorem EntriesFrom.calls {K : Machine P → Prop} (reach : R.ReachedWith K m) (
 
 open Strands
 
+/-- An activation of a strand at its depth in the stack. -/
 structure Call where
   strand : StrandId
   depth : Nat

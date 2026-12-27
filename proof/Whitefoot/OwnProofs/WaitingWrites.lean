@@ -286,12 +286,17 @@ private theorem stack_at {K : Machine P → Prop} {T : FrameSteps.Tracking R K} 
     · exact stack_at k.2 suf
 
 /-- A frame that names a state has a frame with an open statement below it. -/
-theorem named_open (reach : R.Reached m) (run : R.Running m s st f)
+theorem named_open_at (reach : R.Reached m) (live : m.ended = none)
+    (found : m.strand? s = some st) (mode : st.mode = .run)
     (suf : (g :: rest) <:+ st.frames) {o : ObjId} (named : Names m.trace g o) : ∃ x ∈ rest, Opened R x := by
-  have ready := FrameSteps.ready (heldTracking atomicStackHolds R) reach run.2.1
-    (List.mem_of_find?_eq_some run.2.2.1)
-  have held : NamesHeld R m.trace st.holding g rest := stack_at (ready.running run.2.2.2.2.1) suf
+  have ready := FrameSteps.ready (heldTracking atomicStackHolds R) reach live
+    (List.mem_of_find?_eq_some found)
+  have held : NamesHeld R m.trace st.holding g rest := stack_at (ready.running mode) suf
   exact (held o named).2
+
+theorem named_open (reach : R.Reached m) (run : R.Running m s st f)
+    (suf : (g :: rest) <:+ st.frames) {o : ObjId} (named : Names m.trace g o) : ∃ x ∈ rest, Opened R x :=
+  named_open_at reach run.2.1 run.2.2.1 run.2.2.2.2.1 suf named
 
 /-- A binding of the frame that holds a reference is a reference variable, an
 entry copy or an argument temporary. -/
