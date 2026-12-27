@@ -285,7 +285,7 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
   have run : ∀ (target : σ.Ty) (b : Place) (es : List Place),
       RunAt (evalAll σ v st) a.store (st.projectionOf t.root) p' baseTy target t b es → e ∈ es → V.at? k0 = some w := by
     intro target b es run mem
-    obtain ⟨V', value', each⟩ := run_held (t := st) well holds typed rfl (.inr known) fixed run
+    obtain ⟨V', value', each⟩ := run_held (t := st) well holds typed rfl (.inr known) fixed refersBase run
       (st.canon (t.capture.source ref))
     rw [value] at value'
     cases value'
