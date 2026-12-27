@@ -297,7 +297,7 @@ def code (m : SoloMember) (fn : String) (c : SrcCode σ) : SrcCode σ :=
 def holds (m : SoloMember) (fn : String) (p : SPt) : Bool := p.fn == fn && m.region.isPrefixOf p.pos
 
 /-- This reading cannot derive an invariant or certificate of the member
-[REL-6, PAR-3], including a construction's type invariants [GRAM-13].
+[REL-6, PAR-3] (#2148), including a construction's type invariants [GRAM-13].
 Only the prelude's Bool constructors are known here to owe none. -/
 def unreadObligation (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn) : Bool :=
   (fnPositions f).any fun p => m.region.isPrefixOf p &&

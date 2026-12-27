@@ -6,7 +6,7 @@ Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests; a binding that
 several members write is accumulated by one row or one mark [PAR-4]. A line marked
-#2148, #2149, #2167 or #2190 is a limit of the model, not the draft's answer:
+#2148, #2149, #2167 or #2190 shows a limit of the model.
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -24,14 +24,14 @@ def mainOf (body : List String) : Source :=
 its form. -/
 abbrev Listed := SPos × Nat × SiteForm
 
-/-- Extend the second case's resolution to `imin`, `imax`, the prelude's Boolean
+/-- Extend the second case's resolution to `imin`, `bxor`, the prelude's Boolean
 constructors and the struct of the invariant example. -/
 def params : RowParams :=
   { secondCaseParams with
     callee := fun src path =>
       match src.expand path with
       | ["imin"] => .operation "imin"
-      | ["imax"] => .operation "imax"
+      | ["bxor"] => .operation "bxor"
       | ["True"] => .construction 1 []
       | ["False"] => .construction 0 []
       | ["Index"] => .construction 0 ["value"]
