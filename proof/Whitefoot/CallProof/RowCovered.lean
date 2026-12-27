@@ -118,7 +118,8 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
       have res : InResult (ms (j + 1)) f.act (y.reached q) :=
         ⟨_, held.dests f (by rw [ran.frames]; exact List.mem_cons_self) q mem j s₀ st₀ g after begins, ov_covers_refl _⟩
       cases ret
-      exact ⟨.inl ⟨res, t, s, y, f, _, _, _, row.1, rfl, ran.row, .inl ⟨_, rfl⟩, .inr ⟨rfl, since⟩⟩, .inl res⟩
+      have mine := by_strand step con live look (by rw [ran.mode]; exact fun h => h)
+      exact ⟨.inl ⟨res, t, s, y, f, _, _, _, row.1, rfl, mine, ran.row, .inl ⟨_, rfl⟩, .inr ⟨rfl, since⟩⟩, .inl res⟩
     | discarded vs ret => exact (passed.not_own rfl .self).elim
     | created kind walk v dest next is => cases is
   | late made =>
@@ -288,7 +289,8 @@ theorem Reading.rise (F : Reading prog c r env ms p t n s x a) {q : Nat} {s₁ :
       have res : InResult (ms (j + 1)) g.act a.place :=
         ⟨_, (kept R.run q qp st₁ hy).dests g hh d mem j s₀ st₀ g₀ before begins₀, cov⟩
       obtain ⟨entry, args, rel, run, store, evs, ran⟩ := over
-      exact ⟨.inl ⟨res, q, s₁, st₁, g, store, evs, _, run, rfl, ran, .inr ⟨entry, args, rel, rfl⟩, .inl less⟩, .inl res⟩
+      exact ⟨.inl ⟨res, q, s₁, st₁, g, store, evs, _, run, rfl, begins.step, ran,
+        .inr ⟨entry, args, rel, rfl⟩, .inl less⟩, .inl res⟩
   rcases h q s₁ st₁ g begins lt with ⟨⟨res, _⟩ | ⟨e, le', first, row⟩, node⟩ |
     ⟨_, res | ⟨gn', k', gf', gb', X, at', bound, mem, write, root, cov⟩⟩
   · exact result res
