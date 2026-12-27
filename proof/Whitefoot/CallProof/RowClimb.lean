@@ -5,15 +5,13 @@ import Whitefoot.CallProof.RowComposes
 import Whitefoot.CallProof.Kept
 
 /-!
-# Each access at a place passed lies under the rows above it [EFF-2, EFF-5]
+# From a cover where an access is made to the store its activation began in
 
-`rowCoveredFromStart` proves the statement `RowCoveredFromStart`. The access
-lies under a path of the node that its own frame ran, and so under an entry of
-its function's row, read where it was made (`Reading.base`). From there it is
-followed up, activation by activation (`Reading.rise`): the call that began one
-puts the caller's paths into the callee's row, so the access lies under a path of
-the call's node, and so under an entry of the caller's row. At each activation
-the entry is read back to the store the activation first ran in
+An access lies under a path that a node contributes, read where it was made, and
+so under an entry of its function's row. The call that began the activation puts
+the caller's paths into the callee's row, so the access lies under a path of the
+call's node too (`RowPremises.call_over`). `RowCovered.lean` follows it up so,
+activation by activation. At each activation the entry is read back to the store the activation first ran in
 (`Reading.settled`): a storage it steps through selects alike in both stores
 unless a write since then covers the access, and then that write, an earlier
 one made for the same activation, gives the entry.

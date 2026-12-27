@@ -389,8 +389,10 @@ structure StatePremises : Prop where
   above that no member writes what another reads to find a place.
 - `covered`: the views cover what their members access: an access lies under a
   listed place, or reads a word that says where one is (`FootAccess.Covers`),
-  both read by `launchDenotes`, as in `launchesSeparate`. It is unproved here;
-  `S5-PREMISES/1920.md` has what remains.
+  both read by `launchDenotes`, as in `launchesSeparate`. `rowCoveredFromStart`
+  proves what a call accesses to lie under its callee's row, in the store in which
+  the callee first runs. The rest, up to the places of the launch, is #2184's;
+  `S5-PREMISES/2158.md` has the premises.
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).

@@ -229,9 +229,10 @@ def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
 passed is at a destination of its results or lies under a path that its
 declared row puts in the node of the call, read in the store the call left
 (`rootStore`), one that starts at a parameter of the caller where the caller was
-passed the place too [PRE-1]. `SuppliedMeets`, as #2094 corrects it, says it of the declared row where
-the activation was entered with its declaration's conditions met (`EntryMeets`);
-#1848 owes it of the definitions of the prelude the build links. -/
+passed the place too [PRE-1]. `SuppliedMeets`, as #2094 corrects it, says it of
+the declared row where the activation was entered with its declaration's
+conditions met (`EntryMeets`); #1848 owes it of the definitions of the prelude
+the build links. -/
 def SuppliedKeepsRow [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s : StrandId) (st : Strand P) (g : Frame P) (act : ActId) (gn : String) (k : Nat) (gf : Fn T K)
@@ -345,7 +346,7 @@ that place, is made for one begun from it, and is not one that no row names
 parameter of `A` refers to. `CallProof.untouched` proves it of an execution that
 took no permission (`TakesNoPermission`), one that started contexts included.
 Where one was taken the judgment of the run keeps the members' writes apart, and
-the item on where a called member reads and writes owes it. -/
+#2184 owes it. -/
 def RowUntouchedFromOutside [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (p j : Nat)
     (A : ActId) : Prop :=
   ∀ e t n s x a t' n' s' x' a', FirstRuns c env ms j A e → t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →
@@ -419,8 +420,8 @@ inductive RunsFor [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realizat
 /-- For each access that `RowCoveredFromStart` speaks of and that is in no
 destination of `A`'s results, the node of the statement that `A`, or one that
 runs its function for it (`RunsFor`), executes contributes a path that covers it,
-read in the machine before the step that ran the node, up to an unknown descendant of a loop-header
-summary [EFF-2]. The path that covers a guard's read is read in the machine
+read in the machine before the step that ran the node, up to an unknown
+descendant of a loop-header summary [EFF-2]. The path that covers a guard's read is read in the machine
 before the step at which its statement takes effect, since other statements may
 have changed the state until then. -/
 def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
