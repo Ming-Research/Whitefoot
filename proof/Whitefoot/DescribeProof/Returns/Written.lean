@@ -24,9 +24,13 @@ private theorem actual_ref {w : String × RowRegion} (act : info.actualWrite st.
   obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
   refine ⟨r, ref, ?_⟩
   cases sel : w.2.selection <;> rw [sel] at rest
+  case' interval =>
+    obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+    obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
   all_goals
-    repeat obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
-    exact congrArg Prod.fst (Option.some.inj rest).symm
+    obtain ⟨_, _, final⟩ := Option.bind_eq_some_iff.mp rest
+    have eq := Option.some.inj final
+    exact congrArg Prod.fst eq.symm
 
 /-- No key in the reference arguments is left over after pairing the
 parameters with the actuals. Each parameter has a distinct key. -/
@@ -127,10 +131,10 @@ theorem write_target {R : Reader} {src : SourceProgram} {start : State (R.settin
 /-- Transfer the room for the last slot from the physical aggregate to
 the version. There need not yet be a value in the slot. -/
 theorem writes_alike {version stored : Owned} {q : Path}
-    (physical : Takes stored stored q)
+    (physical : StateProof.CallWrites.Takes stored stored q)
     (shapes : ∀ y : Path, y <+: q → y ≠ q → shapeAt (some version) y = shapeAt (some stored) y) :
     writesAlike version stored q = true := by
-  refine Takes.alike ⟨fun y hy ne => ?_, fun ne => ?_⟩
+  refine StateProof.CallWrites.Takes.alike ⟨fun y hy ne => ?_, fun ne => ?_⟩
   · rw [shapes y hy ne]
     exact physical.above y hy ne
   obtain ⟨p, i, rfl⟩ := snoc_of_ne ne
@@ -163,7 +167,7 @@ theorem resolve_write {t : RefTarget} {h : Held} {ty : σ.Ty} {w stored target :
     (places :
       let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
       x.2.places σ idx ty h (captureContents s h) = some ps ∧ x.2.places σ idx ty h (some target) = some ps)
-    (room : ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ Takes stored stored q ∧
+    (room : ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ StateProof.CallWrites.Takes stored stored q ∧
       ∀ y : Path, y <+: q → y ≠ q → shapeAt (some w) y = shapeAt (some stored) y) :
     rowPlaces σ st v s x.1 t x.2 = some ps := by
   have mem : t ∈ chosenTargets st v x := by rw [only]; exact List.mem_cons_self

@@ -2,6 +2,7 @@ import Whitefoot.CallProof.OutsideKept
 import Whitefoot.ConcurrencyProof.SerialJoins
 import Whitefoot.ConcurrencyProof.SerialMemberStart
 import Whitefoot.DescribeStatements
+import Whitefoot.EntryReturnStatements
 import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.StrandLocal
 
