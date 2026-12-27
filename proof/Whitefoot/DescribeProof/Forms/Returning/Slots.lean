@@ -41,6 +41,25 @@ theorem ReturnSlotsUnselected.fewer {P : Type} {m : Machine P} {r : StrandReach}
     ReturnSlotsUnselected m r start act names' :=
   ⟨fun x mem => h.trace x (sub x mem), fun x mem => h.records x (sub x mem)⟩
 
+/-- A slot keeps its old value or receives the one written to it. Each
+write to that slot in this sequence must give the same value. -/
+def SlotWrites (act : ActId) (ps : List (String × Held)) (t u : Store) : Prop :=
+  ∀ x v, (∀ p ∈ ps, p.1 = x → p.2 = v) →
+    ((x, v) ∈ ps ∨ t.root? (.binding act x) = some v) → u.root? (.binding act x) = some v
+
+theorem SlotWrites.cons {act : ActId} {ps : List (String × Held)} {t u : Store} {x : String} {h : Held}
+    (tail : SlotWrites act ps (t.setRoot (.binding act x) (some h)) u) :
+    SlotWrites act ((x, h) :: ps) t u := by
+  intro y v agree prior
+  apply tail y v (fun p mem => agree p (List.mem_cons_of_mem _ mem))
+  by_cases eq : x = y
+  · have same : h = v := agree _ List.mem_cons_self eq
+    subst y
+    exact .inr ((Store.root?_setRoot_self _ _ _).trans (congrArg some same))
+  · rcases prior with mem | got
+    · exact .inl ((List.mem_cons.1 mem).resolve_left fun e => eq (Prod.mk.inj e).1.symm)
+    · exact .inr ((Store.root?_setRoot_other _ _ (fun e => eq (Root.binding.inj e).2.symm)).trans got)
+
 /-- A row that writes values into such bindings goes on with a store that
 agrees with the one before but there, every reference at another root as valid
 as it was. -/
@@ -50,13 +69,15 @@ theorem does_slots {P : Type} {m : Machine P} {s : StrandId} {act : ActId} {r : 
     ∀ (ps : List (String × Held)), (∀ p ∈ ps, p.1 ∈ names) → ∀ {t : Store} {acc : List RowEvent},
       RowPrefix r start m.store (writeAll (ps.map fun p => (Place.binding act p.1, p.2)) next) t acc →
       (∀ t1 more, RowPrefix r start m.store next t1 (acc ++ more) → Beside act names t t1 →
+        SlotWrites act ps t t1 →
         (∀ q, (∀ x ∈ names, q ≠ Root.binding act x) →
           refValid (m.emit s ((acc ++ more).map RowEvent.toEvKind)).trace q =
             refValid (m.emit s (acc.map RowEvent.toEvKind)).trace q) →
         Does r Post Site next t1 (acc ++ more)) →
       Does r Post Site (writeAll (ps.map fun p => (Place.binding act p.1, p.2)) next) t acc
   | [], _, t, acc, path, rest => by
-    have go := rest t [] (by rw [List.append_nil]; exact path) (.refl _) (fun q _ => by rw [List.append_nil])
+    have written : SlotWrites act [] t t := fun _ _ _ h => h.resolve_left (by simp)
+    have go := rest t [] (by rw [List.append_nil]; exact path) (.refl _) written (fun q _ => by rw [List.append_nil])
     rw [List.append_nil] at go
     exact go
   | (x, h) :: ps, inside, t, acc, path, rest => by
@@ -100,9 +121,10 @@ theorem does_slots {P : Type} {m : Machine P} {s : StrandId} {act : ActId} {r : 
         · exact .inr rfl
         · exact fun is => ne x own is.symm
       have go := does_slots plain apart ps (fun p mem => inside p (List.mem_cons_of_mem _ mem)) path1
-        fun t2 more path2 beside valid => by
+        fun t2 more path2 beside written valid => by
+          rw [← made] at written
           have go := rest t2 (added ++ more) (by rw [← List.append_assoc]; exact path2) (beside1.trans beside)
-            fun q ne => by
+            written.cons fun q ne => by
               rw [← List.append_assoc]
               exact (valid q ne).trans (valid1 q ne)
           rw [← List.append_assoc] at go

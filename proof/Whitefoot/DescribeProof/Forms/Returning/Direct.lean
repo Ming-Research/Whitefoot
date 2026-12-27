@@ -397,7 +397,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       rw [← isHidden, List.append_nil]
       split <;> rfl
     rw [jumps] at path ⊢
-    refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside same => ?_
+    refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside _ same => ?_
     refine Does.weaken ?_ fun _ _ _ went => .inl went
     refine does_edge_past (pt := ⟨name, pos, phase, none⟩) (k := k) (owns := []) (hidden := hidden) (established := [])
       (extra := []) (first := []) (aside := aside) row.named rfl row.released (fun x mem => ?_)
@@ -428,7 +428,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [ite_eq_left joins] at some_ mine ⊢
     rw [ite_eq_left joins]
     intro path
-    refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside same => ?_
+    refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside _ same => ?_
     rw [mkEdge_here stands (quiet 9 (.inl rfl))]
     refine does_finish (.inl ⟨_, List.mem_singleton.2 rfl, rfl, rfl,
       DescribeProof.Formed.opens_none made.unopened, done, [], [], [], aside, a, held, {
@@ -501,7 +501,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [ite_eq_right owes] at some_ mine ⊢
     rw [ite_eq_right owes]
     intro path
-    refine does_slots (s := s) row.plain spare _ inside path fun t more path beside same => ?_
+    refine does_slots (s := s) row.plain spare _ inside path fun t more path beside _ same => ?_
     obtain ⟨ver, isVer⟩ : ∃ ver : String → String, ver = fun r => s!"{pos}.{phase} {s!"{r} released"}" := ⟨_, rfl⟩
     obtain ⟨rs, isRs⟩ : ∃ rs, releasedRoots (R.params src) ⟨name, pos, phase, none⟩ scope = rs := ⟨_, rfl⟩
     have acts : (releasingActs (R.params src) fn ⟨name, pos, phase, none⟩ pi.stmt : List (Act (R.setting src))) =

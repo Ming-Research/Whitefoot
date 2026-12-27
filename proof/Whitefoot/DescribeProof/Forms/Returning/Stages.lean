@@ -151,7 +151,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     refine does_slots (s := s) h.reach_plain apart [(s!"#list{0}", v)]
       (next := .finish (.goto { f.point with phase := afterListed es.length 0 }))
       (fun p mem => by rw [List.mem_singleton.1 mem]; exact List.mem_singleton.2 rfl) stood.path
-      fun t more _ beside same => ?_
+      fun t more _ beside _ same => ?_
     have absent : ∀ r ∈ (st0.applyAll acts).roots, r.1 ≠ s!"#list{0}" := fun r mem is =>
       listed_off rootless off ⟨r, mem, is⟩
     have valid : ValidAs m s f.readAct (acc ++ more) (st0.applyAll acts) b := by
