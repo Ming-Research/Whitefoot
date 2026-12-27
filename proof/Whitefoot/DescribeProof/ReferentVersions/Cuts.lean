@@ -41,17 +41,18 @@ theorem CutAt.under {ty : σ.Ty} {o : ObservationPath} {steps : List RowStep}
     · rw [List.mem_singleton] at mem
       subst part
       cases terminal
-  | payload atField _ ih =>
+  | @payload t v _ _ _ _ _ _ atField _ ih =>
     rw [step_payload, List.mem_cons] at mem
     rcases mem with eq | mem
     · subst part
       cases terminal
-    rw [atField] at mem
-    split at mem
-    · split at mem
+    cases variants : σ.variants t with
+    | none => simp [variants] at mem
+    | some vs =>
+      simp only [variants, atField] at mem
+      split at mem
       · simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using ih mem
       · cases mem
-    · cases mem
   | @measure t m i tail word =>
     cases w with
     | none =>
@@ -69,7 +70,7 @@ theorem CutAt.under {ty : σ.Ty} {o : ObservationPath} {steps : List RowStep}
       | some path =>
         have same := word a path found
         subst path
-        simp [found, RowStep.part]
+        simp [RowStep.part]
 
 /-- The path comparison needed by an individual row selection. -/
 def CutSelects (σ : StateSetting) (ty : σ.Ty) (h : Held) (o : ObservationPath) (path : RowPath) : Prop :=
@@ -100,7 +101,7 @@ theorem under_entry {s : Store} {act : ActId} {e : RowEntry} {ty : σ.Ty} {h : H
       (show CutAt σ ty o e.path.steps from cut).under mem terminal
     have atPlace : q.below part.path = z := Option.some.inj physical
     subst z
-    refine ⟨_, List.mem_cons_self, ov_covers_trans (ov_covers_iff.mpr ⟨rfl, ?_⟩) covers⟩
+    refine ⟨_, List.mem_cons_self, ov_covers_trans (q := q.below part.path) (ov_covers_iff.mpr ⟨rfl, ?_⟩) covers⟩
     obtain ⟨rest, path⟩ := prefixPath
     exact ⟨rest, by simp only [Place.below, ← path, List.append_assoc]⟩
 
