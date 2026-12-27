@@ -577,8 +577,6 @@ end Step
 
 section Execution
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
-
 /-- An activation is not at the first row of a statement that is open where it goes
 on. -/
 theorem open_away {m : Machine SourcePt} {z : Strand SourcePt} {x : ActId × SourcePt} {b : SPos} {S : Source}
@@ -604,8 +602,8 @@ theorem open_away {m : Machine SourcePt} {z : Strand SourcePt} {x : ActId × Sou
 private theorem preparation_turns {q : SourcePt} (name : q.fn = p.fn)
     (stage : Staged src q) (kept : ∀ b, OpenAt src b q → OpenAt src b p) :
     Turns src p (.goto q) := by
-  refine ⟨fun n mem => ?_, fun n mem => ?_, fun _ eq => nomatch eq, ?_,
-    fun _ mem => nomatch mem, fun _ _ _ eq => nomatch eq⟩
+  refine ⟨fun n mem => ?_, fun n mem => ?_, fun _ eq => by cases eq, ?_,
+    fun _ mem => by cases mem, fun _ _ _ eq => by cases eq⟩
   · obtain rfl := List.mem_singleton.mp mem
     exact name
   · obtain rfl := List.mem_singleton.mp mem
@@ -648,6 +646,8 @@ private theorem header_turns (staged : Staged src p) (phase : p.phase = 2) (fn :
         · rfl
         all_goals change leavePhase 1 ≠ _; decide
     · exact .outside _
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
 
 /-- Where the controls of the row a strand executes next lead. -/
 theorem ready_turns {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
