@@ -1624,6 +1624,7 @@ import Whitefoot.DescribeProof.Expressions.CallTaken
 import Whitefoot.DescribeProof.Expressions.UpdateTrees
 import Whitefoot.DescribeProof.Expressions.UpdateArguments
 import Whitefoot.DescribeProof.Expressions.UpdateGiven
+import Whitefoot.DescribeProof.Expressions.Calls
 import Whitefoot.DescribeProof.Expressions.AtomShapes
 import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.DescribeProof.Expressions.Constructions
