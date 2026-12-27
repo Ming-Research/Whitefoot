@@ -200,7 +200,7 @@ join in the block has. -/
 
 #eval show IO Unit from do
   let bad := EmptyBlocks.wrongAtomic "an arm left out in an atomic block" ["    let c = value^;", "    if c <= 3_u64 {",
-      "      let h = c;", "      if c > 5_u64 {", "        let u = h;", "        set value^ = u;", "      } else {",
+      "      let h = c;", "      if 5_u64 <= c {", "        let u = h;", "        set value^ = u;", "      } else {",
       "        set value^ = 2_u64;", "      }", "    }"] ++
     EmptyBlocks.wrongAtomic "a counted loop in an atomic block" ["    for (i in 0_u64..2_u64) {",
       "      set value^ = i;",
@@ -221,7 +221,10 @@ def unformed (t : Trial) (change : ∀ {σ : StateSetting}, List (SPt × List Na
     let out := leavingOut c srcDerives
     let c := { c with table := c.table.map fun (q, i) => (q, change out q i) }
     let states := Kernel.statesOf c srcDerives
-    (c.order.filter fun p => !SymCode.formedAt c srcDerives (fun q => states.lookup q) p).map fun p => (p.pos, p.phase)
+    (c.order.filter fun p => !SymCode.formedAt c srcDerives (fun q => states.lookup q) p).map fun (p : SPt) => (p.pos, p.phase)
+
+/-- The code as it is. -/
+def asIs {σ : StateSetting} (_ : List (SPt × List Nat)) (_ : SPt) (i : Into σ SPt) : Into σ SPt := i
 
 def lostInArm : Trial := inside "a binding ended in the arm left out" ["set n = 3_u64;"] ["set n = 1_u64;"] 1
 
@@ -244,7 +247,7 @@ def countedOnce : Trial where
   e := 1
 
 #eval show IO Unit from do
-  let same := [lostInArm, countedOnce].map (unformed · fun _ _ i => i)
+  let same := [lostInArm, countedOnce].map fun t => unformed t asIs
   let ended := unformed lostInArm endingK
   let without := unformed countedOnce unbound
   unless same == [some [], some []] && ended.any (!·.isEmpty) && without.any (·.contains ([3], 0)) do
