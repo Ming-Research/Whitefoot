@@ -34,7 +34,7 @@ def KnownThere (f : SourceFn) (pos : SPos) (st : State σ) : Prop :=
   ∀ r root ver, referentAt f pos r = some root → st.rootVer r = some ver →
     st.refersWhole ver root = true ∧ st.passedKept root = true
 
-/-- At each point of an accepted program read truly, and after some of the acts of each
+/-- #2193. At each point of an accepted program read truly, and after some of the acts of each
 of its edges. A binding with a known referent is assigned no other reference
 (`rebindsRoot`), and the source read truly only copies it (`ReferencesRead`), so its
 version is the one it was declared with or, for a parameter, the one at entry. -/
