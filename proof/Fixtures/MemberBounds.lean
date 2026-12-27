@@ -75,4 +75,39 @@ def check (size : Nat) : Option (List String × Bool × Bool × Bool × List (Pa
   (some (["RowUntouchedFromOutside", "CoverPositionsKeptAt"], false, true, false,
     [([Layout.head], false), ([Layout.cap], false), (Layout.slotPath 0, false)]))
 
+/-! ## A slot that crosses the length between launch and call
+
+`crossedMembers` deliberately takes a refused permission. Stop at the take,
+varying when the other member appends. Compare the actual consumption with
+the callee's row at entry and the member's listed writes at launch.
+-/
+
+def crossing (order : List StrandId) : Option (Path × Bool × Bool × Bool × Bool) := do
+  let x := crossedMembers
+  let schedule : List StrandId := [[], [], []] ++ order
+  let (_, rev) ← schedule.foldlM (fun (m, steps) s => do
+    let after ← stepAt x.rows env m (.strand s)
+    pure (after, (⟨m, .strand s, after⟩ : Taken) :: steps)) (Machine.start x.rows, [])
+  let last :: _ := rev | none
+  guard (!x.permittedAt last.after && !races last.before.trace)
+  let h := Run.of rev.reverse
+  let (launch, key) ← (memberBegins h.begun).find? fun p => p.2.index == 1
+  let callee ← h.begun.find? fun b => b.frame.act == launch.act
+  let e ← h.first callee
+  let [take] := h.made.filter (fun y => y.actor == callee.act && y.access.kind == .consume) | none
+  let pt := launch.frame.point
+  let uses ← ((x.reading.views pt).member key.index).accesses.mapM fun u => do
+    let some (.path q) := u.place.bind (x.reading.loc pt) | none
+    pure ({ use := u.use, own := u.own, defines := u.defines, place := some q } : LaunchCover.Use')
+  return (take.access.place.path, h.touched e take.turn take.index take.access.place,
+    x.covered h callee take, LaunchCover.covered cells values launch.before launch.frame uses true take.access,
+    races last.after.trace)
+
+#eval expectEq "take before the append" (crossing [[1], [1]])
+  (some (Layout.slotPath 3, false, true, true, false))
+#eval expectEq "append before the call to take" (crossing [[0], [0], [1], [1]])
+  (some (Layout.slotPath 4, false, true, false, true))
+#eval expectEq "append after the call to take" (crossing [[0], [1], [0], [1]])
+  (some (Layout.slotPath 4, true, false, false, true))
+
 end ArgumentRuns.MemberBounds
