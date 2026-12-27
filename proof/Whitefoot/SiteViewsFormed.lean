@@ -57,7 +57,7 @@ theorem kindsAt {ks : Option (List AccessKind)} {give : AccessKind → List (Foo
 
 variable (c : MemberCtx) (p : SPos)
 
-theorem placeAccess (k : AccessKind) (t : Tree) : NoCells (c.placeAccess p (Kernel.footUse k) t) := by
+theorem placeAccess (entry : Bool) (k : AccessKind) (t : Tree) : NoCells (c.placeAccess p entry (Kernel.footUse k) t) := by
   unfold MemberCtx.placeAccess
   refine flatMap fun q _ => ?_
   split
@@ -74,14 +74,14 @@ theorem throughRead (t : Tree) : NoCells (c.throughRead p t) := by
     · exact nil
   · exact nil
 
-theorem borrowAccess (t : Tree) : NoCells (c.borrowAccess p t) := by
+theorem borrowAccess (entry : Bool) (t : Tree) : NoCells (c.borrowAccess p entry t) := by
   unfold MemberCtx.borrowAccess
   refine flatMap fun q _ => ?_
   split
   · exact nil
   · exact one rfl
 
-theorem calleeRow (name : String) (args : List (String × Tree)) : NoCells (c.calleeRow p name args) := by
+theorem calleeRow (entry : Bool) (name : String) (args : List (String × Tree)) : NoCells (c.calleeRow p entry name args) := by
   unfold MemberCtx.calleeRow
   split
   · exact unresolved
@@ -91,7 +91,7 @@ theorem calleeRow (name : String) (args : List (String × Tree)) : NoCells (c.ca
     · exact use
     · exact use
 
-theorem dependencyReads (g : SourceFn) (args : List (String × Tree)) : NoCells (c.dependencyReads p g args) :=
+theorem dependencyReads (entry : Bool) (g : SourceFn) (args : List (String × Tree)) : NoCells (c.dependencyReads p entry g args) :=
   map fun _ => rfl
 
 theorem declares (k : AccessKind) : NoCells (c.declares p k) := by
@@ -100,32 +100,32 @@ theorem declares (k : AccessKind) : NoCells (c.declares p k) := by
   · exact unplaced k
   · exact map fun _ => footUse k
 
-theorem treeAccesses : ∀ (fuel : Nat) (t : Tree), NoCells (c.treeAccesses p fuel t)
-  | 0, t => by
+theorem treeAccesses : ∀ (fuel : Nat) (entry : Bool) (t : Tree), NoCells (c.treeAccesses p fuel entry t)
+  | 0, _, t => by
     unfold MemberCtx.treeAccesses
     exact unresolved
-  | _ + 1, .leaf _ => by
+  | _ + 1, _, .leaf _ => by
     unfold MemberCtx.treeAccesses
     exact nil
-  | fuel + 1, .node prod kids => by
-    have visit : ∀ ks : List Tree,
-        NoCells (ks.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel k) := fun ks =>
+  | fuel + 1, _, .node prod kids => by
+    have visit : ∀ (before : Bool) (ks : List Tree),
+        NoCells (ks.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel before k) := fun before ks =>
       flatMap fun k _ => by
         split
         · exact nil
-        · exact treeAccesses fuel k
+        · exact treeAccesses fuel before k
     unfold MemberCtx.treeAccesses
     dsimp only
     repeat' first
       | with_reducible exact nil
       | with_reducible exact unresolved
-      | with_reducible exact visit _
+      | with_reducible exact visit _ _
       | with_reducible exact unplaced _
-      | with_reducible exact placeAccess c p _ _
+      | with_reducible exact placeAccess c p _ _ _
       | with_reducible exact throughRead c p _
-      | with_reducible exact borrowAccess c p _
-      | with_reducible exact calleeRow c p _ _
-      | with_reducible exact dependencyReads c p _ _
+      | with_reducible exact borrowAccess c p _ _
+      | with_reducible exact calleeRow c p _ _ _
+      | with_reducible exact dependencyReads c p _ _ _
       | with_reducible exact declares c p _
       | with_reducible refine append ?_ ?_
       | with_reducible refine kindsAt fun k => ?_
@@ -136,7 +136,7 @@ theorem accesses : NoCells c.accesses := by
   refine flatMap fun p _ => ?_
   unfold MemberCtx.accessesAt
   split
-  · exact treeAccesses c p _ _
+  · exact treeAccesses c p _ _ _
   · exact unresolved
 
 end NoCells

@@ -66,7 +66,7 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
 -- `ordinary_let_rhs` row's write a write.
 #guard (overlapCaseSource.fn? "main").map (fun f =>
     let c := MemberCtx.of overlapCaseParams overlapCaseSource f [] (.statement [2] [2])
-    [Tree.node "place" [], .node "ordinary_let_rhs" []].map (c.treeAccesses [2] 1)) ==
+    [Tree.node "place" [], .node "ordinary_let_rhs" []].map (c.treeAccesses [2] 1 true)) ==
   some [[{ use := .read, place := none }], [{ use := .write, place := none }]]
 
 -- No member may wait, leaves its statement or reaches a type other than a

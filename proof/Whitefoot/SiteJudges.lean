@@ -808,7 +808,7 @@ lookup [PRF-2] this reading does not make, or of two accesses that the reading
 leaves overlapping, without the steps where there are any, the pair may
 accumulate one cell (#2115), was compared in part (`pairPartial`, #2148, #2190),
 without a fact that holds where one of the accesses is made (`knowsMore`,
-#2148) or with facts that contradict each other (`contradicts`, #2167). -/
+#2148) or with facts that contradict each other (`contradicts`, #2148). -/
 def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
   let J := siteJudges prm src [] [l]
   let separated := fun p q => if v.steps.isEmpty then J.separateWith [] p q == .proved else J.basis p q
@@ -848,7 +848,7 @@ gives:
   or what the iteration knows where it makes the access and not where the offsets
   are evaluated (#2148);
 - two accesses left overlapping although no two iterations run, or none that
-  makes both (`contradicts`, #2167);
+  makes both (`contradicts`, #2148);
 - two accesses left overlapping of which one is to a place whose target, or an
   offset of it, a loop's header gave a variable: of either this reading knows only
   that it is one for the round (`pairPartial`, #2209).
