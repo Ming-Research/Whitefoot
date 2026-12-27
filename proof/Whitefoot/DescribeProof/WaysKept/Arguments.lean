@@ -17,17 +17,18 @@ namespace Kernel
 namespace DescribeProof
 namespace WaysKept
 
-variable {σ : StateSetting} {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {ownType : σ.Ty → Option Ty} {st : Store}
+variable {σ : StateSetting} {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {ownType placeTy : σ.Ty → Option Ty} {st : Store}
   {rt : Root → Option Ty} {T : Root → Option σ.Ty} {b : Body Ty} {x : String} {t : Ty}
 
 /-- The place of a single reference that a call may pass. -/
-theorem argument_led (cover : StepsCover σ tc ownType) (roots : RootsMatch ownType rt T) {q : Place} {ty : σ.Ty}
+theorem argument_led (cover : StepsCover σ tc placeTy)
+    (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) (roots : RootsMatch placeTy rt T) {q : Place} {ty : σ.Ty}
     (known : ownType ty = some t) (there : (ownedAt st q).isSome = true)
     (placed : argPlaced tc st rt b x t (.one q) = true) :
     PlaceLed σ T st q ty ∨ (b.writesParam x = false ∧ PlaceWord σ T st q) := by
   have typed : RowEdit.addressTy tc st rt q = some t → PlaceLed σ T st q ty := fun at_ => by
     obtain ⟨el, is, led⟩ := addressTy_led cover roots at_
-    rw [cover.one ty el t known is]
+    rw [one ty el t known is]
     exact led
   rcases Bool.or_eq_true_iff.1 placed with part | word
   · exact .inl (typed (eq_of_beq part))
@@ -37,11 +38,12 @@ theorem argument_led (cover : StepsCover σ tc ownType) (roots : RootsMatch ownT
     · exact .inr ⟨by simpa using unwritten, wordPos_word cover roots there word⟩
 
 /-- The places of a reference to a run of elements that a call may pass. -/
-theorem arguments_led (cover : StepsCover σ tc ownType) (roots : RootsMatch ownType rt T) {base : RunBase}
-    {es : List Place} {el : σ.Ty} (known : ∃ v, tc.rangeElem? t = some v ∧ ownType el = some v)
+theorem arguments_led (cover : StepsCover σ tc placeTy)
+    (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) (roots : RootsMatch placeTy rt T) {base : RunBase}
+    {es : List Place} {el : σ.Ty} (known : ∃ v, ownType el = some v ∧ tc.elem t = some v)
     (placed : argPlaced tc st rt b x t (.elems base es) = true) : ∀ p ∈ es, PlaceLed σ T st p el := by
   intro p mem
-  obtain ⟨v, names, is⟩ := known
+  obtain ⟨v, is, names⟩ := known
   have typed : RowEdit.selectionTyped tc st rt t (.elems base es) = true := by
     rcases Bool.or_eq_true_iff.1 placed with part | word
     · exact part
@@ -50,20 +52,23 @@ theorem arguments_led (cover : StepsCover σ tc ownType) (roots : RootsMatch own
   obtain ⟨storage, slots⟩ := Bool.and_eq_true_iff.1 typed
   obtain ⟨k, rfl⟩ := (ov_range_ok slots).1 p mem
   obtain ⟨s, at_, same⟩ := (Option.any_eq_true _ _).1 storage
-  have elem : tc.elem s = some v := by
-    have := (Bool.and_eq_true_iff.1 same).1
-    rw [eq_of_beq this]
-    exact names
   obtain ⟨s', address, open_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨leaf, rfl⟩ : (tc.primitive s' || tc.handle s') = false ∧ s' = s := by
+  obtain ⟨leaf, v', elem, rfl⟩ : (tc.primitive s' || tc.handle s') = false ∧ ∃ v', tc.elem s' = some v' ∧ s' = s := by
     split at open_
     · cases open_
     · next leaf =>
-      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 open_
-      exact ⟨Bool.eq_false_iff.2 leaf, eq⟩
+      obtain ⟨v', elem, eq⟩ := Option.map_eq_some_iff.1 open_
+      exact ⟨Bool.eq_false_iff.2 leaf, v', elem, eq⟩
+  obtain rfl : v' = v := by
+    have agree := eq_of_beq (Bool.and_eq_true_iff.1 same).1
+    rw [elem] at agree
+    unfold TypeCells.rangeElem? at agree
+    split at agree
+    · cases agree
+    · exact Option.some.inj (agree.trans names)
   obtain ⟨u, isBase, root, typedRoot, leads⟩ := addressTy_led cover roots address
-  obtain ⟨el', is', step⟩ := cover.slots u s' v (tagsAt st ⟨base.toPlace.root, []⟩ (base.toPlace.path ++ [])) k isBase leaf elem
-  obtain rfl := cover.one el el' v is is'
+  obtain ⟨el', is', step⟩ := cover.slots u s' v' (tagsAt st ⟨base.toPlace.root, []⟩ (base.toPlace.path ++ [])) k isBase leaf elem
+  obtain rfl := one el el' v' is is'
   exact ⟨root, typedRoot, ReferencesSelect.leads_append leads (.cons [Layout.slots, k] [] _ _ step (.nil _ _))⟩
 
 omit [DecidableEq Ty] in

@@ -1,0 +1,616 @@
+import Whitefoot.DescribeProof.ClauseReads.RootsLive
+import Whitefoot.DescribeProof.EntryArrivals
+import Whitefoot.DescribeProof.WaysKept.Arguments
+import Whitefoot.OwnProofs.SharesKept
+import Whitefoot.OwnProofs.StartStep
+import Whitefoot.ViewsProof.Arguments
+
+/-!
+# The places an activation begins with (#2136)
+
+`enters`: each place a reference parameter begins with is one that steps of the
+types lead to, or a word of such a place where the row writes nothing through the
+parameter (`ArgumentsLed`).
+
+An activation is the program's first, whose arguments the entry's realization types
+in the store the execution starts with, or a row called or started it
+(`first_began`). A call's row is checked against chapter 7's node, which types what
+each reference parameter gets in the store the row leaves (`rowCallArguments`); a
+started function has no reference parameter (`StartArgs.own`). Either way the
+place is typed from the root of another activation or of an object (`row_gave`), and
+binding the arguments changes no such root, so the steps lead there in the store the
+activation reads first (`arguments_hold`).
+-/
+
+namespace Kernel
+namespace DescribeProof
+namespace WaysKept
+
+open Formed
+
+/-! ## The types of the roots -/
+
+section Roots
+
+variable {σ : StateSetting} {Ty P : Type} {tc : TypeCells Ty} {ownType placeTy : σ.Ty → Option Ty}
+  {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+
+/-- The setting has a type for each root chapter 7 types. -/
+theorem root_typed (types : PlaceTypes σ tc ownType placeTy prog nodeOf) {frames : List (Frame P)} {store : Store}
+    {r : Root} {s : Ty} (h : stackRootTy prog nodeOf frames store r = some s) : ∃ u, placeTy u = some s := by
+  cases r with
+  | binding a x =>
+    simp only [stackRootTy] at h
+    split at h
+    · split at h
+      · rename_i t declared
+        cases h
+        obtain ⟨b, body, decl⟩ := Option.bind_eq_some_iff.1 declared
+        obtain ⟨⟨k, _⟩, _, body⟩ := Option.bind_eq_some_iff.1 body
+        exact types.bindings b (List.mem_of_getElem? (show prog[k]? = some b from body)) x _ decl
+      · cases h
+    · simp only [NodeMap.callerTy] at h
+      split at h
+      · exact types.caller x s h
+      · cases h
+  | state o =>
+    simp only [stackRootTy] at h
+    obtain ⟨g, _, h⟩ := List.exists_of_findSome?_eq_some h
+    obtain ⟨b, body, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨⟨k, _⟩, _, body⟩ := Option.bind_eq_some_iff.1 body
+    obtain ⟨x, found, h⟩ := Option.bind_eq_some_iff.1 h
+    split at h
+    · rename_i t decl
+      cases h
+      exact types.atomics b (List.mem_of_getElem? (show prog[k]? = some b from body)) x
+        (List.mem_of_find?_eq_some found) _ decl
+    · cases h
+  | constant x =>
+    simp only [stackRootTy] at h
+    obtain ⟨b, mem, h⟩ := List.exists_of_findSome?_eq_some h
+    obtain ⟨c, found, rfl⟩ := Option.map_eq_some_iff.1 h
+    exact types.constants b mem c (List.mem_of_find?_eq_some found)
+  | word _ => cases h
+  | frozen _ => cases h
+
+open Classical in
+/-- A type of the setting for each root chapter 7 types. -/
+noncomputable def rootType (placeTy : σ.Ty → Option Ty) (rt : Root → Option Ty) (r : Root) : Option σ.Ty :=
+  if h : ∃ u s, rt r = some s ∧ placeTy u = some s then some h.choose else none
+
+theorem rootType_match {rt : Root → Option Ty} (typed : ∀ r s, rt r = some s → ∃ u, placeTy u = some s) :
+    RootsMatch placeTy rt (rootType placeTy rt) := by
+  intro r s h
+  obtain ⟨u, hu⟩ := typed r s h
+  have ex : ∃ u s, rt r = some s ∧ placeTy u = some s := ⟨u, s, h, hu⟩
+  refine ⟨ex.choose, ?_, ?_⟩
+  · unfold rootType
+    split
+    · rfl
+    · rename_i no
+      exact absurd ex no
+  · obtain ⟨s', h', hu'⟩ := ex.choose_spec
+    rw [h] at h'
+    cases h'
+    exact hu'
+
+theorem rootType_none {rt : Root → Option Ty} {r : Root} (h : rt r = none) : rootType placeTy rt r = none := by
+  unfold rootType
+  split
+  · rename_i ex
+    obtain ⟨_, _, some_, _⟩ := ex
+    rw [h] at some_
+    cases some_
+  · rfl
+
+/-- The type of each root of the store an activation begins with: a parameter's own,
+and those of the store its arguments are typed in. -/
+def beginType (sig : EntrySig σ) (act : ActId) (T : Root → Option σ.Ty) : Root → Option σ.Ty
+  | .binding a x => if a = act then (sig.params.find? (·.1 == x)).map (·.2.1) else T (.binding a x)
+  | r => T r
+
+theorem find_param {α : Type} : ∀ {l : List (String × α)}, (l.map (·.1)).Nodup → ∀ {x : String} {v : α}, (x, v) ∈ l →
+    l.find? (·.1 == x) = some (x, v)
+  | [], _, _, _, mem => by cases mem
+  | (y, w) :: rest, nodup, x, v, mem => by
+    rw [List.map_cons, List.nodup_cons] at nodup
+    rcases List.mem_cons.1 mem with same | mem
+    · cases same
+      simp
+    · have ne : (y == x) = false := by
+        refine beq_eq_false_iff_ne.2 fun eq => nodup.1 ?_
+        rw [show (y, w).1 = x from eq]
+        exact List.mem_map.2 ⟨_, mem, rfl⟩
+      rw [List.find?_cons]
+      simp only [ne]
+      exact find_param nodup.2 mem
+
+end Roots
+
+/-! ## Steps in another store -/
+
+section Lift
+
+variable {σ : StateSetting} {T T' : Root → Option σ.Ty} {s t : Store}
+
+/-- Steps lead to a place in each store that has what the first has below the roots
+typed there. -/
+theorem led_lift (roots : ∀ r ty, T r = some ty → T' r = some ty ∧ ∀ path, t.get? ⟨r, path⟩ = s.get? ⟨r, path⟩)
+    {p : Place} {el : σ.Ty} (led : PlaceLed σ T s p el) : PlaceLed σ T' t p el := by
+  obtain ⟨ty, root, leads⟩ := led
+  obtain ⟨same, get⟩ := roots _ _ root
+  have tags : tagsAt t ⟨p.root, []⟩ = tagsAt s ⟨p.root, []⟩ := by
+    funext r
+    have at_ : t.get? ((⟨p.root, []⟩ : Place).below r) = s.get? ((⟨p.root, []⟩ : Place).below r) := get _
+    simp only [tagsAt, tagAt, ownedAt, at_]
+  exact ⟨ty, same, by rw [tags]; exact leads⟩
+
+theorem word_lift (roots : ∀ r ty, T r = some ty → T' r = some ty ∧ ∀ path, t.get? ⟨r, path⟩ = s.get? ⟨r, path⟩)
+    {p : Place} (word : PlaceWord σ T s p) : PlaceWord σ T' t p := by
+  obtain ⟨d, el, w, z, led, there, is, eq⟩ := word
+  have at_ : t.get? d = s.get? d := by
+    obtain ⟨ty, root, _⟩ := led
+    exact (roots _ _ root).2 d.path
+  refine ⟨d, el, w, z, led_lift roots led, ?_, is, eq⟩
+  rw [← there]
+  simp only [ownedAt, at_]
+
+end Lift
+
+/-! ## The arguments in the store the activation reads first -/
+
+section Begin
+
+variable {σ : StateSetting} {Ty P : Type} [DecidableEq Ty] {tc : TypeCells Ty} {ownType placeTy : σ.Ty → Option Ty}
+  {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {rt : Root → Option Ty} {b : Body Ty}
+
+/-- A place a call may pass is below a root that has a type. -/
+theorem placed_rooted {st : Store} {x : String} {t : Ty} {q : Place} (placed : argPlaced tc st rt b x t (.one q) = true) :
+    (rt q.root).isSome = true := by
+  cases h : rt q.root with
+  | some _ => rfl
+  | none => simp [argPlaced, RowEdit.selectionTyped, RowEdit.selectionPlaced, RowEdit.wordPos, RowEdit.addressTy, h] at placed
+
+/-- What each reference parameter begins with is led to, where a store that has the
+same below every root but the new activation's types it (`argPlaced`). -/
+theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 : Store}
+    (types : PlaceTypes σ tc ownType placeTy prog nodeOf)
+    (elements : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → σ.element t = some u →
+      ∃ v, ownType u = some v ∧ tc.elem s = some v)
+    (typed : ∀ r s, rt r = some s → ∃ u, placeTy u = some s) (fresh : ∀ x, rt (.binding act x) = none)
+    (same : ∀ q : Place, (∀ x, q.root ≠ .binding act x) → a.store.get? q = s0.get? q)
+    (names : (sig.params.map (·.1)).Nodup)
+    (bound : ∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p = Place.binding act x)
+    (arrived : EntryArrival σ sig a)
+    (passed : ∀ x tx ty held, (x, tx, true) ∈ sig.params → a.store.get? (Place.binding act x) = some held →
+      σ.referent tx = some ty → ∃ t z, ownType ty = some t ∧ held.sel? = some z ∧
+        argPlaced tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
+    ArgumentsLed σ sig a := by
+  have roots := rootType_match typed
+  have lifted : ∀ r ty, rootType placeTy rt r = some ty → beginType sig act (rootType placeTy rt) r = some ty ∧
+      ∀ path, a.store.get? ⟨r, path⟩ = s0.get? ⟨r, path⟩ := by
+    intro r ty h
+    have ne : ∀ x, r ≠ .binding act x := by
+      rintro x rfl
+      rw [rootType_none (fresh x)] at h
+      cases h
+    refine ⟨?_, fun path => same ⟨r, path⟩ ne⟩
+    cases r with
+    | binding d y =>
+      have other : d ≠ act := fun eq => ne y (by rw [eq])
+      have here : beginType sig act (rootType placeTy rt) (.binding d y) = rootType placeTy rt (.binding d y) := by
+        simp [beginType, other]
+      exact here.trans h
+    | _ => exact h
+  refine ⟨beginType sig act (rootType placeTy rt), fun x ty isRef p mem place => ?_,
+    fun x tx p held ty mem place there referent u hu => ?_⟩
+  · obtain rfl := bound x ty isRef p mem place
+    have here : beginType sig act (rootType placeTy rt) (.binding act x) =
+        (sig.params.find? (·.1 == x)).map (·.2.1) := by
+      simp [beginType]
+    refine ⟨rfl, here.trans ?_⟩
+    rw [find_param names mem]
+    rfl
+  · obtain rfl := bound x tx true p mem place
+    obtain ⟨t, z, own, sel, placed, spared⟩ := passed x tx ty held mem there referent
+    obtain ⟨p', held', place', there', -, -, refers⟩ := arrived.2.2.2.1 x tx true mem
+    rw [place] at place'
+    cases place'
+    rw [there] at there'
+    cases there'
+    obtain ⟨-, q, rty, -, referent', captured⟩ := refers rfl
+    rw [referent] at referent'
+    cases referent'
+    rw [arrived.2.1] at captured
+    cases held with
+    | owned _ => exact absurd sel (by simp [Held.sel?])
+    | ref q' ks =>
+      obtain rfl := List.mem_singleton.1 (show u ∈ [(q', ty)] from hu)
+      obtain rfl : Sel.one q' = z := Option.some.inj sel
+      simp only [captureTyped, Bool.and_eq_true] at captured
+      obtain ⟨⟨-, eq⟩, any⟩ := captured
+      obtain rfl := beq_iff_eq.1 eq
+      obtain ⟨w, holds, -⟩ := (Option.any_eq_true _ _).1 any
+      have root := placed_rooted placed
+      have out : ∀ y, q.root ≠ .binding act y := fun y eq => by
+        rw [eq, fresh] at root
+        cases root
+      have here : (ownedAt s0 q).isSome = true := by
+        have at_ : ownedAt s0 q = ownedAt a.store q := by simp only [ownedAt, same q out]
+        rw [at_, holds]
+        rfl
+      rcases argument_led types.steps types.one roots own here placed with led | ⟨unwritten, word⟩
+      · exact .inl (led_lift lifted led)
+      · exact .inr ⟨spared unwritten, word_lift lifted word⟩
+    | range base es ks =>
+      obtain ⟨el, isEl, hu⟩ := List.mem_flatMap.1 hu
+      obtain ⟨q, mem', rfl⟩ := List.mem_map.1 hu
+      obtain rfl : Sel.elems base es = z := Option.some.inj sel
+      exact .inl (led_lift lifted (arguments_led types.steps types.one roots
+        (elements ty el t own (Option.mem_toList.1 isEl)) placed q mem'))
+
+end Begin
+
+/-! ## The function of an entry -/
+
+section Source
+
+variable {R : Reader} {src : SourceProgram}
+
+/-- A point of the code at which a function is entered has the signature of that
+function. -/
+theorem entry_function (reads : R.Reads src) {p : SPt} {sig : EntrySig (R.setting src)}
+    (into : SymCode.into (R.symbolic src) p = .entry sig) :
+    ∃ g ∈ (R.source src).fns, p.fn = g.name ∧ (R.stateParams src).entry g = some sig := by
+  obtain ⟨g, hg, named, mem⟩ := RootsLive.in_function reads into fun eq => by cases eq
+  obtain ⟨settled, table, _, _⟩ := part_nexts R src g
+  obtain ⟨own, entry, _⟩ := reads.entry g hg
+  rw [table] at mem
+  refine ⟨g, hg, named, ?_⟩
+  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, hq, found, mem⟩ |
+    ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
+  · cases eq
+    exact entry
+  · exfalso
+    unfold entryChain at mem
+    obtain ⟨_, _, _, _, eq⟩ := passChain_kinds _ _ _ _ _ _ _ mem
+    cases eq
+  · cases eq
+  · exfalso
+    rcases chainOf_kinds g ((R.stateParams src).localInvariant g) e _ mem with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;>
+      cases eq
+  · exfalso
+    obtain ⟨_, _, _, _, _, shape, _⟩ := headerPart_whole found
+    rw [shape] at mem
+    rcases List.mem_append.1 mem with mem | mem
+    · rcases List.mem_cons.1 mem with same | mem
+      · cases same
+      · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds _ _ _ _ _ _ _ mem
+        cases eq
+    · cases List.mem_singleton.1 mem
+  · exfalso
+    rcases joined_form found with ⟨_, _, is⟩ | ⟨_, _, _, is⟩ <;> rw [eq] at is <;> cases is
+  · cases eq
+  · cases eq
+
+/-- A transfer stays in its function. -/
+theorem step_function (reads : R.Reads src) {p q : SPt} {a b : ArrivalAt (R.setting src)}
+    {before after : SValuation → Prop} (step : SymStep (R.symbolic src) (R.derives src) p a before q b after) :
+    q.fn = p.fn := by
+  rcases symStep_listed reads step with ⟨i, mem, _, takes⟩ | ⟨ins, mem, takes⟩
+  · rw [symbolic_table] at mem
+    obtain ⟨g, hg, mem⟩ := List.mem_flatMap.1 mem
+    have own := part_named R src reads hg _ mem
+    obtain ⟨settled, table, _, _⟩ := part_nexts R src g
+    obtain ⟨sig, entry, _⟩ := reads.entry g hg
+    rw [table] at mem
+    exact Eq.trans own ((incoming_named entry).1 i mem takes).symm
+  · rw [symbolic_nexts] at mem
+    obtain ⟨g, hg, mem⟩ := List.mem_flatMap.1 mem
+    obtain ⟨settled, _, _, nexts⟩ := part_nexts R src g
+    obtain ⟨sig, entry, _⟩ := reads.entry g hg
+    rw [nexts] at mem
+    have from_ := (incoming_named entry).2 ins mem takes
+    rw [buildFn_nexts _ _ _ g settled entry] at mem
+    obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
+    obtain ⟨header, _, found⟩ := List.mem_filterMap.1 hp
+    obtain ⟨_, _, _, _, _, _, at', _⟩ := headerPart_whole found
+    rw [eq] at at'
+    rw [show q = headerPt g header from at', from_]
+    rfl
+
+theorem way_function (reads : R.Reads src) {passes : SPt → ArrivalAt (R.setting src) → Prop} {p r : SPt}
+    {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
+    (way : R.StepWay src passes p a before r b after) : r.fn = p.fn := by
+  induction way with
+  | here => rfl
+  | last _ _ _ _ _ _ step => exact step_function reads step
+  | more _ _ _ _ _ _ _ _ _ step _ _ _ ih => exact ih.trans (step_function reads step)
+
+variable {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
+
+/-- The body of a function has its signature's reference parameters, and its row
+writes through each that the setting's row writes through. -/
+theorem body_signature (h : DescribePremises w permits src env start received) {g : SourceFn}
+    (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig)
+    {k n : Nat} {b : Body R.BodyTy} {node : Node R.BodyTy} (body : (R.bodies src)[k]? = some b)
+    (atNode : b.nodes[n]? = some node) (named : w.views.name k = g.name) :
+    (∀ x tx, (x, tx, true) ∈ sig.params → ∃ t, (x, t, BindMode.ref) ∈ b.params) ∧
+      ∀ x, b.writesParam x = false → ∀ row, (x, row) ∉ (R.setting src).rowWrites sig.fn := by
+  letI := R.bodyTypes src
+  have clauses := ViewsProof.clauses h.ownership.views.agree.program
+  have functions := clauses.functions
+  unfold functionsAgree at functions
+  simp only [Bool.and_eq_true] at functions
+  obtain ⟨F, found⟩ := Option.isSome_iff_exists.1
+    (List.all_eq_true.1 functions.1.2 k (List.mem_range.2 (List.getElem?_eq_some_iff.1 body).1))
+  have signature := ViewsProof.functionsAll_at clauses.signatures body found
+  have rows := ViewsProof.functionsAll_at clauses.rows body found
+  try dsimp only at signature rows
+  have row : (R.nodeStates src (w.views.name k) (w.views.node k n)).sameRow F.boundary.row b.row = true :=
+    List.all_eq_true.1 rows n (List.mem_range.2 (List.getElem?_eq_some_iff.1 atNode).1)
+  have params : b.params = F.boundary.bodyParams :=
+    of_decide_eq_true (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 signature).1).2
+  obtain ⟨tyOf, reading⟩ := h.callsRead
+  have boundary : boundaryOf (R.functions src) g.name = some F.boundary := by
+    unfold boundaryOf
+    rw [← named, found]
+    rfl
+  obtain ⟨sig', entry', agree, _⟩ := stateCallsAgree h.reads reading hg boundary
+  rw [entry] at entry'
+  cases entry'
+  constructor
+  · intro x tx mem
+    have listed : x ∈ F.boundary.params.map (·.name) := by
+      rw [← agree.params]
+      exact List.mem_map.2 ⟨_, mem, rfl⟩
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 listed
+    have mode : true = (p.mode != .owned) := agree.modes _ mem p hp rfl
+    have plain : (p.mode == .owned) = false := by simpa [bne] using mode.symm
+    refine ⟨p.type, ?_⟩
+    rw [params]
+    refine List.mem_map.2 ⟨p, hp, ?_⟩
+    simp [plain]
+  · intro x unwritten r mem
+    obtain ⟨own, entry', fn, _⟩ := h.reads.entry g hg
+    rw [entry] at entry'
+    cases entry'
+    rw [fn] at mem
+    have listed : (x, r.rowTokens) ∈ ((R.setting src).rowWrites g.name).map fun w => (w.1, w.2.rowTokens) :=
+      List.mem_map.2 ⟨_, mem, rfl⟩
+    rw [agree.writes] at listed
+    obtain ⟨e, he, eq⟩ := List.mem_map.1 listed
+    unfold Boundary.rowEntries at he
+    obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
+    obtain ⟨hc, cat⟩ := List.mem_filter.1 hc
+    have root : c.root = x := congrArg Prod.fst eq
+    unfold OverlapAt.sameRow at row
+    have one := List.all_eq_true.1 (Bool.and_eq_true_iff.1 row).1 c hc
+    obtain ⟨y, hy, same⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 one).1
+    unfold OverlapAt.sameEntry at same
+    rw [Bool.and_eq_true, Bool.and_eq_true] at same
+    have written : b.writesParam x = true := by
+      refine List.any_eq_true.2 ⟨y, hy, ?_⟩
+      show (y.path.param == x && y.cat == .writes) = true
+      rw [Bool.and_eq_true]
+      exact ⟨by rw [← root]; exact same.1.2, (eq_of_beq same.1.1).trans cat⟩
+    rw [unwritten] at written
+    cases written
+
+/-! ## What the row passed -/
+
+/-- A frame that executes a row next stands at a node of a body. -/
+theorem ready_body (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+    ∃ k n b node, w.nodeOf.node f.point = some (k, n) ∧ (R.bodies src)[k]? = some b ∧ b.nodes[n]? = some node := by
+  obtain ⟨live, st, found, _, owes, mode, callers, frames⟩ := ready
+  obtain ⟨k, n, point, real⟩ := realizes_at (codeRealizes h.accepts h.ownership free)
+    (show RunningFrame (R.started src start received) env m s st f from
+      ⟨reach, live, found, owes, mode, callers, frames⟩)
+  unfold stepRealizes at real
+  cases at_ : nodeAt? (R.cells src) (R.bodies src) (R.answers src) k n with
+  | none =>
+    rw [at_] at real
+    exact absurd (show false = true from real) Bool.false_ne_true
+  | some x =>
+    obtain ⟨c, st0, node⟩ := x
+    obtain ⟨b, body, _, atNode, _⟩ := nodeAt?_some at_
+    exact ⟨k, n, b, node, point, body, atNode⟩
+
+/-- The entry's caller has no root that an activation which is not its own has. -/
+theorem caller_none (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {act : ActId}
+    (other : ¬ FrameReach.Lends (R.started src start received) act) (x : String) :
+    w.nodeOf.callerTy (.binding act x) = none := by
+  simp only [NodeMap.callerTy]
+  split
+  · rename_i root
+    cases typed : w.nodeOf.caller x with
+    | none => rfl
+    | some t =>
+      obtain ⟨v, mem⟩ := (h.ownership.realizes free).2.2.2.1.1.typed x t typed
+      exact absurd ⟨root, List.ne_nil_of_mem mem⟩ other
+  · rfl
+
+/-- A first arrival reads the store that another store became when the arguments were
+bound. In that one chapter 7 types what each reference parameter was given, from the
+roots of the caller's strand. -/
+theorem row_gave (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) (first : R.lastPoint src prior s f = none)
+    {k n : Nat} {b : Body R.BodyTy} (point : w.nodeOf.node f.point = some (k, n))
+    (body : (R.bodies src)[k]? = some b) :
+    ∃ (s0 : Store) (frames : List (Frame SourcePt)),
+      (∀ x, stackRootTy (R.bodies src) w.nodeOf frames s0 (.binding f.act x) = none) ∧
+      (∀ q : Place, (∀ x, q.root ≠ .binding f.act x) → m.store.get? q = s0.get? q) ∧
+      ∀ x t held, (x, t, BindMode.ref) ∈ b.params → m.store.get? (Place.binding f.act x) = some held →
+        ∃ z, held.sel? = some z ∧
+          argPlaced (R.cells src) s0 (stackRootTy (R.bodies src) w.nodeOf frames s0) b x t z = true := by
+  have untyped : ∀ {act : ActId} {frames : List (Frame SourcePt)} {store : Store},
+      ¬ FrameReach.Lends (R.started src start received) act → (∀ g ∈ frames, g.act ≠ act) →
+      ∀ x, stackRootTy (R.bodies src) w.nodeOf frames store (.binding act x) = none := by
+    intro act frames store other apart x
+    have none_ : frames.find? (·.act == act) = none :=
+      List.find?_eq_none.2 fun g hg => by simpa using apart g hg
+    simp only [stackRootTy, none_]
+    exact caller_none h free other x
+  cases prior with
+  | nil =>
+    obtain ⟨machine, -, frame⟩ := first_start ex ready
+    subst machine frame
+    have rest := h.ownership.realizes free
+    have entry : w.nodeOf.node (Code.entry (R.code src)) = some (0, 0) := rest.2.2.1
+    have zero : k = 0 := by
+      have same := point.symm.trans entry
+      cases same
+      rfl
+    subst zero
+    have given := rest.2.2.2.1.1.args b body
+    refine ⟨(Machine.start (R.started src start received)).store, [], untyped (fun lent => lent.act_ne rfl) (fun g hg => by cases hg), fun _ _ => rfl,
+      fun x t held param there => ?_⟩
+    have mem : x ∈ (Code.entryStart (R.started src start received)).args.map Prod.fst := by
+      rw [given.names]
+      exact List.mem_append_left _ (List.mem_map.2 ⟨_, param, rfl⟩)
+    obtain ⟨⟨y, v⟩, arg, rfl⟩ := List.mem_map.1 mem
+    have root := Machine.start_arg (c := R.started src start received) (record := true) arg
+    have same : held = v := Option.some.inj (there.symm.trans root)
+    subst same
+    exact given.selections _ t param held arg
+  | cons made earlier =>
+    have ex0 := (execution_tail ex).2
+    have reach0 := newest_reached ex0
+    have bounds := (PlaceFrame.reached reach0).2.2
+    have owned := Others.owned_reached h free reach0
+    have begun := first_began h free ex ready first
+    have away : ∀ {store : Store} {act : ActId} {args : List (String × Held)}, m.store = bindArgs store act args →
+        ∀ q : Place, (∀ x, q.root ≠ .binding act x) → m.store.get? q = store.get? q := by
+      intro store act args stored q out
+      rw [stored]
+      exact FrameStep.get?_of_root (bindArgs_other store act args q.root out)
+    cases begun with
+    | @call _ st g callers store events entry resume args dests row stored valid =>
+      have new : (g.origin, (made.counts g.origin).acts) ∉ made.store.acts :=
+        fun mem => Nat.lt_irrefl _ (bounds.number _ mem)
+      have bound := EntryRows.row_bound h free reach0 row (.inl ⟨_, _, rfl⟩) new stored valid
+      have run : RunningFrame (R.started src start received) env made s st g := by
+        obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
+        obtain rfl := Option.some.inj (found'.symm.trans row.found)
+        exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
+      have res : (w.realized src env start received).result made st g =
+          .ok store events (.call entry args dests resume) := row.ran
+      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 run res
+      obtain ⟨_, _, ev, _, _, _, _, last, calls, _⟩ :=
+        callEdge (R := w.realized src env start received) (m := made) (f := g) at'.atNode at'.control
+      have ordinary := SharesKept.ordinary_of owned.1 at' fun callee i eq => by
+        rw [last] at eq
+        rw [Option.some.inj eq] at calls
+        simp [Ev.callee] at calls
+      obtain ⟨_, fa, cb, _, _, enter, callee, _, _, _, _, refs⟩ :=
+        rowCallArguments (SharesKept.contextOf owned.1 owned.2 run row.frames res at' ordinary) rfl
+      have enter : w.nodeOf.node entry = some (fa, 0) := enter
+      have callee : (R.bodies src)[fa]? = some cb := callee
+      have point : w.nodeOf.node entry = some (k, n) := point
+      have same : fa = k := (Prod.mk.inj (Option.some.inj (enter.symm.trans point))).1
+      subst same
+      obtain rfl := Option.some.inj (callee.symm.trans body)
+      refine ⟨store, st.frames, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf eq => ?_),
+        away stored, fun x t held param there => ?_⟩
+      · exact new (eq ▸ frameActivationsExist (Started SiteCode) SourcePt (R.started src start received) env made s st
+          reach0 row.found f hf)
+      · obtain ⟨v, z, mem, _, sel, placed⟩ := refs x t param
+        have root : m.store.get? (Place.binding (g.origin, (made.counts g.origin).acts) x) = some v := by
+          rw [bound.stored]
+          exact bindArgs_lookup store _ args bound.distinct mem
+        have same : held = v := Option.some.inj (there.symm.trans root)
+        subst same
+        exact ⟨z, sel, placed⟩
+    | @start caller st g callers store events entry next args dest walk row stored valid =>
+      have run : RunningFrame (R.started src start received) env made caller st g := by
+        obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
+        obtain rfl := Option.some.inj (found'.symm.trans row.found)
+        exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
+      have res : (w.realized src env start received).result made st g =
+          .ok store events (.start entry args dest next walk) := row.ran
+      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 run res
+      obtain ⟨_, _, _, last, _⟩ := Strands.controlMatches_start at'.control
+      have ordinary := SharesKept.ordinary_of owned.1 at' fun callee i eq => by
+        rw [last] at eq
+        cases eq
+      obtain ⟨fa, cb, given⟩ := RowControl.start_args
+        (SharesKept.contextOf owned.1 owned.2 run row.frames res at' ordinary) rfl
+      have enter : w.nodeOf.node entry = some (fa, 0) := given.point
+      have callee : (R.bodies src)[fa]? = some cb := given.body
+      have point : w.nodeOf.node entry = some (k, n) := point
+      have same : fa = k := (Prod.mk.inj (Option.some.inj (enter.symm.trans point))).1
+      subst same
+      obtain rfl := Option.some.inj (callee.symm.trans body)
+      have new : (g.origin ++ [(made.counts g.origin).started], 0) ∉ made.store.acts :=
+        fun mem => Nat.lt_irrefl _ (bounds.child _ _ mem)
+      refine ⟨store, [], untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf => by cases hf),
+        away stored, fun x t held param there => ?_⟩
+      have own : BindMode.ref = .own := given.own _ param
+      cases own
+
+/-! ## The activation -/
+
+/-- The references an activation begins with refer to places that steps of the types
+lead to. -/
+theorem enters (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {act : ActId} {p : SPt}
+    {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
+    (into : SymCode.into (R.symbolic src) p = .entry sig) (arrived : EntryArrival (R.setting src) sig a)
+    (begins : R.BeginsAt src s act (m :: prior) p a) : ArgumentsLed (R.setting src) sig a := by
+  obtain ⟨m', prior', f, last, to_, sub, ready, arrives, first, own, eq, way⟩ := begins
+  have ex' := execution_suffix (m :: prior) m' prior' ex sub
+  have reach := newest_reached ex'
+  obtain ⟨g, hg, named, entry⟩ := entry_function h.reads into
+  have fn : f.point.fn = g.name := (way_function h.reads way).trans named
+  obtain ⟨k, n, b, node, point, body, atNode⟩ := ready_body h free reach ready
+  obtain ⟨placeTy, types⟩ := h.places
+  obtain ⟨listed, spared⟩ := body_signature h hg entry body atNode ((h.points _ _ _ point).trans fn)
+  obtain ⟨rootTy, pageTy, _, given, agree⟩ := h.bindings g hg f.point k n b fn point body
+  obtain ⟨s0, frames, fresh, same, passed⟩ := row_gave h free ex' ready first point body
+  obtain ⟨atEntry, place⟩ := EntryRows.first_places ex' arrives first
+  have acts : f.readAct = f.act := Others.read_ready h free reach ready
+  obtain ⟨sig', entry', _, params, _⟩ := h.reads.entry g hg
+  rw [entry] at entry'
+  cases entry'
+  have formed := EntryRows.entry_formed h.accepts h.reads hg entry
+  have names : (sig.params.map (·.1)).Nodup := by
+    unfold EntrySig.formed at formed
+    simp only [Bool.and_eq_true] at formed
+    exact (List.nodup_append.1 (of_decide_eq_true formed.1.1.1.1.2)).1
+  have distinct := boundNames_nodup (h.ownership.realizes free).2.1 (List.mem_of_getElem? body)
+  have store : a.store = m'.store := by
+    rw [eq]
+    rfl
+  refine arguments_hold (act := f.act) (s0 := s0) (b := b) types h.types.elements
+    (fun r t typed => root_typed types typed) fresh (fun q out => by rw [store]; exact same q out) names ?_ arrived ?_
+  · intro x ty isRef q mem at_
+    have plain := (h.reads.parameters g hg x (by rw [← params]; exact List.mem_map.2 ⟨_, mem, rfl⟩)).1
+    rw [eq, place, EntryRows.parameter_place plain, acts] at at_
+    exact (Option.some.inj at_).symm
+  · intro x tx ty held mem there referent
+    rw [store] at there
+    obtain ⟨t, param⟩ := listed x tx mem
+    obtain ⟨z, sel, placed⟩ := passed x t held param there
+    have typed : rootTy x = some tx := by
+      obtain ⟨t', one, two⟩ := given (some tx, rootTy x) (by
+        unfold typeEquations
+        rw [entry]
+        exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨_, mem, rfl⟩)))
+      exact two.trans one.symm
+    have ownTy := agree x tx t .ref typed (StructuralRow.param_decl distinct param)
+    dsimp only at ownTy
+    rw [referent] at ownTy
+    exact ⟨t, z, ownTy, sel, placed, spared x⟩
+
+end Source
+
+end WaysKept
+end DescribeProof
+end Kernel

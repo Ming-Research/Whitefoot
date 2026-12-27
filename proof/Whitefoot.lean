@@ -1377,6 +1377,7 @@ import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
 import Whitefoot.LedPlaces
+import Whitefoot.PlaceTypes
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.CallReadStatements
@@ -1537,6 +1538,7 @@ import Whitefoot.DescribeProof.WaysKept.Arguments
 import Whitefoot.DescribeProof.WaysKept.Bridge
 import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.WaysKept.Callers
+import Whitefoot.DescribeProof.WaysKept.Enters
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.Operands
 import Whitefoot.DescribeProof.WaysKept.Returned

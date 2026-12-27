@@ -1,5 +1,4 @@
-import Whitefoot.LedPlaces
-import Whitefoot.Realizes
+import Whitefoot.PlaceTypes
 import Whitefoot.StateProof.Basics
 
 /-!
@@ -7,11 +6,10 @@ import Whitefoot.StateProof.Basics
 
 Chapter 7 types a place of a store by its cells (`RowEdit.addressTy`), from the
 types of the roots and the variants the values above the place hold. The state
-follows a place by steps of the types of its setting (`PlaceLed`). `ownType` gives
-chapter 7's type for a type of the setting, and `StepsCover` says that each step
-of the first is one of the second, so a place typed by the first is led to by the
-second (`addressTy_led`), and a descriptor word by the first is one by the second
-(`wordPos_word`).
+follows a place by steps of the types of its setting (`PlaceLed`). Each step of the
+first is one of the second (`StepsCover`), so a place typed by the first is led to
+by the second (`addressTy_led`), and a descriptor word by the first is one by the
+second (`wordPos_word`).
 -/
 
 namespace Kernel
@@ -19,25 +17,6 @@ namespace DescribeProof
 namespace WaysKept
 
 variable {σ : StateSetting} {Ty : Type}
-
-/-- Each part chapter 7's cells give a type is one that a step of the setting's type
-leads to, and each descriptor word is one the setting names. `TypesMatch` says the
-converse of the parts.
-
-- `parts`: a field, or a payload field of the variant the value holds.
-- `slots`: an element, or a map's entry.
-- `words`: a word a reference may refer to [TYPE-2].
-- `one`: no two types of the setting are one type of chapter 7, so the type steps lead to
-  is the one a parameter's reference names. -/
-structure StepsCover (σ : StateSetting) (tc : TypeCells Ty) (ownType : σ.Ty → Option Ty) : Prop where
-  parts : ∀ (t : σ.Ty) (s v : Ty) (w : Owned) (i : Nat), ownType t = some s →
-    (tc.primitive s || tc.handle s) = false → tc.elem s = none → partTy tc s w i = some v →
-    ∃ u, ownType u = some v ∧ TypeStep σ w.tag? t [i] u
-  slots : ∀ (t : σ.Ty) (s v : Ty) (tag : Option Nat) (k : Nat), ownType t = some s →
-    (tc.primitive s || tc.handle s) = false → tc.elem s = some v →
-    ∃ u, ownType u = some v ∧ TypeStep σ tag t [Layout.slots, k] u
-  words : ∀ (t : σ.Ty) (s : Ty) (z : Path), ownType t = some s → wordPath tc s z = true → σ.word t z = true
-  one : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → ownType u = some s → t = u
 
 theorem tagsAt_below (st : Store) (q : Place) (a : Path) :
     tagsAt st (q.below a) = fun r => tagsAt st q (a ++ r) := by
@@ -47,12 +26,12 @@ theorem tagsAt_below (st : Store) (q : Place) (a : Path) :
 theorem tagsAt_here (st : Store) (q : Place) : tagsAt st q [] = tagAt st q := by
   simp [tagsAt, Place.below]
 
-variable {tc : TypeCells Ty} {ownType : σ.Ty → Option Ty} {st : Store}
+variable {tc : TypeCells Ty} {placeTy : σ.Ty → Option Ty} {st : Store}
 
 /-- A route of chapter 7 is by steps of the setting's types. -/
-theorem route_led (cover : StepsCover σ tc ownType) : ∀ (path : Path) (q : Place) (t : σ.Ty) (s v : Ty),
-    ownType t = some s → RowEdit.route tc st q s path = some v →
-    ∃ el, ownType el = some v ∧ TypeLeads σ (tagsAt st q) t path el
+theorem route_led (cover : StepsCover σ tc placeTy) : ∀ (path : Path) (q : Place) (t : σ.Ty) (s v : Ty),
+    placeTy t = some s → RowEdit.route tc st q s path = some v →
+    ∃ el, placeTy el = some v ∧ TypeLeads σ (tagsAt st q) t path el
   | [], q, t, s, v, known, h => by
     simp only [RowEdit.route, Option.some.injEq] at h
     subst h
@@ -92,15 +71,15 @@ theorem route_led (cover : StepsCover σ tc ownType) : ∀ (path : Path) (q : Pl
           · cases h
 termination_by path => path.length
 
-/-- The types `T` gives the roots are, by `ownType`, those `rt` gives them. -/
-def RootsMatch (ownType : σ.Ty → Option Ty) (rt : Root → Option Ty) (T : Root → Option σ.Ty) : Prop :=
-  ∀ r s, rt r = some s → ∃ t, T r = some t ∧ ownType t = some s
+/-- The types `T` gives the roots are, by `placeTy`, those `rt` gives them. -/
+def RootsMatch (placeTy : σ.Ty → Option Ty) (rt : Root → Option Ty) (T : Root → Option σ.Ty) : Prop :=
+  ∀ r s, rt r = some s → ∃ t, T r = some t ∧ placeTy t = some s
 
 variable {rt : Root → Option Ty} {T : Root → Option σ.Ty}
 
 /-- A place chapter 7 types is one that steps of its root's type lead to. -/
-theorem addressTy_led (cover : StepsCover σ tc ownType) (roots : RootsMatch ownType rt T) {q : Place} {v : Ty}
-    (h : RowEdit.addressTy tc st rt q = some v) : ∃ el, ownType el = some v ∧ PlaceLed σ T st q el := by
+theorem addressTy_led (cover : StepsCover σ tc placeTy) (roots : RootsMatch placeTy rt T) {q : Place} {v : Ty}
+    (h : RowEdit.addressTy tc st rt q = some v) : ∃ el, placeTy el = some v ∧ PlaceLed σ T st q el := by
   obtain ⟨s, root, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨t, typed, known⟩ := roots _ _ root
   obtain ⟨el, last, leads⟩ := route_led cover _ _ t s v known h
@@ -108,7 +87,7 @@ theorem addressTy_led (cover : StepsCover σ tc ownType) (roots : RootsMatch own
 
 /-- A descriptor word of chapter 7 that the store holds is a word of a value that
 steps lead to. -/
-theorem wordPos_word (cover : StepsCover σ tc ownType) (roots : RootsMatch ownType rt T) {q : Place}
+theorem wordPos_word (cover : StepsCover σ tc placeTy) (roots : RootsMatch placeTy rt T) {q : Place}
     (there : (ownedAt st q).isSome = true) (h : RowEdit.wordPos tc st rt q = true) : PlaceWord σ T st q := by
   obtain ⟨n, _, h⟩ := List.any_eq_true.1 h
   cases typed : RowEdit.addressTy tc st rt ⟨q.root, q.path.take n⟩ with

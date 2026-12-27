@@ -13,8 +13,6 @@ reference [EXEC-1] (`Placeable`).
 namespace Kernel
 namespace ChapterInput
 
-open DescribeProof.WaysKept (StepsCover)
-
 variable {I : ChapterInput}
 
 /-- The types a type's cells give its parts one step below. -/
@@ -35,16 +33,16 @@ theorem Placeable.child {t u : Ty} (ok : Placeable I t) (step : Child I.cells t 
 
 open Classical in
 /-- Chapter 7's type for a type of the setting, where it is one of a value. -/
-noncomputable def ownType (I : ChapterInput) : MT → Option Ty
+noncomputable def placeTy (I : ChapterInput) : MT → Option Ty
   | .owned t => if Placeable I t then some t else none
   | _ => none
 
-theorem ownType_owned {t : Ty} (ok : Placeable I t) : I.ownType (.owned t) = some t := ite_eq_left ok
+theorem placeTy_owned {t : Ty} (ok : Placeable I t) : I.placeTy (.owned t) = some t := ite_eq_left ok
 
-theorem ownType_spec {m : MT} {t : Ty} (h : I.ownType m = some t) : m = .owned t ∧ Placeable I t := by
+theorem placeTy_spec {m : MT} {t : Ty} (h : I.placeTy m = some t) : m = .owned t ∧ Placeable I t := by
   cases m with
   | owned u =>
-    unfold ownType at h
+    unfold placeTy at h
     dsimp only at h
     split at h
     · rename_i ok
@@ -208,16 +206,16 @@ theorem payload_step (L : I.Lawful) (plain : StructsPlain I) {s v : Ty} {i tag :
     split at listed <;> first | contradiction | simp at listed
 
 /-- Each step of chapter 7's cells from a type of a value is one of the setting's. -/
-theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapterSetting I.cells I.ownType where
+theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapterSetting I.cells I.placeTy where
   parts t s v w i known open_ _ part := by
-    obtain ⟨rfl, ok⟩ := ownType_spec known
+    obtain ⟨rfl, ok⟩ := placeTy_spec known
     cases w with
     | agg heap tag ps =>
       cases vs : I.cells.variants s with
       | nil =>
         have at_ : (I.cells.fields s)[i]? = some v := by simpa [partTy, vs] using part
         have below := ok.child (.inl (List.mem_of_getElem? at_))
-        exact ⟨_, ownType_owned below,
+        exact ⟨_, placeTy_owned below,
           field_step L (Bool.or_eq_false_iff.1 open_).1 vs at_ (below v (.here v)).1⟩
       | cons first more =>
         have at_ : (((I.cells.variants s)[tag]?).getD [])[i]? = some v := by simpa [partTy, vs] using part
@@ -226,10 +224,10 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
         | some us =>
           have at_ : us[i]? = some v := by simpa [variant] using at_
           have below := ok.child (.inr (.inl ⟨us, List.mem_of_getElem? variant, List.mem_of_getElem? at_⟩))
-          exact ⟨_, ownType_owned below, payload_step L plain variant at_ (below v (.here v)).1⟩
+          exact ⟨_, placeTy_owned below, payload_step L plain variant at_ (below v (.here v)).1⟩
     | _ => cases part
   slots t s v tag k known _ elem := by
-    obtain ⟨rfl, ok⟩ := ownType_spec known
+    obtain ⟨rfl, ok⟩ := placeTy_spec known
     have below := ok.child (.inr (.inr elem))
     have mode := (below v (.here v)).1
     have own := ok s (.here s)
@@ -237,7 +235,7 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
       show (if (MT.owned s).isRun then [] else [Layout.slots]) ++ [k] = _
       rw [(partMode_some own.1).2]
       rfl
-    refine ⟨_, ownType_owned below, ?_⟩
+    refine ⟨_, placeTy_owned below, ?_⟩
     rw [← path]
     cases keyed : I.cells.keyed s with
     | true =>
@@ -251,10 +249,15 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
       rw [keyed, own.2, elem]
       exact mode
   words t s z known word := by
-    obtain ⟨rfl, _⟩ := ownType_spec known
+    obtain ⟨rfl, _⟩ := placeTy_spec known
     exact word
-  one t u s first second := by
-    rw [(ownType_spec first).1, (ownType_spec second).1]
+
+/-- No other type of the setting has the type of a value in a place, where the map
+`own` gives such a type only to the type of its values. -/
+theorem placeTy_one {own : MT → Option Ty} (values : ∀ m t, own m = some t → Placeable I t → m = .owned t)
+    (t u : MT) (s : Ty) (first : own t = some s) (second : I.placeTy u = some s) : t = u := by
+  obtain ⟨rfl, ok⟩ := placeTy_spec second
+  exact values t s first ok
 
 end ChapterInput
 end Kernel

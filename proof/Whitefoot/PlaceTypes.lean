@@ -1,0 +1,55 @@
+import Whitefoot.LedPlaces
+import Whitefoot.Realizes
+
+/-!
+# The types of the setting that chapter 7's typed places have
+
+Chapter 7 types a place of a store by its cells (`RowEdit.addressTy`), from the
+types of the roots. The state follows a place by steps of the types of its setting
+(`PlaceLed`). `StepsCover` says that each step of the first is one of the second,
+under a map `placeTy` from the setting's types of values in places to chapter 7's.
+
+The map of a reader (`Reader.ownType`) also has the types of the runs that
+reference parameters name [REF-4]. No place holds a run, and a run has no storage
+below which its elements lie, so the steps of its type are not those of the cells.
+`placeTy` therefore leaves the runs out, and `PlaceTypes.one` relates the two maps.
+-/
+
+namespace Kernel
+
+variable {σ : StateSetting} {Ty P : Type}
+
+/-- Each part chapter 7's cells give a type of a value in a place is one that a step
+of the setting's type leads to, and each descriptor word is one the setting names.
+`TypesMatch` says the converse of the parts.
+
+- `parts`: a field, or a payload field of the variant the value holds.
+- `slots`: an element, or a map's entry.
+- `words`: a word a reference may refer to [TYPE-2]. -/
+structure StepsCover (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty → Option Ty) : Prop where
+  parts : ∀ (t : σ.Ty) (s v : Ty) (w : Owned) (i : Nat), placeTy t = some s →
+    (tc.primitive s || tc.handle s) = false → tc.elem s = none → partTy tc s w i = some v →
+    ∃ u, placeTy u = some v ∧ TypeStep σ w.tag? t [i] u
+  slots : ∀ (t : σ.Ty) (s v : Ty) (tag : Option Nat) (k : Nat), placeTy t = some s →
+    (tc.primitive s || tc.handle s) = false → tc.elem s = some v →
+    ∃ u, placeTy u = some v ∧ TypeStep σ tag t [Layout.slots, k] u
+  words : ∀ (t : σ.Ty) (s : Ty) (z : Path), placeTy t = some s → wordPath tc s z = true → σ.word t z = true
+
+/-- The setting has a type for each type chapter 7 gives a root of a store
+(`stackRootTy`), and its steps are the cells'.
+
+- `one`: the type that steps lead to is the one a parameter's reference names,
+  where chapter 7 has one type for the two.
+- `bindings`, `atomics`: the bindings that hold values, and the states atomic
+  statements open.
+- `constants`, `caller`: the named constants, and what the entry's caller holds. -/
+structure PlaceTypes (σ : StateSetting) (tc : TypeCells Ty) (ownType placeTy : σ.Ty → Option Ty)
+    (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) : Prop where
+  steps : StepsCover σ tc placeTy
+  one : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → placeTy u = some s → t = u
+  bindings : ∀ b ∈ prog, ∀ x t, b.decl? x = some (t, .own) → ∃ u, placeTy u = some t
+  atomics : ∀ b ∈ prog, ∀ x ∈ b.atomicBinders, ∀ t, b.decl? x = some (t, .ref) → ∃ u, placeTy u = some t
+  constants : ∀ b ∈ prog, ∀ c ∈ b.consts, ∃ u, placeTy u = some c.2
+  caller : ∀ x t, nodeOf.caller x = some t → ∃ u, placeTy u = some t
+
+end Kernel

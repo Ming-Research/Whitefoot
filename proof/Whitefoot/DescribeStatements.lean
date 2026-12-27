@@ -4,6 +4,7 @@ import Whitefoot.ComparedCalls
 import Whitefoot.RowPrefix
 import Whitefoot.SourceRootTypes
 import Whitefoot.LedPlaces
+import Whitefoot.PlaceTypes
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -1100,7 +1101,12 @@ permission.
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
 object the execution starts with has a type in chapter 7's view alone, and
-its handles reach the atomic statements through the bindings of both. -/
+its handles reach the atomic statements through the bindings of both.
+
+`places` says that the types of values in places are the setting's step by step
+(`PlaceTypes`), and `points` that the two maps of the witness agree on the function
+a point is of: the body its node is in is the one chapter 9's function of that name
+is read as. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
@@ -1109,6 +1115,8 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  places : ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf
+  points : ∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) → w.views.name k = p.fn
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
