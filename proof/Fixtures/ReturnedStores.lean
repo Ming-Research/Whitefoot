@@ -1,6 +1,7 @@
 import Fixtures.BodyReturns
 import Fixtures.RowCover
 import Whitefoot.CallProof.Unopened
+import Whitefoot.DescribeProof.Returns.Restore
 
 /-!
 # The caller's store while a function writes a window and when it returns
@@ -166,6 +167,20 @@ def compare : Option (List (Bool × Bool)) := do
 
 #eval StartedArguments.expect "write beside an in-place destination" compare
   (some [(true, true), (false, true), (true, false)])
+
+example (machine : Store) (wrote : (pair.emptied [token]).put count (some (.owned (u 9))) = some machine) :
+    ∃ b, b.get? token = pair.get? token ∧ b.get? count = machine.get? count ∧
+      StrandLocal.SameOn (KeptRoot [] [] ([], 1)) machine (b.emptied [token]) := by
+  have away : ∀ d, d = count → ∀ x ∈ [token], x.overlaps d = false := by
+    rintro d rfl x hx
+    rw [List.mem_singleton.mp hx]
+    decide
+  obtain ⟨b, edits, kept⟩ := DescribeProof.Returns.restore (Z := KeptRoot [] [] ([], 1)) (a := pair)
+    (t := machine) away (fun r _ => FrameStep.Edits.of_put wrote ⟨count, rfl, ov_covers_refl _⟩ r)
+  refine ⟨b, CallProof.KeptOutside.apart edits trivial ?_, DescribeProof.place_of_emptied kept ?_ (away _ rfl), kept⟩
+  · rintro d rfl
+    decide
+  · exact (BodyReturns.keptRootB_iff (r := count.root)).mp (by decide)
 
 end Beside
 end ReturnedStores
