@@ -61,7 +61,7 @@ structure SitesOf (Q : Type) where
 reads it: the one `place` gives. The forms read no position words, so what
 they decide covered is covered by a place. -/
 def SitesOf.denotes (S : SitesOf Q) : Denotes Q := fun o n =>
-  { place := fun k q x => S.place o n k q = some x, words := fun _ _ _ => False }
+  { place := fun k q x => S.place o n k q = some x, words := fun _ _ _ => False, found := fun _ _ _ _ => False }
 
 /-! ## The effect cover -/
 
