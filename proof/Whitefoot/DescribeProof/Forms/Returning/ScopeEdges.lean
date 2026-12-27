@@ -95,6 +95,30 @@ theorem loop_nothing (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
     simp at h
   · simp [captured, is] at h
 
+/-- Opening the states of the targets declares each of the block's
+bindings, without ending any binding of the enclosing scope. -/
+theorem state_bindings {rd : ActReads σ} {tag : Nat → String → String} :
+    ∀ (l : List ((Tree × String × String) × Nat)) {acts : List (Act σ)}, stateBinds sp rd tag l = some acts →
+      Off z acts ∧ ∀ y ∈ l.map Prod.fst, Binds y.2.2 acts
+  | [], _, h => by
+    rw [stateBinds] at h
+    obtain rfl := Option.some.inj h
+    exact ⟨off_nil, fun _ h => by cases h⟩
+  | ((target, x, binder), i) :: rest, _, h => by
+    rw [stateBinds] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
+    obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain rfl := Option.some.inj h
+    obtain ⟨off, binds⟩ := state_bindings (z := z) rest hr
+    refine ⟨off_append (off_cons nofun (off_cons nofun (off_one nofun))) off, fun y hy => ?_⟩
+    rw [List.map_cons, List.mem_cons] at hy
+    rcases hy with rfl | hy
+    · exact Binds.left ⟨_, _, _, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)⟩
+    · exact Binds.right (binds y hy)
+
 set_option hygiene false in
 /-- The close of a statement that binds nothing: each of its edges goes where a
 binding due is due at the point. -/
@@ -195,7 +219,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
-    form i moved fields apart values
+    form i moved fields apart values tag targets binders guard
   -- The edges, by where they go on and what their acts make.
   have hEdge : ∀ (k : Nat) q acts owns (b : Prop), Flows f z pt.pos pt.phase [] q b → Off z acts →
       (b → Due f z pt.pos pt.phase ∨ Binds z acts) → Kept f z (edge k q acts none owns) :=
@@ -549,13 +573,13 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
   · exact hReturning (outKind (.inr (RootTypes.kind_plain dispatched (by decide) (by decide))) (.inr at_)) _ _ off_nil
   -- The end of an atomic statement, on a leaving edge and at its block's end.
   · split
-    · refine hQuiet _ _ _ _ ?_ (off_one (off_referent reads hf real _))
+    · refine hQuiet _ _ _ _ ?_ (off_pairs fun _ _ => off_referent reads hf real _)
       rw [at_]
       exact flow_ended stands
     · exact kept_nil
   · split
     · exact hQuiet _ _ _ _ (flow_header stands (.inr (.inr (.inl at_))) (.inr (.inr (.inr rfl))))
-        (off_one (off_referent reads hf real _))
+        (off_pairs fun _ _ => off_referent reads hf real _)
     · exact kept_nil
   · exact hQuiet _ _ _ _ (goNext (by rw [RootTypes.kind_plain dispatched (by decide) (by decide)]; decide)
       (opened 8 at_ (by decide))) off_nil
@@ -835,35 +859,33 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
   -- An atomic statement's start.
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
     split
-    · next x target entry one into =>
-      dsimp only
-      split
-      · next hacts q sty rty gs hp tys guard_ =>
-        split
-        · have quiet : Off z gs := by
-            split at guard_
-            · obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_
-              cases e
-              exact off_append (off_rootless (expr_rootless made)) (off_one nofun)
-            · cases guard_
-              exact off_nil
-          refine hEdge _ _ _ _ _ (into ▸ flow_enter reads hf stands (opened 0 at_ (by decide)))
-            (off_append (off_append (off_rootless (place_rootless hp)) (off_cons nofun (off_cons nofun
-              (off_cons nofun (off_one nofun))))) quiet) fun h => .inr (Binds.left (Binds.right ?_))
-          rcases h.2 with h | h
-          · obtain ⟨y, hy, rfl⟩ := inner_row B (by rw [is]; decide) h
-            have names : bindsIn s 0 = [x] := by
-              unfold bindsIn
-              dsimp only
-              rw [B.self, ite_eq_right (by simp [is]), ite_eq_left (by simp [is]), one] <;> rfl
-            rw [names] at hy
-            rw [List.mem_singleton.1 hy]
-            exact ⟨_, _, _, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))⟩
-          · unfold captured at h
-            rw [ite_eq_right (by simp [← B.prod, is])] at h
-            cases h
-        · exact kept_nil
-      · exact kept_nil
+    · next b bs handles binds gs entry _ read made guard_ into =>
+      obtain ⟨off, given⟩ := state_bindings (z := z)
+        (((atomicTargets s).map (·.2)).zip (atomicBindings s pt.pos)).zipIdx made
+      have quiet : Off z gs := by
+        simp only [guard] at guard_
+        split at guard_
+        · obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_
+          cases e
+          exact off_append (off_rootless (expr_rootless made)) (off_one nofun)
+        · cases guard_
+          exact off_nil
+      refine hEdge _ _ _ _ _ (into ▸ flow_enter reads hf stands (opened 0 at_ (by decide)))
+        (off_append (off_append (off_rootless (RootTypes.reads_rootless _ read)) off) quiet)
+        fun h => .inr (Binds.left (Binds.right ?_))
+      rcases h.2 with h | h
+      · obtain ⟨y, hy, rfl⟩ := inner_row B (by rw [is]; decide) h
+        have names : bindsIn s 0 = (atomicTargets s).map (·.1) := by
+          unfold bindsIn
+          dsimp only
+          rw [B.self, ite_eq_right (by simp [is]), ite_eq_left (by simp [is])]
+        rw [names] at hy
+        obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hy
+        rw [List.zipIdx_map_fst, atomicBindings, List.zip_map'] at given
+        exact given _ (List.mem_map_of_mem ht)
+      · unfold captured at h
+        rw [ite_eq_right (by simp [← B.prod, is])] at h
+        cases h
     · exact kept_nil
   · exact kept_nil
 

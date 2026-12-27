@@ -266,6 +266,7 @@ there. -/
 theorem opens_same (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {f : SourceFn}
     (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 : Tree} (stands : stmtAt f.body p.pos = some s0)
+    (single : s0.stmt.prod = "atomic_stmt" → p.phase = 0 → ∃ x target, atomicTargets s0.stmt = [(x, target)])
     {e : SymEdge (R.setting src)}
     (edge : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f p) :
     (R.symbolic src).opens p = e.opens ∧
@@ -273,10 +274,11 @@ theorem opens_same (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
         ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧ e.opens = [Opening.openedAt p.pos x]) := by
   by_cases first : s0.stmt.prod = "atomic_stmt" ∧ p.phase = 0
   · obtain ⟨kind, phase⟩ := first
-    obtain ⟨x, target, targets, opens⟩ := Opening.opens_at accepts reads caller state hf named stands phase kind
-    obtain ⟨⟨x', target', targets', opens'⟩, _⟩ := Opening.atomic_opens stands phase kind e edge
-    obtain ⟨same, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
-    subst same
+    obtain ⟨x, target, targets⟩ := single kind phase
+    have opens := Opening.opens_at accepts reads caller state hf named stands phase kind targets
+    have opens' := (Opening.atomic_opens stands phase kind e edge).1
+    rw [targets] at opens'
+    have opens' : e.opens = [Opening.openedAt p.pos x] := opens'
     exact ⟨opens.trans opens'.symm, .inr ⟨kind, phase, x, target, targets, opens'⟩⟩
   · have away : Formed.prodAt f.body p.pos = some "atomic_stmt" → p.phase ≠ 0 := by
       intro kind phase

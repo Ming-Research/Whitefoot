@@ -119,19 +119,17 @@ theorem opens_row {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (here : Here R src m prior s g strand fn s0 st0 inputs) {store : Store} {events : List RowEvent}
     {ctl : Control SourcePt}
     (row : execRow strand.reach (Code.rowAt (R.code src) g.point g.act) m.store [] = .ok store events ctl)
-    {u : String × String} (opens : (R.symbolic src).opens g.point = [u]) :
+    (alone : Began.Alone ctl) {u : String × String} (opens : (R.symbolic src).opens g.point = [u]) :
     ∃ o hd next, ctl = .atomicBegin o hd next ∧
       store.get? (Place.binding g.act u.2) = some (.ref ⟨.state o, []⟩) := by
   by_cases first : s0.stmt.prod = "atomic_stmt" ∧ g.point.phase = 0
   · obtain ⟨kind, phase⟩ := first
-    obtain ⟨x, target, targets, eq⟩ :=
-      Opening.opens_at h.accepts h.reads here.caller here.state here.mem here.named here.stands phase kind
-    obtain rfl := (List.cons.inj (opens.symm.trans eq)).1
     rcases here.row with at_ | at_
     · rw [at_] at row
-      obtain ⟨p, v, ⟨x', target', targets', place, o, hd, next, control, value⟩, s1, put⟩ :=
-        Began.binds_ran here.reach_plain (Began.atomicRow_binds here.fn_ here.caller here.stands kind phase) row
-      obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
+      obtain ⟨p, v, ⟨x, target, targets, place, o, hd, next, control, value⟩, s1, put⟩ :=
+        Began.binds_ran here.reach_plain (Began.atomicRow_binds here.fn_ here.caller here.stands kind phase) row alone
+      have eq := Opening.opens_at h.accepts h.reads here.caller here.state here.mem here.named here.stands phase kind targets
+      obtain rfl := (List.cons.inj (opens.symm.trans eq)).1
       subst place value
       exact ⟨o, hd, next, control, StateProof.get?_put_self put⟩
     · rw [at_] at row
@@ -173,6 +171,8 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits}
     (apart : ∀ o, o ∉ st1.holding → ∀ state, R.stateAt src (SPt.of f.point) = some state →
       storeRootApart state (R.reading src m prior s f) (.state o) = true)
     (kept : SameOn (Readable s st1.holding) (m1.store.emptied st1.owedPlaces) m.store)
+    (single : ∀ fn t, (R.source src).fn? g.point.fn = some fn → stmtAt fn.body g.point.pos = some t →
+      t.stmt.prod = "atomic_stmt" → g.point.phase = 0 → ∃ x target, atomicTargets t.stmt = [(x, target)])
     (begun : ∀ u, (R.symbolic src).opens g.point = [u] →
       ∃ o, st1.holding = [o] ∧ referredPlace m.store f.readAct u.2 = some ⟨.state o, []⟩) :
     R.ReachedFrom src m prior s f (SPt.of g.point) := by
@@ -214,7 +214,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits}
   -- The root the edge opens.
   obtain ⟨f0, hf0, named0, s0, stands, _⟩ := point_edge h.accepts h.reads plainG state
   obtain rfl : f0 = fn := same_of_nodup_map h.reads.functionKeys f0 hf0 fn hf (named0.symm.trans named)
-  obtain ⟨opensE, kindE⟩ := opens_same h.accepts h.reads plainG state hf named stands among
+  obtain ⟨opensE, kindE⟩ := opens_same h.accepts h.reads plainG state hf named stands (single fn s0 found stands) among
   have placed : Reader.bindingsPlaced (st0.applyAll first) f.readAct a = true := by
     refine List.all_eq_true.2 fun r _ => ?_
     show ((referentBinding r.1).isSome || a.place r.1 == some (.binding f.readAct r.1)) = true
@@ -452,12 +452,26 @@ theorem edgesReachArrivals
     ⟨left.1, left.2.1, left.2.2.1, left.2.2.2, running, row⟩
   have none1 : NoneTaken n1 := noneTaken_suffix prior m n1 (made :: earlier) ex so.inOrder sub1
   have keep := others covered formed R w permits src env entryStart received h free m prior so
+  have reach1 := newest_reached (execution_suffix (m :: prior) n1 (made :: earlier) ex sub1)
+  have alone := Began.ran_alone (R := w.realized src env entryStart received) left.2.1 running row step (good n1 reach1).1
+  have single : ∀ fn t, (R.source src).fn? g.point.fn = some fn → stmtAt fn.body g.point.pos = some t →
+      t.stmt.prod = "atomic_stmt" → g.point.phase = 0 → ∃ x target, atomicTargets t.stmt = [(x, target)] := by
+    intro fn t found stands kind phase
+    obtain ⟨strand', _, _, _, _, start⟩ := here_of h covered free soMade describedMade left.2.1
+    obtain rfl := Option.some.inj (running.symm.trans start.at_)
+    rcases start.row with code | code
+    · rw [code] at row
+      obtain ⟨_, _, ⟨x, target, targets, _⟩, _⟩ :=
+        Began.binds_ran start.reach_plain (Began.atomicRow_binds found start.caller stands kind phase) row alone
+      exact ⟨x, target, targets⟩
+    · rw [code] at row
+      cases row
   have opens : ∀ u, (R.symbolic src).opens g.point = [u] → ∃ o hd next, ctl = .atomicBegin o hd next ∧
       store.get? (Place.binding g.act u.2) = some (.ref ⟨.state o, []⟩) := by
     intro u one
     obtain ⟨strand', fn, s0, st0, inputs0, here⟩ := here_of h covered free soMade describedMade left.2.1
     obtain rfl := Option.some.inj (running.symm.trans here.at_)
-    exact opens_row h here row one
+    exact opens_row h here row alone one
   obtain ⟨live, stm, foundM, goingM, pendM, modeM, callersM, framesM⟩ := id ready
   have owesNone : ∀ st : Strand SourcePt, st.pending = [] → st.owedPlaces = [] := by
     intro st none_
@@ -497,7 +511,7 @@ theorem edgesReachArrivals
       obtain ⟨inputs, edge⟩ := edge
       exact reached_of_edge h free covered known parts' ex ready arrives left left.1 (List.suffix_refl _) (.inl left.2.1)
         rfl rfl rfl edge (.inr ⟨made, earlier, g, strand, store, events, _, callRow, rfl, rfl⟩)
-        (.row made earlier g strand store events _ inputs callRow) apart1 kept begun
+        (.row made earlier g strand store events _ inputs callRow) apart1 kept single begun
     · have edge : R.EdgeTaken src made earlier s g f n1 st1 n1.view [] := by
         split at edge
         · exact absurd ⟨_, _, _, rfl⟩ exits
@@ -511,7 +525,7 @@ theorem edgesReachArrivals
         · exact ⟨rfl, n1, made :: earlier, sub1, Nat.lt_succ_self _, ⟨st1, f, callers, found1, mode1, frames1, rfl⟩,
             fun _ _ _ gt lt => absurd (Nat.lt_succ_iff.mp lt) (Nat.not_le_of_lt gt), rfl⟩
       exact reached_of_edge h free covered known parts' ex ready arrives left left.1 (List.suffix_refl _) (.inl left.2.1)
-        rfl rfl rfl edge moment (.row made earlier g strand store events _ inputs callRow) apart1 kept begun
+        rfl rfl rfl edge moment (.row made earlier g strand store events _ inputs callRow) apart1 kept single begun
   · cases ctl with
     | goto => exact absurd True.intro once
     | scopeExit => exact absurd True.intro once
@@ -556,7 +570,7 @@ theorem edgesReachArrivals
           (by rw [frame]) strand store events _ running row
       refine reached_of_edge h free covered known parts' ex ready arrives left left.1 (List.suffix_refl _)
         (.inl left.2.1) rfl rfl rfl edge (.inr ⟨made, earlier, g, strand, store, events, _, callRow, rfl, n1, sub1, rfl⟩)
-        (.row made earlier g strand store events _ inputs callRow) (holds ▸ apart) ?_ fun u one => ?_
+        (.row made earlier g strand store events _ inputs callRow) (holds ▸ apart) ?_ single fun u one => ?_
       · rw [owesNone st1 pend1]
         exact same
       · obtain ⟨_, _, _, eq, _⟩ := opens u one
@@ -606,7 +620,7 @@ theorem edgesReachArrivals
               ⟨RootsLive.runs_before ex live subX, stx, foundX, going', pend', run, _, stack⟩
       refine reached_of_edge h free covered known parts' ex ready arrives left (List.suffix_refl _)
         ((List.suffix_cons _ _).trans subZ) (.inr waits) rfl rfl rfl edge moment
-        (.guarded made earlier g strand store events _ z rest inputs callRow rfl waits) apart ?_ fun u one => ?_
+        (.guarded made earlier g strand store events _ z rest inputs callRow rfl waits) apart ?_ single fun u one => ?_
       · rw [owesNone stm pendM]
         exact .refl _
       · obtain ⟨o', _, _, eq, bound⟩ := opens u one

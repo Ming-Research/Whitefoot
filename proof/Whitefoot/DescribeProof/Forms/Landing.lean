@@ -76,7 +76,7 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
-    form i moved fields apart values
+    form i moved fields apart values tag targets binders guard
   have hEdge : ∀ (k : Nat) q acts call owns, Continues (edge k q acts call owns) :=
     fun _ _ _ _ _ => continues_mk
   have hWith : ∀ est (k : Nat) q dc after, Continues (callEdgeWith est k q dc after) := by

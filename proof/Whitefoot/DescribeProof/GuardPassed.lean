@@ -59,7 +59,9 @@ theorem guard_entered (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
       have own : stepBy R.code R.env z s = some y := step
       obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
       obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-      obtain ⟨X, strands, id_, pend', which⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 raw
+      have owned := (good z (newest_reached earlier)).1
+      have alone := (reached_strands owned.1 owned.2.2.1).held_alone found mode1
+      obtain ⟨X, strands, id_, pend', which⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 alone raw
       have there : (commit N es).strand? s = some X := by
         show Strands.strandAt N.strands s = some X
         rw [strands]
