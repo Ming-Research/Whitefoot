@@ -6,17 +6,17 @@ import Whitefoot.StateProof.PlacesAgree
 /-!
 # Every part a state observes lies where chapter 9's path goes
 
-`PlacesAgree` finds the places of a path that meets its bounds. A state also
-observes a path that does not: an element past the length, a payload of a
-variant the value does not hold, a range some of whose elements are gone. This
-file says where each observed part lies then (`seen_held`, `run_held`). It is
+A state observes the paths of a row by the setting's fields, elements and slots,
+also a path that does not meet its bounds: an element past the length, a payload
+of a variant the value does not hold, a range some of whose elements are gone.
+This file says where each observed part lies (`seen_held`, `run_held`). It is
 support at the storage a beginning of chapter 9's path ends at, or it lies at or
 below what the whole path selects now, a range cut at the present length
 (`Sel.rangeBelow`). So a place that is apart from the second and does not cover
 the first (`RowApartOn`, `RowRangesApartOn`) can be written (`LiesOn.away`).
 
-The words of a layout are not in question here: `OwnWrite.lean` takes them from
-the other parts.
+The words of a layout are not in question here: `word_away` (`AwayMidRow.lean`)
+has them.
 
 A window is taken to fit its type only where a step goes through it
 (`FitsAlong`), since a value has holes while a statement runs.

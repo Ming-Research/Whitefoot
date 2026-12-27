@@ -204,7 +204,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
 - `invariantReads`: the bodies list what the loops' invariants and the local
   invariants read, their certificates' steps and those of the loops'
   separation certificates included, which chapter 7 judges there
-  (`InvariantReadsListed`; #2081, under #762).
+  (`InvariantReadsListed`; #2169).
 - `certifiedSteps`: the steps of the certified loops acceptance judges are
   steps the source writes, whose reads `invariantReads` lists
   (`CertifiedStepsWritten`; #762, and #2108 for which loop each is).
@@ -461,7 +461,7 @@ structure ContextPremises : Prop where
   12's (#762); the entry it gives for a supplied definition is the first point
   of no function of the source and no member's at a site; and a host function
   it gives that waits takes a reference, as each one PRE-2 declares does, so no
-  start calls one (#2081 owes these two). The machine's and the rows' own
+  start calls one (#2169 owes these two). The machine's and the rows' own
   reasons all have an owner, so no strand is stuck for a reason of no part
   (`siteCode_stops`). -/
 structure RowPremises : Prop where

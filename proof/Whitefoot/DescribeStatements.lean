@@ -1121,10 +1121,11 @@ permission. `apart` says that the function's row and contract hold two places
 apart in the store of each such machine (`RowApartHoldsAt`), and `ranges` that
 they do for the elements a range still has where its window lost others
 (`RowRangesApartHoldsAt`). `writes` says that chapters 7 and 9 list each write the acts make
-through a reference (`WriteActsListed`; #2170), without which neither the validity
-of that reference nor the row's entry for the write says anything of the act.
-`callWrites` says that chapter 9 lists what each call writes through a reference
-(`CallWritesListed`; #2170), so that the row's entries say something of it.
+through a reference (`WriteActsListed`; #2170), without which the row's entry for the
+write says nothing of the act. No proof takes it yet: #814 needs it for
+`ParametersReach.reached`. `callWrites` says that chapter 9 lists what each call
+writes through a reference (`CallWritesListed`; #2170), which #814 needs for
+`ParametersReach.called`.
 `regions` says that the regions a state reads of a parameter are the paths
 chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing

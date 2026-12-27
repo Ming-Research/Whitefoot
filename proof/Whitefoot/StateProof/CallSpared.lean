@@ -33,6 +33,7 @@ theorem heads_meet {c : Place} {i j : Nat} {r r' : Path}
   · have h : c.path ++ j :: r' <+: c.path ++ i :: r := (ov_covers_iff.1 h).2
     exact (List.cons_prefix_cons.1 ((List.prefix_append_right_inj _).1 h)).1.symm
 
+omit [DecidableEq T] in
 /-- Two words outside the slots of two windows overlap only where they are one word of
 one window. -/
 theorem words_meet {rt : Root → Option T} {t : Store} {c c' : Place} {b b' e e' : T} {i i' : Nat} {r r' : Path}
@@ -66,6 +67,7 @@ theorem words_meet {rt : Root → Option T} {t : Store} {c c' : Place} {b b' e e
 
 /-! ## The end of a path -/
 
+omit [DecidableEq T] in
 theorem path_measure {b : T} {ts : List (StepR T)} (h : PathTyped tc b ts) :
     ∀ k m, ts[k]? = some (.measure m) → k + 1 = ts.length := by
   induction h with
@@ -118,11 +120,11 @@ theorem from_measure {u : T} {x : Sel} {ts : List (StepR T)} (h : FromTyped tc u
 theorem stands_append {st : Store} : ∀ {ts us : List (StepR T)} {x y z : Sel}, StandsFrom tc val st x ts y →
     StandsFrom tc val st y us z → StandsFrom tc val st x (ts ++ us) z
   | [], _, _, _, _, h, h' => by
-    rw [stands_end h]
+    rw [RowPlaces.stands_end h]
     exact h'
   | _ :: _, _, _, _, _, h, h' => by
     obtain ⟨y, hy, next⟩ := stands_step h
-    exact stands_cons (stands_first h) hy (stands_append next h')
+    exact stands_cons (RowPlaces.stands_first h) hy (stands_append next h')
 
 /-! ## A write of a length -/
 

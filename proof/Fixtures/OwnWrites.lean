@@ -1,4 +1,3 @@
-import Whitefoot.StateProof.OwnWrite
 import Whitefoot.RowActsStatements
 import Fixtures.ComparedCalls
 import Fixtures.RangesBelow
@@ -17,7 +16,7 @@ last has the type of the value written, without which the store is not typed.
 namespace OwnWrites
 
 open Kernel Probe.Calls RelProbe StateProbe
-open StateProof.OwnWrite
+open CallViews.OwnWriteBesideLookup (stillCompared)
 open ComparedCalls (word slotOf windows window held answers)
 
 /-! ## The states' view -/

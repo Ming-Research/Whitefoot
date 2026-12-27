@@ -427,8 +427,8 @@ theorem region_index {row : RowRegion} {eval : Term → Option Int} {z : Int}
       exact ⟨x, List.mem_append_left _ (List.mem_append_left _ hx), at_⟩
     · exfalso
       cases hs : row.selection <;> rw [hs] at h <;> first
-        | cases h
-        | cases List.mem_singleton.1 h
+        | (cases List.mem_singleton.1 h; done)
+        | (cases h; done)
   · obtain ⟨x, hx, at_⟩ := path _ h
     exact ⟨x, List.mem_append_right _ hx, at_⟩
 
