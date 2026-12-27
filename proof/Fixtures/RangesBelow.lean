@@ -82,7 +82,7 @@ def apart (x y : Sel) : Bool :=
 /-- What the answers of `f`'s row say of its range at the machines `f` runs
 at, where `select` gives what the range holds: whether the range meets its
 bound, and whether what it holds is apart from what each other path selects
-and clears each part of that path. -/
+and clears each part of that path, also as a call reaches the path. -/
 def held (x : Case) (select : Store → ActId → RPlace T → Option Sel) : List (Bool × Bool) :=
   (x.runs.flatMap fun h => (machines h).flatMap fun m => (running m).flatMap fun (_, fr) =>
     match x.nodeAt fr.point with
@@ -97,9 +97,10 @@ def held (x : Case) (select : Store → ActId → RPlace T → Option Sel) : Lis
         | some s =>
           if (standsBelow m.store fr.act p).isSome && (rowApart f.boundary o p q || rowApart f.boundary o q p) then
             some ((stands m.store fr.act p).isSome,
-              ((stands m.store fr.act q).or (standsBelow m.store fr.act q)).all (apart s) &&
-                (List.range (q.steps.length + 1)).all fun k => (stands m.store fr.act (q.take k)).all fun z =>
-                  !s.holds z.storage)
+              [q, q.duringCall].all fun q =>
+                ((stands m.store fr.act q).or (standsBelow m.store fr.act q)).all (apart s) &&
+                  (List.range (q.steps.length + 1)).all fun k => (stands m.store fr.act (q.take k)).all fun z =>
+                    !s.holds z.storage)
           else none
         | none => none
     | none => []).eraseDups
