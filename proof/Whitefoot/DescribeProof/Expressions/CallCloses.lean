@@ -54,6 +54,12 @@ theorem closed_parts {α : Type} {g : α → Option (List (Act σ) × String)} {
   obtain ⟨y, hy, mem⟩ := List.mem_flatMap.1 mem
   exact closed_rootless (all y hy) a mem
 
+theorem none_some {α : Type _} {x : α} {P : Prop} (h : some x = none) : P := by cases h
+
+theorem some_none {α : Type _} {o : Option α} {x : α} {P : Prop} (h : o = none) (h' : o = some x) : P := by
+  rw [h] at h'
+  cases h'
+
 set_option maxHeartbeats 4000000 in
 /-- Where the statement is no atomic one, takes no value apart and matches on no
 expression but a declared call, no edge from its first row opens a state. -/
@@ -130,6 +136,7 @@ theorem stmtEdges_shut (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod �
     simp only [succeeded] at mem
     obtain ⟨x, _, mem⟩ := List.mem_flatMap.1 mem
     exact closed_cons rfl (closed_cons rfl (closed_cons rfl (closed_cons rfl (closed_cons rfl closed_nil)))) a mem
+  clear_value failure
   have hFailed : ∀ v, SiteEdges.Closed (failed v) := by
     intro v
     simp only [failed]
@@ -161,7 +168,8 @@ theorem stmtEdges_shut (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod �
       | exact hCall _ _ _ _ _
       | exact hReturningCall _ _ _ _
       | exact hStart _ _
-      | exact nomatch (hApart (by assumption))
+      | exact none_some (hApart (by assumption))
+      | exact some_none (hApart (by assumption)) (by assumption)
       | exact absurd (by assumption) (tests _ (by assumption) (by first | assumption | with_unfolding_all assumption))
       | refine hObject _ _ _ _ _ ?_
       | refine hBranches _ _ ?_
