@@ -183,10 +183,7 @@ pub(super) fn check_correspondence<'a>(
         );
         if expected != written {
             issues.push(ResolutionIssue {
-                rule: classified
-                    .source_bundle()
-                    .rule_set()
-                    .select(ResolutionRule::Mod7, ResolutionRule::Mod15),
+                rule: ResolutionRule::Mod15,
                 origin: declarations[*definition].origin().clone(),
                 kind: ResolutionIssueKind::Correspondence {
                     spelling: declarations[*definition].spelling().to_owned(),

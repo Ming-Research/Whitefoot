@@ -31,7 +31,7 @@ use super::super::places::{
 };
 use super::references::InvalidationEvent;
 use super::{CheckStop, Checker, LocalBinding, TypeContext};
-use crate::{DeclarationId, NodePath, RuleSet, SemanticCompilerFailure};
+use crate::{DeclarationId, NodePath, SemanticCompilerFailure};
 
 /// The bindings in scope where a place is rendered.
 pub(super) trait BindingNames {
@@ -231,24 +231,10 @@ impl OpenPairs {
     }
 }
 
-/// Which positions of two entries of a call a proof can answer: under the
-/// draft's rules, where the new checker names every value the call read,
-/// each whose values were evaluated, and otherwise each whose values the
-/// active proof families name.
-const fn answerable(rules: RuleSet) -> &'static dyn Fn(CheckedCallSeparationPositions) -> bool {
-    match rules {
-        RuleSet::Draft => &CheckedCallSeparationPositions::captures_its_values,
-        RuleSet::Active => &CheckedCallSeparationPositions::names_its_values,
-    }
-}
-
 /// Whether a position of a call's entries is a question a proof can answer.
-pub(super) fn call_comparison(
-    exchange: bool,
-    rules: RuleSet,
-) -> (Comparison<'static>, fn(Meeting) -> bool) {
+pub(super) fn call_comparison(exchange: bool) -> (Comparison<'static>, fn(Meeting) -> bool) {
     let comparison = Comparison {
-        admits: answerable(rules),
+        admits: &CheckedCallSeparationPositions::captures_its_values,
         ..Comparison::of(Known::CallEntry)
     };
     if exchange {
@@ -262,14 +248,9 @@ type Positions = (Vec<CheckedCallSeparationPositions>, Option<ResolvedPlace>);
 
 /// The positions a proof of a call's pair can answer, and the window one of
 /// them reads.
-fn named_positions(
-    left: &ResolvedPlace,
-    right: &ResolvedPlace,
-    rules: RuleSet,
-) -> Option<Positions> {
+fn named_positions(left: &ResolvedPlace, right: &ResolvedPlace) -> Option<Positions> {
     let (mut positions, window) = separable_by_position(left, right)?;
-    let answerable = answerable(rules);
-    positions.retain(|position| answerable(*position));
+    positions.retain(|position| position.captures_its_values());
     // The window is read only by a position beside its part.
     let window = window.filter(|_| {
         positions.iter().any(|position| {
@@ -429,8 +410,7 @@ impl TypeContext<'_> {
                 left,
                 rights,
             } => {
-                let rules = self.declarations.rule_set();
-                let (comparison, met) = call_comparison(*exchange, rules);
+                let (comparison, met) = call_comparison(*exchange);
                 let open = |meeting: Meeting| met(meeting) && meeting.admitted();
                 let found = rights.iter().map(|right| {
                     left.place.pairs(
@@ -444,7 +424,7 @@ impl TypeContext<'_> {
                 });
                 for (at, one, other) in beside_each(found, Side::Left) {
                     let (mut one, mut other) = (one.path.place.clone(), other.path.place.clone());
-                    let Some(positions) = named_positions(&one, &other, rules) else {
+                    let Some(positions) = named_positions(&one, &other) else {
                         continue;
                     };
                     // [OWN-7] positions below different range frames are

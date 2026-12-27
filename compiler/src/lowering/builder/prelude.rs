@@ -77,7 +77,6 @@ impl IrBuilder<'_> {
             "shared_share" | "shared_read" | "shared_read_share" | "frozen_share" => {
                 self.row_shared_share()
             }
-            "shared_map_new" => self.row_shared_map_new(),
             "map_new" => self.row_map_new(),
             "map_count" => self.row_map_count(),
             "map_scan" => self.row_map_scan(),
@@ -185,9 +184,7 @@ impl IrBuilder<'_> {
             IrOperation::SharedState { nominal, object },
         )?;
         self.store_addressed(state, value, referent)?;
-        if self.map_values {
-            self.settle_field_maps(state, referent)?;
-        }
+        self.settle_field_maps(state, referent)?;
         self.return_value(object)
     }
 
@@ -281,20 +278,6 @@ impl IrBuilder<'_> {
         self.return_value(verdict)
     }
 
-    /// `shared_map_new<V>(capacity: u64) -> Shared<ConcurrentHashMap<V>>`: a table holding
-    /// no entry, sized for `capacity` keys [SHARE-1].
-    fn row_shared_map_new(&mut self) -> Result<(), LoweringFailure> {
-        let [capacity] = self.row_parameters()?;
-        let IrType::Nominal(nominal) = self.result else {
-            return Err(LoweringFailure::InvalidCheckedProgram);
-        };
-        let table = self.define(
-            self.result,
-            IrOperation::ConcurrentHashMapNew { nominal, capacity },
-        )?;
-        self.return_value(table)
-    }
-
     /// `map_new<V>(capacity: u64) -> ConcurrentHashMap<V>`: a map holding no
     /// entry, sized for `capacity` keys, as an ordinary value [SHARE-1].
     fn row_map_new(&mut self) -> Result<(), LoweringFailure> {
@@ -375,12 +358,7 @@ impl IrBuilder<'_> {
     fn row_map_clear(&mut self) -> Result<(), LoweringFailure> {
         let [map] = self.row_parameters()?;
         let table = self.row_table(map)?;
-        let operation = if self.map_values {
-            IrOperation::MapClear { table }
-        } else {
-            IrOperation::ConcurrentHashMapClear { table }
-        };
-        self.define(IrType::Unit, operation)?;
+        self.define(IrType::Unit, IrOperation::MapClear { table })?;
         self.return_unit()
     }
 

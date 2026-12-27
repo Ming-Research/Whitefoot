@@ -2,13 +2,12 @@
 //! DER-1's theory and decision. Problems with a join's choice are also
 //! checked against an enumeration of integer valuations over a small box:
 //! where the decision says contradictory, no valuation in the box may
-//! satisfy the problem. Join-free problems are checked against the range
-//! judgment's solver, the active implementation of the same theory.
+//! satisfy the problem.
 
 use std::collections::BTreeMap;
 
 use super::super::number::Num;
-use super::super::relation::{Relation, Shared};
+use super::super::relation::{self, Shared};
 use super::super::state::StateFailure;
 use super::instances::{
     ATOMS, AtInstance, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Stated, Template, TemplateLiteral,
@@ -916,7 +915,7 @@ impl Reads for Versions<'_> {
         Err(StateFailure("these clauses apply no row".to_owned()))
     }
 
-    fn relation(&mut self, _: &Relation<usize>, _: &[Lin]) -> Result<Vec<Literal>, StateFailure> {
+    fn relation(&mut self, _: &relation::Relation<usize>, _: &[Lin]) -> Result<Vec<Literal>, StateFailure> {
         Err(StateFailure("these clauses state comparisons alone".to_owned()))
     }
 

@@ -29,7 +29,7 @@ fn outcome_from(source: &[u8], entry: Production) -> ParseOutcome {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 1024 },
     ) else {
         panic!("repair fixture must classify");
@@ -119,7 +119,7 @@ fn nested_call_in_a_definition_keeps_the_definition_repair() {
     assert_eq!(
         issue.mechanical_fix,
         Some(SyntaxRepair::Fixed(
-            crate::diagnostic_repairs::DRAFT_CONTRACT_OPERAND_FIX
+            crate::diagnostic_repairs::CONTRACT_OPERAND_FIX
         ))
     );
 }
@@ -303,7 +303,7 @@ fn a_fixed_word_in_a_name_slot_offers_the_reserved_name_rename() {
         );
         let sentence = issue
             .mechanical_fix
-            .and_then(|fix| fix.sentence(crate::RuleSet::Draft, source.as_bytes()))
+            .and_then(|fix| fix.sentence(source.as_bytes()))
             .expect("the rename has words");
         assert!(
             sentence.starts_with(&format!(
@@ -839,7 +839,7 @@ fn a_contract_conjunction_is_repaired_to_a_truth_row_over_relations() {
         assert_eq!(
             issue.mechanical_fix,
             Some(SyntaxRepair::Fixed(
-                crate::diagnostic_repairs::DRAFT_CONJUNCTION_FIX
+                crate::diagnostic_repairs::CONJUNCTION_FIX
             )),
             "{clause}"
         );

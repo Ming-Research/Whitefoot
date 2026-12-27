@@ -7,7 +7,7 @@
 //! printed repair and put into the caller's contract unchanged.
 
 use super::{CompilerLimits, SourceInput};
-use crate::{RuleSet, check_under};
+use crate::{check};
 
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
@@ -17,10 +17,9 @@ const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
 const RESTATE: &str = "in the function's `contract`, so that each caller establishes it: add ";
 
 fn said(source: &str) -> String {
-    check_under(
+    check(
         &[SourceInput::new("restated.wf", source.as_bytes())],
         CompilerLimits::default(),
-        RuleSet::Draft,
     )
     .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
 }
@@ -335,11 +334,10 @@ fn across_modules(header: &str, sibling: Option<&str>, callee: &str) -> (String,
         ];
         records.extend(sibling.map(|text| ("other.wf", text.as_bytes())));
         let inputs = super::module_inputs(&graph, &records);
-        crate::driver::check_module_program_under(
+        crate::driver::check_module_program(
             &graph,
             &inputs,
             CompilerLimits::default(),
-            RuleSet::Draft,
         )
         .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
     };
@@ -432,11 +430,10 @@ fn public_caller(row: &str, body: &str) -> (String, Option<String>) {
             ("main.wf", MAIN.as_bytes()),
         ];
         let inputs = super::module_inputs(&graph, &records);
-        crate::driver::check_module_program_under(
+        crate::driver::check_module_program(
             &graph,
             &inputs,
             CompilerLimits::default(),
-            RuleSet::Draft,
         )
         .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
     };
@@ -594,11 +591,10 @@ fn public_caller_of(
             ("main.wf", MAIN.as_bytes()),
         ];
         let inputs = super::module_inputs(&graph, &records);
-        crate::driver::check_module_program_under(
+        crate::driver::check_module_program(
             &graph,
             &inputs,
             CompilerLimits::default(),
-            RuleSet::Draft,
         )
         .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
     };

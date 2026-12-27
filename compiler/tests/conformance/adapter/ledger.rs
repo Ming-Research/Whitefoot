@@ -41,9 +41,9 @@ use std::path::{Path, PathBuf};
 
 use whitefoot::{
     BuildCache, CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure,
-    OverlapLowering, RuleSet, SourceInput, check_module_entry_using, check_module_program_using,
-    check_using, compile_with_overlap_under, discover_module_sources,
-    form_module_program_graph_under,
+    OverlapLowering, SourceInput, check_module_entry_using, check_module_program_using,
+    check_using, compile_with_overlap, discover_module_sources,
+    form_module_program_graph,
 };
 
 use super::super::corpus::{self, DiagnosticCoordinate, Expectation, Span, Verdict};
@@ -66,7 +66,7 @@ struct Entry {
     /// removed case, which runs nothing.
     target: Option<(Expectation, Option<Span>)>,
     /// Whether the source is new to the redesigned language, in
-    /// `tests/conformance/next/cases/`, and not a manifest case.
+    /// `tests/conformance/cases/`, and not a manifest case.
     new_case: bool,
 }
 
@@ -479,13 +479,13 @@ fn run_under_draft(directory: &Path, id: &str) -> Verdict {
     };
     let logical = format!("{id}.wf");
     let inputs = [SourceInput::new(&logical, &source)];
-    let build = |overlap, rules| compile_with_overlap_under(&inputs, CompilerLimits::default(), overlap, rules);
+    let build = |overlap, rules| compile_with_overlap(&inputs, CompilerLimits::default(), overlap);
     let mut builds = Vec::new();
     let mut own = false;
     for overlap in [OverlapLowering::Off, OverlapLowering::OnWithCallGrain] {
-        match build(overlap, RuleSet::Draft) {
+        match build(overlap) {
             Ok(module) => {
-                own |= build(overlap, RuleSet::Active).map_or(true, |active| active.as_str() != module.as_str());
+                own |= build(overlap).map_or(true, |active| active.as_str() != module.as_str());
                 builds.push(module);
             }
             // The case is accepted, so a stop here is no source verdict.
@@ -539,9 +539,9 @@ fn check_spelled(
         } else {
             SourceInput::new(&logical, &source)
         };
-        return check_using(&[input], limits, RuleSet::Draft, cache);
+        return check_using(&[input], limits, cache);
     }
-    let graph = match form_module_program_graph_under(&root.join("modules.wfg"), limits, RuleSet::Draft) {
+    let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
         Ok(graph) => graph,
         Err(ModuleProgramFailure::Compilation(failure)) => return Err(failure),
         Err(ModuleProgramFailure::Discovery(failure)) => panic!("{id}: {failure}"),
@@ -563,14 +563,13 @@ fn check_spelled(
             input.in_module(source.module, source.role)
         })
         .collect();
-    check_module_program_using(&graph, &inputs, limits, RuleSet::Draft, cache)?;
+    check_module_program_using(&graph, &inputs, limits, cache)?;
     graph.entries().iter().try_for_each(|named| {
         check_module_entry_using(
             &graph,
             &inputs,
             ModuleEntry::Named(named.name()),
             limits,
-            RuleSet::Draft,
             cache,
         )
     })
@@ -714,7 +713,7 @@ fn the_ledger_reaches_its_target_under_the_draft_rules() {
         said.push_str(&format!("{line}\n"));
     }
     said.push_str(&format!(
-        "verdict ledger: {} entries with a target judged, {} failed, {} unsupported under the draft's rules, \
+        "verdict ledger: {} entries with a target judged, {} failed, {} unsupported under the draft's \
          {} met only through the rule map; {} of {} ready lines reached; \
          {kept_count} manifest cases with no line are among the entries of all shards\n",
         report.judged,

@@ -4,7 +4,6 @@
 //! statement that turns the ring.
 
 use super::{MAIN, concrete, concrete_of, grants, judged_under, kind, only_loop, report};
-use crate::RuleSet;
 
 const ITEM: &str = "struct Item {\n  a: u64;\n  b: u64;\n}\n";
 
@@ -91,7 +90,7 @@ fn a_call_that_forms_a_ring_element_reference_keeps_its_order_too() {
         over_ring("call_then_front", &format!("{call}{FRONT}")),
         over_ring("call_beside_other", &format!("{FRONT}  forms(r: other, i: 0_u64);\n")),
     );
-    let (outcome, groups) = judged_under(&source, RuleSet::Draft);
+    let (outcome, groups) = judged(&source);
     assert_eq!(outcome, "accepted", "the fixture is accepted");
     let functions = concrete_of(groups);
     for (name, first, second, granted) in [

@@ -35,14 +35,11 @@ pub(super) struct Shared {
 
 impl TypeContext<'_> {
     pub(super) fn shared_inputs(&self, judge_conditions: Vec<bool>) -> Result<Shared, CheckStop> {
-        let supplied = if self.declarations.rule_set() == crate::RuleSet::Draft || records_states() {
-            self.signatures
-                .iter()
-                .map(|signature| self.supplied_definition(signature))
-                .collect::<Result<Vec<_>, _>>()?
-        } else {
-            Vec::new()
-        };
+        let supplied = self
+            .signatures
+            .iter()
+            .map(|signature| self.supplied_definition(signature))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Shared {
             contracts: Arc::new(self.contracts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
             supplied,

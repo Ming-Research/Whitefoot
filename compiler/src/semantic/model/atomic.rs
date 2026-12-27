@@ -20,21 +20,15 @@ pub(crate) struct CheckedTarget {
     /// so the statement counts no handle of its own.
     pub(crate) kept_by_place: bool,
     pub(crate) state: CheckedType,
-    pub(crate) kind: CheckedTargetKind,
-    pub(crate) referent: CheckedType,
     pub(crate) reads: bool,
-    /// Conservative permission to replace a map entry variant.
-    pub(crate) inserts: bool,
     pub(crate) invariants: Vec<super::super::goal::CheckedCallRequirement>,
-    /// [TYPE-11] under the draft's rules [`crate::RuleSet::Draft`], the
-    /// first `set` of the block, in source order, that rebinds the binding.
-    /// After it no place names the state [ENT-2], so each of the state's
-    /// affine type invariants is unproved at every edge that leaves the
-    /// block. Always `None` under the active rules.
+    /// [TYPE-11] the first `set` of the block, in source order, that rebinds
+    /// the binding. After it no place names the state [ENT-2], so each of the
+    /// state's affine type invariants is unproved at every edge that leaves
+    /// the block.
     pub(crate) rebound: Option<NodePath>,
-    /// [SHARE-3] under the draft's rules, what the statement does with the
-    /// parts of the state its locks cover apart. Always `None` under the
-    /// active rules.
+    /// [SHARE-3] what the statement does with the parts of the state its
+    /// locks cover apart.
     pub(crate) parts: Option<Box<CheckedStateParts>>,
 }
 
@@ -68,34 +62,6 @@ pub(crate) struct CheckedStateWrite {
     /// Whether it lies below an enum's payload, so that it changes no
     /// variant of a map's entry.
     pub(crate) inside_payload: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedTargetKind {
-    Object,
-    MapWhole,
-    MapEntry(Box<CheckedExpression>),
-    MapSet(Box<CheckedExpression>),
-}
-
-impl CheckedTarget {
-    pub(crate) fn expressions(&self) -> Vec<&CheckedExpression> {
-        let mut result = vec![self.handle.as_ref()];
-        if let CheckedTargetKind::MapEntry(index) | CheckedTargetKind::MapSet(index) = &self.kind {
-            result.push(index);
-        }
-        result
-    }
-
-    pub(crate) fn expressions_mut(&mut self) -> Vec<&mut CheckedExpression> {
-        let mut result = vec![self.handle.as_mut()];
-        if let CheckedTargetKind::MapEntry(index) | CheckedTargetKind::MapSet(index) =
-            &mut self.kind
-        {
-            result.push(index.as_mut());
-        }
-        result
-    }
 }
 
 /// The first `set` among `statements`, in source order and nested blocks

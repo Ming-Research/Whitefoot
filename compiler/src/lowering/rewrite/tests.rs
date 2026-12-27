@@ -2439,10 +2439,7 @@ fn map_targets_are_rewritten() {
             .filter_map(|step| match step {
                 IrAtomicStep::Table { take, .. } => Some(match take {
                     IrTableTake::Entry { .. } => "entry",
-                    IrTableTake::Hold { whole: true, .. } => "whole",
-                    IrTableTake::Hold { key: Some(_), .. } => "key",
-                    IrTableTake::Hold { set: Some(_), .. } => "set",
-                    IrTableTake::Hold { .. } => "hold",
+                    IrTableTake::Hold { .. } => "whole",
                 }),
                 _ => None,
             })

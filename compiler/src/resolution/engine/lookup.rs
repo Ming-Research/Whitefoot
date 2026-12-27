@@ -18,8 +18,7 @@ use super::{
 pub(super) struct ModuleView<'a> {
     pub(super) modules: &'a [crate::ModuleRecord],
     /// The rules the unit is judged under, which a refused use cites.
-    pub(super) rules: crate::RuleSet,
-}
+    pub(super) }
 
 impl ModuleView<'_> {
     fn name(&self, module: crate::ModuleId) -> String {
@@ -412,7 +411,7 @@ pub(super) fn resolve_uses_deferred(
                 return Ok((
                     resolved,
                     Some(ResolutionIssue {
-                        rule: use_rule(use_record.role, modules.rules),
+                        rule: use_rule(use_record.role),
                         origin: use_record.origin.clone(),
                         kind: ResolutionIssueKind::InvisibleUse {
                             spelling: use_record.spelling.clone(),
@@ -428,8 +427,7 @@ pub(super) fn resolve_uses_deferred(
                                     .then(|| {
                                         crate::semantic::header_invariant_scope_repair(
                                             &use_record.spelling,
-                                            modules.rules,
-                                        )
+                                            )
                                     })
                             },
                         },
@@ -443,7 +441,7 @@ pub(super) fn resolve_uses_deferred(
                 return Ok((
                     resolved,
                     Some(ResolutionIssue {
-                        rule: use_rule(use_record.role, modules.rules),
+                        rule: use_rule(use_record.role),
                         origin: use_record.origin.clone(),
                         kind: ResolutionIssueKind::UnresolvedUse {
                             spelling: use_record.spelling.clone(),
@@ -784,11 +782,11 @@ fn universe_classes(role: LexicalUseRole) -> Vec<DeclarationClass> {
     }
 }
 
-fn use_rule(role: LexicalUseRole, rules: crate::RuleSet) -> ResolutionRule {
+fn use_rule(role: LexicalUseRole) -> ResolutionRule {
     match role {
         LexicalUseRole::Type | LexicalUseRole::PlaceBase => ResolutionRule::Type5,
         LexicalUseRole::TypeArgument => {
-            rules.select(ResolutionRule::Type5, ResolutionRule::Type6)
+            ResolutionRule::Type6
         }
         LexicalUseRole::GenericBound | LexicalUseRole::FormalGroup => ResolutionRule::Fn3,
         LexicalUseRole::Construct
@@ -799,20 +797,20 @@ fn use_rule(role: LexicalUseRole, rules: crate::RuleSet) -> ResolutionRule {
         LexicalUseRole::Const => ResolutionRule::Const1,
         LexicalUseRole::ConstValue => ResolutionRule::Const2,
         LexicalUseRole::IntegerMatchValue => {
-            rules.select(ResolutionRule::Gram12, ResolutionRule::Type6)
+            ResolutionRule::Type6
         }
         LexicalUseRole::IdentifierCallee | LexicalUseRole::OperationCallee => {
-            rules.select(ResolutionRule::Op1, ResolutionRule::Op7)
+            ResolutionRule::Op7
         }
         // FN-3 selects the function named by a binding group's member;
         // FN-4 checks its compatibility after resolution.
         LexicalUseRole::FunctionBinding => ResolutionRule::Fn3,
         LexicalUseRole::GenericNumericSuffix => {
-            rules.select(ResolutionRule::Form5, ResolutionRule::Type6)
+            ResolutionRule::Type6
         }
-        LexicalUseRole::InvariantValue => rules.select(ResolutionRule::Inv1, ResolutionRule::Rel5),
+        LexicalUseRole::InvariantValue => ResolutionRule::Rel5,
         LexicalUseRole::ProofValue => ResolutionRule::Prf1,
-        LexicalUseRole::InvariantFact => rules.select(ResolutionRule::Inv1, ResolutionRule::Prf2),
+        LexicalUseRole::InvariantFact => ResolutionRule::Prf2,
     }
 }
 

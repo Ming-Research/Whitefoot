@@ -344,7 +344,7 @@ fn a_frozen_value_supplies_the_initial_fact_as_a_scalar_field_does() {
         .replace("value: move state", "value: state")
         .replace("registry^.root.inner", "registry^.root");
     let rewritten = crate::SourceInput::new("frozen_guard_rewrite.wf", scalar.as_bytes());
-    crate::check_under(&[rewritten], crate::CompilerLimits::default(), crate::RuleSet::Draft)
+    crate::check(&[rewritten], crate::CompilerLimits::default())
         .expect("the scalar rewrite also passes the draft front end");
     let other = source.replace("value: 7_u8", "value: 8_u8");
     for (source, rejects) in [(source, false), (scalar.as_str(), false), (other.as_str(), true)] {

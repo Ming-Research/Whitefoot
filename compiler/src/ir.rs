@@ -2569,7 +2569,7 @@ pub struct IrProgram {
     pub(crate) actualization: Vec<String>,
     pub(crate) sequential_compute_refusal: bool,
     pub(crate) recursion_budget: Option<RecursionBudget>,
-    /// Whether maps are ordinary values, as under the draft's rules.
+    /// Whether the program holds a map.
     pub(crate) map_values: bool,
     /// Construction work is not recoverable from final IR after a refusal.
     #[cfg(test)]
@@ -2584,7 +2584,7 @@ impl IrProgram {
         self.recursion_budget
     }
 
-    /// Whether maps are ordinary values, as under the draft's rules.
+    /// Whether the program holds a map.
     pub(crate) const fn map_values(&self) -> bool {
         self.map_values
     }

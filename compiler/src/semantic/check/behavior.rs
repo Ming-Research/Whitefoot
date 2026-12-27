@@ -381,10 +381,7 @@ impl<'unit> Checker<'_, 'unit> {
         counted::add(|counts| counts.expansions += 1);
         // The draft states what a function argument or a binding entry may
         // supply in [FN-3], and keeps [FN-2] for the arguments of a call.
-        let argument_rule = self
-            .types
-            .declarations
-            .cited(SemanticRule::Fn2, SemanticRule::Fn3);
+        let argument_rule = SemanticRule::Fn3;
         let callee = self
             .types
             .declarations
@@ -445,7 +442,6 @@ impl<'unit> Checker<'_, 'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 let parameters = self.types.parse_generic_parameters(check_context, source)?;
                 if parameters.is_empty()
-                    && self.types.declarations.rule_set() == crate::RuleSet::Draft
                     && self.types.declarations.tree.argument_list(node)?.is_some()
                 {
                     return self.types.declarations.behavior_mismatch(
@@ -667,7 +663,7 @@ impl<'unit> Checker<'_, 'unit> {
         };
         if !written.is_empty() {
             return self.types.declarations.behavior_mismatch(
-                self.types.declarations.cited(SemanticRule::Fn2, SemanticRule::Fn3),
+                SemanticRule::Fn3,
                 use_node,
                 "a binding group's written application carries type, const and function arguments only",
             );
@@ -1551,7 +1547,7 @@ impl<'unit> TypeContext<'unit> {
                 .is_some_and(|group| !group.parameters.is_empty())
         {
             return self.declarations.behavior_mismatch(
-                self.declarations.cited(SemanticRule::Fn2, SemanticRule::Fn3),
+                SemanticRule::Fn3,
                 node,
                 "a forwarded group writes its complete type and const application",
             );

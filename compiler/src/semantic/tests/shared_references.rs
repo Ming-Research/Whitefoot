@@ -350,7 +350,7 @@ fn a_loop_header_lists_one_place_of_a_descent() {
 #[test]
 fn a_third_place_ends_at_a_header_entered_on_two() {
     let named = include_str!(
-        "../../../../tests/conformance/next/cases/ref2-neg-loop-entered-on-two-fields-covers-a-third.wf"
+        "../../../../tests/conformance/cases/ref2-neg-loop-entered-on-two-fields-covers-a-third.wf"
     );
     let followed = "const names: Array<u8, 2> =[97_u8, 98_u8];\n\nstruct Keys {\n  a: KeySet;\n  b: KeySet;\n  c: KeySet;\n}\n\nfn count(m: &ConcurrentHashMap<u8>, keys: &Keys, pick: Bool) -> result: u64 reads(m), reads(keys.a), reads(keys.b), writes(keys.c) {\n  let chosen = &m^[keys^.a];\n  if pick {\n    set chosen = &m^[keys^.b];\n  }\n  for (i in 0_u64..2_u64) {\n    set chosen = &m^[keys^.a];\n  }\n  key_set_insert(keys: &keys^.c, key: &names[0_u64..1_u64]);\n  return chosen^.len;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
     for source in [named, followed] {

@@ -7,7 +7,7 @@ mod mentions;
 mod separation;
 mod subscript;
 pub(crate) use atomic::{
-    CheckedStateParts, CheckedStateWrite, CheckedTarget, CheckedTargetKind, first_rebinding,
+    CheckedStateParts, CheckedStateWrite, CheckedTarget, first_rebinding,
 };
 pub(crate) use mentions::{FunctionMentions, expression_children};
 pub(crate) use separation::{
@@ -2813,20 +2813,6 @@ impl CheckedExpression {
         }
     }
 
-    /// [ENT-2] clause (b): whether this is a measure or a readonly field that
-    /// clause admits, whose place may still have an offset the flow has no
-    /// term for.
-    pub(crate) fn reads_an_admitted_place(&self, nominals: &[CheckedNominal]) -> bool {
-        match self {
-            Self::BufferMeasure { root, .. } => subscripts_are_admitted(&root.path),
-            Self::ContainerMeasure { root, .. } => root.has_admitted_offsets(),
-            Self::RangeElementMeasure { place, .. } => place.has_admitted_offsets(),
-            Self::ReadStorage { root, .. } => root.selects_readonly_field(nominals) && root.has_admitted_offsets(),
-            Self::RangeIndex { place, .. } => place.selects_readonly_field(nominals) && place.has_admitted_offsets(),
-            _ => false,
-        }
-    }
-
     /// Exact PRV-1 carrier node for a positive explicit-dataflow edge.
     pub(crate) const fn carrier(&self) -> Option<&NodePath> {
         match self {
@@ -3670,9 +3656,6 @@ pub(crate) struct CheckedEffects {
 
 #[derive(Debug)]
 pub(crate) struct CheckedProgramData {
-    /// The rules the program was judged under, which decide what a map is:
-    /// a shared object's whole state, or an ordinary value.
-    pub(crate) rule_set: crate::RuleSet,
     pub(crate) nominals: Vec<CheckedNominal>,
     /// [BLK-4, DIAG-2] retained confinement for each complete nominal,
     /// including phantom brands. Structural types carry their region and

@@ -1736,9 +1736,9 @@ impl<'unit> DeclarationInventory<'unit> {
         Ok(Some((usage.origin.clone(), ty)))
     }
     /// [MSR-3] entry state belongs only to a callable's postconditions,
-    /// including in templates no concrete function instance reaches. Under
-    /// the draft's rules a relation and a contract's definition are asked
-    /// where they are formed, [`Self::refused_entry_former`].
+    /// including in templates no concrete function instance reaches. A
+    /// relation and a contract's definition are asked where they are formed,
+    /// [`Self::refused_entry_former`].
     pub(super) fn check_entry_positions(&self) -> Result<(), CheckStop> {
         for base in self
             .tree
@@ -1756,12 +1756,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     | Production::HeaderInvariant
                     | Production::InvariantStmt
                     | Production::TypeInvariant
-                        if self.rule_set() == crate::RuleSet::Draft =>
-                    {
-                        admitted = true;
-                        break;
-                    }
-                    Production::EnsuresClause => {
+                    | Production::EnsuresClause => {
                         admitted = true;
                         break;
                     }
@@ -1811,61 +1806,14 @@ impl<'unit> DeclarationInventory<'unit> {
         Ok(suffixes)
     }
 
-    /// `entry` selects proof state, never an executable place expression.
-    /// Its argument is a reference parameter the row writes [MSR-3]; range
-    /// postconditions read that same entry storage [RANGE-1].
-    ///
-    /// Under the draft's rules each clause is asked where it is formed,
-    /// [`Self::refused_entry_former`].
-    pub(super) fn check_entry_formers(
-        &self,
-        function: &FunctionSignature,
-    ) -> Result<(), CheckStop> {
-        if self.rule_set() == crate::RuleSet::Draft {
-            return Ok(());
-        }
-        for base in self
-            .tree
-            .descendants_with(function.node, Production::Pbase)?
-        {
-            if !self.tree.has_fixed(base, FixedTerminal::Entry)? {
-                continue;
-            }
-            // A function-kind formal's own contract names that formal's
-            // parameters [FN-3]; its signature is judged as its own
-            // declaration, so an enclosing declaration skips it here.
-            let mut owner = self.tree.parent(base)?;
-            let mut nested = false;
-            while let Some(node) = owner {
-                if node == function.node {
-                    break;
-                }
-                if self.tree.production(node)? == Production::FnSig {
-                    nested = true;
-                    break;
-                }
-                owner = self.tree.parent(node)?;
-            }
-            if nested {
-                continue;
-            }
-            self.check_entry_former(function, base)?;
-        }
-        Ok(())
-    }
-
-    /// The active refusal of the relation or definition at `node` for a read
-    /// at entry it writes, `None` where the active rules admit each:
-    /// `postcondition` is the function whose postcondition it is. Only the
-    /// draft's rules ask it here, where the new formation can answer.
+    /// The refusal of the relation or definition at `node` for a read at entry
+    /// it writes, `None` where each is admitted: `postcondition` is the
+    /// function whose postcondition it is [MSR-3].
     pub(super) fn refused_entry_former(
         &self,
         node: NodeId,
         postcondition: Option<&FunctionSignature>,
     ) -> Result<Option<CheckStop>, CheckStop> {
-        if self.rule_set() != crate::RuleSet::Draft {
-            return Ok(None);
-        }
         for base in self.tree.descendants_with(node, Production::Pbase)? {
             if !self.tree.has_fixed(base, FixedTerminal::Entry)? {
                 continue;
@@ -1883,8 +1831,7 @@ impl<'unit> DeclarationInventory<'unit> {
         Ok(None)
     }
 
-    /// The admission of the one entry former at `base`
-    /// [`Self::check_entry_formers`].
+    /// The admission of the one entry former at `base`.
     fn check_entry_former(&self, function: &FunctionSignature, base: NodeId) -> Result<(), CheckStop> {
         // entry names only a declaration-boundary place: projection
         // reads are checked by the ordinary FN-9 fragment judgment, and
@@ -1930,71 +1877,6 @@ impl<'unit> DeclarationInventory<'unit> {
                 base,
                 SemanticIssueKind::InvalidEntryFormer {
                     mechanical_fix: "use entry only on an exclusive parameter in ensures",
-                },
-            );
-        }
-        Ok(())
-    }
-    /// [CALL-6] a declaration whose published relations instantiate to a
-    /// contradiction is refused at the declaration.
-    ///
-    /// The set is partitioned by route first, because a routed clause is
-    /// established only on its own arm [CALL-6] and two clauses on two arms
-    /// are never in one caller state together. Every unrouted clause is in
-    /// every route's set, since an unrouted clause selects every explicit
-    /// return.
-    pub(super) fn check_published_relation_consistency(
-        &self,
-        function: &FunctionSignature,
-        selectors: &[CheckedPostconditionSelector],
-        relations: &[RelationTemplate],
-    ) -> Result<(), CheckStop> {
-        let route_key = |selector: &CheckedPostconditionSelector| {
-            Some((
-                selector.ordinal,
-                selector.variant,
-                selector.field.as_ref().map(|field| field.index),
-                selector.route,
-            ))
-        };
-        let mut routes = vec![None];
-        for selector in selectors {
-            if selector.is_routed() {
-                let route = route_key(selector);
-                if !routes.contains(&route) {
-                    routes.push(route);
-                }
-            }
-        }
-        for route in routes {
-            let published = selectors
-                .iter()
-                .zip(relations)
-                .filter(|(selector, _)| !selector.is_routed() || route_key(selector) == route)
-                .map(|(_, relation)| relation)
-                .collect::<Vec<_>>();
-            // One clause is already a set: [CALL-6] asks whether the closure
-            // of the published set "derives a negative self-bound", and a
-            // single clause equating one term with a displacement of itself
-            // derives exactly that. Demanding two clauses would let the
-            // shortest inconsistent contract there is publish every fact at
-            // every caller.
-            if published.is_empty() || !publication::relations_are_contradictory(&published) {
-                continue;
-            }
-            let rendered = selectors
-                .iter()
-                .zip(relations)
-                .filter(|(selector, _)| !selector.is_routed() || route_key(selector) == route)
-                .map(|(selector, _)| self.postcondition_clause_text(&selector.block))
-                .collect::<Result<Vec<_>, _>>()?;
-            return self.issue_node(
-                SemanticRule::Call6,
-                function.node,
-                SemanticIssueKind::ContradictoryPublishedRelations {
-                    relations: rendered,
-                    route: None,
-                    mechanical_fix: "state one consistent relation set: a contract whose clauses cannot hold together publishes every fact at every caller",
                 },
             );
         }
@@ -2235,7 +2117,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     .result_binders
                     .get(ordinal as usize)
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                (name, self.result_name_rule())
+                (name, SemanticRule::Type6)
             }
             PostconditionSelectorClass::Variant => {
                 if !matches!(
@@ -2255,24 +2137,20 @@ impl<'unit> DeclarationInventory<'unit> {
                 }
                 for (position, field) in record.fields.iter().enumerate() {
                     let earlier = &record.fields[..position];
-                    // The active FN-9 binds one field; the draft's REL-5
-                    // condition 3 binds distinct declared ones.
+                    // [REL-5] condition 3 binds distinct declared fields.
                     if !required_fields.contains(&field.spelling)
                         || earlier.iter().any(|bound| bound.spelling == field.spelling)
-                        || position > 0 && self.rule_set() == crate::RuleSet::Active
                     {
                         return self.issue_origin_node(&field.origin, invalid());
                     }
-                    // The draft's other results are roots of the clause too;
+                    // The other results are roots of the clause too;
                     // the routed one's name is free, as the fields' names
                     // stand in its place [REL-3].
                     let others = record
                         .result_binders
                         .iter()
                         .enumerate()
-                        .filter(|(position, _)| {
-                            self.rule_set() == crate::RuleSet::Draft && *position != ordinal as usize
-                        })
+                        .filter(|(position, _)| *position != ordinal as usize)
                         .map(|(_, result)| result);
                     if let Some(bound) = others
                         .chain(earlier.iter().map(|bound| &bound.candidate))
@@ -2304,17 +2182,9 @@ impl<'unit> DeclarationInventory<'unit> {
         self.resolved
             .result_names()
             .iter()
-            .try_for_each(|name| Checker::check_postcondition_candidate(name, self.result_name_rule()))
+            .try_for_each(|name| Checker::check_postcondition_candidate(name, SemanticRule::Type6))
     }
 
-    /// The rule a result's name breaks: the active FN-9 judges it as a
-    /// clause's datum, the draft's TYPE-6 as a name of the signature.
-    fn result_name_rule(&self) -> SemanticRule {
-        match self.rule_set() {
-            crate::RuleSet::Active => SemanticRule::Fn9,
-            crate::RuleSet::Draft => SemanticRule::Type6,
-        }
-    }
     fn issue_selector<T>(
         &self,
         record: &PostconditionResolutionRecord,
@@ -3468,14 +3338,6 @@ impl<'unit> TypeContext<'unit> {
                             )?
                             .or_else(|| evaluated_return_datum(produced, ordinal))
                         };
-                        // Under the draft's rules the new checker judges the
-                        // value returned [REL-6].
-                        if datum.is_none()
-                            && named.contains(&ordinal)
-                            && self.declarations.rule_set() == crate::RuleSet::Active
-                        {
-                            return self.declarations.invalid_postcondition_return(node_path);
-                        }
                         values.push(datum);
                     }
                     selected.push(SelectedPostconditionReturn {
@@ -3487,11 +3349,6 @@ impl<'unit> TypeContext<'unit> {
                 // propagated error exit, whose returned value is the
                 // propagated outcome and therefore no result datum.
                 CheckedStatement::PropagateLet { node_path, .. } if !selector.is_routed() => {
-                    if !named.is_empty()
-                        && self.declarations.rule_set() == crate::RuleSet::Active
-                    {
-                        return self.declarations.invalid_postcondition_return(node_path);
-                    }
                     selected.push(SelectedPostconditionReturn {
                         statement: node_path.clone(),
                         values: vec![None; function.results.len().max(1)],
@@ -3809,9 +3666,8 @@ impl<'unit> TypeContext<'unit> {
             .get(ordinal as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
 
-        // [REL-3] the draft gives every result and every field a route binds a
-        // datum, whatever its type: the relation's formation judges its use.
-        let any_datum = self.declarations.rule_set() == crate::RuleSet::Draft;
+        // [REL-3] every result and every field a route binds has a datum,
+        // whatever its type: the relation's formation judges its use.
         let routed = record.class == PostconditionSelectorClass::Variant;
         let selected_variant = self.postcondition_route_variant(declared.ty, record.variant_target)?;
         let symbolic_enum = symbolic && matches!(declared.ty, CheckedType::Generic(_));
@@ -3830,9 +3686,7 @@ impl<'unit> TypeContext<'unit> {
         };
         let (admission, result_type) = if routed {
             match selected_field {
-                Some((_, ty)) if any_datum || self.type_supplies_data(ty, symbolic)? => {
-                    (SelectorAdmissionType::Payload, ty)
-                }
+                Some((_, ty)) => (SelectorAdmissionType::Payload, ty),
                 // Retain the field-specific diagnostic for a missing or
                 // misspelled field of a valid enum variant.
                 None if selected_variant.is_some() => (SelectorAdmissionType::Payload, declared.ty),
@@ -3844,14 +3698,10 @@ impl<'unit> TypeContext<'unit> {
                 ty if Checker::postcondition_fragment_type(ty, symbolic) => {
                     (SelectorAdmissionType::Fragment, ty)
                 }
-                ty if self.type_supplies_data(ty, symbolic)? => {
-                    (SelectorAdmissionType::Aggregate, ty)
-                }
                 CheckedType::Generic(_) if symbolic => {
                     (SelectorAdmissionType::Symbolic, declared.ty)
                 }
-                ty if any_datum => (SelectorAdmissionType::Aggregate, ty),
-                _ => (SelectorAdmissionType::Invalid, declared.ty),
+                ty => (SelectorAdmissionType::Aggregate, ty),
             }
         };
         self.declarations.validate_postcondition_selector(

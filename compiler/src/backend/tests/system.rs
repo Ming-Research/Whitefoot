@@ -54,7 +54,7 @@ pub(super) fn with_ir_layout<R>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -322,7 +322,7 @@ fn opaque_drop_has_no_implicit_native_close() {
 #[test]
 fn generic_host_instances_call_one_host_symbol() {
     let source = include_bytes!(
-        "../../../../tests/conformance/next/cases/share-pos-map-release-reserve-read-map.wf"
+        "../../../../tests/conformance/cases/share-pos-map-release-reserve-read-map.wf"
     );
     let llvm = super::emit(source);
     let symbol = "@wf_std.process.release_map_reserve";

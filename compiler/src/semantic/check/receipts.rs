@@ -684,12 +684,9 @@ impl Checker<'_, '_> {
                         ))
                     })
             }
-            // Under the active rules a call names one only where a test
-            // records, and no key stands for that.
             IdKind::FormalContract => {
-                let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
                 let contracts = self.types.contracts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                (draft && contracts.formal(index).is_some()).then_some(Spelling::Numbered)
+                contracts.formal(index).is_some().then_some(Spelling::Numbered)
             }
             IdKind::DerivedConst
             | IdKind::FunctionReference

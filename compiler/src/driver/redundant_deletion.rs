@@ -24,7 +24,7 @@
 //! ([`Found::further`]) and, of a module program, of every module.
 
 use super::{CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, FormatGrammar};
-use super::{FrontEnd, ModuleCheck, canonical_format, canonical_syntax, check, module_syntax, with_library_records};
+use super::{ModuleCheck, canonical_format, canonical_syntax, check, module_syntax, with_library_records};
 use crate::resolution::{DeclarationRole, ResolvedTarget};
 use crate::semantic::kernel::redundancy::{Deletion, Repair, entry_deletion, steps_deletion};
 use crate::semantic::{DerivedDisposition, SemanticIssue, SemanticIssueKind, SemanticLocation};
@@ -32,7 +32,7 @@ use crate::syntax::NodeId;
 use crate::syntax::grammar::Production;
 use crate::syntax::kept_branch::{self, Bound, Left};
 use crate::syntax::views::{ConditionalAlternative, SyntaxView, SyntaxViewFailure};
-use crate::{CanonicalSyntaxUnit, ModuleGraph, NodePath, ResolutionOutcome, RuleSet, SourceBundle, SourceInput, SyntaxCoordinate, resolve};
+use crate::{CanonicalSyntaxUnit, ModuleGraph, NodePath, ResolutionOutcome, SourceBundle, SourceInput, SyntaxCoordinate, resolve};
 
 /// The bytes `start..end` of the input whose ordinal is `source`.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -148,20 +148,19 @@ pub fn delete_redundant_in_program(
 /// The failure of each module's own check, in module order, or the syntax
 /// failure that comes before them all [MOD-8].
 fn module_failures(graph: &ModuleGraph, inputs: &[SourceInput<'_>], limits: CompilerLimits) -> Vec<CompilationFailure> {
-    let front = FrontEnd::Draft(None);
     let inputs = &with_library_records(graph, inputs);
     let checks = graph
         .program_modules()
-        .map(|module| ModuleCheck::new(front.rule_set(), graph, inputs, module, false))
+        .map(|module| ModuleCheck::new(graph, inputs, module, false))
         .collect::<Vec<_>>();
-    let prepared = match module_syntax::prepare(graph, inputs, &checks, limits, front) {
+    let prepared = match module_syntax::prepare(graph, inputs, &checks, limits, None) {
         Ok(prepared) => prepared,
         Err(failure) => return vec![failure],
     };
     let work = checks.iter().zip(prepared.into_iter().map(std::sync::Mutex::new)).collect::<Vec<_>>();
     crate::in_parallel(&work, |(check, prepared)| {
         let prepared = prepared.lock().expect("one owner per prepared module").take();
-        check.run_using(graph, limits, front, prepared).err()
+        check.run_using(graph, limits, None, prepared).err()
     })
     .into_iter()
     .flatten()
@@ -940,7 +939,7 @@ impl Sources<'_, '_, '_> {
 /// the sources do not resolve as one program. A `let` is told apart from
 /// another of its spelling by its declaration, not by its name.
 fn left_unread(inputs: &[SourceInput<'_>], removed: &[Span], limits: CompilerLimits) -> Option<Vec<String>> {
-    let bundle = SourceBundle::with_prelude_under(inputs, limits.source, RuleSet::Draft).ok()?;
+    let bundle = SourceBundle::with_prelude(inputs, limits.source).ok()?;
     let canonical = canonical_syntax(&bundle, limits, false).ok()?;
     let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
         return None;

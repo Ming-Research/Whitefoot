@@ -13,51 +13,46 @@
 //! placement and linear-exit repairs are pinned in `remaining_repairs`, and
 //! the rejections of a module program in `module_pairs` and
 //! `module_kind_pairs`. The repairs of shared state are pinned in
-//! `draft_shared_state`, those of relation formation in `draft_relations` and
-//! that of a type that contains itself in `draft_types`; those of places not
+//! `shared_state`, those of relation formation in `relations` and
+//! that of a type that contains itself in `types`; those of places not
 //! proved apart are in `place_separations`, those of a loop's separation
-//! certificate in `draft_certificates`, and those that put back what a goal
-//! lost on the way to it in `draft_lost_facts`.
+//! certificate in `certificates`, and those that put back what a goal
+//! lost on the way to it in `lost_facts`.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
 
 mod apart_facts;
+mod bindings;
 mod call_separations;
 mod callee_proofs;
 mod captured_indices;
+mod carried_limit;
 mod cell_consumption;
+mod certificates;
 mod clause_requirements;
 mod collisions_and_killed_facts;
 mod common_syntax;
 mod content_moves;
 mod contract_places;
+mod contradictory_contracts;
 mod derived_measures;
-mod draft_bindings;
-mod draft_carried_limit;
-mod draft_certificates;
-mod draft_contradictory_contracts;
-mod draft_equalities;
-mod draft_expansion;
-mod draft_loop_headers;
-mod draft_lost_facts;
-mod draft_oversized;
-mod draft_relations;
-mod draft_shared_state;
-mod draft_sources;
-mod draft_type_invariants;
-mod draft_types;
 mod effect_row_categories;
-mod enum_routed_ensures;
 mod entry_formers;
+mod enum_routed_ensures;
+mod equalities;
+mod expansion;
 mod floats;
 mod harness;
 mod interface_applications;
 mod kind_coverage;
 mod lexical_syntax;
+mod loop_headers;
+mod lost_facts;
 mod lost_header_relations;
 mod module_kind_pairs;
 mod module_pairs;
+mod oversized;
 mod place_separations;
 mod postcondition_places;
 mod prelude_opaque;
@@ -66,12 +61,17 @@ mod qualified_constants;
 mod qualified_names;
 mod recursive_effects;
 mod redundant_conditions;
+mod relations;
 mod remaining_repairs;
 mod reserved_names;
 mod rewritten_effect_indices;
 mod selector_scope;
 mod shared_maps;
+mod shared_state;
+mod sources;
 mod storage_destructuring;
+mod type_invariants;
+mod types;
 mod writer_operations;
 mod writer_ownership;
 mod writer_references;
@@ -122,7 +122,7 @@ const REPAIRS: &[RepairPair] = &[
             "\n  mechanical_fix: swap the owning `Box` values instead of their contents\n",
         ],
         repaired: &[include_bytes!(
-            "../../../tests/conformance/next/cases/type9-pos-runtime-box-swap-test-undecided.wf"
+            "../../../tests/conformance/cases/type9-pos-runtime-box-swap-test-undecided.wf"
         )],
     },
     // [TYPE-9, FN-2] a generic instance is refused at its complete written targ.

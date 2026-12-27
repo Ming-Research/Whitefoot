@@ -836,12 +836,12 @@ fn a_nongeneric_comparison_of_truth_values_rejects() {
     assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
 }
 
-/// The source of a draft case (`tests/conformance/next/cases`).
+/// The source of a draft case (`tests/conformance/cases`).
 fn draft_case(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")
-        .join("tests/conformance/next/cases")
+        .join("tests/conformance/cases")
         .join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
 }

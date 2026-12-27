@@ -246,7 +246,7 @@ fn emit_arithmetic_obligations(source: &[u8]) -> String {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -303,7 +303,7 @@ fn emit_division_obligations(source: &[u8]) -> String {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },

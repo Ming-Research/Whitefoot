@@ -1,0 +1,33 @@
+//! The standard library under the draft's rules: the new checker accepts every
+//! function of it.
+
+use crate::driver::tests::module_inputs;
+use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::{CompilerLimits, SourceInput, form_module_graph};
+
+#[test]
+fn the_new_checker_decides_every_library_function() {
+    let limits = CompilerLimits::default();
+    let graph = form_module_graph(SourceInput::new("modules.wfg", crate::library::GRAPH.as_bytes()), limits)
+        .expect("the library's graph forms");
+    let records = crate::library::RECORDS.iter().map(|(path, text)| (path.trim_start_matches("std/"), text.as_bytes())).collect::<Vec<_>>();
+    let inputs = module_inputs(&graph, &records);
+    let (verdict, made) = decisions(|| crate::check_module_program(&graph, &inputs, limits));
+    let kept = made
+        .iter()
+        .filter(|(_, decision)| *decision != Decision::Decided { accepted: true })
+        .map(|(function, decision)| format!("{function}: {decision:?}"))
+        .collect::<Vec<_>>();
+    assert!(kept.is_empty(), "{}", kept.join("\n"));
+    if let Err(failure) = verdict {
+        panic!("{failure}");
+    }
+    // One that calls a function parameter, one that passes it on, and two that
+    // prove one local invariant from another.
+    for name in ["hash_map_find", "grow_vector_drain", "priority_queue_sift_sink_indexed", "grow_vector_truncate"] {
+        assert!(
+            made.iter().any(|(function, decision)| function.contains(name) && *decision == Decision::Decided { accepted: true }),
+            "{name} is decided"
+        );
+    }
+}

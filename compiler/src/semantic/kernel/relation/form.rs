@@ -97,15 +97,6 @@ pub(crate) trait Env {
     /// Whether `ty` is the argument of a type parameter at a concrete
     /// instance of the relation's function [REL-3].
     fn argument(&self, ty: CheckedType) -> bool;
-    /// Whether a truth value and a relation may stand for each other: a
-    /// truth value written alone states a relation, true where it is `True`,
-    /// and `==` compares a relation. The active rules admit both [FN-8]; the
-    /// draft's name a truth value's variant with `is` and compare values
-    /// alone [REL-1, REL-2].
-    fn admits_bare_truth(&self) -> bool;
-    /// Whether a relation is held to [`NODES`] expression nodes, as the
-    /// draft's rules hold it [REL-2].
-    fn limits_nodes(&self) -> bool;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
     /// What a call in a relation denotes, over operands of the formed types
@@ -657,7 +648,7 @@ impl<'env> Former<'env> {
             names: Vec::new(),
             subscripts: Vec::new(),
             payloads: Vec::new(),
-            nodes: env.limits_nodes().then_some(0),
+            nodes: Some(0),
             oversized: None,
         }
     }
@@ -727,7 +718,7 @@ impl Former<'_> {
     fn formed(&mut self, node: NodeId) -> Formation<Formed<Read>> {
         let relation = match self.tree().production(node)? {
             Production::RangeClause => return Ok(Formed::Forall(self.range_clause(node)?)),
-            Production::ClauseExpr | Production::Relation => node,
+            Production::Relation => node,
             Production::HeaderInvariant | Production::TypeInvariant => {
                 if let Some(range) = self.tree().first_child_with(node, Production::RangeClause)? {
                     return Ok(Formed::Forall(self.range_clause(range)?));
@@ -743,7 +734,7 @@ impl Former<'_> {
             // A step's comparison in parentheses forms as a local
             // invariant's relation forms [PRF-1]; a named premise is no
             // relation of its own.
-            Production::UsePremise | Production::ProofUse => self
+            Production::ProofUse => self
                 .tree()
                 .relation(node)?
                 .ok_or_else(|| Failure::malformed(node))?,
@@ -927,10 +918,10 @@ impl Former<'_> {
     }
 
     /// The relation the form at `node` states as a clause or as a truth
-    /// row's operand: a relation or, where a bare truth value is admitted, a
-    /// `Bool` value.
+    /// row's operand. A `Bool` value states none: a relation names its variant
+    /// with `is` [REL-1].
     fn stated(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
-        if matches!(value, Value::Place(_, CheckedType::Bool)) && !self.env.admits_bare_truth() {
+        if matches!(value, Value::Place(_, CheckedType::Bool)) {
             return Err(Failure::refused(node, Refusal::BareTruth));
         }
         self.truth(node, value)
@@ -1205,18 +1196,8 @@ impl Former<'_> {
                     return Err(Failure::refused(node, Refusal::NotAnInteger));
                 }
                 let parts = match (&left, &right) {
-                    (Value::Relation(_), _) | (_, Value::Relation(_)) if !self.env.admits_bare_truth() => {
-                        return Err(Failure::refused(node, Refusal::RelationAsValue));
-                    }
-                    // A Bool formed as a relation has no tag to read, so two
-                    // Bools are equal where both hold or neither does.
                     (Value::Relation(_), _) | (_, Value::Relation(_)) => {
-                        let left = self.truth(node, left)?;
-                        let right = self.truth(node, right)?;
-                        vec![Part {
-                            relation: Relation::Not(Box::new(Relation::xor(left, right))),
-                            guards: Vec::new(),
-                        }]
+                        return Err(Failure::refused(node, Refusal::RelationAsValue));
                     }
                     (Value::Place(_, ty), _) | (_, Value::Place(_, ty)) => {
                         let ty = *ty;

@@ -190,10 +190,10 @@ impl PropertyView<'_, '_> {
 }
 
 impl TypeContext<'_> {
-    /// Whether `ty` is an equality type [OP-16], as the draft's table gives
+    /// Whether `ty` is an equality type [OP-16], as the property table gives
     /// it; `None` where the table cannot read a part the answer needs: a type
     /// parameter, a symbolic constant or a nominal not yet complete.
-    pub(super) fn draft_equality_type(&self, ty: CheckedType) -> Option<bool> {
+    pub(super) fn equality_type(&self, ty: CheckedType) -> Option<bool> {
         let view = PropertyView(self);
         Resolver {
             table: &super::super::kernel::property::TABLE,
@@ -202,9 +202,9 @@ impl TypeContext<'_> {
         .equality(ty)
     }
 
-    /// Whether a const item may have type `ty` [CONST-2], as the draft's table
+    /// Whether a const item may have type `ty` [CONST-2], as the property table
     /// gives it; `None` where the table cannot read an owned part.
-    pub(super) fn draft_const_item(&self, ty: CheckedType) -> Option<bool> {
+    pub(super) fn const_item(&self, ty: CheckedType) -> Option<bool> {
         let view = PropertyView(self);
         Resolver {
             table: &super::super::kernel::property::TABLE,
@@ -214,9 +214,9 @@ impl TypeContext<'_> {
     }
 
     /// Whether a range step forms a reference over a place of type `ty`
-    /// [REF-4], as the draft's table gives it; `None` for a type the table
+    /// [REF-4], as the property table gives it; `None` for a type the table
     /// cannot read, a type parameter among them.
-    pub(super) fn draft_range_kind(&self, ty: CheckedType) -> Option<bool> {
+    pub(super) fn range_kind(&self, ty: CheckedType) -> Option<bool> {
         let view = PropertyView(self);
         Resolver {
             table: &super::super::kernel::property::TABLE,
@@ -226,7 +226,7 @@ impl TypeContext<'_> {
     }
 
     /// Whether a shared object's state of type `ty` changes at most once
-    /// [SHARE-2], as the draft's table gives it. A type the table cannot read,
+    /// [SHARE-2], as the property table gives it. A type the table cannot read,
     /// a type parameter among them, may change more often.
     pub(super) fn settles_once(&self, ty: CheckedType) -> bool {
         let view = PropertyView(self);

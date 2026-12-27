@@ -1350,9 +1350,7 @@ impl<'unit> Checker<'_, 'unit> {
         self.analysis.symbolic_admitted.clear();
         let mut phase_a = phase_a?;
         self.types.close_allocation_metadata(&mut phase_a)?;
-        if self.types.declarations.rule_set() == crate::RuleSet::Draft {
-            self.check_supplied_functions(check_context)?;
-        }
+        self.check_supplied_functions(check_context)?;
         for (canonical, declaration) in &canonical_generic_signatures {
             let checked = phase_a
                 .get(*canonical)
@@ -1522,10 +1520,9 @@ impl<'unit> Checker<'_, 'unit> {
         caller: &GenericSubstitution,
     ) -> Result<GenericSubstitution, CheckStop> {
         let written_list = self.types.declarations.tree.argument_list(node)?;
-        // The draft's [FN-2] condition 4 refuses the written list itself at
+        // [FN-2] condition 4 refuses the written list itself at
         // the callee, whatever number of arguments it expands to.
-        if self.types.declarations.rule_set() == crate::RuleSet::Draft
-            && template.generic_parameters.is_empty()
+        if template.generic_parameters.is_empty()
             && written_list.is_some()
         {
             let callee = self
@@ -1714,14 +1711,13 @@ impl<'unit> Checker<'_, 'unit> {
                 ),
             );
         }
-        // The active rules locate a kind or bound mismatch at the argument, the
-        // draft's at the call, type or construction that writes the list.
-        let rules = self.types.declarations.rule_set();
+        // A kind or bound mismatch is located at the call, type or
+        // construction that writes the list.
         let mut bindings = Vec::with_capacity(parameters.len());
         let mut binding_sites = Vec::new();
         for (parameter, argument) in parameters.iter().copied().zip(arguments) {
             let source = argument.source();
-            let site = rules.select(source, node);
+            let site = node;
             let value = match argument {
                 super::behavior::WrittenArgument::Expanded { value, .. } => value,
                 super::behavior::WrittenArgument::Source(source) => match parameter {
@@ -1762,7 +1758,7 @@ impl<'unit> Checker<'_, 'unit> {
                         self.parse_function_argument(
                             check_context,
                             source,
-                            (rules.select(SemanticRule::Fn2, argument_rule), site),
+                            (argument_rule, site),
                             caller,
                         )?,
                     ),
@@ -1795,7 +1791,7 @@ impl<'unit> Checker<'_, 'unit> {
                     };
                     if let Some(required) = requirement {
                         return self.types.declarations.issue_node(
-                            rules.select(SemanticRule::Fn3, SemanticRule::Fn2),
+                            SemanticRule::Fn2,
                             site,
                             SemanticIssueKind::type_mismatch(
                                 required,
@@ -1826,7 +1822,7 @@ impl<'unit> Checker<'_, 'unit> {
                             required,
                             ty,
                             (
-                                self.types.declarations.cited(SemanticRule::Prov6, SemanticRule::Fn2),
+                                SemanticRule::Fn2,
                                 bound_site,
                             ),
                         )?;
@@ -2648,7 +2644,6 @@ pub(super) fn renames_canonical_parameters(
 /// their fields or type arguments; owned aggregates and generic bare types
 /// need a representation protocol that the host boundary does not yet carry.
 pub(super) fn generic_host_abi_type(mode: CheckedMode, ty: CheckedType) -> bool {
-    use super::super::model::CheckedMode;
     match mode {
         CheckedMode::Own => matches!(
             ty,

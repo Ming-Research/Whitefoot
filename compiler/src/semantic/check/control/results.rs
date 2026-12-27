@@ -144,7 +144,6 @@ impl<'unit> Checker<'_, 'unit> {
                                 .declarations
                                 .consumed_place(check_context, place, bindings)?
                                 .owned,
-                            self.types.declarations.rule_set(),
                         )
                         .to_owned(),
                     )
@@ -204,42 +203,24 @@ impl<'unit> Checker<'_, 'unit> {
                 .destructuring_shape_rejection(node, &written);
         }
         if value.mode != CheckedMode::Own {
-            // The draft's [TYPE-7] condition 1: a bare reference stands where
-            // a value of its referent type is required.
-            if self.types.declarations.rule_set() == crate::RuleSet::Draft {
-                let selected = self
-                    .types
-                    .declarations
-                    .consumed_place(check_context, place, bindings)?
-                    .spelling;
-                let copy = self.types.is_copy_type(check_context, value.expression.ty())?;
-                return self.types.declarations.issue_node(
-                    SemanticRule::Type7,
-                    place,
-                    SemanticIssueKind::MissingDereference {
-                        mechanical_fix: if explicit_move {
-                            self.moved_reference_repair(
-                                check_context,
-                                place,
-                                value.expression.ty(),
-                            )?
-                        } else {
-                            super::super::repairs::writer_references::destructured_referent(&selected, copy)
-                        },
-                    },
-                );
-            }
+            // [TYPE-7] condition 1: a bare reference stands where a value of
+            // its referent type is required.
+            let selected = self
+                .types
+                .declarations
+                .consumed_place(check_context, place, bindings)?
+                .spelling;
+            let copy = self.types.is_copy_type(check_context, value.expression.ty())?;
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
-                node,
-                self.ownership_issue(
-                    context.check_context,
-                    place,
-                    value.expression.ty(),
-                    false,
-                    Some(value.mode),
-                    Some("destructure an own-mode value; a borrow owns nothing to take apart".to_owned()),
-                )?,
+                SemanticRule::Type7,
+                place,
+                SemanticIssueKind::MissingDereference {
+                    mechanical_fix: if explicit_move {
+                        self.moved_reference_repair(check_context, place, value.expression.ty())?
+                    } else {
+                        super::super::repairs::writer_references::destructured_referent(&selected, copy)
+                    },
+                },
             );
         }
         let CheckedType::Nominal(nominal) = value.expression.ty() else {
@@ -435,23 +416,14 @@ impl<'unit> Checker<'_, 'unit> {
         let mut fields = Vec::with_capacity(expressions.len());
         let mut effects = super::super::EffectSet::NONE;
         for (expression_node, declared) in expressions.iter().zip(&function.results) {
-            // The active rules cite FN-1 for a reference written here.
-            if self.types.declarations.rule_set() == crate::RuleSet::Draft {
-                self.check_return_implicit_read(
-                    context,
-                    *expression_node,
-                    declared.ty,
-                    bindings,
-                )?;
-            }
+            self.check_return_implicit_read(context, *expression_node, declared.ty, bindings)?;
             let value =
                 self.check_expression(context, *expression_node, bindings, scope.loops.len())?;
-            // [FN-1] the draft forms no return candidate for a reference.
-            if self.types.declarations.rule_set() == crate::RuleSet::Draft {
-                self.types
-                    .declarations
-                    .reject_escaping_reference(&value, *expression_node)?;
-            }
+            // [REF-3, FN-1] a result ordinal is owned, so a reference written
+            // at one is the escape violation itself and no return candidate.
+            self.types
+                .declarations
+                .reject_escaping_reference(&value, *expression_node)?;
             if value.expression.ty() != declared.ty || value.mode != CheckedMode::Own {
                 return Err(CheckStop::source_issue(crate::SemanticIssue {
                     rule: SemanticRule::Fn1,
@@ -465,11 +437,6 @@ impl<'unit> Checker<'_, 'unit> {
                     unformed: None,
                 }));
             }
-            // [REF-3] a result ordinal is owned, so a reference written at
-            // one is the escape violation itself.
-            self.types
-                .declarations
-                .reject_escaping_reference(&value, *expression_node)?;
             effects = effects.union(value.effects);
             fields.push(value.expression);
         }
@@ -760,8 +727,8 @@ impl<'unit> TypeContext<'unit> {
                 .is_some()
             {
                 return self.declarations.issue_node(
-                    self.declarations.cited(SemanticRule::Win3, SemanticRule::Prov7),
-                    self.declarations.rule_set().select(place, destructuring),
+                    SemanticRule::Prov7,
+                    destructuring,
                     SemanticIssueKind::InvalidElementMove {
                         mechanical_fix:
                             "take it in the same destructuring: let N(f: a, ..) = move v;",
@@ -1022,7 +989,7 @@ impl<'unit> DeclarationInventory<'unit> {
         node: NodeId,
     ) -> Result<T, CheckStop> {
         self.issue_node(
-            self.cited(SemanticRule::Gram10, SemanticRule::Gram8),
+            SemanticRule::Gram8,
             node,
             SemanticIssueKind::InvalidMatchFields {
                 variant: written.to_owned(),

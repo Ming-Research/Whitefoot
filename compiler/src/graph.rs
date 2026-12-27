@@ -288,7 +288,7 @@ pub struct GraphIssue {
 impl GraphIssue {
     /// Returns the numbered rule owning the rejection.
     #[must_use]
-    pub fn rule_id(&self, rules: crate::RuleSet) -> &'static str {
+    pub fn rule_id(&self) -> &'static str {
         match self.kind {
             GraphIssueKind::StandardPath { .. }
             | GraphIssueKind::UnknownStandardModule { .. }
@@ -297,14 +297,12 @@ impl GraphIssue {
             | GraphIssueKind::DuplicateBindingName { .. }
             | GraphIssueKind::DuplicatePackage { .. }
             | GraphIssueKind::BindingCycle { .. } => "MOD-11",
-            // A dependency rooted at a bound name, which the draft states
-            // apart from the binding.
+            // A dependency rooted at a bound name.
             GraphIssueKind::UnboundPackage { .. }
-            | GraphIssueKind::UnknownBoundModule { .. } => rules.select("MOD-11", "MOD-16"),
-            // An entry's fresh name and registered module, which the draft
-            // states with the entry.
+            | GraphIssueKind::UnknownBoundModule { .. } => "MOD-16",
+            // An entry's fresh name and registered module.
             GraphIssueKind::DuplicateEntry { .. }
-            | GraphIssueKind::UnregisteredEntryModule { .. } => rules.select("MOD-1", "MOD-9"),
+            | GraphIssueKind::UnregisteredEntryModule { .. } => "MOD-9",
             _ => "MOD-1",
         }
     }
@@ -536,7 +534,6 @@ pub(crate) fn form_package_graph(
     let reader = GraphReader {
         view: SyntaxView::new(unit)?,
     };
-    let rules = unit.classified_bundle().source_bundle().rule_set();
     let view = &reader.view;
     let graph = view.graph()?;
     let mut rows: Vec<(Vec<String>, Vec<Dependency>)> = Vec::new();
@@ -700,9 +697,8 @@ pub(crate) fn form_package_graph(
                 kind: GraphIssueKind::DuplicateEntry { name },
             }));
         }
-        // The draft's [MOD-9] rejects at the entry, the active [MOD-1] at the
-        // path it writes.
-        let refused_at = rules.select(target.coordinate, view.coordinate(entry)?);
+        // [MOD-9] rejects at the entry.
+        let refused_at = view.coordinate(entry)?;
         let unregistered = || {
             Ok(Err(GraphIssue {
                 coordinate: refused_at,

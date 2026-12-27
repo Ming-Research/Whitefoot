@@ -1,4 +1,4 @@
-use crate::{RuleSet, SpecHash};
+use crate::{SpecHash};
 use crate::lexer::{LexedBundle, Lexeme, Token, TokenKind};
 use crate::syntax::terminal::{
     FixedTerminal, TerminalPredicate, TerminalSet, is_digits, is_identifier, is_label, is_literal,
@@ -57,12 +57,12 @@ fn fixed(set: &mut TerminalSet, terminal: FixedTerminal, spelling: &[u8]) -> boo
     true
 }
 
-fn membership(rules: RuleSet, token: Token, spelling: &[u8]) -> Option<TerminalSet> {
+fn membership(token: Token, spelling: &[u8]) -> Option<TerminalSet> {
     let mut set = TerminalSet::empty();
     let valid_shape = match token.kind() {
         TokenKind::LowerWordForm => {
-            let fixed_terminal = FixedTerminal::from_spelling(rules, spelling);
-            let identifier = is_identifier(rules, spelling);
+            let fixed_terminal = FixedTerminal::from_spelling(spelling);
+            let identifier = is_identifier(spelling);
             if let Some(terminal) = fixed_terminal {
                 set.insert(TerminalPredicate::Fixed(terminal));
                 if is_literal(spelling) {
@@ -121,7 +121,7 @@ fn membership(rules: RuleSet, token: Token, spelling: &[u8]) -> Option<TerminalS
             }
             true
         }
-        TokenKind::OperatorForm => match FixedTerminal::from_spelling(rules, spelling) {
+        TokenKind::OperatorForm => match FixedTerminal::from_spelling(spelling) {
             Some(terminal) if terminal.is_operator_form() => {
                 set.insert(TerminalPredicate::Fixed(terminal));
                 true
@@ -163,7 +163,7 @@ fn invalid_token(token: Token) -> TerminalCompilerFailure {
     }
 }
 
-/// Applies every terminal predicate of the grammar the bundle's rules read to
+/// Applies every terminal predicate of the grammar to
 /// every formed token.
 ///
 /// The caller names that grammar's exact specification; any other identity
@@ -177,11 +177,10 @@ pub fn classify_terminals(
     specification: SpecHash,
     limits: TerminalLimits,
 ) -> TerminalOutcome {
-    let rules = lexed.source_bundle().rule_set();
-    if specification != rules.grammar_hash() {
+    if specification != crate::ACTIVE_KERNEL_SPEC_HASH {
         return TerminalOutcome::InvocationFailure(
             TerminalInvocationFailure::SpecificationMismatch {
-                expected: rules.grammar_hash(),
+                expected: crate::ACTIVE_KERNEL_SPEC_HASH,
                 actual: specification,
             },
         );
@@ -230,7 +229,7 @@ pub fn classify_terminals(
             let Some(spelling) = lexed.source_bundle().span_bytes(token.span()) else {
                 return TerminalOutcome::CompilerFailure(invalid_token(*token));
             };
-            let Some(terminals) = membership(rules, *token, spelling) else {
+            let Some(terminals) = membership(*token, spelling) else {
                 let owner = match token.kind() {
                     TokenKind::LowerWordForm => Some(TerminalIssueOwner::Form3),
                     TokenKind::NumberForm | TokenKind::CharacterForm | TokenKind::StringForm => {

@@ -14,13 +14,12 @@
 //! read is owed at the formal's declaration, which has their entry state and
 //! no exit, so no record of it is formed here.
 //!
-//! The active rules judge the binding by [`super::contracts`] instead.
 
 use std::sync::PoisonError;
 
 use super::contracts::InterfaceContracts;
 use crate::diagnostic_repairs::DESCRIBED_OPEN;
-use crate::{NodePath, RuleSet};
+use crate::NodePath;
 use crate::semantic::analysis_form::self_call::judge_supplied;
 use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, Taken};
 use crate::semantic::check::contradictory_contracts::declared_parameters;
@@ -80,7 +79,7 @@ impl TypeContext<'_> {
         // A symbolic template's own parameter stands for whatever is supplied
         // for it, and each binding judges that.
         let itself = actual.formal_parameter == formal.formal_parameter && actual.substitution == formal.substitution;
-        if self.declarations.rule_set() == RuleSet::Draft && !itself {
+        if !itself {
             if !holds(&formed, written, self.declarations.tree.path(formal.node)?) {
                 return self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
             }

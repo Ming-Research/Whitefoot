@@ -13,6 +13,7 @@ mod decided_conditions;
 mod doc_edit_differential;
 mod doc_edits;
 mod joined_references;
+mod kernel_corpus;
 mod later_arms;
 mod lowering_corners;
 mod lowering_stops;
@@ -374,7 +375,6 @@ fn a_recorded_verdict_is_reused_exactly_while_its_inputs_are_unchanged() {
         })
         .collect::<Vec<_>>();
     assert_eq!(
-        rules,
         vec![
             ("pkg::base".to_owned(), Some("MOD-15".to_owned())),
             ("pkg::user".to_owned(), Some("REL-6".to_owned())),
@@ -921,7 +921,7 @@ fn an_impact_task_of_a_correspondence_is_a_definition() {
     ];
     let inputs = module_inputs(&graph, &records);
     let definition = (1, 0..records[1].1.len(), Some("one".to_owned()));
-    let failure = super::check_module_program_under(&graph, &inputs, CompilerLimits::default(), crate::RuleSet::Draft)
+    let failure = super::check_module_program(&graph, &inputs, CompilerLimits::default())
         .expect_err("the definition takes one value");
     let task = super::impact_task(&failure, &inputs, Some(&definition));
     assert_eq!((task.kind(), task.rule()), (super::TaskKind::Definition, Some("MOD-15")), "{failure}");
@@ -3356,7 +3356,7 @@ fn a_library_module_verdict_key_ignores_the_programs_modules() {
         let io = graph
             .module_named("std::io")
             .expect("std::io is selectable");
-        super::ModuleCheck::new(crate::RuleSet::Active, &graph, &inputs, io, false).material
+        super::ModuleCheck::new(&graph, &inputs, io, false).material
     };
     let alone = material(b"pkg: [std::io];\n");
     let beside = material(b"pkg::io: [];\npkg::io::x: [];\npkg: [pkg::io, pkg::io::x, std::io];\n");
@@ -3397,7 +3397,7 @@ fn an_entry_build_reuses_every_analysis_its_module_verdicts_recorded() {
         &super::with_library_records(&graph, &inputs),
         &modules,
         CompilerLimits::default(),
-        super::FrontEnd::Active(Some(&cache)),
+        super::Some(&cache),
     )
     .expect("every module is accepted");
     let (_, recorded) = cache.receipt_counts();

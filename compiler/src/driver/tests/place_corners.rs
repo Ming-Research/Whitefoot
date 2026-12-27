@@ -3,8 +3,8 @@
 //! change that leaves two of its places unproved apart, or a bound unproved,
 //! is rejected by the rule that asks. The verdicts are read from the draft.
 
-use super::super::draft_rules::check_under;
-use crate::{CompilerLimits, RuleSet, SourceInput};
+use super::super::check;
+use crate::{CompilerLimits, SourceInput};
 
 /// A program the draft accepts, and the change that makes it one the draft
 /// rejects by `rule`.
@@ -28,7 +28,7 @@ fn wrong(pairs: &[Pair]) -> Vec<String> {
         assert_eq!(accepted.matches(from).count(), 1, "{name}: the change is of one place");
         let check = |items: &str| {
             let source = format!("{items}{MAIN}");
-            check_under(&[SourceInput::new("corner.wf", source.as_bytes())], CompilerLimits::default(), RuleSet::Draft)
+            check(&[SourceInput::new("corner.wf", source.as_bytes())], CompilerLimits::default())
         };
         if let Err(failure) = check(accepted) {
             found.push(format!("{name}: accepted by the draft: {failure}"));

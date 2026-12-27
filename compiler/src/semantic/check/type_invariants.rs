@@ -31,7 +31,6 @@ use crate::semantic::postcondition::{
 };
 use crate::FixedTerminal;
 
-const TYPE11_DROP_THE_GENERICS: &str = "declare the invariant on a struct without generics, or state the relation as a `requires` and `ensures` pair on each function that takes the value";
 const TYPE11_DROP_OPAQUE: &str = "declare the invariant on a struct that is not `opaque`";
 const TYPE11_RENAME_THE_INVARIANT: &str = "give each type invariant of the struct its own name";
 const TYPE11_STATE_ONE_COMPARISON: &str = "state the invariant as one comparison between two sides, such as `table.next < table.slots.len`; write two invariants for a conjunction";
@@ -79,16 +78,6 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             };
             let generic = tree.first_child_with(template.node, Production::Generics)?.is_some();
-            if generic && self.types.declarations.rule_set() == crate::RuleSet::Active {
-                return self.types.declarations.issue_node(
-                    SemanticRule::Type11,
-                    first,
-                    SemanticIssueKind::InvalidTypeInvariant {
-                        reason: "its struct declares generics",
-                        mechanical_fix: TYPE11_DROP_THE_GENERICS,
-                    },
-                );
-            }
             if tree.has_fixed(template.node, FixedTerminal::Opaque)? {
                 let refused = self.types.declarations.issue_node(
                     SemanticRule::Type11,
@@ -303,9 +292,6 @@ impl<'unit> Checker<'_, 'unit> {
     /// refused at a concrete instance is inactive there [REL-3]. What the
     /// active ones read is judged at each instance.
     pub(super) fn form_generic_invariants(&self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
-        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
-            return Ok(());
-        }
         let tree = &self.types.declarations.tree;
         for template in &self.types.nominal_templates {
             if template.role != DeclarationRole::Struct

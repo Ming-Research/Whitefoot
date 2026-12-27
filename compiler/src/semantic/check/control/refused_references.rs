@@ -17,7 +17,7 @@ use crate::semantic::check::{CheckContext, FunctionContext};
 use crate::semantic::model::CheckedType;
 use crate::syntax::NodeId;
 use crate::{
-    DeclarationId, FixedTerminal, Production, RuleSet, SemanticCompilerFailure, SemanticIssue,
+    DeclarationId, FixedTerminal, Production, SemanticCompilerFailure, SemanticIssue,
     SemanticIssueKind, SemanticLocation, SemanticRule,
 };
 
@@ -67,10 +67,8 @@ impl Checker<'_, '_> {
         place: NodeId,
     ) -> Result<(), CheckStop> {
         match self.check_reference_valid(local, use_node) {
-            Err(rejection) if self.types.declarations.rule_set() == RuleSet::Draft => {
-                self.defer_refused_reference(use_node, place, rejection, None)
-            }
-            judged => judged,
+            Err(rejection) => self.defer_refused_reference(use_node, place, rejection, None),
+            Ok(()) => Ok(()),
         }
     }
 
@@ -142,9 +140,7 @@ impl Checker<'_, '_> {
     ) -> Result<Checked, CheckStop> {
         let declarations = &self.types.declarations;
         let tree = &declarations.tree;
-        let (at, mechanical_fix) = if declarations.rule_set() == RuleSet::Draft
-            && tree.has_fixed(atom, FixedTerminal::Move)?
-        {
+        let (at, mechanical_fix) = if tree.has_fixed(atom, FixedTerminal::Move)? {
             let place = tree
                 .first_child_with(atom, Production::Place)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
@@ -165,9 +161,6 @@ impl Checker<'_, '_> {
         &mut self,
         check: impl FnOnce(&mut Self) -> Result<Checked, CheckStop>,
     ) -> Result<Checked, CheckStop> {
-        if self.types.declarations.rule_set() != RuleSet::Draft {
-            return check(self);
-        }
         let entered = RefusedReferences::Statement(None);
         let outer = std::mem::replace(&mut self.body.refused_references, entered);
         if let RefusedReferences::Statement(Some(met)) = outer {
@@ -183,8 +176,7 @@ impl Checker<'_, '_> {
 
     /// [DIAG-4] The one rejection of the use `met`, where checking its
     /// statement on stopped at `stop`: two rules that refuse the same use give
-    /// the one defined first, a position's rule or the use's own. The active
-    /// ranks order these rules as the draft's text does.
+    /// the one defined first, a position's rule or the use's own.
     fn cite_refused_reference<Checked>(
         &self,
         met: RefusedReference,

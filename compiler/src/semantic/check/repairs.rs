@@ -339,11 +339,9 @@ pub(crate) const fn postcondition_selector_repair() -> &'static str {
 /// [INV-1, ENT-5] the name's scope and the conclusion's survival are separate.
 /// An explicit certificate may use a surviving relation, but not its expired
 /// header name; a target AUTO already proves needs no proof block [PRF-1].
-pub(crate) fn header_invariant_scope_repair(name: &str, rules: crate::RuleSet) -> String {
-    let lookup = rules.select("INV-1", "PRF-2");
-    let facts = rules.select("ENT-5", "STATE-2");
+pub(crate) fn header_invariant_scope_repair(name: &str) -> String {
     format!(
-        "header invariant `{name}` can be named only inside its loop body [{lookup}]; its conclusion survives only under the ordinary fact rules [{facts}]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `{name}`, replace `{name}` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]"
+        "header invariant `{name}` can be named only inside its loop body [PRF-2]; its conclusion survives only under the ordinary fact rules [STATE-2]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `{name}`, replace `{name}` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]"
     )
 }
 
@@ -1813,12 +1811,9 @@ const PROGRAM_OPAQUE_STRUCT: &str = "no value of an opaque struct the program de
 /// program's entry in `std::process::Inputs` [PRE-2], so the one alternative
 /// names both sources.
 ///
-/// Under the draft's rules a map is an ordinary value `map_new` makes, so its
-/// repair names that function [`crate::RuleSet::Draft`].
-pub(super) fn opaque_struct_constructed(
-    opaque: OpaqueStruct,
-    rule_set: crate::RuleSet,
-) -> &'static str {
+/// A map is an ordinary value `map_new` makes, so its repair names that
+/// function.
+pub(super) fn opaque_struct_constructed(opaque: OpaqueStruct) -> &'static str {
     match opaque {
         OpaqueStruct::DecisionCell => "replace this construction with `decision_cell_new()` [PRE-1]",
         OpaqueStruct::Frozen => {
@@ -1830,11 +1825,8 @@ pub(super) fn opaque_struct_constructed(
         OpaqueStruct::SharedRead => {
             "replace this construction with `shared_read::<T>(shared: &h)` for an existing Shared<T> handle [SHARE-1]"
         }
-        OpaqueStruct::ConcurrentHashMap if rule_set == crate::RuleSet::Draft => {
-            "replace this construction with `map_new::<V>(capacity: n)` [SHARE-1]"
-        }
         OpaqueStruct::ConcurrentHashMap => {
-            "replace this construction with `shared_map_new::<V>(capacity: n)` and reach the map through an atomic target in a function marked `waits` [SHARE-1, SHARE-2]"
+            "replace this construction with `map_new::<V>(capacity: n)` [SHARE-1]"
         }
         OpaqueStruct::HostHandle { .. } => {
             "a host handle is formed only by a host function [PRE-2]: replace this construction with a handle that a function of its module returns or that the program's entry receives"
@@ -1852,13 +1844,8 @@ pub(super) fn opaque_struct_constructed(
 /// this function owns is then still owed its closing call [PROV-6], which
 /// nothing makes through a reference or an element [OWN-1, WIN-3].
 ///
-/// Under the draft's rules a map's entries are reached through its subscripts
-/// wherever the map is [`crate::RuleSet::Draft`].
-pub(super) fn opaque_struct_taken_apart(
-    opaque: OpaqueStruct,
-    owned: bool,
-    rule_set: crate::RuleSet,
-) -> &'static str {
+/// A map's entries are reached through its subscripts wherever the map is.
+pub(super) fn opaque_struct_taken_apart(opaque: OpaqueStruct, owned: bool) -> &'static str {
     match opaque {
         OpaqueStruct::DecisionCell => "keep the decision cell handle intact and read its verdict with `decision_cell_read(cell: &h)` [PRE-1]",
         OpaqueStruct::Frozen => {
@@ -1870,11 +1857,8 @@ pub(super) fn opaque_struct_taken_apart(
         OpaqueStruct::SharedRead => {
             "keep the readonly handle formed by `shared_read` intact; replace this destructuring with a readonly atomic target to read the state, adapting uses of the destructured bindings to those reads and marking the enclosing function `waits` [SHARE-1, SHARE-2]"
         }
-        OpaqueStruct::ConcurrentHashMap if rule_set == crate::RuleSet::Draft => {
-            "a map has no fields to take apart: remove this destructuring statement and reach the map's entries through its subscripts `t[k]` [SHARE-1, OP-4]"
-        }
         OpaqueStruct::ConcurrentHashMap => {
-            "remove this destructuring statement and reach the map through an atomic target over a handle formed by `shared_map_new` [SHARE-1, SHARE-2]"
+            "a map has no fields to take apart: remove this destructuring statement and reach the map's entries through its subscripts `t[k]` [SHARE-1, OP-4]"
         }
         OpaqueStruct::HostHandle { linear: true } if owned => {
             "a host handle has no fields to take apart [PRE-2], and a `nodrop` one leaves its scope only by moving out [PROV-6]: replace this statement with a call to the function of its module that closes the handle, which also takes a `HandleFactory` reference"
@@ -2175,7 +2159,3 @@ pub(in crate::semantic) fn certificate_repair(
 }
 
 pub(super) const PENDING_SPAWN: &str = "a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there";
-
-/// [INV-1, PRF-1, ENT-2] a measure factor whose subscript is itself read
-/// below a subscript.
-pub(super) const NESTED_MEASURE_OFFSET: &str = "bind the subscript's value with one `let` before the invariant, and before the loop when the invariant is in a loop header, and write that local as the subscript";

@@ -194,7 +194,7 @@ fn with_resolution<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -230,7 +230,7 @@ fn assert_parse_rule(source: &[u8], rule: crate::SyntaxRule) {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -271,38 +271,18 @@ fn with_resolved_semantics_inputs<ResultValue>(
     // which takes the callback as a trait object and is compiled once.
     let mut run = Some(run);
     let mut result = None;
-    run_resolved_semantics(inputs, crate::RuleSet::Draft, &mut |resolved, outcome| {
+    run_resolved_semantics(inputs, &mut |resolved, outcome| {
         let run = run.take().expect("the semantic test callback runs once");
         result = Some(run(resolved, outcome));
     });
     result.expect("the semantic test callback ran")
 }
 
-/// [`with_semantics`] under `rule_set`.
-fn with_semantics_under<ResultValue>(
-    source: &[u8],
-    rule_set: crate::RuleSet,
-    run: impl FnOnce(SemanticOutcome) -> ResultValue,
-) -> ResultValue {
-    let mut run = Some(run);
-    let mut result = None;
-    run_resolved_semantics(
-        &[SourceInput::new("test.wf", source)],
-        rule_set,
-        &mut |_, outcome| {
-            let run = run.take().expect("the semantic test callback runs once");
-            result = Some(run(outcome));
-        },
-    );
-    result.expect("the semantic test callback ran")
-}
-
 fn run_resolved_semantics(
     inputs: &[SourceInput<'_>],
-    rule_set: crate::RuleSet,
     run: &mut dyn FnMut(&crate::ResolvedSyntaxUnit, SemanticOutcome),
 ) {
-    let Ok(bundle) = SourceBundle::with_prelude_under(inputs, SOURCE_LIMITS, rule_set) else {
+    let Ok(bundle) = SourceBundle::with_prelude(inputs, SOURCE_LIMITS) else {
         panic!("semantic test bundle must be valid");
     };
     let LexOutcome::Complete(lexed) = lex(&bundle, LEX_LIMITS) else {
@@ -310,7 +290,7 @@ fn run_resolved_semantics(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        rule_set.grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -354,7 +334,7 @@ fn with_semantics_dark<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },

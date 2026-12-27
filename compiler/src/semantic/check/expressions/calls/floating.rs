@@ -110,7 +110,7 @@ impl<'unit> Checker<'_, 'unit> {
             CheckedType::Float(_) | CheckedType::GenericFloat(_)
         ) {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
+                SemanticRule::Op7,
                 first.unwrap_or(node),
                 SemanticIssueKind::invalid_operation(),
             );

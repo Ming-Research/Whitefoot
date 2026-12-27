@@ -224,9 +224,7 @@ impl<'unit> Checker<'_, 'unit> {
                 CheckedType::Integer(IntegerType::U64),
             )?;
             return self.types.declarations.issue_node(
-                self.types
-                    .declarations
-                    .cited(SemanticRule::Type5, SemanticRule::Op4),
+                SemanticRule::Op4,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "own u64",
@@ -969,7 +967,7 @@ impl<'unit> Checker<'_, 'unit> {
         let inspected = self.inspects_referent(source_place, options)?;
         if !copy && !read_out && !inspected {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                SemanticRule::Own16,
                 node,
                 self.ownership_issue(
                     check_context,
@@ -983,7 +981,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         if copy && options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                SemanticRule::Own16,
                 node,
                 self.ownership_issue(
                     check_context,
@@ -1179,7 +1177,7 @@ impl<'unit> Checker<'_, 'unit> {
                 );
             }
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                SemanticRule::Own16,
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -1196,7 +1194,7 @@ impl<'unit> Checker<'_, 'unit> {
             && Checker::judges_class_spelling(check_context)
         {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                SemanticRule::Own16,
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -1656,7 +1654,6 @@ impl<'unit> Checker<'_, 'unit> {
                         place,
                         bindings,
                         loop_depth,
-                        false,
                         Some(&written[..position]),
                         LexicalUseRole::PlaceBase,
                     )?;
@@ -2282,7 +2279,6 @@ impl<'unit> Checker<'_, 'unit> {
             node,
             bindings,
             loop_depth,
-            false,
             Some(suffixes),
             root_role,
         )?;

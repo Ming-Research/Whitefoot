@@ -78,7 +78,6 @@ pub fn fixed_terminal(spelling: &str) -> Pred {
         ("fn", "Fn"),
         ("->", "ThinArrow"),
         ("requires", "Requires"),
-        ("held", "Held"),
         ("ensures", "Ensures"),
         ("contract", "Contract"),
         ("define", "Define"),
@@ -191,7 +190,7 @@ pub fn fixed_terminal(spelling: &str) -> Pred {
         ("pkg", "Pkg"),
         // v0.72 [MOD-10]: the standard library qualifier.
         ("std", "Std"),
-        // The redesigned specification's truth rows [REL-1].
+        // The truth rows [REL-1].
         ("band", "Band"),
         ("bor", "Bor"),
         ("bxor", "Bxor"),
@@ -314,9 +313,7 @@ impl Grammar {
                         .unwrap_or_else(|| panic!("unknown production reference {name}"));
                     // GRAM-9 owns these atom-only occurrences. `expr` and
                     // `affine_factor` admit a call as another alternative, as
-                    // the redesigned specification's `range_binder` does
-                    // through its `affine_expr` ends; only that specification
-                    // has `truth_apply`.
+                    // `range_binder` does through its `affine_expr` ends.
                     let atom_only = name == "atom"
                         && matches!(
                             owner,

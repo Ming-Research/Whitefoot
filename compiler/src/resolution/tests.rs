@@ -87,7 +87,7 @@ fn with_resolution_bundle<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -3145,7 +3145,7 @@ fn ordinary_prelude_inventory_is_independent_of_writer_names_and_declaration_cou
     // construction functions [OP-13], then the window operations in written
     // order, `grow_paged` and `paged_page_len` among them [OP-10, OP-13], then
     // `swap` [OP-11],
-    // `shared_new`, `shared_map_new`, `shared_share`, `shared_read`,
+    // `shared_new`, `map_new`, `shared_share`, `shared_read`,
     // `shared_read_share`, `frozen_new`, `frozen_share`, `map_count`,
     // `map_scan`, `map_scan_within`, `map_clear`, `key_set_new`,
     // `key_set_insert`, `key_set_bytes` and `key_set_read_key` [SHARE-1] and

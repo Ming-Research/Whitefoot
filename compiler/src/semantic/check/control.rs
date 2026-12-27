@@ -145,7 +145,7 @@ impl<'unit> Checker<'_, 'unit> {
                     if direct_give {
                         SemanticRule::Give1
                     } else {
-                        self.types.declarations.cited(SemanticRule::Fn1, SemanticRule::Fn11)
+                        SemanticRule::Fn11
                     },
                     statement,
                     if direct_give {
@@ -190,9 +190,7 @@ impl<'unit> Checker<'_, 'unit> {
         counters: &mut ControlCounters<'_>,
         scope: ControlScope<'_>,
     ) -> Result<StatementResult, CheckStop> {
-        if self.types.declarations.rule_set() == crate::RuleSet::Draft
-            && self.types.names_map_entry(bindings)?
-        {
+        if self.types.names_map_entry(bindings)? {
             let path = self.types.declarations.tree.path(node)?.clone();
             self.body.entry_reference_statements.insert(path);
         }
@@ -441,7 +439,7 @@ impl<'unit> Checker<'_, 'unit> {
                     Some(earlier) if earlier == delivered => {}
                     Some((mode, ty)) => {
                         return self.types.declarations.issue_node(
-                            self.types.declarations.cited(SemanticRule::Give1, SemanticRule::Give2),
+                            SemanticRule::Give2,
                             node,
                             SemanticIssueKind::type_mismatch(
                                 self.types.checked_value_name(mode, ty)?,

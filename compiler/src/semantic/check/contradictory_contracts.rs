@@ -25,7 +25,7 @@ use crate::semantic::model::{
     BindingId, CheckedFunction, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, FunctionId, NominalId,
 };
 use crate::semantic::{SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature};
-use crate::{DeclarationRole, RuleSet};
+use crate::DeclarationRole;
 
 /// The repair of a contract the new checker finds contradictory [DIAG-5].
 const REPAIR: &str = "weaken or remove a postcondition, so that the listed ones can hold together where every requirement does; a type's invariant holds of every value of the type";
@@ -133,9 +133,6 @@ impl TypeContext<'_> {
         requirements: Vec<CheckedRequirement>,
     ) {
         let taken = self.take_member_contract(signature);
-        if self.declarations.rule_set() != RuleSet::Draft {
-            return;
-        }
         if !taken.ensures.is_empty() || !taken.requires.is_empty() {
             self.member_contracts.push(MemberContract {
                 signature: signature.clone(),
@@ -235,9 +232,6 @@ impl TypeContext<'_> {
         invariants: &[NodeId],
         nominal: NominalId,
     ) -> Result<(), CheckStop> {
-        if self.declarations.rule_set() != RuleSet::Draft {
-            return Ok(());
-        }
         let contracts = self
             .contracts
             .lock()

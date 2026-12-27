@@ -145,7 +145,7 @@ struct DraftStop {
 
 impl DraftStop {
     /// Whether `active` rejects the refused node, or a node containing it,
-    /// under a rule the rule map gives to one of the earlier rules. Then that
+    /// under one of the earlier rules. Then that
     /// rule and REL-5 are established at one node, and [DIAG-4] cites the
     /// one the draft defines first. An operand's type stands only where the
     /// active formation stopped before it.
@@ -158,11 +158,7 @@ impl DraftStop {
         };
         let SemanticLocation::SourceNode(path, _) = &issue.location;
         self.node.components().starts_with(path.components())
-            && crate::spec::draft::destinations(issue.rule.id())
-                .iter()
-                .any(|rule| {
-                    self.earlier.contains(rule) && crate::spec::draft::rejects_before(rule, "REL-5")
-                })
+            && self.earlier.contains(&issue.rule.id())
     }
 }
 
@@ -255,10 +251,6 @@ impl Checker<'_, '_> {
         node: NodeId,
         selector: Option<&CheckedPostconditionSelector>,
     ) -> Option<Shadow> {
-        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
-        if !draft {
-            return None;
-        }
         let met = RefCell::default();
         let formed_at = |site: &RelationSite<'_>, text: &mut _, met| {
             form_with_text(node, &Environment { types: &*self.types, site, met }, text)
@@ -270,10 +262,10 @@ impl Checker<'_, '_> {
         let symbolic = self.at_symbolic_instance(&site);
         let inactive = !symbolic && matches!(new, Err(FormationFailure::Refused { .. }));
         let preceded = match &new {
-            Err(FormationFailure::Preceded { node, whole, .. }) if draft => Some(self.implicit_read(node, *whole)),
+            Err(FormationFailure::Preceded { node, whole, .. }) => Some(self.implicit_read(node, *whole)),
             _ => None,
         };
-        let draft = if draft && symbolic {
+        let draft = if symbolic {
             self.draft_rejection(site.site, &new, text.oversized)
         } else {
             None
@@ -287,13 +279,6 @@ impl Checker<'_, '_> {
             type_bound: text.type_bound,
         });
         Some(Shadow { formed, draft, preceded, inactive, met: met.into_inner() })
-    }
-
-    /// Whether the unit's contract table is filled for the new checker's
-    /// sources: under the draft's rules, or where a test records the
-    /// relation formation.
-    pub(super) fn keeps_contracts(&self) -> bool {
-        self.types.declarations.rule_set() == crate::RuleSet::Draft
     }
 
     /// What decides the relation written at `judged.node`, where the active
@@ -324,7 +309,7 @@ impl Checker<'_, '_> {
             Err(stop @ CheckStop::Compiler(_)) => return Err(stop),
             Err(stop) => stop,
         };
-        if refused || self.types.declarations.rule_set() != crate::RuleSet::Draft {
+        if refused {
             return Err(stop);
         }
         if inactive {
@@ -415,9 +400,6 @@ impl Checker<'_, '_> {
     /// certificate's own judgment rejects one that does not form, and one a
     /// concrete instance's types do not admit is inactive there [REL-3].
     pub(super) fn shadow_premise(&self, site: RelationSite<'_>, premise: NodeId) -> Result<Option<Shadow>, CheckStop> {
-        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
-            return Ok(None);
-        }
         let met = RefCell::default();
         let tree = &self.types.declarations.tree;
         let environment = Environment { types: &*self.types, site: &site, met: Some(&met) };
@@ -978,7 +960,6 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
         matches!(
             tree.production(*child),
             Ok(Production::RangeClause
-                | Production::ClauseExpr
                 | Production::Relation
                 | Production::AffineExpr
                 | Production::CompareOp)
@@ -1081,9 +1062,6 @@ impl Checker<'_, '_> {
         selector: &CheckedPostconditionSelector,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<Shadow> {
-        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
-            return None;
-        }
         let records = self.types.declarations.resolved.postconditions();
         let index = records
             .iter()
@@ -1842,7 +1820,7 @@ impl Env for Environment<'_, '_> {
             // A relation reads one value, so no range step is a read of one;
             // [REF-4] judges first whether the base has a run to select.
             PlaceSuffix::Range { .. } => match selected {
-                Selected::Value(ty) if self.types.draft_range_kind(ty) == Some(false) => Err(Unanswered::Rangeless(ty)),
+                Selected::Value(ty) if self.types.range_kind(ty) == Some(false) => Err(Unanswered::Rangeless(ty)),
                 _ => Err(no_step),
             },
             PlaceSuffix::Member(member) => {
@@ -1939,7 +1917,7 @@ impl Env for Environment<'_, '_> {
             // whose declaration removes a capability. Where the table cannot
             // read a part, a type parameter's or a symbolic constant's, the
             // parts below decide at this instance.
-            _ if self.types.draft_equality_type(ty) == Some(false) => Parts::Opaque,
+            _ if self.types.equality_type(ty) == Some(false) => Parts::Opaque,
             _ => super::super::kernel::state::Types {
                 nominals: &self.types.nominals,
                 elements: &self.types.elements,
@@ -1948,17 +1926,6 @@ impl Env for Environment<'_, '_> {
             }
             .parts(ty),
         }
-    }
-
-    // The switch to the draft's rules (#480) makes this always false: it
-    // drops the method and `limits_nodes`, writes `is True` in the fixtures that state a bare
-    // truth value, `kernel/sources/tests/truths.rs` among them.
-    fn admits_bare_truth(&self) -> bool {
-        self.types.declarations.rule_set() == crate::RuleSet::Active
-    }
-
-    fn limits_nodes(&self) -> bool {
-        self.types.declarations.rule_set() == crate::RuleSet::Draft
     }
 
     /// V's number, where the operand's type has variants and V is one of

@@ -5,7 +5,7 @@
 
 use super::relation::recording::{FormationRecord, Recording};
 use super::tallies::{Counting, Tally};
-use crate::{CompilerLimits, RuleSet, SourceInput, check_under};
+use crate::{CompilerLimits, SourceInput, check};
 
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
@@ -39,10 +39,9 @@ fn function(name: &str, parameters: &str, contract: &str, body: &str) -> String 
 /// The draft check's rejection of `source`, or `accepted`, and what it counted.
 fn counted(source: &str) -> (String, Counting) {
     let counting = Counting::start();
-    let outcome = check_under(
+    let outcome = check(
         &[SourceInput::new("chain.wf", source.as_bytes())],
         CompilerLimits::default(),
-        RuleSet::Draft,
     );
     (
         outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned()),

@@ -334,7 +334,7 @@ impl<'unit> Checker<'_, 'unit> {
         // dead root would leave the rest uninitialized.
         if !local.live && !suffixes.is_empty() {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
+                SemanticRule::Own17,
                 node,
                 SemanticIssueKind::UseAfterMove {
                     mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
@@ -459,10 +459,7 @@ impl<'unit> Checker<'_, 'unit> {
         // written forms an `expr` selects between, so the two shapes share
         // every judgment below and differ only in where the operator and the
         // second operand hang.
-        if matches!(
-            self.types.declarations.tree.production(node)?,
-            Production::ClauseExpr | Production::Relation
-        ) {
+        if self.types.declarations.tree.production(node)? == Production::Relation {
             return self.check_clause_expression(
                 context,
                 node,
@@ -1046,13 +1043,6 @@ impl<'unit> Checker<'_, 'unit> {
                             Some(local.mode),
                             None,
                         )?;
-                        if self.types.declarations.rule_set() == crate::RuleSet::Active {
-                            return self.types.declarations.issue_node(
-                                SemanticRule::Own1,
-                                use_node,
-                                consumption,
-                            );
-                        }
                         // The rejection is certain, whether or not the
                         // reference is still valid [REF-2, DIAG-4].
                         self.defer_moved_reference(
@@ -1367,7 +1357,7 @@ impl<'unit> Checker<'_, 'unit> {
                 let constant = self.types.constant(constant)?;
                 if !self.types.is_copy_type(check_context, constant.ty)? {
                     return self.types.declarations.issue_node(
-                        self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                        SemanticRule::Own16,
                         use_node,
                         self.ownership_issue(
                             check_context,
@@ -1436,12 +1426,9 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticIssueKind::ImmutableSetTarget,
             );
         }
-        // The draft's [TYPE-2] condition 3: a measure is no target in any
-        // module. A range's length reaches here, because its place is the
+        // [TYPE-2] condition 3: a measure is no target in any module. A range's length reaches here, because its place is the
         // elements the reference names and no field of a declared shape.
-        if self.types.declarations.rule_set() == crate::RuleSet::Draft
-            && let Some(measure) = place.measure
-        {
+        if let Some(measure) = place.measure {
             return self.types.declarations.issue_node(
                 SemanticRule::Type2,
                 node,
@@ -1901,7 +1888,6 @@ impl<'unit> Checker<'_, 'unit> {
                             nominal: constructor_name,
                             mechanical_fix: super::repairs::opaque_struct_constructed(
                                 self.types.opaque_struct_kind(declaration)?,
-                                self.types.declarations.rule_set(),
                             )
                             .to_owned(),
                         },
@@ -2228,7 +2214,7 @@ impl<'unit> TypeContext<'unit> {
             super::linearity::LinearityClass::Linear
         ) {
             return self.declarations.issue_node(
-                self.declarations.cited(SemanticRule::Win3, SemanticRule::Win4),
+                SemanticRule::Win4,
                 node,
                 SemanticIssueKind::LinearAssignmentTarget {
                     target_type: self.checked_type_name(ty)?,

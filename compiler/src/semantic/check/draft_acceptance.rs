@@ -1,4 +1,4 @@
-//! Under [`crate::RuleSet::Draft`], [`decides`] selects the records whose
+//! [`decides`] selects the records whose
 //! answers may decide a function. These cover subscript bounds [OP-4],
 //! in the body or in a requirement, a postcondition or an invariant of the
 //! function [REL-6] or a step of its certificates [PRF-1], operation and

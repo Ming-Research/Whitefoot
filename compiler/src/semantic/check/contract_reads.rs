@@ -119,7 +119,6 @@ impl Checker<'_, '_> {
         // it are formed, as the body check and formal contract formation do:
         // RANGE-1 forms a place from an entry former only once MSR-3 has
         // admitted it, and [DIAG-1] cites MSR-3, defined first, at the former.
-        self.types.declarations.check_entry_formers(signature)?;
         let check_context = CheckContext {
             writing_module: self
                 .types
@@ -280,9 +279,6 @@ impl Checker<'_, '_> {
         signature: &FunctionSignature,
         reads: &mut Vec<ContractReadPath>,
     ) -> Result<(), CheckStop> {
-        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
-            return Ok(());
-        }
         let promises = !self.supplied_definition(signature)?;
         let types = Types {
             nominals: &self.types.nominals,

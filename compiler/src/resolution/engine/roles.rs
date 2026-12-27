@@ -321,7 +321,7 @@ fn classify_node(
         // [RANGE-1, REL-1] a variant relation's TYPEID names a variant of the
         // tested value's enum type, which only the checker knows.
         Production::Relation if names.is_empty() => {}
-        Production::RangeVariant | Production::Relation => add_single(
+        Production::Relation => add_single(
             classified,
             owner,
             &names,
@@ -368,11 +368,10 @@ fn classify_node(
         // A step owns at most one direct IDENT. Before `times` it is a term
         // multiplicity, `use n times (a <= b);`, which reads a runtime value
         // in the proof domain; elsewhere it is the invariant the premise
-        // cites, which the active rules write in a `use_premise` node of its
-        // own. A bare-decimal multiplicity is not a name, and a relation
+        // cites. A bare-decimal multiplicity is not a name, and a relation
         // premise has no direct IDENT because its values sit inside the affine
         // expressions and take the `ProofValue` role below.
-        Production::ProofUse | Production::UsePremise => {
+        Production::ProofUse => {
             let multiplied = direct.iter().any(|terminal| {
                 classified.tokens().get(*terminal).is_some_and(|token| {
                     token
@@ -998,14 +997,6 @@ fn classify_node(
         // type [DIAG-1]; the subscript alternative owns only bracket
         // punctuation, its offset and endpoint atoms classifying through the
         // `atom` productions below it.
-        Production::HeldClause => add_all(
-            classified,
-            owner,
-            &names,
-            RawRoleKind::DeferredUse(DeferredUseRole::HeldParameter),
-            roles,
-            complete_counts,
-        )?,
         Production::Psuffix if !names.is_empty() => classify_projection_names(
             classified,
             owner,

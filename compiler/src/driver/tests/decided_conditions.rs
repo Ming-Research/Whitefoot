@@ -235,7 +235,7 @@ fn case(id: &str) -> Vec<u8> {
 }
 
 fn next_case(id: &str) -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/next/cases/{id}.wf")))
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf")))
         .unwrap_or_else(|_| panic!("{id} reads"))
 }
 

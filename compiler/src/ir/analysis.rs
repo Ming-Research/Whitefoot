@@ -532,8 +532,6 @@ pub enum IrAnalysisInstruction {
     Hold {
         root: IrRootId,
         handle: IrValueId,
-        /// The key a map entry or entry-set target selects.
-        key: Option<IrValueId>,
         new_content: IrValueId,
         /// The target's ordinal in its statement.
         target: u32,
@@ -667,17 +665,12 @@ pub enum IrAtomicStep {
     /// A map target's table, read from the state its hold gave its root, and
     /// how the statement takes it.
     Table { unit: IrAtomicUnit, take: IrTableTake },
-    /// The address of the entry the map target `root` names, its binding's
-    /// content from here on: given before each statement of the block, and
-    /// the guard, that reaches the binding.
-    Entry { root: IrRootId, result: IrValueId },
 }
 
 /// How an atomic statement takes a map target [SHARE-2].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IrTableTake {
-    /// The one entry of `key`, locked directly: a statement's map entry
-    /// target alone in its group. `read` when the statement only reads it,
+    /// The one entry of `key`, locked directly. `read` when the statement only reads it,
     /// `inserts` when it may add the key, and `stable_absence` when an
     /// absent key must stay absent while the statement takes other targets.
     Entry {
@@ -687,15 +680,8 @@ pub enum IrTableTake {
         inserts: bool,
         stable_absence: bool,
     },
-    /// A hold of the table: `whole`, the entry of `key`, or the entries of
-    /// the key set `set`.
-    Hold {
-        record: crate::IrRecord,
-        whole: bool,
-        key: Option<IrValueId>,
-        set: Option<IrValueId>,
-        read: bool,
-    },
+    /// A hold of the whole table.
+    Hold { record: crate::IrRecord, read: bool },
 }
 
 /// What one lock of an atomic statement covers [SHARE-2, SHARE-3]: a
@@ -722,7 +708,7 @@ pub struct IrAtomicGroup {
 impl IrAtomicStep {
     fn results(&self) -> Vec<IrValueId> {
         match self {
-            Self::Flag { result } | Self::Untaken { result, .. } | Self::Entry { result, .. } => {
+            Self::Flag { result } | Self::Untaken { result, .. } => {
                 vec![*result]
             }
             Self::Begin
@@ -747,13 +733,12 @@ impl IrAtomicStep {
                 ..
             } => vec![key],
             Self::Table {
-                take: IrTableTake::Hold { key, set, .. },
+                take: IrTableTake::Hold { .. },
                 ..
-            } => key.iter().chain(set).collect(),
-            Self::Begin
+            }
+            | Self::Begin
             | Self::End
             | Self::Flag { .. }
-            | Self::Entry { .. }
             | Self::Take { .. }
             | Self::Release { .. }
             | Self::WatchBegin { .. }
@@ -771,13 +756,12 @@ impl IrAtomicStep {
                 ..
             } => vec![key],
             Self::Table {
-                take: IrTableTake::Hold { key, set, .. },
+                take: IrTableTake::Hold { .. },
                 ..
-            } => key.iter_mut().chain(set).collect(),
-            Self::Begin
+            }
+            | Self::Begin
             | Self::End
             | Self::Flag { .. }
-            | Self::Entry { .. }
             | Self::Take { .. }
             | Self::Release { .. }
             | Self::WatchBegin { .. }
@@ -864,11 +848,7 @@ impl IrAnalysisInstruction {
             }
             | Self::Hold {
                 root, new_content, ..
-            }
-            | Self::Atomic(IrAtomicStep::Entry {
-                root,
-                result: new_content,
-            }) => vec![IrNewContent {
+            } => vec[IrNewContent {
                 root: *root,
                 content: *new_content,
             }],
@@ -1004,7 +984,7 @@ impl IrAnalysisInstruction {
             Self::Destructure { value, .. }
             | Self::Project { value, .. }
             | Self::Discard { value, .. } => vec![value],
-            Self::Hold { handle, key, .. } => std::iter::once(handle).chain(key.as_ref()).collect(),
+            Self::Hold { handle, .. } => vec![handle],
             Self::Await { guard } => vec![guard],
             Self::ByteProbe {
                 index,
@@ -1054,7 +1034,7 @@ impl IrAnalysisInstruction {
             Self::Destructure { value, .. }
             | Self::Project { value, .. }
             | Self::Discard { value, .. } => vec![value],
-            Self::Hold { handle, key, .. } => std::iter::once(handle).chain(key.as_mut()).collect(),
+            Self::Hold { handle, .. } => vec![handle],
             Self::Await { guard } => vec![guard],
             Self::ByteProbe {
                 index,

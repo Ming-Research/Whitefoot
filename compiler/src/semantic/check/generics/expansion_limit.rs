@@ -367,10 +367,7 @@ impl<'unit> TypeContext<'unit> {
         check_context: &CheckContext<'_>,
         items: &[NodeId],
     ) -> Result<(), CheckStop> {
-        let judged = self
-            .verdict_scope
-            .module()
-            .filter(|_| self.declarations.rule_set() == crate::RuleSet::Draft);
+        let judged = self.verdict_scope.module();
         let written = self.written_uses(check_context, items, judged.is_some())?;
         self.reject_instantiation_cycles(check_context, &written)?;
         match judged {

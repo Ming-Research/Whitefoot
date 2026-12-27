@@ -46,7 +46,6 @@ impl<'unit> Checker<'_, 'unit> {
         check_context: &CheckContext<'_>,
         signature: &FunctionSignature,
     ) -> Result<(), CheckStop> {
-        self.types.declarations.check_entry_formers(signature)?;
         // A contract an earlier member's formation stopped in is not this one's.
         self.types.take_member_contract(signature);
         let contracts = self.behavior_contracts(check_context, signature)?;
@@ -86,17 +85,13 @@ impl<'unit> Checker<'_, 'unit> {
         normalized.result_list = actual.result_list;
         let (formal_contracts, formed) =
             self.formed_apart(&normalized, |checker, formal| checker.behavior_contracts(check_context, formal))?;
-        let kept = if self.keeps_contracts() {
-            let bound = Bound::of(formal, actual)?;
-            Some(match self.types.bound_contracts.get(&bound).and_then(|kept| kept.formal) {
-                Some(kept) => kept,
-                None => self.types.bound_contract(&normalized, actual, node, formed, &formal_contracts)?,
-            })
-        } else {
-            None
+        let bound = Bound::of(formal, actual)?;
+        let kept = match self.types.bound_contracts.get(&bound).and_then(|kept| kept.formal) {
+            Some(kept) => kept,
+            None => self.types.bound_contract(&normalized, actual, node, formed, &formal_contracts)?,
         };
         Ok(CheckedCallContract {
-            formal: kept,
+            formal: Some(kept),
             requirements: formal_contracts
                 .requires
                 .into_iter()
@@ -113,16 +108,11 @@ impl<'unit> Checker<'_, 'unit> {
     /// formal at one actual, under an id no function of the unit has, and
     /// gives with its result the clauses the relation formation kept: the
     /// table keeps an actual's own clauses alone under the actual's id.
-    /// Where the formation keeps no clause, `form` reads `signature` itself,
-    /// so what it forms names the formal's own id.
     pub(in crate::semantic::check) fn formed_apart<T>(
         &mut self,
         signature: &FunctionSignature,
         form: impl FnOnce(&mut Self, &FunctionSignature) -> Result<T, CheckStop>,
     ) -> Result<(T, DeclaredContract), CheckStop> {
-        if !self.keeps_contracts() {
-            return Ok((form(self, signature)?, DeclaredContract::default()));
-        }
         let apart = FunctionSignature {
             id: FORMED_APART,
             ..signature.clone()

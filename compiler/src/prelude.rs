@@ -4,59 +4,11 @@
 //! the standard library's host modules [PRE-2], not prelude records.
 
 use crate::source::PreludeSource;
-use crate::spec::RuleSet;
 
 /// One prelude record: its logical path, its kind and its text.
 pub(crate) type Record = (&'static str, PreludeSource, &'static str);
 
-/// The prelude records a unit is formed with under `rule_set`, in order.
-/// The draft's records are the active ones with `shared_map_new` replaced by
-/// `map_new` in its place and two records' effect rows in [EFF-1]'s order, so
-/// both lists have one length and one order.
-pub(crate) fn declarations(rule_set: RuleSet) -> impl Iterator<Item = &'static Record> {
-    DECLARATIONS.iter().map(move |record| match (rule_set, record.0) {
-        (RuleSet::Draft, SHARED_MAP_NEW) => &DRAFT_MAP_NEW,
-        (RuleSet::Draft, PLACE_BACK) => &DRAFT_PLACE_BACK,
-        (RuleSet::Draft, INSERT_AT) => &DRAFT_INSERT_AT,
-        (RuleSet::Active | RuleSet::Draft, _) => record,
-    })
-}
-
-/// The paths of the active records the draft replaces.
-const SHARED_MAP_NEW: &str = "prelude/shared_map_new.wf";
-const PLACE_BACK: &str = "prelude/place_back.wf";
-const INSERT_AT: &str = "prelude/insert_at.wf";
-
-/// [EFF-1] the draft orders one parameter's entries by their paths.
-static DRAFT_PLACE_BACK: Record = (
-    PLACE_BACK,
-    PreludeSource::Function,
-    r#"fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.len), writes(window.next) contract {
-  requires window^.len < window^.cap;
-  ensures window^.len == entry(window)^.len + 1_u64;
-};
-"#,
-);
-static DRAFT_INSERT_AT: Record = (
-    INSERT_AT,
-    PreludeSource::Function,
-    r#"fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.len), writes(window.next) contract {
-  requires index <= window^.len;
-  requires window^.len < window^.cap;
-  ensures window^.len == entry(window)^.len + 1_u64;
-};
-"#,
-);
-
-/// [SHARE-1] under the draft's rules a map is an ordinary affine value, made
-/// alone and placed wherever an affine value may be.
-static DRAFT_MAP_NEW: Record = (
-    "prelude/map_new.wf",
-    PreludeSource::Function,
-    r#"fn map_new<V: drop>(capacity: u64) -> result: ConcurrentHashMap<V> pure;
-"#,
-);
-
+/// The prelude records a unit is formed with, in order.
 pub(crate) const DECLARATIONS: &[Record] = &[
     // [PRE-1] writes the five storage shapes first, then the cell. [TYPE-2]
     // makes each of the six an opaque struct
@@ -300,7 +252,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/place_back.wf",
         PreludeSource::Function,
-        r#"fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.next), writes(window.len) contract {
+        r#"fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
 };
@@ -318,7 +270,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/insert_at.wf",
         PreludeSource::Function,
-        r#"fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.next), writes(window.len) contract {
+        r#"fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.len), writes(window.next) contract {
   requires index <= window^.len;
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
@@ -430,9 +382,9 @@ pub(crate) const DECLARATIONS: &[Record] = &[
 "#,
     ),
     (
-        "prelude/shared_map_new.wf",
+        "prelude/map_new.wf",
         PreludeSource::Function,
-        r#"fn shared_map_new<V: drop>(capacity: u64) -> result: Shared<ConcurrentHashMap<V>> pure;
+        r#"fn map_new<V: drop>(capacity: u64) -> result: ConcurrentHashMap<V> pure;
 "#,
     ),
     (
@@ -606,7 +558,7 @@ mod tests {
             panic!("ordinary prelude lexing");
         };
         let TerminalOutcome::Complete(classified) =
-            classify_terminals(&lexed, lexed.source_bundle().rule_set().grammar_hash(), limits.terminals)
+            classify_terminals(&lexed, crate::ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
         else {
             panic!("ordinary prelude terminals");
         };
@@ -707,18 +659,10 @@ mod tests {
             function.push('\n');
         }
         stated.push(function);
-        let carried: Vec<&str> = super::declarations(crate::RuleSet::Draft)
+        let carried: Vec<&str> = super::DECLARATIONS
+            .iter()
             .map(|(_, _, source)| *source)
             .collect();
         assert_eq!(carried, stated);
-    }
-
-    /// [PRE-1] each record the draft replaces is a record of its appendix A.
-    #[test]
-    fn the_drafts_own_records_are_its_appendix_text() {
-        let appendix = include_str!("../../spec/next/kernel-appendix.md");
-        for (path, _, text) in [&super::DRAFT_MAP_NEW, &super::DRAFT_PLACE_BACK, &super::DRAFT_INSERT_AT] {
-            assert!(appendix.contains(text), "{path} is not the draft's text");
-        }
     }
 }

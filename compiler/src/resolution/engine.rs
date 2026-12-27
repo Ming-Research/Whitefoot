@@ -298,7 +298,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
     // [DIAG-1] fixes this order: complete unit-wide FN-8 admission precedes
     // declaration inventory, and only complete inventory permits lexical
     // resolution.
-    if let Some(issue) = check_clause_blocks(topology, &scopes, syntax.classified_bundle().source_bundle().rule_set())? {
+    if let Some(issue) = check_clause_blocks(topology, &scopes)? {
         return Err(BuildStop::Issue(Box::new(issue)));
     }
     // [GRAM-2]'s whole-unit heap-declaration position rule. The parser is
@@ -526,7 +526,6 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
         let declaration_index = DeclarationIndex::build(&declarations);
         let modules = ModuleView {
             modules: bundle.modules(),
-            rules: bundle.rule_set(),
         };
         // [MOD-7] an interface declaration and its definition are one
         // function; [MOD-4] every alias target resolves before inventory, so
@@ -571,13 +570,8 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
         )?;
         if let Some(issue) = unresolved {
             let issue = set_target_repair(&roles, &bare_set_targets, issue);
-            let issue = match modules.rules {
-                crate::RuleSet::Active => issue,
-                crate::RuleSet::Draft => {
-                    let issue = function_binding_attribution(topology, &scopes, &roles, issue)?;
-                    invariant_read_attribution(topology, &roles, issue)
-                }
-            };
+            let issue = function_binding_attribution(topology, &scopes, &roles, issue)?;
+            let issue = invariant_read_attribution(topology, &roles, issue);
             return Err(BuildStop::Issue(Box::new(issue)));
         }
         if let Some(issue) = resolve_route_variants(

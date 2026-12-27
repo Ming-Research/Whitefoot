@@ -57,7 +57,7 @@ fn minimal_function_and_multi_source_items_form_one_program_root() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 128 },
     ) else {
         panic!("test source must classify");
@@ -87,7 +87,7 @@ fn ordered_sources_report_the_first_invalid_record() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 64 },
     ) else {
         panic!("ordered source fixture must classify");
@@ -125,7 +125,7 @@ return unit;
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 256 },
     ) else {
         panic!("shared-prefix fixture must classify");
@@ -174,7 +174,7 @@ return unit;
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 512 },
     ) else {
         panic!("added-form fixture must classify");
@@ -230,7 +230,7 @@ return unit;
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 256 },
     ) else {
         panic!("angle fixture must classify");
@@ -250,7 +250,7 @@ return unit;
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 64 },
     ) else {
         panic!("undelimited fixture must classify");
@@ -279,7 +279,7 @@ fn one_empty_record_derives_before_the_later_form2_audit() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 0 },
     ) else {
         panic!("empty source must classify");
@@ -301,7 +301,7 @@ fn unknown_ident_construct_uses_closed_form1_override() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 2 },
     ) else {
         panic!("test source must classify");
@@ -325,7 +325,7 @@ fn dotted_call_spelling_uses_bounded_form3_override() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 32 },
     ) else {
         panic!("test source must classify");
@@ -359,7 +359,7 @@ fn nested_call_in_atom_only_argument_uses_gram9_override() {
         };
         let TerminalOutcome::Complete(classified) = classify_terminals(
             &lexed,
-            lexed.source_bundle().rule_set().grammar_hash(),
+            crate::ACTIVE_KERNEL_SPEC_HASH,
             TerminalLimits { max_tokens: 64 },
         ) else {
             panic!("test source must classify");
@@ -401,7 +401,7 @@ fn mandatory_name_and_numeric_pattern_mismatches_keep_their_owners() {
         };
         let TerminalOutcome::Complete(classified) = classify_terminals(
             &lexed,
-            lexed.source_bundle().rule_set().grammar_hash(),
+            crate::ACTIVE_KERNEL_SPEC_HASH,
             TerminalLimits { max_tokens: 64 },
         ) else {
             panic!("test source must classify");
@@ -434,7 +434,7 @@ fn item_head_with_a_wrong_name_shape_is_a_name_slot_mismatch() {
         };
         let TerminalOutcome::Complete(classified) = classify_terminals(
             &lexed,
-            lexed.source_bundle().rule_set().grammar_hash(),
+            crate::ACTIVE_KERNEL_SPEC_HASH,
             TerminalLimits { max_tokens: 32 },
         ) else {
             panic!("test source must classify");
@@ -459,7 +459,7 @@ fn non_name_program_leftover_expects_only_source_end() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 8 },
     ) else {
         panic!("test source must classify");
@@ -488,7 +488,7 @@ fn fixed_word_program_leftover_is_a_grammar_shape_mismatch() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 8 },
     ) else {
         panic!("test source must classify");
@@ -511,7 +511,7 @@ fn element_limit_is_explicit_and_failure_atomic() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 16 },
     ) else {
         panic!("test source must classify");
@@ -539,7 +539,7 @@ fn envelope_and_each_control_stack_limit_are_distinct() {
     };
     let TerminalOutcome::Complete(empty_classified) = classify_terminals(
         &empty_lexed,
-        empty_lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 0 },
     ) else {
         panic!("empty transport must classify as an envelope candidate");
@@ -559,7 +559,7 @@ fn envelope_and_each_control_stack_limit_are_distinct() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 16 },
     ) else {
         panic!("test source must classify");
@@ -608,7 +608,7 @@ fn sufficient_limits_produce_identical_derivation_metrics() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 64 },
     ) else {
         panic!("test source must classify");
@@ -739,7 +739,7 @@ fn main() -> result: unit pure {}
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 65_536 },
     ) else {
         panic!("full fixture must classify");
@@ -758,7 +758,7 @@ fn main() -> result: unit pure {}
     };
     let TerminalOutcome::Complete(graph_classified) = classify_terminals(
         &graph_lexed,
-        graph_lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 1_024 },
     ) else {
         panic!("graph fixture must classify");
@@ -796,7 +796,7 @@ fn main() -> result: unit pure {}
                 )
             })
     );
-    for production in productions(crate::RuleSet::Draft) {
+    for production in productions() {
         let present = parsed
             .tree
             .elements
@@ -811,7 +811,7 @@ fn main() -> result: unit pure {}
             });
         assert!(present, "fixture omitted {production:?}");
     }
-    assert_eq!(productions(crate::RuleSet::Draft).len(), 102);
+    assert_eq!(productions().len(), 102);
     assert_eq!(
         parsed
             .tree
@@ -837,7 +837,7 @@ fn main() -> result: unit pure {}
     ) else {
         panic!("the all-production derivation must pass the independent shape finalizer");
     };
-    assert!(finalized.node_count() >= productions(crate::RuleSet::Draft).len());
+    assert!(finalized.node_count() >= productions().len());
 }
 
 const ORDINARY_INPUTS_ENTRY: &[u8] =
@@ -875,7 +875,7 @@ fn parse_active(name: &'static str, source: &'static [u8]) -> ParseOutcome {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 65_536 },
     ) else {
         panic!("fixture must classify");
@@ -1312,7 +1312,7 @@ fn qualified_value_issue(
     };
     let repair = issue
         .mechanical_fix()
-        .and_then(|fix| fix.sentence(crate::RuleSet::Draft, source));
+        .and_then(|fix| fix.sentence(source));
     (issue.rule(), issue_bytes(source, issue), repair)
 }
 
@@ -1460,7 +1460,7 @@ fn a_qualified_call_is_not_a_qualified_const() {
     assert_eq!(
         issue
             .mechanical_fix()
-            .and_then(|fix| fix.sentence(crate::RuleSet::Draft, source))
+            .and_then(|fix| fix.sentence(source))
             .as_deref(),
         Some(
             "a `call` or `construct` in an atom position does not derive [GRAM-9]: bind the inner call with its own preceding `let` in this body and write that binder in the atom position — `let inner = f(x: 0_u64); let outer = g(y: inner);`"

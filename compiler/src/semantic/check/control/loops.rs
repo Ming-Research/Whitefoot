@@ -613,13 +613,6 @@ impl<'unit> Checker<'_, 'unit> {
                 }
             };
             if relation.reads_a_computed_place() {
-                // Only the draft's checker has a value for such a measure.
-                if self.types.declarations.rule_set() == crate::RuleSet::Active {
-                    return self
-                        .types
-                        .declarations
-                        .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
-                }
                 self.body.computed_invariants.insert(declaration);
             }
             invariants.push(CheckedLoopInvariant {
@@ -778,9 +771,7 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 // Every step is kept before the active checker judges any,
                 // since it stops at the first that fails.
-                if self.keeps_contracts() {
-                    self.shadow_apart_certificate(context, apart, &body_bindings);
-                }
+                self.shadow_apart_certificate(context, apart, &body_bindings);
                 Some(self.check_apart_clause(context, apart, &body_bindings, &facts)?)
             }
             None => None,
@@ -1023,29 +1014,6 @@ impl<'unit> Checker<'_, 'unit> {
                     self.types
                         .checked_value_name(endpoint.mode, endpoint.expression.ty())?,
                 ),
-            );
-        }
-        // [GRAM-13] the draft's endpoint is any `u64` atom; ENT-2's terms are
-        // the active rules' alone.
-        if self.types.declarations.rule_set() == crate::RuleSet::Active
-            && !self
-                .types
-                .counted_endpoint_is_term_or_constant(node, &endpoint.expression)?
-        {
-            // ENT-2 admits the endpoint, and the flow has no term for its
-            // offset.
-            if endpoint.expression.reads_an_admitted_place(&self.types.nominals) {
-                return self
-                    .types
-                    .declarations
-                    .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
-            }
-            return self.types.declarations.issue_node(
-                SemanticRule::Ent2,
-                node,
-                SemanticIssueKind::InvalidCountedEndpoint {
-                    mechanical_fix: "bind the computed u64 value with one preceding ordinary let and use that term as the endpoint",
-                },
             );
         }
         Ok(endpoint)
@@ -1685,45 +1653,6 @@ impl<'unit> DeclarationInventory<'unit> {
 }
 
 impl<'unit> TypeContext<'unit> {
-    /// After TYPE-5, the only atom shapes still capable of producing `own
-    /// u64` are a literal or a place. ENT-2 admits the literal, a measure
-    /// [MSR-1] or other readonly field whose subscripts, if any, all carry an
-    /// offset that is itself a tracked place or a constant, and a tracked
-    /// place with field or reference suffixes but no subscript.
-    fn counted_endpoint_is_term_or_constant(
-        &self,
-        node: NodeId,
-        endpoint: &CheckedExpression,
-    ) -> Result<bool, CheckStop> {
-        match endpoint {
-            CheckedExpression::ArrayMeasure { .. }
-            | CheckedExpression::RangeMeasure { .. }
-            | CheckedExpression::BufferMeasure { .. }
-            | CheckedExpression::ContainerMeasure { .. }
-            | CheckedExpression::RangeElementMeasure { .. } => return Ok(endpoint.measures_a_term()),
-            CheckedExpression::ReadStorage { root, .. }
-                if root.readonly_field_term(&self.nominals) =>
-            {
-                return Ok(true);
-            }
-            CheckedExpression::RangeIndex { place, .. }
-                if place.readonly_field_term(&self.nominals) =>
-            {
-                return Ok(true);
-            }
-            _ => {}
-        }
-        let Some(place) = self
-            .declarations
-            .tree
-            .first_child_with(node, Production::Place)?
-        else {
-            // TYPE-5 has already excluded a borrow expression, so the
-            // remaining non-place atom is an integer literal constant.
-            return Ok(true);
-        };
-        self.declarations.counted_endpoint_place_is_term(place)
-    }
     /// TYPE-7 is definitionally earlier than both OWN-1's holder spelling and
     /// OWN-11's outer-affine move check. Inspect a live direct holder before
     /// those generic place checks so an endpoint that plainly needs `^`

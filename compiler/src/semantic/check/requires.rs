@@ -689,9 +689,6 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .children_with(block, Production::RequiresClause)?
         {
-            if self.types.declarations.tree.first_child_with(clause, Production::HeldClause)?.is_some() {
-                continue;
-            }
             if let Some(range_clause) = self
                 .types
                 .declarations
@@ -789,11 +786,7 @@ impl<'unit> Checker<'_, 'unit> {
             None => formed,
         };
         let stop = match formed {
-            Err(stop @ (CheckStop::Issue(_) | CheckStop::Unsupported(_)))
-                if self.types.declarations.rule_set() == crate::RuleSet::Draft =>
-            {
-                stop
-            }
+            Err(stop @ (CheckStop::Issue(_) | CheckStop::Unsupported(_))) => stop,
             formed => return formed,
         };
         let declaration = self
@@ -1142,15 +1135,6 @@ impl<'unit> DeclarationInventory<'unit> {
                 }
                 Ok(())
             }
-            // [RANGE-1] the grammar retains this shape to diagnose its misplaced use.
-            RelationForm::Unchanged(_) if self.rule_set() == crate::RuleSet::Active => self.issue_node(
-                SemanticRule::Range1,
-                expression,
-                SemanticIssueKind::InvalidRangeClause {
-                    reason: "unchanged occurs in an ordinary relation",
-                    mechanical_fix: "state unchanged in an ensures forall conclusion",
-                },
-            ),
             RelationForm::Unchanged(_) | RelationForm::Variant { .. } => {
                 self.unsupported(UnsupportedSemanticFeature::RelationForm, expression)
             }
@@ -1467,7 +1451,7 @@ impl<'unit> TypeContext<'unit> {
         // shapes, and each is walked against the checked expression the
         // typer built for exactly that node.
         match self.declarations.tree.production(source)? {
-            Production::ClauseExpr | Production::Relation => {
+            Production::Relation => {
                 return self.build_clause_root(
                     context,
                     source,

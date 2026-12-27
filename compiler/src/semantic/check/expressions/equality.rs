@@ -50,7 +50,7 @@ impl TypeContext<'_> {
         }
         // [OP-7] the first operand of a type no equality row takes.
         if let Some((first, ty)) = selected {
-            self.require_equality_type(context.check_context, first, ty, self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7))?;
+            self.require_equality_type(context.check_context, first, ty, SemanticRule::Op7)?;
         }
         Ok(())
     }
@@ -174,7 +174,7 @@ impl TypeContext<'_> {
         }
         if left.mode != CheckedMode::Own {
             return self.declarations.issue_node(
-                self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
+                SemanticRule::Op7,
                 *left_node,
                 SemanticIssueKind::InvalidEqualityType {
                     mechanical_fix: super::super::repairs::value_equality_repair(
@@ -184,7 +184,7 @@ impl TypeContext<'_> {
                 },
             );
         }
-        self.require_equality_type(context, *left_node, selected, self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7))
+        self.require_equality_type(context, *left_node, selected, SemanticRule::Op7)
     }
 
     pub(in crate::semantic::check) fn require_equality_type(

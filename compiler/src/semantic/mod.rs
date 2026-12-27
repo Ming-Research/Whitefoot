@@ -80,7 +80,7 @@ pub(crate) use model::{
     CheckedParameter, CheckedPlaceStep, CheckedProgramData, CheckedProjectedDrop,
     CheckedRangeElementPlace, CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex,
     CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget, CheckedShared,
-    CheckedStateParts, CheckedStatement, CheckedTarget, CheckedTargetDomainObligation, CheckedTargetKind,
+    CheckedStateParts, CheckedStatement, CheckedTarget, CheckedTargetDomainObligation,
     CheckedType, CheckedValue, FunctionId, FunctionMentions, MeasureCell, MeasuredKind,
     NominalId, WindowShape,
 };
@@ -262,22 +262,18 @@ pub enum SemanticRule {
     Range4,
     /// A counted loop's cross-iteration certificate [RANGE-5].
     Range5,
-    /// A relation the draft's rules do not form [REL-5]; cited only under
-    /// the draft's rules [`crate::RuleSet::Draft`].
+    /// A relation the draft's rules do not form [REL-5].
     Rel5,
-    /// A relation instance owed at a site and not derived [REL-6]; cited
-    /// only under the draft's rules [`crate::RuleSet::Draft`].
+    /// A relation instance owed at a site and not derived [REL-6].
     Rel6,
     /// An operation whose domain the new checker does not derive [OP-17];
     /// cited only under the draft's rules [`crate::RuleSet::Draft`].
     Op17,
     /// More argument lists at a declaration than the open applications on
-    /// the way allow [FN-12]; cited only under the draft's rules
-    /// [`crate::RuleSet::Draft`].
+    /// the way allow [FN-12].
     Fn12,
     /// A type that carries a declared invariant on more paths than its limit
-    /// allows [INV-2]; cited only under the draft's rules
-    /// [`crate::RuleSet::Draft`].
+    /// allows [INV-2].
     Inv2,
     /// The spelling of an owned use: `move` exactly where the type lacks copy [OWN-16], which only the draft defines.
     Own16,
@@ -1481,8 +1477,7 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-1].
         mechanical_fix: String,
     },
-    /// A relation the draft's rules do not form [REL-5], cited only under
-    /// those rules [`crate::RuleSet::Draft`].
+    /// A relation the draft's rules do not form [REL-5].
     RelationNotFormed {
         /// The place the relation is written in [REL-3].
         place: RelationPlace,
@@ -1535,8 +1530,7 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },
-    /// A relation instance owed at a site and not derived [REL-6], cited
-    /// only under the draft's rules [`crate::RuleSet::Draft`].
+    /// A relation instance owed at a site and not derived [REL-6].
     UndischargedRelation {
         /// The place the relation is written in [REL-3].
         place: RelationPlace,
@@ -1553,8 +1547,7 @@ pub enum SemanticIssueKind {
         mechanical_fix: String,
     },
     /// A type at a position that owes or gives its invariants [REL-3] carries
-    /// a declared invariant on more paths than its limit allows [INV-2], cited
-    /// only under the draft's rules [`crate::RuleSet::Draft`].
+    /// a declared invariant on more paths than its limit allows [INV-2].
     CarriedInvariantOverLimit {
         /// The type at the position.
         carrying: String,

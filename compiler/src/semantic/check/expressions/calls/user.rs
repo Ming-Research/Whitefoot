@@ -329,7 +329,7 @@ impl<'unit> Checker<'_, 'unit> {
             || fields.len() != signature.parameters.len()
         {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
+                SemanticRule::Gram8,
                 node,
                 self.invalid_named_arguments(signature, node)?,
             );
@@ -361,7 +361,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             if self.types.declarations.identifier(field)? != parameter.name {
                 return self.types.declarations.issue_node(
-                    self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
+                    SemanticRule::Gram8,
                     node,
                     self.invalid_named_arguments(signature, node)?,
                 );
@@ -1103,7 +1103,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let exchange = Checker::is_swap_row(signature);
         let formal = Checker::formal_row_places(signature)?;
-        let (comparison, met) = call_comparison(exchange, self.types.declarations.rule_set());
+        let (comparison, met) = call_comparison(exchange);
         let mut unstated = None;
         for (index, left) in entries.iter().enumerate() {
             let mut open = Vec::new();
@@ -1359,7 +1359,7 @@ impl<'unit> Checker<'_, 'unit> {
         formal: &[ResolvedPlace],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
-        let (comparison, met) = call_comparison(exchange, self.types.declarations.rule_set());
+        let (comparison, met) = call_comparison(exchange);
         let refused = |meeting: Meeting| met(meeting) && !meeting.admitted();
         let first = rights
             .iter()
@@ -2324,7 +2324,7 @@ impl<'unit> TypeContext<'unit> {
             return Ok(());
         }
         self.declarations.issue_node(
-            self.declarations.cited(SemanticRule::Stor8, SemanticRule::Prog5),
+            SemanticRule::Prog5,
             node,
             SemanticIssueKind::HeapTypeUnderNoHeap {
                 spelling: self.render_called_function(signature, node)?,

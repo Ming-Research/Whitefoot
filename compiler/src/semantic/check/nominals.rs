@@ -102,11 +102,9 @@ impl<'unit> TypeContext<'unit> {
     /// The nominals whose layout the layout of a value of each type of
     /// `pending` reads, other than through a `Box`.
     ///
-    /// The draft's rules read an element type's size and alignment at a
-    /// constant capacity of zero too [TYPE-2, TYPE-12]; under the active
-    /// rules an array of length zero reads none.
+    /// An element type's size and alignment are read at a constant capacity
+    /// of zero too [TYPE-2, TYPE-12].
     fn embedded_nominals(&self, mut pending: Vec<CheckedType>) -> Result<Vec<NominalId>, CheckStop> {
-        let reads_empty = self.declarations.rule_set() == crate::RuleSet::Draft;
         let mut visited = HashSet::new();
         let mut dependencies = Vec::new();
         while let Some(ty) = pending.pop() {
@@ -119,8 +117,7 @@ impl<'unit> TypeContext<'unit> {
                         dependencies.push(id);
                     }
                 }
-                CheckedType::Array { element, length } if reads_empty || length != CheckedConst::Value(0) =>
-                {
+                CheckedType::Array { element, .. } => {
                     pending.push(self.element_type(element)?);
                 }
                 CheckedType::Window { element, .. } => {
@@ -177,20 +174,7 @@ impl<'unit> TypeContext<'unit> {
                         stack.push((dependency, 0, self.nominal_dependencies(dependency)?));
                     }
                     Some(1) => {
-                        if self.declarations.rule_set() == crate::RuleSet::Draft {
-                            return self.reject_self_containment(check_context);
-                        }
-                        let node = stack
-                            .iter()
-                            .filter_map(|(index, _, _)| {
-                                self.nominal_nodes.get(*index).copied().flatten()
-                            })
-                            .next()
-                            .or_else(|| self.nominal_nodes.get(dependency).copied().flatten())
-                            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                        return self
-                            .declarations
-                            .unsupported(UnsupportedSemanticFeature::RecursiveNominalLayout, node);
+                        return self.reject_self_containment(check_context);
                     }
                     Some(2) => {}
                     _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),

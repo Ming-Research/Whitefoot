@@ -938,7 +938,7 @@ fn evaluated(statement: &CheckedStatement) -> Vec<&CheckedExpression> {
         CheckedStatement::CountedRange { lower, upper, .. } => vec![lower, upper.as_ref()],
         CheckedStatement::Atomic { targets, guard, .. } => targets
             .iter()
-            .flat_map(|target| target.expressions())
+            .map(|target| target.handle.as_ref())
             .chain(guard.as_deref())
             .collect(),
         _ => statement_value(statement).into_iter().collect(),

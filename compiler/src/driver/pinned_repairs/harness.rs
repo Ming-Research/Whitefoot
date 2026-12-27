@@ -4,12 +4,12 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use super::super::{
-    CompilationFailureKind, CompilerLimits, FrontEnd, check, compile, with_checked_program_using,
+    CompilationFailureKind, CompilerLimits, check, compile, with_checked_program_using,
 };
 use super::super::diagnostic::relation_refusal_labels;
 use super::RepairPair;
 use super::module_pairs::{MODULE_PAIRS, ModulePair, check_module_pair};
-use crate::{CompilationStage, RelationRefusal, RuleSet, SourceInput};
+use crate::{CompilationStage, RelationRefusal, SourceInput};
 
 /// Every function a source declares, by the name its `fn` introduces.
 pub(super) fn declared_functions(source: &[u8]) -> Vec<String> {
@@ -34,7 +34,7 @@ pub(super) fn contradictory_successes(name: &str, source: &[u8]) -> Result<Vec<S
         &[SourceInput::new(name, source)],
         None,
         CompilerLimits::default(),
-        FrontEnd::under(RuleSet::Draft),
+        None,
         crate::VerdictScope::Bundle,
         |program, _| Ok(program.contradictory_successes(&functions)),
     )
@@ -546,7 +546,7 @@ fn type9_pair(
 }
 
 const TYPE9_BOX_SWAP: &[u8] =
-    include_bytes!("../../../../tests/conformance/next/cases/type9-pos-runtime-box-swap-test-undecided.wf");
+    include_bytes!("../../../../tests/conformance/cases/type9-pos-runtime-box-swap-test-undecided.wf");
 
 /// A pair that pins another field of its rejection and not the repair line
 /// the rejection prints leaves that repair unchecked, so it fails.

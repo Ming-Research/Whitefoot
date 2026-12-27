@@ -16,12 +16,11 @@ impl Checker<'_, '_> {
         consumes: bool,
     ) -> Result<crate::SemanticRule, CheckStop> {
         let declarations = &self.types.declarations;
-        let draft = if consumes && declarations.tree.place_has_dereference(place)? {
+        Ok(if consumes && declarations.tree.place_has_dereference(place)? {
             crate::SemanticRule::Own1
         } else {
             crate::SemanticRule::Own16
-        };
-        Ok(declarations.cited(crate::SemanticRule::Own1, draft))
+        })
     }
 
     #[allow(clippy::too_many_arguments)]

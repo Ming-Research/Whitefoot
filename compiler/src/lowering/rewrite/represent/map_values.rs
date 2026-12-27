@@ -85,9 +85,6 @@ impl Representation<'_, '_> {
     /// decides what its reference names, so every such place is taken for
     /// one.
     pub(super) fn keeps_maps(&self, place: &IrPlace, ty: IrType) -> Result<bool, RewriteFailure> {
-        if !self.context.map_values {
-            return Ok(false);
-        }
         let fields = match place.steps.as_slice() {
             [IrStep::Referent, fields @ ..] => fields,
             fields if self.storage(place.base)? == Storage::Memory => fields,

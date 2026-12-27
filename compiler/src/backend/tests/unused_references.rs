@@ -648,11 +648,10 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 fn draft_map() -> String {
-    crate::compile_with_overlap_under(
+    crate::compile_with_overlap(
         &[crate::SourceInput::new("draft.wf", DRAFT_MAP.as_bytes())],
         crate::CompilerLimits::default(),
         crate::OverlapLowering::Off,
-        crate::RuleSet::Draft,
     )
     .unwrap_or_else(|failure| panic!("the draft's rules compile the program: {failure}"))
     .into_string()

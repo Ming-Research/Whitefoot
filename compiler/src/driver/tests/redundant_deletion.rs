@@ -10,7 +10,7 @@ use super::{CompilationFailureKind, CompilerLimits, check};
 use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
 use crate::driver::redundant_deletion::{Carried, Judgment, Span, apply, delete_redundant, judgment};
 use crate::driver::{
-    CompilationFailure, RedundantDeletion, canonical_syntax, check_under, delete_redundant_in_program,
+    CompilationFailure, RedundantDeletion, canonical_syntax, check, delete_redundant_in_program,
     delete_redundant_sources,
 };
 use crate::semantic::kernel::certificate::Outcome as Certificate;
@@ -23,7 +23,7 @@ use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
 use crate::syntax::NodeId;
 use crate::syntax::grammar::Production;
 use crate::syntax::views::SyntaxView;
-use crate::{CanonicalSyntaxUnit, NodePath, RuleSet, SourceBundle, SourceInput};
+use crate::{CanonicalSyntaxUnit, NodePath, SourceBundle, SourceInput};
 
 mod calls;
 mod delays;
@@ -43,7 +43,7 @@ fn program(inputs: &[SourceInput<'_>]) -> Result<(), CompilationFailure> {
 /// The unit the active checker checks `inputs` as, whose node paths the
 /// kernel's records name.
 pub(super) fn checker_unit(inputs: &[SourceInput<'_>]) -> CanonicalSyntaxUnit {
-    let bundle = SourceBundle::with_prelude_under(inputs, limits().source, RuleSet::Draft).expect("a bundle");
+    let bundle = SourceBundle::with_prelude(inputs, limits().source).expect("a bundle");
     canonical_syntax(&bundle, limits(), false).expect("canonical syntax")
 }
 
@@ -234,7 +234,7 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
         let written = applied.sources;
         let ready = std::fs::read(
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join(format!("../tests/conformance/next/cases/{deleted}-certificate-deleted.wf")),
+                .join(format!("../tests/conformance/cases/{deleted}-certificate-deleted.wf")),
         )
         .expect("the case without the certificate reads");
         // That case rewrote `doc` lines and nothing else of
@@ -621,7 +621,7 @@ fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
 /// disposition `disposition` and the words `words` [DIAG-1, DIAG-5], and the
 /// draft accepts `repaired`.
 fn assert_draft_repair(name: &str, rejected: &[u8], disposition: &str, words: &str, repaired: &[u8]) {
-    let judge = |bytes: &[u8]| check_under(&[SourceInput::new(name, bytes)], limits(), RuleSet::Draft);
+    let judge = |bytes: &[u8]| check(&[SourceInput::new(name, bytes)], limits());
     let failure = judge(rejected).expect_err("the draft rejects the source");
     assert_eq!(failure.rule_id(), Some("OP-5"), "{name}: {failure}");
     for line in [format!("disposition: {disposition}"), format!("mechanical_fix: {words}")] {

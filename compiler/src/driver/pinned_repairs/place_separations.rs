@@ -261,7 +261,7 @@ pub(super) const DRAFT_SEPARATIONS: &[RepairPair] = &[
     RepairPair {
         name: "draft-elements-selected-by-elements.wf",
         rejected: include_bytes!(
-            "../../../../tests/conformance/next/cases/eff5-neg-elements-selected-by-elements-not-proved-distinct.wf"
+            "../../../../tests/conformance/cases/eff5-neg-elements-selected-by-elements-not-proved-distinct.wf"
         ),
         rule: "EFF-5",
         sentences: &[
@@ -271,7 +271,7 @@ pub(super) const DRAFT_SEPARATIONS: &[RepairPair] = &[
             "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
         ],
         repaired: &[
-            include_bytes!("../../../../tests/conformance/next/cases/eff5-pos-elements-selected-by-distinct-elements.wf"),
+            include_bytes!("../../../../tests/conformance/cases/eff5-pos-elements-selected-by-distinct-elements.wf"),
             br#"fn bump(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {
   set first^ = 1_u64;
   set second^ = 2_u64;

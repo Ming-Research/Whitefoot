@@ -1663,7 +1663,7 @@ impl<'unit> TypeContext<'unit> {
                     // enum still cannot be abandoned by this consume.
                     if let Some(obligation) = self.linear_release_obligation(check_context, ty)? {
                         return self.declarations.issue_node(
-                            self.declarations.cited(SemanticRule::Prov6, SemanticRule::Prov7),
+                            SemanticRule::Prov7,
                             place_node,
                             SemanticIssueKind::LinearValuePartiallyConsumed {
                                 obligation,
@@ -2465,9 +2465,8 @@ impl<'unit> DeclarationInventory<'unit> {
                 _ => {}
             }
         }
-        // A relation can write neither the alias nor a borrow, which the
-        // active rule names wherever the run is used.
-        let mechanical_fix = if self.rule_set() == crate::RuleSet::Draft && self.in_a_relation(place)? {
+        // A relation can write neither the alias nor a borrow.
+        let mechanical_fix = if self.in_a_relation(place)? {
             let pbase = self
                 .tree
                 .first_child_with(place, Production::Pbase)?

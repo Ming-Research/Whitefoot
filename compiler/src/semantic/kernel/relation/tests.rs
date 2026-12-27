@@ -608,14 +608,6 @@ impl Env for ByName<'_> {
         false
     }
 
-    fn admits_bare_truth(&self) -> bool {
-        false
-    }
-
-    fn limits_nodes(&self) -> bool {
-        true
-    }
-
     fn variant(&self, _: CheckedType, _: NodeId) -> Result<u32, Unanswered> {
         Err(Unanswered::Malformed)
     }

@@ -1179,11 +1179,8 @@ impl State<'_> {
                     _ => {}
                 }
             }
-            match naming.from {
-                From::Reference(value) => above.push(value),
-                // The state an atomic statement holds was selected by the
-                // key its target names, if any.
-                From::Root(root) => keys.extend(self.graph.held_keys.get(&root)),
+            if let From::Reference(value) = naming.from {
+                above.push(value);
             }
             for key in keys {
                 match self.value_type(key) {

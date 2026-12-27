@@ -22,7 +22,7 @@ mod map_values;
 mod order;
 pub(super) mod sources;
 
-use self::atomic::{MapState, Table};
+use self::atomic::Table;
 use self::order::{processing_order, rejoined, reverse_postorder, successors};
 use self::indexed::{Block, BlockCall, Family};
 pub(crate) use self::indexed::{Built, ChunkBlock, ChunkFamily, FamilyCaptures};
@@ -295,9 +295,7 @@ pub(crate) fn represent<'c>(
         awaited: HashMap::new(),
         addresses,
         objects: HashMap::new(),
-        map_states: HashMap::new(),
         tables: HashMap::new(),
-        read_targets: std::collections::HashSet::new(),
         captured,
         splits: Vec::new(),
         rejoined,
@@ -500,15 +498,10 @@ struct Representation<'f, 'c> {
     addresses: HashMap<IrRootId, IrValueId>,
     /// The object and nominal each atomic target's hold loaded.
     objects: HashMap<IrRootId, (IrValueId, crate::IrNominalId)>,
-    /// Each map target's state address, from its hold to its table step.
-    map_states: HashMap<IrRootId, MapState>,
-    /// The address of each atomic target's state, where maps are ordinary
-    /// values, and what it holds.
+    /// The address of each atomic target's state and what it holds.
     states: HashMap<IrRootId, (IrValueId, IrAddressed)>,
     /// Each map's table that a statement locks and how it takes it.
     tables: HashMap<crate::IrAtomicUnit, Table>,
-    /// The targets whose statements only read them.
-    read_targets: std::collections::HashSet<IrRootId>,
     /// In a chunk, the parameter each captured root comes in by, and how.
     captured: HashMap<IrRootId, (IrValueId, CaptureSource)>,
     splits: Vec<PendingSplit>,
@@ -1947,13 +1940,12 @@ impl Representation<'_, '_> {
                         _ => {
                             // A borrow may write what it names unless a
                             // statement holds that storage only to read it.
-                            // Where maps are ordinary values, a match that
-                            // borrows an entry creates none: an arm that has
-                            // a payload to write has a present one.
-                            let matched = self.context.map_values && self.matches_borrow(block, arm, result);
+                            // A match that borrows an entry creates none: an
+                            // arm that has a payload to write has a present
+                            // one.
+                            let matched = self.matches_borrow(block, arm, result);
                             let kept = self.held.contains(&result) || !self.arguments.contains(&result);
                             let write = writable == Some(true)
-                                && !self.read_targets.contains(&borrowed.base)
                                 && !self.read_borrows.contains(&result)
                                 && !matched;
                             if Self::selects_entry(&borrowed) {
@@ -1988,11 +1980,10 @@ impl Representation<'_, '_> {
                 IrAnalysisInstruction::Hold {
                     root,
                     handle,
-                    key,
                     new_content,
                     kept_by_place,
                     ..
-                } => self.hold(&mut rewritten, root, handle, key, new_content, kept_by_place)?,
+                } => self.hold(&mut rewritten, root, handle, new_content, kept_by_place)?,
                 IrAnalysisInstruction::Atomic(step) if self.context.clears_maps => {
                     self.clearing_step(&mut rewritten, origin.statement, step)?;
                 }
@@ -3587,10 +3578,10 @@ impl Representation<'_, '_> {
                     return Err(RewriteFailure::unsupported("the entries of a key set a map holds"));
                 }
                 let table = self.define(out, IrType::Nominal(map), IrOperation::Load { address, referent })?;
-                // Where maps are ordinary values, storage below an entry is
-                // reached only while the entry holds a value [REF-1], so
-                // only an access of the entry itself creates one.
-                let operation = if self.context.map_values && write && position + 1 == steps.len() {
+                // Storage below an entry is reached only while the entry
+                // holds a value [REF-1], so only an access of the entry
+                // itself creates one.
+                let operation = if write && position + 1 == steps.len() {
                     IrOperation::MapOwnEntry {
                         nominal: map,
                         table,
@@ -3602,7 +3593,7 @@ impl Representation<'_, '_> {
                         nominal: map,
                         table,
                         key: *offset,
-                        write: write && !self.context.map_values,
+                        write: false,
                     }
                 };
                 address = self.define(out, IrType::Address(entry), operation)?;

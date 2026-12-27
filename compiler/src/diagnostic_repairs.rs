@@ -206,26 +206,16 @@ pub(crate) fn unmark_described(text: &str) -> String {
     unmarked
 }
 
-pub(crate) const BOOLEAN_OPERATION_FIX: &str = "write `band(a, b)` for boolean conjunction and `bor(a, b)` for boolean disjunction; both operations are eager, so bind computed operands first with `let` in a body, or with preceding `define` bindings in a contract definition initializer when [FN-8] admits those operations [OP-1, GRAM-5, GRAM-9]";
-
-/// RANGE-1's repair for `&&`, selected by the grammar position of a
-/// `range_clause`, where `band` and `bor` are calls and so are not admitted.
-pub(crate) const RANGE1_BOOLEAN_AND_FIX: &str = "a range clause admits no call, so `band` is not available there; join Bool tests with commas, each a variant relation testing one Bool datum, as in `when nodes^[k] is True, flags^[k] is True:`, and the same commas join conclusions [RANGE-1, GRAM-5]";
-
-/// A raw `||` rejection has no grammar position; its repair states the
-/// separate forms admitted in expressions and range clauses.
-pub(crate) const BOOLEAN_DISJUNCTION_FIX: &str = "there is no `||`; in a body write eager `bor(a, b)` with computed operands bound first by `let`; for a contract definition or requires clause, when [FN-8] admits the operations and every operand name is visible in definitions before all clauses, bind computed operands and the `bor` result with fresh `define` bindings and use the result in the requires clause; an ordinary ensures clause admits no Boolean connective [FN-9]; a range clause admits no call or disjunction, so express a disjunctive guard as one range clause per disjunct with the same conclusion; a disjunctive conclusion has no direct range spelling [FORM-1, OP-1, GRAM-5, GRAM-9, RANGE-1]";
-
-/// The draft's repairs for `&&` and `||`, whose truth rows apply to values in
+/// The repairs for `&&` and `||`, whose truth rows apply to values in
 /// an expression and to relations in every relation.
-pub(crate) const DRAFT_CONJUNCTION_FIX: &str = "there is no `&&`: over values write `band(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `band(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]";
-pub(crate) const DRAFT_DISJUNCTION_FIX: &str = "there is no `||`: over values write `bor(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `bor(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]";
+pub(crate) const CONJUNCTION_FIX: &str = "there is no `&&`: over values write `band(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `band(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]";
+pub(crate) const DISJUNCTION_FIX: &str = "there is no `||`: over values write `bor(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `bor(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]";
 
-/// The draft's repair for a computed operand in an atom position of a
+/// The repair for a computed operand in an atom position of a
 /// contract definition.
-pub(crate) const DRAFT_CONTRACT_OPERAND_FIX: &str = "bind the inner operation with a preceding `define` of this contract block, an affine expression or a call of a total operation, and write its name in the atom position: split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [REL-1, GRAM-9]";
+pub(crate) const CONTRACT_OPERAND_FIX: &str = "bind the inner operation with a preceding `define` of this contract block, an affine expression or a call of a total operation, and write its name in the atom position: split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [REL-1, GRAM-9]";
 
-/// The draft's repair for an infix operation with a mode, a quotient or a
+/// The repair for an infix operation with a mode, a quotient or a
 /// remainder in a contract, whose arithmetic is exact.
 pub(crate) const EXACT_RELATION_FIX: &str = "a contract computes with exact `+`, `-` and `*` over the integers, whose values no type bounds, and with no other infix operation: write the exact operation here, and keep this one for the body [REL-1, REL-2]";
 
@@ -285,7 +275,6 @@ pub(crate) const GRAPH_FIX: &str = "write graph declarations as `package name = 
 
 /// GRAM-9's repairs for body expressions and contract definition initializers.
 pub(crate) const GRAM9_BODY_FIX: &str = "a `call` or `construct` in an atom position does not derive [GRAM-9]: bind the inner call with its own preceding `let` in this body and write that binder in the atom position — `let inner = f(x: 0_u64); let outer = g(y: inner);`";
-pub(crate) const GRAM9_CONTRACT_FIX: &str = "if the inner operation is a non-consuming, pure, total form admitted by [FN-8], bind it with a fresh preceding `define` in this contract block and use that binder in the atom position; for example, split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [GRAM-2, GRAM-9]";
 
 /// [FORM-3]'s lexical class for each name slot, with the repair a slot filled
 /// from another class admits.
@@ -329,11 +318,6 @@ pub(crate) fn qualified_name(spelling: &str, module_name: &str, names: &[&str]) 
         "replace `{spelling}` with an accessible name declared in `{module_name}` for this grammar position: {choices} [MOD-5]"
     )
 }
-
-pub(crate) const FLAT_CONTRACT_OPERATION_FIX: &str = "if the operations are admitted by [FN-8], split this definition initializer into preceding definitions with fresh binders and pass each binder as the operand; each initializer has one operation over two atoms [GRAM-2, GRAM-6, GRAM-9]";
-
-/// A bare Bool is tested by a variant relation in a range guard [RANGE-1].
-pub(crate) const RANGE1_BARE_BOOL_FIX: &str = "a range guard is one comparison or one variant relation, and a range postcondition conclusion may also state `unchanged` [RANGE-1]; a Bool datum written alone does not derive: test it with `is True` or `is False`, as in `when nodes^[k].live is True:`";
 
 /// The longest terminal spelling a layout change quotes on each side of its
 /// gap; a longer one keeps the characters nearest the gap.

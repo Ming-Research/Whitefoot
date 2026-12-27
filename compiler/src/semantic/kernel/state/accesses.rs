@@ -140,11 +140,6 @@ impl State<'_> {
                 self.place_accesses(AccessKind::Write, *place, point, subscripts, &written, &mut accesses)?;
             }
             IrAnalysisInstruction::Rebind { root, .. } | IrAnalysisInstruction::Hold { root, .. } => {
-                // An atomic statement on an entry of a shared map finds the
-                // entry by what its key names [TYPE-12].
-                if let IrAnalysisInstruction::Hold { key: Some(key), .. } = instruction {
-                    self.key_accesses(*key, subscripts, &mut accesses)?;
-                }
                 accesses.push(Access {
                     kind: AccessKind::Write,
                     place: self.accessed(*root, &[]),

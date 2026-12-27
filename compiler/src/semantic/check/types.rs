@@ -542,7 +542,7 @@ impl<'unit> Checker<'_, 'unit> {
             && !self.types.declarations.tree.is_prelude_node(node)?
         {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Stor8, SemanticRule::Prog5),
+                SemanticRule::Prog5,
                 node,
                 SemanticIssueKind::HeapTypeUnderNoHeap {
                     spelling: expected.to_owned(),
@@ -1173,9 +1173,7 @@ impl<'unit> Checker<'_, 'unit> {
         node: NodeId,
         expected: CheckedType,
     ) -> Result<CheckedValue, CheckStop> {
-        if self.types.declarations.rule_set() == crate::RuleSet::Draft
-            && let Some(value) = self.parse_const_variant(check_context, node, expected)?
-        {
+        if let Some(value) = self.parse_const_variant(check_context, node, expected)? {
             return Ok(value);
         }
         let CheckedType::Nominal(id) = expected else {
@@ -1423,11 +1421,7 @@ impl<'unit> Checker<'_, 'unit> {
             .declarations
             .reject_ineligible_const_storage(check_context, node)?;
         let ty = self.parse_type(check_context, node)?;
-        let eligible = match self.types.declarations.rule_set() {
-            crate::RuleSet::Active => self.types.const_eligible_type(ty)?,
-            crate::RuleSet::Draft => self.types.draft_const_item(ty) == Some(true),
-        };
-        if eligible {
+        if self.types.const_item(ty) == Some(true) {
             Ok(ty)
         } else {
             self.types.declarations.issue_node(
@@ -1870,18 +1864,7 @@ impl<'unit> TypeContext<'unit> {
                     | CheckedType::Segments { .. }
                     | CheckedType::Window { capacity: None, .. }
             );
-            // [TYPE-9] a map is only a shared object's state under the active
-            // rules; under the draft's it is an ordinary affine value, placed
-            // wherever one may be.
-            let map = cx.declarations.rule_set() == crate::RuleSet::Active
-                && matches!(ty, CheckedType::Nominal(id) if matches!(cx.nominals[id.0 as usize].kind, CheckedNominalKind::Shared { shape: super::super::model::CheckedShared::Map { .. }, .. }));
-            if runtime && !matches!(position, Placement::BoxContent | Placement::Reference)
-                || map
-                    && !matches!(
-                        position,
-                        Placement::SharedState | Placement::Reference | Placement::Exchange
-                    )
-            {
+            if runtime && !matches!(position, Placement::BoxContent | Placement::Reference) {
                 return Some((ty, position));
             }
             if !seen.insert(ty) {
@@ -1991,8 +1974,6 @@ impl<'unit> TypeContext<'unit> {
             };
             let repair = if matches!(refused_position, Placement::Exchange) {
                 "swap the owning `Box` values instead of their contents"
-            } else if matches!(found, CheckedType::Nominal(_)) {
-                "make a shared map with `shared_map_new::<V>(capacity: n)`, and pass its handle `Shared<ConcurrentHashMap<V>>` or a reference `&ConcurrentHashMap<V>` instead"
             } else {
                 "put the runtime-capacity storage behind a Box and pass a reference to its content"
             };
@@ -2002,8 +1983,6 @@ impl<'unit> TypeContext<'unit> {
             )
         } else if matches!(refused_position, Placement::Exchange) {
             "swap the owning `Box` values instead of their contents".to_owned()
-        } else if matches!(found, CheckedType::Nominal(_)) {
-            "a `ConcurrentHashMap<V>` is only ever the state of a shared object: write `Shared<ConcurrentHashMap<V>>`, made by `shared_map_new::<V>(capacity: n)`, and reach the map through an atomic target; a callee takes `&ConcurrentHashMap<V>`".to_owned()
         } else if matches!(
             found,
             CheckedType::Segments { .. }
@@ -2525,7 +2504,6 @@ impl<'unit> TypeContext<'unit> {
         // Every entry in written order with its category and `effect` node,
         // for the subsumption judgment once the whole row is read.
         let mut entries: Vec<RowEntry> = Vec::new();
-        let draft = self.declarations.rule_set() == crate::RuleSet::Draft;
         for effect in effects {
             let ordinal = if self
                 .declarations
@@ -2566,25 +2544,20 @@ impl<'unit> TypeContext<'unit> {
                         .position(|parameter| parameter.declaration == path.root),
                     self.declarations.tree.source_spelling(path_node)?,
                 );
-                // [EFF-1] the draft's canonical order within a category. The
-                // active rule text names an argument order too, which no
-                // rejection line of it states.
-                if draft {
-                    let place = Some(place.clone());
-                    if placed[ordinal] > place {
-                        return self.declarations.issue_node(
-                            SemanticRule::Eff1,
-                            node,
-                            SemanticIssueKind::InvalidEffectRow {
-                                reason: EFF1_ENTRY_ORDER,
-                                mechanical_fix: EFF1_ENTRY_ORDER_FIX.to_owned(),
-                            },
-                        );
-                    }
-                    placed[ordinal] = place;
+                // [EFF-1] the canonical order within a category.
+                let named = Some(place.clone());
+                if placed[ordinal] > named {
+                    return self.declarations.issue_node(
+                        SemanticRule::Eff1,
+                        node,
+                        SemanticIssueKind::InvalidEffectRow {
+                            reason: EFF1_ENTRY_ORDER,
+                            mechanical_fix: EFF1_ENTRY_ORDER_FIX.to_owned(),
+                        },
+                    );
                 }
-                if draft
-                    && ordinal == 1
+                placed[ordinal] = named;
+                if ordinal == 1
                     && let Some(measure) = measure
                     && measure != EndMeasure::WindowLength
                 {
@@ -2647,9 +2620,7 @@ impl<'unit> TypeContext<'unit> {
                 );
             }
         }
-        if draft {
-            self.lengths_named(&entries)?;
-        }
+        self.lengths_named(&entries)?;
         Ok(declared)
     }
     /// [EFF-1] a write entry that names a measure other than a window's `len`,

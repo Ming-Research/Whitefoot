@@ -8,7 +8,7 @@
 //! finishes. A test reads the concrete inventory's functions, the group the
 //! active checker's verdicts and the source spellings went to.
 
-use crate::{RuleSet, SemanticOutcome};
+use crate::{SemanticOutcome};
 use crate::ir::IrRegionKind;
 use crate::NodePath;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as Derived, Prf1, Rejection};
@@ -50,12 +50,8 @@ const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  re
 
 /// The checker's outcome on `source`, and every inventory's judged functions.
 fn judged(source: &str) -> (String, Vec<GroupRecord>) {
-    judged_under(source, RuleSet::Draft)
-}
-
-fn judged_under(source: &str, rule_set: RuleSet) -> (String, Vec<GroupRecord>) {
     let recording = Recording::start();
-    let outcome = with_semantics_under(source.as_bytes(), rule_set, |outcome| match outcome {
+    let outcome = with_semantics(source.as_bytes(), |outcome| match outcome {
         SemanticOutcome::Complete(_) => "accepted".to_owned(),
         other => format!("{other:?}"),
     });
@@ -912,17 +908,17 @@ fn a_fact_not_formed_leaves_what_a_fact_could_change_unproved() {
     );
 }
 
-/// The source of a new case of the draft (`tests/conformance/next/cases`).
+/// The source of a new case of the draft (`tests/conformance/cases`).
 fn next_case(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")
-        .join("tests/conformance/next/cases")
+        .join("tests/conformance/cases")
         .join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
 }
 
-/// The draft's new permission cases (`tests/conformance/next/cases`), with
+/// The draft's new permission cases (`tests/conformance/cases`), with
 /// the permissions `research/investigations/spec-redesign/T7-TARGETS.md`
 /// states: each `par2-run-` loop granted or not, and each `par3-`
 /// certificate held or rejected.
@@ -958,7 +954,7 @@ fn the_drafts_permission_cases_get_their_stated_permissions() {
 }
 
 /// [PRF-1, PAR-3, DER-1] the share2 case whose separation certificate is
-/// needed (`tests/conformance/next/cases`): for the written body, without
+/// needed (`tests/conformance/cases`): for the written body, without
 /// either step on `inv` the pair of writes is left overlapping, the automatic
 /// instances included.
 #[test]
@@ -966,7 +962,7 @@ fn the_share2_apart_case_needs_its_written_instances() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")
-        .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
+        .join("tests/conformance/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
     let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
     let verdict = |source: &str| {
         let (outcome, groups) = judged(source);
@@ -2356,7 +2352,7 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
 /// atomic target, states nothing: the certificate holds.
 #[test]
 fn a_needed_certificate_may_name_an_atomic_target_in_an_inactive_step() {
-    let source = include_str!("../../../../tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
+    let source = include_str!("../../../../tests/conformance/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
     let items = source.split("\nfn main()").next().expect("the case has a main");
     let (apart, report) = certified(items, "scatter");
     assert_eq!(apart, Some(Apart::Holds), "{report}");

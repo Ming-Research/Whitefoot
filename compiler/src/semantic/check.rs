@@ -688,8 +688,8 @@ struct TypeContext<'unit> {
     contracts: std::sync::Mutex<super::kernel::sources::contracts::ContractTable>,
     /// The names a restated contract may not take, once a rejection asked.
     taken_names: std::sync::OnceLock<taken_names::TakenNames>,
-    /// Under the draft's rules, what the new checker gave of each function
-    /// it judged, each instance by itself [`crate::RuleSet::Draft`].
+    /// What the new checker gave of each function it judged, each instance by
+    /// itself.
     draft_runs: HashMap<FunctionId, super::analysis_form::DraftRun>,
     /// Under the draft's rules, what the new checker's judgment of each
     /// contract with a postcondition gave [CALL-6].
@@ -1093,16 +1093,6 @@ impl<'unit> DeclarationInventory<'unit> {
             .source_bundle()
             .file(record.origin().coordinate().source())
             .is_some_and(|file| file.prelude().is_some()))
-    }
-    /// The rules the unit is judged under: the active specification's, or
-    /// the draft's shared-state and relation-formation rules beside them
-    /// [`crate::RuleSet`].
-    pub(in crate::semantic::check) fn rule_set(&self) -> crate::RuleSet {
-        self.resolved
-            .syntax()
-            .classified_bundle()
-            .source_bundle()
-            .rule_set()
     }
     /// The symbol base of one source function [MOD-3]: its plain name in the
     /// root module, its module path joined by `.` before the name in every
@@ -1524,7 +1514,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .wait_report_sources(&functions, &executable_functions);
 
         Ok(CheckedProgramData {
-            rule_set: self.types.declarations.rule_set(),
             nominals: self.types.nominals.clone(),
             nominal_confinement: self
                 .types
@@ -1886,7 +1875,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             check_context,
             function: signature,
         })?;
-        self.types.declarations.check_entry_formers(signature)?;
         let mut bindings = HashMap::new();
         let mut parameters = Vec::with_capacity(signature.parameters.len());
         let mut next_binding = 0_u32;
@@ -2018,16 +2006,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             postcondition_places.push(places);
         }
         let mut postcondition_selectors = formed_selectors;
-        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
-            self.types
-                .declarations
-                .check_published_relation_consistency(
-                    signature,
-                    &postcondition_selectors,
-                    &postcondition_relations,
-                )?;
-        }
-
         bindings = parameter_bindings;
         let statements = if summary_source.is_some() {
             Vec::new()
@@ -2102,7 +2080,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         }
         if checked.can_continue {
             return Err(CheckStop::source_issue(SemanticIssue {
-                rule: self.types.declarations.cited(SemanticRule::Fn1, SemanticRule::Fn11),
+                rule: SemanticRule::Fn11,
                 location: SemanticLocation::SourceNode(
                     self.types.declarations.tree.path(signature.node)?.clone(),
                     self.types
@@ -3287,7 +3265,7 @@ impl<'unit> TypeContext<'unit> {
         // the declaring module.
         if !public && self.declarations.in_published_header(node)? {
             return self.declarations.issue_node(
-                self.declarations.cited(SemanticRule::Mod6, SemanticRule::Mod14),
+                SemanticRule::Mod14,
                 node,
                 SemanticIssueKind::InaccessibleField {
                     field: name.to_owned(),

@@ -14,17 +14,14 @@ use crate::semantic::kernel::state::Types;
 use crate::semantic::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId};
 use crate::semantic::{SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticRule};
 use crate::syntax::NodeId;
-use crate::{Production, RuleSet};
+use crate::Production;
 
 impl TypeContext<'_> {
     /// [INV-2, REL-3] a construction a `const` initializer writes at `node`
     /// forms a value of `carrying` with no function around it, so the limit is
-    /// judged here under the draft's rules. A function's positions are
+    /// judged here. A function's positions are
     /// `over_limit`'s.
     pub(super) fn judge_constant_limit(&self, node: NodeId, carrying: CheckedType) -> Result<(), CheckStop> {
-        if self.declarations.rule_set() != RuleSet::Draft {
-            return Ok(());
-        }
         let types = Types {
             nominals: &self.nominals,
             elements: &self.elements,

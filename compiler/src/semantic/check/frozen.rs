@@ -38,8 +38,7 @@ impl TypeContext<'_> {
     /// Depth-first declaration order, with nominal cycles visited once. Symbolic
     /// parameters are checked again at each concrete instantiation.
     pub(super) fn first_unfrozen_part(&self, ty: CheckedType) -> Result<Option<String>, CheckStop> {
-        let map_entries = self.declarations.rule_set() == crate::RuleSet::Draft;
-        self.first_part(ty, map_entries, false, |types, ty| {
+        self.first_part(ty, false, |types, ty| {
             let CheckedType::Nominal(id) = ty else {
                 return Ok(false);
             };
@@ -66,7 +65,7 @@ impl TypeContext<'_> {
         &self,
         ty: CheckedType,
     ) -> Result<Option<String>, CheckStop> {
-        self.first_part(ty, true, false, |types, ty| {
+        self.first_part(ty, false, |types, ty| {
             let CheckedType::Nominal(id) = ty else {
                 return Ok(false);
             };
@@ -89,7 +88,7 @@ impl TypeContext<'_> {
         &self,
         ty: CheckedType,
     ) -> Result<Option<String>, CheckStop> {
-        self.first_part(ty, true, false, |types, ty| {
+        self.first_part(ty, false, |types, ty| {
             let CheckedType::Nominal(id) = ty else {
                 return Ok(false);
             };
@@ -112,8 +111,7 @@ impl TypeContext<'_> {
         state: CheckedType,
         handle: super::super::model::NominalId,
     ) -> Result<Option<String>, CheckStop> {
-        let draft = self.declarations.rule_set() == crate::RuleSet::Draft;
-        self.first_part(state, draft, true, |_, ty| {
+        self.first_part(state, true, |_, ty| {
             Ok(ty == CheckedType::Nominal(handle))
         })
     }
@@ -159,7 +157,6 @@ impl TypeContext<'_> {
     fn first_part(
         &self,
         ty: CheckedType,
-        map_entries: bool,
         object_states: bool,
         stops: impl Fn(&Self, CheckedType) -> Result<bool, CheckStop>,
     ) -> Result<Option<String>, CheckStop> {
@@ -175,7 +172,7 @@ impl TypeContext<'_> {
             match ty {
                 CheckedType::Nominal(id) => match &self.nominal(id)?.kind {
                     CheckedNominalKind::Shared { state, shape } => {
-                        if map_entries && let CheckedShared::Map { entry } = shape {
+                        if let CheckedShared::Map { entry } = shape {
                             pending.push((*entry, format!("{path}[element]")));
                         }
                         if object_states && matches!(shape, CheckedShared::Object) {
