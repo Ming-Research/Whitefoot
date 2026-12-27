@@ -117,7 +117,7 @@ theorem code_kept (h : DescribePremises w permits src env start received) :
   ⟨kept (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
       (sitesFollow_of_formed h.contexts.sites) h.rows.texts,
     siteCode_rowsSettle (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
-      (sitesFollow_of_formed h.contexts.sites) h.rows.texts⟩
+      (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once⟩
 
 /-- The frame a strand executes a row of next is an activation of the strand. -/
 theorem ready_strand (h : DescribePremises w permits src env start received)

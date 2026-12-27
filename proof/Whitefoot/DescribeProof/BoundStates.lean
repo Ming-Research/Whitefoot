@@ -20,7 +20,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowRun C P Ty)
 /-- The origin of a state at formation is either a parameter's entry
 record or the statement the running frame itself has open. -/
 private theorem held_of_src {ts : List (Loc Ty)} {deps : List (SelectionDep Ty)} {o : ObjId}
-    (src : Src d ts deps o) : o ∈ d.st.holding := by
+    (src : StateLanding.Src d ts deps o) : o ∈ d.st.holding := by
   rcases src with entry | ⟨_, _, held, _⟩
   · obtain ⟨_, live, found, _, _, _, stack⟩ := d.running
     exact StateHeld.named_held atomicStackHolds d.runs live found d.f
@@ -50,7 +50,7 @@ theorem source_held {x : RowAccess d} {pre post : List (Ev Ty)} {e : Ev Ty}
       simp [targets, look] at mem
     | some g =>
       have nonempty : ∃ t, t ∈ g.targets := by simpa [targets, look] using matched.1
-      have eq : g.name = name := beq_iff_eq.mp (List.find?_some look)
+      have eq : g.name = name := by simpa using List.find?_some look
       obtain ⟨_, _, _, now, sel, reads, snap, formed, picked, keys⟩ := at_
       have fresh := fresh_src d tin split (kept_at d tin split) (List.mem_of_find?_eq_some look)
         (by rw [eq]; exact bound) nonempty (now := now) (sel := sel) (reads := reads)
