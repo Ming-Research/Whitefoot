@@ -1,4 +1,5 @@
 import Whitefoot.ReferentVersions
+import Whitefoot.DescribeProof.Expressions.RowReads
 import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.Expressions.LedPlaces
 import Whitefoot.StateProof.Header.Iterations
@@ -23,6 +24,28 @@ theorem ReferentVersionsAt.versionsTyped {later : List (Act σ)}
     (atCut : ReferentVersionsAt st v a later) (covers : CoversUnder σ st a v) :
     VersionsTyped st v :=
   FormsProof.versions_typed covers atCut.bases
+
+/-- The holder read and the formation at its destination both need the
+parameter. Use the same pending formation at both cuts. A guard supplies
+empty event prefixes, a row supplies its records up to each cut. -/
+theorem FrameParametersValid.formBoth {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    (valid : FrameParametersValid R src m prior s f)
+    {rd : ActReads (R.setting src)} {name p fuel steps q r path ty extent later st a held b out v acc acc'}
+    (place : placeActs rd name fuel p = some (steps, q))
+    (row : InRow R src m prior s f acc (steps ++ .form name r path ty extent :: later) st a held)
+    (taken : ActsTaken (R.setting src) st steps a b held out)
+    (after : ValidWith m s f.readAct acc' (st.applyAll steps) b)
+    (given : out v) (covers : CoversUnder (R.setting src) (st.applyAll steps) b v) :
+    formalValid st a r = true ∧ formalValid (st.applyAll steps) b r = true := by
+  obtain ⟨⟨u, holds, covered⟩, _⟩ := FormsProof.acts_back taken ⟨v, given, covers⟩
+  have start := valid.atCut row holds covered
+  have last : InRow R src m prior s f acc' (.form name r path ty extent :: later) (st.applyAll steps) b out := by
+    refine ⟨DescribeProof.onEdge_after row.1 taken, after, fun _ _ _ x => ?_⟩
+    rw [FormsProof.places_stay taken (DescribeProof.Formed.place_rootless place) ⟨v, given, covers⟩]
+    exact row.2.2 u holds covered x
+  exact ⟨start.form (List.mem_append_right _ List.mem_cons_self),
+    (valid.atCut last given covers).form List.mem_cons_self⟩
 
 namespace ReferentVersions
 

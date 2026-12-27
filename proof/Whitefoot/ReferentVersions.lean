@@ -62,6 +62,44 @@ def ParametersValid (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
   ∀ s f, Ready m s f → ∀ acc later st a held, InRow R src m prior s f acc later st a held →
     ∀ v, held v → CoversUnder (R.setting src) st a v → ParametersValidAt st a later
 
+/-- What is needed of this frame by a walker. Each cut uses only the
+events that have happened by then. -/
+def FrameParametersValid (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∀ acc later st a held, InRow R src m prior s f acc later st a held →
+    ∀ v, held v → CoversUnder (R.setting src) st a v → ParametersValidAt st a later
+
+/-- A frame may be evaluating its ordinary row or waiting for an atomic
+statement. Checking its handle does not require exclusive access to the object. -/
+def EvaluatingParametersValid (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, (Ready m s f ∨ (m.ended = none ∧ ∃ strand callers o header seen next,
+    m.strand? s = some strand ∧ strand.pending = [] ∧ strand.mode = .atomic o header seen next ∧
+    strand.frames = f :: callers)) → FrameParametersValid R src m prior s f
+
+section Evaluation
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
+  {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+
+theorem EvaluatingParametersValid.ready (all : EvaluatingParametersValid R src env start m prior) :
+    ParametersValid R src env start m prior :=
+  fun s f ready => all s f (.inl ready)
+
+theorem EvaluatingParametersValid.waiting (all : EvaluatingParametersValid R src env start m prior)
+    {strand : Strand SourcePt} {callers : List (Frame SourcePt)} {o : ObjId} {header : Atomic}
+    {seen : List (Held × Nat)} {next : SourcePt} (live : m.ended = none) (found : m.strand? s = some strand)
+    (idle : strand.pending = []) (mode : strand.mode = .atomic o header seen next) (frames : strand.frames = f :: callers) :
+    FrameParametersValid R src m prior s f :=
+  all s f (.inr ⟨live, strand, callers, o, header, seen, next, found, idle, mode, frames⟩)
+
+theorem FrameParametersValid.atCut (valid : FrameParametersValid R src m prior s f)
+    {acc later st a held v} (row : InRow R src m prior s f acc later st a held)
+    (given : held v) (covers : CoversUnder (R.setting src) st a v) : ParametersValidAt st a later :=
+  valid acc later st a held row v given covers
+
+end Evaluation
+
 variable {st : State σ} {a : ArrivalAt σ} {v : SValuation} {later : List (Act σ)}
 
 /-- Validity for a formation at any path, including `[]`. Membership is
