@@ -100,8 +100,8 @@ def tenth : List String := guarded "i" ++ ["let seen = a^[10_u64];"]
 /-- A range requirement that places the binder, and the lines of a loop that reads
 the element after all it places. -/
 def small : List String := ["  requires forall small(k in 0_u64..count): k < words;"]
-def limit (steps : List String) : Source :=
-  fill steps (guarded "i" ++ ["if words < 64_u64 {", "  let seen = a^[words];", "}"]) (clause := small)
+def limit (steps : List String) (before after : List String := []) : Source :=
+  fill steps (guarded "i" ++ ["if words < 64_u64 {", "  let seen = a^[words];", "}"]) before after (clause := small)
 
 /-- What is listed of a verdict, and whether the loop is a site. -/
 def outcome (src : Source) : List (String × Bool) :=

@@ -32,7 +32,7 @@ not read here is refused, never permitted.
 What the parts of the model this reads that are not built yet would give stands
 in here, each on the side that refuses more: a call's boundary reaches a
 one-word cell [TYPE-12] unless every parameter and result type of its callee is
-a scalar; only an `Array` has elements; a field is known by its name alone,
+a scalar or a fixed array of scalars; only an `Array` has elements; a field is known by its name alone,
 where one struct of the source declares it; and a place holds a shared handle
 unless its type is known to hold none (all part L3, #762).
 -/
@@ -645,26 +645,34 @@ def leaves : Bool :=
 
 end MemberCtx
 
-/-- The types a function declaration writes for its parameters and results,
-each as its tokens' bytes, a reference's `&` left out. -/
-def declTypes (d : Tree) : List String :=
-  let typeText : Tree → String := fun n =>
-    String.join (((n.tokens.drop 2).map (·.text)).filter (· != "&"))
+/-- The tokens of each parameter and result type, without a leading `&`.
+Keep even the declarations whose type cannot be read. -/
+def declTypes (d : Tree) : List (List String) :=
+  let typeTokens := fun (n : Tree) =>
+    match (n.tokens.drop 2).map (·.text) with
+    | "&" :: ts => ts
+    | ts => ts
   let params : List Tree := match d.kids.find? (·.prod == "param_list") with
     | some pl => pl.kids.filter (·.prod == "param")
     | none => []
-  (params ++ d.kids.filter (·.prod == "result_binding")).map typeText
+  (params ++ d.kids.filter (·.prod == "result_binding")).map typeTokens
 
-/-- The scalar types, whose values hold no one-word cell. -/
-def scalarTypes : List String :=
-  ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "bool", "unit"]
+/-- A scalar, or a fixed array whose elements are scalars, reaches no
+one-word cell [TYPE-12]. An unread type gives no such assurance. -/
+def boundaryFree (src : Source) (ts : List String) : Bool :=
+  (secondCaseTyOf src ts).any fun t =>
+    scalar t || (arrayOf? (.owned t)).any fun a => scalar a.1
+where
+  scalar : Ty → Bool
+    | .int .. | .unit => true
+    | t => t == Ty.bool
 
 /-- The boundary nodes of a call of function `name` that part L3's
 shared-access cell would judge [TYPE-12], standing in: one type node unless
-every parameter and result type of its declaration is a scalar. -/
+every parameter and result is known to reach no one-word cell. -/
 def boundaryNodesOf (src : Source) (name : String) : List BNode :=
   match src.fnDecl? name with
-  | some d => if (declTypes d).all scalarTypes.contains then [] else [.type 0]
+  | some d => if (declTypes d).all (boundaryFree src) then [] else [.type 0]
   | none => [.type 0]
 
 namespace MemberCtx

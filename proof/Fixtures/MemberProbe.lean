@@ -143,12 +143,14 @@ def wrong (p : Program) : List String :=
       if !p.every || walk c taking.unordered (staysLocal c taking.unordered) (last ps) alike 60 first start then []
       else [s!"{p.name}: some schedule ends otherwise"]
 
-/-- A certified loop called by `main`, over an array of 64 elements. -/
+/-- The caller gives the certified loop three iterations and a bound of four. -/
+def fillMain : List String :=
+  ["fn main() -> status: std::process::ExitStatus pure {", array "a" 64,
+    "  fill(a: &a, words: 4_u64, count: 3_u64);", "  return exit_status(code: 0_u8);", "}"]
+
 def rows : Source :=
   SiteCertificates.fill SiteCertificates.row ("let o = words * i;" :: SiteCertificates.guarded "o")
-    ["alias exit_status = std::process::exit_status;"]
-    ["fn main() -> status: std::process::ExitStatus pure {", array "a" 64,
-      "  fill(a: &a, words: 4_u64, count: 3_u64);", "  return exit_status(code: 0_u8);", "}"]
+    ["alias exit_status = std::process::exit_status;"] fillMain
 
 /-- A program whose `main` calls `f` with a reference `r` to its local, which
 the line `local_` declares. `row` is the rest of the header of `f` and `body`
@@ -200,6 +202,17 @@ def programs : List Program := [
     watch := [("a", [0], cells [0, 0, 0]), ("x", [2], u64V 1)] },
   { name := "rows of a width the caller gives", source := rows,
     watch := [("a", [0], cells ((List.range 64).map fun k => if k == 4 then 1 else if k == 8 then 2 else 0))] },
+  { name := "a named range fact puts the read past all three writes",
+    source := SiteCertificates.limit ["use small(q);"] ["alias exit_status = std::process::exit_status;"] fillMain,
+    watch := [("a", [0], cells ((List.range 64).map fun k => if k == 1 then 1 else if k == 2 then 2 else 0))],
+    among := [([0], 1, .certified)] },
+  { name := "only one iteration calls the function that replaces the whole array",
+    source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
+      (times 3 ["    if i == 1_u64 {", "      let x = r^[0_u64];", "      let y = x +wrap 4_u64;",
+        "      replace(dst: r, v: y);", "    }"])
+      ["fn replace(dst: &Array<u64, 3>, v: u64) -> result: unit writes(dst) {",
+        "  set dst^ = array_filled::<u64, 3>(value: v);", "  return unit;", "}"],
+    watch := [("a", [0], cells [4, 4, 4])], among := [([0], 1, .loop)] },
   { name := "two elements through a reference",
     source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
       ["  set r^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"] [],

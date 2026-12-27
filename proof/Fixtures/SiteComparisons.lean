@@ -40,6 +40,12 @@ def replaceWhere (test : String) : Source :=
     (before := ["fn replace(dst: &Array<u64, 64>, v: u64) -> result: unit writes(dst) {",
       "  set dst^ = array_filled::<u64, 64>(value: v);", "  return unit;", "}"])
 
+-- The permission needs the declared boundary too. An array of words has
+-- no one-word cell, but the same length alone says nothing about its elements.
+#guard boundaryNodesOf (replaceWhere "i == 1_u64") "replace" == []
+#guard !boundaryFree (replaceWhere "i == 1_u64") ["Array", "<", "DecisionCell", ",", "64", ">"]
+#guard !boundaryFree (replaceWhere "i == 1_u64") ["DecisionCell"]
+
 def expected : List (String × Source × List (String × Bool)) := [
   ("a run from an end that the cases of a branch give", fill [] (runFrom "i") (first := outer),
     [("PAR-3: write c[k][64][i], write c[k][64][i]", false)]),
