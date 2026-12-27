@@ -82,7 +82,9 @@ one of them, whose number `row` gives. -/
 def rows (row : String) : Source :=
   mainWith (["fn count(m: &Array<Array<u64, 3>, 2>, d: &Array<u64, 4>) -> result: unit reads(d), writes(m) {"] ++
     times 4 [s!"    let k = {row};", "    if k < 2_u64 {", "      for (j in 0_u64..3_u64) {",
-      "        set m^[k][j] = m^[k][j] +wrap 1_u64;", "      }", "    }"] ++ ["  return unit;", "}"]) []
+      "        set m^[k][j] = m^[k][j] +wrap 1_u64;", "      }", "    }"] ++ ["  return unit;", "}"])
+    ([array "line" 3, "  let m = array_filled::<Array<u64, 3>, 2>(value: line);"] ++
+      subscripts.drop 1 ++ ["  count(m: &m, d: &d);"])
 
 /-- Gives what its parameter leads to another value. -/
 def bump : List String := ["fn bump(p: &u64) -> result: unit writes(p) {", "  set p^ = 0_u64;", "  return unit;", "}"]
@@ -163,8 +165,8 @@ def accepted : List Accepted := [
   { name := "an array passed to a call that adds to each element",
     source := mainWith (onArray "all" (times 4 ["    set h^[i] = h^[i] +wrap k;"])) (array "h" 4 :: times 4 ["    all(h: &h, k: i);"]),
     first := [1] },
-  { name := "a struct passed to a call that adds to a field and reads another",
-    source := tally ["    note(s: &s, v: i);"] (onTally ["  set s^.count = s^.count +wrap s^.other;"]), first := [1],
+  { name := "a struct passed to a call that adds to a field",
+    source := tally ["    note(s: &s, v: i);"] (onTally ["  set s^.count = s^.count +wrap v;"]), first := [1],
     cells := [(below "s" 0 ".0", "+wrap u64")] },
   { name := "a struct of an array passed to a call that adds to a field",
     source := tallies ["    note(s: &h[k], v: i);"] (onTally ["  set s^.count = s^.count +wrap v;"]), first := [6],
@@ -190,6 +192,8 @@ structure Refused where
   source : Source
   fn : String := "main"
   first : SPos := [5]
+  /-- The model cannot follow a write through a copy of a reference. -/
+  unresolvedWrite : Bool := false
 
 def refused : List Refused := [
   { name := "an element read besides", source := histogramWith ["    set a[i] = h[0_u64];", addOne], first := [6] },
@@ -216,7 +220,8 @@ def refused : List Refused := [
   { name := "a value kept elsewhere through a reference the member forms",
     source := histogramWith ["    let r = &h[k];", "    set a[i] = r^;", "    set r^ = r^ +wrap 1_u64;"], first := [6] },
   { name := "such a reference bound to another variable, a limit of the model",
-    source := histogram ["    let r = &h[k];", "    let q = r;", "    set q^ = q^ +wrap 1_u64;"] },
+    source := histogram ["    let r = &h[k];", "    let q = r;", "    set q^ = q^ +wrap 1_u64;"],
+    unresolvedWrite := true },
   { name := "a subscript assigned after a reference was formed by it",
     source := histogram ["    let r = &h[k];", "    set k = 0_u64;", "    set h[k] = r^ +wrap 1_u64;"] },
   { name := "the same by way of a temporary",
@@ -248,6 +253,13 @@ def refused : List Refused := [
       "      set h^[k] = h^[k] +wrap 1_u64;", "    }", "  }"]) },
   { name := "an array passed to a call beside a read of an element",
     source := histogramWith ["    hit(h: &h, k: k);", "    set a[i] = h[0_u64];"] hit, first := [6] },
+  -- Through a call [PAR-4] restricts reads of the entire referent. The
+  -- sibling read in the direct loop above is outside the accumulated cell.
+  { name := "a struct passed to a call that adds to a field and reads another",
+    source := tally ["    note(s: &s, v: i);"] (onTally ["  set s^.count = s^.count +wrap s^.other;"]), first := [1] },
+  { name := "an array passed to a call that adds to one element and reads another",
+    source := histogram ["    put(h: &h, k: k);"]
+      (onArray "put" ["  set h^[0_u64] = h^[0_u64] +wrap h^[1_u64];"]) },
   { name := "a struct passed to a call that adds to a field and writes another plainly",
     source := tally ["    note(s: &s, v: i);"]
       (onTally ["  set s^.count = s^.count +wrap v;", "  set s^.other = v;"]), first := [1] },
@@ -280,9 +292,16 @@ def Accepted.problem (a : Accepted) : Option String :=
 def Refused.problem (r : Refused) : Option String :=
   let s : SourceSite := { fn := r.fn, first := r.first, form := .loop }
   if sitePermitted DerivedSites.params r.source s then some s!"{r.name}: a site"
-  else if (r.source.fn? r.fn).any fun f =>
-      (memberOf DerivedSites.params r.source f [] (.iteration r.first)).any (·.2) then none
-  else some s!"{r.name}: the obligations are not proved"
+  else
+    match s.members DerivedSites.params r.source with
+    | some [(m, true)] =>
+      let j := siteJudges DerivedSites.params r.source [] []
+      if r.unresolvedWrite then
+        if m.accesses.any fun a => a.use.writes && a.place.isNone then none
+        else some s!"{r.name}: no unresolved write"
+      else if m.barred j then some s!"{r.name}: the member is barred before comparing accesses"
+      else none
+    | _ => some s!"{r.name}: the member or the proof of its obligations is missing"
 
 #eval show IO Unit from do
   let problems := accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem
