@@ -159,6 +159,23 @@ The second keeps `CalleesNamed`, `ReferentProper`, `PassedProper`,
 that imports `DescribePremises`, which uses them. A heading or the nearest
 old declaration alone cannot tell which side of this cut an addition takes.
 
+The same pair also shows why a migration preview must distinguish the
+paths it handles from the rest of the merge. With Git 2.54.0, using the
+original trees before any split,
+
+```sh
+git merge-tree --write-tree --merge-base=ffb1849141^{tree} \
+  a320c424db^{tree} 48668984f8^{tree}
+```
+
+gave exit 1 with stages 1, 2 and 3 for both `DescribeStatements.lean`
+and `DescribeProof/Entries.lean` under `proof/Whitefoot/`. The result
+tree kept both insertions inside conflict markers in the former and
+included both `Whitefoot.OwnProofs.WritesUnder` and `Whitefoot.EntryRegions`
+in `proof/Whitefoot.lean`, which has `merge=union`. Even a clean merge
+of the new statement modules would leave `DescribeProof/Entries.lean`
+to its authors.
+
 Other edits to allow for in migration are visible with
 `git diff ffb1849141...<commit> -- proof/Whitefoot`. In `8c678f6f92`
 `Held.typedPlaces` leaves `DescribeStatements` for `TypeSteps`. In
