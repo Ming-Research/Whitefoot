@@ -169,7 +169,8 @@ def hcells : TypeCells T where
   releaseAction t := (hrow t).releaseAction
   word := "u64"
   size t := (hrow t).size
-  noValue _ := false
+  noValue t := (hrow t).run
+  run t := (hrow t).run
 
 /-! ## A cursor descended three loops deep
 

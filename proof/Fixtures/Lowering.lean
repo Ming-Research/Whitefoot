@@ -234,7 +234,7 @@ def cells : TypeCells T where
   releaseAction t := (row t).releaseAction
   word := "u64"
   size t := (row t).size
-  noValue _ := false
+  noValue t := (row t).run
   state t := (row t).state
   keyed t := (row t).keyed
   keySet t := (row t).keySet
