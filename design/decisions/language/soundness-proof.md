@@ -1002,8 +1002,8 @@ The Lean model's ownership check judges what an invariant or a separation certif
 
 ### decision lean-header-formation-checks-the-list-of-writes
 When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.
-- rejected: an agent proposed proving the list complete for every source program. The architect rejected it for the owner because that proof would follow every statement, call and path through the body, and only accepted programs need the result.
+- rejected: an agent proposed proving the list complete for every source program; the architect rejected it for the owner, because that proof would follow every statement, call and path through the body, and only accepted programs need the result.
 
 ### decision lean-a-row-that-keeps-parts-must-give-its-window
 In the Lean model, when a table row changes less than its effect row writes and gives no window at the version's operands, the selected window's new version has no content.
-- rejected: an agent proposed carrying a premise that the row gives a window through every step of a run. The architect rejected it for the owner because the call alone needs to establish it and an arbitrary window would lose the parts the row keeps.
+- rejected: an agent proposed carrying a premise that the row gives a window through every step of a run; the architect rejected it for the owner, because the call alone needs to establish it and an arbitrary window would lose the parts the row keeps.
