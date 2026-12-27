@@ -159,9 +159,9 @@ theorem history_chosen (reads : ReadsTrace σ hist) (st : State σ) (a : Arrival
   refine ⟨hist t, fun b eq => ?_, (fun r mem => ?_), fun r mem => ?_⟩
   rotate_left
   · rw [(reads t r).1, valid r (by simp [mem])]
-    exact if_neg (off r mem)
+    exact ite_eq_right (off r mem)
   · rw [(reads t r).1, valid r (by simp [mem])]
-    exact if_pos mem
+    exact ite_eq_left mem
   simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
     beq_iff_eq, eq]
   refine ⟨fun r mem q at_ => ?_, ?_⟩
@@ -175,7 +175,8 @@ theorem history_chosen (reads : ReadsTrace σ hist) (st : State σ) (a : Arrival
       obtain ⟨whole, root⟩ := holds_whole there refers
       have ne : p ≠ ⟨q.root, []⟩ := fun e => same (whole.trans e.symm)
       rw [(reads t q.root).1, valid q.root (List.mem_append_right _ (List.mem_filterMap.2 ⟨r, mem, by simp [at_]⟩))]
-      simp [want, apart r mem q at_, validThere, ne, root, refers]
+      have present : x.targets ≠ none := fun e => by rw [e] at refers; cases refers
+      simp [want, apart r mem q at_, validThere, ne, root, present]
   · cases path : p.path.isEmpty with
     | false => exact .inl rfl
     | true =>

@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.ClauseReads.Invariants
 import Whitefoot.DescribeProof.ExitReads
+import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.StateProof.CallWrites.Roots
 
 /-!
@@ -505,7 +506,7 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
     (five : p.phase ≠ 5) :
     CallEdges.Given (R.stateParams src) before info ∧ (p, before, info) ∈ (R.symbolic src).owedCalls := by
   obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
-  obtain ⟨here, _, caller⟩ := CallEdges.edge_from he
+  obtain ⟨here, _, caller⟩ := Formed.edge_from he
   rw [SPt.of_plain caller] at at_
   obtain ⟨s0, stands⟩ := edge_stands here
   constructor

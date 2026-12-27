@@ -72,8 +72,10 @@ theorem operands_taken (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed
     whole_place covers plain (by rw [at_ver]; rfl) at_
   obtain ⟨t1, v1⟩ := named_covering (prior := prior) (a := a) (act := .read n1 root []) (name := n1)
     (h := .owned (.int 64 false i)) fun v _ covers => by
-      obtain ⟨taken, content, value, _⟩ := read_taken laws wf reads covers plain (place v covers) got
-      exact ⟨taken, value, content⟩
+      obtain ⟨taken, content, value, t, type, typed⟩ := read_taken laws wf reads covers plain (place v covers) got
+      refine ⟨taken, value, content, fun t' eq => ?_⟩
+      cases Option.some.inj (type.symm.trans eq)
+      exact typed
   obtain ⟨t2, v2⟩ := named_covering (prior := FromAct st (.read n1 root []) a a prior) (a := a) fun v _ _ =>
     lit_named laws wf1 lits (holds_typed laws one) a v
   have type1 : (st.perform (.read n1 root [])).tyOf ((st.perform (.read n1 root [])).canon n1) = some ty := by
@@ -337,7 +339,7 @@ theorem for_next_takes (row : AtRow R src env entryStart m prior s f st0 strand 
           WriteStands (st0.applyAll [.read n1 root [], .lit n2 (.int 64 false 1) ty,
             .row n3 (rowKeyOf "+" []) [n1, n2] ty]) v a (.write root [] (.value n3) n4) := fun _ v holds covers =>
         ⟨⟨whole_place covers (by rw [kept.formal?]; exact plain) (by rw [ver3]; rfl) place,
-          (value3 v holds).symm, rfl⟩, own, fun no => nomatch no, fun y same => by
+          (value3 v holds).symm, rfl⟩, own, (fun _ => rfl), fun y same => by
             cases same
             exact (valued_at (value3 v holds) type3 (holds_typed row.laws typed3)).2⟩
       have stood : Stood R src m s f st0 strand _ acc1 [.read n1 root [], .lit n2 (.int 64 false 1) ty,

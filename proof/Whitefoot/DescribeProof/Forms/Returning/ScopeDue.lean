@@ -734,6 +734,7 @@ theorem due_header (stands : stmtAt f.body pos = some s0) (from_ : phase = 2 ∨
   rw [mem_phase stands (by omega) (by omega) (by omega) (by omega) (.inl away), ite_eq_left (by omega)]
   exact mem
 
+omit reads hf in
 /-- An edge between two points past a statement's start. -/
 theorem flow_header {est : List String} {p : Nat} {passed : List Passed} (stands : stmtAt f.body pos = some s0)
     (from_ : phase = 2 ∨ phase = 3 ∨ phase = 7 ∨ phase = 8) (to : p = 2 ∨ p = 3 ∨ p = 7 ∨ p = 8) :
@@ -1043,6 +1044,7 @@ theorem flow_jump (stands : stmtAt f.body pos = some s0) (is : s = RootTypes.row
           exact here_mem (reach.2 out a around)
       · exact .inr ⟨s0, stands, .inr (.inr (.inl ⟨.inr rfl, t, is ▸ h, by simpa using out⟩))⟩
 
+omit reads hf in
 /-- The edge past the end of an atomic block, at a jump or a return. -/
 theorem flow_ended {passed : List Passed} (stands : stmtAt f.body pos = some s0) :
     Flows f z pos 12 [] (some ((pos, 13), passed)) False := by

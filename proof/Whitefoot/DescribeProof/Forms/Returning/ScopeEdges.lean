@@ -554,7 +554,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
       exact flow_ended stands
     · exact kept_nil
   · split
-    · exact hQuiet _ _ _ _ (flow_header reads hf stands (.inr (.inr (.inl at_))) (.inr (.inr (.inr rfl))))
+    · exact hQuiet _ _ _ _ (flow_header stands (.inr (.inr (.inl at_))) (.inr (.inr (.inr rfl))))
         (off_one (off_referent reads hf real _))
     · exact kept_nil
   · exact hQuiet _ _ _ _ (goNext (by rw [RootTypes.kind_plain dispatched (by decide) (by decide)]; decide)
@@ -821,7 +821,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     · exact kept_append (hQuiet _ _ _ _ (on 0) (off_one nofun)) (hQuiet _ _ _ _ (on 1) (off_one nofun))
     · exact kept_nil
   · split
-    · exact hQuiet _ _ _ _ (flow_header reads hf stands (.inr (.inl at_)) (.inl rfl))
+    · exact hQuiet _ _ _ _ (flow_header stands (.inr (.inl at_)) (.inl rfl))
         (off_cons nofun (off_cons nofun (off_cons nofun (off_one nofun))))
     · exact kept_nil
   -- A break and a continue.
