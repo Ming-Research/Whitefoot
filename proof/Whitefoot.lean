@@ -1466,6 +1466,7 @@ import Whitefoot.DescribeProof.Expressions.FoundForms
 import Whitefoot.DescribeProof.Expressions.FoundMeasures
 import Whitefoot.DescribeProof.Expressions.KnownMeasures
 import Whitefoot.DescribeProof.Expressions.FoundReads
+import Whitefoot.DescribeProof.Expressions.FoundRuns
 import Whitefoot.DescribeProof.Expressions.StaysFound
 import Whitefoot.DescribeProof.Expressions.LaterReads
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures

@@ -1,0 +1,460 @@
+import Whitefoot.DescribeProof.ClauseReads.Shape
+import Whitefoot.DescribeProof.Expressions.FoundForms
+import Whitefoot.StateProof.Fits
+
+/-!
+# Runs of elements formed at a place a walk has found (part L8, #2181)
+
+A range step forms a reference to a run of elements, whose value is an input of the
+state: what the store selects at the place the row found. The act is taken where that
+value is the run the selector gives there.
+
+- `formRange_taken`: a run of the storage a root's path leads to, or a part of a run.
+- `slice_taken`: a run taken of what another reference refers to.
+- `lengthOf_taken`: the length of a run a reference names.
+
+What the store selects, and that each element holds a value of its type, are the row's
+to give (`selects`, `captured`). That the elements are slots of the storage the run is
+taken of (`TakesSlots`) follows from the selector, but for a part of a run, whose
+elements are those of the run (`slots`).
+-/
+
+namespace Kernel
+
+namespace FormsProof
+
+open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend StateProof.Bounds
+
+variable {σ : StateSetting}
+
+/-! ## The length of a run -/
+
+theorem content_of_index {memo : List (String × Option Held)} {x : String} {z : Int}
+    (index : contentIndex memo x = some z) : ∃ b s, contentIn memo x = some (.owned (.int b s z)) := by
+  unfold contentIndex contentValue at index
+  cases here : contentIn memo x with
+  | none => rw [here] at index; cases index
+  | some h =>
+    rw [here] at index
+    cases h with
+    | owned w =>
+      cases w with
+      | int b s y => cases index; exact ⟨b, s, rfl⟩
+      | _ => cases index
+    | _ => cases index
+
+theorem offsets_count (l u : Nat) : (offsets l u).length = u - l := by
+  simp [offsets]
+
+/-- The run of an interval has as many elements as its endpoints are apart. -/
+theorem selected_count {memo : List (String × Option Held)} {b : Place} {ty : σ.Ty} {mode : RangeMode}
+    {lo hi : String} {parent : Option String} {r : RunBase} {es : List Place}
+    (run : SelectedRun σ memo b ty (.interval mode lo hi parent) r es) :
+    ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ Int.ofNat es.length = u - l := by
+  cases parent with
+  | none =>
+    obtain ⟨l, u, lower, upper, least, order, _, rfl⟩ := run
+    refine ⟨l, u, lower, upper, ?_⟩
+    rw [List.length_map, offsets_count]
+    show ((u.toNat - l.toNat : Nat) : Int) = u - l
+    omega
+  | some x =>
+    obtain ⟨es', _, l, u, _, lower, upper, least, order, most, rfl⟩ := run
+    refine ⟨l, u, lower, upper, ?_⟩
+    have most : u ≤ (es'.length : Int) := most
+    rw [List.length_take, List.length_drop]
+    show ((min (u.toNat - l.toNat) (es'.length - l.toNat) : Nat) : Int) = u - l
+    omega
+
+/-- The extent an act carries, one endpoint's name less the other's, has the difference
+of their values. -/
+theorem extent_value {st : State σ} (well : st.WellFormed = true) {v : SValuation} {lo hi : String} {l u : Int}
+    (isLower : st.isVal (st.canon lo) = true) (isUpper : st.isVal (st.canon hi) = true)
+    (lower : contentIndex (evalAll σ v st) (st.canon lo) = some l)
+    (upper : contentIndex (evalAll σ v st) (st.canon hi) = some u) (entry now : Store) (history : σ.History) :
+    evalInt σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history)
+      (st.canonTerm (.sub (.name hi) (.name lo))) = some (u - l) := by
+  have value : ∀ {x : String} {z : Int}, st.isVal x = true → contentIndex (evalAll σ v st) x = some z →
+      (evalVal σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (.name x)).bind Val.asInt = some z := by
+    intro x z isVal index
+    obtain ⟨n, sv, node, kind⟩ := isVal_iff.1 isVal
+    obtain ⟨mem, called⟩ := node?_mem node
+    obtain ⟨b, s, content⟩ := content_of_index index
+    rw [← called] at content ⊢
+    rw [evalVal_node well mem kind content entry now history]
+    rfl
+  have term : st.canonTerm (.sub (.name hi) (.name lo)) = .sub (.name (st.canon hi)) (.name (st.canon lo)) := by
+    unfold State.canonTerm
+    show Term.sub (Term.substMany [(hi, .name (st.canon hi)), (lo, .name (st.canon lo))] (.name hi))
+      (Term.substMany [(hi, .name (st.canon hi)), (lo, .name (st.canon lo))] (.name lo)) = _
+    have first : Term.substMany [(hi, .name (st.canon hi)), (lo, .name (st.canon lo))] (.name hi) =
+        .name (st.canon hi) := by
+      simp [Term.substMany]
+    have second : Term.substMany [(hi, .name (st.canon hi)), (lo, .name (st.canon lo))] (.name lo) =
+        .name (st.canon lo) := by
+      by_cases same : lo = hi
+      · subst same
+        simp [Term.substMany]
+      · simp [Term.substMany, List.lookup_cons, same]
+    rw [first, second]
+  rw [term]
+  unfold evalInt
+  rw [evalVal, value isUpper upper, value isLower lower]
+  rfl
+
+/-! ## The value of a run -/
+
+/-- An act that forms a run is taken where the run its name has as input lies where its
+one selected target says, and the name then stands for the run. -/
+theorem run_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {v : SValuation} {act : Act σ}
+    {name len : String} {ts : List RefTarget} {ty rty : σ.Ty} {e : Term}
+    (performs : st.perform act = ((st.addValue name (.ref ts) ty).addValue len (.extent name) (σ.int 64 false)).addFact
+      s!"{name}:formation" [] (.rel (.cmp .eq (.name len) e)) .formation)
+    (formed : act.formedIn st = true) (fresh : st.fresh name = true) (freshLen : st.fresh len = true)
+    (apart : name ≠ len) (refers : σ.referent ty = some rty) {t : RefTarget}
+    (chosen : ts.find? (RefTarget.selected v (evalAll σ v st)) = some t) (isRun : t.capture.isRun = true)
+    {r : RunBase} {es ks : List Place} (own : v.own name = some (.range r es ks))
+    (fits : t.fits σ v (evalAll σ v st) st.tyOf (.range r es ks) = true)
+    (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true) :
+    NewNodesTaken σ st v act ∧
+      contentIn (evalAll σ v (st.perform act)) ((st.perform act).canon name) = some (.range r es ks) ∧
+      (st.perform act).isVal ((st.perform act).canon name) = true := by
+  have next : (st.perform act).WellFormed = true := (StateProof.ValueActs.perform_wf transfersExtend laws well formed).2
+  have new := (fresh_parts fresh).1
+  have newLen : (st.addValue name (.ref ts) ty).has len = false := by
+    cases there : (st.addValue name (.ref ts) ty).has len with
+    | false => rfl
+    | true =>
+      rcases addValue_has there with same | old
+      · exact absurd same.symm apart
+      · rw [(fresh_parts freshLen).1] at old
+        cases old
+  have nodes : (st.perform act).nodes =
+      ⟨len, .val (.extent name), σ.int 64 false⟩ :: ⟨name, .val (.ref ts), ty⟩ :: st.nodes := by
+    rw [performs, addFact_nodes, addValue_new_nodes _ _ _ _ newLen, addValue_new_nodes _ _ _ _ new]
+  have self : (st.perform act).canon name = name := by
+    rw [performs, addFact_canon, addValue_canon, addValue_canon, canon_unaliased (fresh_alias fresh)]
+  have inRange : inTypeRange σ (.range r es ks) ty = true := by
+    unfold inTypeRange
+    rw [(laws.referent_plain ty rty refers).1, (laws.referent_plain ty rty refers).2]
+  have typed : typedHeld σ (.range r es ks) ty = true := by
+    unfold typedHeld
+    rw [inRange, Bool.true_and]
+  unfold NewNodesTaken
+  generalize st.perform act = T at next nodes self ⊢
+  have sub : ∀ n ∈ st.nodes, n ∈ T.nodes := fun n inside => by
+    rw [nodes]
+    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ inside)
+  have mem : (⟨name, .val (.ref ts), ty⟩ : SNode σ) ∈ T.nodes := by
+    rw [nodes]
+    exact List.mem_cons_of_mem _ List.mem_cons_self
+  have memLen : (⟨len, .val (.extent name), σ.int 64 false⟩ : SNode σ) ∈ T.nodes := by
+    rw [nodes]
+    exact List.mem_cons_self
+  have older : ∀ y ∈ (⟨name, .val (.ref ts), ty⟩ : SNode σ).reads, st.has y = true := by
+    intro y inside
+    have order := (wf_parts next).2.1
+    rw [nodes] at order
+    obtain ⟨m, mem, same⟩ := (readsOlder_cons (readsOlder_cons order).2).1 y inside
+    exact has_iff.2 ⟨m, mem, same⟩
+  have content : contentIn (evalAll σ v T) name = some (.range r es ks) := by
+    have gives : nodeContent σ v (evalAll σ v st) st.tyOf ⟨name, .val (.ref ts), ty⟩ = some (.range r es ks) := by
+      unfold nodeContent
+      dsimp only
+      rw [chosen]
+      dsimp only
+      unfold RefTarget.given
+      rw [ite_eq_left isRun, own]
+      dsimp only
+      rw [ite_eq_left fits]
+    have at_ := node_content next v mem
+    rw [evalNode_val rfl, nodeContent_congr v _ (fun y inside => content_cases v well next sub (.inl (older y inside)))
+      (fun y inside => tyOf_cases well next sub (.inl (older y inside))), gives] at at_
+    exact at_.trans (filter_some_of inRange)
+  have length : contentIn (evalAll σ v T) len = some (.owned (.int 64 false (Int.ofNat es.length))) := by
+    have gives : nodeContent σ v (evalAll σ v T) T.tyOf ⟨len, .val (.extent name), σ.int 64 false⟩ =
+        some (.owned (.int 64 false (Int.ofNat es.length))) := by
+      unfold nodeContent
+      dsimp only
+      rw [content]
+      rfl
+    have at_ := node_content next v memLen
+    rw [evalNode_val rfl, gives] at at_
+    exact at_.trans (filter_some_of (inTypeRange_of_typed laws counted))
+  refine ⟨fun n inside unseen => ?_, by rw [self]; exact content, by
+    rw [self]; exact isVal_of_node (wf_parts next).1 mem rfl⟩
+  rw [nodes] at inside
+  rcases List.mem_cons.1 inside with rfl | inside
+  · rw [length]
+    refine ⟨rfl, fun h' eq => ?_⟩
+    cases eq
+    exact typedHeld_of_typed laws counted
+  · rcases List.mem_cons.1 inside with rfl | old
+    · rw [content]
+      refine ⟨rfl, fun h' eq => ?_⟩
+      cases eq
+      exact typed
+    · rw [has_of_mem old] at unseen
+      cases unseen
+
+/-! ## A run of storage below a root -/
+
+/-- A run formed below a root is taken where the root's path leads to the storage its
+selector applies to and the run its name has as input is what the selector gives there. -/
+theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} (covers : CoversUnder σ st a v) {name len root lo hi : String} {path : SPath} {ty : σ.Ty}
+    {mode : RangeMode} {parent : Option String}
+    (formed : (Act.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo)) :
+      Act σ).formedIn st = true) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc) {target base el : σ.Ty}
+    (refers : σ.referent ty = some target) (elements : σ.element target = some el)
+    (type : st.versionType root path = some base) (element : σ.element base = some el)
+    (holds : ∃ w, σ.typed w base = true) {p b : Place} {source : Held} (at_ : a.place root = some p)
+    (from_ : rootSource st a root = some source)
+    (leads : ∀ ver, st.rootVer root = some ver →
+      runBase σ st v a ver p source (path.canonical st.canon) = some b) {r : RunBase} {es ks : List Place}
+    (selects : selectionAt tc a.store b base (contentIn (evalAll σ v st))
+      (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) = some (.range r es ks))
+    (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
+    (parentValid : ∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true)
+    (slots : parent ≠ none → ∀ e ∈ es, ∃ k, e = r.below (σ.toRelSetting.slotPath base k))
+    (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
+    (own : v.own name = some (.range r es ks)) :
+    ActTaken σ st v a a (.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo))) ∧
+      contentIn (evalAll σ v (st.perform
+          (.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo)))))
+        ((st.perform (.formRange name len root path ty (.interval mode lo hi parent)
+          (.sub (.name hi) (.name lo)))).canon name) = some (.range r es ks) ∧
+      (st.perform (.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo)))).isVal
+        ((st.perform (.formRange name len root path ty (.interval mode lo hi parent)
+          (.sub (.name hi) (.name lo)))).canon name) = true := by
+  have formed' := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at formed'
+  obtain ⟨⟨⟨⟨⟨⟨fresh, freshLen⟩, apart⟩, range⟩, operands⟩, _⟩, _, ends⟩ := formed'
+  obtain ⟨ver, t0, atVer, typeVer, pathType⟩ := versionType_spec type
+  have here : ((st.tyOf ver).bind fun t => pathTy σ t (path.canonical st.canon)) = some base := by
+    rw [typeVer, Option.bind_some, pathTy_canonical]
+    exact pathType
+  have run : ∃ r' es' ks', (Held.range r es ks) = .range r' es' ks' ∧
+      SelectedRun σ (evalAll σ v st) b base (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) r' es' :=
+    selectionAt_run laws cells (fun _ => holds) selects
+  obtain ⟨_, _, _, same, run⟩ := run
+  cases same
+  obtain ⟨l, u, lower, upper, count⟩ := selected_count run
+  have endpoints : st.isVal (st.canon lo) = true ∧ st.isVal (st.canon hi) = true := by
+    have each := List.all_eq_true.1 operands
+    constructor
+    · exact each lo (by simp [Capture.operands, Capture.positions])
+    · exact each hi (by simp [Capture.operands, Capture.positions])
+  have extent := extent_value well endpoints.1 endpoints.2 lower upper a.entry a.store a.history
+  -- The element types of the storage and of what the new reference refers to agree.
+  obtain ⟨cell, inCells, sameEl⟩ : ∃ cell, tc.elem base = some cell ∧ σ.sameTy cell el = true := by
+    unfold State.referenceRange at range
+    rw [Bool.and_eq_true, cells, type, refers] at range
+    simp only [Option.any_some, Option.bind_some, elements] at range
+    exact (Option.any_eq_true _ _).1 range.2
+  have valid : (parent.map st.canon).all (fun x => validReferenceSource st a (evalAll σ v st) x true) = true := by
+    cases parent with
+    | none => rfl
+    | some x => exact parentValid x rfl
+  have ranged : rangeAt σ st v a name root path ty (.interval mode lo hi parent)
+      (st.canonTerm (.sub (.name hi) (.name lo))) = true := by
+    have based := leads ver atVer
+    unfold rangeAt
+    dsimp only [Id.run, pure, bind]
+    simp only [cells, refers, elements, atVer, here, inCells, at_, Capture.canonical, Capture.parent?, Capture.mode?, valid,
+      from_, based, selects, derefStep, own, sameEl, captured, extent, count, sameHeld, Held.same, Bool.not_true,
+      Bool.false_eq_true, ite_false, Bool.true_and, Bool.and_true, beq_self_eq_true, decide_true]
+  obtain ⟨g, own', fits⟩ := rangeAt_fits laws covers atVer (fun none_ => by
+      cases parent with
+      | none => exact ends
+      | some x => cases none_) (fun _ bt type' => by
+      rw [here] at type'
+      cases type'
+      exact holds) ranged
+  rw [own] at own'
+  cases own'
+  obtain ⟨nodes, content, isVal⟩ := run_formed laws well (e := st.canonTerm (.sub (.name hi) (.name lo)))
+    (ts := [⟨[], root, ver, path.canonical st.canon, (Capture.interval mode lo hi parent).canonical st.canon,
+      st.projectionOf root, none⟩]) (by
+      show st.formRange name len root path ty _ _ = _
+      unfold State.formRange
+      rw [atVer]) formed fresh freshLen (bne_iff_ne.1 apart) refers (List.find?_cons_of_pos rfl) rfl own fits counted
+  refine ⟨⟨rfl, nodes, ranged, base, el, r, es, ks, type, element, ?_, own, ?_⟩, content, isVal⟩
+  · rw [Option.bind_some, refers, Option.bind_some]
+    exact elements
+  · intro e inside
+    cases parent with
+    | some x => exact slots (fun none_ => by cases none_) e inside
+    | none =>
+      obtain ⟨b', es', select, rfl, rfl⟩ : ∃ b' es', selectorPlaces tc a.store b base (contentIn (evalAll σ v st))
+          (.interval mode (st.canon lo) (st.canon hi) none) = some (.elems b' es') ∧ b' = r ∧ es' = es := by
+        have selects' := selects
+        unfold selectionAt at selects'
+        split at selects'
+        · next b' es' select =>
+          cases selects'
+          exact ⟨_, _, select, rfl, rfl⟩
+        · cases selects'
+      obtain ⟨rfl, kind, _, _, _, _, _, _, rfl⟩ := interval_run laws cells select
+      obtain ⟨j, _, rfl⟩ := List.mem_map.1 inside
+      refine ⟨j, ?_⟩
+      unfold RelSetting.slotPath
+      rw [show σ.slotsPath base = [Layout.slots] from (laws.run_slots tc base cells).1 (.inl kind) holds]
+      rfl
+
+/-! ## A run of what a reference refers to -/
+
+/-- A run taken of what another reference refers to is taken where the run its name has
+as input is what the endpoints select there: among the elements of a run, or among those
+of the one place, a value whose elements the new reference's are. -/
+theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} {name len ref lo hi : String} {ty : σ.Ty} {mode : RangeMode}
+    (formed : (Act.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) : Act σ).formedIn st = true)
+    {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc) {target : σ.Ty} (refers : σ.referent ty = some target)
+    {t : RefTarget} (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (valid : referenceValid st a v ref = true) {r : RunBase} {es ks : List Place}
+    (selects : runPartOf tc a.store ((st.tyOf (st.canon ref)).bind σ.referent) mode (contentIn (evalAll σ v st))
+      (st.canon ref) (st.canon lo) (st.canon hi) = some (.range r es ks))
+    (captured : captureTyped σ target (some mode) a.store r (.range r es ks) = true)
+    (place : ∀ p ps, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ps) → ∃ base el,
+      (st.tyOf (st.canon ref)).bind σ.referent = some base ∧ σ.element base = some el ∧ σ.element target = some el ∧
+        ∃ w, σ.typed w base = true)
+    (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
+    (own : v.own name = some (.range r es ks)) :
+    ActTaken σ st v a a (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) ∧
+      contentIn (evalAll σ v (st.perform (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)))))
+        ((st.perform (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)))).canon name) =
+          some (.range r es ks) ∧
+      (st.perform (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)))).isVal
+        ((st.perform (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)))).canon name) = true := by
+  have formed' := formed
+  simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨fresh, freshLen⟩, apart⟩, _⟩, endpoints⟩, _⟩, _⟩, _⟩, each⟩ := formed'
+  have mem : t ∈ st.targetsOf st.nodes.length ref :=
+    (List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl : t ∈ _)).1
+  obtain ⟨ver, atVer⟩ := Option.isSome_iff_exists.1 (each t mem).2
+  obtain ⟨_, _, _, l, u, same, lower, upper, least, order, parts⟩ := runPartOf_parts laws cells selects
+  cases same
+  have count : Int.ofNat es.length = u - l := by
+    rcases parts with ⟨es', _, most, rfl⟩ | ⟨_, rfl⟩
+    · have most : u ≤ (es'.length : Int) := most
+      rw [List.length_take, List.length_drop]
+      show ((min (u.toNat - l.toNat) (es'.length - l.toNat) : Nat) : Int) = u - l
+      omega
+    · rw [List.length_map, offsets_count]
+      show ((u.toNat - l.toNat : Nat) : Int) = u - l
+      omega
+  have extent := extent_value well (endpoints lo (by simp)) (endpoints hi (by simp)) lower upper a.entry a.store a.history
+  have sliced : sliceAt σ st v a name ref mode lo hi ty (st.canonTerm (.sub (.name hi) (.name lo))) = true := by
+    unfold sliceAt
+    dsimp only
+    rw [cells, Option.bind_some, selects, refers]
+    dsimp only
+    rw [valid, captured, own, extent, count]
+    simp [sameHeld, Held.same]
+  obtain ⟨g, own', fits⟩ := sliceAt_fits laws sliced
+  rw [own] at own'
+  cases own'
+  obtain ⟨nodes, content, isVal⟩ := run_formed laws well (e := st.canonTerm (.sub (.name hi) (.name lo)))
+    (ts := (st.targetsOf st.nodes.length ref).filterMap (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi)))
+    (t := { t with ver, capture := .interval mode (st.canon lo) (st.canon hi) (some (st.canon ref)), projection := none })
+    rfl formed fresh freshLen (bne_iff_ne.1 apart) refers (found_part (fun x y made => by
+      unfold State.sliceTarget at made
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
+      rfl) (by
+      unfold State.sliceTarget
+      rw [atVer, Option.map_some]) _ one) rfl own (fits _ mode rfl) counted
+  refine ⟨⟨rfl, nodes, sliced, fun single => ?_⟩, content, isVal⟩
+  rcases parts with ⟨es', whole, _⟩ | ⟨whole, spread⟩
+  · exact absurd whole (single _ _ _)
+  · obtain ⟨base, el, based, element, elements, holds⟩ := place _ _ whole
+    refine ⟨base, el, r, es, ks, based, element, ?_, own, fun e inside => ?_⟩
+    · rw [Option.bind_some, refers, Option.bind_some]
+      exact elements
+    · have kind : tc.rangeKind base ≠ none := by
+        unfold runPartOf at selects
+        rw [whole, based] at selects
+        simp only [Option.bind_eq_bind, Option.bind_some] at selects
+        split at selects
+        · next b' es'' ks'' select =>
+          unfold selectionAt at select
+          split at select
+          · next b'' es''' select => exact (interval_run laws cells select).2.1
+          · cases select
+        · cases selects
+      rw [spread] at inside
+      obtain ⟨j, _, rfl⟩ := List.mem_map.1 inside
+      refine ⟨j, ?_⟩
+      unfold RelSetting.slotPath
+      rw [show σ.slotsPath base = [Layout.slots] from (laws.run_slots tc base cells).1 (.inl kind) holds]
+      rfl
+
+/-! ## The length of a run a reference names -/
+
+/-- The length of a run is taken where the reference value holds one, and its name then
+stands for the number of the elements. -/
+theorem lengthOf_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} {name ref : String} (formed : (Act.lengthOf name ref : Act σ).formedIn st = true)
+    (valid : referenceValid st a v ref = true) {r : RunBase} {es ks : List Place}
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range r es ks))
+    (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true) :
+    ActTaken σ st v a a (.lengthOf name ref) ∧
+      contentIn (evalAll σ v (st.perform (.lengthOf name ref))) ((st.perform (.lengthOf name ref)).canon name) =
+        some (.owned (.int 64 false (Int.ofNat es.length))) ∧
+      (st.perform (.lengthOf name ref)).isVal ((st.perform (.lengthOf name ref)).canon name) = true := by
+  have formed' := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at formed'
+  obtain ⟨⟨⟨⟨fresh, _⟩, _⟩, _⟩, _⟩ := formed'
+  have new := (fresh_parts fresh).1
+  have next : (st.addSame name (.extent (st.canon ref)) (σ.int 64 false)).WellFormed = true :=
+    (StateProof.ValueActs.perform_wf transfersExtend laws well formed).2
+  obtain ⟨spec, made⟩ := addSame_spec laws (wf_canon well) new (fresh_alias fresh) (fresh_ne_entry fresh)
+    (.extent (st.canon ref)) (σ.int 64 false)
+  have listed : ∀ k ∈ (st.addSame name (.extent (st.canon ref)) (σ.int 64 false)).nodes, k ∈ st.nodes ∨
+      k = ⟨name, .val (.extent (st.canon ref)), σ.int 64 false⟩ := by
+    intro k inside
+    unfold State.addSame at inside
+    split at inside
+    · rw [aliased_nodes] at inside
+      exact .inl inside
+    · rw [addValue_new_nodes _ _ _ _ new] at inside
+      rcases List.mem_cons.1 inside with same | old
+      · exact .inr same
+      · exact .inl old
+  have performs : st.perform (.lengthOf name ref) = st.addSame name (.extent (st.canon ref)) (σ.int 64 false) := rfl
+  have whole : contentIn (evalAll σ v (st.addSame name (.extent (st.canon ref)) (σ.int 64 false))) (st.canon ref) =
+      some (.range r es ks) := by
+    obtain ⟨k, inside, called⟩ := node_of_content held
+    have same := content_sub v well next spec.sub k inside
+    rw [called] at same
+    exact same.trans held
+  have shown : ∀ k, (⟨k, .val (.extent (st.canon ref)), σ.int 64 false⟩ : SNode σ) ∈
+      (st.addSame name (.extent (st.canon ref)) (σ.int 64 false)).nodes →
+      contentIn (evalAll σ v (st.addSame name (.extent (st.canon ref)) (σ.int 64 false))) k =
+        some (.owned (.int 64 false (Int.ofNat es.length))) := by
+    intro k inside
+    have at_ := node_content next v inside
+    rw [evalNode_val rfl] at at_
+    unfold nodeContent at at_
+    dsimp only at at_
+    rw [whole] at at_
+    exact at_.trans (filter_some_of (inTypeRange_of_typed laws counted))
+  have content := shown _ made
+  refine ⟨⟨rfl, fun n inside unseen => ?_, valid, ?_⟩, content, isVal_of_node (wf_parts next).1 made rfl⟩
+  · rw [performs] at inside ⊢
+    rcases listed n inside with old | rfl
+    · rw [has_of_mem old] at unseen
+      cases unseen
+    · dsimp only
+      rw [shown name inside]
+      refine ⟨rfl, fun h eq => ?_⟩
+      cases eq
+      exact typedHeld_of_typed laws counted
+  · show (contentIn (evalAll σ v (st.addSame name (.extent (st.canon ref)) (σ.int 64 false)))
+      ((st.addSame name (.extent (st.canon ref)) (σ.int 64 false)).canon name)).isSome = true
+    rw [content]
+    rfl
+
+end FormsProof
+
+end Kernel
