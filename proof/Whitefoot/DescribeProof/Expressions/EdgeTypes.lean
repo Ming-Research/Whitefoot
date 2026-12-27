@@ -1,5 +1,4 @@
 import Whitefoot.DescribeProof.Expressions.OwnNames
-import Whitefoot.DescribeProof.RootTypes.Proved
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.RowActsStatements
 
@@ -31,11 +30,11 @@ theorem _root_.Kernel.OnEdge.next (edge : OnEdge R src m prior s f (acts ++ late
 
 theorem _root_.Kernel.OnEdge.formed (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (edge : OnEdge R src m prior s f acts st a held) : st.WellFormed = true ∧ st.actsFormed acts = true := by
-  obtain ⟨st0, _, before, after, _, transfer, rfl, from_, _⟩ := edge
+  obtain ⟨st0, _, before, after, _, transfer, rfl, origin, _⟩ := edge
   have all := transfers_formed R src accepts reads _ st0 _ transfer
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at all
   exact ⟨wellFormed_iff.2 (applyAll_wf laws (wellFormed_iff.1
-    (from_.formed accepts reads laws).1) all.1.1), all.1.2⟩
+    (origin.formals accepts reads laws).1) all.1.1), all.1.2⟩
 
 /-- What the source says of a part move's held values at a state on an edge. -/
 theorem held_at {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}

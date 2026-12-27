@@ -1,5 +1,7 @@
 import Fixtures.RowActsInstances
+import Fixtures.MapMeasures
 import Whitefoot.Realizes
+import Whitefoot.StateReadingProof
 
 /-!
 # The key sets of a reference formed through another
@@ -63,6 +65,69 @@ def recorded (r : String) (through : Bool) : List Place :=
 #guard (List.range 8).map formed == (List.replicate 7 (some keys)) ++ [some []]
 
 end Rows
+
+/-! ## Borrowing the length of selected entries [MSR-1, REF-2]
+
+The two lets are from share2-pos-entries-length-reference-across-loop-rounds-one-object.
+Begin at the second let with the selection already in the binding. This checks the
+borrow itself, without assuming acceptance of a whole map program. -/
+
+namespace EntriesLength
+
+open Fixture StateCounter RelProbe
+
+def text : String :=
+  "fn walk(m: &ConcurrentHashMap<u8>, first: &KeySet) -> result: u64 reads(m), reads(first) {\n" ++
+  "  let before = &m^[first^];\n  let length = &before^.len;\n  return length^;\n}\n"
+
+/-- A field below a run cannot be formed by the ordinary part act. -/
+theorem no_length_part {σ : StateSetting} (st : State σ) (name ref : String) (ty : σ.Ty)
+    (t : RefTarget) (mem : t ∈ st.targetsOf st.nodes.length ref) (run : t.capture.isRun = true) :
+    ¬ (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true := by
+  intro formed
+  simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed
+  have offset := (formed.2 t mem).1
+  simp [run, State.startsAtOffset] at offset
+
+/-- Check the actual expression in the reading, the row and the generated acts.
+The selector and the table location both matter, even though the value is just 2. -/
+def observed : Option (Bool × Bool × Bool) := do
+  let .derived tree _ := judgeRecord .source (bytesOf text) | none
+  let src := readSource tree
+  let f ← src.fn? "walk"
+  let (_, e) ← (typedExprs f).find? fun x => x.1 == [1] && (borrowedOutright x.2).isSome
+  let [atom] := e.kids | none
+  let names := scopeAt f [1]
+  let r ← names.lookup "before"
+  let prm : RowParams := { Fixture.params with measure := fun _ _ => some .entries }
+  let rd : ActReads cx :=
+    { names, referent := referentAt f [1], place := referentPlaceAt f [1],
+      litTy := fun _ => none, exprTy := fun _ => some (T.ref u64), measure := measured? prm src }
+  let act : ActId := ([], 0)
+  let table := Place.binding act "table"
+  let keys := Place.binding act "keys"
+  let selection := Held.range table.keyedBase [table.entry [], table.entry [0, 255]] [keys]
+  let store : Store := { acts := [act], roots := [(table.root, .owned (.emptyMap 0)),
+    (keys.root, .owned MapMeasures.twoKeys.owned), (.binding act r, selection)] }
+  let row : Row Unit := withAtom prm src act names 60 atom fun h =>
+    .write (.binding act "result") h (.finish (.goto ()))
+  let .ok result _ _ := execRow {} row store [] | none
+  let expected := Held.ref (table.below [Layout.lengths, 2]) [keys]
+  let (acts, _) ← atomActs rd "length" 60 atom
+  let [.read x b [], .refPart n y [.field "len"] ty] := acts | none
+  guard (b == r && x == y)
+  -- Give the binding a run target. The offset requirement proved above
+  -- is independent of the element type and how the binding got that run.
+  let sig := { sigOf [(r, T.ref (.projection u64), true)] with ranges := [(r, .run)] }
+  let st := entryRoots cx sig
+  let after := st.perform (.read x b [])
+  guard ((Act.read x b [] : Act cx).formedIn st && (after.targetsOf after.nodes.length y).any (·.capture.isRun))
+  return (borrowsPlain prm src e, result.root? (.binding act "result") == some expected,
+    (Act.refPart n y [.field "len"] ty : Act cx).formedIn after)
+
+#guard observed == some (false, true, false)
+
+end EntriesLength
 
 /-! ## The acts -/
 

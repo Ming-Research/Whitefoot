@@ -1,4 +1,5 @@
 import Whitefoot.DescribeStatements
+import Whitefoot.KnownReferents
 import Whitefoot.PathStands
 
 /-!
