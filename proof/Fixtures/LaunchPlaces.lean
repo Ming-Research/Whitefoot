@@ -63,7 +63,8 @@ def launchJudges : Judges (RPlace T) where
 /-- What a place stands for when it is read where the member reaches it:
 member 0 has removed the last element, member 1 has done nothing. -/
 def readAtAccess : Denotes (RPlace T) := fun _ _ =>
-  { place := fun k p x => x ∈ windowSel (if k = 0 then 1 else 2) p, words := fun _ _ _ => False }
+  { place := fun k p x => x ∈ windowSel (if k = 0 then 1 else 2) p, words := fun _ _ _ => False,
+    found := fun _ _ _ _ => False }
 
 def appendSlot : RPlace T := at_ "w" [.part tW .next]
 def lastSlot : RPlace T := at_ "w" [.part tW .last]

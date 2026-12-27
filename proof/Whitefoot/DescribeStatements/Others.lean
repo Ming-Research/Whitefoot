@@ -86,7 +86,7 @@ def Machine.originsRun {P : Type} (m : Machine P) (s : StrandId) : List StrandId
 activation that reached the site. -/
 def callersStand : List (Frame SourcePt) → Bool
   | [] => true
-  | f :: below => (f.point.caller.all fun act => below.any (·.act == act)) && callersStand below
+  | f :: below => (f.point.callAct?.all fun act => below.any (·.act == act)) && callersStand below
 
 /-- What a machine that ran members in order holds of whose activations its
 strands' frames are.
