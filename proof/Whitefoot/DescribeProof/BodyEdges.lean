@@ -142,7 +142,7 @@ private theorem partition_tail {α : Type} (p : α → Bool) (xs ys : List α) (
     (first : ∀ x ∈ xs, p x = false) (last : ∀ y ∈ ys, p y = b) :
     ((xs ++ ys).partition p).2 ++ ((xs ++ ys).partition p).1 = xs ++ ys := by
   rw [List.partition_eq_filter_filter]
-  simp only [List.filter_append]
+  simp only [List.filter_append, Function.comp_def]
   have empty : xs.filter p = [] := List.filter_eq_nil_iff.mpr fun x hx => by simp [first x hx]
   have full : xs.filter (fun x => !p x) = xs := List.filter_eq_self.mpr fun x hx => by simp [first x hx]
   cases b

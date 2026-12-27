@@ -474,6 +474,41 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
     rw [← named, reads, ← own] at lt
     exact Nat.lt_irrefl _ lt
 
+/-- The store and trace at the caller's next arrival share the same list
+of writes. The strand still holds the same objects as at the end of the
+callee, so the comparison in `BodyKept.kept` applies to that list's input. -/
+theorem returned_writes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
+    {events : List RowEvent} {entry resume : SourcePt} {given : List (String × Held)} {dests : List Place}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume))
+    {k : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
+    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) :
+    f = { g with point := resume } ∧ g.act.2 < k.act.2 ∧ R.Moment src m prior s f m.view [] ∧
+    StepShares.Puts (atEnd.store.dropActivation k.act) (dests.zip (rs.map Held.owned)) m.store ∧
+    (dests ≠ [] → rs.length = dests.length) ∧
+    ∃ under now, atEnd.strand? s = some under ∧ m.strand? s = some now ∧ now.holding = under.holding ∧
+    ∃ (M : Machine SourcePt) (o o' : StrandId), M.store = atEnd.store ∧
+      m.trace = Creation.appendEvents
+        (Creation.appendEvents atEnd.trace s o (activationEnd M k.act)) s o'
+        ((dests.zip (rs.map Held.owned)).map fun x => .access { kind := .write, place := x.1 }) := by
+  obtain ⟨under, n, later, callers, u, es, rfl, running, frames, due, mode, straight, saved, same, higher,
+    ran, rfl, step, moment⟩ := returned_at h free ex ready arrives row ends
+  have record := ExitHistory.recording (owned_reached h free (newest_reached (execution_tail ex).2)).1
+  obtain ⟨now, puts, sizes, M, o, o', stored, trace⟩ :=
+    return_leaves (c := R.started src start received) running due mode frames straight record ran step
+  rw [saved] at puts sizes trace
+  refine ⟨same, higher, moment, ?_, sizes, under, _, ?_, now, rfl, M, o, o', ?_, trace⟩
+  · rw [Machine.afterRow_store]
+    exact puts
+  · unfold Machine.strand?
+    rw [Machine.afterRow_strands]
+    exact running
+  · rw [Machine.afterRow_store]
+    exact stored
+
 end Source
 
 end DescribeProof
