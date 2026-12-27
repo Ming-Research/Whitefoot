@@ -464,6 +464,7 @@ structure Differs where
   what : String
   name : String := ""
   at_ : String
+  point : Option (String × SPos × Nat) := none
   deriving BEq, Repr
 
 /-- What is held, whatever activation the binding of a place is of: the run
@@ -490,11 +491,12 @@ def Visit.against (src : Source) (x source : Visit) : List Differs :=
   let names := source.m.store.roots.filterMap fun
     | (.binding a n, _) => if a == source.frame.readAct && scope.contains n then some n else none
     | _ => none
+  let point := some (pt.fn, pt.pos, pt.phase)
   names.flatMap fun n =>
     (if sameHeld (anywhere (x.m.store.get? ⟨of_ x n, []⟩)) (anywhere (source.m.store.get? ⟨of_ source n, []⟩)) then []
-      else [{ what := "holds", name := n, at_ := label x }]) ++
+      else [{ what := "holds", name := n, at_ := label x, point }]) ++
     if mine.valid (of_ x n) == theirs.valid (of_ source n) then []
-    else [{ what := "valid", name := n, at_ := label x }]
+    else [{ what := "valid", name := n, at_ := label x, point }]
 
 /-- Where the run differs from the run of the source without sites, arrival by
 arrival. The beginning of a site is compared with the arrival at its first
@@ -709,6 +711,8 @@ def Target.check (t : Target) (code : SiteCode) (visits : List Visit) : List Str
   let some site := code.sites.find? (fun s =>
       s.fn == t.fn && s.first == t.pos && s.form == t.form && s.count == t.count) |
     return [s!"missing site {t.fn} {t.pos} {repr t.form}, got {repr code.sites}"]
+  if site.outer.getLast?.map SoloMember.region != t.parent then
+    return [s!"{t.fn} {t.pos}: unexpected enclosing site {repr site.outer}"]
   let real := visits.filter fun x => !x.synthetic && x.frame.point.fn == t.fn
   let entries := real.filter fun x =>
     let pt := x.frame.point
@@ -721,6 +725,11 @@ def Target.check (t : Target) (code : SiteCode) (visits : List Visit) : List Str
   if entries.length != t.repeats * width then
     return [s!"{t.fn} {t.pos}: expected {t.repeats * width} entries, got {entries.map label}"]
   if t.form != .run then
+    let origins := (real.filterMap fun x => do
+      let w ← x.frame.point.inside
+      guard (w.region == t.pos ++ [0])
+      return x.frame.origin).eraseDups
+    if origins != entries.map (·.frame.origin) then return [s!"{t.fn} {t.pos}: unexpected iteration identities"]
     for phase in [2, leavePhase 1] do
       unless real.any (fun x => x.frame.point.pos == t.pos && x.frame.point.sourcePhase == phase) do
         return [s!"{t.fn} {t.pos}: missing loop phase {phase}"]
@@ -729,10 +738,10 @@ def Target.check (t : Target) (code : SiteCode) (visits : List Visit) : List Str
     let f := x.frame
     let some key := x.raw.members.lookup f.origin | return [s!"{label x}: missing member identity"]
     if f.act != (f.origin, 0) || key.index != k || key.taken then return [s!"{label x}: wrong member {repr key}"]
-    if let some parent := t.parent then
-      let below := (x.raw.strand? x.strand).any fun st => st.frames.tail.any fun g =>
-        g.origin == key.origin && g.point.inside.any fun w => w.fn == t.fn && w.region == parent
-      unless below do return [s!"{label x}: outside {parent}"]
+    let some starter := (x.raw.strand? x.strand).bind (fun st => st.frames.tail.find? (·.origin == key.origin)) |
+      return [s!"{label x}: no starter"]
+    if starter.point.fn != t.fn || starter.point.inside.map (·.region) != t.parent then
+      return [s!"{label x}: wrong starter {repr starter.point}"]
     if t.form == .run then
       unless site.positions[k]? == some f.point.pos do return [s!"{label x}: wrong statement {k}"]
     else
@@ -779,7 +788,7 @@ def programs : List (String × String × List Target) := [
     [runAt "main" [2], loopAt "main" [2] [0, 1, 2] (some [2]), loopAt "main" [3] [0, 1, 2] (some [3])]),
   ("a loop through a reference beside another", given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
     ([array "b" 3] ++ times 3 ["    set r^[i] = i;"] ++ times 3 ["    set b[i] = i;"]),
-    [runAt "f" [1], loopAt "f" [1] [0, 1, 2] (some [1]), loopAt "f" [2] [0, 1, 2] (some [2])])]
+    [runAt "f" [0], loopAt "f" [1] [0, 1, 2] (some [1]), loopAt "f" [2]])]
 
 open DerivedSites in
 def parameterPair (copy : Bool) : String :=
@@ -1093,12 +1102,13 @@ def launchNames (source : String) (view : Machine SourcePt → Machine SourcePt 
 
 /-- Whether a reading of a program's run differs from the source, each time in
 one way at one of the bindings `names`, by their names in the source. -/
-def refusedFor (source what : String) (names : List String) (view : Machine SourcePt → Machine SourcePt) : List String :=
+def refusedFor (source what : String) (names : List String) (point : String × SPos × Nat)
+    (view : Machine SourcePt → Machine SourcePt) : List String :=
   match DeclaredPlaces.treeOf source with
   | none => ["a control's source has no tree"]
   | some tree =>
     let found := { subject tree with view }.differs
-    if found.isEmpty then [s!"a reading is not refused where {what} of {names} should differ"]
+    if !found.any (·.point == some point) then [s!"expected {what} of {names} at {repr point}, got {repr found}"]
     else (found.filter fun d => !(d.what == what && names.contains (d.name.takeWhile (· != '@')).toString)).map fun d =>
       s!"a reading is refused for {repr d}, not for {what} of {names}"
 
@@ -1107,15 +1117,16 @@ def refusedFor (source what : String) (names : List String) (view : Machine Sour
     (if movedDiffers Machine.asSource == some [] then [] else
       [s!"a reference that ended before the launch: {repr (movedDiffers Machine.asSource)}"]) ++
     (match movedDiffers keepsLaunch with
-      | some (d :: ds) => (d :: ds).filterMap fun d =>
-        if d.what == "valid" && d.name.startsWith "r" then none else some s!"the launch's binding kept: {repr d}"
+      | some (d :: ds) => (if d.point == some ("main", [5], 0) then [] else [s!"launch: {repr d}"]) ++
+        (d :: ds).filterMap fun d =>
+          if d.what == "valid" && d.name.startsWith "r" then none else some s!"the launch's binding kept: {repr d}"
       | _ => ["a trace that keeps the launch's binding is not refused"]) ++
-    refusedFor localText "holds" ["k", "r"] (fun m => { m with trace := m.asSource.trace }) ++
-    refusedFor localText "valid" ["r"] (fun m => { m.asSource with trace := m.trace }) ++
-    refusedFor localText "holds" ["x", "y"] (exchanging fun _ own _ => own) ++
-    refusedFor throughText "holds" [entryName "r"] (exchanging fun w own n =>
+    refusedFor localText "holds" ["k", "r"] ("main", [2, 0, 1], 0) (fun m => { m with trace := m.asSource.trace }) ++
+    refusedFor localText "valid" ["r"] ("main", [2, 0, 2], 0) (fun m => { m.asSource with trace := m.trace }) ++
+    refusedFor localText "holds" ["x", "y"] ("main", [2], 0) (exchanging fun _ own _ => own) ++
+    refusedFor throughText "holds" [entryName "r"] ("f", [0], 0) (exchanging fun w own n =>
       if (w.outer.any fun e => entryName e.1 == n) then own else w.home own n) ++
-    refusedFor loopOfThree "holds" ["i"] keepsLower ++
+    refusedFor loopOfThree "holds" ["i"] ("main", [1], leavePhase 1) keepsLower ++
     -- The arrivals read here have no history, in which the block's end would end
     -- the reference, so no reading leads out of the block; the launch and what
     -- follows it are led to.
