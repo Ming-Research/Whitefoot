@@ -29,16 +29,12 @@ Every repair is pinned by its rejected source and a source for each alternative 
 - rejected: an agent proposed running each repaired program for an exit status; the owner rejected it, because the contradiction check catches the dead code a guard around a refuted goal compiles to without running the program.
 
 ### decision separation-repairs-only-for-refuted-pairs
-The new checker's rejection of a separation certificate carries a repair, to change one of the two accesses, only where the derivation refutes the pair; an unproved pair carries its payload alone.
+The checker's rejection of a separation certificate carries a repair, to change one of the two accesses, only where the derivation refutes the pair; an unproved pair carries its payload alone.
 - rejected: an agent proposed giving an unproved pair the requirement, invariant and certificate-step routes now and pinning them later; the owner rejected it, because until the new checker reads those sources no applied source can show the routes work.
 
 ### decision every-rejection-kind-has-a-repair-pair
 The compiler lists each rejection kind it can print, and a gate test fails for a listed kind no pair reaches, an unlisted kind a pair reaches, or a printed repair line no pair pins.
 - replaced: A note in the pairs' header asking each new repair to add a pair was on main; the owner changed it, because nothing failed when a kind came with no pair or a pair pinned other fields and left the repair line unchecked.
-
-### decision callee-failed-proof-named-by-replay
-Under the active rules a caller's failed proof names the callee, its withheld summary and its own failed obligation when a private replay of the caller with that summary discharges the goal.
-- rejected: an agent proposed naming the callee only where no replay is needed, when its result is returned or bound by a `let`; the owner rejected it, because Firn's two real cases fail elsewhere, and a discarded replay that adds one hypothesis is not the re-run [DIAG-2] forbids.
 
 ### decision lost-subscript-facts-name-the-writing-call
 When a subscript bound holds once the measures that calls wrote are what they were before, the repair names each call and offers the callee's `ensures`, or its row where narrowing keeps the measure.

@@ -18,6 +18,7 @@ The existing Python conformance tooling checks the specification's duplicate def
 
 ### decision spec-version-derived-from-log
 The specification carries no version and an amendment adds no archive; an entry's version comes from its place in `spec/log.md`, and `.github/spec-version.sh` prints it.
+- rejected: keeping the next minor version for the full rewrite was considered. The owner chose v1.0 because the checker, rule numbers and verdicts change together. The number marks that boundary and carries no promise of source compatibility.
 - replaced: A version number taken on the branch was on main; the owner changed it, because every open amendment wrote it at the same places, 112 of 307 merges of main in two weeks were such collisions, and nothing read it (data: `research/investigations/spec-version-churn/README.md`).
 - rejected: an agent proposed keeping the number on the branch and renumbering by script; the owner rejected it, because each collision would still need a merge of main and a new run of the checks, and collisions grow with the number of open amendments.
 - rejected: an agent proposed assigning the number by a commit to main after each merge; the owner rejected it, because that changes the specification's bytes after the gate passed on them, needs a workflow that pushes to main, and edits the log heading where the next branch adds its entry.
