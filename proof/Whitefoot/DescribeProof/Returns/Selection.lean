@@ -28,9 +28,11 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (at_ : ArgumentsAt R src made earlier s g k before info after st inputs a1 args)
     (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry passed dests resume) a1 args)
-    {v : SValuation} (hv : args v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)}
-    (values : ReturnArgs (R.setting src) (st.applyAll before) info v params) :
+    (values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll before) info v params) :
+    StoresFold a1 ∧ (∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v) ∧
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some ty →
       (st.applyAll before).readsTarget r = true →
       SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held ty := by
@@ -39,7 +41,11 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
   obtain ⟨_, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
   have gives := passes (so.before _ row.before) s g strand row.ready row.running st before info inputs at_.state
     owed at_.traced store events _ passed row.row rfl a1 args given
-  exact EntryRows.passed_selection h selects at_.state owed at_.traced at_.taken gives hv cov values
+  have transfer := EntryRows.owed_transfer h.reads owed at_.state
+  obtain ⟨_, folds, someValue⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
+    (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
+  exact ⟨folds, someValue, fun v hv cov => EntryRows.passed_selection h selects at_.state owed at_.traced
+    at_.taken gives hv cov (values v hv cov)⟩
 
 /-- The result binder cannot be the source of a referent. For an exit
 read, keep the very target selected at entry, including its backing root. -/
@@ -50,7 +56,9 @@ theorem selection {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : 
       st.readsTarget r = true → SelectedSource σ st v a.store r e.held ty)
     (keeps : ∀ e ∈ params, info.readsThrough e.name → σ.refValid b.history e.root = true →
       ∀ ty, σ.referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt b.store p).isSome = true) →
-      ∀ t, targetAt σ st v a.store t e.held ty = true → targetAt σ st v b.store t e.held ty = true)
+      ∀ r, info.refs.lookup e.name = some r → st.readsTarget r = true →
+      ∀ t, (st.targetsOf st.nodes.length r).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+        targetAt σ st v a.store t e.held ty = true → targetAt σ st v b.store t e.held ty = true)
     {cl : Stated} {tag : Option String} (hc : (cl, tag) ∈ info.returnClauses)
     {u : ReadUse} (hu : u ∈ cl.readUses)
     (available : u.available σ (returnFrame σ params result a.store b.store b.history)) :
@@ -70,7 +78,8 @@ theorem selection {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : 
   cases atEntry with
   | true => exact target
   | false =>
-    refine keeps e he ⟨cl, tag, hc, u, hu, name.symm, by rw [sel]; rfl⟩ valid ty referent ?_ t target
+    refine keeps e he ⟨cl, tag, hc, u, hu, name.symm, by rw [sel]; rfl⟩ valid ty referent ?_
+      r refs reads t only target
     intro p hp
     cases held : e.held with
     | ref q keys =>
