@@ -5,7 +5,7 @@
 //! in, before that relation.
 
 use super::requirement_subscripts::{decided, field};
-use super::{MAIN, judge, span};
+use super::{MAIN, span};
 
 const ROWS: &str = "rows: &Array<Slots<u8, 8>, 4>, i: u64";
 
@@ -111,8 +111,4 @@ fn a_certificate_step_s_subscript_is_decided_with_the_certificate() {
         assert_eq!(field(&text, "disposition"), disposition, "{text}");
         assert_eq!(text.contains("i < rows^.len"), disposition == "Unproved", "{text}");
     }
-    // A step scaled by a literal is no form of the grammar.
-    let retired = certified("4_u64", &format!("    use 2 times (p < k);\n{read}"));
-    let failure = judge(&retired).expect_err("the step does not derive");
-    assert_eq!(failure.rule_id(), Some("GRAM-4"), "{failure}");
 }

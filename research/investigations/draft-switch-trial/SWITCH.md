@@ -26,8 +26,9 @@ the 3,879 continuing ids, the following counts compare the entire
 | Accept | Reject | 62 |
 | Run | Reject | 97 |
 
-The 1,564 additions are 1,558 new cases from the ledger, five from
-`ready` and `rel5-neg-an-entry-former-in-a-body` (REL-5 condition 2).
+The 1,565 additions are 1,558 new cases from the ledger, five from
+`ready`, `rel5-neg-an-entry-former-in-a-body` (REL-5 condition 2) and
+`gram4-neg-decimal-multiplicity` (GRAM-4).
 The two data-directory programs keep both the EFF-1 rejection and an
 execution with the entries in order. Only that execution sets up files.
 
@@ -65,9 +66,11 @@ representation has no corresponding assertion in the new checker.
 ## Proof steps
 
 `gram4-neg-a-step-of-a-bare-name` isolates `use low;`.
-The test `a_certificate_step_s_subscript_is_decided_with_the_certificate`
-in `driver/rule_tests/relation_subscripts.rs` checks `use 2 times (p < k);`
-against GRAM-4 and still tests the subscript with a variable multiplier.
+`gram4-neg-decimal-multiplicity` isolates `use 2 times (p < k);`.
+Its accepted counterpart `prf1-pos-a-step-reads-a-row-within-its-array`
+differs only in using the unsigned parameter `n` in place of `2`.
+The driver test `a_certificate_step_s_subscript_is_decided_with_the_certificate`
+keeps the subscript and redundancy checks with the grammatical steps.
 For the removed invariant and certificate cases these are the replacement
 ids from the reference ledger. Some targets are proved without a step.
 
