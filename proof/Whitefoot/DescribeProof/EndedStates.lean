@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ArrivalReads
 import Whitefoot.DescribeProof.Forms.Inside
 import Whitefoot.DescribeProof.ObjectRoots
 import Whitefoot.DescribeProof.Others.Holds

@@ -82,7 +82,7 @@ namespace ObjectRoots
 
 open StateProof StateProof.Growing
 open AtomicPoints (rootOf)
-open Formed (table_cases passChain_kinds chainOf_kinds headerPart_whole joined_form headerPt)
+open _root_.Kernel.DescribeProof.Formed (table_cases passChain_kinds chainOf_kinds headerPart_whole joined_form headerPt)
 
 /-! ## The root is no reference parameter's -/
 
