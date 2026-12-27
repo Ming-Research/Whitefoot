@@ -1600,6 +1600,7 @@ import Whitefoot.DescribeProof.RootKeys.Acts
 import Whitefoot.DescribeProof.RootKeys.Transfers
 import Whitefoot.DescribeProof.RootKeys.Steps
 import Whitefoot.DescribeProof.RootKeys.Readings
+import Whitefoot.DescribeProof.RootKeys.Guard
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
