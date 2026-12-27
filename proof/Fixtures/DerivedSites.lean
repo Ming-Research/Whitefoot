@@ -73,6 +73,11 @@ def between (body : List String) : Source := programOf (part body)
 from its 1 up to its 3. -/
 def partOfRun : List String := ["  let r = &a[2_u64..6_u64];", "  let q = &r^[1_u64..3_u64];"]
 
+/-- Both ranges start at zero. The second zero must match at the inner step. -/
+def nestedAtZero (index : String) : Source :=
+  mainOf ([array "a" 4, "  let r = &a[0_u64..4_u64];", "  let q = &r^[0_u64..2_u64];"] ++
+    times 2 [s!"    set q^[{index}] = i;"])
+
 /-- An array of six, then the lines `body`. -/
 def six (body : List String) : Source := mainOf (array "a" 6 :: body)
 
@@ -218,6 +223,8 @@ def expected : List (String × Source × List Listed) := [
   ("an element of a part of a run",
     six (partOfRun ++ times 2 ["    set q^[i] = i;"]), [([3], 1, .loop)]),
   ("one element of the part", six (partOfRun ++ times 2 ["    set q^[0_u64] = i;"]), []),
+  ("two ranges starting at zero, the binder's element", nestedAtZero "i", [([3], 1, .loop)]),
+  ("two ranges starting at zero, one element", nestedAtZero "0_u64", []),
   ("an element of the part beside one of the run before it",
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;"]), [([3], 2, .run)]),
   ("the same beside the run's name for it",
