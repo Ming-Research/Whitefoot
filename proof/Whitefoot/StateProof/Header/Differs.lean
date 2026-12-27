@@ -421,5 +421,64 @@ theorem DiffersAt.plain {a b : Owned} (h : DiffersAt N R a b) (no : ∀ hp t ps,
   | same => exact .inr rfl
   | parts => exact absurd rfl (no _ _ _)
 
+/-- Away from listed changes a map above a path is present in both
+contents or neither. Map keys are not numbered parts of an aggregate. -/
+theorem DiffersAt.map_at {a b : Owned} (d : DiffersAt N R a b) (closed : ∀ r s, N r → N (r ++ s))
+    (x : Path) (out : ¬ N (tagsTo (some a) x)) (m : Sparse) :
+    a.at? x = some (.keyed m) ↔ b.at? x = some (.keyed m) := by
+  have no : ¬ placesBelow N (tagsTo (some a) x) [] := by simpa [placesBelow] using out
+  rcases d.at_ closed x with here | ⟨ha, hb⟩ | ⟨u, v, ha, hb, part⟩
+  · exact absurd here no
+  · simp [ha, hb]
+  · rw [ha, hb]
+    cases part with
+    | named here => exact absurd here no
+    | same => exact Iff.rfl
+    | parts => simp
+
+/-- A row selects its places before the first write and may update the same
+root several times. At a part outside the list, the current content cannot
+have lost a map the content before the call had above that part. -/
+theorem DiffersAt.unmapped_before {o w a : Owned} {q : Path} (closed : ∀ r s, N r → N (r ++ s))
+    (before : DiffersAt N R o w) (current : DiffersAt N R o a)
+    (out : ¬ N (tagsTo (some o) q)) (clear : a.unmapped q = true) : w.unmapped q = true := by
+  refine unmapped_iff.2 fun x r eq ne m hm => ?_
+  have away : ¬ N (tagsTo (some o) x) := by
+    intro here
+    apply out
+    rw [eq, tagsTo_append]
+    exact closed _ _ here
+  exact unmapped_iff.1 clear x r eq ne m
+    ((current.map_at closed x away m).1 ((before.map_at closed x away m).2 hm))
+
+/-- The effect of a row at one selected path. When a part is taken, the
+shape check gives an aggregate at each step above it. -/
+theorem DiffersAt.takeShared {o a post : Owned} {q : Path} (current : DiffersAt N R o a)
+    (listed : a.unmapped q = true → N (tagsTo (some o) q)) :
+    DiffersAt N R o (Kernel.takeShared post a q) := by
+  unfold Kernel.takeShared
+  split
+  · next alike =>
+    have clear : a.unmapped q = true := by
+      refine unmapped_iff.2 fun x r eq ne m hm => ?_
+      have shorter : x ≠ q := by
+        have pos := List.length_pos_iff.2 ne
+        have len := congrArg List.length eq
+        rw [List.length_append] at len
+        intro same
+        have := congrArg List.length same
+        omega
+      have shape := ((CallWrites.takes_of_alike alike).above x ⟨r, eq.symm⟩ shorter).2
+      simp [shapeAt, hm, Owned.shape] at shape
+    have here := listed clear
+    cases q with
+    | nil => exact .named here
+    | cons i rest =>
+      show DiffersAt N R o ((a.setAt (i :: rest) (post.at? (i :: rest))).getD a)
+      cases set : a.setAt (i :: rest) (post.at? (i :: rest)) with
+      | none => exact current
+      | some b => exact current.write here set clear
+  · exact current
+
 end StateProof
 end Kernel
