@@ -9,7 +9,7 @@
 #
 # Each sanitizer splits the conformance walk into three shards that each
 # run independent cases in parallel, beside a job for the rest of the corpus
-# target. That job leaves out the source-only tests: the verdict ledger,
+# target. That job leaves out the source-only tests:
 # the shared proof-receipt cache, the canonical re-rendering and the receipt
 # coverage. The gate's corpus parts run them, and a sanitizer instruments
 # only a program's emitted code and the C runtime, so it has nothing to
@@ -244,7 +244,7 @@ jobs:
               # build no program, which the gate's corpus parts run and a
               # sanitizer has nothing to report on.
               filter="--skip the_corpus_reaches_its_declared_verdict"
-              for source_only in conformance::adapter::ledger:: a_shared_proof_receipt_cache_reaches \
+              for source_only in a_shared_proof_receipt_cache_reaches \
                   canonical_corpus:: receipt_coverage::; do
                 filter="$filter --skip $source_only"
               done

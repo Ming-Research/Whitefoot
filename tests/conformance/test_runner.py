@@ -291,8 +291,7 @@ class ManifestValidationTests(unittest.TestCase):
     def test_each_malformed_expectation_reports_exactly_its_errors(self):
         # Each fixture is one case and its source, with the exact error lines
         # validate_manifest gives, or none. They pin the checks of a case's
-        # rules and EXPECT, which the draft specification's ledger check
-        # (.github/check-spec-next.py) shares with the manifest.
+        # rules and EXPECT.
         diagnostic = self.diagnostic()
         later = self.diagnostic(3, 4)
         fixtures = [
