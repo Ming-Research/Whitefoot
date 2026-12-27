@@ -202,6 +202,27 @@ def looped : String := one "" ["  let a = p;", "  for (i in 0_u64..2_u64) {", " 
 
 #eval expectTold "looped" (ofP true ["a", "b", "c", "h", "p"]) [] (along ["f"] looped)
 
+/-- Check a single row on every visit, keeping repetitions that the
+summary of a whole run removes. A skipped visit changes the result. -/
+def visits (text : String) (enteredFns : List String) (fn : String) (pos : SPos) :
+    Except String (List Told) := do
+  let r ← followRun DeclaredPlaces.params text (entering enteredFns)
+  let rows := r.carries.filter fun k =>
+    (StatementInstances.atPoint k.prev).any fun f => f.point == { fn, pos }
+  rows.mapM fun k => told { r with carries := [k] } fun _ h => h
+
+#eval expectRun "both declarations of b and c"
+  (· == List.replicate 2 { known := ofP true ["a", "b", "c", "p"] })
+  (visits looped ["f"] "f" [1, 0, 2])
+
+/-- The call returns before the read of the local, whose root has no keys. -/
+def localCall : String := program take
+  ["  let n = 2_u64;", "  let a = &n;", "  let e = take(slot: a);", "  let z = a^;"]
+
+#eval expectRun "reference to a local after a call"
+  (· == [{ known := [{ fn := "main", binding := "a", root := "n", keyed := false }] }])
+  (visits localCall [] "main" [3])
+
 /-- A call between the binding of a reference and its use. Its callee is passed the
 reference with the key set. The result of a call is no reference, and neither it nor a
 copy of it has a root the source knows (`rootsAt`). -/
