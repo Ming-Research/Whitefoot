@@ -582,10 +582,14 @@ def dispatch : Kind T → Walk T Unit
 /-- The evaluation of a match's scrutinee, then its dispatch. -/
 def matchOn (caller : String) (fuel : Nat) (e : Tree) : Walk T Unit :=
   match scrutineeThrough? e with
-  | some p => do
-    place x tc prm src scope fuel p
-    let κ ← next
-    dispatch κ
+  | some p =>
+    if (measured? prm src p).isSome then do
+      let κ ← expr x tc prm src scope fuel (dispatchedExpr e)
+      dispatch κ
+    else do
+      place x tc prm src scope fuel p
+      let κ ← next
+      dispatch κ
   | none => evalThen x tc prm src scope caller fuel e dispatch
 
 /-- A starting call's arguments [WAIT-3]. -/
@@ -925,7 +929,10 @@ def sourceOperand (code : SiteCode) (pt : SourcePt) (act : ActId)
     | some (isMatch, e) =>
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
-        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q fun h => k (some q, h)
+        | some p =>
+          if (measured? prm src p).isSome then
+            withExpr prm src act pi.scope pi.fuel (dispatchedExpr e) fun h => k (none, h)
+          else withPlace prm src act pi.scope pi.fuel p fun q => .read q fun h => k (some q, h)
         | none => withExpr prm src act pi.scope pi.fuel e fun h => k (none, h)
       else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pt'.fn pi.stmt) fun h => k (none, h)
 
@@ -942,7 +949,9 @@ def operandWalk {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T
     | some (isMatch, e) =>
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
-        | some p => do Walk.place x tc prm src pi.scope pi.fuel p; Walk.next
+        | some p =>
+          if (measured? prm src p).isSome then Walk.expr x tc prm src pi.scope pi.fuel (dispatchedExpr e)
+          else do Walk.place x tc prm src pi.scope pi.fuel p; Walk.next
         | none => Walk.expr x tc prm src pi.scope pi.fuel e
       else Walk.takeOne (resultCopy prm src pt'.fn pi.stmt)
 

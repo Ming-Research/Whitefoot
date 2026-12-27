@@ -474,7 +474,52 @@ theorem match_row (kind : pi.stmt.prod = "match_stmt") (expr : pi.stmt.kids.find
   simp only [stmtRow, early0, kind, expr, direct, call, object, library, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true,
     ↓reduceIte] <;> rfl
 
+/-- The row of a match on a measure read through a reference, whose value it
+takes as an expression's. -/
+theorem measured_match_row (kind : pi.stmt.prod = "match_stmt")
+    (expr : pi.stmt.kids.find? (·.prod == "expr") = some c) {p : Tree} (through : scrutineeThrough? c = some p)
+    (measured : (measured? prm src p).isSome = true) :
+    stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
+      withExpr prm src act pi.scope pi.fuel (dispatchedExpr c)
+        (dispatched prm src act fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next none) := by
+  simp only [stmtRow, early0, kind, expr, through, measured, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true,
+    ↓reduceIte] <;> rfl
+
 /-- The row of a binding whose initializer is such a match. -/
+theorem measured_value_match_row (kind : pi.stmt.prod = "let_stmt") (bound : formOf pi.stmt = none) {w : Tree}
+    (form : valueForm? pi.stmt = some w) (test : w.prod = "value_match")
+    (expr : w.kids.find? (·.prod == "expr") = some c) {p : Tree} (through : scrutineeThrough? c = some p)
+    (measured : (measured? prm src p).isSome = true) :
+    stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
+      withExpr prm src act pi.scope pi.fuel (dispatchedExpr c)
+        (dispatched prm src act fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next none) := by
+  have other : ("value_match" == "value_if") = false := by decide
+  simp only [stmtRow, early0, kind, bound, form, test, other, expr, through, measured, BEq.rfl, Nat.reduceBEq,
+    Bool.false_eq_true, ↓reduceIte] <;> rfl
+
+/-- The row of a match on a value read where a reference names it. -/
+theorem through_match_row (kind : pi.stmt.prod = "match_stmt")
+    (expr : pi.stmt.kids.find? (·.prod == "expr") = some c) {p : Tree} (through : scrutineeThrough? c = some p)
+    (measured : (measured? prm src p).isSome = false) :
+    stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
+      withPlace prm src act pi.scope pi.fuel p fun q => .read q
+        (dispatched prm src act fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next (some q)) := by
+  simp only [stmtRow, early0, kind, expr, through, measured, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true,
+    ↓reduceIte] <;> rfl
+
+/-- The row of a binding whose initializer is such a match. -/
+theorem through_value_match_row (kind : pi.stmt.prod = "let_stmt") (bound : formOf pi.stmt = none) {w : Tree}
+    (form : valueForm? pi.stmt = some w) (test : w.prod = "value_match")
+    (expr : w.kids.find? (·.prod == "expr") = some c) {p : Tree} (through : scrutineeThrough? c = some p)
+    (measured : (measured? prm src p).isSome = false) :
+    stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
+      withPlace prm src act pi.scope pi.fuel p fun q => .read q
+        (dispatched prm src act fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next (some q)) := by
+  have other : ("value_match" == "value_if") = false := by decide
+  simp only [stmtRow, early0, kind, bound, form, test, other, expr, through, measured, BEq.rfl, Nat.reduceBEq,
+    Bool.false_eq_true, ↓reduceIte] <;> rfl
+
+/-- The row of a binding whose initializer is a match on an expression that ends no row. -/
 theorem value_match_row (kind : pi.stmt.prod = "let_stmt") (bound : formOf pi.stmt = none) {w : Tree}
     (form : valueForm? pi.stmt = some w) (test : w.prod = "value_match")
     (expr : w.kids.find? (·.prod == "expr") = some c)

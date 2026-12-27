@@ -362,4 +362,21 @@ def round (acts : ∀ {σ : StateSetting}, List (Act σ) → List (Act σ) := id
   | some s => !s.state && !s.versions && s.covered && s.places && s.slots
   | none => false)
 
+/-! ## A match on a measure read through a reference -/
+
+/-- A match on the length of an array a reference names, with an arm of a literal. -/
+def measuredThrough : String := program "" ["  let k = 0_u64;", "  let items = array_filled::<u64, 3>(value: 6_u64);",
+  "  let r = &items;", "  match r^.len {", "    3_u64 => {", "      set k = 1_u64;", "    }", "    else => {", "    }", "  }",
+  "  let e = k;"]
+
+/-- The step into its first arm. -/
+def selected : Step := plain ([3], 0) ([3, 0, 0], 0)
+
+-- The scrutinee is an integer, of which the row takes a copy [GRAM-12]; it
+-- selects the arm of the array's length.
+#guard stepsOf DeclaredPlaces.params measuredThrough "main" [3] 0 == [some selected]
+-- Another value of a binding that stays is refused.
+#guard stepsOf DeclaredPlaces.params measuredThrough "main" [3] 0 (store := other (binderName "k" [0])) ==
+  [some { selected with state := false, versions := false }]
+
 end EdgesTaken

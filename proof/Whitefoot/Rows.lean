@@ -2208,7 +2208,8 @@ place and copying a read one, writes the binding of its nearest enclosing
 value initializer and takes that binding's successor [GIVE-1]. A statement
 conditional or match produces no value. A match evaluates its scrutinee
 once and enters the arm `selectArm` gives [GRAM-12]; through a reference it
-reads the value where it is and binds references to its payloads [OWN-13].
+reads the value where it is and binds references to its payloads [OWN-13]; a
+measure read through one is an integer, of which it copies the value [GRAM-12].
 A starting call
 evaluates its arguments and moves or copies each into the call [WAIT-3].
 A reference argument leaves that row undefined. The call starts a context
@@ -2330,7 +2331,9 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | _ => .outside "a scrutinee that is a reference its expression does not form"
   let matchOn : Tree → Row Q := fun e =>
     match scrutineeThrough? e with
-    | some p => withPlace prm src act scope fuel p fun q => .read q (dispatch (some q))
+    | some p =>
+      if (measured? prm src p).isSome then withExpr prm src act scope fuel (dispatchedExpr e) (dispatch none)
+      else withPlace prm src act scope fuel p fun q => .read q (dispatch (some q))
     | none => evalThen e (dispatch none)
   -- A return whose scopes owe a release holds its values in places of its
   -- own, ends the scopes with their releases, and then, at phase 4, takes

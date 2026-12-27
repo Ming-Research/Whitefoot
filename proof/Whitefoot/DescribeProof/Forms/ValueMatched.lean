@@ -58,13 +58,13 @@ theorem value_dispatched
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, caller⟩ pi.stmt rd fuel =
       armedEdges fn ⟨name, pos, phase, caller⟩ pi.stmt taken pi.next done
         (armedSteps (R.params src) (R.source src) pi.stmt pos nm [] v matched))
-    (binds : ∀ m', matched = some m' → m' = .value (scrutineeName pos) v ∨ ∀ a ∈ armsOf pi.stmt, armBinders a = [])
     (rootless : Rootless done) (edge : OnEdge R src f st0 done)
     (along : Along R src m prior s f st0 inputs done a held) {aside : List String} {t : Store} {w : Owned}
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, phase, caller⟩ pi.stmt taken pi.next none
         (.owned w)) t acc)
     (beside : Beside f.readAct aside a.store t) (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
+    (binds : ∀ m', matched = some m' → m' = .value (scrutineeName pos) v ∨ tagOf w = none)
     {ty : (R.setting src).Ty} (typed : (st0.applyAll done).tyOf ((st0.applyAll done).canon v) = some ty)
     (value : ∀ u, held u → CoversUnder (R.setting src) (st0.applyAll done) a u →
       contentIn (evalAll (R.setting src) u (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned w))
@@ -193,14 +193,6 @@ theorem value_dispatched
       exact mem
   -- The arm binds: the value has the variant the arm names.
   obtain ⟨m', t', rest_, isMatched, kids', isHold, isDrop, each⟩ := add.binds bare
-  have isValue : m' = .value (scrutineeName pos) v := by
-    rcases binds m' isMatched with is | none_
-    · exact is
-    · refine absurd ?_ bare
-      have nil := none_ arm (List.mem_of_getElem? atArm)
-      rw [add.binders] at nil
-      exact List.map_eq_nil_iff.1 nil
-  subst isValue
   obtain ⟨t1, rest1, tag', fields, kids, upper, arm_, variant, names⟩ :=
     arms.entered (List.mem_of_getElem? atArm) patOf known (by rw [add.binders]; intro nil; exact bare (List.map_eq_nil_iff.1 nil))
   cases kids.symm.trans kids'
@@ -212,6 +204,12 @@ theorem value_dispatched
   rw [isVariant] at says atPat
   obtain ⟨variantNames, i, tg, variants, index_, tagged, is⟩ := says
   obtain rfl := eq_of_beq is
+  have isValue : m' = .value (scrutineeName pos) v := by
+    rcases binds m' isMatched with is | none_
+    · exact is
+    · rw [none_] at tagged
+      cases tagged
+  subst isValue
   obtain ⟨heap, parts, rfl⟩ : ∃ heap parts, w = .agg heap tg parts := by
     cases w with
     | agg heap tag parts =>
@@ -397,10 +395,11 @@ theorem armed_onEdge (row : AtRow R src env entryStart m prior s f st0 strand fn
   exact onEdge_upto (fun e mem => listed e (List.mem_flatMap.2 ⟨_, inIdx, mem⟩)) (List.ne_nil_of_mem he) plain
 
 /-- A match on an expression that is no place goes on by the edge of its arm. So
-does one on any expression whose arms bind nothing.
+does one on a place whose value has no tag, as a measure's, also where the place
+is read through a reference (`dispatchedExpr`).
 
-- `noMove`, `noPlace`: the scrutinee moves no binding, and a place only where no
-  arm binds, as a measure's.
+- `noMove`, `noPlace`: the scrutinee moves no binding, and is a place only where
+  its value has no tag.
 - `spares`, `vacant`: as for `value_dispatched`, of the store before the row. -/
 theorem value_match_takes
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
@@ -409,13 +408,14 @@ theorem value_match_takes
     (test : (testKind? pi.stmt).getD pi.stmt.prod = "match_stmt") {c : Tree}
     (expr : ((valueForm? pi.stmt).getD pi.stmt).kids.find? (·.prod == "expr") = some c)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) c = none)
-    (direct : scrutineeThrough? c = none)
     (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 0, caller⟩ f.readAct fn pi =
-      withExpr (R.params src) (R.source src) f.readAct pi.scope pi.fuel c
+      withExpr (R.params src) (R.source src) f.readAct pi.scope pi.fuel (dispatchedExpr c)
         (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next none))
-    (noMove : ∀ w pl, c.kids ≠ [.node "atom" [.leaf w, pl]])
-    (noPlace : (∀ pl, c.kids = [.node "atom" [pl]] → pl.prod ≠ "place") ∨ ∀ a ∈ armsOf pi.stmt, armBinders a = [])
-    (inside : (f.point.pos, written c) ∈ typedExprs fn) {ty : (R.setting src).Ty} (type : rd.exprTy c = some ty)
+    (noMove : ∀ w pl, (dispatchedExpr c).kids ≠ [.node "atom" [.leaf w, pl]])
+    (inside : (f.point.pos, written (dispatchedExpr c)) ∈ typedExprs fn) {ty : (R.setting src).Ty}
+    (type : rd.exprTy (dispatchedExpr c) = some ty)
+    (noPlace : (∀ pl, (dispatchedExpr c).kids = [.node "atom" [pl]] → pl.prod ≠ "place") ∨
+      ∀ v, (R.setting src).typed v ty = true → tagOf v = none)
     (fits : ∀ v, (R.setting src).typed v ty = true →
       SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty v)
     (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
@@ -436,10 +436,6 @@ theorem value_match_takes
     (pos := pos) (caller := caller) (rd := rd) (fuel := fuel) test expr declared with none_ | ⟨acts, v, gives, all_⟩
   · exact absurd none_ row.some_
   have next : pi.next = followingWith fn.body pos := row.next
-  have same : dispatchedExpr c = c := by
-    unfold dispatchedExpr
-    rw [direct]
-  rw [same] at gives
   obtain ⟨pre, act, shape, still⟩ := RootTypes.expr_ends gives noMove
   have last : [] = (acts.drop (acts.length - 1)).filter RootTypes.writesRoot := by
     have one : (pre ++ [act]).drop ((pre ++ [act]).length - 1) = [act] := by simp
@@ -455,7 +451,7 @@ theorem value_match_takes
   rw [steps, row.scope, row.fuels] at stood ⊢
   refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood
     fun h b out acc' along _ stood' says => ?_
-  have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads c inside _ acts v
+  have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads (dispatchedExpr c) inside _ acts v
     gives _ _ _ _ (begun.along.inRow begun.stood.valid.validWith edge)).1 ty type
   have edge' : OnEdge R src f st0 ([] ++ acts) := edge
   cases h with
@@ -469,19 +465,17 @@ theorem value_match_takes
       have both := (says u there covers).2 ty type
       unfold typedHeld at both
       exact (Bool.and_eq_true_iff.1 both).2
-    refine value_dispatched row history self loops holds edges (fun m' from_ => ?_) rootless edge along (aside := [])
-      stood'.path (.refl _) stood'.valid typed (fun u there covers => (says u there covers).1) (fits w fitting) arms
+    refine value_dispatched row history self loops holds edges rootless edge along (aside := [])
+      stood'.path (.refl _) stood'.valid (fun m' from_ => ?_) typed (fun u there covers => (says u there covers).1) (fits w fitting) arms
       (full w fitting) (spares acts b out edge rootless along)
       (fun z mem => by rw [List.mem_singleton.1 mem]; exact vacant _ _ _ stood'.path) (fun _ mem => nomatch mem)
       (fun z mem => by rw [List.mem_singleton.1 mem]; exact fresh) stays quiet
     rcases noPlace with noPlace | none_
     · rcases RootTypes.matched_from from_ with ⟨is, _, _⟩ | ⟨pl, _, _, ⟨w, kids⟩ | ⟨kids, place⟩, _⟩
       · exact .inl is
-      · rw [same] at kids
-        exact absurd kids (noMove w pl)
-      · rw [same] at kids
-        exact absurd place (noPlace pl kids)
-    · exact .inr none_
+      · exact absurd kids (noMove w pl)
+      · exact absurd place (noPlace pl kids)
+    · exact .inr (none_ w fitting)
 
 end Dispatch
 
