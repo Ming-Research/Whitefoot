@@ -205,7 +205,7 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
   have canon := canon_of_has wf has
   intro y mem
   by_cases held : st.holdersOf ref = []
-  · obtain ⟨t', one', _, led⟩ := resolves held h tr ty content typed ref'
+  · obtain ⟨t', one', _, _, led⟩ := resolves held h tr ty content typed ref'
     obtain rfl : t = t' := (List.cons.inj (one.symm.trans one')).1
     obtain ⟨u, spot, way⟩ := led y mem
     suffices up : A u.1 u.2 ∨ (Wordlike σ a.store A u.1 ∧ ReadOnly st t.root) by

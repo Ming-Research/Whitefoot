@@ -58,10 +58,10 @@ theorem PlacesNamed.settled (rooted : S.formalsRooted = true) (cover : CoversUnd
       rw [ht, Option.bind_some] at ref
       rw [alive.clean r x ty mem special ht ref] at known
       cases known
-  have plain := Option.isNone_iff_eq_none.1 (show (S.formal? r).isNone = true by
+  have plain : S.formal? r = none := by
     cases h : S.formal? r with
     | none => rfl
-    | some _ => exact (clean (.inl (by rw [h]; rfl))).elim)
+    | some _ => exact (clean (.inl (by rw [h]; rfl))).elim
   have own : referentBinding r = none := by
     cases h : referentBinding r with
     | none => rfl

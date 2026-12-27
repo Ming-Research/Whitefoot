@@ -278,7 +278,7 @@ def resolvesB (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String)
   !(st.holdersOf ref).isEmpty ||
     match contentIn (evalAll σ v st) (st.canon ref), (st.tyOf (st.canon ref)).bind σ.referent,
         (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
-    | some h, some ty, [t] => targetAt σ st v a.store t h ty &&
+    | some h, some ty, [t] => targetAt σ st v a.store t h ty && decide (InputsKept st t.cond) &&
         (h.typedPlaces ty).all fun x => (rootSpots σ st v a t.root).any fun u => ledB σ a.store u.1 u.2 x.1 x.2
     | _, _, _ => false
 
@@ -290,10 +290,10 @@ theorem resolvesB_sound {st : State σ} {v : SValuation} {a : ArrivalAt σ} {ref
   generalize one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = l at h
   match l, one, h with
   | [t], one, h =>
-    have h : (targetAt σ st v a.store t x ty &&
+    have h : (targetAt σ st v a.store t x ty && decide (InputsKept st t.cond) &&
       (x.typedPlaces ty).all fun y => (rootSpots σ st v a t.root).any fun u => ledB σ a.store u.1 u.2 y.1 y.2) = true := h
-    rw [Bool.and_eq_true] at h
-    refine ⟨t, rfl, h.1, fun y at_ => ?_⟩
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    refine ⟨t, rfl, h.1.1, h.1.2, fun y at_ => ?_⟩
     obtain ⟨u, from_, led⟩ := List.any_eq_true.1 (List.all_eq_true.1 h.2 y at_)
     exact ⟨u, from_, ledB_sound led⟩
   | [], _, h => exact absurd h Bool.false_ne_true
@@ -306,11 +306,11 @@ theorem resolvesB_complete
     {h : Held} {t ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (type : st.tyOf (st.canon ref) = some t) (referent : σ.referent t = some ty) : resolvesB st v a ref = true := by
   by_cases none_ : st.holdersOf ref = []
-  · obtain ⟨target, one, leads, led⟩ := holds none_ h t ty content type referent
+  · obtain ⟨target, one, leads, inputs, led⟩ := holds none_ h t ty content type referent
     unfold resolvesB
     rw [content, type, Option.bind_some, referent, one]
-    show (_ || (targetAt σ st v a.store target h ty && _)) = true
-    rw [leads, Bool.true_and, Bool.or_eq_true]
+    show (_ || (targetAt σ st v a.store target h ty && decide (InputsKept st target.cond) && _)) = true
+    rw [leads, decide_eq_true inputs, Bool.true_and, Bool.true_and, Bool.or_eq_true]
     refine .inr (List.all_eq_true.2 fun x at_ => ?_)
     obtain ⟨u, from_, way⟩ := led x at_
     exact List.any_eq_true.2 ⟨u, from_, ledB_complete fields payloads way⟩
@@ -432,7 +432,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     then some a else none
   | .constant .. => none
   | .formRange name len root path ty sel e =>
-    if newNodesB st v (.formRange name len root path ty sel e) && σ.rangeCells.isSome &&
+    if newNodesB st v (.formRange name len root path ty sel e) &&
       rangeAt σ st v a name root path ty sel (st.canonTerm e) &&
       ((sel.canonical st.canon).parent?.any (fun r => isRun (contentIn (evalAll σ v st) r)) ||
         takesSlotsB (st.versionType root path) (some ty) (v.own name))
@@ -472,7 +472,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     then some { a with history := history (.leave r) (a.place r) none a.history } else none
 
 theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
-    (lawful : ∀ tc, σ.rangeCells = some tc → LawfulCells tc) {history : HistoryOf σ}
+    {history : HistoryOf σ}
     {later : SValuation} {st : State σ} {v : SValuation}
     {a b : ArrivalAt σ} {act : Act σ} (h : takeAct history later st v a act = some b) : ActTaken σ st v a b act := by
   have kept : ∀ s t : Store, ConstantsKept σ.toRelSetting s t := by
@@ -611,8 +611,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
     · rename_i c
       cases h
       simp only [Bool.and_eq_true] at c
-      obtain ⟨tc, cells⟩ := Option.isSome_iff_exists.1 c.1.1.2
-      refine ⟨rfl, newNodesB_sound c.1.1.1, ⟨tc, cells, lawful tc cells⟩, c.1.2, fun one => ?_⟩
+      refine ⟨rfl, newNodesB_sound c.1.1, c.1.2, fun one => ?_⟩
       rcases Bool.or_eq_true_iff.1 c.2 with run | slots
       · obtain ⟨r, parent, run⟩ := any_some run
         unfold isRun at run
@@ -705,7 +704,7 @@ abbrev takeActs (later : SValuation) :
   takeActsWith (fun _ _ _ h => h) later
 
 theorem takeActs_sound (constants : ∀ x, σ.constant x = none)
-    (lawful : ∀ tc, σ.rangeCells = some tc → LawfulCells tc) {history : HistoryOf σ}
+    {history : HistoryOf σ}
     {later : SValuation} :
     ∀ {acts : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {x : ArrivalAt σ × SValuation},
       takeActsWith history later st acts a v = some x → TakenUnder st acts a v x.1 x.2
@@ -721,7 +720,7 @@ theorem takeActs_sound (constants : ∀ x, σ.constant x = none)
       obtain ⟨b, hb, h⟩ := h
       exact .cons st act acts a b x.1 v x.2 _
         (fun n hn => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp fresh n hn))
-        (takeAct_sound constants lawful hb) (takeActs_sound constants lawful h)
+        (takeAct_sound constants hb) (takeActs_sound constants h)
     · cases h
 
 end Acts
@@ -875,7 +874,7 @@ def reach (c : SrcCode σ) (derives : State σ → Obligation → Bool) (returne
     | _ => none
 
 theorem reach_sound (constants : ∀ x, σ.constant x = none)
-    (lawful : ∀ tc, σ.rangeCells = some tc → LawfulCells tc) {c : SrcCode σ}
+    {c : SrcCode σ}
     {derives : State σ → Obligation → Bool} {returned : String → List Owned → Option Owned} {store : Option Store}
     {later : SValuation} {p : SPt} {a0 : ArrivalAt σ} {v0 : SValuation} :
     ∀ {n : Nat} {q : SPt} {x : ArrivalAt σ × SValuation},
@@ -895,7 +894,7 @@ theorem reach_sound (constants : ∀ x, σ.constant x = none)
         split at h
         · rename_i cov
           cases h
-          exact .step r q acts st to_ y.1 z.1 y.2 z.2 (reach_sound constants lawful hy) into hst (takeActs_sound constants lawful hz)
+          exact .step r q acts st to_ y.1 z.1 y.2 z.2 (reach_sound constants hy) into hst (takeActs_sound constants hz)
             hto (coversB_sound cov)
         · cases h
       · rename_i e eacts info into
@@ -907,8 +906,8 @@ theorem reach_sound (constants : ∀ x, σ.constant x = none)
           simp only [Bool.and_eq_true] at ok
           obtain ⟨⟨⟨keeps, roots⟩, binder⟩, cov⟩ := ok
           exact .header (headerInput c p q e eacts).1 (headerInput c p q e eacts).2 q e eacts info entering st to_ y.1
-            z.1 y.2 z.2 _ (reach_sound constants lawful hy) into (headerInput_spec c p q e eacts) hen hst
-            (takeActs_sound constants lawful hz) (keepsB_sound keeps)
+            z.1 y.2 z.2 _ (reach_sound constants hy) into (headerInput_spec c p q e eacts) hen hst
+            (takeActs_sound constants hz) (keepsB_sound keeps)
             (fun w hw => sameHeld_eq (List.all_eq_true.mp roots w hw)) (binderB_sound binder) hto (coversB_sound cov)
         · cases h
       · rename_i r before info after into
@@ -924,8 +923,8 @@ theorem reach_sound (constants : ∀ x, σ.constant x = none)
           · rename_i cov'
             cases h
             exact .call r q before after info st to_ y.1 z.1 { z.1 with store := store.getD z.1.store } w.1 y.2 z.2 _
-              w.2 args result (reach_sound constants lawful hy) into hst (takeActs_sound constants lawful hz) rfl rfl rfl
-              (keepsB_sound keeps) hargs hres (sameHeld_eq res) (coversB_sound cov) (takeActs_sound constants lawful hw) hto
+              w.2 args result (reach_sound constants hy) into hst (takeActs_sound constants hz) rfl rfl rfl
+              (keepsB_sound keeps) hargs hres (sameHeld_eq res) (coversB_sound cov) (takeActs_sound constants hw) hto
               (coversB_sound cov')
           · cases h
         · cases h
@@ -1084,10 +1083,6 @@ theorem lookup_mem {α β : Type} [BEq α] {a : α} {b : β} :
 
 theorem noConstants (x : String) : secondCaseStateSetting.constant x = none := rfl
 
-theorem noRuns (tc : TypeCells secondCaseStateSetting.Ty) (h : secondCaseStateSetting.rangeCells = some tc) :
-    LawfulCells tc :=
-  nomatch (show none = some tc from h)
-
 theorem goesOnB_sound {c : Code2} {k0 k : FactsCarry} {m : Machine SourcePt} {f f' : Frame SourcePt}
     (at0 : After c (start c) k0) (later : After c k0 k)
     (next : m ∈ nextMachines secondCaseCode ({} : Env).unordered k.prev) (ready : readyOf k0.prev = [([], f)])
@@ -1096,7 +1091,7 @@ theorem goesOnB_sound {c : Code2} {k0 k : FactsCarry} {m : Machine SourcePt} {f 
   simp only [goesOnB, Option.any_eq_true, Bool.and_eq_true] at h
   obtain ⟨x, hx, st, hst, roots, cov⟩ := h
   refine ⟨k0, k, m, f, f', x.1, x.2, st, at0, later, next, ready, ready', rfl, rfl, act,
-    reach_sound noConstants noRuns hx, hst, fun r hr => ?_, coversB_sound cov⟩
+    reach_sound noConstants hx, hst, fun r hr => ?_, coversB_sound cov⟩
   have e := List.all_eq_true.mp roots r hr
   simp only [Bool.and_eq_true, decide_eq_true_eq] at e
   refine ⟨e.1, fun p hp => ?_⟩
@@ -1109,7 +1104,7 @@ theorem endsB_sound {c : Code2} {k : FactsCarry} {f : Frame SourcePt} {v : Owned
     Ends c f.point := by
   simp only [endsB, List.any_eq_true, Option.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨x, hx, point, y, hy, st, hst, value⟩ := h
-  exact ⟨k, f, x, y.1, y.2, st, v, at_, ready, rfl, hx, point, returns, reach_sound noConstants noRuns hy, hst,
+  exact ⟨k, f, x, y.1, y.2, st, v, at_, ready, rfl, hx, point, returns, reach_sound noConstants hy, hst,
     sameHeld_eq value⟩
 
 /-- Each step the run passes is its symbolic step. -/
