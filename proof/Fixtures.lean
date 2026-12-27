@@ -26,6 +26,7 @@ import Fixtures.FirstCaseTyped
 import Fixtures.EventReadCases
 import Fixtures.EventReads
 import Fixtures.FirstCaseReferences
+import Fixtures.ReferenceRuns
 import Fixtures.TypeStops
 import Fixtures.Dedup
 import Fixtures.MemberEnds
