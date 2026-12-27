@@ -31,7 +31,8 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v params) :
-    StoresFold a1 ∧ (∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v) ∧
+    info.valueAccesses = [] ∧ StoresFold a1 ∧
+    (∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v) ∧
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some ty →
       (st.applyAll before).readsTarget r = true →
@@ -39,13 +40,14 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
         TargetKept (R.setting src) (st.applyAll before) v r := by
   have five := (InPlaceCalls.row_in_place h covered free so row (by intros _ _ eq; cases eq)
     ⟨k, before, info, after, at_.into⟩).1
-  obtain ⟨_, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
+  obtain ⟨declared, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
   have gives := passes (so.before _ row.before) s g strand row.ready row.running st before info inputs at_.state
     owed at_.traced store events _ passed row.row rfl a1 args given
   have transfer := EntryRows.owed_transfer h.reads owed at_.state
   obtain ⟨_, folds, someValue⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
-  exact ⟨folds, someValue, fun v hv cov => EntryRows.passed_selection h selects at_.state owed at_.traced
+  exact ⟨InPlaceCalls.accesses_none declared, folds, someValue,
+    fun v hv cov => EntryRows.passed_selection h selects at_.state owed at_.traced
     at_.taken gives hv cov (values v hv cov)⟩
 
 /-- The result binder cannot be the source of a referent. For an exit

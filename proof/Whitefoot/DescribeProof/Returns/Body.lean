@@ -48,8 +48,10 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       TakenAfter R src prior s made earlier g store events (.call entry passed dests resume)
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 (parameters k.act info passed) atEnd)
     (typed : StoreTyped (R.setting src) (st.applyAll before) a2)
-    (compared : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      callCompared (R.setting src) (st.applyAll before) info v a1.store (parameters k.act info passed) = true)
+    (compared : comparedApart (R.setting src)
+      { fn := info.callee, contract := info.contract, ctx := info.ctx,
+        params := info.ctx.params.map fun (x, ty) => (x, ty, ((R.setting src).referent ty).isSome) }
+      a1.store (parameters k.act info passed) = true)
     (one : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
         ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
@@ -78,7 +80,8 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=
     fun v hv cov => return_args k.act distinct (given.2.2.2.2.2 v hv cov)
-  obtain ⟨folds, ⟨u, hu, cu⟩, initial⟩ := selected_at_call h covered free so passes selects row at_ given values
+  obtain ⟨accesses, folds, ⟨u, hu, cu⟩, initial⟩ :=
+    selected_at_call h covered free so passes selects row at_ given values
   have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution row at_.into
     at_.state ends running
   have beforeVacant : ∀ d, (∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false) →
@@ -99,8 +102,13 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
            returned := owned
            kept := kept }
   intro v hv cov available
+  have checked : callCompared (R.setting src) (st.applyAll before) info v a1.store
+      (parameters k.act info passed) = true := by
+    unfold callCompared
+    rw [accesses]
+    exact compared
   refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
-    (compared v hv cov) (one v hv cov) (shown v hv cov) typed (fun x ty z hz => (folds x ty z hz).1) ?_ available
+    checked (one v hv cov) (shown v hv cov) typed (fun x ty z hz => (folds x ty z hz).1) ?_ available
   intro cl tag hc use mem
   refine selection (a := a1) (b := a2) owned (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
   intro e he read valid ty referent present r refs used t only target
