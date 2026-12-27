@@ -182,9 +182,9 @@ theorem outerSecond : Outer c env.unordered J R m z k n m₂ src' := by
     | held look holds =>
       obtain ⟨_, x, lookm, after, active, _⟩ := T.record look
       exact .inr (.held lookm active (by rw [← after.reach]; exact holds))
-    | test look mode _ alone =>
+    | test look mode named _ alone =>
       obtain ⟨_, x, lookm, after, _, _⟩ := T.record look
-      refine .inr (.test lookm (by rw [← after.mode]; exact mode) fun h hh ne _ => ?_)
+      refine .inr (.test lookm (by rw [← after.mode]; exact mode) named fun h hh ne _ => ?_)
       have found := strand?_of_nodup (strandIds_nodup T.start) hh
       by_cases eq : h.id = src.concerns
       · rw [(B.quiet h (by rw [← eq]; exact found)).1]

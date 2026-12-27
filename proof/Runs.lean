@@ -2309,11 +2309,11 @@ def main : IO UInt32 := do
   -- Programs that call supplied and host functions, transfer to themselves or
   -- return a call in a result list (`Fixtures/CallForms.lean`).
   for name in CallForms.caseNames do
-    match (Kernel.Modules.Runs.expectations manifest).lookup name with
-    | none => problems := problems.push s!"calls: {name}: the manifest has no such case"
-    | some expect =>
-      let status := ((expect.getObjValAs? Int "exit").toOption).getD 0
-      let text ← IO.FS.readFile (Kernel.Modules.Runs.casesDir / s!"{name}.wf")
+    match (overlay.toOption.getD []).find? (·.id == name) with
+    | none => problems := problems.push s!"calls: {name}: the overlay has no such case"
+    | some listing =>
+      let status := listing.exit.getD 0
+      let text ← IO.FS.readFile s!"../{listing.source}"
       let found := CallForms.caseProblems name text status
       if found.isEmpty then IO.println s!"runs: {name}, with its supplied and host calls, ends with status {status}"
       problems := problems ++ found.toArray
