@@ -4,7 +4,7 @@ import Whitefoot.WalkRealizes
 /-!
 # Boundary cases of the shared state checks
 
-Lowered graphs whose expected results follow from the draft
+Lowered graphs whose expected results follow from the specification
 specification's OP-12, SHARE-2, SHARE-3, EXEC-2 and WIN-1, independently of
 the compiler. The inputs that supply a store after a row keep the machine,
 the row's records and its control fixed and change only the object's state;

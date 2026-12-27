@@ -136,8 +136,6 @@ impl<'classified> Parser<'classified> {
             .last()
             .is_some_and(|frame| frame.in_contract_define)
             || production == Production::ContractDefine;
-        let in_range = self.frames.last().is_some_and(|frame| frame.in_range)
-            || production == Production::RangeClause;
         self.frames.push(Frame {
             production,
             element_start: self.elements.len(),
@@ -146,7 +144,6 @@ impl<'classified> Parser<'classified> {
             atom_only,
             in_contract,
             in_contract_define,
-            in_range,
         });
         Ok(())
     }
@@ -184,12 +181,10 @@ impl<'classified> Parser<'classified> {
             .last()
             .ok_or(Stop::Compiler(ParseCompilerFailure::MissingProductionFrame))?;
         let mut context = ProbeContext {
-            rules: self.classified.source_bundle().rule_set(),
             production: frame.production,
             atom_only: frame.atom_only,
             in_contract: frame.in_contract,
             in_contract_define: frame.in_contract_define,
-            in_range: frame.in_range,
             infix_operand: self
                 .frames
                 .iter()
@@ -424,13 +419,9 @@ impl<'classified> Parser<'classified> {
         Ok(())
     }
 
-    /// Schedules `production`'s right-hand side in the grammar the bundle's
-    /// rules read.
+    /// Schedules `production`'s right-hand side.
     fn push_root(&mut self, production: Production) -> Result<(), Stop> {
-        let root = production
-            .root(self.classified.source_bundle().rule_set())
-            .ok_or(Stop::Compiler(ParseCompilerFailure::InvalidGrammarData))?;
-        self.push_task(Task::Execute(root))
+        self.push_task(Task::Execute(production.root()))
     }
 
     fn schedule_selected(
@@ -581,8 +572,7 @@ impl<'classified> Parser<'classified> {
     /// `grammar::prelude_signature_children`.
     fn begin_prelude_signature(&mut self) -> Result<(), Stop> {
         let children = crate::syntax::grammar::prelude_signature_children(
-            self.classified.source_bundle().rule_set(),
-        )
+            )
         .ok_or(Stop::Compiler(ParseCompilerFailure::InvalidGrammarData))?;
         self.push_frame(Production::FnSig, false)?;
         self.push_task(Task::Finish(Production::FnSig))?;
@@ -769,7 +759,7 @@ impl<'classified> Parser<'classified> {
 /// failure outcome.
 #[must_use]
 pub fn parse(classified: ClassifiedBundle, limits: ParseLimits) -> ParseOutcome {
-    if classified.spec_hash() != classified.source_bundle().rule_set().grammar_hash() {
+    if classified.spec_hash() != crate::ACTIVE_KERNEL_SPEC_HASH {
         return ParseOutcome::InvocationFailure(ParseInvocationFailure::SpecificationMismatch);
     }
     if classified.source_bundle().is_empty() {
@@ -785,7 +775,7 @@ pub fn parse(classified: ClassifiedBundle, limits: ParseLimits) -> ParseOutcome 
 /// diagnostics apply as for `program` sources.
 #[must_use]
 pub fn parse_graph(classified: ClassifiedBundle, limits: ParseLimits) -> ParseOutcome {
-    if classified.spec_hash() != classified.source_bundle().rule_set().grammar_hash() {
+    if classified.spec_hash() != crate::ACTIVE_KERNEL_SPEC_HASH {
         return ParseOutcome::InvocationFailure(ParseInvocationFailure::SpecificationMismatch);
     }
     if classified.source_bundle().is_empty() {

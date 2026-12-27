@@ -14,7 +14,7 @@ program without a `main` is a library: the compiler checks it and builds
 nothing.
 
 The [specification](../../spec/kernel-spec.md) defines the language and
-numbers its rules, such as OP-2 or OWN-1. The tour names the rule behind each
+numbers its rules, such as OP-17 or OWN-1. The tour names the rule behind each
 guarantee so you can read the exact statement. The
 [articles](../articles/integers.md) go deeper on single ideas; the tour
 links to the relevant one and does not repeat it.
@@ -125,11 +125,11 @@ is 255, and the program exits with 5.
 
 Inside the `if a +defined b` block the compiler knows the sum fits, so the
 bare `+` there is accepted: a branch condition is a fact in its block.
-Without such a fact the compiler rejects the operation under OP-2. A
+Without such a fact the compiler rejects the operation under OP-17. A
 narrowing conversion works the same way. Converting a `u32` to a `u8` is
 only accepted where the value is known to fit:
 
-```whitefoot reject OP-6 file=narrow.wf
+```whitefoot reject OP-17 file=narrow.wf
 fn narrow(value: u32) -> result: u8 pure {
   return cvt::<u32, u8>(value);
 }
@@ -517,9 +517,9 @@ fn spend() -> result: u32 pure {
 
 Writing `move` on a value that can be copied is an error as well, so the
 word marks exactly the places where ownership changes hands. Using `ticket`
-after the `move` is rejected under OWN-1:
+after the `move` is rejected under OWN-17:
 
-```whitefoot reject OWN-1 file=moved.wf
+```whitefoot reject OWN-17 file=moved.wf
 nocopy struct Ticket {
   number: u32;
 }
@@ -672,9 +672,9 @@ fn pick(table: &[u8], i: u64) -> result: u8 reads(table) contract {
 In `pick`, `table^.len - 1_u64` is accepted because of the `requires`, and
 `table^[j]` is accepted because `clamp`'s `ensures` says `j <= last`. A
 promise the body does not keep is rejected at the `return` that breaks it
-(FN-9):
+(REL-6):
 
-```whitefoot reject FN-9 file=broken_promise.wf
+```whitefoot reject REL-6 file=broken_promise.wf
 fn clamp(x: u64, hi: u64) -> result: u64 pure contract {
   ensures result < hi;
 } {
@@ -688,7 +688,7 @@ fn clamp(x: u64, hi: u64) -> result: u64 pure contract {
 A struct can state a relation between its own fields as a type invariant.
 It is owed wherever a value of the type is constructed or handed on, and it
 is assumed at the entry of every function that takes one
-([TYPE-11](../../spec/kernel-spec.md)). Here a cursor stays below its
+([REL-3](../../spec/kernel-spec.md)). Here a cursor stays below its
 window's length, so the read in `advance` needs no check:
 
 ```whitefoot run exit=20 file=cursor.wf
@@ -730,7 +730,7 @@ they cost nothing at run time, and they add no effect to a function's row.
 
 The compiler derives most facts by a fixed procedure with no solver, no
 timeout and no work budget, so two machines never disagree about whether a
-program is accepted ([ENT-1](../../spec/kernel-spec.md)). When a goal is
+program is accepted ([DER-1](../../spec/kernel-spec.md)). When a goal is
 beyond that procedure, you add a named `invariant` with `use` steps that say
 which known facts add up to it. The compiler checks the steps you wrote and
 does not search for others. Here a grid's rows lie one after another in
@@ -1041,7 +1041,7 @@ entry main = pkg::app::main;
 
 A module is checked against its own files and the interfaces of the modules
 it lists, never against their bodies, so one module can be verified while
-the ones it uses are still being written ([MOD-1 to MOD-9](../../spec/kernel-spec.md)).
+the ones it uses are still being written ([MOD-8](../../spec/kernel-spec.md)).
 Another package is bound in the graph by `package name = "location";`, and
 the standard library is always available as `std`. The compiler reads the
 standard library from its own build, so it always matches the compiler.
@@ -1066,9 +1066,9 @@ fn main() -> status: ExitStatus pure {
 }
 ```
 
-and naming a `Box` is rejected (STOR-8):
+and naming a `Box` is rejected (PROG-5):
 
-```whitefoot reject STOR-8 file=no_heap_box.wf
+```whitefoot reject PROG-5 file=no_heap_box.wf
 program no_heap;
 
 struct Cell {

@@ -5,7 +5,7 @@ import Fixtures.OwnershipStopsTesting
 # Host steps at the shapes of appendix B's functions (#1876)
 
 Tests of chapter 7's realization beside `OwnershipHostTesting.lean`, from the
-draft alone. [HOST-3] has a host function called by the ordinary call rules
+specification alone. [HOST-3] has a host function called by the ordinary call rules
 through its declared boundary, so a program whose host function is replaced by
 an ordinary one of the same signature is the reference: where the relation
 admits the second it admits the first. The signatures are the kinds appendix B

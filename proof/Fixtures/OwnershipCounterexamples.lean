@@ -1293,11 +1293,11 @@ def otherFieldRow (kept : Bool) : Lowered :=
       { params := [("x", "u64", .ref)], row := [], nodes := [nd [retUnit] []] }],
     facts := apartBoth 1 ⟨.refParam "p", []⟩ ⟨.refParam "r", [.field 1]⟩ }
 
-/- A known difference from the draft, not a hazard caught. The draft's REF-2
+/- A known difference from the specification, not a hazard caught. The specification's REF-2
 keeps every reference below another parameter across a write of `p^`, since the
 body may form such a reference and pass it on without a read. The model keeps
 only those that some place the caller compared lies at or below, which is what
-its proof has from the call; so it refuses more, and admits nothing the draft
+its proof has from the call; so it refuses more, and admits nothing the specification
 refuses. -/
 #eval expectEq "otherFieldRow's nodes the analysis rejects in f" (rejectedNodes (otherFieldRow true) 1) [2]
 #guard accepted cells (otherFieldRow false).pr (otherFieldRow false).prog
@@ -8430,7 +8430,7 @@ def constLocalHeld : Lowered := { prog := constLocal.prog, consts := [("C", strc
 /-! ### An update of a named constant's field [CONST-2, SET-1, OP-12]
 
 `set K.a = h(K.a)` is a copy update whose target is rooted at the named
-constant `K`. The draft refuses it: no row writes a path rooted at a const item
+constant `K`. The specification refuses it: no row writes a path rooted at a const item
 [CONST-2], and such a place is never writable [SET-1, OP-12]. At run time a
 constant admits only reads (`Access.admitted`), so `h`'s return writes
 undefined (`lifecycleWrite`, `whyWriteUndefined`). The row cover refuses the
@@ -11292,7 +11292,7 @@ private def rangeFrameCases (prepared : Bool) : List Bool :=
 /-! ## The type of a reached state at another begin (#1517)
 
 L4 checks the declared state type at the begin and the handle's shape
-at the call. The draft excludes a second begin inside the first [SHARE-2].
+at the call. The specification excludes a second begin inside the first [SHARE-2].
 The row result precedes the interpreter's test of that control. -/
 
 def shadowStateType (mismatch : Bool) : Lowered :=

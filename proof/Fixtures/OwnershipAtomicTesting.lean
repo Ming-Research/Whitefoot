@@ -4,7 +4,7 @@ import Fixtures.OwnershipAtomic
 # Testing the realization of further handles and atomic statements (#1223)
 
 Programs beside those of `OwnershipAtomic`, each judged against the active
-draft's rules and the construct table, not against the model's own output.
+specification's rules and the construct table, not against the model's own output.
 
 - A program that meets the relation's decidable premises (`accepted`,
   `programFormed`, `callsTyped`) has a walk with no finding that ends with

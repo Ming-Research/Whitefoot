@@ -28,7 +28,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         {
             return Err(BackendFailure::InvalidIr);
         }
-        // [OP-8] Rounding lowers exactly as the exact conversion of the same
+        // [OP-17] Rounding lowers exactly as the exact conversion of the same
         // float-destination pair: the direct cast rounds to nearest, ties to
         // even.
         let mode = if mode == IrConversionMode::Nearest {

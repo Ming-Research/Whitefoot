@@ -3,7 +3,7 @@ import Fixtures.OwnershipCounterexamples
 /-!
 # Tests of references to a storage's measures [TYPE-2, REF-1, MSR-1]
 
-The reference is the draft: a measure is never the target of an assignment
+The reference is the specification: a measure is never the target of an assignment
 nor an argument at a parameter whose row writes it (TYPE-2, condition 3; the
 measures' section of WIN-1), a loop head's description retains every readonly
 restriction crossed at formation (REF-1), and a reference to a measure is read

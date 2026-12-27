@@ -21,7 +21,7 @@ names the cancellation in two bindings, of which the machine holds it once.
 
 `inOrder`, `alike`, `writesWhole` and the bodies of the last section open plain
 values beside the target, to test the order, the comparison of types, a write of
-a whole window and the views. The draft refuses such a statement as written, since it names two objects whose states
+a whole window and the views. The specification refuses such a statement as written, since it names two objects whose states
 may change more than once [SHARE-2]. Chapter 7 judges a body and does not ask
 which types settle once.
 
