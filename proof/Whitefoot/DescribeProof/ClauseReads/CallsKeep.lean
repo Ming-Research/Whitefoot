@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 import Whitefoot.DescribeProof.Others
 import Whitefoot.OwnProofs.CallBegins
+import Whitefoot.OwnProofs.HostLands
 
 /-!
 # A call leaves what its caller may read (part L8, #2135)
@@ -195,9 +196,6 @@ theorem live_there (reach : R.Reached y) (going : y.ended = none) {X : Strand P}
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
   obtain rfl := Option.some.inj (body.symm.trans body')
   obtain rfl := Option.some.inj (state.symm.trans state')
-  unfold frameAgrees fitsIn liveFit at agree
-  simp only [Bool.and_eq_true] at agree
-  have fits := List.all_eq_true.mp agree.1.1.1.1.1 z live
   unfold Body.isOwn at own
   cases declared : b.decl? z with
   | none =>
@@ -205,9 +203,9 @@ theorem live_there (reach : R.Reached y) (going : y.ended = none) {X : Strand P}
     cases own
   | some d =>
     obtain ⟨t, mode'⟩ := d
-    rw [declared] at own fits
+    rw [declared] at own
     cases mode' with
-    | own => exact FirstEvent.owned_fit fits
+    | own => exact FirstEvent.owned_fit (HostLands.live_fits agree live declared)
     | ref => cases own
 
 end Returns
