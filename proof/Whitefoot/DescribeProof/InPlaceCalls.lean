@@ -574,11 +574,9 @@ theorem goes_on {made atEnd : Machine SourcePt} {c : Control SourcePt} (h : ∀ 
 
 /-! ## The return at the machine -/
 
-/-- A call that a row makes in place leaves its caller the arrival its
-arguments are evaluated at, with the history of the machine in which the call's
-own evaluation left the strand (`StoreKept`), and what the callee's declaration
-promises holds there. -/
-theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
+section Return
+
+variable {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) {ms prior : List (Machine SourcePt)}
@@ -598,10 +596,16 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
     (ran : (R.params src).operation info.callee targs ws = .ok r)
     (each : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
-        params.map (·.held) = ws.map Held.owned) :
+        params.map (·.held) = ws.map Held.owned)
+
+include h covered ex within row noCall noJoin at_ given owed here ran each
+
+/-- Retain the fact about the operands needed when the rest of the
+row starts at the continuation. -/
+theorem kept_with_refs :
     let a2 : ArrivalAt (R.setting src) :=
       { a1 with history := R.history src (made.afterRow s a1.store own).trace }
-    ∃ params result,
+    info.refs = [] ∧ ∃ params result,
       StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
         (made.afterRow s a1.store own) ∧
       result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
@@ -643,7 +647,7 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
     intro u hu cu
     obtain ⟨params', args', helds'⟩ := each u hu cu
     exact args_alike args' args_.1 (helds.trans helds'.symm)
-  refine ⟨params, _, {
+  refine ⟨refs, params, _, {
     same := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
     given := same
     call := fun u hu cu reads => returned_values h.laws wf cu folds formed (accesses_none given) (same u hu cu) owned
@@ -657,6 +661,21 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
     written := fun u _ _ x hx => by
       rw [places_none refs] at hx
       cases hx }, rfl, ⟨entry, posts, invariants⟩⟩
+
+/-- A call that a row makes in place leaves its caller the arrival its
+arguments are evaluated at, with the history of the machine in which the call's
+own evaluation left the strand (`StoreKept`), and what the callee's declaration
+promises holds there. -/
+theorem kept :
+    let a2 : ArrivalAt (R.setting src) :=
+      { a1 with history := R.history src (made.afterRow s a1.store own).trace }
+    ∃ params result,
+      StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
+        (made.afterRow s a1.store own) ∧
+      result.held = .owned r ∧ ResultGiven R src info a1 a2 params result :=
+  (kept_with_refs h covered ex within row noCall noJoin at_ given owed here ran each).2
+
+end Return
 
 end Source
 
