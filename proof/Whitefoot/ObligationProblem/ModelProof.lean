@@ -3611,6 +3611,16 @@ theorem lookup_mapped {β : Type} {g : String → Option β} : ∀ {xs : List St
       exact h
     · exact lookup_mapped h
 
+/-- What gives a value only under a condition gives it where the condition
+holds. -/
+theorem of_ite_some {α : Type} {c : Prop} [Decidable c] {a : Option α} {k : α}
+    (h : (if c then a else none) = some k) : c ∧ a = some k := by
+  by_cases hc : c
+  · rw [ite_eq_left hc] at h
+    exact ⟨hc, h⟩
+  · rw [ite_eq_right hc] at h
+    cases h
+
 /-- The version a write or a call through a range makes is the older one with
 parts replaced that lie at the places found for the step. -/
 theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {k : String × List Zone}
@@ -3768,6 +3778,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
               cases hwrite
               dsimp only at hproj hus hall part ⊢
               simp only [nodeContent] at h3
+              obtain ⟨_, h3⟩ := of_ite_some h3
               obtain ⟨o, ho, h3⟩ := rel_bind_some h3
               obtain ⟨⟨pl, q⟩, hq, h3⟩ := rel_bind_some h3
               dsimp only at h3
@@ -3816,6 +3827,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                 rw [ite_eq_right h10] at h3
                 obtain ⟨out, hout, he⟩ := rel_map_some h3
                 cases he
+                replace hout := (writeAt_some hout).2
                 exact .set ⟨z', hz', hhit⟩ hne hout (.refl _)
         | _ => cases hwrite
     · cases hk
@@ -3917,6 +3929,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
       obtain ⟨hold, hproj, hroots⟩ := hk'
       have h3 := B.ver_content hn hw
       simp only [nodeContent] at h3
+      obtain ⟨_, h3⟩ := of_ite_some h3
       obtain ⟨o, ho, h3⟩ := rel_bind_some h3
       obtain ⟨⟨pl, q1⟩, hq, h3⟩ := rel_bind_some h3
       dsimp only at h3
@@ -3974,6 +3987,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
           rw [ite_eq_right h14] at h3
           obtain ⟨out, hout, he⟩ := rel_map_some h3
           cases he
+          replace hout := (writeAt_some hout).2
           rw [hyv] at hout
           rw [hold] at hty ⊢
           have hd : u0.path.length + 1 + rest.length = u.path.length + (rest.length + 1) := by omega
@@ -4266,6 +4280,7 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
         cases hwrite
         dsimp only at hproj htarget part ⊢
         simp only [nodeContent] at h3
+        obtain ⟨_, h3⟩ := of_ite_some h3
         obtain ⟨o, ho, h3⟩ := rel_bind_some h3
         obtain ⟨⟨pl, q⟩, hq, h3⟩ := rel_bind_some h3
         dsimp only at h3
@@ -4340,6 +4355,7 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
           rw [ite_eq_right h10] at h3
           obtain ⟨out, hout, he⟩ := rel_map_some h3
           cases he
+          replace hout := (writeAt_some hout).2
           exact .set hat hne hout (.refl _)
       | _ => cases hwrite
   · cases hk3
@@ -4587,16 +4603,6 @@ theorem Base.region_zone (B : Base E v entry now hist) {name old before : String
     unfold Zone.touched
     rw [under_steps]
     exact ht
-
-/-- What gives a value only under a condition gives it where the condition
-holds. -/
-theorem of_ite_some {α : Type} {c : Prop} [Decidable c] {a : Option α} {k : α}
-    (h : (if c then a else none) = some k) : c ∧ a = some k := by
-  by_cases hc : c
-  · rw [ite_eq_left hc] at h
-    exact ⟨hc, h⟩
-  · rw [ite_eq_right hc] at h
-    cases h
 
 /-- A version a call leaves holds what the version found for it holds along each
 path that touches none of the parts found. -/

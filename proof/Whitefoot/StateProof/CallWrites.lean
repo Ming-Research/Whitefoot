@@ -241,10 +241,14 @@ theorem returned_of {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a
     intro e
     unfold chosenTargets
     rw [hsel, he]
+  have hheld : ∀ root ref, heldWithin σ st u root ref = heldWithin σ st v root ref := by
+    intro root ref
+    unfold heldWithin
+    rw [he, hp]
   have hrows : ∀ ref t row, rowPlaces σ st u a.store ref t row = rowPlaces σ st v a.store ref t row := by
     intro ref t row
     unfold rowPlaces
-    simp only [hsel, he, hp]
+    simp only [hsel, he, hp, hheld]
   have hone : ∀ e ∈ callWrites σ info st.canon, ∃ t ps, chosenTargets st u e = [t] ∧
       rowPlaces σ st u a.store e.1 t e.2 = some ps ∧ ∀ q ∈ ps, attributedWrite st a t.root q = true ∧
         PlaceApart st a t.root q true ∧ PlaceApart st a' t.root q true ∧
@@ -323,9 +327,13 @@ theorem rowAgrees_same {st : State σ} {info : CallInfo σ} {v u : SValuation} {
       (tableCall st info op).gives σ v (evalAll σ v st) st.tyOf := fun op =>
     tableGives_congr _ (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => by unfold SValuation.holds; rw [ht])
       (fun _ _ => by rw [hp])
+  have hheld : ∀ root ref, heldWithin σ st u root ref = heldWithin σ st v root ref := by
+    intro root ref
+    unfold heldWithin
+    rw [he, hp]
   have hplaces : callPlaces σ st info u a.store = callPlaces σ st info v a.store := by
     unfold callPlaces rowPlaces
-    simp only [hsel, he, hp]
+    simp only [hsel, he, hp, hheld]
   have hpicks : ∀ memo, TableOperand.picksOne u memo = TableOperand.picksOne v memo := by
     intro memo
     funext o

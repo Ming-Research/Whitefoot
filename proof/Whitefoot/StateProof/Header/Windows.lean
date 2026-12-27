@@ -346,7 +346,7 @@ theorem rebox_unmapped (w : Owned) (q : Path) : (rebox w).unmapped (0 :: q) = w.
     | cons a x =>
       obtain ⟨rfl, e⟩ := List.cons.inj (e : 0 :: q = a :: (x ++ r))
       rw [rebox_at]
-      exact h x r e hr m
+      exact h x r (List.cons.inj e).2 hr m
 
 theorem rebox_room (h w : Owned) (i : Nat) (q : Path) :
     roomFrom (rebox h) (rebox w) (0 :: i :: q) = rebox (roomFrom h w (i :: q)) := by

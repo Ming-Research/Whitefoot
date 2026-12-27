@@ -158,7 +158,7 @@ theorem headerOverlay_of_nil_mem (projected : Bool) (o x : Owned) (ty : σ.Ty) (
     · subst hp
       have h0 : overlayPlace σ projected o x ty { path := [] } = x := by
         simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
-          ChangedPlace.roomsFrom, wildParts, takeFrom, Owned.takePart, Owned.at?]
+          ChangedPlace.roomsFrom, wildParts, takeFrom, Owned.takePart, Owned.at?, unmapped_nil]
       show List.foldl _ (overlayPlace σ projected o x ty { path := [] }) ps = x
       rw [h0]
       exact headerOverlay_self (σ := σ) projected x ty ps
