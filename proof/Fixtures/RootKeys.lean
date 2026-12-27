@@ -1,4 +1,5 @@
 import Fixtures.SelectedReferencesTesting
+import Whitefoot.RowActsStatements
 
 /-!
 # The key sets of a reference whose root the source knows, along real runs
@@ -232,10 +233,43 @@ def atomic : String := waiting "" ["  let a = 1_u64;", "  let p = &a;", "  let c
 
 #eval expectTold "atomic" [{ fn := "main", binding := "p", root := "a", keyed := false },
     { fn := "main", binding := "value", root := "value^", keyed := false },
-    { fn := "main", binding := "w", root := "value^", keyed := false }] []
+    { fn := "main", binding := "w", root := "value^", keyed := false }] [("main", "value")]
   (along [] atomic atomicParams)
 
 #eval expectRun "a key set on a reference to a local" (fun t => t.other == [("main", "p")])
   (along [] atomic atomicParams fun b h => if b == "p" then withKeys [chosen] h else h)
+
+/-- A guard reads the state through its binding on entry. A later assignment
+in the block can point that binding at a parameter with a key set. -/
+def reassigned : String := waiting ("fn f(cell: Shared<u64>, slot: &u64) -> made: u64 reads(slot) waits {\n" ++
+    "  atomic value = &cell when value^ == 3_u64 {\n    set value = slot;\n    let y = value^;\n  }\n" ++
+    "  return 3_u64;\n}\n\n")
+  ["  let a = 1_u64;", "  let cell = shared_new::<u64>(value: 3_u64);",
+   "  let handle = shared_share::<u64>(shared: &cell);", "  let x = f(cell: move handle, slot: &a);", "  let y = x;"]
+
+def bindingAtEnd (prm : RowParams) (text : String) : Except String
+    (Bool × Bool × List SPt × List (SPt × Bool × Bool × List (String × Bool × Bool))) := do
+  let r ← followRun prm text (entering ["f"])
+  let derives : State (tracedOf r.d) → Obligation → Bool := ObligationProblem.derives
+  let edges := r.sym.transfers derives
+  let ends ← r.carries.mapM fun (k : FactsCarry) => do
+    let some f := StatementInstances.atPoint k.prev | return []
+    let some fn := r.src.fn? f.point.fn | .error "missing function"
+    let st ← r.stateOf f
+    let a := r.read k f
+    let pt := SPt.of f.point
+    let b := binderName "value" (pt.pos ++ [0])
+    let some p := a.place b | return []
+    let some h := a.store.get? p | return []
+    if (st.rootVer b).isNone || !(tracedOf r.d).refValid a.history p.root then return []
+    let roots := (rowReads r.prm r.params r.src fn f.point).filterMap fun (_, rd, _, _, _) => do
+      let root ← rd.referent b
+      return (root, formalValid st a root, h.selectors == rootKeys st a root)
+    return [(pt, edges.any (·.1 == pt), h.selectors == [chosen], roots)]
+  return (r.src.fns.all referencesCopied, (stateRejections r.params r.src r.sym derives).isEmpty,
+    (SymCode.order r.sym).filter fun p => !SymCode.formedAt r.sym derives (stateAt r.sym derives) p, ends.flatten)
+
+#eval bindingAtEnd atomicParams atomic
+#eval bindingAtEnd (LeavingAtomic.withVariants [("f", "cell"), ("main", binderName "cell" [1])]) reassigned
 
 end RootKeys
