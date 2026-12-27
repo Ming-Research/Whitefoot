@@ -1,4 +1,5 @@
 import Fixtures.RowPrograms
+import Fixtures.DerivedSites
 
 /-!
 # Rows that `TypedRowsEnd` and `FormedRowsEnd` speak of
@@ -127,6 +128,54 @@ theorem return_typed : Reached calls ({} : Env).unordered returnPt ∧
 
 -- The walk is no formality: an endpoint of another type is a fault.
 #guard (codeWalk types cells loops headerPt ([], 0)).sound [some (.value .word), some (.value .byte)] != true
+
+/-! ## Returning to a loop header after its iterations -/
+
+def fillSite : SiteCode :=
+  { base := secondCaseCode, sites := [{ fn := "fill", first := [0], form := .loop }] }
+
+def fillEnd : SourcePt := { fn := "fill", pos := [0], phase := loopLaunchPhase }
+def endpoint : Tape Cell := [some (.value .word)]
+
+-- The row reads the upper endpoint and writes the binder directly.
+def returnsToHeader (c : SiteCode) (pt : SourcePt) (act : ActId) : Bool :=
+  match c.rowAt pt act with
+  | .read p k =>
+    match k (.owned (.int 64 false 3)) with
+    | .write b (.owned (.int 64 false v)) (.finish (.goto q)) =>
+      p == Place.binding act (hiddenName "upper" pt.pos) &&
+        b == Place.binding act (binderName "i" (pt.pos ++ [0])) && v == 3 && q == { pt with phase := 2 }
+    | _ => false
+  | _ => false
+
+#guard returnsToHeader fillSite fillEnd ([], 0)
+#guard (codeWalk types cells fillSite fillEnd ([], 0)).sound endpoint
+#guard !(codeWalk types cells fillSite fillEnd ([], 0)).sound []
+#guard !(codeWalk types cells fillSite fillEnd ([], 0)).sound [some (.value .byte)]
+
+-- An ordinary update still reads the old value displaced by the assignment.
+def fillUpdate : SourcePt := { fillEnd with phase := 3 }
+#guard !(codeWalk types cells fillSite fillUpdate ([], 0)).sound endpoint
+#guard (codeWalk types cells fillSite fillUpdate ([], 0)).sound words
+
+-- Reach the first loop's end inside the run of two loops from DerivedSites.
+open DerivedSites in
+def nestedLoops : SiteCode :=
+  siteCodeOf { params := secondCaseParams, source := mainOf
+    ([array "a" 3, array "b" 3] ++ times 3 ["    set a[i] = i;"] ++ times 3 ["    set b[i] = i;"]) }
+
+def atNestedEnd (m : Machine SourcePt) : Bool :=
+  m.strands.any fun st =>
+    match st.frames with
+    | f :: _ =>
+      match f.point.caller with
+      | some (.member w) =>
+        w.region == [2] && f.point.pos == [2] && f.point.phase == loopLaunchPhase &&
+          returnsToHeader nestedLoops f.point f.act && (codeWalk types cells nestedLoops f.point f.act).sound endpoint
+      | _ => false
+    | [] => false
+
+#guard anyWithin nestedLoops ({} : Env) atNestedEnd 60 (Machine.start nestedLoops)
 
 /-! ## The sources are formed -/
 
