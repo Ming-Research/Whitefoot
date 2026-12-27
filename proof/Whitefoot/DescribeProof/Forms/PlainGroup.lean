@@ -50,10 +50,8 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
   intro covered formed typed ways references writes expressions others R w permits src env entryStart received
       premises free m prior so
   have expressions := expressions covered formed typed ways references writes others R w permits src env entryStart
-      received premises free m
-    prior so
-  have writes := writes covered formed ways references others R w permits src env entryStart received premises free m
-      prior so
+    received premises free m prior so
+  have writes := writes R w permits src env entryStart received premises free m prior so
   have others := others covered formed R w permits src env entryStart received premises free m prior so
   have reach := newest_reached so.execution
   have plain := machine_plain premises free reach
