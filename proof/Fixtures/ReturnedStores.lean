@@ -1,5 +1,6 @@
 import Fixtures.BodyReturns
 import Fixtures.RowCover
+import Whitefoot.CallProof.Unopened
 
 /-!
 # The caller's store while a function writes a window and when it returns
@@ -115,5 +116,33 @@ def released (steps : List Taken) : Option (Bool × Bool × Bool) := do
 
 #eval StartedArguments.expect "only the callee opened the released state"
   (guarded.runs.map released) [some (true, false, false)]
+
+/-- Chapter 7 admits an assignment for this body. Changing only the
+declaration in chapter 9 must make that assignment impossible. -/
+private def atomicBody : Body String :=
+  { params := [("h", "Shared", .own)], locals := [("s", "u64", .ref)]
+    nodes := [OwnFixture.nd [.atomicBegin "s" (OwnFixture.B "h") []] [1],
+      OwnFixture.nd [.atomicEnd "s"] [2], OwnFixture.nd [.ret [] none] []] }
+
+private def declaration (waits : Bool) : Fn String Probe.Calls.Clause :=
+  { name := "open", boundary := { bnd [ViewsFixture.valP "h" "Shared"] [] with waits }
+    body := bodyOf [node [1], node [2], finished] }
+
+private def names : ViewMap := ⟨fun _ => "open", fun _ j => j⟩
+
+example : CallProof.WaitsDeclared [atomicBody] [declaration true] names := by
+  refine ⟨fun _ => true, by decide, ?_⟩
+  intro k f hf
+  change some (declaration true) = some f at hf
+  obtain rfl := Option.some.inj hf
+  rfl
+
+example : ¬ CallProof.WaitsDeclared [atomicBody] [declaration false] names := by
+  rintro ⟨waits, formed, agrees⟩
+  have no : waits 0 = false := agrees 0 (declaration false) rfl
+  have yes := formed.begin_waits (fn := 0) (b := atomicBody) (node := OwnFixture.nd
+    [.atomicBegin "s" (OwnFixture.B "h") []] [1]) (e := .atomicBegin "s" (OwnFixture.B "h") [])
+    rfl List.mem_cons_self List.mem_cons_self rfl
+  exact Bool.false_ne_true (no.symm.trans yes)
 
 end ReturnedStores

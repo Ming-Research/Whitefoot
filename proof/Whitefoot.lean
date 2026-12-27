@@ -1022,6 +1022,7 @@ import Whitefoot.CallProof.RowClimb
 import Whitefoot.CallProof.RowCovered
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
+import Whitefoot.CallProof.Unopened
 import Whitefoot.CallProof.RowNodes
 import Whitefoot.CallProof.Kept
 import Whitefoot.CallProof.Arguments
