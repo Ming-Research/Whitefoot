@@ -1114,6 +1114,25 @@ def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (start 
     ctl.passed = some args →
     letI := R.bodyTypes src; ArgumentsApart (w.realization src) m fr fn i site callee args
 
+/-- What an activation that a row entered finds at its first arrival, of the regions a
+caller compares: each position has one value in the entry's reading and in chapter 9's
+(`EntryPositionsRead`), and what each reference parameter leads to has the parameter's
+type (`ParametersTyped`). It speaks of the machine and of the arguments there. It takes
+neither that the arrival is described nor that the arguments are apart, which
+`EntriesDescribed` proves with it. Item #814 owes it, with `ParametersReachStorage`. -/
+def EntriesRead (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed) :
+    Prop :=
+  letI := R.bodyTypes src
+  ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+    Execution (R.started src start received) env (m :: prior) → NoneTaken m → prior ≠ [] →
+    ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
+      ∀ g ∈ (R.source src).fns, f.point = entryOf g → ∀ sig, (R.stateParams src).entry g = some sig →
+        ∀ i j body fn b n o, w.nodeOf.node f.point = some (i, j) → (R.bodies src)[i]? = some body →
+          viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o) →
+          RegionReads.EntryPositionsRead (R.setting src) fn.boundary o (w.callVal m f) sig
+              (entryFrame (R.setting src) sig (R.reading src m prior s f)).roots m.store ∧
+            ∃ rt, RegionReads.ParametersTyped (R.cells src) rt m.store f.act body.params
+
 /-- Chapter 7's callees are the functions the symbolic code names. Each node a
 point of the code stands at is of the point's function, which the source
 declares, by the name chapter 9's view gives it (`functions`); and where the
@@ -1170,25 +1189,6 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
   letI := R.bodyTypes src
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
-
-/-- What an activation that a row entered finds at its first arrival, of the regions a
-caller compares: each position has one value in the entry's reading and in chapter 9's
-(`EntryPositionsRead`), and what each reference parameter leads to has the parameter's
-type (`ParametersTyped`). It speaks of the machine and of the arguments there. It takes
-neither that the arrival is described nor that the arguments are apart, which
-`EntriesDescribed` proves with it. Item #814 owes it, with `ParametersReachStorage`. -/
-def EntriesRead (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed) :
-    Prop :=
-  letI := R.bodyTypes src
-  ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
-    Execution (R.started src start received) env (m :: prior) → NoneTaken m → prior ≠ [] →
-    ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
-      ∀ g ∈ (R.source src).fns, f.point = entryOf g → ∀ sig, (R.stateParams src).entry g = some sig →
-        ∀ i j body fn b n o, w.nodeOf.node f.point = some (i, j) → (R.bodies src)[i]? = some body →
-          viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o) →
-          RegionReads.EntryPositionsRead (R.setting src) fn.boundary o (w.callVal m f) sig
-              (entryFrame (R.setting src) sig (R.reading src m prior s f)).roots m.store ∧
-            ∃ rt, RegionReads.ParametersTyped (R.cells src) rt m.store f.act body.params
 
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
