@@ -70,19 +70,17 @@ structure SitePlace extends TargetPlace where
 def SitePlace.binding (r : String) : SitePlace := { place := ⟨.binding r, []⟩ }
 
 /-- What the reading of a member's accesses takes besides its function's: the
-member, those it lies in, the outermost first, the bindings that the member's
-own block, or a block inside it, declares, and what each reference variable may
-refer to. -/
+member, those it lies in, the outermost first, and what each reference variable
+may refer to with offsets read at this member's boundary. -/
 structure MemberCtx extends FnReads where
   outer : List SoloMember
   member : SoloMember
-  inner : List String
   flow : RefFlow
 
 def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember) :
     MemberCtx :=
-  let c := FnReads.of prm src f
-  { toFnReads := c, outer, member := m, inner := declaredInside m f, flow := .of c }
+  let c := { FnReads.of prm src f with inner := declaredInside m f }
+  { toFnReads := c, outer, member := m, flow := .of c }
 
 /-- Whether a type is known to hold no shared handle. -/
 def handleFree : MT → Bool
@@ -143,13 +141,7 @@ def fromOutside (q : TargetPlace) : Option TargetPlace :=
   let own := fun (loop : SPos) => c.member.region.isPrefixOf loop
   if (q.offsets.any fun o => match o with | .header loop .. => own loop | _ => false) ||
       q.current.any (fun t => own t.loop) then none
-  else
-    some { q with offsets := q.offsets.map fun
-      | .captured root formed holders =>
-        match holders.find? fun h => !c.inner.contains h with
-        | some h => .captured root formed [h]
-        | none => .value root formed
-      | o => o }
+  else some q
 
 /-- The places a `place` node at a position may name: one, or, through a
 reference variable, one for each target the variable may have there

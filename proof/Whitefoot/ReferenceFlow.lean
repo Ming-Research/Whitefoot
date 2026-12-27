@@ -37,14 +37,14 @@ namespace Kernel
 
 /-- What an element's offset, or an end of a range, is: a literal; the value
 the binding `root` holds where the statement at `here` begins; the value
-`root` had where the statement at `formed` formed a reference, which each of
-the variables `holders` was given in turn, the last one first [REF-1]; or
+`root` had where the statement at `formed` formed a reference, as kept by
+the last variable `holder` outside the member to receive it [REF-1]; or
 offset `index` of the target the variable `holder` has below `root` at the
 header of the loop at `loop`. -/
 inductive SiteOffset where
   | lit (n : Nat)
   | value (root : String) (here : SPos)
-  | captured (root : String) (formed : SPos) (holders : List String)
+  | captured (root : String) (formed : SPos) (holder : String)
   | header (loop : SPos) (holder : String) (root : SRoot) (index : Nat)
   deriving DecidableEq, Repr
 
@@ -114,12 +114,14 @@ def referentTy (tys : List (String × MT)) (r : String) : Option MT :=
     | _ => none
 
 /-- What the reading of a function's places takes: the function and the type of
-each of its bindings. -/
+each of its bindings. When reading a member, `inner` lists the bindings it
+declares. None of those can supply a captured value at launch. -/
 structure FnReads where
   prm : RowParams
   src : Source
   f : SourceFn
   tys : List (String × MT)
+  inner : List String := []
 
 def FnReads.of (prm : RowParams) (src : Source) (f : SourceFn) : FnReads :=
   { prm, src, f, tys := secondCaseBindings src f }
@@ -367,19 +369,22 @@ reference parameter, and nothing this reading knows for another. -/
 def FnReads.atEntry (c : FnReads) (r : String) : BoundTarget :=
   { place := if c.f.refParams.contains r then some { place := ⟨.refParam r, []⟩ } else none }
 
-/-- A place as the variable `holder` keeps it that the statement at `p` binds:
-the offsets the statement evaluates are read there, and those of the reference
-it goes through are kept by this one too. -/
-def TargetPlace.heldBy (q : TargetPlace) (holder : String) (p : SPos) : TargetPlace :=
+/-- The new holder keeps each offset at its original formation. All the
+captured offsets of a target have this one holder, so paths that differ only
+in the copies along the way give the same place at a join. -/
+def TargetPlace.heldBy (q : TargetPlace) (holder : String) : TargetPlace :=
   { q with offsets := q.offsets.map fun
-      | .value root _ => .captured root p [holder]
-      | .captured root formed holders => .captured root formed (holder :: holders.filter (· != holder))
+      | .value root formed | .captured root formed _ => .captured root formed holder
       | o => o }
 
 /-- What the variable `r` refers to once the statement at `p` has bound it to
-the place `t`, `target` being what the variable `t` goes through refers to. -/
+the place `t`, `target` being what the variable `t` goes through refers to.
+Copies inside the member leave the last outside holder in place and the
+member's own offsets as values of its statements. -/
 def FnReads.formed (c : FnReads) (p : SPos) (r : String) (t : Option Tree) (target : Option TargetPlace) : BoundTarget :=
-  { place := (t.bind fun t => c.readFrom p t target).map fun q => q.toTargetPlace.heldBy r p, formed := some p }
+  { place := (t.bind fun t => c.readFrom p t target).map fun q =>
+      if c.inner.contains r then q.toTargetPlace else q.toTargetPlace.heldBy r
+    formed := some p }
 
 /-- The description at the header of `loop` of a place that the variable `r`
 may refer to there, `all` being its places from every way to the header

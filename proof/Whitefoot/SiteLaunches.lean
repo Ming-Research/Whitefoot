@@ -113,8 +113,7 @@ reference keeps it, and one of the target a variable had at a loop's header
 def launchOffset (L : Ledger) (act : ActId) : SiteOffset → Option Nat
   | .lit n => some n
   | .value .. => none
-  | .captured root formed holders =>
-    holders.head?.bind fun h => (L.refs act h).bind fun e => e.offset root formed
+  | .captured root formed holder => (L.refs act holder).bind fun e => e.offset root formed
   | .header loop holder root i =>
     (L.headers act (targetName loop holder)).bind fun e =>
       if (e.target.place.map (·.place.root)) = some root then e.values[i]?.join else none
