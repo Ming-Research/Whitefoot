@@ -2,6 +2,7 @@ import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ViewsAgree
 import Whitefoot.Attempts
+import Whitefoot.EventReads
 
 /-!
 # Statements that open states beside their target (#2125)
@@ -138,6 +139,11 @@ def held (L : Lowered) : List (List ObjId) :=
 #guard held cancelled == [[], [([], 0), ([], 1)]]
 #guard held inOrder == [[], [([], 0), ([], 1), ([], 2)]]
 #guard held twice == [[], [([], 0), ([], 1)]]
+
+-- Each name denotes one place even when two names share the same object.
+#guard referencesFormed twice.prog (fun _ _ => none) []
+#guard ["v", "c", "d"].all fun name =>
+  !referencesFormed twice.prog (fun _ x => if x == name then some false else none) []
 
 theorem cancelled_walk :
     walk cancelled ({} : Env).unordered (realizedTest cancelled) (createdAlong cancelled) typedEnd 40

@@ -18,12 +18,13 @@ None speaks of a run or says that code realizes the bodies, so whoever proves
 that it does can use the statement of the steps already made (#1225, #1967).
 `OwnProofs/ReadsTyped.lean` proves that a realized run gives them all, so
 that each read of a reached row is typed (`readsTyped_of`), and that at the
-start of a row the facts before an event are those of the frame invariant
-(`boundaryFacts_start`).
+start of a row the frame invariant, the open state's type, separation from
+parameter targets and the declared references' kinds give the facts before
+the first event (`boundaryFacts_start`).
 
 A transfer's reads are no part of the statement: each takes the temporary a
-self-tail call left, and `OwnProofs/ReadsTyped.lean` types them from the
-frame invariant alone.
+self-tail call left. `OwnProofs/ReadsTyped.lean` types them from the frame
+invariant and the kinds of the temporaries at the start of the row.
 -/
 
 namespace Kernel
@@ -105,12 +106,22 @@ structure Judged : Prop where
 
 end RowSite
 
-/-- Each reference variable of a body that a store holds a reference in holds
-a run of elements exactly where the declaration says so, and selected entries
-of a map exactly where it says these [REF-4]. -/
+/-- What a reference variable of a body, or the temporary of an argument passed
+to one, holds in a store is a run of elements exactly where the declaration
+says so, and selected entries of a map exactly where it says these [REF-4].
+Nothing is said of one that holds no reference. -/
+def RefKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s : Store) (act : ActId)
+    (x : String) : Prop :=
+  ∀ (κ : Kind T) (h : Held) (sel : Sel), bindingKind b runs x = some κ → κ = .ref ∨ (∃ entries, κ = .run entries) →
+    s.root? (.binding act x) = some h → h.sel? = some sel → κ.admits tc h
+
+/-- `RefKinded` of every variable and argument temporary. -/
 def RefsKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s : Store) (act : ActId) : Prop :=
-  ∀ (x : String) (κ : Kind T) (h : Held), bindingKind b runs x = some κ → κ = .ref ∨ (∃ entries, κ = .run entries) →
-    s.root? (.binding act x) = some h → κ.admits tc h
+  ∀ x, RefKinded tc b runs s act x
+
+/-- `RefKinded` of every declared variable. -/
+def DeclaredRefsKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s : Store) (act : ActId) : Prop :=
+  ∀ x, isArgName x = false → RefKinded tc b runs s act x
 
 /-- What the store `s` holds before an event, after the events `pre` of the
 node, whose records are `prior`; `trace` is the trace then.
@@ -127,7 +138,8 @@ node, whose records are `prior`; `trace` is the trace then.
 - `wellFormed`, `apart`: the places a parameter was passed lie outside the
   activation, and in no state a statement of the body opens.
 - `newest`: the newest record of a binding is of the reference it holds.
-- `refs`: a reference variable holds a run exactly where it is declared to. -/
+- `refs`: a declared variable that holds a reference holds a run exactly where
+  it is declared to. -/
 structure BoundaryFacts (d : RowSite P T) (pre : List (Ev T)) (s : Store) (trace : History)
     (prior : List RowEvent) : Prop where
   constants : constantsHeld d.tc d.prog s = true
@@ -147,7 +159,7 @@ structure BoundaryFacts (d : RowSite P T) (pre : List (Ev T)) (s : Store) (trace
   newest : ∀ (x : String) (sel : Sel) (ks : List Place),
     s.root? (.binding d.f.act x) = some (sel.capture ks) →
       (boundSoFar d.f.act prior).lookup x = none ∨ (boundSoFar d.f.act prior).lookup x = some (some sel)
-  refs : RefsKinded d.tc d.b d.runs s d.f.act
+  refs : DeclaredRefsKinded d.tc d.b d.runs s d.f.act
 
 /-- Whether the reference variable `y` names, as the row starts, the state of
 one of the objects `holding`, which holds a value of the type `y` declares. -/
@@ -201,19 +213,99 @@ section
 variable {C P T : Type} [Code C P] [DecidableEq T]
 
 /-- At each machine an execution reaches, a strand that owes nothing holds in
-the reference variables of its running frame runs exactly where they are
-declared to hold them (`RefsKinded`), and so does the store at each cut of the
-row it runs. The frame invariant judges what a reference selects by its
-declared type, which a run of one element and a reference to one place may
+the reference variables of its running frame, and in the temporaries of a
+self-tail call's arguments, runs exactly where they are declared to hold them
+(`RefsKinded`). So do the declared variables before each event of the row it
+runs, where the row's node is no transfer: these are the stores the event's
+reads are judged from. The frame invariant judges what a reference selects by
+its declared type, which a run of one element and a reference to one place may
 share, so it does not say which of the two a variable holds. -/
 def ReferencesKinded (R : Realized C P T) (runs : Nat → String → Option Bool) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (fn j : Nat) (b : Body T),
     Reaches R.code R.env (Machine.start R.code) m → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.frames = f :: callers → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     RefsKinded R.tc b (runs fn) m.store f.act ∧
-      (st.mode = .run → ∀ (row : Row P) (u : Store) (acc : List RowEvent),
-        RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
-          RefsKinded R.tc b (runs fn) u f.act)
+      (st.mode = .run → ∀ (input : AState T) (node : Node T) (pre post : List (Ev T)) (e : Ev T) (row : Row P)
+        (u : Store) (acc : List RowEvent),
+        nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, input, node) → node.transfers = false →
+        node.evs = pre ++ e :: post → RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
+        (RowEvent.accesses acc).length =
+          (nodeAccesses (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) input pre).length →
+        DeclaredRefsKinded R.tc b (runs fn) u f.act)
+
+end
+
+/-! ## What makes a reference variable hold a run
+
+`ReferencesKinded` is of every machine reached. The program decides it: which
+reference variables hold a run is fixed where each is formed, bound or passed,
+so a table of them is checked against the program's events and the arguments
+its entry starts with (`referencesFormed`, #762).
+`OwnProofs/ReferenceTracking.lean` proves `ReferencesKinded` from the check
+and the ownership premises. -/
+
+section
+variable {T : Type}
+
+/-- Whether a selection is a run of elements, and then whether a map's selected
+entries [REF-4]. -/
+def Sel.run? : Sel → Option Bool
+  | .one _ => none
+  | .elems b _ => some b.keyed
+
+/-- Whether a step selects a run of elements, and then whether a map's selected
+entries [REF-4]. A referent step selects what the reference it follows does,
+which `placeRun` reads from the table. -/
+def StepR.run? : StepR T → Option Bool
+  | .keys _ => some true
+  | .segment .. | .range .. | .segAll _ | .page .. | .part .. => some false
+  | .deref | .field _ | .payload .. | .index .. | .key _ | .measure _ => none
+
+/-- Whether a written place selects a run: its last step says so, or, for a
+bare referent `r^`, the table of `r` [REF-1]. -/
+def placeRun (runs : String → Option Bool) (p : RPlace T) : Option Bool :=
+  match p.steps.getLast? with
+  | none => none
+  | some .deref =>
+    match p.root with
+    | .binding r => runs r
+    | _ => none
+  | some s => s.run?
+
+/-- Whether each reference argument of a call of `g` selects a run exactly
+where its parameter is declared to hold one; the first argument is the
+callee's parameter `skip` [FN-1]. -/
+def argsKinded (prog : OwnProgram T) (runs : Nat → String → Option Bool) (fn g : Nat) (args : List (Arg T))
+    (skip : Nat) : Bool :=
+  (List.range args.length).all fun i =>
+    match args[i]?, (prog[g]?).bind (·.params[i + skip]?) with
+    | some (.ref p), some x => placeRun (runs fn) p == runs g x.1
+    | _, _ => true
+
+/-- Whether an event of a body of `fn` gives each reference variable it binds,
+and each reference parameter it passes an argument to, a run exactly where the
+table says so. A payload binder and an atomic statement's binding hold one
+place, and an update's target is its callee's first parameter. -/
+def Ev.referencesFormed (prog : OwnProgram T) (runs : Nat → String → Option Bool) (fn : Nat) : Ev T → Bool
+  | .formRef r p => placeRun (runs fn) p == runs fn r
+  | .formRange r .. => runs fn r == some false
+  | .formEntries r .. => runs fn r == some true
+  | .selectRef _ _ binders => binders.all fun x => runs fn x.1 == none
+  | .atomicBegin x .. => runs fn x == none
+  | .call g args .. => argsKinded prog runs fn g args 0
+  | .update _ g args _ => argsKinded prog runs fn g args 1
+  | _ => true
+
+/-- Whether the table `runs` says of each reference variable of each body
+whether it holds a run, where every event that gives it a reference does: a
+formation, a payload binder, an atomic statement's binding, and a reference
+argument, those the program's entry starts with among them. A variable is of
+one kind through its body [REF-1, TYPE-8]. -/
+def referencesFormed (prog : OwnProgram T) (runs : Nat → String → Option Bool) (start : List (String × Held)) : Bool :=
+  ((List.range prog.length).all fun fn =>
+    (prog[fn]?).all fun b => b.nodes.all fun n => n.evs.all (Ev.referencesFormed prog runs fn)) &&
+  (prog[0]?).all fun b => start.all fun x =>
+    !b.isRef x.1 || x.2.sel?.all fun sel => sel.run? == runs 0 x.1
 
 end
 
