@@ -5,6 +5,7 @@ import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Returns.Written
+import Whitefoot.DescribeProof.WaysKept.Slots
 
 /-!
 # Combining the store and the argument facts of a body return
@@ -69,7 +70,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (shown : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       PartialObservations (st.applyAll before) v a1 a2
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store))
-    (slots : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    (layout : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ e ∈ parameters k.act info passed, info.readsThrough e.name → (R.setting src).refValid a2.history e.root = true →
         ∀ ty, (R.setting src).referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt a2.store p).isSome = true) →
         ∀ r, info.refs.lookup e.name = some r → (st.applyAll before).readsTarget r = true →
@@ -80,7 +81,16 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
             WaysKept.WalkOrigin (st.applyAll before) v t p el path →
             ownedAt a1.store p = some a → ownedAt a2.store p = some b → WaysKept.LiesAlong e.held (p.below r) →
             walkPath (R.setting src) (contentIndex (evalAll (R.setting src) v (st.applyAll before))) a el path =
-              some (r, tp) → WaysKept.SlotsAbove (R.setting src) el a b r)
+              some (r, tp) →
+            ∀ i, lastBind atEnd.trace (.binding k.act (entryName e.name)) =
+              some (i, heldPlaces e.held, e.held.support) →
+            ∀ (u : Path) (storage : (R.setting src).Ty) (c d : Owned) (z : Int) (n : Nat),
+              TypeLeads (R.setting src) (tagsIn a) el u storage → a.at? u = some c → b.at? u = some d →
+              ((R.setting src).element storage).isSome = true → (R.setting src).slot storage c z = some n →
+              (u ++ (R.setting src).toRelSetting.slotPath storage n) <+: r →
+              (∀ path ∈ (R.setting src).layoutSupport storage c (.slot z), c.at? path = d.at? path) ∧
+              WaysKept.LengthChange (R.setting src) atEnd.trace i
+                (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage c d z)
     (table : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ op, (R.setting src).rowOp info.callee = some op →
         rowExecuted (R.setting src) info.callee (parameters k.act info passed) result a1.store a2.store = true ∧
@@ -131,9 +141,12 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   intro cl tag hc use mem
   refine selection (a := a1) (b := a2) owned (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
   intro e he read valid ty referent present r refs used t only target
-  obtain ⟨roots, _, machine⟩ := places e he read
+  obtain ⟨roots, _, machine, live, i, bound⟩ := places e he read
   have heads := heads_after replayed away beforeVacant (kept under running) roots machine
-  exact heads.target_from (fun p hp _ => present p hp)
-    (slots v hv cov e he read valid ty referent present r refs used t only target) target
+  refine heads.target_from (fun p hp _ => present p hp) ?_ target
+  intro p a b el tp path suffix origin here there along walked
+  exact WaysKept.slots_of_history h.laws live bound heads here there along
+    (layout v hv cov e he read valid ty referent present r refs used t only target
+      p a b el tp path suffix origin here there along walked i bound)
 
 end Kernel.DescribeProof.Returns

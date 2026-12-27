@@ -35,7 +35,10 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     ∀ e ∈ parameters k.act info passed, info.readsThrough e.name →
       (∀ p ∈ heldPlaces e.held ++ e.held.support.places, KeptRoot s under.holding k.act p.root) ∧
       (∀ p ∈ heldPlaces e.held, ∀ d ∈ (Control.call entry passed dests resume).vacated store, d.overlaps p = false) ∧
-      WaysKept.HeadsKept store atEnd.store e.held := by
+      WaysKept.HeadsKept store atEnd.store e.held ∧
+      refValid atEnd.trace (.binding k.act (entryName e.name)) = true ∧
+      ∃ i, lastBind atEnd.trace (.binding k.act (entryName e.name)) =
+        some (i, heldPlaces e.held, e.held.support) := by
   have shape := returnShape_of (continuation_formed code into state)
   have plain : ∀ x ty z, (R.setting src).constant x = some (ty, z) → (R.setting src).referent ty = none :=
     fun x ty z hz => (h.reads.constants x ty z hz).1
@@ -45,13 +48,14 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
   have mem : (u.root, e.held) ∈ passed := by
     rw [name]
     exact (at_entry (info := info) (passed := passed) k.act).2 e he
-  obtain ⟨_, _, _, ts, _, targets, fits, roots⟩ :=
+  obtain ⟨valid, _, _, ts, _, targets, fits, bound, roots⟩ :=
     read_passed h code free ex row into state ends hc hu sel param referent mem
   have eq : heldPlaces e.held = ts := by
     cases held : e.held <;> rw [held] at targets <;> cases targets <;> rfl
   rw [eq]
   obtain ⟨kept, heads⟩ := roots under running
-  refine ⟨kept, ?_, heads⟩
+  rw [name] at valid bound
+  refine ⟨kept, ?_, heads, valid, bound⟩
   intro p hp d hd
   change d ∈ dests.filter (fun x => (store.get? x).isNone) at hd
   obtain ⟨dest, empty⟩ := List.mem_filter.mp hd
