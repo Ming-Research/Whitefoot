@@ -171,7 +171,14 @@ def narrowing : Source :=
   turning ["  let r = &a[0_u64..6_u64];"] (over "r" "set r^[i] = i;" ++
     ["    if 5_u64 <= r^.len {", "      set r = &r^[1_u64..5_u64];", "    }"])
 
+/-- The member copies the range after launch. Only r can supply its lower
+endpoint when the loop is launched. -/
+def copiedRange : Source :=
+  six (["  let k = 1_u64;", "  let r = &a[k..3_u64];"] ++ times 2 ["    let q = r;", "    set q^[i] = i;"])
+
 def cases : List Case := [
+  { what := "the outside range copied by each iteration", source := copiedRange, site := loop [3], name := "r",
+    array := ("a", [0]), slots := [1, 2], numbers := [[some 1, some 3]] },
   { what := "a copy of a reference rebound since", source := copied, site := run [6] 2, name := "q", array := ("a", [0]),
     slots := [1], numbers := [[some 1]] },
   { what := "a part of a run whose reference is rebound since", source := cut, site := run [6] 2, name := "q",
