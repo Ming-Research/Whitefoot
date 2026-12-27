@@ -116,7 +116,7 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
     exact one rfl formed rfl taken output coverT (named_form laws wS formed cover al taken output coverT)
   | refPart name ref path t =>
     exact one rfl formed rfl taken output coverT (named_refPart laws wS formed cover taken output coverT
-      (divided laws wS kept cover al tracked rfl fun held => referenceValid_held taken.2.2.1 held))
+      (divided laws wS kept cover al tracked rfl fun held => referenceValid_held taken.2.2.1 held)).1
   | slice name len ref mode lo hi t e =>
     exact one rfl formed rfl taken output coverT (named_slice laws wS formed cover taken output coverT
       (divided laws wS kept cover al tracked rfl fun held => referenceValid_held (sliceAt_valid taken.2.2.1) held))

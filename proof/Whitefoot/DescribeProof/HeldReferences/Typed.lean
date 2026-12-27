@@ -59,12 +59,6 @@ theorem referent_put (laws : StateLaws σ) {s t : Store} {ty tp : σ.Ty} {h : He
     have apart : p.overlaps x.1 = false := by simp [Place.overlaps, off, over]
     exact ⟨w, (ownedAt_put put apart).trans old, typed⟩
 
-/-- A temporary can become a binding, or supply a parent for a slice,
-before the next act that can end a reference. -/
-def TypedName (S : State σ) (v : SValuation) (s : Store) (x : String) : Prop :=
-  ∀ h t ty, contentIn (evalAll σ v S) x = some h → S.tyOf x = some t → σ.referent t = some ty →
-    S.placesKnown x = true → ReferentThere σ s ty h
-
 def TypedWith (S : State σ) (v : SValuation) (a : ArrivalAt σ) (made : List String) : Prop :=
   TypedAt S v a ∧ ∀ x ∈ made, TypedName S v a.store x
 
@@ -122,6 +116,46 @@ theorem typed_read (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tru
   obtain ⟨ver, p, hr, at_, valid, value, typeV, knownV, _⟩ :=
     (read_origin laws wf formed cover al taken output).2 h t ty content typed ref known
   exact was.1 root ver p h t ty (mem_of_lookup _ hr) at_ valid value typeV ref knownV
+
+theorem typed_holder (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
+    {a : ArrivalAt σ} {v : SValuation} (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop}
+    (al : Alive σ S v a A) (was : TypedAt S v a) {ref : String}
+    (valid : heldReferenceValid S a v ref = true) (held : S.holdersOf ref ≠ []) :
+    TypedName S v a.store (S.canon ref) := by
+  obtain ⟨⟨r, ver⟩, mem, p, at_, still, same⟩ := heldReferenceValid_source valid held
+  dsimp only at at_
+  obtain ⟨root, _, places, types⟩ := holder_link laws wf al mem
+  intro h t ty content typed ref' known
+  rw [types] at typed
+  rw [places] at known
+  cases formal : S.formal? r with
+  | some d =>
+    rw [al.clean r ver t root (.inl (by rw [formal]; rfl)) typed (by rw [ref']; rfl)] at known
+    cases known
+  | none =>
+    have value := (ordinary_held cover root formal at_).1.symm.trans ((sameHeld_eq same).trans content)
+    exact was r ver p h t ty root at_ still value typed ref' known
+
+theorem typed_refPart (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
+    {made : List String} {name ref : String} {path : SPath} {t : σ.Ty}
+    (formed : (Act.refPart name ref path t : Act σ).formedIn S = true)
+    (kept : ActKept S made (.refPart name ref path t))
+    {a b : ArrivalAt σ} {v w : SValuation} (cover : CoversUnder σ S a v)
+    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    (taken : ActTaken σ S v a b (.refPart name ref path t)) (output : ActOutput S (.refPart name ref path t) v w)
+    (coverT : CoversUnder σ (S.perform (.refPart name ref path t)) b w) :
+    TypedWith (S.perform (.refPart name ref path t)) w b (madeNext S made (.refPart name ref path t)) := by
+  refine typed_quiet laws wf formed rfl lasts was taken output ?_
+  intro x hx
+  obtain rfl : name = x := Option.some.inj hx
+  obtain ⟨_, al, follows⟩ := lasts
+  have valid := fun (held : S.holdersOf ref ≠ []) => referenceValid_held taken.2.2.1 held
+  have parent := divided laws wf kept cover al (fun y hy => (follows y hy).2) rfl valid
+  refine (named_refPart laws wf formed cover taken output coverT parent).2 ?_
+  intro h tr ty content typed refers known
+  rcases kept.divides ref rfl (by rw [typed, Option.bind_some, refers]; rfl) with held | mem
+  · exact typed_holder laws wf cover al was.1 (valid held) held h tr ty content typed refers known
+  · exact was.2 _ mem h tr ty content typed refers known
 
 def TypesStep (σ : StateSetting) : Prop :=
   ∀ (S : State σ) made act, S.WellFormed = true → Act.formedIn S act = true → Coded S act → ActKept S made act →

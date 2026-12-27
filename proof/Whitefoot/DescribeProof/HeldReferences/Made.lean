@@ -74,17 +74,14 @@ theorem alive_quiet (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
 /-- A reference value of a state that grew from another, made of targets of names of that
 one, selects the target the older state selects among them, and is settled as that one
 is. -/
-theorem made_tracked {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
-    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (roots : T.roots = S.roots) (formals : ∀ r, T.formal? r = S.formal? r)
-    {u w : SValuation} (keeps : KeepsInputs S u w) (took : w.took = u.took) (place : w.place = u.place) {name : String}
+theorem given_of_node {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes)
+    {u w : SValuation} {name : String}
     {ts : List RefTarget} {t : σ.Ty} (node : (⟨name, .val (.ref ts), t⟩ : SNode σ) ∈ T.nodes)
     (alike : contentIn (evalAll σ w T) name = contentIn (evalAll σ u T) name) (ok : ∀ x ∈ ts, TargetOk S x)
-    {tg : RefTarget} (one : ts.filter (RefTarget.selected u (evalAll σ u S)) = [tg]) {s : Store}
-    {B : Place → σ.Ty → Prop} (settled : ∀ h ty, tg.given σ u (evalAll σ u S) S.tyOf name = some h →
-      σ.referent t = some ty → Settled σ S u s B tg h ty) : Tracked σ T w s B name := by
-  intro h t' ty content typed ref _
-  have self : T.tyOf name = some t := tyOf_of_mem (wf_parts wT).1 node
-  obtain rfl := Option.some.inj (self.symm.trans typed)
+    {tg : RefTarget} (one : ts.filter (RefTarget.selected u (evalAll σ u S)) = [tg]) {h : Held}
+    (content : contentIn (evalAll σ w T) name = some h) :
+    tg.given σ u (evalAll σ u S) S.tyOf name = some h := by
   have mem : tg ∈ ts := (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self : tg ∈ ts.filter _)).1
   have okt := ok tg mem
   have has : ∀ y ∈ tg.ver :: (tg.path.subscripts ++ tg.operands), S.has y = true := by
@@ -106,6 +103,21 @@ theorem made_tracked {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFor
     exact (given_congr tg rfl rfl (fun y hy =>
       (content_shared wS wS wT (fun _ h => h) sub (fun _ _ => rfl) (has y hy)).symm)
       (fun y hy => (tyOf_cases wS wT sub (.inl (has y hy))).symm)).trans v
+  exact given
+
+theorem made_tracked {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (roots : T.roots = S.roots) (formals : ∀ r, T.formal? r = S.formal? r)
+    {u w : SValuation} (keeps : KeepsInputs S u w) (took : w.took = u.took) (place : w.place = u.place) {name : String}
+    {ts : List RefTarget} {t : σ.Ty} (node : (⟨name, .val (.ref ts), t⟩ : SNode σ) ∈ T.nodes)
+    (alike : contentIn (evalAll σ w T) name = contentIn (evalAll σ u T) name) (ok : ∀ x ∈ ts, TargetOk S x)
+    {tg : RefTarget} (one : ts.filter (RefTarget.selected u (evalAll σ u S)) = [tg]) {s : Store}
+    {B : Place → σ.Ty → Prop} (settled : ∀ h ty, tg.given σ u (evalAll σ u S) S.tyOf name = some h →
+      σ.referent t = some ty → Settled σ S u s B tg h ty) : Tracked σ T w s B name := by
+  intro h t' ty content typed ref _
+  have self : T.tyOf name = some t := tyOf_of_mem (wf_parts wT).1 node
+  obtain rfl := Option.some.inj (self.symm.trans typed)
+  have okt := ok tg (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self : tg ∈ ts.filter _)).1
+  have given := given_of_node wS wT sub node alike ok one content
   have done := settled h ty given ref
   refine ⟨tg, ?_, settled_move (target_alike wS wS wT (fun _ h => h) sub (fun _ => rfl) formals keeps okt
     (fun _ => by rw [place]) (fun k b hk hb => ⟨k, ?_, ?_⟩) done.at_) done⟩
@@ -142,6 +154,36 @@ theorem made_quiet (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
   refine ⟨has_of_mem node, ?_⟩
   exact made_tracked wS wT.wellFormed q.adds.nodes q.roots q.formal? output.1 (by rw [coverT.1, cover.1])
     (by rw [coverT.2.1, cover.2.1]) node (output.2 name isVal).symm ok one settled
+
+/-- A temporary can become a binding, or supply a parent for a slice,
+before the next act that can end a reference. -/
+def TypedName (S : State σ) (v : SValuation) (s : Store) (x : String) : Prop :=
+  ∀ h t ty, contentIn (evalAll σ v S) x = some h → S.tyOf x = some t → σ.referent t = some ty →
+    S.placesKnown x = true → ReferentThere σ s ty h
+
+/-- Selection and typing use the same target and the same content.
+The parent typing premise is needed only for the second conclusion. -/
+theorem made_with (P : Prop) (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {act : Act σ}
+    (formed : act.formedIn S = true) (quiet : act.quiet = true) {u w : SValuation} {a b : ArrivalAt σ}
+    (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b act) (output : ActOutput S act u w)
+    (coverT : CoversUnder σ (S.perform act) b w) {name : String} {ts : List RefTarget} {t : σ.Ty}
+    (node : (⟨name, .val (.ref ts), t⟩ : SNode σ) ∈ (S.perform act).nodes) (ok : ∀ x ∈ ts, TargetOk S x)
+    {tg : RefTarget} (one : ts.filter (RefTarget.selected u (evalAll σ u S)) = [tg]) {s : Store}
+    {B : Place → σ.Ty → Prop}
+    (both : ∀ h ty, tg.given σ u (evalAll σ u S) S.tyOf name = some h →
+      σ.referent t = some ty → Settled σ S u s B tg h ty ∧ (P → ReferentThere σ s ty h)) :
+    Follows σ (S.perform act) w s B ((S.perform act).canon name) ∧
+      (P → TypedName (S.perform act) w s ((S.perform act).canon name)) := by
+  refine ⟨made_quiet laws wS formed quiet cover taken output coverT node ok one
+    (fun h ty given ref => (both h ty given ref).1), ?_⟩
+  obtain ⟨q, well⟩ := perform_quiet laws (wellFormed_iff.1 wS) act formed quiet
+  have isVal : (S.perform act).isVal name = true :=
+    isVal_iff.2 ⟨_, _, node?_of_mem (wf_parts well.wellFormed).1 node, rfl⟩
+  rw [canon_of_has well.wellFormed (has_of_mem node)]
+  intro parent h t' ty content typed ref _
+  obtain rfl := Option.some.inj ((tyOf_of_mem (wf_parts well.wellFormed).1 node).symm.trans typed)
+  have given := given_of_node wS well.wellFormed q.adds.nodes node (output.2 name isVal).symm ok one content
+  exact (both h ty given ref).2 parent
 
 end HeldReferences
 end DescribeProof
