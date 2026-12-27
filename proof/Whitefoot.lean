@@ -688,6 +688,7 @@ import Whitefoot.ConcurrencyProof.SettledRows
 import Whitefoot.ConcurrencyProof.HeldEnds
 import Whitefoot.ConcurrencyProof.HeldSteps
 import Whitefoot.ConcurrencyProof.CalleeAccumulates
+import Whitefoot.ConcurrencyProof.SelectedRows
 import Whitefoot.ConcurrencyProof.CellLaws
 import Whitefoot.ConcurrencyProof.MemberAccumulates
 import Whitefoot.ConcurrencyProof.MemberKeeps

@@ -195,16 +195,15 @@ def assignedAt (prm : RowParams) (src : Source) (info : PosLookup) (mk : SourceP
     .read q fun o => .write (.binding act displacedName) o (.write q h (last [(.binding act displacedName, walk)]))
 
 set_option maxHeartbeats 1000000 in
-/-- The first row of an assignment to what a reference leads to, whose right side
-enters no function and makes no object. -/
-theorem set_through {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {t star : Tok} {step e : Tree} {p : String} {n : Nat}
-    (prod : pi.stmt.prod = "set_stmt") (place : pi.stmt.kids.find? (·.prod == "place") = some (referent t step))
-    (expr : pi.stmt.kids.find? (·.prod == "expr") = some e) (whole : step.kids = [.leaf star]) (first : pt.phase = 0)
-    (found : pi.scope.lookup t.text = some p) (fuel : pi.fuel = n + 3) (call : callOf prm src e = none)
-    (object : objectOf prm src e = none) (instance_ : instanceOf? prm src pt.fn none e = none) :
+/-- The right side runs before selecting the destination [SET-1]. -/
+theorem set_selected {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {dest e : Tree}
+    (prod : pi.stmt.prod = "set_stmt") (place : pi.stmt.kids.find? (·.prod == "place") = some dest)
+    (expr : pi.stmt.kids.find? (·.prod == "expr") = some e) (first : pt.phase = 0)
+    (call : callOf prm src e = none) (object : objectOf prm src e = none)
+    (instance_ : instanceOf? prm src pt.fn none e = none) :
     stmtRow mk prm src info pt act f pi =
       withExpr prm src act pi.scope pi.fuel e fun h =>
-        .read (.binding act p) (through (assignedAt prm src info mk pt act f pi h)) := by
+        withPlace prm src act pi.scope pi.fuel dest (assignedAt prm src info mk pt act f pi h) := by
   have update : updateOf prm src pi.stmt = none := by
     unfold updateOf
     rw [expr]
@@ -216,13 +215,27 @@ theorem set_through {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {t star : Tok}
   simp only [stmtRow, first, prod, update, target, place, expr, call, object, instance_, beq_self_eq_true, ↓reduceIte,
     show ¬ leavePhase 0 ≤ 0 from by decide, show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true]
   refine congrArg (withExpr prm src act pi.scope pi.fuel e) (funext fun h => ?_)
-  rw [fuel, withPlace_through n found whole]
-  refine congrArg (Row.read _) (congrArg through (funext fun q => ?_))
+  refine congrArg (withPlace prm src act pi.scope pi.fuel dest) (funext fun q => ?_)
   unfold assignedAt
   rw [first]
   cases prm.displaced src pt act with
   | none => rfl
   | some holds => cases holds <;> rfl
+
+set_option maxHeartbeats 1000000 in
+/-- The first row of an assignment to what a reference leads to, whose right side
+enters no function and makes no object. -/
+theorem set_through {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {t star : Tok} {step e : Tree} {p : String} {n : Nat}
+    (prod : pi.stmt.prod = "set_stmt") (place : pi.stmt.kids.find? (·.prod == "place") = some (referent t step))
+    (expr : pi.stmt.kids.find? (·.prod == "expr") = some e) (whole : step.kids = [.leaf star]) (first : pt.phase = 0)
+    (found : pi.scope.lookup t.text = some p) (fuel : pi.fuel = n + 3) (call : callOf prm src e = none)
+    (object : objectOf prm src e = none) (instance_ : instanceOf? prm src pt.fn none e = none) :
+    stmtRow mk prm src info pt act f pi =
+      withExpr prm src act pi.scope pi.fuel e fun h =>
+        .read (.binding act p) (through (assignedAt prm src info mk pt act f pi h)) := by
+  rw [set_selected prod place expr first call object instance_]
+  refine congrArg (withExpr prm src act pi.scope pi.fuel e) (funext fun h => ?_)
+  rw [fuel, withPlace_through n found whole]
 
 end Source
 
