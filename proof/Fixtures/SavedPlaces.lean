@@ -195,9 +195,9 @@ def programs : List (String × String × Nat × Nat) :=
   [("element", element, 1, 2), ("ofRunOfRun", ofRunOfRun, 1, 2), ("runOfRun", runOfRun, 3, 4), ("fieldOf", fieldOf, 1, 2),
    ("fieldOfElement", fieldOfElement, 1, 2), ("sourceRebound", sourceRebound, 5, 6), ("reboundBefore", reboundBefore, 1, 2),
    ("sourceEnded", sourceEnded, 1, 2), ("exchanged", exchanged, 4, 8), ("exchangedElements", exchangedElements, 2, 4),
-   ("offsetReturned", offsetReturned, 1, 2), ("nested", nested, 3, 6), ("underPrefix", underPrefix, 0, 0),
-   ("belowPrefix", belowPrefix, 0, 0), ("payload", payload, 0, 0), ("ofArray", ofArray, 1, 2), ("ofRange", ofRange, 1, 2),
-   ("runOfRange", runOfRange, 3, 2), ("fieldWritten", fieldWritten, 1, 2), ("variantChanged", variantChanged, 0, 0)]
+   ("offsetReturned", offsetReturned, 1, 2), ("nested", nested, 3, 6), ("underPrefix", underPrefix, 1, 2),
+   ("belowPrefix", belowPrefix, 2, 4), ("payload", payload, 1, 2), ("ofArray", ofArray, 1, 2), ("ofRange", ofRange, 1, 2),
+   ("runOfRange", runOfRange, 3, 2), ("fieldWritten", fieldWritten, 1, 2), ("variantChanged", variantChanged, 1, 2)]
 
 /-- What is found of a program that is not as expected: each place is named and
 each arrival covered, and as many places are judged. -/
