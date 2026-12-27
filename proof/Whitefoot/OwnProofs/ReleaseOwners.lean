@@ -901,17 +901,18 @@ private theorem host_dests (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   have one := List.all_eq_true.mp here (l.extend (r.path.steps.map RowStep.toStepR))
     (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hloc)
   have root : (l.extend (r.path.steps.map RowStep.toStepR)).root = l.root := by cases l <;> rfl
-  -- The judgment refuses a location that crosses a measure at a written parameter.
-  have through : l.throughMeasure = false := by
-    have passes : PassesArgs R.prog e cb eargs lead.length := by
-      rcases all.kind with ⟨⟨ws', d, rfl⟩, rfl⟩ | ⟨p', ws', w, t, rfl, rfl, _⟩
-      · exact .inl ⟨_, _, _, _, rfl, rfl, body⟩
-      · exact .inr ⟨_, _, _, rfl, rfl, body⟩
-    exact passes.noMeasure_at (measuresUnwritten_of_accepted hr.1.1 hb hj (Realized.ins_of_stateAt hb ha) he)
-      actual name.1 (List.any_eq_true.mpr ⟨r, inRow, by simp [cat, name.2]⟩) hloc
+  have passes : PassesArgs R.prog e cb eargs lead.length := by
+    rcases all.kind with ⟨⟨ws', d, rfl⟩, rfl⟩ | ⟨p', ws', w, t, rfl, rfl, _⟩
+    · exact .inl ⟨_, _, _, _, rfl, rfl, body⟩
+    · exact .inr ⟨_, _, _, rfl, rfl, body⟩
+  have written : cb.writesParam param.1 = true := List.any_eq_true.mpr ⟨r, inRow, by simp [cat, name.2]⟩
+  have through := passes.noMeasure_at
+    (measuresUnwritten_of_accepted hr.1.1 hb hj (Realized.ins_of_stateAt hb ha) he) actual name.1 written hloc
+  have outside := passes.noContent_at
+    (frozenUnwritten_of_accepted hr.1.1 hb hj (Realized.ins_of_stateAt hb ha) he) actual name.1 written hloc
   simp only [argLocHolds, Bool.and_eq_true, Bool.not_eq_true'] at holds
   obtain ⟨⟨⟨nd, _⟩, plain⟩, _⟩ := holds
-  rw [through, Bool.false_or] at plain
+  rw [through, Bool.false_or, outside, Bool.false_or] at plain
   rcases place_root names (caller_names hr) entries ht nd
       (fun z hz => under_reached (underRow_of_entry one) z (root.trans hz))
       (List.all_eq_true.mp plain x mem) (fun _ _ => rfl) with ok | ⟨z, hz, eq⟩

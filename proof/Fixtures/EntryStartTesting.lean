@@ -396,7 +396,9 @@ example : ¬ StartFormed cells (some (bodyOf readsLentState)) number := by
         "Shared<Outer>" (.one (lent "k")) = true := (Bool.and_eq_true_iff.mp selects).1
     have placed : RowEdit.selectionPlaced cells { roots := number.roots } (startRootTy callerTy objectTy)
         "Shared<Outer>" (.one (lent "k")) = true := by
-      rcases Bool.or_eq_true_iff.mp here with part | word
+      rcases Bool.or_eq_true_iff.mp here with frozen | placed
+      · cases frozen
+      rcases Bool.or_eq_true_iff.mp placed with part | word
       · exact Bool.or_eq_true_iff.mpr (.inl part)
       · exact (Bool.and_eq_true_iff.mp word).2
     simpa [startRootTy, lent, RowEdit.selectionPlaced, RowEdit.selectionTyped, RowEdit.wordPos, RowEdit.addressTy,

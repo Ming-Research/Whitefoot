@@ -861,6 +861,11 @@ import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.WaitingCreate
 import Whitefoot.OwnProofs.Aliasing
 import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.Reach
+import Whitefoot.OwnProofs.ReachRoots
+import Whitefoot.OwnProofs.ReachTypes
+import Whitefoot.OwnProofs.FrozenLocations
+import Whitefoot.OwnProofs.FrozenBindings
 import Whitefoot.OwnProofs.Resolution
 import Whitefoot.OwnProofs.OccupiedSlots
 import Whitefoot.OwnProofs.RangeLength

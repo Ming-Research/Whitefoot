@@ -390,7 +390,7 @@ example (occupied : RowSelectedOccupied) (t : Place)
     (other : q ∉ rowEntryTargets d.m.store d.b d.f.act d.j)
     (clear : ∀ p ∈ d.ctl.pendingDest, p.covers q = false) (absent : d.store.holds q = false) :
     slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true :=
-  (occupied C P Ty d h w mem valid sel fit q target
+  (occupied C P Ty d h w mem valid sel.holds fit q target
     (.inr ⟨t, by simp [rowEntryTargets, opened], under, strict⟩) other clear).resolve_left
     (by simp [absent])
 
@@ -400,7 +400,7 @@ example (occupied : RowOuterEntryOccupied) (ext : outsideAct d.f.act q = true)
     (below : q.covers e = true) (strict : e.covers q = false) (ne : q ≠ e)
     (clear : ∀ p ∈ d.ctl.pendingDest, p.covers e = false) :
     slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) e = true := by
-  refine occupied C P Ty d h w mem valid sel fit q target ext nc ?_ e ?_ below ne clear ?_
+  refine occupied C P Ty d h w mem valid sel.holds fit q target ext nc ?_ e ?_ below ne clear ?_
   all_goals simp [entries, strict]
 
 end

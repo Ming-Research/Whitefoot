@@ -1504,8 +1504,10 @@ theorem covered_noProper {t g : RPlace Ty} {f : RowEntry} {name : String} {b : B
   have sibs := ov_sibs_fold (tc := c.tc) (val := val) facts.ranges t.steps start
   rw [run] at sibs
   by_cases frozen : walk.inFrozen = true
-  · exact (noAbove_frozen (hx.sibs facts.ranges) (hy.sibs facts.ranges)
-      (.inr ((capture_side (Sel.matchesCapture_prefix capture)).trans frozen))).1
+  · have fy := (capture_side (Sel.matchesCapture_prefix capture)).trans frozen
+    exact (noAbove (x := x) (y := y) fun _ _ _ =>
+      ⟨fun _ hz => (ov_place_frozen (hy.sibs facts.ranges) hz).trans fy,
+       fun _ hb => (ov_base_frozen hb).trans fy⟩).1
   have frozen := Bool.eq_false_iff.mpr frozen
   -- An effect path has no content step.
   have plain : .content ∉ rest := by

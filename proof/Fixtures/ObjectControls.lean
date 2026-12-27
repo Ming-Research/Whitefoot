@@ -25,7 +25,7 @@ open Kernel
 /-! ## The accepted programs -/
 
 def freezesBody : Body T :=
-  { result := some "Status"
+  { results := ["Status"]
     locals := [("f", "Frozen<u64>", .own)]
     nodes := [
       nd [.share "f" (.leaf (lit (u 1))) "u64"] [1],
@@ -37,7 +37,7 @@ def freezes : Lowered :=
   { prog := [freezesBody], ins := [(0, lit% (analyzeBody cells (noFacts 0) freezesBody).pass.ins)] }
 
 def sharesFrozenBody : Body T :=
-  { result := some "Status"
+  { results := ["Status"]
     locals := [("f", "Frozen<u64>", .own), ("g", "Frozen<u64>", .own)]
     nodes := [
       nd [.share "f" (.leaf (lit (u 1))) "u64"] [1],
@@ -50,7 +50,7 @@ def sharesFrozen : Lowered :=
   { prog := [sharesFrozenBody], ins := [(0, lit% (analyzeBody cells (noFacts 0) sharesFrozenBody).pass.ins)] }
 
 def decidesBody : Body T :=
-  { result := some "Status"
+  { results := ["Status"]
     locals := [("cell", "DecisionCell", .own)]
     nodes := [
       nd [.share "cell" (.leaf (lit (.agg false 0 .nil))) "DecisionState"] [1],
@@ -62,7 +62,7 @@ def decides : Lowered :=
   { prog := [decidesBody], ins := [(0, lit% (analyzeBody cells (noFacts 0) decidesBody).pass.ins)] }
 
 def closesBody : Body T :=
-  { result := some "Status"
+  { results := ["Status"]
     locals := [("h", "Shared", .own), ("g", "Shared", .own), ("first", "Option<u64>", .own),
       ("second", "Option<u64>", .own)]
     nodes := [
@@ -84,7 +84,7 @@ theorem realizes_of_true_walk {L : Lowered} {n : Nat} (patch : L.patch = [])
     (agree : L.insAgree = true) (silent : ∀ fn j q, L.pr fn j q = false)
     (walked : walk L ({} : Env).unordered (realizedTest L) (createdAlong L) typedEnd n (createdStart L)
       (Machine.start L) = true) (env : Env) :
-    RealizesProgram L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) := by
+    RealizesProgram L env cells L.pr L.prog { node := some } (fun _ _ => Sym.own) := by
   refine realizes_of_walk static rfl (lowering_creationsWalkTheirType L patch) cells_lawful cap (insOf_eq L agree)
     walked (realizedTest_parts L) ?_ env
   intro m _ _ _ _ _ _ fn j _ p q h
@@ -92,23 +92,23 @@ theorem realizes_of_true_walk {L : Lowered} {n : Nat} (patch : L.patch = [])
   cases h
 
 theorem freezes_realizes (env : Env) :
-    RealizesProgram freezes env cells freezes.pr freezes.prog (fun p => some p) (fun _ _ => Sym.own) :=
+    RealizesProgram freezes env cells freezes.pr freezes.prog { node := some } (fun _ _ => Sym.own) :=
   realizes_of_true_walk (n := 12) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (fun _ _ _ => rfl) (by decide +kernel) env
 
 theorem sharesFrozen_realizes (env : Env) :
-    RealizesProgram sharesFrozen env cells sharesFrozen.pr sharesFrozen.prog (fun p => some p)
+    RealizesProgram sharesFrozen env cells sharesFrozen.pr sharesFrozen.prog { node := some }
       (fun _ _ => Sym.own) :=
   realizes_of_true_walk (n := 14) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (fun _ _ _ => rfl) (by decide +kernel) env
 
 theorem decides_realizes (env : Env) :
-    RealizesProgram decides env cells decides.pr decides.prog (fun p => some p) (fun _ _ => Sym.own) :=
+    RealizesProgram decides env cells decides.pr decides.prog { node := some } (fun _ _ => Sym.own) :=
   realizes_of_true_walk (n := 12) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (fun _ _ _ => rfl) (by decide +kernel) env
 
 theorem closes_realizes (env : Env) :
-    RealizesProgram closes env cells closes.pr closes.prog (fun p => some p) (fun _ _ => Sym.own) :=
+    RealizesProgram closes env cells closes.pr closes.prog { node := some } (fun _ _ => Sym.own) :=
   realizes_of_true_walk (n := 16) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (fun _ _ _ => rfl) (by decide +kernel) env
 
@@ -116,7 +116,7 @@ theorem closes_realizes (env : Env) :
 statements about runs, the fit of the state a close is about to receive among
 them (`StatesFit.closeFit`). -/
 theorem closes_premises (env : Env) (m : Machine Pt) (hr : Reaches closes env (Machine.start closes) m) :
-    RunPremises closes env cells closes.pr closes.prog (fun p => some p) (fun _ _ => Sym.own) m :=
+    RunPremises closes env cells closes.pr closes.prog { node := some } (fun _ _ => Sym.own) m :=
   runPremises_of_walk (n := 16) closes_realizes (insOf_eq closes (by decide +kernel)) (by decide +kernel)
     (realizedTest_parts closes) (realizedTest_live closes) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)
     (by decide +kernel) env m hr
@@ -202,7 +202,7 @@ def closesWith (x t : String) : OwnProgram T :=
 
 /-- A statement begun on the handle of an object made with `v`, a `content`. -/
 def beginsOn (handle content : T) (v : Owned) : OwnProgram T := [
-  { result := some "Status"
+  { results := ["Status"]
     locals := [("h", handle, .own), ("x", content, .ref)]
     nodes := [
       nd [.share "h" (.leaf (lit v)) content] [1],

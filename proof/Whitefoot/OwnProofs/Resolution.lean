@@ -290,11 +290,11 @@ theorem argument_parts (c : Ctx Ty) : ∀ (args : List (Arg Ty)) (z : Acc Ty), (
 /-- What the state before an accepted call gives of its reference arguments. -/
 theorem ref_ready {e : Ev Ty} (clean : (evStep c a e).2 = []) (mem : p ∈ e.refArgs) :
     Ready c a p ∧ namesPart p = false := by
-  have call {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String} (h : (callStep c a args ws d).2 = [])
+  have call {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List String} (h : (callStep c a args ws d).2 = [])
       (mem : Arg.ref p ∈ args) : Ready c a p ∧ namesPart p = false := by
     refine ⟨call_arguments h p (List.mem_filterMap.mpr ⟨_, mem, rfl⟩), argument_parts c args (a, []) ?_ p mem⟩
     unfold callStep at h
-    cases d <;> exact (List.append_eq_nil_iff.mp h).1
+    exact (List.append_eq_nil_iff.mp h).1
   have written {args : List (Arg Ty)} (mem : p ∈ args.filterMap fun
       | .ref p => some p
       | .own _ => none) : Arg.ref p ∈ args := by
