@@ -85,18 +85,20 @@ def path (second : Bool) : List SoloMember := if second then s.second else s.fir
 
 /-- The states of the points of one of the two members, run by itself. -/
 def states (second : Bool) : List (SPt × State (siteStateSetting src)) :=
-  statesOf (withheldCode prm src s.f (s.outer ++ s.path second) s.withheld) (siteDerives src)
+  let c := withheldCode prm src s.f (s.outer ++ s.path second) s.withheld
+  statesOf c (siteDerivationFor src c)
 
 /-- The point whose state both are launched in, the code that has it, and the
 binder's value and version there, which each iteration has its own of. -/
 def launch : Option (State (siteStateSetting src) × Option (String × String)) :=
   match s.first.head? with
   | some (.statement first _) =>
-    ((statesOf (soloCode prm src s.f s.outer) (siteDerives src)).lookup { fn := s.f.name, pos := first }).map (·, none)
+    let c := soloCode prm src s.f s.outer
+    ((statesOf c (siteDerivationFor src c)).lookup { fn := s.f.name, pos := first }).map (·, none)
   | some (.iteration q) =>
     let c := soloCode prm src s.f (s.outer ++ [.iteration q])
     let header : SPt := { fn := s.f.name, pos := q, tag := "header" }
-    match (statesOf c (siteDerives src)).lookup header, c.table.lookup header with
+    match (statesOf c (siteDerivationFor src c)).lookup header, c.table.lookup header with
     | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
     | _, _ => none
   | none => none
@@ -952,12 +954,12 @@ An invariant inside the iteration that is read and that the iteration does not
 derive is no fact of the draft's state either [PAR-1]. -/
 def unfollowed : List String :=
   let m := SoloMember.iteration l.loop
-  let derives := siteDerives src
   let c := withheldCode prm src l.f l.path l.withheld
+  let derives := siteDerivationFor src c
   let states := statesOf c derives
   let mine := m.holds l.f.name
   let order := siteSym prm src l.f
-  let ordered := Thunk.mk fun _ => statesOf order derives
+  let ordered := Thunk.mk fun _ => statesOf order (siteDerivationFor src order)
   let before := Thunk.mk fun _ => l.beforeHeader c
   let passed := Thunk.mk fun _ => l.passedBefore prm src before.get
   let unreadRows := (rowRejections (siteStateParams src) c derives).filter fun x => mine x.point &&
@@ -972,7 +974,7 @@ def unfollowed : List String :=
       (p : SPos) => c.table.any fun (at_, i) =>
     match i with
     | .invariant q acts inv site => site == s!"invariant {p}" && (inside p || before.get.contains at_) &&
-        !((states.lookup q).any fun st => (owedAtInvariant inv).all (derives (st.applyAll acts)))
+        !((states.lookup q).any fun st => (owedAtInvariant inv).all (siteDerivationFor src c (st.applyAll acts)))
     | _ => false
   let named := fun (i : LocalInvariant) => (i.certificate.getD []).any fun
     | .named .. => true

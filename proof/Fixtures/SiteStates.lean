@@ -83,6 +83,43 @@ def scaled (steps : List String) : Source :=
     steps.map ("      " ++ ·) ++ (if steps.isEmpty then [] else ["    }"]) ++
     ["    let last = o + words;", "    let left = e - last;", "  }", "  return unit;", "}"])
 
+/-- The subtraction needs the local proof. Its second step needs a
+product with z even though the first step already gives the target.
+A gap after the branch puts the proof after the join. -/
+def branchedProduct (other : List String) : Source :=
+  programOf (["fn rows(n: u64, x: u64, y: u64, z: u64, b: Bool) -> result: unit pure contract {",
+    "  requires n <= 8_u64;", "  requires y <= 8_u64;", "  requires x <= y;", "  requires z <= y;",
+    "} {", "  for (i in 0_u64..2_u64) {", "    let p = n * x;", "    let q = n * y;",
+    "    if b {", "      let t = n * z;", "    } else {"] ++ other ++
+    ["    }", "    let gap = 0_u64;", "    invariant ordered: p <= q {",
+     "      use n times (x <= y);", "      use n times (z <= y);", "    }",
+     "    let left = q - p;", "  }", "  return unit;", "}"])
+
+/-- The guard proves the domain of n * z only inside its arm. Judge
+the invariant itself, separately from the multiplication's own obligation,
+so that a rejection of the latter cannot make this control pass. -/
+def domainAtProduct (early : Bool) : Nat × Nat :=
+  let mul := ["    let t = n * z;"]
+  let src := programOf (["fn rows(n: u64, x: u64, y: u64, z: u64) -> result: unit pure contract {",
+    "  requires n <= 8_u64;", "  requires y <= 8_u64;", "  requires x <= y;", "} {",
+    "  let p = n * x;", "  let q = n * y;"] ++ (if early then mul else []) ++
+    ["  if z <= y {"] ++ (if early then [] else mul) ++
+    ["    let gap = 0_u64;", "    invariant ordered: p <= q {",
+     "      use n times (x <= y);", "      use n times (z <= y);", "    }",
+     "  }", "  return unit;", "}"])
+  match src.fn? "rows" with
+  | none => (0, 0)
+  | some f =>
+    let code := siteSym secondCaseParams src f
+    let owed := code.table.filter fun x => x.2 matches .invariant ..
+    (owed.length, (invariantRejections code (siteDerivationFor src code)).length)
+
+#eval show IO Unit from do
+  let early := domainAtProduct true
+  let late := domainAtProduct false
+  unless early == (1, 1) && late == (1, 0) do
+    throw <| IO.userError s!"product before and after its domain guard: {early}, {late}"
+
 /-- An iteration whose subscript is an element of `seen`, all of which are below
 `limit`. The subscript's own read says that `seen` has a value, which the
 requirement speaks of. -/
@@ -94,6 +131,8 @@ def selected (limit : Nat) : Source :=
 
 #eval show IO Unit from do
   let proved : List (String × List String) := [
+    ("both arms form the product in opposite orders",
+      owed (branchedProduct ["      let u = z * n;"]) "rows" (.iteration [0])),
     ("a computed offset", owed (computed 3) "main" (.iteration [1])),
     ("fill", owed secondCaseSource "fill" (.iteration [0])),
     ("total", owed secondCaseSource "total" (.iteration [1])),
@@ -109,6 +148,8 @@ def selected (limit : Nat) : Source :=
     ("a subscript that a range requirement bounds", owed (selected 3) "pick" (.iteration [1])),
     ("an iteration inside a member", owed (computed 3) "main" (.iteration [1]) [.statement [1] [1]])]
   let refused : List (String × List String) := [
+    ("only one arm forms the product",
+      owed (branchedProduct ["      let u = z;"]) "rows" (.iteration [0])),
     ("a computed offset past the end", owed (computed 2) "main" (.iteration [1])),
     ("fill without its requirement", owed secondCaseUnboundSource "fill" (.iteration [0])),
     ("an inner invariant that says nothing of the subscript", owed (inner ["q in 0_u64..3_u64,", "invariant some: 0_u64 <= q"]) "main" (.iteration [1])),
@@ -154,7 +195,7 @@ def refusedOf (body : List String) : Nat × Nat :=
     let owed := code.table.filter fun x => match x.2 with
       | .invariant .. => true
       | _ => false
-    (owed.length, (invariantRejections code (siteDerives src)).length)
+    (owed.length, (invariantRejections code (siteDerivationFor src code)).length)
 
 def bySum (x at_ : String) : List String := [s!"    let m = {at_} + 0_u64;", s!"    set {x} = m;"]
 def byCall (x at_ : String) : List String := [s!"    let m = same(k: {at_});", s!"    set {x} = m;"]
