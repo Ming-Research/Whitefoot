@@ -145,4 +145,27 @@ example : ¬ CallProof.WaitsDeclared [atomicBody] [declaration false] names := b
     rfl List.mem_cons_self List.mem_cons_self rfl
   exact Bool.false_ne_true (no.symm.trans yes)
 
+/-! A write beside the field an in-place assignment moved. The two
+comparisons distinguish a lost write from an early assignment. -/
+namespace Beside
+
+def pair : Store :=
+  { roots := [(BodyReturns.other "p", .owned (OwnFixture.strct [u 8, u 2]))], acts := [([], 0)] }
+
+def count : Place := ⟨BodyReturns.other "p", [0]⟩
+def token : Place := ⟨BodyReturns.other "p", [1]⟩
+
+def compare : Option (List (Bool × Bool)) := do
+  let before := pair.emptied [token]
+  guard ((before.get? token).isNone && (pair.get? token).isSome)
+  let machine ← before.put count (some (.owned (u 9)))
+  let arrival ← pair.put count (some (.owned (u 9)))
+  return [arrival, pair, machine].map fun b =>
+    (BodyReturns.keptB [] [] ([], 1) machine (b.emptied [token]),
+      sameHeld (b.get? token) (pair.get? token))
+
+#eval StartedArguments.expect "write beside an in-place destination" compare
+  (some [(true, true), (false, true), (true, false)])
+
+end Beside
 end ReturnedStores
