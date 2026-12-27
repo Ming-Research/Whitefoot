@@ -1905,8 +1905,8 @@ is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, and one replaced by another of that type
 leaves a value of the whole's, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
-measure `len`, outside which a subscript selects no slot, the length lies where
-the type says and bears on a subscript, of an element or a segment, only by
+measure `len`, outside which a subscript selects no slot, a measure lies where
+the type says, the length bears on a subscript, of an element or a segment, only by
 whether it admits the position,
 a measure lies in a word inside its value, the parts of a value lie apart from one another and
 from the words that give its layout, each step names a part of its own, a
@@ -1984,8 +1984,8 @@ structure StateLaws (σ : StateSetting) : Prop where
   layout_stable : ∀ (ty : σ.Ty) (a b : Owned) (q : LayoutQuery),
     a.tag? = b.tag? → a.partCount = b.partCount →
     (∀ p ∈ layoutPaths σ ty a q, a.at? p = b.at? p) → SameLayout σ ty a b q
-  /-- The type says where the length of a value lies (L3). -/
-  len_path : ∀ (ty : σ.Ty) (a b : Owned), σ.measurePath ty a "len" = σ.measurePath ty b "len"
+  /-- The type says where each measure of a value lies (L3). -/
+  measure_path : ∀ (ty : σ.Ty) (m : String) (a b : Owned), σ.measurePath ty a m = σ.measurePath ty b m
   /-- The length bears on the lookup of an element only by whether it admits
   the position: the slot of a position below it is told by the other words,
   a circular buffer's start and capacity [WIN-1] (L3). -/
