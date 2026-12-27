@@ -4,8 +4,9 @@ import Fixtures.OwnershipCounterexamples
 # Handles of two state types in one step (#1952)
 
 Every program creates a `Shared<u64>` and a `Shared<u8>` and passes both
-through one step: a call, a start, a return or an operation. The patched code
-exchanges the two handles there. The step hands on the same handles, each of
+through a call, a start, a return or an operation. The self-tail example
+exchanges the handles in the program. The other exchanges patch the lowered
+code. The step hands on the same handles, each of
 the shape its place asks for, so it realizes its node and meets
 `RowsKeepHandles`; the realization finds nothing before the begin that
 follows, whose object was created at another type than the handle's. What each
@@ -97,9 +98,9 @@ def throughStart (bad : Bool) : Lowered :=
     beginsFirst] }
 
 /-- Both handles are arguments of a self-tail call, after which the function
-begins a statement on its first handle. The realization follows each argument
-to its operand and does not compare the operand's type with the parameter's,
-so here the program, and not its code, exchanges the two. -/
+begins a statement on its first handle. When `bad` is true the program passes
+`g` before `h`. Both handles fit either parameter's shape. `RowsKeepHandleTypes`
+detects the exchange because the call read each handle at the other type. -/
 def throughTransfer (bad : Bool) : Lowered :=
   { prog := [
       { locals := [("h", "Shared", .own), ("g", "Shared<u8>", .own)]
