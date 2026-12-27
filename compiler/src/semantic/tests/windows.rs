@@ -17,7 +17,7 @@
 //!   construction functions [OP-13], `swap` [OP-11] and `free_empty` [OP-14],
 //!   over one heap [STOR-8].
 //! - `buffer_new`, `buffer_vacant`, `array_new` and `box_new`'s old spelling
-//!   leave [OP-1]'s table; `buffer_fits` and its static allocation-fit
+//!   leave [OP-17]'s table; `buffer_fits` and its static allocation-fit
 //!   predicate leave with them. Its successor, [OP-9]'s static
 //!   allocation-size obligation, retired in turn at v0.87: an allocation's
 //!   size is computed at run time and a size the target cannot allocate is
@@ -89,7 +89,7 @@ fn a_subscript_above_the_length_is_undischarged() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/win1-neg-subscript-above-len.wf");
     assert_rule_kind(source, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -99,7 +99,7 @@ fn a_subscript_above_the_length_is_undischarged() {
 #[test]
 fn a_window_part_is_row_vocabulary_and_not_a_place() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/win2-pos-part-effect-row.wf"
+        "../../../../tests/conformance/cases/win2-pos-part-effect-row-in-order.wf"
     ));
     let written =
         include_bytes!("../../../../tests/conformance/cases/win2-neg-window-part-write-target.wf");
@@ -197,7 +197,7 @@ fn readonly_provenance_survives_reference_aliases_and_reborrows() {
 #[test]
 fn a_measure_read_is_a_place_of_type_u64() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op15-pos-measure-read-is-a-place.wf"
+        "../../../../tests/conformance/cases/op15-pos-measure-read-is-a-place-in-order.wf"
     ));
     let mistyped =
         include_bytes!("../../../../tests/conformance/cases/op15-neg-measure-type-is-u64.wf");
@@ -222,11 +222,11 @@ fn a_move_out_of_a_window_slot_is_refused() {
 #[test]
 fn assignment_releases_an_affine_old_value_and_refuses_a_linear_one() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/win3-pos-overwrite-releases-affine.wf"
+        "../../../../tests/conformance/cases/win3-pos-overwrite-releases-affine-test-undecided.wf"
     ));
     let linear =
         include_bytes!("../../../../tests/conformance/cases/win3-neg-overwrite-linear-place.wf");
-    assert_rule_kind(linear, SemanticRule::Win3, |kind| {
+    assert_rule_kind(linear, SemanticRule::Win4, |kind| {
         matches!(kind, SemanticIssueKind::LinearAssignmentTarget { .. })
     });
 }
@@ -236,7 +236,7 @@ fn assignment_releases_an_affine_old_value_and_refuses_a_linear_one() {
 #[test]
 fn a_destructuring_consume_takes_the_whole_owner() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/win3-pos-destructuring-consume.wf"
+        "../../../../tests/conformance/cases/win3-pos-destructuring-consume-test-undecided.wf"
     ));
 }
 
@@ -245,7 +245,7 @@ fn a_destructuring_consume_takes_the_whole_owner() {
 #[test]
 fn the_back_operations_move_the_boundary() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op10-pos-place-back-take-back.wf"
+        "../../../../tests/conformance/cases/op10-pos-place-back-take-back-test-undecided.wf"
     ));
 }
 
@@ -254,7 +254,7 @@ fn the_back_operations_move_the_boundary() {
 #[test]
 fn the_shifting_operations_move_runs_and_boundaries() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op10-pos-insert-remove-append-split.wf"
+        "../../../../tests/conformance/cases/op10-pos-insert-remove-append-split-test-undecided.wf"
     ));
 }
 
@@ -272,7 +272,7 @@ fn the_front_operations_admit_a_ring_alone() {
 #[test]
 fn grow_remakes_a_boxed_window() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op10-pos-boxed-window-grow.wf"
+        "../../../../tests/conformance/cases/op10-pos-boxed-window-grow-test-undecided.wf"
     ));
 }
 
@@ -282,12 +282,12 @@ fn grow_remakes_a_boxed_window() {
 #[test]
 fn clear_empties_every_shape_and_keeps_its_capacity() {
     for source in [
-        include_bytes!("../../../../tests/conformance/cases/op10-pos-clear-retains-byte-buffer.wf")
+        include_bytes!("../../../../tests/conformance/cases/op10-pos-clear-retains-byte-buffer-test-undecided.wf")
             .as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/op10-pos-clear-every-shape.wf")
+        include_bytes!("../../../../tests/conformance/cases/op10-pos-clear-every-shape-test-undecided.wf")
             .as_slice(),
         include_bytes!(
-            "../../../../tests/conformance/cases/op10-pos-clear-keeps-window-reference.wf"
+            "../../../../tests/conformance/cases/op10-pos-clear-keeps-window-reference-test-undecided.wf"
         )
         .as_slice(),
     ] {
@@ -337,13 +337,13 @@ fn clear_ends_every_reference_into_its_window() {
 }
 
 /// [OP-10] `place_back`'s `requires window^.len < window^.cap` is an ordinary
-/// [FN-8] requirement, so a full window is refused at the call.
+/// [REL-6] requirement, so a full window is refused at the call.
 #[test]
 fn place_back_on_a_full_window_is_an_undischarged_requirement() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/op10-neg-place-back-full-window.wf");
-    assert_rule_kind(source, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement { .. })
+    assert_rule_kind(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -353,14 +353,14 @@ fn place_back_on_a_full_window_is_an_undischarged_requirement() {
 #[test]
 fn the_construction_functions_build_every_shape() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op13-pos-construction-functions.wf"
+        "../../../../tests/conformance/cases/op13-pos-construction-functions-test-undecided.wf"
     ));
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op13-pos-slots-from-and-into-array.wf"
+        "../../../../tests/conformance/cases/op13-pos-slots-from-and-into-array-test-undecided.wf"
     ));
 }
 
-/// [ENT-1, FN-2] an allocation of an opaque stored `T` is accepted in its
+/// [DER-1, FN-2] an allocation of an opaque stored `T` is accepted in its
 /// source-canonical schema and in each discovered concrete instance, with an
 /// actual scalar, aggregate, pointer, or descriptor layout, including through
 /// a second generic caller.
@@ -526,8 +526,8 @@ fn free_empty_of_a_nonempty_window_is_refused() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/op14-neg-free-empty-nonempty-window.wf"
     );
-    assert_rule_kind(source, SemanticRule::Op14, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedEmptyRunRelease { .. })
+    assert_rule_kind(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { .. })
     });
 }
 
@@ -629,8 +629,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#
         .as_slice(),
     ] {
-        assert_rule_kind(source, SemanticRule::Op14, |kind| {
-            matches!(kind, SemanticIssueKind::UndischargedEmptyRunRelease { .. })
+        assert_rule_kind(source, SemanticRule::Rel6, |kind| {
+            matches!(kind, SemanticIssueKind::UndischargedRelation { .. })
         });
     }
 
@@ -697,11 +697,11 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_restricted_type_argument_is_refused_at_its_argument() {
     let source = include_bytes!(
-        "../../../../tests/conformance/cases/type9-neg-map-type-argument-in-a-result.wf"
+        "../../../../tests/conformance/cases/type9-neg-runtime-capacity-type-argument-value.wf"
     );
     super::with_semantics(source, |outcome| {
         let crate::SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("a map result must be refused: {outcome:?}");
+            panic!("a runtime-capacity argument must be refused: {outcome:?}");
         };
         assert_eq!(issue.rule_id(), "TYPE-9");
         assert!(matches!(
@@ -711,7 +711,7 @@ fn a_restricted_type_argument_is_refused_at_its_argument() {
         let coordinate = issue.location().coordinate();
         let start = usize::try_from(coordinate.start().value()).expect("source offset");
         let end = usize::try_from(coordinate.end().value()).expect("source offset");
-        assert_eq!(&source[start..end], b"ConcurrentHashMap<u8>");
+        assert_eq!(&source[start..end], b"Slots<u8>");
     });
     assert_accepts(include_bytes!(
         "../../../../tests/conformance/cases/type9-pos-runtime-capacity-type-argument-reference.wf"
@@ -748,7 +748,7 @@ fn a_box_constructor_call_is_refused() {
 #[test]
 fn box_content_is_read_written_and_unboxed_through_its_field() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/type9-pos-box-content-read-write-unbox.wf"
+        "../../../../tests/conformance/cases/type9-pos-box-content-read-write-unbox-test-undecided.wf"
     ));
 }
 
@@ -777,13 +777,13 @@ fn a_no_heap_unit_names_no_box_and_calls_no_allocating_row() {
     ));
     let named =
         include_bytes!("../../../../tests/conformance/cases/stor8-neg-no-heap-names-box.wf");
-    assert_rule_kind(named, SemanticRule::Stor8, |kind| {
+    assert_rule_kind(named, SemanticRule::Prog5, |kind| {
         matches!(kind, SemanticIssueKind::HeapTypeUnderNoHeap { .. })
     });
     let called = include_bytes!(
         "../../../../tests/conformance/cases/stor8-neg-no-heap-calls-allocating-row.wf"
     );
-    assert_rule_kind(called, SemanticRule::Stor8, |kind| {
+    assert_rule_kind(called, SemanticRule::Prog5, |kind| {
         matches!(kind, SemanticIssueKind::HeapTypeUnderNoHeap { .. })
     });
 }
@@ -808,7 +808,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_at(field, SemanticRule::Stor8, "Box<u64>");
+    assert_rule_at(field, SemanticRule::Prog5, "Box<u64>");
     let payload = br#"program no_heap;
 
 enum Chain {
@@ -822,7 +822,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_at(payload, SemanticRule::Stor8, "Box<Chain>");
+    assert_rule_at(payload, SemanticRule::Prog5, "Box<Chain>");
     for source in [field.as_slice(), payload.as_slice()] {
         let declaration = b"program no_heap;\n\n";
         assert!(source.starts_with(declaration));
@@ -835,7 +835,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn allocation_is_total() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/stor8-pos-allocation-is-total.wf"
+        "../../../../tests/conformance/cases/stor8-pos-allocation-is-total-test-undecided.wf"
     ));
 }
 
@@ -844,7 +844,7 @@ fn allocation_is_total() {
 #[test]
 fn swap_exchanges_two_owned_places() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op11-pos-swap-exchanges-values.wf"
+        "../../../../tests/conformance/cases/op11-pos-swap-exchanges-values-test-undecided.wf"
     ));
     assert_accepts(include_bytes!(
         "../../../../tests/conformance/cases/op11-pos-swap-same-place-admission.wf"
@@ -1014,13 +1014,13 @@ fn function_kind_swap_actuals_admit_runtime_capacity_owners() {
 #[test]
 fn swap_admits_runtime_capacity_owners_and_map_targets() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/type9-pos-runtime-box-swap.wf"
+        "../../../../tests/conformance/cases/type9-pos-runtime-box-swap-test-undecided.wf"
     ));
     assert_accepts(include_bytes!(
         "../../../../tests/conformance/cases/type9-pos-generic-runtime-box-swap.wf"
     ));
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/share-pos-map-swapped.wf"
+        "../../../../tests/conformance/cases/share-pos-map-swapped-one-object.wf"
     ));
     assert_accepts(include_bytes!(
         "../../../../tests/conformance/cases/type9-pos-generic-map-swap.wf"

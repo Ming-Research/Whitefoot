@@ -1,8 +1,8 @@
 //! Measure placement follows owned storage [MSR-3], while mutable facts die
-//! with the storage a write may replace [ENT-5, MSR-2].
+//! with the storage a write may replace [STATE-3, STATE-1].
 
-use super::{assert_accepts, assert_rule_kind};
-use crate::{SemanticIssueKind, SemanticRule};
+use super::{assert_accepts, assert_rule_kind, undischarged};
+use crate::SemanticRule;
 
 #[test]
 fn destructuring_a_boxed_window_preserves_its_empty_measure() {
@@ -174,7 +174,7 @@ fn an_overwrite_before_or_after_box_placement_kills_the_old_measure() {
 }}
 "#
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Op14, |_| true);
+        assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |_| true);
     }
 }
 
@@ -201,7 +201,7 @@ fn finish(original: Box<Slots<u8>>) -> result: unit pure contract {{
 }}
 "#
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Op14, |_| true);
+        assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |_| true);
     }
 }
 
@@ -285,10 +285,11 @@ fn recursive_box_placement_does_not_revive_an_overwritten_descendants_measure() 
   set deepest.inner = Chain::Next(window: move replacement_window, tail: move replacement_tail);
   let second_window ="#,
     );
-    assert_rule_kind(source.as_bytes(), SemanticRule::Inv1, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedLocalInvariant { name, .. }
-            if name == "third_length")
-    });
+    let found = undischarged(source.as_bytes());
+    assert_eq!(
+        found.clause,
+        "invariant third_length: third.inner.len == 2_u64;"
+    );
 }
 
 #[test]
@@ -318,7 +319,7 @@ fn examine(root: Node) -> result: unit pure {
   return unit;
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Op14, |_| true);
+    assert_rule_kind(source, SemanticRule::Rel6, |_| true);
 }
 
 #[test]
@@ -348,7 +349,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Inv1, |_| true);
+    assert_rule_kind(source, SemanticRule::Rel6, |_| true);
 }
 
 #[test]
@@ -378,7 +379,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Op2, |_| true);
+    assert_rule_kind(source, SemanticRule::Op17, |_| true);
 }
 
 #[test]
@@ -417,7 +418,7 @@ fn a_written_proof_cannot_reuse_a_replaced_elements_length() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Inv1, |_| true);
+    assert_rule_kind(source, SemanticRule::Rel6, |_| true);
 }
 
 #[test]

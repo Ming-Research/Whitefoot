@@ -121,7 +121,7 @@ def probeDescent : Lowered := { prog := [{
 
 /-! ## End takes [OP-10] -/
 
-/-- `msr3-pos-entry-written-reference-ensures`, accepted under the draft: an
+/-- `msr3-pos-entry-written-reference-ensures`, accepted under the specification: an
 end take through a reference parameter, then the parameter passed on. A
 reference to the window itself names the window and stays valid. -/
 def probePopKeeps : Lowered := { prog := [

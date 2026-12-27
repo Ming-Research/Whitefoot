@@ -50,6 +50,12 @@ def runOf? : MT → Option Ty
   | .owned (.run _ e) => some e
   | _ => none
 
+/-- The element type of a type a subscript or a range selects elements of. -/
+def elementOf? (t : MT) : Option Ty :=
+  match runOf? t with
+  | some e => some e
+  | none => (arrayOf? t).map Prod.fst
+
 /-- How many elements a value of a type with elements has: an array its
 type's length, a plain sequence its parts. -/
 def lengthOf? (t : MT) (w : Owned) : Option Nat :=
@@ -249,8 +255,8 @@ def secondCaseDeclared (src : Source) (name : String) : Option (DeclaredFn secon
              ctx := { params, results := [(r, MT.owned t)] } }
 
 /-- The type of a place, given the bindings in scope by source name: its
-base binding's, each referent step selecting the referent and each
-subscript of an array its element. -/
+base binding's, each referent step selecting the referent, each subscript of
+an array or of a run its element, and each range a run of them [REF-4]. -/
 def secondCasePlaceTy (env : List (String × MT)) (p : Tree) : Option MT :=
   match p.kids with
   | .node "pbase" [.leaf x] :: steps =>
@@ -259,15 +265,20 @@ def secondCasePlaceTy (env : List (String × MT)) (p : Tree) : Option MT :=
         if isReferentStep s then
           match t with
           | .ref (.one u) => some (MT.owned u)
+          | .ref (.run paged e) => some (MT.owned (.run paged e))
           | _ => none
         else
-          match s.kids, arrayOf? t with
-          | .leaf _ :: a :: _, some (e, _) => if a.prod == "atom" then some (MT.owned e) else none
+          match s.kids, elementOf? t with
+          | .leaf _ :: a :: more, some e =>
+            if a.prod != "atom" then none
+            else if hasNode more "range_tail" then some (MT.owned (.run false e))
+            else some (MT.owned e)
           | _, _ => none) (List.lookup x.text env)
   | _ => none
 
 /-- The type of an atom, given the bindings in scope by source name: a
-literal's, a borrow's reference to its place's type, a place's. -/
+literal's, a borrow's reference to its place's type or to the run it names, a
+place's. -/
 def secondCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
   match a.kids with
   | [.leaf t] =>
@@ -277,7 +288,7 @@ def secondCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
   | [.node "borrow_expr" [_, p]] =>
     (secondCasePlaceTy env p).bind fun t =>
       match t with
-      | .owned t => some (MT.ref (.one t))
+      | .owned t => some (MT.ref (RefKind.ofReferent t))
       | .ref _ | .unread _ => none
   | [.leaf _, p] => secondCasePlaceTy env p
   | [p] => secondCasePlaceTy env p

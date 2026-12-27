@@ -42,17 +42,13 @@ JUnit; this script reads what libtest and cargo print and writes it.
     listed of them in each binary before the run
     (`--listed`, a log of `cargo test -- --list`), and the log of its run of
     named conformance cases (`--cases-log`). That run is the corpus test
-    walking only the cases named, and the ledger test judging only the
-    entries named; each case is a testcase named `conformance/<id>`, and each
-    entry one named `ledger/<id>`, from the lines the adapter prints for it
-    (compiler/tests/conformance/adapter.rs and adapter/ledger.rs), and the
-    corpus test's own and the ledger test's own result there is not one.
-    The adapter ends the result line of a case or entry that did its work
+    walking only the cases named. Each case gives one testcase named
+    `conformance/<id>` from the lines compiler/tests/conformance/adapter.rs
+    prints for it. The harness's result gives no extra testcase.
+    The adapter ends the result line of each completed case
     with the seconds the work took, as libtest does
     (`test conformance/<id> ... ok <0.842s>`), which the testcase's `time`
-    holds; one that did none (an entry with no target), one with no such id,
-    one refused, one stopped for time and one not started has no time, never
-    zero.
+    holds. An unknown, refused, interrupted or unstarted case has no time.
     `--budget-out SECONDS` says the run's time for its tests, that many seconds, was used up and the test running then was
     stopped. Each named test that was running then, its binary stopped
     before it gave a result, is a testcase with an error whose message
@@ -159,14 +155,13 @@ SUMMARY = re.compile(r"^test result: (ok|FAILED)\.")
 COMPILE_ERROR = re.compile(r"^error(\[E\d+\])?: (?!test failed|\d+ targets? failed)")
 EXITED = re.compile(r"process didn't exit successfully")
 LIST_ENTRY = re.compile(r"^(\S+): test$")
-# The lines the conformance adapter prints of a case, and the ledger test of an
-# entry, it was asked for by name: `conformance/<id>` and `ledger/<id>`.
-CASE_PREFIXES = ("conformance/", "ledger/")
-CASE_NAME = r"((?:conformance|ledger)/\S+)"
+# The lines the conformance adapter prints for a named case.
+CASE_PREFIX = "conformance/"
+CASE_NAME = r"(conformance/\S+)"
 CASE_STARTED = re.compile(r"(?:^|\s)case " + CASE_NAME + r" started$")
 CASE_SAID = re.compile(r"(?:^|\s)case " + CASE_NAME + r" said (.*)$")
 CASE_UNKNOWN = re.compile(
-    r"(?:^|\s)case " + CASE_NAME + r": no (?:case of the manifest|entry of the ledger) has this id$")
+    r"(?:^|\s)case " + CASE_NAME + r": no case of the manifest has this id$")
 # What a compiler or Lean says when it rejects the code, and what a failure
 # that a second run may pass says beside it (`recurs`).
 RUST_LOCATION = re.compile(r"^\s*--> \S+\.rs:\d+:\d+")
@@ -454,7 +449,7 @@ def job_results(job, logs, stamped, steps, tests_step,
         for binary in case_ran:
             # The corpus test walked only the named cases: its own result is
             # theirs, said case by case.
-            binary.cases = {k: v for k, v in binary.cases.items() if k.startswith(CASE_PREFIXES)}
+            binary.cases = {k: v for k, v in binary.cases.items() if k.startswith(CASE_PREFIX)}
         case_run = case_ran[-1] if case_ran else None
         ran = ran + case_ran
     held = held or {}
@@ -473,7 +468,7 @@ def job_results(job, logs, stamped, steps, tests_step,
     for name in named:
         if name in reported:
             continue
-        if name.startswith(CASE_PREFIXES):
+        if name.startswith(CASE_PREFIX):
             if case_run is None:
                 if budget_out is not None:
                     added.setdefault(None, []).append((name, "not run", not_run_message))
@@ -510,9 +505,7 @@ def job_results(job, logs, stamped, steps, tests_step,
                 said = "\n".join(binary.outputs.get(case, [])).strip()[-KEPT:]
                 said = said or "the test failed; libtest printed nothing for it"
             elif outcome in ("passed", "skipped"):
-                # What the adapter said of a case that passed, or why it
-                # skipped one, such as an entry the draft's rules cannot yet
-                # judge.
+                # Keep the adapter's output for successful and skipped cases too.
                 said = "\n".join(binary.outputs.get(case, [])).strip()[-KEPT:]
             cases.append((case, outcome, said))
         for case in added.get(binary.key, []):
@@ -2669,7 +2662,7 @@ class Tests(unittest.TestCase):
         parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
         jobs = dict(zip(parts[1::2], parts[2::2]))
         testers = [name for name, job in jobs.items() if "- name: Check cache cleanup with Lake artifacts\n" in job]
-        builders = [name for name, job in jobs.items() if "- name: Lean models and proofs\n" in job]
+        builders = [name for name, job in jobs.items() if "- name: Lean model and proofs\n" in job]
         self.assertEqual((len(testers), len(builders)), (1, 1), (testers, builders))
         self.assertNotEqual(testers, builders, "the self-test holds up the build")
         # It runs the checked commit's scripts, so its token may only read.
@@ -2909,47 +2902,7 @@ programs::a: test
         cases = self.cases(job_results("unit", [log], True, [], None))
         self.assertEqual(cases["a::b"].get("time"), "2.5")
 
-    def test_named_ledger_entries_are_tests_of_their_own(self):
-        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
-                             "case ledger/nope: no entry of the ledger has this id\n"
-                             "case ledger/good started\ntest ledger/good ... ok\n"
-                             "case ledger/gap started\n"
-                             "case ledger/gap said unsupported: a capability the draft lacks\n"
-                             "test ledger/gap ... ignored <0.100s>\n"
-                             "case ledger/bad started\ncase ledger/bad said   bad want Accept\n"
-                             "test ledger/bad ... FAILED\n"
-                             "case conformance/one started\ntest conformance/one ... ok\n"
-                             "test conformance::adapter::ledger::the_ledger_reaches ... FAILED\n"
-                             "test result: FAILED. 0 passed; 1 failed\n")
-        build = self.log("  Executable tests/corpus.rs (target/gate/deps/corpus-4e5f)\n")
-        names = ["ledger/good", "ledger/gap", "ledger/bad", "ledger/nope", "conformance/one"]
-        result = job_results("tests", [build], False, [("failure", "Run the named tests")],
-                             "Run the named tests", names, {}, cases_log, None)
-        cases = self.cases(result)
-        self.assertEqual(set(cases), {"ledger/good", "ledger/gap", "ledger/bad", "conformance/one"})
-        self.assertIsNone(cases["ledger/good"].find("*"))
-        # An entry the draft's rules cannot judge yet is skipped, and says why.
-        self.assertIsNone(cases["ledger/gap"].find("failure"))
-        self.assertIn("unsupported", self.skipped_message(cases["ledger/gap"]))
-        self.assertIn("want Accept", cases["ledger/bad"].find("failure").text)
-        self.assertNotIn("<error", "\n".join(result))
-
-    def test_a_stop_in_the_entries_stops_the_entry_running_and_not_runs_the_rest(self):
-        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
-                             "case ledger/one started\ntest ledger/one ... ok <0.250s>\n"
-                             "case ledger/two started\n")
-        result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
-                             ["ledger/one", "ledger/two", "ledger/three"], {}, cases_log, 60)
-        cases = self.cases(result)
-        self.assertIsNone(cases["ledger/one"].find("*"))
-        # The time of the entry that finished stands beside the two that did not.
-        self.assertEqual(cases["ledger/one"].get("time"), "0.250")
-        self.assertIsNone(cases["ledger/two"].get("time"))
-        self.assertIsNone(cases["ledger/three"].get("time"))
-        self.assertTrue(cases["ledger/two"].find("error").get("message").startswith(STOPPED))
-        self.assertTrue(self.skipped_message(cases["ledger/three"]).startswith(NOT_RUN))
-
-    def test_named_cases_and_entries_beside_an_ordinary_test_each_have_their_own_time(self):
+    def test_named_cases_beside_an_ordinary_test_each_have_their_own_time(self):
         ordinary = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
                             "test a::b ... ok <0.500s>\ntest result: ok. 1 passed\n")
         cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
@@ -2957,33 +2910,23 @@ programs::a: test
                              "case conformance/good started\ntest conformance/good ... ok <0.842s>\n"
                              "case conformance/bad started\ncase conformance/bad said   Fail bad want Accept\n"
                              "test conformance/bad ... FAILED <0.031s>\n"
-                             "case ledger/quick started\ntest ledger/quick ... ok <0.000s>\n"
-                             "case ledger/gap started\n"
-                             "case ledger/gap said unsupported under the draft's rules: a capability\n"
-                             "test ledger/gap ... ok <0.120s>\n"
-                             "case ledger/gone started\n"
-                             "case ledger/gone said has no target: a removed case runs nothing\n"
-                             "test ledger/gone ... ok\n"
+                             "case conformance/quick started\ntest conformance/quick ... ok <0.000s>\n"
                              "test conformance::adapter::the_corpus ... FAILED <1.100s>\n"
                              "test result: FAILED. 0 passed; 1 failed\n")
         names = ["a::b", "conformance/good", "conformance/bad", "conformance/nope",
-                 "ledger/quick", "ledger/gap", "ledger/gone"]
+                 "conformance/quick"]
         result = job_results("tests", [ordinary], False, [("failure", "Run the named tests")],
                              "Run the named tests", names, {}, cases_log, None,
                              [("m::walk", "walks every case")])
         cases = self.cases(result)
-        self.assertEqual(set(cases), {"a::b", "conformance/good", "conformance/bad", "ledger/quick",
-                                      "ledger/gap", "ledger/gone", "m::walk"})
+        self.assertEqual(set(cases), {"a::b", "conformance/good", "conformance/bad", "conformance/quick", "m::walk"})
         self.assertEqual(cases["a::b"].get("time"), "0.500")
         self.assertEqual(cases["conformance/good"].get("time"), "0.842")
         # A failed case keeps its detail and its time.
         self.assertEqual(cases["conformance/bad"].get("time"), "0.031")
         self.assertIn("want Accept", cases["conformance/bad"].find("failure").text)
-        # A run that took under a millisecond is a time; an entry that ran nothing has none.
-        self.assertEqual(cases["ledger/quick"].get("time"), "0.000")
-        self.assertEqual(cases["ledger/gap"].get("time"), "0.120")
-        self.assertIsNone(cases["ledger/gone"].get("time"))
-        self.assertIn("no target", cases["ledger/gone"].find("system-out").text)
+        # A run that took under a millisecond still has a time.
+        self.assertEqual(cases["conformance/quick"].get("time"), "0.000")
         # A refused name did no work, and the corpus test's own seconds are no case's.
         self.assertIsNone(cases["m::walk"].get("time"))
         self.assertNotIn("conformance::adapter::the_corpus", cases)
@@ -2991,15 +2934,15 @@ programs::a: test
     def test_a_log_whose_cases_have_no_seconds_still_reads_with_no_time(self):
         cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
                              "case conformance/old started\ntest conformance/old ... ok\n"
-                             "case ledger/old started\ntest ledger/old ... FAILED\n"
+                             "case conformance/old-failure started\ntest conformance/old-failure ... FAILED\n"
                              "test result: FAILED. 0 passed; 1 failed\n")
         result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
-                             ["conformance/old", "ledger/old"], {}, cases_log, None)
+                             ["conformance/old", "conformance/old-failure"], {}, cases_log, None)
         cases = self.cases(result)
-        self.assertEqual(set(cases), {"conformance/old", "ledger/old"})
+        self.assertEqual(set(cases), {"conformance/old", "conformance/old-failure"})
         self.assertIsNone(cases["conformance/old"].get("time"))
-        self.assertIsNone(cases["ledger/old"].get("time"))
-        self.assertIsNotNone(cases["ledger/old"].find("failure"))
+        self.assertIsNone(cases["conformance/old-failure"].get("time"))
+        self.assertIsNotNone(cases["conformance/old-failure"].find("failure"))
 
     def test_a_refused_name_is_a_failed_test_that_says_what_to_name(self):
         why = "m::walk walks every case; name conformance/<id> for the part you changed"

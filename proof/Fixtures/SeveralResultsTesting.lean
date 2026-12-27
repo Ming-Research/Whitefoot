@@ -8,7 +8,7 @@ Here the results pass through a second frame in another order, a self transfer
 replaces the callee's activation before it returns them, and the values of one
 return share an owner. The ground is FN-1 ("expression i produces exactly
 result ordinal i's mode and type"), FN-10 and OWN-1 of
-`spec/next/kernel-spec.md`.
+`spec/kernel-spec.md`.
 -/
 
 namespace SeveralResultsTesting

@@ -384,7 +384,7 @@ fn is_all(relation: &Relation<ValueId>, positive: bool) -> bool {
 }
 
 /// A comparison that holds, or one that does not.
-fn constant(holds: bool) -> Literal {
+pub(super) fn constant(holds: bool) -> Literal {
     let one = Lin::constant(Num::ONE);
     if holds {
         Literal::at_most(&Lin::default(), &one)

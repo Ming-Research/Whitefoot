@@ -8,10 +8,10 @@ pub(super) const ENUM_ROUTED_ENSURES: &[RepairPair] = &[
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn9-neg-enum-foreign-variant.wf"
         ),
-        rule: "FN-9",
+        rule: "REL-5",
         sentences: &[
             "]: InvalidPostconditionSelector\n",
-            "\n  mechanical_fix: remove this ensures clause, and remove its contract block if no requires or ensures clauses remain; an unrouted clause can name only result data admitted by [CALL-4]; a routed clause selects `when b is V(f: r):` for an own enum result, where b names that result, V is its variant, f is one declared field whose type supplies admitted data, and r is fresh [FN-9]; omit `b is` only when exactly one declared result has the route's enum type [CALL-4]; use a separate clause for each field\n",
+            "\n  mechanical_fix: remove this ensures clause, and remove its contract block if no requires or ensures clauses remain; an unrouted clause can name only result data admitted by [REL-3]; a routed clause selects `when b is V(f: r):` for an own enum result, where b names that result, V is its variant, f is one declared field whose type supplies admitted data, and r is fresh [REL-3]; omit `b is` only when exactly one declared result has the route's enum type [REL-3]; use a separate clause for each field\n",
         ],
         repaired: &[br#"enum RouteOwner {
   OwnCase(index: u64);
@@ -37,10 +37,9 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn9-neg-enum-missing-field.wf"
         ),
-        rule: "FN-9",
+        rule: "REL-5",
         sentences: &[
             "]: InvalidPostconditionFields\n",
-            "\n  required_fields: [\"first\", \"second\"]\n",
         ],
         repaired: &[include_bytes!(
             "../../../../tests/conformance/cases/fn9-pos-enum-separate-field-clauses.wf"
@@ -49,10 +48,9 @@ fn main() -> status: std::process::ExitStatus pure {
     RepairPair {
         name: "fn9-neg-none-route.wf",
         rejected: include_bytes!("../../../../tests/conformance/cases/fn9-neg-none-route.wf"),
-        rule: "FN-9",
+        rule: "REL-5",
         sentences: &[
             "]: InvalidPostconditionFields\n",
-            "\n  required_fields: []\n",
         ],
         repaired: &[br#"fn nothing(limit: u64) -> result: Option<u64> pure {
   return None<u64>();
@@ -92,10 +90,9 @@ fn main() -> status: std::process::ExitStatus pure {
   }
 }
 "#,
-        rule: "FN-9",
+        rule: "REL-5",
         sentences: &[
             "]: InvalidPostconditionFields\n",
-            "\n  required_fields: []\n",
         ],
         repaired: &[br#"fn nothing(limit: u64) -> result: Option<u64> pure contract {
   requires limit <= 7_u64;

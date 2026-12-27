@@ -61,7 +61,7 @@ A qualified path names a type, group, callee or constructor, while a place base,
 - rejected: an agent proposed qualified place bases and constant terms through a shared operand prefix; the owner rejected it, because the place base would leave `place`, so MSR-1, ENT-2, SET-1 and EFF-1 would each need a second place shape for what an alias already spells.
 
 ### decision qualified-constant-reports-the-alias-repair
-A qualified path in a value position that continues no call is rejected over the path, citing MOD-5, or GRAM-9 in an atom position, with a repair naming the alias line to add.
+A qualified path in a value position that continues no call is rejected over the path, citing MOD-13, or GRAM-9 in an atom position, with a repair naming the alias line to add.
 - rejected: an agent proposed letting a qualified path name another module's constant directly; the owner rejected it, because the cost the existing refusal names is unchanged, and the writer's trouble, a report on the wrong line, is fixed in the diagnostic.
 
 ### decision module-declarations-are-visible-throughout-the-module
@@ -108,7 +108,7 @@ An invariant name may be any lexical IDENT, operation names and mode words inclu
 - replaced: reserving operation and mode words from invariant names, as DIAG-1 did, was on main; the owner changed it, because invariant names are neither callable nor field names, so neither operation lookup nor OPNAME maximal munch gives a reason to exclude them.
 
 ### decision counted-loop-binders-reserve-like-let
-A counted-loop value binder may not be an operation name or mode word, as a `let` binder may not [OP-1].
+A counted-loop value binder may not be an operation name or mode word, as a `let` binder may not [OP-7, TYPE-6].
 - rejected: an agent proposed allowing those words in counted-loop binders while `let` reserves them; the owner rejected it, because the binding syntax sets up no separate lookup domain, unlike proof-only invariant names.
 
 ### decision callables-and-values-compete-apart
