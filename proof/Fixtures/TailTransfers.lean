@@ -8,9 +8,10 @@ A self-tail call and the scope exit after it are one node, and its step ends
 in the transfer that begins the next activation and releases what this one
 still owns [FN-10, STOR-3]. `nestedScopes` leaves two scopes that own a box
 each and passes a reference its parameter gives; it meets the whole of
-`RealizesProgram` under every environment (`nestedScopes_realizes`). An owned
-argument that holds a handle is `OwnCounter.HandleTypes.throughTransfer`,
-whose run meets the handle balance and the release walks at each step.
+`RealizesProgram` under every environment (`nestedScopes_realizes`). The same
+holds for `OwnCounter.HandleTypes.throughTransfer false`, which passes two
+owned handles (`throughTransfer_realizes`). Its run also checks the handle
+balance and the release walks at each step.
 
 Each refused step below differs from a realized one in one respect, and the
 check that names it is the one that refuses it: `refusedBy` gives the clauses
@@ -96,6 +97,32 @@ def first (x : String) : Place := Place.binding ([], 1) x
 
 #guard transferOf nestedScopes (1, 3) ==
   some ((1, 0), ["more", "r", entryName "r"], [first "inner", first "outer", first "more"])
+
+abbrev passedHandles := HandleTypes.throughTransfer false
+
+theorem throughTransfer_walk :
+    walk passedHandles ({} : Env).unordered (realizedTest passedHandles) (createdAlong passedHandles) typedEnd 40 (createdStart passedHandles)
+      (Machine.start passedHandles) = true := by
+  decide +kernel
+
+/-- The unpatched lowering gives both objects their state types' release
+walks. The entry receives nothing and the program asks for no separation. -/
+theorem throughTransfer_realizes (env : Env) :
+    RealizesProgram passedHandles env cells passedHandles.pr passedHandles.prog
+      { node := fun p => some p } (fun _ _ => Sym.own) := by
+  refine realizes_of_walk (by decide +kernel) rfl (.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel))
+    (lowering_creationsWalkTheirType passedHandles rfl) cells_lawful
+    (by decide +kernel) (insOf_eq passedHandles rfl) throughTransfer_walk
+    (realizedTest_parts passedHandles) ?_ env
+  intro m _ _ _ _ _ _ fn j _ p q yes
+  change false = true at yes
+  cases yes
+
+#guard (stepAt passedHandles (1, 1)).any fun (_, _, res) =>
+  res matches .ok _ _ (.tail (1, 0) [_, ("h", .owned (.handle _)), ("g", .owned (.handle _))] _)
+#eval expectEq "the complete run passing both handles through a self-tail call"
+  (let r := checkRun passedHandles
+   (r.findings, r.exit)) ([], some 0)
 
 /-- An atomic update whose callee calls itself twice before it returns the
 new value: the return writes the target the first activation's caller named. -/
@@ -214,12 +241,17 @@ def unformed (L : Lowered) : List String :=
    ("rowsOnRefParams", rowsOnRefParams L.prog), ("atomicsFormed", L.prog.all (·.atomicsFormed)),
    ("hostsFormed", hostsFormed L.prog)].filterMap fun (name, ok) => if ok then none else some name
 
-/-- The judgment's acceptance, the premises beside the form, and the parts of
-the form a program misses. -/
+/-- Acceptance, argument separation and the default entry's shape, the
+premises beside the form, and the parts of the form a program misses. -/
 def verdict (L : Lowered) : Bool × List String × List String :=
-  (accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog, premisesMissed L, unformed L)
+  (accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
+    entryHasNoParameter L.prog && entryReturnsOne L.prog, premisesMissed L, unformed L)
 
 #eval expectEq "nestedScopes's verdict" (verdict nestedScopes) (true, [], [])
+#eval expectEq "a self-tail call passing a reference to a local"
+  (verdict ownArgThroughTail) (true, ["tailArgsFromParams"], [])
+#eval expectEq "a self-tail call leaving a live owner outside its releases"
+  (verdict transferLocal) (true, [], ["scopesClosed"])
 
 /-- `nestedScopes` with a scope exit for each scope: the node's step ends once,
 so its last event alone leaves the scopes. -/
