@@ -332,7 +332,7 @@ theorem row_ends {source : Source} {sp : SourceStateParams σ} {bound : List (St
           have typed := result ts ws w given typed applies
           exact row_named laws wf formed a len (fun x y mem => content_of_inputs keeps (values x y mem).1) applies
             (Bool.and_eq_true_iff.2 ⟨inTypeRange_of_typed laws typed, typed⟩)
-      exact ⟨.gives a.store [] (.owned w), K.here a.store (.owned w), a, _, taken, rfl,
+      exact ⟨.gives a.store [] (Held.owned w), K.here a.store (Held.owned w), a, _, taken, rfl,
         K.left_kept stand (applyRow_roots _ _ _ _ _), fun v out _ => value v _ (holds v out).1 (holds v out).2⟩
     | error why =>
       have walk : (operated prm row targs hs : (Held → Row Q) → Row Q) = fun _ => .outside why := by
@@ -462,27 +462,49 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
       rw [hk]
       rfl
     · rw [hk] at is
-      cases is
+      simp at is
   · next ck hk =>
     split at applied
     · next row target =>
       cases applied
-      rw [hk] at gives
-      try dsimp only at gives
-      rw [target] at gives
-      try dsimp only at gives
       split at gives
+      · next form =>
+        rw [hk] at form
+        simp at form
+      · next form =>
+        rw [hk] at form
+        simp at form
+      · next form =>
+        rw [hk] at form
+        simp at form
+      · next form =>
+        obtain rfl := (Tree.node.inj (List.cons.inj (hk.symm.trans form)).1).2
+        rw [target] at gives
+        dsimp only at gives
+        split at gives
+        · cases gives
+        · obtain ⟨ps, parts, gives⟩ := Option.bind_eq_some_iff.1 gives
+          obtain ⟨ty, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+          cases Option.some.inj gives
+          refine ⟨row, _, ps, ty, rfl, fun k => ?_, parts_of _ 0 _ parts, rfl, rfl, .inr ⟨ck, hk, target, rfl⟩⟩
+          unfold withExpr
+          dsimp only
+          split
+          · next form =>
+            rw [hk] at form
+            simp at form
+          · next form =>
+            rw [hk] at form
+            simp at form
+          · next form =>
+            rw [hk] at form
+            simp at form
+          · next form =>
+            obtain rfl := (Tree.node.inj (List.cons.inj (hk.symm.trans form)).1).2
+            rw [target]
+            rfl
+          · next none_ => exact absurd hk (none_ _)
       · cases gives
-      · obtain ⟨ps, parts, gives⟩ := Option.bind_eq_some_iff.1 gives
-        obtain ⟨ty, _, gives⟩ := Option.bind_eq_some_iff.1 gives
-        cases Option.some.inj gives
-        refine ⟨row, _, ps, ty, rfl, fun k => ?_, parts_of _ 0 _ parts, rfl, rfl, .inr ⟨ck, hk, target, rfl⟩⟩
-        unfold withExpr
-        try dsimp only
-        rw [hk]
-        try dsimp only
-        rw [target]
-        rfl
     · cases applied
   · cases applied
 
