@@ -1539,6 +1539,7 @@ import Whitefoot.DescribeProof.Forms.Returning.Filled
 import Whitefoot.DescribeProof.Forms.Returning.Propagating
 import Whitefoot.DescribeProof.Forms.Returning.After
 import Whitefoot.DescribeProof.Forms.Returning.Lists
+import Whitefoot.DescribeProof.Forms.Returning.ListTypes
 import Whitefoot.DescribeProof.Forms.Returning.Stages
 import Whitefoot.DescribeProof.Forms.Returning.Scope
 import Whitefoot.DescribeProof.Forms.Returning.ScopeWalk

@@ -139,7 +139,7 @@ theorem packed_values {σ : StateSetting} (memo : List (String × Option Held)) 
 
 /-- Each field of the packed result gets the value of the expression at
 the same position. Keep the types in that order for `TypesRead.lists`. -/
-private theorem field_values {σ : StateSetting} (rd : ActReads σ) (ty : σ.Ty) :
+theorem field_values {σ : StateSetting} (rd : ActReads σ) (ty : σ.Ty) :
     ∀ (es : List Tree) (rs : List String) (ws : List Owned), ws.length = es.length → ws.length = rs.length →
       (∀ p ∈ es.zip rs, ∃ t, fieldTyOf (σ := σ) (some ty) p.2 = some t ∧ rd.exprTy p.1 = some t) →
       (∀ p ∈ es.zip (ws.map Held.owned), ∀ t, rd.exprTy p.1 = some t → typedHeld σ p.2 t = true) →
