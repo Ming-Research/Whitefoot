@@ -91,6 +91,14 @@ theorem bindArgs_other (s : Store) (act : ActId) (args : List (String × Held)) 
     (h : ∀ x, r ≠ .binding act x) : (bindArgs s act args).root? r = s.root? r := by
   exact fold_bind_other act r args (s.beginActivation act) (fun x _ => h x)
 
+/-- Binding the arguments leaves every other name of the new activation as it
+was. -/
+theorem bindArgs_unnamed (s : Store) (act : ActId) (args : List (String × Held)) {x : String}
+    (h : x ∉ args.map Prod.fst) : (bindArgs s act args).root? (.binding act x) = s.root? (.binding act x) :=
+  fold_bind_other act _ args (s.beginActivation act) fun y hy eq => by
+    cases eq
+    exact h hy
+
 /-- The fold that binds a parameter or entry copy leaves its own argument
 there, since no later binding has the same name. -/
 theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held)) {x : String} {v : Held}
