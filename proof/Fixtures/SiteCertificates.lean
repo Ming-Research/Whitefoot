@@ -221,6 +221,27 @@ def withheldWrite (src : Source) : Option Bool := do
 def ambiguous : Source :=
   typedLimit [byType] (clause := ["  requires forall small(j in 0_u64..4_u64): j < mark;"])
 
+/-- A header in whose body the step is written participates in lookup,
+even when the type lookup would by itself take both arguments. -/
+def enclosingLimit : Source :=
+  readSource (.node "program" (judgedItems (linesBytes (bounds ++ [
+    "fn fill(b: Bounds) -> result: unit pure {",
+    "  for (",
+    "    k in 0_u64..4_u64,",
+    "    invariant forall small(j in 0_u64..k): j < 4_u64",
+    "  ) {",
+    "    for (",
+    "      i in 0_u64..k,",
+    "      apart(p, q) {",
+    "        use small(b, q);",
+    "      }",
+    "    ) {",
+    "      let seen = i;",
+    "    }",
+    "  }",
+    "  return unit;",
+    "}"]))))
+
 /-- Check the lookup behind a rejection too: an unknown name and a missing
 argument both cite PRF-2. -/
 def namedFailures (src : Source) : List (String × List String × Option Nat) :=
@@ -297,13 +318,33 @@ def instanceInputs (src : Source) : Bool :=
     admits "short" 8 3 && admits "long" 64 8 &&
       accepts (.int 64 false 4) && !accepts (.int 8 false 4)
 
+/-- The saved name used by the step can be assigned a value in the
+point frame. Read the actual launch node, not a hand-built type. -/
+def savedRoot (src : Source) : Option Bool := do
+  let l ← (certifiedOf src).head?
+  let r := (l.pair.key false).of secondCaseParams src l.f
+  let st ← l.stateWith src r
+  let [h] ← r.captured.get | none
+  let value := Owned.agg false 0 (.full (.int 64 false 4) .nil)
+  let w : SValuation :=
+    { base := fun x => if x == entryVerName "b" then some value else none
+      own := fun _ => none
+      took := fun _ => none
+      place := fun x => some { root := .binding ([], 0) x, path := [] } }
+  let e ← pointEntry (siteStateSetting src) st w (heldName h.receiver)
+  return h.present st && typedHeld (siteStateSetting src) e.held e.ty &&
+    (siteStateSetting src).sameTy e.ty (← (l.scope src).ctx.rootTy .localInvariant [] "b")
+
 #eval show IO Unit from do
+  unless savedRoot (typedLimit [byType]) == some true do
+    throw <| IO.userError "expected the captured Bounds value in the point frame"
   unless instanceInputs gauges do
     throw <| IO.userError "expected Bounds(u64), Gauge<u8, 3> and Gauge<u64, 8> at their own instances"
 
 #eval show IO Unit from do
   let checks : List (Source × List (String × List String × Option Nat)) := [
     (ambiguous, [("small", ["lexical", "type"], none)]),
+    (enclosingLimit, [("small", ["lexical", "type"], none)]),
     (boxLimit [byType], [("small", [], none)]),
     (orderedLimit ["use ordered(pair, q);"], [("ordered", ["type"], some 1)])]
   let errors := checks.filterMap fun (src, wanted) =>
@@ -366,7 +407,7 @@ def carriedCount (src : Source) : Option Nat := do
   unless sizes == [some 0, some 8] do
     throw <| IO.userError s!"expected zero and eight carried invariants, got {reprStr sizes}"
 
-/-- Nine levels give 512 paths to one invariant through 18 distinct
+/- Nine levels give 512 paths to one invariant through 18 distinct
 steps. The refusal must retain just the first excess witness [INV-2]. -/
 #eval show IO Unit from do
   let src := forkLimit 9 true
@@ -521,7 +562,7 @@ def expected : List (String × Source × List (String × Bool)) := [
 concrete instantiation of a generic body. Keep the original step indices. -/
 #eval show IO Unit from do
   let checks := [
-    (orderedLimit [byOrder] (readMark := false), "the certificate: redundant; delete its steps"),
+    (orderedLimit [byOrder] (readMark := false), "the certificate: redundant; disposition redundant; delete its steps"),
     (orderedLimit [byType, byOrder, byType], "step 2: repeated: step 0")]
   for (src, wanted) in checks do
     let got := (certifiedOf src).map fun l => l.verdict secondCaseParams src

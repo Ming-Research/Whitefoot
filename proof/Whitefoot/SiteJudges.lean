@@ -266,8 +266,7 @@ def named (captured : List LaunchRange) (products : List (String × List (String
   let read := read ++ captured.flatMap (·.fact.stated.names)
   let st := read.eraseDups.foldl (init := st) fun st v => boundTo st (heldName v) v
   let st := boundTo (boundTo st a (sideTag false ++ binder)) b (sideTag true ++ binder)
-  guard (captured.all fun h => h.present st)
-  return st
+  if captured.all (fun h => h.present st) then some st else none
 
 end CertifiedAt
 

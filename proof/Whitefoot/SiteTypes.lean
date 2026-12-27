@@ -194,6 +194,22 @@ def freeOf (d : SiteTypes) (cell : SharedCell) (t : Ty) : Bool :=
       | .named id .. => (d.inv.find? id).isSome && (rowOf d.inv u).shared != cell
       | _ => true
 
+/-- For the shared-handle judgment follow exactly the steps in
+TypeReaches, checking the closure against the same source cells. -/
+def below (tc : TypeCells Ty) (t : Ty) : List Ty :=
+  if tc.handle t then [] else tc.fields t ++ (tc.variants t).flatten ++ (tc.elem t).toList
+
+def sharedFree (d : SiteTypes) (t : Ty) : Bool :=
+  let tc := d.cellsOf.cells
+  (collect (below tc) [] [t]).any fun ts =>
+    let has := fun u => ts.any fun v => (MT.owned v).same (.owned u)
+    has t && ts.all fun u =>
+      let known := match u with
+        | .param _ => false
+        | .named id .. => (d.inv.find? id).isSome
+        | _ => true
+      known && (tc.state u).isNone && (below tc u).all has
+
 def expr (d : SiteTypes) (src : Source) :=
   exprTyWith src d.base.field fun g => (d.result src g).map Prod.snd
 

@@ -109,9 +109,15 @@ def SourceSite.view (src : Source) (s : SourceSite) (ms : List (Member SitePlace
 /-- Whether the separation certificate of each loop inside a site's member is
 one the member proves by itself: an obligation of the member [PAR-1], which its
 other obligations (`SoloMember.owesNothing`) leave out. It is judged on the code
-the member is judged on. -/
+the member is judged on. For a certified site in a larger run, also
+respect a rejection at the original statement. Entering the member alone
+can hide a preceding write that invalidated a range fact there. -/
 def SourceSite.certificatesHold (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
-  (s.loops src).all (fun l => (l.judge prm src).isSome) &&
+  (s.loops src).all (fun l =>
+    (l.judge prm src).isSome && (l.outer.isEmpty ||
+      match ({ l with outer := [] } : CertifiedAt).verdict prm src with
+      | .rejected _ => false
+      | _ => true)) &&
   (src.fn? s.fn).all fun f => s.solo.all fun m => (fnPositions f).all fun p =>
     let l : CertifiedAt := { f, loop := p, outer := s.outer ++ [m] }
     !m.region.isPrefixOf p || l.clause.isNone || l.verdict prm src == .holds

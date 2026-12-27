@@ -81,6 +81,13 @@ def selection (index : String) : Term → Option (String × SPath × List Term)
   | .index t i => (selection index t).map fun (x, p, vs) => (x, p ++ [.index index], vs ++ [i])
   | _ => none
 
+/-- Keep the subscript expressions as written, before the base is
+resolved to a value. A dereference may have disappeared in that reading. -/
+def arguments : Term → List Term
+  | .field t _ | .payload t .. => arguments t
+  | .index t i => arguments t ++ [i]
+  | _ => []
+
 /-- Compare version reads, following copies and writes to other parts,
 without calling the derivation. The index stands for the very same term
 on both sides. -/
@@ -94,8 +101,7 @@ def indices {σ : StateSetting} (st : State σ) (h : LaunchRange) (v : Term) : O
   let (a, pa) := source x p
   let (b, pb) := source h.receiver q
   guard ((a == b && pa == pb) || (p.isEmpty && q.isEmpty && st.oneValue st.nodes.length x h.receiver))
-  let (_, _, args) ← selection index v
-  return args
+  return arguments v
 
 /-- Read exactly the bindings installed by the certificate in both
 the entering state and the states for the pairs of accesses. -/

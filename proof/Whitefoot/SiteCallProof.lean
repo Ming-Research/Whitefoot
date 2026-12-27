@@ -30,12 +30,12 @@ theorem withoutPosts_owed (args : List Term) :
       rcases List.mem_append.mp hp with hp | hp
       · obtain ⟨⟨x, ty⟩, _, hp⟩ := List.mem_flatMap.mp hp
         obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
-        decide
+        intro bad; cases bad
       · obtain ⟨⟨x, ty⟩, _, hp⟩ := List.mem_flatMap.mp hp
         dsimp only at hp
         split at hp
         · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
-          decide
+          intro bad; cases bad
         · cases hp
     exact (noReq info.withoutPosts.ctx).trans (noReq info.ctx).symm
   unfold owed invariantsOwedAtCall entryInvariants sig
@@ -48,10 +48,8 @@ theorem withoutPosts_carried : info.withoutPosts.carriedPosts = [] := by
   rw [List.map_eq_nil_iff, List.filter_eq_nil_iff]
   intro p hp
   simp [withoutPosts, invariantPositions] at hp
-  split at hp
-  · cases hp
-  · obtain ⟨_, _, _, rfl⟩ := hp
-    decide
+  obtain ⟨_, _, _, _, h | h⟩ := hp <;>
+    obtain ⟨_, _, rfl⟩ := h <;> intro bad <;> cases bad
 
 theorem withoutPosts_clauses : info.withoutPosts.returnClauses = [] := by
   unfold returnClauses

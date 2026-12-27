@@ -41,7 +41,9 @@ theorem captured_read (laws : StateLaws σ) (wf : st.WellFormed = true) (model :
     ∃ a, (frameOf σ st (evalAll σ w st) f.entry f.now f.history).lookup x = some a ∧
       e.held = a.held ∧ e.ty = a.ty ∧ typedHeld σ a.held a.ty = true := by
   have mem : e ∈ f.roots := List.mem_of_find?_eq_some look
-  have name : e.name = heldName x := eq_of_beq (List.find?_some look)
+  have found : (e.name == heldName x) = true := List.find?_some
+    (p := fun a : RootEntry σ.toRelSetting => a.name == heldName x) look
+  have name := eq_of_beq found
   obtain ⟨r, ver, root, version, content, ty⟩ := model.2.2.1 e mem
   rw [name] at root
   have typed := model.2.2.2.1 e mem
@@ -118,12 +120,13 @@ theorem instance_holds (laws : StateLaws σ) (ints : σ.toRelSetting.IntsHaveNoP
     obtain ⟨actual, savedAt, got⟩ := Option.bind_eq_some_iff.mp got
     obtain ⟨⟨ctx, form⟩, distinct, values⟩ := inputs subs actual path savedAt
     have held := saved_holds laws wf model (Bool.and_eq_true_iff.mp tests).2 reads shape savedAt
-    unfold NamedFact.instanceAt? at got
+    change (if (subs ++ args).length == actual.binders.length then
+      some (rangeInstance actual [] (subs ++ args)) else none) = some s at got
     split at got
     · rename_i count
       cases got
       exact formedRangeInstanceSound _ f ctx .localInvariant actual (subs ++ args)
-        (by decide) form ints distinct count values held
+        (by decide) form ints distinct (eq_of_beq count) values held
     · cases got
   · cases got
 

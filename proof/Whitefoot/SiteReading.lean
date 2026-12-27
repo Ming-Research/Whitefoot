@@ -165,7 +165,7 @@ def MemberCtx.pathAt (c : MemberCtx) (p : SPos) : List SoloMember :=
 /-- Whether a type is known to hold no shared handle. -/
 def handleFree (src : Source) : MT → Bool
   | .owned (.int ..) | .owned .unit => true
-  | .owned t => t == Ty.bool || t == exitStatusTy || (SiteTypes.read src).freeOf .sharedHandle t
+  | .owned t => t == Ty.bool || t == exitStatusTy || (SiteTypes.read src).sharedFree t
   | _ => false
 
 /-- The position of a field in its struct, where one struct of the source alone

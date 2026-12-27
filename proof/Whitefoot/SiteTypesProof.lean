@@ -30,6 +30,7 @@ theorem checked_list {xs : List (Lifted MT)} (h : d.checked inp t = some (.ok xs
   split at h
   · rename_i hc
     obtain ⟨cl, mem⟩ := d.covered inp t hc
+    dsimp only at h
     split at h
     · cases h
     · rename_i ok
@@ -46,6 +47,7 @@ theorem checked_excess {r : CarryLimit.Refusal MT} (h : d.checked inp t = some (
   split at h
   · rename_i hc
     obtain ⟨cl, mem⟩ := d.covered inp t hc
+    dsimp only at h
     split at h
     · rename_i no
       cases h
