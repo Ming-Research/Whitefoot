@@ -87,7 +87,7 @@ theorem move_on (move : Move c new fs md gs md') (on : GoesOnAt act Q md fs) (kn
   | inOrder _ all =>
     refine goes_run fun g there own => ?_
     rcases List.mem_append.1 there with there | there
-    · exact (opened (all g there).2.2 own).elim
+    · exact (opened (all g there).2.2.1 own).elim
     · rcases List.mem_cons.1 there with rfl | there
       · exact (apart rfl _ _ rfl own).elim
       · exact on.below g there own
