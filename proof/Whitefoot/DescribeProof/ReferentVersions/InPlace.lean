@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.ReferentVersions.Carry
+import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.StateProof.Extend.Call
 
@@ -59,5 +60,37 @@ theorem AtFormals.values_call (before : AtFormals st v P) (laws : StateLaws σ) 
     (keeps : KeepsInputs st v w) : AtFormals (callContinuation σ st info) w P := by
   have refs := refs_none (Bool.and_eq_true_iff.mp formed).1 args (values_owned helds)
   exact before.in_place laws well formed refs keeps
+
+open DescribeProof DescribeProof.FormalsApart
+
+/-- To carry a property of the versions and the store to either origin
+of a transfer, it suffices to carry it to the point and over the acts
+evaluating the operands. The call adds a result and records, but writes
+no referent. The valuation before it comes from `FromCall`. -/
+theorem at_origin {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {P : Store → String → FormalReads → (R.setting src).Ty → Held → Option Owned → Prop}
+    (know : RunsKnown R src) (accepts : R.Accepts src)
+    (point : ∀ S inputs, R.stateAt src (SPt.of f.point) = some S →
+      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
+      ∀ u, inputs u → CoversUnder (R.setting src) S (R.reading src m prior s f) u →
+        AtFormals S u (P (R.reading src m prior s f).store))
+    (along : ∀ S inputs, R.stateAt src (SPt.of f.point) = some S →
+      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
+      ∀ acts, (SPt.of f.point, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      ∀ b out, ActsTaken (R.setting src) S acts (R.reading src m prior s f) b inputs out →
+      ∀ u, out u → CoversUnder (R.setting src) (S.applyAll acts) b u →
+        AtFormals (S.applyAll acts) u (P b.store))
+    {T a held} (origin : EdgeFrom R src m prior s f T a held)
+    (given : held w) (cover : CoversUnder (R.setting src) T a w) :
+    AtFormals T w (P a.store) := by
+  cases origin with
+  | point S inputs state stands => exact point S inputs state stands w given cover
+  | called q before after info S inputs args a1 targs own r into state stands taken =>
+    obtain ⟨edge, formed, call⟩ := call_transfer know accepts into state
+    obtain ⟨⟨u, hu, cov, keeps⟩, _⟩ := given
+    have old := along S inputs state stands before edge a1 args taken u hu cov
+    have well := (Identities.acts_ok know.laws before S (know.states _ _ state) formed).2
+    exact old.in_place know.laws well call (by assumption) keeps
 
 end Kernel.ReferentVersions
