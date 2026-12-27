@@ -259,20 +259,15 @@ end Known
 
 /-! ## The row evaluates the arguments first -/
 
-/-- The only difference a call may leave between its argument store and
-the store of the acts is at a destination that was taken. -/
-def Agrees (t store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
-  ∀ q : Place,
-    (match c with
-      | .call _ _ dests _ => ∀ d ∈ dests, store.get? d = none → d.overlaps q = false
-      | _ => ∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
-    t.get? q = store.get? q
+theorem stores_same (t : Store) (events : List RowEvent) (c : Control SourcePt) :
+    ArgumentStoresAgree t t events c := by
+  cases c <;> first | rfl | exact fun _ _ => rfl
 
 /-- Reading an update's old value leaves it in the symbolic store, while
 a move empties the row's destination. -/
 theorem agrees_of_take {q : Place} {t store : Store} (same : SameOff q t store) {events : List RowEvent}
     {entry resume : SourcePt} {args : List (String × Held)} :
-    Agrees t store events (.call entry args [q] resume) :=
+    ArgumentStoresAgree t store events (.call entry args [q] resume) :=
   fun z off => same.holds z (off q List.mem_cons_self same.empty)
 
 /-- How a row that evaluates the arguments `as` first ends: each had a value, the
@@ -289,7 +284,7 @@ def Ends (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List
     Made value nm info.ctx.params as ps ∧ before = ps.flatMap (·.2.1) ∧
       info.values = (ps.filterMap fun p => if p.2.2.2 then none else some (p.1, p.2.2.1)) ∧
       info.refs = (ps.filterMap fun p => if p.2.2.2 then some (p.1, p.2.2.1) else none) ∧
-      Captured R src m prior s f st inputs rd as ps b out args ∧ Agrees b.store store events c ∧ Q args c
+      Captured R src m prior s f st inputs rd as ps b out args ∧ ArgumentStoresAgree b.store store events c ∧ Q args c
 
 /-- The row evaluates the arguments `as`, then ends as `Q` says or stops for a
 reason of the source's. -/
@@ -356,7 +351,7 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
     refine ⟨fun t' events c eq => ?_, stops⟩
     obtain ⟨rfl, rfl, q⟩ := ok t' events c eq
     refine ⟨_, _, ps, b, out, args, made, rfl, values, refs,
-      ⟨done.along, done.entry, done.took, done.place, ?_⟩, fun _ _ => rfl, q⟩
+      ⟨done.along, done.entry, done.took, done.place, ?_⟩, stores_same _ _ _, q⟩
     intro v holds covers
     obtain ⟨hs, eq, says⟩ := done.stands v holds covers
     exact ⟨hs, eq, _, says⟩

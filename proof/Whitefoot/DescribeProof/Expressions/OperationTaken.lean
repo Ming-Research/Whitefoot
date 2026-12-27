@@ -57,25 +57,12 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
-    (∀ entry args dest resume, c ≠ .call entry args dest resume) ∧
-    (∀ entry args dest next walk, c ≠ .start entry args dest next walk) ∧
-    ∃ b out, ActsTaken (R.setting src) st before (R.reading src m prior s f) b inputs out ∧
-      b.entry = (R.reading src m prior s f).entry ∧ b.place = (R.reading src m prior s f).place ∧
-      b.took = (R.reading src m prior s f).took ∧
-      (∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.writes = true → x.place.overlaps q = false) →
-        b.store.get? q = store.get? q) ∧
-      ∃ own r targs ws, CalledInPlace R src m s f info.callee targs b.store own r ∧
-        ValidAs m s f.readAct own (st.applyAll before) b ∧
-        (R.params src).operation info.callee targs ws = .ok r ∧
-        ∀ v, out v → CoversUnder (R.setting src) (st.applyAll before) b v →
-          ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
-            params.map (·.held) = ws.map Held.owned := by
+    ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨ck, kids, resolved⟩ := CallShape.operation_of declared runs
   obtain ⟨pi, rfl, scope, stmt, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
   have ended := ran
   rw [row] at ended
   have ends := CallShape.operation_end at_.one call kids resolved ended
-  refine ⟨ends.1, ends.2, ?_⟩
   have first := CallShape.first_expression at_.one call (by
     intro kind
     simp [stmtRow, Formed.early0, kind, execRow] at ended)
@@ -134,11 +121,18 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     have bound := (FrameStep.inv_reaches H.reach (FrameStep.inv_start (R.started src start received))).bound
     rw [full] at ran
     have same := after_walk bound walk (k := k) ran
-    refine ⟨b, out, done.along.taken, done.entry, done.place, done.took, same, own, r, callTargs ck, ws, ?_,
-      done.valid, by rw [callee]; exact resultEq, ?_⟩
-    · exact ⟨strand, fn, pi.stmt, rd.names, pi.fuel, e, k, found, at_.found, stmt, first,
+    have here : CalledInPlace R src m s f info.callee (callTargs ck) b.store own r :=
+      ⟨strand, fn, pi.stmt, rd.names, pi.fuel, e, k, found, at_.found, stmt, first,
         ⟨dc, declared, runs, callee.symm, ck, kids, rfl⟩, full, walk⟩
-    · exact done.operands H.base.laws made values refs (EntryRows.listed_formed H.base.accepts listed state)
-        ctx operands owned
+    have result : (R.params src).operation info.callee (callTargs ck) ws = .ok r := by
+      rw [callee]
+      exact resultEq
+    have each := done.operands H.base.laws made values refs
+      (EntryRows.listed_formed H.base.accepts listed state) ctx operands owned
+    refine ⟨b, out, done.along.taken, done.entry, done.place, done.took, ?_⟩
+    cases c <;> first
+      | exact absurd rfl (ends.1 _ _ _ _)
+      | exact absurd rfl (ends.2 _ _ _ _ _)
+      | exact ⟨same, own, r, callTargs ck, ws, here, done.valid, result, each⟩
 
 end Kernel.DescribeProof.CallTaken

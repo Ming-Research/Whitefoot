@@ -188,7 +188,7 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
       (enterUpdate u resume q old)) b.store acc = .ok t events c)
     (same : t = store ∨ SameOff q t store) :
     ∃ b' out' args, Captured R src m prior s f st inputs rd ((u.param, a) :: u.rest) (head :: ps) b' out' args ∧
-      Agrees b'.store store events c ∧ Entered u.fn args c := by
+      ArgumentStoresAgree b'.store store events c ∧ Entered u.fn args c := by
   have quiet := Formed.atom_rootless (x := head.2.2.1) one
   have tail : Formed.Rootless (ps.flatMap (·.2.1)) := by
     have h := more.rootless
@@ -232,7 +232,7 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
       refine ⟨old :: hs, ?_, _, .cons (operand_kept H.base.laws taken wf formed tail here v holds covers) stands⟩
       rw [eq, List.map_cons, List.zip_cons_cons]
     · rcases same with rfl | off
-      · exact fun _ _ => rfl
+      · exact stores_same _ _ _
       · exact agrees_of_take off
 
 private theorem at_measure (at_ : At R src f.point fn tree rd fuel written) :

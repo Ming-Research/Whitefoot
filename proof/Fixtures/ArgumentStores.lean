@@ -30,7 +30,7 @@ example : ∀ q : Place, (∀ e ∈ RowEvent.accesses [], e.kind = .write → e.
   have put : full.put x (some (word 9)) = some changed := rfl
   exact StateProof.get?_put_apart put (off x List.mem_cons_self)
 
-private theorem rejected : ¬ Agrees changed full [] borrowed := by
+private theorem rejected : ¬ ArgumentStoresAgree changed full [] borrowed := by
   intro agrees
   have eq := agrees x (by
     intro d mem empty
@@ -53,7 +53,7 @@ private def moved (p : Place) : Control SourcePt := .call entry [("old", word 7)
 private def took (p : Place) : List RowEvent :=
   [.access { kind := .consume, place := p, updateTarget := true } (some (word 7))]
 
-example : Agrees full (full.setRoot x.root none) (took x) (moved x) :=
+example : ArgumentStoresAgree full (full.setRoot x.root none) (took x) (moved x) :=
   agrees_of_take (SameOff.of_put (s := full) (q := x) rfl)
 
 private def pair (fields : Parts) : Store :=
@@ -63,9 +63,25 @@ private def before : Store := pair (.full (.int 64 false 7) left)
 private def after : Store := pair (.vacant left)
 private def field : Place := x.below [0]
 
-example : Agrees before after (took field) (moved field) :=
+example : ArgumentStoresAgree before after (took field) (moved field) :=
   agrees_of_take (SameOff.of_put (s := before) (q := field) rfl)
 
 example : after.get? (x.below [1]) = some (word 3) := rfl
+
+-- A start cannot use the exception for an empty destination, even for
+-- the binding of the handle or where an event consumed that binding.
+example (dest : Option Place) :
+    ¬ ArgumentStoresAgree full (full.setRoot x.root none) (took x) (.start entry [] dest resume none) := by
+  intro eq
+  have same := congrArg (fun t : Store => t.get? x) (show full = full.setRoot x.root none from eq)
+  cases same
+
+-- Only a consumption separates these stores. The operation can precede
+-- such an access in its own row, while a start cannot.
+example : ArgumentStoresAgree full (full.setRoot x.root none) (took x) (.goto resume) := by
+  intro q apart
+  have put : full.put x none = some (full.setRoot x.root none) := rfl
+  exact StateProof.get?_put_apart put (apart { kind := .consume, place := x, updateTarget := true }
+    List.mem_cons_self rfl)
 
 end ArgumentStores
