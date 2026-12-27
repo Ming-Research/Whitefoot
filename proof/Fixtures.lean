@@ -235,6 +235,7 @@ import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.OwnPlaces
+import Fixtures.OpenObjects
 import Fixtures.OverlapStatesTesting
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
