@@ -3,7 +3,7 @@ import Whitefoot.TypeProof.ViewSources
 
 /-! # The typed view of one concrete program
 
-`main` calls `g::<u8>()`. Both premises of `viewOf_accepted` are
+`main` calls `g::<u8>()`. The premise of `viewOf_accepted` is
 proved here for this program, so its view holds under no hypothesis. -/
 
 namespace Kernel.Modules.Fixtures.Views.Concrete
@@ -39,11 +39,6 @@ set_option maxRecDepth 4096 in
 private theorem passes : ∃ sel, ModulesPass fixtureParams l3Fixture sel source bound :=
   (clean_iff (bundleFormat (items := items) rfl (by decide +kernel)) rfl).mp (by cbv)
 
-set_option maxHeartbeats 1800000 in
-private theorem given : ExternalResults fixtureParams l3Fixture source := by
-  unfold ExternalResults
-  cbv
-
 /-- The program has an entry, so its view speaks of at least one instance. -/
 theorem entered : Entry fixtureParams l3Fixture source entry := by
   refine ⟨{ name := "main", path := ⟨.pkg, ["main"]⟩, site := default },
@@ -56,7 +51,7 @@ theorem entered : Entry fixtureParams l3Fixture source entry := by
 
 theorem view : ViewOf encoding fixtureParams l3Fixture source := by
   obtain ⟨_, passed⟩ := passes
-  exact ViewProof.viewOf_accepted passed given
+  exact ViewProof.viewOf_accepted passed
 
 #print axioms view
 

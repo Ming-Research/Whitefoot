@@ -5,9 +5,9 @@ import Fixtures.HostSteps
 # Pairs of steps the exchange statements must tell apart
 
 `StepLabel.Independent` says which two steps may be exchanged. Each script
-here has two steps that the inputs, the object a guard waits for, or the end
-of a binding's scope order, and safe code reaches them. The label tells apart
-those of the last two kinds, which its first form did not. Two host effects
+here has two steps that the inputs or the object a guard waits for order, and
+safe code reaches them. The label tells apart those of the last kind, which
+its first form did not. Two host effects
 of which the inputs allow only one are still independent by it, and
 `StepsExchangeDiamond` says nothing of such steps: it asks that the host's
 termination has come at no place the two take.
@@ -87,40 +87,30 @@ def guardBesideStatement : Script := ⟨[
 #guard safelyReaches guardBesideStatement {} 24 fun u m => !sequenceBy firstIndependent guardBesideStatement u m
 #guard exchangesHold guardBesideStatement {} 24
 
-/-! ## The end of a binding's scope beside its activation's return -/
-
-/-- The root names, at a scope exit, a binding of the activation that the
-started context's call runs. -/
-def foreignScopeEnd : Script := ⟨[
-  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
-    fun _ => .finish (.scopeExit [.binding ([0], 1) "x"] [] (0, 2)),
-    fun _ => .finish (.join (0, 3)),
-    fun _ => .finish (.ret [(statusOwned 0)]) ],
-  [ fun _ => .finish (.call (2, 0) [("x", .owned (u8 1))] [] (1, 1)),
-    fun _ => .finish (.ret []) ],
-  [ fun _ => .finish (.ret []) ]
-]⟩
-
--- The call's return names the binding only where no scope exit has.
-#guard safelyReaches foreignScopeEnd {} 14 fun u m => !diamondBy firstIndependent foreignScopeEnd u m
-#guard safelyReaches foreignScopeEnd {} 14 fun u m => !sequenceBy firstIndependent foreignScopeEnd u m
-#guard safelyReaches foreignScopeEnd {} 14 fun u m =>
-  let steps := stepsFrom foreignScopeEnd u m
-  steps.any fun (a, ma) => steps.any fun (_, n) =>
-    firstReadsAgree u m n ma a.concerns && !repeatsB foreignScopeEnd u m ma n a
-#guard exchangesHold foreignScopeEnd {} 14
-
 /-! ## Independent steps whose reads the first form did not match -/
+
+/-- The root ends the scope of its own binding beside a step of the context it
+started. -/
+def scopeEndBesideChild : Script := ⟨[
+  [ fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 1))),
+    fun _ => .finish (.start (1, 0) [] none (0, 2)),
+    fun _ => .finish (.scopeExit ["x"] [] (0, 3)),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .finish (.goto (1, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
 
 -- A started context's own step changes its record, which the first form of
 -- `ReadsAgree` compares for every step of the frame that started it, so it
 -- says nothing of two steps that exchange. `exchangesHold` checks that
 -- `ReadsAgree` holds of every two independent steps (`readsKeptAt`).
-#guard safelyReaches foreignScopeEnd {} 14 fun u m =>
-  let steps := stepsFrom foreignScopeEnd u m
-  diamondAt foreignScopeEnd u m && steps.any fun (a, ma) => steps.any fun (b, mb) =>
+#guard safelyReaches scopeEndBesideChild {} 14 fun u m =>
+  let steps := stepsFrom scopeEndBesideChild u m
+  diamondAt scopeEndBesideChild u m && steps.any fun (a, ma) => steps.any fun (b, mb) =>
     a != b && independentB (stepLabelOf m ma a) (stepLabelOf m mb b) &&
       !firstReadsAgree u m mb ma a.concerns && readsAgreeB u m mb ma a.concerns
+#guard exchangesHold scopeEndBesideChild {} 14
 
 /-! ## Read-back at the ends of an execution -/
 

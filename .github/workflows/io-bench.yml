@@ -92,7 +92,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -218,7 +218,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: compare-firn-${{ github.run_id }}
@@ -232,7 +232,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the host toolchain
         run: |
@@ -247,7 +247,8 @@ jobs:
           rustup default stable
           cargo --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: bench-cache
         with:
           path: |
             ~/.cargo/registry
@@ -325,7 +326,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-linux
@@ -333,6 +334,15 @@ jobs:
             host.txt
             bench.txt
             bench-net.txt
+
+      - uses: ./.github/actions/cache-save
+        if: steps.bench-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-linux-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}
 
   # The read-dominated tables, on hosts the maintainer's machine cannot stand
   # in for. The macOS job matters twice over: its numbers are the first clean
@@ -352,7 +362,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the host toolchain
         run: |
@@ -367,7 +377,8 @@ jobs:
           rustup default stable
           cargo --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: read-cache
         with:
           path: |
             ~/.cargo/registry
@@ -421,7 +432,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-linux-read
@@ -429,13 +440,22 @@ jobs:
             host-read.txt
             bench-read.txt
 
+      - uses: ./.github/actions/cache-save
+        if: steps.read-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-linux-read-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}
+
   bench-macos-read:
     if: ${{ !inputs.compare_windows_workers && !inputs.compare_firn }}
     name: bench-macos-read (macos-15)
     runs-on: macos-15
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the host toolchain
         run: |
@@ -444,7 +464,8 @@ jobs:
           rustup default stable
           cargo --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: files-cache
         with:
           path: |
             ~/.cargo/registry
@@ -509,7 +530,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-macos-read
@@ -517,6 +538,15 @@ jobs:
             host-read.txt
             bench-read.txt
             bench-many.txt
+
+      - uses: ./.github/actions/cache-save
+        if: steps.files-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-macos-read-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}
 
   # The Windows measurement protocol is deliberately one job, not three
   # independent timing jobs. Every candidate/reference pair runs on the same
@@ -533,7 +563,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Record the installed toolchain
         shell: pwsh
@@ -544,7 +574,8 @@ jobs:
           rustc.exe --version
           cargo.exe --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: windows-cache
         with:
           path: |
             ~/.cargo/registry
@@ -587,7 +618,7 @@ jobs:
               Add-Content $env:GITHUB_STEP_SUMMARY
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-windows-measured
@@ -597,3 +628,12 @@ jobs:
             ${{ runner.temp }}\whitefoot-windows-bench\mixed-observer.txt
             ${{ runner.temp }}\whitefoot-windows-bench\raw.tsv
             ${{ runner.temp }}\whitefoot-windows-bench\summary.md
+
+      - uses: ./.github/actions/cache-save
+        if: steps.windows-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-windows-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}

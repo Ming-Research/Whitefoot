@@ -14,8 +14,11 @@ CHECK_RUN := perl $(CURDIR)/.github/run-check.pl
 # worst produce a harmless doubled separator. Set the variable to keep the
 # work somewhere durable: a temporary directory may be cleared on reboot.
 WHITEFOOT_SCRATCH_ROOT ?= $(patsubst %/,%,$(if $(TMPDIR),$(TMPDIR),/tmp))/whitefoot
-RESEARCH_TEST_TMP := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-research-tests-tmp
-RESEARCH_CARGO_TARGET := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-research-tests-target
+# Two checkouts on one machine keep their own scratch directories: this one's
+# name ends in the checksum of the repository's path.
+CHECKOUT_ID := $(shell printf '%s' '$(CURDIR)' | cksum | cut -d ' ' -f 1)
+RESEARCH_TEST_TMP := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-research-tests-tmp-$(CHECKOUT_ID)
+RESEARCH_CARGO_TARGET := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-research-tests-target-$(CHECKOUT_ID)
 
 # One group inventory for local execution and the hosted correctness matrix.
 # The _check-<group> recipes below own the commands on both paths. CI reads
@@ -28,12 +31,12 @@ CHECK_GROUPS := static unit corpus runtime
 # else, with no host in the list: which host runs the parts and which the whole
 # group is the workflow's choice (.github/gate-matrix.sh). A part is `I/N` of
 # the unit tests by shared setup, recorded seconds and sorted name, `walk-I/N`
-# of the conformance walk, ledger and changed-path receipt coverage,
+# of the conformance walk and changed-path receipt coverage,
 # the shared proof-receipt test alone (`receipts`) or every other test
 # (`rest`); `all` is the whole group, which every group accepts and `make
 # check` runs. .github/shard-tests.pl runs the parts.
-CHECK_SHARDS_unit := 1/4 2/4 3/4 4/4
-CHECK_SHARDS_corpus := walk-1/3 walk-2/3 walk-3/3 receipts rest
+CHECK_SHARDS_unit := 1/5 2/5 3/5 4/5 5/5
+CHECK_SHARDS_corpus := walk-1/2 walk-2/2 receipts rest
 SHARD ?= all
 
 # A command that waits for the host's LLVM toolchain, which the workflow
@@ -52,7 +55,7 @@ endif
 # silently grows: `check` times each stage and ends with the breakdown, so a
 # stage that doubled is visible in the run that doubled it rather than a month
 # later. `make -C compiler check` prints its own breakdown the same way.
-STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages
+STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages-$(CHECKOUT_ID)
 
 # Keep an unexpected executable stop from leaving a large core artifact in the
 # gate workspace. Such a stop fails the adapter; it is never a corpus verdict.
@@ -125,7 +128,7 @@ ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
 ifneq ($(SHARD),all)
 _check-unit: export CARGO_PROFILE_GATE_LTO := off
 endif
-ifeq ($(SHARD),1/4)
+ifeq ($(SHARD),1/5)
 # The shared corpus part's smaller cold build more than pays for the slower run.
 _check-unit: export CARGO_PROFILE_GATE_OPT_LEVEL := s
 endif
@@ -136,6 +139,14 @@ _check-unit:
 	@$(MAKE) -C compiler test-unit SHARD="$(SHARD)"
 
 .PHONY: _check-corpus
+# Local ThinLTO costs each hosted Linux part more build than it saves in tests
+# (research/investigations/test-economy/unit-and-receipt-job-costs.md,
+# "ThinLTO off for the corpus parts").
+ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
+ifneq ($(SHARD),all)
+_check-corpus: export CARGO_PROFILE_GATE_LTO := off
+endif
+endif
 _check-corpus:
 	@$(MAKE) -C compiler test-build-corpus
 	@$(TOOLCHAIN_READY)
@@ -153,7 +164,7 @@ _check-runtime:
 # stages left the workflow naming targets that no longer exist.
 static:
 	@$(REVIEW_BASE_SH); \
-	for stage in repository-invariants test-fast-state test-change-scope spec-archives spec-next readme-translation spec-prose-integrity guidance source-size design-lint safety-claims; do \
+	for stage in repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation spec-prose-integrity guidance source-size design-lint safety-claims; do \
 		$(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" || exit 1; \
 	done
 
@@ -199,18 +210,19 @@ design-ready: design-log-archived
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
 # The tools and measurement cache tests use isolated temporary state.
-# Run them alongside the file checks in three independent recipes.
+# Run them alongside the file checks in three independent recipes. The recipes
+# are balanced by wall time: the longest is the one with test-proof-check.sh.
 # The recursive make propagates a failure from any recipe.
 .PHONY: _repository-tools _repository-files _repository-cache
 repository-invariants:
 	@$(MAKE) --no-print-directory -j3 _repository-tools _repository-files _repository-cache
 
 _repository-tools:
-	@sh .github/test-run-check.sh
 	@sh .github/host-toolchain.sh --self-test
 	@bash .github/test-proof-check.sh
 
 _repository-cache:
+	@sh .github/test-run-check.sh
 	@bash .github/test-measure-build-cache.sh
 	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
 
@@ -294,13 +306,19 @@ spec-archives:
 	@$(REVIEW_BASE_SH); \
 	sh .github/check-spec-archives.sh "$$base"
 
-# The redesigned specification is drafted in spec/next/ with its rule map, and
-# its verdict ledger is in tests/conformance/next/; spec/next/README.md defines
-# their formats. This holds their form against the active specification and
-# the manifest. The first command is the checker's own tests.
-spec-next:
-	@$(PY) .github/check-spec-next.py --self-test
-	@$(PY) .github/check-spec-next.py
+# Check the rule form, grammar and tables, host records, and that a case
+# only rejects by a rule that can reject.
+spec-form:
+	@$(PY) .github/check-spec-form.py --self-test
+	@$(PY) .github/check-spec-form.py
+
+# tests/conformance/reference-table.jsonl says which case covers each way an
+# event can end a reference [REF-2]; its head comment defines it. This holds it
+# to the specification and the manifest, and names what is missing.
+# The first command is the checker's own tests.
+reference-table:
+	@$(PY) .github/check-reference-table.py --self-test
+	@$(PY) .github/check-reference-table.py
 
 # README.zh-CN.md translates README.md, so a merge that changes one of them
 # changes both (AGENTS.md). Like spec-archives, the script compares with the
@@ -317,10 +335,10 @@ guidance:
 	@$(PY) .github/check-guidance.py
 
 # docs/safety-claims.md names, per safety claim, specification rules and
-# conformance cases. This reads the page, the specification and the manifest
-# and fails when a rule, case, verdict, quotation or make target the page names
-# no longer matches; it runs no compiler. The first command is the checker's
-# own tests.
+# conformance cases. This reads the page, the specification, the manifest and
+# its coverage annotations, and fails when a rule, case, verdict, quotation or
+# make target the page names no longer matches; it runs no compiler. The first
+# command is the checker's own tests.
 safety-claims:
 	@$(PY) .github/check-safety-claims.py --self-test
 	@$(PY) .github/check-safety-claims.py
@@ -442,4 +460,4 @@ install-hooks:
 	git config core.hooksPath governance/hooks
 	@echo "installed governance/hooks (pre-commit, pre-merge-commit)"
 
-.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-next readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks
+.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks

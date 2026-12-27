@@ -1,0 +1,11 @@
+nocopy struct Index {
+  value: u64;
+  invariant bounded(index): index.value < 16_u64;
+}
+
+fn receive(cell: &Index) -> result: unit writes(cell) {
+  let own = Index(value: 3_u64);
+  set own.value = 31_u64;
+  swap(first: cell, second: &own);
+  return unit;
+}

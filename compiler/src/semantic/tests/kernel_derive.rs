@@ -1,19 +1,23 @@
-//! [DER-1, DER-3, OP-18, STATE-4] the one derivation over the new checker's
-//! state: each local invariant of a fixture, as the new formation forms it,
-//! judged at its point, with the facts the state holds there, the type
-//! ranges of its values, the definitions of its literals, and the bounds
-//! each join records.
+//! [DER-1, DER-3, OP-18, STATE-4] the one derivation over the checker's state: each local invariant
+//! of a fixture, as the formation forms it, judged at its point, with the facts the state holds
+//! there, the type ranges of its values, the definitions of its literals, and the bounds each join
+//! records.
 //!
-//! Each fixture is checked by the ordinary checker, which stays the
-//! acceptance path; a recording keeps the function's analysis-phase form and
-//! the relations the new formation formed, and the test asks the state.
+//! Each fixture is checked by the ordinary checker; a recording keeps the function's analysis-phase
+//! form and the relations the formation formed, and the test asks the state.
 
 mod adversarial;
+mod combinations;
+mod executed_exits;
+mod held_values;
 mod invariants;
+mod join_choices;
 mod joined_values;
 mod left_out;
 mod listed_reads;
 mod measure_joins;
+mod merged_facts;
+mod nested_exits;
 mod probes;
 mod random_joins;
 mod read_arms;
@@ -22,7 +26,11 @@ mod read_growth;
 mod read_values;
 mod reads;
 pub(crate) mod redundancy;
+mod reference_lengths;
+mod search_growth;
+mod shared_facts;
 mod stopped_joins;
+mod truth_tables;
 mod truths;
 mod window_measures;
 
@@ -34,7 +42,8 @@ use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::derive::join::{Joined, bounded_places, bounds, contradictory_inputs};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis, interval, judge, judge_with};
-use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
+use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
+use crate::semantic::kernel::relation::Site;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Formed, Linear, Read, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
@@ -47,7 +56,7 @@ use super::with_semantics;
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 /// The analysis-phase form of the function `name` of `items`, and every
-/// relation the new formation formed in checking them.
+/// relation the formation formed in checking them.
 fn checked(items: &str, name: &str) -> (KeptForm, Vec<FormationRecord>) {
     let source = format!("{items}{MAIN}");
     let states = Recording::keeping(&[name]);
@@ -61,7 +70,7 @@ fn checked(items: &str, name: &str) -> (KeptForm, Vec<FormationRecord>) {
     (kept, records)
 }
 
-/// The plain relation the new formation last formed at `site` at a node at
+/// The plain relation the formation last formed at `site` at a node at
 /// or below `node`.
 fn formed<'r>(records: &'r [FormationRecord], site: Site, node: &NodePath) -> &'r Relation<Read> {
     let record = records
@@ -97,8 +106,9 @@ fn over_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -
 /// What the join at `join` records, given the facts each of its inputs ends
 /// with, those inputs the basis finds contradictory left out.
 fn joined(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>]) -> Joined {
-    let (contradictory, _) = contradictory_inputs(state, join, inputs).expect("the inputs are judged");
-    bounds(state, join, inputs, &contradictory).expect("bounds")
+    let inputs = inputs.iter().map(|facts| facts.iter().cloned().collect()).collect::<Vec<_>>();
+    let (contradictory, _) = contradictory_inputs(state, join, &inputs).expect("the inputs are judged");
+    bounds(state, join, &inputs, &contradictory).expect("bounds")
 }
 
 fn block_id(block: usize) -> IrBlockId {
@@ -246,10 +256,20 @@ fn wait_restoration_reads_the_checked_bound_join_locations() {
 fn each_invariant(
     items: &str,
     name: &str,
-    mut run: impl FnMut(&IrFunction, &mut State<'_>, Point, &str, &Relation<ValueId>),
+    run: impl FnMut(&IrFunction, &mut State<'_>, Point, &str, &Relation<ValueId>),
 ) {
     let (kept, records) = checked(items, name);
     let mut state = kept.state().expect("the state forms");
+    each_invariant_of(&kept, &records, &mut state, run);
+}
+
+/// [`each_invariant`] on a state already formed of `kept`.
+fn each_invariant_of(
+    kept: &KeptForm,
+    records: &[FormationRecord],
+    state: &mut State<'_>,
+    mut run: impl FnMut(&IrFunction, &mut State<'_>, Point, &str, &Relation<ValueId>),
+) {
     let mut posed = 0;
     for (block, body) in kept.form.blocks.iter().enumerate() {
         for (index, instruction) in body.instructions.iter().enumerate() {
@@ -260,12 +280,12 @@ fn each_invariant(
                 block: block_id(block),
                 index,
             };
-            let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &proof.node_path));
-            run(&kept.form, &mut state, point, &proof.name, &goal);
+            let goal = over_values(state, point, formed(records, Site::LocalInvariant, &proof.node_path));
+            run(&kept.form, state, point, &proof.name, &goal);
             posed += 1;
         }
     }
-    assert!(posed > 0, "{name} has a local invariant");
+    assert!(posed > 0, "{} has a local invariant", kept.form.name);
 }
 
 /// The outcome of each local invariant of `name`, by name.
@@ -498,6 +518,26 @@ fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
 }
 
+/// [STATE-4] the range of a type gives a join no form: each arm sets a `u8` to
+/// a result that is at most the old value, and at most 5 or 7. As a state
+/// form, `x <= 255` would have the margin 0 and stand in place of the interval
+/// form; the join records `x <= 7`, which the basis decides with no join
+/// probed, and not `x <= 6`.
+#[test]
+fn the_range_of_a_type_gives_a_join_no_form() {
+    for (bound, decided) in [(7, true), (6, false)] {
+        let items = format!(
+            "fn five(v: u8) -> r: u8 pure contract {{\n  ensures r <= v;\n  ensures r <= 5_u8;\n}} {{\n  if v <= 5_u8 {{\n    return v;\n  }}\n  return 5_u8;\n}}\n\nfn seven(v: u8) -> r: u8 pure contract {{\n  ensures r <= v;\n  ensures r <= 7_u8;\n}} {{\n  if v <= 7_u8 {{\n    return v;\n  }}\n  return 7_u8;\n}}\n\nfn chosen(given: u8, flag: Bool) -> r: u8 pure {{\n  let x = given;\n  if flag {{\n    let low = five(v: x);\n    set x = low;\n  }} else {{\n    let high = seven(v: x);\n    set x = high;\n  }}\n  invariant small: x <= {bound}_u8;\n  return x;\n}}\n"
+        );
+        let (kept, records) = checked(&items, "chosen");
+        let mut state = kept.state().expect("the state forms");
+        invariants::walk(&kept, &mut state, Shortcuts::On);
+        let (point, node) = invariant_point(&kept, "small");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        assert_eq!(basis(&mut state, point, Some(&goal)).expect("a basis"), decided, "{:?}", state.facts(point));
+    }
+}
+
 /// [STATE-4, DER-3] a join bounds a measure the function reads of a
 /// container its inputs leave at different values: after `swap` in one arm
 /// `first.len` is `second`'s old length, each at most 3 by a branch, so the
@@ -610,6 +650,36 @@ fn an_arm_form_is_over_fork_values_as_the_input_states_it() {
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
     assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);
+}
+
+/// [STATE-2, STATE-4] a measure a relation reads is at most the one beside it
+/// as one a statement reads is: with the length of a window read in one arm,
+/// by an invariant alone or by a statement, the join has the arm form
+/// `len - cap`, and with none read there it has not.
+#[test]
+fn a_relation_s_read_of_a_measure_gives_an_arm_form() {
+    for (read, recorded) in [("invariant seen: 0_u64 <= a^.len;", true), ("let seen = a^.len;", true), ("set x = 2_u64;", false)] {
+        let effects = if read.starts_with("let") { "reads(a.len)" } else { "pure" };
+        let items = format!(
+            "fn chosen(a: &Slots<u64>, flag: Bool) -> r: u64 {effects} {{\n  let x = 0_u64;\n  if flag {{\n    {read}\n  }} else {{\n    set x = 1_u64;\n  }}\n  invariant below: a^.len <= a^.cap;\n  return x;\n}}\n"
+        );
+        let (kept, records) = checked(&items, "chosen");
+        let mut state = kept.state().expect("the state forms");
+        invariants::walk(&kept, &mut state, Shortcuts::On);
+        let (point, node) = invariant_point(&kept, "below");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        let Relation::Atom(Atom::Compare(atom)) = &goal else {
+            panic!("one comparison: {goal:?}");
+        };
+        let terms = atom
+            .terms()
+            .iter()
+            .map(|(value, coefficient)| (*value, if coefficient.is_positive() { 1 } else { -1 }))
+            .collect::<Vec<_>>();
+        let join = the_join(&kept.form, &state);
+        let facts = state.facts(Point { block: join, index: 0 }).expect("facts");
+        assert_eq!(facts.iter().any(|fact| states(fact, &terms, 0)), recorded, "{read}: {facts:?}");
+    }
 }
 
 /// [STATE-2, STATE-4] an integer selection states that its scrutinee equals
@@ -887,12 +957,10 @@ fn a_nested_struct_a_loop_replaces_grows_with_its_declarations() {
     );
 }
 
-/// [STATE-4, decision `checking-work-never-grows-exponentially`] each struct
-/// built here holds the one before twice, so the `2^n` integers of the value
-/// each input passes are one constant, and those of the joined value one
-/// joined value, which is resolved once. Five-fold for a doubling is three-fold
-/// from 3 declarations to 5, where the paths grow more than four-fold; 10 would
-/// take the active checker minutes.
+/// [STATE-4, decision `checking-work-never-grows-exponentially`] each struct built here holds the
+/// one before twice, so the `2^n` integers of the value each input passes are one constant, and
+/// those of the joined value one joined value, which is resolved once. Five-fold for a doubling is
+/// three-fold from 3 declarations to 5, where the paths grow more than four-fold.
 #[test]
 fn a_nested_struct_that_shares_its_fields_grows_with_its_declarations() {
     let work = [3, 5].map(|depth| {

@@ -1,0 +1,26 @@
+fn note<const cn: u64>(v: &Array<Slots<u64, 4>, 8>, out: &u64) -> result: unit writes(out) contract {
+  requires cn < 8_u64;
+  requires v^[cn].len <= 9_u64;
+} {
+  set out^ = 1_u64;
+  return unit;
+}
+
+fn outer<const cm: u64>(v: &Array<Slots<u64, 4>, 8>, out: &u64) -> result: unit writes(out) contract {
+  requires cm < 8_u64;
+  requires v^[cm].len <= 9_u64;
+} {
+  note::<cm>(v: v, out: out);
+  return unit;
+}
+
+fn top(v: &Array<Slots<u64, 4>, 8>, out: &u64) -> result: unit writes(out) contract {
+  requires v^[3_u64].len <= 9_u64;
+} {
+  outer::<3>(v: v, out: out);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -263,7 +263,7 @@ fn drain(cell: &Option<u64>) -> result: u64 writes(cell) {
 
 ## 写引用路径的前缀，引用失效；只写它指着的内容，不失效
 
-引用指着 `a[1]`，整个 `a` 被写，路径的前缀变了，引用失效；写 `a[1]` 本身只是改内容，引用照旧。
+引用指着 `a[1]`，整个 `a` 被写，路径的前缀变了，引用失效；写 `a[1]` 本身只是改内容，引用照旧。范围条款的端点、条件和结论，或 `use` 的步骤经失效的引用读内容，同样被拒。
 
 键集不在路径上，但写它也让引用失效：从并发表按键集取的条目引用 `&m^[keys^]`，以及从中再取的任何引用，在 `keys` 被写、移走或释放后都不能用。要先写键集，再取引用。
 
@@ -288,6 +288,58 @@ fn main() -> status: std::process::ExitStatus pure {
   set a = array_filled::<u64, 4>(value: 5_u64);
   let seen = p^;
   return std::process::exit_status(code: 0_u8);
+}
+```
+
+同一个元素换一种写法，还是同一个元素：`Segments` 的 `s.all` 把各段的元素接成一段，经它取的 `&all^[0].value` 和 `s^[0][0]` 指着同一个元素时，写整个 `s^[0][0]` 也让它失效。编译器证明不了两者不同，就按可能相同处理。经同一个 `all` 取的 `all^[0]` 和 `all^[1]` 下标不同，是两个元素，写一个不影响指向另一个的引用；经它也可以对元素做窗口操作，如 `take_back(window: &all^[0])`。
+
+能过：先读，再换掉整个元素。
+
+```whitefoot
+struct Cell {
+  value: u64;
+}
+
+fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  if s^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[0_u64].value;
+  let seen = kept^;
+  set s^[0_u64][0_u64] = Cell(value: 5_u64);
+  return seen;
+}
+```
+
+被拒：先换掉整个元素，再读。
+
+```whitefoot reject REF-2
+struct Cell {
+  value: u64;
+}
+
+fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  if s^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[0_u64].value;
+  set s^[0_u64][0_u64] = Cell(value: 5_u64);
+  let seen = kept^;
+  return seen;
 }
 ```
 
@@ -375,9 +427,46 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+## 原地更新取走目标以后，后面的实参不能再用指向它的引用
+
+`set w = f(move w, …);` 先取走 `w`，再求后面的实参。指向 `w` 或它里面的引用这时已经失效，在后面的实参里读它、传它、拿它当并发表的键（`m^[key]`），都被拒。在后面的实参里新写 `&w.…` 去指里面，也被拒；取走的是 `v[i]` 时，后面写 `&v[j]` 要能证明 `i != j`；`&names[0_u64..v[j].len]` 的下标和区间端点从 `v[j]` 里读值，也一样。更新完成后，指向 `w` 本身的引用又有效，读到新值；指进它里面的不再有效。
+
+能过：更新以前先把值读出来。
+
+```whitefoot
+fn keep(old: Box<u64>, seen: u64) -> result: Box<u64> pure {
+  return move old;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = box_new::<u64>(value: 6_u64);
+  let r = &w.inner;
+  let seen = r^;
+  set w = keep(old: move w, seen: seen);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：在后面的实参里才读。
+
+```whitefoot reject REF-2
+fn keep(old: Box<u64>, seen: u64) -> result: Box<u64> pure {
+  return move old;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = box_new::<u64>(value: 6_u64);
+  let r = &w.inner;
+  set w = keep(old: move w, seen: r^);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
 ## 缩短窗口以后，指进窗口的元素引用和区间都失效
 
 `take_back`、`remove_at`、`clear` 之后，原先指进这个窗口的所有元素引用和区间都不能用了，连仍然有值的槽也一样，要用就重新取。`place_back` 只往后追加，不影响它们。指向窗口本身的引用不受影响。
+
+自己写的函数取出元素时，看它的 `ensures`：证明了调用后的长度仍大于引用的下标（区间则是不小于终点），引用就还能用，否则失效。窗口是直接指名的，还是经区间、页、段取得的，都一样；但实参和引用要经同一条路径指到窗口，如都经 `part^[0]` 或 `part^[i]`，而且取引用以后没有改写过下标变量 `i`。
 
 能过：追加以后读老引用。
 

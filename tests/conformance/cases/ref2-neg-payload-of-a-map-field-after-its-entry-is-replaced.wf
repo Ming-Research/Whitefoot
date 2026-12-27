@@ -1,0 +1,23 @@
+struct Store {
+  users: ConcurrentHashMap<Box<u64>>;
+}
+
+fn call(store: &Shared<Store>, key: &[u8]) -> result: u64 reads(store), reads(key) waits {
+  doc "One key selects one entry of a state's map field twice, and the second selection replaces the value the reference names.";
+  let seen = 0_u64;
+  atomic s = &store^ {
+    match s^.users[key] {
+      Some(value: kept) => {
+        set s^.users[key] = None<Box<u64>>();
+        set seen = kept^.inner;
+      }
+      None() => {
+      }
+    }
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

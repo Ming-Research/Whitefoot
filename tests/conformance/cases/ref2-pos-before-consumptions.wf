@@ -1,0 +1,106 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn spend(value: Cell) -> result: u64 pure {
+  return value.n;
+}
+
+fn spend_later(value: Cell) -> result: u64 pure waits {
+  return value.n;
+}
+
+nocopy struct Wrap {
+  cell: Cell;
+}
+
+fn two(value: Cell) -> (first: u64, second: u64) pure {
+  return value.n, value.n;
+}
+
+fn field_after_its_owner_is_bound_to_another_name(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let gone = move w;
+  return seen;
+}
+
+fn field_after_its_owner_is_moved_into_another_binding(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let z = move fresh;
+  set z = move w;
+  return seen;
+}
+
+fn field_after_its_owner_is_passed_by_value(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let got = spend(value: move w);
+  return seen;
+}
+
+fn field_after_its_owner_is_moved_into_a_started_call(start: Cell, fresh: Cell) -> result: u64 pure waits {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let got = spawn spend_later(value: move w);
+  return seen;
+}
+
+fn field_after_its_owner_is_moved_into_a_construction(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let v = Wrap(cell: move w);
+  return seen;
+}
+
+fn field_after_its_owner_is_moved_by_a_call_with_two_results(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let (a, b) = two(value: move w);
+  return seen;
+}
+
+fn field_after_its_owner_is_taken_apart(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let Cell(..) = move w;
+  return seen;
+}
+
+fn field_after_its_sibling_is_moved(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let v = move w.f;
+  return seen;
+}
+
+fn field_after_its_owner_is_released(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  release::<Cell>(value: move w);
+  return seen;
+}
+
+fn field_after_its_owner_is_moved_and_assigned_again(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let v = move w;
+  set w = move fresh;
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

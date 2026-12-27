@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.RelProofs
@@ -31,6 +32,8 @@ that the target exists.
 -/
 
 namespace Kernel
+
+variable {kw : ReadWidths}
 
 section
 variable {P : Type}
@@ -349,7 +352,7 @@ theorem stateAt_running {C P : Type} [Code C P] {R : Realized C P Ty}
 omit [DecidableEq Ty] in
 /-- The declared types of a stack's roots do not change when its running
 frame moves to another node of its function. -/
-theorem stackRootTy_point {P : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {f : Frame P}
+theorem stackRootTy_point {P : Type} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {f : Frame P}
     {n : P} {callers : List (Frame P)} {fn j k : Nat} (hj : nodeOf f.point = some (fn, j))
     (hk : nodeOf n = some (fn, k)) :
     stackRootTy prog nodeOf ({ f with point := n } :: callers) = stackRootTy prog nodeOf (f :: callers) := by
@@ -400,13 +403,13 @@ theorem pendingHeld_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} 
     (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
     R.PendingHeld m g rest holes { f with point := n } ↔ R.PendingHeld m g rest holes f := by
   unfold Realized.PendingHeld
-  refine and_congr Iff.rfl ⟨fun h d hd => ?_, fun h d hd => ?_⟩
-  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
+  refine and_congr Iff.rfl (and_congr ⟨fun h i d hd => ?_, fun h i d hd => ?_⟩ Iff.rfl)
+  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h i d hd
     have h1' : R.nodeOf n = some (fa, ja) := h1
     rw [hk] at h1'
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
     exact ⟨fn, j, b, t, hj, h2, h3, h4⟩
-  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
+  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h i d hd
     rw [hj] at h1
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1)
     exact ⟨fn, k, b, t, hk, h2, h3, h4⟩
@@ -457,7 +460,7 @@ theorem suspendedAgree_after {R : Realized C P Ty}
   refine Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') (frames := frames) rfl rfl
     holes f' callers ?_
   intro g hg
-  exact (capturesKept_of_realizes hreal m m' s t t' st st' g g hreach hstep hst
+  exact (capturesKept_step hreal m m' s t t' st st' g g hreach hstep hst
     (by rw [hfr]; exact List.mem_cons_of_mem _ hg) hst' rfl).2.2 f callers f' callers hfr hg hfr' hg
 
 end
@@ -489,7 +492,7 @@ structure TransferRow (P Ty : Type) [DecidableEq Ty] where
   names : ∀ x t mode, (x, t, mode) ∈ c.body.params → machineName x = false
   run : execRow reach row m.store [] = .ok store es (.goto next)
   matchesRow : accessesMatch c.tc val m.store stores act [] (RowEvent.accesses es)
-    (evAccesses c a 0 (.transfer fn c.body.params.length)) = true
+    (evAccesses (keyWidths val) c a 0 (.transfer fn c.body.params.length)) = true
   binds : ∀ x t, (x, t, .ref) ∈ c.body.params → ∀ u v, RowEvent.access u v ∈ es →
     u.place = Place.binding act x → u.claim = false
   entry : entryHeld c store act [.transfer fn c.body.params.length] = true
@@ -532,7 +535,7 @@ theorem singleton [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty} {f
 /-- An ordinary goto follows a graph edge. A self transfer restarts
 at zero, independently of the node's list of successors. -/
 theorem target [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty}
-    {node : Node Ty} {pr : Nat → Query Ty → Bool} {nodeOf : P → Option (Nat × Nat)}
+    {node : Node Ty} {pr : Nat → Query Ty → Bool} {nodeOf : NodeMap P Ty}
     {val : Valuation} {a : AState Ty} {store : Store} {act : ActId} {next : P}
     (hn : b.nodes[j]? = some node)
     (h : controlMatches (ctxAt tc pr b j) fn prog nodeOf val a node.evs store act (.goto next) = true)
@@ -766,7 +769,7 @@ private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {bf :
 omit [DecidableEq Ty] in
 private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st now : Store} {act : ActId}
     {u : Access} {k : AccessKind} {y : String}
-    (h : accessMatches tc val st now act [] u ⟨k, [bindingLoc y], false, none⟩ = true) :
+    (h : accessMatches tc val st now act [] u ⟨k, [bindingLoc y], false, none, none⟩ = true) :
     u.kind = k ∧ u.place = Place.binding act y := by
   simp only [accessMatches, Bool.and_eq_true, List.any_cons, List.any_nil, Bool.or_false] at h
   exact ⟨beq_iff_eq.mp h.1.1.1,
@@ -807,8 +810,8 @@ theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
 
 private theorem consumes (hi : i < d.c.body.params.length) :
     ∃ u ∈ RowEvent.accesses d.es, u.place = Place.binding d.act (tempName "arg" i) := by
-  have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty) ∈
-      evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
+  have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none, none⟩ : SAccess Ty) ∈
+      evAccesses (keyWidths d.val) d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
     List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, List.mem_cons_self⟩
   obtain ⟨u, hu, _, ok⟩ := (matched d.matchesRow).2 _ hm
   exact ⟨u, hu, (at_binding ok).2⟩
@@ -816,8 +819,8 @@ private theorem consumes (hi : i < d.c.body.params.length) :
 private theorem writes (hp : (x, t, .ref) ∈ d.c.body.params) :
     ∃ u ∈ RowEvent.accesses d.es, u.place = Place.binding d.act x := by
   obtain ⟨_, j, _, hj⟩ := d.param hp
-  have hm : (⟨.write, [bindingLoc x], false, none⟩ : SAccess Ty) ∈
-      evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) := by
+  have hm : (⟨.write, [bindingLoc x], false, none, none⟩ : SAccess Ty) ∈
+      evAccesses (keyWidths d.val) d.c d.a 0 (.transfer d.fn d.c.body.params.length) := by
     simp only [evAccesses]
     refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1, ?_⟩
     rw [hj]
@@ -1029,8 +1032,8 @@ theorem outside_root {q : Place} (ho : outsideAct d.act q = true) :
 before it, or the binding is a reference parameter or an entry copy: the row
 passes a value parameter an owned value (`transferLeaves`). -/
 theorem refs {h : Held} (hh : d.store.root? (.binding d.act x) = some h) (ref : h.targets.isSome = true) :
-    d.m.store.root? (.binding d.act x) = some h ∨ (∃ t, d.c.body.decl? x = some (t, .ref)) ∨
-      ∃ y, x = entryName y := by
+    d.m.store.root? (.binding d.act x) = some h ∨
+      (∃ t, (x, t, .ref) ∈ d.c.body.params ∧ d.c.body.decl? x = some (t, .ref)) ∨ ∃ y, x = entryName y := by
   rcases (d.effects (.binding d.act x)).2 with ⟨same, _⟩ | ⟨empty, _⟩ | ⟨y, hy, eq, _⟩
   · exact .inl (same.symm.trans hh)
   · rw [hh] at empty
@@ -1043,7 +1046,7 @@ theorem refs {h : Held} (hh : d.store.root? (.binding d.act x) = some h) (ref : 
       subst y
       obtain ⟨decl, j, _, hj⟩ := d.param hp
       cases mode with
-      | ref => exact .inr (.inl ⟨ty, decl⟩)
+      | ref => exact .inr (.inl ⟨ty, hp, decl⟩)
       | own =>
         have pass := d.passed
         unfold transferLeaves at pass
@@ -1285,13 +1288,24 @@ of the argument, including those of parameters the row does not reach. -/
 private theorem typed_copy (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : Held}
     (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h) {y : String}
     (hy : d.store.root? (.binding d.act y) = some h) :
-    bindingTyped d.c.tc d.store d.rt d.act t y = true := by
+    argTyped d.c.tc d.store d.rt d.c.body d.act x t y = true := by
   have hb := d.before
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at hb
   have old := List.all_eq_true.mp hb.1.2.1.2.1 i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
   rw [hi] at old
   have typed := (Bool.and_eq_true_iff.mp old).2
   have outside := (d.argument_outside hh).1
+  unfold argTyped at typed ⊢
+  rcases Bool.or_eq_true_iff.mp typed with typed | word
+  rotate_left
+  · obtain ⟨free, word⟩ := Bool.and_eq_true_iff.mp word
+    refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨free, ?_⟩))
+    rw [bindingWord_moved hh hy]
+    · exact word
+    rintro p ks rfl
+    have ho : outsideAct d.act p = true := by simpa [Held.targets] using outside
+    exact ⟨rfl, by simp only [Store.get?_root, d.toTransferRow.outside_root ho]⟩
+  refine Bool.or_eq_true_iff.mpr (.inl ?_)
   unfold bindingTyped at typed ⊢
   rw [hh] at typed
   rw [hy]
@@ -1322,15 +1336,16 @@ private theorem typed : refsTyped d.c.tc d.store d.rt d.c.body d.act (entryState
     | ref =>
       obtain ⟨_, hh, _, he, _⟩ := d.toTransferRow.reference hi
       exact Bool.and_eq_true_iff.mpr ⟨Bool.or_eq_true_iff.mpr (.inr (d.typed_copy hi hh he)),
-        by simp [bindingTyped, d.toTransferRow.cleared lt]⟩
+        by simp [argTyped, bindingTyped, d.toTransferRow.cleared lt]⟩
   · intro holder hm
-    obtain ⟨_, hp, _⟩ := entry_holder _ _ hm
+    obtain ⟨_, hp, targets⟩ := entry_holder _ _ hm
     obtain ⟨decl, j, _, hj⟩ := d.toTransferRow.param hp
     obtain ⟨_, hh, hy, _, _⟩ := d.toTransferRow.reference hj
     apply Bool.or_eq_true_iff.mpr
     right
-    rw [holderTyped, decl]
-    exact d.typed_copy hj hh hy
+    have copied := d.typed_copy hj hh hy
+    rw [holderTyped, decl, targets]
+    simpa [argTyped, Loc.mayWord, Loc.throughMeasure, Loc.known] using copied
 
 /-- A read of a target outside this activation still finds the same
 owned value. Existence also requires the root fact of the reached store. -/
@@ -1385,7 +1400,7 @@ theorem argument_keys (r : TransferRow P Ty) {rt : Root → Option Ty}
     Bool.false_or, Bool.and_eq_true] at ho
   apply List.all_eq_true.mpr
   intro q hq
-  have off := List.all_eq_true.mp ho.2 q (List.mem_append_right h.base.toList hq)
+  have off := List.all_eq_true.mp ho.2 q (List.mem_append.mpr (.inr hq))
   simpa only [Store.get?, r.outside_root off] using
     (show selectorBacked (r.m.store.get? q) = true from List.all_eq_true.mp live q hq)
 
@@ -1579,7 +1594,7 @@ theorem fresh (hp : (x, t, .ref) ∈ d.c.body.params) {h : Held}
       have w := d.avoids hm outside base (ev := .write u.place) (.inl rfl)
       have c := d.avoids hm outside base (ev := .consume u.place) (.inr rfl)
       cases kind : u.kind <;> cases mark : u.updateTarget <;>
-        simp [event, RowEvent.toEvKind, invEvOf, kind, mark, w.1, w.2, c.1, c.2]
+        simp [event, RowEvent.toEvKind, completesState, invEvOf, kind, mark, w.1, w.2, c.1, c.2]
 
 end TransferRow
 

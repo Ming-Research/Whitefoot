@@ -115,19 +115,12 @@ theorem bundleFormat {items : List ItemView}
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
     exact recordFormat_of raw shape
 
-/-! ## An operation supplying a program type that has no request
+/-! ## An operation's result beside a program type that has no request
 
-The two u8 operands select u8 [OP-17]. Change just the supplied result
-of imin to the declared struct Hidden, absent from every application.
-`ExternalResults` refuses that supplier. The typed records withhold the
-result too, because no operand and no type argument names Hidden.
--/
+The two u8 operands select u8 [OP-17]. The declared struct Hidden is absent
+from every application, so the typed records do not hold it. -/
 
 def hidden : Ty := .named (.program bundleModule "Hidden") [] [] []
-
-private def altered : L3Params :=
-  { l3Fixture with opResult := fun n args ts =>
-      if n == "imin" then some hidden else l3Fixture.opResult n args ts }
 
 private def minCall := callW (here "imin") (cat 30 55)
   [("", lit "1" "u8" (cat 37 41)), ("", lit "2" "u8" (cat 43 47))]
@@ -141,10 +134,8 @@ private def scalar := program [structOf "Hidden" [("x", tyP "u8")] 5, .decl scal
 private def scalarTypes (l3 : L3Params) := typesOf (scalar.typed fixtureParams l3) ⟨entry, [], []⟩
 
 #guard clean l3Fixture scalar bound
-#guard externalResults fixtureParams l3Fixture scalar
-#guard !externalResults fixtureParams altered scalar
 #guard (scalarTypes l3Fixture).contains (Ty.u8.toTyRef 0)
-#guard !(scalarTypes altered).contains (hidden.toTyRef 0)
+#guard !(scalarTypes l3Fixture).contains (hidden.toTyRef 0)
 
 /-! ## The instances written and recorded at each call -/
 

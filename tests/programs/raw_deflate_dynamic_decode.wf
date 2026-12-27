@@ -34,7 +34,7 @@ fn ordered_code_symbol(index: u64) -> result: Result<u64, InflateError> pure {
   return Ok<u64, InflateError>(value: ordered_symbol);
 }
 
-fn read_dynamic_code_lengths(state: &InflateState, input: &[u8], code_lengths: &[u8], code_count: u64) -> result: Result<unit, InflateError> reads(input), writes(state.input_offset), writes(state.hold), writes(state.bits), writes(code_lengths) contract {
+fn read_dynamic_code_lengths(state: &InflateState, input: &[u8], code_lengths: &[u8], code_count: u64) -> result: Result<unit, InflateError> reads(input), writes(state.bits), writes(state.hold), writes(state.input_offset), writes(code_lengths) contract {
   define code_count_fits = code_count <= 19_u64;
   define code_room = code_lengths^.len;
   define order_fits = 19_u64 <= code_room;
@@ -80,7 +80,7 @@ fn read_dynamic_code_lengths(state: &InflateState, input: &[u8], code_lengths: &
   return Ok<unit, InflateError>(value: unit);
 }
 
-fn decode_dynamic(state: &InflateState, input: &[u8], out: &[u8]) -> result: Result<unit, InflateError> reads(input), writes(state.input_offset), writes(state.output_offset), writes(state.hold), writes(state.bits), writes(out) {
+fn decode_dynamic(state: &InflateState, input: &[u8], out: &[u8]) -> result: Result<unit, InflateError> reads(input), writes(state.bits), writes(state.hold), writes(state.input_offset), writes(state.output_offset), writes(out) {
   doc "The three code-length runs are inline Slots windows of this frame and the decoder reaches each through one range reference; the frame's release reclaims them, so the block needs no arena and no allocation [TYPE-9, STOR-1, REF-4].";
   let literal_count_bits = 0_u64;
   match read_bits(state: state, input: input, count: 5_u32, mask: 31_u64) {

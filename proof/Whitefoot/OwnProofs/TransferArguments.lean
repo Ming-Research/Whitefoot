@@ -166,7 +166,7 @@ private theorem other_root (frames : R.ReachableFrames) (reach : R.Reached m)
   have here := List.mem_of_find?_eq_some run.2.2.1
   obtain ⟨rest, stack⟩ := run.2.2.2.2.2
   have agree := (frames m reach).2 run.2.1 s st run.2.2.1
-  rw [run.2.2.2.1, stack] at agree
+  rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, stack] at agree
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := agree
   rw [← stack] at agrees
   have fid : f.act.1 = s :=
@@ -179,7 +179,7 @@ private theorem other_root (frames : R.ReachableFrames) (reach : R.Reached m)
 
 /-- The fact as one of the induction over a run. -/
 def tracking (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.prog = true) :
-    FrameSteps.Tracking R where
+    FrameSteps.Tracking R R.facts where
   At u _ _ g _ := Prepared R u g
   Wait _ _ _ _ _ := True
   Closed _ := True
@@ -198,8 +198,8 @@ def tracking (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.pro
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial reach := by
-    refine ⟨List.mem_singleton_self _, fun fn j b pt hb moves => ?_⟩
-    have entry : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.2.1
+    refine ⟨EntryStart.act_mem _, fun fn j b pt hb moves => ?_⟩
+    have entry : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (entry.symm.trans pt))
     exact ((follows form hb).1 moves).elim
   landing {m s st f callers u es ctl} reach run stack res idle input := by
@@ -228,6 +228,9 @@ def tracking (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.pro
     case share => exact to edge.2
     case atomicBegin => exact ⟨to edge.1, trivial⟩
     case atomicEnd => exact to edge.1
+    case input => exact to edge.2
+    case host => exact to edge.2
+    case endExecution => exact True.intro
     all_goals exact edge.elim
   call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ := by
     refine ⟨by rw [hN, PlaceFrame.bind_acts]; exact List.mem_cons_self, fun fn j b pt hb moves => ?_⟩

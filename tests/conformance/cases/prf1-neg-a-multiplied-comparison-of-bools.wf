@@ -1,0 +1,13 @@
+fn f(a: Bool, b: Bool, n: u64, p: u64, q: u64) -> r: unit pure contract {
+  requires a == b;
+} {
+  doc "No product of a multiplicity and a Bool exists.";
+  invariant fits: p <= q {
+    use n times (a == b);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

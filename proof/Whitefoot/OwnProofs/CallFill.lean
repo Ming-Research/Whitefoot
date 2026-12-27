@@ -429,8 +429,8 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
             cases hh : (fs :: more)[tag]? with
             | none => simp [el, hv, hh] at data
             | some ts =>
-              simp only [el, hv, hh] at data ⊢
-              exact restore ts (by simpa [partTy, hv, hh] using part) data
+              simp only [el, hv, hh, Bool.and_eq_true] at data ⊢
+              exact ⟨data.1, restore ts (by simpa [partTy, hv, hh] using part) data.2⟩
         | some a =>
           cases rest with
           | nil => rw [walk_short el] at ty; contradiction
@@ -459,7 +459,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                   split at read
                   · exact ⟨_, by assumption, read⟩
                   · contradiction
-                refine fits_of_find m 0 fun k qs hq => ?_
+                refine fits_of_find m 0 (Sparse.fits_numbers m 0 data.2) fun k qs hq => ?_
                 have old := find_of_fits m 0 data.2 k qs hq
                 rw [Nat.zero_add] at old ⊢
                 by_cases eq : j = k
@@ -469,7 +469,8 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                     cases qs with
                     | nil => simp [Sparse.get, hq, Sparse.unpack] at value
                     | vacant _ | full _ _ =>
-                      simp only [Sparse.get, hq, Sparse.unpack, Option.some.injEq] at value
+                      simp only [Sparse.get, hq, Sparse.unpack, Sparse.fits_numbers m 0 data.2, Sparse.present,
+                        Option.some.injEq] at value
                       exact ⟨value.symm, by simp⟩
                   have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
                     simp [below get, mapParts, Layout.slots, Owned.at?, Parts.get?, value]
@@ -485,14 +486,14 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                   exact old
               rw [ite_eq_right keyed] at data ⊢
               simp only [Bool.and_eq_true] at data ⊢
-              have elements := data.2
+              have elements := data.2.1
               split at elements
               · rename_i x y z sh st vals tail
                 obtain ⟨v, value, lower⟩ := slot_child (hp := hp) (tag := tag) (a := x) (b := y)
                   (c := z) (sh := sh) (st := st) (xs := vals) (rest := tail) read
                 have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
                   simp [below get, Layout.slots, Owned.at?, Parts.get?, value]
-                refine ⟨window get base keyed filled ⟨v, value⟩ data.1, ?_⟩
+                refine ⟨window get base keyed filled ⟨v, value⟩ data.1, ?_, data.2.2⟩
                 apply slots elements
                 intro k eq
                 rw [Nat.zero_add] at eq
@@ -584,8 +585,58 @@ theorem position_root [DecidableEq Ty] (same : u.root? d.root = s.root? d.root) 
     split
     · simp only [storage, words]
     · rfl
+  have last : lastPart u ⟨r, p⟩ = lastPart s ⟨r, p⟩ := by
+    simp only [lastPart, reads ⟨r, p.dropLast⟩ rfl]
   refine ⟨physical p, ?_⟩
-  rw [pendingPosition, pendingPosition, filled, typed_root (d := ⟨r, p⟩) same]
+  rw [pendingPosition, pendingPosition, filled, last, typed_root (d := ⟨r, p⟩) same]
+
+/-- A place that holds a value is a part of the value above it. -/
+theorem last_of_get {v : Owned} (get : s.get? d = some (.owned v)) : lastPart s d = true := by
+  obtain ⟨r, path⟩ := d
+  rcases rel_nil_or_snoc path with rfl | ⟨p, i, rfl⟩
+  · rfl
+  obtain ⟨a, root, read⟩ := rel_get?_owned get
+  rw [ov_at?_append] at read
+  obtain ⟨w, parent, part⟩ := Option.bind_eq_some_iff.mp read
+  have parent := rel_get?_of_root root parent
+  rw [RowKept.last_eq (rel_snoc_last p i).1]
+  simp only [(rel_snoc_last p i).2, parent]
+  cases w with
+  | agg hp tag ps =>
+    cases found : ps.get? i with
+    | none => simp [Owned.at?, found] at part
+    | some x => exact decide_eq_true (rel_parts_get?_lt ps i x found)
+  | keyed e => rfl
+  | _ => simp [Owned.at?] at part
+
+/-- A place under an existing root that is a part of the value above it
+exists. -/
+theorem exists_of_last (root : s.rootExists d.root = true) (last : lastPart s d = true) :
+    s.placeExists d = true := by
+  obtain ⟨r, path⟩ := d
+  unfold Store.placeExists
+  simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range]
+  refine ⟨⟨root, fun n lt => ?_⟩, last⟩
+  rcases rel_nil_or_snoc path with rfl | ⟨p, i, rfl⟩
+  · cases lt
+  rw [RowKept.last_eq (rel_snoc_last p i).1] at last
+  simp only [(rel_snoc_last p i).2] at last
+  obtain ⟨w, parent⟩ : ∃ w, s.get? ⟨r, p⟩ = some (.owned w) := by
+    generalize s.get? ⟨r, p⟩ = y at last ⊢
+    cases y with
+    | none => cases last
+    | some z =>
+      cases z with
+      | owned w => exact ⟨w, rfl⟩
+      | ref | range => cases last
+  obtain ⟨a, top, read⟩ := rel_get?_owned parent
+  have short : n ≤ p.length := by
+    simp only [List.length_append, List.length_cons, List.length_nil] at lt
+    omega
+  rw [List.take_append_of_le_length short]
+  rw [← List.take_append_drop n p, ov_at?_append] at read
+  obtain ⟨x, above, _⟩ := Option.bind_eq_some_iff.mp read
+  simp [Store.holds, rel_get?_of_root top above]
 
 variable [DecidableEq Ty] {holes : List Place}
 
@@ -627,7 +678,8 @@ theorem fill {w : Owned} (edit : Edit s u d) (nc : ∀ c, d.root ≠ .constant c
     (safe : d.covers q = true → q = d)
     (prior : holdsFitExcept tc s t q (d :: holes) = true) :
     holdsFitExcept tc u t q holes = true := by
-  obtain ⟨there, filled⟩ := Bool.and_eq_true_iff.mp pos
+  obtain ⟨there, both⟩ := Bool.and_eq_true_iff.mp pos
+  have filled := (Bool.and_eq_true_iff.mp both).1
   have after := keep edit nc here there prior
   by_cases under : q.covers d = true
   · have hr := (ov_covers_iff.mp under).1

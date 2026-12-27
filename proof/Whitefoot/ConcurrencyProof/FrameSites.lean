@@ -4,9 +4,9 @@ import Whitefoot.Reachability
 /-!
 # Block F3 of part L12's proofs (#826)
 
-Proves the part of the frame statement of reads for the class of sites
-(`FrameRepeatsSites`, `frameRepeatsSites`): an overlap site under either
-choice, a start, a join, and the step of a strand that is joining. The frame
+Proves the frame of reads for the class of sites (`FrameSites.repeats`), the
+two machines being `Framed`: an overlap site under either choice, a start, a
+join, and the step of a strand that is joining. The frame
 statements of writes and records are proved whole in `FrameStep.lean`, and
 what a step's events decide in `FrameReads.lean`. Takes no statement as a
 premise. It rests on the lemmas the three classes share (`FrameReads.lean`)
@@ -98,35 +98,41 @@ theorem written_named (hr : m.record = true) (pre : a.trace.toList <+: m.trace.t
 
 /-! ## The reductions of a join -/
 
-/-- The values the members' copies of cell number `i` hold. -/
-def copied (m : Machine P) (acts : List ActId) (i : Nat) : List Owned :=
+/-- The values the members' copies hold for one part of a cell. -/
+def copied (m : Machine P) (acts : List ActId) (x : CellPart) : List Owned :=
   acts.filterMap fun a =>
-    match m.store.get? (copyPlace a i) with
+    match m.store.get? (x.copy a) with
     | some (.owned w) => some w
     | _ => none
 
-/-- Whether some member's copy of cell number `i` holds a value. -/
-def marked (m : Machine P) (acts : List ActId) (i : Nat) : Bool :=
-  acts.any fun a => (m.store.get? (copyPlace a i)).isSome
+/-- Whether some member's copy holds a value for a part of a cell. -/
+def marked (m : Machine P) (acts : List ActId) (x : CellPart) : Bool :=
+  acts.any fun a => (m.store.get? (x.copy a)).isSome
 
-/-- The reads of the members' copies of cell number `i`. -/
-def copyReads (acts : List ActId) (i : Nat) : List EvKind :=
-  acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }
+/-- The reads of the members' copies for a part of a cell. -/
+def copyReads (acts : List ActId) (x : CellPart) : List EvKind :=
+  acts.map fun a => EvKind.access { kind := .read, place := x.copy a }
 
-theorem copyReads_plain (acts : List ActId) (i : Nat) : ∀ k ∈ copyReads acts i, Plain k := by
+theorem familyReads_plain {acts : List ActId} {cells : List Cell} {i : Nat} :
+    ∀ k ∈ familyReads acts i cells, Plain k := by
+  intro k hk
+  obtain ⟨_, _, _, rfl⟩ := familyReads_mem hk
+  exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
+
+theorem copyReads_plain (acts : List ActId) (x : CellPart) : ∀ k ∈ copyReads acts x, Plain k := by
   intro k hk
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
   exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
 
-theorem copies_alike (h : Agree Z A T o m n) {acts : List ActId} (ha : ∀ act ∈ acts, A act) (i : Nat) :
-    copied m acts i = copied n acts i ∧ marked m acts i = marked n acts i := by
-  have same : ∀ act ∈ acts, m.store.get? (copyPlace act i) = n.store.get? (copyPlace act i) :=
-    fun act mem => ((h.acts act (ha act mem)).reads (copyName i) []).get
+theorem copies_alike (h : Agree Z A T o m n) {acts : List ActId} (ha : ∀ act ∈ acts, A act) (x : CellPart) :
+    copied m acts x = copied n acts x ∧ marked m acts x = marked n acts x := by
+  have same : ∀ act ∈ acts, m.store.get? (x.copy act) = n.store.get? (x.copy act) :=
+    fun act mem => ((h.acts act (ha act mem)).reads (copyName x.index) x.sub).get
   clear ha
   induction acts with
   | nil => exact ⟨rfl, rfl⟩
   | cons act acts ih =>
-    obtain ⟨c, k⟩ := ih fun x hx => same x (List.mem_cons_of_mem _ hx)
+    obtain ⟨c, k⟩ := ih fun y hy => same y (List.mem_cons_of_mem _ hy)
     have first := same act List.mem_cons_self
     unfold copied at c ⊢
     unfold marked at k ⊢
@@ -136,14 +142,14 @@ theorem copies_alike (h : Agree Z A T o m n) {acts : List ActId} (ha : ∀ act �
 
 section Cell
 
-variable {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
+variable {r : StrandReach} {acts : List ActId} {cl : CellPart}
 
 theorem op_shape {identity : Owned} {combine : Owned → Owned → Owned} (fam : cl.family = .op identity combine)
-    (ok : reduceCell m y r acts i cl = .ok m') :
+    (ok : reduceCell m y r acts cl = .ok m') :
     ∃ v, m.store.get? (cl.cell.redirectBy r.redirect) = some (.owned v) ∧
-      (copied m acts i).length = acts.length ∧
-      lifecycleWrite (m.emit y (.access { kind := .read, place := cl.cell.redirectBy r.redirect } :: copyReads acts i))
-        y r.writeHolding (cl.cell.redirectBy r.redirect) (.owned ((copied m acts i).foldl combine v)) = .ok m' := by
+      (copied m acts cl).length = acts.length ∧
+      lifecycleWrite (m.emit y (.access { kind := .read, place := cl.cell.redirectBy r.redirect } :: copyReads acts cl))
+        y r.writeHolding (cl.cell.redirectBy r.redirect) (.owned ((copied m acts cl).foldl combine v)) = .ok m' := by
   simp only [reduceCell, fam] at ok
   split at ok
   · rename_i v g
@@ -155,30 +161,30 @@ theorem op_shape {identity : Owned} {combine : Owned → Owned → Owned} (fam :
 
 theorem op_takes {identity : Owned} {combine : Owned → Owned → Owned} (fam : cl.family = .op identity combine)
     {v : Owned} (g : m.store.get? (cl.cell.redirectBy r.redirect) = some (.owned v))
-    (full : (copied m acts i).length = acts.length) :
-    reduceCell m y r acts i cl =
-      lifecycleWrite (m.emit y (.access { kind := .read, place := cl.cell.redirectBy r.redirect } :: copyReads acts i))
-        y r.writeHolding (cl.cell.redirectBy r.redirect) (.owned ((copied m acts i).foldl combine v)) := by
+    (full : (copied m acts cl).length = acts.length) :
+    reduceCell m y r acts cl =
+      lifecycleWrite (m.emit y (.access { kind := .read, place := cl.cell.redirectBy r.redirect } :: copyReads acts cl))
+        y r.writeHolding (cl.cell.redirectBy r.redirect) (.owned ((copied m acts cl).foldl combine v)) := by
   simp only [reduceCell, fam, g]
   exact ite_eq_right fun ne => bne_iff_ne.mp ne full
 
 theorem mark_shape {constant : Owned} (fam : cl.family = .mark constant) :
-    reduceCell m y r acts i cl =
-      if marked m acts i = true then
-        lifecycleWrite (m.emit y (copyReads acts i)) y r.writeHolding (cl.cell.redirectBy r.redirect)
+    reduceCell m y r acts cl =
+      if marked m acts cl = true then
+        lifecycleWrite (m.emit y (copyReads acts cl)) y r.writeHolding (cl.cell.redirectBy r.redirect)
           (.owned constant)
-      else .ok (m.emit y (copyReads acts i)) := by
+      else .ok (m.emit y (copyReads acts cl)) := by
   simp only [reduceCell, fam]
   rfl
 
 theorem Quiet.cell (h : Quiet Z A T o a b m n) (hy : T y) (ha : ∀ act ∈ acts, A act)
-    (ok : reduceCell m y r acts i cl = .ok m') (hz : ∀ q, Named a m' q → Z q) :
-    ∃ n', reduceCell n y r acts i cl = .ok n' ∧ Quiet Z A T o a b m' n' := by
-  obtain ⟨sameCopies, sameMarks⟩ := copies_alike h.pair.agree ha i
+    (ok : reduceCell m y r acts cl = .ok m') (hz : ∀ q, Named a m' q → Z q) :
+    ∃ n', reduceCell n y r acts cl = .ok n' ∧ Quiet Z A T o a b m' n' := by
+  obtain ⟨sameCopies, sameMarks⟩ := copies_alike h.pair.agree ha cl
   cases fam : cl.family with
   | op identity combine =>
     obtain ⟨v, g, full, left⟩ := op_shape fam ok
-    have q := h.emit hy (.access { kind := .read, place := cl.cell.redirectBy r.redirect } :: copyReads acts i)
+    have q := h.emit hy (.access { kind := .read, place := cl.cell.redirectBy r.redirect } :: copyReads acts cl)
       fun k hk => by
         rcases List.mem_cons.mp hk with rfl | hk
         · exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
@@ -191,8 +197,8 @@ theorem Quiet.cell (h : Quiet Z A T o a b m n) (hy : T y) (ha : ∀ act ∈ acts
     exact right
   | mark constant =>
     rw [mark_shape fam] at ok
-    have q := h.emit hy (copyReads acts i) (copyReads_plain _ _)
-    by_cases some_ : marked m acts i = true
+    have q := h.emit hy (copyReads acts cl) (copyReads_plain _ _)
+    by_cases some_ : marked m acts cl = true
     · rw [ite_eq_left some_] at ok
       obtain ⟨n', right, q'⟩ := q.write hy (hz _ (written_named q.pair.agree.recordL q.pair.preL ok)) ok
       refine ⟨n', ?_, q'⟩
@@ -205,27 +211,40 @@ theorem Quiet.cell (h : Quiet Z A T o a b m n) (hy : T y) (ha : ∀ act ∈ acts
 
 end Cell
 
-/-- The reductions into every cell of a join. -/
-theorem cellsAlike {r : StrandReach} {acts : List ActId} : ∀ (cells : List Cell) {Z : Place → Prop}
-    {A : ActId → Prop} {T : StrandId → Prop} {o y : StrandId} {a b m n m' : Machine P} {i : Nat},
-    Quiet Z A T o a b m n → T y → (∀ act ∈ acts, A act) → reduceCells m y r acts i cells = .ok m' →
-    (∀ q, Named a m' q → Z q) → ∃ n', reduceCells n y r acts i cells = .ok n' ∧ Quiet Z A T o a b m' n'
-  | [], _, _, _, _, _, _, _, _, n, _, _, h, _, _, ok, _ => by
-    rw [reduceCells] at ok
+/-- The reductions into a list of parts. -/
+theorem partsAlike {r : StrandReach} {acts : List ActId} : ∀ (parts : List CellPart) {Z : Place → Prop}
+    {A : ActId → Prop} {T : StrandId → Prop} {o y : StrandId} {a b m n m' : Machine P},
+    Quiet Z A T o a b m n → T y → (∀ act ∈ acts, A act) → reduceParts m y r acts parts = .ok m' →
+    (∀ q, Named a m' q → Z q) → ∃ n', reduceParts n y r acts parts = .ok n' ∧ Quiet Z A T o a b m' n'
+  | [], _, _, _, _, _, _, _, _, n, _, h, _, _, ok, _ => by
+    rw [reduceParts] at ok
     cases ok
-    exact ⟨n, by rw [reduceCells], h⟩
-  | cl :: cells, _, _, _, _, y, a, _, m, _, m', _, h, hy, ha, ok, hz => by
-    rw [reduceCells] at ok
+    exact ⟨n, by rw [reduceParts], h⟩
+  | cl :: parts, _, _, _, _, y, a, _, m, _, m', h, hy, ha, ok, hz => by
+    rw [reduceParts] at ok
     split at ok <;> try contradiction
     rename_i m₁ first
     obtain ⟨_, _, one⟩ := (Quiet.self h.pair.agree.recordL).cell (y := y) trivial (fun _ _ => trivial) first
       fun _ _ => trivial
-    obtain ⟨_, _, more⟩ := cellsAlike cells (Quiet.self one.pair.agree.recordL) (y := y) trivial
+    obtain ⟨_, _, more⟩ := partsAlike parts (Quiet.self one.pair.agree.recordL) (y := y) trivial
       (fun _ _ => trivial) ok fun _ _ => trivial
     obtain ⟨n₁, right, h₁⟩ := h.cell hy ha first fun q hq =>
       hz q (named_mono (h.pair.preL.trans one.pair.preL) more.pair.preL hq)
-    obtain ⟨n', rest, h'⟩ := cellsAlike cells h₁ hy ha ok hz
-    exact ⟨n', by rw [reduceCells, right]; exact rest, h'⟩
+    obtain ⟨n', rest, h'⟩ := partsAlike parts h₁ hy ha ok hz
+    exact ⟨n', by rw [reduceParts, right]; exact rest, h'⟩
+
+/-- The reductions into every cell of a join. -/
+theorem cellsAlike {r : StrandReach} {acts : List ActId} (cells : List Cell) {Z : Place → Prop}
+    {A : ActId → Prop} {T : StrandId → Prop} {o y : StrandId} {a b m n m' : Machine P} {i : Nat}
+    (h : Quiet Z A T o a b m n) (hy : T y) (ha : ∀ act ∈ acts, A act)
+    (ok : reduceCells m y r acts i cells = .ok m') (hz : ∀ q, Named a m' q → Z q) :
+    ∃ n', reduceCells n y r acts i cells = .ok n' ∧ Quiet Z A T o a b m' n' := by
+  unfold reduceCells at ok ⊢
+  have parts : joinedParts n.store acts i cells = joinedParts m.store acts i cells :=
+    joinedParts_congr (fun act mem j => ((h.pair.agree.acts act (ha act mem)).reads (copyName j) []).get.symm)
+      cells i
+  rw [parts]
+  exact partsAlike _ (h.emit hy _ familyReads_plain) hy ha ok hz
 
 /-! ## The results of a join -/
 
@@ -278,8 +297,8 @@ theorem clean_write {hs : List ObjId} {p : Place} {v : Held} (h : (m.store.roots
   obtain ⟨_, rfl, _⟩ := put_root put
   exact HandleCount.unique_set h _ _
 
-theorem clean_cell {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (h : (m.store.roots.map (·.1)).Nodup) (ok : reduceCell m y r acts i cl = .ok m') :
+theorem clean_cell {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (h : (m.store.roots.map (·.1)).Nodup) (ok : reduceCell m y r acts cl = .ok m') :
     (m'.store.roots.map (·.1)).Nodup := by
   cases fam : cl.family with
   | op identity combine =>
@@ -293,18 +312,11 @@ theorem clean_cell {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
       rw [emit_store]
       exact h
 
-theorem clean_cells {r : StrandReach} {acts : List ActId} : ∀ (cells : List Cell) {m m' : Machine P} {i : Nat},
-    (m.store.roots.map (·.1)).Nodup → reduceCells m y r acts i cells = .ok m' →
-    (m'.store.roots.map (·.1)).Nodup
-  | [], _, _, _, h, ok => by
-    rw [reduceCells] at ok
-    cases ok
-    exact h
-  | cl :: cells, _, _, _, h, ok => by
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i first
-    exact clean_cells cells (clean_cell h first) ok
+theorem clean_cells {r : StrandReach} {acts : List ActId} (cells : List Cell) {m m' : Machine P} {i : Nat}
+    (h : (m.store.roots.map (·.1)).Nodup) (ok : reduceCells m y r acts i cells = .ok m') :
+    (m'.store.roots.map (·.1)).Nodup :=
+  reduceCells_keeps (R := fun m => (m.store.roots.map (·.1)).Nodup) ok
+    (fun _ _ => by rw [emit_store]; exact h) (fun _ _ _ _ => clean_cell)
 
 theorem clean_results {r : StrandReach} : ∀ (ids : List StrandId) {m m' : Machine P},
     (m.store.roots.map (·.1)).Nodup → joinResults m y r ids = .ok m' → (m'.store.roots.map (·.1)).Nodup
@@ -327,13 +339,7 @@ theorem Quiet.ends (h : Quiet Z A T o a b m n) (hy : T y) {acts : List ActId} (h
     Quiet Z A T o a b ((m.emit y (acts.flatMap (activationEnd m))).dropActivations acts)
       ((n.emit y (acts.flatMap (activationEnd n))).dropActivations acts) := by
   have same := activationEnds_alike um un fun act mem => h.pair.agree.acts act (ha act mem)
-  have p : Pair Z A T o a b ((stepEvents a m).map (·.kind) ++ acts.flatMap (activationEnd m))
-      (m.emit y (acts.flatMap (activationEnd m))) (n.emit y (acts.flatMap (activationEnd n))) :=
-    ⟨h.pair.agree.emit y same, h.pair.preL.trans (emit_grows h.pair.agree.recordL y _),
-      h.pair.preR.trans (emit_grows h.pair.agree.recordR y _),
-      stepEvents_alike h.pair.preL h.pair.preR h.pair.agree.recordL h.pair.agree.recordR h.pair.events same
-        (h.pair.agree.origin hy),
-      by rw [stepEvents_emit h.pair.preL h.pair.agree.recordL, List.map_append, emitted_kinds]⟩
+  have p := h.pair.emitAlike hy same
   refine .of (p.silent (p.agree.drops acts) rfl rfl) (fun k hk => ?_)
     ((emit_members m y _).trans h.membersL) ((emit_members n y _).trans h.membersR)
   rcases List.mem_append.mp hk with hk | hk
@@ -397,12 +403,12 @@ theorem joining_shape (going : m.ended = none) (hs : m.strand? st.id = some st) 
 
 /-- The step of a joining strand is taken alike. -/
 theorem repeats_joining
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .joining ids cells next)
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   obtain ⟨m₁, e, hn, _, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
@@ -435,8 +441,8 @@ theorem repeats_joining
   obtain ⟨n₃, resn, q⟩ := resultsAlike ids q own (fun _ ht => .inr ht) res fun q hq =>
     named_mono (one.pair.preL.trans two.pair.preL) last hq
   have q := q.ends own (firsts _)
-    (clean_results ids (clean_cells cells (by rw [emit_store]; exact roots_nodup rm) red) res)
-    (clean_results ids (clean_cells cells (by rw [emit_store]; exact roots_nodup rn) redn) resn)
+    (clean_results ids (clean_cells cells (by rw [emit_store]; exact rm.roots) red) res)
+    (clean_results ids (clean_cells cells (by rw [emit_store]; exact rn.roots) redn) resn)
   have here : ((((m₃.emit st.id ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₃))).dropActivations
       (ids.map fun i => (i, 0))).strand? st.id)).isSome = true := by
     show ((m₃.emit st.id _).strands.find? (·.id == st.id)).isSome = true
@@ -472,7 +478,7 @@ abbrev control (env : Env) (m : Machine P) (st : Strand P) (f : Frame P) (caller
 is, from the two machines after the row, which agree on every activation the
 control begins. -/
 theorem repeats_control
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl)
@@ -489,8 +495,8 @@ theorem repeats_control
         e.count .host = 0 ∧ m₁.members = m.members ++ added ∧ n₁.members = n.members ++ added ∧
         (∀ x, EvKind.create x ∉ ks) ∧ ∀ z, EvKind.start z ∈ ks → T z) :
     Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
@@ -526,7 +532,7 @@ theorem goRecord {Z : Place → Prop} {A : ActId → Prop} {u : Store} (hs : m.s
 
 /-- A join of every context the activation started is taken alike. -/
 theorem repeats_join {next : P}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.join next))
@@ -577,7 +583,7 @@ theorem joinOne_shape {accs : List Access} {eff : List Effect} {dest : Place} {n
 
 /-- A join of the context of one binding is taken alike. -/
 theorem repeats_joinOne {dest : Place} {next : P}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.joinOne dest next))
@@ -696,7 +702,7 @@ theorem startsAlike {site low : Nat} {cells : List Cell} {r : StrandReach} :
       rw [← same]
       have g := bind_agree h.agree (ha _ mine starts_first)
         (args ++ ((List.range cells.length).zip cells).filterMap fun (i, cl) =>
-          cl.family.initialCopy.map fun x => (copyName i, x))
+          cl.initialCopy.map fun x => (copyName i, x))
       refine Pair.emit (h.silent ?_ ?_ ?_) hy _
       · refine Agree.setCounts ?_ _
         exact members_agree g _ _ _
@@ -826,8 +832,8 @@ def atSite (m : Machine P) (o : StrandId) : Machine P :=
 
 theorem taken_shape (taken : env.overlap f.origin (m.counts f.origin).sites = true) :
     applyControl env m st f callers (.overlap members cells next) accs eff =
-      .next ((startMembers (atSite m f.origin) st.id f.origin (m.counts f.origin).sites cells st.reach 0
-          members).1.setStrand
+      .next (((startMembers (atSite m f.origin) st.id f.origin (m.counts f.origin).sites cells st.reach 0
+          members).1.noteLaunch f.origin (m.counts f.origin).sites f.point).setStrand
         { st with mode := .joining (startMembers (atSite m f.origin) st.id f.origin (m.counts f.origin).sites cells
           st.reach 0 members).2 cells next }) eff := by
   unfold applyControl
@@ -840,9 +846,9 @@ def bindings (fs : List (Frame P)) (members : List (P × List (String × Held)))
 
 theorem inOrder_shape (no : ¬ env.overlap f.origin (m.counts f.origin).sites = true) :
     applyControl env m st f callers (.overlap members cells next) accs eff =
-      .next (((inOrderMembers (atSite m f.origin) f.origin (m.counts f.origin).sites 0 members).1.emit st.id
+      .next ((((inOrderMembers (atSite m f.origin) f.origin (m.counts f.origin).sites 0 members).1.emit st.id
           (bindings (inOrderMembers (atSite m f.origin) f.origin (m.counts f.origin).sites 0 members).2
-            members)).setStrand
+            members)).noteLaunch f.origin (m.counts f.origin).sites f.point).setStrand
         { st with frames := (inOrderMembers (atSite m f.origin) f.origin (m.counts f.origin).sites 0 members).2 ++
           { f with point := next } :: callers }) eff := by
   unfold applyControl
@@ -856,15 +862,15 @@ theorem bindings_plain {fs : List (Frame P)} : ∀ k ∈ bindings fs members, Pl
 
 /-- An overlap site is taken alike, under either choice. -/
 theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.overlap members cells next))
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
   obtain rfl : st.id = s := StepWalk.found_id hs
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   have countM : ∀ v, (afterRow m st.id v evs).counts f.origin = m.counts f.origin :=
     fun v => afterRow_counts _ _ _ _ _
   have here : ((atSite (afterRow m st.id t evs) f.origin).strand? st.id).isSome = true := by
@@ -914,6 +920,7 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
         (low := (m.counts f.origin).started) (site := ((afterRow m st.id t evs).counts f.origin).sites)
         (cells := cells) (r := st.reach) members (k := 0) p (.inl rfl) low (fun _ hz => .inr hz)
         (fun z hz mem => fresh _ (fresh_absent im hz).2 mem)
+      have q := q.noteLaunch f.origin ((afterRow m st.id t evs).counts f.origin).sites f.point
       refine ⟨_, _, _, added, ?_, q.setStrand { st with
           steps := st.steps + 1
           mode := .joining (startMembers (atSite (afterRow m st.id t evs) f.origin) st.id f.origin
@@ -945,6 +952,7 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
           exact mem))
       have q := q.emit (y := st.id) (.inl rfl) (bindings (inOrderMembers (atSite (afterRow m st.id t evs) f.origin)
         f.origin ((afterRow m st.id t evs).counts f.origin).sites 0 members).2 members)
+      have q := q.noteLaunch f.origin ((afterRow m st.id t evs).counts f.origin).sites f.point
       refine ⟨_, _, _, added, ?_, q.setStrand { st with
           steps := st.steps + 1
           frames := (inOrderMembers (atSite (afterRow m st.id t evs) f.origin) f.origin
@@ -965,13 +973,11 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
 
 end Overlap
 
-end FrameSites
-
-open FrameSample FrameSites in
 /-- The frame of reads at the steps of the class of sites. -/
-theorem frameRepeatsSites : FrameRepeatsSites := by
-  intro C P _ c env m m' n s rm rn cls step ag
-  cases s with
+theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
+    (cls : sourceClass c m src = .sites) (step : stepAt c env.unordered m src = some m')
+    (ag : ReadsAgree env.unordered m n m' src.concerns) : Repeats c env m m' n src := by
+  cases src with
   | host s => exact absurd (show StepClass.rows = .sites from cls) (by decide)
   | terminate => exact absurd (show StepClass.rows = .sites from cls) (by decide)
   | strand s =>
@@ -1001,5 +1007,7 @@ theorem frameRepeatsSites : FrameRepeatsSites := by
             | joinOne => exact repeats_joinOne rm rn hs owes mode top row step ag
             | overlap => exact repeats_overlap rm rn hs owes mode top row step ag
             | _ => cases cls
+
+end FrameSites
 
 end Kernel

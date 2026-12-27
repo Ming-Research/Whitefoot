@@ -1,0 +1,25 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn may(value: Cell) -> result: Result<u64, u8> pure {
+  return Ok<u64, u8>(value: value.n);
+}
+
+fn probe(start: Cell, fresh: Cell) -> result: u64 pure {
+  doc "REF-2: A call in a scrutinee moves the owner.";
+  let w = move start;
+  let r = &w.n;
+  match may(value: move w) {
+    Ok(..) => {
+    }
+    Err(..) => {
+    }
+  }
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

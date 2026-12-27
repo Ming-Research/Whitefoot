@@ -1,0 +1,19 @@
+struct Pair<T> {
+  first: T;
+  second: T;
+  invariant ordered(pair): pair.first <= pair.second;
+}
+
+fn keep(pair: Pair<Bool>) -> result: unit pure {
+  return unit;
+}
+
+fn make(yes: Bool, no: Bool) -> result: unit pure {
+  let pair = Pair<Bool>(first: yes, second: no);
+  keep(pair: pair);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -17,6 +17,7 @@
 #define WF_CMAP_EXHAUSTED() abort()
 /* This standalone throughput harness has no MemoryMeter. */
 #define WF_CMAP_HEAP_CHANGE(delta) ((void)(delta))
+#include "map_waits.h"
 #include "concurrent_map.c"
 #include <pthread.h>
 #include <stdio.h>
@@ -51,17 +52,17 @@ static void *worker(void *arg) {
     static _Thread_local unsigned char out[16384];
     while (!atomic_load(&go)) {}
     while (!atomic_load_explicit(&stop, memory_order_relaxed)) {
-        wf_cmap_entry e;
+        wf_cmap_entry e = {0};
         if (shared_mode) {
-            const uint64_t *s = wf_cmap_read_entry(u, key, 8, 0, &e);
+            const uint64_t *s = wf_cmap_read_entry(u, key, 8, 0, 0, &e, NULL);
             memcpy(sink, s, sizeof sink);
             bytes += format(s, out);
-            wf_cmap_unread_entry(u, &e, 0);
+            wf_cmap_unread_entry(u, &e);
         } else {
-            uint64_t *s = wf_cmap_lock_entry(u, key, 8, 0, &e);
+            uint64_t *s = wf_cmap_lock_entry(u, key, 8, 0, &e, NULL);
             memcpy(sink, s, sizeof sink);
             bytes += format(s, out);
-            wf_cmap_unlock_entry(u, &e, 0, 1);
+            wf_cmap_unlock_entry(u, &e, 1);
         }
         n++;
         /* Work between statements, as a server parses and sends. */
@@ -71,10 +72,10 @@ static void *worker(void *arg) {
 }
 static double run(unsigned threads) {
     map = wf_cmap_create_entries(WORDS * 8, 8, 0);
-    wf_cmap_entry e;
-    uint64_t *s = wf_cmap_lock_entry(wf_cmap_user_at(map, 0), key, 8, 0, &e);
+    wf_cmap_entry e = {0};
+    uint64_t *s = wf_cmap_lock_entry(wf_cmap_user_at(map, 0), key, 8, 0, &e, NULL);
     for (int i = 0; i < WORDS; i++) s[i] = i;
-    wf_cmap_unlock_entry(wf_cmap_user_at(map, 0), &e, 0, 1);
+    wf_cmap_unlock_entry(wf_cmap_user_at(map, 0), &e, 1);
     pthread_t t[4];
     atomic_store(&go, 0); atomic_store(&stop, 0);
     for (unsigned i = 0; i < threads; i++) pthread_create(&t[i], NULL, worker, (void *)(uintptr_t)i);

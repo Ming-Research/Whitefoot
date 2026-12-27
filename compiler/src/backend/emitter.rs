@@ -34,7 +34,6 @@ mod runs;
 mod segments;
 mod shared;
 mod slice;
-mod snapshot;
 mod storage_alias;
 mod union_enums;
 mod value_equality;
@@ -90,7 +89,6 @@ use resource_records::{
 pub enum BackendFailure {
     TargetLayout(TargetLayoutFailure),
     InvalidIr,
-    SnapshotTargetUnsupported,
     CounterOverflow,
     TextEmission,
     /// The selected native toolchain or its required probe environment failed.
@@ -331,9 +329,6 @@ fn emit_module(
 ) -> Result<LlvmModule, BackendFailure> {
     require_run_phase(program)?;
     crate::toolchain::prepare_toolchain().map_err(|_| BackendFailure::Toolchain)?;
-    if snapshot::required(program) && target.triple() != "x86_64-unknown-linux-gnu" {
-        return Err(BackendFailure::SnapshotTargetUnsupported);
-    }
     validate_program(target, program).map_err(BackendFailure::TargetLayout)?;
     let mut intrinsics = BTreeSet::new();
     let owner_scopes = storage_alias::OwnerScopePlan::new(program);
@@ -506,7 +501,7 @@ fn emit_module(
     owner_scopes.emit_definitions(&mut text);
     text.text("\n");
     emit_nominal_declarations(&mut text, program, target)?;
-    constants::emit_global_constants(&mut text, program)?;
+    constants::emit_global_constants(&mut text, program, target)?;
     wait_sites::emit_wait_sites(&mut text, program);
     // An allocation this host refuses is the heap twin of an exhausted stack,
     // and it gets the same treatment: one record naming the resource class,
@@ -2117,11 +2112,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     }
 
     fn emit(mut self) -> Result<Module, BackendFailure> {
-        if let Some(module) =
-            snapshot::definition(self.program, self.target, self.function, self.intrinsics)?
-        {
-            return Ok(module);
-        }
         let declaration = self.function.blocks().is_empty();
         let reachable = self.reachable_blocks()?;
         let waiting = self.function.waits();
@@ -2974,8 +2964,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.emit_shared_count_out(result, ty, *object)
             }
             IrOperation::SharedFree { object } => self.emit_shared_free(result, *object),
-            IrOperation::SnapshotAtomicBegin => self.emit_snapshot_atomic(result, true),
-            IrOperation::SnapshotAtomicEnd => self.emit_snapshot_atomic(result, false),
             IrOperation::SharedAcquire { object } => {
                 self.emit_shared_wait(result, *object, "wf__shared_acquire", "acquire", "")
             }
@@ -2986,9 +2974,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::SharedUnlock { object, wrote } => {
                 self.emit_shared_unlock(result, *object, *wrote)
             }
-            IrOperation::ConcurrentHashMapNew { nominal, capacity } => {
-                self.emit_keyed_table_new(result, ty, *nominal, *capacity)
-            }
             IrOperation::AtomicGroupTarget {
                 record,
                 index,
@@ -2997,13 +2982,13 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 wrote,
             } => self.emit_atomic_group_target(result, *record, *index, *object, *hold, *wrote),
             IrOperation::AtomicGroupTake { record } => {
-                self.emit_atomic_group_call(result, *record, None, true)
+                self.emit_atomic_group_take(result, *record, "wf__atomic_group_take")
             }
             IrOperation::AtomicGroupAcquire { record } => {
-                self.emit_atomic_group_acquire(result, *record)
+                self.emit_atomic_group_take(result, *record, "wf__atomic_group_acquire")
             }
             IrOperation::AtomicGroupRelease { record, nominal } => {
-                self.emit_atomic_group_call(result, *record, *nominal, false)
+                self.emit_atomic_group_release(result, *record, *nominal)
             }
             IrOperation::TableHoldRead { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_read")
@@ -3027,9 +3012,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 limit,
                 set,
             } => self.emit_keyed_table_scan_within(result, [*table, *cursor, *count, *limit, *set]),
-            IrOperation::ConcurrentHashMapClear { table } => {
-                self.emit_keyed_table_clear(result, *table)
-            }
             IrOperation::TableLockEntry {
                 record,
                 table,
@@ -3037,6 +3019,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 read,
                 inserts,
                 stable_absence,
+                first,
             } => self.emit_table_lock_entry(
                 result,
                 *record,
@@ -3045,6 +3028,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 *read,
                 *inserts,
                 *stable_absence,
+                *first,
             ),
             IrOperation::TableEntrySlot { nominal, record } => {
                 self.emit_table_entry_slot(result, *nominal, *record)
@@ -3090,9 +3074,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::TableHeldEntries {
                 table, set, write, ..
             } => self.emit_table_held_entries(result, ty, *table, *set, *write),
-            IrOperation::EntriesOfHold { hold, set, .. } => {
-                self.emit_entries_of_hold(result, ty, *hold, *set)
-            }
             IrOperation::EntriesSlot { entries, offset } => {
                 self.emit_entries_slot(result, ty, *entries, *offset)
             }
@@ -3110,23 +3091,12 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::TableHoldBegin { record, table } => {
                 self.emit_table_hold_begin(result, *record, *table)
             }
-            IrOperation::TableHoldKey { record, key } => {
-                self.emit_table_hold_key(result, *record, *key)
-            }
-            IrOperation::TableHoldKeys { record, set } => {
-                self.emit_table_hold_keys(result, *record, *set)
-            }
             IrOperation::TableHoldWhole { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_whole")
             }
-            IrOperation::TableHoldTake { record } => {
-                self.emit_table_hold_call(result, *record, "wf__table_hold_take")
+            IrOperation::TableHoldTake { record, first } => {
+                self.emit_table_hold_take(result, *record, *first)
             }
-            IrOperation::TableHoldSlot {
-                nominal,
-                record,
-                position,
-            } => self.emit_table_hold_slot(result, *nominal, *record, *position),
             IrOperation::TableHoldRelease { nominal, record, wrote } => {
                 self.emit_table_hold_release(result, *nominal, *record, *wrote)
             }

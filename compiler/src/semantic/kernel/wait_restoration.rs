@@ -58,8 +58,8 @@ impl Derivation for Proofs {
         Ok(Some(Judged { outcome: result.outcome, residual: result.residual, endpoint: None, conclusion: None }))
     }
 
-    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
-        Ok(derive::contradictory_with_no_split(state, point)?.0)
+    fn contradictory_with_no_case(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        Ok(derive::contradictory_with_no_case(state, point)?.0)
     }
 
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {

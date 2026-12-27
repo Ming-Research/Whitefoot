@@ -31,14 +31,14 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 
 /-- The first function of a realized program has a body: its first node is where the
 start's one frame runs. -/
-theorem start_body (h : R.Reached m) : ∃ b, R.prog[0]? = some b := by
+theorem start_body {K : Machine P → Prop} (h : R.ReachedWith K m) : ∃ b, R.prog[0]? = some b := by
   have hrun : RunningFrame R.code R.env (Machine.start R.code : Machine P) []
-      { id := [], frames := [{ point := Code.entry R.code, act := ([], 0), origin := [] }] }
-      { point := Code.entry R.code, act := ([], 0), origin := [] } :=
-    ⟨Reaches.refl _, rfl, by first | rfl | simp [Machine.strand?, Machine.start], rfl, rfl,
+      { id := [], frames := [{ point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] }] }
+      { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] } :=
+    ⟨Reaches.refl _, rfl, by first | rfl | simp [Machine.strand?, Machine.start, Machine.startAt], rfl, rfl,
       [], rfl⟩
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 hrun
-  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.2.1
+  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.1
   have e3 : (fn, j) = (0, 0) := Option.some.inj (hn.symm.trans hentry)
   have efn : fn = 0 := (Prod.mk.inj e3).1
   have ej : j = 0 := (Prod.mk.inj e3).2
@@ -53,37 +53,92 @@ theorem start_body (h : R.Reached m) : ∃ b, R.prog[0]? = some b := by
 
 /-- The start of a run holds the invariant: its one frame is at the first node of the
 first function, closed on entry, and no statement is open or awaited. -/
-theorem hold_start (h : R.Reached m) : HoldInv R (Machine.start R.code : Machine P) := by
+theorem hold_start {K : Machine P → Prop} (h : R.ReachedWith K m) : HoldInv R (Machine.start R.code : Machine P) := by
   obtain ⟨b, hb⟩ := start_body h
-  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.2.1
+  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.1
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
-    exact sh_single (c := { point := Code.entry R.code, act := ([], 0), origin := [] }) hentry hb
+    exact sh_single (c := { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] }) hentry hb
   · intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     exact wr_run rfl
   · intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     exact wl_run rfl
   · intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     exact pn_nil rfl
   · intro y hy f hf d hd
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     simp only [List.mem_singleton] at hf
     subst hf
     simp at hd
 
+/-! ## The places a strand waits for the host at -/
+
+/-- No place the call a strand waits for the host at names is the binding of
+a statement open in that strand. -/
+def HostAvoids (R : Realized C P Ty) (y : Strand P) : Prop :=
+  ∀ k dest writes next produced, y.mode = .host k dest writes next produced →
+    ∀ q ∈ dest :: writes, q.path = [] → ∀ a x, PrS R y a x → q.root ≠ .binding a x
+
+/-- Nor is it the binding of a statement open or awaited in another strand,
+whose activations are its own. -/
+theorem place_avoids {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) (own : HostAvoids R y)
+    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : y.mode = .host k dest writes next produced) {a : ActId} {x : String} (hpr : Pr R m a x) :
+    ∀ q ∈ dest :: writes, q.path = [] → q.root ≠ .binding a x := by
+  intro q hq whole root
+  obtain ⟨f, rest, frames, near⟩ := StackOrder.waitingPlaces reach hy mode
+  have within := near q hq
+  rw [root] at within
+  obtain ⟨z, hz, g, hg, act, opened⟩ := hpr
+  have acts := reached_inv1 reach.1 reach.2.2.1
+  have o1 := acts.2 z hz g hg
+  have o2 := acts.2 y hy f (by rw [frames]; exact List.mem_cons_self)
+  have same : z = y := strand_eq_of_id reach hz hy (by rw [← o1.1, act, within.1, o2.1])
+  subst same
+  exact own k dest writes next produced mode q hq whole a x ⟨g, hg, act, opened⟩ root
+
+/-- A strand's step leaves each strand waiting on the host at places that are
+no statement's binding. -/
+theorem avoids_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
+    (avoids : ∀ y ∈ m.strands, HostAvoids R y) {s : StrandId} {m' : Machine P} (step : stepBy R.code R.env m s = some m') :
+    ∀ y ∈ m'.strands, HostAvoids R y := by
+  intro y hy k dest writes next produced hm
+  rcases HostCalls.step_waits reach.1 reach.2.2.1 step
+      (fun z hz hh => HostCalls.idle reach.1 reach.2.2.1 hz hh) hy ⟨_, _, _, _, _, hm⟩ with
+    ⟨mem, _⟩ | ⟨st, f, callers, store, evs, name, args, d, ws, n, made, rfl⟩
+  · exact avoids y mem k dest writes next produced hm
+  · have same : (Mode.host (m.counts f.origin).hostCalls d ws n none : Mode P) =
+        .host k dest writes next produced := hm
+    cases same
+    have mem : st ∈ m.strands := List.mem_of_find?_eq_some made.running.2.2.1
+    have res : R.result m st f = .ok store evs (.host name args true dest writes next) := made.row
+    obtain ⟨fn, j, b, node, rf⟩ := row_facts reach made.running res
+    intro q hq whole a x opened
+    refine host_avoids reach hinv made.running res rf made.frames ?_ q hq whole
+    obtain ⟨g, hg, act, at'⟩ := opened
+    have open' : OpenAt R g x := by
+      rcases at' with h | ⟨⟨_, _, _, _, h⟩, _⟩
+      · exact h
+      · cases h
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact ⟨st, mem, f, by rw [made.frames]; exact List.mem_cons_self, act,
+        .inl (open_moved hinv mem made.frames rf rf.edge.1 rf.edge.2 open')⟩
+    · exact ⟨st, mem, g, by rw [made.frames]; exact List.mem_cons_of_mem _ hg, act, .inl open'⟩
+
 /-! ## A step -/
 
 /-- A step of any strand from a machine a realized run reaches keeps the invariant. -/
-theorem hold_step (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {m₂ : Machine P}
+theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
+    (avoids : ∀ y ∈ m.strands, HostAvoids R y) {s : StrandId} {m₂ : Machine P}
     {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) : HoldInv R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -94,7 +149,8 @@ theorem hold_step (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {m�
     exact pending_inv reach hinv hs hp hss
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hss
@@ -133,19 +189,33 @@ theorem hold_step (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {m�
           | share o dest n => exact share_inv hinv S hss
           | atomicBegin o hd n => exact atomicBegin_inv reach hinv S hss
           | atomicEnd n => exact atomicEnd_inv hinv S hss
+          | input dest n => exact input_inv hinv S hss
+          | host name args waits dest writes n =>
+            exact host_inv hinv S (fun a x hpr => host_avoids reach hinv hrun res rf hfr hpr) hss
+          | endExecution name args status dest => exact end_inv hinv S hss
           | _ => exact False.elim S.rf.edge
     · exact joining_inv reach hinv hend hs hcomp hexh hp hmode hfr hjoin hss
     · exact atomic_inv reach hinv hend hs hcomp hexh hp hmode hfr hh0 hwait hss
+    · refine keep_inv hinv hmem (resumed_strands hend hs hcomp hexh hp hfr hmode hss) rfl rfl rfl
+        (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h) (fun it hit => .inl hit) ?_
+      intro a x hpr
+      obtain ⟨o, ho⟩ := pr_ref hinv hpr
+      exact resume_same hend hs hcomp hexh hp hmode hshape.redirect hss
+        (.under ho (place_avoids reach hmem (avoids st hmem) hmode hpr dest List.mem_cons_self))
 
 /-- Every machine a realized run reaches holds the invariant. -/
-theorem hold_inv (h : R.Reached m) : HoldInv R m := by
-  refine reaches_invariant (c := R.code) (env := R.env) (fun m => HoldInv R m) (hold_start h) ?_
-    h.2.2.1
-  intro m₁ m₂ src hrm inv step
-  have hr : R.Reached m₁ := ⟨h.1, h.2.1, hrm, h.2.2.2⟩
+theorem hold_inv {K : Machine P → Prop} (h : R.ReachedWith K m) : HoldInv R m := by
+  refine (h.invariant (fun m => HoldInv R m ∧ ∀ y ∈ m.strands, HostAvoids R y) ⟨hold_start h, ?_⟩ ?_).1
+  · intro y hy k dest writes next produced hm
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
+    subst hy
+    cases hm
+  intro m₁ m₂ src hr _ ⟨inv, avoids⟩ step
+  have hrm := hr.2.2.1
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m₁ s = some m₂ := step
+    refine ⟨?_, avoids_step hr inv avoids hstep⟩
     obtain ⟨u, e, hu⟩ := stepBy_next hstep
     have eq : m₂ = commit u e := by
       unfold stepBy at hstep
@@ -154,18 +224,38 @@ theorem hold_inv (h : R.Reached m) : HoldInv R m := by
       · exact (Option.some.inj hstep).symm
       · cases hstep
     rw [eq]
-    exact store_inv (hold_step hr inv hu) rfl (fun a x _ => RootKept.Same.of_eq rfl)
-  | host s => exact (Strands.StrandsShape.no_production (reached_strands h.1 hrm) step).elim
+    exact store_inv (hold_step hr inv avoids hu) rfl (fun a x _ => RootKept.Same.of_eq rfl)
+  | host s =>
+    obtain ⟨st, k, dest, writes, next, _, hs, mem, _, _, hm, eq⟩ := HostCalls.produced_strands step
+    constructor
+    · refine keep_inv inv mem eq rfl rfl rfl (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+        (fun it hit => .inl hit) ?_
+      intro a x hpr
+      obtain ⟨o, ho⟩ := pr_ref inv hpr
+      exact production_same step hs hm ((reached_strands h.1 hrm).2.2 st mem).redirect fun q hq =>
+        .under ho (place_avoids hr mem (avoids st mem) hm hpr q (List.mem_cons_of_mem _ hq))
+    · intro y hy k' dest' writes' next' produced' hm' q hq whole a x opened
+      rw [eq] at hy
+      rcases HostCalls.mem_setL hy with rfl | ⟨old, _⟩
+      · have same : (Mode.host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) : Mode P) =
+            .host k' dest' writes' next' produced' := hm'
+        cases same
+        obtain ⟨g, hg, act, at'⟩ := opened
+        refine avoids st mem _ _ _ _ _ hm q hq whole a x ⟨g, hg, act, ?_⟩
+        rcases at' with h | ⟨⟨_, _, _, _, h⟩, _⟩
+        · exact .inl h
+        · cases h
+      · exact avoids y old _ _ _ _ _ hm' q hq whole a x opened
   | terminate =>
     obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
-    exact store_inv inv hs (fun a x _ => RootKept.Same.of_eq hst)
+    exact ⟨store_inv inv hs (fun a x _ => RootKept.Same.of_eq hst), by rw [hs]; exact avoids⟩
 
 /-- The object a creation makes is none its strand holds: those exist, and
 their identities are below the origin's count. -/
 theorem unheld {s : StrandId} {st : Strand P} (reach : R.Reached m) (hs : m.strand? s = some st) (z : StrandId) :
     (z, (m.counts z).creations) ∉ st.holding := by
   intro held
-  obtain ⟨ob, found, _⟩ := statementObjectsLive_of_realizes reach.1 m reach.2.2.1 st
+  obtain ⟨ob, found, _⟩ := reach.statementsLive st
     (List.mem_of_find?_eq_some hs) _ (.inl held)
   obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
   have same : q = (z, (m.counts z).creations) := by simpa using List.find?_some hq
@@ -179,7 +269,7 @@ end Hold
 the binding of each open statement still referencing its object; a strand waiting at a
 guard holds nothing; and two strands hold no object in common. -/
 theorem atomicStackHolds : AtomicStackHolds := by
-  intro C P Ty _ _ R m s st hr _ hs
+  intro C P Ty _ _ R _ m s st hr _ hs
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   exact ⟨(Hold.hold_inv hr).sh st hmem,
     fun o h seen next hm => atomicModeHoldsNothing hr hmem hm,

@@ -28,8 +28,9 @@ def HeadKeyed (rb : List String) (xs : List (Holder Ty)) : Prop :=
 
 variable {rb : List String} {xs : List (Holder Ty)} {j : Nat}
 
-theorem AllKeyed.known {l : Loc Ty} {p : RPlace Ty} {t : Nat × String} (h : AllKeyed l)
-    (hp : p.steps <+: l.known.steps) : AllKeyed (.cover p t []) := by
+theorem AllKeyed.known {l : Loc Ty} {p : RPlace Ty} {t : Nat × String} {crossed : Bool}
+    (h : AllKeyed l)
+    (hp : p.steps <+: l.known.steps) : AllKeyed (.cover p t [] crossed) := by
   intro i hi
   have hi' : i ∈ p.steps.flatMap StepR.syms := by
     simpa only [Loc.syms, List.flatMap_nil, List.append_nil] using hi
@@ -74,7 +75,7 @@ theorem keyed_add {t : Nat × String} {cur : List (Loc Ty)} (h : ∀ l ∈ cur, 
     · rw [List.mem_singleton.mp hm]
       cases l with
       | path => exact hl
-      | cover p s suf => exact hl.known (List.prefix_refl _)
+      | cover p s suf _ => exact hl.known (List.prefix_refl _)
   · split at hu
     · exact h u hu
     · rcases List.mem_append.mp hu with hm | hm
@@ -98,13 +99,13 @@ theorem HeadKeyed.keySets (h : HeadKeyed rb xs) (names : List String) :
     exact keyed_add hls (old w hw) u hu
   · exact old d hd
 
-theorem keyed_part {t : Nat × String} {same : List (Loc Ty)} (hs : ∀ x ∈ same, AllKeyed x) {l : Loc Ty}
+theorem keyed_part {t : Nat × String} {same : List (Loc Ty)} (_hs : ∀ x ∈ same, AllKeyed x) {l : Loc Ty}
     (hl : AllKeyed l) : AllKeyed (summarizePart t same l) := by
   unfold summarizePart
   split
   · cases l with
     | path => exact hl
-    | cover p s suf => exact hl.known (List.prefix_refl _)
+    | cover p s suf _ => exact hl.known (List.prefix_refl _)
   · split
     · exact hl
     · exact hl.known (anchor_pre same l.known.steps).1
@@ -145,6 +146,7 @@ theorem HeadKeyed.enter (h : HeadKeyed rb xs) (live : List String) {summary : Li
       (fun _ hds d hd => keyed_contribute hds
         (hs g (List.mem_of_find?_eq_some hf) (by rw [same]; exact named) d hd))
 
+omit [DecidableEq Ty] in
 theorem HeadKeyed.keep {old new : List (Holder Ty)} (ho : HeadKeyed rb old) (hn : HeadKeyed rb new) :
     HeadKeyed rb (keepHolders old new) := by
   intro x hx

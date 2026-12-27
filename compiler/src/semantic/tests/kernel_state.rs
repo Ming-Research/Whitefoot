@@ -1,7 +1,6 @@
-//! [STATE-1] the new checker's state (C2) over the analysis phase: what a
-//! place holds after a write, a call, a rebinding, a join and a loop header,
-//! the one path comparison against the active overlap judgment, and the
-//! facts a join keeps.
+//! [STATE-1] the checker's state (C2) over the analysis phase: what a place holds after a write, a
+//! call, a rebinding, a join and a loop header, the one path comparison against the active overlap
+//! judgment, and the facts a join keeps.
 //!
 //! Each fixture is checked by the ordinary checker, whose schedule forms the
 //! analysis phase with the program's own callee rows; a recording keeps the
@@ -21,8 +20,10 @@ use crate::semantic::kernel::relation::{
 };
 use crate::semantic::kernel::state::accesses::{Access, AccessKind};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare, position};
+use crate::semantic::kernel::state::conditions::{ConditionId, JoinCondition};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
+use crate::semantic::kernel::state::sides::Through;
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedNominalKind, CheckedStatement, CheckedType};
@@ -32,8 +33,10 @@ use crate::semantic::places::{
     SeparationOracle, WindowPart, places_overlap,
 };
 
+mod fact_lists;
 mod moved_elements;
 mod row_sequences;
+mod segments;
 
 use super::with_semantics;
 
@@ -652,11 +655,56 @@ fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
     }
 }
 
-/// A function that takes a reference down `levels` two-way choices and then
-/// writes through it and rebinds it in `loops` nested loops. Both arms of a
-/// choice take the same field here and the other field goes no deeper, so that
-/// the active checker, which lists paths and walks types, checks it at any
-/// depth; [`part_the_arms`] parts them.
+/// A loop that moves `x` to another depth and then goes down `levels` two-way
+/// choices from it, `.a` or `.b` at each, to write one leaf's `value`; the
+/// leaf's `other` is written nowhere.
+fn moved_descent(levels: usize) -> String {
+    let types = (1..=levels)
+        .map(|level| format!("struct T{level} {{\n  a: T{below};\n  b: T{below};\n}}\n\n", below = level - 1))
+        .collect::<String>();
+    let steps = (0..levels)
+        .rev()
+        .map(|level| {
+            let above = level + 1;
+            format!("    let q{level} = &q{above}^.a;\n    if n > {level}_u64 {{\n      set q{level} = &q{above}^.b;\n    }}\n")
+        })
+        .collect::<String>();
+    format!("struct T0 {{\n  value: u64;\n  other: u64;\n}}\n\n{types}struct Deep {{\n  inner: T{levels};\n}}\n\nstruct Top {{\n  near: T{levels};\n  deep: Deep;\n}}\n\nfn moved_descent(root: &Top, n: u64) -> result: unit writes(root) {{\n  let x = &root^.near;\n  for (i in 0_u64..n) {{\n    let q{levels} = x;\n{steps}    set q0^.value = i;\n    set x = &root^.deep.inner;\n  }}\n  return unit;\n}}\n")
+}
+
+/// [STATE-5, OWN-7] comparing a read with what a loop writes below steps it
+/// does not know asks about each place and each position of the read's path
+/// once, so it grows with the levels below those steps and not with their
+/// paths, which double at each level.
+#[test]
+fn a_write_below_unknown_steps_is_compared_with_work_that_grows_with_its_levels() {
+    let mut before = None;
+    for levels in [2, 4, 8] {
+        let mut work = 0;
+        with_state_of(&moved_descent(levels), "moved_descent", |kept, state| {
+            let top = root(&kept.form, storage(parameter(&kept.function, "root")));
+            let at = return_point(&kept.form);
+            let leaf = |field| [vec![Step::Field(0); levels + 1], vec![Step::Field(field)]].concat();
+            counted::take();
+            let other = state.value_at(at, top, &leaf(1)).expect("a value");
+            work = counted::take().pairs;
+            assert_eq!(other, state.entry_value(top, &leaf(1)).expect("a value"), "the loop keeps it");
+            let value = state.value_at(at, top, &leaf(0)).expect("a value").expect("held");
+            assert!(matches!(state.node(value), Node::Header { .. }), "the loop writes it: {:?}", state.node(value));
+        });
+        eprintln!("{levels} levels: {work}");
+        assert!(work > 0, "the walk is counted at {levels} levels");
+        if let Some(before) = before {
+            assert!(work <= 5 * before, "{work} at {levels} levels, {before} at half as many");
+        }
+        before = Some(work);
+    }
+}
+
+/// A function that takes a reference down `levels` two-way choices and then writes through it and
+/// rebinds it in `loops` nested loops. Both arms of a choice take the same field here and the other
+/// field goes no deeper, so that the front end, which walks types, checks it at any depth;
+/// [`part_the_arms`] parts them.
 fn carried_descent(levels: usize, loops: usize) -> String {
     let types = (1..=levels)
         .map(|level| {
@@ -754,11 +802,9 @@ fn sliced_again(levels: usize) -> String {
     format!("fn sliced_again(items: &[Counter], n: u64) -> result: unit writes(items) {{\n  let r = &items^[0_u64..items^.len];\n{slices}  for (i in 0_u64..r^.len) {{\n    set r^[i].count = 1_u8;\n  }}\n  return unit;\n}}\n")
 }
 
-/// [STATE-5, REF-4] finding which elements of the base a loop writes through
-/// a slice that may be sliced again at each branch before it grows with the
-/// branches and not with the choices they make together, and the elements'
-/// other field keeps its value. The active checker's own time bounds how many
-/// branches the test can take: it grows with the choices.
+/// [STATE-5, REF-4] finding which elements of the base a loop writes through a slice that may be
+/// sliced again at each branch before it grows with the branches and not with the choices they make
+/// together, and the elements' other field keeps its value.
 #[test]
 fn the_writes_of_a_loop_through_a_slice_sliced_again_grow_with_its_branches() {
     let [few, many] = [3, 6].map(|levels| {
@@ -814,7 +860,7 @@ fn unknown_steps_overlap_all_but_what_a_prefix_or_a_suffix_separates() {
     assert_eq!(compare(&[Step::Field(0)], &below(0, one, 0)), certain(Meet::Prefix));
     assert_eq!(compare(&below(0, one, 0), &[Step::Field(0)]), certain(Meet::Below(1)));
     assert_eq!(
-        position(Step::Tail(one), Step::Tail(one), &|_| false, |_, _| Err("no condition is asked")),
+        position(Step::Tail(one), Step::Tail(one), [None, None], &|_| false, |_, _| Err("no condition is asked")),
         Ok(Position::Meet {
             surely: false,
             on: false,
@@ -993,9 +1039,18 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
     with_state_of(items, "calls", |kept, state| {
         let s = root(&kept.form, storage(let_binding(&kept.function, 2)));
         let t = root(&kept.form, storage(let_binding(&kept.function, 3)));
-        let (point, _) = instructions(&kept.form)
+        let (point, through) = instructions(&kept.form)
             .into_iter()
-            .find(|(_, instruction)| matches!(instruction, IrAnalysisInstruction::Call { .. }))
+            .find_map(|(point, instruction)| match instruction {
+                IrAnalysisInstruction::Call { call, .. } => Some((
+                    point,
+                    call.arguments
+                        .iter()
+                        .map(|argument| Through::Value(argument.value))
+                        .collect::<Vec<_>>(),
+                )),
+                _ => None,
+            })
             .expect("the call of carry");
         let accesses = state.accesses(point).expect("the call's accesses");
         assert_eq!(
@@ -1005,11 +1060,13 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
                     kind: AccessKind::Read,
                     place: state.accessed(s, &[Step::Field(1)]),
                     argument: Some(0),
+                    through: through[0],
                 },
                 Access {
                     kind: AccessKind::Write,
                     place: state.accessed(t, &[Step::Field(0)]),
                     argument: Some(1),
+                    through: through[1],
                 },
             ],
             "carry(from: &s, to: &t) reads s.b and writes t.a"
@@ -1072,6 +1129,19 @@ fn a_join_keeps_only_values_every_arm_holds() {
         state.node(after)
     );
     assert_ne!(after, y, "the call's result arm differs from y");
+}
+
+/// [STATE-3] the results of the exact multiplication at two operands are one
+/// value in either order, and those of any other row are not.
+#[test]
+fn only_an_exact_product_is_one_value_in_both_orders() {
+    let items = "fn both(n: u64, p: u64) -> result: u64 pure contract {\n  requires n <= p;\n  requires p <= n;\n  requires p <= 1000_u64;\n} {\n  let np = n * p;\n  let pn = p * n;\n  let less = n - p;\n  let more = p - n;\n  let wrapped = n *wrap p;\n  let swapped = p *wrap n;\n  return np;\n}\n";
+    with_state_of(items, "both", |kept, state| {
+        let [np, pn, less, more, wrapped, swapped] = [0, 1, 2, 3, 4, 5].map(|position| bound(kept, state, position));
+        assert_eq!(np, pn, "n * p and p * n: {:?} and {:?}", state.node(np), state.node(pn));
+        assert_ne!(less, more, "n - p and p - n");
+        assert_ne!(wrapped, swapped, "the wrapping row has its own results");
+    });
 }
 
 /// [STATE-1] a loop header renews only the paths its loop may write.
@@ -1410,8 +1480,8 @@ fn an_end_place_and_an_end_take_change_one_slot() {
     assert_eq!(otherwise, early);
 }
 
-/// The questions the active judgment asks its oracle, `window_length_is_shared`
-/// being the consumer's setting rather than a question.
+/// The questions the structural judgment asks its oracle, `window_length_is_shared` being the
+/// consumer's setting rather than a question.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Question {
     IndicesDistinct(CapturedValue, CapturedValue),
@@ -1483,24 +1553,26 @@ fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
     CapturedRange {
         start: captured(start),
         end: captured(end),
+        all: false,
     }
 }
 
-/// The active judgment's step for one of the state's.
+/// The structural judgment's step for one of the state's.
 fn active_step(step: Step) -> PlaceStep {
     match step {
         Step::Field(field) => PlaceStep::Field(field),
         Step::Payload { variant, field } => PlaceStep::Payload { variant, field },
         Step::Deref => PlaceStep::Deref,
-        // The active judgment subscripts a shared map as any other place.
+        // The structural judgment subscripts a shared map as any other place.
         Step::Index(index) | Step::Key(index) => PlaceStep::Index(captured(index)),
+        Step::Entries(selection) => PlaceStep::Entries(captured(selection)),
         Step::Page(index) => PlaceStep::Page(captured(index)),
         Step::Range { start, end } => PlaceStep::Range(captured_range(start, end)),
         Step::Part { part, .. } => PlaceStep::Part(part),
         Step::Measure(measure) => PlaceStep::Measure(measure),
-        Step::All => panic!("the active judgment has no `all` step"),
-        Step::Tag => panic!("the active judgment has no tag step"),
-        Step::Tail(_) => panic!("the active judgment has no step of a loop header's description"),
+        Step::All => panic!("the structural judgment has no `all` step"),
+        Step::Tag => panic!("the structural judgment has no tag step"),
+        Step::Tail(_) => panic!("the structural judgment has no step of a loop header's description"),
     }
 }
 
@@ -1521,8 +1593,8 @@ fn question(condition: &Condition) -> Question {
     }
 }
 
-/// Checks `compare` against the active judgment over every ordered pair of
-/// `paths`, the active judgment reading one window length where `shared`.
+/// Checks `compare` against the structural judgment over every ordered pair of `paths`, the
+/// structural judgment reading one window length where `shared`.
 fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
     let place = |path: &[Step]| ResolvedPlace {
         root: PlaceRoot::Binding(BindingId(0)),
@@ -1539,24 +1611,30 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
             let overlaps = places_overlap(&oracle, &left, &right);
             let asked = oracle.asked.into_inner();
             let pair = format!("{read:?} beside {written:?}: {mine:?}, active {overlaps} asking {asked:?}");
-            // A key is no integer: where the paths first differ at a key, no
-            // condition relates them, whatever the active judgment asks.
+            // A key and a key set are no integers: where the paths first differ at one, no
+            // condition relates them, whatever the structural judgment asks.
             if let Some((left, right)) = read.iter().zip(written).find(|(left, right)| left != right)
-                && (matches!(left, Step::Key(_)) || matches!(right, Step::Key(_)))
+                && (matches!(left, Step::Key(_) | Step::Entries(_)) || matches!(right, Step::Key(_) | Step::Entries(_)))
             {
                 assert!(
                     matches!(mine, Overlap::Possible),
                     "a key of another class, or a key beside another step, may overlap: {pair}"
                 );
             }
+            // A value read of one variant's payload finds what a write of another's left there
+            // [STATE-3]; the structural judgment asks whether the storage is one [OWN-7].
+            let variants = read.iter().zip(written).find(|(left, right)| left != right).is_some_and(|steps| {
+                matches!(steps, (Step::Payload { variant: left, .. }, Step::Payload { variant: right, .. }) if left != right)
+            });
             match &mine {
-                Overlap::Disjoint => assert!(!overlaps, "disjoint only where the active judgment separates without a proof: {pair}"),
+                Overlap::Disjoint if variants => {}
+                Overlap::Disjoint => assert!(!overlaps, "disjoint only where the structural judgment separates without a proof: {pair}"),
                 Overlap::Meet { conditions, .. } => {
                     for condition in conditions {
                         let wanted = question(condition);
                         assert!(
                             asked.iter().any(|asked| asked.same(wanted)),
-                            "a condition is the negation of a question the active judgment asks: {pair}"
+                            "a condition is the negation of a question the structural judgment asks: {pair}"
                         );
                         let proving = Recorder::new(Some(wanted), shared);
                         assert!(
@@ -1567,7 +1645,7 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                 }
                 Overlap::Possible => {}
             }
-            if overlaps && asked.is_empty() {
+            if overlaps && asked.is_empty() && !variants {
                 assert!(
                     matches!(
                         mine,
@@ -1577,7 +1655,7 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                                 ..
                             }
                     ) && !matches!(&mine, Overlap::Meet { conditions, .. } if !conditions.is_empty()),
-                    "where the active judgment overlaps unasked, the pair may overlap: {pair}"
+                    "where the structural judgment overlaps unasked, the pair may overlap: {pair}"
                 );
             }
         }
@@ -1585,12 +1663,11 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
     pairs
 }
 
-/// [OWN-7, WIN-2] the state's one path comparison agrees with the active
-/// overlap judgment over every step kind, every window part, every measure
-/// and paths of an index below a range: each condition is the negation of
-/// the one question the active judgment asks, a disjoint answer is one the
-/// active judgment gives without a proof, and a pair the active judgment
-/// overlaps unasked may overlap.
+/// [OWN-7, WIN-2] the state's one path comparison agrees with the structural overlap judgment over
+/// every step kind, every window part, every measure and paths of an index below a range: each
+/// condition is the negation of the one question the structural judgment asks, a disjoint answer is
+/// one the structural judgment gives without a proof, and a pair the structural judgment overlaps
+/// unasked may overlap.
 #[test]
 fn compare_agrees_with_the_active_overlap_judgment() {
     let [a, b, c, d, length] = [0, 1, 2, 3, 9].map(ValueId);
@@ -1617,6 +1694,8 @@ fn compare_agrees_with_the_active_overlap_judgment() {
         Step::Range { start: c, end: d },
         Step::Key(a),
         Step::Key(b),
+        Step::Entries(a),
+        Step::Entries(b),
     ];
     steps.extend(measures.map(Step::Measure));
     let mut shared = steps
@@ -1636,9 +1715,9 @@ fn compare_agrees_with_the_active_overlap_judgment() {
         vec![Step::Field(0), Step::Index(a)],
         vec![Step::Field(0), Step::Index(b)],
         vec![Step::Field(1), Step::Index(a)],
-        vec![Step::Key(a), Step::Index(c)],
-        vec![Step::Key(b), Step::Index(c)],
-        vec![Step::Key(a), Step::Index(d)],
+        vec![Step::Entries(a), Step::Index(c)],
+        vec![Step::Entries(b), Step::Index(c)],
+        vec![Step::Entries(a), Step::Index(d)],
     ]);
     let mut unshared = steps.iter().map(|step| vec![*step]).collect::<Vec<_>>();
     unshared.extend(parts.map(|part| vec![Step::Part { part, length: None }]));
@@ -1690,11 +1769,34 @@ fn a_page_step_against_an_index_renews_the_element() {
     });
 }
 
+/// [OWN-7, STATE-3] an element below one page keeps its value across a write
+/// below another page, and is renewed only where the two pages are one.
+#[test]
+fn a_write_below_one_page_keeps_the_elements_of_another() {
+    let items = "fn paged(p: &Paged<u64>, a: u64, b: u64) -> result: u64 writes(p) contract {\n  requires a < p^.pages.len;\n  requires b < p^.pages.len;\n  requires 0_u64 < p^.pages[a].len;\n  requires 0_u64 < p^.pages[b].len;\n} {\n  let before = p^.pages[b][0_u64];\n  set p^.pages[a][0_u64] = 7_u64;\n  let after = p^.pages[b][0_u64];\n  return after;\n}\n";
+    with_state_of(items, "paged", |kept, state| {
+        let before = bound(kept, state, 0);
+        let after = bound(kept, state, 2);
+        let [a, b] = ["a", "b"].map(|name| parameter_value(kept, state, name));
+        let Node::Cond {
+            conditions,
+            then,
+            otherwise,
+        } = state.node(after).clone()
+        else {
+            panic!("p^.pages[b][0_u64]: {:?}", state.node(after));
+        };
+        assert_eq!(conditions, vec![Condition::Equal(b, a)]);
+        assert!(is_fresh(state, then), "{:?}", state.node(then));
+        assert_eq!(otherwise, before);
+    });
+}
+
 /// [WIN-2, STATE-1] a row that writes `next` keeps every live element: an
 /// element reads its old value where it lies below the old length.
 #[test]
 fn a_next_row_write_keeps_the_live_elements() {
-    let items = "fn push(row: &Slots<u64, 4>, value: u64) -> result: unit writes(row.next), writes(row.len) {\n  place_back(window: row, value: value);\n  return unit;\n}\n\nfn pushes(row: &Slots<u64, 4>, i: u64, x: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n} {\n  let before = row^[i];\n  push(row: row, value: x);\n  let after = row^[i];\n  return after;\n}\n";
+    let items = "fn push(row: &Slots<u64, 4>, value: u64) -> result: unit writes(row.len), writes(row.next) {\n  place_back(window: row, value: value);\n  return unit;\n}\n\nfn pushes(row: &Slots<u64, 4>, i: u64, x: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n} {\n  let before = row^[i];\n  push(row: row, value: x);\n  let after = row^[i];\n  return after;\n}\n";
     with_state_of(items, "pushes", |kept, state| {
         let before = bound(kept, state, 0);
         let after = bound(kept, state, 2);
@@ -1725,6 +1827,13 @@ fn a_next_row_write_keeps_the_live_elements() {
     });
 }
 
+/// How many arms each alternative of a condition under one join alone names.
+fn holding(state: &State<'_>, condition: ConditionId) -> Vec<usize> {
+    let condition = state.condition(condition).expect("a condition");
+    assert!(condition.alternatives.iter().all(|(_, further)| further.is_none()), "{condition:?}");
+    condition.alternatives.iter().map(|(arms, _)| arms.len()).collect()
+}
+
 /// [WIN-2, STATE-1] at a join, a fact some arms end with enters once,
 /// guarded by the arms that lack it.
 #[test]
@@ -1752,8 +1861,8 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
         assert!(
             matches!(
                 on_c.as_slice(),
-                [Fact::Guarded { excluded, fact, .. }]
-                    if excluded.len() == 1
+                [Fact::Guarded { condition, fact }]
+                    if holding(state, *condition) == [2]
                         && **fact == Fact::Selection { value: c, selected: Selected::Tag(truth_tag(true)) }
             ),
             "the two arms that test c leave one fact, guarded by the third: {facts:?}"
@@ -1766,7 +1875,7 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
         assert!(
             on_k
                 .iter()
-                .all(|fact| matches!(fact, Fact::Guarded { excluded, .. } if excluded.len() == 2)),
+                .all(|fact| matches!(fact, Fact::Guarded { condition, .. } if holding(state, *condition) == [1])),
             "{facts:?}"
         );
     });
@@ -1814,7 +1923,10 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
             assert!(
                 facts.iter().any(|held| matches!(
                     held,
-                    Fact::Guarded { join: at, excluded, fact: guarded } if *at == join && *excluded == [lacking] && **guarded == *fact
+                    Fact::Guarded { condition, fact: guarded }
+                        if **guarded == *fact
+                            && *state.condition(*condition).expect("a condition")
+                                == JoinCondition { join, alternatives: vec![(vec![1 - lacking], None)] }
                 )),
                 "{fact:?} enters guarded by arm {lacking}: {facts:?}"
             );
@@ -1838,10 +1950,20 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
 /// element (`range2-neg-call-last-covers-successive-removals`).
 #[test]
 fn a_last_row_write_renews_every_filled_element() {
-    let items = "fn refill(row: &Slots<u64, 2>) -> result: unit writes(row.last), writes(row.next), writes(row.len) contract {\n  requires row^.len == 2_u64;\n  ensures row^.len == 2_u64;\n} {\n  let removed_last = take_back(window: row);\n  let removed_first = take_back(window: row);\n  place_back(window: row, value: 9_u64);\n  place_back(window: row, value: 9_u64);\n  return unit;\n}\n\nfn probe(row: &Slots<u64, 2>) -> result: u64 writes(row) {\n  let before = row^[0_u64];\n  refill(row: row);\n  let after = row^[0_u64];\n  return after;\n}\n";
+    let items = "fn refill(row: &Slots<u64, 2>) -> result: unit writes(row.last), writes(row.len), writes(row.next) contract {\n  requires row^.len == 2_u64;\n  ensures row^.len == 2_u64;\n} {\n  let removed_last = take_back(window: row);\n  let removed_first = take_back(window: row);\n  place_back(window: row, value: 9_u64);\n  place_back(window: row, value: 9_u64);\n  return unit;\n}\n\nfn probe(row: &Slots<u64, 2>) -> result: u64 writes(row) {\n  let before = row^[0_u64];\n  refill(row: row);\n  let after = row^[0_u64];\n  return after;\n}\n";
     with_state_of(items, "probe", |kept, state| {
         let after = bound(kept, state, 2);
         assert!(is_fresh(state, after), "row^[0]: {:?}", state.node(after));
+    });
+}
+
+/// [REF-4, OWN-7] `all` is a range step, which is apart from a measure: a
+/// write of an element through it leaves the number of segments.
+#[test]
+fn a_write_through_all_keeps_the_number_of_segments() {
+    let items = "fn probe(s: &Segments<u64>, x: u64) -> result: u64 writes(s) {\n  let before = s^.len;\n  let all = &s^.all;\n  if 0_u64 < all^.len {\n    set all^[0_u64] = x;\n  }\n  let after = s^.len;\n  return after;\n}\n";
+    with_state_of(items, "probe", |kept, state| {
+        assert_eq!(bound(kept, state, 0), bound(kept, state, 3));
     });
 }
 
@@ -1958,6 +2080,76 @@ fn a_map_key_write_renews_an_entry_read_through_a_key_set() {
 fn two_key_sets_renew_each_others_entries() {
     let items = "fn probe(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: u8 reads(first), reads(second), writes(m) {\n  let seen = 0_u8;\n  let written = &m^[first^];\n  set written^[0_u64] = Some<u8>(value: 4_u8);\n  let read = &m^[second^];\n  match read^[0_u64] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
     map_reads_are_renewed(items, "probe");
+}
+
+/// The value of each read of a state an atomic statement of `name` holds, in
+/// order, its state having passed its own checks.
+fn held_reads(items: &str, name: &str, run: impl FnOnce(&mut State<'_>, Vec<ValueId>)) {
+    let forms = forms_of(items, &[name]);
+    let form = kept(&forms, name);
+    assert_eq!(exercise(&form.form, form.function.id, &form.callees, form.types()), Ok(()), "{name}'s state");
+    let mut state = form.state().expect("the state forms");
+    let all = instructions(&form.form);
+    let held = all
+        .iter()
+        .filter_map(|(_, instruction)| match instruction {
+            IrAnalysisInstruction::Hold { root, .. } => Some(*root),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let mut reads = Vec::new();
+    for (point, instruction) in all {
+        let IrAnalysisInstruction::Read { place, .. } = instruction else {
+            continue;
+        };
+        let roots = state.place_roots(point, *place).expect("the roots").unwrap_or_default();
+        if !roots.is_empty() && roots.iter().all(|root| held.contains(root)) {
+            reads.push(state.place_value(point, *place).expect("a value").expect("the held state has a value"));
+        }
+    }
+    run(&mut state, reads);
+}
+
+/// [SHARE-2, STATE-1] an atomic target's binding names the state its
+/// statement holds, a place like any other: two reads with no write between
+/// them are one value, and a read after a write that one arm of a branch
+/// makes is no longer that value.
+#[test]
+fn an_atomic_targets_reads_follow_the_writes_of_the_state_it_holds() {
+    let items = "fn probe(cell: Shared<Counter>, x: u8, flag: Bool) -> result: u8 pure waits {\n  let a = 0_u8;\n  let b = 0_u8;\n  let c = 0_u8;\n  atomic t = &cell {\n    set a = t^.count;\n    set b = t^.count;\n    if flag {\n      set t^.count = x;\n    }\n    set c = t^.count;\n  }\n  return c;\n}\n";
+    held_reads(items, "probe", |state, reads| {
+        let [first, second, after] = reads.as_slice() else {
+            panic!("three reads: {reads:?}");
+        };
+        assert_eq!(first, second);
+        assert_ne!(first, after);
+        let Node::Select { arms, .. } = state.node(*after) else {
+            panic!("the branch's value: {:?}", state.node(*after));
+        };
+        assert!(arms.contains(first), "{arms:?}");
+    });
+}
+
+/// [SHARE-2, STATE-1] two entry targets on two handles may be one entry, the
+/// handles one map and the keys one key: a write of one entry leaves the
+/// other a new value.
+#[test]
+fn a_write_of_one_held_entry_renews_another() {
+    let read = |into: &str| {
+        format!("    match s^[l] {{\n      Some(value: v) => {{\n        set {into} = v^;\n      }}\n      None() => {{\n      }}\n    }}\n")
+    };
+    let items = format!(
+        "fn probe(store: Shared<ConcurrentHashMap<u8>>, k: &[u8], l: &[u8]) -> result: u8 reads(k), reads(l) waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic s = &store {{\n{}    set s^[k] = Some<u8>(value: 9_u8);\n{}  }}\n  return b;\n}}\n",
+        read("a"),
+        read("b"),
+    );
+    held_reads(&items, "probe", |_, reads| {
+        let half = reads.len() / 2;
+        assert!(half > 0 && reads.len() % 2 == 0, "the same reads twice: {reads:?}");
+        for (before, after) in reads[..half].iter().zip(&reads[half..]) {
+            assert_ne!(before, after);
+        }
+    });
 }
 
 // Adversarial tests: each checks a value of the table against what the
@@ -2636,7 +2828,7 @@ fn a_call_through_a_joined_reference_renews_its_row_at_each_target() {
 /// arm.
 #[test]
 fn a_window_row_through_a_joined_reference_renews_each_windows_length() {
-    let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.next), writes(row.len) {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";
+    let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.len), writes(row.next) {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";
     with_state_of(items, "joined_push", |kept, state| {
         let v_len = bound(kept, state, 2);
         let w_len = bound(kept, state, 3);
@@ -2774,22 +2966,43 @@ fn a_fixed_measure_below_a_value_is_its_constant() {
     });
 }
 
-/// [STATE-2] a window's length, wherever it is read, has the window's
-/// capacity at the same version beside it, which bounds it; a runtime
-/// array's length has none.
+/// [STATE-2, TYPE-12] a measure wherever it is read has beside it, at the same
+/// version, the measure of the same value that bounds it: a window's length
+/// and head the capacity, a page count the length. A runtime array's length
+/// has none.
 #[test]
-fn a_length_has_a_capacity_beside_it_only_in_a_window() {
+fn a_measure_has_the_measure_that_bounds_it_beside_it() {
     let items = "fn filled(row: &Slots<u64, 4>, cells: &Box<Array<u64>>) -> r: u64 reads(row), reads(cells) {\n  let n = row^.len;\n  let m = cells^.inner.len;\n  return n;\n}\n";
     with_state_of(items, "filled", |kept, state| {
         let n = bound(kept, state, 0);
         let m = bound(kept, state, 1);
-        let capacity = state.capacity_beside(n).expect("a value");
+        let capacity = state.bound_beside(n).expect("a value");
         assert_eq!(
-            capacity.map(|capacity| state.node(capacity).clone()),
-            Some(Node::Constant(4)),
+            capacity.map(|(measure, capacity)| (measure, state.node(capacity).clone())),
+            Some((CheckedMeasure::Length, Node::Constant(4))),
             "row^.cap beside row^.len"
         );
-        assert_eq!(state.capacity_beside(m).expect("a value"), None, "cells^.inner.len");
+        assert_eq!(state.bound_beside(m).expect("a value"), None, "cells^.inner.len");
+    });
+    let items = "fn counted(ring: &Ring<u64>, paged: &Paged<u64>) -> r: u64 reads(ring), reads(paged) {\n  let head = ring^.head;\n  let cap = ring^.cap;\n  let pages = paged^.pages.len;\n  let len = paged^.len;\n  return head;\n}\n";
+    with_state_of(items, "counted", |kept, state| {
+        let [head, cap, pages, len] = [0, 1, 2, 3].map(|at| bound(kept, state, at));
+        assert_eq!(
+            state.bound_beside(head).expect("a value"),
+            Some((CheckedMeasure::Head, cap)),
+            "ring^.cap beside ring^.head"
+        );
+        assert_eq!(state.bound_beside(cap).expect("a value"), None, "ring^.cap");
+        assert_eq!(
+            state.bound_beside(pages).expect("a value"),
+            Some((CheckedMeasure::Pages, len)),
+            "paged^.len beside paged^.pages.len"
+        );
+        let capacity = state.bound_beside(len).expect("a value");
+        assert!(
+            matches!(capacity, Some((CheckedMeasure::Length, _))),
+            "paged^.cap beside paged^.len: {capacity:?}"
+        );
     });
 }
 

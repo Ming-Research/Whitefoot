@@ -72,7 +72,7 @@ inductive CFault where
   deriving Repr
 
 mutual
--- spec CONST-2 1bb1cdecb03bdf0e
+-- spec CONST-2 42500d86fc6a18e5
 /-- The value a `cvalue` defines at a type, or the fault where it defines none:
 a type whose Parts cell is `none` takes a literal whose suffix names exactly
 that type, an integer in the type's range or the float a float literal

@@ -11,7 +11,8 @@ decides it on one machine, sound by `Whitefoot/PremiseFormsProof.lean`:
 `coveredInB` (`CoveredIn`), `sitesAtChoice` (`SitesFaithfulIn`), here
 `sitesFaithfulAt` under the choice that takes every site, `rowsStayLocalAt`
 (`RowsStayLocalIn`), `handlesCountedAt` (`HandlesCountedIn`) and
-`cellsHoldAt`, the part of `CellsLawfulIn` that names no law. The laws of a
+`cellsHoldAt`, the part of `CellsLawfulIn` that names no law; `copyNamesAt`
+(`CopiesUnnamedIn`) runs on the scripts that accumulate. The laws of a
 row are shown by a theorem, `addCodesLawful`, for the fixtures' lawful row.
 
 The `#guard`s run each form on the accurate scripts of
@@ -69,10 +70,17 @@ def firstFramesHold (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Boo
 
 /-- Each premise of the machines an execution left, at every machine an
 execution of `c` under `env` passes through, and `CoveredIn` at every final,
-of which there is one at least. -/
+of which there is one at least. It leaves out that no step names a member's
+copy (`copiesUnnamed`), since the instances that premise answers show every
+other one with this. -/
 def premisesHold (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   premisesBesideFirstFrames J S c env fuel && firstFramesHold S c env fuel &&
     ((explore c env 80 (Machine.start c)).map fun ms => !ms.isEmpty && ms.all (coveredInB S)) == some true
+
+/-- No step names a member's copy of a cell (`CopiesUnnamedIn`): `copyNamesAt`
+at every machine an execution of `c` under `env` passes through. -/
+def copiesUnnamed (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+  (machinesOf c env fuel).all (copyNamesAt c)
 
 /-- The premises that read no view, where a script has no site. -/
 def localPremisesHold (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
@@ -134,6 +142,16 @@ def nestedSites : Sites :=
 
 #guard premisesHold pathJudges nestedSites nestedAccumulation {}
 #guard premisesHold pathJudges nestedSites nestedAccumulation takeAll
+
+-- The scripts that accumulate name no member's copy. The nested one lists its
+-- cell by the source's name at both sites; `copyListed`
+-- (`ConcurrencyCounterexamples.lean`) lists the copy instead.
+#guard copiesUnnamed reduction {}
+#guard copiesUnnamed reduction takeAll
+#guard copiesUnnamed hostAccumulate hostsInOrder
+#guard copiesUnnamed hostAccumulate { hostsInOrder with overlap := fun _ _ => true }
+#guard copiesUnnamed nestedAccumulation {}
+#guard copiesUnnamed nestedAccumulation takeAll
 
 #guard premisesHold pathJudges (oneSite [{ accesses := [wr ["S", "0"]] }, { accesses := [wr ["S", "1"]] }])
   siteInStatement {}

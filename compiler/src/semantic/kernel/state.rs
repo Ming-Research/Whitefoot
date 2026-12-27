@@ -12,27 +12,32 @@
 //! that may name several places gives (`reading`), what a join gives whose
 //! inputs name more values than a problem holds (`unread`), and each instruction's
 //! accesses (`accesses`), which a loop header's write set and the overlap permission
-//! both read. Facts name values, never places, so
+//! both read. What a judgment of places compares is read at the point it is
+//! made (`sides`). Facts name values, never places, so
 //! a write changes the table and no fact. A value the rules cannot relate to
 //! another is a new value, which is always sound, so the state answers every
 //! form.
 //!
-//! The new checker is built beside the active one; until it reads the state,
-//! the compiler's tests are its only consumer.
+//! The checker reads the state to judge.
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
+pub(crate) mod conditions;
 pub(crate) mod constants;
 mod dependencies;
+pub(crate) mod fact_chain;
 pub(crate) mod facts;
 mod graph;
+mod killed;
 pub(crate) mod loops;
 mod point;
+mod products;
 #[cfg(test)]
 pub(crate) mod recording;
 mod reading;
 mod references;
 pub(crate) mod rows;
+pub(crate) mod sides;
 mod sums;
 mod table;
 mod targets;
@@ -43,13 +48,15 @@ mod unread;
 mod validate;
 pub(crate) mod values;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
-pub(crate) use point::{Below, Evaluated, ReadBase};
+pub(crate) use point::{Below, Evaluated, Member, Members, ReadBase, SumOf};
 #[cfg(test)]
 pub(crate) use reading::Trial;
-pub(crate) use rows::StorageRow;
+pub(crate) use rows::{GivenResult, StorageRow};
 pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
@@ -57,13 +64,15 @@ use facts::Fact;
 use values::{Node, Path, Step, ValueId};
 
 use super::truth::Stated;
-use super::super::entailment::EntailmentCallee;
+use super::super::calls::EntailmentCallee;
 use super::super::model::{
-    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId, FunctionId, IntegerType,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId,
+    FloatType, FunctionId, IntegerType,
 };
 use crate::DeclarationId;
 use crate::ir::{
-    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrIntegerOperation, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrCheckedType, IrConstant, IrFunction, IrInstruction, IrIntegerOperation, IrOperation,
+    IrRegionId, IrRootId, IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::place_graph::{PlaceGraph, PlaceId};
@@ -72,6 +81,15 @@ use crate::semantic::place_graph::{PlaceGraph, PlaceId};
 /// analysis phase or of the state, never a property of the program.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StateFailure(pub(crate) String);
+
+/// Where a walk of the fact sources found the facts contradictory: the joins
+/// that leave an arm out [STATE-4], and the points whose operation row is
+/// silent [OP-17].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Contradicted {
+    joins: HashSet<usize>,
+    points: HashSet<Point>,
+}
 
 /// A point of a function: before instruction `index` of `block`, or before
 /// its terminator where `index` is the block's length.
@@ -99,8 +117,14 @@ impl Point {
     }
 }
 
+/// Where a relation's read of a measure states its bound [STATE-2]: the
+/// point, the measure and the one that bounds it, and the variant some value
+/// holds where the bound is stated.
+type BoundedAt = (Point, ValueId, ValueId, Option<(ValueId, u32)>);
+
 /// The state of one analysis-phase function under its program's callee
 /// rows and type declarations.
+#[derive(Clone)]
 pub(crate) struct State<'f> {
     form: &'f IrFunction,
     callees: &'f [EntailmentCallee],
@@ -108,10 +132,15 @@ pub(crate) struct State<'f> {
     /// The storage roots that name a run of elements: those of the
     /// function's range-reference parameters [REF-4].
     runs: HashSet<IrRootId>,
+    /// The atomic statement that holds each root that is a held state.
+    held_in: HashMap<IrRootId, IrRegionId>,
     graph: graph::Graph,
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
     leaves: HashMap<(IrValueId, Path), ValueId>,
+    /// The argument the result of each construction holds, by the result, with
+    /// where in the result it is [OP-13].
+    given: HashMap<ValueId, (GivenResult, ValueId)>,
     /// The value at a path below each joined or conditional value asked for.
     below_joins: HashMap<(ValueId, Path), ValueId>,
     /// What each value names through joins and conditions, and a count that
@@ -165,6 +194,10 @@ pub(crate) struct State<'f> {
     /// The places each loop header's references may name, solved together
     /// once one is asked for.
     descriptions: Option<targets::Descriptions>,
+    /// The same of the key sets those references follow, and those
+    /// each reference value asked for follows [SHARE-2].
+    key_set_descriptions: Option<targets::Descriptions>,
+    key_sets: HashMap<ValueId, Option<targets::KeySets>>,
     /// How many rounds the descriptions took.
     #[cfg(test)]
     pub(crate) description_rounds: usize,
@@ -181,11 +214,27 @@ pub(crate) struct State<'f> {
     /// Each block's facts where it begins, formed for the first blocks of
     /// the reverse postorder, and the bounds each join recorded.
     cache: facts::Cache,
+    /// The conditions the facts of joins are under, which copies share.
+    conditions: Rc<RefCell<conditions::Conditions>>,
     /// The facts later sources added in each block, each with the index of
     /// the instruction it holds before.
-    added: Vec<Vec<(usize, Fact)>>,
+    added: Vec<Vec<(usize, Arc<Fact>)>>,
+    /// The measures relations read, each with the point and the measure that
+    /// bounds it there, and the variant some value holds where the bound is
+    /// stated [`State::first_bounded`].
+    bounded: HashSet<BoundedAt>,
+    /// Where the facts that flow into a point are others than those the
+    /// code before it gives (`facts::Bridge`), by block, in the order they
+    /// apply.
+    bridges: Vec<Vec<facts::Bridge>>,
+    /// The blocks whose entry facts are formed, where not every block's are.
+    formed_within: Option<HashSet<usize>>,
     /// The facts later sources added on each edge.
-    edge_added: HashMap<EdgeId, Vec<Fact>>,
+    edge_added: HashMap<EdgeId, Vec<Arc<Fact>>>,
+    /// How often what holds at a point may have changed [`State::revision`].
+    revision: usize,
+    /// What the derivation formed of the facts at the point last judged.
+    pub(crate) judged: super::derive::Judged,
     /// The names of the two iterations of the counted loop last asked for
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
@@ -196,11 +245,19 @@ pub(crate) struct State<'f> {
     /// The joins a value that selects among their arms was formed for, which
     /// an arm left out afterwards does not change.
     selected: HashSet<usize>,
+    /// Where the walk under way found the facts contradictory with no case
+    /// tried [`State::note_contradictory`].
+    silent: HashSet<Point>,
+    /// Where a walk with every fact this state may hold found them
+    /// contradictory: fewer facts are contradictory nowhere else.
+    contradicted: Option<Rc<Contradicted>>,
     /// How many arms were left out after such a value was formed.
     #[cfg(test)]
     pub(crate) left_out_late: usize,
     /// What each truth value a rule asked for states.
     truths: HashMap<ValueId, Rc<Stated>>,
+    /// What each const expression over const generics computes [CONST-1].
+    const_expressions: HashMap<ValueId, ValueId>,
     /// Whether the fact sources publish into this state [`State::note_sources`].
     sourced: bool,
     /// The one constant each value a literal gives is,
@@ -212,6 +269,16 @@ pub(crate) struct State<'f> {
     /// The types only the function's relations name, numbered after the
     /// ones its analysis phase does.
     types_beyond: Vec<CheckedType>,
+}
+
+/// The blocks the terminator of `block` of `form` may go to.
+pub(crate) fn successors(form: &IrFunction, block: IrBlockId) -> Vec<IrBlockId> {
+    form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
+        graph::successors(&body.terminator)
+            .into_iter()
+            .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
+            .collect()
+    })
 }
 
 impl<'f> State<'f> {
@@ -231,10 +298,20 @@ impl<'f> State<'f> {
             callees,
             types,
             runs: HashSet::new(),
+            held_in: form
+                .blocks
+                .iter()
+                .flat_map(|block| block.instructions.iter().zip(&block.origins))
+                .filter_map(|(instruction, origin)| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => Some((*root, origin.statement)),
+                    _ => None,
+                })
+                .collect(),
             graph: graph::Graph::new(form)?,
             values: values::Values::default(),
             classes: HashMap::new(),
             leaves: HashMap::new(),
+            given: HashMap::new(),
             below_joins: HashMap::new(),
             names: HashMap::new(),
             most_names: HashMap::new(),
@@ -259,6 +336,8 @@ impl<'f> State<'f> {
             trial: reading::Trial::default(),
             loop_written: HashMap::new(),
             descriptions: None,
+            key_set_descriptions: None,
+            key_sets: HashMap::new(),
             #[cfg(test)]
             description_rounds: 0,
             #[cfg(test)]
@@ -267,14 +346,23 @@ impl<'f> State<'f> {
             looking: HashSet::new(),
             parts: 0,
             cache: facts::Cache::default(),
+            conditions: Rc::default(),
             added: vec![Vec::new(); blocks],
+            bounded: HashSet::new(),
+            bridges: vec![Vec::new(); blocks],
+            formed_within: None,
             edge_added: HashMap::new(),
+            revision: 0,
+            judged: super::derive::Judged::default(),
             iteration_names: None,
             left_out: HashMap::new(),
             selected: HashSet::new(),
+            silent: HashSet::new(),
+            contradicted: None,
             #[cfg(test)]
             left_out_late: 0,
             truths: HashMap::new(),
+            const_expressions: HashMap::new(),
             sourced: false,
             constants: HashMap::new(),
             declared_bounds: HashMap::new(),
@@ -369,12 +457,7 @@ impl<'f> State<'f> {
 
     /// The blocks `block`'s terminator may go to.
     pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
-        self.form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
-            graph::successors(&body.terminator)
-                .into_iter()
-                .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
-                .collect()
-        })
+        successors(self.form, block)
     }
 
     /// The reachable blocks in reverse postorder.
@@ -400,7 +483,6 @@ impl<'f> State<'f> {
     /// The backedges into the loop header `block`, from reachable blocks,
     /// in the order of `block`'s incoming edges. A counted loop's shared
     /// update has one such edge for all its next-header inputs.
-    #[cfg(test)]
     pub(crate) fn back_edges(&self, block: IrBlockId) -> Vec<EdgeId> {
         self.graph
             .incoming
@@ -443,9 +525,22 @@ impl<'f> State<'f> {
         self.graph.innermost_loop(block.index())
     }
 
+    /// Whether `value` is the variant number of a value of a type with two
+    /// variants, as `Bool` is, so that it is one of them where it is not the
+    /// other.
+    pub(crate) fn tags_two(&self, value: ValueId) -> bool {
+        self.values.named(value) == Some(types::Named::Tag(2))
+    }
+
     /// The checked type a value is read at, where the table records one.
     pub(crate) fn type_of(&self, value: ValueId) -> Option<CheckedType> {
         self.values.ty(value)
+    }
+
+    /// Whether the release of a value of `ty`, a type with no copy
+    /// capability, does work [TYPE-12, STOR-3].
+    pub(crate) fn release_does_work(&self, ty: CheckedType) -> Result<bool, StateFailure> {
+        self.types.release_does_work(ty)
     }
 
     /// A run has a length and subscriptable elements but no checked type
@@ -491,6 +586,8 @@ impl<'f> State<'f> {
     pub(crate) fn range_of(&self, value: ValueId) -> Option<(i128, i128)> {
         match self.values.named(value)? {
             types::Named::Value(CheckedType::Integer(ty)) => Some(integer_range(ty)),
+            // [STATE-2] a type with no variant gives no range fact.
+            types::Named::Tag(0) => None,
             types::Named::Tag(count) => Some((0, i128::from(count) - 1)),
             types::Named::Value(_) | types::Named::Run(_) => None,
         }
@@ -516,8 +613,15 @@ impl<'f> State<'f> {
     /// The value of `row` applied to `operands` [OP-17]: a row applied to
     /// equal operands gives one value [EXEC-1], so it is the value of the
     /// program's own application of the row to those operands, wherever the
-    /// program applies it.
-    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+    /// program applies it. A named constant's integer is that integer as an
+    /// operand [REL-2, CONST-2], so a row applied to the constant's name and
+    /// to its literal is one value.
+    pub(crate) fn apply_row(&mut self, row: &IrOperation, mut operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+        for operand in &mut operands {
+            if let Some(constant) = self.declared_integer(*operand)? {
+                *operand = constant;
+            }
+        }
         if let IrOperation::Integer {
             operation: IrIntegerOperation::ShiftRightExact,
             operand_type,
@@ -554,8 +658,16 @@ impl<'f> State<'f> {
         Ok(self.interned_row(&applied(IrIntegerOperation::DivideExact), vec![value, power]))
     }
 
-    /// The node of `row` applied to `operands`.
-    fn interned_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
+    /// The node of `row` applied to `operands`: one for both orders of the
+    /// exact multiplication's operands, whose results are one value [STATE-3].
+    fn interned_row(&mut self, row: &IrOperation, mut operands: Vec<ValueId>) -> ValueId {
+        if let IrOperation::Integer {
+            operation: IrIntegerOperation::MultiplyExact,
+            ..
+        } = row
+        {
+            operands.sort_unstable();
+        }
         let mut cleared = row.clone();
         for operand in cleared.operands_mut() {
             *operand = IrValueId(0);
@@ -609,6 +721,25 @@ impl<'f> State<'f> {
         let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
         let bits = (value as u64) & mask;
         let constant = self.interned_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        self.values.note_type(constant, checked)?;
+        Ok(Some(constant))
+    }
+
+    /// The float constant of type `ty` whose bits are `bits`, the value the
+    /// program's own constant of that type and those bits is.
+    pub(crate) fn float_constant(
+        &mut self,
+        ty: FloatType,
+        bits: u64,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        let checked = CheckedType::Float(ty);
+        let Some(ir) = self.ir_type(checked) else {
+            return Ok(None);
+        };
+        let constant = self.interned_row(
+            &IrOperation::Constant(IrConstant::Float { ty: ir, bits }),
+            Vec::new(),
+        );
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
     }
@@ -684,16 +815,41 @@ impl<'f> State<'f> {
         self.truths.insert(value, stated);
     }
 
+    /// Notes that the facts at `point` are contradictory with no case tried.
+    pub(crate) fn note_contradictory(&mut self, point: Point) {
+        self.silent.insert(point);
+    }
+
+    /// Where the walk that went over this state found its facts contradictory.
+    pub(crate) fn contradicted(&self) -> Contradicted {
+        Contradicted {
+            joins: self.left_out.keys().copied().collect(),
+            points: self.silent.clone(),
+        }
+    }
+
+    /// Asks from here on only where `known` says whether the facts are
+    /// contradictory: this state holds no fact the walk that found `known`
+    /// did not.
+    pub(crate) fn contradictory_only_in(&mut self, known: Rc<Contradicted>) {
+        self.contradicted = Some(known);
+    }
+
+    /// Whether the facts at `point` may be contradictory with no case tried.
+    pub(crate) fn may_be_contradictory(&self, point: Point) -> bool {
+        self.contradicted.as_ref().is_none_or(|known| known.points.contains(&point))
+    }
+
     /// Notes that the fact sources publish into this state, before any of
     /// its facts is asked for.
     pub(crate) const fn note_sources(&mut self) {
+        self.revision += 1;
         self.sourced = true;
     }
 
     /// Whether a problem formed over this state reads what a computed truth
-    /// value states. The overlap permission judges states no fact source ran
-    /// on (decision `new-permission-judges-without-fact-sources`), and a
-    /// truth value there stays its own value.
+    /// value states. In a state no fact source ran on a truth value stays its
+    /// own value.
     pub(crate) const fn reads_truths(&self) -> bool {
         self.sourced
     }
@@ -741,9 +897,29 @@ impl<'f> State<'f> {
         self.graph.rank(block.index()).unwrap_or(usize::MAX)
     }
 
+    /// Whether `point` is of the region `region` or of one inside it: its
+    /// instruction is, or, where it has none, its block was built for it.
+    pub(crate) fn in_region(&self, region: IrRegionId, point: Point) -> bool {
+        let regions = &self.form.analysis.regions;
+        let origin = self.form.blocks.get(point.block.index()).and_then(|body| body.origins.get(point.index));
+        match origin {
+            Some(origin) => std::iter::successors(Some(origin.statement), |inner| {
+                regions.get(inner.index()).and_then(|inner| inner.parent)
+            })
+            .any(|around| around == region),
+            None => regions.get(region.index()).is_some_and(|region| region.blocks.contains(&point.block.0)),
+        }
+    }
+
     /// Whether `dominator` dominates `block`, both reached.
     pub(crate) fn dominates(&self, dominator: IrBlockId, block: IrBlockId) -> bool {
         self.graph.dominates(dominator.index(), block.index())
+    }
+
+    /// The last block every path to `block` passes before it; `None` for the
+    /// entry and for a block no path reaches.
+    pub(crate) fn immediate_dominator(&self, block: IrBlockId) -> Option<IrBlockId> {
+        self.graph.idom_of(block.index()).and_then(IrBlockId::from_index)
     }
 
     /// The source block of each arm of the join at `block`, in arm order.

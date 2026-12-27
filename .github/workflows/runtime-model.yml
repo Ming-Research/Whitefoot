@@ -57,7 +57,7 @@ jobs:
       PART: ${{ matrix.part }}
       WHITEFOOT_CHECK_TIMEOUT: 3000
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false

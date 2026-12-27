@@ -142,31 +142,33 @@ structure Candidate (σ : StateSetting) (fork st : State σ) (g : RelFrame σ.to
 theorem Arrived.raw (h : Arrived st J v entry now history bs) {fork : State σ} {r : Rel} {sources : List Rel}
     (hr : st.readsValues (.rel r) = true) (ht : evalRel σ.toRelSetting fr r = some true)
     (hs : ∀ r ∈ sources, ∃ c ∈ fork.carried, c.rel = r) {barred : List String} {f : Form}
-    (hf : f ∈ (r.asBounds σ.toRelSetting).filterMap fun l =>
+    (hf : f ∈ (r.asBounds σ.toRelSetting).flatMap fun l =>
       let named := bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)
       let hits := named.filter (·.2.2 != 0)
-      if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) ||
-          barred.any (fun x => l.coeffOf x != 0) then none
-      else some ({ F := Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
-                   state := true, const := -l.k, sources } : Form)) :
+      if hits.any (fun (_, _, c) => c != 1 && c != -1) || barred.any (fun x => l.coeffOf x != 0) then []
+      else (stateChoices hits).map fun choice =>
+        ({ F := Lin.rename (choice.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
+           state := true, const := -l.k, sources } : Form)) :
     f.state = true ∧ Candidate σ fork st frJ bs f := by
-  obtain ⟨l, hl, he⟩ := List.mem_filterMap.1 hf
+  obtain ⟨l, hl, he⟩ := List.mem_flatMap.1 hf
   dsimp only at he
   split at he
   · cases he
   · rename_i hno
-    have hno' : ((hitsOf bs l).isEmpty || (hitsOf bs l).any (fun (_, _, c) => c != 1 && c != -1) ||
+    have hno' : ((hitsOf bs l).any (fun (_, _, c) => c != 1 && c != -1) ||
         barred.any (fun x => l.coeffOf x != 0)) = false := Bool.eq_false_iff.2 hno
-    rw [Bool.or_eq_false_iff, Bool.or_eq_false_iff] at hno'
-    have he' : ({ F := Lin.rename (renOf bs l) { l with k := 0 }, state := true, const := -l.k, sources } : Form) =
-        f := Option.some.inj he
+    rw [Bool.or_eq_false_iff] at hno'
+    obtain ⟨hs', hc, he'⟩ := List.mem_map.1 he
+    replace he' : ({ F := Lin.rename (renOf hs') { l with k := 0 }, state := true, const := -l.k, sources } : Form) =
+        f := he'
+    obtain ⟨hne, hsub⟩ : hs' ≠ [] ∧ ∀ q ∈ hs', q ∈ hitsOf bs l := choice_mem hc
     have hold : ∀ p ∈ l.terms, ∀ y ∈ p.1.names, OldName st y :=
       fun p hp y hy => old_of_reads hr y ((asBounds_shape hl).2 p hp y hy)
     have hstJ : ConstantsInStore σ.toRelSetting frJ := h.stores
     obtain ⟨h1, h2⟩ := raw_good (constants_read h.wfJ hstJ) h.apart (h.move hr ht) hl
-      (fun p hp b hb => h.other (hold p hp) hb) hno'.1.1 (by
+      (fun p hp b hb => h.other (hold p hp) hb) hsub hne (by
         intro q hq
-        have h3 := List.any_eq_false.1 hno'.1.2 q hq
+        have h3 := List.any_eq_false.1 hno'.1 q hq
         obtain ⟨x, w, c⟩ := q
         dsimp only at h3 ⊢
         by_cases e : c = 1
@@ -176,10 +178,10 @@ theorem Arrived.raw (h : Arrived st J v entry now history bs) {fork : State σ} 
           · exact absurd (by simp [e, e']) h3)
     rw [← he']
     refine ⟨rfl, ⟨h1, h2.zero, fun _ => h2⟩, fun p hp => ?_, hs⟩
-    have hp' : p ∈ l.terms.map fun p => (Lin.renameAtom (renOf bs l) p.1, p.2) := hp
+    have hp' : p ∈ l.terms.map fun p => (Lin.renameAtom (renOf hs') p.1, p.2) := hp
     obtain ⟨q, hq, e⟩ := List.mem_map.1 hp'
     rw [← e]
-    rcases ren_atom bs l q.1 with ⟨_, _, b, hb, _, h3, _⟩ | h3
+    rcases ren_atom hsub q.1 with ⟨_, _, b, hb, _, h3, _⟩ | h3
     · exact Or.inl ⟨b, hb, h3⟩
     · right
       dsimp only

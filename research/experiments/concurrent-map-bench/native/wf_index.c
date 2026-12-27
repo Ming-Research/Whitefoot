@@ -15,6 +15,7 @@
 #define WF_CMAP_EXHAUSTED() abort()
 /* This standalone throughput harness has no MemoryMeter. */
 #define WF_CMAP_HEAP_CHANGE(delta) ((void)(delta))
+#include "map_waits.h"
 #include "concurrent_map.c"
 
 #include "cmap.h"

@@ -10,7 +10,9 @@ machines an execution passes through has a form here that decides it at one
 machine, over any code and views over any place type (`SitesOf`):
 `coveredInB` (`CoveredIn`), `siteChecks` and `sitesAtChoice` (the clauses of
 `SitesFaithfulIn` at one machine), `rowsStayLocalAt` (`RowsStayLocalIn`),
-`handlesCountedAt` (`HandlesCountedIn`), `cellsHoldAt` and `noCellsAt` (the
+`handlesCountedAt` (`HandlesCountedIn`), `frozenHoldsNoSharedAt`
+(`FrozenHoldsNoShared`), `membersEndNoOutsideSharedAt`
+(`MembersEndNoOutsideShared`), `cleanupOwnedAt` (`CleanupOwned`), `cellsHoldAt` and `noCellsAt` (the
 part of `CellsLawfulIn` a machine decides), `copyNamesAt` (`CopyNamesApart`),
 `soloLocations` (`SoloRow`), `membersReturnedB` (`MembersReturned`),
 `resourcesB` (`MemberResources`), `firstFrameChecks` (`FirstFrameTailsIn`) and
@@ -23,7 +25,8 @@ otherwise is a stronger check, which its doc names: `siteChecks` fails a loop
 or certified view that lists a cell, since the place a loop's iteration
 stands for at every iteration is no finite check; `noCellsAt` asks that no
 site lists a cell, since a cell's laws at its type are not decided by a
-machine; `ordersWithin` and `resourcesB` ask that there is no object.
+machine; `ordersWithin` asks that there is no object, and `resourcesB` that
+no root holds a handle.
 
 `premisesAt` gathers the forms the per-machine premises take, with the test
 `walk_safe_choice` reads (`checkedAt`) and three that let a walk under one
@@ -55,8 +58,10 @@ structure SitesOf (Q : Type) where
   place : StrandId → Nat → Nat → Q → Option Place
 
 /-- Which concrete place each place of a view stands for, as `Denotes`
-reads it: the one `place` gives. -/
-def SitesOf.denotes (S : SitesOf Q) : Denotes Q := fun o n k q x => S.place o n k q = some x
+reads it: the one `place` gives. The forms read no position words, so what
+they decide covered is covered by a place. -/
+def SitesOf.denotes (S : SitesOf Q) : Denotes Q := fun o n =>
+  { place := fun k q x => S.place o n k q = some x, words := fun _ _ _ => False, found := fun _ _ _ _ => False }
 
 /-! ## The effect cover -/
 
@@ -66,15 +71,15 @@ def pathCoversB (S : SitesOf Q) (k : MemberKey) (u : FootAccess Q) (p : Place) :
   | none => true
   | some q => (S.place k.origin k.site k.index q).any (·.covers p)
 
-/-- `AccessCovered` decided: the access is of the member's own storage, or no
-member of its site owns the root and the member's view has a non-private
-access that covers it, a write for a write. -/
+/-- Decide `AccessCovered` for views without position words (`SitesOf.denotes`).
+Check ownership before allowing an unlisted read of an immutable root. -/
 def accessCoveredB (S : SitesOf Q) (m : Machine P) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
   ownRootB y a.place.root ||
     (m.members.all fun (z, l) =>
       !(l.origin == k.origin && l.site == k.site) || !ownRootB z a.place.root) &&
-    ((S.view k.origin k.site).member k.index).accesses.any fun u =>
-      !u.own && (!a.writes || u.use.writes) && pathCoversB S k u a.place
+    (if a.place.root.immutableB then !a.writes else
+      ((S.view k.origin k.site).member k.index).accesses.any fun u =>
+        !u.own && (!a.writes || u.use.writes) && pathCoversB S k u a.place)
 
 /-- Check each program access at its trace index, including when the same
 access occurs more than once. Only the machine release follows an end of life. -/
@@ -102,17 +107,16 @@ other (`SiteView.acc_none`). -/
 def SiteView.cellsNamed (sv : SiteView Q) : List Nat :=
   sv.footMembers.flatMap fun x => x.accesses.filterMap (·.use.cell?)
 
-/-- Whether each use of cell `i` in member `k`'s view stands for the cell's
-place `cell`: it has a place, and the place it stands for, if any, is
-`cell`. -/
+/-- Whether each use of cell `i` in member `k`'s view stands for one of the
+cell's places: it has a place, and the place it stands for, if any, is one. -/
 def memberCellPlaced (S : SitesOf Q) (o : StrandId) (n k : Nat) (mem : Member Q) (i : Nat)
-    (cell : Place) : Bool :=
+    (cell : CellPlaces) : Bool :=
   mem.accesses.all fun u =>
     u.use.cell? != some i ||
       (match u.place with
        | some q =>
          match S.place o n k q with
-         | some x => x == cell
+         | some x => cell.isPart x
          | none => true
        | none => false)
 
@@ -121,8 +125,8 @@ strand that runs a row there: (1) the view fits the launch (`fits`); (2) the
 code lists exactly the cells the view accumulates: the view accumulates each
 cell the code lists, and no cell a use of the view names beyond them; (3)
 each listed cell's family is of the kind the view accumulates it by, and each
-use of it by a run's member stands for the cell's place, a loop's iteration
-standing for a place at each of its iterations, which no finite check
+use of it by a run's member stands for a place the cell stands for, a loop's
+iteration standing for one at each of its iterations, which no finite check
 decides, so a loop or certified view that lists a cell fails; and (4) at each
 waiting step, every member the strand executes for has a view that may
 wait. -/
@@ -152,7 +156,7 @@ def siteChecks (fits : StrandId → Nat → SiteView Q → Nat → Bool)
                    (match S.view f.origin (m.counts f.origin).sites with
                     | .run ms => (List.range ms.length).all fun k =>
                         memberCellPlaced S f.origin (m.counts f.origin).sites k
-                          (ms.getD k { accesses := [] }) i cl.cell
+                          (ms.getD k { accesses := [] }) i cl.places
                     | _ => false)
                | none => true
          | _ => true) &&
@@ -167,7 +171,7 @@ def sitesAtChoice (env : Env) (J : Judges Q) (S : SitesOf Q) (c : C) (m : Machin
   siteChecks (fun o n sv count => sv.fitsLaunch (env.overlap o n) count) J S c m &&
     wordCallsIn J S.view m
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 dc35131b6545d3cd
 /-- The row check of `FirstFrameTailsIn` at one machine: a strand whose
 running frame is the first frame of a member, the frame of its activation
 `(y, 0)`, makes a self-tail transfer only where that member's view has a row
@@ -191,7 +195,7 @@ def firstFrameChecks (S : SitesOf Q) (c : C) (m : Machine P) : Bool :=
 references read in `stores` (`LocalTo`): a binding's place of the
 activation, one under a member's copy, or one under a place that what a
 binding of the activation holds selects. -/
-def localB (stores : List Store) (act : ActId) (redirect : List (Place × Place)) (p : Place) : Bool :=
+def localB (stores : List Store) (act : ActId) (redirect : List (CellPlaces × Place)) (p : Place) : Bool :=
   match p.root with
   | .binding a _ =>
     a == act || redirect.any (fun x => x.2.covers p) ||
@@ -241,7 +245,7 @@ def rowSourcesB (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       ctl.guardWords.all (handleSourceB m seen) &&
         match ctl with
         | .share o _ _ => seen.contains o
-        | .atomicBegin o _ _ => seen.contains o && m.liveRoot o (.state o)
+        | .atomicBegin o h _ => (h.held o).all fun i => seen.contains i && m.liveRoot i (.state i)
         | _ => true) &&
     (RowEvent.places evs ++ ctl.places ++
       ctl.passes.flatMap (Held.sources m.store (ctl.argumentReads m f evs))).all
@@ -265,9 +269,9 @@ def rowsStayLocalAt (c : C) (env : Env) (m : Machine P) : Bool :=
     match st.mode, st.pending, st.frames with
     | .atomic o h seen _, _, f :: _ =>
       if seen.length == h.words.length then
-        match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+        match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
         | .ok (_, reads) =>
-            ((stepBy c env m st.id).isNone || (readHandles? m [o] reads []).isSome) &&
+            ((stepBy c env m st.id).isNone || (readHandles? m (h.held o) reads []).isSome) &&
             reads.all fun r => localB [m.store] f.act st.reach.redirect r.place
         | .error _ => true
       else match h.words[seen.length]? with
@@ -282,15 +286,71 @@ def rowsStayLocalAt (c : C) (env : Env) (m : Machine P) : Bool :=
 def handlesCountedAt (m : Machine P) : Bool :=
   m.objects.all fun (o, ob) => !ob.live || ob.handles == handlesHeld m o
 
+/-- `FrozenHoldsNoShared` at one machine. -/
+def frozenHoldsNoSharedAt (m : Machine P) : Bool :=
+  m.store.roots.all fun (r, h) =>
+    match r with
+    | .frozen _ | .word _ => !m.holdsShared h
+    | _ => true
+
+/-- `MembersEndNoOutsideShared` at one step, of source `s` from `m₀` to
+`m₁`. -/
+def membersEndNoOutsideSharedAt (m₀ m₁ : Machine P) (s : StepSource) : Bool :=
+  (m₁.members.all fun (y, k) =>
+    !k.taken || decide ((y, k) ∈ m₀.members) || m₁.store.roots.all fun (r, h) =>
+      match r with
+      | .binding a _ => a != (y, 0) || !m₁.holdsShared h
+      | _ => true) &&
+  m₀.members.all fun (y, k) =>
+    !k.taken || !y.isPrefixOf (m₀.originOf s.concerns) ||
+      (m₁.trace.toList.drop m₀.trace.size).all fun e =>
+        match e.kind with
+        | .access a => !a.writes || ownRootB y a.place.root || !(m₀.store.get? a.place).any m₀.holdsShared
+        | _ => true
+
+/-- `StoredHandlesLive` decided. -/
+def storedHandlesLiveB (m : Machine P) : Bool :=
+  m.store.roots.all fun h => h.2.handleList.all fun o => (m.obj? o).any Obj.live
+
+/-- What `MemberResources` says of the step a strand owes next, decided where
+the walk of a release lists the value's handles in their own order. -/
+def pendingOwnedB (m : Machine P) (st : Strand P) : Bool :=
+  match st.pending with
+  | .release p walk :: _ =>
+    (match m.store.get? p with
+     | some (.owned v) => walk v == v.handles
+     | _ => true) &&
+    m.objects.all fun (o, ob) =>
+      ob.live || p.root != ob.kind.root o || (m.store.root? p.root).isSome
+  | .endOfLife o r :: _ =>
+    r.isNone && (m.obj? o).any fun ob =>
+      ob.live && ob.handles == 0 && (m.walk? o).isSome && (m.store.root? (ob.kind.root o)).isSome
+  | _ => true
+
+/-- `CleanupOwned.objects` of object `o` with record `ob`, decided as
+`pendingOwnedB` decides a walk. -/
+def objectOwnedB (m : Machine P) (o : ObjId) (ob : Obj) : Bool :=
+  decide (ob.kind = .shared) || !ob.live ||
+    match m.walk? o, m.store.root? (ob.kind.root o) with
+    | some walk, some (.owned v) => walk v == v.handles
+    | _, _ => false
+
+/-- `CleanupOwned` at one machine. -/
+def cleanupOwnedAt (m : Machine P) : Bool :=
+  storedHandlesLiveB m && (m.objects.all fun (o, ob) => objectOwnedB m o ob) &&
+    m.strands.all fun st => st.pending.all fun x =>
+      !m.cleanupEntry x || pendingOwnedB m { st with pending := [x] }
+
 /-- The part of `CellsLawfulIn` that names no law: at each strand's site,
-each cell of an operation holds a value as the strand reaches it. -/
+each cell of an operation that is one place holds a value as the strand
+reaches it. -/
 def cellsHoldAt (c : C) (m : Machine P) : Bool :=
   m.strands.all fun st =>
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ =>
       match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
       | .ok s' _ (.overlap _ cells _) =>
-        cells.all fun cl =>
+        cells.all fun cl => cl.elements.isSome ||
           match cl.family, s'.get? (st.reached cl.cell) with
           | .op _ _, some (.owned _) => true
           | .op _ _, _ => false
@@ -378,16 +438,17 @@ def innerStepB (c : C) (env : Env) (m : Machine P) : Bool :=
 def sitesJoinedB (m : Machine P) : Bool :=
   m.strands.all fun st => m.members.all fun (y, k) => !k.taken || !st.mode.joins y
 
-/-- Every taken member has completed and is joined and every member has
-returned, or some strand has a step no order blocks, so that the machine is final under
+/-- Every taken member has completed and is joined, every member has
+returned and no strand owes a step, or some strand has a step no order blocks, so that the machine is final under
 no environment whose trusted base reports no exhaustion. -/
 def doneOrInnerStepB (c : C) (env : Env) (m : Machine P) : Bool :=
-  (membersCompleteTest m && membersReturnedB m && sitesJoinedB m) || innerStepB c env m
+  (membersCompleteTest m && membersReturnedB m && sitesJoinedB m && m.strands.all (·.pending.isEmpty)) ||
+    innerStepB c env m
 
-/-- No root holds a handle and no strand owes a step: a stronger check than
-`MemberResources` of every strand. -/
+/-- No root holds a handle, and what each strand owes next is its own
+(`pendingOwnedB`): a stronger check than `MemberResources` of every strand. -/
 def resourcesB (m : Machine P) : Bool :=
-  m.store.roots.all (·.2.handleList.isEmpty) && m.strands.all (·.pending.isEmpty)
+  m.store.roots.all (·.2.handleList.isEmpty) && m.strands.all (pendingOwnedB m)
 
 /-- The machine took at most `shared` shared effects, `host` host effects
 and `ends` ends, and has no object: orders of those lengths cover it

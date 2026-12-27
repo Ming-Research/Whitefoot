@@ -102,16 +102,12 @@ the iterations before, nested loops together (run 51426173734). Of
 `NESTED_CERTIFICATE` only the inner loop is permitted now, and the loops of
 `RANGE_OBLIGATION` and `CONSTRUCTED` are not.
 
-Adjacent statements are still compared by their accesses alone, in a state
-without the function's facts, so two kinds of permission are wrong until #480
-judges them in a state that has those facts and lacks what the statement before
-establishes:
-
-- `CONSTRUCTED_AFTER`: the later statement's own obligation is derived only from
-  what the earlier one ensures, and the pair is permitted.
-- An outer loop whose `apart` holds by what a call in the iteration ensures: the
-  loop is permitted, and so are that call and the statement after it (run
-  51302255196).
+#1945 then had it judge each statement of a pair or a run, and each iteration of
+every counted loop, in a state that has the function's facts and lacks what the
+members before establish. `CONSTRUCTED_AFTER`'s pair and the inner pair of
+`NESTED_PAIR` are not permitted, and where an outer permission holds by what a
+statement inside it gives the next, the outer one is kept and those two are not
+overlapped (`compiler/src/semantic/tests/kernel_permission/alone.rs`).
 
 ## Programs that lose a permission
 

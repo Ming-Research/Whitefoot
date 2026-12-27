@@ -127,7 +127,7 @@ pub(super) fn places_of<'t>(text: &'t str, name: &str) -> Vec<Option<Vec<&'t str
 }
 
 /// Whether no place `text` writes ends at a member other than a measure: a
-/// struct's field is no range term outside an element [RANGE-1].
+/// struct's field is no range term outside an element [REL-1].
 pub(super) fn range_terms(text: &str) -> bool {
     let word = |character: char| !(character.is_ascii_alphanumeric() || character == '_');
     names(text).into_iter().all(|name| {
@@ -158,7 +158,7 @@ pub(super) fn bound_names(text: &str) -> Vec<&str> {
 }
 
 /// The names `text` reads that its own binders do not bind.
-pub(super) fn free_names(text: &str) -> Vec<&str> {
+pub(in crate::semantic::kernel) fn free_names(text: &str) -> Vec<&str> {
     let bound = bound_names(text);
     names(text).into_iter().map(|name| name.text).filter(|name| !bound.contains(name)).collect()
 }
@@ -199,9 +199,14 @@ fn parts<'t>(text: &'t str, separator: &str) -> Vec<&'t str> {
     parts
 }
 
+/// The items of the list `text`, as a `return` writes its results.
+pub(in crate::semantic::kernel) fn items(text: &str) -> Vec<&str> {
+    parts(text, ",")
+}
+
 /// The label and the text of each argument of the call written `call`
 /// [GRAM-2]: a label is the name of the parameter it is passed for.
-pub(super) fn arguments(call: &str) -> Option<Vec<(&str, &str)>> {
+pub(in crate::semantic::kernel) fn arguments(call: &str) -> Option<Vec<(&str, &str)>> {
     let inside = call.trim_end().strip_suffix(')')?;
     let open = parts_open(inside)?;
     let list = inside[open + 1..].trim();
@@ -240,8 +245,14 @@ fn parts_open(inside: &str) -> Option<usize> {
 }
 
 /// Whether a selection can be written after `text`: it is a path.
-fn is_path(text: &str) -> bool {
+pub(in crate::semantic::kernel) fn is_path(text: &str) -> bool {
     text.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_') && !text.contains([' ', '(', '{', '"'])
+}
+
+/// `text`, a relation written in a loop's header, with `element` written
+/// wherever it reads the loop's binder.
+pub(crate) fn at_element(text: &str, binder: &str, element: &str) -> String {
+    at_call(text, &[], &[(binder, element)]).0
 }
 
 /// What `text`, a relation of a callee's contract, reads at a call that
@@ -249,16 +260,17 @@ fn is_path(text: &str) -> bool {
 /// each with what it stands for. A bound variable an argument also names
 /// gets a name of its own, so that the argument keeps its meaning. Also
 /// whether a definition it names is past [`DEFINITION_BOUND`].
-pub(super) fn at_call(
+pub(in crate::semantic::kernel) fn at_call(
     text: &str,
     meanings: &[(String, Meaning)],
     arguments: &[(&str, &str)],
 ) -> (String, bool) {
-    let taken = arguments
-        .iter()
-        .flat_map(|&(_, argument)| names(argument))
-        .map(|name| name.text)
-        .collect::<Vec<_>>();
+    let constants = meanings.iter().filter_map(|(_, meaning)| match meaning {
+        Meaning::Constant(Some(text)) => Some(text.as_str()),
+        _ => None,
+    });
+    let written = arguments.iter().map(|&(_, argument)| argument).chain(constants);
+    let taken = written.flat_map(names).map(|name| name.text).collect::<Vec<_>>();
     let renamed = bound_names(text)
         .into_iter()
         .filter(|bound| taken.contains(bound))
@@ -281,6 +293,41 @@ pub(super) fn at_call(
         definitions: HashMap::new(),
     }
     .substituted(text)
+}
+
+/// `text`, a type's invariant over `binder`, with each field it reads of the
+/// binder as `operand` gives it, a construction's operand by its label; `None`
+/// where the binder is read whole.
+pub(in crate::semantic::kernel) fn over_fields<'o>(
+    text: &str,
+    meanings: &[(String, Meaning)],
+    binder: &str,
+    operand: &dyn Fn(&str) -> Option<&'o str>,
+) -> Option<String> {
+    let word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    let used = names(text).into_iter().map(|name| name.text).collect::<Vec<_>>();
+    // Each field gets a name of its own in place of the binder's selection.
+    let mut fields: Vec<(String, &str)> = Vec::new();
+    let mut flat = String::with_capacity(text.len());
+    let mut from = 0;
+    for name in names(text).into_iter().filter(|name| name.text == binder) {
+        let rest = &text[name.end..];
+        let selected = rest.strip_prefix('^').unwrap_or(rest).strip_prefix('.')?;
+        let field = &selected[..selected.bytes().take_while(word).count()];
+        let below = &selected[field.len()..];
+        let given = operand(field)?;
+        let mut fresh = format!("{binder}_{field}");
+        while used.contains(&fresh.as_str()) {
+            fresh.push('_');
+        }
+        flat.push_str(&text[from..name.start]);
+        flat.push_str(&fresh);
+        from = text.len() - below.len();
+        fields.push((fresh, given));
+    }
+    flat.push_str(&text[from..]);
+    let arguments = fields.iter().map(|(name, given)| (name.as_str(), *given)).collect::<Vec<_>>();
+    Some(at_call(&flat, meanings, &arguments).0)
 }
 
 /// The writing of one text of a contract at a call.
@@ -310,7 +357,7 @@ impl<'t> Substitution<'t> {
                 true,
             )
         } else {
-            (super::payloads::grouped(expansion), false)
+            (expansion, false)
         };
         self.definitions.insert(name, Some(written.clone()));
         written
@@ -322,22 +369,59 @@ impl<'t> Substitution<'t> {
         let mut written = String::with_capacity(text.len());
         let mut from = 0;
         for name in names(text) {
+            // A selection already written with the name before it.
+            if name.start < from {
+                continue;
+            }
             let rest = &text[name.end..];
             let mut end = name.end;
+            // A value that is a whole subscript or a whole argument needs no
+            // parentheses there.
+            let before = &text[..name.start];
+            let alone = before.ends_with('[') && rest.starts_with(']')
+                || before.ends_with(['(', ' ']) && before.trim_end().ends_with(['(', ',']) && rest.starts_with([',', ')']);
+            let factor = |value: String| {
+                if alone { value } else { super::payloads::grouped(value) }
+            };
             let value = if let Some((_, argument)) =
                 arguments.iter().find(|(label, _)| *label == name.text)
             {
                 match argument.strip_prefix('&') {
                     Some(place) => {
                         // The parameter's referent is the place the argument
-                        // names. A slice's is a run of elements no path names.
+                        // names. A slice's is a run of elements no path names,
+                        // but its length and its elements have a text of
+                        // their own.
                         if rest.starts_with('^') {
                             end += 1;
                         }
-                        if is_slice(place) {
-                            described(&format!("the slice {place}"))
-                        } else {
-                            place.to_owned()
+                        match slice(place) {
+                            None => place.to_owned(),
+                            Some((from, (low, high))) => {
+                                let below = &text[end..];
+                                let element = below.strip_prefix('[').and_then(|inside| Some(&inside[..closing(inside)?]));
+                                if below.starts_with(".len") && !below[4..].starts_with(is_word) {
+                                    end += 4;
+                                    factor(if low == "0_u64" {
+                                        high.to_owned()
+                                    } else {
+                                        let (high, low) = (high.to_owned(), super::payloads::grouped(low.to_owned()));
+                                        format!("{high} - {low}")
+                                    })
+                                } else if let Some(offset) = element.filter(|offset| !offset.contains("..")) {
+                                    end += offset.len() + 2;
+                                    let (offset, long) = self.substituted(offset);
+                                    past |= long;
+                                    if low == "0_u64" {
+                                        format!("{from}[{offset}]")
+                                    } else {
+                                        let grouped = super::payloads::grouped;
+                                        format!("{from}[{} + {}]", grouped(low.to_owned()), grouped(offset))
+                                    }
+                                } else {
+                                    described(&format!("the slice {place}"))
+                                }
+                            }
                         }
                     }
                     None => {
@@ -346,7 +430,7 @@ impl<'t> Substitution<'t> {
                             || !rest.starts_with(['^', '.', '['])
                             || rest.starts_with("..")
                         {
-                            super::payloads::grouped(argument.to_owned())
+                            factor(argument.to_owned())
                         } else {
                             described(&format!("the argument {argument}"))
                         }
@@ -359,7 +443,7 @@ impl<'t> Substitution<'t> {
                     Meaning::Define(definition) => {
                         let (value, long) = self.definition(noted, definition);
                         past |= long;
-                        value
+                        factor(value)
                     }
                     Meaning::Constant(Some(literal)) => literal.clone(),
                     Meaning::Constant(None) => described("a const argument of the call"),
@@ -489,8 +573,9 @@ pub(super) fn at_entry(text: &str) -> String {
     plain
 }
 
-/// Whether the last selection of `place` is a range [REF-4].
-fn is_slice(place: &str) -> bool {
+/// Where the last selection of `place` is a range [REF-4]: the place it
+/// selects from, and the range's two ends.
+pub(super) fn slice(place: &str) -> Option<(&str, (&str, &str))> {
     let mut depth = 0_usize;
     let mut last = None;
     for (at, character) in place.char_indices() {
@@ -505,7 +590,27 @@ fn is_slice(place: &str) -> bool {
             _ => {}
         }
     }
-    place.ends_with(']') && last.is_some_and(|open| place[open..].contains(".."))
+    let inside = place[last? + 1..].strip_suffix(']')?;
+    let (low, high) = inside.split_once("..")?;
+    Some((&place[..last?], (low.trim(), high.trim())))
+}
+
+/// Where the bracket closes that opens just before `inside`.
+fn closing(inside: &str) -> Option<usize> {
+    let mut depth = 0_usize;
+    for (at, symbol) in symbols(inside) {
+        match symbol {
+            "[" => depth += 1,
+            "]" if depth == 0 => return Some(at),
+            "]" => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_word(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
 }
 
 /// The conclusion numbered `ordinal` of the range clause `clause`, which has
@@ -517,9 +622,40 @@ pub(super) fn conclusion(clause: &str, ordinal: usize, count: usize) -> Option<S
     (conclusions.len() == count).then(|| conclusions.get(ordinal).map(|text| (*text).to_owned())).flatten()
 }
 
+/// The place before `subscript` in the place `whole`, which writes `later`
+/// subscripts after it; `None` where `whole` is no one place, so that what
+/// stands before the subscript may be part of another expression.
+pub(super) fn subscripted_base<'t>(whole: &'t str, subscript: &str, later: usize) -> Option<&'t str> {
+    let whole = whole.strip_prefix('&').unwrap_or(whole);
+    // Where each outermost subscript starts and ends.
+    let (mut depth, mut start, mut subscripts) = (0_usize, 0, Vec::new());
+    for (at, symbol) in symbols(whole) {
+        match symbol {
+            "[" => {
+                if depth == 0 {
+                    start = at;
+                }
+                depth += 1;
+            }
+            "]" => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    subscripts.push(start..at + 1);
+                }
+            }
+            _ if depth > 0 => {}
+            _ if symbol.chars().all(|part| part.is_alphanumeric() || matches!(part, '_' | '.' | '^')) => {}
+            _ => return None,
+        }
+    }
+    let own = subscripts.len().checked_sub(later + 1)?;
+    let own = subscripts[own].clone();
+    (whole[own.clone()] == *subscript && own.start > 0).then(|| &whole[..own.start])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Meaning, arguments, at_entry, conclusion, free_names};
+    use super::{Meaning, arguments, at_entry, conclusion, free_names, over_fields, subscripted_base};
 
     fn at_call(text: &str, meanings: &[(String, Meaning)], call: &str) -> String {
         super::at_call(
@@ -597,6 +733,25 @@ mod tests {
     }
 
     #[test]
+    fn an_invariant_reads_the_operands_of_a_construction() {
+        let meanings = [("n".to_owned(), Meaning::Constant(Some("m".to_owned())))];
+        let at = |text: &str, construct: &str| {
+            let operands = arguments(construct).expect("the operands are read");
+            let operand = |field: &str| operands.iter().find(|(label, _)| *label == field).map(|(_, text)| *text);
+            over_fields(text, &meanings, "it", &operand)
+        };
+        let same = "it.first == it.second";
+        assert_eq!(at(same, "Same<u8>(first: x, second: 1_u8)").as_deref(), Some("x == 1_u8"));
+        assert_eq!(at("it.part.value <= n", "Within(part: move p)").as_deref(), Some("p.value <= m"));
+        assert_eq!(at("it == it", "Same<Bool>(first: x, second: y)"), None);
+        let range = "forall low(k in 0_u64..n): it^.cells[k] <= it^.top";
+        assert_eq!(
+            at(range, "Row(cells: k, top: 3_u64)").as_deref(),
+            Some("forall low(k_inner in 0_u64..m): k[k_inner] <= 3_u64")
+        );
+    }
+
+    #[test]
     fn a_clause_reads_the_arguments_of_the_call() {
         let small = "forall small(k in 0_u64..value^.len): value^[k] < limit";
         let at = |call: &str| at_call(small, &[], call);
@@ -614,7 +769,15 @@ mod tests {
         );
         assert_eq!(
             at("need(value: &v[1_u64..3_u64], limit: n)"),
-            "forall small(k in 0_u64..\u{2039}the slice v[1_u64..3_u64]\u{203a}.len): \u{2039}the slice v[1_u64..3_u64]\u{203a}[k] < n"
+            "forall small(k in 0_u64..(3_u64 - 1_u64)): v[1_u64 + k] < n"
+        );
+        assert_eq!(
+            at("need(value: &v[0_u64..end], limit: n)"),
+            "forall small(k in 0_u64..end): v[k] < n"
+        );
+        assert_eq!(
+            at_call("value^[k + 1_u64].len < value^.length", &[], "need(value: &w^.rows[a..b], k: a - b)"),
+            "w^.rows[a + ((a - b) + 1_u64)].len < \u{2039}the slice w^.rows[a..b]\u{203a}.length"
         );
     }
 
@@ -678,6 +841,25 @@ mod tests {
         assert_eq!(conclusion(clause, 0, 2).as_deref(), Some("x[a] < y[b]"));
         assert_eq!(conclusion(clause, 1, 2).as_deref(), Some("min::<u64>(left: a, right: b) == 0_u64"));
         assert_eq!(conclusion(clause, 0, 3), None);
+    }
+
+    /// [OP-4] the subscripted place is the text before its own subscript,
+    /// whatever the read writes after it.
+    #[test]
+    fn a_subscripted_place_is_read_before_its_own_subscript() {
+        for (whole, subscript, later, base) in [
+            ("a[i]", "[i]", 0, Some("a")),
+            ("c^.blocks.inner[at].y", "[at]", 0, Some("c^.blocks.inner")),
+            ("&rows^[i].cells[i]", "[i]", 1, Some("rows^")),
+            ("rows^[i].cells[i].x", "[i]", 0, Some("rows^[i].cells")),
+            ("rows[order[i]].x", "[order[i]]", 0, Some("rows")),
+            ("rows[order[i]].x", "[i]", 0, None),
+            ("x + a[i].len", "[i]", 0, None),
+            ("f(at: a[i].x)", "[i]", 0, None),
+            ("a[i].x", "[i]", 1, None),
+        ] {
+            assert_eq!(subscripted_base(whole, subscript, later), base, "{whole}");
+        }
     }
 
     /// [MSR-3] only the former goes: what it encloses, every other call and

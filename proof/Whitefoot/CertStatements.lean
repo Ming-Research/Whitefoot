@@ -5,7 +5,7 @@ import Whitefoot.RelStatements
 # The statements of part L10
 
 What chapter 11's certificates promise, stated over the model's own
-definitions. Each closed statement is listed in `theorems.txt`. The
+definitions. The
 hypotheses below are what the parts that define the state and the
 derivation (L8, L9) and the types (L3) owe part L10; each says which.
 -/
@@ -28,6 +28,14 @@ def FoldSound {σ : RelSetting} {D : Derivation σ} (C : CertSetting σ D) : Pro
     (∀ a b r, (a, b, r) ∈ C.products st → ∀ x y, evalInt σ f a = some x → evalInt σ f b = some y →
       evalInt σ f r = some (x * y)) ∧
     ∀ a b, C.same st a b = true → evalVal σ f a = evalVal σ f b
+
+/-- An instance the setting says a state holds holds in every frame the state
+describes: the state holds a fact at the versions its reads name, and a later
+write makes a new version and changes no earlier one [STATE-3]. Part L8 owes
+it. -/
+def HeldSound {σ : RelSetting} {D : Derivation σ} (C : CertSetting σ D) : Prop :=
+  ∀ (st : D.State) (f : RelFrame σ) (fact : NamedFact) (vals : List Term) (s : Stated),
+    D.models st f → C.held st fact vals = some s → Holds σ f s
 
 /-- The values a state's frames hold have the types the place gives them: a
 multiplicity of an unsigned integer type has an integer value of at least 0,
@@ -56,7 +64,7 @@ def StepRelHoldsWhereWritten : Prop :=
 
 /-- Every relation an accepted certificate's steps give holds in every frame
 the entering state describes, given a derivation sound without certificates,
-sound folds and typed values. Stated over the steps' judgment both kinds of
+sound folds, sound held instances and typed values. Stated over the steps' judgment both kinds of
 certificate reach, for any verdict `b` of the basis: a local invariant's,
 whose `b` is its target's basis (`checkCertificate`), and a separation
 certificate's, whose `b` is its obligation's (part L12's
@@ -64,7 +72,7 @@ certificate's, whose `b` is its obligation's (part L12's
 def StepsHoldInEnteringState : Prop :=
   ∀ (σ : RelSetting) (D : Derivation σ) (C : CertSetting σ D) (sc : D.State → Scope σ)
     (st : D.State) (b : Bool) (steps : List ProofUse) (rels : List Stated) (f : RelFrame σ),
-    BareSound σ D → FoldSound C → ValuesTyped D sc → D.models st f →
+    BareSound σ D → FoldSound C → HeldSound C → ValuesTyped D sc → D.models st f →
     judgeProofSteps (StepJudge.at C (sc st) st) b steps = .ok rels →
     ∀ r ∈ rels, Holds σ f r
 
@@ -78,11 +86,11 @@ def FoldKeepsMeaning : Prop :=
     evalInt σ f (.name m) = some z → evalInt σ f e = some v → evalInt σ f e' = some (z * v)
 
 /-- The derivation that judges obligations with certificates is sound, given
-a derivation sound for the obligations without one, sound folds and typed
-values; no obligation with a certificate is among the hypotheses. -/
+a derivation sound for the obligations without one, sound folds, sound held
+instances and typed values; no obligation with a certificate is among the hypotheses. -/
 def CertifiedTargetHolds : Prop :=
   ∀ (σ : RelSetting) (D : Derivation σ) (C : CertSetting σ D) (sc : D.State → Scope σ),
-    BareSound σ D → FoldSound C → ValuesTyped D sc → DerivationSound σ (certified C sc)
+    BareSound σ D → FoldSound C → HeldSound C → ValuesTyped D sc → DerivationSound σ (certified C sc)
 
 /-- A certificate adds to the state its target, and nothing else. -/
 def OnlyTargetEnters : Prop :=

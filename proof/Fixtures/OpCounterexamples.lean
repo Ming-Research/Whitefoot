@@ -219,6 +219,11 @@ def winContent (len cap head : Nat) (slots : List (Option Owned)) : Owned :=
   .agg false 0 (.full (u64V len) (.full (u64V cap) (.full (u64V head)
     (.full (.agg false 0 (Parts.ofList slots)) .nil))))
 
+/-! At capacity zero a ring's head is zero: a head of 5 is above the capacity,
+which TYPE-12 gives as its bound in every state. -/
+#guard ((WindowLayout.machine true).view (winContent 0 0 0 [])).isSome
+#guard ((WindowLayout.machine true).view (winContent 0 0 5 [])).isNone
+
 /-- What the machine's layout stores in a content of four parts whose last is
 an aggregate. -/
 theorem machine_store_content (ring : Bool) (a b c : Owned) (heap : Bool) (tag : Nat) (ss : Parts)

@@ -1,44 +1,34 @@
 //! A recorder of what the overlap permission reads, for the compiler's
-//! tests, and of the active permission's verdicts and footprints beside it.
+//! tests.
 //!
 //! Recording is off unless a test starts it on its thread. Each analysis of
 //! a function inventory then opens a group, which keeps that inventory's
-//! callee rows, types and boundaries, and every analysis phase `check_form`
-//! builds for it: function ids are unique within one inventory only. The
-//! concrete inventory's group also takes the source spelling of each node
-//! and the active checker's verdicts and footprints. When the recording
-//! finishes, every group's functions are judged, twice, and a difference
-//! between the two judgments is a failure. Nothing here changes a verdict. A
-//! worker that [`crate::in_parallel`] starts records into the group of the
-//! thread that started it.
+//! callee rows, types and boundaries, and every analysis phase built for it:
+//! function ids are unique within one inventory only. The concrete
+//! inventory's group also takes the source spelling of each node. When the
+//! recording finishes, every group's functions are judged, twice, and a
+//! difference between the two judgments is a failure. Nothing here changes a
+//! verdict. A worker that [`crate::in_parallel`] starts records into the
+//! group of the thread that started it.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::sources::Names;
-use super::super::sources::obligations::{self, RecordKind};
-use super::super::state::{StateFailure, Types};
+use super::super::sources::contracts::ContractTable;
+use super::super::state::{StateFailure, Types, facts};
 use crate::semantic::analysis_form::AnalysisInputs;
-use super::accumulate::Summaries;
-use super::coverage::{Coverage, coverage};
+use super::accumulate::{Answers, Summaries};
 use super::judge::permissions;
-use super::{Body, Boundary, Permissions, Program, Sourced};
+use super::{Bodies, Boundary, Permissions, Program, Read};
 use crate::NodePath;
 use crate::ir::IrFunction;
-use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::permission::own_footprints::OwnFootprint;
+use crate::semantic::calls::EntailmentCallee;
+use crate::semantic::overlap::storage::CalleeBoundary;
+use crate::semantic::overlap::{FunctionOverlap, Permitted, ProgramOverlap};
 use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst};
-
-/// An obligation's identity across the two checkers: the README's KEY.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(crate) struct Key {
-    pub(crate) module: String,
-    pub(crate) function: String,
-    pub(crate) node: String,
-    pub(crate) role: &'static str,
-    pub(crate) n: u32,
-}
 
 /// The source spelling of a node: its module source and its text.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -47,12 +37,32 @@ pub(crate) struct Spelling {
     pub(crate) text: String,
 }
 
-/// One verdict of the active checker: a permission granted or not, or a
-/// separation certificate that holds or rejects.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct OldVerdict {
-    pub(crate) key: Key,
-    pub(crate) granted: bool,
+/// One recorded function: its checked form, its analysis phase and what its
+/// fact sources read.
+struct Body {
+    function: CheckedFunction,
+    form: IrFunction,
+    contracts: Arc<ContractTable>,
+    names: Names,
+}
+
+impl Body {
+    fn read<'f>(&'f self, program: &Program<'f>) -> Read<'f> {
+        Read {
+            function: &self.function,
+            form: &self.form,
+            contracts: &self.contracts,
+            names: &self.names,
+            callees: program.callees,
+            types: program.types,
+        }
+    }
+}
+
+impl Bodies for BTreeMap<u32, Body> {
+    fn body(&self, function: u32) -> Result<Option<(&CheckedFunction, Cow<'_, IrFunction>)>, StateFailure> {
+        Ok(self.get(&function).map(|body| (&body.function, Cow::Borrowed(&body.form))))
+    }
 }
 
 /// One inventory's inputs.
@@ -64,19 +74,62 @@ struct Group {
     derived_consts: Vec<DerivedConst>,
     constants: Vec<CheckedConstant>,
     boundaries: Vec<Boundary>,
+    handles: Vec<bool>,
     bodies: BTreeMap<u32, Body>,
+    contracts: Option<Arc<ContractTable>>,
+    /// Every function and each callee's storage boundary, where the inventory
+    /// is lowered.
+    lowered: Option<(Vec<CheckedFunction>, Vec<CalleeBoundary>)>,
     spellings: HashMap<NodePath, Spelling>,
-    old: Option<Vec<OldVerdict>>,
-    /// Each function's statements' own footprints, by its id.
-    footprints: BTreeMap<u32, Vec<OwnFootprint>>,
 }
 
 /// One inventory's functions as judged.
 #[derive(Debug)]
 pub(crate) struct GroupRecord {
+    /// Whether the inventory is the lowered one, whose nodes are spelled.
+    pub(crate) concrete: bool,
     pub(crate) functions: Vec<FunctionRecord>,
-    /// The active checker's verdicts, where this is the inventory it judged.
-    pub(crate) old: Option<Vec<OldVerdict>>,
+}
+
+/// What judging one function's permissions once took.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Counts {
+    /// The instructions walked and the values copied for members judged alone.
+    pub(crate) walked: usize,
+    pub(crate) values: usize,
+    /// The facts joins went through, those placed in blocks, and those copied
+    /// for a state of its own (`state::facts::counted`).
+    pub(crate) joined: usize,
+    pub(crate) placed: usize,
+    pub(crate) copied: usize,
+}
+
+impl Counts {
+    /// The counts of this thread so far.
+    fn so_far() -> Self {
+        let ([walked, values], [joined, placed, copied]) = (super::alone::counted::so_far(), facts::counted::so_far());
+        Self { walked, values, joined, placed, copied }
+    }
+
+    fn since(self, before: Self) -> Self {
+        Self {
+            walked: self.walked - before.walked,
+            values: self.values - before.values,
+            joined: self.joined - before.joined,
+            placed: self.placed - before.placed,
+            copied: self.copied - before.copied,
+        }
+    }
+}
+
+impl std::fmt::Display for Counts {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            out,
+            "{} instructions walked, {} values copied, {} facts joined, {} placed, {} copied",
+            self.walked, self.values, self.joined, self.placed, self.copied
+        )
+    }
 }
 
 /// One function's permissions.
@@ -84,25 +137,15 @@ pub(crate) struct GroupRecord {
 pub(crate) struct FunctionRecord {
     pub(crate) function: String,
     pub(crate) permissions: Result<Permissions, StateFailure>,
-    /// How the access list covers the active checker's footprints, where
-    /// the group recorded them.
-    pub(crate) coverage: Option<Result<Coverage, StateFailure>>,
+    pub(crate) counts: Counts,
+    /// The table lowering reads for the function; none where the inventory
+    /// is not lowered.
+    pub(crate) overlap: Option<FunctionOverlap>,
     /// Each node's spelling, where the group was spelled.
     pub(crate) spellings: HashMap<NodePath, Spelling>,
 }
 
 impl FunctionRecord {
-    /// The KEY of an obligation at `node`.
-    pub(crate) fn key(&self, node: &NodePath, role: &'static str) -> Key {
-        Key {
-            module: self.spellings.get(node).map(|spelling| spelling.module.clone()).unwrap_or_default(),
-            function: self.function.clone(),
-            node: node_key(node),
-            role,
-            n: 0,
-        }
-    }
-
     /// How a node is written, with its line.
     pub(crate) fn spell(&self, node: &NodePath) -> String {
         self.spellings
@@ -111,7 +154,7 @@ impl FunctionRecord {
     }
 }
 
-/// A node path as a KEY's `node`: its components joined by dots.
+/// A node path as its components joined by dots.
 pub(crate) fn node_key(node: &NodePath) -> String {
     node.components
         .iter()
@@ -178,6 +221,7 @@ pub(crate) fn open_group(
     callees: &[EntailmentCallee],
     types: Types<'_>,
     boundaries: Vec<Boundary>,
+    handles: Vec<bool>,
 ) {
     SINK.with(|current| {
         let mut current = current.borrow_mut();
@@ -192,6 +236,7 @@ pub(crate) fn open_group(
             derived_consts: types.derived_consts.to_vec(),
             constants: types.constants.to_vec(),
             boundaries,
+            handles,
             ..Group::default()
         });
         *group = Some(recorded.groups.len() - 1);
@@ -199,33 +244,24 @@ pub(crate) fn open_group(
 }
 
 /// Keeps one built function's analysis phase in this thread's group, and
-/// what the fact sources read where a counted loop of it carries a
-/// separation certificate or a header invariant.
+/// what the fact sources read.
 pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) {
     let Some(Sink(recorded, Some(group))) = current() else {
         return;
     };
-    let judged_alone = function
-        .range_facts
-        .loops
-        .values()
-        .any(|range| range.apart.is_some() || !range.invariants.is_empty())
-        || function
-            .obligations
-            .iter()
-            .any(|record| obligations::kind(function, record) == RecordKind::HeaderInvariant);
-    let sourced = judged_alone.then(|| Sourced {
-        contracts: inputs.contracts.clone(),
-        names: Names::of(function, form, inputs),
-    });
+    let names = Names::of(function, form, inputs);
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(group) = recorded.groups.get_mut(group) {
+        // One inventory's functions are analyzed over one table.
+        let contracts = group.contracts.get_or_insert_with(|| Arc::new(inputs.contracts.clone()));
+        let contracts = Arc::clone(contracts);
         group.bodies.insert(
             function.id.0,
             Body {
                 function: function.clone(),
                 form: form.clone(),
-                sourced,
+                contracts,
+                names,
             },
         );
     }
@@ -255,30 +291,19 @@ pub(crate) fn spell(spell: impl Fn(&NodePath) -> Option<Spelling>) {
     group.spellings.extend(spellings);
 }
 
-/// Adds the active checker's verdicts to this thread's group.
-pub(crate) fn record_old(verdicts: Vec<OldVerdict>) {
+/// Keeps the functions and storage boundaries this thread's group is
+/// lowered with.
+pub(crate) fn record_lowered(functions: &[CheckedFunction], rows: &[CalleeBoundary]) {
     let Some(Sink(recorded, Some(group))) = current() else {
         return;
     };
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(group) = recorded.groups.get_mut(group) {
-        group.old.get_or_insert_with(Vec::new).extend(verdicts);
+        group.lowered = Some((functions.to_vec(), rows.to_vec()));
     }
 }
 
-/// Adds each function's statements' own footprints, by its id, to this
-/// thread's group.
-pub(crate) fn record_footprints(footprints: BTreeMap<u32, Vec<OwnFootprint>>) {
-    let Some(Sink(recorded, Some(group))) = current() else {
-        return;
-    };
-    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(group) = recorded.groups.get_mut(group) {
-        group.footprints.extend(footprints);
-    }
-}
-
-/// The module source of a node, as the KEY names it: its source's file name.
+/// The module source of a node: its source's file name.
 pub(crate) fn module_of(display_path: &str) -> String {
     display_path
         .rsplit(['/', '\\'])
@@ -330,13 +355,18 @@ fn judge_group(group: Group) -> GroupRecord {
         },
         bodies: &group.bodies,
         boundaries: &group.boundaries,
+        handles: &group.handles,
+        rows: group.lowered.as_ref().map(|(_, rows)| rows.as_slice()).unwrap_or_default(),
     };
     let mut functions = Vec::new();
-    let (mut summaries, mut summaries_again) = (Summaries::new(&program), Summaries::new(&program));
-    for (id, body) in &group.bodies {
-        let first = permissions(&program, body, &mut summaries);
-        // Counted once [#1751].
-        let again = super::super::derive::census::paused(|| permissions(&program, body, &mut summaries_again));
+    let (answers, answers_again) = (Answers::default(), Answers::default());
+    let (mut summaries, mut summaries_again) = (Summaries::new(&program, &answers), Summaries::new(&program, &answers_again));
+    for body in group.bodies.values() {
+        let read = body.read(&program);
+        let before = Counts::so_far();
+        let first = permissions(&program, read, &mut summaries);
+        let counts = Counts::so_far().since(before);
+        let again = permissions(&program, read, &mut summaries_again);
         let permissions = agree(first, again);
         let spellings = spelled(body)
             .filter_map(|node| group.spellings.get(node).map(|spelling| (node.clone(), spelling.clone())))
@@ -344,17 +374,24 @@ fn judge_group(group: Group) -> GroupRecord {
         functions.push(FunctionRecord {
             function: body.function.name.clone(),
             permissions,
-            coverage: group
-                .footprints
-                .get(id)
-                .map(|footprints| coverage(&program, body, footprints)),
+            counts,
+            overlap: None,
             spellings,
         });
     }
-    GroupRecord {
-        functions,
-        old: group.old,
+    if let Some((lowered, rows)) = &group.lowered {
+        let mut permitted = vec![Permitted::default(); lowered.len()];
+        for (id, record) in group.bodies.keys().zip(&functions) {
+            if let (Some(permitted), Ok(permissions)) = (permitted.get_mut(*id as usize), &record.permissions) {
+                *permitted = permissions.permitted();
+            }
+        }
+        let tables = ProgramOverlap::of(lowered, rows, permitted);
+        for (id, record) in group.bodies.keys().zip(&mut functions) {
+            record.overlap = tables.functions.get(*id as usize).cloned();
+        }
     }
+    GroupRecord { concrete: group.lowered.is_some(), functions }
 }
 
 #[cfg(test)]
@@ -369,7 +406,7 @@ mod tests {
                 second: NodePath { components: vec![1] },
                 verdict: Verdict::Granted,
             }],
-            loops: Vec::new(),
+            ..Permissions::default()
         }
     }
 

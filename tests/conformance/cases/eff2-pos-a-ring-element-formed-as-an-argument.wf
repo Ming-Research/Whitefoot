@@ -1,0 +1,18 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn ignore(value: &u64) -> result: unit pure {
+  return unit;
+}
+
+fn probe(r: &Ring<u64, 4>, i: u64) -> result: unit reads(r[i]) contract {
+  requires i < r^.len;
+} {
+  doc "A reference formed as an argument reads the ring element it names, though the callee reads nothing.";
+  ignore(value: &r^[i]);
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

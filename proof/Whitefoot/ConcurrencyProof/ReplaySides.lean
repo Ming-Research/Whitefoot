@@ -478,9 +478,9 @@ theorem controlEvents {ctl : Control P} (calm : ctl.waits = false)
     simp only [applyControl] at step
     split at step
     · cases step
-      exact ((h.counts _ _).launch still).set _
+      exact (((h.counts _ _).launch still).same (u := Machine.noteLaunch _ _ _ _) rfl).set _
     · cases step
-      refine Adds.set (Adds.emit ?_ ?_) _
+      refine Adds.set (Adds.same (u := Machine.noteLaunch _ _ _ _) (Adds.emit ?_ ?_) rfl) _
       · refine Adds.same h ?_
         exact (inOrderTrace _ _ _ _ _).trans rfl
       · intro k hk
@@ -915,7 +915,8 @@ theorem actualEvents (facts : MemberFacts c env J V den T m) (occ : b.Occurs c e
 
 /-- (g) `MemberSite.Contributions` pairs a machine of the child's run from
 varied copies with one of its run from the actual copies, of the same child
-record, trace, origins, objects and activations. -/
+record, trace, origins, objects and activations. An access at a copy is under
+the copy of a part the join may combine. -/
 theorem paired (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env m)
     (starts : b.Starts z key) {s : Store} (legal : b.CopyStarts T z s) {u : Machine P}
     (run : StepsAlone c env.solo z (fun _ => True) { b.start with store := s } u) :
@@ -925,15 +926,22 @@ theorem paired (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env m)
       (∀ p : Place, (∀ a n, p.root = .binding a n → ¬ z <+: a.1) →
         u₀.store.get? p = u.store.get? p) ∧
       (∀ e ∈ u.trace.toList.drop b.start.trace.size, ∀ a, e.kind = .access a →
-        ∀ i (cl : Cell), b.cells[i]? = some cl → cl.copyAccess b.starter.reach z i a.place = true) ∧
+        (∀ x : CellPart, x.In b.cells → x.copyAccess b.starter.reach z a.place = true) ∧
+          ∀ i, i < b.cells.length → a.place.root = (copyPlace (z, 0) i).root →
+            ∃ x : CellPart, b.Uses c env x ∧ x.index = i ∧ (x.copy (z, 0)).covers a.place = true) ∧
       (∀ x, u.strand? z = some x → x.completed = true →
-        ∀ i cl, b.cells[i]? = some cl →
-          let p := copyPlace (z, 0) i
-          cl.family.Leaves (T cl.cell) (s.get? p) (b.start.store.get? p) (u.store.get? p)
+        ∀ x : CellPart, x.In b.cells →
+          let p := x.copy (z, 0)
+          x.family.Leaves (T x.cell) (s.get? p) (b.start.store.get? p) (u.store.get? p)
             (u₀.store.get? p)) := by
   obtain ⟨_, actual, rel⟩ := (facts.sites b occ).2 z key starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
-  obtain ⟨_, u₀, path, kept⟩ := rel s b.start.store legal actual u run
-  exact ⟨u₀, path, kept⟩
+  obtain ⟨_, u₀, path, strand, trace, origins, objects, kept⟩ := rel s b.start.store legal actual u run
+  obtain ⟨acts, values, clear, leaves⟩ := kept
+  refine ⟨u₀, path, strand, trace, origins, objects.1, acts, values, fun e he a ha =>
+    ⟨(clear e he a ha).1, fun i hi root => ?_⟩, leaves⟩
+  obtain ⟨x, inside, index, cover⟩ := (clear e he a ha).2 i hi root
+  exact ⟨x, ⟨inside, .inr ⟨z, key, u₀, starts.2.2.2.2.2.2, starts.2.2.2.2.2.1, path, e,
+    by rw [trace]; exact he, a, ha, cover⟩⟩, index, cover⟩
 
 /-- (g) The events of the child's run from varied copies after its launch
 keep what those of the actual run keep. -/

@@ -75,8 +75,8 @@ so the targets are REL-6 and both lines are in `t5.jsonl`.
 
 ## The ready lines
 
-Of the 182 lines of `T3-READY-LINES.jsonl` and `T4-READY-LINES.jsonl`, 16 with a
-target reach it and 10 have none: `call4-pos-indexed-writable-set-result`,
+Of the 182 ready lines families T3 and T4 had at that time, 16 with a
+target reached it and 10 have none: `call4-pos-indexed-writable-set-result`,
 `call4-pos-result-field-stored-in-array-element`,
 `fn10-neg-reference-requires`, `fn10-neg-release-requires`,
 `fn8-neg-guard-through-rebound-local-holder`,

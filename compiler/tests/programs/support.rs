@@ -21,9 +21,27 @@ use crate::support::{
     append_runtime_objects_with_guard_counters, clang_link, load_module_program, require_sanitized,
     sanitized,
 };
-pub(super) use crate::support::{ProgramChild, output_within, run_command};
+// Only unix test modules take `output_within` from here.
+#[cfg(unix)]
+pub(super) use crate::support::output_within;
+pub(super) use crate::support::{ProgramChild, run_command};
 
 static NEXT_EXECUTION: AtomicU64 = AtomicU64::new(0);
+
+/// Waits out `delay` before a case sends its input. macOS delays a sleeping
+/// thread's wake by tens of milliseconds, which a case that measures a
+/// program's lateness would count against the program, so there the wait
+/// spins.
+fn wait_out(delay: std::time::Duration) {
+    if cfg!(target_os = "macos") {
+        let started = std::time::Instant::now();
+        while started.elapsed() < delay {
+            std::hint::spin_loop();
+        }
+    } else {
+        std::thread::sleep(delay);
+    }
+}
 
 fn select_route(command: &mut Command, native: bool) {
     command.env_remove("WF_REQUIRE_WINDOWS_IOCP");
@@ -284,20 +302,16 @@ pub fn nominal_type(spelling: &str) -> String {
     format!("%wf.t.{hex}")
 }
 
-/// Compiles `next/<name>` of the program corpus, a program of the redesigned
-/// language, under the draft's rules.
-#[cfg(unix)]
-pub fn compile_draft_program(name: &str, overlap: OverlapLowering) -> whitefoot::LlvmModule {
-    let path = format!("next/{name}");
-    let source = read_program(&path);
+/// Compiles `name` of the program corpus with the lowering `overlap`.
+pub fn compile_program_lowered(name: &str, overlap: OverlapLowering) -> whitefoot::LlvmModule {
+    let source = read_program(name);
     sanitized(crate::support::timed("whitefoot-compile", || {
-        whitefoot::compile_with_overlap_under(
-            &[SourceInput::new(&path, &source)],
+        compile_with_overlap(
+            &[SourceInput::new(name, &source)],
             CompilerLimits::default(),
             overlap,
-            whitefoot::RuleSet::Draft,
         )
-        .unwrap_or_else(|failure| panic!("{path} must compile under the draft's rules: {failure}"))
+        .unwrap_or_else(|failure| panic!("{name} must compile: {failure}"))
     }))
 }
 
@@ -330,15 +344,7 @@ fn compile_module_program_at(root: &Path, name: &str, entry: &str) -> whitefoot:
 
 /// Compiles the explicit sequential lowering used by paired corpus controls.
 pub fn compile_program_without_overlap(name: &str) -> whitefoot::LlvmModule {
-    let source = read_program(name);
-    sanitized(
-        compile_with_overlap(
-            &[SourceInput::new(name, &source)],
-            CompilerLimits::default(),
-            OverlapLowering::Off,
-        )
-        .expect("sequential program corpus source must compile"),
-    )
+    compile_program_lowered(name, OverlapLowering::Off)
 }
 
 pub fn compile_programs(names: &[&str]) -> whitefoot::LlvmModule {
@@ -882,7 +888,7 @@ impl CompiledProgram {
                 .recv_timeout(crate::support::PROGRAM_DEADLINE)
                 .is_ok()
             {
-                std::thread::sleep(delay);
+                wait_out(delay);
                 writer.write_all(&bytes)
             } else {
                 Ok(())

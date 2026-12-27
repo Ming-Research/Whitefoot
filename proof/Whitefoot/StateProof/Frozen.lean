@@ -500,18 +500,55 @@ theorem refine_index {i : String → Option Int} {r e : ObservationPath}
       · rfl
       · exact hb.2 p hp
 
+/-- What the lookup of the element at `z` lists of a word the measure `len`
+lists: of the length, whether it admits the position. -/
+def passedLength (σ : StateSetting) (ty : σ.Ty) (c : Owned) (base : Path) (z : Int) (x : ObservedPart) :
+    ObservedPart :=
+  if (σ.measurePath ty c "len").map (fun p => base ++ p) = some x.path then
+    { x with value := none, lookup := some (z, lengthAdmits x.value z) }
+  else x
+
+theorem passed_word (laws : StateLaws σ) (ty : σ.Ty) (c a : Owned) (base : Path) (z : Int) (p : Path) :
+    ({ path := base ++ p, value := listedValue σ ty a (.slot z) p, support := true, descriptor := true,
+       lookup := lookupOf σ ty a (.slot z) p } : ObservedPart) =
+      passedLength σ ty c base z
+        { path := base ++ p, value := listedValue σ ty a (.measure "len") p, support := true, descriptor := true,
+          lookup := lookupOf σ ty a (.measure "len") p } := by
+  have hw : listedValue σ ty a (.measure "len") p = a.at? p := listedValue_whole rfl
+  rw [hw]
+  unfold passedLength
+  dsimp only
+  rw [laws.len_path ty c a]
+  by_cases hm : σ.measurePath ty a "len" = some p
+  · have hp : (σ.measurePath ty a "len").map (fun p => base ++ p) = some (base ++ p) := by rw [hm]; rfl
+    have e1 : lookupOf σ ty a (.slot z) p = some (z, lengthAdmits (a.at? p) z) := ite_eq_left hm
+    have e2 : listedValue σ ty a (.slot z) p = none := by
+      unfold listedValue
+      rw [e1]
+      rfl
+    rw [ite_eq_left hp, e1, e2]
+  · have hp : ¬ (σ.measurePath ty a "len").map (fun p => base ++ p) = some (base ++ p) := by
+      intro h
+      obtain ⟨p', h1, h2⟩ := Option.map_eq_some_iff.1 h
+      exact hm (by rw [h1, List.append_cancel_left h2])
+    have e1 : lookupOf σ ty a (.slot z) p = none := ite_eq_right hm
+    rw [ite_eq_right hp, listedValue_whole e1, e1]
+    rfl
+
 /-- An offset outside the length selects nothing and reads what the length
-reads. -/
-theorem outside (laws : StateLaws σ) {base : Path} {ty : σ.Ty} {w : Option Owned} {z : Int} {projected : Bool}
+reads, but of the length only that it does not admit the offset. -/
+theorem outside (laws : StateLaws σ) (c : Owned) {base : Path} {ty : σ.Ty} {w : Option Owned} {z : Int} {projected : Bool}
     (hz : ∀ n, countOf σ projected ty w = some n → ¬ (0 ≤ z ∧ z < n)) :
     elementSlot σ ty w z projected = none ∧
       wordsAt σ base ty w z projected =
-        if (σ.element ty).isSome then layoutWords σ projected base ty w (.measure "len") else [] := by
+        if (σ.element ty).isSome then
+          (layoutWords σ projected base ty w (.measure "len")).map (passedLength σ ty c base z) else [] := by
   cases he : σ.element ty with
   | none => exact ⟨by simp only [elementSlot, he, Option.bind_none], by simp [wordsAt, he]⟩
   | some el =>
     have hs : slotOf σ projected ty w z = none ∧
-        layoutWords σ projected base ty w (.slot z) = layoutWords σ projected base ty w (.measure "len") := by
+        layoutWords σ projected base ty w (.slot z) =
+          (layoutWords σ projected base ty w (.measure "len")).map (passedLength σ ty c base z) := by
       cases w with
       | none => exact ⟨rfl, rfl⟩
       | some a =>
@@ -535,7 +572,9 @@ theorem outside (laws : StateLaws σ) {base : Path} {ty : σ.Ty} {w : Option Own
           have hp : layoutPaths σ ty a (.slot z) = layoutPaths σ ty a (.measure "len") := by
             unfold layoutPaths
             rw [h2]
-          simp only [layoutWords, hp]
+          show (layoutPaths σ ty a (.slot z)).map _ = ((layoutPaths σ ty a (.measure "len")).map _).map _
+          rw [hp, List.map_map]
+          exact List.map_congr_left fun p _ => passed_word laws ty c a base z p
     exact ⟨by simp only [elementSlot, he, Option.bind_some, hs.1], by simp [wordsAt, he, hs.2]⟩
 
 /-- Agreement along a formal's list gives agreement along a clause's steps
@@ -679,8 +718,8 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
         ht p (List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨z.toNat, hk, hp⟩)))
       rw [hzk] at hblock htyped
       exact refine_index (fun b t x x' hx => ih hP' b t x x' false hx) ⟨hblock, htyped⟩
-    · have ho := outside laws (base := base) (z := z) fun n hl hz => hin ⟨n, hl, hz⟩
-      have ho' := outside laws (base := base) (z := z) fun n hl hz => hin ⟨n, hn.trans hl, hz⟩
+    · have ho := outside laws .unit (base := base) (z := z) fun n hl hz => hin ⟨n, hl, hz⟩
+      have ho' := outside laws .unit (base := base) (z := z) fun n hl hz => hin ⟨n, hn.trans hl, hz⟩
       have form : ∀ x : Option Owned, elementSlot σ ty x z projected = none →
           observePath σ (fun _ => none) (.index z :: e) base ty x projected =
             wordsAt σ base ty x z projected ++ [absentPart base] := by

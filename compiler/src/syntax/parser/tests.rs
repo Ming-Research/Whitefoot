@@ -4,7 +4,7 @@ use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::syntax::NodeId;
 use crate::syntax::grammar::{Production, productions};
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
-use crate::{ACTIVE_KERNEL_SPEC_HASH, SourceBundle, SourceId, SourceInput, SourceLimits};
+use crate::{SourceBundle, SourceId, SourceInput, SourceLimits};
 
 use crate::{TerminalLimits, TerminalOutcome, classify_terminals};
 
@@ -57,7 +57,7 @@ fn minimal_function_and_multi_source_items_form_one_program_root() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 128 },
     ) else {
         panic!("test source must classify");
@@ -87,7 +87,7 @@ fn ordered_sources_report_the_first_invalid_record() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 64 },
     ) else {
         panic!("ordered source fixture must classify");
@@ -125,7 +125,7 @@ return unit;
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 256 },
     ) else {
         panic!("shared-prefix fixture must classify");
@@ -155,7 +155,7 @@ fn every_form_the_amendment_adds_parses() {
 program no_heap;
 struct Header { readonly len: u64; head: u64; }
 fn window(run: &Slots<i32, 4>, part: &[i32], node: &Tree, lo: u64, hi: u64)
--> result: unit reads(node.Some.value), writes(part[lo..hi]), writes(run[lo])
+-> result: unit reads(node.Some.value), writes(run[lo]), writes(part[lo..hi])
 {
 let whole = &run[lo..hi];
 let element = &run[lo];
@@ -174,7 +174,7 @@ return unit;
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 512 },
     ) else {
         panic!("added-form fixture must classify");
@@ -230,7 +230,7 @@ return unit;
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 256 },
     ) else {
         panic!("angle fixture must classify");
@@ -250,7 +250,7 @@ return unit;
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 64 },
     ) else {
         panic!("undelimited fixture must classify");
@@ -279,7 +279,7 @@ fn one_empty_record_derives_before_the_later_form2_audit() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 0 },
     ) else {
         panic!("empty source must classify");
@@ -301,7 +301,7 @@ fn unknown_ident_construct_uses_closed_form1_override() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 2 },
     ) else {
         panic!("test source must classify");
@@ -325,7 +325,7 @@ fn dotted_call_spelling_uses_bounded_form3_override() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 32 },
     ) else {
         panic!("test source must classify");
@@ -359,7 +359,7 @@ fn nested_call_in_atom_only_argument_uses_gram9_override() {
         };
         let TerminalOutcome::Complete(classified) = classify_terminals(
             &lexed,
-            ACTIVE_KERNEL_SPEC_HASH,
+            crate::ACTIVE_KERNEL_SPEC_HASH,
             TerminalLimits { max_tokens: 64 },
         ) else {
             panic!("test source must classify");
@@ -401,7 +401,7 @@ fn mandatory_name_and_numeric_pattern_mismatches_keep_their_owners() {
         };
         let TerminalOutcome::Complete(classified) = classify_terminals(
             &lexed,
-            ACTIVE_KERNEL_SPEC_HASH,
+            crate::ACTIVE_KERNEL_SPEC_HASH,
             TerminalLimits { max_tokens: 64 },
         ) else {
             panic!("test source must classify");
@@ -434,7 +434,7 @@ fn item_head_with_a_wrong_name_shape_is_a_name_slot_mismatch() {
         };
         let TerminalOutcome::Complete(classified) = classify_terminals(
             &lexed,
-            ACTIVE_KERNEL_SPEC_HASH,
+            crate::ACTIVE_KERNEL_SPEC_HASH,
             TerminalLimits { max_tokens: 32 },
         ) else {
             panic!("test source must classify");
@@ -459,7 +459,7 @@ fn non_name_program_leftover_expects_only_source_end() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 8 },
     ) else {
         panic!("test source must classify");
@@ -488,7 +488,7 @@ fn fixed_word_program_leftover_is_a_grammar_shape_mismatch() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 8 },
     ) else {
         panic!("test source must classify");
@@ -511,7 +511,7 @@ fn element_limit_is_explicit_and_failure_atomic() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 16 },
     ) else {
         panic!("test source must classify");
@@ -539,7 +539,7 @@ fn envelope_and_each_control_stack_limit_are_distinct() {
     };
     let TerminalOutcome::Complete(empty_classified) = classify_terminals(
         &empty_lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 0 },
     ) else {
         panic!("empty transport must classify as an envelope candidate");
@@ -559,7 +559,7 @@ fn envelope_and_each_control_stack_limit_are_distinct() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 16 },
     ) else {
         panic!("test source must classify");
@@ -608,7 +608,7 @@ fn sufficient_limits_produce_identical_derivation_metrics() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 64 },
     ) else {
         panic!("test source must classify");
@@ -671,11 +671,11 @@ return unit;
 fn everything<T: drop, S>(x: i32, shared: &i32, run: &Slots<i32, 4>, part: &[i32])
 -> result: unit reads(shared), reads(handle.Some.value), writes(run[index]), writes(part[lo..hi])
 contract {
-define pre = 0_i32 +wrap 1_i32;
-define post = 0_i32 +wrap 1_i32;
+define pre = 0_i32 + 1_i32;
+define post = 0_i32 + 1_i32;
 requires pre;
 requires pre /defined post;
-requires held(shared, part);
+requires band(pre <= post, bnot(pre == post));
 requires forall ordered(k in 0_u64..2_u64, m in k..4_u64) when k < m, run[k] != 0_i32, run[m] is not None: run[k] <= run[m], 0_u64 <= k, run[k] is Some;
 ensures when Some(value: routed): routed;
 ensures 2_i32 * routed + 1_i32 <= post - 1_i32;
@@ -694,6 +694,7 @@ let payload_read = made.Some.value;
 let entry_read = entry(directory).len;
 let loaded = table[ordinary];
 let compared = ordinary < moved;
+let both = band(compared, compared);
 let least = imin(ordinary, moved);
 let chosen = if compared { give ordinary; } else { give moved; }
 set pointer^.field = ordinary;
@@ -712,14 +713,14 @@ invariant limit: index + 1_u64 * (1_u64) <= 2_u64,
 invariant forall prefix(q in 0_u64..index): run[q] == 0_i32,
 apart(first, second) {
 use ordered(first, second);
-use limit;
+use (index <= 1_u64);
 }
 ) {
 break @range;
 }
 invariant parser_proof: ordinary + 1_i32 <= moved + 1_i32 {
 use (ordinary <= moved);
-use 2 times (0_i32 <= 0_i32);
+use ordinary times (0_i32 <= 0_i32);
 }
 let named = ordinary;
 let (kept, spare) = split(taken: move run);
@@ -738,7 +739,7 @@ fn main() -> result: unit pure {}
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 65_536 },
     ) else {
         panic!("full fixture must classify");
@@ -757,7 +758,7 @@ fn main() -> result: unit pure {}
     };
     let TerminalOutcome::Complete(graph_classified) = classify_terminals(
         &graph_lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 1_024 },
     ) else {
         panic!("graph fixture must classify");
@@ -810,7 +811,7 @@ fn main() -> result: unit pure {}
             });
         assert!(present, "fixture omitted {production:?}");
     }
-    assert_eq!(productions().len(), 103);
+    assert_eq!(productions().len(), 102);
     assert_eq!(
         parsed
             .tree
@@ -863,32 +864,9 @@ const BODY_CHECK_STATEMENT: &[u8] =
 
 const UNIFIED_CONTRACT: &[u8] = b"fn probe(value: i32) -> result: i32 pure contract {\n  define admitted = value == value;\n  requires admitted;\n  ensures result == value;\n} {\n  return value;\n}\n";
 
-#[test]
-fn held_requirements_parse_in_declarations_and_function_formals() {
-    for source in [
-        b"fn observe(value: &u64) -> result: u64 reads(value) contract {\n  requires held(value);\n} {\n  return value^;\n}\n".as_slice(),
-        b"fn observe(left: &u64, right: &u64) -> result: u64 reads(left), reads(right) contract {\n  requires held(left, right);\n} {\n  return left^;\n}\n".as_slice(),
-        b"interface Observation {\n  fn observe(value: &u64) -> result: u64 reads(value) contract {\n    requires held(value);\n  };\n}\n".as_slice(),
-    ] {
-        let outcome = parse_active("held.wf", source);
-        assert!(matches!(outcome, ParseOutcome::Complete(_)), "{outcome:?}");
-    }
-}
-
-#[test]
-fn a_held_group_requires_a_nonempty_comma_separated_parameter_list() {
-    for source in [
-        b"fn observe(value: &u64) -> result: u64 reads(value) contract {\n  requires held();\n} {\n  return value^;\n}\n".as_slice(),
-        b"fn observe(value: &u64) -> result: u64 reads(value) contract {\n  requires held(value,);\n} {\n  return value^;\n}\n".as_slice(),
-    ] {
-        let outcome = parse_active("held.wf", source);
-        assert!(matches!(outcome, ParseOutcome::SourceIssue(_)), "{outcome:?}");
-    }
-}
-
 const COUNTED_RANGE_STATEMENT: &[u8] = b"fn probe(lower: u64, upper: u64) -> result: unit pure {\n  for @range (\n    index in lower..upper,\n    invariant limit: index + 1_u64 * (1_u64) <= upper\n  ) {\n    break @range;\n  }\n  return unit;\n}\n";
 
-const LOCAL_INVARIANT_STATEMENT: &[u8] = b"fn probe(left: i32, right: i32) -> result: unit pure {\n  invariant ordered: left + 1_i32 <= right + 1_i32 {\n    use 2 times (left <= right);\n    use prior_order;\n  }\n  return unit;\n}\n";
+const LOCAL_INVARIANT_STATEMENT: &[u8] = b"fn probe(left: i32, right: i32) -> result: unit pure {\n  invariant ordered: left + 1_i32 <= right + 1_i32 {\n    use left times (left <= right);\n    use prior_order(left);\n  }\n  return unit;\n}\n";
 
 fn parse_active(name: &'static str, source: &'static [u8]) -> ParseOutcome {
     let bundle = bundle(&[SourceInput::new(name, source)]);
@@ -897,7 +875,7 @@ fn parse_active(name: &'static str, source: &'static [u8]) -> ParseOutcome {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits { max_tokens: 65_536 },
     ) else {
         panic!("fixture must classify");
@@ -1138,7 +1116,7 @@ fn malformed_local_invariant_certificates_stop_at_their_first_grammar_boundary()
             b"use",
         ),
         (
-            // [GRAM-4, MSR-5] an `affine_factor` is an `atom`, so a field
+            // [GRAM-4, REL-2] an `affine_factor` is an `atom`, so a field
             // selection derives under the production and [PRF-1] refuses it.
             // The grammar boundary here is the operator: `+wrap` is an
             // `infix_op` and is not one of the three affine operators, so it
@@ -1321,7 +1299,7 @@ fn declaration_and_parameter_optionals_report_their_complete_expected_sets() {
 
 /// The alias repair [MOD-5] a qualified path written where a value stands
 /// carries for `pkg::qualified_source::marker`.
-const QUALIFIED_MARKER_FIX: &str = "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias";
+const QUALIFIED_MARKER_FIX: &str = "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias";
 
 /// The rule, the cited bytes and the repair one rejected source selects.
 fn qualified_value_issue(
@@ -1332,7 +1310,9 @@ fn qualified_value_issue(
     let ParseOutcome::SourceIssue(issue) = outcome else {
         panic!("{name}: a qualified path in a value position must reject: {outcome:?}");
     };
-    let repair = issue.mechanical_fix().and_then(|fix| fix.sentence(source));
+    let repair = issue
+        .mechanical_fix()
+        .and_then(|fix| fix.sentence(source));
     (issue.rule(), issue_bytes(source, issue), repair)
 }
 
@@ -1385,7 +1365,7 @@ fn qualified_const_in_a_value_position_cites_mod5_at_the_path() {
         ),
     ] {
         let (rule, cited, repair) = qualified_value_issue(name, source);
-        assert_eq!(rule, SyntaxRule::Mod5, "{name}");
+        assert_eq!(rule, SyntaxRule::Mod13, "{name}");
         assert_eq!(cited, b"pkg::qualified_source::marker", "{name}");
         assert_eq!(repair.as_deref(), Some(QUALIFIED_MARKER_FIX), "{name}");
     }
@@ -1417,12 +1397,12 @@ fn an_ident_rooted_qualified_const_repair_spells_its_root() {
         "ident-root.wf",
         b"fn main() -> status: std::process::ExitStatus pure {\n  let wanted = data::origin;\n  let other = 1_u32;\n  return std::process::exit_status(code: 0_u8);\n}\n",
     );
-    assert_eq!(rule, SyntaxRule::Mod5);
+    assert_eq!(rule, SyntaxRule::Mod13);
     assert_eq!(cited, b"data::origin");
     assert_eq!(
         repair.as_deref(),
         Some(
-            "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `origin` here, add `alias origin = data::origin;` to this record's alias header and write `origin` in place of `data::origin` [MOD-4], spelling `data` as the complete module path it stands for when it is a module alias, since an alias path begins at `pkg`, `std` or a bound package name; a const of this record's own module is written `origin` with no alias"
+            "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `origin` here, add `alias origin = data::origin;` to this record's alias header and write `origin` in place of `data::origin` [MOD-4], spelling `data` as the complete module path it stands for when it is a module alias, since an alias path begins at `pkg`, `std` or a bound package name; a const of this record's own module is written `origin` with no alias"
         )
     );
 }
@@ -1583,25 +1563,8 @@ fn nullable_type_arguments_keep_their_own_prefix_and_the_real_outer_continuation
     }
 }
 
-#[test]
-fn bare_bool_range_guard_rejects_with_the_is_true_repair() {
-    // [GRAM-5, RANGE-1] a guard requires one relation, so
-    // a Bool datum written alone stops at its `:`.
-    let source = b"fn inspect(nodes: &[Bool]) -> result: unit pure contract {\n  requires forall observed(k in 0_u64..nodes^.len) when nodes^[k]: k == k;\n} {\n  return unit;\n}\n".as_slice();
-    let outcome = parse_active("bare-guard.wf", source);
-    let ParseOutcome::SourceIssue(issue) = outcome else {
-        panic!("a lone expression as a guard must reject: {outcome:?}");
-    };
-    assert_eq!(issue.rule(), SyntaxRule::Gram5);
-    assert_eq!(issue_bytes(source, issue), b":");
-    assert!(
-        format!("{issue:?}").contains("`is True`"),
-        "the diagnostic names the `is True` spelling: {issue:?}"
-    );
-}
-
-/// [GRAM-5, RANGE-1] the suffix is parsed in guards and ordinary relations
-/// so the semantic restriction can name RANGE-1 instead of a grammar error.
+/// [GRAM-5, REL-1] the suffix is parsed in guards and ordinary relations
+/// so the semantic restriction can name REL-1 instead of a grammar error.
 #[test]
 fn unchanged_suffixes_parse_for_semantic_admission() {
     let source = br#"fn preserve(cell: &Array<u64, 1>) -> result: unit writes(cell) contract {

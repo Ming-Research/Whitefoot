@@ -31,6 +31,7 @@ mutual
 begins at one of the bound variables `V`. -/
 def Shaped (V : List String) : Term → Prop
   | .lit .. => True
+  | .flt .. => True
   | .name _ => True
   | .entry t => t.isRead = true ∧ Shaped V t
   | .field t _ => Shaped V t
@@ -82,6 +83,7 @@ theorem isRead_of_root : ∀ (t : Term) (x : String), t.root? = some x → t.isR
   | .index t _, x, h => isRead_of_root t x h
   | .measure t _, x, h => isRead_of_root t x h
   | .lit .., _, h => by simp [Term.root?] at h
+  | .flt .., _, h => by simp [Term.root?] at h
   | .row .., _, h => by simp [Term.root?] at h
   | .add .., _, h => by simp [Term.root?] at h
   | .sub .., _, h => by simp [Term.root?] at h
@@ -107,6 +109,7 @@ theorem typeOf_bareName (T : String → Option σ.Ty) :
   | .index .., _, h => by simp [bareName] at h
   | .measure .., _, h => by simp [bareName] at h
   | .lit .., _, h => by simp [bareName] at h
+  | .flt .., _, h => by simp [bareName] at h
   | .row .., _, h => by simp [bareName] at h
   | .add .., _, h => by simp [bareName] at h
   | .sub .., _, h => by simp [bareName] at h
@@ -116,6 +119,7 @@ mutual
 theorem shaped_term (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : PlaceKind} {V : List String} :
     ∀ t : Term, termFailure σ.toRelSetting ctx k V t = none → Shaped V t
   | .lit .., _ => trivial
+  | .flt .., _ => trivial
   | .name _, _ => trivial
   | .entry t, h => by
     cases hk : (k != PlaceKind.postcondition) with
@@ -238,12 +242,9 @@ theorem shaped_rel (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : Pla
         | some e => simp [relFailure, hq, ha, hb] at h
         | none => exact ⟨shaped_term hL a ha, shaped_term hL b hb⟩
   | .isV t _ _, h => by
-    cases hr : t.isRead with
-    | false => simp [relFailure, hr] at h
-    | true =>
-      cases ht : termFailure σ.toRelSetting ctx k V t with
-      | some e => simp [relFailure, hr, ht] at h
-      | none => exact shaped_term hL t ht
+    cases ht : termFailure σ.toRelSetting ctx k V t with
+    | some e => simp [relFailure, ht] at h
+    | none => exact shaped_term hL t ht
   | .unchanged t, h => by
     cases hk : (k != PlaceKind.postcondition) with
     | true => simp [relFailure, hk] at h
@@ -265,9 +266,9 @@ theorem shaped_rel (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : Pla
       cases hq : σ.toRelSetting.rowQuery q with
       | false => simp [relFailure, hq] at h
       | true =>
-        have h' : termFailure σ.toRelSetting ctx k V (.row q tys args) = none := by
-          simpa [relFailure, hq] using h
-        exact shaped_term hL _ h'
+        cases h0 : termsFailure σ.toRelSetting ctx k V args with
+        | some e => simp [relFailure, hq, h0] at h
+        | none => exact shaped_terms hL args h0
     all_goals (exfalso; simp [relFailure] at h)
 
 theorem shaped_binders (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : PlaceKind} :
@@ -290,6 +291,8 @@ theorem shaped_of_formed (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k
     simp only [statedFailure] at h
     split at h
     · cases h
+    split at h
+    · cases h
     · obtain ⟨hr, hf⟩ := rangeFailure_none h
       refine ⟨shaped_binders hL c.binders [] hr, fun g hg => ?_⟩
       have := shaped_rel hL g (hf g hg)
@@ -309,6 +312,7 @@ theorem isRead_map {φ : String → Term} :
   | .index t _, hr, h => isRead_map t hr (fun y hy => h y (by simp [Frames.occ, hy]))
   | .measure t _, hr, h => isRead_map t hr h
   | .lit .., hr, _ => by simp [Term.isRead] at hr
+  | .flt .., hr, _ => by simp [Term.isRead] at hr
   | .row .., hr, _ => by simp [Term.isRead] at hr
   | .add .., hr, _ => by simp [Term.isRead] at hr
   | .sub .., hr, _ => by simp [Term.isRead] at hr
@@ -324,6 +328,7 @@ theorem selects_map {φ : String → Term} :
   | .measure t _, h => selects_map t h
   | .name _, h => by simp [Term.selectsReferent] at h
   | .lit .., h => by simp [Term.selectsReferent] at h
+  | .flt .., h => by simp [Term.selectsReferent] at h
   | .row .., h => by simp [Term.selectsReferent] at h
   | .add .., h => by simp [Term.selectsReferent] at h
   | .sub .., h => by simp [Term.selectsReferent] at h
@@ -340,6 +345,7 @@ theorem bareName_map {φ : String → Term} :
   | .index .., _, h => by simp [mapT, bareName] at h
   | .measure .., _, h => by simp [mapT, bareName] at h
   | .lit .., _, h => by simp [mapT, bareName] at h
+  | .flt .., _, h => by simp [mapT, bareName] at h
   | .row .., _, h => by simp [mapT, bareName] at h
   | .add .., _, h => by simp [mapT, bareName] at h
   | .sub .., _, h => by simp [mapT, bareName] at h
@@ -356,6 +362,7 @@ theorem bareName_occ : ∀ (t : Term) (x : String), bareName t = some x → x �
   | .index .., _, h => by simp [bareName] at h
   | .measure .., _, h => by simp [bareName] at h
   | .lit .., _, h => by simp [bareName] at h
+  | .flt .., _, h => by simp [bareName] at h
   | .row .., _, h => by simp [bareName] at h
   | .add .., _, h => by simp [bareName] at h
   | .sub .., _, h => by simp [bareName] at h
@@ -372,6 +379,7 @@ mutual
 theorem shaped_map {V V' : List String} {φ : String → Term} :
     ∀ t : Term, Shaped V t → (∀ y ∈ Frames.occ t, ImgShaped V V' φ y) → Shaped V' (mapT φ t)
   | .lit .., _, _ => trivial
+  | .flt .., _, _ => trivial
   | .name y, _, h => (h y (by simp [Frames.occ])).shaped
   | .entry t, hs, h => ⟨isRead_map t hs.1 (fun y hy => (h y hy).read), shaped_map t hs.2 h⟩
   | .field t _, hs, h => shaped_map t hs h

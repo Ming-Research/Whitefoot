@@ -5,7 +5,7 @@ import Fixtures.DeclaredPlaces
 
 Programs beside those of `DeclaredPlaces.lean`, each where two of these forms
 meet, or where one of them meets a statement form no program there has. What a
-run should hold is read off the draft: a consumed part ends its whole owner
+run should hold is read off the specification: a consumed part ends its whole owner
 [WIN-3], an in-place update keeps it [OP-12], a match through a reference binds
 references to the payloads [OWN-13], and a loop's header lists every place a
 step before a next-header input may write [STATE-5].
@@ -331,7 +331,7 @@ private def otherReferences : List String :=
   expect "the header lists a part of a parameter's referent"
     ((treeOf parameterLoop).any fun tree =>
       match SymCode.into (symOf tree) { fn := "settle", pos := [1], tag := "header" } with
-      | .header _ _ h => h.writes.map (fun (r, p) => (r, pathText p.path ++ p.word.toList)) == [(referentName "slot", [".left"])]
+      | .header _ _ h => h.writes.map (fun (r, p) => (r, placeText p)) == [(referentName "slot", [".left"])]
       | _ => false) ++
   expect "a call through a binder outside a loop replaces the payload's value"
     (derivedValues (program (choiceDecl ++ bumpDecl) ([taken, "  let r = &m;"] ++ takenArm "r^" ["      bump(slot: a);"] ++

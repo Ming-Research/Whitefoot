@@ -1,0 +1,16 @@
+fn is_ready(v: Bool) -> result: Bool pure {
+  return v;
+}
+
+fn choose(flag: Bool) -> result: Bool pure {
+  return flag;
+}
+
+fn probe(a: Bool, b: Bool, v: Bool) -> result: Bool pure {
+  let x = bnot(band(a, b));
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

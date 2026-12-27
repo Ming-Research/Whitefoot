@@ -50,11 +50,14 @@ that the machine it starts with is the only one, where every row is stuck
 and realizes its node. -/
 structure Checked (L : Lowered) : Prop where
   static : staticPremises cells L.pr L.prog = true
+  params : L.prog[0]?.all (·.params.isEmpty) = true
+  rows : rowsOnRefParams L.prog = true
   rebound : noReboundHolders cells L.pr L.prog = true
   agree : L.insAgree = true
   answers : ∀ fn j q, L.pr fn j q = false
   consts : constantsHeld cells L.prog (Machine.start L : Machine Pt).store = true
-  walked : walk L ({} : Env).unordered (stuckTest L) (fun _ _ => ()) raceFreeEnd 2 () (Machine.start L) = true
+  walked : walk L ({} : Env).unordered (stuckTest L) (createdAlong L) typedEnd 2 (createdStart L)
+    (Machine.start L) = true
 
 theorem Checked.no_row {L : Lowered} (h : Checked L) {env : Env} {m : Machine Pt} {s : StrandId}
     {st : Strand Pt} {f : Frame Pt} (run : RunningFrame L env m s st f) {store : Store}
@@ -72,17 +75,13 @@ theorem Checked.no_row {L : Lowered} (h : Checked L) {env : Env} {m : Machine Pt
   cases one
 
 theorem Checked.realizes {L : Lowered} (h : Checked L) (env : Env) :
-    RealizesProgram L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (types := fun _ => L.prog.creationTypes) (node := stuckTest L) h.static rfl
-    ?_ cells_lawful ?_ h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ ?_ env
+    RealizesProgram L env cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) := by
+  refine realizes_of_walk (node := stuckTest L) h.static rfl
+    (.empty rfl (fun _ => rfl) h.params h.rows) ?_ cells_lawful h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ env
   · intro env m s st f store evs k w v d n run ok
-    exact absurd ok (h.no_row run)
-  · rintro env m o t ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, ok, _⟩
     exact absurd ok (h.no_row run)
   · intro x hx
     exact realizedTest_parts L x (Bool.and_eq_true_iff.mp hx).1
-  · intro x hx
-    exact realizedTest_live L x (Bool.and_eq_true_iff.mp hx).1
   · intro m _ _ _ _ _ _ fn j _ p q yes
     rw [h.answers] at yes
     cases yes
@@ -106,8 +105,8 @@ a stop chapter 7 is to exclude. -/
 theorem Checked.stops_false {L : Lowered} (h : Checked L) {why : String}
     (stuck : stuckWhy (stepStrand L ({} : Env) (Machine.start L) []) = some why)
     (owner : stuckOwner why = some .ownership) :
-    RealizesProgram L ({} : Env) cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) ∧
-      ProvesHolds L ({} : Env) cells L.pr (fun p => some p) (fun _ _ => Sym.own) ∧
+    RealizesProgram L ({} : Env) cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) ∧
+      ProvesHolds L ({} : Env) cells L.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells L.prog (Machine.start L : Machine Pt).store = true ∧
       ¬ StopsExcluded L ({} : Env) .ownership := by
   refine ⟨h.realizes _, ?_, h.consts, fun excluded => ?_⟩
@@ -118,6 +117,8 @@ theorem Checked.stops_false {L : Lowered} (h : Checked L) {why : String}
 
 theorem readsMissing_checked : Checked readsMissing where
   static := by decide +kernel
+  params := by decide +kernel
+  rows := by decide +kernel
   rebound := by decide +kernel
   agree := by decide +kernel
   answers := fun _ _ _ => rfl
@@ -126,6 +127,8 @@ theorem readsMissing_checked : Checked readsMissing where
 
 theorem returnsReference_checked : Checked returnsReference where
   static := by decide +kernel
+  params := by decide +kernel
+  rows := by decide +kernel
   rebound := by decide +kernel
   agree := by decide +kernel
   answers := fun _ _ _ => rfl
@@ -134,9 +137,9 @@ theorem returnsReference_checked : Checked returnsReference where
 
 /-- A read of a binding that was never created. -/
 theorem readsMissing_stops :
-    RealizesProgram readsMissing ({} : Env) cells readsMissing.pr readsMissing.prog (fun p => some p)
+    RealizesProgram readsMissing ({} : Env) cells readsMissing.pr readsMissing.prog { node := fun p => some p }
         (fun _ _ => Sym.own) ∧
-      ProvesHolds readsMissing ({} : Env) cells readsMissing.pr (fun p => some p) (fun _ _ => Sym.own) ∧
+      ProvesHolds readsMissing ({} : Env) cells readsMissing.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells readsMissing.prog (Machine.start readsMissing : Machine Pt).store = true ∧
       ¬ StopsExcluded readsMissing ({} : Env) .ownership :=
   readsMissing_checked.stops_false
@@ -146,8 +149,8 @@ theorem readsMissing_stops :
 /-- A row that gives chapter 7's reason itself. -/
 theorem returnsReference_stops :
     RealizesProgram returnsReference ({} : Env) cells returnsReference.pr returnsReference.prog
-        (fun p => some p) (fun _ _ => Sym.own) ∧
-      ProvesHolds returnsReference ({} : Env) cells returnsReference.pr (fun p => some p) (fun _ _ => Sym.own) ∧
+        { node := fun p => some p } (fun _ _ => Sym.own) ∧
+      ProvesHolds returnsReference ({} : Env) cells returnsReference.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells returnsReference.prog (Machine.start returnsReference : Machine Pt).store = true ∧
       ¬ StopsExcluded returnsReference ({} : Env) .ownership :=
   returnsReference_checked.stops_false (why := whyReturnRef) (by decide +kernel) (by decide +kernel)
@@ -164,7 +167,7 @@ def attemptsAt (L : Lowered) (m : Machine Pt) (val : ActId → Sym → Nat := fu
       match nodeAt? cells L.prog L.pr f.point.1 f.point.2 with
       | some (c, a, node) =>
         (Code.rowAt L f.point f.act).attemptsAll st.reach
-          (attemptRealizes c L.prog (fun p => some p) st.reach st.frames (val f.act) m.store f.act
+          (attemptRealizes c L.prog { node := fun p => some p } st.reach st.frames (val f.act) m.store f.act
             (rowStoreBefore L m st f) a node) m.store []
       | none => false
     | _, _, _ => true
@@ -180,7 +183,7 @@ def guardsAt (L : Lowered) (m : Machine Pt) : Bool :=
       | some (c, a, node) =>
         h.words[seen.length]?.isSome ||
           h.readOnly == readOnlyStatement c node && (h.test (seen.map (·.1))).attemptsAll [o]
-            (guardRealizes c L.prog (fun p => some p) st.frames Sym.own m.store f.act a node) m.store []
+            (guardRealizes c L.prog { node := fun p => some p } st.frames Sym.own m.store f.act a node) m.store []
       | none => false
     | _, _, _ => true
 
@@ -272,7 +275,7 @@ before it. -/
 def jumpsToTransfer : Lowered :=
   { prog := [
       { nodes := [
-          nd [.call 1 [.own (lit (bool true))] [] none false] [1],
+          nd [.call 1 [.own (lit (bool true))] [] [] false] [1],
           nd [retStatus 0] []] },
       { params := [("more", "bool", .own)],
         nodes := [
@@ -302,8 +305,8 @@ def guardReading (x : String) : Lowered :=
       | ctl => ctl)] }
 
 /-- An atomic statement whose guard reads slot `i` of its state, with `i`
-initialized before it or not. Chapter 7's analysis reads no place of a guard,
-so it accepts both. The test reads what the guard's place selects, in order. -/
+initialized before it or not. Chapter 7's analysis judges a guard's place by
+its root and not its subscript's binding, so it accepts both. The test reads what the guard's place selects, in order. -/
 def guardSubscript (live : Bool) : Lowered :=
   { prog := [{
       locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref), ("i", "u64", .own),

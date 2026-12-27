@@ -115,7 +115,7 @@ jobs:
     steps:
       # No historical compiler is built here, so a shallow checkout is enough.
       # The manifest records the revision from it.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
@@ -155,7 +155,8 @@ jobs:
       #
       # The cache is not optional: a miss pays the compiler build and the
       # oneTBB build together, and that is most of a cold leg.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: compute-cache
         with:
           path: |
             ~/.cargo/registry
@@ -229,7 +230,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && github.event_name == 'workflow_dispatch'
         with:
           name: compute-bench-${{ matrix.os }}
@@ -240,13 +241,23 @@ jobs:
             ${{ runner.temp }}/results/table.txt
             ${{ runner.temp }}/results/logs/
 
+      - uses: ./.github/actions/cache-save
+        if: steps.compute-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+            ${{ runner.temp }}/scratch/whitefoot-compute-deps
+          key: ${{ runner.os }}-${{ matrix.os }}-computebench-${{ hashFiles('compiler/Cargo.lock', 'research/experiments/compute-bench/rayon/Cargo.lock', 'research/experiments/compute-bench/deps.sh') }}
+
   par-suite:
     name: par-suite
     if: inputs.experiment == 'par-suite'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check the host tools
         run: |
           if [ -d "$HOME/.cargo/bin" ]; then
@@ -261,7 +272,8 @@ jobs:
             command -v "$tool"
           done
           lscpu
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: layout-cache
         with:
           path: |
             ~/.cargo/registry
@@ -296,7 +308,7 @@ jobs:
             --startup-ns 0 --allowance-source uncalibrated-zero
           echo "Hosted exploratory run: visible cells only, no verdict." >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/par-results/summary.txt" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: par-suite
@@ -309,6 +321,15 @@ jobs:
             ${{ runner.temp }}/par-build/kernels-seq/
             ${{ runner.temp }}/par-build/kernels-par/
 
+      - uses: ./.github/actions/cache-save
+        if: steps.layout-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: ${{ runner.os }}-${{ runner.arch }}-par-suite-${{ hashFiles('compiler/Cargo.lock') }}
+
   # The layout reading of the code-placement study: no seconds are recorded.
   placement:
     name: placement
@@ -316,7 +337,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -388,7 +409,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: code-placement

@@ -1,0 +1,22 @@
+struct Slot {
+  k: u64;
+  n: u64;
+}
+
+fn probe(outer: &Segments<Slot>) -> result: u64 writes(outer) {
+  doc "REF-2, OWN-7: The element is replaced through all and the reference to its field was formed through all, so both name one element and the write replaces a proper prefix of the path.";
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[0_u64].k;
+  set all^[0_u64] = Slot(k: 1_u64, n: 2_u64);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

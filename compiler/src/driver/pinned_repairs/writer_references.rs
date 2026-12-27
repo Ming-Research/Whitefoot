@@ -293,4 +293,55 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    // [REF-2, OP-12] an update's later argument reads bytes its take emptied:
+    // the two alternatives of the repair, each applied.
+    RepairPair {
+        name: "ref2-neg-update-takes-the-key-of-a-later-entry-with-its-box-content.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/ref2-neg-update-takes-the-key-of-a-later-entry-with-its-box-content.wf"
+        ),
+        rule: "REF-2",
+        sentences: &[
+            "\n  event: the in-place update took the reference's path or a prefix of it before evaluating this argument\n",
+            "\n  mechanical_fix: bind the value this argument reads with `let` before the update and pass that binding, or use a reference to storage the update does not take\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn keep(old: Box<Array<u8, 2>>, seen: Option<u8>) -> result: Box<Array<u8, 2>> pure {
+  return move old;
+}
+
+fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
+  let w = box_new::<Array<u8, 2>>(value: names);
+  let key = &w.inner[0_u64..2_u64];
+  let found = m^[key];
+  set w = keep(old: move w, seen: found);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn keep(old: Box<Array<u8, 2>>, seen: Option<u8>) -> result: Box<Array<u8, 2>> pure {
+  return move old;
+}
+
+fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
+  let w = box_new::<Array<u8, 2>>(value: names);
+  let other = names;
+  let key = &other[0_u64..2_u64];
+  set w = keep(old: move w, seen: m^[key]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
 ];

@@ -35,7 +35,7 @@ def effectsOf : EvKind → List Effect
   | .start _ => []
   | .join _ => []
   | .atomicBegin _ => []
-  | .atomicEffect _ => [.shared]
+  | .atomicEffect _ point => if point then [.shared] else []
   | .atomicEnd _ => []
   | .close _ => [.shared]
   | .handleEnd o => [.handleEnd o]
@@ -76,20 +76,24 @@ theorem effects_count (e : Event) (own : Effect.inner ∉ effectsOf e.kind) {x :
   | shared =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, Event.shared, ha]
+    | atomicEffect i point => cases point <;> simp [effectsOf, ordered, Event.shared]
     | _ => first | rfl | simp [effectsOf, ordered, Event.shared]
   | host =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, Event.host, ha]
+    | atomicEffect i point => cases point <;> simp [effectsOf, ordered, Event.host]
     | hostTermination v => exact (own (List.mem_cons_self : Effect.inner ∈ [Effect.inner])).elim
     | _ => first | rfl | simp [effectsOf, ordered, Event.host, List.count_cons]
   | handleEnd i =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, ha]
+    | atomicEffect i point => cases point <;> simp [effectsOf, ordered]
     | handleEnd i' => by_cases h : i' = i <;> simp [effectsOf, ordered, h]
     | _ => first | rfl | simp [effectsOf, ordered, List.count_cons]
   | ending =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, ha]
+    | atomicEffect i point => cases point <;> simp [effectsOf, ordered]
     | _ => first | rfl | simp [effectsOf, ordered, List.count_cons]
 
 theorem ordered_effects {e : Event} (own : Effect.inner ∉ effectsOf e.kind) {x : Effect} (hx : x ≠ .inner)
@@ -273,6 +277,10 @@ theorem Tally.setStrand (h : Tally y m n es) (st : Strand P) : Tally y m (n.setS
 theorem Tally.setCounts (h : Tally y m n es) (o : StrandId) (k : Counts) : Tally y m (n.setCounts o k) es :=
   h.more (.silent rfl rfl rfl rfl rfl rfl)
 
+theorem Tally.noteLaunch (h : Tally y m n es) (o : StrandId) (site : Nat) (pt : P) :
+    Tally y m (n.noteLaunch o site pt) es :=
+  h.more (.silent rfl rfl rfl rfl rfl rfl)
+
 /-- An object's record changes, but for the ends of its handles. -/
 theorem Tally.setObj (h : Tally y m n es) {o : ObjId} {ob ob' : Obj} (found : n.obj? o = some ob)
     (same : ob'.ended = ob.ended) : Tally y m (n.setObj o ob') es := by
@@ -419,6 +427,10 @@ theorem endMany {is : List ObjId} {ps : List Pending} (hr : n.record = true)
     have t := one.trans (endHandle_strands first) (ih (one.record.trans hr) rest)
     exact t
 
+theorem Tally.begins (h : Tally y m n es) {is : List ObjId} (ok : beginStatements n y is = .ok u) :
+    Tally y m u es :=
+  beginStatements_keeps (R := fun v => Tally y m v es) (fun _ kept one => kept.begin one) h ok
+
 theorem completeTally {is : List ObjId} {ps : List Pending} (hr : n.record = true)
     (ok : completeStatement n y is = .ok (u, ps)) : Tally y n u (is.map Effect.handleEnd) := by
   induction is generalizing n ps with
@@ -503,38 +515,33 @@ theorem writtenPlain {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWri
     simp [hw] at adm
   · rfl
 
-theorem plainCopies (acts : List ActId) (i : Nat) :
-    ∀ k ∈ acts.map fun act => EvKind.access { kind := .read, place := copyPlace act i }, Plain k := by
+theorem plainCopies (acts : List ActId) (cl : CellPart) :
+    ∀ k ∈ acts.map fun act => EvKind.access { kind := .read, place := cl.copy act }, Plain k := by
   intro k hk
   obtain ⟨act, _, rfl⟩ := List.mem_map.mp hk
   exact rfl
 
-theorem Tally.reduceOne (h : Tally y m n es) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell n y r acts i cl = .ok u) : Tally y m u es := by
+theorem Tally.reduceOne (h : Tally y m n es) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell n y r acts cl = .ok u) : Tally y m u es := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
     | contradiction
-    | exact Tally.write (h.emit (plainCopies acts i)) ok
+    | exact Tally.write (h.emit (plainCopies acts cl)) ok
     | (refine Tally.write (h.emit ?_) ok
        intro k hk
        rcases List.mem_cons.mp hk with rfl | hk
        · exact writtenPlain ok
-       · exact plainCopies acts i k hk)
-    | (cases ok; exact h.emit (plainCopies acts i))
+       · exact plainCopies acts cl k hk)
+    | (cases ok; exact h.emit (plainCopies acts cl))
 
 theorem Tally.reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
-    (h : Tally y m n es) (ok : reduceCells n y r acts i cells = .ok u) : Tally y m u es := by
-  induction cells generalizing n i with
-  | nil =>
-    simp only [reduceCells] at ok
-    cases ok
-    exact h
-  | cons cl cs ih =>
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i first
-    exact ih (h.reduceOne first) ok
+    (h : Tally y m n es) (ok : reduceCells n y r acts i cells = .ok u) : Tally y m u es :=
+  reduceCells_keeps (R := fun u => Tally y m u es) ok
+    (fun ks reads => h.emit fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      exact rfl)
+    (fun _ _ _ _ g first => g.reduceOne first)
 
 theorem Tally.results {r : StrandReach} {ids : List StrandId} (h : Tally y m n es)
     (ok : joinResults n y r ids = .ok u) : Tally y m u es := by
@@ -665,9 +672,9 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
   case overlap entries cells next =>
     split at ok
     · cases ok
-      exact adds_none ((h.setCounts _ _).launch.setStrand _)
+      exact adds_none (((h.setCounts _ _).launch.noteLaunch _ _ _).setStrand _)
     · cases ok
-      refine adds_none (((h.setCounts _ _).inOrder.emit ?_).setStrand _)
+      refine adds_none ((((h.setCounts _ _).inOrder.emit ?_).noteLaunch _ _ _).setStrand _)
       intro k hk
       obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
       exact plainArgs frame.act args k hb
@@ -717,7 +724,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     · split at ok
       · rename_i hc
         cases ok
-        exact adds_none ((h.begin hc).setStrand _)
+        exact adds_none ((h.begins hc).setStrand _)
       · cases ok
   case atomicEnd =>
     split at ok
@@ -749,7 +756,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
       cases ok
       exact adds_none (((h.write hw).setCounts _ _).setStrand _)
     · cases ok
-  case endExecution fn args status =>
+  case endExecution fn args status dest =>
     split at ok
     · cases ok
     · cases ok
@@ -850,11 +857,15 @@ theorem atomics (hr : a.record = true) {st : Strand P} {o : ObjId} {header : Ato
         cases ok
         have plain := testShared test (fun _ h => by cases h)
         refine (emitTally (by exact hr) _ ?_ (by simp) fun _ => rfl).setStrand _
-        rw [List.flatMap_cons, none_of]
+        unfold Atomic.effects
+        rw [List.cons_append, List.flatMap_cons, none_of]
         · rfl
         · intro k hk
-          obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
-          exact plainAccess (plain x hx)
+          rcases List.mem_append.mp hk with hk | hk
+          · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+            rfl
+          · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
+            exact plainAccess (plain x hx)
       · split at ok
         · cases ok
           exact h.setStrand _
@@ -943,6 +954,16 @@ theorem Tally.committed (h : Tally y m n es) :
     (ending.trans (events_count own (x := .ending) (by simp))).trans (by rw [f])
   rw [ev, shared, host, ends]
   exact ⟨congrArg (· + _) h.shared, congrArg (· + _) h.host, congrArg (· + _) h.ends⟩
+
+/-- A step's host events are as many as the places of the order of host
+effects it takes. -/
+theorem hostCount (t : Tally y m n es) :
+    ((stepEvents m (commit n es)).filter Event.host).length = es.count .host := by
+  have counted : n.hostDone + es.count .host =
+      m.hostDone + (stepEvents m (commit n es)).countP Event.host := t.committed.2.1
+  have host := t.host
+  rw [← List.countP_eq_length_filter]
+  omega
 
 /-- Marking events as the host's changes none of their kinds. -/
 theorem markTally (h : Tally y m n es) : Tally y m (n.markHost m.trace.size) es := by

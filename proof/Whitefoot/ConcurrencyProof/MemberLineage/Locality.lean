@@ -10,7 +10,7 @@ for the children's copies and the destinations of context results.
 
 namespace Kernel.Lineage
 
-variable {P : Type} {o x y z : StrandId} {ids : List StrandId}
+variable {P : Type} {o x y z : StrandId} {ids : List StrandId} {N : StrandId → Prop}
   {m n u : Machine P} {s t : Store} {p : Place} {a : ActId}
 
 theorem chain (h : x <+: y) (k : y <+: z) : x <+: z := by
@@ -34,14 +34,23 @@ theorem Local.copy (o : StrandId) (i : Nat) : Local o (copyPlace (o, 0) i) := by
   cases eq
   exact ⟨[], by simp⟩
 
-def Redirects (o : StrandId) (r : List (Place × Place)) : Prop :=
+theorem Local.copyOf (o : StrandId) (x : CellPart) : Local o (x.copy (o, 0)) :=
+  Local.copy o x.index
+
+/-- The places a cell stands for have the root of the place it names. -/
+theorem Local.part {c : CellPlaces} {q : Place} {sub : Path} (h : Local o c.toPlace) (part : c.Part q sub) :
+    Local o q := by
+  intro a name eq
+  exact h a name (part.root.symm.trans eq)
+
+def Redirects (o : StrandId) (r : List (CellPlaces × Place)) : Prop :=
   ∀ d ∈ r, Local o d.2
 
-theorem Redirects.extend {r : List (Place × Place)} (h : Redirects x r)
+theorem Redirects.extend {r : List (CellPlaces × Place)} (h : Redirects x r)
     (sub : x <+: y) : Redirects y r :=
   fun d mem => (h d mem).extend sub
 
-theorem Local.redirect {r : List (Place × Place)} (h : Local o p)
+theorem Local.redirect {r : List (CellPlaces × Place)} (h : Local o p)
     (safe : Redirects o r) : Local o (p.redirectBy r) := by
   unfold Place.redirectBy
   split
@@ -81,7 +90,7 @@ theorem Roots.lookup {r : Root} {v : Held} (h : Roots s) (eq : s.root? r = some 
     rw [← same, ← eq]
     exact h d (List.mem_of_find?_eq_some e)
 
-theorem Roots.localTo {r : List (Place × Place)} (h : Roots s) (safe : Redirects a.1 r)
+theorem Roots.localTo {r : List (CellPlaces × Place)} (h : Roots s) (safe : Redirects a.1 r)
     (loc : LocalTo [s] a r p) : Local a.1 p := by
   intro b name ep
   rcases loc b name ep with rfl | ⟨d, mem, cov⟩ | ⟨u, hu, k, v, hv, q, hq, cov⟩
@@ -145,25 +154,38 @@ theorem Roots.drop (h : Roots s) (a : ActId) : Roots (s.dropActivation a) :=
 def Allowed (o : StrandId) (ids : List StrandId) (p : Place) : Prop :=
   Local o p ∨ ∃ i ∈ ids, Local i p
 
-def Kind (o : StrandId) (ids : List StrandId) : EvKind → Prop
+/-- What an event of a step names, where the step runs in origin `o` and joins
+the strands `ids`: an access names a place it may read or write; a reference,
+a binding of an activation of `o` or of a child of it of which `N` holds, and
+places that activation may name (`Local`); the end of a scope, bindings of activations of `o` or of the strands joined; a
+start, a child of `o` of which `N` holds; and a join, a strand of `ids`. -/
+def Kind (N : StrandId → Prop) (o : StrandId) (ids : List StrandId) : EvKind → Prop
   | .access acc => Allowed o ids acc.place
+  | .refBind r ts b => ∀ (a : ActId) (name : String), r = .binding a name →
+      (a.1 = o ∨ (∃ i, a.1 = o ++ [i]) ∧ N a.1) ∧ ∀ p ∈ ts ++ b.places, Local a.1 p
+  | .scopeEnd rs => ∀ r ∈ rs, ∃ (a : ActId) (name : String), r = .binding a name ∧ (a.1 = o ∨ a.1 ∈ ids)
+  | .start x => (∃ i, x = o ++ [i]) ∧ N x
+  | .join x => x ∈ ids
   | _ => True
 
-def Trace (o : StrandId) (ids : List StrandId) (m n : Machine P) : Prop :=
-  ∃ es, n.trace.toList = m.trace.toList ++ es ∧ ∀ e ∈ es, Kind o ids e.kind
+/-- Every child. -/
+def Any : StrandId → Prop := fun _ => True
 
-theorem Trace.same (eq : n.trace = m.trace) : Trace o ids m n :=
+def Trace (N : StrandId → Prop) (o : StrandId) (ids : List StrandId) (m n : Machine P) : Prop :=
+  ∃ es, n.trace.toList = m.trace.toList ++ es ∧ ∀ e ∈ es, Kind N o ids e.kind
+
+theorem Trace.same (eq : n.trace = m.trace) : Trace N o ids m n :=
   ⟨[], by simp [eq], by simp⟩
 
-theorem Trace.trans (h : Trace o ids m n) (k : Trace o ids n u) : Trace o ids m u := by
+theorem Trace.trans (h : Trace N o ids m n) (k : Trace N o ids n u) : Trace N o ids m u := by
   obtain ⟨es, he, le⟩ := h
   obtain ⟨fs, hf, lf⟩ := k
   refine ⟨es ++ fs, by rw [hf, he, List.append_assoc], ?_⟩
   intro e mem
   exact (List.mem_append.mp mem).elim (le e) (lf e)
 
-theorem Trace.events (h : Trace o ids m n) {e : Event} (mem : e ∈ stepEvents m n) :
-    Kind o ids e.kind := by
+theorem Trace.events (h : Trace N o ids m n) {e : Event} (mem : e ∈ stepEvents m n) :
+    Kind N o ids e.kind := by
   obtain ⟨es, eq, ok⟩ := h
   apply ok
   unfold stepEvents at mem
@@ -172,23 +194,27 @@ theorem Trace.events (h : Trace o ids m n) {e : Event} (mem : e ∈ stepEvents m
 
 /-- The non-structural part of a step, before updating the strand or
 allocating or dropping activations. -/
-structure Quiet (o : StrandId) (ids : List StrandId) (m n : Machine P) : Prop where
+structure Quiet (N : StrandId → Prop) (o : StrandId) (ids : List StrandId) (m n : Machine P) : Prop where
   strands : n.strands = m.strands
   origins : n.origins = m.origins
   members : n.members = m.members
   store : Roots m.store → Roots n.store ∧ n.store.acts = m.store.acts
-  trace : Trace o ids m n
+  trace : Trace N o ids m n
 
-theorem Quiet.refl (m : Machine P) : Quiet o ids m m :=
+theorem Quiet.refl (m : Machine P) : Quiet N o ids m m :=
   ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, .same rfl⟩
 
-theorem Quiet.trans (h : Quiet o ids m n) (k : Quiet o ids n u) : Quiet o ids m u :=
+theorem Quiet.noteLaunch (m : Machine P) (x : StrandId) (site : Nat) (pt : P) :
+    Quiet N o ids m (m.noteLaunch x site pt) :=
+  ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, .same rfl⟩
+
+theorem Quiet.trans (h : Quiet N o ids m n) (k : Quiet N o ids n u) : Quiet N o ids m u :=
   ⟨k.strands.trans h.strands, k.origins.trans h.origins, k.members.trans h.members,
    fun r => ⟨(k.store (h.store r).1).1, (k.store (h.store r).1).2.trans (h.store r).2⟩,
    h.trace.trans k.trace⟩
 
 theorem Quiet.emit (m : Machine P) (s : StrandId) (ks : List EvKind)
-    (ok : ∀ k ∈ ks, Kind o ids k) : Quiet o ids m (m.emit s ks) := by
+    (ok : ∀ k ∈ ks, Kind N o ids k) : Quiet N o ids m (m.emit s ks) := by
   unfold Machine.emit
   split
   · refine ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩,
@@ -199,7 +225,7 @@ theorem Quiet.emit (m : Machine P) (s : StrandId) (ks : List EvKind)
       exact ok k hk
   · exact ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, .same rfl⟩
 
-theorem Quiet.mark (h : Quiet o ids m n) : Quiet o ids m (n.markHost m.trace.size) := by
+theorem Quiet.mark (h : Quiet N o ids m n) : Quiet N o ids m (n.markHost m.trace.size) := by
   obtain ⟨es, trace, localEvents⟩ := h.trace
   refine ⟨h.strands, h.origins, h.members, h.store, ⟨_, Machine.markHost_append trace, ?_⟩⟩
   intro e he
@@ -207,7 +233,7 @@ theorem Quiet.mark (h : Quiet o ids m n) : Quiet o ids m (n.markHost m.trace.siz
   exact localEvents v hv
 
 theorem Quiet.claims (m : Machine P) (as : List Access) :
-    Quiet o ids m (m.noteClaims as) := by
+    Quiet N o ids m (m.noteClaims as) := by
   unfold Machine.noteClaims
   induction as generalizing m with
   | nil => exact .refl _
@@ -220,10 +246,10 @@ theorem Quiet.claims (m : Machine P) (as : List Access) :
       · exact .refl _
     · exact .refl _
 
-theorem Quiet.lookup (h : Quiet o ids m n) (s : StrandId) : n.strand? s = m.strand? s := by
+theorem Quiet.lookup (h : Quiet N o ids m n) (s : StrandId) : n.strand? s = m.strand? s := by
   simp only [Machine.strand?, h.strands]
 
-theorem Quiet.count (h : Quiet o ids m n) (s : StrandId) : n.counts s = m.counts s := by
+theorem Quiet.count (h : Quiet N o ids m n) (s : StrandId) : n.counts s = m.counts s := by
   simp only [Machine.counts, h.origins]
 
 private theorem writeEntry {v : Held} {acc : Access} {evs : List RowEvent}
@@ -317,7 +343,7 @@ structure Operands (env : Env) (m : Machine P) (o : StrandId) (ctl : Control P) 
 
 /-- The pre-row invariant applies once to the source binding and again
 to its exact value, even when the binding and target have different owners. -/
-theorem Roots.passed {r : List (Place × Place)} {reads : List Access} {v : Held}
+theorem Roots.passed {r : List (CellPlaces × Place)} {reads : List Access} {v : Held}
     (roots : Roots s) (safe : Redirects a.1 r)
     (sources : ∀ q ∈ v.sources s reads, LocalTo [s] a r q)
     (hp : p ∈ v.places) : Local a.1 p := by
@@ -343,7 +369,7 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
     (run : execRow st.reach row m.store [] = .ok t evs ctl)
     (src : RowSources env m st f evs ctl) :
     Operands env m f.origin ctl ∧
-    Quiet f.origin [] m ((({ m with store := t } : Machine P).emit st.id
+    Quiet N f.origin [] m ((({ m with store := t } : Machine P).emit st.id
       (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)) := by
   obtain ⟨value, valid, _, _, localAt⟩ := src
   rw [← frame] at safe
@@ -358,13 +384,19 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
       rw [← frame]
       exact roots.passed (a := f.act) (reads := ctl.argumentReads m f evs) (v := v) safe
         (fun q hq => localAt q (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hq⟩))) hp
-  · have first : Quiet f.origin [] m { m with store := t } :=
+  · have first : Quiet N f.origin [] m { m with store := t } :=
       ⟨rfl, rfl, rfl, (rowStore valid atEvents run).2, .same rfl⟩
     refine first.trans ((Quiet.emit _ _ _ ?_).trans (Quiet.claims _ _))
     intro k hk
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
     cases e with
-    | refBind => trivial
+    | refBind r ts b =>
+      intro a name eq
+      have origin := List.all_eq_true.mp valid _ he
+      subst eq
+      have same : a = f.act := by simpa [RowEvent.validOrigin] using origin
+      rw [same]
+      exact ⟨.inl frame, fun p hp => atEvents p (List.mem_flatMap.mpr ⟨_, he, hp⟩)⟩
     | access a v =>
       left
       rw [← frame]

@@ -25,15 +25,17 @@
 use std::collections::HashMap;
 
 use super::accesses::{AccessKind, Accessed};
-use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
+use super::compare::{Meet, Overlap, Tails, compare, in_bases, may_change, may_overlap};
 use super::graph::Def;
-use super::rows::{MeasureAfter, StorageRow, Term};
+use super::rows::{GivenResult, MeasureAfter, StorageRow, Term};
+use super::sums::integer_constant;
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
-use super::types::Named;
+use super::types::{Named, Types};
 use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
 use super::{Point, State, StateFailure};
+use crate::semantic::calls::Entries;
 use crate::IrOperation;
 use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrParameterOf, IrPlaceId, IrRootId,
@@ -46,7 +48,7 @@ use crate::semantic::places::WindowPart;
 /// How the subscripts of a path become values.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Subscripts {
-    /// Each subscript's value class.
+    /// The value each subscript captures ([`State::subscript_value`]).
     Classes,
     /// One unknown value for every subscript and for the unknown steps of a
     /// loop-carried reference, which so equal no other: a loop header asks only
@@ -133,6 +135,7 @@ impl State<'_> {
     fn class_of(&mut self, value: IrValueId) -> Result<ValueId, StateFailure> {
         let form = self.form;
         match self.graph.defs.get(value.index()).copied().flatten() {
+            None if self.is_content(value) => self.leaf(value, Vec::new()),
             None => Err(StateFailure(format!("value {} has no definition", value.0))),
             Some(Def::Parameter { block, slot }) => {
                 let role = form.blocks[block]
@@ -211,6 +214,14 @@ impl State<'_> {
                 value: CheckedValue::ConstGeneric { declaration, ty },
                 ..
             } => self.const_generic(*declaration, *ty),
+            IrAnalysisInstruction::Literal {
+                value: CheckedValue::NumericIdentity { ty: CheckedType::GenericInt(parameter), one },
+                ..
+            } => {
+                let value = self.values.intern(Node::Identity { parameter: *parameter, one: *one });
+                self.values.note_type(value, CheckedType::GenericInt(*parameter))?;
+                Ok(value)
+            }
             IrAnalysisInstruction::Literal { .. } | IrAnalysisInstruction::Borrow { .. } => {
                 Ok(self.values.intern(Node::Opaque(value)))
             }
@@ -295,8 +306,60 @@ impl State<'_> {
         };
         Ok(match handed {
             Some(handed) => handed,
-            None => self.values.intern(Node::Opaque(value)),
+            None => self.own_result(call, value)?,
         })
+    }
+
+    /// A new value for a call's result, with the argument it holds where the
+    /// callee is a construction given one [STATE-3, OP-13].
+    fn own_result(&mut self, call: &IrAnalysisCall, value: IrValueId) -> Result<ValueId, StateFailure> {
+        let result = self.values.intern(Node::Opaque(value));
+        if call.formal_effects.is_none()
+            && let Some(given) = self.callees.get(call.callee.0 as usize).and_then(|callee| callee.given_result)
+            && let Some(position) = given.argument()
+        {
+            let argument = call
+                .arguments
+                .get(position)
+                .ok_or_else(|| StateFailure(format!("callee {} lacks argument {position}", call.callee.0)))?;
+            let held = self.class(argument.value)?;
+            self.given.insert(result, (given, held));
+        }
+        Ok(result)
+    }
+
+    /// Where `path` below `value` leads into what a construction was given:
+    /// that argument's value and the path below it.
+    pub(super) fn given_below(&mut self, value: ValueId, path: &[Step]) -> Result<Option<(ValueId, Path)>, StateFailure> {
+        let (result, above) = match self.values.node(value) {
+            Node::Sub { value, path } => (*value, path.as_slice()),
+            _ => (value, [].as_slice()),
+        };
+        let Some((given, held)) = self.given.get(&result).copied() else {
+            return Ok(None);
+        };
+        let full = [above, path].concat();
+        let full = self.element_path(&full)?;
+        Ok(given.below(&full).map(|rest| (held, rest.to_vec())))
+    }
+
+    /// The content of the box or the frozen object `value`, a construction's
+    /// result.
+    pub(crate) fn given_content(&self, value: ValueId) -> Option<ValueId> {
+        match self.given.get(&value) {
+            Some((GivenResult::Content, held)) => Some(*held),
+            _ => None,
+        }
+    }
+
+    /// Whether `value` is a construction's result that holds an argument, or
+    /// a part of one's own.
+    pub(super) fn is_given(&self, value: ValueId) -> bool {
+        let result = match self.values.node(value) {
+            Node::Sub { value, .. } => *value,
+            _ => value,
+        };
+        self.given.contains_key(&result)
     }
 
     /// The element a taking storage row hands over: the last filled one, the
@@ -455,7 +518,8 @@ impl State<'_> {
             .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
         let previous = self.graph.previous.get(&content).copied();
         match self.graph.defs.get(content.index()).copied().flatten() {
-            None => Err(StateFailure(format!("content {} has no definition", content.0))),
+            // One an overlapped member begins with (`Graph::resume`).
+            None => Ok(Looked::Value(self.fresh(content, path)?)),
             Some(Def::Parameter { block, slot }) => {
                 if self.graph.is_header(block) {
                     self.header(content, block, slot, root, path)
@@ -487,6 +551,9 @@ impl State<'_> {
                 let IrInstruction::Analysis(instruction) = &form.blocks[block].instructions[index] else {
                     return Err(StateFailure(format!("content {} is no analysis result", content.0)));
                 };
+                if self.reaches_states_held_together(root, instruction) {
+                    return Ok(Looked::Value(self.fresh(content, path)?));
+                }
                 match instruction {
                     IrAnalysisInstruction::EntryContent { root, .. } => {
                         let path = self.element_path(path)?;
@@ -510,6 +577,22 @@ impl State<'_> {
                 }
             }
         }
+    }
+
+    /// Whether `instruction` writes `root`, a state an atomic statement
+    /// holds, and may write another state that statement holds: two targets
+    /// of one statement may name one object, so a write through one target
+    /// may change what the other's root holds.
+    pub(super) fn reaches_states_held_together(&self, root: IrRootId, instruction: &IrAnalysisInstruction) -> bool {
+        if !matches!(instruction, IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. }) {
+            return false;
+        }
+        self.held_in.get(&root).is_some_and(|statement| {
+            instruction
+                .new_contents()
+                .iter()
+                .any(|write| write.root != root && self.held_in.get(&write.root) == Some(statement))
+        })
     }
 
     /// A write's new content at `path`.
@@ -726,6 +809,16 @@ impl State<'_> {
                 continue;
             }
             let below = match meet {
+                // A page count changes with the length's word and is not the
+                // length written there [TYPE-12]: the row gives it no value.
+                Meet::Equal
+                    if matches!(
+                        (read.last(), place.last()),
+                        (Some(Step::Measure(read)), Some(Step::Measure(written))) if read != written
+                    ) =>
+                {
+                    None
+                }
                 Meet::Equal => Some(read.len()),
                 Meet::Below(position) => Some(position),
                 Meet::Prefix | Meet::Stop => None,
@@ -982,7 +1075,7 @@ impl State<'_> {
 
     /// The arguments a call's row may write `root` through, each with the
     /// place it names; `None` where one is not known, or there is none.
-    fn written_arguments(
+    pub(super) fn written_arguments(
         &mut self,
         call: &IrAnalysisCall,
         root: IrRootId,
@@ -991,7 +1084,7 @@ impl State<'_> {
         let callee = callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        if call.formal_effects.is_some() || call.arguments.len() != callee.parameter_declarations.len() {
+        if call.arguments.len() != callee.parameter_declarations.len() {
             return Ok(None);
         }
         let mut written = Vec::new();
@@ -1029,9 +1122,9 @@ impl State<'_> {
         let callees = self.callees;
         let entries = callees
             .get(call.callee.0 as usize)
-            .and_then(|callee| callee.parameter_writes.get(position))
-            .map_or(&[][..], Vec::as_slice);
-        let Some(paths) = self.row_paths(call, entries, target, previous)? else {
+            .and_then(|callee| call.row(callee, position, Entries::Writes))
+            .unwrap_or_default();
+        let Some(paths) = self.row_paths(call, &entries, target, previous)? else {
             return Ok(None);
         };
         let row = self.storage_row(call)?;
@@ -1566,19 +1659,74 @@ impl State<'_> {
                     .iter()
                     .map(|form| self.places.path(root, form))
                     .collect::<Vec<_>>();
-                writes.iter().all(|written| {
-                    reads
-                        .iter()
-                        .any(|read| !may_overlap(&mut self.places, *read, *written))
-                })
+                for written in &writes {
+                    if reads.iter().any(|read| !may_overlap(&mut self.places, *read, *written)) {
+                        continue;
+                    }
+                    // Every form names the read's own storage, so one that no
+                    // write changes keeps it.
+                    let mut kept = false;
+                    for form in &forms {
+                        kept = kept || self.kept_by(root, form, *written)?;
+                    }
+                    if !kept {
+                        return Ok(false);
+                    }
+                }
+                true
             }
             None => false,
         })
     }
 
+    /// Whether no place of `written`, whose unknown steps stand for every
+    /// path from the known ones to a place of the type they end at, may
+    /// change what `path` below `root` finds [STATE-5].
+    fn kept_by(&mut self, root: IrRootId, path: &[Step], written: PlaceId) -> Result<bool, StateFailure> {
+        // Unknown steps of the read itself have no position a written step
+        // can be compared at.
+        if path.iter().any(|step| matches!(step, Step::Tail(_))) {
+            return Ok(false);
+        }
+        let Some(start) = self.root_named(root)? else {
+            return Ok(false);
+        };
+        let mut named = vec![start];
+        let mut last = start;
+        for step in path {
+            last = self.types.step(last, step, |value| self.values.named(value))?;
+            named.push(last);
+        }
+        // A number, a truth value and a variant's number have no part.
+        let below = !matches!(
+            last,
+            Named::Value(CheckedType::Integer(_) | CheckedType::Bool | CheckedType::Float(_) | CheckedType::Unit)
+                | Named::Tag(_)
+        );
+        let mut stands = HashMap::new();
+        for step in self.places.steps_along(written) {
+            let Step::Tail(identity) = step else {
+                continue;
+            };
+            let Some(end) = self.values.named(identity) else {
+                return Ok(false);
+            };
+            let mut positions = Vec::new();
+            for (position, at) in named.iter().enumerate() {
+                // A run is formed over any storage of its elements.
+                let run = matches!(end, Named::Run(element) if self.types.run_element(*at)? == Some(element));
+                if *at == end || run {
+                    positions.push(position);
+                }
+            }
+            stands.insert(identity, positions);
+        }
+        Ok(!may_change(&mut self.places, root, path, written, &Tails { stands, below }))
+    }
+
     /// The places an instruction of `header`'s loop changes through an access
     /// that may reach `root`, their subscripts unspecified; `None` where one
-    /// is not known.
+    /// is not known or may write the root's object as another atomic target's.
     pub(super) fn loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         if let Some(writes) = self.loop_written.get(&(header, root)) {
             return Ok(writes.clone());
@@ -1618,11 +1766,21 @@ impl State<'_> {
                     }
                     _ => None,
                 };
+                // The write may be of this root's object through the other
+                // target, at a place no access of this root names.
+                if self.reaches_states_held_together(root, instruction) {
+                    return Ok(None);
+                }
                 let slot = self.unspecified();
                 let changed = row.and_then(|row| row.changes(slot)).unwrap_or_else(|| vec![Vec::new()]);
                 let mut reached = false;
+                let mut resolved = false;
                 for access in self.accesses_with(Point::at(block, index)?, Subscripts::Unspecified)? {
-                    if access.kind != AccessKind::Write || !access.place.may_reach(root) {
+                    if access.kind != AccessKind::Write {
+                        continue;
+                    }
+                    if !access.place.may_reach(root) {
+                        resolved |= matches!(access.place, Accessed::Places { .. });
                         continue;
                     }
                     match access.place {
@@ -1639,7 +1797,7 @@ impl State<'_> {
                         Accessed::Unresolved { .. } => return Ok(None),
                     }
                 }
-                if !reached {
+                if !reached && !resolved {
                     return Ok(None);
                 }
             }
@@ -1660,12 +1818,13 @@ impl State<'_> {
         }
     }
 
-    /// A path whose subscripts are values: each subscript's class; a row's
+    /// A path whose subscripts are values: the value each captures; a row's
     /// window part against the length the window had in `previous`. `None` where `start` names nothing.
     ///
     /// `start` is what the path's root names. The path is walked down it as
     /// it is converted, so that a subscript of a shared map becomes a
-    /// [`Step::Key`] and every other subscript an integer [`Step::Index`].
+    /// [`Step::Key`] or a [`Step::Entries`] and every other subscript an
+    /// integer [`Step::Index`].
     pub(super) fn convert(
         &mut self,
         start: Option<Named>,
@@ -1709,7 +1868,7 @@ impl State<'_> {
                         Offset::Ir(offset) => self.value_type(offset).map(Named::Value),
                         Offset::Value(offset) => self.values.named(offset),
                     };
-                    Step::Key(value)
+                    Types::map_step(value, named)
                 } else {
                     Step::Index(value)
                 }
@@ -1725,19 +1884,54 @@ impl State<'_> {
             Raw::Tag => Step::Tag,
             Raw::Tail(identity) => {
                 named = self.values.named(identity);
-                Step::Tail(self.subscript(Offset::Value(identity), subscripts)?)
+                let steps = match (subscripts, named) {
+                    // Where nothing selects, only the type the steps end at.
+                    (Subscripts::Unspecified, Some(end)) => self.unspecified_at(end)?,
+                    _ => self.subscript(Offset::Value(identity), subscripts)?,
+                };
+                Step::Tail(steps)
             }
         };
         let below = self.types.step(at, &step, |_| named)?;
         Ok((step, below))
     }
 
+    /// The unknown steps that end at what `end` names, where no subscript has
+    /// a value.
+    fn unspecified_at(&mut self, end: Named) -> Result<ValueId, StateFailure> {
+        let (ty, run) = match end {
+            Named::Value(ty) => (ty, false),
+            Named::Run(ty) => (ty, true),
+            Named::Tag(_) => return Ok(self.unspecified()),
+        };
+        let value = self.values.intern(Node::UnspecifiedEnd { ty, run });
+        self.values.note_named(value, end)?;
+        Ok(value)
+    }
+
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
         match (subscripts, offset) {
-            (Subscripts::Classes, Offset::Ir(value)) => self.class(value),
+            (Subscripts::Classes, Offset::Ir(value)) => self.subscript_value(value),
             (Subscripts::Classes, Offset::Value(value)) => Ok(value),
             (Subscripts::Unspecified, _) => Ok(self.unspecified()),
         }
+    }
+
+    /// The value the subscript `offset` captures [OP-4]: of a map's
+    /// byte-run key, the value of the bytes it names, over their whole run,
+    /// where it was evaluated, so that two keys over one content are one;
+    /// of every other subscript, its class. A key set's selection is one of
+    /// its own for each formation [PRE-1].
+    pub(super) fn subscript_value(&mut self, offset: IrValueId) -> Result<ValueId, StateFailure> {
+        if self.is_key(offset)
+            && self.value_type(offset) != Some(CheckedType::KeySet)
+            && let Some(Def::Instruction { block, index }) = self.graph.defs.get(offset.index()).copied().flatten()
+            && let Some(naming) = self.naming_of(offset)?
+            && let Some(bytes) = self.held(naming, Point::at(block, index)?, &[])?
+        {
+            return Ok(bytes);
+        }
+        self.class(offset)
     }
 
     /// The value at `path` below `value`: at a measure its type's cell
@@ -1820,6 +2014,9 @@ impl State<'_> {
         {
             return Ok(self.values.intern(Node::Constant(i128::from(tag))));
         }
+        if let Some((held, rest)) = self.given_below(value, &path)? {
+            return self.sub(held, rest);
+        }
         let joined = |base: &Path| {
             let mut full = base.clone();
             full.extend_from_slice(&path);
@@ -1886,15 +2083,18 @@ impl State<'_> {
             Node::Opaque(_)
             | Node::Operation { .. }
             | Node::Sum { .. }
+            | Node::Product(_)
             | Node::Constant(_)
             | Node::ConstGeneric(_)
+            | Node::Identity { .. }
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Iteration(_)
             | Node::InIteration { .. }
             | Node::Binder(_)
             | Node::Target { .. }
-            | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
+            | Node::Unspecified
+            | Node::UnspecifiedEnd { .. } => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
             Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),
         }
@@ -1992,23 +2192,22 @@ impl State<'_> {
     }
 }
 
-/// Whether `condition` holds in no state: two integer constants that differ
-/// are equal.
+/// Whether `condition` holds in no state, as the integer constants it names
+/// decide alone: two that differ are equal, or a position lies in a range it
+/// is before or past. The steps alone do not settle a position against a
+/// window part, nor against the index at which a row inserts, removes or
+/// splits [STATE-3], so the derivation opens those conditions.
 pub(super) fn never_holds(values: &Values, condition: &Condition) -> bool {
-    let Condition::Equal(left, right) = condition else {
-        return false;
-    };
-    let constant = |value: ValueId| match values.node(value) {
-        Node::Operation { row, operands } if operands.is_empty() => match values.row_at(*row) {
-            Some(IrOperation::Constant(crate::IrConstant::Integer { ty, bits })) => Some((Some(*ty), i128::from(*bits))),
-            _ => None,
-        },
-        Node::Constant(value) => Some((None, *value)),
-        _ => None,
-    };
-    match (constant(*left), constant(*right)) {
-        (Some((left_type, left)), Some((right_type, right))) => left_type == right_type && left != right,
-        _ => false,
+    let ordered = |left: ValueId, right: ValueId| Some(integer_constant(values, left)?.cmp(&integer_constant(values, right)?));
+    let below = |left, right| ordered(left, right).is_some_and(std::cmp::Ordering::is_lt);
+    let at_most = |left, right| ordered(left, right).is_some_and(std::cmp::Ordering::is_le);
+    match *condition {
+        Condition::Equal(left, right) => ordered(left, right).is_some_and(std::cmp::Ordering::is_ne),
+        Condition::Within { index, start, end } => below(index, start) || at_most(end, index),
+        Condition::RangesMeet { left, right } => {
+            at_most(left.1, right.0) || at_most(right.1, left.0) || at_most(left.1, left.0) || at_most(right.1, right.0)
+        }
+        Condition::Less(..) | Condition::AtOrPast { .. } | Condition::RangePast { .. } | Condition::Taken { .. } => false,
     }
 }
 

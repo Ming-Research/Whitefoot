@@ -276,7 +276,7 @@ fn a_ready_context_starts_beside_computations_on_every_driver() {
 /// sleeper beside them is due. A waiting statement that parks leaves its
 /// thread to the sleeper. One that keeps its thread uses up the spare threads,
 /// and the sleeper then waits for the whole computation. [WAIT-2] promises the
-/// sleeper's next step only while every block ends, and no time for it; the
+/// sleeper's next step whether or not the block ends, and no time for it; the
 /// limit here is what the runtime aims at.
 ///
 /// `arguments` picks what is held and how the others need it.
@@ -307,27 +307,71 @@ fn require_sleeper_beside_held_statements(name: &str, arguments: &[&[u8]]) {
 /// The statements that wait need the map entry the computing block holds, as
 /// clients reading a key do while a script loops over it.
 #[test]
-#[ignore = "the waiting statements keep their threads until #1887; [WAIT-2] makes no promise beside a block that never ends"]
 fn a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry() {
     require_sleeper_beside_held_statements("held entry", &[]);
 }
 
-/// The statements that wait have two targets of one type and need the held
-/// object as one of them. Half name it with an object made before it and half
-/// with one made after it, so that whatever order the runtime takes the two
-/// in, some reach the held object second.
+/// The statements that wait need the held count beside an entry of a map. Half
+/// need an entry of the map declared before it and half one of the map after
+/// it, so that whatever order the runtime takes the parts of a state in, some
+/// reach the held count second.
 #[test]
-#[ignore = "the waiting statements keep their threads until #1887; [WAIT-2] makes no promise beside a block that never ends"]
-fn a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object() {
-    require_sleeper_beside_held_statements("held second object", &[b"pair"]);
+fn a_sleeper_wakes_beside_statements_waiting_for_a_second_held_part() {
+    require_sleeper_beside_held_statements("held second part", &[b"pair"]);
 }
 
-/// The statements that wait need the held object alone. This shape parks, so
-/// it separates a runtime that loses its threads to the two shapes above from
-/// one that fails beside any computing block.
+/// The statements that wait need the held map entry and another entry
+/// together, through a key set.
 #[test]
-fn a_sleeper_wakes_beside_statements_waiting_for_one_held_object() {
-    require_sleeper_beside_held_statements("held object", &[b"object", b"alone"]);
+fn a_sleeper_wakes_beside_statements_waiting_for_a_key_set() {
+    require_sleeper_beside_held_statements("held key of a set", &[b"a", b"b", b"c"]);
+}
+
+/// The statements that wait need the whole map, whose one entry is held.
+#[test]
+fn a_sleeper_wakes_beside_statements_waiting_for_a_whole_map() {
+    require_sleeper_beside_held_statements("whole map", &[b"a", b"b", b"c", b"d"]);
+}
+
+/// The statements beside the held entry add other keys to its map, whose table
+/// must move to hold them although the held entry's cell cannot be moved.
+#[test]
+fn a_sleeper_wakes_beside_statements_that_grow_a_map_with_a_held_entry() {
+    require_sleeper_beside_held_statements("growing map", &[b"a", b"b", b"c", b"d", b"e"]);
+}
+
+/// Each atomic statement is a wait [WAIT-2], one on a map entry too, so
+/// contexts that begin such statements without end give their driver to a
+/// sleeper that is due.
+#[test]
+fn a_sleeper_wakes_beside_contexts_that_only_begin_map_statements() {
+    let program = build_program(&compile_program("sleeper_beside_map_statements.wf"));
+    let failures = ["1", "2"]
+        .into_iter()
+        .filter_map(|drivers| {
+            require(
+                &format!("map statements, {drivers} driver(s)"),
+                4,
+                HANDOFF_LIMIT_MS,
+                Judged::Every,
+                || {
+                    program.run_with_settings(
+                        None,
+                        &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")],
+                    )
+                },
+                |_| true,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The statements that wait need the held count alone, and so wait holding
+/// nothing.
+#[test]
+fn a_sleeper_wakes_beside_statements_waiting_for_one_held_count() {
+    require_sleeper_beside_held_statements("held count", &[b"count", b"alone"]);
 }
 
 /// A driver may pass to another thread while its context computes, and the
@@ -357,6 +401,52 @@ fn contexts_handed_over_at_every_wait_lose_no_statement() {
             assert!(
                 drivers != "1" || driver_total(&output.stderr, "reassignments") > 0,
                 "no handoff at one driver: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+}
+
+/// Statements that reach the parts of one state in crossing orders suspend
+/// while they hold an earlier part. Every statement takes the parts in one
+/// order [SHARE-3], so none waits for
+/// one that waits for it: the program ends, and the totals show that each
+/// statement took effect once.
+#[test]
+fn statements_with_crossed_parts_suspend_and_complete() {
+    let program = build_program(&compile_program("crossed_statements.wf"));
+    for drivers in ["1", "2", "4"] {
+        for _ in 0..4 {
+            let output = program.run_with_settings(
+                None,
+                &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")],
+            );
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{drivers} driver(s): {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+}
+
+/// Guards beside statements that wait with a part of the state in hand: a
+/// taker whose guard holds waits for the total with its map entry held, a
+/// guard over two parts waits for the second and then reads false, and
+/// whole-map holds wait for both. A statement has the state to itself and a guard that stays true
+/// lets its statement take effect [SHARE-2, WAIT-2], so the program ends and
+/// its totals are exact at every driver count.
+#[test]
+fn guards_beside_statements_that_wait_with_a_part_lose_no_wake() {
+    let program = build_program(&compile_program("guards_beside_held_targets.wf"));
+    for drivers in ["1", "2", "4"] {
+        for _ in 0..3 {
+            let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")]);
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{drivers} driver(s): {}",
                 String::from_utf8_lossy(&output.stderr)
             );
         }

@@ -71,8 +71,8 @@ theorem summaryName_inj (h : HeaderInfo) {r r' : String} (e : h.summaryName r = 
 
 /-- What the proof reads of `HeaderInfo.formedIn`. -/
 structure HeaderFormed (h : HeaderInfo) (st : State σ) (nexts : List (State σ)) : Prop where
-  nodup : (versionNames h ++ h.indices ++ captureNames h st ++ summaryNames h).Nodup
-  fresh : ∀ x ∈ versionNames h ++ h.indices ++ captureNames h st ++ summaryNames h, st.fresh x = true
+  nodup : (versionNames h ++ h.indices ++ captureNames h ++ summaryNames h).Nodup
+  fresh : ∀ x ∈ versionNames h ++ h.indices ++ captureNames h ++ summaryNames h, st.fresh x = true
   typed : ∀ r ts, (r, ts) ∈ h.summaries → (∃ ty, st.versionType r [] = some ty) ∧ st.formal? r = none
   formals : ∀ s ∈ nexts, s.sameFormals st = true
   incoming : ∀ s ∈ nexts, ∀ r ver, (r, ver) ∈ st.roots → ∃ ver' ty ty', s.rootVer r = some ver' ∧
@@ -120,22 +120,17 @@ theorem headerFormed_of {st : State σ} {h : HeaderInfo} {nexts : List (State σ
           rw [ht'] at h1
           exact ⟨ver', ty, ty', rfl, rfl, ht', h1.2⟩
 
-/-- A summary's inputs: positions, parents and choices. -/
-theorem inputNames_eq (h : HeaderInfo) (st : State σ) (r : String) (ts : List RefTarget) :
-    h.summaryInputNames st r ts =
-      (h.selectorNames st r ts).1 ++ (h.selectorNames st r ts).2 ++ h.choiceNames st r ts := rfl
-
 /-- The names of different kinds a header gives, and those of different
 roots, are different. -/
-structure Apart (h : HeaderInfo) (st : State σ) : Prop where
+structure Apart (h : HeaderInfo) : Prop where
   roots : (h.summaries.map (·.1)).Nodup
   overlay : ∀ r ∈ h.summaries.map (·.1), r ∉ h.overlayRoots
-  index : ∀ x ∈ h.indices, x ∉ versionNames h ∧ x ∉ captureNames h st ∧ x ∉ summaryNames h
-  capture : ∀ x ∈ captureNames h st, x ∉ versionNames h ∧ x ∉ summaryNames h
+  index : ∀ x ∈ h.indices, x ∉ versionNames h ∧ x ∉ captureNames h ∧ x ∉ summaryNames h
+  capture : ∀ x ∈ captureNames h, x ∉ versionNames h ∧ x ∉ summaryNames h
   version : ∀ x ∈ versionNames h, x ∉ summaryNames h
 
 theorem HeaderFormed.apart {h : HeaderInfo} {st : State σ} {nexts : List (State σ)} (ok : HeaderFormed h st nexts) :
-    Apart h st := by
+    Apart h := by
   obtain ⟨n3, _, d3⟩ := List.nodup_append.1 ok.nodup
   obtain ⟨n2, _, d2⟩ := List.nodup_append.1 n3
   obtain ⟨n1, _, d1⟩ := List.nodup_append.1 n2
@@ -154,7 +149,7 @@ theorem HeaderFormed.apart {h : HeaderInfo} {st : State σ} {nexts : List (State
 
 section Names
 
-variable {h : HeaderInfo} {st : State σ} {r : String} {ts : List RefTarget}
+variable {h : HeaderInfo} {r : String} {ts : List HeaderLoc}
 
 theorem version_mem (hp : (r, ts) ∈ h.summaries) : versionName h r ∈ versionNames h :=
   List.mem_map.2 ⟨r, List.mem_append_right _ (List.mem_map.2 ⟨(r, ts), hp, rfl⟩), rfl⟩
@@ -162,17 +157,9 @@ theorem version_mem (hp : (r, ts) ∈ h.summaries) : versionName h r ∈ version
 theorem summary_mem (hp : (r, ts) ∈ h.summaries) : h.summaryName r ∈ summaryNames h :=
   List.mem_map.2 ⟨(r, ts), hp, rfl⟩
 
-theorem capture_mem (hp : (r, ts) ∈ h.summaries) {x : String} (hx : x ∈ h.summaryInputNames st r ts) :
-    x ∈ captureNames h st :=
+theorem capture_mem (hp : (r, ts) ∈ h.summaries) {x : String} (hx : x ∈ h.choiceNames r ts) :
+    x ∈ captureNames h :=
   List.mem_flatMap.2 ⟨(r, ts), hp, hx⟩
-
-theorem choice_mem (hp : (r, ts) ∈ h.summaries) {x : String} (hx : x ∈ h.choiceNames st r ts) :
-    x ∈ captureNames h st :=
-  capture_mem hp (by rw [inputNames_eq]; exact List.mem_append_right _ hx)
-
-theorem selector_mem (hp : (r, ts) ∈ h.summaries) {x : String}
-    (hx : x ∈ (h.selectorNames st r ts).1 ++ (h.selectorNames st r ts).2) : x ∈ captureNames h st :=
-  capture_mem hp (by rw [inputNames_eq]; exact List.mem_append_left _ hx)
 
 end Names
 
@@ -187,7 +174,11 @@ theorem addNode_new {st : State σ} {name : String} {k : NodeKind} {ty : σ.Ty} 
     rw [addNode_node?_ne st name k ty hx] at h
     exact h
 
-/-- The state with an opaque input for each name. -/
+/-- The state with an opaque input for each name, of the type `ty` gives it. -/
+abbrev withParents (ty : String → σ.Ty) (l : List String) (st : State σ) : State σ :=
+  l.foldl (fun s key => s.addNode key (.val .own) (ty key)) st
+
+/-- The state with an opaque input for each name, all of one type. -/
 abbrev withInputs (ty : σ.Ty) (l : List String) (st : State σ) : State σ :=
   l.foldl (fun s key => s.addNode key (.val .own) ty) st
 
@@ -198,13 +189,13 @@ structure Inputs (N : String → Prop) (T U : State σ) : Prop where
   roots : U.roots = T.roots
   facts : U.facts = T.facts
 
-theorem withInputs_spec (ty : σ.Ty) : ∀ (l : List String) (T : State σ),
-    Inputs (· ∈ l) T (withInputs ty l T) ∧ ∀ x ∈ l, (withInputs ty l T).has x = true
+theorem withParents_spec (ty : String → σ.Ty) : ∀ (l : List String) (T : State σ),
+    Inputs (· ∈ l) T (withParents ty l T) ∧ ∀ x ∈ l, (withParents ty l T).has x = true
   | [], _ => ⟨⟨fun _ _ hn => hn, fun _ hx => Or.inl hx, rfl, rfl⟩, fun _ hx => absurd hx List.not_mem_nil⟩
   | k :: l, T => by
-    obtain ⟨i, hi⟩ := withInputs_spec ty l (T.addNode k (.val .own) ty)
-    refine ⟨⟨fun x n hn => i.kept x n (addNode_kept T k _ ty x n hn), fun x hx => ?_,
-      i.roots.trans (addNode_roots T k _ ty), i.facts.trans (addNode_facts T k _ ty)⟩, fun x hx => ?_⟩
+    obtain ⟨i, hi⟩ := withParents_spec ty l (T.addNode k (.val .own) (ty k))
+    refine ⟨⟨fun x n hn => i.kept x n (addNode_kept T k _ (ty k) x n hn), fun x hx => ?_,
+      i.roots.trans (addNode_roots T k _ (ty k)), i.facts.trans (addNode_facts T k _ (ty k))⟩, fun x hx => ?_⟩
     · rcases i.names x hx with h1 | h1
       · rcases addNode_new h1 with h2 | h2
         · exact Or.inr (h2 ▸ List.mem_cons_self)
@@ -212,56 +203,41 @@ theorem withInputs_spec (ty : σ.Ty) : ∀ (l : List String) (T : State σ),
       · exact Or.inr (List.mem_cons_of_mem _ h1)
     · rcases List.mem_cons.1 hx with h1 | h1
       · rw [h1]
-        exact i.kept.has (addNode_has T k _ ty)
+        exact i.kept.has (addNode_has T k _ (ty k))
       · exact hi x h1
+
+theorem withInputs_spec (ty : σ.Ty) (l : List String) (T : State σ) :
+    Inputs (· ∈ l) T (withInputs ty l T) ∧ ∀ x ∈ l, (withInputs ty l T).has x = true :=
+  withParents_spec (fun _ => ty) l T
 
 theorem rootVer_of_roots {st T : State σ} (h : T.roots = st.roots) (r : String) : T.rootVer r = st.rootVer r := by
   unfold State.rootVer
   rw [h]
 
-/-! ### The backing versions and the summaries' inputs -/
-
-/-- The step of `headerBases` that adds a summary's positions and parents. -/
-def inputStep (st0 : State σ) (h : HeaderInfo) (st : State σ) (p : String × List RefTarget) : State σ :=
-  let (r, ts) := p
-  let (positions, parents) := h.selectorNames st0 r ts
-  let st := withInputs (σ.int 64 false) positions st
-  match st0.versionType r [] with
-  | none => st
-  | some ty => withInputs ty parents st
+/-! ### The backing versions and the summaries' subscripts -/
 
 theorem headerBases_eq (st : State σ) (h : HeaderInfo) :
-    headerBases st h = h.summaries.foldl (inputStep st h)
-      (withInputs (σ.int 64 false) h.indices (h.overlayRoots.foldl (versionStep st h) st)) := rfl
-
-theorem inputStep_eq {st0 : State σ} {h : HeaderInfo} {r : String} {ts : List RefTarget} {ty : σ.Ty}
-    (ht : st0.versionType r [] = some ty) (T : State σ) :
-    inputStep st0 h T (r, ts) = withInputs ty (h.selectorNames st0 r ts).2
-      (withInputs (σ.int 64 false) (h.selectorNames st0 r ts).1 T) := by
-  show (match st0.versionType r [] with
-    | none => withInputs (σ.int 64 false) (h.selectorNames st0 r ts).1 T
-    | some ty => withInputs ty (h.selectorNames st0 r ts).2
-        (withInputs (σ.int 64 false) (h.selectorNames st0 r ts).1 T)) = _
-  rw [ht]
+    headerBases st h =
+      withInputs (σ.int 64 false) h.indices (h.overlayRoots.foldl (versionStep st h) st) := rfl
 
 /-- What `headerBases` keeps of the entering state: its nodes and facts and
 the versions of the summarized roots. -/
 structure Based (h : HeaderInfo) (st0 T : State σ) : Prop where
   kept : NodesKept st0 T
   names : ∀ x, T.has x = true → st0.has x = true ∨ x ∈ h.overlayRoots.map (versionName h) ∨ x ∈ h.indices ∨
-    x ∈ captureNames h st0
+    x ∈ captureNames h
   roots : ∀ r ∈ h.summaries.map (·.1), T.rootVer r = st0.rootVer r
   facts : T.facts = st0.facts
 
 theorem Based.inputs {h : HeaderInfo} {st0 T U : State σ} {N : String → Prop} (b : Based h st0 T)
-    (i : Inputs N T U) (hN : ∀ x, N x → x ∈ h.indices ∨ x ∈ captureNames h st0) : Based h st0 U := by
+    (i : Inputs N T U) (hN : ∀ x, N x → x ∈ h.indices ∨ x ∈ captureNames h) : Based h st0 U := by
   refine ⟨fun x n hn => i.kept x n (b.kept x n hn), fun x hx => ?_,
     fun r hr => (rootVer_of_roots i.roots r).trans (b.roots r hr), i.facts.trans b.facts⟩
   rcases i.names x hx with h1 | h1
   · exact b.names x h1
   · exact Or.inr (Or.inr (hN x h1))
 
-theorem versionStep_based {h : HeaderInfo} {st0 T : State σ} (ap : Apart h st0) (b : Based h st0 T) {r : String}
+theorem versionStep_based {h : HeaderInfo} {st0 T : State σ} (ap : Apart h) (b : Based h st0 T) {r : String}
     (hr : r ∈ h.overlayRoots) : Based h st0 (versionStep st0 h T r) := by
   unfold versionStep
   cases hv : T.rootVer r with
@@ -284,53 +260,25 @@ theorem versionStep_based {h : HeaderInfo} {st0 T : State σ} (ap : Apart h st0)
         exact b.roots r' hr'
       · exact (addNode_facts T _ _ ty).trans b.facts
 
-theorem inputSteps_based {h : HeaderInfo} {st0 : State σ} : ∀ (l : List (String × List RefTarget)) (T : State σ),
-    (∀ p ∈ l, p ∈ h.summaries ∧ ∃ ty, st0.versionType p.1 [] = some ty) → Based h st0 T →
-      Based h st0 (l.foldl (inputStep st0 h) T) ∧ NodesKept T (l.foldl (inputStep st0 h) T) ∧
-        ∀ p ∈ l, ∀ x ∈ (h.selectorNames st0 p.1 p.2).1 ++ (h.selectorNames st0 p.1 p.2).2,
-          (l.foldl (inputStep st0 h) T).has x = true
-  | [], _, _, b => ⟨b, fun _ _ hn => hn, fun _ hp => absurd hp List.not_mem_nil⟩
-  | (r, ts) :: l, T, hl, b => by
-    rw [List.foldl_cons]
-    obtain ⟨hp, ty, ht⟩ := hl (r, ts) List.mem_cons_self
-    rw [inputStep_eq ht]
-    obtain ⟨i1, a1⟩ := withInputs_spec (σ.int 64 false) (h.selectorNames st0 r ts).1 T
-    obtain ⟨i2, a2⟩ := withInputs_spec ty (h.selectorNames st0 r ts).2
-      (withInputs (σ.int 64 false) (h.selectorNames st0 r ts).1 T)
-    have b1 := b.inputs i1 fun x hx => Or.inr (selector_mem hp (List.mem_append_left _ hx))
-    have b2 := b1.inputs i2 fun x hx => Or.inr (selector_mem hp (List.mem_append_right _ hx))
-    obtain ⟨b3, k3, a3⟩ := inputSteps_based l _ (fun p hp => hl p (List.mem_cons_of_mem _ hp)) b2
-    refine ⟨b3, fun x n hn => k3 x n (i2.kept x n (i1.kept x n hn)), fun p hp x hx => ?_⟩
-    rcases List.mem_cons.1 hp with he | hp
-    · subst he
-      rcases List.mem_append.1 hx with hx | hx
-      · exact k3.has (i2.kept.has (a1 x hx))
-      · exact k3.has (a2 x hx)
-    · exact a3 p hp x hx
-
 theorem headerBases_based {h : HeaderInfo} {st : State σ} {nexts : List (State σ)} (ok : HeaderFormed h st nexts) :
-    Based h st (headerBases st h) ∧
-      ∀ p ∈ h.summaries, ∀ x ∈ (h.selectorNames st p.1 p.2).1 ++ (h.selectorNames st p.1 p.2).2,
-        (headerBases st h).has x = true := by
+    Based h st (headerBases st h) := by
   rw [headerBases_eq]
   have b0 : Based h st st := ⟨fun _ _ hn => hn, fun _ hx => Or.inl hx, fun _ _ => rfl, rfl⟩
   have b1 : Based h st (h.overlayRoots.foldl (versionStep st h) st) :=
     foldl_inv (Based h st) _ (fun _ _ hr b => versionStep_based ok.apart b hr) _ b0
-  have b2 := b1.inputs (withInputs_spec (σ.int 64 false) h.indices _).1 fun x hx => Or.inl hx
-  obtain ⟨b3, _, a3⟩ := inputSteps_based h.summaries _ (fun p hp => ⟨hp, (ok.typed p.1 p.2 hp).1⟩) b2
-  exact ⟨b3, a3⟩
+  exact b1.inputs (withInputs_spec (σ.int 64 false) h.indices _).1 fun x hx => Or.inl hx
 
 /-! ### The summaries -/
 
-theorem summaryStep_eq {st0 T : State σ} {h : HeaderInfo} {r : String} {ts : List RefTarget} {ty : σ.Ty}
+theorem summaryStep_eq {st0 T : State σ} {h : HeaderInfo} {r : String} {ts : List HeaderLoc} {ty : σ.Ty}
     (ht : (T.rootVer r).bind T.tyOf = some ty) :
     summaryStep st0 h T (r, ts) =
-      ((((withInputs ty (h.choiceNames st0 r ts) T).addValue (h.summaryName r)
-        (.summary (h.targets st0 (headerBases st0 h) r ts)) ty).addNode (versionName h r)
+      ((((withInputs ty (h.choiceNames r ts) T).addValue (h.summaryName r)
+        (.summary (h.targets (headerBases st0 h) r ts)) ty).addNode (versionName h r)
           (.ver (.value (h.summaryName r))) ty).setRoot r (versionName h r)) := by
   show (match (T.rootVer r).bind T.tyOf with
-    | some ty => ((((withInputs ty (h.choiceNames st0 r ts) T).addValue (h.summaryName r)
-        (.summary (h.targets st0 (headerBases st0 h) r ts)) ty).addNode (versionName h r)
+    | some ty => ((((withInputs ty (h.choiceNames r ts) T).addValue (h.summaryName r)
+        (.summary (h.targets (headerBases st0 h) r ts)) ty).addNode (versionName h r)
           (.ver (.value (h.summaryName r))) ty).setRoot r (versionName h r))
     | none => T) = _
   rw [ht]
@@ -347,25 +295,25 @@ structure Summarized (h : HeaderInfo) (U : State σ) (r : String) (ty : σ.Ty) :
   root : ∀ rv ∈ U.roots, rv.1 = r → rv.2 = versionName h r
 
 /-- What one step of `headerSummaries` does. -/
-structure Stepped (st0 : State σ) (h : HeaderInfo) (T U : State σ) (r : String) (ts : List RefTarget)
+structure Stepped (st0 : State σ) (h : HeaderInfo) (T U : State σ) (r : String) (ts : List HeaderLoc)
     (ty : σ.Ty) : Prop where
   kept : NodesKept T U
-  names : ∀ x, U.has x = true → T.has x = true ∨ x ∈ h.choiceNames st0 r ts ∨ x = h.summaryName r ∨
+  names : ∀ x, U.has x = true → T.has x = true ∨ x ∈ h.choiceNames r ts ∨ x = h.summaryName r ∨
     x = versionName h r
-  choices : ∀ x ∈ h.choiceNames st0 r ts, U.has x = true
+  choices : ∀ x ∈ h.choiceNames r ts, U.has x = true
   done : Summarized h U r ty
   roots : ∀ rv ∈ U.roots, rv ∈ T.roots ∨ rv.1 = r
   others : ∀ r', r' ≠ r → U.rootVer r' = T.rootVer r'
   facts : ∀ f ∈ U.facts, f ∈ T.facts ∨ SummaryFact h r ty f
 
-theorem summaryStep_spec {st0 T : State σ} {h : HeaderInfo} {r : String} {ts : List RefTarget} {ty : σ.Ty}
-    (ap : Apart h st0) (hp : (r, ts) ∈ h.summaries) (ht : (T.rootVer r).bind T.tyOf = some ty)
+theorem summaryStep_spec {st0 T : State σ} {h : HeaderInfo} {r : String} {ts : List HeaderLoc} {ty : σ.Ty}
+    (ap : Apart h) (hp : (r, ts) ∈ h.summaries) (ht : (T.rootVer r).bind T.tyOf = some ty)
     (hs : T.has (h.summaryName r) = false) (hv : T.has (versionName h r) = false) :
     Stepped st0 h T (summaryStep st0 h T (r, ts)) r ts ty := by
   rw [summaryStep_eq ht]
-  generalize h.targets st0 (headerBases st0 h) r ts = targets
-  obtain ⟨i, a⟩ := withInputs_spec ty (h.choiceNames st0 r ts) T
-  generalize withInputs ty (h.choiceNames st0 r ts) T = A at i a ⊢
+  generalize h.targets (headerBases st0 h) r ts = targets
+  obtain ⟨i, a⟩ := withInputs_spec ty (h.choiceNames r ts) T
+  generalize withInputs ty (h.choiceNames r ts) T = A at i a ⊢
   have hsA : A.has (h.summaryName r) = false := by
     cases hh : A.has (h.summaryName r) with
     | false => rfl
@@ -373,7 +321,7 @@ theorem summaryStep_spec {st0 T : State σ} {h : HeaderInfo} {r : String} {ts : 
       rcases i.names _ hh with h1 | h1
       · rw [hs] at h1
         cases h1
-      · exact absurd (summary_mem hp) (ap.capture _ (choice_mem hp h1)).2
+      · exact absurd (summary_mem hp) (ap.capture _ (capture_mem hp h1)).2
   have hvB : (A.addValue (h.summaryName r) (.summary targets) ty).has (versionName h r) = false := by
     cases hh : (A.addValue (h.summaryName r) (.summary targets) ty).has (versionName h r) with
     | false => rfl
@@ -383,7 +331,7 @@ theorem summaryStep_spec {st0 T : State σ} {h : HeaderInfo} {r : String} {ts : 
       · rcases i.names _ h1 with h2 | h2
         · rw [hv] at h2
           cases h2
-        · exact absurd (version_mem hp) (ap.capture _ (choice_mem hp h2)).1
+        · exact absurd (version_mem hp) (ap.capture _ (capture_mem hp h2)).1
   have kB : NodesKept A (A.addValue (h.summaryName r) (.summary targets) ty) := by
     intro x n hn
     have hne : x ≠ h.summaryName r := by
@@ -406,7 +354,7 @@ theorem summaryStep_spec {st0 T : State σ} {h : HeaderInfo} {r : String} {ts : 
   have rB : (A.addValue (h.summaryName r) (.summary targets) ty).roots = T.roots :=
     (addValue_roots A _ _ ty).trans i.roots
   have wB : ∀ x, (A.addValue (h.summaryName r) (.summary targets) ty).has x = true →
-      T.has x = true ∨ x ∈ h.choiceNames st0 r ts ∨ x = h.summaryName r := by
+      T.has x = true ∨ x ∈ h.choiceNames r ts ∨ x = h.summaryName r := by
     intro x hx
     rcases addValue_has hx with h1 | h1
     · exact Or.inr (Or.inr h1)
@@ -441,17 +389,17 @@ theorem summaryStep_spec {st0 T : State σ} {h : HeaderInfo} {r : String} {ts : 
     exact fB f hf
 
 /-- What the fold of `headerSummaries` over some of the summaries does. -/
-structure Folded (st0 : State σ) (h : HeaderInfo) (l : List (String × List RefTarget)) (T U : State σ) : Prop where
+structure Folded (st0 : State σ) (h : HeaderInfo) (l : List (String × List HeaderLoc)) (T U : State σ) : Prop where
   kept : NodesKept T U
-  names : ∀ x, U.has x = true → T.has x = true ∨ x ∈ captureNames h st0 ∨ x ∈ summaryNames h ∨ x ∈ versionNames h
+  names : ∀ x, U.has x = true → T.has x = true ∨ x ∈ captureNames h ∨ x ∈ summaryNames h ∨ x ∈ versionNames h
   roots : ∀ rv ∈ U.roots, rv ∈ T.roots ∨ rv.1 ∈ l.map (·.1)
-  done : ∀ r ts, (r, ts) ∈ l → (∀ x ∈ h.choiceNames st0 r ts, U.has x = true) ∧
+  done : ∀ r ts, (r, ts) ∈ l → (∀ x ∈ h.choiceNames r ts, U.has x = true) ∧
     ∃ ty, st0.versionType r [] = some ty ∧ Summarized h U r ty
   facts : ∀ f ∈ U.facts, f ∈ T.facts ∨ ∃ r ts ty, (r, ts) ∈ l ∧ st0.versionType r [] = some ty ∧
     SummaryFact h r ty f
 
-theorem summarySteps_folded {st0 : State σ} {h : HeaderInfo} (ap : Apart h st0) :
-    ∀ (l : List (String × List RefTarget)) (T : State σ), (l.map (·.1)).Nodup → (∀ p ∈ l, p ∈ h.summaries) →
+theorem summarySteps_folded {st0 : State σ} {h : HeaderInfo} (ap : Apart h) :
+    ∀ (l : List (String × List HeaderLoc)) (T : State σ), (l.map (·.1)).Nodup → (∀ p ∈ l, p ∈ h.summaries) →
       (∀ p ∈ l, (∃ ty, st0.versionType p.1 [] = some ty ∧ (T.rootVer p.1).bind T.tyOf = some ty) ∧
         T.has (h.summaryName p.1) = false ∧ T.has (versionName h p.1) = false) →
       Folded st0 h l T (l.foldl (summaryStep st0 h) T)
@@ -462,7 +410,7 @@ theorem summarySteps_folded {st0 : State σ} {h : HeaderInfo} (ap : Apart h st0)
     rw [List.map_cons, List.nodup_cons] at hd
     have hp := hm (r, ts) List.mem_cons_self
     obtain ⟨⟨ty, h0, ht⟩, hs, hv⟩ := hl (r, ts) List.mem_cons_self
-    have s := summaryStep_spec (ts := ts) ap hp ht hs hv
+    have s := summaryStep_spec (st0 := st0) (ts := ts) ap hp ht hs hv
     generalize summaryStep st0 h T (r, ts) = V at s ⊢
     have hnext : ∀ p ∈ l, (∃ ty, st0.versionType p.1 [] = some ty ∧ (V.rootVer p.1).bind V.tyOf = some ty) ∧
         V.has (h.summaryName p.1) = false ∧ V.has (versionName h p.1) = false := by
@@ -487,7 +435,7 @@ theorem summarySteps_folded {st0 : State σ} {h : HeaderInfo} (ap : Apart h st0)
           rcases s.names _ hh with h5 | h5 | h5 | h5
           · rw [h3] at h5
             cases h5
-          · exact absurd (summary_mem hp') (ap.capture _ (choice_mem hp h5)).2
+          · exact absurd (summary_mem hp') (ap.capture _ (capture_mem hp h5)).2
           · exact absurd (summaryName_inj h h5) hne
           · exact absurd (h5 ▸ summary_mem hp') (ap.version _ (version_mem hp))
       · cases hh : V.has (versionName h r') with
@@ -496,7 +444,7 @@ theorem summarySteps_folded {st0 : State σ} {h : HeaderInfo} (ap : Apart h st0)
           rcases s.names _ hh with h5 | h5 | h5 | h5
           · rw [h4] at h5
             cases h5
-          · exact absurd (version_mem hp') (ap.capture _ (choice_mem hp h5)).1
+          · exact absurd (version_mem hp') (ap.capture _ (capture_mem hp h5)).1
           · exact absurd (h5 ▸ summary_mem hp) (ap.version _ (version_mem hp'))
           · exact absurd (versionName_inj h h5) hne
     have ih := summarySteps_folded ap l V hd.2 (fun p hp => hm p (List.mem_cons_of_mem _ hp)) hnext
@@ -505,7 +453,7 @@ theorem summarySteps_folded {st0 : State σ} {h : HeaderInfo} (ap : Apart h st0)
     · rcases ih.names x hx with h1 | h1
       · rcases s.names x h1 with h2 | h2 | h2 | h2
         · exact Or.inl h2
-        · exact Or.inr (Or.inl (choice_mem hp h2))
+        · exact Or.inr (Or.inl (capture_mem hp h2))
         · exact Or.inr (Or.inr (Or.inl (h2 ▸ summary_mem hp)))
         · exact Or.inr (Or.inr (Or.inr (h2 ▸ version_mem hp)))
       · exact Or.inr h1
@@ -555,7 +503,7 @@ theorem version_of_type {st : State σ} {r : String} {ty : σ.Ty} (h : st.versio
 
 /-- What the state of a header's versions and summaries holds. -/
 structure Shape (h : HeaderInfo) (st0 U : State σ) : Prop where
-  inputs : ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryName r :: h.summaryInputNames st0 r ts, U.has key = true
+  inputs : ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryName r :: h.choiceNames r ts, U.has key = true
   entry : ∀ x, U.has (entryVerName x) = true → st0.has (entryVerName x) = true
   done : ∀ r ts, (r, ts) ∈ h.summaries → ∃ ty, st0.versionType r [] = some ty ∧ Summarized h U r ty
   facts : ∀ f ∈ U.facts, f ∈ st0.facts ∨ ∃ r ts ty, (r, ts) ∈ h.summaries ∧ st0.versionType r [] = some ty ∧
@@ -564,9 +512,9 @@ structure Shape (h : HeaderInfo) (st0 U : State σ) : Prop where
 theorem summariesShape {h : HeaderInfo} {st : State σ} {nexts : List (State σ)} (ok : HeaderFormed h st nexts) :
     Shape h st (headerSummaries st h) := by
   have ap := ok.apart
-  obtain ⟨b, hb⟩ := headerBases_based ok
+  have b := headerBases_based ok
   have hnew : ∀ x, st.fresh x = true → x ∉ h.overlayRoots.map (versionName h) → x ∉ h.indices →
-      x ∉ captureNames h st → (headerBases st h).has x = false := by
+      x ∉ captureNames h → (headerBases st h).has x = false := by
     intro x h1 h2 h3 h4
     cases hh : (headerBases st h).has x with
     | false => rfl
@@ -604,11 +552,8 @@ theorem summariesShape {h : HeaderInfo} {st : State σ} {nexts : List (State σ)
       obtain ⟨sv, hsv⟩ := hd.value
       rw [hk]
       exact has_of_node? hsv
-    · rw [inputNames_eq] at hk
-      rcases List.mem_append.1 hk with hk | hk
-      · exact f.kept.has (hb (r, ts) hp key hk)
-      · exact (f.done r ts hp).1 key hk
-  · have made : ∀ y ∈ versionNames h ++ h.indices ++ captureNames h st ++ summaryNames h, y ≠ entryVerName x :=
+    · exact (f.done r ts hp).1 key hk
+  · have made : ∀ y ∈ versionNames h ++ h.indices ++ captureNames h ++ summaryNames h, y ≠ entryVerName x :=
       fun y hy => ne_entry_of_made (fresh_parts (ok.fresh y hy)).2.2.1 x
     rcases f.names _ hx with h1 | h1 | h1 | h1
     · rcases b.names _ h1 with h2 | h2 | h2 | h2
@@ -630,8 +575,8 @@ theorem summariesShape {h : HeaderInfo} {st : State σ} {nexts : List (State σ)
 
 /-- The summaries' own values are supplied under their names and their
 inputs' names. -/
-theorem withSummaries_supply (h : HeaderInfo) (st input : State σ) (a : ArrivalAt σ) (v : SValuation) :
-    ∃ L, h.withSummaries st input a v = v.supply L ∧ ∀ y ∈ L, y.1 ∈ captureNames h st ++ summaryNames h := by
+theorem withSummaries_supply (h : HeaderInfo) (input : State σ) (a : ArrivalAt σ) (v : SValuation) :
+    ∃ L, h.withSummaries input a v = v.supply L ∧ ∀ y ∈ L, y.1 ∈ captureNames h ++ summaryNames h := by
   refine ⟨_, rfl, fun y hy => ?_⟩
   obtain ⟨p, hp, hy⟩ := List.mem_flatMap.1 hy
   obtain ⟨r, ts⟩ := p
@@ -640,14 +585,9 @@ theorem withSummaries_supply (h : HeaderInfo) (st input : State σ) (a : Arrival
   · rw [hy]
     exact List.mem_append_right _ (summary_mem hp)
   refine List.mem_append_left _ ?_
-  rcases List.mem_append.1 hy with hy | hy
-  · unfold HeaderInfo.selectorValues at hy
-    obtain ⟨key, hk, he⟩ := List.mem_map.1 hy
-    rw [← he]
-    exact selector_mem hp hk
-  · obtain ⟨key, hk, he⟩ := List.mem_map.1 hy
-    rw [← he]
-    exact choice_mem hp hk
+  obtain ⟨l, hl, he⟩ := List.mem_map.1 hy
+  rw [← he]
+  exact capture_mem hp (List.mem_map.2 ⟨l, hl, rfl⟩)
 
 theorem rootValues_mem {h : HeaderInfo} {st : State σ} {a : ArrivalAt σ} {y : String × Option Held}
     (hy : y ∈ h.rootValues st a) : ∃ r ∈ h.overlayRoots, y = (versionName h r, rootContent st a r) := by
@@ -665,12 +605,12 @@ theorem atArrival_inputs {h : HeaderInfo} {st input : State σ} {nexts : List (S
     {v : SValuation} (ok : HeaderFormed h st nexts) (indices : String → Option Held) (ht : v.took = a.took)
     (hp : v.place = a.place) :
     HeaderInputs σ st h a v (h.atArrival st input a v indices) ∧
-      ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryInputNames st r ts,
-        (h.atArrival st input a v indices).own key = (h.withSummaries st input a v).own key := by
+      ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.choiceNames r ts,
+        (h.atArrival st input a v indices).own key = (h.withSummaries input a v).own key := by
   have ap := ok.apart
-  obtain ⟨L, hL, hkL⟩ := withSummaries_supply h st input a v
+  obtain ⟨L, hL, hkL⟩ := withSummaries_supply h input a v
   have hw : h.atArrival st input a v indices =
-      (h.withSummaries st input a v).supply (h.rootValues st a ++ h.indices.map fun key => (key, indices key)) := rfl
+      (h.withSummaries input a v).supply (h.rootValues st a ++ h.indices.map fun key => (key, indices key)) := rfl
   have hversion : ∀ r ∈ h.overlayRoots, versionName h r ∈ versionNames h :=
     fun r hr => List.mem_map.2 ⟨r, List.mem_append_left _ hr, rfl⟩
   have hkR : ∀ y ∈ h.rootValues st a ++ h.indices.map (fun key => (key, indices key)),
@@ -683,7 +623,7 @@ theorem atArrival_inputs {h : HeaderInfo} {st input : State σ} {nexts : List (S
     · obtain ⟨key, hk, he⟩ := List.mem_map.1 hy
       rw [← he]
       exact Or.inr hk
-  have hold : ∀ n ∈ st.nodes, ∀ x ∈ versionNames h ++ h.indices ++ captureNames h st ++ summaryNames h, x ≠ n.name := by
+  have hold : ∀ n ∈ st.nodes, ∀ x ∈ versionNames h ++ h.indices ++ captureNames h ++ summaryNames h, x ≠ n.name := by
     intro n hn x hx he
     have h1 := (fresh_parts (ok.fresh x hx)).1
     rw [he, has_of_mem hn] at h1
@@ -739,7 +679,7 @@ theorem headerArrival_source {entering : State σ} {h : HeaderInfo} {nexts : Lis
 
 /-- A summary holds the reference its root's place stores. -/
 theorem summary_stored {st : State σ} {h : HeaderInfo} {w : SValuation} {a : ArrivalAt σ}
-    (hs : SummaryHolds σ st h w a) {r : String} {ts : List RefTarget} (hp : (r, ts) ∈ h.summaries) :
+    (hs : SummaryHolds σ st h w a) {r : String} {ts : List HeaderLoc} (hp : (r, ts) ∈ h.summaries) :
     ∃ p x, a.place r = some p ∧ a.store.get? p = some x ∧
       contentIn (evalAll σ w (headerSummaries st h)) (h.summaryName r) = some x := by
   unfold SummaryHolds summaryAgreement at hs
@@ -785,7 +725,7 @@ theorem formal_none {st T : State σ} (w : WF st) (hk : T.known = st.known) {r :
 /-- The reference a summarized root's place stores is a value of its type. -/
 theorem stored_typed {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
     {a : ArrivalAt σ} {v : SValuation} (ha : ArrivesAtHeader σ entering h nexts input a v) {r : String}
-    {ts : List RefTarget} (hp : (r, ts) ∈ h.summaries) {ty : σ.Ty} (hty : entering.versionType r [] = some ty)
+    {ts : List HeaderLoc} (hp : (r, ts) ∈ h.summaries) {ty : σ.Ty} (hty : entering.versionType r [] = some ty)
     {p : Place} (hpl : a.place r = some p) {x : Held} (hx : a.store.get? p = some x) : typedHeld σ x ty = true := by
   obtain ⟨hl, hw, _, hf, harr⟩ := ha
   have ok := headerFormed_of hf
@@ -812,7 +752,7 @@ theorem stored_typed {entering : State σ} {h : HeaderInfo} {nexts : List (State
 arrival, as at the first. -/
 theorem entry_agrees {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
     {a : ArrivalAt σ} {v w : SValuation} (ha : ArrivesAtHeader σ entering h nexts input a v)
-    (hk : KeepsInputs entering v w) {r : String} {ts : List RefTarget} (hp : (r, ts) ∈ h.summaries)
+    (hk : KeepsInputs entering v w) {r : String} {ts : List HeaderLoc} (hp : (r, ts) ∈ h.summaries)
     {p : Place} (hpl : a.place r = some p) (he : entering.has (entryVerName r) = true) :
     a.entry.get? p = contentIn (evalAll σ w entering) (entryVerName r) ∧
       ∀ x ty, a.entry.get? p = some x → entering.tyOf (entryVerName r) = some ty → typedHeld σ x ty = true := by

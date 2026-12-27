@@ -16,23 +16,61 @@ writes the store after its row.
   binding's name (`trackedAt`), and every other one it holds is held after the
   event too.
 * An end leaves the frame at the node after it, judged at the state the event
-  leaves, in which no reference rooted at the statement's state is valid.
+  leaves, in which no reference rooted at the statement's state is valid. The
+  completion ends the references into the object's state, and none of those the
+  strand's frames hold valid is one (`ended_unused`).
 -/
 
 namespace Kernel
 namespace RowControl
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) {callers : List (Frame P)}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) {callers : List (Frame P)}
   {m' : Machine P}
 
+/-! ## A row of one event that accesses nothing -/
+
+/-- The row of a node whose one event accesses nothing leaves the store and the
+trace as they were. -/
+theorem event_silent {e : Ev Ty} (last : d.node.evs.getLast? = some e) (stands : e.standsAlone = true)
+    (nothing : nodeAccesses d.widths d.context d.input [e] = []) : d.store = d.m.store ∧ d.events = [] := by
+  have only : d.node.evs = [e] := StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) stands
+  have acts := d.toRowWhole.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have access := acts.1.2
+  rw [only, nothing] at access
+  have quiet : RowEvent.accesses d.events = [] := by
+    cases accs : RowEvent.accesses d.events with
+    | nil => rfl
+    | cons a as => simp [accs, accessesMatch] at access
+  exact silent_row d.result quiet
+
 /-! ## The end of an atomic statement -/
+
+/-- A reference a completion finds valid, whose selection lies in no object's
+state, is valid after it. -/
+private theorem completed_valid {n : Machine P} (logged : ExitHistory.Logged n.store n.trace) {trace : History}
+    (events : ∃ evs : List Event, trace = n.trace ++ evs.toArray ∧
+      ∀ e ∈ evs, ConsumeKeeps.CompletionKind e.kind)
+    {act : ActId} {name : String} (away : ∀ o, ¬ ExitFacts.selectsState n.store act name o) (held : Held)
+    (ts : List Place) (root : n.store.root? (.binding act name) = some held) (targets : held.targets = some ts)
+    (valid : refValid n.trace (.binding act name) = true) : refValid trace (.binding act name) = true := by
+  obtain ⟨evs, rfl, kinds⟩ := events
+  obtain ⟨i, _, last, _⟩ := logged _ held ts root targets
+  refine ConsumeKeeps.refValid_extend_completion (fun q hq o same => away o ⟨held, ts, root, targets, ?_⟩) evs kinds
+    _ i last valid
+  rcases List.mem_append.mp hq with target | support
+  · exact .inl (.inl ⟨q, target, same⟩)
+  · rcases List.mem_append.mp support with base | selector
+    · obtain ⟨b, isBase, rfl⟩ := List.mem_map.mp base
+      exact .inl (.inr ⟨b, Option.mem_toList.mp isBase, same⟩)
+    · exact .inr ⟨q, selector, same⟩
 
 theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {n : P} (ctl : d.ctl = .atomicEnd n) :
-    d.R.AllAgree m' := by
+    d.R.AllAgree m' ∧ d.R.LeftWith m' d.f := by
   have pend := d.running.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := after_row d row
   have below := waits_after_row d frames waits
   have goes := control_edge d
@@ -43,23 +81,46 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
   · rename_i mc ps ends
     cases control
     obtain ⟨ext, none⟩ := complete_extends ends
+    obtain ⟨unused, belowUnused⟩ := ended_unused d.toRowWhole frames ctl
+    have still : d.store = d.m.store := by
+      have acts := d.toRowWhole.stepChecks.1
+      simp only [stepActs, Bool.and_eq_true] at acts
+      have matched := acts.2
+      rw [ctl] at matched
+      obtain ⟨x, last⟩ := HoldingChanges.controlMatches_atomicEnd matched
+      exact (event_silent d last rfl rfl).1
+    have logged : ExitHistory.Logged (rowMachine d).store (rowMachine d).trace := by
+      rw [Machine.afterRow_store]
+      exact ExitHistory.recordedAfter d.reached d.running d.ran
     have strands := ext.strands.trans (Machine.afterRow_strands d.m d.strand d.store d.events)
     have store : m'.store = d.store := by
       rw [eq]
       exact ext.store.trans (Machine.afterRow_store d.m d.strand d.store d.events)
     have events : ∃ evs : List Event, m'.trace = (rowMachine d).trace ++ evs.toArray ∧
-        ∀ e ∈ evs, ConsumeKeeps.InertKind e.kind := by
+        ∀ e ∈ evs, ConsumeKeeps.CompletionKind e.kind := by
       rw [eq]
       exact ext.trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
-    refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
-      (fun _ t x old new => none_started h eq strands rfl t x old new)
+    have top : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+        [] [] d.output = true := by
+      rw [store]
+      refine ConsumeKeeps.frameAgrees_kept (fun _ hq => hq) (fun g mem valid held ts root => ?_) after
+      refine completed_valid logged events (fun o uses => unused g mem valid o ?_) held ts
+        (by rw [Machine.afterRow_store]; exact root)
+      rw [Machine.afterRow_store] at uses
+      exact uses
+    refine ⟨allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
+      (fun _ t x old new => none_started h eq strands rfl t x old new), left_with d top⟩
     have owes : pendingPlaces (ps ++ d.st.pending) = [] := by rw [pend, List.append_nil, none]
-    show d.R.StackAgrees m' (pendingPlaces (ps ++ d.st.pending)) _
+    refine stack_quiet (Strand.awaited_run d.running.2.2.2.2.1) ?_
+    show d.R.StackAgrees m' [] (pendingPlaces (ps ++ d.st.pending)) _
     rw [owes]
-    refine advance d h frames (cs := d.f.children) goes.1 (acting_found h eq strands rfl) rfl ?_ ?_
-    · rw [store]
-      exact ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events after
-    · exact waits_inert d (store.trans (Machine.afterRow_store _ _ _ _).symm) events below
+    refine advance d h frames (cs := d.f.children) goes.1 (acting_found h eq strands rfl) rfl top ?_
+    · refine ConsumeKeeps.suspendedAgree_kept (R := d.R) (store.trans (Machine.afterRow_store _ _ _ _).symm) callers []
+        d.f (fun g mem fn j b a point body state x hx valid held ts root => ?_) below
+      refine completed_valid logged events (fun o uses => belowUnused g mem fn j b a point body state x hx valid o ?_)
+        held ts root
+      rw [Machine.afterRow_store, still] at uses
+      exact uses
   · cases control
 
 /-! ## A join -/
@@ -68,28 +129,15 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
 as they were. -/
 theorem join_silent {e : Ev Ty} (last : d.node.evs.getLast? = some e) (join : e = .join ∨ ∃ x, e = .joinOne x) :
     d.store = d.m.store ∧ d.events = [] := by
-  have only : d.node.evs = [e] :=
-    StateLanding.alone d.toRowRun (Ev.mem_of_getLast? last) (by rcases join with rfl | ⟨x, rfl⟩ <;> rfl)
-  have acts := d.toRowRun.stepChecks.1
-  simp only [stepActs, Bool.and_eq_true] at acts
-  have access := acts.1.2
-  have nothing : nodeAccesses d.context d.input d.node.evs = [] := by
-    rw [only]
-    rcases join with rfl | ⟨x, rfl⟩ <;> rfl
-  rw [nothing] at access
-  have quiet : RowEvent.accesses d.events = [] := by
-    cases accs : RowEvent.accesses d.events with
-    | nil => rfl
-    | cons a as => simp [accs, accessesMatch] at access
-  exact silent_row d.result quiet
+  rcases join with rfl | ⟨x, rfl⟩ <;> exact event_silent d last rfl rfl
 
 theorem join_agrees (others : OtherStrandsAgree) (h : d.R.StepFrom d.m d.strand d.st m')
     (frames : d.st.frames = d.f :: callers) (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers)
     {e : Ev Ty} (last : d.node.evs.getLast? = some e) (join : e = .join ∨ ∃ x, e = .joinOne x)
     {mode : Mode P} {cs : List StrandId} {eff : List Effect}
     (eq : m' = commit ((rowMachine d).setStrand
-      { d.st with steps := d.st.steps + 1, mode, frames := { d.f with children := cs } :: callers }) eff) :
-    d.R.AllAgree m' := by
+      { d.st with steps := d.st.steps + 1, mode, frames := { d.f with children := cs } :: callers }) eff)
+    (quiet : ({ d.st with mode } : Strand P).awaited = []) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
   obtain ⟨same, silent⟩ := join_silent d last join
   have strands := Machine.afterRow_strands d.m d.strand d.store d.events
@@ -110,7 +158,8 @@ theorem join_agrees (others : OtherStrandsAgree) (h : d.R.StepFrom d.m d.strand 
     simp
   refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
     (fun _ t x old new => none_started h eq strands rfl t x old new)
-  show d.R.StackAgrees m' (pendingPlaces d.st.pending) _
+  refine stack_quiet quiet ?_
+  show d.R.StackAgrees m' [] (pendingPlaces d.st.pending) _
   rw [pend]
   refine stay d h frames (cs := cs) (acting_found h eq strands rfl) rfl ?_ ?_
   · rw [store, trace]
@@ -158,31 +207,32 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {o : ObjId} {hd : Atomic} {n : P}
     (ctl : d.ctl = .atomicBegin o hd n) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := after_row d row
   have below := waits_after_row d frames waits
   have goes := control_edge d
   rw [ctl] at res after below goes
   obtain ⟨_, x, q, gs, last⟩ := goes
   have mem := Ev.mem_of_getLast? last
-  have only := StateLanding.alone d.toRowRun mem rfl
+  have only := StateLanding.alone d.toRowWhole mem rfl
   -- no statement is open at the begin, so the state on entry holds no valid reference by its binding's name
-  have binder := StateLanding.begin_binder d.toRowRun mem
-  obtain ⟨lj, out, label, opens, _⟩ := StateLanding.alone_labels d.toRowRun atomicStackHolds frames only
+  have binder := StateLanding.begin_binder d.toRowWhole mem
+  obtain ⟨lj, out, label, opens, _⟩ := StateLanding.alone_labels d.toRowWhole atomicStackHolds frames only
     (StateLanding.atomic_of_binder binder)
   obtain ⟨rfl, _⟩ := StateLanding.begin_open opens
   have tracked := StateHeld.tracked_in atomicStackHolds d.reached d.running frames d.fn d.j d.b d.input d.point
     d.body d.state
   have fresh : ∀ g ∈ d.input.holders, g.invalid = none → g.name ≠ x := by
     intro g hg valid name
-    have opened := (tracked.2.2 x binder g hg name valid).1
+    have opened := (tracked.2.2.1 x binder g hg name valid).1
     rw [label] at opened
     cases opened
   have output : d.output = d.input.bindRef x [.path ⟨.state x, []⟩] := by
     rw [d.output_after, only]
     rfl
   have waiting : (Control.atomicBegin o hd n : Control P).waitingBinder d.node = some (x, ⟨.state o, []⟩) := by
-    simp [Control.waitingBinder, only]
+    have one : d.node.evs = [.atomicBegin x q gs] := only
+    simp [Control.waitingBinder, one]
   rw [output, waiting] at after
   have entry := frameAgrees_unbound fresh after
   obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom h pend d.running.2.2.2.2.1 frames res
@@ -192,7 +242,7 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
   split at control
   · rename_i mc begins
     cases control
-    have ext := begin_extends begins
+    have ext := begins_extends begins
     have strands := ext.strands.trans (Machine.afterRow_strands d.m d.strand d.store d.events)
     have store : m'.store = d.store := by
       rw [eq]
@@ -203,7 +253,8 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
       exact ext.trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
     refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
       (fun _ t x old new => none_started h eq strands rfl t x old new)
-    show d.R.StackAgrees m' (pendingPlaces d.st.pending) _
+    refine stack_quiet rfl ?_
+    show d.R.StackAgrees m' [] (pendingPlaces d.st.pending) _
     have settled : pendingPlaces d.st.pending = [] := by rw [pend]; rfl
     rw [settled]
     refine stay d h frames (cs := d.f.children) (acting_found h eq strands rfl) rfl ?_ ?_
@@ -220,18 +271,18 @@ open RowControl
 theorem atomicEndStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     AtomicEndStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs n h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
-    atomicEnd_agrees d row others h frames waits ctl
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+    (atomicEnd_agrees d row others h frames waits ctl).1
 
 /-- `JoinStepAgrees`, from what #1514 proves. -/
 theorem joinStepAgrees_of_obligations (others : OtherStrandsAgree) : JoinStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs ctl h hp hm hfr hres kind
   have plain : ∀ n, ctl ≠ .goto n := by
     rcases kind with ⟨_, rfl⟩ | ⟨_, _, rfl⟩ <;> intro _ e <;> cases e
-  refine ofRow h hp hm hfr hres plain fun d h frames waits ctl => ?_
+  refine ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres plain fun d h frames waits ctl => ?_
   have pend := d.running.2.2.2.1
-  have res := d.result
-  have acts := d.toRowRun.stepChecks.1
+  have res := d.ran
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched := acts.2
   rcases kind with ⟨n, rfl⟩ | ⟨p, n, rfl⟩
@@ -239,21 +290,21 @@ theorem joinStepAgrees_of_obligations (others : OtherStrandsAgree) : JoinStepAgr
     obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom h pend d.running.2.2.2.2.1 frames res
     simp only [applyControl] at control
     cases control
-    exact join_agrees d others h frames waits (Strands.controlMatches_join matched) (.inl rfl) eq
+    exact join_agrees d others h frames waits (Strands.controlMatches_join matched) (.inl rfl) eq rfl
   · rw [ctl] at res matched
     obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom h pend d.running.2.2.2.2.1 frames res
     obtain ⟨x, last, _⟩ := Strands.controlMatches_joinOne matched
     simp only [applyControl] at control
     split at control
     · cases control
-      exact join_agrees d others h frames waits last (.inr ⟨x, rfl⟩) eq
+      exact join_agrees d others h frames waits last (.inr ⟨x, rfl⟩) eq rfl
     · cases control
 
 /-- `AtomicBeginStepAgrees`, from what #1514 proves. -/
 theorem atomicBeginStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     AtomicBeginStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs o hd n h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
     atomicBegin_agrees d row others h frames waits ctl
 
 end Kernel

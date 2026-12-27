@@ -225,7 +225,7 @@ const fn mirrored(written: Written) -> Written {
 }
 
 /// [REL-1] an atom compares an affine integer expression over the
-/// mathematical integers [OP-2], so the canonical atom holds at exactly the
+/// mathematical integers [OP-17], so the canonical atom holds at exactly the
 /// integer points where the written comparison holds; and it is in its one
 /// form: no zero coefficient, coefficients with divisor 1, and an equality or
 /// disequality whose first coefficient is positive. The reference is integer
@@ -327,7 +327,7 @@ fn comparisons_with_one_solution_set_form_one_atom() {
 /// `i128`), swapping the sides with the mirrored comparison, negating both
 /// sides of an equality or disequality, or writing `a < b` as
 /// `a + 1 <= b`, forms the atom the comparison forms. Each rewriting keeps
-/// the integer solution set [OP-2].
+/// the integer solution set [OP-17].
 #[test]
 fn rewritings_that_keep_the_solution_set_keep_the_atom() {
     let huge = Num::from(1_i128 << 100);
@@ -489,15 +489,39 @@ fn a_shared_value_is_equal_and_ordered_as_its_value() {
     }
 }
 
-/// The environment of a postcondition of `grown(rows: &[Slots<u8, 8>],
-/// at: u64) -> r: u64`, whose row writes `rows`. It answers by the names the
-/// clause writes, with no checker behind it, so it also forms an entry former
-/// the active checker refuses before it forms the relation.
-struct GrownEnsures<'unit> {
-    tree: SyntaxView<'unit>,
+const U64: CheckedType = CheckedType::Integer(IntegerType::U64);
+const F64: CheckedType = CheckedType::Float(FloatType::F64);
+
+/// The row of `cvt.defined::<f64, u8>`.
+fn narrowing() -> SelectedRow {
+    SelectedRow {
+        family: "cvt.defined",
+        types: vec![F64, CheckedType::Integer(IntegerType::U8)],
+    }
 }
 
-impl Env for GrownEnsures<'_> {
+/// The environment of a clause of a function whose first parameter is a range reference over
+/// elements of type `element`, its second, `at` or `i`, a `u64`, its result a `u64` `r`, and whose
+/// row writes the first. It answers by the names the clause and its `define`s write, with no
+/// checker behind it, so it also forms a clause the front end refuses before it forms the relation.
+struct ByName<'unit> {
+    tree: SyntaxView<'unit>,
+    element: CheckedType,
+}
+
+impl ByName<'_> {
+    /// The expression the `define` of `name` abbreviates.
+    fn defined(&self, name: &str) -> Option<NodeId> {
+        let defines = self.tree.descendants_with(self.tree.root(), Production::ContractDefine).ok()?;
+        let start = format!("define {name} =");
+        let define = defines
+            .into_iter()
+            .find(|node| self.tree.source_spelling(*node).is_ok_and(|text| text.starts_with(&start)))?;
+        self.tree.first_child_with(define, Production::Relation).ok()?
+    }
+}
+
+impl Env for ByName<'_> {
     fn tree(&self) -> &SyntaxView<'_> {
         &self.tree
     }
@@ -506,8 +530,8 @@ impl Env for GrownEnsures<'_> {
         DomainSide::ProvedBefore
     }
 
-    /// [MSR-3] `rows` has an entry and an exit version, `at` its one version
-    /// at entry, and the result the exit's.
+    /// [MSR-3] the first parameter has an entry and an exit version, the
+    /// second its one version at entry, and the result the exit's.
     fn version(&self, root: &Root, entry: bool) -> Option<Version> {
         match root {
             Root::Parameter(0) => Some(if entry { Version::Entry } else { Version::Exit }),
@@ -534,20 +558,24 @@ impl Env for GrownEnsures<'_> {
 
     fn name(&self, _: NodeId, pbase: NodeId) -> Result<Name, Unanswered> {
         let text = self.tree.source_spelling(pbase).map_err(|_| Unanswered::Malformed)?;
-        let integer = CheckedType::Integer(IntegerType::U64);
+        if let Some(expression) = self.defined(&text) {
+            return Ok(Name::Define(expression));
+        }
         let (root, selected) = match text.as_str() {
-            "r" => (Root::Result(0), Selected::Value(integer)),
-            "at" => (Root::Parameter(1), Selected::Value(integer)),
+            "r" => (Root::Result(0), Selected::Value(U64)),
+            "at" | "i" => (Root::Parameter(1), Selected::Value(U64)),
             rows if rows == "rows" || rows.starts_with("entry(rows") => {
-                (Root::Parameter(0), Selected::Holder { ty: integer, range: true })
+                (Root::Parameter(0), Selected::Holder { ty: self.element, range: true })
             }
             _ => return Err(Unanswered::Malformed),
         };
         Ok(Name::Value { root, selected })
     }
 
-    fn literal(&self, _: NodeId, _: usize) -> Result<Literal, Unanswered> {
-        Err(Unanswered::Malformed)
+    fn literal(&self, atom: NodeId, _: usize) -> Result<Literal, Unanswered> {
+        let text = self.tree.source_spelling(atom).map_err(|_| Unanswered::Malformed)?;
+        let value = text.strip_suffix("_u64").and_then(|digits| digits.parse().ok());
+        Ok(Literal::Integer(value.ok_or(Unanswered::Malformed)?, U64))
     }
 
     fn step(&self, selected: Selected, suffix: NodeId, _: Option<NodeId>) -> Result<StepForm, Unanswered> {
@@ -562,19 +590,19 @@ impl Env for GrownEnsures<'_> {
         }
     }
 
+    fn const_generic_name(&self, _: DeclarationId) -> Option<String> {
+        None
+    }
+
     fn const_field(&self, _: DeclarationId, _: &[u32]) -> Option<Num> {
         None
     }
 
-    fn parts(&self, _: CheckedType) -> Parts {
-        Parts::Integer
+    fn parts(&self, ty: CheckedType) -> Parts {
+        if matches!(ty, CheckedType::Integer(_)) { Parts::Integer } else { Parts::Opaque }
     }
 
     fn argument(&self, _: CheckedType) -> bool {
-        false
-    }
-
-    fn admits_bare_truth(&self) -> bool {
         false
     }
 
@@ -582,8 +610,15 @@ impl Env for GrownEnsures<'_> {
         Err(Unanswered::Malformed)
     }
 
-    fn call(&self, _: NodeId, _: &[CheckedType]) -> Result<CallForm, Unanswered> {
-        Err(Unanswered::Malformed)
+    fn call(&self, call: NodeId, _: &[CheckedType]) -> Result<CallForm, Unanswered> {
+        let text = self.tree.source_spelling(call).map_err(|_| Unanswered::Malformed)?;
+        if text.starts_with("cvt::<f64, f64>") {
+            Ok(CallForm::Widening(F64))
+        } else if text.starts_with("cvt.defined::<f64, u8>") {
+            Ok(CallForm::Domain(narrowing()))
+        } else {
+            Err(Unanswered::Malformed)
+        }
     }
 
     fn infix(&self, _: NodeId, _: &[CheckedType]) -> Result<CallForm, Unanswered> {
@@ -601,12 +636,14 @@ fn a_subscript_inside_the_entry_former_and_after_it_form_one_read() {
             "fn grown(rows: &[Slots<u8, 8>], at: u64) -> r: u64 writes(rows) contract {{\n  requires at < rows^.len;\n  ensures r <= {written};\n}} {{\n  return 0_u64;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
         with_resolved_semantics(source.as_bytes(), |resolved, _| {
-            let env = GrownEnsures {
+            let env = ByName {
                 tree: SyntaxView::new(resolved.syntax()).expect("the tree"),
+                // The clause ends at a measure, so its rows' type is not asked.
+                element: U64,
             };
             let node = env
                 .tree
-                .descendants_with(env.tree.root(), Production::ClauseExpr)
+                .descendants_with(env.tree.root(), Production::Relation)
                 .expect("the clauses")
                 .into_iter()
                 .find(|node| env.tree.source_spelling(*node).is_ok_and(|text| text.contains(written)))
@@ -636,4 +673,89 @@ fn a_subscript_inside_the_entry_former_and_after_it_form_one_read() {
         assert_eq!(formed, expected, "{written}");
         assert_eq!(subscripts, [(rows.clone(), at.clone())], "{written}");
     }
+}
+
+/// [REL-2, STATE-3] a float's conversion within its type is a row wherever it
+/// is written, so a subscript below its operand is the sum the program
+/// computes, a row too, and not the relation's exact integer.
+#[test]
+fn a_float_s_conversion_within_its_type_reads_the_program_s_subscript() {
+    let clause = "cvt.defined::<f64, u8>(same)";
+    let source = format!(
+        "fn grown(rows: &[f64], i: u64) -> r: u64 writes(rows) contract {{\n  define at = i + 1_u64;\n  define same = cvt::<f64, f64>(rows^[at]);\n  requires {clause};\n}} {{\n  return 0_u64;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    );
+    let formed = with_resolved_semantics(source.as_bytes(), |resolved, _| {
+        let env = ByName {
+            tree: SyntaxView::new(resolved.syntax()).expect("the tree"),
+            element: F64,
+        };
+        let node = env
+            .tree
+            .descendants_with(env.tree.root(), Production::Relation)
+            .expect("the clauses")
+            .into_iter()
+            .find(|node| env.tree.source_spelling(*node).is_ok_and(|text| text == clause))
+            .expect("the clause");
+        form_with_text(node, &env, &mut WrittenText::default()).expect("the relation forms")
+    });
+    let read = |root, version, steps| Read {
+        root,
+        steps,
+        version,
+        domain: DomainSide::ProvedBefore,
+    };
+    let applied = |family, types, operands| {
+        let root = Root::Apply(Shared::new(Application {
+            row: SelectedRow { family, types },
+            operands,
+        }));
+        Linear::term(read(root, Version::AtPoint, Vec::new()))
+    };
+    let i = Linear::term(read(Root::Parameter(1), Version::Entry, Vec::new()));
+    let one = Linear {
+        terms: Vec::new(),
+        constant: Num::ONE,
+    };
+    let at = applied("+", vec![U64], vec![i, one]);
+    let element = read(Root::Parameter(0), Version::Exit, vec![Step::Referent, Step::Index(Shared::new(at))]);
+    let expected = Relation::Atom(Atom::Domain(DomainAtom {
+        row: narrowing(),
+        operands: vec![applied("cvt", vec![F64, F64], vec![Linear::term(element)])],
+        positive: true,
+    }));
+    assert_eq!(formed, Formed::Plain(expected));
+}
+
+/// [REL-1] how many parts a type has is counted once for each type, so each
+/// more level of a struct of two structs of the level below asks for one more
+/// type, though it has twice the parts.
+#[test]
+fn a_level_of_nested_structs_adds_one_type_to_count() {
+    let word = CheckedType::Integer(crate::semantic::model::IntegerType::U64);
+    let level = |level: u32| CheckedType::Nominal(crate::semantic::model::NominalId(level));
+    let asked = |top: u32| {
+        let count = std::cell::Cell::new(0_u32);
+        let types = |ty| {
+            count.set(count.get() + 1);
+            match ty {
+                CheckedType::Nominal(id) if id.0 == 0 => Parts::Struct(vec![(0, word), (1, word)]),
+                CheckedType::Nominal(id) => Parts::Struct(vec![(0, level(id.0 - 1)), (1, level(id.0 - 1))]),
+                _ => Parts::Integer,
+            }
+        };
+        let side = |root| Read {
+            root: Root::Parameter(root),
+            steps: Vec::new(),
+            version: Version::Entry,
+            domain: DomainSide::ProvedBefore,
+        };
+        let parts = equality_parts(&side(0), &side(1), level(top), &types).expect("an equality type");
+        (parts.len(), parts.iter().any(|part| part.relation.names_unlisted()), count.get())
+    };
+    // 2^12 parts are listed, 2^13 are not.
+    assert_eq!((asked(11).0, asked(11).1), (4096, false));
+    let (deep, deeper) = (asked(12), asked(13));
+    assert_eq!((deep.0, deep.1, deeper.0, deeper.1), (1, true, 1, true));
+    assert_eq!(deeper.2 - deep.2, 1, "{deep:?}, {deeper:?}");
+    assert_eq!(asked(60).2 - deeper.2, 47);
 }

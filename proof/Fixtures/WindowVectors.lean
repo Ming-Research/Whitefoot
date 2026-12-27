@@ -169,7 +169,7 @@ def dPlace : Place := ⟨.binding ([], 0) "d", []⟩
 /-- An element place of the window at `q`: its slot `j`. -/
 def slotOf (q : Place) (j : Nat) : Place := q.below [Layout.slots, j]
 
-/-- What each row ends, at its windows `w` and, for `append` and `split_off`,
+/-- What each row ends whatever the state after it proves, at its windows `w` and, for `append` and `split_off`,
 `d`: `w`'s slots or none, `d`'s slots or none, and never a window itself or
 its `len` word. `append` takes `[d, w]`, its source second. -/
 def invalidationFails : List String :=
@@ -177,7 +177,7 @@ def invalidationFails : List String :=
    (.insertAt, [wPlace], true, false), (.removeAt, [wPlace], false, false),
    (.placeFront, [wPlace], false, false), (.takeFront, [wPlace], false, false),
    (.clear, [wPlace], false, false), (.grow, [wPlace], true, false),
-   (.append, [dPlace, wPlace], false, true), (.splitOff, [wPlace, dPlace], false, true)].filterMap
+   (.append, [dPlace, wPlace], false, true), (.splitOff, [wPlace, dPlace], true, true)].filterMap
     fun (o, qs, keepsW, keepsD) =>
       let ends := o.invalidation qs
       let ok :=

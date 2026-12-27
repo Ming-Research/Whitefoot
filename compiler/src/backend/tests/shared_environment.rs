@@ -854,7 +854,8 @@ fn count_words(left: &u64, right: &u64) -> result: u64 reads(left), reads(right)
 fn main() -> status: std::process::ExitStatus pure {
   let a = array_filled::<u64, 2>(value: 7_u64);
   let b = array_filled::<u64, 2>(value: 7_u64);
-  let data = box_array_filled::<u8>(count: 64_u64, value: 97_u8);
+  let fill = opaque_u8(value: 97_u8);
+  let data = box_array_filled::<u8>(count: 64_u64, value: fill);
   let mark = 88_u8;
   let seen = 0_u64;
   let stop = data.inner.len;
@@ -884,6 +885,10 @@ fn main() -> status: std::process::ExitStatus pure {
     }
   }
   return std::process::exit_status(code: 1_u8);
+}
+
+fn opaque_u8(value: u8) -> result: u8 pure {
+  return value;
 }
 "#;
     let llvm = super::emit_lowered(

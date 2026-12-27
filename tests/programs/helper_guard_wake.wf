@@ -7,7 +7,7 @@ struct Progress {
   stopping: Bool;
 }
 
-fn reply_is_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written), reads(progress.notice) {
+fn reply_is_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.notice), reads(progress.written) {
   let written = progress^.written >= sequence;
   if written {
     return True();
@@ -22,7 +22,7 @@ fn reply_is_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progr
   }
 }
 
-fn rebuild_is_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.stopping), reads(progress.written), reads(progress.notice) {
+fn rebuild_is_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.notice), reads(progress.stopping), reads(progress.written) {
   let stopping = progress^.stopping;
   if stopping {
     return True();

@@ -131,7 +131,8 @@ def atWrite (z : Int) : List String :=
      .declare "a" "a" "data" "v", .lit "i" (u64V 1) (Whitefoot.Ty.int .u64),
      .lit "new" (u64V 8) (Whitefoot.Ty.int .u64), .write "a" [.index "i"] (.value "new") "v1",
      .read "x" "a" [.index "i"]]
-  let st := st.addFact "written" [] (.rel (.cmp .eq (.name "x") (.lit 64 false z))) .branch
+  -- The read is one value with the one written there, by whose name the state holds it.
+  let st := st.addFact "written" [] (.rel (.cmp .eq (.name (st.canon "x")) (.lit 64 false z))) .branch
   let a := { arrival with store := afterWrite.machine.store, entry := (Machine.start OwnFixture.contentWrite.low).store }
   (checkCovers sourceStateSetting st a witness (fun _ => "")).problems
 
@@ -145,7 +146,7 @@ def atWrite (z : Int) : List String :=
   let old := OwnFixture.full [RelProbe.pairV 1 2 3, RelProbe.pairV 4 5 6]
   let fresh := OwnFixture.full [RelProbe.pairV 7 8 9, RelProbe.pairV 10 11 12]
   let expected := OwnFixture.full [RelProbe.pairV 1 8 3, RelProbe.pairV 4 11 6]
-  (overlayAt StateProbe.stSetting none false old fresh (RelProbe.T.arr .pair) [.index "i", .field "hi"]).same expected
+  (headerOverlay StateProbe.stSetting false old fresh (RelProbe.T.arr .pair) [{ path := [.index "i", .field "hi"] }]).same expected
 
 -- The same referent type enters the loop as a plain reference or a
 -- captured range. In the latter case the capture reverses the two slots.
@@ -156,7 +157,7 @@ def headerFields (ranged : Bool) : Bool := Id.run do
   let loop : HeaderInfo := { name := "L", writes := [("p^", { path := [.index "i", .field "hi"] })] }
   let st := headerValues StateProbe.stSetting StateProbe.derives entering loop
   let held : Held := if ranged then
-      .range base [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
+      .range base.run [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
     else .ref base
   let capture := fun a b =>
     captureContents (store.setRoot base.root (some (.owned (OwnFixture.full [a, b])))) held
@@ -223,6 +224,7 @@ def missingCell : RowParams where
   release := fun _ _ _ => []
   step := fun _ _ => none
   outcome := Fixture.outcome
+  copyResult := Fixture.copyResult
 
 #eval show IO Unit from do
   let src := "fn pick(a: Ring<u64, 2>) -> result: u64 pure {\n  let x = a[0_u64];\n  return x;\n}\n"
@@ -263,7 +265,7 @@ def table (last : Int) : Owned :=
 
 -- The first subscript uses the captured place. The second starts from
 -- that place and selects a machine slot [REF-4, OP-4].
-def capture := Held.range base [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
+def capture := Held.range base.run [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
 
 def atByte (last : Int) : Store :=
   (({} : Store).beginActivation act).setRoot base.root (some (.owned (table last)))
@@ -300,7 +302,7 @@ def projection (a b : Owned) : Owned := .agg false 0 (.full a (.full b .nil))
 
 #guard
   let src : RangeSource := ⟨"p^", "q", some "p"⟩
-  let sub := Held.range base [base.below [Layout.slots, 0]]
+  let sub := Held.range base.run [base.below [Layout.slots, 0]]
   let row : RowRegion := { path := [.index "i", .index "j"] }
   let old := projection (bytes 195 169) (bytes 11 12)
   let post := projection (bytes 50 51) (bytes 52 53)

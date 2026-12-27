@@ -11,6 +11,8 @@ tests the surviving reference passed are read from the final state.
 
 namespace Kernel.RowEditEvents
 
+variable {kw : ReadWidths}
+
 variable {Ty : Type} [DecidableEq Ty]
 
 /-- The states reached from `a` by the operations of an event's judgment,
@@ -371,16 +373,30 @@ theorem argsFrom_steps (c : Ctx Ty) (args : List (Arg Ty)) :
       · cases hx
       · exact info x hx p hxp
 
+/-- Binding a call's results in order writes each binding whole. -/
+theorem dests_steps (c : Ctx Ty) (ds : List String) :
+    ∀ s : AState Ty, ∃ evs, Steps c s (ds.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) s) evs ∧
+      ∀ y ∈ ds, WriteInfo c s (wholeOf y) evs := by
+  induction ds with
+  | nil => intro s; exact ⟨[], .refl, fun y hy => by simp at hy⟩
+  | cons x ds ih =>
+    intro s
+    obtain ⟨e1, t1, w1⟩ := writeInfo_steps c s (wholeOf x)
+    obtain ⟨e2, t2, info2⟩ := ih ((writeEffect c s (wholeOf x)).bind x)
+    refine ⟨e1 ++ e2, (t1.bind x).trans t2, fun y hy => ?_⟩
+    rcases List.mem_cons.mp hy with rfl | hy
+    · exact w1.mono fun e he => List.mem_append.mpr (.inl he)
+    · exact ((info2 y hy).resolve (t1.bind x)).mono fun e he => List.mem_append.mpr (.inr he)
+
 /-- What a call's effects did, and with which events. -/
 theorem callStep_steps (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
-    (dest : Option String) (clean : (callStep c a args writes dest).2 = []) :
+    (dest : List String) (clean : (callStep c a args writes dest).2 = []) :
     ∃ evs, Steps c a (callStep c a args writes dest).1 evs ∧
       (∀ l, Arg.own l ∈ args → ∀ p, l = .use p .move → ConsumeInfo c a p evs) ∧
-      ∀ x, dest = some x → WriteInfo c a (wholeOf x) evs := by
+      ∀ x ∈ dest, WriteInfo c a (wholeOf x) evs := by
   have rs : (callStep c a args writes dest).2 =
       (argsFrom c args a []).2 ++
-        (countedRejection c c.counted ((writes.flatMap (resolve (argsFrom c args a []).1)).map Loc.root)).toList := by
-    cases dest <;> rfl
+        (countedRejection c c.counted ((writes.flatMap (resolve (argsFrom c args a []).1)).map Loc.root)).toList := rfl
   rw [rs] at clean
   have argsClean : (argsFrom c args a []).2 = [] := (List.append_eq_nil_iff.mp clean).1
   obtain ⟨evs1, s1, info1⟩ := argsFrom_steps c args a [] argsClean
@@ -411,25 +427,12 @@ theorem callStep_steps (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) (writ
   have post : Steps c a ((windowChanges c writes).foldl (windowStepFn c)
       (writes.foldl (writeEffect c) (argsFrom c args a []).1)) (evs1 ++ evs2 ++ evs3) :=
     (s1.trans s2).trans s3
-  cases dest with
-  | none =>
-    refine ⟨evs1 ++ evs2 ++ evs3, post, fun l hl p hp => ?_, fun x hx => by cases hx⟩
-    exact (info1 l hl p hp).mono fun e he =>
-      List.mem_append.mpr (.inl (List.mem_append.mpr (.inl he)))
-  | some x =>
-    obtain ⟨evs4, s4, w4⟩ := writeInfo_steps c ((windowChanges c writes).foldl (windowStepFn c)
-      (writes.foldl (writeEffect c) (argsFrom c args a []).1)) (wholeOf x)
-    refine ⟨evs1 ++ evs2 ++ evs3 ++ evs4, (post.trans s4).bind x, fun l hl p hp => ?_, fun y hy => ?_⟩
-    · exact (info1 l hl p hp).mono fun e he =>
-        List.mem_append.mpr (.inl (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl he)))))
-    · have same : x = y := Option.some.inj hy
-      subst same
-      intro np w hw
-      have one : resolve a (wholeOf x) = [Loc.path (wholeOf x)] := rfl
-      rw [one] at hw
-      have two : resolve ((windowChanges c writes).foldl (windowStepFn c)
-          (writes.foldl (writeEffect c) (argsFrom c args a []).1)) (wholeOf x) = [Loc.path (wholeOf x)] := rfl
-      exact List.mem_append.mpr (.inr (w4 np w (by rw [two]; exact hw)))
+  obtain ⟨evs4, s4, w4⟩ := dests_steps c dest ((windowChanges c writes).foldl (windowStepFn c)
+    (writes.foldl (writeEffect c) (argsFrom c args a []).1))
+  refine ⟨evs1 ++ evs2 ++ evs3 ++ evs4, post.trans s4, fun l hl p hp => ?_, fun x hx => ?_⟩
+  · exact (info1 l hl p hp).mono fun e he =>
+      List.mem_append.mpr (.inl (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl he)))))
+  · exact ((w4 x hx).resolve post).mono fun e he => List.mem_append.mpr (.inr he)
 
 /-! ## The certificate of an event's accesses -/
 
@@ -444,56 +447,12 @@ theorem AllRead.append {l m : List (SAccess Ty)} (a : AllRead l) (b : AllRead m)
   fun sa h => (List.mem_append.mp h).elim (a sa) (b sa)
 
 omit [DecidableEq Ty] in
-theorem AllRead.flatMap {α : Type} {f : α → List (SAccess Ty)} {xs : List α}
-    (h : ∀ x ∈ xs, AllRead (f x)) : AllRead (xs.flatMap f) :=
-  fun sa hs => by
-    obtain ⟨x, hx, hm⟩ := List.mem_flatMap.mp hs
-    exact h x hx sa hm
-
-omit [DecidableEq Ty] in
 theorem AllRead.single {sa : SAccess Ty} (h : sa.kind = .read) : AllRead [sa] :=
   fun x hx => by rw [List.mem_singleton.mp hx]; exact h
 
 omit [DecidableEq Ty] in
-theorem allRead_symRead (b : Body Ty) (i : Sym) : AllRead (symRead b i) := by
-  intro sa h
-  unfold symRead at h
-  split at h
-  · simp at h; subst h; rfl
-  · simp at h
-
-omit [DecidableEq Ty] in
-theorem allRead_wordRead (ls : List (Loc Ty)) (p : RPlace Ty) (w : Nat) : AllRead [wordRead ls p w] :=
-  AllRead.single rfl
-
-omit [DecidableEq Ty] in
-theorem allRead_ite {b : Prop} [Decidable b] {x y : List (SAccess Ty)} (hx : AllRead x) (hy : AllRead y) :
-    AllRead (if b then x else y) := by
-  split
-  · exact hx
-  · exact hy
-
-omit [DecidableEq Ty] in
 theorem allRead_resolveAccesses (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    AllRead (resolveAccesses c st p) := by
-  unfold resolveAccesses
-  generalize writtenSteps c p = ws
-  obtain ⟨d, written⟩ := ws
-  refine AllRead.append ?_ (AllRead.flatMap fun n _ => ?_)
-  · split
-    · exact AllRead.single rfl
-    · exact AllRead.single rfl
-    · exact AllRead.nil
-  · dsimp only
-    split
-    · exact (allRead_symRead _ _).append
-        (allRead_ite ((allRead_wordRead _ _ _).append (allRead_wordRead _ _ _)) AllRead.nil)
-    · exact ((allRead_symRead _ _).append (allRead_symRead _ _)).append
-        (allRead_ite ((allRead_wordRead _ _ _).append (allRead_wordRead _ _ _)) AllRead.nil)
-    · exact ((allRead_symRead _ _).append (allRead_wordRead _ _ _)).append
-        (allRead_ite ((allRead_wordRead _ _ _).append (allRead_wordRead _ _ _)) AllRead.nil)
-    · exact ((allRead_wordRead _ _ _).append (allRead_wordRead _ _ _)).append (allRead_wordRead _ _ _)
-    · exact AllRead.nil
+    AllRead (resolveAccesses kw c st p) := fun _ h => resolveAccesses_read h
 
 /-- What can supply the destination of a whole-binding write. -/
 def BindingWrite (b : Body Ty) (e : Ev Ty) (y : String) : Prop :=
@@ -580,7 +539,7 @@ theorem prim_binder {c : Ctx Ty} {y : String} (h : Prim c (wholeOf y)) :
 theorem binder_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {y : String}
     {evs : List (InvEv (Loc Ty) String)} (info : WriteInfo c a (wholeOf y) evs)
     (kind : BindingWrite c.body e y) :
-    ∀ sa : SAccess Ty, sa = ⟨.write, [bindingLoc y], false, none⟩ →
+    ∀ sa : SAccess Ty, sa = ⟨.write, [bindingLoc y], false, none, none⟩ →
       ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   intro sa hsa l' hl'
   subst hsa
@@ -607,7 +566,7 @@ theorem untyped_binder_cert {c : Ctx Ty} {e : Ev Ty} {y : String}
     {evs : List (InvEv (Loc Ty) String)}
     (nonown : ∀ t, c.body.decl? y ≠ some (t, .own))
     (kind : BindingWrite c.body e y) :
-    ∀ sa : SAccess Ty, sa = ⟨.write, [bindingLoc y], false, none⟩ →
+    ∀ sa : SAccess Ty, sa = ⟨.write, [bindingLoc y], false, none, none⟩ →
       ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   intro sa hsa l' hl'
   subst hsa
@@ -629,17 +588,17 @@ theorem untyped_binder_cert {c : Ctx Ty} {e : Ev Ty} {y : String}
 
 theorem leaf_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (l : Leaf Ty)
     (evs : List (InvEv (Loc Ty) String)) (info : ∀ p, l = .use p .move → ConsumeInfo c a p evs) :
-    ∀ sa ∈ leafAccesses c a l, ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
+    ∀ sa ∈ leafAccesses kw c a l, ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   intro sa hs l' hl'
   cases l with
   | lit v => simp [leafAccesses] at hs
   | use p sp =>
     cases sp with
     | bare =>
-      simp only [leafAccesses, List.mem_append, List.mem_singleton] at hs
+      simp only [leafAccesses, List.mem_append] at hs
       rcases hs with hs | hs
       · exact .of_read (allRead_resolveAccesses c a p sa hs)
-      · subst hs; exact .of_read rfl
+      · exact .of_read (valueRead_read hs)
     | move =>
       simp only [leafAccesses, List.mem_append, List.mem_singleton] at hs
       rcases hs with hs | hs
@@ -667,7 +626,7 @@ theorem leaf_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (l : Leaf Ty)
 theorem leaves_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (ls : List (Leaf Ty))
     (evs : List (InvEv (Loc Ty) String))
     (info : ∀ l ∈ ls, ∀ p, l = .use p .move → ConsumeInfo c a p evs) :
-    ∀ sa ∈ ls.flatMap (leafAccesses c a), ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
+    ∀ sa ∈ ls.flatMap (leafAccesses kw c a), ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   intro sa hs l' hl'
   obtain ⟨leaf, hleaf, hsa⟩ := List.mem_flatMap.mp hs
   exact leaf_cert c a e leaf evs (info leaf hleaf) sa hsa l' hl'
@@ -723,7 +682,7 @@ theorem through_of_last {a : AState Ty} {p : RPlace Ty} {i : Nat}
             simp only [Loc.extend, Loc.throughMeasure, RPlace.extend, List.any_append]
             rw [any_measure_of_last hr]
             simp
-          | cover q id suf =>
+          | cover q id suf _ =>
             simp only [Loc.extend, Loc.throughMeasure, List.any_append]
             rw [any_measure_of_last hr]
             simp
@@ -742,14 +701,14 @@ theorem nonmeasure_of_kept {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (k : Kep
 
 /-- The accesses of an event that reads only. -/
 theorem cert_reads (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
-    (reads : AllRead (evAccesses c a k e)) :
-    ∃ evs, Survives c a e evs ∧ ∀ sa ∈ evAccesses c a k e, ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs :=
+    (reads : AllRead (evAccesses kw c a k e)) :
+    ∃ evs, Survives c a e evs ∧ ∀ sa ∈ evAccesses kw c a k e, ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs :=
   ⟨[], fun _ _ _ ev hev => by simp at hev, fun sa hs _ _ => .of_read (reads sa hs)⟩
 
 theorem cert_init (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src Ty)
     (facts : EvFacts c a (.init x s)) (clean : (evStep c a (.init x s)).2 = []) :
     ∃ evs, Survives c a (.init x s) evs ∧
-      ∀ sa ∈ evAccesses c a k (.init x s), ∀ l' ∈ sa.locs, AnswersIn c (.init x s) sa l' evs := by
+      ∀ sa ∈ evAccesses kw c a k (.init x s), ∀ l' ∈ sa.locs, AnswersIn c (.init x s) sa l' evs := by
   have step : evStep c a (.init x s) =
       ((writeEffect c (useLeaves c a s.leaves).1 (wholeOf x)).bind x, (useLeaves c a s.leaves).2) := rfl
   rw [step] at clean
@@ -772,7 +731,7 @@ theorem cert_init (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src T
 theorem cert_share (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src Ty) (t : Ty)
     (clean : (evStep c a (.share x s t)).2 = []) :
     ∃ evs, Survives c a (.share x s t) evs ∧
-      ∀ sa ∈ evAccesses c a k (.share x s t), ∀ l' ∈ sa.locs, AnswersIn c (.share x s t) sa l' evs := by
+      ∀ sa ∈ evAccesses kw c a k (.share x s t), ∀ l' ∈ sa.locs, AnswersIn c (.share x s t) sa l' evs := by
   have step : evStep c a (.share x s t) =
       ((writeEffect c (useLeaves c a s.leaves).1 (wholeOf x)).bind x, (useLeaves c a s.leaves).2) := rfl
   rw [step] at clean
@@ -790,7 +749,7 @@ theorem cert_share (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src 
 theorem cert_start (c : Ctx Ty) (a : AState Ty) (k : Nat) (f : Nat) (args : List (Leaf Ty))
     (dest : Option String) (clean : (evStep c a (.start f args dest)).2 = []) :
     ∃ evs, Survives c a (.start f args dest) evs ∧
-      ∀ sa ∈ evAccesses c a k (.start f args dest), ∀ l' ∈ sa.locs,
+      ∀ sa ∈ evAccesses kw c a k (.start f args dest), ∀ l' ∈ sa.locs,
         AnswersIn c (.start f args dest) sa l' evs := by
   have step : evStep c a (.start f args dest) = useLeaves c a args := rfl
   rw [step] at clean
@@ -801,18 +760,18 @@ theorem cert_start (c : Ctx Ty) (a : AState Ty) (k : Nat) (f : Nat) (args : List
   simp only [evAccesses] at hs
   exact leaves_cert c a _ args evs info sa hs l' hl'
 
-theorem cert_ret (c : Ctx Ty) (a : AState Ty) (k : Nat) (s : Option (Src Ty)) (r : Option (RPlace Ty))
+theorem cert_ret (c : Ctx Ty) (a : AState Ty) (k : Nat) (s : List (Src Ty)) (r : Option (RPlace Ty))
     (clean : (evStep c a (.ret s r)).2 = []) :
     ∃ evs, Survives c a (.ret s r) evs ∧
-      ∀ sa ∈ evAccesses c a k (.ret s r), ∀ l' ∈ sa.locs, AnswersIn c (.ret s r) sa l' evs := by
+      ∀ sa ∈ evAccesses kw c a k (.ret s r), ∀ l' ∈ sa.locs, AnswersIn c (.ret s r) sa l' evs := by
   cases r with
   | some q =>
     have e2 : (evStep c a (.ret s (some q))).2 =
-        (useLeaves c a ((s.map Src.leaves).getD [])).2 ++ [escapeRejection c "the result" "returned"] := rfl
+        (useLeaves c a (s.flatMap Src.leaves)).2 ++ [escapeRejection c "the result" "returned"] := rfl
     rw [e2] at clean
     exact absurd clean (by simp)
   | none =>
-    have step : evStep c a (.ret s none) = useLeaves c a ((s.map Src.leaves).getD []) := rfl
+    have step : evStep c a (.ret s none) = useLeaves c a (s.flatMap Src.leaves) := rfl
     rw [step] at clean
     obtain ⟨evs, st, info⟩ := useLeaves_steps c a _ clean
     have total : Steps c a (evStep c a (.ret s none)).1 evs := by rw [step]; exact st
@@ -832,7 +791,7 @@ theorem assign_shape (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (s : Src Ty)
   rcases hU : useLeaves c a s.leaves with ⟨st, rs⟩
   dsimp only
   simp only [hU]
-  cases hh : (if (holderOf c p).isSome then accessRejection c st p else none) with
+  cases hh : (if (holderOf c p).isSome then accessRejection c st p else keyRejection c st p) with
   | some r =>
     intro clean
     exact absurd (List.append_eq_nil_iff.mp clean).2 (by simp)
@@ -902,7 +861,7 @@ theorem machine_tempName (kind : String) (i : Nat) : machineName (tempName kind 
 theorem cert_assign (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (s : Src Ty)
     (facts : EvFacts c a (.assign p s)) (clean : (evStep c a (.assign p s)).2 = []) :
     ∃ evs, Survives c a (.assign p s) evs ∧
-      ∀ sa ∈ evAccesses c a k (.assign p s), ∀ l' ∈ sa.locs, AnswersIn c (.assign p s) sa l' evs := by
+      ∀ sa ∈ evAccesses kw c a k (.assign p s), ∀ l' ∈ sa.locs, AnswersIn c (.assign p s) sa l' evs := by
   obtain ⟨cleanU, st'', hstate, hst⟩ := assign_shape c a p s clean
   obtain ⟨evsU, sU, infoU⟩ := useLeaves_steps c a s.leaves cleanU
   have S'' : Steps c a st'' evsU := by
@@ -950,7 +909,7 @@ theorem swap_shape (c : Ctx Ty) (a : AState Ty) (p q : RPlace Ty)
 theorem cert_swap (c : Ctx Ty) (a : AState Ty) (k : Nat) (p q : RPlace Ty)
     (facts : EvFacts c a (.swap p q)) (clean : (evStep c a (.swap p q)).2 = []) :
     ∃ evs, Survives c a (.swap p q) evs ∧
-      ∀ sa ∈ evAccesses c a k (.swap p q), ∀ l' ∈ sa.locs, AnswersIn c (.swap p q) sa l' evs := by
+      ∀ sa ∈ evAccesses kw c a k (.swap p q), ∀ l' ∈ sa.locs, AnswersIn c (.swap p q) sa l' evs := by
   obtain ⟨writes, step⟩ := swap_shape c a p q clean
   obtain ⟨e1, t1, w1⟩ := writeInfo_steps c a p
   obtain ⟨e2, t2, w2⟩ := writeInfo_steps c (writeEffect c a p) q
@@ -974,8 +933,8 @@ theorem cert_swap (c : Ctx Ty) (a : AState Ty) (k : Nat) (p q : RPlace Ty)
 
 theorem update_shape (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (f : Nat) (args : List (Arg Ty))
     (writes : List (RPlace Ty)) (clean : (evStep c a (.update p f args writes)).2 = []) :
-    (callStep c a args writes none).2 = [] ∧
-      (evStep c a (.update p f args writes)).1 = writeEffect c (callStep c a args writes none).1 p := by
+    (callStep c a args writes []).2 = [] ∧
+      (evStep c a (.update p f args writes)).1 = writeEffect c (callStep c a args writes []).1 p := by
   unfold evStep at clean ⊢
   revert clean
   cases h1 : accessRejection c a p with
@@ -985,7 +944,7 @@ theorem update_shape (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (f : Nat) (arg
     exact absurd clean (by simp)
   | none =>
     simp only [h1]
-    generalize hC : callStep c a args writes none = C
+    generalize hC : callStep c a args writes [] = C
     obtain ⟨st, rs⟩ := C
     dsimp only
     cases h2 : accessRejection c st p with
@@ -1004,11 +963,11 @@ theorem cert_update (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (f : 
     (facts : EvFacts c a (.update p f args writes))
     (clean : (evStep c a (.update p f args writes)).2 = []) :
     ∃ evs, Survives c a (.update p f args writes) evs ∧
-      ∀ sa ∈ evAccesses c a k (.update p f args writes), ∀ l' ∈ sa.locs,
+      ∀ sa ∈ evAccesses kw c a k (.update p f args writes), ∀ l' ∈ sa.locs,
         AnswersIn c (.update p f args writes) sa l' evs := by
   obtain ⟨cleanC, hstate⟩ := update_shape c a p f args writes clean
-  obtain ⟨evsC, sC, infoC, _⟩ := callStep_steps c a args writes none cleanC
-  obtain ⟨evsW, sW, wInfo⟩ := writeInfo_steps c (callStep c a args writes none).1 p
+  obtain ⟨evsC, sC, infoC, _⟩ := callStep_steps c a args writes [] cleanC
+  obtain ⟨evsW, sW, wInfo⟩ := writeInfo_steps c (callStep c a args writes []).1 p
   have total : Steps c a (evStep c a (.update p f args writes)).1 (evsC ++ evsW) := by
     rw [hstate]
     exact sC.trans sW
@@ -1035,11 +994,11 @@ theorem cert_update (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (f : 
     | ref q => exact .of_read (allRead_resolveAccesses c a q sa hsa)
 
 theorem cert_call (c : Ctx Ty) (a : AState Ty) (k : Nat) (f : Nat) (args : List (Arg Ty))
-    (writes : List (RPlace Ty)) (dest : Option String) (tail : Bool)
+    (writes : List (RPlace Ty)) (dest : List String) (tail : Bool)
     (facts : EvFacts c a (.call f args writes dest tail))
     (clean : (evStep c a (.call f args writes dest tail)).2 = []) :
     ∃ evs, Survives c a (.call f args writes dest tail) evs ∧
-      ∀ sa ∈ evAccesses c a k (.call f args writes dest tail), ∀ l' ∈ sa.locs,
+      ∀ sa ∈ evAccesses kw c a k (.call f args writes dest tail), ∀ l' ∈ sa.locs,
         AnswersIn c (.call f args writes dest tail) sa l' evs := by
   have step : evStep c a (.call f args writes dest tail) = callStep c a args writes dest := rfl
   rw [step] at clean
@@ -1100,9 +1059,9 @@ theorem binders_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (l : Lea
     (evsL evsB : List (InvEv (Loc Ty) String)) (s' : AState Ty) (sL : Steps c a s' evsL)
     (infoL : ∀ p, l = .use p .move → ConsumeInfo c a p evsL)
     (infoB : ∀ y ∈ bs.map (·.1), WriteInfo c s' (wholeOf y) evsB) :
-    ∀ sa ∈ leafAccesses c a l ++ bs.map (fun (x, _) => (⟨.write, [bindingLoc x], false, none⟩ : SAccess Ty)) ++
+    ∀ sa ∈ leafAccesses kw c a l ++ bs.map (fun (x, _) => (⟨.write, [bindingLoc x], false, none, none⟩ : SAccess Ty)) ++
         (if consumes = true then
-          cov.map (fun i => (⟨.write, [bindingLoc (coverName k i)], false, none⟩ : SAccess Ty)) else []),
+          cov.map (fun i => (⟨.write, [bindingLoc (coverName k i)], false, none, none⟩ : SAccess Ty)) else []),
       ∀ l' ∈ sa.locs, AnswersIn c e sa l' (evsL ++ evsB) := by
   intro sa hs l' hl'
   simp only [List.mem_append] at hs
@@ -1129,7 +1088,7 @@ theorem cert_select (c : Ctx Ty) (a : AState Ty) (k : Nat) (l : Leaf Ty) (v : Na
     (bs : List (String × Nat)) (cov : List Nat) (facts : EvFacts c a (.select l v bs cov))
     (clean : (evStep c a (.select l v bs cov)).2 = []) :
     ∃ evs, Survives c a (.select l v bs cov) evs ∧
-      ∀ sa ∈ evAccesses c a k (.select l v bs cov), ∀ l' ∈ sa.locs,
+      ∀ sa ∈ evAccesses kw c a k (.select l v bs cov), ∀ l' ∈ sa.locs,
         AnswersIn c (.select l v bs cov) sa l' evs := by
   obtain ⟨cleanL, hstate⟩ := select_shape c a l v bs cov clean
   obtain ⟨evsL, sL, infoL⟩ := useLeaf_steps c a l cleanL
@@ -1148,7 +1107,7 @@ theorem cert_destructure (c : Ctx Ty) (a : AState Ty) (k : Nat) (l : Leaf Ty)
     (bs : List (String × Nat)) (cov : List Nat) (facts : EvFacts c a (.destructure l bs cov))
     (clean : (evStep c a (.destructure l bs cov)).2 = []) :
     ∃ evs, Survives c a (.destructure l bs cov) evs ∧
-      ∀ sa ∈ evAccesses c a k (.destructure l bs cov), ∀ l' ∈ sa.locs,
+      ∀ sa ∈ evAccesses kw c a k (.destructure l bs cov), ∀ l' ∈ sa.locs,
         AnswersIn c (.destructure l bs cov) sa l' evs := by
   obtain ⟨cleanL, hstate⟩ := destructure_shape c a l bs cov clean
   obtain ⟨evsL, sL, infoL⟩ := useLeaf_steps c a l cleanL
@@ -1166,7 +1125,7 @@ theorem cert_destructure (c : Ctx Ty) (a : AState Ty) (k : Nat) (l : Leaf Ty)
 /-- A binder that holds a reference, written with no invalidation. -/
 theorem ref_binder_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} (facts : EvFacts c a e) {y : String}
     (hy : y ∈ e.boundRefs) (evs : List (InvEv (Loc Ty) String)) :
-    ∀ sa : SAccess Ty, sa = ⟨.write, [bindingLoc y], false, none⟩ →
+    ∀ sa : SAccess Ty, sa = ⟨.write, [bindingLoc y], false, none, none⟩ →
       ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   obtain ⟨t, hd⟩ := facts.refs y hy
   exact untyped_binder_cert (fun t' h => by rw [hd] at h; cases h) (Or.inl hy)
@@ -1174,7 +1133,7 @@ theorem ref_binder_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} (facts : EvFact
 theorem cert_formRef (c : Ctx Ty) (a : AState Ty) (k : Nat) (r : String) (p : RPlace Ty)
     (facts : EvFacts c a (.formRef r p)) :
     ∃ evs, Survives c a (.formRef r p) evs ∧
-      ∀ sa ∈ evAccesses c a k (.formRef r p), ∀ l' ∈ sa.locs, AnswersIn c (.formRef r p) sa l' evs := by
+      ∀ sa ∈ evAccesses kw c a k (.formRef r p), ∀ l' ∈ sa.locs, AnswersIn c (.formRef r p) sa l' evs := by
   refine ⟨[], fun _ _ _ ev hev => by simp at hev, ?_⟩
   intro sa hs l' hl'
   simp only [evAccesses, List.mem_append, List.mem_singleton] at hs
@@ -1185,7 +1144,7 @@ theorem cert_formRef (c : Ctx Ty) (a : AState Ty) (k : Nat) (r : String) (p : RP
 theorem cert_formEntries (c : Ctx Ty) (a : AState Ty) (k : Nat) (r : String) (m ks : RPlace Ty)
     (i : Sym) (facts : EvFacts c a (.formEntries r m ks i)) :
     ∃ evs, Survives c a (.formEntries r m ks i) evs ∧
-      ∀ sa ∈ evAccesses c a k (.formEntries r m ks i), ∀ l' ∈ sa.locs,
+      ∀ sa ∈ evAccesses kw c a k (.formEntries r m ks i), ∀ l' ∈ sa.locs,
         AnswersIn c (.formEntries r m ks i) sa l' evs := by
   refine ⟨[], fun _ _ _ ev hev => by simp at hev, ?_⟩
   intro sa hs l' hl'
@@ -1199,7 +1158,7 @@ theorem cert_formEntries (c : Ctx Ty) (a : AState Ty) (k : Nat) (r : String) (m 
 theorem cert_formRange (c : Ctx Ty) (a : AState Ty) (k : Nat) (r : String) (b : RPlace Ty) (lo hi : Sym)
     (facts : EvFacts c a (.formRange r b lo hi)) :
     ∃ evs, Survives c a (.formRange r b lo hi) evs ∧
-      ∀ sa ∈ evAccesses c a k (.formRange r b lo hi), ∀ l' ∈ sa.locs,
+      ∀ sa ∈ evAccesses kw c a k (.formRange r b lo hi), ∀ l' ∈ sa.locs,
         AnswersIn c (.formRange r b lo hi) sa l' evs := by
   refine ⟨[], fun _ _ _ ev hev => by simp at hev, ?_⟩
   intro sa hs l' hl'
@@ -1214,7 +1173,7 @@ theorem cert_formRange (c : Ctx Ty) (a : AState Ty) (k : Nat) (r : String) (b : 
 theorem cert_selectRef (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (v : Nat)
     (bs : List (String × Nat)) (facts : EvFacts c a (.selectRef p v bs)) :
     ∃ evs, Survives c a (.selectRef p v bs) evs ∧
-      ∀ sa ∈ evAccesses c a k (.selectRef p v bs), ∀ l' ∈ sa.locs,
+      ∀ sa ∈ evAccesses kw c a k (.selectRef p v bs), ∀ l' ∈ sa.locs,
         AnswersIn c (.selectRef p v bs) sa l' evs := by
   refine ⟨[], fun _ _ _ ev hev => by simp at hev, ?_⟩
   intro sa hs l' hl'
@@ -1227,7 +1186,7 @@ theorem cert_selectRef (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (v
 theorem cert_atomicBegin (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (h : RPlace Ty)
     (g : List (RPlace Ty)) (facts : EvFacts c a (.atomicBegin x h g)) :
     ∃ evs, Survives c a (.atomicBegin x h g) evs ∧
-      ∀ sa ∈ evAccesses c a k (.atomicBegin x h g), ∀ l' ∈ sa.locs,
+      ∀ sa ∈ evAccesses kw c a k (.atomicBegin x h g), ∀ l' ∈ sa.locs,
         AnswersIn c (.atomicBegin x h g) sa l' evs := by
   refine ⟨[], fun _ _ _ ev hev => by simp at hev, ?_⟩
   intro sa hs l' hl'
@@ -1244,13 +1203,13 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
     (clean : (evStep c a e).2 = []) (notPop : ∀ b x, e ≠ .pop b x)
     (notTransfer : ∀ f n, e ≠ .transfer f n) :
     ∃ evs, Survives c a e evs ∧
-      ∀ sa ∈ evAccesses c a k e, ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
+      ∀ sa ∈ evAccesses kw c a k e, ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   cases e with
   | init x s => exact cert_init c a k x s facts clean
   | assign p s => exact cert_assign c a k p s facts clean
   | update p f args ws => exact cert_update c a k p f args ws facts clean
   | swap p q => exact cert_swap c a k p q facts clean
-  | read p => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append (AllRead.single rfl))
+  | read p => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append fun _ h => valueRead_read h)
   | formRef r p => exact cert_formRef c a k r p facts
   | formEntries r m ks i => exact cert_formEntries c a k r m ks i facts
   | formRange r b lo hi => exact cert_formRange c a k r b lo hi facts
@@ -1269,6 +1228,7 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | start f args dest => exact cert_start c a k f args dest clean
   | join => exact cert_reads c a k _ AllRead.nil
   | joinOne x => exact cert_reads c a k _ AllRead.nil
+  | input x t => exact cert_reads c a k _ AllRead.nil
   | handle x h => exact cert_reads c a k _ ((allRead_resolveAccesses c a h).append (AllRead.single rfl))
   | atomicBegin x h g => exact cert_atomicBegin c a k x h g facts
   | atomicEnd x => exact cert_reads c a k _ AllRead.nil
@@ -1278,7 +1238,7 @@ its destination is written after every reference into its window was ended. -/
 theorem cert_pop (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (x : String)
     (facts : EvFacts c a (.pop b x)) (clean : (evStep c a (.pop b x)).2 = []) :
     ∃ evs, Survives c a (.pop b x) evs ∧
-      ∀ sa ∈ evAccesses c a k (.pop b x), (sa.kind = .read ∨ sa.place = none) →
+      ∀ sa ∈ evAccesses kw c a k (.pop b x), (sa.kind = .read ∨ sa.place = none) →
         ∀ l' ∈ sa.locs, AnswersIn c (.pop b x) sa l' evs := by
   have step : evStep c a (.pop b x) = popStep c a b x := rfl
   rw [step] at clean
@@ -1326,7 +1286,7 @@ theorem pop_keys (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String)
     (checked : accessRejection c a p = none) (typed : c.body.placeTy c.tc p = some t)
     (kept : h ∈ (evStep c a (.pop p dest)).1.holders) :
     ∀ w ∈ resolve a p, ∀ k ∈ h.dependencies,
-      mayProperPrefix c.tc c.proves w k.selector = false ∨
+      mayProperPrefixAt c w k.selector = false ∨
         overlapsLoc c.tc c.proves k.selector (w.extend [.part t .filled]) = false := by
   let event : Loc Ty → InvEv (Loc Ty) String := fun w => .other fun l => intoWindow c t w l && !(false : Bool)
   have window : Steps c a (endWindowRefs c a p t (fun _ _ => false)) ((resolve a p).map event) :=
@@ -1339,7 +1299,7 @@ theorem pop_keys (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String)
   have passed := ((window.trans write).bind dest).survive_keys valid kept
   intro w hw k hk
   have test := passed (event w) (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨w, hw, rfl⟩))) k hk
-  cases above : mayProperPrefix c.tc c.proves w k.selector with
+  cases above : mayProperPrefixAt c w k.selector with
   | false => exact Or.inl rfl
   | true => exact Or.inr (by simpa [event, invalidates, intoWindow, above] using test)
 
@@ -1348,7 +1308,7 @@ are left to `RowPopShares`. -/
 theorem cert_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFacts c a e)
     (clean : (evStep c a e).2 = []) (notTransfer : ∀ f n, e ≠ .transfer f n) :
     ∃ evs, Survives c a e evs ∧
-      ∀ sa ∈ evAccesses c a k e, (∀ b x, e = .pop b x → sa.kind = .read ∨ sa.place = none) →
+      ∀ sa ∈ evAccesses kw c a k e, (∀ b x, e = .pop b x → sa.kind = .read ∨ sa.place = none) →
         ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   by_cases hp : ∃ b x, e = .pop b x
   · obtain ⟨b, x, rfl⟩ := hp

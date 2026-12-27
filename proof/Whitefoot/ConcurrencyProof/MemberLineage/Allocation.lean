@@ -26,15 +26,15 @@ theorem Executing.base (r : Executing c env last m n u st f fs ctl) :
   simp [siteCounts, r.quiet.count]
 
 theorem Executing.allocate (r : Executing c env last m n u st f fs ctl)
-    (a : Allocation f.origin len site 0 take (siteStep u f.origin) v)
-    (post : Quiet f.origin [] v w) {eff : List Effect}
+    (a : Allocation Any f.origin len site 0 take (siteStep u f.origin) v)
+    (post : Quiet Any f.origin [] v w) {eff : List Effect}
     (eq : n = commit (w.setStrand t) eff) :
-    Allocation f.origin len site 0 take m n := by
+    Allocation Any f.origin len site 0 take m n := by
   have pre := r.quiet
   rw [r.origin] at pre
   have before := pre.store r.turn.state.roots
   have after := post.store a.roots
-  have trace : Trace f.origin [] m (siteStep u f.origin) :=
+  have trace : Trace Any f.origin [] m (siteStep u f.origin) :=
     pre.trace.trans (.same rfl)
   have acts : ∀ b, b ∈ n.store.acts ↔ b ∈ m.store.acts ∨
       (b.2 = 0 ∧ Fresh f.origin (m.counts f.origin).started len b.1) := by
@@ -69,23 +69,23 @@ theorem Executing.allocate (r : Executing c env last m n u st f fs ctl)
     · subst x; simp [pre.count]
     · simp [e, pre.count]
 
-theorem Allocation.growth (a : Allocation o len site 0 take m n)
+theorem Allocation.growth {N : StrandId → Prop} (a : Allocation N o len site 0 take m n)
     (upd : Update m n t extra) : Growth m n :=
   upd.growth (fun x => by simp [a.numbers]) (fun x => by rw [a.started]; omega)
 
-theorem Allocation.keep (a : Allocation o len site 0 take m n) (s : StrandId) :
+theorem Allocation.keep {N : StrandId → Prop} (a : Allocation N o len site 0 take m n) (s : StrandId) :
     Survives m n s :=
   fun b _ live => (a.acts b).mpr (.inl live)
 
-theorem Allocation.live (a : Allocation o len site 0 take m n)
+theorem Allocation.live {N : StrandId → Prop} (a : Allocation N o len site 0 take m n)
     (fresh : Fresh o (m.counts o).started len x) : (x, 0) ∈ n.store.acts :=
   (a.acts _).mpr (.inr ⟨rfl, fresh⟩)
 
-theorem Allocation.next (a : Allocation o len site 0 take m n) :
+theorem Allocation.next {N : StrandId → Prop} (a : Allocation N o len site 0 take m n) :
     (m.counts o).started + len ≤ (n.counts o).started := by
   simp [a.started]
 
-theorem Allocation.newRecord (a : Allocation o len site 0 take m n) {k : MemberKey}
+theorem Allocation.newRecord {N : StrandId → Prop} (a : Allocation N o len site 0 take m n) {k : MemberKey}
     (mem : (x, k) ∈ n.members) (absent : (x, k) ∉ m.members) :
     Fresh o (m.counts o).started len x ∧ k = ⟨o, site, k.index, take⟩ ∧
       k.index < len ∧ x = o ++ [(m.counts o).started + k.index] := by
@@ -95,7 +95,7 @@ theorem Allocation.newRecord (a : Allocation o len site 0 take m n) {k : MemberK
   exact ⟨⟨i, hi, rfl⟩, rfl, hi, rfl⟩
 
 theorem Executing.batch (r : Executing c env last m n u st f fs ctl)
-    (a : Allocation f.origin len site 0 take m n) (upd : Update m n t extra)
+    (a : Allocation Any f.origin len site 0 take m n) (upd : Update m n t extra)
     (same : Continues st t) (sound : Sound n t) (added : Added c env last m n st extra) :
     Advance c env last m n st.id := by
   refine r.turn.finish upd same (fun d hd => (a.records d).mpr (.inl hd)) (a.growth upd)

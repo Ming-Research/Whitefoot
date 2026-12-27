@@ -23,7 +23,7 @@ def slot : Place := ⟨root, [0]⟩
 def aggregate : Store := { roots := [(root, .owned (.agg false 0 (.vacant .nil)))] }
 
 /-- A map whose first entry is consumed. -/
-def keyed : Store := { roots := [(root, .owned (.keyed (.cell 0 .nil .nil)))] }
+def keyed : Store := { roots := [(root, .owned (.keyed (.cell 0 .nil (.nil false))))] }
 
 def number : Held := .owned (.int 64 false 7)
 
@@ -39,7 +39,7 @@ theorem agree : PlaceAgrees aggregate keyed slot := by
   subst same rest
   rfl
 
-theorem parents : aggregate.selectsEntry slot = false ∧ keyed.selectsEntry slot = true := by decide
+theorem parents : aggregate.selectsEntry slot = none ∧ keyed.selectsEntry slot = some false := by decide
 
 theorem integer : (aggregate.put slot (some number)).isSome = true ∧
     (keyed.put slot (some number)).isSome = false := by decide

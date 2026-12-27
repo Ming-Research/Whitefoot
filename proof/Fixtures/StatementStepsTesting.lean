@@ -8,7 +8,7 @@ import Whitefoot.FirstCaseState
 Each run is compared with its symbolic code at every step, and the code is
 checked beside it: its transfers are formed, and it goes on from every point a
 run may reach, those of the runs not taken among them (`codeProblems`). What a
-run holds is read off the draft: a call gives its results by position [FN-1],
+run holds is read off the specification: a call gives its results by position [FN-1],
 a propagation binds a success's payload and returns a failure [ERR-3], a
 function joins the calls it started as whole statements before it returns
 [WAIT-3], an exchange writes both of its places [OP-11], an arm labelled by a
@@ -16,10 +16,9 @@ const is selected by its value [GRAM-12, CONST-2], and a call that makes an
 object gives its handle to whatever takes the call's value [EXEC-2].
 
 The programs with shared objects run under the first concurrent case's
-setting, whose types have handles, and the others under the fragment's. The
-stand-in derivation reads no value past a write beside it and no field of a
-call's result (`IntervalTheory.readTerm`), so what a postcondition says of one
-result, and which places an exchange leaves alone, are read from the state. Each
+setting, whose types have handles, and the others under the fragment's. What a
+postcondition says of one result, and which places an exchange leaves alone,
+are read from the state's facts and versions, not asked of the derivation. Each
 control changes one step of the code, or drops one edge of it, and is found.
 -/
 
@@ -302,7 +301,7 @@ private def Made.sym (t : Made) (src : Source) : SrcCode firstCaseStateSetting :
 
 private def Made.run (t : Made) (src : Source) (c : SrcCode firstCaseStateSetting) : List String :=
   runProblemsOf { source := src, params := t.params }
-    ({ src, sym := c, derives := firstCaseDerives, hist := fun _ => (), referent := referentBinding } :
+    ({ src, sym := c, derives := firstCaseDerives, hist := ValidityDigest.ofTrace, referent := referentBinding } :
       FactsSpec firstCaseStateSetting)
 
 private def Made.failures (t : Made) : List String :=

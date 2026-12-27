@@ -7,7 +7,7 @@ import Whitefoot.FairEnd
 
 Scripts of `tests/programs/bound_context_block_end.wf`, of variants of it
 that move its join, of `tests/programs/deadlock_loop_join.wf`, and of two
-contending strands, run on the draft's machine (`Interpreter.lean`) under
+contending strands, run on the specification's machine (`Interpreter.lean`) under
 chosen schedules, under every interleaving (`explore`) and under every order
 of their shared effects. Each `#guard` fails the build when the machine gives
 another outcome. `research/investigations/places-and-progress/SCHEDULES.md`
@@ -291,7 +291,7 @@ def firstAt (m : Machine Pt) (p : Event → Bool) : Option Nat :=
 /-- Whether an event is strand `s`'s statement taking effect. -/
 def effectBy (s : StrandId) (e : Event) : Bool :=
   e.strand == s && match e.kind with
-    | .atomicEffect _ => true
+    | .atomicEffect _ _ => true
     | _ => false
 
 /-- Whether an event is strand `s`'s statement beginning. -/
@@ -355,8 +355,8 @@ def verdictOf (c : Script) (env : Env) : OrderVerdict :=
 
 /-- Each order of the shared effects whose origins are `origins`, one entry
 per effect, with how the run under it ends. The table speaks of every
-execution only through `InputsDetermineContexts` (`Statements.lean`), which
-is open. -/
+execution only through `inputsDetermineContexts`
+(`ConcurrencyProof/KeptEnds.lean`). -/
 def orderTable (c : Script) (origins : List StrandId) : List (List StrandId × OrderVerdict) :=
   (perms origins).eraseDups.map fun p => (p, verdictOf c { inputs := { sharedOrder := p } })
 

@@ -5,7 +5,7 @@ import Fixtures.Examples
 
 Each script drives the machine's own transitions with probe rows, as in
 `Examples.lean`, and each `#guard` states the outcome a sentence of
-`spec/next/kernel-spec.md` gives, named beside it. They cover:
+`spec/kernel-spec.md` gives, named beside it. They cover:
 
 - which steps are shared effects, ordered by the one total order of shared
   effects (SHARE-3, line 3, through EXEC-4 line 2 and EXEC-7 line 1), and
@@ -130,7 +130,7 @@ def claimAfterPoint : Env :=
 -- statement, so the two race (EXEC-4).
 #guard exitOf (run claimInsideStatement claimAfterPoint) == some 0
 #guard before (traceOf (run claimInsideStatement claimAfterPoint))
-  (fun e => e.strand == [] && e.kind == EvKind.atomicEffect firstObject) (claimBy [0])
+  (fun e => e.strand == [] && e.kind == EvKind.atomicEffect firstObject true) (claimBy [0])
 #guard before (traceOf (run claimInsideStatement claimAfterPoint))
   (claimBy [0]) (fun e => e.strand == [] && e.kind == EvKind.atomicEnd firstObject)
 #guard races (traceOf (run claimInsideStatement claimAfterPoint))

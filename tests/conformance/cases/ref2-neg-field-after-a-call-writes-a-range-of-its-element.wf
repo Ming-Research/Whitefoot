@@ -1,0 +1,27 @@
+struct Slot {
+  k: u64;
+  n: u64;
+}
+
+fn redo(w: &Slots<Slot, 4>, m: u64, n: u64) -> result: unit writes(w[m..n]) contract {
+  requires m < n;
+  requires n <= w^.len;
+} {
+  let part = &w^[m..n];
+  set part^[0_u64] = Slot(k: 1_u64, n: 1_u64);
+  return unit;
+}
+
+fn probe(w: &Slots<Slot, 4>) -> result: u64 writes(w) {
+  doc "REF-2, EFF-5: The callee writes a range that holds the element.";
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &w^[0_u64].k;
+  redo(w: w, m: 0_u64, n: 1_u64);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

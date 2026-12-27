@@ -22,20 +22,20 @@ mod contexts;
 mod guards;
 mod probe;
 mod units;
-#[cfg(test)]
 mod wait_sites;
 
 pub(crate) use callback::Callback;
 pub(crate) use chunks::{Outlined, OutlinedFamily, retarget};
 #[cfg(test)]
-pub(crate) use wait_sites::{WaitSite, WaitSiteKind, wait_sites};
+pub(crate) use wait_sites::WaitSite;
+pub(crate) use wait_sites::{WaitSiteKind, wait_sites};
 
 use std::collections::HashMap;
 
 use super::{RewriteFailure, expect_phase};
 use crate::lowering::builder::{AtomicLedger, LoweringContext};
 use crate::semantic::{
-    CheckedFunction, CheckedLoopId, CheckedStatement, CheckedType, FunctionPermissions,
+    CheckedFunction, CheckedLoopId, CheckedStatement, CheckedType, FunctionOverlap,
 };
 use crate::ir::IrCheckedType;
 use crate::{
@@ -243,7 +243,7 @@ pub(crate) fn expand(
     storages: &super::Storages,
     context: &LoweringContext<'_>,
     overlap: OverlapLowering,
-    permissions: Option<&FunctionPermissions>,
+    permissions: Option<&FunctionOverlap>,
 ) -> Result<Layout, RewriteFailure> {
     expect_phase(function, IrPhase::Attached)?;
     let tail_entry = if checked
@@ -259,8 +259,10 @@ pub(crate) fn expand(
     let regions = Regions::of(function)?;
     let statements = statements(checked);
     let awaited = contexts::contexts(function, checked, &regions, &statements)?;
+    // What a split loop writes is read from its instructions, before any step
+    // replaces one.
+    let (candidates, declined) = chunks::candidates(function, checked, overlap, permissions, storages.slots())?;
     let guards = guards::guards(function, &regions, &statements, overlap, permissions)?;
-    let (candidates, declined) = chunks::candidates(function, overlap, permissions, storages.slots())?;
     let split = candidates.iter().map(|candidate| candidate.region).collect::<Vec<_>>();
     let mut placement = Placement::default();
     let atomic::Atomics {

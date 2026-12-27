@@ -60,7 +60,8 @@ theorem callFormed_of {info : CallInfo σ} {st : State σ} (h : info.formedIn st
         ((st.tyOf ref).bind σ.referent).any (fun ty =>
           row.typedAt σ ty && (st.targetsOf st.nodes.length ref).all fun t =>
             (st.versionType t.root t.path).any fun backing =>
-              if t.capture == .plain then σ.sameTy backing ty
+              if t.capture.isSaved then true
+              else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el))) = true := h
       rw [Bool.and_eq_true, Bool.and_eq_true] at h'
       refine ⟨ref, row, rfl, List.all_eq_true.1 h'.1.2, ?_⟩
@@ -304,16 +305,14 @@ theorem callResult_has {st : State σ} (w : WF st) {info : CallInfo σ} (hf : Ca
 
 /-! ## The result and the reads of the referents -/
 
-/-- A fold that keeps what the reads of a map keep adds to a state that has
-grown to the fold's first one. -/
-theorem fold_reads_wf {α : Type} {st U : State σ} (hU : Adds st U) {g : State σ × ReadMap → α → State σ × ReadMap}
-    {l : List α} {b : State σ × ReadMap} (hb : MapInv U b)
-    (hg : ∀ acc, ∀ a ∈ l, MapInv U acc → MapInv U (g acc a)) : AddsWF st (l.foldl g b).1 :=
-  have h : MapInv U (l.foldl g b) := foldl_inv (MapInv U) l hg b hb
-  ⟨hU.trans h.quiet.adds, h.wf⟩
-
-theorem callReadMap_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
-    (hf : CallFormed info st) : AddsWF st (callReadMap σ st info).1 := by
+/-- The result is added to the state after the call's writes, and the reads of
+the referents then only add values. -/
+theorem callReadMap_result (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
+    (hf : CallFormed info st) :
+    Quiet (callValued σ st info)
+        ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy) ∧
+      MapInv ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy)
+        (callReadMap σ st info) := by
   have h1 := callValued_inv hl w hf
   have hv := callResult_has w hf
   have hk : ∀ T : State σ, kindOk T ⟨info.result, .val (callResult σ st info), info.resultTy⟩ = true := by
@@ -330,7 +329,7 @@ theorem callReadMap_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
       readNamed_of_not_v hn.notRead⟩
   generalize T.addValue info.result sv info.resultTy = U at h2 ⊢
   have hU : NodesKept st U := (h1.rooted.adds.trans h2.1.adds).kept
-  refine fold_reads_wf (h1.rooted.adds.trans h2.1.adds) (MapInv.start h2.2 rfl) fun acc a ha h => ?_
+  refine ⟨h2.1, foldl_inv (MapInv U) _ (fun acc a ha h => ?_) _ (MapInv.start h2.2 rfl)⟩
   obtain ⟨s, m⟩ := acc
   obtain ⟨p, r⟩ := a
   have hr : st.has (st.canon r) = true := has_of_isVal (ref_readsVal hf p r ha)
@@ -348,10 +347,19 @@ theorem callReadMap_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
         exact prefixed_plain hf.formed.site (entryName_prefixed info.site p)
     · exact mapAlternatives_inv hl h p (hs.has hr) st.rootVer
 
+/-- The result and the reads of the referents only add values to the state
+after the call's writes. -/
+theorem callReadMap_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
+    (hf : CallFormed info st) : QuietWF (callValued σ st info) (callReadMap σ st info).1 :=
+  have h := callReadMap_result hl w hf
+  ⟨h.1.trans h.2.quiet, h.2.wf⟩
+
 /-! ## The statement -/
 
-theorem callContinuation_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
-    (hf : info.formedIn st = true) : AddsWF st (callContinuation σ st info) := by
+/-- The promises of the callee only add facts to the state that has the
+result. -/
+theorem callFacts_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
+    (hf : info.formedIn st = true) : QuietWF (callReadMap σ st info).1 (callContinuation σ st info) := by
   have h := callReadMap_inv hl w (callFormed_of hf)
   unfold callContinuation
   generalize callReadMap σ st info = r at h ⊢
@@ -367,9 +375,20 @@ theorem callContinuation_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {inf
       generalize e.atResult info.contract.result = q
       obtain ⟨body, tag⟩ := q
       exact addMapped_wf ws _ _ _ _ _ (Or.inr rfl)
-  exact (h.trans h1.quiet.addsWF).trans (factsWF_foldl h1.2 _ fun s _ ws a _ => by
+  exact h1.quiet.trans (factsWF_foldl h1.2 _ fun s _ ws a _ => by
     obtain ⟨c, k⟩ := a
-    exact addMapped_wf ws _ _ _ _ none (Or.inl rfl)).quiet.addsWF
+    exact addMapped_wf ws _ _ _ _ none (Or.inl rfl)).quiet
+
+/-- A call's continuation only adds values and facts to the state after the
+call's writes. -/
+theorem callContinuation_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
+    (hf : info.formedIn st = true) : QuietWF (callValued σ st info) (callContinuation σ st info) :=
+  (callReadMap_inv hl w (callFormed_of hf)).trans (callFacts_quiet hl w hf)
+
+theorem callContinuation_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
+    (hf : info.formedIn st = true) : AddsWF st (callContinuation σ st info) :=
+  have h := callContinuation_quiet hl w hf
+  ⟨(callValued_inv hl w (callFormed_of hf)).rooted.adds.trans h.1.adds, h.2⟩
 
 end Extend
 end StateProof

@@ -1,0 +1,21 @@
+fn need(v: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;
+} {
+  return unit;
+}
+
+fn probe(v: &[u64], given: Bool) -> result: unit pure contract {
+  requires v^.len == 4_u64;
+  requires forall low(k in 0_u64..4_u64): v^[k] < 4_u64;
+} {
+  let part = &v^[0_u64..2_u64];
+  if given {
+    set part = &v^[2_u64..4_u64];
+  }
+  need(v: part);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

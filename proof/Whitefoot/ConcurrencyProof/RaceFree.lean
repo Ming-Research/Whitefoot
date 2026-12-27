@@ -12,19 +12,24 @@ between its creation and its end (`HandlesInOrder`), which the statements
 assume of the machine before the step.
 
 Each statement's own proof may take as premises only what this table names, so
-that no two of them take each other:
+that no chain of premises leads back to its start:
 
 | Statement | Item and file | May take as premises |
 | --- | --- | --- |
-| `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing |
-| `ActivationsOrdered` | #1930, `StrandOrder.lean` | `StrandsOrdered`, `StartedStrandIsolated`, `PermissionSeparates` |
-| `BindingsOrdered` | #1930, `StrandOrder.lean` | the same three |
-| `StatesOrdered` | #1932, `StateOrder.lean` | `StrandsOrdered`, `PermissionSeparates`, `AtomicExclusive` |
-| `HandlesOrdered` | #1931, `HandleOrder.lean` | the four above and their premises |
-| `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` and what it takes |
+| `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `ActivationsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `BindingsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `StatementUsesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
+| `StatesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
+| `HandlesMove` | #1949, `HandleMoves.lean` | nothing; proved |
+| `HoldersKeepOrder` | #1950, `HolderOrder.lean` | nothing; proved |
+| `HandlesOrdered` | #1931, `HandleOrder.lean` | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
+| `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` |
 
-Every proved statement of `theorems.txt` may be used as well. What each
-statement gives the others' arguments is in
+Every statement the theorem check reports as proved may be used as well,
+`StartedStrandIsolated`, `PermissionSeparates` (both in `Separation.lean`) and
+`AtomicExclusive` (`Holding.lean`) among them. What each statement gives the
+others' arguments is in
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7.
 -/
 
@@ -34,10 +39,19 @@ variable {C P : Type} [Code C P] {c : C} {env : Env}
 
 /-! ## The order of handles along an execution -/
 
-/-- An execution starts with no event, so with every object's uses in order. -/
+/-- An execution starts with events of the root context alone, which happen in
+the order they are in, so with every object's uses in order. -/
 theorem handlesInOrder_start (c : C) : HandlesInOrder (Machine.start c : Machine P) := by
-  intro o i j e e' _ hi _
-  simp [Machine.start] at hi
+  intro o i j e e' hij hi hj
+  have first : e.strand = [] :=
+    (Machine.start_event (List.mem_of_getElem? ((Array.getElem?_toList).trans hi))).1
+  have second : e'.strand = [] :=
+    (Machine.start_event (List.mem_of_getElem? ((Array.getElem?_toList).trans hj))).1
+  have before : HappensBefore (Machine.start c : Machine P).trace i j := by
+    refine (hb_iff_transGen _ i j).mpr (.single ?_)
+    unfold direct
+    simp [hi, hj, first, second, hij]
+  exact ⟨fun _ _ => before, fun _ _ => before⟩
 
 /-- The uses of each object are in order at every machine passed on the way to
 one at which they are. -/
@@ -110,9 +124,6 @@ theorem chapterTwelveRaceFree_of (bindings : BindingsOrdered) (states : StatesOr
             (states C P Q c env J V den u w src sound permitted values start first here h.1 h.2)
             (frozenWords C P Q c env J V den u w src sound permitted values start first here h.1 h.2),
           handles C P Q c env J V den u w src sound permitted values start first here h.1 h.2⟩
-  refine (key reach (.refl _) whole ⟨?_, handlesInOrder_start c⟩).1
-  intro race
-  obtain ⟨i, j, _, hj, _, _⟩ := races_elim race
-  simp [Machine.start] at hj
+  exact (key reach (.refl _) whole ⟨start_raceFree c, handlesInOrder_start c⟩).1
 
 end Kernel

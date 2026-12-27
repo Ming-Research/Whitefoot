@@ -1,0 +1,38 @@
+struct Node {
+  value: u64;
+  next: Option<Box<Node>>;
+}
+
+fn renew(old: Option<Box<Node>>, value: u64) -> result: Option<Box<Node>> pure {
+  let node = Node(value: value, next: move old);
+  let boxed = box_new::<Node>(value: move node);
+  return Some<Box<Node>>(value: move boxed);
+}
+
+fn insert(a: &Node, c: Bool) -> result: Bool writes(a) {
+  let r = &a^.next;
+  match a^.next {
+    Some(value: b) => {
+      if c {
+        set r = &b^.inner.next;
+      }
+    }
+    None() => {
+    }
+  }
+  set r^ = renew(old: move r^, value: 5_u64);
+  match r^ {
+    Some(value: b) => {
+      let yes = True();
+      return yes;
+    }
+    None() => {
+      let no = False();
+      return no;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

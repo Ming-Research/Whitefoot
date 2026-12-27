@@ -153,9 +153,9 @@ theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machin
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
   obtain ⟨hp, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, hstacks⟩ := hF C P Ty R m hp
-  obtain ⟨_, hend, hs, hpend, _, rest, hfr⟩ := hrun
+  obtain ⟨_, hend, hs, hpend, hmode, rest, hfr⟩ := hrun
   have hstack := hstacks hend s st hs
-  rw [hpend, hfr] at hstack
+  rw [Strand.awaited_run hmode, hpend, hfr] at hstack
   rw [hfr]
   simp only [Realized.StackAgrees, pendingPlaces, List.filterMap_nil] at hstack
   obtain ⟨⟨fn', j', b', a', hn', hb', ha', hag⟩, _⟩ := hstack
@@ -201,7 +201,7 @@ theorem staticValid_holder {R : Realized C P Ty} {fn j : Nat} {an : Analysis Ty}
 omit [DecidableEq Ty] in
 /-- A location that holds a reference selects each of its places. -/
 theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
-    {l : Loc Ty} {ts : List Place} {base : Option Place} (h : locHolds tc val store act l ts base = true) :
+    {l : Loc Ty} {ts : List Place} {base : Option RunBase} (h : locHolds tc val store act l ts base = true) :
     ∀ q ∈ ts, concretizesB tc val store act l q = true := by
   intro q hq
   have hs : locSelects tc val store act l ts base = true := by
@@ -229,7 +229,7 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
           (steps := p.steps) (by simpa only [Sel.places, Sel.base?, ← hb] using hs)
         have mem : q ∈ es := hprefix.places_subset hq
         simp [Sel.places, mem]
-  | cover a t s =>
+  | cover a t s _ =>
     simp only [locSelects, Bool.and_eq_true, List.all_eq_true] at hs
     exact hs.1 q hq
 
@@ -419,7 +419,7 @@ theorem releasesMatch_at {tc : TypeCells Ty} {val : Valuation} {store : Store} {
 at the same index. Selection is in the store left by the row. Only the
 walk equality requires that the selected place hold an owned value. -/
 theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List Root}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
@@ -468,7 +468,7 @@ theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} 
 walks the value it releases by the derived walk of the type of the node's
 release at its index, the second conjunct of `ReleaseWalkOrder`. -/
 theorem releaseWalkOrder_edges {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List Root}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :

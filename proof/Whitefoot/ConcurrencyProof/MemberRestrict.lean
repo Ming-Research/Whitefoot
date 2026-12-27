@@ -464,8 +464,8 @@ private theorem Progress.inOrder (h : Progress a m) (y : StrandId) (site i : Nat
     exact (h.store _).member _
 
 private theorem Progress.reduce (h : Progress a m) {reach : StrandReach} {acts : List ActId}
-    {i : Nat} {cl : Cell} (ok : reduceCell m s reach acts i cl = .ok n) : Progress a n := by
-  let reads := acts.map fun act => EvKind.access { kind := .read, place := copyPlace act i }
+    {cl : CellPart} (ok : reduceCell m s reach acts cl = .ok n) : Progress a n := by
+  let reads := acts.map fun act => EvKind.access { kind := .read, place := cl.copy act }
   have quiet : ∀ k ∈ reads, Quiet k := by
     intro k hk
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
@@ -490,15 +490,12 @@ private theorem Progress.reduce (h : Progress a m) {reach : StrandReach} {acts :
 
 private theorem Progress.reduceAll (h : Progress a m) {reach : StrandReach} {acts : List ActId}
     {i : Nat} {cells : List Cell} (ok : reduceCells m s reach acts i cells = .ok n) :
-    Progress a n := by
-  induction cells generalizing m i with
-  | nil => cases ok; exact h
-  | cons cl cs ih =>
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact ih (h.reduce first) ok
-    · cases ok
+    Progress a n :=
+  reduceCells_keeps (R := Progress a) ok
+    (fun ks reads => h.emit s ks fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      trivial)
+    (fun _ _ _ _ g first => g.reduce first)
 
 private theorem Progress.results (h : Progress a m) {reach : StrandReach} {ids : List StrandId}
     (ok : joinResults m s reach ids = .ok n) : Progress a n := by
@@ -561,13 +558,13 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
     rw [hp] at owed
     exact h.pending owed ok
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact ((h.store t).emit y _ (quiet (StepWalk.quietRows evs))).claims _
-  set := fun h _ _ owes _ _ _ _ => h.set owes
-  emit := fun h q => h.emit _ _ (quiet (EvKind.endsLife_of_touches q))
+  set := fun h _ _ owes _ _ _ _ _ => h.set owes
+  emit := fun h q _ => h.emit _ _ (quiet (EvKind.endsLife_of_touches q))
   ended := fun h => h.finish _
-  drop := fun h _ => h.dropActivation _
-  write := fun h ok => h.write ok
+  drop := fun h _ _ => h.dropActivation _
+  write := fun h ok _ => h.write ok
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
   start := by
@@ -582,20 +579,21 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
       · exact quiet (StepWalk.quietArgs _ args) _ hb
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.inOrder _ _ _ _
-  create := fun h _ ok _ => (h.create ok).counts _ _
-  share := fun h ok => h.share ok
+  create := fun h _ ok _ _ _ => (h.create ok).counts _ _
+  share := fun h ok _ _ => h.share ok
   close := by
-    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _ _ _ _
     obtain ⟨g, q⟩ := hm.close ok
     exact g.install (by rw [hp]; exact q)
-  begin := fun h ok => h.beginAtomic ok
+  begin := fun h ok _ => h.beginAtomic ok
   complete := by
-    intro a m n y os pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y os pend x st hm ok _ _ hp _ _ _ _ _
     obtain ⟨g, q⟩ := hm.complete ok
     exact g.install (by rw [hp]; exact q)
-  reduce := fun h ok => h.reduceAll ok
-  results := fun h ok => h.results ok
+  reduce := fun h ok _ => h.reduceAll ok
+  results := fun h ok _ => h.results ok
   commit := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+  note := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
 /-- `Progress` is closed under what the host's steps compose. -/
 private theorem progressHost (s : StrandId) : HostWalk s (Progress (P := P)) where
@@ -620,7 +618,8 @@ private theorem Progress.path (h : Progress a m) (path : Reaches c env m n) :
   | step _ _ _ _ first _ ih => exact ih (h.source first)
 
 private theorem initial (c : C) : Progress (Machine.start c) (Machine.start c) :=
-  ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Queued], by simp [Machine.start]⟩
+  ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Machine.startAt, Queued],
+    fun _ he o r k => absurd k (Machine.start_event_keeps he o r)⟩
 
 /-! ## Earlier accesses keep their classification -/
 
@@ -724,6 +723,7 @@ through. -/
 theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
     StepsFaithful c env J V den u where
   covered := covered path h.covered
+  positions := h.positions
   sites := ⟨fun n x f fs t evs entries cells pt hp =>
       h.sites.1 n x f fs t evs entries cells pt (through path.2 hp),
     fun n x f fs t evs ctl y k hp =>
@@ -732,6 +732,7 @@ theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V d
   stayLocal := localRows path.2 h.stayLocal
   counted := fun n hp => h.counted n (through path.2 hp)
   firstFrame := fun n x f fs t evs ctl y k hp => h.firstFrame n x f fs t evs ctl y k (through path.2 hp)
+  names := fun n y step => h.names n y (taken path.2 step)
 
 end MemberRestriction
 
@@ -751,6 +752,12 @@ theorem prefix_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Mac
   (((initial c).path start).current.path path).trace
 
 open MemberRestriction in
+/-- A machine keeps the members its execution began. -/
+theorem members_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) : m.members ⊆ n.members :=
+  (((initial c).path start).current.path path).members
+
+open MemberRestriction in
 theorem memberFactsRestrict : MemberFactsRestrict := by
   intro C P Q _ c env J V den T m facts u path
   refine {
@@ -766,7 +773,6 @@ theorem memberFactsRestrict : MemberFactsRestrict := by
       obtain ⟨law, held, typed⟩ := facts.lawful n x f fs t evs entries cells pt cl
         (through path.2 hp) mem run pending frame row listed
       exact ⟨law, held, fun w st ids hw => typed w st ids (through path.2 hw)⟩
-    names := fun n y step => facts.names n y (taken path.2 step)
     sites := ?_
     resources := fun n hp => facts.resources n (through path.2 hp)
     soloHandles := fun y k start ⟨before, s, reached, step, rest, born⟩ =>

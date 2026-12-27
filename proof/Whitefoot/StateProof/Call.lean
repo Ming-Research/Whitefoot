@@ -114,7 +114,7 @@ theorem isV_name_same {τ : RelSetting} {f g : RelFrame τ} {x y : String} {e e'
     simp only [readAt, hfb, List.lookup, hf]
   have hrg : readAt τ g false (.name y) = some (.held e'.root e'.held, e'.ty, false) := by
     simp only [readAt, hgb, List.lookup, hg]
-  rw [RelSubst.evalRel_isV, RelSubst.evalRel_isV, hrf, hrg]
+  rw [RelSubst.evalRel_isV f (.name x) neg vr rfl, RelSubst.evalRel_isV g (.name y) neg vr rfl, hrf, hrg]
   show RelSubst.isVOf τ neg vr (.held e.root e.held, e.ty, false) =
     RelSubst.isVOf τ neg vr (.held e'.root e'.held, e'.ty, false)
   unfold RelSubst.isVOf
@@ -207,7 +207,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
     exact returnFrame_lookup_result σ params result a.store a'.store a'.history
   have hformed : info.clausesFormed = true := by
     simp only [CallInfo.formedIn, Bool.and_eq_true] at hf
-    exact hf.2
+    exact hf.2.1
   have hclauses := hformed
   simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at hformed
   have hP : ∀ e ∈ info.contract.ensures, ∀ body,

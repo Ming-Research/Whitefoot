@@ -24,7 +24,8 @@ private theorem part_handles {ps : Parts} {i : Nat} {v : Owned} {o : ObjId}
     | vacant r => exact ih (ps := r) get
     | full w r => exact List.mem_append_right _ (ih (ps := r) get)
 
-private theorem path_handles {v h : Owned} {l : Path} {o : ObjId}
+/-- A handle inside a part of a value is one of the value's. -/
+theorem path_handles {v h : Owned} {l : Path} {o : ObjId}
     (get : v.at? l = some h) (has : o ∈ h.handles) : o ∈ v.handles := by
   induction l generalizing v with
   | nil => simp [Owned.at?] at get; exact get.symm ▸ has

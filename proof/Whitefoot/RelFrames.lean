@@ -21,6 +21,7 @@ mutual
 /-- The names a term holds, at any place in it. -/
 def occ : Term → List String
   | .lit .. => []
+  | .flt .. => []
   | .name x => [x]
   | .entry t => occ t
   | .field t _ => occ t
@@ -46,6 +47,7 @@ mutual
 theorem occ_root : ∀ (t : Term) (e : Bool) (x : String), x ∈ occ t →
     ∃ r ∈ (t.normAt e).formedReads, (r = .name x ∨ r = .entry (.name x))
   | .lit .., _, _, h => by simp [occ] at h
+  | .flt .., _, _, h => by simp [occ] at h
   | .name y, e, x, h => by
     have hx : x = y := by simpa [occ] using h
     subst hx
@@ -169,6 +171,7 @@ theorem typeOf_agree (f : RelFrame σ) (b : List (String × Int)) :
     ∀ (t : Term), (∀ y ∈ occ t, List.lookup y f.bound = List.lookup y b) →
       typeOf σ f.tyOf t = typeOf σ ({ f with bound := b } : RelFrame σ).tyOf t
   | .lit .., _ => by simp only [typeOf]
+  | .flt .., _ => by simp only [typeOf]
   | .name x, h => by
     simp only [typeOf]
     exact tyOf_agree f b x (h x (by simp [occ]))
@@ -219,6 +222,7 @@ theorem readAt_agree (f : RelFrame σ) (b : List (String × Int)) :
       fun y hy => h y (by simp [occ, hy])
     exact readAt_index_agree (evalVal_agree f b i hi) (readAt_agree f b t a ht)
   | .lit .., _, _ => by simp only [rel_readAt_lit]
+  | .flt .., _, _ => by simp only [rel_readAt_flt]
   | .measure .., _, _ => by simp only [rel_readAt_measure]
   | .row .., _, _ => by simp only [rel_readAt_row]
   | .add .., _, _ => by simp only [rel_readAt_add]
@@ -230,6 +234,7 @@ theorem evalVal_agree (f : RelFrame σ) (b : List (String × Int)) :
     ∀ (t : Term), (∀ y ∈ occ t, List.lookup y f.bound = List.lookup y b) →
       evalVal σ f t = evalVal σ { f with bound := b } t
   | .lit .., _ => rfl
+  | .flt .., _ => rfl
   | .name x, h => by
     have hx : List.lookup x f.bound = List.lookup x b := h x (by simp [occ])
     simp only [evalVal, hx] <;> rfl
@@ -298,6 +303,7 @@ theorem evalVal_entry_agree (f : RelFrame σ) (b : List (String × Int)) :
     rw [rel_evalVal_entry_index, rel_evalVal_entry_index,
       readAt_index_agree (evalVal_agree f b i hi) (readAt_agree f b t true ht)]
   | .lit .., _ => by simp only [rel_evalVal_entry_lit]
+  | .flt .., _ => by simp only [rel_evalVal_entry_flt]
   | .row .., _ => by simp only [rel_evalVal_entry_row]
   | .add .., _ => by simp only [rel_evalVal_entry_add]
   | .sub .., _ => by simp only [rel_evalVal_entry_sub]

@@ -19,7 +19,7 @@ A storage stores only the measure words its shape needs, as readonly fields: an 
 - replaced: A fourth word, `room`, the capacity minus the length, was on main; the owner changed it, because it gave a proof nothing the length and the capacity do not, and it needed a special rule tying every write of the length to the facts about it.
 
 ### decision each-measure-word-has-its-own-facts
-An effect row entry that names one measure word kills only that word's facts, while an entry that names the whole storage overlaps all of its words.
+An effect row entry that names one measure word changes only that word, while an entry that names the whole storage overlaps all of its words.
 - rejected: an agent proposed treating any write inside a storage as a write of its whole descriptor; the owner rejected it, because an operation that moves only the boundary must not cost its caller a capacity fact proved before the call.
 
 ### decision window-parts-are-effect-vocabulary
@@ -27,7 +27,7 @@ A window's four named parts, the append slot, the last filled slot, all filled s
 - rejected: an agent proposed counting an append as a write of the whole storage; the owner rejected it, because a row that names only the append slot and the length lets an appending call be proved not to disturb a live reference to a filled slot.
 
 ### decision no-window-slot-is-ever-empty
-A value leaves a window slot only by an operation that moves a boundary or exchanges the value; a move out of a slot is refused, and no slot carries an occupancy tag.
+A value leaves a window slot only by an operation that moves a boundary or exchanges it, or by an assignment over it; a move out of a slot is refused, and no slot carries an occupancy tag.
 - rejected: an agent proposed a take that leaves a hole in the slot; the owner rejected it, because no slot may ever be observable as empty, and none carries a tag that could report it as empty.
 - rejected: an agent proposed per-slot occupancy tags kept by the compiler, or a vacancy type state; the owner rejected it, because a program that needs occupancy stores it as data it can read, and every other program would pay for the tag's storage and test.
 
@@ -37,7 +37,9 @@ An operation that moves a boxed window's boundary takes `&b.inner`, while growth
 - rejected: an agent proposed a built-in growth operation for `Ring`; the owner rejected it, because allocation, ordinary window transfers and consuming the emptied backing already express a rebase that keeps the order.
 
 ### decision heap-window-content-stays-in-its-cell
-The content of a cell holding a runtime-capacity form, a `Segments` or a `Paged` is never moved out; the cell's release, or `free_empty` once it is proved empty, reclaims it.
+The content of a cell holding a runtime-capacity form, a `Segments` or a `Paged` is never moved or copied out; the cell's release, or `free_empty` once it is proved empty, reclaims it.
+- rejected: an agent proposed a copy of one cell's content over another's that replaces the target's storage; the overseer rejected it for the owner, because an assignment would then allocate and release storage that nothing in the source shows.
+- rejected: an agent proposed admitting that copy under a proof that the two lengths are equal; the overseer rejected it for the owner, because it adds a proof obligation to one assignment, while copying element by element is already written with ordinary rules.
 - rejected: an agent proposed allowing the unbox of such a content; the owner rejected it, because such a window exists only as a cell's content, so the moved value would need a home that no placement gives, for a capacity not known until it is built.
 
 ### decision a-subscript-reaches-the-shapes

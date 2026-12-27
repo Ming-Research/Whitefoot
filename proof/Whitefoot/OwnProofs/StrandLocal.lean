@@ -523,6 +523,26 @@ theorem bindingTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root �
           exact typedAt_congr h (hh.1.2 q hq)
   · rw [bindingTyped_noRef p', bindingTyped_noRef p]
 
+theorem bindingWord_same (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
+    {act : ActId} {t : Ty} {x : String} (hact : BindRead Z s s' act) (hn : NamedIn Z s act x) :
+    bindingWord tc s' rt act t x = bindingWord tc s rt act t x := by
+  rcases hact x with hz | ⟨p, p'⟩
+  · exact bindingWord_congr (h.root _ hz) fun q ks held => ⟨rfl, h.get? [] (hn _ held).1⟩
+  · have none {st : Store} (np : ∀ v, st.root? (.binding act x) = some v → v.targets = none) :
+        bindingWord tc st rt act t x = false := by
+      apply Bool.eq_false_iff.mpr
+      intro word
+      obtain ⟨q, ks, held, _⟩ := bindingWord_iff.mp word
+      have := np _ held
+      simp [Held.targets] at this
+    rw [none p', none p]
+
+theorem argTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty} {b : Body Ty}
+    {act : ActId} {y : String} {t : Ty} {x : String} (hact : BindRead Z s s' act) (hn : NamedIn Z s act x) :
+    argTyped tc s' rt b act y t x = argTyped tc s rt b act y t x := by
+  unfold argTyped
+  rw [bindingTyped_congr h hact hn, bindingWord_same h hact hn]
+
 theorem entriesTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} (hact : BindRead Z s s' act)
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))
@@ -539,10 +559,11 @@ theorem entriesTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root �
     | own => rfl
     | ref =>
       have hmem : (x, t, BindMode.ref) ∈ b.params := List.mem_of_getElem? hp
-      have htk := bindingTyped_congr (tc := tc) (rt := rt) (t := t) h hact (htemp k x t hp)
+      have htk := argTyped_congr (tc := tc) (rt := rt) (b := b) (y := x) (t := t) h hact (htemp k x t hp)
       cases hin : b.inRow x with
       | false => simp [hin, htk]
-      | true => simp [hin, htk, bindingTyped_congr (tc := tc) (rt := rt) (t := t) h hact (hent x t hmem hin)]
+      | true =>
+        simp [hin, htk, argTyped_congr (tc := tc) (rt := rt) (b := b) (y := x) (t := t) h hact (hent x t hmem hin)]
 
 theorem holderTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {g : Holder Ty} (hact : BindRead Z s s' act)
@@ -555,7 +576,9 @@ theorem holderTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root →
     obtain ⟨t, m⟩ := d
     cases m with
     | own => rfl
-    | ref => exact bindingTyped_congr h hact hn
+    | ref =>
+      show (_ || (_ && _)) = (_ || (_ && _))
+      rw [bindingTyped_congr h hact hn, bindingWord_same h hact hn]
 
 theorem refsTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {a : AState Ty} (hact : BindRead Z s s' act)
@@ -606,12 +629,13 @@ theorem heldWellFormed_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodu
 /-! ## The trace -/
 
 /-- An event that binds no reference into a root `Z` names and ends no
-reference through one: a write or consumption of a place elsewhere, and roots
-leaving scope elsewhere. -/
+reference through one: a write or consumption of a place elsewhere, roots leaving scope
+elsewhere, and the completion of a statement on another object. -/
 def EvApart (Z : Root → Prop) (e : Event) : Prop :=
   (∀ q ts b, e.kind = .refBind q ts b → ¬ Z q) ∧
   (∀ a, e.kind = .access a → a.kind ≠ .read → ¬ Z a.place.root) ∧
-  (∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x)
+  (∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x) ∧
+  (∀ o, e.kind = .atomicEnd o → ¬ Z (.state o))
 
 theorem any_eq_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ l, p x = false) :
     l.any p = false := by
@@ -691,8 +715,23 @@ theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev
     · simp at hev
   · rename_i rs hk
     cases hev
-    exact he.2.2 rs hk
+    exact he.2.2.1 rs hk
   · simp at hev
+
+/-- An event apart from the roots `Z` names completes no statement that a
+reference through them was formed under. -/
+theorem calm_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ts : List Place} {base : RefSupport}
+    (r : Root) (hts : ∀ q ∈ ts, Z q.root) (hbs : ∀ q ∈ base.places, Z q.root) :
+    completesState r ts base e = false := by
+  unfold completesState
+  split
+  · rename_i o kind
+    have none : ((ts ++ base.places).any fun q => q.root == .state o) = false :=
+      any_eq_false_of fun q hq => beq_false_of_ne fun same => he.2.2.2 o kind (by
+        rw [← same]
+        exact (List.mem_append.mp hq).elim (hts q) (hbs q))
+    rw [none, Bool.and_false]
+  · rfl
 
 /-- Events that no root `Z` names binds or ends keep a reference through
 roots `Z` names valid, and its last binding where it is. -/
@@ -720,7 +759,7 @@ theorem valid_extend {Z : Root → Prop} {r : Root} {ts : List Place} {base : Re
         intro ev hev
         obtain ⟨h1, h2, h3⟩ := ok_of_invApart (invApart_of_apart he hev) hts hbs hr
         refine ⟨h1, h2, ?_⟩
-        cases ev <;> exact h3)
+        cases ev <;> exact h3) (calm_of_apart he r hts hbs)
     have eq : t ++ (e :: es).toArray = t.push e ++ es.toArray := by
       apply Array.ext'
       simp
@@ -857,7 +896,7 @@ theorem waitsHeld_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
 
 omit [DecidableEq Ty] in
 theorem stackRootTy_congr {P : Type} (h : SameOn Z s s') {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} (frames : List (Frame P))
+    {nodeOf : NodeMap P Ty} (frames : List (Frame P))
     (hf : ∀ g ∈ frames, BindRead Z s s' g.act) :
     stackRootTy prog nodeOf frames s' = stackRootTy prog nodeOf frames s := by
   funext r
@@ -1018,7 +1057,7 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
           exact ⟨⟨hf.closed r _ hz hr, hf.ranges r b es ks hr⟩, fun hn => absurd hz hn⟩
   · cases sel with
     | one q =>
-      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨es, h0, hso⟩
+      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨_, es, h0, hso⟩
       · rw [h0] at hs
         cases hs
       · rw [h0] at hs
@@ -1031,7 +1070,8 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
         obtain ⟨k, rfl⟩ := hso e he
         rfl
     | elems b es =>
-      rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a hd with h0 | ⟨x, hx, h0⟩ | ⟨es', hsub, h0⟩
+      rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a hd with h0 | ⟨x, hx, h0⟩ |
+          ⟨es', hsub, h0⟩ | ⟨_, _, h0⟩
       · rw [h0] at hs
         cases hs
       · rw [h0] at hs
@@ -1044,6 +1084,9 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
       · rw [h0] at hs
         cases hs
         exact ⟨⟨ho.root, fun e he => ho.wf e (hsub.subset he)⟩, fun _ => rfl⟩
+      · rw [h0] at hs
+        cases hs
+        exact ⟨⟨ho.root, trivial⟩, fun _ => rfl⟩
 
 /-- A walk's selections: the steps' fold over a starting selection. -/
 def selWalk (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty))
@@ -1301,25 +1344,26 @@ theorem rplace_take_length (p : RPlace Ty) : p.take p.steps.length = p := by
 theorem covers_root {p q : Place} (h : p.covers q = true) : q.root = p.root := (ov_covers_iff.mp h).1
 
 theorem sel_z_of_covers {fin : Sel} {t : Place} (ho : SelWF fin) (hz : Z t.root)
-    (hc : fin.places.any (·.covers t) = true) : Z (selRoot fin) := by
-  obtain ⟨e, he, hce⟩ := List.any_eq_true.mp hc
+    (hc : fin.holds t = true) : Z (selRoot fin) := by
+  obtain ⟨e, he, hce⟩ := ov_holds_iff.mp hc
   have hr : t.root = e.root := covers_root hce
   cases fin with
   | one q =>
-    have he' : e ∈ [q] := he
-    have : e = q := List.mem_singleton.mp he'
-    subst this
+    obtain rfl := ov_cell_one.mp he
     change Z e.root
     rw [← hr]
     exact hz
   | elems b es =>
-    have hb : e.root = b.root := ho e he
+    have hb : e.root = b.root := by
+      rcases ov_cell_elems.mp he with he | ⟨_, n, rfl⟩
+      · exact ho e he
+      · rfl
     change Z b.root
     rw [← hb, ← hr]
     exact hz
 
 omit [DecidableEq Ty] in
-theorem matchesCapture_z {walk : Sel} {steps : List (StepR Ty)} {ts : List Place} {base : Option Place}
+theorem matchesCapture_z {walk : Sel} {steps : List (StepR Ty)} {ts : List Place} {base : Option RunBase}
     (hm : walk.matchesCapture steps ts base = true) (hts : ∀ q ∈ ts, Z q.root)
     (hb : ∀ q, base = some q → Z q.root) : Z (selRoot walk) := by
   cases walk with
@@ -1340,7 +1384,7 @@ theorem held_ne {held : Held} {ts : List Place} (ht : held.targets = some ts) :
   | range b es => exact Or.inr (by simp [Held.base])
 
 theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} {act : ActId}
-    (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option Place}
+    (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option RunBase}
     (hts : ∀ q ∈ ts, Z q.root) (hb : ∀ q, base = some q → Z q.root) (hne : ts ≠ [] ∨ base ≠ none)
     (hl : locSelects tc val s act l ts base = true) :
     ∃ fin, concretize tc val s act l.known = some fin ∧ Z (selRoot fin) := by
@@ -1352,14 +1396,14 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
     | some walk =>
       rw [hc] at hl
       exact ⟨walk, hc, matchesCapture_z hl hts hb⟩
-  | cover a t suf =>
+  | cover a t suf crossed =>
     unfold locSelects at hl
     simp only [Bool.and_eq_true, List.all_eq_true] at hl
     obtain ⟨hall, hbase⟩ := hl
     cases hc : concretize tc val s act a with
     | none =>
       exfalso
-      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf) q = false := by
+      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = false := by
         intro q
         simp [concretizesB, hc]
       cases hbq : base with
@@ -1376,7 +1420,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         · exact hne hbq
     | some fin =>
       have hok := concretize_ok hf hact a hc
-      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf) q = fin.places.any (·.covers q) := by
+      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.holds q := by
         intro q
         simp [concretizesB, hc]
       refine ⟨fin, hc, ?_⟩
@@ -1403,7 +1447,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         · exact absurd hbq hne
 
 theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
-    {act : ActId} (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option Place}
+    {act : ActId} (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option RunBase}
     (hts : ∀ q ∈ ts, Z q.root) (hb : ∀ q, base = some q → Z q.root) (hne : ts ≠ [] ∨ base ≠ none)
     (hl : locHolds tc val s act l ts base = true) : locHolds tc val s' act l ts base = true := by
   unfold locHolds at hl ⊢
@@ -1419,9 +1463,10 @@ theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells 
     | path p =>
       have hcp : concretize tc val s' act p = concretize tc val s act p := hcc
       simp only [locSelects, hcp]
-    | cover a t suf =>
+    | cover a t suf crossed =>
       have hca : concretize tc val s' act a = concretize tc val s act a := hcc
-      have hfun : concretizesB tc val s' act (.cover a t suf) = concretizesB tc val s act (.cover a t suf) := by
+      have hfun : concretizesB tc val s' act (.cover a t suf crossed) =
+          concretizesB tc val s act (.cover a t suf crossed) := by
         funext q
         simp only [concretizesB, hca]
       simp only [locSelects, hfun, hca]

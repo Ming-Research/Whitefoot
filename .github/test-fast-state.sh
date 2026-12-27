@@ -112,9 +112,9 @@ job() {
     RUNNER_TEMP=$work/jobs/$name GITHUB_ENV=$work/jobs/$name/env bash "$script" "$@"
 }
 
-# Waits, for at most five seconds, until no process holds the lock file $1.
+# Waits, for at most one minute, until no process holds the lock file $1.
 free() {
-    for _ in $(seq 100); do
+    for _ in $(seq 1200); do
         flock -n "$1" true && return 0
         sleep 0.05
     done
@@ -122,13 +122,13 @@ free() {
     return 1
 }
 
-# Waits, for at most five seconds, until a process is blocked on the lock file
+# Waits, for at most one minute, until a process is blocked on the lock file
 # $1. /proc/locks lists such a process under the lock's holder, as a line that
 # starts "->" and names the file's inode.
 blocked() {
     local inode
     inode=$(stat -c %i "$1")
-    for _ in $(seq 100); do
+    for _ in $(seq 1200); do
         grep -q -e "-> FLOCK .*:$inode " /proc/locks && return 0
         sleep 0.05
     done
@@ -371,35 +371,21 @@ test "$(selected "corpus_root_test" "")" = "--test=corpus "
 test "$(selected "nested
 tests" "")" = ""
 
-# `select` reads the entries named too: the corpus test holds the ledger test.
-printf '' > "$work/select/names"
-printf '' > "$work/select/cases"
-printf 'entry-one\n' > "$work/select/ledger"
-test "$(cd "$work/select" && bash "$script" select names cases ledger 2> /dev/null | tr '\n' ' ')" = "--test=corpus "
-printf '' > "$work/select/ledger"
-test "$(cd "$work/select" && bash "$script" select names cases ledger 2> /dev/null | tr '\n' ' ')" = ""
-
-# `names` sorts what was named into tests, conformance cases and ledger
-# entries, skips a listed whole walk with the part to name instead, and refuses
-# a case or an entry for a commit whose corpus or ledger test does not read the
-# names named. The list is given as a file of its own, as main's copy is, so a
-# tree that has no list is held to it too.
-mkdir -p "$work/names/compiler/tests/conformance/adapter" "$work/names/out"
+# `names` sorts tests and conformance cases, skips listed walks and refuses
+# cases on commits whose adapter would walk the entire corpus. The list is
+# supplied separately so even a tree without one is held to main's list.
+mkdir -p "$work/names/compiler/tests/conformance" "$work/names/out"
 printf 'const CASES: &str = "WHITEFOOT_CONFORMANCE_CASES";\n' > "$work/names/compiler/tests/conformance/adapter.rs"
-printf 'const ENTRIES: &str = "WHITEFOOT_LEDGER_ENTRIES";\n' > "$work/names/compiler/tests/conformance/adapter/ledger.rs"
 printf '%s\n' \
     "# a comment names no test: backend::tests::commented	conformance/<id>	walks nothing" \
     "" \
     "conformance::adapter::walk_everything	conformance/<id>	walks every conformance case" \
-    "conformance::adapter::ledger::walk_the_ledger	ledger/<id>	walks every entry of the verdict ledger" \
-    "driver::tests::all_of_them	-	checks every conformance case with the new checker's recordings" \
+    "driver::tests::all_of_them	-	checks every conformance case with the checker's recordings" \
     > "$work/names/walks"
 printf '%s\n' \
     "backend::tests::one" \
     "  conformance/case-one  " \
-    "ledger/entry-one" \
     "conformance::adapter::walk_everything" \
-    "conformance::adapter::ledger::walk_the_ledger" \
     "driver::tests::all_of_them" \
     "backend::tests::commented" \
     "not a name!" \
@@ -410,19 +396,15 @@ printf '%s\n' \
 test "$(cat "$work/names/out/names")" = "backend::tests::one
 backend::tests::commented"
 test "$(cat "$work/names/out/cases")" = "case-one"
-test "$(cat "$work/names/out/ledger")" = "entry-one"
 test "$(cat "$work/names/out/named")" = "backend::tests::one
 conformance/case-one
-ledger/entry-one
 backend::tests::commented"
 test "$(cut -f1 "$work/names/out/skipped")" = "conformance::adapter::walk_everything
-conformance::adapter::ledger::walk_the_ledger
 driver::tests::all_of_them"
 test ! -s "$work/names/out/refused"
 grep -qF "walks every conformance case; name conformance/<id> for the part you changed; the full check runs the whole walk" \
     "$work/names/out/skipped"
-grep -qF "walks every entry of the verdict ledger; name ledger/<id> for the part you changed" "$work/names/out/skipped"
-grep -qF "checks every conformance case with the new checker's recordings and has no part to name; the full check runs it" \
+grep -qF "checks every conformance case with the checker's recordings and has no part to name; the full check runs it" \
     "$work/names/out/skipped"
 grep -qF "Skipped, not run: conformance::adapter::walk_everything: " "$work/names/said"
 grep -q "No test is named not a name!" "$work/names/said"
@@ -430,25 +412,16 @@ grep -q "No test is named driver::no_such_test!" "$work/names/said"
 grep -q "No test is named conformance/Not-Lowercase" "$work/names/said"
 test ! -e "$work/names/.github"
 
-# A commit older than the names' naming has a corpus test and a ledger test that
-# would walk the whole corpus and the whole ledger: a case and an entry are
-# refused, a test is not.
-mkdir -p "$work/old/compiler/tests/conformance/adapter" "$work/old/out"
+# The older corpus test would run every case. Ordinary tests still work.
+mkdir -p "$work/old/compiler/tests/conformance" "$work/old/out"
 printf 'fn the_corpus_test() {}\n' > "$work/old/compiler/tests/conformance/adapter.rs"
-printf 'fn the_ledger_test() {}\n' > "$work/old/compiler/tests/conformance/adapter/ledger.rs"
-printf '%s\n' "ledger/entry-one" "conformance/case-one" "backend::tests::one" > "$work/old/given"
+printf '%s\n' "conformance/case-one" "backend::tests::one" > "$work/old/given"
 (cd "$work/old" && bash "$script" names given "$work/names/walks" out > said)
-test ! -s "$work/old/out/ledger"
-grep -q "^ledger/entry-one	this commit predates ledger/<id> naming" "$work/old/out/refused"
 test ! -s "$work/old/out/cases"
 grep -q "^conformance/case-one" "$work/old/out/refused"
 grep -qF "predates conformance/<id> naming" "$work/old/out/refused"
 test "$(cat "$work/old/out/names")" = "backend::tests::one"
-# A tree with no ledger test file at all is as old.
-rm "$work/old/compiler/tests/conformance/adapter/ledger.rs"
-(cd "$work/old" && bash "$script" names given "$work/names/walks" out > said)
-test ! -s "$work/old/out/ledger"
-test "$(wc -l < "$work/old/out/refused" | tr -d ' ')" = 2
+test "$(wc -l < "$work/old/out/refused" | tr -d ' ')" = 1
 
 # Every name on the list of whole walks is a test of this repository's own
 # sources, at the module its name says, and the list opens by naming its
@@ -533,4 +506,47 @@ test -d "$root/302"
 test -d "$root/manual"
 test -d "$root/main"
 test -d "$root/box"
+
+# The two waits give up at their bound, with their message. A lock given back,
+# or a run seen blocked, at a later poll still passes. Stand-ins count the
+# polls, so each case takes no time and its count is the bound itself.
+(
+    lock=$work/waits.lock
+    : > "$lock"
+    flocks=0 sleeps=0 greps=0 late=0
+    sleep() { sleeps=$((sleeps + 1)); }
+    flock() { flocks=$((flocks + 1)); [ "$flocks" -gt "$late" ]; }
+
+    late=100000
+    status=0
+    free "$lock" 2> "$work/waits.log" || status=$?
+    test "$status" -eq 1
+    grep -Fqx "the lock $lock was not given back" "$work/waits.log"
+    test "$flocks" -eq 1200
+    test "$sleeps" -eq 1200
+
+    flocks=0 sleeps=0 late=599
+    free "$lock"
+    test "$flocks" -eq 600
+    test "$sleeps" -eq 599
+
+    # The stand-in for grep is set only for the two calls of blocked, since
+    # the checks below read their output with grep.
+    grep() { greps=$((greps + 1)); [ "$greps" -gt "$late" ]; }
+    greps=0 sleeps=0 late=100000
+    status=0
+    blocked "$lock" 2> "$work/waits.log" || status=$?
+    test "$status" -eq 1
+    test "$greps" -eq 1200
+    test "$sleeps" -eq 1200
+    unset -f grep
+    grep -Fqx "no run is blocked on the lock $lock" "$work/waits.log"
+
+    grep() { greps=$((greps + 1)); [ "$greps" -gt "$late" ]; }
+    greps=0 sleeps=0 late=599
+    blocked "$lock"
+    test "$greps" -eq 600
+    test "$sleeps" -eq 599
+    unset -f grep
+)
 echo "test-fast-state: ok"

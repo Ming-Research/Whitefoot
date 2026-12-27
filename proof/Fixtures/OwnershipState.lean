@@ -34,7 +34,7 @@ def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (m, f, .ok _ es ctl) ← OwnCounter.stepAt L (0, 2) | none
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 2
-  let rt := stackRootTy L.prog (fun p => some p) st.frames
+  let rt := stackRootTy L.prog { node := fun p => some p } st.frames
   guard (frameAgrees cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a)
   guard (targetsShared cells Sym.own m.store (rt m.store) c.body f.act (fun _ => none) a)
   let out := node.evs.foldl (fun s e => (evStep c s e).1) a
@@ -51,7 +51,7 @@ def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
   let trace := (m.afterRow st.id x.after (x.prior ++ x.added)).trace
   let selected := fun ps => h.targets.any fun l =>
     selectedIn cells Sym.own x.after trace (rt x.after) c.body f.act ps h ⟨.ref q, [q], l⟩ &&
-      (Held.ref q).qualified cells x.after (rt x.after) c.body h.name &&
+      (Held.ref q).qualified cells x.after (rt x.after) c.body h &&
       l.knownTyped cells Sym.own x.after (rt x.after) f.act
   return (heldFits cells x.after holes c.body h.name (.ref q), selected holes, selected [q])
 
@@ -120,7 +120,7 @@ private def stateShape (L : Lowered) (j : Nat) (take : Bool) : Option (Bool × B
   let (m, f, .ok s es ctl) ← OwnCounter.stepAt L (0, j) | none
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
-  let rt := stackRootTy L.prog (fun p => some p) st.frames
+  let rt := stackRootTy L.prog { node := fun p => some p } st.frames
   guard (frameAgrees cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a &&
     targetsShared cells Sym.own m.store (rt m.store) c.body f.act (fun _ => none) a)
   let out := node.evs.foldl (fun z e => (evStep c z e).1) a
@@ -139,7 +139,7 @@ private def stateShape (L : Lowered) (j : Nat) (take : Bool) : Option (Bool × B
   let trace := (m.afterRow st.id x.after (x.prior ++ x.added)).trace
   let selected := fun ps => h.targets.any fun l =>
     selectedIn cells Sym.own x.after trace (rt x.after) c.body f.act ps h ⟨.ref q, [q], l⟩ &&
-      (Held.ref q).qualified cells x.after (rt x.after) c.body h.name &&
+      (Held.ref q).qualified cells x.after (rt x.after) c.body h &&
       l.knownTyped cells Sym.own x.after (rt x.after) f.act
   return (selected [], selected [q], holdsFitExcept cells s t q [])
 
@@ -268,7 +268,7 @@ def stateDuringUpdate : Lowered :=
       nd [.joinOne "pending"] [12],
       nd [.scopeExit [["x1", "x2", "slots", "r", "holder", "k", "pending"]]] [13],
       nd [retStatus 0] []] },
-    { params := [("h", t, .own)], locals := [("w", s, .ref)], result := some "unit",
+    { params := [("h", t, .own)], locals := [("w", s, .ref)], results := ["unit"],
       nodes := [
         nd [.atomicBegin "w" (B "h") []] [1],
         nd [.read (via "w")] [2],
@@ -276,8 +276,8 @@ def stateDuringUpdate : Lowered :=
         nd [.scopeExit [["w"]]] [4],
         nd [.scopeExit [["h"]]] [5],
         nd [retUnit] []] },
-    { params := [("old", s, .own)], result := some s,
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    { params := [("old", s, .own)], results := [s],
+      nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 /-- Stop the parent just before or just after the identity returns.
 Check the child's actual begin row, the wait before the effect, and
@@ -297,7 +297,7 @@ private def waitingBegin (returned : Bool) : Option (Bool × Bool × List Findin
   let w ← wait.strand? child.id
   let .atomic target _ _ _ := w.mode | none
   guard (target == o && (stepBy L {} wait w.id).isNone)
-  guard (strandRealizedB L cells L.prog L.pr some Sym.own L.insOf wait w &&
+  guard (strandRealizedB L cells L.prog L.pr { node := some } Sym.own L.insOf wait w &&
     !(machineChecks cells L [] wait created).contains ("realizes", "function 1 node 0: guard state"))
   let q : Place := ⟨.state o, []⟩
   guard (wait.store.root? (.binding f.act "w") == some (.ref q))
@@ -323,7 +323,7 @@ private def handleAtCall (asWindow : Bool) : Lowered :=
     { locals := [("h", "Shared", .own)],
       nodes := [
         nd [.share "h" (.leaf (lit (u 7))) "u64"] [1],
-        nd [.call 1 [.own (mv (B "h"))] [] none false] [2],
+        nd [.call 1 [.own (mv (B "h"))] [] [] false] [2],
         nd [.scopeExit [["h"]]] [3],
         nd [retStatus 0] []] },
     { params := [("h", handle, .own)], locals := [("w", ty, .ref)],
@@ -334,10 +334,16 @@ private def handleAtCall (asWindow : Bool) : Lowered :=
         nd [.scopeExit [["h"]]] [4],
         nd [retUnit] []] }] }
 
+/-- Each object with a record, at each type of `types`. -/
+private def createdAt (types : List T) (m : Machine Pt) : List (ObjId × T) :=
+  m.walks.flatMap fun (o, _) => types.map (o, ·)
+
 /-- Run the walk's test at one machine independently of the diagnostic
-checks in the fixture runner. -/
+checks in the fixture runner. Each program here creates its one object with a
+word. -/
 private def realized (l : Lowered) (m : Machine Pt) : Bool :=
-  realizedAt l cells l.prog l.pr some Sym.own l.insOf m
+  realizedAt l cells l.prog l.pr { node := some } Sym.own l.insOf m &&
+    beginsTyped l cells l.prog { node := some } (createdAt ["u64"] m) m
 
 /-- The entry frame, formation sources, the walk's test and the first
 reported failure at this begin, of a run that meets the premises or is a
@@ -367,9 +373,13 @@ private def beginReport (l : Lowered) (p : Pt) :
      some (true, true, false, ["function 0 node 6: creation type"],
        [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")])])
 
+/-- The fixtures' cells with the values of `u64` at every primitive type, so
+that a value cannot tell `u8` from `u64` and only the declarations can. -/
+private def oneScalarCells : TypeCells T := { cells with scalar := fun _ => cells.scalar "u64" }
+
 /-- Compare the state check alone with the whole walk's check at the
-second begin. Keep the creation of a word fixed. Both scalar types fit
-the stored integer and have the same empty walk. -/
+second begin. Keep the creation of a word fixed. Under `oneScalarCells` both
+scalar types fit the stored integer and have the same empty walk. -/
 private def declarationInputs : Option (List (Bool × Bool)) := do
   let l := stateReopen false
   let (m, f, .ok s _ (.atomicBegin o _ _)) ← OwnCounter.stepAt l (0, 6) | none
@@ -379,9 +389,12 @@ private def declarationInputs : Option (List (Bool × Bool)) := do
   let .owned v ← s.root? (.state o) | none
   let q : Place := ⟨.state o, []⟩
   guard (key == o && ["v", "earlier"].all (fun x => s.root? (.binding f.act x) == some (.ref q)) &&
-    ["u64", "u8"].all (fun t => fitsTy cells t v && (releaseWalk cells t v).isEmpty))
+    ["u64", "u8"].all (fun t => fitsTy oneScalarCells t v && (releaseWalk oneScalarCells t v).isEmpty))
   let check := fun (candidate : Lowered) (now : Machine Pt) =>
-    (strandStatesB candidate cells candidate.prog some (fun _ => ["u64"]) now st, realized candidate now)
+    (strandStatesB candidate oneScalarCells candidate.prog { node := some } now st &&
+      beginsTyped candidate oneScalarCells candidate.prog { node := some } (createdAt ["u64"] now) now,
+      realizedAt candidate oneScalarCells candidate.prog candidate.pr { node := some } Sym.own candidate.insOf now &&
+        beginsTyped candidate oneScalarCells candidate.prog { node := some } (createdAt ["u64"] now) now)
   let vary := fun (old handle binder : T) =>
     let locals := b.locals.map fun (x, t, mode) =>
       (x, if x == "earlier" then old else if x == "k" then handle else if x == "v" then binder else t, mode)
@@ -436,8 +449,8 @@ private def fieldUpdate : Lowered :=
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
         nd [retStatus 0] []] },
-    { params := [("old", "Inner", .own)], result := some "Inner"
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    { params := [("old", "Inner", .own)], results := ["Inner"]
+      nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 /-- Start from the lowered update and handback. Supply the store after
 each row directly, varying just the two fields and keeping the control,
@@ -456,7 +469,7 @@ private def fieldInputs (j : Nat) : Option (List (Bool × Bool)) := do
     let v := Owned.agg false 0 (Parts.ofList [a, b])
     let after := s.setRoot q.root (some (.owned v))
     (openStateFit atNode.1 m.store after f.act atNode.2.2 ctl,
-      stepRealizesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 0 m.store f.act
+      rowPassesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog { node := some } 0 m.store f.act
         (rowStoreBefore l m st f) st.frames (.ok after es ctl))
   let inner := some (strct [u 1])
   let word := some (u 2)
@@ -479,7 +492,7 @@ def stateOverSlot : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
         nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.ref (via "v"), .ref slot] [slot] none false] [3],
+        nd [.call 1 [.ref (via "v"), .ref slot] [slot] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -517,11 +530,11 @@ private def slotInputs : Option (List Bool) := do
   let z := q.below [Layout.slots, 1]
   let inBlock := bindingSlotOk cells m.store b f s rt
   let atBegin := bindingSlotOk cells m.store b { f with point := (0, 1) } s rt
-  let empty := Held.range q []
+  let empty := Held.range q.run []
   let view : Body T := { locals := [("r", "Range<u64>", .ref)] }
   guard (s.holds a && s.holds z && empty.targets == some [] && rt q.root == some "Slots<u64>")
   return [slotFilled cells s rt a, slotFilled cells s rt z, inBlock a, inBlock z, atBegin z,
-    empty.qualified cells s rt view "r", empty.qualified cells s (fun _ => some "Slots<u8>") view "r"]
+    empty.qualified cells s rt view { name := "r", targets := [] }, empty.qualified cells s (fun _ => some "Slots<u8>") view { name := "r", targets := [] }]
 
 #eval expectEq "open state slot, waiting begin and empty range base" slotInputs
   (some [true, false, true, false, true, true, false])
@@ -563,7 +576,7 @@ private def deadBinder : Lowered :=
       nodes := [
         nd [.init "k" (.leaf (lit (boxed (u 3)))), .init "go" (.leaf (lit (bool false))),
             .share "h" (.leaf (lit (strct [full [boxed (u 1)], full [boxed (u 2)]]))) "Shelves"] [1],
-        nd [.call 1 [.ref (B "h"), .ref (B "k"), .ref (B "go")] [B "k"] none false] [2],
+        nd [.call 1 [.ref (B "h"), .ref (B "k"), .ref (B "go")] [B "k"] [] false] [2],
         nd [.scopeExit [["h", "k", "go"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Shared<Shelves>", .ref), ("q", "Box<u64>", .ref), ("go", "bool", .ref)],
@@ -580,8 +593,8 @@ private def deadBinder : Lowered :=
         nd [.atomicEnd "v"] [8],
         nd [.scopeExit [["v"]]] [9],
         nd [retUnit] []] },
-    { params := [("old", "Box<u64>", .own)], result := some "Box<u64>",
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    { params := [("old", "Box<u64>", .own)], results := ["Box<u64>"],
+      nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 #eval expectEq "statement binding invalid, program and run"
   (let r := checkRun deadBinder
@@ -613,7 +626,7 @@ private def deadBinderRow (window : Owned) : Option (Bool × Bool × Bool × Boo
   let result := execRow st.reach (l.rowAt (1, 6) f.act) s []
   return (agreesIn l (1, 6) (fun _ _ => s),
     targetsShared cells Sym.own s (frameTypes l st.frames s) c.body f.act target a,
-    stepRealizesAt (some (c, a, node)) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 1 s f.act
+    rowPassesAt (some (c, a, node)) (nodeAt? cells l.prog l.pr) Sym.own l.prog { node := some } 1 s f.act
       (rowStoreBefore l n st f) st.frames result,
     holdsFitExcept cells s "Shelves" q [],
     ((rowFindings cells l [] n st f).map (·.1)).eraseDups)
@@ -702,7 +715,7 @@ private def inheritedCover (len : Nat) : List Bool :=
   let after := before.setRoot (.binding act "r2") (some (.ref slot))
   let b : Body T := {}
   let f : Frame Pt := { point := (0, 1), act := act, origin := [] }
-  let cover : Loc T := .cover (B "w") (0, "cur") []
+  let cover : Loc T := .cover (B "w") (0, "cur") [] false
   let path : Loc T := .path (at_ "w" [.index "Slots<u64>" 1])
   [bindingSlotOk cells before b f before rt slot,
    locHolds cells Sym.own after act cover [slot] none,

@@ -268,14 +268,22 @@ pub(super) fn build_gap_styles(
                 mark_before(&mut gaps, topology, next, GapStyle::Break)?;
             }
         }
-        // [FORM-2] a `use_premise` that delimits a relation keeps one space
-        // before its `(`, overriding the generic right attachment of `(`, the
-        // same way a loop header's `(` takes one space after `for`. The
-        // premise's own first terminal is that `(`, and the relation form is
-        // the one with children; a named premise is a bare identifier and
-        // takes the ordinary inline space.
-        if record.production == Production::UsePremise && record.child_count != 0 {
-            mark_before(&mut gaps, topology, record.first_terminal, GapStyle::Spaced)?;
+        // [FORM-2] a `proof_use` that writes its comparison itself keeps one
+        // space before the `(` its first `affine_expr` follows.
+        if record.production == Production::ProofUse
+            && let Some(&premise) = topology
+                .node_children(node)
+                .ok_or(CanonicalCompilerFailure::InvalidFinalizedTree)?
+                .first()
+            && let Some(first) = topology
+                .node(premise)
+                .filter(|child| child.production == Production::AffineExpr)
+        {
+            let open = first
+                .first_terminal
+                .checked_sub(1)
+                .ok_or(CanonicalCompilerFailure::InvalidFinalizedTree)?;
+            mark_before(&mut gaps, topology, open, GapStyle::Spaced)?;
         }
 
         // [FORM-2] a result list and a destructuring binder list each keep

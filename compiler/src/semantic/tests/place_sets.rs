@@ -1,4 +1,4 @@
-//! [OWN-7, REF-2, EFF-5, HOLD-1, OP-10] what the structural checker asks of
+//! [OWN-7, REF-2, EFF-5, OP-10] what the structural checker asks of
 //! two sets of places, answered on the graph that holds them, against
 //! comparing each place of one with each place of the other.
 
@@ -56,9 +56,17 @@ impl Lcg {
     }
 
     fn range(&mut self) -> PlaceStep {
+        if self.below(3) == 0 {
+            return PlaceStep::Range(CapturedRange {
+                start: CapturedValue::unknown(),
+                end: CapturedValue::unknown(),
+                all: true,
+            });
+        }
         PlaceStep::Range(CapturedRange {
             start: self.value(),
             end: self.value(),
+            all: false,
         })
     }
 
@@ -228,30 +236,6 @@ impl SeparationOracle for Entries<'_> {
     }
 }
 
-/// The oracle of two places of a block, by the listed places.
-struct InBlock;
-
-impl SeparationOracle for InBlock {
-    fn indices_distinct(&self, _: CapturedValue, _: CapturedValue) -> bool {
-        false
-    }
-    fn ranges_disjoint(&self, _: CapturedRange, _: CapturedRange) -> bool {
-        false
-    }
-    fn index_is_live(&self, _: &ResolvedPlace, _: CapturedValue) -> bool {
-        false
-    }
-    fn index_outside_range(&self, _: CapturedValue, _: CapturedRange) -> bool {
-        false
-    }
-    fn range_within_length(&self, _: &ResolvedPlace, _: CapturedRange) -> bool {
-        false
-    }
-    fn window_length_is_shared(&self, _: &ResolvedPlace) -> bool {
-        false
-    }
-}
-
 /// What a caller does with one pair of places.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Decision {
@@ -349,31 +333,6 @@ fn read_again(value: CapturedValue) -> CapturedValue {
     }
 }
 
-fn stable(value: CapturedValue) -> CapturedValue {
-    match value.term {
-        CapturedTerm::Literal(_) => value,
-        CapturedTerm::Binding(BindingId(8)) => value,
-        _ => CapturedValue::unknown(),
-    }
-}
-
-/// [HOLD-1] a step as the block reads it, `None` where the path ends.
-fn in_block(step: PlaceStep) -> Option<PlaceStep> {
-    Some(match step {
-        PlaceStep::Descendant(_) => return None,
-        PlaceStep::Index(value) => PlaceStep::Index(stable(value)),
-        PlaceStep::Entries(value) if value != selection(true) => {
-            PlaceStep::Entries(CapturedValue::unknown())
-        }
-        PlaceStep::Page(value) => PlaceStep::Page(stable(value)),
-        PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
-            start: stable(range.start),
-            end: stable(range.end),
-        }),
-        other => other,
-    })
-}
-
 /// The oracle of two entries whose last steps, as many as `supplied` gives
 /// for each, a callee's row supplied.
 fn pair_entries<'p>(
@@ -387,55 +346,40 @@ fn pair_entries<'p>(
     ])
 }
 
-fn block_place(place: &ResolvedPlace) -> ResolvedPlace {
-    ResolvedPlace {
-        path: place
-            .path
-            .iter()
-            .map_while(|step| in_block(*step))
-            .collect(),
-        ..place.clone()
-    }
-}
-
-fn held(region: &ResolvedPlace, write: &ResolvedPlace) -> Decision {
-    let (region, write) = (block_place(region), block_place(write));
-    let support = region.path.iter().enumerate().any(|(depth, step)| {
+/// Where `path` takes its step one below `window`, stated on whole paths: at
+/// the first length, from the window's own on, at which it lies in as many
+/// storages as the window does. An element taken of `all` lies in a segment
+/// too, and a run is half way to its elements.
+fn below(window: &ResolvedPlace, path: &ResolvedPlace) -> Option<usize> {
+    let of_all = |step: &PlaceStep| matches!(step, PlaceStep::Range(range) if range.all);
+    let run = |step: &PlaceStep| {
         matches!(
             step,
-            PlaceStep::Index(_)
-                | PlaceStep::Entries(_)
-                | PlaceStep::Page(_)
-                | PlaceStep::Range(_)
-                | PlaceStep::Part(_)
-        ) && [
-            CheckedMeasure::Length,
-            CheckedMeasure::Capacity,
-            CheckedMeasure::Head,
-        ]
-        .into_iter()
-        .any(|measure| {
-            let mut support = region.clone();
-            support.path.truncate(depth);
-            support.path.push(PlaceStep::Measure(measure));
-            places_overlap(&InBlock, &support, &write)
-        })
-    });
-    decided(
-        support || places_overlap(&InBlock, &region, &write),
-        !support && matches!(separable_by_position(&region, &write), Some((_, None))),
-    )
-}
-
-fn atomic_position(position: Position) -> bool {
-    let Position::Indices(left, right) = position else {
-        return true;
+            PlaceStep::Range(_) | PlaceStep::Page(_) | PlaceStep::Entries(_)
+        )
     };
-    !(left.provably_same(right)
-        || matches!(
-            (left.term, right.term),
-            (CapturedTerm::Binding(first), CapturedTerm::Binding(second)) if first == second
-        ))
+    let halves = |path: &[PlaceStep]| {
+        let mut halves = usize::from(path.last().is_some_and(run));
+        for (at, _) in path.iter().enumerate().filter(|(_, step)| !run(step)) {
+            let mut runs = path[..at].iter().rev().take_while(|above| run(above));
+            halves += if runs.any(of_all) { 4 } else { 2 };
+        }
+        halves
+    };
+    let covered = |path: &[PlaceStep]| {
+        path.iter()
+            .any(|step| matches!(step, PlaceStep::Descendant(_)))
+    };
+    let reached = |at: &usize| {
+        covered(&window.path)
+            || covered(&path.path[..*at])
+            || halves(&path.path[..*at]) >= halves(&window.path)
+    };
+    let at = (window.path.len()..path.path.len()).find(reached)?;
+    let level = covered(&window.path)
+        || covered(&path.path[..at])
+        || halves(&path.path[..at]) == halves(&window.path);
+    level.then_some(at)
 }
 
 /// What [OP-10] does with a reference to one listed place at a call that may
@@ -444,7 +388,7 @@ fn bound(window: &ResolvedPlace, path: &ResolvedPlace) -> Decision {
     if !window.may_be_prefix_of(&UnprovedSeparations, path, false) {
         return Decision::Separated;
     }
-    match below_window(path.path.get(window.path.len()).copied()) {
+    match below_window(below(window, path).and_then(|at| path.path.get(at).copied())) {
         Ok(_) => Decision::Open,
         Err(BelowWindow::Measure) => Decision::Separated,
         Err(_) => Decision::Refused,
@@ -452,7 +396,7 @@ fn bound(window: &ResolvedPlace, path: &ResolvedPlace) -> Decision {
 }
 
 fn unbound(window: &ResolvedPlace, path: &ResolvedPlace) -> Decision {
-    let descriptor = path.path.len() == window.path.len() + 1
+    let descriptor = below(window, path).is_some_and(|at| at + 1 == path.path.len())
         && matches!(path.path.last(), Some(PlaceStep::Measure(_)));
     decided(
         !descriptor && window.may_be_prefix_of(&UnprovedSeparations, path, false),
@@ -467,6 +411,8 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
     let mut random = Lcg(1765);
     let mut told = std::collections::BTreeMap::<&str, [usize; 4]>::new();
     let mut whole = 0;
+    // Bound questions of a path that comes to the window after a step more.
+    let mut late = 0;
     let (mut contained, mut not_contained, mut separated) = (0, 0, 0);
     let (mut refused_first, mut contained_first) = (0, 0);
     for case in 0..6000 {
@@ -479,9 +425,6 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         let prefix = |meeting: Meeting| meeting.may_be_prefix(false);
         let or_equal = |meeting: Meeting| meeting.may_be_prefix(true);
         let unsafe_exchange = |meeting: Meeting| !meeting.exchange_safe();
-        let held_open = |meeting: Meeting| {
-            !meeting.reaches_support() && meeting.admitted() && !meeting.beside_part()
-        };
         let bound_met = |meeting: Meeting| {
             meeting.may_be_prefix(false) && meeting.below() != BelowWindow::Measure
         };
@@ -494,7 +437,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         };
         let named = |one: &ResolvedPlace, other: &ResolvedPlace| {
             separable_by_position(one, other).is_some_and(|(positions, _)| {
-                positions.iter().any(|position| position.names_its_values())
+                positions.iter().any(|position| position.captures_its_values())
             })
         };
         let positions = |one: &ResolvedPlace, other: &ResolvedPlace| {
@@ -510,7 +453,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
             Rule {
                 name: "call",
                 comparison: Comparison {
-                    admits: &Position::names_its_values,
+                    admits: &Position::captures_its_values,
                     ..Comparison::of(Known::CallEntry)
                 },
                 outer: Side::Left,
@@ -521,7 +464,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
             Rule {
                 name: "exchange",
                 comparison: Comparison {
-                    admits: &Position::names_its_values,
+                    admits: &Position::captures_its_values,
                     ..Comparison::of(Known::CallEntry)
                 },
                 outer: Side::Left,
@@ -550,36 +493,6 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
                 met: &or_equal,
                 open: &admitted,
                 listed: &|one, other| preserved(one, other, true),
-            },
-            Rule {
-                name: "held",
-                comparison: Comparison {
-                    reading: Some(&in_block),
-                    support: true,
-                    ..Comparison::of(Known::Block)
-                },
-                outer: Side::Right,
-                met: &any,
-                open: &held_open,
-                listed: &held,
-            },
-            Rule {
-                name: "atomic",
-                comparison: Comparison {
-                    admits: &atomic_position,
-                    ..Comparison::of(Known::OneState)
-                },
-                outer: Side::Left,
-                met: &any,
-                open: &admitted,
-                listed: &|one, other| {
-                    decided(
-                        places_overlap(&UnprovedSeparations, one, other),
-                        separable_by_position(one, other).is_some_and(|(positions, _)| {
-                            positions.iter().any(|position| atomic_position(*position))
-                        }),
-                    )
-                },
             },
             Rule {
                 name: "window bound",
@@ -673,6 +586,12 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         }
         for one in &left.list {
             for other in &right.list {
+                late += usize::from(
+                    !one.has_descendant()
+                        && !other.has_descendant()
+                        && bound(one, other) == Decision::Open
+                        && below(one, other).is_some_and(|at| at > one.path.len()),
+                );
                 let wrong = places_overlap(&UnprovedSeparations, one, other)
                     && whole_levels(one) < whole_levels(other);
                 whole += usize::from(
@@ -683,7 +602,9 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
             }
         }
     }
-    eprintln!("separated, open, refused, a dropped arm told apart: {told:?}; whole levels {whole}");
+    eprintln!(
+        "separated, open, refused, a dropped arm told apart: {told:?}; whole levels {whole}, late {late}"
+    );
     for (name, [separated, open, refused, lacking]) in told {
         assert!(
             separated >= 100 && refused >= 100 && lacking > 0,
@@ -696,7 +617,105 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
     );
     assert!(contained >= 100 && not_contained >= 100 && separated >= 20);
     assert!(refused_first >= 100 && contained_first >= 100);
+    assert!(late >= 20, "{late} bounds below a run beside its element");
     assert!(whole > 0, "a depth in whole levels is told apart");
+}
+
+/// Whether each place of a set below some root overlaps a place of another
+/// is what comparing the listed places gives, also where the other set holds
+/// some of the places, places above them or places below them.
+#[test]
+fn each_place_of_a_set_is_reached_as_the_listed_places_are() {
+    let mut random = Lcg(2079);
+    let mut told = [[0; 2]; 4];
+    for case in 0..8000 {
+        let sets = Arc::new(PlaceSets::default());
+        let [(left, _), (right, _)] = references(&mut random, &sets);
+        let unknown = || PlaceStep::Index(CapturedValue::unknown());
+        let rights = [
+            right.clone(),
+            joined(&[right.clone(), left.extended(unknown(), false)]),
+            Reference {
+                set: left.lacking.or(&right.set),
+                lacking: right.set.clone(),
+                list: [left.lacking.list(Listing::Rejection), right.list.clone()].concat(),
+            },
+            Reference {
+                set: left.set.above_last(|_| true),
+                lacking: right.set.clone(),
+                list: left.set.above_last(|_| true).list(Listing::Rejection),
+            },
+        ];
+        for (told, right) in told.iter_mut().zip(&rights) {
+            for root in 0..3 {
+                let root = PlaceRoot::Binding(BindingId(root));
+                let expected = left.list.iter().filter(|place| place.root == root).all(|place| {
+                    let reached = |other: &ResolvedPlace| places_overlap(&UnprovedSeparations, place, other);
+                    right.list.iter().any(reached)
+                });
+                let each = left.set.each_overlaps(&right.set, &|one| one == root);
+                assert_eq!(each, expected, "case {case}: {:?} beside {:?}", left.list, right.list);
+                if left.list.iter().any(|place| place.root == root) {
+                    told[usize::from(each)] += 1;
+                }
+            }
+        }
+    }
+    eprintln!("not each, each: {told:?}");
+    for [some, each] in &told[..3] {
+        assert!(*some >= 40 && *each >= 100, "{told:?}");
+    }
+    assert!(told[3][1] >= 100, "{told:?}");
+}
+
+/// A place beside one that differs in a literal index alone is another
+/// storage, and beside the same entry read again it is not. Without a place
+/// on the other side none is reached, and no place is asked of another root.
+#[test]
+fn a_place_is_reached_by_what_its_indices_hold() {
+    let sets = Arc::new(PlaceSets::default());
+    let root = sets.one(&ResolvedPlace::binding(BindingId(0)));
+    let entry = |at, term| root.below([PlaceStep::Index(CapturedValue::new(CaptureId::source(at), term))]);
+    let (first, second) = (entry(1, CapturedTerm::Literal(0)), entry(2, CapturedTerm::Literal(1)));
+    let here = |root: PlaceRoot| root == PlaceRoot::Binding(BindingId(0));
+    assert!(!first.each_overlaps(&second, &here));
+    assert!(first.each_overlaps(&entry(3, CapturedTerm::Literal(0)), &here));
+    let named = entry(4, CapturedTerm::Binding(BindingId(8)));
+    assert!(named.each_overlaps(&entry(5, CapturedTerm::Binding(BindingId(8))), &here));
+    assert!(!first.or(&second).each_overlaps(&second, &here));
+    assert!(first.or(&second).each_overlaps(&second.or(&first), &here));
+    assert!(!first.each_overlaps(&Places::default(), &here));
+    assert!(first.each_overlaps(&Places::default(), &|_| false));
+    assert!(Places::default().each_overlaps(&first, &here));
+}
+
+/// The work of that question grows with the levels at which references
+/// joined, not with the paths, whether the other set holds the places, holds
+/// others beside them, or was formed by a descent of its own.
+#[test]
+fn each_place_of_a_joined_set_is_asked_about_once() {
+    let descent = |sets: &Arc<PlaceSets>, levels: usize, fields: [u32; 2]| {
+        (0..levels).fold(sets.one(&ResolvedPlace::binding(BindingId(0))), |above, _| {
+            let [one, other] = fields.map(|field| above.below([PlaceStep::Field(field)]));
+            one.or(&other)
+        })
+    };
+    let mut most = 0;
+    for levels in [5, 10, 20, 40] {
+        let sets = Arc::new(PlaceSets::default());
+        let named = descent(&sets, levels, [0, 1]);
+        let leaf = |field| named.below([PlaceStep::Field(field)]);
+        for (other, each) in [(leaf(0), true), (leaf(1), false), (descent(&sets, levels, [1, 0]), true)] {
+            counted::take();
+            assert_eq!(leaf(0).each_overlaps(&other, &|_| true), each, "{levels} levels");
+            let work = counted::take();
+            eprintln!("{levels} levels, each {each}: {work:?}");
+            assert!(0 < work.pairs, "{levels} levels: the comparison is counted");
+            most = most.max(work.pairs / levels);
+            assert_eq!(work.handed_over + work.own, 0, "{levels} levels: no place is listed");
+        }
+    }
+    assert!(most <= 24, "{most} comparisons for each level");
 }
 
 /// Whether two sets are the same is read off their nodes. Here each of many

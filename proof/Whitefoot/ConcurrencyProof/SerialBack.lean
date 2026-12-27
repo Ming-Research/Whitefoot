@@ -1,4 +1,9 @@
+import Whitefoot.ConcurrencyProof.SerialRows
+import Whitefoot.ConcurrencyProof.SerialCalls
+import Whitefoot.ConcurrencyProof.SerialPending
+import Whitefoot.ConcurrencyProof.SerialLaunch
 import Whitefoot.ConcurrencyProof.SerialJoin
+import Whitefoot.ConcurrencyProof.SerialOthers
 
 /-!
 # From a level to the one above, and the ends of executions
@@ -6,8 +11,10 @@ import Whitefoot.ConcurrencyProof.SerialJoin
 `SerialBack` says that the level above takes the steps of the one below, and
 what two related machines share where one of them takes no more. A step of the
 level below is of the strand whose member has the turn, so the level above
-first takes the joins that are ready (`SerialJoin`). That the member's own
-step is defined there is `TakenMemberStepsDefined`.
+first takes the joins that are ready (`SerialJoin`) and then the step of the
+same source, which the other parts match below. That step is not stuck, since
+no strand is where the choice is faithful (`ChoiceFaithful`). None of the six
+parts takes this one.
 -/
 
 namespace Kernel
@@ -21,7 +28,7 @@ left, neither has the level below; an object no strand holds above is held by
 none below and has the same state, and the stores are the same where the
 machine above is settled (`Machine.Settled`). -/
 def SerialBack : Prop :=
-  TakenMemberStepsDefined → SerialJoin →
+  SerialRows → SerialCalls → SerialPending → SerialLaunch → SerialJoin → SerialOthers →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
     (T : Place → Owned → Prop) (L : Nat) (m n : Machine P),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →

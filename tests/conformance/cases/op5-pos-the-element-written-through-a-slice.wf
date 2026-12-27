@@ -1,0 +1,14 @@
+fn f(values: &Array<u64, 5>) -> r: u64 writes(values) {
+  doc "Element 1 of the slice is element 2 of the array.";
+  let before = values^[2_u64];
+  let part = &values^[1_u64..4_u64];
+  set part^[1_u64] = 7_u64;
+  if values^[2_u64] == before {
+    return 2_u64;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

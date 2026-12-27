@@ -1,0 +1,34 @@
+enum Step {
+  Small(count: u64);
+  Large(count: u64);
+}
+
+fn fill(cell: &u64, big: Bool) -> result: Step writes(cell) contract {
+  ensures when Small(count: n): cell^ <= 7_u64;
+  ensures when Large(count: n): cell^ <= 9_u64;
+} {
+  if big {
+    set cell^ = 9_u64;
+    return Step::Large(count: 9_u64);
+  }
+  set cell^ = 7_u64;
+  return Step::Small(count: 7_u64);
+}
+
+fn need_at_most(value: u64, bound: u64) -> result: unit pure contract {
+  requires value <= bound;
+} {
+  return unit;
+}
+
+fn probe(cell: &u64, big: Bool) -> result: unit writes(cell) {
+  doc "The cell can be 9 where the step made is Large.";
+  let made = fill(cell: cell, big: big);
+  let value = cell^;
+  need_at_most(value: value, bound: 8_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

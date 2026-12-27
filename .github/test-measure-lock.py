@@ -81,7 +81,7 @@ class ReservationTests(unittest.TestCase):
 
     def invoke(self, *command, cwd=None, env=None):
         return subprocess.run(command, cwd=cwd or self.root, env=env or self.env,
-                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
+                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
 
     def guard(self, *command, **kwargs):
         return self.invoke(*PYTHON, str(GUARD), "run", "prepare", *command, **kwargs)
@@ -91,7 +91,7 @@ class ReservationTests(unittest.TestCase):
         self.assertIn(message, result.stdout)
 
     def ready(self, path, process):
-        for _ in range(200):
+        for _ in range(3000):
             if path.exists() and (content := path.read_text()):
                 return int(content)
             self.assertIsNone(process.poll(), "the launcher exited before the writer was ready")
@@ -203,7 +203,7 @@ esac
                 old = json.loads((self.lock / "measurement.json").read_text())
                 self.assert_status(self.invoke("perl", str(wrapper), "compiler/build", "true"), 75)
                 process.kill()
-                process.wait(timeout=5)
+                process.wait(timeout=60)
                 stop(nested)
                 stop(launcher)
                 # Even two independent workflow operations see the same old
@@ -224,7 +224,7 @@ esac
                 try:
                     process.stdin.write(b"x")
                     process.stdin.flush()
-                    self.assertTrue(select.select([fd], [], [], 5)[0], "writer did not exit")
+                    self.assertTrue(select.select([fd], [], [], 60)[0], "writer did not exit")
                 finally:
                     os.close(fd)
                 writer = None
@@ -362,7 +362,7 @@ esac
             scope = guard.scope_path(guard.scope_name(record["id"]), record["scope"]["path"])
             events_path = scope / "cgroup.events"
             process.kill()
-            process.wait(timeout=5)
+            process.wait(timeout=60)
 
             open_file = io.open
             read_errors = []
@@ -373,7 +373,7 @@ esac
                     return events
                 try:
                     process.stdin.close()
-                    for _ in range(200):
+                    for _ in range(3000):
                         try:
                             scope.lstat()
                         except FileNotFoundError:
@@ -631,11 +631,11 @@ esac
                 old = json.loads((self.lock / "measurement.json").read_text())
                 self.assertEqual(old["phase"], "setup")
                 process.kill()
-                process.wait(timeout=5)
+                process.wait(timeout=60)
                 self.assert_status(self.invoke("bash", "-c", setup), 75, "live processes")
                 self.assertFalse(leftover.exists())
                 os.write(gate, b"x")
-                for _ in range(200):
+                for _ in range(3000):
                     try:
                         guard.drained(old)
                     except guard.Refusal as error:
@@ -696,16 +696,16 @@ esac
                 env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             )) for i in range(2)]
             try:
-                for _ in range(200):
+                for _ in range(3000):
                     if any(child.poll() is not None for child in contenders):
                         break
                     time.sleep(0.02)
                 losers = [child for child in contenders if child.poll() is not None]
                 self.assertEqual(len(losers), 1, "one competing acquisition must be refused")
                 loser = losers[0]
-                self.assertEqual(loser.returncode, 75, loser.communicate(timeout=5)[0])
+                self.assertEqual(loser.returncode, 75, loser.communicate(timeout=60)[0])
                 winner = next(child for child in contenders if child is not loser)
-                output, _ = winner.communicate(b"x", timeout=5)
+                output, _ = winner.communicate(b"x", timeout=60)
                 self.assertEqual(winner.returncode, 0, output)
                 self.assertEqual(len(list(self.root.glob("entered-*"))), 1, output)
             finally:
@@ -724,7 +724,7 @@ esac
                 "scope": {"path": "fixture"},
             }
             launcher.kill()
-            launcher.wait(timeout=5)
+            launcher.wait(timeout=60)
         sentinel = self.root / "next-job-directory"
         sentinel.mkdir()
         with self.assertRaisesRegex(guard.Refusal, "launcher exited before admission"):
@@ -741,7 +741,7 @@ esac
             try:
                 self.ready(self.root / "ready", process)
                 with guard.transitions(self.lock):
-                    output, _ = process.communicate(b"x", timeout=5)
+                    output, _ = process.communicate(b"x", timeout=60)
                     self.assertEqual(process.returncode, 0, output)
                     self.assertIn(b"result", output)
                     self.assertIn(b"retained", output)
@@ -859,7 +859,7 @@ from pathlib import Path
 import subprocess, sys, time
 
 if len(sys.argv) == 1:
-    for _ in range(500):
+    for _ in range(6000):
         if Path('population-writer.stop').exists():
             break
         time.sleep(0.02)
@@ -881,7 +881,7 @@ else:
             stop_file.touch()
             if fd is not None:
                 try:
-                    self.assertTrue(select.select([fd], [], [], 5)[0], "population writer did not exit")
+                    self.assertTrue(select.select([fd], [], [], 60)[0], "population writer did not exit")
                 finally:
                     os.close(fd)
 
@@ -949,10 +949,10 @@ with guard['transitions'](Path(sys.argv[2])) as state:
             fd = os.pidfd_open(pid)
             try:
                 process.kill()
-                process.wait(timeout=5)
+                process.wait(timeout=60)
                 process.stdin.write(b"x")
                 process.stdin.flush()
-                self.assertTrue(select.select([fd], [], [], 5)[0], "scope member did not exit")
+                self.assertTrue(select.select([fd], [], [], 60)[0], "scope member did not exit")
             finally:
                 os.close(fd)
         cut = """

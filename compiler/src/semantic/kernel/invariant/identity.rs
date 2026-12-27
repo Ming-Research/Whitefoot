@@ -13,13 +13,11 @@ use crate::NodePath;
 use crate::semantic::kernel::relation::Step;
 use crate::semantic::kernel::sources::Names;
 use crate::semantic::kernel::sources::contracts::ContractTable;
-use crate::semantic::kernel::sources::obligations::{ObligationKey, path_text};
+use crate::semantic::kernel::sources::obligations::{ObligationKey, RecordKind, path_text};
 use crate::semantic::kernel::state::StateFailure;
 use crate::semantic::model::{CheckedFunction, FunctionId};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
-use crate::semantic::postcondition::{
-    ParameterDenotation, PayloadRoute, PostconditionPlace, PostconditionPlaceRoot, RelationDatum, RelationTemplate,
-};
+use crate::semantic::postcondition::PayloadRoute;
 
 /// The value of a site a carried invariant is owed of [REL-3].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -39,6 +37,18 @@ pub(crate) enum Position {
     Target(u32),
 }
 
+impl Position {
+    /// The kind of record an obligation at this position has.
+    pub(crate) const fn kind(self) -> RecordKind {
+        match self {
+            Self::Argument { .. } => RecordKind::CarriedRequirement,
+            Self::Result(_) | Self::Parameter(_) => RecordKind::CarriedPostcondition,
+            Self::Formed => RecordKind::Construction,
+            Self::Target(_) => RecordKind::AtomicExit,
+        }
+    }
+}
+
 /// One carried obligation of a source node.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct CarriedIdentity {
@@ -49,8 +59,8 @@ pub(crate) struct CarriedIdentity {
 }
 
 impl CarriedIdentity {
-    /// The key of this obligation of `node` in the draft's ledger: the
-    /// position and the path in its role, the ordinal its number.
+    /// The key of this obligation of `node` in the specification's ledger: the position and the
+    /// path in its role, the ordinal its number.
     pub(crate) fn key(&self, names: &Names, node: &NodePath) -> Result<ObligationKey, StateFailure> {
         let path = path_spelling(&self.path);
         let role = match self.position {
@@ -119,28 +129,7 @@ fn routed(route: Option<PayloadRoute>) -> Vec<Step> {
         .collect()
 }
 
-/// The ordinal of the reference parameter a generated postcondition reads
-/// the exit version of, where it reads one rather than a result.
-fn exit_parameter(relation: &RelationTemplate) -> Option<u32> {
-    relation.operands.iter().flat_map(|term| term.datums()).find_map(|datum| match datum {
-        RelationDatum::Parameter {
-            ordinal,
-            denotation: ParameterDenotation::ExitState,
-            ..
-        }
-        | RelationDatum::Measure(
-            _,
-            PostconditionPlace {
-                root: PostconditionPlaceRoot::ExitParameter { ordinal },
-                ..
-            },
-        ) => Some(*ordinal),
-        _ => None,
-    })
-}
-
-/// The identity of `record`, one the active checker forms for a type's
-/// invariant, with the node it is an obligation of; `None` for any other
+/// The identity of `record`, one of a type's invariant, with the node it is an obligation of; `None` for any other
 /// record, and for one whose invariant `contracts` does not hold.
 pub(crate) fn of_record(
     function: &CheckedFunction,
@@ -162,13 +151,9 @@ pub(crate) fn of_record(
             requires_clause,
             Some(&record.site),
         ),
-        // [TYPE-11] a construction owes its own function its invariants.
-        ObligationSubject::CallRequirement {
-            callee,
-            requires_clause,
-            subject: None,
-            ..
-        } if *callee == function.id => (Position::Formed, Vec::new(), requires_clause, Some(&record.site)),
+        ObligationSubject::Construction { type_invariant } => {
+            (Position::Formed, Vec::new(), type_invariant, Some(&record.site))
+        }
         ObligationSubject::AtomicExit {
             statement,
             target,
@@ -180,7 +165,7 @@ pub(crate) fn of_record(
             if !selector.generated {
                 return None;
             }
-            let position = exit_parameter(&postcondition.relation)
+            let position = postcondition.exit_parameter
                 .map_or(Position::Result(selector.ordinal), Position::Parameter);
             (position, routed(selector.route), &selector.block, None)
         }

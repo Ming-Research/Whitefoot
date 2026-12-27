@@ -1,0 +1,192 @@
+struct Part {
+  x: u64;
+  y: u64;
+}
+
+struct Whole {
+  p: Part;
+  xs: Array<u64, 4>;
+  opt: Option<u64>;
+}
+
+fn reads_part(p: &Part) -> result: u64 reads(p) {
+  return p^.x;
+}
+
+fn takes(p: Part) -> result: u64 pure {
+  return p.x;
+}
+
+fn later(v: u64) -> result: u64 pure waits {
+  return v;
+}
+
+fn copy_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  let v = r^;
+  set w = start;
+  return n;
+}
+
+fn field_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  let v = r^.x;
+  set w = start;
+  return n;
+}
+
+fn alias_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  let v = r;
+  set w = start;
+  return n;
+}
+
+fn reborrow_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  let v = &r^.x;
+  set w = start;
+  return n;
+}
+
+fn argument_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  let v = reads_part(p: r);
+  set w = start;
+  return n;
+}
+
+fn value_argument_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  let v = takes(p: r^);
+  set w = start;
+  return n;
+}
+
+fn operand_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  let v = 1_u64 +wrap r^.x;
+  set w = start;
+  return n;
+}
+
+fn conversion_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  let v = cvt.wrap::<u64, u8>(r^.x);
+  set w = start;
+  return n;
+}
+
+fn construction_field_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  let v = Part(x: r^.x, y: 1_u64);
+  set w = start;
+  return n;
+}
+
+fn destructuring_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  let Part(x: a, y: b) = r^;
+  set w = start;
+  return n;
+}
+
+fn write_below_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  set r^.x = 1_u64;
+  set w = start;
+  return n;
+}
+
+fn write_whole_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  set r^ = Part(x: 1_u64, y: 1_u64);
+  set w = start;
+  return n;
+}
+
+fn rebinding_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let other = Part(x: 1_u64, y: 1_u64);
+  let also = &other;
+  let n = 0_u64;
+  let r = &w.p;
+  set also = r;
+  set w = start;
+  return n;
+}
+
+fn offset_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let xs = array_filled::<u64, 4>(value: 3_u64);
+  let n = 0_u64;
+  let r = &w.p;
+  if r^.x < 4_u64 {
+    set n = xs[r^.x];
+  }
+  set w = start;
+  return n;
+}
+
+fn element_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let s = &w.xs[0_u64..4_u64];
+  let v = s^[0_u64];
+  set w = start;
+  return n;
+}
+
+fn length_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let s = &w.xs[0_u64..4_u64];
+  let v = s^.len;
+  set w = start;
+  return n;
+}
+
+fn range_base_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let s = &w.xs[0_u64..4_u64];
+  let v = &s^[0_u64..1_u64];
+  set w = start;
+  return n;
+}
+
+fn spawned_argument_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure waits {
+  let w = start;
+  let r = &w.p;
+  let v = spawn later(v: r^.x);
+  set w = start;
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,19 @@
+enum Cut {
+  At(low: u64, high: u64);
+  Nowhere();
+}
+
+fn cut(row: &[u64], at: u64) -> result: Cut reads(row) contract {
+  requires at < row^.len;
+  ensures when At(low: first, high: second): forall zero(k in first..second): row^[k] == 0_u64;
+} {
+  if row^[at] == 1_u64 {
+    let next = at + 1_u64;
+    return Cut::At(low: at, high: next);
+  }
+  return Cut::Nowhere();
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

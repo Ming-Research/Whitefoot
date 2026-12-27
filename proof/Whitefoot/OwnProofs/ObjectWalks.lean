@@ -205,8 +205,8 @@ theorem Keyed.inOrder (o : StrandId) (site : Nat) :
     rw [inOrderMembers_cons]
     exact Keyed.inOrder o site rest _ (k + 1) (h.keep rfl rfl)
 
-theorem Keyed.reduce (h : Keyed m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Keyed n := by
+theorem Keyed.reduce (h : Keyed m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Keyed n := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -214,18 +214,9 @@ theorem Keyed.reduce (h : Keyed m) {r : StrandReach} {acts : List ActId} {i : Na
     | exact (h.emit _ _).write ok
     | (cases ok; exact h.emit _ _)
 
-theorem Keyed.reductions {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, Keyed m →
-      reduceCells m y r acts i cells = .ok n → Keyed n
-  | [], _, _, _, h, ok => by
-    cases ok
-    exact h
-  | cl :: cs, m, n, i, h, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact Keyed.reductions (h.reduce first) ok
-    · cases ok
+theorem Keyed.reductions {r : StrandReach} {acts : List ActId} {cells : List Cell} {m n : Machine P} {i : Nat}
+    (h : Keyed m) (ok : reduceCells m y r acts i cells = .ok n) : Keyed n :=
+  reduceCells_keeps (R := Keyed) ok (fun _ _ => h.emit _ _) (fun _ _ _ _ g first => g.reduce first)
 
 theorem Keyed.results {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, Keyed m → joinResults m y r ids = .ok n → Keyed n
@@ -253,13 +244,14 @@ theorem stepWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (fun _ m : Machine P => Keyed m) where
   pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact Keyed.claims _ (Keyed.emit (m := { a with store := t }) (h.keep rfl rfl) y _)
-  set := fun h _ _ _ _ _ _ _ => h.keep rfl rfl
-  emit := fun h _ => h.emit _ _
+  set := fun h _ _ _ _ _ _ _ _ => h.keep rfl rfl
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl
-  drop := fun h _ => h.keep rfl rfl
-  write := fun h ok => h.write ok
+  drop := fun h _ _ => h.keep rfl rfl
+  note := fun h => h.keep rfl rfl
+  write := fun h ok _ => h.write ok
   counts := fun h _ _ _ _ => h.keep rfl rfl
   call := by
     intro a m y o args h _ _
@@ -271,13 +263,13 @@ theorem stepWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     exact h.keep rfl rfl
   launch := fun h _ _ => Keyed.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => Keyed.inOrder _ _ _ _ _ h
-  create := fun h _ ok _ => (h.create ok).keep rfl rfl
-  share := fun h ok => h.share ok
-  close := fun h ok _ _ _ _ _ _ _ => (h.close ok).keep rfl rfl
-  begin := fun h ok => h.begin ok
-  complete := fun h ok _ _ _ _ _ _ _ => (h.complete ok).keep rfl rfl
-  reduce := fun h ok => h.reductions ok
-  results := fun h ok => h.results ok
+  create := fun h _ ok _ _ _ => (h.create ok).keep rfl rfl
+  share := fun h ok _ _ => h.share ok
+  close := fun h ok _ _ _ _ _ _ _ _ _ _ => (h.close ok).keep rfl rfl
+  begin := fun h ok _ => h.begin ok
+  complete := fun h ok _ _ _ _ _ _ _ _ => (h.complete ok).keep rfl rfl
+  reduce := fun h ok _ => h.reductions ok
+  results := fun h ok _ => h.results ok
   commit := fun h => h.keep rfl rfl
 
 theorem host (s : StrandId) : HostWalk s (fun _ m : Machine P => Keyed m) where
@@ -286,7 +278,8 @@ theorem host (s : StrandId) : HostWalk s (fun _ m : Machine P => Keyed m) where
   hostEnded := fun h => h.keep rfl rfl
 
 theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) : Keyed m := by
-  have entry : Keyed (Machine.start c : Machine P) := rfl
+  have entry : Keyed (Machine.start c : Machine P) := by
+    simp only [Keyed, Machine.start, Machine.startAt, List.map_map, Function.comp_def]
   refine reaches_invariant Keyed entry ?_ path
   intro u v src _ h step
   exact (stepWalk c env src.concerns).source (host src.concerns) h step

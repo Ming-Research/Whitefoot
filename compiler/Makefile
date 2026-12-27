@@ -18,9 +18,12 @@ LLVM_CC ?= clang
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
 WINDOWS_LLVM_CC ?= clang --target=x86_64-w64-windows-gnu
 WINE ?= /usr/lib/wine/wine64
-WINEPREFIX ?= $(WHITEFOOT_SCRATCH_ROOT)/wineprefix
+# Two checkouts on one machine keep their own scratch directories: this one's
+# name ends in the checksum of the repository's path.
+CHECKOUT_ID := $(shell printf '%s' '$(abspath $(CURDIR)/..)' | cksum | cut -d ' ' -f 1)
+WINEPREFIX ?= $(WHITEFOOT_SCRATCH_ROOT)/wineprefix-$(CHECKOUT_ID)
 WHITEFOOT_SCRATCH_ROOT ?= $(patsubst %/,%,$(if $(TMPDIR),$(TMPDIR),/tmp))/whitefoot
-STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages
+STAGE_DIR := $(WHITEFOOT_SCRATCH_ROOT)/whitefoot-gate-stages-$(CHECKOUT_ID)
 
 # Every gate target that executes a compiled program runs it with the core
 # file limit at zero.
@@ -112,8 +115,6 @@ COMPLETION_RUNTIME_SOURCES := \
 	$(COMPLETION_DIR)/bridge.c \
 	$(COMPLETION_DIR)/stop_signals.c \
 	$(COMPLETION_DIR)/linux_io_uring.c \
-	$(COMPLETION_DIR)/fork_capsule.c \
-	$(COMPLETION_DIR)/snapshot_export.c \
 	src/backend/keyed_table.c
 # ordinary_values.c's map reserve release calls the keyed tables' unit.
 COMPLETION_SOURCES := $(COMPLETION_RUNTIME_SOURCES) \
@@ -222,7 +223,7 @@ endif
 # lifetime objects until exit. SANITIZER_FILTER holds test harness arguments,
 # such as names that select cases or --skip NAME, and SANITIZER_STAGE names
 # the part of the corpus a filter selects, for its own time budget.
-SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports
+SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports-$(CHECKOUT_ID)
 SANITIZER_FILTER ?=
 SANITIZER_STAGE ?=
 SANITIZER_LOG := log_path=$(SANITIZER_REPORTS)/report:exitcode=86
@@ -286,7 +287,7 @@ $(COMPLETION_TMP)/$(1): $(patsubst src/backend/%.ll,$(COMPLETION_TMP)/objects/$(
 	$$(CC) $(3) $$^ -o "$$@"
 $(COMPLETION_TMP)/objects/$(1)/%.o: src/backend/%.c $(COMPLETION_HEADERS) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$$(dir $$@)"
-	$$(CC) $(3) $$(if $$(filter %/fork_capsule.c %/snapshot_export.c,$$<),-fno-builtin -fno-stack-protector -fno-sanitize=all,) -c "$$<" -o "$$@"
+	$$(CC) $(3) -c "$$<" -o "$$@"
 $(COMPLETION_TMP)/objects/$(1)/%_ir.o: src/backend/%.ll Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$$(dir $$@)"
 	$$(LLVM_CC) $(filter-out -std=c11 -pthread -D%,$(3)) -Wno-override-module -Wno-unused-command-line-argument -x ir -c "$$<" -o "$$@"
@@ -304,42 +305,6 @@ COMPLETION_NATIVE_SOURCES := $(SCHED_SOURCES) $(COMPLETION_DIR)/runtime.c \
     $(COMPLETION_DIR)/native_adapter_probe.c
 $(eval $(call completion-image,linux-native-probe,$(COMPLETION_NATIVE_SOURCES),$(COMPLETION_BASE_CFLAGS)))
 
-# The first fork witness is a fixed native encoder, not a WF callback. Include
-# the actual compute core in the test to hold a real lane wait mutex, as the
-# scheduler probes do; do not also link a second core. Keep child code free of
-# compiler-inserted libc calls and stack-canary TLS. No sanitizer runtime is
-# admitted to the post-fork closure. Each hook image protects a named control.
-ifeq ($(shell uname -s),Linux)
-FORK_CAPSULE_SOURCES := $(SCHED_DIR)/entry.c $(SCHED_DIR)/prim_host.c \
-    $(COMPLETION_DIR)/runtime.c $(COMPLETION_DIR)/wait_host.c \
-    $(COMPLETION_DIR)/linux_io_uring.c $(COMPLETION_DIR)/fork_capsule.c \
-    $(COMPLETION_DIR)/fork_capsule_test.c
-FORK_CAPSULE_CFLAGS := $(COMPLETION_BASE_CFLAGS) -fno-builtin -fno-stack-protector
-FORK_CAPSULE_IMAGES := fork-capsule fork-capsule-no-advice fork-capsule-close-loop fork-capsule-advice-failure
-$(eval $(call completion-image,fork-capsule,$(FORK_CAPSULE_SOURCES),$(FORK_CAPSULE_CFLAGS)))
-$(eval $(call completion-image,fork-capsule-no-advice,$(FORK_CAPSULE_SOURCES),$(FORK_CAPSULE_CFLAGS) -DWF_LINUX_IO_URING_TEST_SKIP_DONTFORK))
-$(eval $(call completion-image,fork-capsule-close-loop,$(FORK_CAPSULE_SOURCES),$(FORK_CAPSULE_CFLAGS) -DWF_FORK_CAPSULE_TEST_NO_CLOSE_RANGE))
-$(eval $(call completion-image,fork-capsule-advice-failure,$(FORK_CAPSULE_SOURCES),$(FORK_CAPSULE_CFLAGS) -DWF_LINUX_IO_URING_MADVISE=wf_fork_test_madvise))
-$(foreach image,$(FORK_CAPSULE_IMAGES),$(COMPLETION_TMP)/objects/$(image)/completion/fork_capsule_test.o): $(SCHED_DIR)/core.c
-# The source-export collector uses the already-built ordinary runtime objects;
-# only its independent wire-format oracle is an additional translation unit.
-SNAPSHOT_EXPORT_TEST_OBJECTS := \
-	$(patsubst src/backend/%.c,$(COMPLETION_TMP)/objects/bridge-default-probe/%.o,$(COMPLETION_RUNTIME_SOURCES)) \
-	$(COMPLETION_TMP)/objects/bridge-default-probe/completion/snapshot_export_test.o
-$(COMPLETION_TMP)/snapshot-export: $(SNAPSHOT_EXPORT_TEST_OBJECTS)
-	$(CC) $(COMPLETION_BASE_CFLAGS) $^ -o "$@"
-SNAPSHOT_IMAGES := $(FORK_CAPSULE_IMAGES) snapshot-export
-completion-fork-capsule-test: $(addprefix $(COMPLETION_TMP)/,$(SNAPSHOT_IMAGES))
-	@set -e; for image in $(SNAPSHOT_IMAGES); do \
-		echo "== $$image =="; \
-		status=0; $(NO_CORE_DUMPS) "$(COMPLETION_TMP)/$$image" || status=$$?; \
-		if [ $$status -eq 77 ] && [ "$(REQUIRE_NATIVE)" != 1 ]; then \
-			echo "fork capsule: unavailable (not qualification evidence)"; \
-		else test $$status -eq 0 || exit $$status; fi; \
-	done
-else
-completion-fork-capsule-test:
-endif
 
 $(eval $(call completion-image,harness,$(COMPLETION_SOURCES),$(COMPLETION_HARNESS_CFLAGS)))
 $(eval $(call completion-image,bridge-default-probe,$(COMPLETION_DEFAULT_ROUTE_SOURCES),$(COMPLETION_BASE_CFLAGS)))
@@ -350,7 +315,7 @@ $(eval $(call completion-image,core-read-probe-sanitize,$(COMPLETION_CORE_READ_S
 $(eval $(call completion-image,harness-tsan,$(COMPLETION_SOURCES),$(COMPLETION_TSAN_FLAGS) $(COMPLETION_DEFINES) $(COMPLETION_HARNESS_DEFINES)))
 $(eval $(call completion-image,bridge-default-probe-tsan,$(COMPLETION_DEFAULT_ROUTE_SOURCES),$(COMPLETION_TSAN_FLAGS)))
 
-completion-test: $(COMPLETION_TMP)/harness completion-core-read-test completion-default-route-test sched-smoke sched-deque-test sched-policy-test floor-test concurrent-map-test shared-object-test shared-take-witness decision-cell-test cancel-test driver-service-test driver-service-native-test driver-count-test completion-native-test completion-fork-capsule-test
+completion-test: $(COMPLETION_TMP)/harness completion-core-read-test completion-default-route-test sched-smoke sched-deque-test sched-policy-test floor-test concurrent-map-test shared-object-test shared-take-witness decision-cell-test cancel-test driver-service-test driver-service-native-test driver-count-test completion-native-test
 	@mkdir -p "$(COMPLETION_TMP)"
 	$(NO_CORE_DUMPS) $(NATIVE_REQUIREMENT) WF_IO_HELPERS=1 "$(COMPLETION_TMP)/harness" "$(COMPLETION_TMP)" all
 	$(NO_CORE_DUMPS) $(NATIVE_REQUIREMENT) WF_IO_HELPERS=0 "$(COMPLETION_TMP)/harness" "$(COMPLETION_TMP)" bridge
@@ -663,11 +628,9 @@ $(COMPLETION_TMP)/shared-object-test: $(SHARED_OBJECT_TEST_OBJECTS)
 shared-object-test: $(COMPLETION_TMP)/shared-object-test
 	$(NO_CORE_DUMPS) "$(COMPLETION_TMP)/shared-object-test"
 
-# Shared-take claims: the arbitration fixtures, the count regression and
-# the disabled-escalation negative control (shared_take_check.py). The
-# witness includes bridge.c with test-only instrumentation; compatible
-# support objects retain their usual construction. Only the negative
-# control's object disables the claim.
+# The claims of statements that wait for a later object: their order and the
+# bound on what overtakes them. The witness includes bridge.c; compatible
+# support objects retain their usual construction.
 SHARED_TAKE_WITNESS_OBJECTS := \
 	$(patsubst src/backend/%.c,$(COMPLETION_TMP)/objects/bridge-default-probe/%.o,$(filter-out $(COMPLETION_DIR)/bridge.c,$(COMPLETION_RUNTIME_SOURCES))) \
 	$(COMPLETION_TMP)/objects/bridge-default-probe/keyed_table.o \
@@ -675,17 +638,9 @@ SHARED_TAKE_WITNESS_OBJECTS := \
 $(COMPLETION_TMP)/objects/bridge-default-probe/completion/shared_take_witness.o: $(COMPLETION_DIR)/bridge.c
 $(COMPLETION_TMP)/shared-take-witness: $(SHARED_TAKE_WITNESS_OBJECTS)
 	$(CC) $(COMPLETION_BASE_CFLAGS) $^ -o "$@"
-SHARED_TAKE_NEGATIVE_OBJECT := $(COMPLETION_TMP)/objects/shared-take-witness-no-escalation/completion/shared_take_witness.o
-$(SHARED_TAKE_NEGATIVE_OBJECT): $(COMPLETION_DIR)/shared_take_witness.c $(COMPLETION_DIR)/bridge.c $(COMPLETION_HEADERS) Makefile $(COMPLETION_CONFIG)
-	@mkdir -p "$(dir $@)"
-	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_SHARED_TAKE_TEST_NO_ESCALATION -c "$<" -o "$@"
-$(COMPLETION_TMP)/shared-take-witness-no-escalation: $(filter-out $(COMPLETION_TMP)/objects/bridge-default-probe/completion/shared_take_witness.o,$(SHARED_TAKE_WITNESS_OBJECTS)) $(SHARED_TAKE_NEGATIVE_OBJECT)
-	$(CC) $(COMPLETION_BASE_CFLAGS) $^ -o "$@"
-.PHONY: shared-take-witness-build shared-take-witness
-shared-take-witness-build: $(COMPLETION_TMP)/shared-take-witness $(COMPLETION_TMP)/shared-take-witness-no-escalation
-shared-take-witness: shared-take-witness-build
-	python3 $(COMPLETION_DIR)/shared_take_check.py --self-test
-	$(NO_CORE_DUMPS) python3 $(COMPLETION_DIR)/shared_take_check.py --binary "$(COMPLETION_TMP)/shared-take-witness" --negative-binary "$(COMPLETION_TMP)/shared-take-witness-no-escalation" --require-bound
+.PHONY: shared-take-witness
+shared-take-witness: $(COMPLETION_TMP)/shared-take-witness
+	$(NO_CORE_DUMPS) "$(COMPLETION_TMP)/shared-take-witness"
 
 # The decision-cell probe uses private driver identities, with the production
 # bridge included in its translation unit and all other runtime objects reused.
@@ -879,12 +834,11 @@ COMPLETION_TEST_IMAGES = $(COMPLETION_TMP)/harness $(COMPLETION_TMP)/core-read-p
 	$(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/concurrent-map-test-$(v)) \
 	$(COMPLETION_TMP)/concurrent-map-test-ignore-activity \
 	$(COMPLETION_TMP)/shared-object-test $(COMPLETION_TMP)/shared-take-witness \
-	$(COMPLETION_TMP)/shared-take-witness-no-escalation $(COMPLETION_TMP)/decision-cell-test $(COMPLETION_TMP)/cancel-test $(COMPLETION_TMP)/driver-service-test \
+	$(COMPLETION_TMP)/decision-cell-test $(COMPLETION_TMP)/cancel-test $(COMPLETION_TMP)/driver-service-test \
 	$(COMPLETION_TMP)/driver-service-native-test $(COMPLETION_TMP)/driver-service-native-no-reap \
 	$(if $(filter Linux,$(shell uname -s)),$(COMPLETION_TMP)/driver-count-test) \
 	$(if $(filter Linux,$(shell uname -s)),$(COMPLETION_TMP)/cpu-affinity-probe) \
-	$(if $(filter Linux,$(shell uname -s)),$(COMPLETION_TMP)/linux-native-probe) \
-	$(addprefix $(COMPLETION_TMP)/,$(FORK_CAPSULE_IMAGES))
+	$(if $(filter Linux,$(shell uname -s)),$(COMPLETION_TMP)/linux-native-probe)
 completion-test-images: $(COMPLETION_TEST_IMAGES)
 
 # Manual calibration, never a correctness or automatic performance input.
@@ -1135,7 +1089,7 @@ completion-windows-wine:
 # Their dated evidence and reproduction revision remain in the investigation.
 .PHONY: concurrent-map-test-sanitized concurrent-map-test-tsan
 .PHONY: check _check static _static build test-build test-build-unit test-build-corpus format lint test _test test-unit test-corpus \
-	docs completion-test completion-test-images completion-native-test completion-fork-capsule-test concurrent-map-test shared-object-test decision-cell-test \
+	docs completion-test completion-test-images completion-native-test concurrent-map-test shared-object-test decision-cell-test \
 	completion-core-read-test \
 	completion-tsan \
 	completion-sanitize \

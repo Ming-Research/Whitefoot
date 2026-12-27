@@ -1,0 +1,525 @@
+import Whitefoot.DescribeProof.RootTypes.Edged
+import Whitefoot.DescribeProof.RootTypes.Slots
+import Whitefoot.DescribeProof.RootTypes.Taken
+
+/-!
+# Each edge of a point's row gives its roots their types (#2031)
+
+The row of a point is its statement's, a stage of a result list, or one of a
+part move's two (`symEdgesOf`). Each of its edges gives roots the types the
+point wants and leaves the slots that go with it (`row_good`). A part move's
+first row hands its slots to the second (`slots_carried`), a call's result is
+there where phase 1 takes it (`takes_back`), and a counted loop's preheader
+binds the loop's binder (`binder_bound`).
+-/
+
+namespace Kernel.DescribeProof.RootTypes
+
+open StateProof StateProof.Growing StateProof.ValueActs
+open StateProof.Extend hiding Plain
+open _root_.Kernel.DescribeProof.Formed (partMove_prod prodAt not_loop stays_here testKind_cases)
+
+variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+  {bound : List (String × Owned)} {f : SourceFn} {m : PartMove} {pos : SPos} {pt : SourcePt} {s s0 : Tree}
+  {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty} {phase : Nat} {st : State σ}
+
+/-! ## The statement a row carries out -/
+
+/-- The statement of a position's rows: what a part move leaves of it, or its
+own. -/
+def rowStmt (f : SourceFn) (pos : SPos) (s0 : Tree) : Tree :=
+  match partMove? (scopeAt f pos) s0.stmt with
+  | some m => m.stmt
+  | none => s0.stmt
+
+theorem rowStmt_none (h : partMove? (scopeAt f pos) s0.stmt = none) : rowStmt f pos s0 = s0.stmt := by
+  unfold rowStmt
+  rw [h]
+
+theorem rowStmt_some (h : partMove? (scopeAt f pos) s0.stmt = some m) : rowStmt f pos s0 = m.stmt := by
+  unfold rowStmt
+  rw [h]
+
+theorem rowStmt_prod (f : SourceFn) (pos : SPos) (s0 : Tree) : (rowStmt f pos s0).prod = s0.stmt.prod := by
+  cases h : partMove? (scopeAt f pos) s0.stmt with
+  | none => rw [rowStmt_none h]
+  | some m => rw [rowStmt_some h, partMove_prod h]
+
+/-- What a point's state has beside the types of its roots: at the second row
+of a part move the parts it moves are places, and at phase 1 the result the
+statement takes is there. -/
+structure Reached (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat)
+    (st : State σ) : Prop where
+  parts : leavingSlots prm src f pos phase = true → ∀ m ∈ heldMoves prm src f pos phase, MovesParts σ prm src f pos m
+  result : phase = 1 → ∀ s0, stmtAt f.body pos = some s0 → Taking (rowStmt f pos s0) →
+    Returned prm sp src (rowStmt f pos s0) pos st
+
+theorem returned_of (h : Taking s → Returned prm sp src s pos st) : Returned prm sp src s pos st :=
+  ⟨fun kind e he => (h (.inl ⟨kind, e, he⟩)).outcome kind e he, fun kind => (h (.inr kind)).scrutinee kind⟩
+
+theorem Returned.keeps {T : State σ} (h : Returned prm sp src s pos st) (k : Keeps st T) :
+    Returned prm sp src s pos T := by
+  refine ⟨fun kind e he => ?_, fun kind => ?_⟩
+  · obtain ⟨dc, called, val⟩ := h.outcome kind e he
+    exact ⟨dc, called, k.value val⟩
+  · obtain ⟨c, dc, found, called, val⟩ := h.scrutinee kind
+    exact ⟨c, dc, found, called, k.value val⟩
+
+theorem reached_stable : Stable (Reached prm sp src f pos phase) :=
+  fun _ _ k h => ⟨h.parts, fun one s0 hs taking => (h.result one s0 hs taking).keeps k⟩
+
+/-- A statement that takes a call's result is none of these. -/
+theorem taking_not (h : Taking s) {d : String} (is : s.prod = d)
+    (no : d = "loop_stmt" ∨ d = "expr_stmt" ∨ d = "return_stmt") : False := by
+  have none' : testKind? s = none := by
+    rcases no with rfl | rfl | rfl <;> simp [testKind?, valueForm?, is]
+  have kind : (testKind? s).getD s.prod = d := by
+    rw [none']
+    exact is
+  rcases h with ⟨k, _⟩ | k <;> (rw [kind] at k; rcases no with rfl | rfl | rfl <;> exact absurd k (by decide))
+
+/-! ## A row that is no stage of a result list -/
+
+theorem unstaged_held (hs : stmtAt f.body pos = some s0) (stage : listStage? prm src f.name s0.stmt phase = none) :
+    heldMoves prm src f pos phase = (partMove? (scopeAt f pos) s0.stmt).toList := by
+  unfold heldMoves
+  rw [hs]
+  dsimp only
+  rw [stage]
+
+theorem unstaged_leaving (hs : stmtAt f.body pos = some s0) (stage : listStage? prm src f.name s0.stmt phase = none) :
+    leavingSlots prm src f pos phase = (phase == afterPartMove) := by
+  unfold leavingSlots
+  rw [hs, Option.bind_some, stage]
+  exact Bool.or_false _
+
+theorem slots_first (zero : phase = 0) : slotsAt prm src f pos phase = heldMoves prm src f pos phase := by
+  unfold slotsAt
+  refine ite_eq_left ?_
+  unfold hasSlots
+  rw [zero] <;> rfl
+
+theorem slots_second (leaves : leavingSlots prm src f pos phase = true) :
+    slotsAt prm src f pos phase = heldMoves prm src f pos phase := by
+  unfold slotsAt
+  refine ite_eq_left ?_
+  unfold hasSlots
+  rw [leaves, Bool.or_true, Bool.true_or]
+
+/-- No stage of a result list has a part move's second phase. -/
+theorem second_unstaged (prm : RowParams) (src : Source) (f : SourceFn) (s0 : Tree) :
+    listStage? prm src f.name s0.stmt afterPartMove = none := by
+  cases h : listStage? prm src f.name s0.stmt afterPartMove with
+  | none => rfl
+  | some x =>
+    rcases (stage_return h).2.1 with e | e <;> exact absurd e (by decide)
+
+/-! ## The types an edge gives -/
+
+section Rows
+
+variable (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+include reads hf
+
+/-- The statement at a position is its own statement. -/
+theorem stmt_bare_at (hs : stmtAt f.body pos = some s0) : s0.stmt.prod ≠ "stmt" :=
+  stmt_bare (down_stmtAt (each_down Derived) (body_derived reads hf) hs)
+
+variable (map : MapRead prm sp src f rootTy pageTy)
+include laws map
+
+/-- Each edge of a point's row gives its roots the types the point wants, and
+leaves the slots that go with the row. -/
+theorem row_good (here : pt.pos ∈ fnPositions f) (w : WF st) (typed : Typed (Want prm sp src f pt.pos pt.phase) st)
+    (res : Reached prm sp src f pt.pos pt.phase st) :
+    ∀ e ∈ symEdgesOf prm sp src f pt,
+      RowGood (Want prm sp src f pt.pos pt.phase) (goneAt prm src f pt.pos pt.phase) st e := by
+  unfold symEdgesOf
+  split
+  · intro e he
+    cases he
+  · next s0 hs =>
+    have bare := stmt_bare_at reads hf hs
+    have sub : ∀ r ty, Clean prm sp src f r ty → Want prm sp src f pt.pos pt.phase r ty := fun _ _ h => h.want _ _
+    dsimp only
+    split
+    · next es i second stage => exact listEdges_row reads laws hf map here hs stage w typed _
+    · next staged =>
+      have stage : listStage? prm src f.name s0.stmt pt.phase = none :=
+        Option.eq_none_iff_forall_ne_some.2 fun ⟨es, i, second⟩ h => staged es i second h
+      have held := unstaged_held hs stage
+      have leaves := unstaged_leaving hs stage
+      split
+      · next none_ =>
+        rw [none_] at held
+        rw [gone_nil (.inl held)]
+        have base : RowReads prm sp src f pt.pos noMove True (scopeReads prm sp src f pt.pos) :=
+          have walks : WalkReads prm sp src f pt.pos noMove (scopeReads prm sp src f pt.pos) := scope_walks
+          ⟨walks.exprs, walks.atoms, fun _ => walks⟩
+        intro e he
+        refine (stmtEdges_good reads laws hf _ (P := True) (B := nameTy sp f pt.pos noMove rootTy)
+          { types := types_plain reads laws hf map here hs base rfl
+            now := fun _ => trivial
+            rooted := fun _ t wt tt => scope_rooted reads hf map here wt tt
+            wf := w
+            typed := typed
+            sub := sub
+            self := stmt_same bare
+            returned := fun one => returned_of fun taking => ?_ } e he).row sub
+        have := res.result one s0 hs
+        rw [rowStmt_none none_] at this
+        exact this taking
+      · next m moves =>
+        rw [moves] at held
+        have held : heldMoves prm src f pt.pos pt.phase = [m] := held
+        have mem : m ∈ heldMoves prm src f pt.pos pt.phase := by
+          rw [held]
+          exact List.mem_cons_self
+        have self : m.stmt.stmt = m.stmt := stmt_same (by rw [partMove_prod moves]; exact bare)
+        split
+        · next first =>
+          have zero : pt.phase = 0 := eq_of_beq first
+          have out : leavingSlots prm src f pt.pos pt.phase = false := by
+            rw [leaves, zero] <;> rfl
+          rw [gone_nil (.inr out)]
+          split
+          · next acts _ made =>
+            intro e he
+            cases List.mem_singleton.1 he
+            refine ⟨fun _ => ⟨acts, [], ?_, fun h => absurd rfl h, fun formed => ?_, fun _ h => (by cases h)⟩,
+              fun _ h => (nomatch h), fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h)⟩
+            · unfold leaving
+              rw [List.map_nil, List.append_nil]
+            · exact parts_wanted reads laws hf map here (by rw [slots_first zero]; exact mem) made w typed formed
+          · intro e he
+            cases he
+        · next other =>
+          split
+          · next second =>
+            have out : leavingSlots prm src f pt.pos pt.phase = true := leaves.trans second
+            have H := held_read reads hf map here mem (res.parts out m mem)
+            rw [gone_of held out]
+            intro e he
+            obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
+            exact (stmtEdges_good (pt := { pt with phase := 0 }) reads laws hf _ (P := True)
+              (B := nameTy sp f pt.pos m rootTy) (rd := heldReads m pt.pos (scopeReads prm sp src f pt.pos))
+              { types := types_second reads laws hf map here hs ⟨fun _ => rfl, H.atoms, fun _ => second_walks H⟩ moves
+                now := fun _ => trivial
+                rooted := fun _ t wt tt => second_rooted reads hf map here wt tt mem H
+                wf := w
+                typed := typed
+                sub := sub
+                self := self
+                returned := fun one => absurd (show (0 : Nat) = 1 from one) (by decide) } e0 he0).second sub
+              (by rw [List.map_map]; rfl) pt
+          · next also =>
+            have out : leavingSlots prm src f pt.pos pt.phase = false := leaves.trans (Bool.eq_false_iff.2 also)
+            have all := held_reads (body_derived reads hf) hs mem
+            rw [gone_nil (.inr out)]
+            intro e he
+            refine (stmtEdges_good reads laws hf _ (P := False) (B := nameTy sp f pt.pos m rootTy)
+              (rd := heldReads m pt.pos (scopeReads prm sp src f pt.pos))
+              { types := types_second reads laws hf map here hs
+                  ⟨fun _ => rfl, fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩, fun h => h.elim⟩ moves
+                now := fun zero => other (by rw [zero]; rfl)
+                rooted := fun h => h.elim
+                wf := w
+                typed := typed
+                sub := sub
+                self := self
+                returned := fun one => returned_of fun taking => ?_ } e he).row sub
+            have := res.result one s0 hs
+            rw [rowStmt_some moves] at this
+            exact this taking
+
+omit laws map in
+/-- An edge to phase 1 of a statement that takes a call's result there is the
+statement's own, from the row that evaluates it, and takes that result. -/
+theorem takes_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (none_ : e.exit = none)
+    (one : e.dst.phase = 1) {s1 : Tree} (h1 : stmtAt f.body e.dst.pos = some s1)
+    (taking : Taking (rowStmt f e.dst.pos s1)) : (e.dst.pos = pt.pos ∧ pt.phase = evalPhase f pt.pos) ∧
+      Takes prm sp src (rowStmt f e.dst.pos s1) e.dst.pos e := by
+  have prod : prodAt f.body e.dst.pos = some (rowStmt f e.dst.pos s1).prod := by
+    unfold prodAt
+    rw [h1, rowStmt_prod] <;> rfl
+  rcases (symEdges_land prm sp src e he none_).result one with h | h | ⟨same, first⟩
+  · exact (taking_not taking (Option.some.inj (prod.symm.trans h)) (.inl rfl)).elim
+  · exact (taking_not taking (Option.some.inj (prod.symm.trans h)) (.inr (.inl rfl))).elim
+  refine ⟨⟨same, first⟩, ?_⟩
+  rw [same] at h1 taking prod ⊢
+  have still : prodAt f.body pt.pos ≠ some "loop_stmt" := fun h =>
+    taking_not taking (Option.some.inj (prod.symm.trans h)) (.inl rfl)
+  have stage : listStage? prm src f.name s1.stmt pt.phase = none := by
+    cases h : listStage? prm src f.name s1.stmt pt.phase with
+    | none => rfl
+    | some x => exact (taking_not taking ((rowStmt_prod f pt.pos s1).trans (stage_return h).1) (.inr (.inr rfl))).elim
+  have derived := stmt_derived reads hf h1
+  unfold evalPhase at first
+  rw [h1, Option.bind_some] at first
+  unfold symEdgesOf at he
+  rw [h1] at he
+  dsimp only at he
+  rw [stage] at he
+  dsimp only at he
+  cases moves : partMove? (scopeAt f pt.pos) s1.stmt with
+  | none =>
+    rw [moves] at he first
+    rw [rowStmt_none moves] at taking ⊢
+    exact stmtEdges_back prm sp src _ _ still first taking
+      (fun c found kind => propagates_alone derived.self (kind_plain kind (by decide) (by decide))
+        (fun k hk => ⟨k, hk, rfl⟩) found) e he none_ same one
+  | some m =>
+    rw [moves] at he first
+    have first : pt.phase = afterPartMove := first
+    rw [rowStmt_some moves] at taking ⊢
+    dsimp only at he
+    rw [ite_eq_right (by rw [first]; decide), ite_eq_left (by rw [first]; rfl)] at he
+    obtain ⟨e0, he0, eq⟩ := List.mem_map.1 he
+    have parts : e.exit = e0.exit ∧ e.dst = e0.dst ∧ e.passed = e0.passed ∧
+        ∀ c, e0.call = some c → ∃ after, e.call = some { c with after } := by
+      rw [← eq]
+      split
+      · next c hc =>
+        refine ⟨rfl, rfl, rfl, fun c' h => ?_⟩
+        cases hc.symm.trans h
+        exact ⟨_, rfl⟩
+      · next hc =>
+        refine ⟨rfl, rfl, rfl, fun c' h => ?_⟩
+        cases hc.symm.trans h
+    obtain ⟨exit, dst, passed, calls⟩ := parts
+    obtain ⟨none', c, call, name, gives⟩ := stmtEdges_back (pt := { pt with phase := 0 }) prm sp src _ _ still rfl taking
+      (fun c found kind => by
+        have is := kind_plain kind (by decide) (by decide)
+        have is1 : s1.stmt.prod = "let_stmt" := (partMove_prod moves).symm.trans is
+        exact propagates_alone derived.self is1 (let_kids (root_of derived) moves is1) found) e0 he0
+      (exit.symm.trans none_) ((congrArg (·.pos) dst).symm.trans same) ((congrArg (·.phase) dst).symm.trans one)
+    obtain ⟨after, call'⟩ := calls c call
+    exact ⟨passed.trans none', _, call', name, gives⟩
+
+end Rows
+
+/-! ## The slots an edge hands on -/
+
+/-- An edge to a phase of its own statement. -/
+theorem mk_at {established : List String} {k p : Nat} {passed : List Passed} {acts : List (Act σ)}
+    {owns : List (String × String)} {e : SymEdge σ} (hs : stmtAt f.body pt.pos = some s0)
+    (he : e ∈ mkEdge f pt established k (some ((pt.pos, p), passed)) acts none owns) :
+    e.dst.pos = pt.pos ∧ e.dst.phase = p ∧ e.passed = passed ∧ e.call = none ∧
+      e.acts = acts ++ (leavingRootsBy posInfo f pt.pos pt.phase pt.pos p established).map Act.leave := by
+  unfold mkEdge at he
+  rw [Option.map_some, stays_here hs] at he
+  obtain ⟨x, hx, eq⟩ := List.mem_map.1 he
+  cases List.mem_singleton.1 hx
+  cases eq
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- A part move's first row goes on at its second, which has its slots. -/
+theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt)
+    (stays : leavingSlots prm src f pt.pos pt.phase = false) (some_ : slotsAt prm src f pt.pos pt.phase ≠ []) :
+    e.passed = [] ∧ e.dst.pos = pt.pos ∧
+      slotsAt prm src f pt.pos e.dst.phase = slotsAt prm src f pt.pos pt.phase := by
+  unfold symEdgesOf at he
+  cases hs : stmtAt f.body pt.pos with
+  | none =>
+    rw [hs] at he
+    cases he
+  | some s0 =>
+    rw [hs] at he
+    dsimp only at he
+    cases stage : listStage? prm src f.name s0.stmt pt.phase with
+    | some x =>
+      obtain ⟨es, i, second⟩ := x
+      have held := stage_held hs stage
+      have slots := stage_slots hs stage
+      have first : second = false := (stage_leaving hs stage).symm.trans stays
+      subst first
+      rw [stage] at he
+      dsimp only at he
+      rw [slots, held] at some_ ⊢
+      have stage' := (stage_next stage).2 (20 + 2 * i + 1) (by omega)
+      have at_ : (20 + 2 * i + 1 - 20) / 2 = i := by omega
+      dsimp only at stage'
+      rw [at_] at stage'
+      unfold listEdges at he
+      dsimp only at he
+      cases elem : es[i]? with
+      | none =>
+        rw [elem] at some_
+        exact absurd rfl some_
+      | some e1 =>
+        rw [elem] at he some_
+        rw [Option.bind_some] at some_ ⊢
+        dsimp only at he
+        cases moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e1]) with
+        | none =>
+          rw [moves] at some_
+          exact absurd rfl some_
+        | some m =>
+          rw [moves] at he
+          dsimp only at he
+          rw [ite_eq_right (by decide)] at he
+          split at he
+          · obtain ⟨here, phase, passed, _⟩ := mk_at hs he
+            rw [phase]
+            refine ⟨passed, here, ?_⟩
+            rw [stage_slots hs stage', stage_held hs stage', elem, Option.bind_some, moves]
+          · cases he
+    | none =>
+      have held := unstaged_held hs stage
+      have zero : pt.phase = 0 := by
+        have leaves := unstaged_leaving hs stage
+        rw [stays] at leaves
+        cases h : pt.phase == 0 with
+        | true => exact eq_of_beq h
+        | false =>
+          refine absurd (ite_eq_right ?_) some_
+          unfold hasSlots
+          rw [h, stays, hs, Option.bind_some, stage]
+          decide
+      rw [slots_first zero, held] at some_ ⊢
+      rw [stage] at he
+      dsimp only at he
+      cases moves : partMove? (scopeAt f pt.pos) s0.stmt with
+      | none =>
+        rw [moves] at some_
+        exact absurd rfl some_
+      | some m =>
+        rw [moves] at he
+        dsimp only at he
+        rw [ite_eq_left (by rw [zero]; rfl)] at he
+        split at he
+        · cases List.mem_singleton.1 he
+          have second := second_unstaged prm src f s0
+          refine ⟨rfl, rfl, ?_⟩
+          show slotsAt prm src f pt.pos afterPartMove = _
+          rw [slots_second ((unstaged_leaving hs second).trans rfl), unstaged_held hs second, moves]
+        · cases he
+
+/-! ## A counted loop's preheader -/
+
+/-- The loop's binder stays where the preheader enters the loop. -/
+theorem binder_stays (hs : stmtAt f.body pos = some s0) (bare : s0.stmt.stmt = s0.stmt) (is : s0.stmt.prod = "for_stmt")
+    {x : String} (one : bindsIn s0.stmt 0 = [x]) {established : List String} :
+    binderName x (pos ++ [0]) ∉ leavingRootsBy posInfo f pos phase pos 2 established := by
+  intro h
+  have binds : bindsIn s0 0 = [x] := by
+    rw [← one]
+    unfold bindsIn
+    rw [bare]
+  have there : binderName x (pos ++ [0]) ∈ pointScopeBy posInfo f pos 2 := by
+    have e : pointScopeBy posInfo f pos 2 = scopeOfPoint f pos 2 := by
+      unfold pointScopeBy posInfo
+      rw [hs]
+      rfl
+    rw [e]
+    unfold scopeOfPoint
+    rw [hs]
+    dsimp only
+    rw [is, ite_eq_left (by decide)]
+    refine List.mem_append_left _ (List.mem_append_left _ ?_)
+    unfold boundIn
+    rw [binds]
+    exact List.mem_cons_self
+  unfold leavingRootsBy at h
+  have out : (!(pointScopeBy posInfo f pos 2).contains (binderName x (pos ++ [0]))) = true := (List.mem_filter.1 h).2
+  rw [List.contains_iff_mem.2 there] at out
+  cases out
+
+/-- What an edge that binds a counted loop's binder does. -/
+def Binds (x root : String) (q : SPos) (e : SymEdge σ) : Prop :=
+  e.call = none ∧ e.passed = [.header q] ∧ ∃ pre l ver rest,
+    e.acts = pre ++ [Act.declare x root l ver] ++ leaving rest ∧ root ∉ rest
+
+set_option maxHeartbeats 1000000 in
+theorem stmtEdges_binds {rd : ActReads σ} {fuel : Nat} (hs : stmtAt f.body pt.pos = some s0) (bare : s0.stmt.stmt = s0.stmt)
+    (is : s0.stmt.prod = "for_stmt") {x : String} (one : bindsIn s0.stmt 0 = [x]) (zero : pt.phase = 0) :
+    ∀ e ∈ stmtEdges prm sp src f pt s0.stmt rd fuel, Binds x (binderName x (pt.pos ++ [0])) pt.pos e := by
+  have kind : (testKind? s0.stmt).getD s0.stmt.prod = "for_stmt" := by
+    have none_ : testKind? s0.stmt = none := by simp [testKind?, valueForm?, is]
+    rw [none_]
+    exact is
+  have enters : ∀ {pre : List (Act σ)} {l ver : String} {owns : List (String × String)},
+      ∀ e ∈ mkEdge f pt [] 0 (some ((pt.pos, 2), [.header pt.pos]))
+        (pre ++ [Act.declare x (binderName x (pt.pos ++ [0])) l ver]) none owns,
+        Binds x (binderName x (pt.pos ++ [0])) pt.pos e := by
+    intro pre l ver owns e he
+    obtain ⟨_, _, passed, call, acts⟩ := mk_at hs he
+    exact ⟨call, passed, pre, l, ver, _, acts, binder_stays hs bare is one⟩
+  unfold stmtEdges
+  extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
+    armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    form i moved fields apart values
+  have hEdge : ∀ {a b : Act σ} {as bs : List (Act σ)} {l ver : String},
+      ∀ e ∈ edge 0 (some ((pt.pos, 2), [.header pt.pos]))
+        (as ++ bs ++ [a, b, .declare x (binderName x (pt.pos ++ [0])) l ver]) none [],
+        Binds x (binderName x (pt.pos ++ [0])) pt.pos e := by
+    intro a b as bs l ver e he
+    refine enters (pre := as ++ bs ++ [a, b]) (l := l) (ver := ver) (owns := []) e ?_
+    rw [List.append_assoc (as ++ bs)]
+    exact he
+  clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
+    startEdge edge apart site listed discarding armSteps
+  have early : ¬leavePhase 0 ≤ pt.phase := by
+    rw [zero]
+    decide
+  rw [ite_eq_right early]
+  clear early
+  generalize dispatched : (testKind? s0.stmt).getD s0.stmt.prod = d
+  generalize at_ : pt.phase = phase
+  split
+  all_goals first
+    | exact absurd (at_.symm.trans zero) (by decide)
+    | exact absurd (dispatched.symm.trans kind) (by decide)
+    | (with_reducible exact fun _ h => absurd h List.not_mem_nil)
+    | skip
+  split
+  · next binds =>
+    cases one.symm.trans binds
+    split
+    · split
+      · exact hEdge
+      · exact fun _ h => absurd h List.not_mem_nil
+    · exact fun _ h => absurd h List.not_mem_nil
+  · exact fun _ h => absurd h List.not_mem_nil
+
+/-- The edge that enters a counted loop from its preheader binds the loop's
+binder. -/
+theorem binder_bound (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (hs : stmtAt f.body pt.pos = some s0)
+    (is : s0.stmt.prod = "for_stmt") {x : String} (one : bindsIn s0.stmt 0 = [x]) (zero : pt.phase = 0) {e : SymEdge σ}
+    (he : e ∈ symEdgesOf prm sp src f pt) (headed : e.passed ≠ []) :
+    Binds x (binderName x (pt.pos ++ [0])) pt.pos e := by
+  have stage : listStage? prm src f.name s0.stmt pt.phase = none := by
+    cases h : listStage? prm src f.name s0.stmt pt.phase with
+    | none => rfl
+    | some x => exact absurd (is.symm.trans (stage_return h).1) (by decide)
+  have bare := stmt_same (stmt_bare_at reads hf hs)
+  cases moves : partMove? (scopeAt f pt.pos) s0.stmt with
+  | some m =>
+    refine absurd (slots_carried he ?_ ?_).1 headed
+    · rw [unstaged_leaving hs stage, zero] <;> rfl
+    · rw [slots_first zero, unstaged_held hs stage, moves]
+      exact List.cons_ne_nil _ _
+  | none =>
+    unfold symEdgesOf at he
+    rw [hs] at he
+    dsimp only at he
+    rw [stage] at he
+    dsimp only at he
+    rw [moves] at he
+    exact stmtEdges_binds hs bare is one zero e he
+
+/-- After such an edge's acts the binder's root has a type. -/
+theorem Binds.typed (laws : StateLaws σ) {x root : String} {q : SPos} {e : SymEdge σ} (h : Binds x root q e) (w : WF st)
+    (formed : st.actsFormed e.acts = true) : ∃ ty, (st.applyAll e.acts).rootTyOf root = some ty := by
+  obtain ⟨_, _, pre, l, ver, rest, acts, stays⟩ := h
+  rw [acts] at formed ⊢
+  obtain ⟨w', act, after⟩ := last_formed laws w (formed_append formed).1
+  simp only [Act.formedIn, Bool.and_eq_true] at act
+  rw [applyAll_append, rootTyOf_leaving, ite_eq_right stays, after]
+  obtain ⟨ty, ht⟩ := tyOf_of_has (has_of_isVal act.2)
+  refine ⟨ty, (rootTyOf_declare w' (fresh_name act.1.1).new act.2 root).trans ?_⟩
+  rw [ite_eq_left rfl]
+  exact ht
+
+end Kernel.DescribeProof.RootTypes

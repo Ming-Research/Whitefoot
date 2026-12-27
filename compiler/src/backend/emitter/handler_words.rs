@@ -218,6 +218,8 @@ fn runtime_nominals(program: &IrProgram) -> Result<HashSet<IrNominalId>, Backend
             pending.push(IrType::Nominal(nominal.id()));
         }
     }
+    // A constant's initializer is data: it writes no dispatch address.
+    pending.extend(program.constants().iter().map(crate::IrGlobalConstant::ty));
     for function in program.functions() {
         // Linked ordinary and waiting functions include the completion bridge,
         // I/O, process and stop-signal APIs. Waiting bodies also place their

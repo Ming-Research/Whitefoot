@@ -39,6 +39,9 @@ pub(crate) struct CountedLoop {
     pub(crate) upper: ValueId,
     /// The point after the endpoints are evaluated: the jump into the header.
     pub(crate) entry: Point,
+    /// Whether the first iteration's binder is below the second's, as the
+    /// two names of a separation certificate are.
+    pub(crate) ordered: bool,
 }
 
 /// How the iterations of a counted loop's region stand.
@@ -112,6 +115,7 @@ impl State<'_> {
             lower,
             upper,
             entry,
+            ordered: false,
         }))
     }
 
@@ -130,6 +134,7 @@ impl State<'_> {
             }
         }
         self.iteration_names = Some(names);
+        self.revision += 1;
         Ok(names)
     }
 
@@ -274,6 +279,7 @@ impl State<'_> {
                 defined(*content) || self.path_varies_within(inside, path, seen)
             }
             Node::Sum { terms, .. } => terms.iter().any(|(value, _)| self.varies_within(inside, *value, seen)),
+            Node::Product(factors) => factors.iter().any(|factor| self.varies_within(inside, *factor, seen)),
             // The binder of one iteration is another value in the other.
             Node::Iteration(_) => true,
             // One iteration's value is one value in both, and so is an
@@ -282,9 +288,11 @@ impl State<'_> {
             | Node::Binder(_)
             | Node::Constant(_)
             | Node::ConstGeneric(_)
+            | Node::Identity { .. }
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
-            | Node::Unspecified => false,
+            | Node::Unspecified
+            | Node::UnspecifiedEnd { .. } => false,
             #[cfg(test)]
             Node::WaitParameter(_) => false,
         };

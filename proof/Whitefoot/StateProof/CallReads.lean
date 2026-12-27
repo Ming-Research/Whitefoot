@@ -1029,6 +1029,26 @@ theorem callKey {site : String} (hm : State.madeByTransfer (site ++ " ") = false
   show NameFree t (t.unused name) from
     fun _ => ⟨(unused_apart t name []).2.2, prefixed_ne_entry hm (unused_prefixed t hp [])⟩
 
+/-- What a leg's version holds, and its type. -/
+theorem call_version {st b s : State σ} {v w : SValuation} {entry : Store} {S : Bool → Store}
+    (C : Around st b s v w entry S) {root ver0 ver : String} {pl : Place} {baseTy : σ.Ty} {a : Bool}
+    (hp : v.place root = some pl) (hr0 : st.rootVer root = some ver0) (hb0 : st.tyOf ver0 = some baseTy)
+    (hver : (if a then st.rootVer root else b.rootVer root) = some ver) :
+    VersionOf s (evalAll σ w s) entry (S a) root ver pl false ∧ s.tyOf ver = some baseTy := by
+  cases a with
+  | true =>
+    have hv : ver0 = ver := Option.some.inj (hr0.symm.trans hver)
+    subst hv
+    have hV := C.before _ _ hr0 _ hp
+    exact ⟨hV, (C.tyOf C.grow (Grow.refl s) (has_of_tyOf hb0)).trans hb0⟩
+  | false =>
+    have hv : b.rootVer root = some ver := hver
+    have hV := C.after _ _ hv _ hp
+    have hty := C.types root
+    rw [hv, hr0] at hty
+    have hty' : b.tyOf ver = some baseTy := (show b.tyOf ver = st.tyOf ver0 from hty).trans hb0
+    exact ⟨hV, (C.grow.tyOf C.wf' (has_of_tyOf hty')).trans hty'⟩
+
 theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Bool → Store}
     (C : Around st b s v w entry S) {f : RelFrame σ.toRelSetting} {R : List ReadUse} {p r : String} {h : Held}
     {target : σ.Ty} (F : RefFacts st v f S R p r h target) {site : String}
@@ -1063,24 +1083,7 @@ theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Boo
     subst htg
     obtain ⟨pl, ver0, baseTy, hp, hr0, hb0, hSA⟩ := C.source hmem' hta
     have hbt' := hbt.trans h1
-    have hversion : VersionOf s (evalAll σ w s) entry (S a) tg'.root ver pl false ∧ s.tyOf ver = some baseTy := by
-      cases a with
-      | true =>
-        have hv : ver0 = ver := Option.some.inj (hr0.symm.trans hver)
-        subst hv
-        obtain ⟨p', hp', hV⟩ := C.before _ _ hr0
-        rw [hp] at hp'
-        cases hp'
-        exact ⟨hV, (C.tyOf C.grow (Grow.refl s) (has_of_tyOf hb0)).trans hb0⟩
-      | false =>
-        have hv : b.rootVer tg'.root = some ver := hver
-        obtain ⟨p', hp', hV⟩ := C.after _ _ hv
-        rw [hp] at hp'
-        cases hp'
-        have hty := C.types tg'.root
-        rw [hv, hr0] at hty
-        have hty' : b.tyOf ver = some baseTy := (show b.tyOf ver = st.tyOf ver0 from hty).trans hb0
-        exact ⟨hV, (C.grow.tyOf C.wf' (has_of_tyOf hty')).trans hty'⟩
+    have hversion := call_version C hp hr0 hb0 hver
     refine ⟨Or.inl ⟨(unused_apart t' name []).2.1, (unused_apart t' name []).2.2,
       fun x => prefixed_ne_entry hm (unused_prefixed t' hname []) x⟩, ⟨?_⟩⟩
     exact
@@ -1093,10 +1096,15 @@ theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Boo
         capture := by
           rw [C.canon hbt' (named_of_readsVal F.val), C.content _ (has_of_isVal F.val)]
           exact F.held
+        refTy := by
+          rw [C.canon hbt' (named_of_readsVal F.val), C.tyOf C.grow (Grow.refl s) (has_of_isVal F.val)]
+          exact F.type
         content := hW
         source := hSA
         typed := htyped
         reads := fun y hy => C.has hbt' (C.path_has hmem' y (List.mem_append_left _ hy))
+        taken := fun y hy => C.has hbt' (C.path_has hmem' y
+          (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hy))))
         base := fun c hc => by
           rw [C.projectionOf] at hc
           obtain ⟨h3, h4⟩ := C.base _ _ _ _ hr0 hb0 hc
@@ -1305,7 +1313,7 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
         obtain ⟨ov, hov, rfl⟩ := Option.map_eq_some_iff.1 he
         exact call_leg C F hm hbt hreq hst (a := true) hov (entryName_prefixed info.site p))
       ((C.selected hmem).trans hselv) hcap href hkind (fun b es ks he => (F.range b es ks he).2)
-    exact ⟨h1, tg'.capture != .plain, bne_iff_ne.trans hkind, legHolds_requests hmg.requests h2,
+    exact ⟨h1, tg'.capture.isRun, hkind, legHolds_requests hmg.requests h2,
       legHolds_requests hmg.requests h3, h4⟩
   | none =>
     rw [hst] at hg hown hmg
@@ -1322,17 +1330,33 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
     obtain ⟨h1, range, h2, h3, h4, h5⟩ := mapAlternatives_value hl C.wf' (W := readW S h) (P := fun _ _ => False)
       ht hg hown
       (fun a => by
-        rcases F.leg a with h0 | ⟨W, hW, hin, htyped, _⟩
+        rcases F.leg a with h0 | ⟨W, hW, hin, htyped, hsel⟩
         · exact Or.inl (by rw [requested_eq hreq, h0])
         · have hWW : readW S h a = W := by
             unfold readW
             rw [hW]
             rfl
           rw [hWW]
-          refine Or.inr ⟨hin, fun hnr => ?_⟩
-          rcases F.shape with ⟨q, ks, hq⟩ | ⟨b', es, ks, hq⟩
-          · exact inTypeRange_of_typedHeld (htyped q ks hq)
-          · exact absurd hq (hnr b' es ks))
+          refine Or.inr ⟨hin, fun hnr => ?_, fun hal u hu hs lv hlv hplain hproj hvr => ?_⟩
+          · rcases F.shape with ⟨q, ks, hq⟩ | ⟨b', es, ks, hq⟩
+            · exact inTypeRange_of_typedHeld (htyped q ks hq)
+            · exact absurd hq (hnr b' es ks)
+          · obtain ⟨tg, hf, hta⟩ := hsel (hread hal)
+            rw [htargets] at hu
+            have hu' : u ∈ (st.targetsOf st.nodes.length r).filter (RefTarget.selected v (evalAll σ v st)) :=
+              List.mem_filter.2 ⟨hu, (C.selected hu).symm.trans hs⟩
+            rw [hf] at hu'
+            cases List.mem_singleton.1 hu'
+            obtain ⟨pl, ver0, baseTy, hp, hr0, hb0, hSA⟩ := C.source hu hta
+            have hversion := call_version C hp hr0 hb0 (a := a) (ver := lv) (by
+              cases a with
+              | true => exact hlv
+              | false =>
+                have h1 : t.rootVer u.root = some lv := hlv
+                unfold State.rootVer at h1 ⊢
+                rw [hbt.kept.roots] at h1
+                exact h1)
+            exact C.target_read hbt hts hu hversion.1 hversion.2 hSA hW hplain hproj hvr)
       (fun hal => by
         obtain ⟨T, tg, hf, hmem, _, _⟩ := hsource (hread hal)
         rw [htargets, activeChoice_congr (v' := v) (memo' := evalAll σ v st) _ fun x hx => C.selected hx]
@@ -1345,8 +1369,8 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
         obtain ⟨_, _, _, _, _, _, hSA⟩ := C.source hmem hta
         rw [hsame] at hal
         rw [htargets, List.all_eq_true]
-        refine Iff.trans ⟨fun hall => bne_iff_ne.1 (hall tg hmem), fun hc x hx => ?_⟩ (kind_of_source hSA)
-        rw [bne_iff_ne, ← beq_eq_false_iff_ne, alternatives_same hal x hx tg hmem, beq_eq_false_iff_ne]
+        refine Iff.trans ⟨fun hall => hall tg hmem, fun hc x hx => ?_⟩ (kind_of_source hSA)
+        rw [alternatives_same hal x hx tg hmem]
         exact hc)
       F.range hnone
     exact ⟨h1, range, h2, legHolds_requests hmg.requests h3, legHolds_requests hmg.requests h4, h5⟩
@@ -1630,7 +1654,7 @@ theorem result_content {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ
 theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallReadMapAgrees := by
   intro σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep _
   have Fm := formed_of hf
-  obtain ⟨hsame, _, _, _, _, hsrc, _, hconst, hran, hrow'⟩ := hret
+  obtain ⟨hsame, _, _, _, _, _, hsrc, _, hconst, hran, hrow'⟩ := hret
   obtain ⟨hentry, hplace, htook, _⟩ := hsame
   have hs := reads_wf htr hl hw hf
   have hW := callValued_versions hw info Fm.nodes
@@ -1772,22 +1796,25 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallR
       (fun b => if b then a.store else a'.store) := by
     refine ⟨hw, hs, hg, hsub, hlength, hW.aliases, hg.kept.names.trans hW.names, hg.kept.known.trans hW.known,
       hcon, htk, hpl, hW.types, ?_, ?_, ?_⟩
-    · intro r ver hr
+    · intro r ver hr p' hp'
       obtain ⟨p, hp, hagree⟩ := hbefore r ver hr
-      refine ⟨p, by rw [hc.2.1]; exact hp, versionOf_of_agreement hl ?_⟩
+      rw [hc.2.1, hp] at hp'
+      cases hp'
+      refine versionOf_of_agreement hl ?_
       rw [hentry]
       exact rootAgreement_grow (w.supply batch) hw hs hsubS (fun x hx => hentryB x (hg.kept.entry x hx))
         (formal?_of_eq (hg.kept.known.trans hW.known) (hg.kept.names.trans hW.names) r) (mem_of_lookup _ hr)
         (rootAgreement_memo hw hst (mem_of_lookup _ hr) hagree)
-    · intro r ver hr
+    · intro r ver hr p' hp'
       have hr' : s.rootVer r = some ver := by
         unfold State.rootVer at hr ⊢
         rw [hg.kept.roots]
         exact hr
       obtain ⟨p, hp, hagree⟩ := hroots (r, ver) (mem_of_lookup _ hr')
-      refine ⟨p, ?_, versionOf_of_agreement hl hagree⟩
-      rw [hc.2.1, ← hplace]
-      exact hp
+      rw [hc.2.1, ← hplace] at hp'
+      have hpp : p = p' := Option.some.inj (hp.symm.trans hp')
+      subst hpp
+      exact versionOf_of_agreement hl hagree
     · intro r ver baseTy c hr hty hproj
       obtain ⟨p, _, hagree⟩ := hbefore r ver hr
       exact formal_base hl hw hagree hproj hty

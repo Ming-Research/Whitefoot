@@ -1,16 +1,36 @@
-//! The words of the repairs the new checker's goals carry [DIAG-5]: a
-//! refuted goal's changes what reaches the construct; an unproved goal's
-//! offers the routes what it reads admits (decision
-//! `repair-routes-follow-the-goal`); a goal over a ceiling of the derivation
-//! moves the computation that reaches it out (decision
-//! `over-ceiling-goal-moves-its-computation-out`). The construct and the
-//! goal are spelled by the caller, each value as written or described in
-//! words.
+//! The words of the repairs the checker's goals carry [DIAG-5]: a refuted goal's changes what
+//! reaches the construct; an unproved goal's offers the routes what it reads admits (decision
+//! `repair-routes-follow-the-goal`); a goal over a ceiling of the derivation moves the computation
+//! that reaches it out (decision `over-ceiling-goal-moves-its-computation-out`). The construct and
+//! the goal are spelled by the caller, each value as written or described in words.
 
 /// A refuted goal's repair: what reaches the construct changes.
 pub(crate) fn change_what_reaches(construct: &str, goal: &str) -> String {
     format!(
         "change what reaches `{construct}`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `{goal}` holds there, or change the operation or clause that poses it"
+    )
+}
+
+/// A type invariant of the state an atomic statement holds that its block
+/// leaves broken: the block's writes change. `leaves` is the statement that
+/// leaves the block, where it is left before its end, and `rebound` says that
+/// the binding the goal is written with names another object there.
+pub(crate) fn restore_state(leaves: Option<&str>, goal: &str, rebound: bool) -> String {
+    let left = leaves.map_or_else(|| "the block ends".to_owned(), |leaves| format!("`{leaves}` leaves the block"));
+    let reached = if rebound {
+        ", and before the block rebinds that name, since a later write through it does not reach the state"
+    } else {
+        ""
+    };
+    format!(
+        "change what the block writes to the state it holds, so that `{goal}` holds again before {left}{reached}, or change the invariant"
+    )
+}
+
+/// A carried invariant of a value with no name to test it by.
+pub(crate) fn name_the_value(construct: &str, goal: &str) -> String {
+    format!(
+        "bind each value that `{construct}` computes in place to a name with a `let` before it, so that an `if` on that name can establish `{goal}` there"
     )
 }
 
@@ -42,6 +62,21 @@ pub(crate) fn add_requirement_before_range(goal: &str, clause: &str) -> String {
 pub(crate) fn add_earlier_requirement(construct: &str, goal: &str) -> String {
     format!(
         "add `requires {goal};` to the contract ahead of the requirement that reads `{construct}`, so that each caller establishes it"
+    )
+}
+
+/// An unproved read of a type invariant, or of its ranges: an invariant of the
+/// type before it, since each is judged after the earlier ones alone.
+pub(crate) fn add_earlier_invariant(construct: &str, goal: &str) -> String {
+    format!(
+        "add an invariant that states `{goal}` to the type ahead of the invariant that contains `{construct}`, so that every value of the type satisfies it"
+    )
+}
+
+/// The same, stated by the later invariant whose relation is `clause`.
+pub(crate) fn move_invariant(clause: &str, construct: &str, goal: &str) -> String {
+    format!(
+        "move the invariant that states `{clause}` ahead of the invariant that contains `{construct}`: it already gives `{goal}`"
     )
 }
 
@@ -102,6 +137,15 @@ pub(crate) fn add_range_loop(construct: &str, clause: &str) -> String {
 pub(crate) fn move_computation_out(construct: &str, goal: &str) -> String {
     format!(
         "move the computation whose values reach `{construct}` into a function of its own whose `ensures` gives only what `{goal}` reads of its result, and call that function in its place, so that fewer facts reach the goal"
+    )
+}
+
+/// A goal over a ceiling that is itself the equality of values of many parts
+/// [REL-1, DER-2]: only the parts relied on are stated and compared, since the
+/// equality of the whole values is over the ceiling wherever it is read.
+pub(crate) fn state_only_the_parts(goal: &str) -> String {
+    format!(
+        "in place of `{goal}`, state only the equality of each part that is relied on, such as one field of the two values, or a range clause over the elements of an array, and compare only those parts where it is proved, since the equality of the whole values takes every goal it reaches over the ceiling; where a type parameter's function states `{goal}`, call one written for this type"
     )
 }
 

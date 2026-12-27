@@ -1,0 +1,23 @@
+nocopy struct Own {
+  n: u64;
+  bytes: Array<u8, 2>;
+  keys: KeySet;
+  cell: Box<u64>;
+}
+
+nocopy struct Both {
+  a: Own;
+  b: u64;
+}
+
+fn probe(start: Own, other: Own) -> result: Both pure {
+  doc "REF-2, GRAM-13: The first field moves w, and the next one uses a box content read through a reference into w.";
+  let w = move start;
+  let o = move other;
+  let c = &w.cell;
+  return Both(a: move w, b: c^.inner);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

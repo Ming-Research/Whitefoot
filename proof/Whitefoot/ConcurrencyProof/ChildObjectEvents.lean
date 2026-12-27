@@ -112,12 +112,12 @@ theorem objectReleaseAt_cases {m : Machine P} {i : Nat} (h : m.objectReleaseAt i
       exact ⟨s, place, origin, o, rfl, hc, by simpa using h⟩
 
 /-- A consumption flagged as an object's release stays flagged. -/
-theorem flag_step {env' : Env} {x x' : Machine P} {s : StrandId} {i : Nat}
-    (inv : OtherStep.Inv x) (fi : FrameStep.Inv x) (step : stepBy c env' x s = some x')
+theorem flag_step {env' : Env} {x x' : Machine P} {src : StepSource} {i : Nat}
+    (inv : OtherStep.Inv x) (fi : FrameStep.Inv x) (step : stepAt c env' x src = some x')
     (h : x.objectReleaseAt i = true) : x'.objectReleaseAt i = true := by
   obtain ⟨s', p, origin, o, hev, hc, hf⟩ := objectReleaseAt_cases h
-  have rel := OtherStep.Inv.step (c := c) (src := .strand s) inv step
-  have fr := FrameStep.stepAt_rel (c := c) (src := .strand s) fi step
+  have rel := OtherStep.Inv.step (c := c) inv step
+  have fr := FrameStep.stepAt_rel (c := c) fi step
   obtain ⟨more, tr⟩ := fr.trace
   have lt : i < x.trace.size := (Array.getElem?_eq_some_iff.mp hev).1
   have le : i ≤ x.trace.toList.length := by simpa using Nat.le_of_lt lt
@@ -318,7 +318,7 @@ theorem childClass (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env
     · rcases cls i e acc o le old kind hroot with hA | ⟨hr, hroot', xi, p1, hl⟩ | hf
       · exact .inl hA
       · exact .inr (.inl ⟨hr, hroot', xi, p1, hl⟩)
-      · exact .inr (.inr (flag_step here.inv here.frame move hf))
+      · exact .inr (.inr (flag_step (src := .strand _) here.inv here.frame move hf))
     · rcases news i e acc o ge seen kind hroot with hA | ⟨hr, hroot', ob, hob, hlive⟩ | hf
       · exact .inl hA
       · exact .inr (.inl ⟨hr, hroot', a, past, ob, hob, hlive⟩)
