@@ -1,5 +1,6 @@
 import Fixtures.RowActsInstances
 import Whitefoot.DescribeProof.Expressions.Listed
+import Whitefoot.DescribeProof.Expressions.Values
 import Whitefoot.SecondCaseBodies
 
 /-!
@@ -26,6 +27,8 @@ statements.
 - `Roots`: the roots of the states of both whole programs, and of programs
   that move a part and match through a reference, have the source's types
   after every prefix of the acts of every edge (`SourceRootsTyped`).
+- `one_argument`: a call with one named argument binds the value of its
+  atom at the parameter, including a borrow whose target is present.
 -/
 
 namespace TypedWalks
@@ -333,5 +336,36 @@ def declared (body : List String) : List (Bool × Bool × List (String × String
   "    }", "  }"]).map (·.2) == List.replicate 4 (true, [])
 
 end Roots
+
+open Kernel.DescribeProof
+
+/-- The argument's name in the state stands for the value handed to the
+parameter in the call. The continuation sees the corresponding row value. -/
+theorem one_argument {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q : Type} {E : Prop}
+    {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
+    {written : Tree → Tree} (atoms : ∀ n, AtomsTo K fn rd q written n)
+    {a : Tree} (is : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn)
+    {fuel fuel' : Nat} {param name x : String} {acts later : List (Act (R.setting src))}
+    (gives : atomActs rd name fuel' a = some (acts, x))
+    {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    {acc : List RowEvent} {k : List (String × Held) → Row Q} (edge : K.Edge (acts ++ later) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (row : K.Stands (withArgs (R.params src) (R.source src) f.readAct rd.names fuel [(param, a)] k) acc st b)
+    (present : BorrowPresent K (atomExpr a)
+      (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a) b.store) :
+    Evaluated K (withArgs (R.params src) (R.source src) f.readAct rd.names fuel [(param, a)]) k acts
+      (fun st _ v args => ∃ h, args = [(param, h)] ∧ StandsFor rd st (atomExpr a) x v h)
+      (fun xs ys => ∃ h g, xs = [(param, h)] ∧ ys = [(param, g)] ∧ Alike E h g) [] acc st b held := by
+  have walk : (withArgs (R.params src) (R.source src) f.readAct rd.names fuel [(param, a)] :
+      (List (String × Held) → Row Q) → Row Q) =
+      fun j => withAtom (R.params src) (R.source src) f.readAct rd.names fuel a fun h => j [(param, h)] := by
+    funext j
+    show withAtoms (R.params src) (R.source src) f.readAct rd.names fuel [a] (fun hs => j ([param].zip hs)) = _
+    simp only [withAtoms] <;> rfl
+  rw [walk] at row ⊢
+  have first := atom_evaluated atoms (fuel := fuel) (k := fun h => k [(param, h)]) is typed gives edge placed row
+    present
+  exact first.map (g := fun h => [(param, h)]) (g' := fun h => [(param, h)])
+    (fun _ _ _ h says => ⟨h, rfl, says⟩) fun h g alike => ⟨h, g, rfl, rfl, alike⟩
 
 end TypedWalks

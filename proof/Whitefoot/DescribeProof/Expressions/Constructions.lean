@@ -228,20 +228,21 @@ theorem constructed_typed (reads : StateReading src prm sp bound) (hf : f ∈ sr
       | _ => [])
     rw [resolves]
     exact there
-  · have made : constructionOf prm src (.node "expr" [.node "call" (ck.map m.written)]) =
+  · let field (ks : List Tree) (x : String) : Option Tree :=
+      ((callArgs ks).find? (·.1 == some x)).map Prod.snd
+    have each : field (ck.map m.written) = fun x => (field ck x).map m.written := by
+      funext x
+      unfold field
+      rw [args, List.find?_map, Option.map_map, Option.map_map]
+      rfl
+    have made : constructionOf prm src (.node "expr" [.node "call" (ck.map m.written)]) =
         some (tag, ns.map m.written) := by
       show (match resolveCall prm src (.node "call" (ck.map m.written)) with
-        | .construction tag fields =>
-          (fields.mapM fun x => ((callArgs (ck.map m.written)).find? fun p : Option String × Tree => p.1 == some x).map
-            Prod.snd).map (tag, ·)
+        | .construction tag fields => (fields.mapM (field (ck.map m.written))).map (tag, ·)
         | _ => none) = _
       rw [resolves]
-      show (fields.mapM fun x => ((callArgs (ck.map m.written)).find? (·.1 == some x)).map (·.2)).map (tag, ·) = _
-      have each : (fun x : String => ((callArgs (ck.map m.written)).find? (·.1 == some x)).map (·.2)) =
-          fun x => (((callArgs ck).find? (·.1 == some x)).map (·.2)).map m.written := by
-        funext x
-        rw [args, List.find?_map, Option.map_map, Option.map_map]
-        rfl
+      show (fields.mapM (field (ck.map m.written))).map (tag, ·) = _
+      change fields.mapM (field ck) = some ns at found
       rw [each, mapM_after, found]
       rfl
     refine reads.types.constructions f hf _ mem' tag _ ty ts ws made ?_ ?_ typed
