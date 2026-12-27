@@ -11,10 +11,11 @@ An access lies under a path that a node contributes, read where it was made, and
 so under an entry of its function's row. The call that began the activation puts
 the caller's paths into the callee's row, so the access lies under a path of the
 call's node too (`RowPremises.call_over`). `RowCovered.lean` follows it up so,
-activation by activation. At each activation the entry is read back to the store the activation first ran in
-(`Reading.settled`): a storage it steps through selects alike in both stores
-unless a write since then covers the access, and then that write, an earlier
-one made for the same activation, gives the entry.
+activation by activation. At each activation the entry is read back to the
+store the activation first ran in (`Reading.settled`): a storage it steps
+through selects alike in both stores unless a write since then covers the
+access, and then that write, an earlier one made for the same activation, gives
+the entry.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
