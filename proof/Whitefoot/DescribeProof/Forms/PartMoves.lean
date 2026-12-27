@@ -523,9 +523,10 @@ theorem return_scope {pi : PosInfo} {pos : SPos} {ph : Nat} (info : posInfo fn p
 binding leaves on it. -/
 theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat} {acts : List (Act σ)}
     (caller : pt.caller = none) (stands : stmtAt fn.body pt.pos = some s0) (info : posInfo fn pt.pos = some pi)
-    (is : pi.stmt.prod = "return_stmt") (grown : Grown pi.stmt) (from_ : pt.phase = 0 ∨ leavePhase 0 ≤ pt.phase) (to : leavePhase 0 ≤ ph) :
-    mkEdge fn pt [] 0 (some ((pt.pos, ph), [])) acts none [] =
-      [{ src := pt, k := 0, dst := { pt with phase := ph }, passed := [], acts }] := by
+    (is : pi.stmt.prod = "return_stmt") (grown : Grown pi.stmt) (from_ : pt.phase = 0 ∨ leavePhase 0 ≤ pt.phase)
+    (to : ph = 17 ∨ leavePhase 0 ≤ ph) (owns : List (String × String)) :
+    mkEdge fn pt [] 0 (some ((pt.pos, ph), [])) acts none owns =
+      [{ src := pt, k := 0, dst := { pt with phase := ph }, passed := [], acts, owns }] := by
   have stays : leavesAtomic fn.body pt.pos pt.pos ph = false := by
     unfold leavesAtomic
     cases around : atomicAround fn.body pt.pos with
@@ -546,12 +547,22 @@ theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat}
   have through : throughCompletion fn.body pt.pos pt.phase ((pt.pos, ph), []) = ((pt.pos, ph), []) := by
     simp [throughCompletion, stays]
   have form : valueForm? pi.stmt = none := by simp [valueForm?, is]
-  have later : (ph == 0) = false := beq_eq_false_iff_ne.2 fun eq => by rw [eq] at to; exact absurd to (by decide)
+  have dest : pointScopeBy posInfo fn pt.pos ph = pi.here := by
+    rcases to with rfl | le
+    · have header : pi.header = pi.here := by
+        obtain ⟨s1, there, eq⟩ := Option.map_eq_some_iff.1 info
+        rw [← eq] at is ⊢
+        change s1.stmt.prod = "return_stmt" at is
+        change scopeOfPoint fn pt.pos 2 = scopeOfPoint fn pt.pos 0
+        simp [scopeOfPoint, there, is]
+      simp [pointScopeBy, leavePhase, info, header]
+    · exact return_scope info is grown (.inr le)
+  have late : 17 ≤ ph := by unfold leavePhase at to; omega
+  have later : (ph == 0) = false := beq_eq_false_iff_ne.2 (by omega)
   have none_ : leavingRootsBy posInfo fn pt.pos pt.phase pt.pos ph [] = [] := by
-    have own : (ph == 12) = false := beq_eq_false_iff_ne.2 fun eq => by rw [eq] at to; exact absurd to (by decide)
+    have own : (ph == 12) = false := beq_eq_false_iff_ne.2 (by omega)
     unfold leavingRootsBy
-    simp [info, form, is, later, own, return_scope info is grown from_,
-      return_scope info is grown (.inr to)]
+    simp [info, form, is, later, own, return_scope info is grown from_, dest]
   unfold mkEdge
   simp only [Option.map_some, through, Option.toList_some, List.map_cons, List.map_nil, none_, List.append_nil]
   cases pt
@@ -622,7 +633,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       unfold listEdges
       simp only [at_, names, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]
       exact stage_edge h.caller h.stands info (by rw [stmt]; exact is)
-        (by rw [stmt]; exact statement_grown premises.reads h.mem h.stands) from_ (by unfold leavePhase; omega)
+        (by rw [stmt]; exact statement_grown premises.reads h.mem h.stands) from_ (.inr (by unfold leavePhase; omega)) []
 
 end Points
 

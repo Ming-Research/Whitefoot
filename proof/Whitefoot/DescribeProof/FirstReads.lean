@@ -555,17 +555,56 @@ private theorem begins_hold {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : S
   · exact begins_outside _
   · exact begins_holdAll hs (begins_finish _)
 
-private theorem begins_list {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {es : List Tree} {i : Nat} :
-    Begins N (listRow mk prm src pt act pi es i false) := by
-  unfold listRow
-  simp only [Bool.false_eq_true, ↓reduceIte]
+/-- At a second row an operand may also read one of the held parts. -/
+theorem begins_list {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {es : List Tree} {i : Nat}
+    {second : Bool} (held : second = true → ∀ e, es[i]? = some e → ∀ m,
+      partMove? pi.scope (.node "return_stmt" [e]) = some m → ScopeAt N act (m.names pt.pos ++ pi.scope)) :
+    Begins N (listRow mk prm src pt act pi es i second) := by
+  cases item : es[i]? with
+  | none => simp only [listRow, item]; exact begins_outside _
+  | some e =>
+    cases moved : partMove? pi.scope (.node "return_stmt" [e])
+    case' none => simp only [listRow, item, moved]
+    case' some m =>
+      cases second
+      case false =>
+        simp only [listRow, item, moved, Bool.false_eq_true, ↓reduceIte]
+        exact begins_hold hs
+      have extended := held rfl e item m moved
+      simp only [listRow, item, moved, ↓reduceIte]
+    all_goals repeat' first
+      | exact begins_outside _
+      | with_reducible exact begins_call (by assumption)
+      | with_reducible exact begins_target (by assumption)
+      | (with_reducible refine begins_atom (by assumption) ?_; intro _ at_; exact begins_apply at_)
+      | (with_reducible refine begins_expr (by assumption) ?_; intro _; exact begins_write _ _ _)
+      | split
+
+private theorem begins_listSlots {is : List Nat} {copy : Nat → Option Bool} {k : List Held → Row P}
+    (slots : ∀ j, N (listSlot act j).root) (empty : Begins N (k [])) :
+    Begins N (takeHeld (is.map fun i => (listSlot act i, copy i)) k) := by
+  cases is with
+  | nil => exact empty
+  | cons i is =>
+    simp only [List.map_cons, takeHeld, takeOne]
+    split
+    · exact begins_read (slots i)
+    · exact begins_consume (slots i)
+    · exact begins_outside _
+
+/-- At the final return the row takes its results from the list slots. -/
+theorem begins_listReturn {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (ret : pi.stmt.prod = "return_stmt")
+    (phase : pt.phase = 17) (slots : ∀ j, N (listSlot act j).root) :
+    Begins N (stmtRow mk prm src posInfo pt act f pi) := by
+  have early : (leavePhase 0 ≤ 17) = False := eq_false (by decide)
+  simp only [stmtRow, early, phase, ret, show (17 == 0 || 17 == 16) = false by decide,
+    beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+  refine begins_listSlots slots ?_
+  simp only [List.zip_nil_right, writeAll]
   repeat' first
-    | exact begins_outside _
-    | exact begins_hold hs
-    | with_reducible exact begins_call hs
-    | with_reducible exact begins_target hs
-    | (with_reducible refine begins_atom hs ?_; intro _ at_; exact begins_apply at_)
-    | (with_reducible refine begins_expr hs ?_; intro _; exact begins_write _ _ _)
+    | with_reducible exact begins_outside _
+    | with_reducible exact begins_finish _
+    | with_reducible exact begins_edge
     | split
 
 end Parts
@@ -724,7 +763,7 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
           simp only [sourceRowWith, plain, hf, hi, stage]
           rw [zero] at stage
           rw [stage_first stage]
-          exact begins_list scope
+          exact begins_list scope (by intro eq; cases eq)
         | none =>
           cases moves : partMove? pi.scope pi.stmt with
           | none =>

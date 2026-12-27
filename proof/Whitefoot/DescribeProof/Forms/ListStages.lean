@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.Forms.Following
 import Whitefoot.DescribeProof.Forms.Names
+import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.Start
 
 /-!
@@ -40,7 +41,7 @@ theorem stage (at_ : listStage? prm src pt.fn s0.stmt pt.phase = some (es, i, se
       · split at at_
         · next late =>
           cases at_
-          refine ⟨rfl, by rw [count, if_neg (by omega)], .inr ?_⟩
+          refine ⟨rfl, by rw [count, ite_eq_right (by omega)], .inr ?_⟩
           simp only [beq_iff_eq]
           split <;> omega
         · cases at_
@@ -92,6 +93,7 @@ theorem of_slots {c : SrcCode σ} {row : Row SourcePt}
     rw [found, Option.bind_some, stands]
     simp only [Option.map_some, ret, beq_self_eq_true, ↓reduceIte, exprs, listed_length]
     refine List.mem_map.2 ⟨(x, j), List.mem_zipIdx_iff_getElem?.2 ?_, rfl⟩
+    change ((listedValues prm src pt.pos (scopeAt fn pt.pos) es).take (count es.length pt.phase))[j]? = some x
     rw [List.getElem?_take_of_lt lt]
     exact at_
   unfold slotsAgree at slots
@@ -116,19 +118,21 @@ theorem to_slots {c : SrcCode σ} {row : Row SourcePt}
     omega
   unfold hiddenSlots
   dsimp only
-  rw [no, found, Option.bind_some, stands]
+  have first : (match row with
+      | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+      | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+      | _ => []) = [] := by
+    cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
+  rw [first, no, found, Option.bind_some, stands]
   simp only [Option.map_some, ret, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, exprs, listed_length,
-    List.append_nil]
+    List.nil_append]
   unfold slotsAgree
   refine List.all_eq_true.2 fun z mem => ?_
-  rcases List.mem_append.1 mem with result | mem
-  · cases row <;> first
-      | cases result
-      | (split at result
-         · next eq => exact absurd (congrArg Place.root eq) begins
-         · cases result)
   obtain ⟨⟨x, j⟩, there, rfl⟩ := List.mem_map.1 mem
-  have at_ := List.mem_zipIdx_iff_getElem?.1 there
+  have at_ : ((listedValues prm src pt.pos (scopeAt fn pt.pos) es).take (count es.length pt.phase))[j]? =
+      some x := List.mem_zipIdx_iff_getElem?.1 there
   rw [List.getElem?_take] at at_
   split at at_
   · next lt =>
@@ -180,5 +184,86 @@ theorem before {R : Reader} {program : SourceProgram} {m : Machine SourcePt} {pr
   obtain ⟨ret, exprs, size, _⟩ := stage (pt := f.point) (s0 := s0) at_
   rw [← size]
   exact of_slots here.fn_ here.stands ret exprs (here.slots st0 here.state u holds covers)
+
+open FirstReads RootTypes
+
+theorem slot_ne_result (act : ActId) (pos : SPos) (j : Nat) :
+    (listSlot act j).root ≠ .binding act (hiddenName "result" pos) := by
+  intro eq
+  have same : "#list" ++ toString j = hiddenName "result" pos := (Root.binding.inj eq).2
+  have chars := congrArg String.toList same
+  rw [String.toList_append, hiddenName, binder_chars, show "#list".toList = ['#', 'l', 'i', 's', 't'] by decide,
+    show ("#" ++ "result").toList = ['#', 'r', 'e', 's', 'u', 'l', 't'] by decide] at chars
+  exact absurd (congrArg (fun l => l[1]?) chars) (by simp)
+
+/-- A stage can use a held operand in addition to the source's names.
+At phase 17 it takes the whole list, even if the statement moves parts. -/
+theorem next_begins {R : Reader} {program : SourceProgram} {ph : Nat}
+    (reads : R.Reads program) (hf : fn ∈ (R.source program).fns)
+    (found : (R.source program).fn? pt.fn = some fn) (named : pt.fn = fn.name)
+    (plain : pt.caller = none) (stands : stmtAt fn.body pt.pos = some s0)
+    (earlier : listStage? (R.params program) (R.source program) pt.fn s0.stmt ph = some (es, i, second))
+    (late : pt.phase = 17 ∨ 20 ≤ pt.phase) (act : ActId) :
+    Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (Code.rowAt (R.code program) pt act) := by
+  refine row_begins plain ?_
+  obtain ⟨pi, hi, stmt, scope⟩ : ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧
+      pi.scope = scopeAt fn pt.pos := by
+    simp only [posInfo, stands, Option.map_some]
+    exact ⟨_, rfl, rfl, rfl⟩
+  simp only [sourceRowOf, sourceRowWith, plain, found, hi]
+  rcases late with last | late
+  · have none_ : listStage? (R.params program) (R.source program) pt.fn pi.stmt pt.phase = none := by
+      simp [listStage?, last]
+    have ret := (stage_return earlier).1
+    have kind : pi.stmt.prod = "return_stmt" := by rw [stmt, ret]
+    rw [none_]
+    cases moved : partMove? pi.scope pi.stmt with
+    | none => exact begins_listReturn kind last (slot_ne_result act pt.pos)
+    | some m =>
+      have ret' : m.stmt.prod = "return_stmt" := (Formed.partMove_prod moved).trans kind
+      simp only [last, afterPartMove, show ¬ (17 : Nat) = 0 by decide, show ¬ (17 : Nat) = 11 by decide, ↓reduceIte]
+      exact begins_listReturn ret' rfl (slot_ne_result act pt.pos)
+  · have now := (stage_next earlier).2 pt.phase late
+    dsimp only at now
+    rw [stmt, now]
+    have clean := SourceNames.scopeAt (reads_unhashed reads hf) pt.pos
+    refine begins_list ?_ ?_
+    · intro x r get eq
+      cases eq
+      rw [scope] at get
+      exact hidden_hashed "result" pt.pos (clean.lookup get)
+    · intro _ e item m moved x r get eq
+      cases eq
+      rw [scope] at get moved
+      obtain ⟨b, mem, same⟩ := SourceNames.lookup_mem get
+      rcases List.mem_append.1 mem with held | source
+      · rw [named] at now
+        have hm : m ∈ heldMoves (R.params program) (R.source program) fn pt.pos pt.phase := by
+          rw [stage_held stands now]
+          exact Option.mem_toList.2 (Option.bind_eq_some_iff.2 ⟨e, item, moved⟩)
+        obtain ⟨z, hz, rfl⟩ := List.mem_map.1 held
+        obtain ⟨j, hj⟩ := List.getElem?_of_mem hz
+        have slot : Slot (binderName z.1 pt.pos) := ⟨j, pt.pos, by rw [held_numbered reads hf hm j z hj]⟩
+        exact (root_apart reads hf (.inl slot)).2 pt.pos same
+      · exact hidden_hashed "result" pt.pos (same ▸ clean b source)
+
+/-- The successor of a hold, an ordinary value or an object event has
+exactly the comparison required by the end of the edge. -/
+theorem after {R : Reader} {program : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {st0 next : State (R.setting program)}
+    {inputs : SValuation → Prop} {ph : Nat} {b : ArrivalAt (R.setting program)}
+    (here : Here R program m prior s f strand fn s0 st0 inputs) (reads : R.Reads program)
+    (at_ : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (late : ph = 17 ∨ 20 ≤ ph)
+    (values : Recorded next v b.store f.readAct
+      (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es)
+      (count es.length ph)) :
+    slotsAgree (R.setting program) next v b f.readAct
+      (hiddenSlots (R.params program) (R.source program) (R.symbolic program)
+        (Code.rowAt (R.code program) { f.point with phase := ph } f.act) { f.point with phase := ph } f.readAct) = true := by
+  obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) at_
+  refine to_slots here.fn_ here.stands ret exprs (by change 17 ≤ ph; omega) ?_ values
+  rw [here.own]
+  exact next_begins reads here.mem here.fn_ here.named here.caller here.stands at_ late f.act
 
 end Kernel.FormsProof.ListStage
