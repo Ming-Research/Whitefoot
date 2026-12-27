@@ -117,6 +117,15 @@ def borrowsPlain (prm : RowParams) (src : Source) (e : Tree) : Bool :=
       | some (_, .entries) => false
       | _ => true
 
+/-- Whether an expression that constructs a value without a field writes none. -/
+def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .construction _ [] => (callArgs ck).isEmpty
+    | _ => true
+  | _ => true
+
 /-- What the kernel decides of a source that writes no invariant and no
 separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -127,6 +136,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
   rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
   borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
+  nullary : (src.fns.all fun f => (typedExprs f).all fun p => nullaryRead prm src p.2) = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
   noLocal : (src.fns.all fun f => (statementsOf f).all fun x => x.2.stmt.prod != "invariant_stmt") = true
@@ -200,6 +210,16 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     dsimp only at refused
     rw [is] at refused
     cases refused
+  nullary := by
+    intro f hf x hx ck tag kids target
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.nullary f hf) x hx
+    unfold nullaryRead at h
+    rw [kids] at h
+    have h : (match resolveCall prm (readSource tree) (.node "call" ck) with
+        | .construction _ [] => (callArgs ck).isEmpty
+        | _ => true) = true := h
+    rw [target] at h
+    exact List.isEmpty_iff.1 h
   total := total
   occurrence := occurrence
   always := always
@@ -576,6 +596,7 @@ theorem firstCaseReadingFacts :
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel
+  nullary := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
@@ -671,6 +692,7 @@ theorem secondCaseReadingFacts :
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel
+  nullary := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel

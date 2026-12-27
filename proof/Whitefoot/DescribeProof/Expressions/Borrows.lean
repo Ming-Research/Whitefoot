@@ -318,8 +318,8 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
         withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run_ :=
       funext fun k => withAtom_run kids run k
     rw [walk] at stands ⊢
-    exact .inr (places.runs fuel (by omega) _ run_ run typed fuel' name acts made found later st b held acc k edge placed
-      stands)
+    exact .inr (places.runs fuel (by omega) _ run_ run typed fuel' name acts made found later st b held acc k edge
+      placed stands)
   | none =>
     obtain ⟨named, as, at_, ty, form, found, given_, forming, rfl⟩ := atomActs_borrow run gives
     have mem := typed
