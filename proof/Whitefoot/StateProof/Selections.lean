@@ -210,11 +210,11 @@ theorem lookupOf_same (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : Layo
   | slot z =>
     unfold lookupOf
     dsimp only
-    rw [laws.len_path ty a b, h]
+    rw [laws.measure_path ty "len" a b, h]
   | segment z =>
     unfold lookupOf
     dsimp only
-    rw [laws.len_path ty a b, h]
+    rw [laws.measure_path ty "len" a b, h]
   | measure _ => rfl
   | rowSlots _ => rfl
 
@@ -240,7 +240,7 @@ theorem lookupOf_admits (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : La
     obtain ⟨hm, rfl⟩ := hk
     have e1 : lookupOf σ ty a (.slot k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
     have e2 : lookupOf σ ty b (.slot k) p = some (k, lengthAdmits (b.at? p) k) :=
-      ite_eq_left ((laws.len_path ty b a).trans hm)
+      ite_eq_left ((laws.measure_path ty "len" b a).trans hm)
     refine ⟨by rw [e1, e2, h], ?_⟩
     unfold listedValue
     rw [e1, e2]
@@ -256,7 +256,7 @@ theorem lookupOf_admits (laws : StateLaws σ) (ty : σ.Ty) (a b : Owned) (q : La
     obtain ⟨hm, rfl⟩ := hk
     have e1 : lookupOf σ ty a (.segment k) p = some (k, lengthAdmits (a.at? p) k) := ite_eq_left hm
     have e2 : lookupOf σ ty b (.segment k) p = some (k, lengthAdmits (b.at? p) k) :=
-      ite_eq_left ((laws.len_path ty b a).trans hm)
+      ite_eq_left ((laws.measure_path ty "len" b a).trans hm)
     refine ⟨by rw [e1, e2, h], ?_⟩
     unfold listedValue
     rw [e1, e2]
@@ -313,13 +313,13 @@ theorem layout_listed (laws : StateLaws σ) {ty : σ.Ty} {a b : Owned} {q : Layo
           exact List.mem_append_left _ List.mem_cons_self
         have e1 : lookupOf σ ty a (.slot z) p = some (z, lengthAdmits (a.at? p) z) := ite_eq_left hl
         have e2 : lookupOf σ ty b (.slot z) p = some (z, lengthAdmits (b.at? p) z) :=
-          ite_eq_left ((laws.len_path ty b a).trans hl)
+          ite_eq_left ((laws.measure_path ty "len" b a).trans hl)
         have h1 := (h p hp).1
         rw [e1, e2] at h1
         exact (congrArg Prod.snd (Option.some.inj h1)).symm
       · have e1 : lookupOf σ ty a (.slot z) p = none := ite_eq_right hl
         have e2 : lookupOf σ ty b (.slot z) p = none :=
-          ite_eq_right fun e => hl ((laws.len_path ty a b).trans e)
+          ite_eq_right fun e => hl ((laws.measure_path ty "len" a b).trans e)
         have h2 := (h p hp).2
         unfold listedValue at h2
         rw [e1, e2] at h2
@@ -333,13 +333,13 @@ theorem layout_listed (laws : StateLaws σ) {ty : σ.Ty} {a b : Owned} {q : Layo
           exact List.mem_append_left _ List.mem_cons_self
         have e1 : lookupOf σ ty a (.segment z) p = some (z, lengthAdmits (a.at? p) z) := ite_eq_left hl
         have e2 : lookupOf σ ty b (.segment z) p = some (z, lengthAdmits (b.at? p) z) :=
-          ite_eq_left ((laws.len_path ty b a).trans hl)
+          ite_eq_left ((laws.measure_path ty "len" b a).trans hl)
         have h1 := (h p hp).1
         rw [e1, e2] at h1
         exact (congrArg Prod.snd (Option.some.inj h1)).symm
       · have e1 : lookupOf σ ty a (.segment z) p = none := ite_eq_right hl
         have e2 : lookupOf σ ty b (.segment z) p = none :=
-          ite_eq_right fun e => hl ((laws.len_path ty a b).trans e)
+          ite_eq_right fun e => hl ((laws.measure_path ty "len" a b).trans e)
         have h2 := (h p hp).2
         unfold listedValue at h2
         rw [e1, e2] at h2

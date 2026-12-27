@@ -452,10 +452,11 @@ def valuesBelow (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) 
 
 /-- The parts of `o` a changed place's own path names from `o`: the whole slot
 sequence where the place ends at a subscript, the word where it is a measure,
-and else the parts its path names. -/
+and else the parts its path names. A captured range holds its elements alone
+[REF-4], so no word of its own is a measure of it. -/
 def ChangedPlace.partsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
   match c.word, c.path.getLast? with
-  | some m, _ => (wildParts σ projected (some o) ty c.path).flatMap fun x =>
+  | some m, _ => if projected && c.path.isEmpty then [] else (wildParts σ projected (some o) ty c.path).flatMap fun x =>
       (((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map (x.1 ++ ·)).toList
   | none, some (.index _) => (wildParts σ projected (some o) ty c.path.dropLast).filterMap fun x =>
       (σ.element x.2).map fun _ => x.1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) x.2
@@ -464,11 +465,11 @@ def ChangedPlace.partsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (t
 /-- The slot sequences of the windows whose measure a changed place's own path
 names from `o`. A value of a type without elements has no slot sequence, though
 it may store a measure, as a `KeySet` does, and a value that stores no such
-measure is no such window. -/
+measure is no such window, as a captured range is none. -/
 def ChangedPlace.roomsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) :
     List Path :=
   match c.word with
-  | some m => (wildParts σ projected (some o) ty c.path).filterMap fun x =>
+  | some m => if projected && c.path.isEmpty then [] else (wildParts σ projected (some o) ty c.path).filterMap fun x =>
       if (σ.element x.2).isSome then
         ((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map fun _ => x.1 ++ σ.slotsPath x.2
       else none

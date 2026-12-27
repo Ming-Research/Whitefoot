@@ -124,17 +124,30 @@ theorem partsFrom_path {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedP
     | _ => rfl
 
 theorem partsFrom_word {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {m : String}
-    (hw : c.word = some m) :
+    (hw : c.word = some m) (hp : (projected && c.path.isEmpty) = false) :
     c.partsFrom σ projected o ty = (wildParts σ projected (some o) ty c.path).flatMap fun x =>
       (((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map (x.1 ++ ·)).toList := by
   unfold ChangedPlace.partsFrom
   rw [hw]
+  exact ite_eq_right (by rw [hp]; decide)
+
+/-- A captured range has no measure's word. -/
+theorem partsFrom_run {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {m : String}
+    (hw : c.word = some m) (hp : (projected && c.path.isEmpty) = true) : c.partsFrom σ projected o ty = [] := by
+  unfold ChangedPlace.partsFrom
+  rw [hw]
+  exact ite_eq_left hp
 
 theorem partsFrom_names {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
     (h : p ∈ c.partsFrom σ projected o ty) : c.NamesFrom σ projected ty p := by
   cases hw : c.word with
   | some m =>
-    rw [partsFrom_word hw] at h
+    cases hr : (projected && c.path.isEmpty) with
+    | true =>
+      rw [partsFrom_run hw hr] at h
+      cases h
+    | false =>
+    rw [partsFrom_word hw hr] at h
     obtain ⟨x, hx, hp⟩ := List.mem_flatMap.1 h
     obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hp)
     obtain ⟨w, _, hm⟩ := Option.bind_eq_some_iff.1 hq
@@ -1252,7 +1265,7 @@ theorem row_covered (laws : StateLaws σ) {idx : String → Option Int} {ev : Te
           | some q =>
             rw [hm] at hp
             refine ⟨x.1 ++ q, ?_, ?_⟩
-            · rw [partsFrom_word rfl]
+            · rw [partsFrom_word (c := { path := base ++ path, word := some m }) rfl hf]
               refine List.mem_flatMap.2 ⟨x, hx, ?_⟩
               have hm : (w.at? x.1).bind (fun a => σ.measurePath x.2 a m) = some q := hm
               rw [hm]

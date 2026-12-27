@@ -4586,7 +4586,7 @@ theorem Base.region_zone (B : Base E v entry now hist) {name old before : String
     · rw [same he ho']
       exact h
     · rw [hl m hm] at h ⊢
-      exact (B.laws.len_path cty o' b1).trans h
+      exact (B.laws.measure_path cty "len" o' b1).trans h
   · exact Base.len_held (B.mem_named ho hold) hfs ho' x h0 (hx _ List.mem_cons_self)
   · exact Base.len_held hself hfs hz' x h0 (hx _ (List.mem_cons_of_mem _ List.mem_cons_self))
   · obtain ⟨rfl, hc⟩ := hlo b hb
