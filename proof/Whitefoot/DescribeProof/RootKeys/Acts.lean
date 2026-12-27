@@ -58,16 +58,21 @@ theorem keys_eq (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (cover
     simp [ArrivalAt.capture, place, live, entry, guard]
 
 /-- An ordinary binding's version reads the place assigned to it. -/
-theorem stored (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (cover : CoversUnder σ st a v)
-    (hr : F.Whole r) (hv : st.rootVer r = some ver) :
+theorem stored_at (cover : CoversUnder σ st a v) (plain : st.formal? r = none)
+    (hv : st.rootVer r = some ver) :
     contentIn (evalAll σ v st) ver = (a.place r).bind a.store.get? := by
   obtain ⟨p, place, agree⟩ := cover.2.2.2.1 (r, ver) (mem_of_lookup _ hv)
   change a.place r = some p at place
   change RootAgreement st _ _ _ r ver p at agree
   unfold RootAgreement at agree
-  rw [ordinary S wf g hr] at agree
+  rw [plain] at agree
   rw [place]
   exact agree.1.symm
+
+theorem stored (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (cover : CoversUnder σ st a v)
+    (hr : F.Whole r) (hv : st.rootVer r = some ver) :
+    contentIn (evalAll σ v st) ver = (a.place r).bind a.store.get? :=
+  stored_at cover (ordinary S wf g hr) hv
 
 /-- Two covered readings of the same store agree on all the references
 that both states name, including the parameters that supplied their keys.
@@ -148,24 +153,28 @@ theorem calm_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownRe
     exact (lookup_filter_ne root r ne st.roots).symm.trans hv
 
 /-- A direct formation has the selectors required of it by the act. -/
+theorem formed_selectors {name : String} {ty : σ.Ty}
+    (formed : (Act.form name R [] ty none).formedIn st = true)
+    (from_ : FromAct st (.form name R [] ty none) a b prior w)
+    {h : Held} (content : contentIn (evalAll σ w (st.perform (.form name R [] ty none))) name = some h) :
+    h.selectors = rootKeys st a R ∧ formalValid st a R = true := by
+  obtain ⟨_, _, _, _, _, taken, _, output⟩ := from_
+  obtain ⟨_, _, valid, _, _, selected⟩ := taken
+  obtain ⟨_, _, node, _⟩ := formed_ref formed
+  have val : (st.perform (.form name R [] ty none)).isVal name = true := by
+    simp [State.isVal, node]
+  rw [output name val, content] at selected
+  exact ⟨Option.some.inj selected, valid⟩
+
 theorem formed_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     {name : String} {ty : σ.Ty} (hr : F.refers r R)
     (formed : (Act.form name R [] ty none).formedIn st = true)
     (from_ : FromAct st (.form name R [] ty none) a b prior w)
     {h : Held} (content : contentIn (evalAll σ w (st.perform (.form name R [] ty none))) name = some h) :
     h.selectors = keys F (st.perform (.form name R [] ty none)) w R := by
-  obtain ⟨v, batch, _, cover, fresh, taken, keeps, output⟩ := from_
-  obtain ⟨_, _, valid, _, _, selected⟩ := taken
-  obtain ⟨adds, wt⟩ := perform_addsWF laws wf _ formed
-  have old : KeepsInputs st v w := by
-    intro n hn
-    rw [← keeps n hn, evalAll_supply v st batch fresh]
-  rw [keys_kept S wf g (kept_of_sub wf wt adds.nodes old) hr, keys_eq S wf g cover hr valid]
-  obtain ⟨_, _, node, _⟩ := formed_ref formed
-  have val : (st.perform (.form name R [] ty none)).isVal name = true := by
-    simp [State.isVal, node]
-  rw [output name val, content] at selected
-  exact Option.some.inj selected
+  obtain ⟨v, _, cover, kept⟩ := kept_act laws wf formed from_
+  obtain ⟨selected, valid⟩ := formed_selectors formed from_ content
+  rw [keys_kept S wf g kept hr, keys_eq S wf g cover hr valid, selected]
 
 /-- A whole read names the same value node as the reference it copies. -/
 theorem copied_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
@@ -192,6 +201,23 @@ theorem copied_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownR
   rw [keys_kept S wf g kept hy]
   exact held v hprior cover y R vy hy hv h content
 
+theorem installed (laws : StateLaws σ) (wf : WF st) {x name : String}
+    (formed : (Act.declare x r name ver : Act σ).formedIn st = true)
+    (kept : Kept st v (st.perform (.declare x r name ver)) w) :
+    contentIn (evalAll σ w (st.perform (.declare x r name ver))) ver =
+      contentIn (evalAll σ v st) (st.canon name) := by
+  obtain ⟨ty, _, nodes, _⟩ := declare_state formed
+  let T := st.perform (.declare x r name ver)
+  have mem : (⟨ver, .ver (.value (st.canon name)), ty⟩ : SNode σ) ∈ T.nodes := by
+    unfold T
+    rw [nodes]
+    exact List.mem_cons_self
+  have value : contentIn (evalAll σ w T) ver = contentIn (evalAll σ w T) (st.canon name) :=
+    node_content (RootTypes.perform_wf laws wf formed).wellFormed w mem
+  have has : st.has (st.canon name) = true :=
+    has_of_isVal (show st.isVal (st.canon name) = true from (Bool.and_eq_true_iff.1 formed).2)
+  exact value.trans (kept _ has)
+
 /-- A declaration installs its operand as a new version. -/
 theorem declare_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     (held : At F st a prior) {x name : String}
@@ -201,7 +227,7 @@ theorem declare_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Know
     At F (st.perform (.declare x r name ver)) b (FromAct st (.declare x r name ver) a b prior) := by
   intro w from_ _ y R z hy hz h content
   obtain ⟨v, hprior, cover, kept⟩ := kept_act laws wf formed from_
-  obtain ⟨ty, _, nodes, roots, _⟩ := declare_state formed
+  obtain ⟨_, _, _, roots, _⟩ := declare_state formed
   unfold State.rootVer at hz
   rw [roots, List.lookup_cons] at hz
   by_cases same : y = r
@@ -209,16 +235,7 @@ theorem declare_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Know
     rw [beq_self_eq_true] at hz
     have eq : ver = z := Option.some.inj hz
     subst z
-    let T := st.perform (.declare x r name ver)
-    have mem : (⟨ver, .ver (.value (st.canon name)), ty⟩ : SNode σ) ∈ T.nodes := by
-      unfold T
-      rw [nodes]
-      exact List.mem_cons_self
-    have value : contentIn (evalAll σ w T) ver = contentIn (evalAll σ w T) (st.canon name) :=
-      node_content (RootTypes.perform_wf laws wf formed).wellFormed w mem
-    have has : st.has (st.canon name) = true :=
-      has_of_isVal (show st.isVal (st.canon name) = true from (Bool.and_eq_true_iff.1 formed).2)
-    rw [value, kept _ has] at content
+    rw [installed laws wf formed kept] at content
     rw [keys_kept S wf g kept hy]
     exact made v hprior R hy h content
   · rw [beq_eq_false_iff_ne.2 same, lookup_filter_ne r y same] at hz

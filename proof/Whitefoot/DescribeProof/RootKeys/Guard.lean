@@ -72,7 +72,7 @@ theorem binds_state {sp : SourceStateParams σ} {rd : ActReads σ} {nm : Nat →
   | [], _, made => by
     rw [stateBinds] at made
     cases made
-    exact ⟨fun _ h => by cases h, fun _ h => by cases h⟩
+    exact ⟨during_nil, fun _ h => by cases h⟩
   | ((target, x, binder), i) :: rest, _, made => by
     rw [stateBinds] at made
     obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
