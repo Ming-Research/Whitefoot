@@ -72,10 +72,10 @@ def Launches.after (l : Launches) (m m' : Machine SourcePt) : Launches :=
 `both`'s first parameter. Coverage alone allows an unresolved call path. -/
 def indicesAtWrite (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) (now : Option Begun)
     (accs : List Access) : List (Option Nat × Option Nat) :=
-  match now, (m.memberLine y s).head? with
-  | some b, some top =>
-    if b.point.fn != "outer" || top.point.fn != "both" then [] else
-    match m.store.get? (.binding top.act (entryName "p")) with
+  match now, (m.memberLine y s).find? (fun g => g.point.fn == "both" && g.point.inside.isNone) with
+  | some b, some callee =>
+    if b.point.fn != "outer" then [] else
+    match m.store.get? (.binding callee.act (entryName "p")) with
     | some (.ref target _) =>
       if accs.any (fun a => a.writes && a.place == target) then
         let k := binderName "k" [0]
@@ -161,13 +161,17 @@ def computed : Source :=
     "  mark(a: &h, v: v);"
 
 /-- Passes an element and the binding its subscript reads to a function that
-changes the binding before it writes the element. -/
-def changed : Source :=
+writes both. -/
+def changing (value : String) : Source :=
   wrapped ["fn both(p: &u64, q: &u64) -> result: unit writes(p), writes(q) {", "  set q^ = 0_u64;",
-    "  set p^ = 7_u64;", "  return unit;", "}",
+    s!"  set p^ = {value};", "  return unit;", "}",
     "fn outer(a: &Array<u64, 3>, j: u64) -> result: unit writes(a) contract {", "  requires j < 3_u64;", "} {",
     "  let k = j;", "  both(p: &a^[k], q: &k);", "  return unit;", "}"]
     "  outer(a: &h, j: 2_u64);"
+
+/-- Reading `q^` in the second assignment orders the two writes even with every
+permitted site taken. -/
+def changed : Source := changing "q^ +wrap 7_u64"
 
 /-- A call of `f` with the iteration's own element. -/
 def ownElement (f : String) : List String := ["    let r = &a[i];", s!"    {f}(s: r, v: i);"]
@@ -184,7 +188,8 @@ def shown : List (String × Source) := [
   ("a callee whose result goes to the caller's referent",
     mainWith (twice ++ onElement "store" ["  set s^ = twice(k: v);"])
       ["  let x = 0_u64;", "  let y = 0_u64;", "  store(s: &x, v: 1_u64);", "  store(s: &y, v: 2_u64);"]),
-  ("a callee that computes a subscript", computed)]
+  ("a callee that computes a subscript", computed),
+  ("a callee whose writes can overlap", changing "7_u64")]
 
 def problems (what : String) (source : Source) (checkIndex : Bool := false) : List String :=
   let c := siteCodeOf (codeOf source)
