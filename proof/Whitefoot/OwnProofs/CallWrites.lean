@@ -530,8 +530,8 @@ theorem step_strands (h : R.StepFrom m s st m') : (∃ X, m'.strand? s = some X 
         exact stayed rfl (Machine.emit_strands m st.id (activationEnd m a)) rfl rfl rfl
   | nil =>
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 st acts
-    rcases shape.mode with mode | ⟨f, below, ids, nx, stack, join, _⟩ |
-        ⟨f, below, o', hd', seen', nx, stack, atomic, empty, _⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
+    rcases shape.modes with mode | ⟨f, below, ids, nx, stack, join, _⟩ |
+        ⟨f, below, o', hd', seen', nx, stack, atomic, empty, _, alone⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
     · obtain ⟨f, callers, store, evs, ctl, stack, res⟩ := row_of_stepFrom h pending mode
       have run := SharesKept.running_of h pending mode stack
       obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of reach run res
@@ -627,7 +627,7 @@ theorem step_strands (h : R.StepFrom m s st m') : (∃ X, m'.strand? s = some X 
         joining_strands live found going supplied pending join stack taken
       exact put strands (id.trans mine) (.top stack now rfl rfl fun _ => holding)
     · obtain ⟨X, strands, id, _, _, _, _, _, kind⟩ :=
-        atomic_strands live found going supplied pending atomic stack taken
+        atomic_strands live found going supplied pending atomic stack (held_alone o' alone) taken
       rcases kind with ⟨holding, still, _⟩ | ⟨_, _, now⟩
       · exact put strands (id.trans mine) (.same still holding)
       · refine put strands (id.trans mine) (.top stack now rfl rfl ?_)
