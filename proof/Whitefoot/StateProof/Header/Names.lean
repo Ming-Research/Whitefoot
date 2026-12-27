@@ -53,6 +53,9 @@ theorem TagSteps.empty {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged
   | payload => rfl
   | index => simp
 
+theorem empty_append {α : Type} (a b : List α) : (a ++ b).isEmpty = (a.isEmpty && b.isEmpty) := by
+  cases a <;> rfl
+
 theorem TagSteps.append {projected : Bool} {ty t u : σ.Ty} {P Q : SPath} {s r : Tagged}
     (h1 : TagSteps σ projected ty P s t) (h2 : TagSteps σ (projected && s.isEmpty) t Q r u) :
     TagSteps σ projected ty (P ++ Q) (s ++ r) u := by
@@ -67,9 +70,7 @@ theorem TagSteps.append {projected : Bool} {ty t u : σ.Ty} {P Q : SPath} {s r :
     rw [List.isEmpty_cons, Bool.and_false] at h2
     exact .payload hv hf hn (ih (by rw [Bool.false_and]; exact h2))
   | index he hb _ ih =>
-    have e : ∀ (b : Tagged) (e : Option Nat × Nat) (s : Tagged), (b ++ e :: s).isEmpty = false := fun b _ _ => by
-      cases b <;> rfl
-    rw [e, Bool.and_false] at h2
+    rw [empty_append, List.isEmpty_cons, Bool.and_false, Bool.and_false] at h2
     rw [List.append_assoc]
     exact .index he hb (ih (by rw [Bool.false_and]; exact h2))
 
@@ -87,7 +88,7 @@ theorem TagSteps.split : ∀ (P : SPath) {Q : SPath} {projected : Bool} {ty u : 
       exact ⟨(_, _) :: s1, s2, t, rfl, .payload hv hf hn h1, by simpa using h2⟩
     | index he hb rest =>
       obtain ⟨s1, s2, t, rfl, h1, h2⟩ := TagSteps.split P rest
-      exact ⟨_ ++ _ :: s1, s2, t, by rw [List.append_assoc]; rfl, .index he hb h1, by simpa using h2⟩
+      exact ⟨_ ++ _ :: s1, s2, t, by rw [List.append_assoc]; rfl, .index he hb h1, by simpa [empty_append] using h2⟩
 
 /-- A subscript names every slot, whichever it is. -/
 theorem TagSteps.wide {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h : TagSteps σ projected ty P s t) :
@@ -132,14 +133,14 @@ theorem TagSteps.start {projected : Bool} {ty t : σ.Ty} {P Q : SPath} {s : Tagg
   obtain ⟨s1, s2, u, e, h1, h2⟩ := TagSteps.split _ h
   refine ⟨Q.drop P.length, s1, s2, u, e, (List.take_append_drop _ _).symm, h1.wide ?_, h2⟩
   have len : P.anyOffsets.length = P.length := by simp [SPath.anyOffsets]
-  have : (Q.take P.length).anyOffsets = Q.anyOffsets.take P.length := by simp [SPath.anyOffsets, List.map_take]
+  have : SPath.anyOffsets (Q.take P.length) = Q.anyOffsets.take P.length := by simp [SPath.anyOffsets, List.map_take]
   rw [this, ← hr, ← len, List.take_left]
 
 /-! ## The tags along the paths of a content -/
 
 theorem tagsTo_numbers : ∀ (p : Path) (o : Option Owned), (tagsTo o p).map Prod.snd = p
   | [], _ => rfl
-  | i :: p, o => congrArg (i :: ·) (tagsTo_numbers p _)
+  | i :: p, o => congrArg (i :: ·) (tagsTo_numbers p (o.bind fun w => w.at? [i]))
 
 theorem wildParts_tags : ∀ (P : SPath) (projected : Bool) (o : Option Owned) (ty : σ.Ty) (x : Path × σ.Ty),
     x ∈ wildParts σ projected o ty P → TagSteps σ projected ty P (tagsTo o x.1) x.2
@@ -376,9 +377,9 @@ theorem mem_roomsFrom {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPl
     cases hr : (projected && c.path.isEmpty) with
     | true => simp
     | false =>
+      dsimp only
       constructor
       · intro h
-        rw [ite_eq_right Bool.false_ne_true] at h
         obtain ⟨x, hx, h⟩ := List.mem_filterMap.1 h
         by_cases he : (σ.element x.2).isSome = true
         · rw [ite_eq_left he] at h
@@ -389,7 +390,6 @@ theorem mem_roomsFrom {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPl
           cases h
       · rintro ⟨m', eq, _, x, hx, he, w, q, h1, h2, rfl⟩
         cases eq
-        rw [ite_eq_right Bool.false_ne_true]
         refine List.mem_filterMap.2 ⟨x, hx, ?_⟩
         rw [ite_eq_left he, h1, Option.bind_some, h2]
         rfl
@@ -423,11 +423,13 @@ theorem fromEach_tags {f : Bool → Owned → σ.Ty → List Path} {F : Bool →
 
 theorem partsIn_named {cs : List ChangedPlace} {c : ChangedPlace} (hc : c ∈ cs) {projected : Bool} {o : Owned}
     {ty : σ.Ty} {p : Path} (h : p ∈ c.partsIn σ projected o ty) : namedAt σ cs projected ty (tagsTo (some o) p) :=
-  ⟨c, hc, _, [], (List.append_nil _).symm, fromEach_tags partsFrom_tags h⟩
+  ⟨c, hc, _, [], (List.append_nil _).symm, fromEach_tags (σ := σ) (c := c)
+    (f := fun pj w t => c.partsFrom σ pj w t) (F := TagNames σ c) partsFrom_tags h⟩
 
 theorem roomsIn_named {cs : List ChangedPlace} {c : ChangedPlace} (hc : c ∈ cs) {projected : Bool} {o : Owned}
     {ty : σ.Ty} {p : Path} (h : p ∈ c.roomsIn σ projected o ty) : roomsAt σ cs projected ty (tagsTo (some o) p) :=
-  ⟨c, hc, fromEach_tags roomsFrom_tags h⟩
+  ⟨c, hc, fromEach_tags (σ := σ) (c := c)
+    (f := fun pj w t => c.roomsFrom σ pj w t) (F := TagRooms σ c) roomsFrom_tags h⟩
 
 /-! ### And what is named, a content gives where it has it -/
 
@@ -636,8 +638,8 @@ theorem anyOffsets_last {P Q : SPath} (e : P.anyOffsets = Q.anyOffsets) :
   | _ => cases hq
 
 theorem anyOffsets_dropLast {P Q : SPath} (e : P.anyOffsets = Q.anyOffsets) :
-    P.dropLast.anyOffsets = Q.dropLast.anyOffsets := by
-  have one : ∀ P : SPath, P.dropLast.anyOffsets = P.anyOffsets.dropLast := fun P => by
+    SPath.anyOffsets P.dropLast = SPath.anyOffsets Q.dropLast := by
+  have one : ∀ P : SPath, SPath.anyOffsets P.dropLast = P.anyOffsets.dropLast := fun P => by
     simp [SPath.anyOffsets, List.map_dropLast]
   rw [one, one, e]
 
@@ -679,7 +681,7 @@ theorem TagNames.taken {c d : ChangedPlace} {projected : Bool} {ty : σ.Ty} {s :
         rw [List.append_nil] at hr
         obtain ⟨y, hy⟩ := anyOffsets_last hr.symm ⟨x, hl⟩
         exact ⟨_, [], (List.append_nil _).symm, .slots hc hy (steps.wide (anyOffsets_dropLast hr.symm)) he hb⟩
-      · have short : c.path.anyOffsets.isPrefixOf d.path.dropLast.anyOffsets = true := by
+      · have short : c.path.anyOffsets.isPrefixOf (SPath.anyOffsets d.path.dropLast) = true := by
           refine List.isPrefixOf_iff_prefix.2 ⟨r.dropLast, ?_⟩
           rw [← List.dropLast_append_of_ne_nil h0, hr]
           simp [SPath.anyOffsets, List.map_dropLast]
@@ -723,7 +725,7 @@ theorem TagSteps.from_ {projected : Bool} {ty t : σ.Ty} {R Q : SPath} {s : Tagg
   have len : R.anyOffsets.length = R.length := by simp [SPath.anyOffsets]
   have one : ∀ a b : SPath, (a ++ b).anyOffsets = a.anyOffsets ++ b.anyOffsets := fun a b => by
     simp [SPath.anyOffsets]
-  have two : (Q.drop R.length).anyOffsets = Q.anyOffsets.drop R.length := by simp [SPath.anyOffsets, List.map_drop]
+  have two : SPath.anyOffsets (Q.drop R.length) = Q.anyOffsets.drop R.length := by simp [SPath.anyOffsets, List.map_drop]
   rw [one, two, ← hr, ← len, List.drop_left]
 
 theorem last_drop {l : SPath} {k : Nat} {y : SStep} (h : (l.drop k).getLast? = some y) : l.getLast? = some y := by
@@ -751,12 +753,12 @@ theorem TagNames.shift {d : ChangedPlace} {k : Nat} (hd : d.path.drop k ≠ [] �
     rw [path] at steps
     obtain ⟨s1, s2, u, rfl, h1, h2⟩ := TagSteps.split _ steps
     exact ⟨s1, s2 ++ b, u, List.append_assoc _ _ _, h1,
-      .slots hw hl' h2 he (by rw [hb, List.isEmpty_append, Bool.and_assoc])⟩
+      .slots hw hl' h2 he (by rw [hb, empty_append, Bool.and_assoc])⟩
   | @word s b t m w hw hr steps hm =>
     rw [← List.take_append_drop k d.path] at steps
     obtain ⟨s1, s2, u, rfl, h1, h2⟩ := TagSteps.split _ steps
     exact ⟨s1, s2 ++ b, u, List.append_assoc _ _ _, h1,
-      .word hw (by rw [Bool.and_assoc, ← List.isEmpty_append]; exact hr) h2 hm⟩
+      .word hw (by rw [Bool.and_assoc, ← empty_append]; exact hr) h2 hm⟩
 
 theorem TagRooms.shift {d : ChangedPlace} (k : Nat) {projected : Bool}
     {ty : σ.Ty} {s : Tagged} (h : TagRooms σ d projected ty s) : ∃ s1 r t, s = s1 ++ r ∧
@@ -767,7 +769,7 @@ theorem TagRooms.shift {d : ChangedPlace} (k : Nat) {projected : Bool}
     rw [← List.take_append_drop k d.path] at steps
     obtain ⟨s1, s2, u, rfl, h1, h2⟩ := TagSteps.split _ steps
     exact ⟨s1, s2 ++ b, u, List.append_assoc _ _ _, h1,
-      .room hw (by rw [Bool.and_assoc, ← List.isEmpty_append]; exact hr) h2 he hm hb⟩
+      .room hw (by rw [Bool.and_assoc, ← empty_append]; exact hr) h2 he hm hb⟩
 
 theorem prefix_steps {R R' T : SPath} (h : R.anyOffsets.isPrefixOf R'.anyOffsets = true) :
     R.anyOffsets.isPrefixOf (SPath.anyOffsets (R' ++ T)) = true := by
@@ -823,6 +825,7 @@ theorem takesIn_named {c d : ChangedPlace} (hc : c.everyValue = false) (h : c.ta
           simp [ChangedPlace.everyValue, ha, hw, own] at hc
       obtain ⟨s1, r, t, rfl, h1, h2⟩ := TagNames.shift rest n
       obtain ⟨T, h1⟩ := h1.from_ le
+      change c.ownTakesIn { d with path := d.path.drop k } = true at own
       obtain ⟨r1, r2, rfl, h3⟩ := h2.taken own
       exact ⟨s1 ++ r1, r2, (List.append_assoc _ _ _).symm, T, s1, t, r1, h1, h3, rfl⟩
     | some R' =>
@@ -873,6 +876,7 @@ theorem takesIn_rooms {c d : ChangedPlace} (h : c.takesIn d = true) {projected :
       obtain ⟨le, own⟩ := Bool.and_eq_true_iff.1 h
       obtain ⟨s1, r, t, rfl, h1, h2⟩ := TagRooms.shift k n
       obtain ⟨T, h1⟩ := h1.from_ le
+      change c.ownTakesIn { d with path := d.path.drop k } = true at own
       exact goOn h1 (h2.taken own)
     | some R' =>
       rw [ha, hb] at h
@@ -888,17 +892,17 @@ theorem listed_named {listed places : List ChangedPlace} (hc : listed.any Change
     (n : namedAt σ places projected ty s) : namedAt σ listed projected ty s := by
   obtain ⟨d, hd, s1, s2, rfl, n⟩ := n
   obtain ⟨c, hc', took⟩ := List.any_eq_true.1 (List.all_eq_true.1 h d hd)
-  obtain ⟨a, b, rfl, n⟩ := takesIn_named (Bool.eq_false_iff.2 (List.any_eq_false.1 hc c hc')) took n
-  exact ⟨c, hc', a, b ++ s2, List.append_assoc _ _ _, n⟩
+  obtain ⟨a, b, rfl, included⟩ := takesIn_named (Bool.eq_false_iff.2 (List.any_eq_false.1 hc c hc')) took n
+  exact ⟨c, hc', a, b ++ s2, List.append_assoc _ _ _, included⟩
 
 theorem listed_rooms {listed places : List ChangedPlace} (h : placesListed listed places = true) {projected : Bool}
     {ty : σ.Ty} {s : Tagged} (n : roomsAt σ places projected ty s) :
     roomsAt σ listed projected ty s ∨ namedAt σ listed projected ty s := by
   obtain ⟨d, hd, n⟩ := n
   obtain ⟨c, hc, took⟩ := List.any_eq_true.1 (List.all_eq_true.1 h d hd)
-  rcases takesIn_rooms took n with n | ⟨a, b, rfl, n⟩
-  · exact .inl ⟨c, hc, n⟩
-  · exact .inr ⟨c, hc, a, b, rfl, n⟩
+  rcases takesIn_rooms took n with room | ⟨a, b, rfl, included⟩
+  · exact .inl ⟨c, hc, room⟩
+  · exact .inr ⟨c, hc, a, b, rfl, included⟩
 
 /-! ## No place is exactly a part of a slot sequence -/
 
@@ -1044,7 +1048,7 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
     obtain ⟨T, s1, t, r, steps, own, rfl, _⟩ := fromEach_site room
     cases own with
     | @room s b t' m w q hw hr own he hm hb =>
-      exact ⟨_, _, t', b, steps.append own, by rw [List.isEmpty_append, ← Bool.and_assoc]; exact hr, he, hb,
+      exact ⟨_, _, t', b, steps.append own, by rw [empty_append, ← Bool.and_assoc]; exact hr, he, hb,
         (List.append_assoc _ _ _).symm⟩
   have len : b.length = (σ.slotsPath tw).length := by rw [← hb, List.length_map]
   -- A value at or above `w ++ b ++ [e]`: the window, its element there, or one above the window.
@@ -1067,9 +1071,8 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
         simp only [List.length_append, List.length_cons, List.length_nil] at all
         have h1 : s' = [] := List.length_eq_zero_iff.1 (by omega)
         have h2 : rem = [] := List.length_eq_zero_iff.1 (by omega)
-        subst h1
-        cases rest
-        exact .inr (.inl ⟨h2, by simp, hel⟩)
+        have nil : Q' = [] := List.isEmpty_iff.1 (rest.empty.symm.trans (List.isEmpty_iff.2 h1))
+        exact .inr (.inl ⟨h2, by simp, (rest.whole nil).2.symm ▸ hel⟩)
     · rw [List.append_assoc] at eq
       have eq := List.append_cancel_left eq
       by_cases h0 : d = []
@@ -1093,8 +1096,8 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
         rw [root ha] at eq
         simp at eq
       | some => simp [ChangedPlace.everyValue, ha, hw, h0] at hd
-    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 (List.isSome_getLast?.2 ne)
-    rw [last_split _ _ hx] at own
+    have hx := List.getLast?_eq_some_getLast ne
+    rw [last_split d.path _ hx] at own
     obtain ⟨a1, a2, u, rfl, h1, h2⟩ := TagSteps.split _ own
     obtain ⟨g, rfl, far⟩ : ∃ g, a2 = [g] ∧ ((σ.element u).isSome = true → False) := by
       cases h2 with
@@ -1115,13 +1118,13 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
       omega
   | @slots r b2 t2 x hw hl own he2 hb2 =>
     have hb2 : b2.map Prod.snd = slotsBelow σ (projected && (s1 ++ r).isEmpty) t2 := by
-      rw [hb2, List.isEmpty_append, Bool.and_assoc]
+      rw [hb2, empty_append, Bool.and_assoc]
     have len2 := congrArg List.length hb2
     rw [List.length_map] at len2
     rcases site (steps.append own) (eq.trans (List.append_assoc _ _ _).symm) with
       ⟨h, rfl, rfl⟩ | ⟨rfl, h, hel⟩ | ⟨d', _, h0, onward, rfl⟩
     · rw [h, flag] at len2
-      have len2 : (b ++ [e]).length = (σ.slotsPath tw).length := len2
+      have len2 : (b ++ [e]).length = (σ.slotsPath t2).length := len2
       simp only [List.length_append, List.length_cons, List.length_nil] at len2
       omega
     · have no : (projected && (s1 ++ r).isEmpty) = false := by
@@ -1136,7 +1139,7 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
         omega
   | @word r b2 t2 m u hw hr own hm =>
     have hr : (projected && (s1 ++ r).isEmpty) = false := by
-      rw [List.isEmpty_append, ← Bool.and_assoc]
+      rw [empty_append, ← Bool.and_assoc]
       exact hr
     have among : ∀ a, b2.map Prod.snd ∈ layoutPaths σ t2 a (.lookup 0 (some m)) := fun a =>
       List.mem_append_left _ (by

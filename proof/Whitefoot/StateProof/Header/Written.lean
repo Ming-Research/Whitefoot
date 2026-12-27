@@ -107,7 +107,7 @@ theorem TagNames.after {c0 : ChangedPlace} {B : SPath} {projected : Bool} {ty at
     (h : TagSteps σ projected ty B s at_) (flag : (projected && s.isEmpty) = false) (own : TagNames σ c0 false at_ r) :
     Under (TagNames σ { c0 with path := B ++ c0.path } projected ty) (s ++ r) := by
   have flags : ∀ x : Tagged, (projected && (s ++ x).isEmpty) = false := fun x => by
-    rw [List.isEmpty_append, ← Bool.and_assoc, flag, Bool.false_and]
+    rw [empty_append, ← Bool.and_assoc, flag, Bool.false_and]
   have on : ∀ {P : SPath} {s' : Tagged} {t : σ.Ty}, TagSteps σ false at_ P s' t →
       TagSteps σ projected ty (B ++ P) (s ++ s') t := fun steps => h.append (by rw [flag]; exact steps)
   cases own with
@@ -132,7 +132,7 @@ theorem TagRooms.after {c0 : ChangedPlace} {B : SPath} {projected : Bool} {ty at
   | @room s' b t m w q hw hr steps he hm hb =>
     have steps' : TagSteps σ projected ty (B ++ c0.path) (s ++ s') t := h.append (by rw [flag]; exact steps)
     rw [← List.append_assoc]
-    exact .room hw (by rw [List.isEmpty_append, ← Bool.and_assoc, flag, Bool.false_and]) steps' he hm hb
+    exact .room hw (by rw [empty_append, ← Bool.and_assoc, flag, Bool.false_and]) steps' he hm hb
 
 /-- A path into a run starts with an offset. -/
 theorem TagSteps.strip (laws : StateLaws σ) {arr el t : σ.Ty} {Q : SPath} {s : Tagged} (he : σ.element arr = some el)
@@ -162,7 +162,7 @@ theorem TagNames.afterRun (laws : StateLaws σ) {row : RowRegion} {c0 : ChangedP
       Under (TagNames σ c projected ty) (s ++ r) := by
   have full : s.isEmpty = false := by rw [h.empty]; simp
   have flags : ∀ x : Tagged, (projected && (s ++ x).isEmpty) = false := fun x => by
-    rw [List.isEmpty_append, full, Bool.false_and, Bool.and_false]
+    rw [empty_append, full, Bool.false_and, Bool.and_false]
   by_cases hr : row = { path := [] }
   · refine ⟨{ path := B ++ [.index "*"] }, ?_, ?_⟩
     · unfold ReferentPlace.changed
@@ -359,7 +359,7 @@ theorem loc_named (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {ty a
     obtain ⟨_, rfl⟩ := Prod.mk.inj e
     obtain ⟨T, s1, s2, t, eq, first, rest⟩ := steps
     obtain ⟨ha, u⟩ := base_named laws h1 rest
-      (by rw [Bool.and_assoc, ← List.isEmpty_append, ← eq, tags_isEmpty]; exact flag) own
+      (by rw [Bool.and_assoc, ← empty_append, ← eq, tags_isEmpty]; exact flag) own
     rw [eq, List.append_assoc]
     exact under_cover ha first u
 
@@ -403,7 +403,7 @@ theorem loc_rooms (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {ty a
     rw [hv, ite_eq_left (rfl : true = true)] at h1 e steps
     obtain ⟨_, rfl⟩ := Prod.mk.inj e
     obtain ⟨T, s1, s2, t, eq, first, rest⟩ := steps
-    obtain ⟨ha, u⟩ := base h1 rest (by rw [Bool.and_assoc, ← List.isEmpty_append, ← eq, tags_isEmpty]; exact flag)
+    obtain ⟨ha, u⟩ := base h1 rest (by rw [Bool.and_assoc, ← empty_append, ← eq, tags_isEmpty]; exact flag)
     obtain ⟨p, m, above⟩ := c1
     obtain rfl : above = none := ha
     rw [eq, List.append_assoc]
