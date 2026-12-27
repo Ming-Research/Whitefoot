@@ -1,0 +1,46 @@
+import Fixtures.UnreachedReads
+import Fixtures.OperationSites
+
+/-!
+# A stop in the second argument (#2154)
+
+Exercise the rows in isolation. The first operand reads c, or takes it
+as an update target. The second reads p^[i][q^]. Its first subscript
+can stop before q is read. Check the cut in the acts and the reason in
+the row, with the target present and after its removal.
+-/
+
+namespace ArgumentStops
+
+open Kernel ArrayLayoutProbe RowActsInstances UnreachedReads
+
+def checkAt (move : Bool) (i : Nat) : Option (String × Bool × Bool) := do
+  let text := if move then "set c = f(a: move c, b: p^[i][q^]);" else "f(a: c, b: p^[i][q^]);"
+  let (src, rd, s, q) ← reading false text
+  let (st, a, v) ← third i false q
+  let call ← s.stmt.own.find? (·.prod == "call")
+  let [(some x, first), (some y, second)] := callArgs call.kids | none
+  let p ← placeIn s fun t => t.tokens.map (·.text) == ["c"]
+  let (head, _) ← atomActs rd "first" 60 (.node "atom" [p])
+  let (tail, _) ← atomActs rd "second" 60 second
+  let done := head ++ tail
+  let stopsAt := fun (n : Nat) (b : Act UnreachedReads.nested) =>
+    let pre := done.take n
+    stopsBefore st a v pre b && b.place?.any fun path =>
+      OperationSites.lastGives (evaluating (path.namesTo 1) pre) b
+  let site := done.zipIdx.find? fun (b, n) => stopsAt n b
+  let finish := fun _ : List (String × Held) => (.outside "finished" : Row SourcePt)
+  let rest := withArgs Fixture.params src act rd.names 60 [(y, second)] finish
+  let row := if move then takeUpdated Fixture.params src act rd.names 60 p true fun _ _ => rest
+    else withArgs Fixture.params src act rd.names 60 [(x, first), (y, second)] finish
+  let .stuck why := execRow {} row a.store [] | none
+  let .stuck replay := execRow {} rest a.store [] | none
+  guard (why == replay)
+  return (why, site.any (fun z => decide (z.2 < head.length)), site.any (fun z => decide (head.length ≤ z.2)))
+
+#guard checkAt false 5 == some (Subscripts.past, false, true)
+#guard checkAt true 5 == some (Subscripts.past, false, true)
+#guard checkAt false 0 == some ("finished", false, false)
+#guard checkAt true 0 == some ("finished", false, false)
+
+end ArgumentStops

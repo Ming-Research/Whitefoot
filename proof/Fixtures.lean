@@ -405,6 +405,7 @@ import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
 import Fixtures.BodyReturns
+import Fixtures.ArgumentStops
 import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
