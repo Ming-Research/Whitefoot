@@ -31,7 +31,7 @@ theorem SiteTypes.sharedFree_sound (d : SiteTypes) (t : Ty) (ok : d.sharedFree t
       apply ih
       apply found
       apply List.all_eq_true.mp next v
-      simpa only [SiteTypes.below, handle, Bool.false_eq_true, if_false] using child
+      simpa only [SiteTypes.below, handle, Bool.false_eq_true, ite_false] using child
   have entry := List.all_eq_true.mp all u (mem t u reach (found t root))
   have absent := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp entry).1).2
   have noState := Option.isNone_iff_eq_none.mp absent
