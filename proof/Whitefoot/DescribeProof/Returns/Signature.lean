@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.Returns.Compared
+import Whitefoot.DescribeProof.Returns.Parameters
+import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.StateCallsAgree
 import Whitefoot.StateProof.Entry
 
@@ -127,5 +129,47 @@ theorem compared_from_entry {R : Reader} {w : Witness R} {permits : HostPermits}
     change (invariantPositions _ info.ctx).filterMap (carriedAt _ x k) = _
     rw [ctx]
     exact clauses x ty mem k kind
+
+/-- Transfer the entry comparison to the store left by the calling row.
+The intermediate arrival sees the same arguments as the entry, even
+when the row has vacated a destination for an in-place update. -/
+theorem source_compared {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+    {m made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {s : StrandId} {g f : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {c : Control SourcePt} {fn : SourceFn} {args : List (String × Held)} {st : State (R.setting src)}
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {inputs values : SValuation → Prop}
+    {a1 : ArrivalAt (R.setting src)}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: made :: earlier))
+    (apart : EntryComparedApart R src env start m (made :: earlier))
+    (bound : EntryRows.Bound m store f.act args)
+    (passed : EntryRows.Passed R src made earlier s g strand store events c fn args st before info inputs a1 values)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store args a1 values)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: made :: earlier) s f)
+    (first : R.lastPoint src (made :: earlier) s f = none) (point : f.point = entryOf fn) :
+    comparedApart (R.setting src) info.sig store (parameters f.act info args) = true := by
+  obtain ⟨sig, entry, _⟩ := h.reads.entry fn passed.mem
+  obtain ⟨v, hv, cov⟩ := passed.covers
+  have given := return_args f.act bound.distinct (passed.arguments hv cov)
+  obtain ⟨arrived, kept⟩ := EntryRows.passed_arrived h free ex bound passed gives ready arrives first entry
+    hv cov given (at_entry (info := info) (passed := args) f.act).2
+  have checked := compared_from_entry h passed.mem entry passed.given passed.callee given arrived
+    (apart (by simp) s f ready arrives first fn passed.mem point sig entry)
+  have same : ∀ x ty k, (R.setting src).constant x = some (ty, k) →
+      a1.store.get? ⟨.constant x, []⟩ = made.store.get? ⟨.constant x, []⟩ :=
+    fun x ty k hk => ((acts_keepConstants passed.taken.1 hv).2.2 x ty k hk).symm
+  have transfer := comparison_at_call info.sig gives hv cov given fun x ty k hk =>
+    (same x ty k hk).trans (ConstantsKept.execRow_consts strand.reach
+      (Code.rowAt (R.code src) g.point g.act) passed.ran x).symm
+  rw [← transfer]
+  unfold comparedApart at checked ⊢
+  rw [comparison_same (s := a1.store) (t := m.store) (params := parameters f.act info args) info.sig kept]
+  · exact checked
+  · intro x ty k hk
+    obtain ⟨_, there, _⟩ := EntryRows.constant_there (env := env) (received := received) h.reads hk
+    exact (same x ty k hk).trans ((there made (newest_reached (execution_tail ex).2)).trans
+      (there m (newest_reached ex)).symm)
 
 end Kernel.DescribeProof.Returns
