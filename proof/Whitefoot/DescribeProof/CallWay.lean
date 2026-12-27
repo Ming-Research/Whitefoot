@@ -1,0 +1,158 @@
+import Whitefoot.DescribeProof.EdgeArrivals
+
+/-!
+# From the caller's continuation to its next arrival (part L8, #2187)
+
+The result of a body or of a join is taken at the continuation. Only scope
+ends can remain for the transfers past invariants, a loop header and a join.
+The same argument as for a row without a call carries the arrival along those
+transfers. Here the caller is running again, so the moment is the newest
+machine's view and no scope ends remain for the machine to perform.
+-/
+
+namespace Kernel.DescribeProof.Arrivals
+
+open ReadyArrivalsProof StrandLocal Others StateProof FormsProof _root_.Kernel.DescribeProof.Formed
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g : Frame SourcePt}
+
+/-- What the acts taking a result leave at the continuation, whose state is
+`S`. The machine need only match the store on roots still read after the
+leavings. Hidden slots are compared with the machine directly, since the
+arrival need not hold them. -/
+structure TakenResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (S : State (R.setting src)) (gone : List (Act (R.setting src)))
+    (b : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
+  leaves : ∀ rest, List.Perm rest gone → ∃ last, LeavesIn f.readAct m.trace [] S rest b last
+  holds : Reader.holdsAt S m.store b = true
+  same : SameOn (ReadUnder (S.applyAll gone) b) b.store m.store
+  versions : ∀ v, out v → CoversUnder (R.setting src) S b v →
+    versionsFollow (R.setting src) (S.applyAll gone) v b = true
+  slots : ∀ v, out v → CoversUnder (R.setting src) S b v →
+    slotsAgree (R.setting src) S v (R.reading src m prior s f) f.readAct
+      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
+        f.readAct) = true
+
+/-- From either kind of return the walk starts at the point of the call,
+after the acts taking the result. Its last arrival agrees with the reading of
+the frame, including the input chosen at a join. -/
+theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
+    (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (closed : (R.symbolic src).opens (PointReading.statement g.point) = [])
+    (moment : R.Moment src m prior s f m.view [])
+    {fn : SourceFn} (hf : fn ∈ (R.source src).fns) {e : SymEdge (R.setting src)}
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (source : e.src = g.point) (dst : e.dst = f.point)
+    {c : SymCall (R.setting src)} (called : e.call = some c)
+    {st : State (R.setting src)} {inputs args out : SValuation → Prop} {a1 a2 b : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 args)
+    (kept : a1.sameBut a2) {result : RootEntry (R.setting src).toRelSetting}
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll e.acts) c.info)
+      (walkLeaves e c.after).2 a2 b (FromCall (st.applyAll e.acts) c.info a1 a2 result.held args) out)
+    (same : a2.sameBut b)
+    (landed : TakenResult R src m prior s f
+      (((callContinuation (R.setting src) (st.applyAll e.acts) c.info).applyAll (walkLeaves e c.after).2).readMeasures)
+      (walkLeaves e c.after).1 b out) :
+    WayOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 result := by
+  let S := ((callContinuation (R.setting src) (st.applyAll e.acts) c.info).applyAll (walkLeaves e c.after).2).readMeasures
+  have stays := stated_or_stays h.accepts h.reads
+  have state : R.stateAt src e.callPoint = some S := by
+    rcases stays e.callPoint with ⟨T, there⟩ | loop
+    · obtain ⟨rule, madeRule, eq⟩ := Option.map_eq_some_iff.1 (state_made known.formed.1 there)
+      have before := at_.state
+      unfold Reader.stateAt at before
+      rw [at_.into] at madeRule
+      simp only [transferRule, before, Option.map_some, Option.some.injEq] at madeRule
+      subst madeRule
+      subst eq
+      exact there
+    · rw [at_.into] at loop
+      cases loop
+  have route := (call_route h.accepts h.reads hf live called).2
+  rw [source, dst] at route
+  obtain ⟨gone, perm, legs⟩ := route_legs route [] (walkLeaves e c.after).1 rfl
+    fun _ mem => absurd mem List.not_mem_nil
+  obtain ⟨last, left⟩ := landed.leaves gone perm
+  have all := leavesIn_all left
+  have whole := leaves_perm perm all S
+  have placeB : b.place = (R.reading src made earlier s g).place :=
+    same.2.1.trans (kept.2.1.trans at_.place)
+  have placed : Reader.bindingsPlaced S f.readAct b = true := by
+    refine List.all_eq_true.2 fun r _ => ?_
+    show ((referentBinding r.1).isSome || b.place r.1 == some (.binding f.readAct r.1)) = true
+    cases ref : referentBinding r.1 with
+    | some _ => rfl
+    | none =>
+      rw [placeB, reading_place ref, row.own]
+      simp
+  obtain ⟨used, took, to_, records, tookThere, carried⟩ := legs_way (act := f.readAct) (t := m.view) (ends := [])
+    known.laws known.formed known.states parts stays legs state (.nil S b out) left placed landed.holds
+    (fun _ _ _ _ ended => absurd ended List.not_mem_nil)
+    (fun v hv cover => by
+      change versionsFollow _ (S.applyAll gone) v b = true
+      rw [whole]
+      exact landed.versions v hv cover)
+  -- The activation kept its record until it resumed at this point.
+  have exPrior : Execution (R.started src start received) env prior := by
+    cases prior with
+    | nil => exact absurd (List.suffix_nil.mp row.before) (List.cons_ne_nil _ _)
+    | cons m0 before => exact (execution_tail ex).2
+  obtain ⟨r, record, lastPoint, recordMade⟩ := record_left exPrior
+    (show LeftFrom prior s f.readAct made earlier g from ⟨row.before, row.ready, row.own, row.last⟩)
+  have plainF := ready_plain h free (newest_reached ex) ready
+  have plainG := ready_plain h free (newest_reached (execution_suffix prior made earlier exPrior row.before)) row.ready
+  have statementG := (SourcePt.reading_plain plainG).2.1
+  obtain ⟨r', record', entry', opened', took'⟩ := record_step ex arrives record lastPoint statementG
+    (SourcePt.reading_plain plainF).2.1
+  have before : recordOf R src (made :: earlier) s g.readAct = some r := by
+    rw [row.own]
+    exact recordMade
+  rw [statementG] at closed
+  obtain ⟨entryM, places⟩ := places_opened row.own before record' entry' opened' (q := Place.binding f.readAct "")
+    (.inl closed)
+  have placeM : (R.reading src m prior s f).place = b.place := by
+    funext x
+    simp [placeB, places x, closed]
+  have entryB := same.1.trans (kept.1.trans at_.entry)
+  have tookB := same.2.2.1.trans (kept.2.2.1.trans at_.took)
+  have tookM : (R.reading src m prior s f).took = took := by
+    funext j
+    rw [(reading_record record').2.2 j]
+    exact took_there records tookThere (fun k => by rw [tookB]; exact (reading_record before).2.2 k) took' j
+  -- Only the history and the selected input change along the way.
+  obtain ⟨T, stateT, narrow⟩ := legs_narrows known.laws known.formed known.states stays legs state all
+  obtain ⟨hist, rfl⟩ : ∃ hist, last = { b with history := hist } := ⟨last.history, leavesIn_same left⟩
+  have constants : ConstantsKept (R.setting src).toRelSetting b.store m.store := fun x _ _ _ =>
+    (landed.same.root (.constant x) (.inl ⟨x, rfl⟩)).symm
+  have under : ∀ U, stateAt (R.symbolic src) (R.derives src) (SPt.of f.point) = some U → ∀ x ∈ U.roots,
+      ∀ p, b.place x.1 = some p → ReadUnder (S.applyAll (walkLeaves e c.after).1) b p.root := by
+    intro U atU x mem p atP
+    obtain rfl := Option.some.inj (stateT.symm.trans atU)
+    obtain ⟨ver, root⟩ := narrow.roots x mem
+    rw [← whole]
+    exact .inr ⟨(x.1, ver), root, p, atP, rfl⟩
+  have entry := entryM.trans entryB.symm
+  obtain ⟨settles, _, follows⟩ := SitePlaces.kept_reading (c := R.symbolic src) (derives := R.derives src)
+    (q := SPt.of f.point) (Z := ReadUnder (S.applyAll (walkLeaves e c.after).1) b)
+    (a := { b with history := hist, took := took }) (a' := R.reading src m prior s f) (inputs := to_)
+    (known.states _) entry placeM tookM landed.same constants under
+  refine ⟨b, out, _, to_, taken, same.2.2.1, ⟨_, _, moment, carried.way⟩, same.1, same.2.1, settles.2.2,
+    follows carried.versions, ?_⟩
+  intro U atU v hv cover
+  obtain rfl := Option.some.inj (stateT.symm.trans atU)
+  by_cases headed : (Formed.headerOf e.passed).isSome = true
+  · rw [read_ready h free (newest_reached ex) ready, header_slots h.reads hf live headed dst f.act]
+    rfl
+  · have cover' := covers_back (Z := ReadUnder (S.applyAll (walkLeaves e c.after).1) b)
+      (a := { b with history := hist, took := took }) (a' := R.reading src m prior s f)
+      (known.states _ _ stateT) entry placeM tookM landed.same constants cover (under T stateT)
+    obtain ⟨u, hu, coverU, names⟩ := carried.back T stateT v hv cover'
+    exact slots_back (fun _ => rfl) (names headed) (landed.slots u hu coverU)
+
+end Kernel.DescribeProof.Arrivals
