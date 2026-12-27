@@ -177,12 +177,12 @@ theorem TagNames.afterRun (laws : StateLaws σ) {row : RowRegion} {c0 : ChangedP
     (h.append (by rw [full, Bool.and_false]; exact steps)).wide anyOffsets_join
   cases own with
   | @part _ t hw hl steps =>
-    rcases steps.strip laws he with ⟨path, _⟩ | ⟨x, rest, e, s', path, rfl, steps⟩
+    rcases steps.strip laws he with ⟨path, _⟩ | ⟨x, rest, e, s', path, rfl, inner⟩
     · exact absurd (changed_nil hc path hw) hr
     · obtain ⟨_, rfl⟩ := List.cons.inj (show e0 :: r = e :: (s' ++ r2) from eq)
       have whole : TagSteps σ projected ty (B ++ c0.path) (s ++ s') t := by
         rw [path]
-        exact on steps
+        exact on inner
       rw [← List.append_assoc]
       exact Under.more (TagSteps.named (c := { c0 with path := B ++ c0.path }) hw whole) r2
   | @slots s' b t x hw hl steps he' hb =>
@@ -190,7 +190,7 @@ theorem TagNames.afterRun (laws : StateLaws σ) {row : RowRegion} {c0 : ChangedP
     have last : (B ++ c0.path).getLast? = some (.index x) := by
       rw [List.getLast?_append, hl]
       rfl
-    rcases steps.strip laws he with ⟨path, rfl, rfl⟩ | ⟨y, rest, e, s'', path, rfl, steps⟩
+    rcases steps.strip laws he with ⟨path, rfl, rfl⟩ | ⟨y, rest, e, s'', path, rfl, inner⟩
     · have whole : TagSteps σ projected ty (B ++ c0.path) s el := by
         rw [split, path]
         exact h.wide (by simp [SPath.anyOffsets])
@@ -199,17 +199,17 @@ theorem TagNames.afterRun (laws : StateLaws σ) {row : RowRegion} {c0 : ChangedP
       have ne : c0.path ≠ [] := fun h0 => by rw [h0] at hl; cases hl
       have steps' : TagSteps σ projected ty (B ++ c0.path).dropLast (s ++ s'') t := by
         rw [List.dropLast_append_of_ne_nil ne, path]
-        exact on steps
+        exact on inner
       refine ⟨s ++ s'' ++ b, r2, by simp, .slots hw last steps' he' ?_⟩
       rw [flags]
       simpa using hb
   | @word s' b t m w hw hr' steps hm =>
-    rcases steps.strip laws he with ⟨path, rfl, rfl⟩ | ⟨y, rest, e, s'', path, rfl, steps⟩
+    rcases steps.strip laws he with ⟨path, rfl, rfl⟩ | ⟨y, rest, e, s'', path, rfl, inner⟩
     · cases hr'
     · obtain ⟨_, rfl⟩ := List.cons.inj (show e0 :: r = e :: (s'' ++ b ++ r2) from by simpa using eq)
       have whole : TagSteps σ projected ty (B ++ c0.path) (s ++ s'') t := by
         rw [path]
-        exact on steps
+        exact on inner
       exact ⟨s ++ s'' ++ b, r2, by simp, .word hw (flags s'') whole hm⟩
 
 /-! ## A location's changed place -/
@@ -305,7 +305,8 @@ theorem under_plain {c : ChangedPlace} (ha : c.above = none) {projected : Bool} 
   obtain rfl : above = none := ha
   obtain ⟨a, b, rfl, n⟩ := h
   obtain ⟨a1, a2, rfl, n⟩ :=
-    TagNames.taken (c := { path := SPath.anyOffsets p, word := w }) (takes_same (anyOffsets_twice _) rfl) n
+    TagNames.taken (d := { path := p, word := w })
+      (c := { path := SPath.anyOffsets p, word := w }) (takes_same (anyOffsets_twice _) rfl) n
   exact ⟨a1, a2 ++ b, List.append_assoc _ _ _, n⟩
 
 theorem under_cover {c : ChangedPlace} (ha : c.above = none) {R T : SPath} {projected : Bool} {ty t : σ.Ty}
@@ -329,7 +330,8 @@ theorem under_cover {c : ChangedPlace} (ha : c.above = none) {R T : SPath} {proj
       (ChangedPlace.belowAny R { path := SPath.anyOffsets p, word := w }) projected ty) (s ++ r)
     rw [e]
     obtain ⟨a, b, rfl, n⟩ := h
-    obtain ⟨a1, a2, rfl, n⟩ := TagNames.taken (c := { path := SPath.anyOffsets p, word := w, above := some R })
+    obtain ⟨a1, a2, rfl, n⟩ := TagNames.taken (d := { path := p, word := w })
+      (c := { path := SPath.anyOffsets p, word := w, above := some R })
       (takes_same (anyOffsets_twice _) rfl) n
     refine ⟨s ++ a1, a2 ++ b, by simp, ?_⟩
     show ∃ T s1 t r, TagSteps σ projected ty (R ++ T) s1 t ∧ TagNames σ _ (projected && s1.isEmpty) t r ∧
@@ -395,7 +397,8 @@ theorem loc_rooms (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {ty a
     obtain ⟨ha, u⟩ := base h1 steps (by rw [tags_isEmpty]; exact flag)
     obtain ⟨p, m, above⟩ := c1
     obtain rfl : above = none := ha
-    rcases TagRooms.taken (c := { path := SPath.anyOffsets p, word := m }) (takes_same (anyOffsets_twice _) rfl) u with
+    rcases TagRooms.taken (d := { path := p, word := m })
+      (c := { path := SPath.anyOffsets p, word := m }) (takes_same (anyOffsets_twice _) rfl) u with
       n | ⟨a, b, eq, n⟩
     · exact .inl n
     · exact .inr ⟨a, b, eq, n⟩
@@ -409,6 +412,7 @@ theorem loc_rooms (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {ty a
     rw [eq, List.append_assoc]
     have word : m ≠ none := by
       rintro rfl
+      generalize s2 ++ r = path at u
       cases u with
       | room hw => cases hw
     have e : ChangedPlace.belowAny l.storage { path := SPath.anyOffsets p, word := m } =
@@ -421,7 +425,8 @@ theorem loc_rooms (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {ty a
       Under (FromEach σ (TagNames σ (ChangedPlace.belowAny l.storage { path := SPath.anyOffsets p, word := m }))
         (ChangedPlace.belowAny l.storage { path := SPath.anyOffsets p, word := m }) projected ty) (s1 ++ (s2 ++ r))
     rw [e]
-    rcases TagRooms.taken (c := { path := SPath.anyOffsets p, word := m, above := some l.storage })
+    rcases TagRooms.taken (d := { path := p, word := m })
+      (c := { path := SPath.anyOffsets p, word := m, above := some l.storage })
       (takes_same (anyOffsets_twice _) rfl) u with n | ⟨a, b, eq', n⟩
     · refine .inl ?_
       show ∃ T s1' t r', TagSteps σ projected ty (l.storage ++ T) s1' t ∧ TagRooms σ _ (projected && s1'.isEmpty) t r' ∧
@@ -590,7 +595,7 @@ theorem walkPath_tags {idx : String → Option Int} : ∀ (P : SPath) (w : Owned
             have slot : ((some w).bind fun a => a.at? (σ.slotsPath ty)).bind (fun a => a.at? [k]) = some w' := by
               rw [← bind_at_append]
               exact ha
-            show TagSteps σ false ty _ (tagsTo (some w) (σ.slotsPath ty ++ [k] ++ q')) t
+            show TagSteps σ false ty _ (tagsTo (some w) (σ.slotsPath ty ++ [k] ++ q')) t'
             rw [List.append_assoc, List.singleton_append, tagsTo_append, tagsTo_cons, slot]
             exact .index he (tagsTo_numbers _ _) (walkPath_tags rest w' el hw)
           | none =>
@@ -600,7 +605,7 @@ theorem walkPath_tags {idx : String → Option Int} : ∀ (P : SPath) (w : Owned
             · next hc =>
               cases h
               obtain rfl : rest = [] := List.isEmpty_iff.1 (Bool.and_eq_true_iff.1 hc).1
-              show TagSteps σ false ty _ (tagsTo (some w) (σ.slotsPath ty ++ [k])) t
+              show TagSteps σ false ty _ (tagsTo (some w) (σ.slotsPath ty ++ [k])) el
               rw [tagsTo_append, tagsTo_cons]
               exact .index he (tagsTo_numbers _ _) (.here _ _)
             · cases h
@@ -613,11 +618,11 @@ theorem address_steps {src : RangeSource} {idx : String → Option Int} {base : 
     (∃ p0 ks el q0 tail t, cap = some (.ref p0 ks) ∧ refTy.bind σ.referent = some el ∧
       src.versionPath base parent p0 = some q0 ∧ q = q0 ++ tail ∧
         TagSteps σ false el path (tagsTo (w.at? q0) tail) t) ∨
-    ∃ b es ks e arr el i x rest q0 tail t, cap = some (.range b es ks) ∧ es[i]? = some e ∧ path = .index x :: rest ∧
+    ∃ b es ks e arr el (i : Nat) x rest q0 tail t, cap = some (.range b es ks) ∧ es[i]? = some e ∧ path = .index x :: rest ∧
       refTy.bind σ.referent = some arr ∧ σ.element arr = some el ∧ src.versionPath base parent e = some q0 ∧
         q = q0 ++ tail ∧ TagSteps σ false el rest (tagsTo (w.at? q0) tail) t := by
   have element : src.elementAddress σ idx base parent cap refTy (some w) path = some (p, q) →
-      ∃ b es ks e arr el i x rest q0 tail t, cap = some (.range b es ks) ∧ es[i]? = some e ∧ path = .index x :: rest ∧
+      ∃ b es ks e arr el (i : Nat) x rest q0 tail t, cap = some (.range b es ks) ∧ es[i]? = some e ∧ path = .index x :: rest ∧
         refTy.bind σ.referent = some arr ∧ σ.element arr = some el ∧ src.versionPath base parent e = some q0 ∧
           q = q0 ++ tail ∧ TagSteps σ false el rest (tagsTo (w.at? q0) tail) t := by
     clear h
@@ -713,7 +718,7 @@ theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option He
     (kind : (∃ p ks, h = .ref p ks ∧ run = false ∧ refTy.bind σ.referent = some at_) ∨
       ∃ b es ks, h = .range b es ks ∧ run = true ∧ (refTy.bind σ.referent).bind σ.element = some at_)
     {p : Place} (mem : p ∈ heldPlaces h) {q : Path} (path : src.versionPath base parent p = some q) :
-    w.unmapped q = true ∧ ∃ l root c, c ∈ cs ∧ l.mode.isSome = run ∧ l.changed row = some (root, c) ∧
+    w.unmapped q = true ∧ ∃ (l : HeaderLoc) root c, c ∈ cs ∧ l.mode.isSome = run ∧ l.changed row = some (root, c) ∧
       l.names σ src.projection.isSome w ty at_ q = true := by
   unfold RangeSource.within at within
   rw [some_, Bool.false_or] at within
@@ -819,7 +824,7 @@ theorem places_part {row : RowRegion} {idx : String → Option Int} {ty : σ.Ty}
 theorem contents_slots {src : RangeSource} {base : Option Place} {parent : Option Held} {b : RunBase}
     {es ks : List Place} {w sel : Owned} (h : src.contents base parent (some (.range b es ks)) (some w) = some sel) :
     ∃ xs : List (Option Owned), sel = .agg false 0 (Parts.ofList xs) ∧
-      ∀ i e, es[i]? = some e → ∃ r, src.versionPath base parent e = some r ∧ xs[i]? = some (w.at? r) := by
+      ∀ (i : Nat) e, es[i]? = some e → ∃ r, src.versionPath base parent e = some r ∧ xs[i]? = some (w.at? r) := by
   unfold RangeSource.contents at h
   have len : derefStep (.range b es ks) .len = some (.inr es.length) := rfl
   simp only [Option.bind_eq_bind, Option.bind_some, len] at h
