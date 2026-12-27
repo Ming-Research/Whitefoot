@@ -33,6 +33,13 @@ def runFrom (x : String) : List String :=
   ["let k = 0_u64;", "if " ++ x ++ " < 10_u64 {", "  set k = 1_u64;", "}", "let q = &c[k..64_u64];",
     "if i < 60_u64 {", "  set q^[i] = i;", "}"]
 
+/-- The row writes the whole array. A certificate counts no accumulation
+through a call [PAR-3], so the two-iteration control has a definite verdict. -/
+def replaceWhere (test : String) : Source :=
+  fill [] (where_ test ["  let seen = a^[0_u64];", "  replace(dst: a, v: seen);"])
+    (before := ["fn replace(dst: &Array<u64, 64>, v: u64) -> result: unit writes(dst) {",
+      "  set dst^ = array_filled::<u64, 64>(value: v);", "  return unit;", "}"])
+
 def expected : List (String × Source × List (String × Bool)) := [
   ("a run from an end that the cases of a branch give", fill [] (runFrom "i") (first := outer),
     [("PAR-3: write c[k][64][i], write c[k][64][i]", false)]),
@@ -68,13 +75,18 @@ def expected : List (String × Source × List (String × Bool)) := [
     [("holds", true)]),
   ("a computed element through a reference formed before the branch",
     fill [] ["let k = i - i;", "let r = &a^[k];", "if i == 1_u64 {", "  set r^ = i;", "}"], [("holds", true)]),
+  ("the same computed element written by two iterations",
+    fill [] ["let k = i - i;", "let r = &a^[k];", "if i < 2_u64 {", "  set r^ = i;", "}"],
+    [("PAR-3: write a[k], write a[k]", false)]),
   ("a binding declared outside, written in a branch one iteration takes",
     fill [] (where_ "i == 1_u64" ["  set s = i;"]) (first := ["  let s = 0_u64;"]), [("holds", true)]),
   ("the same in a branch two iterations take",
     fill [] (where_ "i < 2_u64" ["  set s = i;"]) (first := ["  let s = 0_u64;"]), [("PAR-3: write s, write s", false)]),
   ("a whole array written in a branch one iteration takes, beside a read of one element there",
     fill [] (where_ "i == 1_u64" ["  let seen = c[0_u64];", "  set c = array_filled::<u64, 64>(value: seen);"])
-      (first := outer), [("holds", true)])]
+      (first := outer), [("holds", true)]),
+  ("a call replacing the whole array after reading an element", replaceWhere "i == 1_u64", [("holds", true)]),
+  ("the same call in two iterations", replaceWhere "i < 2_u64", [("PAR-3: read a[0], write a", false)])]
 
 /-- Whether the state of every two accesses that a certificate's verdict compares
 is formed. -/
@@ -114,23 +126,18 @@ def asked (p q : SitePlace) : List Rel :=
     let b : Sym := .at (2 * j + 1)
     ([.ne a b, .lt a b, .lt b a] : List (Query String)).filterMap (questionRel p q)
 
-/-- The relations that one state gives and another does not. -/
-def onlyFirst {src : Source} (st st' : State (siteStateSetting src)) (rels : List Rel) : List Rel :=
-  rels.filter fun r => siteDerives src st (.entails [] (.rel r)) && !siteDerives src st' (.entails [] (.rel r))
-
-/-- For two places of two members and one order of them, three numbers for each
-member: the relations their state gives and does not give with what was left out
-of the member; the roots, names and forms left out; and, as a control, the first
-number again where the state is told besides that the first offsets differ. -/
+/-- For each member, count the answers lost on restoring its roots, names and
+forms and count what was restored. As a control, check whether assuming the
+first offsets differ gives an answer the restored state cannot give. Offset
+names denote bindings, so the premise goes through the same lookup as the goal. -/
 def leftOut {src : Source} (R : SoloReader src) (p q : SitePlace) (lower : Bool) :
-    Option (List (Nat × Nat × Nat)) := do
+    Option (List (Nat × Nat × Bool)) := do
   let m ← pairMerged R true p q
   let s ← sitePairOf src p q
   let launch ← (← R (s.key false)).launch.get
   let st := m.ordered lower
-  let told := match offsetTerm p q (.at 0), offsetTerm p q (.at 1) with
-    | some a, some b => st.addFact "%told" [] (.rel (.cmp .ne a b)) .row
-    | _, _ => st
+  let proved := (asked p q).filter fun r => siteDerives src st (.entails [] (.rel r))
+  let control := questionRel p q (.ne (.at 0) (.at 1))
   [false, true].mapM fun second => do
     let x := if second then q else p
     let here ← (← R (s.key second)).states.get.lookup x.point
@@ -138,7 +145,10 @@ def leftOut {src : Source} (R : SoloReader src) (p q : SitePlace) (lower : Bool)
     guard more.WellFormed
     let added := (more.roots.length - st.roots.length) + (more.names.length - st.names.length) +
       (more.carried.length - st.carried.length)
-    return ((onlyFirst st more (asked p q)).length, added, (onlyFirst told more (asked p q)).length)
+    let lost := proved.filter fun r => !siteDerives src more (.entails [] (.rel r))
+    let detected := control.any fun r => !siteDerives src more (.entails [] (.rel r)) &&
+      siteDerives src st (.entails [.rel r] (.rel r))
+    return (lost.length, added, detected)
 
 /-- Every two places that the certified loops of a source access and one of them
 writes. -/
@@ -161,7 +171,7 @@ def compared (src : Source) : List (SitePlace × SitePlace) :=
     (if got.isEmpty || got.any (·.isNone) then [s!"{what}: a state is not formed"] else []) ++
       (if rows.all (·.1 == 0) then [] else [s!"{what}: the state says more than with what it leaves out"]) ++
       (if rows.any (·.2.1 > 0) then [] else [s!"{what}: nothing is left out"]) ++
-      if what != "one that is another in a case" || rows.any (·.2.2 > 0) then []
+      if what != "one that is another in a case" || rows.any (·.2.2) then []
       else [s!"{what}: a fact that is not the members' is not seen"]
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 

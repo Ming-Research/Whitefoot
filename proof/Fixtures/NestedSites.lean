@@ -68,12 +68,14 @@ def inside (at_ : Nat) : Listed := ([0, 0, 2, 0, at_], 2, .run)
 
 def expected : List (String × Source × List Listed) := [
   ("an outer loop that rests on its inner loop's invariant", spread counted false, [([0], 1, .loop), inside 2]),
+  -- Computing p needs no fact from four(at). The read at p follows both
+  -- statements, so it still has the bound the call establishes.
   ("one that a call in the inner loop separates", spread counted true,
-    [([0], 1, .loop), ([0, 0, 2], 1, .loop), inside 3]),
+    [([0], 1, .loop), ([0, 0, 2], 1, .loop), inside 1, inside 3]),
   ("a certified loop that rests on its inner loop's invariant", spread certified false,
     [([0], 1, .certified), inside 2]),
   ("one that a call in the inner loop separates", spread certified true,
-    [([0], 1, .certified), ([0, 0, 2], 1, .loop), inside 3]),
+    [([0], 1, .certified), ([0, 0, 2], 1, .loop), inside 1, inside 3]),
   ("two runs that together take the separation of the run around them", belowAbove [],
     [([0], 2, .run), ([0, 0, 0], 2, .run)]),
   ("the same where a requirement separates it", belowAbove ["  requires x < y;"],

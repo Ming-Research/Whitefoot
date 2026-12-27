@@ -129,7 +129,6 @@ def selected (limit : Nat) : Source :=
     (if named then [] else [s!"a bound only the loop's own invariant gives: {own}"]) ++
     (proved.filter fun x => !x.2.isEmpty).map (fun x => s!"{x.1}: {x.2}") ++
     (refused.filter fun x => x.2.isEmpty).map fun x => s!"{x.1}: proved"
-  IO.println s!"refused: {refused}"
   unless problems.isEmpty do throw <| IO.userError (" | ".intercalate problems)
 
 /-! ## What the branches of an input state

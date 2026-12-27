@@ -814,38 +814,28 @@ theorem Base.ex_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (
       intro g hg
       cases hg
 
-/-- The node a node is a copy of a part of holds a value where that one does. -/
+/-- If a copied part has a value, its source has one too. -/
 theorem Base.copyOf_isSome (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {c : String × SPath}
     (h : E.copyOf n = some c) (hs : (contentValue (evalAll σ v E.st) n.name).isSome = true) :
     (contentValue (evalAll σ v E.st) c.1).isSome = true := by
   obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 hs
-  have hw := B.content hn hw
+  have content := B.content hn hw
   unfold Env.copyOf at h
   obtain ⟨h1, _⟩ := Option.filter_eq_some_iff.1 h
   obtain ⟨name, kind, ty⟩ := n
   dsimp only at h1
   split at h1
-  · next y path =>
-    cases h1
-    show (contentValue (evalAll σ v E.st) y).isSome = true
-    simp only [nodeContent, readContent] at hw
-    split at hw
-    · exact isSome_of hw
-    · obtain ⟨w0, h0, _⟩ := rel_bind_some hw
-      rw [h0]
-      rfl
-  · next y =>
-    cases h1
-    show (contentValue (evalAll σ v E.st) y).isSome = true
-    simp only [nodeContent] at hw
-    split at hw
-    · exact isSome_of hw
-    · cases hw
-  · next y =>
-    cases h1
-    show (contentValue (evalAll σ v E.st) y).isSome = true
-    simp only [nodeContent] at hw
-    exact isSome_of hw
+  · cases h1
+    simp only [nodeContent, readContent] at content
+    split at content
+    · exact isSome_of content
+    · obtain ⟨w0, h0, _⟩ := rel_bind_some content
+      exact Option.isSome_iff_exists.2 ⟨w0, h0⟩
+  · have impossible : (none : Option Held) = some (.owned w) := content
+    cases impossible
+  · cases h1
+    simp only [nodeContent] at content
+    exact isSome_of content
   · cases h1
 
 theorem Base.copied_isSome (B : Base E v entry now hist) : ∀ (n : Nat) (x y : String), y ∈ E.copied n x →
@@ -860,14 +850,15 @@ theorem Base.copied_isSome (B : Base E v entry now hist) : ∀ (n : Nat) (x y : 
   | succ n ih =>
     intro x y hy hs
     unfold Env.copied at hy
-    rcases List.mem_cons.1 hy with rfl | hy
+    rcases List.mem_cons.1 hy with rfl | tail
     · exact hs
-    · split at hy
+    · split at tail
       · next c hc =>
         obtain ⟨m, hm, hcm⟩ := rel_bind_some hc
-        obtain ⟨hmem, rfl⟩ := node?_mem hm
-        exact ih _ _ hy (B.copyOf_isSome hmem hcm hs)
-      · cases hy
+        obtain ⟨hmem, hname⟩ := node?_mem hm
+        rw [← hname] at hs
+        exact ih c.1 y tail (B.copyOf_isSome hmem hcm hs)
+      · cases tail
 
 theorem Base.present_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {fact : Fact}
     (hf : fact ∈ E.st.facts) {c ls : List Lit} (h : presentTr E fact = .ok (c, ls)) (hc : ∀ d ∈ c, d.holds J) :

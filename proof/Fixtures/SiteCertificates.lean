@@ -132,8 +132,11 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words;"]), [("holds", true)]),
   ("one element after it", fill [] ["set a^[0_u64] = i;"] (first := ["  invariant known: 1_u64 <= words;"]),
     [("PAR-3: write a[0], write a[0]", false)]),
-  ("the binder's element after one whose step names a range fact or a type's invariant (#2149)",
+  ("the binder's element after a local invariant with an unresolved name",
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words {", "    use small(words);", "  }"]),
+    [("none", true)]),
+  ("the binder's element after one whose step may name a type's invariant (#2149)",
+    fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words {", "    use small(a);", "  }"]),
     [("none", true)]),
   ("an iteration that needs its loop's own invariant for an obligation, not for the separation",
     belowTen (guarded "i" ++ ["let k = 9_u64 - i;"]), [("holds", false)]),
@@ -203,7 +206,9 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill (row ++ ["use was(q);"]) ("let o = words * i;" :: guarded "o") (first := ["  set a^[0_u64] = 5_u64;"])
       (clause := ["  requires forall was(k in 0_u64..64_u64): a^[k] == k;"]), [("holds", true)]),
   ("a step of a name that no lookup finds", fill ["use none_such(q);"] (guarded "i"), [("PRF-2", false)]),
-  ("a step on a value whose type may declare the name (#2149)", fill ["use small(a);"] (guarded "i") (clause := small),
+  ("a step on a value whose type may declare the name (#2149)", fill ["use small(a);"] (guarded "i"),
+    [("left out", false)]),
+  ("the same where a requirement also declares the name (#2149)", fill ["use small(a);"] (guarded "i") (clause := small),
     [("left out", false)]),
   ("an element no fact bounds", fill [] ["set a^[i] = i;"], [("holds", false)])]
 
