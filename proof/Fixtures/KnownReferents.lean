@@ -152,7 +152,9 @@ def otherwise (text : String) (prm : RowParams := DeclaredPlaces.params) : Optio
   (treeOf text).bind fun tree =>
     let src := readSource tree
     let c := symOf tree none prm
-    if !(codeProblems prm src c srcDerives).isEmpty || !(callRejections c srcDerives).isEmpty then none
+    if !(codeProblems prm src c srcDerives).isEmpty || !(callRejections c srcDerives).isEmpty ||
+        !(unformedCalls c (statesOf c srcDerives)).isEmpty || !(missingCalls prm (declaredParams tree none) src c).isEmpty
+    then none
     else some (((compared src c srcDerives).filter fun x => !x.2.2.isEmpty).map fun x =>
       (x.1, x.2.2.map fun (r, root) => ((r.takeWhile (· != '@')).toString, (root.takeWhile (· != '@')).toString)))
 
@@ -206,7 +208,10 @@ private def expect (what : String) (got : List (String × List (String × String
       [("fill", true), ("main", true)] ++
     only "indexed" (uses (movedOn "" "r[0_u64]")) [("take", true), ("main", false)] ++
     (if released (releasing ["r"]) kept == [("main", ["r"])] then [] else ["a release of `r` is not found"]) ++
-    (if (released (releasing ["n"]) sameName) == [("keep", ["n"]), ("main", [])] then [] else
+    (if releasedRoots releaseValue { fn := "finish", pos := [], phase := 0 } ["n"] == ["n"] &&
+        released releaseValue sameName == [("keep", []), ("finish", []), ("main", [])] &&
+        otherwise sameName releaseValue == some [] then [] else ["a release crossed functions"]) ++
+    (if released (releasing ["n"]) sameName == [("keep", ["n"]), ("finish", []), ("main", [])] then [] else
       [s!"releases of `n`: {repr (released (releasing ["n"]) sameName)}"]) ++
     (states.filter fun x => x.2.1 != some x.2.2).map fun x => s!"{x.1}: the state says {repr x.2.1}"
   unless bad.isEmpty do throw (IO.userError ("uses of references:\n" ++ "\n".intercalate bad))
