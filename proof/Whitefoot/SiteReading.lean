@@ -665,16 +665,6 @@ machine: a proof form's names are erased. -/
 def namedIn (p : SPos) (t : Tree) : List String :=
   (ownBases t true).filterMap fun x => List.lookup x (scopeAt c.f p)
 
-/-- The bindings the evaluation of an expression names, those a call passes a
-cell on by left out. -/
-def evaluatedNames (p : SPos) (e : Tree) : List String :=
-  match e with
-  | .node "expr" [.node "call" ck] =>
-    match resolveCall c.prm c.src (.node "call" ck) with
-    | .function _ => (c.evaluatedKids p ck).flatMap (c.namedIn p)
-    | _ => c.namedIn p e
-  | _ => c.namedIn p e
-
 /-- The type of the cell numbered `i`. -/
 def cellType (i : Nat) : Option CellTy :=
   (c.cells[i]?).bind fun r =>
@@ -698,9 +688,20 @@ def atomHolds (i : Nat) (σ : HeldState) (p : SPos) (a : Tree) : Option CellValu
   | [.node "place" ks] => (c.wholeAt p (.node "place" ks)).map (c.heldBy i σ)
   | _ => none
 
-/-- Whether one of the bindings `names` is cell `i`, or holds something of it. -/
-def touched (i : Nat) (σ : HeldState) (names : List String) : Bool :=
-  names.any fun x => c.cells[i]? == some x || σ.held x != .clean
+/-- Check the evaluated places, including those in offsets. Copying a reference
+reads its binding, dereferencing a copy reads the resolved target. For a call,
+the substituted row separately accounts for the referents passed on. -/
+def independent (i : Nat) (σ : HeldState) (p : SPos) (e : Tree) : Bool :=
+  let evaluated := match e with
+    | .node "expr" [.node "call" ck] =>
+      match resolveCall c.prm c.src (.node "call" ck) with
+      | .function _ => c.evaluatedKids p ck
+      | _ => [e]
+    | _ => [e]
+  evaluated.all fun t =>
+    (c.namedIn p t).all (fun x => σ.held x == .clean && (c.through || c.cells[i]? != some x)) &&
+    (ownNodes true ((t.tokens.length + 1) * 128) t).all fun n =>
+      n.prod != "place" || (c.placeAt p n).any fun q => c.heldBy i σ q.place.root == .clean
 
 /-- An expression that is a row with an accumulation identity over the present
 value of a cell and an operand that names nothing of the cell: the atom that
@@ -718,7 +719,7 @@ def rowOver? (i : Nat) (σ : HeldState) (p : SPos) (e : Tree) : Option RowOver :
   (binaryRow? c.prm c.src e).bind fun (row, a, b) =>
     match OpFamily.ofSpelling? row, c.cellType i with
     | some (.op o), some t =>
-      let over := fun (value operand : Tree) => c.atomHolds i σ p value == some .old && !c.touched i σ (c.namedIn p operand)
+      let over := fun (value operand : Tree) => c.atomHolds i σ p value == some .old && c.independent i σ p operand
       if (CellBy.op o t).family?.isNone then none
       else if over a b then some { row, how := .op o t, left := true, value := a, operand := b }
       else if over b a then some { row, how := .op o t, left := false, value := b, operand := a }
@@ -731,7 +732,7 @@ result of a row with an accumulation identity over the present value and an
 operand that names nothing of the cell, in either order. None for any other
 use. -/
 def valueAt (i : Nat) (σ : HeldState) (p : SPos) (e : Tree) : Option CellValue :=
-  if !c.touched i σ (c.evaluatedNames p e) then some .clean
+  if c.independent i σ p e then some .clean
   else
     match e.kids with
     | [.node "atom" ks] => c.atomHolds i σ p (.node "atom" ks)
@@ -902,7 +903,7 @@ def accumulatesCell (p : SPos) (n : Tree) (i : Nat) : Option Accumulation :=
   (c.stateAt i p).bind fun σ =>
     (c.assigned? p n).bind fun (r, e) =>
       let clean := (List.range c.cells.length).all fun j =>
-        j == i || (c.stateAt j p).any fun τ => !c.touched j τ (c.evaluatedNames p e)
+        j == i || (c.stateAt j p).any fun τ => c.independent j τ p e
       if c.isCell r == some i then
         if n.prod != "set_stmt" then none
         else
@@ -941,7 +942,8 @@ def misuses (p : SPos) (n : Tree) (i : Nat) : Bool :=
         | _ => false
       match c.valueAt i σ p e with
       | some .clean => false
-      | some (.result _) => !(kept || c.isCell r == some i)
+      | some (.result _) =>
+        !(kept || c.isCell r == some i) || !(c.accumulatesCell p n i).any (·.clean)
       | some _ => !kept
       | none => true
 
@@ -1177,6 +1179,22 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
 
 /-! ## What a callee does with a reference parameter's referent -/
 
+/-- A parameter summary cannot know which other writable scalar parameters
+also receive cells. Check its operations against all of them together. -/
+def MemberCtx.mixedOperands (c : MemberCtx) (x : String) : Bool :=
+  match c.src.fnDecl? c.f.name with
+  | none => true
+  | some d =>
+    let others := c.f.refParams.filter fun y =>
+      y != x && (rowEntries d).any (fun e => e.param == y && e.writes) &&
+      match c.tys.lookup y with
+      | some (.ref (.one u)) => (cellTy? (.owned u)).isSome
+      | _ => false
+    if others.isEmpty then false else
+      let together := c.withCells (x :: others)
+      (c.member.positions c.f).any fun p =>
+        (c.stmt? p).any fun n => (together.accumulatesCell p n 0).any fun a => !a.clean
+
 /-- What the body of the function named `g` does with what its reference
 parameter `x` leads to [PAR-4]. Its other parameters hold nothing of it: a call
 that also gives a reference to the cell under another one tells that one's
@@ -1189,7 +1207,7 @@ def bodyUses (prm : RowParams) (src : Source) (g x : String) : List BodyUse :=
   | none => [.other]
   | some f =>
     let c := MemberCtx.body prm src f x
-    if !f.refParams.contains x || rebindsRoot f (fnPositions f) x ||
+    if !f.refParams.contains x || c.mixedOperands x || rebindsRoot f (fnPositions f) x ||
         c.nodes.any (fun (_, n) => n.prod == "call" && hasLeaf n.kids "musttail") then [.other]
     else
       c.view.accesses.filterMap fun a =>

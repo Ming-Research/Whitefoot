@@ -64,9 +64,10 @@ def branching : Source :=
 /-- Repeated paths to the same update need only one way of accumulating. -/
 def branchingProblem : List String :=
   let j := siteJudges DerivedSites.params branching [] []
-  match j.bodyAcc (j.callees.length + 1) [] "outer" "p" with
-  | some [.op "+wrap u64"] => []
-  | some ways => [s!"branching: expected one +wrap u64 summary, got {ways.length} entries"]
+  let key := ("outer", "p")
+  match BodyAcc.get (j.bodyAcc [key]) key with
+  | some (some (.op "+wrap u64")) => []
+  | some ways => [s!"branching: expected one +wrap u64 summary, got {repr ways}"]
   | none => ["branching: the forwarding body was refused"]
 
 def accepted : List Accepted := [
