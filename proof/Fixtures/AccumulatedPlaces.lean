@@ -92,6 +92,16 @@ def total (body : List String) : Source :=
   mainWith (["fn total(p: &u64) -> result: unit writes(p) {"] ++ times 4 body ++ ["  return unit;", "}"])
     ["  let s = 10_u64;", "  total(p: &s);"]
 
+/-- Only the branch uses the reference. The input has two occurrences of
+category 2 and none of 3. -/
+def category (n : Nat) : Source :=
+  referred [s!"    if k == {n}_u64 \{", "      set h^[k] = h^[k] +wrap 1_u64;", "    }"]
+
+/-- The bound on the literal follows from the two guards. No iteration
+can reach the write, so a join must not look up this element. -/
+def absent : Source :=
+  histogram ["    if 9_u64 < k {", "      set h[9_u64] = h[9_u64] +wrap 1_u64;", "    }"]
+
 /-- A program whose loop at `first` of `fn` is a permitted site with these cells,
 each with its row or constant. -/
 structure Accepted where
@@ -110,11 +120,24 @@ def accepted : List Accepted := [
   { name := "the same with the subscript assigned in a branch",
     source := referred ["    if i == 3_u64 {", "      set k = 0_u64;", "    }", "    set h^[k] = h^[k] +wrap 1_u64;"],
     fn := "count", first := [0], cells := [("h^[*]", "+wrap u64")] },
+  { name := "a reference to an array used in two iterations", source := category 2,
+    fn := "count", first := [0], cells := [("h^[*]", "+wrap u64")] },
+  { name := "a reference to an array used in no iteration", source := category 3,
+    fn := "count", first := [0], cells := [("h^[*]", "+wrap u64")] },
+  { name := "a literal subscript outside the array in an unreachable branch",
+    source := absent, cells := [(below "h" 0 "[9]", "+wrap u64")] },
   { name := "a loop that adds to what its parameter leads to", source := total ["    set p^ = p^ +wrap i;"],
+    fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
+  { name := "a scalar reference used in two iterations",
+    source := total ["    if i < 2_u64 {", "      set p^ = p^ +wrap i;", "    }"],
+    fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
+  { name := "a scalar reference used in no iteration",
+    source := total ["    if i == 9_u64 {", "      set p^ = p^ +wrap i;", "    }"],
     fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
   { name := "the same by a call",
     source := mainWith (adder ++ ["fn total(p: &u64) -> result: unit writes(p) {"] ++ times 4 ["    add(p: p, v: i);"] ++
-      ["  return unit;", "}"]) [], fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
+      ["  return unit;", "}"]) ["  let s = 10_u64;", "  total(p: &s);"],
+    fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
   { name := "a field beside a read of another", source := tally ["    set s.count = s.count +wrap 1_u64;", "    let o = s.other;"],
     first := [1], cells := [(below "s" 0 ".0", "+wrap u64")] },
   { name := "a field of each element", source := tallies ["    set h[k].count = h[k].count +wrap 1_u64;"],
@@ -175,6 +198,10 @@ def refused : List Refused := [
       "      set a[i] = h[0_u64];", "    }"], first := [6] },
   { name := "two rows on elements through a parameter",
     source := referred ["    set h^[k] = h^[k] +wrap 1_u64;", "    set h^[k] = h^[k] *wrap 3_u64;"],
+    fn := "count", first := [0] },
+  { name := "the other branch reads the accumulated array",
+    source := referred ["    if k == 2_u64 {", "      set h^[k] = h^[k] +wrap 1_u64;", "    } else {",
+      "      if h^[0_u64] == 0_u64 {", "        set h^[k] = h^[k] +wrap 2_u64;", "      }", "    }"],
     fn := "count", first := [0] },
   { name := "a field read besides", source := tally ["    let o = s.count;", "    set s.count = s.count +wrap 1_u64;",
     "    set s.other = o;"], first := [1] },
