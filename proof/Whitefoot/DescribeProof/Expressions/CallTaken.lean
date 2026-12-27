@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.CallPoints
+import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.Expressions.CallRows
 import Whitefoot.OwnProofs.ExitHistory
 
@@ -125,11 +126,14 @@ theorem stmtRow_join (five : pt.phase = 5) :
   unfold Unevaluated stmtRow
   extract_lets
   rw [ite_eq_right low]
+  clear_value *
   split
   all_goals first
     | (exfalso; omega)
+    | (exfalso; contradiction)
     | (split
-       · exact .finish _ rfl
+       · intro after
+         exact .finish _ rfl
        · exact .outside _)
 
 theorem listStage_join {who : String} {s : Tree} : listStage? prm src who s 5 = none := by
@@ -154,7 +158,11 @@ theorem sourceRow_join (five : pt.phase = 5) : Unevaluated (sourceRowOf prm src 
       dsimp only
       split
       · exact stmtRow_join five
-      · exact stmtRow_join rfl
+      · split
+        · next no => exact absurd no (by decide)
+        · refine stmtRow_join ?_
+          show (if 5 = afterPartMove then 0 else 5) = 5
+          decide
 
 theorem siteRow_quiet {z : SourceSite} : Unevaluated (siteRow prm src z act) := by
   unfold Unevaluated siteRow
@@ -297,7 +305,7 @@ its parameter asks, gives the call these arguments. -/
 theorem arguments_given (H : Known w permits src env start received m prior)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
-    {g : SourceFn} (hg : g ∈ (R.source src).fns) (given : Given (R.stateParams src) before info)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) (given : CallEdges.Given (R.stateParams src) before info)
     (callee : info.callee = g.name) {as : List (String × Tree)} {store : Store} {events : List RowEvent}
     {c : Control SourcePt} {Q : List (String × Held) → Control SourcePt → Prop}
     (ends : Ends R src m prior s f strand st inputs rd before info as Q store events c)
@@ -309,7 +317,7 @@ theorem arguments_given (H : Known w permits src env start received m prior)
     ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨value, nm, ps, b, out, fuel', args, made, rfl, values, refs, done, rfl, q⟩ := ends
   obtain ⟨sig, entry, _, params, flag⟩ := H.base.reads.entry g hg
-  have entered := EntryArrivals.entered_signature H.base.accepts H.base.reads hg entry given callee
+  have entered := EntryRows.entered_signature H.base.accepts H.base.reads hg entry given callee
   have inParams : ∀ p ∈ ps, ∃ x ∈ sig.params, x.1 = p.1 ∧ p.2.2.2 = g.refParams.contains p.1 := by
     intro p hp
     obtain ⟨ty, mem, is⟩ := made.kind p hp
