@@ -304,10 +304,11 @@ theorem leaving_append (fn : SourceFn) (pos : SPos) (phase : Nat) (pos' : SPos) 
   · rw [ite_eq_right own, ite_eq_right own, List.append_assoc, List.filter_append]
     rfl
 
-variable (R src m prior s f st0 inputs done a held) in
+variable (R src m prior s f st0 inputs) in
 /-- Keep the actual prefix and arrival when the next row will use a value
 already present there. -/
-def WentBy (r : StrandReach) (es : List (SymEdge (R.setting src))) (t : Store) (events : List RowEvent)
+def WentBy (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (held : SValuation → Prop)
+    (r : StrandReach) (es : List (SymEdge (R.setting src))) (t : Store) (events : List RowEvent)
     (c : Control SourcePt) : Prop :=
   ∃ e ∈ es, e.call = none ∧ e.exit = none ∧ e.opens = [] ∧ ∃ own extra roots aside,
     Going R src m prior s f st0 inputs r e t events c done own extra roots aside a held
