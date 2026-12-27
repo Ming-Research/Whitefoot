@@ -163,13 +163,8 @@ theorem judgeSteps_right : ∀ (as bs : List (StepR T)) (base : RPlace T) (same 
       exact judgeSteps_right as (b' :: bs) _ _ h
     | overlaps => simp [judgeSteps, v] at h
 
-/-- `b` is `a`, or `a` as a call reaches it. A location's known prefix cut
-before its end is unchanged, and cut at its end is read as the call reaches
-it. -/
-def Reached (a b : List (StepR T)) : Prop := b = a ∨ b = stepsDuringCall a
-
-theorem judgeSteps_reached {as as' bs bs' : List (StepR T)} {base : RPlace T} {same : Bool} (ha : Reached as as')
-    (hb : Reached bs bs') (h : judgeSteps tc pr base as bs same = .disjoint) :
+theorem judgeSteps_reached {as as' bs bs' : List (StepR T)} {base : RPlace T} {same : Bool} (ha : StepsReached as as')
+    (hb : StepsReached bs bs') (h : judgeSteps tc pr base as bs same = .disjoint) :
     judgeSteps tc pr base as' bs' same = .disjoint := by
   have left : judgeSteps tc pr base as' bs same = .disjoint := by
     rcases ha with rfl | rfl
@@ -186,7 +181,9 @@ theorem stepsDuringCall_length : ∀ s : List (StepR T), (stepsDuringCall s).len
   | _ :: t :: ss => congrArg (· + 1) (stepsDuringCall_length (t :: ss))
 
 omit [DecidableEq T] in
-theorem stepsDuringCall_take : ∀ (s : List (StepR T)) (n : Nat), Reached (s.take n) ((stepsDuringCall s).take n)
+/-- Steps cut before their end are unchanged, and cut at their end are read as
+the call reaches them. -/
+theorem stepsDuringCall_take : ∀ (s : List (StepR T)) (n : Nat), StepsReached (s.take n) ((stepsDuringCall s).take n)
   | [], _ => .inl rfl
   | _ :: _, 0 => .inl rfl
   | [_], _ + 1 => .inr (by simp [stepsDuringCall])
@@ -207,18 +204,18 @@ theorem stepsDuringCall_deref : ∀ s : List (StepR T), (stepsDuringCall s).cont
     rw [List.contains_cons, List.contains_cons, stepsDuringCall_deref (t :: ss)]
 
 omit [DecidableEq T] in
-theorem Reached.take {a b : List (StepR T)} (h : Reached a b) (n : Nat) : Reached (a.take n) (b.take n) := by
+theorem _root_.Kernel.StepsReached.take {a b : List (StepR T)} (h : StepsReached a b) (n : Nat) : StepsReached (a.take n) (b.take n) := by
   rcases h with rfl | rfl
   · exact .inl rfl
   · exact stepsDuringCall_take a n
 
 omit [DecidableEq T] in
-theorem Reached.length {a b : List (StepR T)} (h : Reached a b) : b.length = a.length := by
+theorem _root_.Kernel.StepsReached.length {a b : List (StepR T)} (h : StepsReached a b) : b.length = a.length := by
   rcases h with rfl | rfl
   · rfl
   · exact stepsDuringCall_length a
 
-theorem Reached.deref {p p' : RPlace T} (h : Reached p.steps p'.steps) : p'.hasDeref = p.hasDeref := by
+theorem _root_.Kernel.StepsReached.deref {p p' : RPlace T} (h : StepsReached p.steps p'.steps) : p'.hasDeref = p.hasDeref := by
   unfold RPlace.hasDeref
   rcases h with h | h
   · rw [h]
@@ -262,11 +259,15 @@ theorem answersAt_steps : ∀ (as bs : List (StepR T)) (base : RPlace T) (same :
 
 /-! ## Two places and two locations -/
 
-theorem judge_reached {p q p' q' : RPlace T} (rp : p'.root = p.root) (rq : q'.root = q.root)
-    (hp : Reached p.steps p'.steps) (hq : Reached q.steps q'.steps) (h : judge tc pr p q = .disjoint)
-    (apart : p.root ≠ q.root → rootsApartFor p q = false → pr (.apart p q) = true →
-      (Query.apart p' q').holds tc val st act = true) :
-    judge tc (answersAt tc pr val st act) p' q' = .disjoint := by
+/-- Two disjoint places stay so as a call reaches them, by answers that agree
+on the steps of one root and say of the places as reached what the first
+answers say of the places. -/
+theorem judge_reached {pr' : Query T → Bool}
+    (below : ∀ as bs base same, judgeSteps tc pr' base as bs same = judgeSteps tc pr base as bs same)
+    {p q p' q' : RPlace T} (rp : p'.root = p.root) (rq : q'.root = q.root)
+    (hp : StepsReached p.steps p'.steps) (hq : StepsReached q.steps q'.steps) (h : judge tc pr p q = .disjoint)
+    (apart : p.root ≠ q.root → rootsApartFor p q = false → pr (.apart p q) = true → pr' (.apart p' q') = true) :
+    judge tc pr' p' q' = .disjoint := by
   unfold judge at h ⊢
   have roots : rootsApartFor p' q' = rootsApartFor p q := by
     unfold rootsApartFor
@@ -275,7 +276,7 @@ theorem judge_reached {p q p' q' : RPlace T} (rp : p'.root = p.root) (rq : q'.ro
   by_cases same : p.root = q.root
   · have eq : (p.root == q.root) = true := beq_iff_eq.mpr same
     rw [ite_eq_left eq] at h ⊢
-    rw [answersAt_steps]
+    rw [below]
     exact judgeSteps_reached hp hq h
   · have ne : ¬(p.root == q.root) = true := fun e => same (beq_iff_eq.mp e)
     rw [ite_eq_right ne] at h ⊢
@@ -288,22 +289,23 @@ theorem judge_reached {p q p' q' : RPlace T} (rp : p'.root = p.root) (rq : q'.ro
         rw [says] at h
         cases h
       | true =>
-        have here : answersAt tc pr val st act (.apart p' q') = true := apart same sep says
-        rw [here]
+        rw [apart same sep says]
         rfl
 
-theorem separatedBefore_reached {a q a' q' : RPlace T} (ra : a'.root = a.root) (rq : q'.root = q.root)
-    (ha : Reached a.steps a'.steps) (hq : Reached q.steps q'.steps) (h : separatedBefore tc pr a q = true)
+theorem separatedBefore_reached {pr' : Query T → Bool}
+    (below : ∀ as bs base same, judgeSteps tc pr' base as bs same = judgeSteps tc pr base as bs same)
+    {a q a' q' : RPlace T} (ra : a'.root = a.root) (rq : q'.root = q.root)
+    (ha : StepsReached a.steps a'.steps) (hq : StepsReached q.steps q'.steps) (h : separatedBefore tc pr a q = true)
     (apart : a.root ≠ q.root →
       rootsApartFor (a.take (min a.steps.length q.steps.length)) (q.take (min a.steps.length q.steps.length)) = false →
       pr (.apart (a.take (min a.steps.length q.steps.length)) (q.take (min a.steps.length q.steps.length))) = true →
-      (Query.apart (a'.take (min a'.steps.length q'.steps.length))
-        (q'.take (min a'.steps.length q'.steps.length))).holds tc val st act = true) :
-    separatedBefore tc (answersAt tc pr val st act) a' q' = true := by
+      pr' (.apart (a'.take (min a'.steps.length q'.steps.length))
+        (q'.take (min a'.steps.length q'.steps.length))) = true) :
+    separatedBefore tc pr' a' q' = true := by
   rw [ha.length, hq.length] at apart
   simp only [separatedBefore, Bool.and_eq_true, beq_iff_eq] at h ⊢
   rw [ha.length, hq.length, ra, rq, ha.deref, hq.deref]
-  exact ⟨h.1, judge_reached (p := a.take (min a.steps.length q.steps.length))
+  exact ⟨h.1, judge_reached below (p := a.take (min a.steps.length q.steps.length))
     (q := q.take (min a.steps.length q.steps.length)) (p' := a'.take (min a.steps.length q.steps.length))
     (q' := q'.take (min a.steps.length q.steps.length)) ra rq (ha.take _) (hq.take _) h.2 apart⟩
 
@@ -340,13 +342,13 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
     cases r with
     | path q =>
       show judge tc _ p.duringCall q.duringCall = .disjoint
-      exact judge_reached (p := p) (q := q) rfl rfl (.inr rfl) (.inr rfl) hj fun d n a => apart ⟨d, n, a⟩
+      exact judge_reached answersAt_steps (p := p) (q := q) rfl rfl (.inr rfl) (.inr rfl) hj fun d n a => apart ⟨d, n, a⟩
     | cover b u s' _ =>
       have sep : separatedBefore tc pr b p = true := by
         by_cases h : separatedBefore tc pr b p = true
         · exact h
         · simp [judgeLoc, h] at hj
-      exact ite_eq_left (separatedBefore_reached (a := b) (q := p) (a' := b) (q' := p.duringCall)
+      exact ite_eq_left (separatedBefore_reached answersAt_steps (a := b) (q := p) (a' := b) (q' := p.duringCall)
         rfl rfl (.inl rfl) (.inr rfl) sep
         fun d n a => apart ⟨d, n, a⟩)
   | cover a t s _ =>
@@ -356,7 +358,7 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
         by_cases h : separatedBefore tc pr a q = true
         · exact h
         · simp [judgeLoc, h] at hj
-      exact ite_eq_left (separatedBefore_reached (a := a) (q := q) (a' := a) (q' := q.duringCall)
+      exact ite_eq_left (separatedBefore_reached answersAt_steps (a := a) (q := q) (a' := a) (q' := q.duringCall)
         rfl rfl (.inl rfl) (.inr rfl) sep
         fun d n a => apart ⟨d, n, a⟩)
     | cover b u s' _ =>
@@ -370,7 +372,7 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
           by_cases h : separatedBefore tc pr a b = true
           · exact h
           · simp [judgeLoc, eq, h] at hj
-        exact (ite_eq_right ne).trans (ite_eq_left (separatedBefore_reached (a := a) (q := b) (a' := a)
+        exact (ite_eq_right ne).trans (ite_eq_left (separatedBefore_reached answersAt_steps (a := a) (q := b) (a' := a)
           (q' := b) rfl rfl (.inl rfl) (.inl rfl) sep
           fun d n a => apart ⟨d, n, a⟩))
 

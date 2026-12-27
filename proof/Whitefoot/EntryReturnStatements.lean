@@ -1,5 +1,6 @@
 import Whitefoot.DescribeStatements
 import Whitefoot.OwnProofs.StrandLocal
+import Whitefoot.RowActsStatements
 
 /-!
 # The parts of `EntriesAndReturns` (part L8)
@@ -31,7 +32,7 @@ proved.
 
 The last three owe that a call's writes are apart from what every other root
 reads (`PlaceApart`), and that each element a root looks up is found as it was
-(`lookupsKept`). `CallWritesApart` (#2178) says both once, for a call of each
+(`lookupsKept`). `CallWritesApart` says both once, for a call of each
 kind, and that the place an in-place update writes its result to is apart from
 what other roots read; they take it.
 
@@ -244,43 +245,51 @@ def WriteBackApart {σ : StateSetting} (st : State σ) (v : SValuation) (a : Arr
       attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p
   | _ => True
 
-/-- Each place a call's row writes (`callPlaces`) lies under a place the
-caller's own row declares it writes, and is apart from what every other root
-of the caller reads, in the store before the call and in the one after it, and
-each element another root looks up is found after the call where it was before
-it (`lookupsKept`), since a length the call writes takes no element from view
-or into it that EFF-5 was shown lies below it. It is EFF-5's judgment of the
-caller's own arguments and of this call. `PlaceApart` compares the length a
-window part or a page of another root lies by, and so does EFF-5, since an
-accepted row names that length, and the measures a row writes are lengths alone
-(`rowLengths`). It is one statement for a call that ran a body, a started call
-at its join and a call made in place.
-
-The place an act after the call writes the result to is no place of the call's
-row. It lies under what the caller's own row declares too, and is apart from
-what every other root reads, in the store after the call (`WriteBackApart`). -/
-def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+/-- At a single call and valuation, combine what holds at the arguments'
+arrival and what holds after the call. A write through a reference parameter
+lies under a write of the caller's row. A local write needs no row entry
+[EFF-2]. Both are apart from what other roots read. A window part or page
+has its length compared too (`rowLengths`). For an element looked up by
+length, `lookupsKept` asks that the lookup still gives the same answer.
+The acts after the call include writing back a result (`WriteBackApart`). -/
+def CallWriteApartWith (combine : Prop → Prop → Prop) (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ made earlier g strand store events c, CallRow R src prior s f.readAct made earlier g strand store events c →
     ∀ start before info after st inputs a1 args,
       ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-    (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
-      attributedWrite (st.applyAll before) a1 w.1 w.2 = true ∧
-        PlaceApart (st.applyAll before) a1 w.1 w.2 (atCall := true)) ∧
-    ∀ a2 params atEnd,
-      TakenAfter R src prior s made earlier g store events c
-        (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd →
+    combine
       (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
-        PlaceApart (st.applyAll before) a2 w.1 w.2 (atCall := true)) ∧
-      lookupsKept (st.applyAll before) a1 a2 (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true ∧
-      ∀ held first act rest, after = first ++ act :: rest → ∀ b out,
-        ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) first a2 b
-          (FromCall (st.applyAll before) info a1 a2 held args) out →
-        ∀ u, out u →
-          CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u →
-          WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b act
+        attributedWrite (st.applyAll before) a1 w.1 w.2 = true ∧
+          PlaceApart (st.applyAll before) a1 w.1 w.2 (atCall := true))
+      (∀ a2 params atEnd,
+        TakenAfter R src prior s made earlier g store events c
+          (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd →
+        (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+          PlaceApart (st.applyAll before) a2 w.1 w.2 (atCall := true)) ∧
+        lookupsKept (st.applyAll before) a1 a2 (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true ∧
+        ∀ held first act rest, after = first ++ act :: rest → ∀ b out,
+          ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) first a2 b
+            (FromCall (st.applyAll before) info a1 a2 held args) out →
+          ∀ u, out u →
+            CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u →
+            WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b act)
+
+/-- Both conclusions for the same arguments, before and after the call. -/
+def CallWriteApart := CallWriteApartWith And
+
+/-- The first conclusion requires no return or store after the call. -/
+def CallWriteApartBefore := CallWriteApartWith (fun p _ => p)
+
+/-- What remains to show given the effects of the call in `TakenAfter`. -/
+def CallWriteApartAfter := CallWriteApartWith (fun _ q => q)
+
+/-- The caller's frame agrees with chapter 7, and the paths of its node
+reach the places written through its parameters. -/
+def CallWritesApartBefore : Prop := FramesAgree → ParametersReachStorage → OfEntries CallWriteApartBefore
+
+def CallWritesApartAfter : Prop := FramesAgree → ParametersReachStorage → OfEntries CallWriteApartAfter
 
 def CallWritesApart : Prop := OfEntries CallWriteApart
 
