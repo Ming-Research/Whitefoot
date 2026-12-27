@@ -48,9 +48,9 @@ find their places through, both read at the site's launch. -/
 def LaunchWordsApart : Prop :=
   AfterRaceFree c env fun m => PositionReadsApart J (viewsAt c views m) (denotesAt c env den m)
 
-/-- Each access a taken member makes is one its view covers
-(`FootAccess.Covers`), a read of a word that says where a place of the view is
-among them, or of storage the member owns. -/
+/-- Each program access of a taken member is to its own storage, reads an
+external immutable root, or has a listed cover (`FootAccess.Covers`), including
+reads of words that select the view's places. -/
 def MemberAccessesCovered : Prop :=
   AfterRaceFree c env fun m => CoveredIn (viewsAt c views m) (denotesAt c env den m) m
 
