@@ -639,6 +639,42 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
     sameHeld (v.own name) (some h) &&
     evalInt σ.toRelSetting f extent == some (Int.ofNat n)
 
+/-- A run taken of another that bindings hold is of one that a valid binding holds. -/
+theorem rangeAt_parent {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name root r : String}
+    {path : SPath} {ty : σ.Ty} {selector : Capture} {extent : Term}
+    (h : rangeAt σ st v a name root path ty selector extent = true) (parent : (selector.canonical st.canon).parent? = some (st.canon r))
+    (same : st.canon (st.canon r) = st.canon r) (held : st.holdersOf r ≠ []) : heldReferenceValid st a v r = true := by
+  have valid : validReferenceSource st a (evalAll σ v st) (st.canon r) true = true := by
+    unfold rangeAt at h
+    dsimp only [Id.run, pure, bind] at h
+    split at h
+    · split at h
+      · split at h
+        · split at h
+          · split at h
+            · split at h
+              · split at h
+                · split at h
+                  · cases h
+                  · next ok => simpa [parent] using ok
+                · cases h
+              · cases h
+            · cases h
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+  have holders : st.holdersOf (st.canon r) = st.holdersOf r := by
+    unfold State.holdersOf
+    rw [same]
+  have some_ : (st.holdersOf r).isEmpty = false := by
+    cases e : st.holdersOf r with
+    | nil => exact absurd e held
+    | cons _ _ => rfl
+  unfold heldReferenceValid
+  unfold validReferenceSource at valid ⊢
+  simpa only [same, holders, some_, Bool.false_eq_true, ↓reduceIte] using valid
+
 /-- Source evidence for a run taken of the one, or of the place, the reference
 value `ref` refers to: the elements its offsets select there, in order, of the
 type the new reference has, with the length the extent gives. The reference may

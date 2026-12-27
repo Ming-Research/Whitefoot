@@ -12,7 +12,7 @@ namespace Kernel
 namespace DescribeProof
 namespace HeldReferences
 
-open StateProof StateProof.Growing StateProof.Extend ReferencesSelect ClauseReads
+open StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs ReferencesSelect ClauseReads
 
 variable {σ : StateSetting}
 
@@ -178,7 +178,8 @@ theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
     (taken : ActTaken σ S u a b (.form name root path t extent)) (output : ActOutput S (.form name root path t extent) u w)
     (coverT : CoversUnder σ (S.perform (.form name root path t extent)) b w) :
-    Tracked σ (S.perform (.form name root path t extent)) w a.store (Reached σ a.store A) name := by
+    Follows σ (S.perform (.form name root path t extent)) w a.store (Reached σ a.store A)
+      ((S.perform (.form name root path t extent)).canon name) := by
   have wf := wellFormed_iff.1 wS
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -241,7 +242,8 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (taken : ActTaken σ S u a b (.refPart name ref path t))
     (output : ActOutput S (.refPart name ref path t) u w)
     (coverT : CoversUnder σ (S.perform (.refPart name ref path t)) b w) (made : Tracked σ S u a.store A (S.canon ref)) :
-    Tracked σ (S.perform (.refPart name ref path t)) w a.store (Reached σ a.store A) name := by
+    Follows σ (S.perform (.refPart name ref path t)) w a.store (Reached σ a.store A)
+      ((S.perform (.refPart name ref path t)).canon name) := by
   have wf := wellFormed_iff.1 wS
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -254,7 +256,14 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
   have okt := targetsOf_ok wf S.nodes.length ref tg mem
   have formedOne := List.all_eq_true.1 each tg mem
   rw [Bool.and_eq_true] at formedOne
-  obtain ⟨part, isPart, placed⟩ := (Option.any_eq_true _ _).1 formedOne.2
+  -- The part is formed of the path as written, and the state keeps the path's canonical names.
+  obtain ⟨raw, isRaw, placed⟩ := (Option.any_eq_true _ _).1 formedOne.2
+  unfold State.partTarget at isRaw
+  obtain ⟨_, hrRaw, eqRaw⟩ := Option.map_eq_some_iff.1 isRaw
+  obtain ⟨part, isPart⟩ : ∃ part, S.partTarget (S.canon ref) (path.canonical S.canon) tg = some part := by
+    unfold State.partTarget
+    rw [hrRaw]
+    exact ⟨_, rfl⟩
   have changed : ∀ x ∈ S.targetsOf S.nodes.length ref, ∀ y, S.partTarget (S.canon ref) (path.canonical S.canon) x = some y →
       y.selected u (evalAll σ u S) = x.selected u (evalAll σ u S) := by
     intro x _ y e
@@ -272,16 +281,16 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     fun h ty given ref' => ?_
   · rw [filter_changed changed, one, List.filterMap_cons_some isPart]
     rfl
-  · have at_ := throughPlace_at through
+  · have at_ := Writes.throughPlace_at through
     obtain ⟨p0, ver0, baseTy, parent, _, hr0, _, hty0, _, way⟩ := targetAt_open settled.at_
     unfold State.partTarget at isPart
     obtain ⟨ver, hr, eq⟩ := Option.map_eq_some_iff.1 isPart
     obtain rfl := Option.some.inj (hr0.symm.trans hr)
     cases cap : tg.capture with
     | plain =>
-      rw [cap] at eq
-      dsimp only at eq
-      subst eq
+      rw [cap] at eq eqRaw
+      dsimp only at eq eqRaw
+      subst eq eqRaw
       obtain ⟨q0, ks0, rfl⟩ := one_place settled.at_ (by rw [cap]; rfl)
       have own : tg.projection = S.projectionOf tg.root := by
         rcases settled.fixed.proj with ⟨⟨m, formal⟩, _⟩ | own
@@ -294,7 +303,8 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
         · rw [cap] at ne
           cases ne
       have typedMore : pathTy σ ty0 (path.canonical S.canon) = some ty := by
-        have ok : S.referencePath tg.root (tg.path ++ path.canonical S.canon) t = true := by
+        rw [pathTy_canonical]
+        have ok : S.referencePath tg.root (tg.path ++ path) t = true := by
           unfold State.placeFormed at placed
           dsimp only at placed
           rw [cap] at placed
@@ -314,9 +324,9 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       obtain ⟨ks, rfl⟩ := given_place wS cap own hr at_ given
       exact extended_settled laws cover ks settled typedMore sel rfl rfl (.inl ⟨cap, cap, rfl⟩)
     | element par below =>
-      rw [cap] at eq
-      dsimp only at eq
-      subst eq
+      rw [cap] at eq eqRaw
+      dsimp only at eq eqRaw
+      subst eq eqRaw
       obtain ⟨q0, ks0, rfl⟩ := one_place settled.at_ (by rw [cap]; rfl)
       have own : tg.projection = S.projectionOf tg.root := by
         rcases settled.fixed.proj with ⟨⟨m, formal⟩, _⟩ | own
@@ -334,7 +344,8 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
         rw [cap]
         exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)))
       have typedMore : pathTy σ ty0 (path.canonical S.canon) = some ty := by
-        have ok : ((((S.tyOf par).bind σ.referent).bind fun ty => pathTy σ ty (below ++ path.canonical S.canon)).any
+        rw [pathTy_canonical]
+        have ok : ((((S.tyOf par).bind σ.referent).bind fun ty => pathTy σ ty (below ++ path)).any
             fun s => (σ.referent t).any (σ.sameTy s)) = true := by
           unfold State.placeFormed at placed
           dsimp only at placed
@@ -353,9 +364,9 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       obtain ⟨ks, rfl⟩ := given_part rfl own hr (canon_of_has wS hasPar) at_ given
       exact extended_settled laws cover ks settled typedMore sel rfl rfl (.inr ⟨par, below, cap, rfl, rfl⟩)
     | _ =>
-      rw [cap] at eq
-      dsimp only at eq
-      subst eq
+      rw [cap] at eq eqRaw
+      dsimp only at eq eqRaw
+      subst eq eqRaw
       obtain ⟨r, at_⟩ : ∃ r, rangeAddress σ S u (S.rangeSource tg.root (S.canon ref)) (path.canonical S.canon) = some (p, r) := by
         rcases at_ with ⟨plain, _⟩ | ⟨_, r, at_⟩
         · rw [cap] at plain
@@ -364,7 +375,8 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
           exact ⟨r, at_⟩
       have source : (S.tyOf (S.canon ref)).bind σ.referent = some ty0 := by rw [typed0, Option.bind_some, refers]
       have typedMore : pathTy σ ty0 (path.canonical S.canon) = some ty := by
-        have ok : ((((S.tyOf (S.canon ref)).bind σ.referent).bind fun ty => pathTy σ ty (path.canonical S.canon)).any
+        rw [pathTy_canonical]
+        have ok : ((((S.tyOf (S.canon ref)).bind σ.referent).bind fun ty => pathTy σ ty path).any
             fun s => (σ.referent t).any (σ.sameTy s)) = true := by
           unfold State.placeFormed at placed
           dsimp only at placed
@@ -386,7 +398,8 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     (output : ActOutput S (.slice name len ref mode lo hi t e) u w)
     (coverT : CoversUnder σ (S.perform (.slice name len ref mode lo hi t e)) b w)
     (made : Tracked σ S u a.store A (S.canon ref)) :
-    Tracked σ (S.perform (.slice name len ref mode lo hi t e)) w a.store (Reached σ a.store A) name := by
+    Follows σ (S.perform (.slice name len ref mode lo hi t e)) w a.store (Reached σ a.store A)
+      ((S.perform (.slice name len ref mode lo hi t e)).canon name) := by
   have wf := wellFormed_iff.1 wS
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -558,7 +571,8 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     (output : ActOutput S (.formRange name len root path t sel e) u w)
     (coverT : CoversUnder σ (S.perform (.formRange name len root path t sel e)) b w)
     (made : ∀ mode lo hi ref, sel = .interval mode lo hi (some ref) → Tracked σ S u a.store A (S.canon ref)) :
-    Tracked σ (S.perform (.formRange name len root path t sel e)) w a.store (Reached σ a.store A) name := by
+    Follows σ (S.perform (.formRange name len root path t sel e)) w a.store (Reached σ a.store A)
+      ((S.perform (.formRange name len root path t sel e)).canon name) := by
   have wf := wellFormed_iff.1 wS
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'

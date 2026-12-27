@@ -63,7 +63,7 @@ def heldRuns {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
   st.roots.flatMap fun (root, ver) =>
     let found : Option (List HeldRun) := do
       let _ ← (st.tyOf ver).bind σ.referent
-      guard (st.readsTarget ver && st.placesKnown ver)
+      guard (st.placesKnown ver)
       let p ← a.place root
       guard (σ.refValid a.history p.root)
       let .range _ es _ ← contentIn memo ver | none
@@ -186,7 +186,7 @@ def heldPaths {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriv
   st.roots.flatMap fun (root, ver) =>
     let found : Option (List HeldPath) := do
       let ty ← (st.tyOf ver).bind σ.referent
-      guard (st.readsTarget ver && st.placesKnown ver)
+      guard (st.placesKnown ver)
       let p ← a.place root
       guard (σ.refValid a.history p.root)
       let h ← contentIn memo ver

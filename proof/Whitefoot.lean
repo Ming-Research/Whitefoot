@@ -1434,6 +1434,8 @@ import Whitefoot.DescribeProof.HeldReferences.Parts
 import Whitefoot.DescribeProof.HeldReferences.Made
 import Whitefoot.DescribeProof.HeldReferences.Given
 import Whitefoot.DescribeProof.HeldReferences.Named
+import Whitefoot.DescribeProof.HeldReferences.Read
+import Whitefoot.DescribeProof.HeldReferences.Acts
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Chain

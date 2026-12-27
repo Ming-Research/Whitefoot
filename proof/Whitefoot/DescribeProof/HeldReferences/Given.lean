@@ -84,9 +84,9 @@ theorem given_place {st : State σ} (wf : st.WellFormed = true) {v : SValuation}
   | some c =>
     rw [proj] at at_
     dsimp only at at_
-    obtain ⟨⟨q', r⟩, at_, eq⟩ := Option.map_eq_some_iff.1 at_
+    obtain ⟨⟨q', r⟩, ranged, eq⟩ := Option.map_eq_some_iff.1 at_
     obtain rfl : q' = q := eq
-    have addr := range_address (canon_of_has wf (has_of_isVal (projectionOf_isVal (wellFormed_iff.1 wf) proj))) hr at_
+    have addr := range_address (canon_of_has wf (has_of_isVal (projectionOf_isVal (wellFormed_iff.1 wf) proj))) hr ranged
     rw [proj] at own addr
     simp only [RefTarget.given, plain, plain_isRun, hpl, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, own] at given
     obtain ⟨x, one, eq⟩ := Option.map_eq_some_iff.1 given
@@ -306,10 +306,13 @@ theorem through_parts {st : State σ} {v : SValuation} {s : Store} {ref : String
   obtain ⟨g, hg, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨p1, sel, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨q, _, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨tr, ht, hr⟩ := Option.bind_eq_some_iff.1 hty
-  have eq : p1 = p := Option.some.inj h
+  have eq : p1 = p := by
+    split at h
+    all_goals
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact Option.some.inj h
   rw [eq] at sel
   exact ⟨g, tr, ty, hg, ht, hr, sel⟩
 

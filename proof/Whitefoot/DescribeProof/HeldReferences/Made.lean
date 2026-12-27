@@ -118,6 +118,12 @@ theorem made_tracked {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFor
   · rw [tyOf_cases wS wT sub (.inl (has_of_isVer (wf_rootVer wS _ (mem_of_lookup _ hk))))]
     exact hb
 
+/-- A name of the state, and the reference it has as its content, where it has one, selects
+one target. -/
+def Follows (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.Ty → Prop) (x : String) :
+    Prop :=
+  st.has x = true ∧ Tracked σ st v s A x
+
 /-- `made_tracked` for an act that changes no root. -/
 theorem made_quiet (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {act : Act σ}
     (formed : act.formedIn S = true) (quiet : act.quiet = true) {u w : SValuation} {a b : ArrivalAt σ}
@@ -126,12 +132,14 @@ theorem made_quiet (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
     (node : (⟨name, .val (.ref ts), t⟩ : SNode σ) ∈ (S.perform act).nodes) (ok : ∀ x ∈ ts, TargetOk S x)
     {tg : RefTarget} (one : ts.filter (RefTarget.selected u (evalAll σ u S)) = [tg]) {s : Store}
     {B : Place → σ.Ty → Prop} (settled : ∀ h ty, tg.given σ u (evalAll σ u S) S.tyOf name = some h →
-      σ.referent t = some ty → Settled σ S u s B tg h ty) : Tracked σ (S.perform act) w s B name := by
+      σ.referent t = some ty → Settled σ S u s B tg h ty) : Follows σ (S.perform act) w s B ((S.perform act).canon name) := by
   have same := quiet_same quiet taken
   subst same
   obtain ⟨q, wT⟩ := perform_quiet laws (wellFormed_iff.1 wS) act formed quiet
   have isVal : (S.perform act).isVal name = true :=
     isVal_iff.2 ⟨_, _, node?_of_mem (wf_parts wT.wellFormed).1 node, rfl⟩
+  rw [canon_of_has wT.wellFormed (has_of_mem node)]
+  refine ⟨has_of_mem node, ?_⟩
   exact made_tracked wS wT.wellFormed q.adds.nodes q.roots q.formal? output.1 (by rw [coverT.1, cover.1])
     (by rw [coverT.2.1, cover.2.1]) node (output.2 name isVal).symm ok one settled
 

@@ -199,8 +199,8 @@ theorem storage_append (a b : List ShapeStep) : shapeStorage (a ++ b) = shapeSto
 theorem storage_runs (cs : List RangeStep) : shapeStorage (cs.map .run) = [] := by
   induction cs with
   | nil => rfl
-  | cons c cs ih =>
-    unfold shapeStorage at ih ⊢
+  | cons c cs _ =>
+    unfold shapeStorage
     simp
 
 /-- A subscript stands for any, whatever its name. -/
