@@ -1844,6 +1844,10 @@ theorem begin_store {m u : Machine P} {sid : StrandId} {o : ObjId}
     | (cases ok; done)
     | (cases ok; rw [Machine.emit_store] <;> rfl)
 
+theorem begins_store {m u : Machine P} {sid : StrandId} {os : List ObjId}
+    (ok : beginStatements m sid os = .ok u) : u.store = m.store :=
+  beginStatements_keeps (R := fun x => x.store = m.store) (fun _ kept one => (begin_store one).trans kept) rfl ok
+
 /-- A release empties the place it takes and writes nothing else. -/
 theorem release_put {m u : Machine P} {pend : List Pending} {p : Place} {walk : Owned → List ObjId}
     {sid : StrandId} (hr : Kernel.release walk m sid p = .ok (u, pend)) :
@@ -2286,8 +2290,8 @@ private theorem control {low : Nat} {env : Env} {m M1 u : Machine P} {x : Strand
     · split at hc
       · rename_i m₃ he
         cases hc
-        exact inv_set (Strands.setStrand_strands _ _) ((OwnStep.begin_strands he).trans hM1s)
-          (by simp only [setStrand_store]; rw [begin_store he]; exact refs) old
+        exact inv_set (Strands.setStrand_strands _ _) ((OwnStep.begins_strands he).trans hM1s)
+          (by simp only [setStrand_store]; rw [begins_store he]; exact refs) old
           (sx'.congr rfl rfl fun _ h => h) (owed rfl)
       · cases hc
   case atomicEnd next =>
@@ -2446,7 +2450,8 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
       · simp only [Strand.goto, hfr, hp, List.not_mem_nil] at mem
       · simp only [Strand.goto, hfr, hp, List.not_mem_nil] at mem
     · obtain ⟨st', h2, _, _, _, _, _, hres, owes, hcase⟩ :=
-        Strands.atomic_record hend hs hc hex hp hmode hfr hu
+        Strands.atomic_record hend hs hc hex hp hmode hfr
+          ((reached_strands h.1 h.2.2.1).held_alone hs hmode) hu
       have none : ∀ a, Pending.drop a ∉ st'.pending := fun a mem => by rw [owes] at mem; cases mem
       refine inv_set h2 rfl (by rw [atomic_store hend hs hc hex hp hmode hu]; exact inv.1) old ?_
         fun a _ _ mem _ => (none a mem).elim

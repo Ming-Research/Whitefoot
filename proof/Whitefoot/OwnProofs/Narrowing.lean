@@ -670,7 +670,7 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
       · split at hc
         · rename_i _ he
           cases hc
-          simp only [Machine.setStrand, StackOrder.begin_store he]
+          simp only [Machine.setStrand, StackOrder.begins_store he]
           exact old
         · cases hc
     · change Move w nodes (f :: fs) x.frames
@@ -896,7 +896,8 @@ private theorem step_at (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : W
       rw [hfr, hfr']
       exact .top rfl (nextPoint point ⟨k, nextAt⟩)
     · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait
-      obtain ⟨st', h2, id, _, _, _, _, _, hcase⟩ := atomic_strands hend hs hc hex hp hmode hfr hu
+      obtain ⟨st', h2, id, _, _, _, _, _, hcase⟩ := atomic_strands hend hs hc hex hp hmode hfr
+        ((reached_strands h.1 h.2.2.1).held_alone hs hmode) hu
       refine ⟨w.act, w.positive, by rw [StackOrder.atomic_store hend hs hc hex hp hmode hu]; exact old, change st' h2 id ?_, .inl rfl⟩
       rcases hcase with ⟨_, same, _⟩ | ⟨_, _, moved⟩
       · rw [same]; exact .same

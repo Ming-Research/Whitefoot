@@ -820,7 +820,7 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
              completed := false
              pending := []
              mode := Mode.run
-             holding := [o]
+             holding := h.held o
              readOnly := h.readOnly } next
            exact set_turn (by rw [Strands.setStrand_strands, Machine.emit_strands]) g.1 g.2.1 g.2.2
              (.inr (late_leaves rfl rfl rfl)))

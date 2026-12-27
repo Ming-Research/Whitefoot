@@ -694,7 +694,8 @@ theorem read_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct = f.act :=
   (SourcePt.reading_plain (plainPoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
-    (sitesFollow_of_formed h.contexts.sites) h.rows.texts (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame)).1 f.act
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once
+    (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame)).1 f.act
 
 /-- `read_own` of the frame a strand executes a row of next. -/
 theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
@@ -711,7 +712,7 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (ready : Ready m s f) : f.point.caller = none := by
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
   exact plainPoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites (sitesFollow_of_formed h.contexts.sites) h.rows.texts
-    (codeRealizes h.accepts h.ownership free) reach st
+    h.rows.once (codeRealizes h.accepts h.ownership free) reach st
     (List.mem_of_find?_eq_some found) f (by rw [frames]; exact List.mem_cons_self)
 
 /-- Two machines of an execution hold the same at every named constant. -/

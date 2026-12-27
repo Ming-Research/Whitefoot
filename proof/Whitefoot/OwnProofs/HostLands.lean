@@ -396,15 +396,23 @@ theorem onward_writable (stack : d.st.frames = d.f :: callers) {name : String} {
 end Row
 
 omit [Code C P] in
-/-- A strand that is not read-only writes under each object it holds. -/
-theorem writes_held {x : Strand P} {o : ObjId} (held : o ∈ x.holding) (open_ : x.readOnly = false) : o ∈ x.writes := by
+/-- A strand that holds one object and is not read-only writes under it. -/
+theorem writes_held {x : Strand P} {o : ObjId} (alone : x.holding = [] ∨ ∃ o, x.holding = [o])
+    (held : o ∈ x.holding) (open_ : x.readOnly = false) : o ∈ x.writes := by
   have some_ : x.holding.isEmpty = false := by
     cases eq : x.holding with
     | nil =>
       rw [eq] at held
       cases held
     | cons => rfl
-  simp [Strand.writes, Strand.reach, StrandReach.writeHolding, some_, open_, held]
+  have first : x.holding.take 1 = x.holding := by
+    rcases alone with none_ | ⟨_, one⟩
+    · rw [none_]
+      rfl
+    · rw [one]
+      rfl
+  simp only [Strand.writes, Strand.reach, StrandReach.writeHolding, some_, open_, Bool.false_eq_true, ↓reduceIte, first]
+  exact held
 
 /-- A frame inside a statement on a writable handle lets its strand write each
 state the strand holds. -/
@@ -418,7 +426,7 @@ theorem enters_state (headers : HeadersMatchTheirStatements R) (reach : R.Reache
   obtain ⟨fn, j, b, y, point, body, label, _⟩ := write
   obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 body
     (BinderSet.label_binder j (Pr.label_lt label) y label)
-  exact ⟨writes_held held open_, t, fn, j, b, y, point, body, atomic_of_label label, label, decl⟩
+  exact ⟨writes_held ((reached_strands reach.1 reach.2.2.1).2.2 x mem).holding held open_, t, fn, j, b, y, point, body, atomic_of_label label, label, decl⟩
 
 /-- The activation of each frame of a strand's stack exists. -/
 theorem frames_live (reach : R.Reached m) {x : Strand P} (mem : x ∈ m.strands) : ∀ g ∈ x.frames, g.act ∈ m.store.acts :=
