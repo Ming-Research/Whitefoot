@@ -127,7 +127,7 @@ theorem row_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
     show Option.filter _ ((σ.apply r ws).map Held.owned) = _
     rw [gives]
     exact filter_some_of (inTypeRange_of_typedHeld (by rw [found.type]; exact typed))
-  refine ⟨⟨rfl, fun k memk new => ?_⟩, ?_, ?_, ty, ?_, typed⟩
+  refine ⟨⟨rfl, fun k memk new => ?_⟩, ?_, ?_, ?_⟩
   · rcases found.only k memk with old | rfl
     · rw [has_of_mem old] at new
       cases new
@@ -146,9 +146,11 @@ theorem row_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
   · show contentIn _ ((st.applyRow name r args ty).canon name) = _
     rw [← found.called]
     exact content
-  · show (st.applyRow name r args ty).tyOf ((st.applyRow name r args ty).canon name) = _
-    rw [← found.called]
-    exact (tyOf_of_mem (wf_parts wf').1 found.mem).trans (congrArg some found.type)
+  · intro t type
+    change (st.applyRow name r args ty).tyOf ((st.applyRow name r args ty).canon name) = some t at type
+    rw [← found.called, tyOf_of_mem (wf_parts wf').1 found.mem, found.type] at type
+    cases type
+    exact typed
 
 /-! ## The counter's row -/
 
