@@ -257,13 +257,13 @@ theorem expr_operands {prm : RowParams} {sp : SourceStateParams σ} {src : Sourc
     exact gives_bind (gives_any _) fun _ _ => gives_some (operand_append (operand_append ha hb) (operand_one rfl))
   · exact walks.atom _ _
   · exact gives_bind (operands _) fun _ h => gives_some (operand_append (operand_flat h) (operand_one rfl))
-  · split
+  · next ck kids =>
+    split
     · split
       · exact gives_none
       · refine gives_bind (operands _) fun _ h => ?_
         exact gives_bind (gives_any _) fun _ _ => gives_some (operand_append (operand_flat h) (operand_one rfl))
-    · rename_i ck kids exchange
-      exact absurd exchange (ordinary ck kids)
+    · exact (ordinary ck kids (by assumption)).elim
     · exact gives_bind (gives_any _) fun _ _ => gives_some (operand_one rfl)
     · refine gives_bind (operands _) fun _ h => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
