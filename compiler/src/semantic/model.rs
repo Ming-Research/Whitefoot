@@ -1094,18 +1094,6 @@ pub(crate) enum CheckedBooleanOperation {
     Not,
 }
 
-impl CheckedBooleanOperation {
-    /// The [OP-1] spelling of each Bool row, exhaustive by construction.
-    pub(crate) const fn spelling(self) -> &'static str {
-        match self {
-            Self::And => "band",
-            Self::Or => "bor",
-            Self::ExclusiveOr => "bxor",
-            Self::Not => "bnot",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum CheckedFloatOperation {
     AddStrict,
@@ -1304,21 +1292,6 @@ impl CheckedIntegerOperation {
         )
     }
 
-    pub(crate) const fn defined_query(self) -> Option<Self> {
-        Some(match self {
-            Self::AddExact => Self::AddDefined,
-            Self::SubtractExact => Self::SubtractDefined,
-            Self::MultiplyExact => Self::MultiplyDefined,
-            Self::DivideExact => Self::DivideDefined,
-            Self::RemainderExact => Self::RemainderDefined,
-            Self::AbsoluteExact => Self::AbsoluteDefined,
-            Self::NegateExact => Self::NegateDefined,
-            Self::ShiftLeftExact => Self::ShiftLeftDefined,
-            Self::ShiftRightExact => Self::ShiftRightDefined,
-            _ => return None,
-        })
-    }
-
     pub(crate) const fn is_defined_query(self) -> bool {
         matches!(
             self,
@@ -1494,17 +1467,6 @@ impl CheckedBufferRoot {
     /// The [REF-1] resolved steps of this root.
     pub(crate) fn place_path(&self) -> Vec<super::places::PlaceStep> {
         self.path.iter().map(CheckedPlaceStep::place_step).collect()
-    }
-
-    /// The [ENT-2] proof path of this run: the exact description its
-    /// reference variable has here followed by the written steps, or the
-    /// written place.
-    pub(crate) fn proof_place(&self) -> super::places::ResolvedPlace {
-        proof_place_below(
-            self.proof_base.as_ref(),
-            super::places::PlaceRoot::Binding(self.binding),
-            self.place_path(),
-        )
     }
 }
 
@@ -1833,41 +1795,8 @@ impl CheckedRangeElementPlace {
         place
     }
 
-    pub(crate) fn goal_projections(&self) -> Vec<super::goal::GoalProjection> {
-        std::iter::once(super::goal::GoalProjection::Subscript(
-            self.captured.goal_identity(),
-        ))
-        .chain(self.path.iter().map(CheckedPlaceStep::goal_projection))
-        .collect()
-    }
-
     pub(crate) const fn measured(&self) -> Option<MeasuredKind> {
         self.ty.measured()
-    }
-
-    /// [ENT-2] whether every offset of this element place is a term: the
-    /// range's own subscript and every nested one.
-    pub(crate) fn has_term_offsets(&self) -> bool {
-        all_offsets_are_terms(std::iter::once(self.captured).chain(subscript_offsets(&self.path)))
-    }
-
-    /// [ENT-2] clause (b): whether this element place is a term because its
-    /// final step selects a readonly field of one fragment type. The range's
-    /// own subscript selects the element every later step starts from.
-    pub(crate) fn readonly_field_term(&self, nominals: &[CheckedNominal]) -> bool {
-        self.selects_readonly_field(nominals) && self.has_term_offsets()
-    }
-
-    /// Whether this element place's final step selects a readonly field of
-    /// one fragment type.
-    pub(crate) fn selects_readonly_field(&self, nominals: &[CheckedNominal]) -> bool {
-        selects_readonly_fragment_field(nominals, self.root.element_type, &self.path)
-    }
-
-    /// [ENT-2] clause (b): whether every offset is one that clause admits
-    /// [`offset_is_admitted`], a term or not.
-    pub(crate) fn has_admitted_offsets(&self) -> bool {
-        offset_is_admitted(self.captured, &self.offset) && subscripts_are_admitted(&self.path)
     }
 
     pub(crate) const fn element(&self) -> Option<CheckedElement> {
@@ -1949,11 +1878,6 @@ impl CheckedContainerRoot {
         self.path.iter().map(CheckedPlaceStep::place_step).collect()
     }
 
-    /// The [ENT-2] proof path before this place's written steps.
-    pub(crate) fn proof_prefix(&self) -> super::places::ResolvedPlace {
-        proof_place_below(self.proof_base.as_ref(), self.root, Vec::new())
-    }
-
     /// The [ENT-2] proof path of this place [`Self::proof_base`].
     pub(crate) fn proof_place(&self) -> super::places::ResolvedPlace {
         proof_place_below(self.proof_base.as_ref(), self.root, self.place_path())
@@ -2006,191 +1930,9 @@ impl CheckedContainerRoot {
             _ => None,
         }
     }
-
-    /// [ENT-2] whether every subscript offset of this place is a term.
-    pub(crate) fn has_term_offsets(&self) -> bool {
-        all_offsets_are_terms(subscript_offsets(&self.path))
-    }
-
-    /// [ENT-2] clause (b): whether this subscripted place is a term because
-    /// its final step selects a readonly field of one fragment type.
-    ///
-    /// Only the steps after the last subscript decide the final field; the
-    /// offsets of every subscript decide whether its identity is represented.
-    pub(crate) fn readonly_field_term(&self, nominals: &[CheckedNominal]) -> bool {
-        self.selects_readonly_field(nominals) && self.has_term_offsets()
-    }
-
-    /// Whether the final step below this place's last subscript selects a
-    /// readonly field of one fragment type.
-    pub(crate) fn selects_readonly_field(&self, nominals: &[CheckedNominal]) -> bool {
-        let Some((last, CheckedPlaceStep::Subscript(index))) = self
-            .path
-            .iter()
-            .enumerate()
-            .rfind(|(_, step)| matches!(step, CheckedPlaceStep::Subscript(_)))
-        else {
-            return false;
-        };
-        selects_readonly_fragment_field(nominals, index.element_type, &self.path[last + 1..])
-    }
-
-    /// [ENT-2] clause (b): whether every offset is one that clause admits
-    /// [`offset_is_admitted`], a term or not.
-    pub(crate) fn has_admitted_offsets(&self) -> bool {
-        subscripts_are_admitted(&self.path)
-    }
-}
-
-impl CheckedBufferRoot {
-    /// [ENT-2] whether every subscript offset of this run is a term.
-    pub(crate) fn has_term_offsets(&self) -> bool {
-        all_offsets_are_terms(subscript_offsets(&self.path))
-    }
-}
-
-/// The captured value of every subscript offset of a checked storage path, in
-/// written order.
-fn subscript_offsets(
-    path: &[CheckedPlaceStep],
-) -> impl Iterator<Item = super::places::CapturedValue> {
-    path.iter().filter_map(|step| match step {
-        CheckedPlaceStep::Subscript(index) => Some(index.captured),
-        CheckedPlaceStep::Field(_)
-        | CheckedPlaceStep::Payload { .. }
-        | CheckedPlaceStep::BoxReferent(_)
-        | CheckedPlaceStep::Measure(_) => None,
-    })
-}
-
-/// Whether every subscript offset of one place is itself a clause (a) or
-/// clause (c) term, as [ENT-2] asks of a place that is a term. The formation
-/// captures such an offset by the literal, const or tracked place it reads
-/// [REF-1], and any other as an opaque value.
-fn all_offsets_are_terms(captures: impl IntoIterator<Item = super::places::CapturedValue>) -> bool {
-    captures
-        .into_iter()
-        .all(|captured| captured.term != super::places::CapturedTerm::Opaque)
-}
-
-/// [ENT-2] clause (b): whether every subscript of a checked storage path has
-/// an offset that clause admits.
-fn subscripts_are_admitted(path: &[CheckedPlaceStep]) -> bool {
-    path.iter().all(|step| match step {
-        CheckedPlaceStep::Subscript(index) => offset_is_admitted(index.captured, &index.offset),
-        CheckedPlaceStep::Field(_)
-        | CheckedPlaceStep::Payload { .. }
-        | CheckedPlaceStep::BoxReferent(_)
-        | CheckedPlaceStep::Measure(_) => true,
-    })
-}
-
-/// [ENT-2] whether clause (b) admits a subscript whose offset is `offset`,
-/// captured as `captured`: a tracked place or a constant, which has a term,
-/// or a measure of a place with no subscript, which the flow captures none
-/// for.
-fn offset_is_admitted(captured: super::places::CapturedValue, offset: &CheckedExpression) -> bool {
-    captured.term != super::places::CapturedTerm::Opaque
-        || match offset {
-            CheckedExpression::RangeMeasure { root, .. } => root.formation.is_none(),
-            CheckedExpression::BufferMeasure { root, .. } => subscript_offsets(&root.path).next().is_none(),
-            CheckedExpression::ContainerMeasure { root, .. } => root.offsets().next().is_none(),
-            _ => false,
-        }
-}
-
-/// Whether `steps`, read from a value of type `start`, end by selecting a
-/// readonly field [TYPE-2] whose type is one fragment integer [ENT-2].
-fn selects_readonly_fragment_field(
-    nominals: &[CheckedNominal],
-    start: CheckedType,
-    steps: &[CheckedPlaceStep],
-) -> bool {
-    let struct_field = |ty: CheckedType, field: u32| {
-        let CheckedType::Nominal(nominal) = ty else {
-            return None;
-        };
-        let CheckedNominalKind::Struct { fields } = &nominals.get(nominal.0 as usize)?.kind else {
-            return None;
-        };
-        fields.get(field as usize)
-    };
-    let Some((last, prefix)) = steps.split_last() else {
-        return false;
-    };
-    let mut ty = start;
-    for step in prefix {
-        ty = match step {
-            CheckedPlaceStep::Subscript(index) => index.element_type,
-            CheckedPlaceStep::Measure(_) => return false,
-            CheckedPlaceStep::Field(field) => match struct_field(ty, *field) {
-                Some(field) => field.ty,
-                None => return false,
-            },
-            CheckedPlaceStep::Payload { variant, field, .. } => {
-                let CheckedType::Nominal(nominal) = ty else {
-                    return false;
-                };
-                let Some(CheckedNominalKind::Enum { variants }) = nominals
-                    .get(nominal.0 as usize)
-                    .map(|nominal| &nominal.kind)
-                else {
-                    return false;
-                };
-                let Some(field) = variants
-                    .get(*variant as usize)
-                    .and_then(|variant| variant.fields.get(*field as usize))
-                else {
-                    return false;
-                };
-                field.ty
-            }
-            CheckedPlaceStep::BoxReferent(nominal) => {
-                match nominals
-                    .get(nominal.0 as usize)
-                    .map(|nominal| &nominal.kind)
-                {
-                    Some(CheckedNominalKind::Box { content, .. }) => content.read(),
-                    _ => return false,
-                }
-            }
-        };
-    }
-    match last {
-        CheckedPlaceStep::Field(field) => struct_field(ty, *field)
-            .is_some_and(|field| field.readonly && matches!(field.ty, CheckedType::Integer(_))),
-        CheckedPlaceStep::Measure(measure) => ty
-            .measured()
-            .is_some_and(|measured| !matches!(measure.cell(measured), MeasureCell::Absent)),
-        _ => false,
-    }
 }
 
 impl CheckedPlaceStep {
-    /// The [REF-1] path step this selection is.
-    ///
-    /// The internal `Deref` step preserves `Box.inner` selection [TYPE-9]:
-    /// [REF-1] continues a path through the cell's content, and [OWN-7]
-    /// compares the complete resolved path, including that step.
-    /// The [FN-9] clause-side projection this step is, for a goal place.
-    pub(crate) fn goal_projection(&self) -> super::goal::GoalProjection {
-        match self {
-            Self::Field(field) => super::goal::GoalProjection::Field(*field),
-            Self::Payload { variant, field, .. } => super::goal::GoalProjection::Payload {
-                variant: *variant,
-                field: *field,
-            },
-            Self::Measure(measure) => super::goal::GoalProjection::Measure(*measure),
-            Self::BoxReferent(_) => super::goal::GoalProjection::Deref,
-            Self::Subscript(index) if index.selects_entries() => {
-                super::goal::GoalProjection::Entries(index.captured)
-            }
-            Self::Subscript(index) => {
-                super::goal::GoalProjection::Subscript(index.captured.goal_identity())
-            }
-        }
-    }
-
     pub(crate) fn place_step(&self) -> super::places::PlaceStep {
         match self {
             Self::Field(field) => super::places::PlaceStep::Field(*field),
@@ -2518,32 +2260,6 @@ pub(crate) enum CheckedExpression {
 }
 
 impl CheckedExpression {
-    /// [ENT-3] whether this is a computed value of an integer type that an
-    /// ordinary `let` relates to its operands: an exact integer conversion
-    /// [ENT-3.S5], an integer operation with an integer result or an integer
-    /// `reinterpret` [ENT-3.S7]. A `give` binds such an expression to its
-    /// given value [GIVE-1] and a `return` to its returned value [FN-9]; a
-    /// place, literal or named const is handled as itself.
-    pub(crate) const fn computes_an_integer(&self) -> bool {
-        matches!(
-            self,
-            Self::NumericConversion {
-                mode: CheckedConversionMode::Exact,
-                source: CheckedNumericType::Integer(_),
-                destination: CheckedNumericType::Integer(_),
-                ..
-            } | Self::IntegerOperation {
-                operand_type: CheckedType::Integer(_),
-                result: CheckedType::Integer(_),
-                ..
-            } | Self::Reinterpret {
-                source: CheckedNumericType::Integer(_),
-                destination: CheckedNumericType::Integer(_),
-                ..
-            }
-        )
-    }
-
     /// Exact PRV-1 carrier node for a positive explicit-dataflow edge.
     pub(crate) const fn carrier(&self) -> Option<&NodePath> {
         match self {
@@ -3272,27 +2988,6 @@ pub(crate) enum CheckedCallSeparationPositions {
 }
 
 impl CheckedCallSeparationPositions {
-    /// Whether the fixed [ENT-6] families can name every value this
-    /// candidate's proof reads.
-    ///
-    /// The unknown marker stands for an offset no captured value names, such
-    /// as an atomic binder's own key subscript. An opaque index, such as one
-    /// read from an element, keeps only the occurrence that evaluated it.
-    /// Neither has a term a fact could relate to another position. A range
-    /// files the images of its two endpoints where it is formed, whatever
-    /// they read, so an opaque endpoint is named and only the marker is not.
-    /// A candidate reading an unnamed value is never proved, and a pair with
-    /// no other candidate is one no named position separates [EFF-5, OWN-7].
-    pub(crate) fn names_its_values(self) -> bool {
-        use super::places::{CaptureId, CapturedTerm};
-        self.reads_only(|index| {
-            !matches!(
-                (index.capture, index.term),
-                (CaptureId::Source(_), CapturedTerm::Opaque)
-            )
-        })
-    }
-
     /// Whether every value this candidate's proof reads was evaluated: the
     /// new checker gives each such value one of its state, an opaque index
     /// included, and none to the unknown marker.

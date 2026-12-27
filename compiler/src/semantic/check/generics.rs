@@ -198,19 +198,6 @@ impl GenericSubstitution {
             })
     }
 
-    /// [FN-2, MSR-6] the value a position written as the const generic
-    /// `declaration` has at this instance: the argument's value, or the
-    /// caller's own const parameter where that was the argument. A const
-    /// generic with no argument here, and one whose argument is an operation
-    /// over symbolic consts, stays the declaration, as a read of it does.
-    pub(super) fn captured_const(&self, declaration: DeclarationId) -> CapturedTerm {
-        match self.const_argument(declaration) {
-            Some(CheckedConst::Value(value)) => CapturedTerm::Literal(value),
-            Some(CheckedConst::Parameter(supplied)) => CapturedTerm::Const(supplied),
-            Some(CheckedConst::Derived(_)) | None => CapturedTerm::Const(declaration),
-        }
-    }
-
     /// Whether this is the symbolic validation substitution of its own
     /// template: every parameter stands for itself, which is the shape
     /// [`Checker::validate_generic_templates`] builds to check a written
@@ -1916,23 +1903,6 @@ impl<'unit> TypeContext<'unit> {
                 GenericParameter::Const { declaration, ty } => Some((*declaration, *ty)),
                 _ => None,
             })
-    }
-    /// Copy bounds remain available to symbolic proof origins, including
-    /// Eq parameters nested inside instantiated nominal fields.
-    pub(super) fn copy_type_parameters(&self) -> Vec<DeclarationId> {
-        self.generic_parameters()
-            .filter_map(|parameter| match parameter {
-                GenericParameter::Type {
-                    declaration,
-                    bound:
-                        GenericBound::Int
-                        | GenericBound::Float
-                        | GenericBound::Eq
-                        | GenericBound::Class(super::linearity::LinearityClass::Copy),
-                } => Some(*declaration),
-                _ => None,
-            })
-            .collect()
     }
 
     pub(super) fn generic_parameters(&self) -> impl Iterator<Item = &GenericParameter> {

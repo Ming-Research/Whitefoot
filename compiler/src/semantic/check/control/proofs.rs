@@ -240,7 +240,14 @@ impl Checker<'_, '_> {
     fn lexical_range_fact(&self, site: RelationSite<'_>, premise: NodeId) -> Option<crate::NodePath> {
         let declaration = self.lexical_fact(site, premise)?;
         let record = self.types.declarations.resolved.declaration(declaration)?;
-        (record.role() == crate::DeclarationRole::RangeFact).then(|| record.origin().node().clone())
+        let fact = record.origin().node();
+        // A loop's `apart` clause is in its header, which its body does not
+        // enclose, so the range invariants written beside it are not found.
+        let tree = &self.types.declarations.tree;
+        let clause = tree.parent(premise).ok()??;
+        let beside = tree.production(clause).ok()? == Production::ApartClause
+            && tree.path(tree.parent(clause).ok()??).ok()?.components() == fact.components().split_last()?.1;
+        (record.role() == DeclarationRole::RangeFact && !beside).then(|| fact.clone())
     }
 
     /// The declaration a named step's name resolves to in its scope, if any.

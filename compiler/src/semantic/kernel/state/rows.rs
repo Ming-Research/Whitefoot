@@ -162,13 +162,6 @@ impl StorageRow {
             _ => None,
         }
     }
-
-    /// Whether the row relocates its cell's storage and keeps every value
-    /// [OP-10, OP-13]: the active checker's mark on a call's write events.
-    /// The new checker reads [`Self::changes`] instead.
-    pub(crate) const fn relocates(self) -> bool {
-        matches!(self, Self::Grow | Self::GrowPaged)
-    }
 }
 
 /// What the draft says of the result of a prelude callee beyond its declared

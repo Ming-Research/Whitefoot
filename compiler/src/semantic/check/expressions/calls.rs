@@ -421,20 +421,6 @@ impl<'unit> Checker<'_, 'unit> {
     }
 }
 
-/// The [MSR-1] measure one operation spelling names, if it names one.
-///
-/// The four spellings are one operation family over one place [OP-1]; this is
-/// the selection of the row within it and the only place a spelling reaches a
-/// measure.
-pub(in crate::semantic::check) const fn measure_former(spelling: &str) -> Option<CheckedMeasure> {
-    match spelling.as_bytes() {
-        b"len_of" => Some(CheckedMeasure::Length),
-        b"cap_of" => Some(CheckedMeasure::Capacity),
-        b"head_of" => Some(CheckedMeasure::Head),
-        _ => None,
-    }
-}
-
 impl<'unit> DeclarationInventory<'unit> {
     /// [TYPE-5] every table operation outside the closed retained-argument
     /// class carries no written type argument, because its operands supply

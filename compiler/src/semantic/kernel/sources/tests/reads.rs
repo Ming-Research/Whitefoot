@@ -3,7 +3,7 @@
 
 use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::derivation::{Derivation, Judged, One};
-use super::super::obligations::OwnKind;
+use super::super::obligations::{self, OwnKind, RecordKind};
 use super::super::own::OwnSlot;
 use super::super::{Goal, Slot, Unsupported};
 use super::{TypeRanges, proved, with_sources_of};

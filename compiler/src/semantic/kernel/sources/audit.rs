@@ -20,7 +20,6 @@ use crate::semantic::kernel::state::facts::{Fact, Instance};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedType};
-use crate::semantic::RelationPlace;
 use crate::semantic::obligations::ObligationSubject;
 
 /// What the audit of one function's sources found.

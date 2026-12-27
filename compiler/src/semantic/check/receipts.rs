@@ -294,36 +294,6 @@ impl StableText {
     pub(super) fn named_since(&self, from: usize) -> &[(IdKind, u64)] {
         self.named.get(from..).unwrap_or_default()
     }
-
-    /// The local declarations the key numbered, with their ordinals.
-    pub(super) fn local_declarations(&self) -> Vec<(u64, usize)> {
-        self.locals
-            .iter()
-            .filter(|((kind, _), _)| *kind == IdKind::Declaration)
-            .map(|((_, value), ordinal)| (*value, *ordinal))
-            .collect()
-    }
-
-    /// Appends the written integer type of each const parameter the key names
-    /// [MSR-6], which the analysis reads beside the parameter itself.
-    fn const_parameters(&mut self, types: &HashMap<DeclarationId, IntegerType>) {
-        let mut parameters = self
-            .local_declarations()
-            .into_iter()
-            .filter_map(|(declaration, ordinal)| {
-                let declaration = DeclarationId::from_index(usize::try_from(declaration).ok()?)?;
-                types.get(&declaration).map(|ty| (ordinal, *ty))
-            })
-            .collect::<Vec<_>>();
-        parameters.sort_by_key(|(ordinal, _)| *ordinal);
-        self.label("const parameters");
-        self.text.push_str(&format!("{parameters:?}"));
-    }
-
-    /// The finished key text.
-    pub(super) fn into_text(self) -> String {
-        self.text
-    }
 }
 
 /// `(digits)` at `index`: the number and the index after the parenthesis.

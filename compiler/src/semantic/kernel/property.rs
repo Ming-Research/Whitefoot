@@ -294,14 +294,6 @@ impl Table {
         self.rows.iter().find(|row| row.form == form)
     }
 
-    /// The row of `form`, for a test to change one of its cells.
-    pub(crate) fn row_mut(&mut self, form: Form) -> Option<&mut Row> {
-        if form == Form::HostHandle {
-            return Some(&mut self.host_row);
-        }
-        self.rows.iter_mut().find(|row| row.form == form)
-    }
-
     fn prelude_modifiers(&self, name: &str) -> Modifiers {
         self.prelude_modifiers
             .iter()
@@ -357,33 +349,6 @@ impl PreludeStruct {
             Self::KeySet => "KeySet",
             Self::Entries => "Entries",
             Self::DecisionCell => "DecisionCell",
-        }
-    }
-}
-
-/// A place a value takes, as [TYPE-9] tells them apart.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) enum Place {
-    /// A binding, a parameter, a result, a field, a payload, an element.
-    Value,
-    /// The content of a cell.
-    CellContent,
-    /// The referent of a reference, which no value of the type occupies.
-    Reference,
-    /// The state of a shared object.
-    SharedState,
-    /// An operand of an exchange.
-    Exchange,
-}
-
-impl Placement {
-    /// Whether a value with this Placement cell takes `place`; no place
-    /// above is a const item.
-    fn admits(self, place: Place) -> bool {
-        match self {
-            Self::Any | Self::AnyButConstItem | Self::ByArgument => true,
-            Self::CellContent => matches!(place, Place::CellContent | Place::Reference),
-            Self::None => place == Place::Reference,
         }
     }
 }
@@ -568,87 +533,6 @@ impl<V: Types> Resolver<'_, V> {
         Some(reached)
     }
 
-    /// Whether `target` is among the owned parts of `ty`, the owned parts of
-    /// the state a shared handle names counting as owned parts of the handle
-    /// [SHARE-1].
-    pub(crate) fn reaches_through_states(&self, ty: V::Ty, target: V::Ty) -> Option<bool> {
-        let mut pending = vec![ty];
-        let mut seen = HashSet::new();
-        while let Some(current) = pending.pop() {
-            if !seen.insert(current) {
-                continue;
-            }
-            if current == target {
-                return Some(true);
-            }
-            let (kind, row) = self.described(current)?;
-            pending.extend(self.proper_parts(&kind, row));
-            if row.cells.parts.contains(&Parts::StateReached)
-                && let Kind::Prelude { arguments, .. } = &kind
-            {
-                pending.extend(arguments.first());
-            }
-        }
-        Some(false)
-    }
-
-    /// The first part, `ty` itself or one below it, whose Placement cell does
-    /// not admit the place it takes, with that place [TYPE-9]: an owned part
-    /// takes a value's place, a cell's content the cell content, and the
-    /// state or value a handle names the state of its object.
-    pub(crate) fn refused_placement(&self, ty: V::Ty, place: Place) -> Option<Option<(V::Ty, Place)>> {
-        let mut pending = vec![(ty, place)];
-        let mut seen = HashSet::new();
-        while let Some((current, place)) = pending.pop() {
-            let (kind, row) = self.described(current)?;
-            if !row.cells.placement.iter().all(|cell| cell.admits(place)) {
-                return Some(Some((current, place)));
-            }
-            if !seen.insert(current) {
-                continue;
-            }
-            for value in &row.cells.parts {
-                match (value, &kind) {
-                    (Parts::FieldsOwned, Kind::Struct { fields, .. }) => {
-                        pending.extend(fields.iter().map(|field| (*field, Place::Value)));
-                    }
-                    (Parts::PayloadFieldsOwned, Kind::Enum { payloads, .. }) => {
-                        pending.extend(payloads.iter().map(|field| (*field, Place::Value)));
-                    }
-                    (Parts::ElementsOwned | Parts::ElementsReached, Kind::Prelude { arguments, .. }) => {
-                        pending.extend(arguments.first().map(|element| (*element, Place::Value)));
-                    }
-                    (Parts::ContentOwned, Kind::Prelude { arguments, .. }) => {
-                        pending.extend(arguments.first().map(|content| (*content, Place::CellContent)));
-                    }
-                    (Parts::EntriesOwned | Parts::EntriesReached, Kind::Prelude { entry, .. }) => {
-                        pending.extend(entry.map(|entry| (entry, Place::Value)));
-                    }
-                    (Parts::StateReached, Kind::Prelude { arguments, .. }) => {
-                        pending.extend(arguments.first().map(|state| (*state, Place::SharedState)));
-                    }
-                    (Parts::ValueReached, Kind::Prelude { arguments, .. }) => {
-                        pending.extend(arguments.first().map(|value| (*value, Place::Value)));
-                    }
-                    _ => {}
-                }
-            }
-        }
-        Some(None)
-    }
-
-    /// Whether a value of the type can hold its elements: a form of constant
-    /// capacity zero holds none.
-    fn holds_elements(kind: &Kind<V::Ty>) -> bool {
-        !matches!(
-            kind,
-            Kind::Prelude {
-                capacity: Capacity::Constant(Some(0)),
-                ..
-            }
-        )
-    }
-
     /// The owned parts of a type, the type itself among them [OWN-15], each
     /// once.
     pub(crate) fn owned_parts(&self, ty: V::Ty) -> Option<Vec<V::Ty>> {
@@ -695,53 +579,6 @@ impl<V: Types> Resolver<'_, V> {
         Some(true)
     }
 
-    /// The Copy cell [OWN-1]. `None` where the column does not apply.
-    pub(crate) fn copy(&self, ty: V::Ty) -> Option<bool> {
-        self.by_parts(ty, |this, kind, row| {
-            Some(match row.cells.copy.first()? {
-                Capability::Yes => Verdict::Holds,
-                Capability::No => Verdict::Fails,
-                Capability::NotApplicable => return None,
-                Capability::ByBound => match kind {
-                    Kind::Parameter { copy, .. } => Verdict::from(*copy),
-                    _ => return None,
-                },
-                Capability::ByParts => {
-                    let modifiers = this.modifiers(kind);
-                    if modifiers.nocopy || modifiers.nodrop {
-                        Verdict::Fails
-                    } else {
-                        Verdict::ByParts
-                    }
-                }
-            })
-        })
-    }
-
-    /// The Drop cell [OWN-1].
-    pub(crate) fn droppable(&self, ty: V::Ty) -> Option<bool> {
-        self.by_parts(ty, |this, kind, row| {
-            Some(match row.cells.drop.first()? {
-                Droppable::Yes => Verdict::Holds,
-                Droppable::NotApplicable => return None,
-                Droppable::ByBound => match kind {
-                    Kind::Parameter { drop, .. } => Verdict::from(*drop),
-                    _ => return None,
-                },
-                Droppable::ByParts => {
-                    if this.modifiers(kind).nodrop {
-                        Verdict::Fails
-                    } else {
-                        Verdict::ByParts
-                    }
-                }
-                // The walk goes on into the state, so a state that holds a
-                // handle to itself is met again and adds nothing.
-                Droppable::AsState => Verdict::ByState,
-            })
-        })
-    }
-
     /// Whether the type is an equality type [OP-16].
     pub(crate) fn equality(&self, ty: V::Ty) -> Option<bool> {
         self.by_parts(ty, |this, kind, row| {
@@ -763,42 +600,6 @@ impl<V: Types> Resolver<'_, V> {
                 }
             })
         })
-    }
-
-    /// Whether the type's release does work [EXEC-6]: the least fixed point
-    /// of its cell over the parts a value of it can hold.
-    pub(crate) fn release_does_work(&self, ty: V::Ty) -> Option<bool> {
-        let mut pending = vec![ty];
-        let mut seen = HashSet::new();
-        while let Some(current) = pending.pop() {
-            if !seen.insert(current) {
-                continue;
-            }
-            let (kind, row) = self.described(current)?;
-            match row.cells.release.first()? {
-                Release::No => {}
-                Release::Parts => {
-                    if Self::holds_elements(&kind) {
-                        pending.extend(self.proper_parts(&kind, row));
-                    }
-                }
-                Release::PartsThenCell
-                | Release::PartsThenPages
-                | Release::PartsThenStorage
-                | Release::Storage
-                | Release::Handle => return Some(true),
-                Release::ByBound => match kind {
-                    Kind::Parameter { copy, .. } => {
-                        if !copy {
-                            return Some(true);
-                        }
-                    }
-                    _ => return None,
-                },
-                Release::NotApplicable => return None,
-            }
-        }
-        Some(false)
     }
 
     /// Whether a const item may have the type [CONST-2]: no owned part, the
@@ -824,37 +625,6 @@ impl<V: Types> Resolver<'_, V> {
     pub(crate) fn has_range_kind(&self, ty: V::Ty) -> Option<bool> {
         let (_, row) = self.described(ty)?;
         Some(row.cells.reference_origin.iter().any(|origin| *origin != ReferenceOrigin::None))
-    }
-
-    /// Whether the type's own storage is on the heap [PROG-5]: its Storage
-    /// cell holds a cell's storage.
-    pub(crate) fn heap_storage(&self, ty: V::Ty) -> Option<bool> {
-        let (_, row) = self.described(ty)?;
-        Some(row.cells.storage.iter().any(|storage| {
-            matches!(
-                storage,
-                Storage::Cell | Storage::InACell | Storage::InACellWithPages
-            )
-        }))
-    }
-
-    /// The first owned part whose Shared access cell is filled, which a frozen
-    /// value's type may not have [SHARE-1].
-    pub(crate) fn first_filled_shared_access(&self, ty: V::Ty) -> Option<Option<V::Ty>> {
-        for part in self.owned_parts(ty)? {
-            let (_, row) = self.described(part)?;
-            if row.cells.shared_access.iter().any(|access| {
-                matches!(
-                    access,
-                    SharedAccess::SharedHandle
-                        | SharedAccess::OneWordCell
-                        | SharedAccess::HostHandle
-                )
-            }) {
-                return Some(Some(part));
-            }
-        }
-        Some(None)
     }
 
     /// The first type of a path below a place of the type, the type itself
@@ -897,29 +667,6 @@ impl<V: Types> Resolver<'_, V> {
             }
         }
         Some(below)
-    }
-
-    /// The first type of a path below a place of the type whose Changes by
-    /// itself cell holds `yes`: a guard that reaches the place reaches that
-    /// path, and an owned part of its type is that type [SHARE-2].
-    pub(crate) fn first_changing_part(&self, ty: V::Ty) -> Option<Option<V::Ty>> {
-        for part in self.paths_below(ty)? {
-            if self.changes_by_itself(part)? {
-                return Some(Some(part));
-            }
-        }
-        Some(None)
-    }
-
-    /// The type's Changes by itself cell, `by host table` read from its host
-    /// module's table.
-    pub(crate) fn changes_by_itself(&self, ty: V::Ty) -> Option<bool> {
-        let (kind, row) = self.described(ty)?;
-        Some(row.cells.changes.iter().any(|changes| match changes {
-            Changes::Yes => true,
-            Changes::ByHostTable => self.host_cells_of(&kind).is_some_and(|cells| cells.changes == Changes::Yes),
-            _ => false,
-        }))
     }
 
     /// The type's Settles once cell, `by host table` read from its host

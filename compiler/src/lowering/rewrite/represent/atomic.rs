@@ -14,11 +14,6 @@ use crate::{
     IrValueId, IrWakeTest,
 };
 
-const U64: IrType = IrType::Integer {
-    width: 64,
-    signed: false,
-};
-
 /// A map target's table as its statement takes it.
 #[derive(Clone)]
 pub(super) struct Table {

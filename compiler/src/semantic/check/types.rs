@@ -1773,49 +1773,6 @@ impl<'unit> TypeContext<'unit> {
             .get(id.0 as usize)
             .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
     }
-    /// Check every type reachable through CONST-2's element and field
-    /// relation, under the active rules. Zero-length arrays still require
-    /// eligible element types; a visited set closes recursive zero-extent
-    /// nominal graphs. Parsing the finite cvalue separately checks every
-    /// written element and field.
-    pub(super) fn const_eligible_type(&self, ty: CheckedType) -> Result<bool, CheckStop> {
-        let mut pending = vec![ty];
-        let mut visited = HashSet::new();
-        while let Some(ty) = pending.pop() {
-            if !visited.insert(ty) {
-                continue;
-            }
-            match ty {
-                CheckedType::Unit | CheckedType::Integer(_) | CheckedType::Float(_) => {}
-                CheckedType::Array { element, .. } => {
-                    pending.push(self.element_type(element)?);
-                }
-                CheckedType::Nominal(id) => {
-                    if let Some((template, _)) = &self.source_nominal_instances[id.0 as usize]
-                        && self.is_opaque_struct_declaration(
-                            self.nominal_templates[*template].declaration,
-                        )?
-                    {
-                        return Ok(false);
-                    }
-                    let CheckedNominalKind::Struct { fields } = &self.nominal(id)?.kind else {
-                        return Ok(false);
-                    };
-                    pending.extend(fields.iter().map(|field| field.ty));
-                }
-                CheckedType::Bool
-                | CheckedType::Generic(_)
-                | CheckedType::GenericInt(_)
-                | CheckedType::GenericFloat(_)
-                | CheckedType::Window { .. }
-                | CheckedType::Buffer { .. }
-                | CheckedType::Segments { .. }
-                | CheckedType::KeySet
-                | CheckedType::Entries { .. } => return Ok(false),
-            }
-        }
-        Ok(true)
-    }
     /// Resolve one checked-program-local structural element handle.
     pub(in crate::semantic) fn element_type(
         &self,

@@ -1274,7 +1274,7 @@ mod tests {
         let ids = || (0..).map(CheckedLoopId);
         let counted = |id: CheckedLoopId| CheckedRangeLoop {
             invariants: Vec::new(),
-            apart: Some(CheckedApart { node: node(id.0), uses: Vec::new() }),
+            apart: Some(CheckedApart { node: node(id.0) }),
         };
         let loops: BTreeMap<_, _> = ids().take(verdicts.len()).map(|id| (id, counted(id))).collect();
         let verdicts: BTreeMap<_, _> =

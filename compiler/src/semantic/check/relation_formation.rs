@@ -528,6 +528,15 @@ impl Checker<'_, '_> {
         if member.variant.is_none() {
             types.declarations.reject_window_part(at, &name, ty, !value)?;
         }
+        // [TYPE-7] a range's referent is no base of a member but its length.
+        if let Selected::Run(_) = base
+            && let Some(place) = types.declarations.tree.parent(at)?
+            && let Some([before, _]) =
+                types.declarations.tree.children_with(place, Production::Psuffix)?.windows(2).find(|pair| pair[1] == at)
+            && matches!(types.declarations.tree.place_suffix(*before)?, PlaceSuffix::Dereference)
+        {
+            return Ok(self.implicit_read(node, ReadWhole::RangeReference));
+        }
         let measured = !value || ty.measured().is_some();
         if measured && member.variant.is_none() && super::types::measure_named(&name).is_some() {
             let run = if value { "" } else { "a run of " };
@@ -1600,25 +1609,22 @@ impl Env for Environment<'_, '_> {
 
     fn call(&self, call: NodeId, operands: &[CheckedType]) -> Result<CallForm, Unanswered> {
         let tree = self.tree_view();
+        // A call of a function or a constructor is no value of a relation
+        // [REL-2]: a function states its result through its `ensures`.
+        let no_value = Unanswered::Refused(Refusal::NotAValue);
         let callee = tree
             .first_child_with(call, Production::Callee)
             .ok()
             .flatten()
             .ok_or(Unanswered::Malformed)?;
+        let roles = [LexicalUseRole::IdentifierCallee, LexicalUseRole::OperationCallee, LexicalUseRole::Construct];
         let usage = self
             .types
             .declarations
-            .use_at_roles(
-                self.site.check_context,
-                callee,
-                &[LexicalUseRole::IdentifierCallee, LexicalUseRole::OperationCallee],
-            )
+            .use_at_roles(self.site.check_context, callee, &roles)
             .map_err(|_| Unanswered::Malformed)?;
         let ResolvedTarget::Operation(operation) = usage.target() else {
-            // A call of a function or a constructor is no value of a
-            // relation [REL-2]: a function states its result through its
-            // `ensures`.
-            return Err(Unanswered::Refused(Refusal::NotAValue));
+            return Err(no_value);
         };
         let spelling = crate::operation_family_spelling(operation).ok_or(Unanswered::Malformed)?;
         if let Some(operation) = TruthOperation::ALL

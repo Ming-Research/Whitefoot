@@ -2224,36 +2224,6 @@ impl<'unit> TypeContext<'unit> {
             format!("{mode} {ty}")
         })
     }
-    /// Aggregate constants need the same concrete type spelling as checker
-    /// payloads, including generic arguments absent from interned names.
-    pub(in crate::semantic::check) fn diagnostic_constant_type_spellings(
-        &self,
-    ) -> HashMap<CheckedType, String> {
-        let mut spellings = HashMap::new();
-        let mut pending = self
-            .checked_constants
-            .iter()
-            .map(|constant| &constant.value)
-            .collect::<Vec<_>>();
-        while let Some(value) = pending.pop() {
-            match value {
-                crate::semantic::CheckedValue::Array { elements, .. } => {
-                    pending.extend(elements);
-                }
-                crate::semantic::CheckedValue::Struct { ty, fields }
-                | crate::semantic::CheckedValue::Enum { ty, fields, .. } => {
-                    if !spellings.contains_key(ty)
-                        && let Ok(name) = self.checked_type_name(*ty)
-                    {
-                        spellings.insert(*ty, name);
-                    }
-                    pending.extend(fields);
-                }
-                _ => {}
-            }
-        }
-        spellings
-    }
 
     pub(super) fn checked_type_name(&self, ty: CheckedType) -> Result<String, CheckStop> {
         Ok(match ty {

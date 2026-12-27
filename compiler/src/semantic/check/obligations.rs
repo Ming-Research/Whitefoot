@@ -640,16 +640,6 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(())
     }
-    /// Forms the records of one function checked on its own, such as a
-    /// formal's hypothetical body entry [ENT-2, FN-8].
-    pub(super) fn form_function_obligation_records(
-        &self,
-        function: &mut CheckedFunction,
-    ) -> Result<(), CheckStop> {
-        let empties_run = self.release_rows()?;
-        function.obligations = obligation_records(function, &empties_run);
-        Ok(())
-    }
     /// Whether each signature built so far is the [OP-14] row.
     fn release_rows(&self) -> Result<impl Fn(FunctionId) -> bool, CheckStop> {
         let rows = (0..self.signatures.len())

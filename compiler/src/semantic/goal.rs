@@ -44,35 +44,6 @@ pub(crate) enum GoalExpression {
 }
 
 impl GoalExpression {
-    /// The written-place annotations of one interned admission view. They
-    /// do not change the exact typed predicate identity [ENT-2, FN-8].
-    pub(crate) fn same_admission_view(&self, other: &Self) -> bool {
-        if self != other {
-            return false;
-        }
-        match (self, other) {
-            (Self::Datum(left), Self::Datum(right)) => {
-                match (left.admission(), right.admission()) {
-                    (Some(left), Some(right)) => left.same_view(right),
-                    (None, None) => true,
-                    _ => false,
-                }
-            }
-            (
-                Self::Operation {
-                    arguments: left, ..
-                },
-                Self::Operation {
-                    arguments: right, ..
-                },
-            ) => left
-                .iter()
-                .zip(right)
-                .all(|(left, right)| left.same_admission_view(right)),
-            _ => false,
-        }
-    }
-
     pub(crate) const fn ty(&self) -> CheckedType {
         match self {
             Self::Datum(datum) => datum.ty(),
@@ -149,13 +120,6 @@ pub(crate) enum GoalDatum {
 }
 
 impl GoalDatum {
-    pub(crate) const fn admission(&self) -> Option<&GoalAdmission> {
-        match self {
-            Self::Place { admission, .. } | Self::NamedConst { admission, .. } => Some(admission),
-            _ => None,
-        }
-    }
-
     pub(crate) fn admission_mut(&mut self) -> Option<&mut GoalAdmission> {
         match self {
             Self::Place { admission, .. } | Self::NamedConst { admission, .. } => Some(admission),
@@ -228,64 +192,6 @@ impl GoalAdmission {
             ..Self::plain(ty)
         }
     }
-
-    fn same_view(&self, other: &Self) -> bool {
-        self.root_type == other.root_type
-            && self.root_is_range == other.root_is_range
-            && self.written_view() == other.written_view()
-            && self
-                .projections
-                .iter()
-                .copied()
-                .map(admission_projection)
-                .eq(other.projections.iter().copied().map(admission_projection))
-    }
-
-    fn written_view(&self) -> Option<(CheckedType, Vec<GoalProjection>, bool)> {
-        let target = self.written.as_deref()?;
-        let (path, offsets) = match target {
-            CheckedSetTarget::Place(_) => (Vec::new(), true),
-            CheckedSetTarget::Storage(place) => (
-                place
-                    .path
-                    .iter()
-                    .map(CheckedPlaceStep::goal_projection)
-                    .collect(),
-                place.has_term_offsets(),
-            ),
-            CheckedSetTarget::RangeIndex(place) => {
-                (place.goal_projections(), place.has_term_offsets())
-            }
-        };
-        // Source occurrence paths and capture sites are diagnostic identity,
-        // not a different admission view of the same typed predicate [ENT-2].
-        let indexed = matches!(target, CheckedSetTarget::RangeIndex(_))
-            || path
-                .iter()
-                .any(|step| {
-                    matches!(
-                        step,
-                        GoalProjection::Subscript(_) | GoalProjection::Entries(_)
-                    )
-                });
-        Some((
-            target.ty(),
-            if indexed {
-                path.into_iter().map(admission_projection).collect()
-            } else {
-                Vec::new()
-            },
-            !indexed || offsets,
-        ))
-    }
-}
-
-fn admission_projection(projection: GoalProjection) -> GoalProjection {
-    match projection {
-        GoalProjection::Subscript(offset) => GoalProjection::Subscript(offset.goal_identity()),
-        GoalProjection::Page(offset) => GoalProjection::Page(offset.goal_identity()),
-        other => other,
-    }
 }
 
 impl PartialEq for GoalAdmission {
@@ -293,8 +199,6 @@ impl PartialEq for GoalAdmission {
         true
     }
 }
-
-impl Eq for GoalAdmission {}
 
 impl std::hash::Hash for GoalAdmission {
     fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
@@ -396,29 +300,6 @@ impl GoalProjection {
             Self::FormalPage { .. } | Self::FormalPlacePage { .. } => {
                 PlaceStep::Page(CapturedValue::unknown())
             }
-        }
-    }
-
-    /// This projection with a formal-valued offset replaced by the offset
-    /// `offset` gives that formal's ordinal, and `None` when it gives none:
-    /// a place whose offset no [ENT-2] term names is no term.
-    pub(crate) fn instantiate_formal(
-        self,
-        offset: impl FnOnce(
-            u32,
-            Option<(super::places::FormalOffsetId, CheckedType)>,
-        ) -> Option<super::places::CapturedValue>,
-    ) -> Option<Self> {
-        match self {
-            Self::FormalSubscript { ordinal } => offset(ordinal, None).map(Self::Subscript),
-            Self::FormalPage { ordinal } => offset(ordinal, None).map(Self::Page),
-            Self::FormalPlaceSubscript { ordinal, place, ty } => {
-                offset(ordinal, Some((place, ty))).map(Self::Subscript)
-            }
-            Self::FormalPlacePage { ordinal, place, ty } => {
-                offset(ordinal, Some((place, ty))).map(Self::Page)
-            }
-            other => Some(other),
         }
     }
 }

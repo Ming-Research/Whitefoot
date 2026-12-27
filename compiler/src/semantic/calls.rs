@@ -60,13 +60,6 @@ impl CallTransport {
             CheckedMode::Reference => Self::Conservative,
         }
     }
-
-    /// Whether a write projected through this transport reaches element
-    /// storage only, so it kills the measures of the written elements and
-    /// none of the origin place's own [CALL-3, MSR-2].
-    pub(crate) const fn writes_element_storage(self) -> bool {
-        matches!(self, Self::ViewedRange)
-    }
 }
 
 /// Kill-relevant [EFF-2] projection of one callee signature: for each
@@ -136,12 +129,6 @@ impl EntailmentCallee {
                 .collect(),
         );
         self
-    }
-
-    /// Canonical prelude grow/grow_paged relocation [ENT-5].
-    pub(crate) fn relocation(&self) -> bool {
-        self.storage_row
-            .is_some_and(super::kernel::state::StorageRow::relocates)
     }
 
     /// Derives the projection from one callee's parameter modes, declared

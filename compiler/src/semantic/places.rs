@@ -200,8 +200,6 @@ impl PartialEq for CapturedValue {
     }
 }
 
-impl Eq for CapturedValue {}
-
 impl std::hash::Hash for CapturedValue {
     fn hash<Hasher: std::hash::Hasher>(&self, state: &mut Hasher) {
         std::hash::Hash::hash(&(self.capture, self.term), state);
@@ -429,21 +427,6 @@ impl CapturedRange {
         } else {
             self
         }
-    }
-
-    /// The range's one [MSR-1] measure as a mathematical value, where both
-    /// endpoints are value-determined [REF-4]: `hi - lo`.
-    ///
-    /// A binding or computed endpoint denotes no value this relation can
-    /// name, so the length is no constant there and the caller falls back to
-    /// the opaque measure term, which only under-derives [ENT-1].
-    pub(crate) const fn constant_length(self) -> Option<i128> {
-        let (CapturedTerm::Literal(start), CapturedTerm::Literal(end)) =
-            (self.start.term, self.end.term)
-        else {
-            return None;
-        };
-        (end as i128).checked_sub(start as i128)
     }
 
     /// [OWN-7]'s endpoint orderings when written literals settle them.
@@ -858,11 +841,6 @@ impl ResolvedPlace {
         }
     }
 
-    /// Current-place selectors retained by these formed reference paths.
-    pub(crate) fn spelled_indices(&self) -> impl Iterator<Item = (CaptureId, CapturedTerm)> + '_ {
-        self.path.iter().filter_map(|step| step.spelled_index())
-    }
-
     /// The [ENT-2] steps shared by term and Goal formation. Resolved storage
     /// paths retain their evaluation captures for effects and overlap.
     pub(crate) fn proof_steps(&self) -> impl Iterator<Item = PlaceStep> + '_ {
@@ -987,39 +965,6 @@ impl ResolvedPlace {
         self.path.len() < other.path.len() && self.contains(other)
     }
 
-    /// Whether this place may select the same storage as a prefix of
-    /// `other`, under [OWN-7]'s one overlap relation.
-    ///
-    /// Unlike [`Self::contains`], this is the conservative question used by
-    /// [REF-2]: two indexed positions are one candidate prefix unless the
-    /// supplied oracle proves them distinct. `include_equal` distinguishes a
-    /// write, which preserves a reference to its exact target, from a move or
-    /// release, which removes that target's value as well as its descendants.
-    pub(crate) fn may_be_prefix_of(
-        &self,
-        oracle: &dyn SeparationOracle,
-        other: &Self,
-        include_equal: bool,
-    ) -> bool {
-        if self.has_descendant() || other.has_descendant() {
-            if !places_overlap(oracle, self, other) {
-                return false;
-            }
-            // A write at or below a captured target cannot remove that
-            // target. This is positive target identity, not cover equality.
-            if other.contains(self) {
-                return include_equal && self.contains(other);
-            }
-            return true;
-        }
-        let depth_admitted = if include_equal {
-            self.storage_depth() <= other.storage_depth()
-        } else {
-            self.storage_depth() < other.storage_depth()
-        };
-        depth_admitted && places_overlap(oracle, self, other)
-    }
-
     /// How far below its root this path's storage lies, in half levels
     /// [`super::storage_depth`].
     fn storage_depth(&self) -> i32 {
@@ -1106,24 +1051,6 @@ impl ResolvedPlace {
             | PlaceStep::Part(_)
             | PlaceStep::Measure(_) => true,
         })
-    }
-
-    /// Exchange may tolerate equality, never possible proper ancestry.
-    /// Positions in one fixed slot shape are equal or disjoint even when
-    /// their index values are unknown, and so are two entries of one map,
-    /// whichever key sets select them [SHARE-2]. Unknown targets need actual
-    /// identity.
-    pub(crate) fn exchange_safe(&self, oracle: &dyn SeparationOracle, other: &Self) -> bool {
-        !places_overlap(oracle, self, other)
-            || (self.roots_overlap(other)
-                && self.path.len() == other.path.len()
-                && self.path.iter().zip(&other.path).all(|(left, right)| {
-                    matches!(
-                        (left, right),
-                        (PlaceStep::Index(_), PlaceStep::Index(_))
-                            | (PlaceStep::Entries(_), PlaceStep::Entries(_))
-                    ) || steps_provably_same(*left, *right)
-                }))
     }
 
     /// The target of the possible-location cover, when this path is one.
@@ -1541,43 +1468,6 @@ impl SeparationOracle for EveryPositionSeparable {
     }
 }
 
-/// The exact range pair that could separate two otherwise-overlapping paths.
-///
-/// This follows the ordinary [OWN-7] walk with no proof oracle. A candidate
-/// exists only when the first unresolved divergence is two range frames; an
-/// earlier syntactic separation needs no proof, while every other unresolved
-/// divergence and every prefix overlap has no answer in the bounded range
-/// family. Keeping this beside [`separation`] prevents a permission planner
-/// from reimplementing the path relation with subtly different prefix or
-/// nested-frame rules.
-pub(crate) fn range_separation_candidate(
-    left: &ResolvedPlace,
-    right: &ResolvedPlace,
-) -> Option<(CapturedRange, CapturedRange)> {
-    if !left.roots_overlap(right) {
-        return None;
-    }
-    let oracle = UnprovedSeparations;
-    for (depth, (left_step, right_step)) in left.path.iter().zip(&right.path).enumerate() {
-        let window = ResolvedPlace {
-            atomic_aliases: left.atomic_aliases.clone(),
-            root: left.root,
-            path: left.path[..depth].to_vec(),
-        };
-        match separation(&oracle, &window, *left_step, *right_step) {
-            StepSeparation::Separate => return None,
-            StepSeparation::Same => {}
-            StepSeparation::Overlapping => {
-                return match (*left_step, *right_step) {
-                    (PlaceStep::Range(left), PlaceStep::Range(right)) => Some((left, right)),
-                    _ => None,
-                };
-            }
-        }
-    }
-    None
-}
-
 /// The oracle of a consumer that holds no proof state [OWN-7].
 ///
 /// Every proof answer is `false`, which is the relation's own default: a pair
@@ -1925,33 +1815,6 @@ impl PlaceMap {
         self.summary(binding).is_some_and(|summary| {
             summary.reference || summary.reference_unknown || !summary.reference_paths.is_empty()
         })
-    }
-
-    /// The binding a use of a reference variable reads besides the path it
-    /// names: the variable holds what its formation captured, the range
-    /// endpoints and index values among them, and the `let` that forms it
-    /// or a `set` that rebinds it writes it [REF-1, PAR-1].
-    ///
-    /// A reference parameter that is never rebound names exactly the place
-    /// its own binding stands for, so it has no separate holder, and neither
-    /// has an owned binding. A rebound parameter's binding is both its holder
-    /// and the entry place it names, so reading it overlaps every access
-    /// through the parameter, which denies more than PAR-1 asks. A reference
-    /// whose inventory is unknown is read as well, failing closed.
-    pub(crate) fn reference_holder(&self, binding: BindingId) -> Option<ResolvedPlace> {
-        let summary = self.summary(binding)?;
-        let holder = ResolvedPlace::binding(binding);
-        (summary.reference && summary.reference_paths.as_slice() != std::slice::from_ref(&holder))
-            .then_some(holder)
-    }
-
-    /// The key sets the reference variable `binding` depends on [SHARE-2],
-    /// which every statement that names it reads [PAR-1]; none for a binding
-    /// that is no reference. An incoming reference has none this function can
-    /// name: its caller compares them with the call's effects [EFF-5].
-    pub(crate) fn reference_key_sets(&self, binding: BindingId) -> &[ResolvedPlace] {
-        self.summary(binding)
-            .map_or(&[], |summary| &summary.reference_key_sets)
     }
 
     /// Resolves a written holder and suffix through its complete origin inventory.

@@ -57,11 +57,6 @@ pub(crate) fn replace_described(text: &str, stand_in: &str) -> Option<String> {
 const CALL_ARGUMENT_DATUM_OPEN: &str = "argument #";
 const CALL_ARGUMENT_DATUM_CLOSE: &str = " pre-transfer value";
 
-/// `argument #N pre-transfer value` for argument ordinal `argument`.
-pub(crate) fn call_argument_datum(argument: impl std::fmt::Display) -> String {
-    format!("{CALL_ARGUMENT_DATUM_OPEN}{argument}{CALL_ARGUMENT_DATUM_CLOSE}")
-}
-
 /// The text with each exact [`call_argument_datum`] form (the words, a decimal
 /// ordinal of one or more digits, the words) replaced by `stand_in`, so that
 /// the source around the datum can be read as source. The datum is a phrase of

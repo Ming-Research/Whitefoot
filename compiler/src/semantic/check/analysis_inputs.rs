@@ -219,12 +219,6 @@ fn standard_cancel_state(types: &TypeContext<'_>) -> Option<crate::semantic::mod
     })
 }
 
-/// Never outside the compiler's own tests.
-#[cfg(not(test))]
-const fn records_states() -> bool {
-    false
-}
-
 #[cfg(test)]
 impl TypeContext<'_> {
     /// Gives the permission recording the source text of each node it names.

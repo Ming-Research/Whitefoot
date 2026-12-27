@@ -41,8 +41,6 @@ impl PartialEq for KeptStep {
     }
 }
 
-impl Eq for KeptStep {}
-
 impl std::hash::Hash for KeptStep {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         (self.step, self.supplied).hash(state);
@@ -456,11 +454,6 @@ impl Meeting {
         self.positions.admitted
     }
 
-    /// Whether a position beside a part of a window is among them.
-    pub(crate) const fn beside_part(self) -> bool {
-        self.positions.window
-    }
-
     /// Whether the left path provably selects the storage of the right path
     /// or one that contains it [`ResolvedPlace::contains`].
     fn left_contains(self) -> bool {
@@ -518,11 +511,6 @@ impl Meeting {
     /// Whether the right path is one descriptor word of the left path.
     pub(crate) fn is_descriptor(self) -> bool {
         self.below == Some(BelowWindow::Measure) && !self.further
-    }
-
-    /// Whether the right path reaches the support of a selection of the left.
-    pub(crate) const fn reaches_support(self) -> bool {
-        self.support
     }
 }
 

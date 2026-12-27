@@ -47,7 +47,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use whitefoot::{
-    BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilationStage,
+    BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind,
     CompilerLimits, DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, LlvmModule,
     ModuleEntry, ModuleProgramFailure, OverlapLowering, SourceInput, check,
     check_module_program_with_cache, check_ordered_receipt_batch, check_receipt_batch, compile,

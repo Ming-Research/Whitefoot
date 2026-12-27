@@ -1466,14 +1466,6 @@ impl<'unit> DeclarationInventory<'unit> {
         }
         Ok(())
     }
-    fn counted_endpoint_place_is_term(&self, place: NodeId) -> Result<bool, CheckStop> {
-        for suffix in self.tree.children_with(place, Production::Psuffix)? {
-            if self.tree.subscript_offset(suffix)?.is_some() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
 }
 
 impl<'unit> TypeContext<'unit> {
