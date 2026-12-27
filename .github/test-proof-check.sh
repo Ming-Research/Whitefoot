@@ -16,9 +16,6 @@
 # five sudo calls a stage on a host that gives it, is checked in its own
 # section at the end; the cases before it run with no limit.
 set -euo pipefail
-if [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ]; then
-    jq -c '{work: .inputs.work, commit: .inputs.commit, actor: .sender.login}' "$GITHUB_EVENT_PATH"
-fi
 script=$(cd -- "$(dirname -- "$0")" && pwd)/proof-check.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT

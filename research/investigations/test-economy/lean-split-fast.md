@@ -418,8 +418,11 @@ different workloads of checks that did and did not divide.
 
 The engine's `timed` and `timed_jobs` by work and record position, for jobs
 on `github` created from December 26 at 23:10 through December 27 before
-05:45 UTC, gave 811 distinct runs. Use the 170 minutes on either side for
-overlap. Of Whitefoot's 221 fast `proof-start` jobs created in the two hours,
+05:45 UTC, gave 811 distinct runs. This includes 170 minutes before the
+window for jobs already in flight and 105 minutes after it for later jobs
+of those runs. Use the recorded start and duration of each job. Runs still
+open and absent from the engine's records at collection contribute no jobs.
+Of Whitefoot's 221 fast `proof-start` jobs created in the two hours,
 50 checks had six parts and 10 had three. For the undivided checks whose
 `proof` ran at least 600 s, [run 52064960177](https://github.com/Ming-Research/Whitefoot/actions/runs/52064960177)
 read the 54 start logs. Seven were below threshold by work or estimate.
@@ -498,16 +501,22 @@ Fast alone reached 86 in the proposed replay. Even 81 cannot guarantee 35
 free places. A single build, the first static check, other projects,
 prechecks and ahead checks can all start outside this admission decision.
 
-[Run 52065166750](https://github.com/Ming-Research/Whitefoot/actions/runs/52065166750)
-shows that the switch starts 52044411026, 52051821140 and 52058726613
-fetched remote heads including the switch's trial refs for the corresponding
-engine requests, then checked out the requested commits. Several older trial
-refs were present too. Use only the exact requested commit at a unique
-remote branch tip under `wf-try/work-480-26e0fade/call/` at checkout.
-The suffix carries no priority. No remote work branch or new API call is
-needed. A missing or ambiguous match gets 81. This recognizes the commit,
-not the sender. Distinguishing two requesters of the same commit would
-require the engine to supply the work identity.
+Use the requesting work. Whitefoot's `ci.fast.work_input` names `work`.
+The engine [formats the request's work number](https://github.com/Ming-Research/wf-agents/blob/2c765cd031414b4bedf5e45de4a96848d14a4551/crates/carry/src/host/github/fast.rs#L1947-L1953)
+and [includes it in the fast dispatch](https://github.com/Ming-Research/wf-agents/blob/2c765cd031414b4bedf5e45de4a96848d14a4551/crates/carry/src/host/github/fast.rs#L3361-L3390).
+[Run 52066263118](https://github.com/Ming-Research/Whitefoot/actions/runs/52066263118/job/160990455977)
+read the actual dispatch for work 2211. It carried the string `2211`,
+the requested commit and sender `ming-research-app[bot]`. GitHub lists the
+same actor for the switch runs 52044411026, 52051821140 and 52058726613.
+Only that actor with the exact work string `480` gets 84. Unknown inputs
+and other actors get 81. [Run 52065166750](https://github.com/Ming-Research/Whitefoot/actions/runs/52065166750)
+shows that several trial refs coexist. Even a unique tip cannot distinguish
+two works asking about the same commit.
+
+Reading the dispatch identity costs no API requests. Raising the limit
+can make the counter list more runs. At 70 held it stops at 72, while at
+81 or 84 it continues if there are more runs to count. Keep the existing
+single-machine fallback below 1,500 remaining requests.
 
 After the switch remove that match and its tests, leaving 81. To undo the
 increase restore 72 and the corresponding boundary expectations. Compare
