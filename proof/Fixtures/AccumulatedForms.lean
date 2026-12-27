@@ -194,16 +194,7 @@ def siteAt (src : Source) (fn : String) (first : SPos) (run : Bool) : Option Sou
 /-- What is wrong with the site of an accepted program. -/
 def Accepted.problem (a : Accepted) : Option String :=
   match siteAt a.source "main" a.first false with
-  | none => Id.run do
-    let some f := a.source.fn? "main" | return some s!"{a.name}: no main"
-    let m := MemberCtx.of DerivedSites.params a.source f [] (.iteration a.first)
-    let calls := a.source.fns.flatMap fun g => g.refParams.map fun x =>
-      let c := MemberCtx.body DerivedSites.params a.source g x
-      let uses := c.member.positions g |>.map fun p =>
-        (p, (c.statementAccesses p).map (fun u => (u.use, u.place.isSome)))
-      (g.name, x, c.cellType 0, c.kept, bodyUses DerivedSites.params a.source g.name x, uses)
-    let uses := ((m.withCells m.candidates).view.accesses.map (·.use))
-    return some s!"{a.name}: no site, proved {m.proved}, candidates {m.candidates}, uses {reprStr uses}, callees {reprStr calls}"
+  | none => some s!"{a.name}: no site"
   | some s =>
     let got := (s.cells DerivedSites.params a.source).map fun c => (c.root, c.how.key)
     if got == a.cells.map (fun (x, i, key) => cell x i key) then none else some s!"{a.name}: {reprStr got}"

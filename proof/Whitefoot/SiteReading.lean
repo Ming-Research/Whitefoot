@@ -950,7 +950,7 @@ def declTypes (d : Tree) : List String :=
 
 /-- The scalar types, whose values hold no one-word cell. -/
 def scalarTypes : List String :=
-  ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "bool", "unit"]
+  ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "Bool", "unit"]
 
 /-- The boundary nodes of a call of function `name` that part L3's
 shared-access cell would judge [TYPE-12], standing in: one type node unless
