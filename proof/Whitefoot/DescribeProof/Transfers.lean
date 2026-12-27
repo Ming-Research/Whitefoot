@@ -53,7 +53,7 @@ theorem transfers_start (R : Reader) (src : SourceProgram) (accepts : R.Accepts 
     rw [order]
     exact (topo_spec c.table nodup).2.2.2 x hx fun d hd => order ▸ fed x hx d hd
   intro p st acts h
-  have ordinary : ∀ q ∈ c.order, (p, acts) ∈ (SymCode.into c q : Into σ SPt).edges ++ SymCode.nextInputs c q →
+  have ordinary : ∀ q ∈ c.order, (p, acts) ∈ (SymCode.into c q : Into (R.setting src) SPt).edges ++ SymCode.nextInputs c q →
       stateAt c derives p = some st → TransferStart c derives p st acts := by
     intro q hq mem at_
     have here := codeFormed.2 q hq
