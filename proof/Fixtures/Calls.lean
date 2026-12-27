@@ -599,6 +599,9 @@ example : (rowApart (bnd [] []) (overlapAt [] [("s", .record), ("t", .u64)]) ⟨
     !rowApart (bnd [] []) (overlapAt [] [("s", .record), ("t", .u64)]) ⟨.state "s", [.deref]⟩ ⟨.state "t", []⟩ &&
     !rowApart (bnd [] []) (overlapAt [] [("s", .record), ("t", .u64)]) ⟨.state "s", []⟩ ⟨.state "t", [.deref]⟩) =
   true := by decide
+-- Even inconsistent type entries cannot separate a state root from itself.
+example : rowApart (bnd [] []) (overlapAt [] [("s", .record), ("s", .u64)])
+    ⟨.state "s", []⟩ ⟨.state "s", []⟩ = false := by decide
 -- SHARE-1: a state root no statement of the function opens is not apart from
 -- a reference parameter, in either order: `helper(p: state)`, called inside a
 -- block, may hold in `p` the state its caller opened.
