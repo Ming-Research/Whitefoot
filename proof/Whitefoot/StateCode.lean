@@ -1576,7 +1576,7 @@ def summaryAgreement (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : S
     if !sameHeld (some actual) (contentIn memo name) then return false
     let selected := (s.targetsOf s.nodes.length name).filter (RefTarget.selected v memo)
     if !σ.refValid a.history p.root then
-      return selected.isEmpty && (match actual with | .ref _ | .range .. => true | _ => false)
+      return selected.isEmpty && (match actual with | .ref .. | .range .. => true | _ => false)
     let [t] := selected | return false
     let some key := t.choice | return false
     let some saved := contentIn memo key | return false

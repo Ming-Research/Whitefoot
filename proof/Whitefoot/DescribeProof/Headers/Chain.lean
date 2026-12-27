@@ -69,7 +69,7 @@ theorem fromFirst_untouched (laws : StateLaws σ) {entering T : State σ} {h : H
       dsimp only at agree
       rw [formal, hf] at agree
       obtain ⟨c', ty', A⟩ := formalParts_of laws agree
-      obtain ⟨param, plain, _⟩ := parts.params _ (known_of_formal hf) d.parameter List.mem_cons_self
+      obtain ⟨param, plain, _⟩ := parts.params _ (Growing.known_of_formal hf) d.parameter List.mem_cons_self
       obtain ⟨pv, pmem⟩ := param
       obtain ⟨pv', pmem'⟩ := rooted (d.parameter, pv) pmem
       have held := entry_held before pmem' ((formal _).trans plain) (has_of_content A.parameter)

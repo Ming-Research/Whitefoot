@@ -2506,6 +2506,14 @@ def supplied (h : HeaderInfo) : SValuation := h.withSummaries pointers a v
 #guard (summary "q").formedIn pointers [pointers] && summaryAgreement cxF pointers (summary "q") (supplied (summary "q")) a
 #guard (problems (header cxF neverF pointers (summary "q")) (supplied (summary "q"))).isEmpty
 
+-- A reference that has ended may have been formed through a map's key, and
+-- keeps the key's place. A value that is no reference is none.
+def ended (x : Held) : ArrivalAt cxF :=
+  { a with store := storeOf [("s", .ref (pl "t")), ("p", .range (pl "s").run []), ("t", o 1), ("q", x)] }
+def agrees (x : Held) : Bool :=
+  summaryAgreement cxF pointers (summary "q") ((summary "q").withSummaries pointers (ended x) v) (ended x)
+#guard agrees (.ref (pl "t")) && agrees (.ref (pl "t") [pl "s"]) && !agrees (o 1)
+
 end FormalSummary
 
 /-! ## HeaderCoversEveryIteration: a formal's parameter that left the state
