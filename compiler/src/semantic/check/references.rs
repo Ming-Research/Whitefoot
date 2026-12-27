@@ -3803,7 +3803,7 @@ mod tests {
         let joined = other_formation.paths.list(Listing::Rejection);
         assert_eq!(joined.len(), 2);
         assert_eq!(
-            joined[0].spelled_indices().collect::<Vec<_>>(),
+            joined[0].path.iter().filter_map(|step| step.spelled_index()).collect::<Vec<_>>(),
             [(CaptureId::source(1), CapturedTerm::Binding(BindingId(1)))]
         );
     }

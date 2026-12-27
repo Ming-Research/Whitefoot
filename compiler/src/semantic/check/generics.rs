@@ -23,7 +23,6 @@ use super::super::model::{
     CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, IntegerType,
     NominalId,
 };
-use super::super::places::CapturedTerm;
 use super::{
     CheckStop, Checker, FunctionSignature, FunctionTemplate, PreludeType,
 };

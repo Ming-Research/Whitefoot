@@ -3,7 +3,7 @@ use crate::{DeclarationId, NodePath};
 use super::model::{
     BindingId, CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedElement,
     CheckedFloatOperation, CheckedIntegerOperation, CheckedMeasure, CheckedNumericType,
-    CheckedPlaceStep, CheckedSetTarget, CheckedType, CheckedValue, FunctionId, MeasuredKind,
+    CheckedSetTarget, CheckedType, CheckedValue, FunctionId, MeasuredKind,
 };
 
 /// One requirement a function's calls and entry record: a written clause, or a
@@ -199,6 +199,8 @@ impl PartialEq for GoalAdmission {
         true
     }
 }
+
+impl Eq for GoalAdmission {}
 
 impl std::hash::Hash for GoalAdmission {
     fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
@@ -516,14 +518,20 @@ mod tests {
         let GoalExpression::Datum(own) = own else {
             unreachable!()
         };
-        let range = range.admission().unwrap();
-        let own = own.admission().unwrap();
+        let (
+            GoalDatum::Place {
+                admission: range, ..
+            },
+            GoalDatum::Place { admission: own, .. },
+        ) = (range, own)
+        else {
+            unreachable!()
+        };
         assert_eq!(range.root_type, Some(array));
         assert!(range.root_is_range);
         assert_eq!(range.projections, vec![offset]);
         assert_eq!(own.root_type, Some(array));
         assert!(!own.root_is_range);
         assert_eq!(own.projections, vec![offset]);
-        assert!(!range.same_view(own));
     }
 }

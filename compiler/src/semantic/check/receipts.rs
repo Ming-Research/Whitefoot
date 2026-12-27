@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::behavior::contracts::FORMED_APART;
 use super::{CheckStop, Checker};
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, IntegerType, NominalId};
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, NominalId};
 use crate::semantic::place_graph::PlaceId;
 use crate::semantic::places::{CapturedPlaceId, FormalOffsetId};
 use crate::{DeclarationId, DeclarationRole, NodePath};

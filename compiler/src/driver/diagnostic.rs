@@ -368,7 +368,7 @@ fn text_defects(label: &str, text: &str, written: &str, defects: &mut Vec<String
         if inside && pieces.peek().is_some() && !piece.is_empty() {
             // A described value is not source, so a stretch that holds one is
             // read with each description replaced by a name.
-            match named_parts(piece) {
+            match crate::diagnostic_repairs::replace_described(piece, DESCRIBED_NAME) {
                 None => defects.push(format!(
                     "{label}: `{piece}` holds a description that is not closed"
                 )),
@@ -388,8 +388,10 @@ fn text_defects(label: &str, text: &str, written: &str, defects: &mut Vec<String
     }
 }
 
-/// What a description stands for while the source around it is read.
-const DESCRIBED_NAME: &str = "described";
+/// What a description stands for while the source around it is read: a name,
+/// kept apart from what is written beside it, so two descriptions, or a
+/// description and a name, side by side are not read as one.
+const DESCRIBED_NAME: &str = " described ";
 
 /// What is wrong with a field that holds a source relation, place or callee:
 /// a `?`, and a value that is not source once each description in it is a
@@ -401,7 +403,7 @@ fn source_defects(label: &str, text: &str, defects: &mut Vec<String>) {
         defects.push(format!("{label}: `?` stands for a value the text does not write: {text}"));
         return;
     }
-    let Some(plain) = named_parts(text) else {
+    let Some(plain) = crate::diagnostic_repairs::replace_described(text, DESCRIBED_NAME) else {
         defects.push(format!("{label}: a description is not closed: {text}"));
         return;
     };
@@ -418,7 +420,7 @@ fn separation_defects(label: &str, text: &str, defects: &mut Vec<String>) {
         defects.push(format!("{label}: `?` stands for a value the text does not write: {text}"));
         return;
     }
-    let Some(plain) = named_parts(text) else {
+    let Some(plain) = crate::diagnostic_repairs::replace_described(text, DESCRIBED_NAME) else {
         defects.push(format!("{label}: a description is not closed: {text}"));
         return;
     };
@@ -431,16 +433,6 @@ fn separation_defects(label: &str, text: &str, defects: &mut Vec<String>) {
             defects.push(format!("{label}: the path `{path}` is not written in source terms: {text}"));
         }
     }
-}
-
-/// The text with each description and each specified call-argument datum
-/// replaced by a name, so the source around them can be read as source; `None`
-/// where a description is not closed. A description is one value, so its name
-/// stands apart from what is written beside it: two descriptions, or a
-/// description and a name, side by side stay two names and are not read as one.
-fn named_parts(text: &str) -> Option<String> {
-    let described = crate::diagnostic_repairs::replace_described(text, " described ")?;
-    Some(crate::diagnostic_repairs::replace_call_argument_datums(&described, DESCRIBED_NAME))
 }
 
 /// Whether `text` is one run of source tokens in which a word, name or

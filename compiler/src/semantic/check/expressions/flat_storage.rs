@@ -1,6 +1,6 @@
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::FunctionContext;
-use crate::semantic::check::{DeclarationInventory, TypeContext};
+use crate::semantic::check::DeclarationInventory;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ use super::super::super::model::{
     CheckedArrayRoot, CheckedBufferRoot, CheckedConst, CheckedContainerRoot, CheckedExpression,
     CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedPlaceSubscript, CheckedRangeElementPlace,
     CheckedRangeRoot, CheckedSetTarget, CheckedTargetDomainObligation, CheckedType, IntegerType,
-    MeasureCell, MeasuredKind,
+    MeasureCell,
 };
 use super::super::super::places::{
     CaptureId, CapturedTerm, CapturedValue, PlaceRoot, PlaceSets, PlaceStep, Places, ResolvedPlace,

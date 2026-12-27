@@ -1237,32 +1237,6 @@ fn a_source_relation_field_is_read_as_source_around_its_descriptions() {
     assert!(defects.is_empty(), "{defects:?}");
 }
 
-/// The words [FN-8] fixes for an evaluated-value datum are the specification's
-/// own spelling: read as a name in a source-relation field, and only in their
-/// exact form.
-#[test]
-fn the_specified_call_argument_datum_is_read_as_a_name() {
-    use crate::diagnostic_repairs::call_argument_datum;
-
-    assert_eq!(call_argument_datum(0), "argument #0 pre-transfer value");
-    for text in [
-        format!("{} < 10_u64", call_argument_datum(0)),
-        format!("{}.count < 10_u64", call_argument_datum(12)),
-    ] {
-        let defects = with_field("instantiated_goal", Value::Source(text.clone())).text_defects();
-        assert!(defects.is_empty(), "{text}: {defects:?}");
-    }
-    for text in [
-        "argument #x pre-transfer value < 10_u64",
-        "argument pre-transfer value < 10_u64",
-        "argument #0 pre-transfer values < 10_u64",
-    ] {
-        let defects =
-            with_field("instantiated_goal", Value::Source(text.to_owned())).text_defects();
-        assert_eq!(defects.len(), 1, "{text}: {defects:?}");
-    }
-}
-
 /// The residual of a call separation is read path by path through the table of
 /// its sentence forms: a path written as a phrase in words is a defect, a
 /// sentence that is no form is a defect, and every form the renderer writes is
@@ -1379,13 +1353,6 @@ fn a_bounds_residual_is_held_as_a_source_relation() {
     assert!(failure.text_defects().is_empty(), "{:?}", failure.text_defects());
 }
 
-// Adversarial tests of the text check and the kind list. Their reference is
-// the acceptance of the work (the check reads a source-relation field as
-// source with each description a name, and two words, names or literals side
-// by side are a defect), the words [FN-8] fixes for the evaluated-value datum
-// (spec/kernel-spec.md, "argument #N pre-transfer value"), and the rendering
-// the record already gives a `Value::Text`.
-
 /// A description is read as a name; two names with nothing between them are
 /// two names side by side, however the stand-in is spliced into the text.
 #[test]
@@ -1410,58 +1377,6 @@ fn descriptions_and_names_side_by_side_are_not_one_name() {
         .render(&format!("rows^[{first}][{second}]"), "values^[c]");
     let defects = with_field("residual", Value::Separation(text.clone())).text_defects();
     assert!(defects.is_empty(), "{text}: {defects:?}");
-}
-
-/// [FN-8] fixes the words `argument #N pre-transfer value`; the same words
-/// glued to the end of a longer word are not that datum.
-#[test]
-fn the_specified_datum_is_not_found_inside_a_longer_word() {
-    use crate::diagnostic_repairs::replace_call_argument_datums;
-
-    for unchanged in [
-        "xargument #0 pre-transfer value",
-        "a_argument #3 pre-transfer value.n",
-        "argument # pre-transfer value",
-        "argument #-1 pre-transfer value",
-        "argument #1 pre-transfer values",
-        "argument #1 pre-transfer value_x",
-    ] {
-        assert_eq!(replace_call_argument_datums(unchanged, "D"), unchanged);
-    }
-    assert_eq!(
-        replace_call_argument_datums("0_u64 < argument #7 pre-transfer value.len", "D"),
-        "0_u64 < D.len"
-    );
-    assert_eq!(
-        replace_call_argument_datums(
-            "argument #1 pre-transfer value + argument #22 pre-transfer value",
-            "D"
-        ),
-        "D + D"
-    );
-    assert_eq!(
-        replace_call_argument_datums("\u{e9} argument #1 pre-transfer value \u{fc}", "D"),
-        "\u{e9} D \u{fc}"
-    );
-    let defects = with_field(
-        "instantiated_goal",
-        Value::Source("xargument #0 pre-transfer value < 10_u64".to_owned()),
-    )
-    .text_defects();
-    assert_eq!(defects.len(), 1, "{defects:?}");
-    // In a backtick stretch the exact datum is read as a name, a near miss is not.
-    let defects = with_field(
-        "mechanical_fix",
-        Value::Text("write `argument #0 pre-transfer value < 10_u64` here".to_owned()),
-    )
-    .text_defects();
-    assert!(defects.is_empty(), "{defects:?}");
-    let defects = with_field(
-        "mechanical_fix",
-        Value::Text("write `argument #x pre-transfer value < 10_u64` here".to_owned()),
-    )
-    .text_defects();
-    assert_eq!(defects.len(), 1, "{defects:?}");
 }
 
 /// A source relation inside a list or a structured payload element is read

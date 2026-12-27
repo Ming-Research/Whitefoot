@@ -31,19 +31,7 @@
 //! The sentences live here, in one place, so that wording can follow evidence
 //! from agents without touching the judgments that select them.
 
-use std::collections::{BTreeSet, HashSet};
-
-use super::super::goal::{
-    EvaluatedValueOccurrence, GoalDatum, GoalExpression, GoalOperation, GoalProjection,
-};
-use super::super::model::{
-    BindingId, CheckedConversionMode, CheckedExpression, CheckedFunction,
-    CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
-};
-use super::super::overlap::recognize::visit_read_bindings;
 use super::super::kernel::relation::{Conjoined, Oversized};
-use super::super::places::{CapturedTerm, CapturedValue};
-use crate::NodePath;
 use crate::diagnostic_repairs::SeparationForm;
 
 /// [MSR-1] observe the measure that has no declared field to reference.
@@ -337,80 +325,18 @@ pub(crate) const fn postcondition_selector_repair() -> &'static str {
 }
 
 /// Whether the checker derived a goal false or derived neither sign [ENT-4].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Disposition {
-    Refuted,
-    Unproved,
+/// The guard alternative for an access whose bound `text` is not proved.
+/// Unlike a clause or an invariant, a condition is executable code, so a read
+/// it makes through a reference parameter is one the row must declare
+/// [EFF-2].
+fn guarded_access(text: &str, referenced: bool) -> String {
+    let row = if referenced {
+        ", adding to the effect row any read that condition makes which the row does not yet declare"
+    } else {
+        ""
+    };
+    format!("guard the access with `if {text}` where skipping it is the intended behavior{row}")
 }
-
-/// What a goal's terms are, which selects the routes that can establish it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum GoalTerms {
-    /// Every term is a constant or a parameter of the enclosing function that
-    /// no event on a path to the goal writes, at least one of them a
-    /// parameter: a `requires` naming the goal holds at entry and still holds
-    /// where the goal is asked.
-    Parameters,
-    /// The goal reads the value one argument has inside the call itself,
-    /// which no fact can name [FN-8].
-    CallArgument(u32),
-    /// The goal reads a value only its own occurrence identifies, or an
-    /// element of a range formed where it is used: no condition has it as
-    /// its goal origin and no fact names it until a `let` binds it [ENT-2,
-    /// ENT-3].
-    Unnamed,
-    /// The goal reads the `len` of a range an argument formed at the call,
-    /// which is the difference of that range's endpoints [REF-4]: the
-    /// requirement bounds that difference.
-    RangeLength,
-    /// The goal reads a computed or local value, or an element, which a
-    /// condition naming the same admitted expression establishes [ENT-3].
-    Computed,
-}
-
-/// One rejected goal: its disposition, what its terms are, its source text
-/// when that text is a condition, and the enclosing function a `requires`
-/// would be added to.
-pub(super) struct GoalCase<'a> {
-    pub(super) disposition: Disposition,
-    pub(super) terms: GoalTerms,
-    /// The goal reads through a reference parameter [EFF-2].
-    pub(super) referenced: bool,
-    /// The goal reads a value a user call returned [FN-9].
-    pub(super) called: bool,
-    /// The goal as the payload renders it.
-    pub(super) text: &'a str,
-    /// Whether `text` is the source of one condition over atoms.
-    pub(super) condition: bool,
-    pub(super) function: &'a str,
-}
-
-impl GoalCase<'_> {
-    /// The guard alternative, for a program whose intent is to skip the
-    /// construct when the goal fails. Unlike a clause or an invariant, a
-    /// condition is executable code, so a read it makes through a reference
-    /// parameter is one the row must declare [EFF-2].
-    fn guard(&self, construct: &str, intent: &str) -> String {
-        let condition = if self.condition {
-            format!("`if {}`", self.text)
-        } else {
-            String::from("an `if` whose condition establishes it")
-        };
-        self.guard_with(construct, &condition, intent)
-    }
-
-    /// The guard alternative with its condition spelled by the caller.
-    fn guard_with(&self, construct: &str, condition: &str, intent: &str) -> String {
-        let row = if self.referenced {
-            ", adding to the effect row any read that condition makes which the row does not yet declare"
-        } else {
-            ""
-        };
-        format!("guard the {construct} with {condition} {intent}{row}")
-    }
-}
-
-const SKIP: &str = "where skipping it is the intended behavior";
 
 /// [TYPE-11] a type invariant a `const` initializer's construction owes,
 /// which its written field values decide exactly.
@@ -477,7 +403,8 @@ pub(super) struct KillingCall {
 /// its body exhibits where that row no longer reaches the length; the guard
 /// stays the alternative where the length may change [DIAG-1].
 pub(super) fn bounds_after_kill(
-    case: &GoalCase<'_>,
+    text: &str,
+    referenced: bool,
     measure: &str,
     calls: &[KillingCall],
 ) -> String {
@@ -545,8 +472,8 @@ pub(super) fn bounds_after_kill(
     };
     format!(
         "`{}` is not proved here, but facts about `{measure}` that held before the {call} {sites} would prove it, and {rows} {written}, removed them: where {who} {leaves} `{measure}` unchanged, {narrowing}state equality of the entry and exit values of `{measure}` in {its} `ensures`; or {}",
-        case.text,
-        case.guard("access", SKIP)
+        text,
+        guarded_access(text, referenced)
     )
 }
 

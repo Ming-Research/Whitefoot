@@ -19,7 +19,7 @@ use crate::{
 use super::super::super::model::{
     CheckedBooleanOperation, CheckedConversionMode, CheckedExpression, CheckedFloatOperation,
     CheckedIntegerArgument, CheckedIntegerArgumentSource, CheckedIntegerErrorClass,
-    CheckedIntegerOperation, CheckedMeasure, CheckedMode, CheckedNumericType, CheckedType,
+    CheckedIntegerOperation, CheckedMode, CheckedNumericType, CheckedType,
 };
 use super::super::{
     CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, PreludeType, TypedExpression,

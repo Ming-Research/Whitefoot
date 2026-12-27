@@ -41,6 +41,8 @@ impl PartialEq for KeptStep {
     }
 }
 
+impl Eq for KeptStep {}
+
 impl std::hash::Hash for KeptStep {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         (self.step, self.supplied).hash(state);
@@ -193,9 +195,6 @@ pub(crate) enum Known {
     /// bounded by nothing until the entailment fragment proves it
     /// [EFF-5, WIN-2].
     CallEntry,
-    /// Captures from every state in a block, which no one length bounds
-    /// [HOLD-1].
-    Block,
 }
 
 /// The oracle of one pair of steps.
@@ -223,7 +222,6 @@ impl SeparationOracle for StepOracle {
         match self.known {
             Known::OneState => UnprovedSeparations.index_is_live(window, index),
             Known::CallEntry => !self.supplied,
-            Known::Block => false,
         }
     }
 
@@ -231,23 +229,13 @@ impl SeparationOracle for StepOracle {
         match self.known {
             Known::OneState => UnprovedSeparations.range_within_length(window, range),
             Known::CallEntry => !self.supplied,
-            Known::Block => false,
         }
     }
 
     fn window_length_is_shared(&self, window: &ResolvedPlace) -> bool {
-        match self.known {
-            Known::OneState | Known::CallEntry => {
-                UnprovedSeparations.window_length_is_shared(window)
-            }
-            Known::Block => false,
-        }
+        UnprovedSeparations.window_length_is_shared(window)
     }
 }
-
-/// How a step reads in a comparison: itself or another step, or `None` where
-/// the path ends above it.
-pub(crate) type Reading<'r> = &'r dyn Fn(PlaceStep) -> Option<PlaceStep>;
 
 /// One question of two sets of places.
 #[derive(Clone, Copy)]
@@ -255,14 +243,10 @@ pub(crate) struct Comparison<'r> {
     pub(crate) known: Known,
     /// Which positions the caller can ask a proof about.
     pub(crate) admits: &'r dyn Fn(CheckedCallSeparationPositions) -> bool,
-    pub(crate) reading: Option<Reading<'r>>,
     /// Keep what [`Meeting::may_be_prefix`] reads.
     pub(crate) prefix: bool,
     /// Keep the step of the right path below the left path's end.
     pub(crate) window: bool,
-    /// Keep whether the right path reaches the support of one of the left
-    /// path's selections, also where the two are separated below it.
-    pub(crate) support: bool,
     /// The aliases of an atomic root, by the set's number.
     pub(crate) aliases: &'r [Vec<BindingId>],
 }
@@ -277,10 +261,8 @@ impl Comparison<'_> {
         Self {
             known,
             admits: &every,
-            reading: None,
             prefix: false,
             window: false,
-            support: false,
             aliases: &[],
         }
     }
@@ -303,7 +285,6 @@ impl Comparison<'_> {
 struct Positions {
     any: bool,
     admitted: bool,
-    window: bool,
     ended: bool,
 }
 
@@ -398,8 +379,6 @@ impl Selections {
 /// How two paths that no step separates stand to each other.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Meeting {
-    /// A step separated the two; kept only for `support`.
-    apart: bool,
     /// The two may be one storage and no later step can separate them.
     met: bool,
     selections: Selections,
@@ -419,20 +398,15 @@ pub(crate) struct Meeting {
     below: Option<BelowWindow>,
     /// The right path goes on below that step.
     further: bool,
-    support: bool,
-    left_cut: bool,
-    right_cut: bool,
 }
 
 impl Meeting {
     const START: Self = Self {
-        apart: false,
         met: false,
         selections: Selections::Neither,
         positions: Positions {
             any: false,
             admitted: false,
-            window: false,
             ended: false,
         },
         depth: 0,
@@ -444,9 +418,6 @@ impl Meeting {
         longer: Longer::Neither,
         below: None,
         further: false,
-        support: false,
-        left_cut: false,
-        right_cut: false,
     };
 
     /// Whether some position the caller admits may separate the two.
@@ -609,22 +580,6 @@ impl Meets for Reached<'_> {
 }
 
 impl Comparison<'_> {
-    fn read(&self, step: PlaceStep) -> Option<PlaceStep> {
-        self.reading.map_or(Some(step), |reading| reading(step))
-    }
-
-    /// A state no later step can change is one state.
-    fn kept(&self, state: Meeting) -> Option<Meeting> {
-        if !state.apart {
-            return Some(state);
-        }
-        state.support.then_some(Meeting {
-            apart: true,
-            support: true,
-            ..Meeting::START
-        })
-    }
-
     /// Whether the next steps set the length of a selection apart from an
     /// entry; `state` is then past the selection.
     fn past_selection(
@@ -632,41 +587,7 @@ impl Comparison<'_> {
         left: Option<PlaceStep>,
         right: Option<PlaceStep>,
     ) -> bool {
-        let apart = std::mem::take(&mut state.selections).length_beside_entry(left, right);
-        state.apart |= apart;
-        apart
-    }
-
-    /// Whether a left step that selects an element makes the right path, at
-    /// `beside` or at an end or cut above it, reach what the selection reads
-    /// [HOLD-1].
-    fn supports(&self, state: Meeting, step: PlaceStep, beside: Option<PlaceStep>) -> bool {
-        let selects = matches!(
-            step,
-            PlaceStep::Index(_)
-                | PlaceStep::Entries(_)
-                | PlaceStep::Page(_)
-                | PlaceStep::Range(_)
-                | PlaceStep::Part(_)
-        );
-        selects
-            && !state
-                .selections
-                .length_beside_entry(Some(PlaceStep::Measure(CheckedMeasure::Length)), beside)
-            && (state.met
-                || state.right_cut
-                || beside.is_none_or(|beside| {
-                    [
-                        CheckedMeasure::Length,
-                        CheckedMeasure::Capacity,
-                        CheckedMeasure::Head,
-                    ]
-                    .into_iter()
-                    .any(|measure| {
-                        self.separate(PlaceStep::Measure(measure), beside, false)
-                            != StepSeparation::Separate
-                    })
-                }))
+        std::mem::take(&mut state.selections).length_beside_entry(left, right)
     }
 
     fn separate(&self, left: PlaceStep, right: PlaceStep, supplied: bool) -> StepSeparation {
@@ -693,25 +614,9 @@ impl Fold for Comparison<'_> {
 
     fn both(&self, above: Meeting, left: KeptStep, right: KeptStep) -> Option<Meeting> {
         let mut state = above;
-        if state.apart || state.left_cut {
-            return Some(state);
-        }
-        let (one, other) = (self.read(left.step), self.read(right.step));
-        if self.support
-            && let Some(one) = one
-        {
-            state.support |= self.supports(state, one, other);
-        }
-        if Self::past_selection(&mut state, one, other) {
-            return self.kept(state);
-        }
-        state.left_cut |= one.is_none();
-        state.right_cut |= other.is_none();
-        let (Some(one), Some(other)) = (one, other) else {
-            return Some(state);
-        };
-        if state.right_cut {
-            return Some(state);
+        let (one, other) = (left.step, right.step);
+        if Self::past_selection(&mut state, Some(one), Some(other)) {
+            return None;
         }
         let same = steps_provably_same(one, other);
         if self.prefix {
@@ -736,15 +641,12 @@ impl Fold for Comparison<'_> {
                 _ => false,
             };
             match self.separate(one, other, supplied) {
-                StepSeparation::Separate => state.apart = true,
+                StepSeparation::Separate => return None,
                 StepSeparation::Overlapping => {
                     state.met = true;
                     state.selections = Selections::at(one, other);
                 }
                 StepSeparation::Same => {}
-            }
-            if state.apart {
-                return self.kept(state);
             }
         }
         if !state.positions.ended {
@@ -753,11 +655,10 @@ impl Fold for Comparison<'_> {
                 PositionAt::Candidate {
                     position,
                     last,
-                    window,
+                    ..
                 } => {
                     state.positions.any = true;
                     state.positions.admitted |= (self.admits)(position);
-                    state.positions.window |= window;
                     state.positions.ended |= last;
                 }
                 PositionAt::End => state.positions.ended = true,
@@ -768,21 +669,9 @@ impl Fold for Comparison<'_> {
 
     fn left_on(&self, above: Meeting, step: KeptStep) -> Option<Meeting> {
         let mut state = above;
-        if state.apart || state.left_cut {
-            return Some(state);
-        }
-        let step = self.read(step.step);
-        if self.support
-            && let Some(step) = step
-        {
-            state.support |= self.supports(state, step, None);
-        }
-        let Some(step) = step else {
-            state.left_cut = true;
-            return Some(state);
-        };
+        let step = step.step;
         if Self::past_selection(&mut state, Some(step), None) {
-            return self.kept(state);
+            return None;
         }
         state.longer = Longer::Left;
         if self.prefix {
@@ -796,15 +685,9 @@ impl Fold for Comparison<'_> {
 
     fn right_on(&self, above: Meeting, step: KeptStep) -> Option<Meeting> {
         let mut state = above;
-        if state.apart || state.right_cut {
-            return Some(state);
-        }
-        let Some(step) = self.read(step.step) else {
-            state.right_cut = true;
-            return Some(state);
-        };
+        let step = step.step;
         if Self::past_selection(&mut state, None, Some(step)) {
-            return self.kept(state);
+            return None;
         }
         state.longer = Longer::Right;
         if self.prefix {

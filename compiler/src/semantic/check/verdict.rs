@@ -541,16 +541,12 @@ impl TypeContext<'_> {
                 let Some(note) = notes.first().filter(|_| !calls.is_empty()) else {
                     return Ok(None);
                 };
-                let case = repairs::GoalCase {
-                    disposition: repairs::Disposition::Unproved,
-                    terms: repairs::GoalTerms::Computed,
-                    referenced: payload.obligation.contains('^'),
-                    called: false,
-                    text: &payload.obligation,
-                    condition: true,
-                    function: &function.name,
-                };
-                return Ok(Some(repairs::bounds_after_kill(&case, &note.measure, &calls)));
+                return Ok(Some(repairs::bounds_after_kill(
+                    &payload.obligation,
+                    payload.obligation.contains('^'),
+                    &note.measure,
+                    &calls,
+                )));
             }
             Some(Lost::Header(header)) => header,
         };

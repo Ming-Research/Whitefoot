@@ -200,6 +200,8 @@ impl PartialEq for CapturedValue {
     }
 }
 
+impl Eq for CapturedValue {}
+
 impl std::hash::Hash for CapturedValue {
     fn hash<Hasher: std::hash::Hasher>(&self, state: &mut Hasher) {
         std::hash::Hash::hash(&(self.capture, self.term), state);
@@ -1944,6 +1946,64 @@ impl PlaceMap {
     }
 }
 
+/// The rules a comparison of two sets of places answers on their graph, of two
+/// listed places.
+#[cfg(test)]
+impl ResolvedPlace {
+
+    /// Whether this place may select the same storage as a prefix of
+    /// `other`, under [OWN-7]'s one overlap relation.
+    ///
+    /// Unlike [`Self::contains`], this is the conservative question used by
+    /// [REF-2]: two indexed positions are one candidate prefix unless the
+    /// supplied oracle proves them distinct. `include_equal` distinguishes a
+    /// write, which preserves a reference to its exact target, from a move or
+    /// release, which removes that target's value as well as its descendants.
+    pub(crate) fn may_be_prefix_of(
+        &self,
+        oracle: &dyn SeparationOracle,
+        other: &Self,
+        include_equal: bool,
+    ) -> bool {
+        if self.has_descendant() || other.has_descendant() {
+            if !places_overlap(oracle, self, other) {
+                return false;
+            }
+            // A write at or below a captured target cannot remove that
+            // target. This is positive target identity, not cover equality.
+            if other.contains(self) {
+                return include_equal && self.contains(other);
+            }
+            return true;
+        }
+        let depth_admitted = if include_equal {
+            self.storage_depth() <= other.storage_depth()
+        } else {
+            self.storage_depth() < other.storage_depth()
+        };
+        depth_admitted && places_overlap(oracle, self, other)
+    }
+
+
+    /// Exchange may tolerate equality, never possible proper ancestry.
+    /// Positions in one fixed slot shape are equal or disjoint even when
+    /// their index values are unknown, and so are two entries of one map,
+    /// whichever key sets select them [SHARE-2]. Unknown targets need actual
+    /// identity.
+    pub(crate) fn exchange_safe(&self, oracle: &dyn SeparationOracle, other: &Self) -> bool {
+        !places_overlap(oracle, self, other)
+            || (self.roots_overlap(other)
+                && self.path.len() == other.path.len()
+                && self.path.iter().zip(&other.path).all(|(left, right)| {
+                    matches!(
+                        (left, right),
+                        (PlaceStep::Index(_), PlaceStep::Index(_))
+                            | (PlaceStep::Entries(_), PlaceStep::Entries(_))
+                    ) || steps_provably_same(*left, *right)
+                }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2934,7 +2994,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            path.spelled_indices().collect::<Vec<_>>(),
+            path.path.iter().filter_map(|step| step.spelled_index()).collect::<Vec<_>>(),
             [
                 (CaptureId::source(0), CapturedTerm::Binding(BindingId(1))),
                 (CaptureId::source(1), CapturedTerm::Binding(BindingId(2)))
@@ -2954,7 +3014,7 @@ mod tests {
         assert_eq!(kept, binding(1, 2));
         assert_ne!(kept.goal_identity(), kept);
         assert_eq!(
-            path.spelled_indices().collect::<Vec<_>>(),
+            path.path.iter().filter_map(|step| step.spelled_index()).collect::<Vec<_>>(),
             [(CaptureId::source(1), CapturedTerm::Binding(BindingId(2)))]
         );
     }

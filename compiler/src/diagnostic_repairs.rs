@@ -50,48 +50,6 @@ pub(crate) fn replace_described(text: &str, stand_in: &str) -> Option<String> {
     (!open).then_some(replaced)
 }
 
-/// The words [FN-8] fixes for a call-argument evaluated-value datum in a
-/// payload: `argument #N pre-transfer value`, with N the zero-based argument
-/// ordinal. They are the specification's own spelling, so they are neither
-/// changed nor wrapped in the marks of a description.
-const CALL_ARGUMENT_DATUM_OPEN: &str = "argument #";
-const CALL_ARGUMENT_DATUM_CLOSE: &str = " pre-transfer value";
-
-/// The text with each exact [`call_argument_datum`] form (the words, a decimal
-/// ordinal of one or more digits, the words) replaced by `stand_in`, so that
-/// the source around the datum can be read as source. The datum is a phrase of
-/// its own: the same words glued to a longer word on either side are not it.
-pub(crate) fn replace_call_argument_datums(text: &str, stand_in: &str) -> String {
-    let in_word = |c: char| c.is_alphanumeric() || c == '_';
-    let mut replaced = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(CALL_ARGUMENT_DATUM_OPEN) {
-        let after = &rest[at + CALL_ARGUMENT_DATUM_OPEN.len()..];
-        let digits = after.bytes().take_while(|byte| byte.is_ascii_digit()).count();
-        let begins = !text[..text.len() - rest.len() + at]
-            .chars()
-            .next_back()
-            .is_some_and(in_word);
-        // The closing words end the datum: a longer word is not the datum.
-        let closed = after[digits..]
-            .strip_prefix(CALL_ARGUMENT_DATUM_CLOSE)
-            .filter(|tail| !tail.starts_with(in_word));
-        match closed {
-            Some(tail) if digits > 0 && begins => {
-                replaced.push_str(&rest[..at]);
-                replaced.push_str(stand_in);
-                rest = tail;
-            }
-            _ => {
-                replaced.push_str(&rest[..at + CALL_ARGUMENT_DATUM_OPEN.len()]);
-                rest = after;
-            }
-        }
-    }
-    replaced.push_str(rest);
-    replaced
-}
-
 /// One sentence form of a call-separation residual [EFF-5, OP-11, SHARE-2,
 /// REF-2]: the left path, a fixed connective, the right path, a fixed tail.
 /// The renderer formats a residual from a form and the text check splits one
