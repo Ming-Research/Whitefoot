@@ -854,9 +854,11 @@ gives:
   offset of it, a loop's header gave a variable: of either this reading knows only
   that it is one for the round (`pairPartial`, #2167).
 
-A program with a certificate that has no verdict is neither accepted nor rejected
-under [PAR-3]: the reader's list of certified loops must not leave it out
-(`research/investigations/spec-redesign/S5-PREMISES/2108.md`, #2081). -/
+An unread certificate must prevent acceptance without a [PAR-3] rejection.
+#2175 must list the source's sites and certificates and report unread forms.
+#2173 must require the unread list to be empty, since `Accepts.certificates`
+checks only listed certificates (see #2081 and
+`research/investigations/spec-redesign/S5-PREMISES/2108.md`). -/
 inductive CertificateVerdict where
   | unread
   | holds

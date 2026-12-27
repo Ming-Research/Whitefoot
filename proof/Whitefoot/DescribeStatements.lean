@@ -556,8 +556,8 @@ def RowReleases {P : Type} (r : StrandReach) (start : Row P) (initial : Store) (
 /-- The row by which activation `act` of strand `s` left the machine `made`
 for a call: the last machine before the newest at which the activation
 executed a row next, and what that row ended with, `c` its control. A row of a
-member run in order is one of the activation that reached the site
-(`Frame.readAct`). -/
+call member launched outside any member and run in order belongs to the
+activation that reached the site (`Frame.readAct`). -/
 structure CallRow (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (act : ActId) (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
     (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop where
