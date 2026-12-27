@@ -36,8 +36,8 @@ theorem partAt_below {V W : Owned} {k r : Path} (held : V.at? k = some W) (clear
     (inside : W.partAt r = true) (some_ : r ≠ []) : V.partAt (k ++ r) = true := by
   unfold Owned.partAt at inside ⊢
   rw [List.dropLast_append_of_ne_nil some_, rel_at?_append, held, Option.bind_some]
-  obtain ⟨last, rest⟩ := Bool.and_eq_true.1 inside
-  refine Bool.and_eq_true.2 ⟨last, ?_⟩
+  obtain ⟨last, rest⟩ := Bool.and_eq_true_iff.1 inside
+  refine Bool.and_eq_true_iff.2 ⟨last, ?_⟩
   unfold Owned.unmapped at clear rest ⊢
   refine List.all_eq_true.2 fun i hi => ?_
   have lt := List.mem_range.1 hi
