@@ -282,6 +282,10 @@ import Fixtures.SoloMembers
 import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
+import Fixtures.InPlaceEnds
+import Fixtures.InPlaceMoments
+import Fixtures.InPlaceResults
+import Fixtures.InPlaceResultsTesting
 import Fixtures.DeclaredPlacesTesting
 import Fixtures.DraftAgreement
 import Fixtures.DraftAgreementTesting
