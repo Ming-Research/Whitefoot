@@ -288,7 +288,8 @@ theorem call_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
     rcases sited.1 c' called' with five | ⟨_, dc, ⟨y, aty, made⟩, read⟩
     · cases five
-    · rw [actsEq some_, infoEq, ← acts, ← given] at read
+    · have infoEq : c'.info = info := infoEq.trans given.symm
+      rw [actsEq some_, infoEq, ← acts] at read
       exact .inr ⟨f, s, rd, fuel, written, at_, y, dc, aty, made, read⟩
 
 /-- A start the code lists is the one the row at its point evaluates the

@@ -516,4 +516,34 @@ theorem started_given (H : Known w permits src env start received m prior) (read
   · rw [none_] at mem
     cases mem
 
+/-! ## The statements -/
+
+theorem statement_plain (H : Known w permits src env start received m prior) (ready : Ready m s f) :
+    PointReading.statement f.point = f.point :=
+  (SourcePt.reading_plain (Others.ready_plain H.base H.free H.reach ready)).2.1
+
+theorem call_opens (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (at_ : At R src f.point fn tree rd fuel written) {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc) :
+    (R.symbolic src).opens (PointReading.statement f.point) = [] := by
+  rw [statement_plain H ready]
+  exact at_.opens fun _ _ _ zero => CallCloses.call_shut at_.one call (by rw [declared]; exact Option.some_ne_none _) zero
+
+/-- A row that starts a call takes the acts of its arguments, and opens no atomic
+state. -/
+theorem starts_take (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).starts)
+    (state : R.stateAt src (SPt.of f.point) = some st)
+    (traced : R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs)
+    {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (evaluates : c.evaluatesArguments = true) :
+    (R.symbolic src).opens (PointReading.statement f.point) = [] ∧
+      ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c := by
+  obtain ⟨fn, tree, rd, fuel, written, at_, plain, e, launch, result, site, call, read⟩ :=
+    start_at H.base.reads (Others.ready_plain H.base H.free H.reach ready) listed
+  refine ⟨?_, started_given H ready found at_ state ⟨_, traced, .inl rfl⟩ listed call plain read ran evaluates⟩
+  rw [statement_plain H ready]
+  exact at_.opens fun _ _ _ zero => CallCloses.start_shut at_.one call zero
+
 end Kernel.DescribeProof.CallTaken
