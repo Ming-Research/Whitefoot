@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.LeftStates
 import Whitefoot.DescribeProof.Others.Edges
+import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # The root of an atomic statement's object, from its first act to its last (#2011)
@@ -95,7 +96,7 @@ theorem entry_own {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams 
     ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
   · cases eq
     rfl
-  · unfold entryChain at mem
+  · unfold Formed.entryChain at mem
     obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) _ "entry" _ _ _ mem
     cases eq
   · cases eq
