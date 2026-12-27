@@ -13,8 +13,9 @@ deliver a value [GIVE-1]. In each program here:
 - a binding ends with the value written beside the program, which is worked out
   by hand from the operation table's rows [OP-1, OP-2] and from no part of the
   model;
-- the three statements hold at every call made in place (`InPlaceMoments.seen`),
-  of which there are as many as written beside the program;
+- the three statements hold at every call made in place that
+  `InPlaceMoments.seen` takes apart, of which there are as many as written
+  beside the program;
 - a witness that computes the results by another operation is found.
 -/
 
@@ -29,7 +30,7 @@ structure Program where
   x : String
   pos : SPos
   holds : Int
-  /-- How many calls the run makes in place. -/
+  /-- How many calls made in place `InPlaceMoments.seen` takes apart in the run. -/
   calls : Nat
 
 /-- What `main` holds last at a binding of its own while it runs. -/
@@ -68,6 +69,13 @@ def programs : List Program := [
       "  let y = k;"] },
   -- The condition is computed four times, the last time to false.
   { what := "condition of a loop's exit", x := "y", pos := [2], holds := 3, calls := 7
+    text := program "" ["  let k = 0_u64;", "  loop {", "    if below(a: k, b: 3_u64) {",
+      "      set k = wrapped(a: k, b: 1_u64);", "      let j = k;", "    } else {", "      break;", "    }", "  }",
+      "  let y = k;"] },
+  -- Here the edge of each assignment passes the loop's header, which gives the
+  -- arrival values of its own [STATE-5]. `seen` takes acts alone, so it leaves
+  -- these three out; the run check does not.
+  { what := "an assignment whose edge passes the header", x := "y", pos := [2], holds := 3, calls := 4
     text := program "" ["  let k = 0_u64;", "  loop {", "    if below(a: k, b: 3_u64) {",
       "      set k = wrapped(a: k, b: 1_u64);", "    } else {", "      break;", "    }", "  }", "  let y = k;"] },
   { what := "bound in a loop and read by the next call", x := "y", pos := [2], holds := 8, calls := 6
