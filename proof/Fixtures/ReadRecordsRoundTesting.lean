@@ -465,6 +465,9 @@ def dense : List String := [
   "fn f() -> r: unit pure { let a = if b { let c = if d { give e; } else { give g; } give h; } else { give i; } " ++
     "loop { for (j in k .. l, invariant m: n < o, apart (p, q) { use s(t); }) { invariant u: v < w { use (x < y); } z(); } } " ++
     "let (a, b, c) = propagate_all(); let d = propagate e::<u8>(f: g); }",
+  -- generic literals and function arguments in clauses, each a name of the header with a site of its own
+  "fn f<T: Int>(a: T) -> r: T pure contract { define l = 0_T + 1_U; requires g::<fn D, fn p::E<u8>, fn G<fn h>::m::<fn k>>(a) == 1_T; " ++
+    "requires forall c(i in 0_T .. a): bor(i == 1_V, 1.5_f32 == 0_T); ensures r == 'a'_u8 - 0_T; };",
   -- several members, fields, variants and entries, each with types of its own
   "interface I<A, const n: T0> { fn m1(a: T1<fn a1>, b: &[T2<n>]) -> (r: T3, s: T4) reads(b); " ++
     "fn m2(b: q::T5<fn G::m>) -> r: T6 pure waits contract { requires b is not V; }; }",

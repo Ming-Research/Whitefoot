@@ -40,6 +40,18 @@ def declared (generics param clause : String) : String :=
 def defined (generics param clause : String) : String :=
   s!"fn positive<{generics}>(x: {param}) -> r: unit pure contract \{\n  {clause}\n} \{\n  return unit;\n}\n"
 
+/-- What MOD-15 reports of two contracts over a parameter of the first type
+parameter, whatever the layout of their text. -/
+def unnamed (generics clause generics' clause' : String) : Option (List String) :=
+  let first (g : String) : String := (g.take 1).toString
+  let one (f : FileId) (head g c tail : String) : FileId × RecordView :=
+    (f, L3.SourceRecord.assemble ((itemsOf s!"{head} positive<{g}>(x: {first g}) -> r: unit pure contract \{ {c} } {tail}").map (readItem f)))
+  let p := moduleProgram [[], ["data"]] [graphFile, dataIface, dataFile]
+    { rows := [row ["data"] []], entries := [entryOf "main" ["data", "main"] false] }
+    [one dataIface "public fn" generics clause "doc \"Carries a contract.\";", one dataFile "fn" generics' clause' "{ return unit; }"]
+  if (p.view dataIface).decls.length == 1 && (p.view dataFile).decls.length == 1 then
+    some ((mod15 fixtureParams p dataMod).map (·.rule)) else none
+
 -- the case mod7-pos-generic-literal-suffix-renamed
 #guard correspondence (declared "T: Int" "T" "requires x > 0_T;") (defined "U: Int" "U" "requires x > 0_U;") == some []
 -- the case mod7-neg-generic-literal-suffix-differs
@@ -55,6 +67,17 @@ def defined (generics param clause : String) : String :=
   == some []
 #guard correspondence (declared "T: Int" "T" "define low = 0_T; requires x > low;") (defined "U: Int" "U" "requires x > 1_U;")
   == some ["MOD-15"]
+-- a suffix is renamed in a range clause, a truth operation, a definition that is no atom and a function parameter's contract
+#guard [("T: Int", "requires forall all(i in 0_T .. x): bnot(i == 1_T);", "U: Int", "requires forall all(j in 0_U .. x): bnot(j == 1_U);"),
+    ("T: Int", "define low = 0_T; define next = low + 1_T; requires x > next;", "U: Int", "define up = 0_U + 1_U; requires x > up;"),
+    ("T: Int, fn h(y: T) -> s: T pure contract { requires y > 0_T; }", "requires h(x) == g::<fn h>(x);",
+      "U: Int, fn k(y: U) -> s: U pure contract { requires y > 0_U; }", "requires k(x) == g::<fn k>(x);")].all
+  fun (a, c, b, d) => unnamed a c b d == some []
+#guard unnamed "T: Int, U: Int, fn h(y: T) -> s: T pure contract { requires y > 0_T; }" "requires x == x;"
+    "T: Int, U: Int, fn h(y: T) -> s: T pure contract { requires y > 0_U; }" "requires x == x;" == some ["MOD-15"]
+-- a primitive suffix is no name: another type's literal is another token
+#guard unnamed "T: Int" "requires g(x) == 0_u8;" "U: Int" "requires g(x) == 0_u8;" == some []
+#guard unnamed "T: Int" "requires g(x) == 0_u8;" "U: Int" "requires g(x) == 0_u16;" == some ["MOD-15"]
 -- the same names, and a renaming with no such literal
 #guard correspondence (declared "T: Int" "T" "requires x > 0_T;") (defined "T: Int" "T" "requires x > 0_T;") == some []
 #guard correspondence (declared "T: Int" "T" "requires x > 0_T;") (defined "T: Int" "T" "requires x > 1_T;") == some ["MOD-15"]
@@ -89,6 +112,12 @@ def headerNames (src : String) : List (Domain × String) :=
 -- one name is looked up as a function there too, and the suffix of a generic literal as a type
 #guard headerNames "fn f(a: u8) -> r: unit pure contract { requires g::<fn D>(a) == 0_E; } { }" ==
   [(.callable, "g"), (.callable, "D"), (.typeName, "E")]
+-- explicit arguments after it, and an application of its own, change nothing
+#guard domainsOf "fn f(a: u8) -> r: unit pure contract { requires g::<fn p::D::<u8>, u8>(a) == a; } { }" == [.callable]
+#guard domainsOf "fn f(a: u8) -> r: unit pure contract { requires g::<fn p::D<u8>>(a) == a; } { }" == [.callable]
+-- the function argument of an argument, of a member's call and of a group's application
+#guard domainsOf ("fn f(a: u8) -> r: unit pure contract { requires G<fn p::D>::m::<fn p::D, fn g::<fn p::D>>(a) == a; } { }") ==
+  [.callable, .callable, .callable]
 -- the group before a member is one, and so is a construction's type
 #guard domainsOf "fn f(a: u8) -> r: unit pure contract { requires g::<fn p::D::m>(a) == a; } { }" == [.typeName]
 #guard domainsOf "fn f(a: u8) -> r: unit pure contract { requires p::D(b: a) == a; } { }" == [.typeName]
