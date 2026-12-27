@@ -164,7 +164,7 @@ def SeparationsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
         sp.separation f x.1 = some (c.measures σ.toRelSetting (separationNameTy src prm sp f x.1 x.2 c))
     | none => sp.separation f x.1 = none
 
-/-! ## The bindings whose referent the source fixes [REF-1, OWN-16] -/
+/-! ## The bindings whose referent the source fixes [REF-1, OWN-1] -/
 
 /-- Whether a place at a position starts from the referent of its base, where
 the base is a binding whose referent the source fixes. -/
@@ -202,10 +202,11 @@ def referencesCopied (f : SourceFn) : Bool :=
 /-- A binding whose referent the source fixes holds the reference it was bound
 with wherever it is in scope.
 
-- `used`: the body only copies it, or goes through it to its referent. A
-  reference may be copied, so it is not moved, and none is borrowed [OWN-16,
-  REF-1]. A run is only the base of a subscript, a range or a measure, so no
-  borrow is of the whole of one [TYPE-7].
+- `used`: the body may pass the reference, bind an alias or go through it
+  to its referent [REF-1]. The binding has a reference kind [TYPE-8] and
+  supplies no own-mode root for a consumption [OWN-1]. The binding itself
+  cannot be borrowed [REF-1]. A run is only the base of a subscript, a range
+  or a measure, so no borrow is of the whole of one [TYPE-7].
 - `released`: no edge releases it, since a reference owns nothing [STOR-3]. -/
 structure ReferencesRead (src : Source) (prm : RowParams) : Prop where
   used : ∀ f ∈ src.fns, referencesCopied f = true
@@ -263,7 +264,7 @@ named constants hold at the start of an execution.
   those the source writes, and what a declaration outside it promises holds of
   what the rows return (`RowsRead`, `StateRows.lean`).
 - `known`: the body and its edges leave each binding whose referent the source
-  fixes with the reference it was bound with (`ReferencesRead`) [OWN-16, REF-1].
+  fixes with the reference it was bound with (`ReferencesRead`) [OWN-1, REF-1].
 - `references`, `states`: a reference to a type refers to that type, and the
   type of an object's state is given of a handle's type alone [SHARE-1].
 - `carried`: the types carry an invariant only where a struct declares one,
