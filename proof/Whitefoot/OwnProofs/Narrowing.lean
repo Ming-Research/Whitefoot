@@ -21,7 +21,7 @@ The same holds of the structural entries alone (`Part`): the row check covers
 each structural substituted entry with structural entries
 (`structuralWritesCovered`).
 
-`Within.row` is the step of a row and `strandStep` that of a strand. The call
+`Within.row` is the step of a row and `partStep` that of a strand. The call
 proof follows a whole call with them (`Aliasing.lean`), and the proofs of the
 waiting frames one step (`Waiting.lean`, `Suspended.lean`).
 -/
@@ -283,7 +283,7 @@ theorem prepared_under (d : RowWhole C P Ty) {e : RowEntry} (he : e ∈ d.b.row)
 
 /-- An ordinary node prepares arguments and forms source references, so it
 records no reference for an entry name. -/
-private theorem entry_kept (d : RowWhole C P Ty) (x : String) {ts : List Place} {support : RefSupport}
+theorem entry_kept (d : RowWhole C P Ty) (x : String) {ts : List Place} {support : RefSupport}
     (bind : RowEvent.refBind (.binding d.f.act (entryName x)) ts support ∈ d.events) : False := by
   have record := reserved_record d (Creation.entry_machine x) bind
   simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
@@ -530,12 +530,14 @@ theorem EntriesFrom.calls {K : Machine P → Prop} (reach : R.ReachedWith K m) (
 
 open Strands
 
+/-- An activation of a strand, at its depth in the stack. It is no activation a
+strand is started with, unless it is the root context's. -/
 structure Call where
   strand : StrandId
   depth : Nat
   act : ActId
   fn : Nat
-  positive : 0 < act.2
+  positive : 0 < act.2 ∨ act.1 = []
 
 variable {w : Call} {nodes : P → Option (Nat × Nat)} {xs : List (Strand P)}
   {fs gs : List (Frame P)} {x y : Strand P}
@@ -758,22 +760,26 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
       exact .put_plain .refl (Store.put_root _ _ _) (fun _ e => by cases e; rfl)
     · cases hc
   case start entry args dest n walk =>
-    obtain ⟨z, hz, _, start, _⟩ := start_strands hc
-    have fresh (o : StrandId) : (o, 0) ≠ w.act := by
+    obtain ⟨z, hz, child, start, _⟩ := start_strands hc
+    have fresh (o : StrandId) (k : Nat) : (o ++ [k], 0) ≠ w.act := by
       intro eq
-      have pos := w.positive
-      rw [← eq] at pos
-      exact Nat.lt_irrefl _ pos
+      rcases w.positive with pos | root
+      · rw [← eq] at pos
+        exact Nat.lt_irrefl _ pos
+      · rw [← eq] at root
+        simp at root
     constructor
     · simp only [applyControl] at hc
       cases hc
       simp only [Machine.setStrand, Machine.emit_store, Machine.setCounts]
-      exact old.bind (fresh _).symm args
+      exact old.bind (fresh _ _).symm args
     · have away : Away w z.frames := by
         intro a ha
         rw [start] at ha
         cases List.mem_singleton.mp ha
-        exact fresh _
+        show (z.id, 0) ≠ w.act
+        rw [child]
+        exact fresh _ _
       rw [hz] at deep ⊢
       refine (loc.append away).set (sid := sid) (FrameStep.find?_append_some hs) id ?_ deep
       rw [fr]
@@ -839,9 +845,11 @@ def Live (w : Call) (R : Realized C P Ty) (chosen : Place → Prop) (b : Body Ty
     (m : Machine P) : Prop :=
   Within chosen b w.act m.store ∧ Located w R.nodeOf m.strands
 
-theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
+/-- What the entries of the callee's row, or its structural ones, select stays
+under the places `chosen` over a step of any strand. -/
+theorem partStep {part : Body Ty} (of : Part R.tc b part) (h : R.Reached m) (live : Live w R chosen part m)
     (hb : R.prog[w.fn]? = some b) (hu : stepStrand R.code R.env m sid = .next u effects)
-    (deep : Deep w u.strands) : Live w R chosen b u := by
+    (deep : Deep w u.strands) : Live w R chosen part u := by
   obtain ⟨old, loc⟩ := live
   have shape := reached_strands h.1 h.2.2.1
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape hu
@@ -898,7 +906,7 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at hu
         | ok t evs ctl =>
-          have post := old.row .whole hb h run (loc.top hs hfr) res
+          have post := old.row of hb h run (loc.top hs hfr) res
           obtain ⟨fn, j, point, hrz⟩ := realizes_at h.1 run
           rw [res] at hrz
           obtain ⟨cx, st0, node, hat, hacts, _⟩ := stepRealizes_ok hrz
@@ -920,7 +928,7 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hu⟩
-          exact control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
+          exact control (w := w) (b := part) (chosen := chosen) (sid := sid) (st := st)
             (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
             (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact loc.counted h)
             (by rw [hMs]; exact hs) hfr rfl hfr.symm point stays
@@ -951,6 +959,10 @@ theorem hostStep (h : R.Reached m) (live : Live w R chosen b m)
     (HostCalls.supplied_waiting h.1 h.2.2.1 (List.mem_of_find?_eq_some hx) mode).1), ?_⟩
   rw [same] at deep ⊢
   exact live.2.set hs rfl .same deep
+
+theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
+    (hb : R.prog[w.fn]? = some b) (hu : stepStrand R.code R.env m sid = .next u effects)
+    (deep : Deep w u.strands) : Live w R chosen b u := partStep .whole h live hb hu deep
 
 end CallScope
 end Kernel
