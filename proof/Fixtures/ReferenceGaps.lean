@@ -3,14 +3,14 @@ import Fixtures.OwnershipCounterexamples
 import Fixtures.OpFactTesting
 
 /-!
-# What the draft gives a write through a loop's cursor, a loop entered with
+# What the specification gives a write through a loop's cursor, a loop entered with
 # two covers of one root, a rebound statement binding, a parameter beside an
 # opened state and a row at single values
 
-Each check states what a sentence of `spec/next/kernel-spec.md` gives.
+Each check states what a sentence of `spec/kernel-spec.md` gives.
 -/
 
-namespace OwnFixture.DraftReferenceGaps
+namespace OwnFixture.ReferenceGaps
 
 open Kernel OwnFixture OwnCounter
 
@@ -234,4 +234,4 @@ def exactAt (o : Op) (row : ScalarRow) (vs : List (IntTy × Int)) (z : Int) (tar
 #guard (rowAddWrap.singleFacts .addWrap { tys := [IntTy.i32.ty, IntTy.i32.ty], itvs := [some ⟨5, 5⟩, some ⟨1, 2⟩] }).isEmpty
 #guard (rowRem.singleFacts .rem { tys := [IntTy.i32.ty, IntTy.i32.ty], itvs := [some ⟨7, 7⟩, some ⟨0, 0⟩] }).isEmpty
 
-end OwnFixture.DraftReferenceGaps
+end OwnFixture.ReferenceGaps

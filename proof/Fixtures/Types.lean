@@ -7,7 +7,7 @@ The `#guard`s below hold facts of CONST-2's evaluation, the summaries and the
 layout ceilings that a case's doc states, over declarations written out as
 the inventory holds them. The cases themselves are programs the typing reads
 (`Fixtures/Chapter6.lean`); `notProbed` lists the cases of TYPE-9 and CONST-2
-whose verdict the draft changes, which `lake exe runs` checks are in the
+whose verdict the specification changes, which `lake exe runs` checks are in the
 manifest.
 -/
 
@@ -37,14 +37,12 @@ def fld (name : String) (ty : Ty) : Field := { name, ty }
 writes out, each with the reason. Two rejections of CONST-2 have no case to
 probe: an IDENT `cvalue` whose lookup finds no const, and a dependency cycle. -/
 def notProbed : List (String × String) :=
-  let mapReason := "the draft's map Placement is `any but const item` (#459), so its verdict " ++
-    "changes to acceptance; the verdict ledger records it"
+  let mapReason := "the map Placement is `any but const item` (#459), so this is an accepted use"
   [ ("type9-neg-map-field", mapReason),
     ("type9-neg-map-box-content", mapReason),
     ("type9-neg-map-entry-value", mapReason),
     ("type9-neg-map-type-argument-in-a-result", mapReason),
-    ("const2-neg-enum-not-const-eligible", "the draft admits an enum const item (#459), so its " ++
-      "verdict changes to acceptance; the verdict ledger records it") ]
+    ("const2-neg-enum-not-const-eligible", "the specification admits an enum const item (#459)") ]
 
 /-! ## CONST-2's evaluation -/
 

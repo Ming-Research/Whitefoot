@@ -6,13 +6,11 @@ trivia, each cursor taking exactly one maximal form, with no grammar position,
 name lookup or decoding consulted. A byte that starts no form is a raw lexical
 defect. Literal values are decoded later, by the parser [FORM-5, FORM-7].
 
-The model reads one source record of ASCII bytes as a list of characters.
+The fragment reader reads one source record of ASCII bytes as a list of characters.
 -/
 
 namespace Whitefoot
 
--- spec GRAM-1 55d55f6430cf2450
--- spec GRAM-1 3f71fd342320b966
 /-- A formed token: its shape kind [GRAM-1] and exact bytes. -/
 inductive Tok where
   | lower (s : String)
@@ -91,25 +89,6 @@ def quoted (q : Char) : List Char → Option (List Char × List Char)
     else
       none
 
--- spec GRAM-1 b36c9bea493138d8
--- spec GRAM-1 14b053231a9aa466
--- spec GRAM-1 e0022814b2781ff0
--- spec GRAM-1 57bf3724cc057509
--- spec GRAM-1 562dbfd8a1520424
--- spec GRAM-1 37eeb71f72a29c92
--- spec GRAM-1 20e1d617d2cdabff
--- spec GRAM-1 24832fbb0049c771
--- spec GRAM-1 e54c75a23baf9076
--- spec GRAM-1 6668c55d33060772
--- spec GRAM-1 9b3b249ac9d9c946
--- spec GRAM-1 68e5c4b859b303f0
--- spec GRAM-1 2fbbe0c327cfa5f1
--- spec GRAM-1 82f48e0f8eeb3352
--- spec GRAM-1 f100096735cdeabe
--- spec GRAM-1 6c54d72bb4854630
--- spec GRAM-1 862889a8b68b6670
--- spec GRAM-1 bcfe1cb9d8d8165d
--- spec GRAM-1 987a7ee4f27a0e35
 /-- One maximal form at the cursor: a token, or `none` for trivia, with the
 rest; `.error` for a raw lexical defect. -/
 def form : List Char → Except String (Option Tok × List Char)
@@ -197,7 +176,6 @@ def tokensAux : Nat → List Char → Array Tok → Except String (Array Tok)
     | .ok (tok, rest) =>
       tokensAux fuel rest (match tok with | some t => acc.push t | none => acc)
 
--- spec GRAM-1 825147d90102bd09
 /-- Raw lexical formation of one source record. -/
 def tokens (src : String) : Except String (Array Tok) :=
   let cs := src.toList

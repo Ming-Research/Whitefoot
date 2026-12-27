@@ -1,7 +1,7 @@
 import Whitefoot.FirstCase
 import Whitefoot.CallStatements
 
-/-! Candidate waiting judgment for the draft. The source view supplies named
+/-! Candidate waiting judgment for the specification. The source view supplies named
 conditions, signatures and facts about places and atomic exits. These are
 proof inputs, independent of the absence of an all-wait machine. -/
 

@@ -6,7 +6,7 @@ import Fixtures.UntypedInvariantReadings
 `Fixtures/UntypedInvariantReadings.lean` has one loop and one binding of each
 name. The program here has names bound by each other form, and one name, `kept`,
 bound to arrays of four types in scopes that end [TYPE-6]. The types expected
-are written by hand from the draft: an initializer's type [TYPE-5], `u64` of a
+are written by hand from the specification: an initializer's type [TYPE-5], `u64` of a
 counted loop's binder, in scope at its header and in its body [GRAM-13], a
 payload's type, or a reference to it where the match selects through one
 [OWN-13], a reference to the state of an atomic statement's object [SHARE-2],

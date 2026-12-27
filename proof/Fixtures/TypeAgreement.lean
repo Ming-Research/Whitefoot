@@ -5,20 +5,20 @@ import Whitefoot.Boundary
 import Whitefoot.OpTable
 import Whitefoot.TypeProof.Storage
 
-/-! # Agreement of the type model with the draft (#1307)
+/-! # Agreement of the type model with the specification (#1307)
 
 Programs in the source format on which the model's verdict, or the site and
-rule of its report, is the one the draft states. `agree` fails with every
+rule of its report, is the one the specification states. `agree` fails with every
 answer that differs, so a failure shows what the model gives. -/
 
-namespace Kernel.Modules.Fixtures.DraftAgreement
+namespace Kernel.Modules.Fixtures.TypeAgreement
 
 open Kernel.Modules
 open Kernel.Modules.Fixtures
 open Kernel.Modules.Fixtures.Chapter6Testing
 open Kernel.Modules.Reader (stdDir)
 
-/-- Each case's name, the model's answer and the draft's. -/
+/-- Each case's name, the model's answer and the specification's. -/
 private def agree (cases : List (String × String × String)) : IO Unit := do
   let wrong := cases.filter fun (_, got, want) => got != want
   unless wrong.isEmpty do
@@ -1063,4 +1063,4 @@ private def constN (t : TyW) : Generic := { name := "n", kind := "const", ty := 
   (s!"a type parameter, {kind}", constOn kind [{ name := "T", bound := some "Int" }, constN (tyN "T")], "CONST-1 212..224"),
   (s!"i8, {kind}", constOn kind [constN (tyP "i8")], "")])
 
-end Kernel.Modules.Fixtures.DraftAgreement
+end Kernel.Modules.Fixtures.TypeAgreement

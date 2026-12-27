@@ -2,19 +2,19 @@ import Fixtures.Chapter6Testing
 import Whitefoot.Boundary
 import Whitefoot.OpTable
 
-/-! # Corner cases of the type model's agreement with the draft
+/-! # Corner cases of the type model's agreement with the specification
 
-`DraftAgreement` holds a guard for each corrected place. These programs move
+`TypeAgreement` holds a guard for each corrected place. These programs move
 the same forms to other positions. Each expectation is a rule of
-`spec/next/kernel-spec.md`, named at the check. -/
+`spec/kernel-spec.md`, named at the check. -/
 
-namespace Kernel.Modules.Fixtures.DraftAgreementTesting
+namespace Kernel.Modules.Fixtures.TypeAgreementTesting
 
 open Kernel.Modules
 open Kernel.Modules.Fixtures
 open Kernel.Modules.Fixtures.Chapter6Testing
 
-/-- Each case's name, the model's answer and the draft's. -/
+/-- Each case's name, the model's answer and the specification's. -/
 private def agree (cases : List (String × String × String)) : IO Unit := do
   let wrong := cases.filter fun (_, got, want) => got != want
   unless wrong.isEmpty do
@@ -432,7 +432,7 @@ private def keyRun (x : String) : AtomW := .borrow (place x offA [.referent, .ra
   ("&a[kr^]", under "a" (rd "kr" offA [.referent]), "OP-4 123..124")]
 
 -- `move ks` hands over the set's value and names no key-set place, so it is no
--- offset of the map: tests/conformance/next/cases/
+-- offset of the map: tests/conformance/cases/
 -- share-neg-map-moved-key-set-offset-one-object.wf is refused by OP-4.
 #eval agree [
   ("&m[ks]", under "m" (rd "ks" offA), ""),
@@ -526,4 +526,4 @@ private def privateOffset (nested : Bool) (field : String) : String :=
   (s!"a public field, nested {nested}", privateOffset nested "shown", ""),
   (s!"a private field, nested {nested}", privateOffset nested "hidden", "MOD-5 134..135")])
 
-end Kernel.Modules.Fixtures.DraftAgreementTesting
+end Kernel.Modules.Fixtures.TypeAgreementTesting

@@ -1,10 +1,10 @@
-# The sentence coverage of the model of the redesigned specification,
-# spec/next/kernel-spec.md and kernel-appendix.md, by the library under
-# Whitefoot/. `lake exe coverage` checks it in its second pass
-# (Coverage.lean); `lake exe coverage --show ID --next` prints a block's lines
+# The sentence coverage of the model of the specification,
+# spec/kernel-spec.md and kernel-appendix.md, by the library under
+# Whitefoot/. `lake exe coverage` checks it
+# (Coverage.lean); `lake exe coverage --show ID` prints a block's lines
 # with their hashes and dispositions.
 #
-# A block is a rule's lines, cut as for the active specification; the data
+# A block is a rule's lines; the data
 # rows of one of two tables: TABLE.construct, the construct table under
 # `### Construct table`, and TABLE.operation, the operation table under
 # `### Operation table`; or a lead block, LEAD.<slug>, the lines under a
@@ -52,7 +52,7 @@
 # outside with that reason. The cancellation functions of `std::time` have
 # bodies there and are no host functions: their lines are marked at the text of
 # those bodies (`Prelude/Cancellation.lean`). Every rule or table row a chapter adds needs its
-# entry here in the same change (spec/next/README.md).
+# entry here in the same change.
 # Lines starting with `#` are comments.
 
 # Chapter 2, the execution model: part L1.

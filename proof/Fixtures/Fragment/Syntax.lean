@@ -1,22 +1,12 @@
-import WhitefootProof.Integers
+import Fixtures.Fragment.Integers
 
 /-!
 # The fragment's syntax tree
 
-The source tree of the first phase's fragment: integer and `Bool` values,
-`let` and whole-binding or element `set`, `if`, `loop` with `break` and
-`continue`, local `Array<T, N>` of an integer T built by `array_filled`,
-element subscripts, calls with named arguments and `requires` and `ensures`
-contracts, and `return` of one result. [GRAM-1] maps every production to one
-node kind; this tree keeps a node for each production the fragment uses,
-except where a production only groups others (`stmt`, `expr`'s factoring,
-`affine_term`), and folds `alias` items into one table.
-
-The tree is shaped for the proofs that follow: one plain inductive per syntactic
-class, statements nested by `List Stmt`, and no source positions: a statement's
-position in its body, `Pos`, is its path through the nesting. The parser
-(`Parser.lean`) produces it and the interpreter (`Interpreter.lean`) runs it;
-`research/investigations/spec-proof/DESIGN.md` records why it has this shape.
+The fragment reader gives `CallFragment.lean` the statements of each
+function, nested by block. A statement's position is its path through
+the nesting. The reader also gives the names and types of parameters
+and results, and the expressions whose types a body view needs.
 -/
 
 namespace Whitefoot
@@ -118,8 +108,7 @@ inductive Stmt where
 reaches it. The statement at index `i` of a block at `b` is at `b ++ [i]`; the
 body is the block at `[]`, an `if` at `q` has its `then` block at `q ++ [0]`
 and its `else` block at `q ++ [1]`, and a `loop` at `q` has its body at
-`q ++ [0]`. The interpreter's continuation and the checker's walk both carry
-it, so a point of a run names the statement whose facts the walk recorded. -/
+`q ++ [0]`. -/
 abbrev Pos := List Nat
 
 /-- A `param` of value mode [GRAM-2]. -/

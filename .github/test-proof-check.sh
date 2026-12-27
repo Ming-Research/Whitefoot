@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise .github/proof-check.sh with a stand-in for `lake`: it runs the six
+# Exercise .github/proof-check.sh with a stand-in for `lake`: it runs the five
 # stages in order and all of them even after a failure, keeps each stage's
 # output and exit status, prints one line naming the failed stages last and
 # exits 1 when any failed, and prints no such line and exits 0 when none did. The
@@ -54,7 +54,7 @@ if [ "$stage" = build ]; then
         exec sleep "$FAKE_LAKE_HANG"
     fi
     [ -z "${FAKE_LAKE_BUILD_STATUS:-}" ] || exit "$FAKE_LAKE_BUILD_STATUS"
-    echo "✔ [1/3] Built WhitefootProof.Syntax (0.2s)"
+    echo "✔ [1/3] Built Whitefoot.Value (0.2s)"
 fi
 # A process that needs FAKE_LAKE_HOG MiB in the stage FAKE_LAKE_HOG_STAGE, by
 # default the build, where it is a `lean` that Lake runs and reports stopped; in
@@ -73,7 +73,7 @@ if [ -n "${FAKE_LAKE_HOG:-}" ] && [ "$stage" = "${FAKE_LAKE_HOG_STAGE:-build}" ]
         # With `build` among the failures, another module's proof fails
         # in the same build, as Lake goes on past the stopped one.
         case ",$FAKE_LAKE_FAILS," in
-        *,build,*) echo "error: ././././WhitefootProof/Sealing.lean:12:3: unsolved goals" ;;
+        *,build,*) echo "error: ././././Whitefoot/Safety.lean:12:3: unsolved goals" ;;
         esac
         echo "error: build failed"
         exit 1
@@ -83,10 +83,10 @@ fi
 case ",$FAKE_LAKE_FAILS," in
 *",$stage,"*)
     if [ "$stage" = build ]; then
-        echo "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/WhitefootProof/Sealing.lean --json"
-        echo "error: ././././WhitefootProof/Sealing.lean:12:3: unsolved goals"
+        echo "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/Whitefoot/Safety.lean --json"
+        echo "error: ././././Whitefoot/Safety.lean:12:3: unsolved goals"
         echo "Some required targets logged failures:"
-        echo "- WhitefootProof.Sealing"
+        echo "- Whitefoot.Safety"
         echo "error: build failed"
     else
         echo "the stage $stage failed"
@@ -212,16 +212,15 @@ chmod +x "$work/nosudo/sudo"
 with_sudo=$PATH
 PATH=$work/nosudo:$PATH
 
-# Every stage passes: six stages in order, the build one failing on any warning,
+# Every stage passes: five stages in order, the build one failing on any warning,
 # no failed-stages line, status 0.
 : > "$FAKE_LAKE_LOG"
 FAKE_LAKE_FAILS= bash "$script" "$work/logs-ok" > "$work/ok.txt" 2>&1 || fail "a check whose stages pass exited non-zero"
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe conformance,exe runs,exe syntax," ] \
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe runs,exe syntax," ] \
     || fail "the stages did not run in order: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 [ "$(cat "$work/logs-ok/stages")" = "proof-coverage 0
 proof-build-unestimated 0
 proof-theorems 0
-proof-conformance 0
 proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
 ! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed the failed-stages line"
@@ -238,14 +237,14 @@ limits() {
 : > "$FAKE_LAKE_LOG"
 WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 \
     || fail "a check with a build limit exited non-zero"
-[ "$(limits "$work/limit.txt")" = "proof-coverage=900 proof-build-unestimated=1260 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
+[ "$(limits "$work/limit.txt")" = "proof-coverage=900 proof-build-unestimated=1260 proof-theorems=900 proof-runs=900 proof-syntax=900 " ] \
     || fail "the build limit did not reach the build stage alone: $(limits "$work/limit.txt")"
 WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_CHECK_TIMEOUT=900 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 \
     || fail "a check with no build limit exited non-zero"
-[ "$(limits "$work/limit.txt")" = "proof-coverage=900 proof-build-unestimated=900 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
+[ "$(limits "$work/limit.txt")" = "proof-coverage=900 proof-build-unestimated=900 proof-theorems=900 proof-runs=900 proof-syntax=900 " ] \
     || fail "a build with no limit of its own did not keep the inherited limit: $(limits "$work/limit.txt")"
 WHITEFOOT_PROOF_CACHE=restored FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 || fail "a check with no limit exited non-zero"
-[ "$(limits "$work/limit.txt")" = "proof-coverage=1800 proof-build-unestimated=1800 proof-theorems=1800 proof-conformance=1800 proof-runs=1800 proof-syntax=1800 " ] \
+[ "$(limits "$work/limit.txt")" = "proof-coverage=1800 proof-build-unestimated=1800 proof-theorems=1800 proof-runs=1800 proof-syntax=1800 " ] \
     || fail "a check with no limit set did not keep run-check.pl's default: $(limits "$work/limit.txt")"
 
 # The build stage alone is stopped no earlier than 300 s past its budget: with
@@ -257,7 +256,7 @@ printf 'model name\t: Test Fast CPU\n' > "$work/margin-cpuinfo"
 : > "$FAKE_LAKE_LOG"
 WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_TIME_BUDGET_FILE=$work/margin-budgets WHITEFOOT_CPUINFO=$work/margin-cpuinfo WHITEFOOT_CHECK_TIMEOUT=10 \
     FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 || fail "a check with a budgeted build exited non-zero"
-[ "$(limits "$work/limit.txt")" = "proof-coverage=10 proof-build-unestimated=500 proof-theorems=10 proof-conformance=10 proof-runs=10 proof-syntax=10 " ] \
+[ "$(limits "$work/limit.txt")" = "proof-coverage=10 proof-build-unestimated=500 proof-theorems=10 proof-runs=10 proof-syntax=10 " ] \
     || fail "the build stage alone was not given its budget's margin: $(limits "$work/limit.txt")"
 
 # With nothing restored and no estimate the build stage is given at least
@@ -271,7 +270,7 @@ for given in "WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 900
     env "${case_words[0]}" "${case_words[1]}" FAKE_LAKE_FAILS= bash "$script" "$work/logs-floor" > "$work/floor.txt" 2>&1 \
         || fail "a check with nothing restored exited non-zero"
     other=${case_words[2]}
-    [ "$(limits "$work/floor.txt")" = "proof-coverage=$other proof-build-unestimated=${case_words[3]} proof-theorems=$other proof-conformance=$other proof-runs=$other proof-syntax=$other " ] \
+    [ "$(limits "$work/floor.txt")" = "proof-coverage=$other proof-build-unestimated=${case_words[3]} proof-theorems=$other proof-runs=$other proof-syntax=$other " ] \
         || fail "the limit of a build with nothing restored and no estimate is wrong for $given: $(limits "$work/floor.txt")"
 done
 
@@ -296,7 +295,6 @@ WHITEFOOT_PROOF_CACHE=restored FAKE_LAKE_FAILS= bash "$script" "$work/logs-cache
 [ "$(cat "$work/logs-cached/stages")" = "proof-coverage 0
 proof-build-unestimated 0
 proof-theorems 0
-proof-conformance 0
 proof-runs 0
 proof-syntax 0" ] || fail "a restored cache did not give the build stage its own label"
 grep -q '^== START proof-build-unestimated ' "$work/cached.txt" || fail "run-check.pl did not run the build under proof-build-unestimated"
@@ -327,7 +325,7 @@ WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD
 # The label is the restored build's own, whichever the directory's record gives.
 cached_label=$(sed -n 2p "$work/logs-limit-cached/stages" | cut -d' ' -f1)
 case $cached_label in proof-build-cached | proof-build-unestimated) ;; *) fail "the restored build ran as $cached_label, not under a restored label" ;; esac
-[ "$(limits "$work/limit-cached.txt")" = "proof-coverage=900 $cached_label=1260 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
+[ "$(limits "$work/limit-cached.txt")" = "proof-coverage=900 $cached_label=1260 proof-theorems=900 proof-runs=900 proof-syntax=900 " ] \
     || fail "the build limit did not follow the restored build's label: $(limits "$work/limit-cached.txt")"
 rm -rf proof/.lake
 
@@ -356,7 +354,6 @@ proof-build 100 100 100
 proof-build-cached 200 200 200
 proof-build-unestimated 300 300 300
 proof-theorems 600 600 600
-proof-conformance 600 600 600
 proof-runs 600 600 600
 proof-syntax 600 600 600
 BUDGETS
@@ -595,7 +592,7 @@ grep -q '^proof-check: estimated rebuild 1.000 s of 9.000 s (1 processors, 9 of 
     || fail "a narrow build did not report its estimate: $(grep '^proof-check:' "$work/leaf.txt" | tr '\n' '|')"
 expect_budget leaf proof-build-cached "$(scaled_budget 200 1.000)"
 test ! -s "$work/leaf-record" || fail "a build within its budget left an entry in the budget record: $(cat "$work/leaf-record")"
-[ "$(wc -l < "$work/logs-leaf/stages" | tr -d ' ')" -eq 6 ] || fail "a narrow build changed the stages"
+[ "$(wc -l < "$work/logs-leaf/stages" | tr -d ' ')" -eq 5 ] || fail "a narrow build changed the stages"
 # Held to a row of 0 s the same build overruns, and the record names the row.
 BUDGET_TABLE=$work/proof-budgets-zero run_model leaf-zero
 grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/leaf-zero-record" \
@@ -713,7 +710,7 @@ grep -q '^proof-build-cached 124$' "$work/logs-hung/stages" || fail "the hung bu
     || fail "the stopped build did not name B alone: $(grep 'compiling\|being elaborated' "$work/hung.txt")"
 [ "$(tail -n 3 "$work/hung.txt" | sed 's/begun [0-9]* s/begun N s/')" = "proof-check: compiling when the build was stopped: B.lean (begun N s before)
 proof check failed in: proof-build-cached (exit 124)
-proof check did not run: proof-theorems, proof-conformance, proof-runs, proof-syntax" ] \
+proof check did not run: proof-theorems, proof-runs, proof-syntax" ] \
     || fail "a stopped check does not end with the module, the failure and what did not run: $(tail -n 3 "$work/hung.txt")"
 [ "$(cat "$work/logs-hung/finished")" = 3 ] || fail "the stopped build finished 3 modules it had to make, not $(cat "$work/logs-hung/finished")"
 
@@ -741,7 +738,7 @@ cat > "$tree/.github/run-check.pl" <<'STANDIN'
 use strict;
 use warnings;
 use FindBin qw($Bin);
-exit 0 if $ARGV[0] =~ /\Aproof-(?:coverage|theorems|conformance|runs|syntax)\z/;
+exit 0 if $ARGV[0] =~ /\Aproof-(?:coverage|theorems|runs|syntax)\z/;
 exec $^X, "$Bin/run-build-check.pl", @ARGV or die "run build check: $!";
 STANDIN
 record=$tree/proof/.lake/whitefoot-sources
@@ -760,7 +757,7 @@ timed_model() {
 }
 keep_timed() {
     # The cold-build tests already check record creation. Prepare just the
-    # previous hashes here so each fixture runs the six stages only once.
+    # previous hashes here so each fixture runs the five stages only once.
     ( cd "$tree/proof" && perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_), " $ARGV\n"' *.lean ) \
         > "$record" || fail "$1 could not write a source record"
 }
@@ -1022,7 +1019,7 @@ unset WHITEFOOT_PROOF_CACHE
 status=0
 FAKE_LAKE_FAILS="build,exe theorems" bash "$script" "$work/logs-bad" > "$work/bad.txt" 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "a failed check exited $status, not 1"
-[ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 6 ] || fail "a failed stage stopped the ones after it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+[ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 5 ] || fail "a failed stage stopped the ones after it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 grep -q '^proof-build-unestimated 1$' "$work/logs-bad/stages" || fail "the failed build is not in the stages file"
 grep -q '^proof-syntax 0$' "$work/logs-bad/stages" || fail "the last stage after the failure did not run"
 last_end=$(grep -n '^== END proof-syntax' "$work/bad.txt" | cut -d: -f1 || true)
@@ -1036,13 +1033,13 @@ last_line=$(wc -l < "$work/bad.txt")
 # After a build that finished with failures (status 1) no later stage builds
 # again what failed; after one that was stopped, here with the status of a
 # killed process, the later stages finish the build.
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,--no-build exe theorems,--no-build exe conformance,--no-build exe runs,--no-build exe syntax," ] \
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,--no-build exe theorems,--no-build exe runs,--no-build exe syntax," ] \
     || fail "the stages after a failed build built again: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 : > "$FAKE_LAKE_LOG"
 status=0
 FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=137 bash "$script" "$work/logs-stopped" > "$work/stopped.txt" 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "a check whose build was stopped exited $status, not 1"
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe conformance,exe runs,exe syntax," ] \
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe runs,exe syntax," ] \
     || fail "the stages after a killed build did not finish it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 
 # A build stopped at its time limit (run-check.pl's status 124) is not finished
@@ -1078,8 +1075,8 @@ for label in proof-coverage proof-theorems proof-syntax; do
 done
 # With no time left for the build, neither it nor a later stage starts; with
 # none left at all, no stage does.
-for case_of in "200 exe_coverage, proof-build-unestimated, proof-theorems, proof-conformance, proof-runs, proof-syntax" \
-    "-1 - proof-coverage, proof-build-unestimated, proof-theorems, proof-conformance, proof-runs, proof-syntax"; do
+for case_of in "200 exe_coverage, proof-build-unestimated, proof-theorems, proof-runs, proof-syntax" \
+    "-1 - proof-coverage, proof-build-unestimated, proof-theorems, proof-runs, proof-syntax"; do
     read -r left ran unrun <<< "$case_of"
     : > "$FAKE_LAKE_LOG"
     status=0
@@ -2004,7 +2001,6 @@ else
     [ "$(cat "$work/logs-hog/stages")" = "proof-coverage 0
 proof-build-unestimated 1
 proof-theorems 0
-proof-conformance 0
 proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a build over its memory limit is wrong: $(tr '\n' ',' < "$work/logs-hog/stages")"
     grep -q '^✖ \[2/3\] Building Fixtures.Hog' "$work/hog.txt" || fail "the output does not name the stopped module"
@@ -2014,7 +2010,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     [ "$(tail -n 2 "$work/hog.txt" | head -n 1)" = "proof check failed in: proof-build-unestimated (exit 1)" ] || fail "a check over its memory limit does not name the failed stage"
     [ "$(tail -n 1 "$work/hog.txt")" = "$memory; no other error was reported" ] || fail "the last line of a check over its memory limit does not say it ran out of memory: $(tail -n 1 "$work/hog.txt")"
     [ "$(cat "$work/logs-hog/memory")" = "$memory; no other error was reported" ] || fail "the memory file of a check over its memory limit is wrong"
-    for label in proof-coverage proof-theorems proof-conformance proof-runs proof-syntax; do
+    for label in proof-coverage proof-theorems proof-runs proof-syntax; do
         grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-hog/$label.log" \
             || fail "the stage $label did not say how much of its memory limit it used"
     done
@@ -2082,12 +2078,11 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     [ "$(cat "$work/logs-limit-row/stages")" = "proof-coverage 0
 proof-build-unestimated 0
 proof-theorems 1
-proof-conformance 0
 proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a failed theorem check under the memory limit is wrong: $(tr '\n' ',' < "$work/logs-limit-row/stages")"
     grep -q '^== BUDGET proof-build-unestimated: [0-9.]* s of 300 s ([a-z]*) ==$' "$work/limit-row.txt" \
         || fail "the build under the memory limit was not held to the row of proof-build-unestimated"
-    for label in proof-coverage proof-build-unestimated proof-theorems proof-conformance proof-runs proof-syntax; do
+    for label in proof-coverage proof-build-unestimated proof-theorems proof-runs proof-syntax; do
         grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-limit-row/$label.log" \
             || fail "the stage $label under the memory limit did not say how much it used"
     done
@@ -2109,7 +2104,7 @@ proof-syntax 0" ] || fail "the stages file of a failed theorem check under the m
         [ "$status" -eq 1 ] || fail "a build stage with no memory limit ($refused) exited $status, not 1"
         grep -Eq '^proof-check: could not (make the memory limit of proof-build|move the stage into its memory limit)' "$work/no-cgroup.txt" \
             || fail "the build stage was given its memory limit ($refused)"
-        [ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,exe theorems,exe conformance,exe runs,exe syntax," ] \
+        [ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,exe theorems,exe runs,exe syntax," ] \
             || fail "the stages after a build that never ran ($refused) did not build: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
         [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a limit that could not be used: $(leftover)"
     done
@@ -2130,7 +2125,7 @@ grep -q '^proof-check: no memory limit: ' "$work/nosudo.txt" || fail "the check 
 if [ -z "$cgroup_reason" ]; then
     grep -q '^proof-check: no memory limit: .*sudo' "$work/nosudo.txt" || fail "the check did not name sudo as the reason"
 fi
-[ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 6 ] || fail "a check with no memory limit did not run six stages"
+[ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 5 ] || fail "a check with no memory limit did not run five stages"
 grep -q '^proof-build-unestimated 0$' "$work/logs-nosudo/stages" || fail "a check with no memory limit did not run the build as before"
 ! grep -q 'memory limit of' "$work/logs-nosudo/proof-build-unestimated.log" || fail "a check with no memory limit reported a use of one"
 echo "test-proof-check: ok"

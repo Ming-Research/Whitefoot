@@ -2669,7 +2669,7 @@ class Tests(unittest.TestCase):
         parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
         jobs = dict(zip(parts[1::2], parts[2::2]))
         testers = [name for name, job in jobs.items() if "- name: Check cache cleanup with Lake artifacts\n" in job]
-        builders = [name for name, job in jobs.items() if "- name: Lean models and proofs\n" in job]
+        builders = [name for name, job in jobs.items() if "- name: Lean model and proofs\n" in job]
         self.assertEqual((len(testers), len(builders)), (1, 1), (testers, builders))
         self.assertNotEqual(testers, builders, "the self-test holds up the build")
         # It runs the checked commit's scripts, so its token may only read.

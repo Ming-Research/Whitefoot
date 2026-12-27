@@ -3,14 +3,14 @@ import Fixtures.OwnershipCounterexamples
 import Fixtures.OpFactTesting
 
 /-!
-# Whole bodies and sweeps for the draft's loop headers, cursors and row values
+# Whole bodies and sweeps for the specification's loop headers, cursors and row values
 
-Beside `Fixtures/DraftReferenceGaps.lean`, whose checks are of single pairs and
-one join. Each expectation is a sentence of `spec/next/kernel-spec.md`, named
+Beside `Fixtures/ReferenceGaps.lean`, whose checks are of single pairs and
+one join. Each expectation is a sentence of `spec/kernel-spec.md`, named
 at the check.
 -/
 
-namespace OwnFixture.DraftReferenceGapsTesting
+namespace OwnFixture.ReferenceGapsTesting
 
 open Kernel OwnFixture OwnCounter
 
@@ -185,4 +185,4 @@ def oneOperand : List Op := [.inot, .ipopcount, .iclz, .ictz, .ibswap]
       [([-2147483648, -129, -1, 0, 1, 127, 200, 2147483648, 18446744073709551615] : List Int).filter a.mem]
       [a.ty, b.ty])) []
 
-end OwnFixture.DraftReferenceGapsTesting
+end OwnFixture.ReferenceGapsTesting

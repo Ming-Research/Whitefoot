@@ -5,10 +5,10 @@ import Fixtures.Chapter6
 # The module probes `lake exe runs` checks
 
 `graphProbes` are the conformance cases whose rejection graph formation
-gives, with the rule of the draft each must fail: section A of `runs` judges
+gives, with the rule of the specification each must fail: section A of `runs` judges
 them from their directories. `recordProbes` are the transcribed cases of
 `Modules.lean`. Section C checks each probe's expectation against the
-manifest as the draft's rule maps and ledger read it, and each transcribed
+manifest, and each transcribed
 directory against what the reader reads from the case.
 -/
 

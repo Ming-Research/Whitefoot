@@ -105,7 +105,7 @@ below a further subscript, and it then reads what determines the length the
 reference captures [REF-4]. `all` reads the element total, and a segment index
 the run's boundaries (`Layout.bounds`), which are one part of the storage: the
 model has no separate word for `s[i].len`, so this part stands for it. Only a
-write of the whole run changes either, as in the draft. No row names these
+write of the whole run changes either, as in the specification. No row names these
 words, a ring's `head` or a segment's boundaries: each is one of
 `Loc.positionReads` of a location the place resolves to
 (`resolveAccesses_position`), so a row that covers a read of the location
@@ -1860,7 +1860,7 @@ theorem underRow_of_entry {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : Li
 
 /-- Whether an access is of the word `cap` of segmented storage. The word holds
 the run's element total. Forming `&s^.all` reads it (`StepR.positionWords`), and
-the draft counts that read as one of the run's `len` [REF-4], which is itself
+the specification counts that read as one of the run's `len` [REF-4], which is itself
 the number of segments. The word `cap` of any other storage is its capacity,
 which no read of `len` stands for. -/
 def SAccess.ofTotal (c : Ctx Ty) (a : SAccess Ty) : Bool :=

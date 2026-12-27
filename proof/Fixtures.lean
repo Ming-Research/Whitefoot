@@ -10,6 +10,11 @@ import Fixtures.MapReferences
 import Fixtures.MapReferencesTesting
 import Fixtures.ReferenceTable
 import Fixtures.MapScans
+import Fixtures.Fragment.Integers
+import Fixtures.Fragment.Syntax
+import Fixtures.Fragment.Lexer
+import Fixtures.Fragment.Parser
+import Fixtures.Fragment.Static
 import Fixtures.FragmentRelations
 import Fixtures.Examples
 import Fixtures.Orders
@@ -211,8 +216,8 @@ import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
 import Fixtures.OpenStatesFit
-import Fixtures.DraftReferenceGaps
-import Fixtures.DraftReferenceGapsTesting
+import Fixtures.ReferenceGaps
+import Fixtures.ReferenceGapsTesting
 import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
@@ -283,8 +288,8 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
-import Fixtures.DraftAgreement
-import Fixtures.DraftAgreementTesting
+import Fixtures.TypeAgreement
+import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ChangedParts

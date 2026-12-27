@@ -1,21 +1,12 @@
-import WhitefootProof.Syntax
-import WhitefootProof.Lexer
+import Fixtures.Fragment.Syntax
+import Fixtures.Fragment.Lexer
 
 /-!
 # The fragment's parser
 
-A recursive-descent parser over [GRAM-1]'s formed tokens that follows the
-productions of [GRAM-2] to [GRAM-5]. Every grammar decision reads at most two
-tokens, as [GRAM-1] guarantees is enough. Where a production has an
-alternative outside the fragment, the parser stops with `outside` naming the
-construct; where the source derives from no production, or a literal is not
-well formed [FORM-7], it stops with `reject`. A program that parses is then
-resolved: every callee and type must name a function of the program or one of
-the prelude and host declarations the fragment uses, and no function may call
-itself through a chain of calls, since the fragment's calls are non-recursive.
-
-The parser is `partial`: nothing is proved about it. The proofs are stated over
-the tree it produces.
+A recursive-descent reader for the single-file programs of the chapter 9
+fixtures. The reader distinguishes a construct outside its fragment from a
+malformed program. `lake exe syntax` checks syntax with the model's grammar.
 -/
 
 namespace Whitefoot
@@ -106,9 +97,6 @@ def intTy? : String → Option IntTy
 def digitsValue (cs : List Char) : Nat :=
   cs.foldl (fun n c => 10 * n + (c.toNat - '0'.toNat)) 0
 
--- spec FORM-5 1095ae64c71de4f0
--- spec FORM-7 c21702627a33020e
--- spec FORM-7 a1daa343146d3542
 /-- A numeric-form token in literal position: a decimal integer `-?d_T` whose
 value lies in T, with no leading zero and no `-0` [FORM-5, FORM-7]. A float
 literal is outside the fragment. -/
@@ -139,9 +127,6 @@ def intLiteral (s : String) : P Atom := do
     if rest.any (fun c => c == '.' || c == 'e' || c == 'E') then outside "float literals"
     else reject "FORM-5" s!"`{s}` is not a literal"
 
--- spec OP-2 a361e882fc6dbb5e
--- spec OP-2 2549511d4fc76a0b
--- spec OP-2 e887ad5c7088061b
 /-- The `infix_op` and `compare_op` tokens [GRAM-5], with the fragment's
 reading of each. -/
 def infixOp? : Option Tok → Option (P InfixOp)
@@ -219,12 +204,6 @@ def startsCall : P Bool := do
     return t == some (punct "(") || t == some (punct "::")
   | _ => return false
 
--- spec GRAM-3 616a6403114b8bdf
--- spec GRAM-3 010bad98e365de0e
--- spec GRAM-3 e48d0bd3f4ae1882
--- spec GRAM-3 326f5efccfb46958
--- spec GRAM-3 bc3d34d20d190968
--- spec GRAM-3 fc47c53108f6b200
 mutual
 
 /-- A `type` [GRAM-3]. -/
@@ -299,12 +278,6 @@ partial def targ : P TArg := do
 
 end
 
--- spec GRAM-5 e79cfb23ed89bd34
--- spec GRAM-5 90dd8f7117070e81
--- spec GRAM-5 c1abce14ecb76af5
--- spec GRAM-5 8e3f7d4ce1ba3460
--- spec GRAM-5 65cc6c30d10078db
--- spec FORM-5 79a659b49ac34a6b
 /-- An `atom` [GRAM-5]: a literal, or a place made of an IDENT and at most
 one element subscript. -/
 partial def atom : P Atom := do
@@ -339,9 +312,6 @@ def target : P Target := do
   | .index x i => return .index x i
   | _ => reject "GRAM-5" "a `set` target is a place"
 
--- spec GRAM-5 116c62d1ea9d440e
--- spec GRAM-5 b19d6b2cdfd31b55
--- spec GRAM-5 cf90b3b46d7ed69f
 /-- The operand list of a call: empty, `atom_list`, or `fieldinit_list`; the
 second token decides [GRAM-5]. Positional operands come back with empty
 names. -/
@@ -372,10 +342,6 @@ partial def calleePath : P (List String) := do
   | some (.upper _) => outside "member calls of nominal types"
   | t => reject "GRAM-5" s!"expected a callee path, found {show? t}"
 
--- spec GRAM-5 59341df70b21cda7
--- spec GRAM-5 aad310ce5a597312
--- spec GRAM-5 3580b76d096ba20a
--- spec GRAM-5 30c2aa98540ed97d
 /-- A `call` [GRAM-5]: a table operation with positional operands, a function
 call with named arguments [GRAM-11], or the `Bool` constructors. -/
 partial def call : P Expr := do
@@ -413,15 +379,6 @@ partial def call : P Expr := do
     return .call path ts as
   | t => reject "GRAM-5" s!"expected a call, found {show? t}"
 
--- spec GRAM-5 a3b1ce8e8256e482
--- spec GRAM-5 2d79c6dbb117a9d4
--- spec GRAM-5 3c3f225f76b1c08b
--- spec GRAM-5 7f0ecf45b6cbc706
--- spec GRAM-5 710f4a218925b785
--- spec GRAM-5 bfc4c4543e97b328
--- spec GRAM-5 cf0b87c4e965c4ba
--- spec GRAM-5 ef8657ec7b8bd511
--- spec GRAM-1 4cf65da241275fbe
 /-- An `expr` [GRAM-5]: a call, or an atom with an optional infix tail whose
 right operand is one atom. -/
 partial def expr : P Expr := do
@@ -435,10 +392,6 @@ partial def expr : P Expr := do
       return .infix lhs o (← atom)
     | none => return .atom lhs
 
--- spec GRAM-4 c3a298c9dadcbff3
--- spec GRAM-4 27006d302111f3b2
--- spec GRAM-4 83d24ea69e2cb264
--- spec GRAM-4 9a211d65cd2a5ad7
 mutual
 
 /-- An `affine_expr` [GRAM-4]. -/
@@ -469,9 +422,6 @@ partial def affineFactor : P Affine := do
 
 end
 
--- spec GRAM-5 856d71f7894fc65d
--- spec GRAM-5 d9e2c24da760413d
--- spec GRAM-5 b946aacbece3343d
 /-- A `clause_expr` of a contract [GRAM-5] in the fragment's comparison form. -/
 def clause : P Relation := do
   if (← isTok (kw "forall")) then outside "range clauses"
@@ -506,24 +456,6 @@ def label? : P (Option String) := do
   | some (.label s) => do advance; return some s
   | _ => return none
 
--- spec GRAM-4 e2d5fcb9c3a07717
--- spec GRAM-4 ea60d8cc51520ece
--- spec GRAM-4 1f7c8de34ef52b51
--- spec GRAM-4 1b3b983ab4d8bb00
--- spec GRAM-4 f9928d7375a57876
--- spec GRAM-4 31c9fc09cd64216c
--- spec GRAM-4 1d2792628d50588c
--- spec GRAM-4 a614eee3fa28e32c
--- spec GRAM-4 abb006370c9a1567
--- spec GRAM-4 a91cf5797cbb7491
--- spec GRAM-4 c9048c699b172a5d
--- spec GRAM-4 377cdde2162a1534
--- spec GRAM-4 f0c5999704d47c3f
--- spec GRAM-4 147e4e81097b886f
--- spec GRAM-4 d1106fab2ae24378
--- spec GRAM-4 a1598c08c5283f64
--- spec GRAM-4 55f1d9e8a8cf71f5
--- spec GRAM-4 dccff615ca049f81
 mutual
 
 /-- A `stmt` [GRAM-4]. -/
@@ -592,8 +524,6 @@ partial def stmt : P Stmt := do
     expect (punct ";") "GRAM-4"
     return .call e
 
--- spec GRAM-6 6b14457670d26135
--- spec GRAM-6 f6e328e72aa170ee
 /-- An `if_stmt` [GRAM-4]. An `else` block that is empty, or that holds one
 `if_stmt` and nothing else, is rejected: the first has no `else`, the second
 is written `else if` [GRAM-6]. -/
@@ -626,9 +556,6 @@ end
 def hexVal (c : Char) : Nat :=
   if c.isDigit then c.toNat - '0'.toNat else c.toNat - 'a'.toNat + 10
 
--- spec FORM-5 accaac9f8d2df955
--- spec FORM-5 5633a10294e6fdfc
--- spec FORM-7 527c3ba47ff21fc6
 /-- The first text item of a STRING's interior that is not legal, with the rule
 it fails: `\u{H}` takes one or more lowercase hexadecimal digits [FORM-5], and
 its value is a Unicode scalar value with no leading zero in H and no other
@@ -666,9 +593,6 @@ def doc : P Unit := do
     | t => reject "GRAM-2" s!"expected a STRING, found {show? t}"
     expect (punct ";") "GRAM-2"
 
--- spec GRAM-2 560af56ef6d377ed
--- spec GRAM-2 6dcd5005201b5525
--- spec GRAM-2 f74da57a7d3e305b
 /-- A `contract_block` [GRAM-2]: its requirements and its postconditions. -/
 partial def contract : P (List Relation × List Relation) := do
   expect (kw "contract") "GRAM-2"
@@ -695,12 +619,6 @@ partial def contract : P (List Relation × List Relation) := do
   expect (punct "}") "GRAM-2"
   return (rs, es)
 
--- spec GRAM-2 60c1c5a42de1c14e
--- spec GRAM-2 4ab85b4ea7bfda3f
--- spec GRAM-2 33be63670f7be798
--- spec GRAM-2 4846b289cb657f89
--- spec GRAM-2 f33b22da46e90f11
--- spec GRAM-2 155ad6ddbb4c8b8d
 /-- A `fn_decl` with a body [GRAM-2]. -/
 partial def fnDecl : P FnDecl := do
   expect (kw "fn") "GRAM-2"
@@ -739,7 +657,6 @@ partial def fnDecl : P FnDecl := do
   return { name, params := ps, result, resultTy, contract := written,
            requires := rs, ensures := es, body }
 
--- spec GRAM-2 565f16f1b7627f60
 /-- An `alias_decl` [GRAM-2]. -/
 partial def aliasDecl : P (String × List String) := do
   expect (kw "alias") "GRAM-2"
@@ -762,9 +679,6 @@ partial def aliasDecl : P (String × List String) := do
     else do expect (punct ";") "GRAM-2"; return []
   return (name, first :: (← segments))
 
--- spec GRAM-2 eefa4b69271b1b9d
--- spec GRAM-2 2febf647050d5a4c
--- spec GRAM-2 af5c23223f183ecc
 /-- A `program` [GRAM-2] of `alias` and `fn` items. -/
 partial def program : P Program := do
   let rec items (aliases : List (String × List String)) (fns : List FnDecl) : P Program := do
