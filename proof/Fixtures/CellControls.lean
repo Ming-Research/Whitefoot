@@ -51,19 +51,22 @@ def readSum : Source := summing [array "a" 4] [add, "    set a[i] = s;"]
 def forced : Forced :=
   ⟨⟨codeOf readSum, [{ fn := "main", first := [2], form := .loop }]⟩, binderName "s" [1]⟩
 
-/-- The last values of the array and of the sum on each schedule. -/
-def ends (env : Env) : List (Option (List (Option Held))) :=
+/-- Whether each schedule ended normally, together with the last values of
+the array and sum. A stuck machine can already have written both values. -/
+def ends (env : Env) : List (Option (Bool × List (Option Held))) :=
   let ps := placesOf [("a", [0], cells []), ("s", [1], u64V 0)]
   let start := Machine.start forced
   picks.map fun pick =>
     (along forced env.unordered pick (fun _ => true) ps fuel true (last ps (ps.map fun _ => none) start) start).map
-      (·.2.1)
+      fun (_, vs, m) => (m.ended.isSome, vs)
 
 #eval show IO Unit from do
   unless forced.cells.length == 1 do throw <| IO.userError "the sum has no family"
-  unless (ends {}).all (· == some [some (cells [10, 11, 13, 16]), some (u64V 16)]) do
+  unless (ends {}).all (· == some (true, [some (cells [10, 11, 13, 16]), some (u64V 16)])) do
     throw <| IO.userError s!"in order it ends otherwise: {reprStr (ends {})}"
-  unless (ends taking).all (· == some [some (cells [0, 1, 2, 3]), some (u64V 16)]) do
+
+#eval show IO Unit from do
+  unless (ends taking).all (· == some (true, [some (cells [0, 1, 2, 3]), some (u64V 16)])) do
     throw <| IO.userError s!"overlapped it ends otherwise: {reprStr (ends taking)}"
 
 /-! ## A mark and an assignment of a constant -/
