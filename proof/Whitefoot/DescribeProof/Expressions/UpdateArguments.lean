@@ -43,11 +43,11 @@ private theorem names_once {ps : List (Part σ)} (formed : info.argumentsFormed 
   rw [values, refs] at once
   exact (part_names ps).nodup_iff.1 once
 
-private def updated (rd : ActReads σ) (fuel : Nat) (old : String) (as : List (Act σ)) (take : Act σ)
+def updated (rd : ActReads σ) (fuel : Nat) (old : String) (as : List (Act σ)) (take : Act σ)
     (name : String) (a : Tree) : Option (List (Act σ) × String) :=
   if name == old then some (as ++ [take], old) else atomActs rd name fuel a
 
-private theorem update_read (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) :
+theorem update_read (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) :
     ∃ as q take, placeActs rd (nm s!"argument {u.param}") fuel u.place = some (as, q) ∧
       q.reading (σ := σ) (nm s!"argument {u.param}") = some take ∧
       callInfoBy (updated rd fuel (nm s!"argument {u.param}") as take) dc nm result site = some (acts, info) := by

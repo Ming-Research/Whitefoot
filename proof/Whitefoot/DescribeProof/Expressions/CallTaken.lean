@@ -558,6 +558,27 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C
   exact d.callTargets rowEventsAgreeShared rowBoundarySelected (entry := entry) (resume := resume)
     (args := args) (dests := dests) rfl last calls body
 
+/-- The row's actual parameters have the modes required by the function,
+whether the first argument was an update target or an ordinary atom. -/
+theorem entered_arguments (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (state : R.stateAt src (SPt.of f.point) = some st)
+    (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) (given : CallEdges.Given (R.stateParams src) before info)
+    (callee : info.callee = g.name) {as : List (String × Tree)} {store : Store} {events : List RowEvent}
+    {c : Control SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (ends : Ends R src m prior s f st inputs rd before info as (Entered g) store events c) :
+    ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
+  refine arguments_given H state listed hg given callee ends fun args q => ?_
+  obtain ⟨entry, dests, resume, rfl⟩ := q
+  refine ⟨.inl ⟨_, _, _, rfl⟩, fun names => ?_⟩
+  obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
+  obtain rfl := Option.some.inj (found'.symm.trans found)
+  have kinds := call_kinds (R := w.realized src env start received) (Others.owned_reached H.base H.free H.reach).1
+    ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran names
+  exact ⟨fun b hb ref => (kinds b hb).symm.trans ref,
+    fun b hb none_ _ => (kinds b hb).symm.trans none_⟩
+
 /-- What the row of a call into a function of the source takes of the arguments. -/
 theorem entered_given (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
@@ -591,15 +612,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
     exact call_targets (A := w.realized src env start received) reach history
       ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys (List.mem_append_left _ mem)
   have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads present).ok ran
-  refine arguments_given H state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ends fun args q => ?_
-  obtain ⟨entry, dests, resume, rfl⟩ := q
-  refine ⟨.inl ⟨_, _, _, rfl⟩, fun names => ?_⟩
-  obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
-  obtain rfl := Option.some.inj (found'.symm.trans found)
-  have kinds := call_kinds (R := w.realized src env start received) (Others.owned_reached H.base H.free H.reach).1
-    ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran names
-  exact ⟨fun b hb ref => (kinds b hb).symm.trans ref,
-    fun b hb none_ _ => (kinds b hb).symm.trans none_⟩
+  exact entered_arguments H ready found state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ran ends
 
 /-- What the row of a start takes of the arguments. -/
 theorem started_given (H : Known w permits src env start received m prior) (ready : Ready m s f)

@@ -235,6 +235,8 @@ structure At (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : SourceFn) (
     sourceRowOf (R.params src) (R.source src) posInfo p act =
       stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, p.pos, 0, none⟩ act fn pi
   inside : ∀ e ck, RowCall s e → e.kids = [.node "call" ck] → (p.pos, written e) ∈ typedExprs fn
+  sourceKids : ∀ e, RowCall s e → ∃ m : PartMove, HeldAtoms m.held ∧ (∀ t, written t = m.written t) ∧
+    ∀ k ∈ s.kids, Each RootTypes.Derived (m.written k)
   opens : (∀ (pt : SourcePt) (rd' : ActReads (R.setting src)) (fuel' : Nat), pt.phase = 0 →
     CallCloses.Shut (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt s rd' fuel')) →
       (R.symbolic src).opens p = []
@@ -269,6 +271,10 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
     exact .inr ⟨s, rd, fuel, written, ⟨hf, found, listed (by rw [SPt.of_plain caller]),
       rowed_side (stmt_derived reads hf stands) rowed, row_at caller found edgeFn stands stage rowed named,
       fun e ck at_ call => call_inside reads hf stands stage rowed named at_ call,
+      (fun _ at_ => by
+        obtain ⟨m, atoms, back, _, kids⟩ := rowed_back reads hf stands stage rowed named at_
+        exact ⟨m, atoms, back, fun k hk => (stmt_derived reads hf stands).kid
+          (by rw [kids]; exact List.mem_map.2 ⟨k, hk, rfl⟩)⟩),
       fun shut => SiteEdges.opens_none reads found (CallCloses.symEdges_shut stands stage rowed shut)⟩, x, sited⟩
 
 /-- The call of a continuation is the one the row at its point evaluates the
