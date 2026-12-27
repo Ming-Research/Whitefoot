@@ -69,7 +69,7 @@ theorem run_selection (laws : StateLaws σ) {S : Store} {idx : String → Option
         rw [element] at el'
         cases el'
         obtain ⟨X, actual, typed⟩ := held p (List.mem_of_getElem? picked)
-        have fitsX := (Bool.and_eq_true.1 typed).2
+        have fitsX := typed_of_typedHeld typed
         have root := root_of_owned live actual
         have loc := versionPath_projected projection base (b := b) (ks := ks) apart picked
         cases rest with
@@ -131,7 +131,7 @@ theorem projected_path (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     placeUnder σ st v root (.index i :: rest) =
       (formalPlace σ st v a root (.index i :: rest)).filter a.store.placeExists := by
   have projection : st.projectionOf root = some d.capture := by
-    rw [projection_of_formal formal, if_pos mode]
+    rw [projection_of_formal formal, ite_eq_left mode]
   obtain ⟨has_, refers⟩ := formal_base laws well agrees projection typed
   have holds := versionOf_of_agreement laws agrees
   obtain ⟨keyed, es, ks, el, _, saved, _, element, _, _⟩ :=
