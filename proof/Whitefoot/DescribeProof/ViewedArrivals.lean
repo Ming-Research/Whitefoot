@@ -143,8 +143,11 @@ theorem arrival_moved {P : Type} {m0 m : Machine P} (nd : (m.strands.map (·.id)
         | (cases made; done)
         | exact absurd (beq_iff_eq.mpr same) ‹_›
     · rw [none_] at made
+      try dsimp only at made
       repeat' split at made
-      all_goals cases made
+      all_goals first
+        | contradiction
+        | (cases made; done)
 
 section Execution
 

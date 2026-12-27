@@ -600,6 +600,11 @@ def throughText : String :=
   given (DerivedSites.array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
     ["  set r^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]
 
+/-- The same in a conditional that is a member. -/
+def throughInside : String :=
+  given (DerivedSites.array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
+    ["  if 0_u64 == 0_u64 {", "    set r^[0_u64] = 1_u64;", "    set r^[1_u64] = 2_u64;", "  }", "  let z = 3_u64;"]
+
 /-- A block that binds `r` to a local of its own, and two assignments after it
 that are a site: `r` has ended and is in scope there, and still names the
 local. -/
@@ -621,6 +626,7 @@ def programs : List (String × String) := [
   ("a conditional that writes through a reference to its local", localText),
   ("a conditional that lends its local to a function", lentText),
   ("two elements through a reference parameter", throughText),
+  ("two elements through a reference parameter in a conditional that is a member", throughInside),
   ("a run that ends a scope", text [] ["  let x = 0_u64;", "  let y = x;", "  if 0_u64 == 0_u64 {",
     "    let k = 5_u64;", "    set x = k;", "    set y = k;", "  }"]),
   ("a loop", text [] (array "a" 3 :: times 3 ["    set a[i] = i;"])),
@@ -766,7 +772,8 @@ def launchNames (source : String) (view : Machine SourcePt → Machine SourcePt 
   | some tree => { subject tree with view }.launchNames
 
 -- `LaunchNamesKept` holds at the launches of the programs above, of which there
--- is one of each way a launch goes, outside a member and inside one. In each
+-- is one of each way a launch goes, outside a member and inside one: a call that
+-- is a member of a site in a member is entered as that member. In each
 -- reading refused above, the part of it that the reading breaks fails.
 #eval show IO Unit from do
   let sources := programs ++ [("a site at a join", joinText), ("a site in a member's callee", nestedText),
@@ -774,7 +781,7 @@ def launchNames (source : String) (view : Machine SourcePt → Machine SourcePt 
   let seen := sources.map fun (what, source) => (what, launchNames source)
   let bad := seen.flatMap fun (what, xs) => (xs.filter (!·.2.isEmpty)).map fun x => s!"{what}: {repr x}"
   let all := seen.flatMap fun x => x.2.map (·.1)
-  let ways := [("a call", false), ("a call", true), ("a member", false), ("a member", true),
+  let ways := [("a call", false), ("a member", false), ("a member", true),
     ("the references read", false), ("the references read", true)]
   let absent := ways.filterMap fun (to, inside) =>
     if all.contains { to := to, inside := inside } then none else some s!"no launch goes to {to}, inside a member: {inside}"
