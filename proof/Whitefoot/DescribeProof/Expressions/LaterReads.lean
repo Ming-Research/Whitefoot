@@ -169,12 +169,11 @@ theorem found_later (laws : StateLaws (R.setting src)) (well : st0.WellFormed = 
   rw [← State.applyAll_append] at later
   have is_ := is_ v holds' before
   refine ⟨is_later later is_, fun there => reads_later later is_ there
-    fun ref h t ty root through holders valid content type refers reads => ?_⟩
-  have selected := (selects s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs way.stands st0
+    fun ref h t ty root through holders valid content type refers _ => ?_⟩
+  exact (selects s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs way.stands st0
     (done ++ mid ++ [act] ++ after) (done ++ mid) ([act] ++ after) listed way.state (List.append_assoc _ _ _) b out
     way.taken w holds covers).1 ref h t ty content type refers (known root ref through)
       (.held _ _ _ _ _ valid holders)
-  exact ⟨selected.1, selected.2 reads⟩
 
 /-- The state knows the targets of a reference that a read it forms goes through. -/
 theorem reading_known {σ : StateSetting} {st : State σ} {q : PlaceAt} {name : String} {act : Act σ} (reading : q.reading name = some act)

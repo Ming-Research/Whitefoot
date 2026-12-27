@@ -169,11 +169,8 @@ def SubscriptsCounted (σ : StateSetting) (st : State σ) (v : SValuation) (s : 
       contentIn (evalAll σ v st) x = some (.owned (.int 64 false z)) ∧
       typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true
 
-/-- Along a run of an activation, each live reference whose places the state
-knows has exactly one selected target, and it resolves to the place the
-reference holds (`SelectedSource`): at a point, and after some of the acts of
-one of its edges. A read through the reference finds that target too
-(`TargetKept`). Every path has to give the reference a known place
+/-- What `S` says of each live reference whose places the state knows, at a
+point and after some of the acts of one of its edges. Every path has to give the reference a known place
 (`placesKnown`): after a join that only one arm bound a root before, the state
 has that arm's target alone, while the run may have come by the other, and a copy
 of the root's reference has that target too. Each act and each clause through a
@@ -198,8 +195,8 @@ reference asks this of it already.
   each root it summarizes from here, ended or not.
 
 What the store has at that place is `TypesReferents`'. -/
-def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop :=
+def SelectsAs (S : ∀ σ : StateSetting, State σ → SValuation → Store → String → Held → σ.Ty → Prop) (R : Reader)
+    (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
     ∀ st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
       R.stateAt src p = some st → acts = pre ++ post →
@@ -209,15 +206,13 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySta
       (st.applyAll pre).tyOf ((st.applyAll pre).canon ref) = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ref = true →
       LiveReference st a inputs pre a1 out v ref →
-      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ref h ty ∧
-        ((st.applyAll pre).readsTarget ref = true → TargetKept (R.setting src) (st.applyAll pre) v ref)) ∧
+      S (R.setting src) (st.applyAll pre) v a1.store ref h ty) ∧
     (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true →
-      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty ∧
-        ((st.applyAll pre).readsTarget ver = true → TargetKept (R.setting src) (st.applyAll pre) v ver)) ∧
+      S (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
     (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
@@ -233,9 +228,49 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySta
     ∀ root ver, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).placesKnown ver = true →
       ∃ h, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h
 
+/-- Along a run of an activation, each live reference whose places the state
+knows (`SelectsAs`) has exactly one selected target, and it resolves to the place the
+reference holds (`SelectedSource`). A read through the reference finds that target too
+(`TargetKept`). What the store has at that place is `TypesReferents`'. -/
+def SelectsReferences : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
+    (_ : List (Machine SourcePt)), Prop :=
+  SelectsAs fun σ st v s ref h ty => SelectedSource σ st v s ref h ty ∧ TargetKept σ st v ref
+
+/-- The part of `SelectsReferences` that says where the target is. -/
+def SelectsSources : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
+    (_ : List (Machine SourcePt)), Prop :=
+  SelectsAs fun σ st v s ref h ty => SelectedSource σ st v s ref h ty
+
+/-- The part of `SelectsReferences` that says that a read finds the target, of every
+reference: along a run of an activation, at a point and after some of the acts of one of
+its edges, the state's joins record each input that the one selected target of a
+reference names (`TargetKept`). It asks neither that the reference is live nor where it
+refers to, since the run took each of those inputs and a record never loses one. -/
+def KeepsTargets (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
+    ∀ st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      R.stateAt src p = some st → acts = pre ++ post →
+    ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+    ∀ ref, TargetKept (R.setting src) (st.applyAll pre) v ref
+
+/-- It is of the records of the joins and of the inputs a run takes, and takes nothing
+of what a reference holds. Proved in `DescribeProof/ReferencesSelect/InputsKept.lean`
+(#2196). -/
+def SelectedTargetsKept : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
+
 /-- #2161. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
+def ReferencesSelectSources : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
+
+/-- What the pieces take of a reference. `referencesSelect_of_halves`
+(`DescribeProof/ReferencesSelect/Halves.lean`) proves it from `SelectedTargetsKept` and
+`ReferencesSelectSources`. A clause added to `SelectsAs` is a clause of both this
+statement and the second. -/
 def ReferencesSelect : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsReferences
 

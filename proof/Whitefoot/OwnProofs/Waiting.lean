@@ -21,7 +21,7 @@ namespace Kernel
 
 variable {p q : Place}
 
-private theorem properPrefix_of_cover {t : Place} (h : p.covers q = true)
+theorem properPrefix_of_cover {t : Place} (h : p.covers q = true)
     (ht : machineRel.properPrefix q t = true) : machineRel.properPrefix p t = true := by
   obtain ⟨hr, hp⟩ := ov_covers_iff.mp h
   simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
@@ -373,7 +373,7 @@ theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : A
     have lt := (below g List.mem_cons_self).2
     rw [fa] at lt
     exact Nat.lt_of_le_of_lt (Nat.zero_le _) lt
-  let w : CallScope.Call := ⟨waiting, (g :: older).length, upper, fn, pos⟩
+  let w : CallScope.Call := ⟨waiting, (g :: older).length, upper, fn, .inl pos⟩
   obtain ⟨u, effects, hu⟩ := stepBy_next step
   have live₀ := (stepStrand_next_shape hu).1
   have ids : ∀ {y : Strand P}, y ∈ m.strands → ∀ z ∈ y.frames, z.act.1 = y.id :=
