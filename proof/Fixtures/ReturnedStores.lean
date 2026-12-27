@@ -2,6 +2,7 @@ import Fixtures.BodyReturns
 import Fixtures.RowCover
 import Whitefoot.CallProof.Unopened
 import Whitefoot.DescribeProof.Returns.Restore
+import Whitefoot.DescribeProof.WaysKept.Paths
 
 /-!
 # The caller's store while a function writes a window and when it returns
@@ -181,6 +182,23 @@ example (machine : Store) (wrote : (pair.emptied [token]).put count (some (.owne
   · rintro d rfl
     decide
   · exact (BodyReturns.keptRootB_iff (r := count.root)).mp (by decide)
+
+/-- An empty range has no target to check. Its base and the key set
+that selected it are still needed, even at the place itself. -/
+private def emptyRange : Held := .range count.run [] [token]
+
+example : heldPlaces emptyRange = [] ∧ WaysKept.HeadsKept pair pair emptyRange :=
+  ⟨rfl, fun _ _ _ _ => .same _⟩
+
+example : ¬ WaysKept.HeadsKept pair (pair.emptied [count]) emptyRange := by
+  intro heads
+  have same := heads count count (ov_covers_refl count) (.inr (by decide))
+  exact absurd same.present (by decide)
+
+example : ¬ WaysKept.HeadsKept pair (pair.emptied [token]) emptyRange := by
+  intro heads
+  have same := heads token token (ov_covers_refl token) (.inr (by decide))
+  exact absurd same.present (by decide)
 
 end Beside
 end ReturnedStores
