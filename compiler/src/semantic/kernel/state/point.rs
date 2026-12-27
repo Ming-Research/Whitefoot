@@ -552,12 +552,20 @@ impl State<'_> {
         }
     }
 
-    /// [`Self::members_of_root`], below a value.
+    /// [`Self::members_of_root`], below a value. A run borrow carries its
+    /// element type in the IR. Its captured length is a value of the
+    /// reference [REF-4], with no member path below that element.
     pub(crate) fn members_of_value(
-        &self,
+        &mut self,
         value: ValueId,
         path: &[Step],
     ) -> Result<Option<Members>, StateFailure> {
+        if let [Step::Measure(CheckedMeasure::Length)] = path
+            && let Node::Opaque(reference) = *self.values.node(value)
+            && matches!(self.reference_named(reference, &mut HashMap::new())?, Some(Named::Run(_)))
+        {
+            return Ok(None);
+        }
         match self.values.named(value) {
             Some(named) => self.members(named, path),
             None => Ok(None),
