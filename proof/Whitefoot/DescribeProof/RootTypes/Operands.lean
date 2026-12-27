@@ -273,14 +273,6 @@ theorem Own.kid (R : Root t) (h : Own t x) (hy : y ∈ x.kids) (is : y.prod ∈ 
 theorem Own.self (live : Listed.erased true t.prod = false) : Own t t :=
   Listed.own_near (Listed.own_self (n := 0) live) (by omega)
 
-theorem node_of {q : String} (is : x.prod = q) (some_ : q ≠ "") : ∃ ks, x = .node q ks := by
-  cases x with
-  | leaf _ => exact absurd is.symm some_
-  | node p ks =>
-    have is : p = q := is
-    rw [is]
-    exact ⟨ks, rfl⟩
-
 /-! ## The expressions a row evaluates -/
 
 /-- The nodes of an expression are the statement's own, and the operands of an
