@@ -450,6 +450,7 @@ theorem no_keys {c : Ctx Ty} {p : RPlace Ty} (typed : stepsTyped c.tc c.body p =
   have get : p.steps[n]? = some (.keys k) := by rw [List.getElem?_eq_getElem lt, at_]
   cases ty : c.body.placeTy c.tc (p.take n) <;> simp [slotStepTyped, ty, get] at here
 
+omit [DecidableEq Ty] in
 /-- What an event forms for a reference variable: a place it names, or one more
 step below it. -/
 theorem formed_base {c : Ctx Ty} {e : Ev Ty} {x : String} {p : RPlace Ty} (place : e.formedPlace c x = some p) :
@@ -540,7 +541,8 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.who
       rw [same] at written
       rcases List.mem_append.mp written with old | new
       · exact absurd old clean
-      obtain ⟨y, ks, rfl⟩ := why k (List.mem_singleton.mp new).symm
+      obtain rfl : StepR.keys k = a := List.mem_singleton.mp new
+      obtain ⟨y, ks, rfl⟩ := why k rfl
       obtain ⟨ss, eq⟩ : ∃ ss, (writtenSteps d.context p).2 = ss ++ [.keys k] := by
         rcases List.eq_nil_or_concat (writtenSteps d.context p).2 with nil | ⟨ss, b, eq⟩
         · rw [nil] at inside
@@ -558,8 +560,9 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.who
               simp only [writtenSteps, through, steps] at eq
               rw [steps, eq, ← List.cons_append, List.getLast?_append]
               rfl
-          rw [same, List.getLast?_append, List.mem_singleton.mp new] at last
-          exact ⟨ss, by rw [eq, Option.some.inj last]⟩
+          rw [same, List.getLast?_append] at last
+          have here : StepR.keys k = b := Option.some.inj last
+          exact ⟨ss, by rw [eq, here]⟩
       rw [eq, List.foldl_append] at fold
       obtain ⟨z, _, step⟩ := Option.bind_eq_some_iff.mp fold
       have step : selStep d.R.tc (d.R.val d.m d.f) s z (.keys k) = some sel := by
