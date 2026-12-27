@@ -44,6 +44,13 @@ def guarded (body : List String) (d : String := "d") : List String :=
 def histogram (body : List String) (others : List String := []) : Source :=
   mainWith others (subscripts ++ guarded body)
 
+/-- Run loops that bind local references in a returning function. Edge
+releases apply only to owned bindings. The frame drop removes out-of-scope
+references before comparing the entire store at the host exit. -/
+def returningHistogram (body : List String) (others : List String := []) : Source :=
+  mainWith (others ++ ["fn build() -> result: Array<u64, 4> pure {"] ++
+    subscripts ++ guarded body ++ ["  return h;", "}"]) ["  let h = build();"]
+
 /-- The same beside an array `a` of four elements, the seventh. -/
 def histogramWith (body : List String) (others : List String := []) : Source :=
   mainWith others (subscripts ++ [array "a" 4] ++ guarded body)
@@ -177,12 +184,12 @@ def accepted : List Accepted := [
     source := rows "d^[i]", fn := "count", first := [0],
     cells := [("m^[*][*]", "+wrap u64")] },
   { name := "through a reference the member forms",
-    source := histogram ["    let r = &h[k];", "    set r^ = r^ +wrap 1_u64;"] },
+    fn := "build", source := returningHistogram ["    let r = &h[k];", "    set r^ = r^ +wrap 1_u64;"] },
   { name := "through such a reference passed to a call",
     watch := bins [0, 3, 3, 0],
-    source := histogram ["    let r = &h[k];", "    add(p: r, v: i);"] adder },
+    fn := "build", source := returningHistogram ["    let r = &h[k];", "    add(p: r, v: i);"] adder },
   { name := "read through such a reference and written by the subscript",
-    source := histogram ["    let r = &h[k];", "    set h[k] = r^ +wrap 1_u64;"] },
+    fn := "build", source := returningHistogram ["    let r = &h[k];", "    set h[k] = r^ +wrap 1_u64;"] },
   { name := "an element passed to a call", watch := bins [0, 3, 3, 0],
     source := histogram ["    add(p: &h[k], v: i);"] adder },
   { name := "a field passed to a call", watch := ("s", [0], .owned (pair 7)),
@@ -194,7 +201,7 @@ def accepted : List Accepted := [
     cells := [(below "h" 0 "[1]", "+wrap u64")] },
   { name := "an array passed to a call that adds to an element", source := histogram ["    hit(h: &h, k: k);"] hit },
   { name := "the same by a second call and a reference the member forms",
-    source := histogram ["    let r = &h;", "    pass(h: r, k: k);"]
+    fn := "build", source := returningHistogram ["    let r = &h;", "    pass(h: r, k: k);"]
       (hit ++ ["fn pass(h: &Array<u64, 4>, k: u64) -> result: unit writes(h) {", "  hit(h: h, k: k);", "  return unit;", "}"]) },
   { name := "an array passed to a call that adds to each element",
     watch := bins [6, 6, 6, 6],
@@ -401,9 +408,9 @@ def elementText : List (Option Nat) → String
 /-- Each source here reduces below the watched binding, including those
 that take that binding by reference. Inspect the actual launch, before the
 machine gives members copies. Check the operation on two distinct operands. -/
-def Accepted.listed (a : Accepted) (cs : List Cell) : Bool :=
+def Accepted.listed (a : Accepted) (act : ActId) (cs : List Cell) : Bool :=
   let (x, pos, _) := a.watch
-  let base := Place.binding ([], 0) (binderName x pos)
+  let base := Place.binding (if a.fn == "build" then act else ([], 0)) (binderName x pos)
   let name := if a.fn == "total" then "p^" else if a.fn == "count" then x ++ "^" else binderName x pos
   cs.length == a.cells.length && (cs.zip a.cells).all fun (c, place, how) =>
     let path := match c.elements with
@@ -424,7 +431,7 @@ def Accepted.launched (a : Accepted) (c : SiteCode) : Nat → Machine SourcePt �
     if m.strands.any fun st => st.frames.head?.any fun f =>
         f.point.fn == a.fn && f.point.pos == a.first &&
           match c.rowAt f.point f.act with
-          | .finish (.overlap ms cs _) => ms.length == 4 && a.listed cs
+          | .finish (.overlap ms cs _) => ms.length == 4 && a.listed f.act cs
           | _ => false then true
     else (nextMachines c MemberProbe.taking.unordered m).head?.any (a.launched c n)
 
