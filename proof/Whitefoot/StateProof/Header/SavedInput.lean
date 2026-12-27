@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.Header.JoinedLocations
 import Whitefoot.StateProof.Header.NamedPlaces
 import Whitefoot.StateProof.Header.SummaryInputs
 
@@ -177,11 +178,6 @@ def NamesAtHeader (E I : State σ) (h : HeaderInfo) (v : SValuation) (a : Arriva
     let proj := B.projectionOf t.root
     NamesHeld σ (I.locationsOf ver) t.root proj (w.place t.root) (proj.bind (contentIn memo))
       (S.tyOf x) (E.versionType r []) g [contentValue memo x]
-
-/-- Settled summaries start with no steps below an unknown tail.
-A projection can add them to an input location later. -/
-def NoSuffix (h : HeaderInfo) : Prop :=
-  ∀ r ls, (r, ls) ∈ h.summaries → ∀ l ∈ ls, l.suffix = []
 
 /-- Both kinds of arrival use the same reduction to the live incoming
 reference. In particular, the typing of a choice is obtained from formation

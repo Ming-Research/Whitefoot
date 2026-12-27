@@ -194,6 +194,7 @@ import Whitefoot.StateProof.Header.RowWindow
 import Whitefoot.StateProof.Header.Listed
 import Whitefoot.StateProof.Header.Stored
 import Whitefoot.StateProof.Header.Backedge
+import Whitefoot.StateProof.Header.Present
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Header.SummaryInputs
 import Whitefoot.StateProof.Header.Windows
@@ -204,6 +205,7 @@ import Whitefoot.StateProof.CallWrites.Mixed
 import Whitefoot.StateProof.Header.Places
 import Whitefoot.StateProof.Header.NamedPlaces
 import Whitefoot.StateProof.Header.Locations
+import Whitefoot.StateProof.Header.JoinedLocations
 import Whitefoot.StateProof.Header.SavedInput
 import Whitefoot.StateProof.Header.HeldPlaces
 import Whitefoot.StateProof.Header.KeptPlaces
@@ -1524,8 +1526,8 @@ import Whitefoot.DescribeProof.HeldReferences.Read
 import Whitefoot.DescribeProof.HeldReferences.Acts
 import Whitefoot.DescribeProof.HeldReferences.Settle
 import Whitefoot.DescribeProof.HeldReferences.Edges
+import Whitefoot.DescribeProof.SavedPlaces.Backedge
 import Whitefoot.DescribeProof.SavedPlaces.Entering
-import Whitefoot.DescribeProof.SavedPlaces.Summaries
 import Whitefoot.DescribeProof.HeldReferences.Entry
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
