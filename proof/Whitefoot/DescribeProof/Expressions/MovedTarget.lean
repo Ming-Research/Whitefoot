@@ -177,10 +177,10 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
         show s ∈ accs d pre e
         rw [eq]
         exact List.mem_append_left _ inLeft) kind' mark'
-    have whole : resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d pre p ::
+    have whole : resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d.context (d.after pre) p ::
         args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
       rw [← eq]
-      exact (List.append_assoc _ [targetAccess d pre p] _).symm
+      exact (List.append_assoc _ [targetAccess d.context (d.after pre) p] _).symm
     have unread : s ∉ resolveAccesses d.widths d.context (d.after pre) p := fun h => by
       have read := resolveAccesses_read h
       rw [kind'] at read

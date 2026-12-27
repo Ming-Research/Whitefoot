@@ -124,7 +124,8 @@ private theorem jump_plain {w : Witness R} {permits : HostPermits} {env : Env}
   have taken : (w.realized src env entryStart received).StepFrom made s strand n :=
     ⟨owned, run.agree, row.running, mine, run.share, run, (Others.owned_reached h free reach).1.2.2.2.2⟩
   obtain ⟨_, st, found, going, pending, mode, callers, frames⟩ := id row.ready
-  obtain rfl := Option.some.inj (found.symm.trans row.running)
+  have same := Option.some.inj (found.symm.trans row.running)
+  subst st
   obtain ⟨eff, eq⟩ := goto_machine taken pending mode frames row.row
   have now : Ready n s { g with point := next } := by
     refine ⟨live, { strand with steps := strand.steps + 1, frames := { g with point := next } :: callers },

@@ -73,10 +73,10 @@ theorem taken_owned (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements 
     have mem : sa ∈ accs d pre e := by rw [eq]; simp
     obtain ⟨p, f, args, ws, rfl⟩ := marked_update (e := e) (c := d.context) (st := d.after pre) (k := pre.length)
       (kw := d.widths) (s := sa) mem kind' mark'
-    have whole : resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d pre p ::
+    have whole : resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d.context (d.after pre) p ::
         args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
       rw [← eq]
-      exact (List.append_assoc _ [targetAccess d pre p] _).symm
+      exact (List.append_assoc _ [targetAccess d.context (d.after pre) p] _).symm
     rcases split_append _ _ whole with ⟨r, first⟩ | ⟨l, before, rest⟩
     · have read := resolveAccesses_read (show sa ∈ resolveAccesses d.widths d.context (d.after pre) p by
         rw [first]; simp)
