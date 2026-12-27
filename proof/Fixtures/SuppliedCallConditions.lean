@@ -193,27 +193,53 @@ private def windowPlace : Place := Place.binding ([], 0) (binderName "w" [0])
 #guard (placing 1).linked.any fun l => (definitionRuns l ((placing 1).run l) 1).any fun ((m, _, f), _) =>
   (storeGives (placing 1).setting "place_back" m.store (enteredWith (placing 1) l m f "place_back#1")).isSome
 
-/-- The state the close of `metered` hands back beside the one its object held
-at the definition's entry. -/
-private def handedBack (p : Prog) : Option (List (Option Owned × Option Held)) := do
+/-- Whether each close `metered` makes hands back the state its object held
+(`ClosesHandBackState`): the value is that of the state of the object the
+handle names, in a machine of the definition's run in which no strand holds the
+object. It is none where the close gives no `Some`, of which the condition says
+nothing. `alter` changes what the definition returns, and `stand` each machine
+of its run. -/
+private def handsBack (p : Prog) (alter : Owned → Owned := id) (stand : Machine SourcePt → Machine SourcePt := id) :
+    Option (List (Option Bool)) := do
   let l ← p.linked
   let d ← p.declared l.src "shared_close#1"
-  return (definitionRuns l (p.run l) 1).map fun ((m, _, f), (_, _, rs)) =>
-    (closedState? p.setting.toRelSetting d.resultTy (packResults rs),
-     (m.store.get? (.binding f.act "shared")).bind fun h => match h with
-      | .owned (.handle o) => m.store.get? { root := .state o, path := [] }
-      | _ => none)
+  let ms := p.run l
+  return (definitionRuns l ms 1).map fun ((m, s, f), (_, _, rs)) =>
+    let runs := (ms.filter fun n => (readyOf n).any fun (s', f') => s' == s && f'.act == f.act).map stand
+    (closedState? p.setting.toRelSetting d.resultTy (alter (packResults rs))).map fun w =>
+      (enteredWith p l m f "shared_close#1").any fun e => match e.held with
+        | .owned (.handle o) => runs.any fun n =>
+          n.strands.all (fun y => !y.holding.contains o) &&
+            (match n.store.get? { root := .state o, path := [] } with
+              | some (.owned v) => v == w
+              | _ => false)
+        | _ => false
 
-private def meterV (n : Int) : Owned := .agg false 0 (Parts.ofList [some (codeV n)])
+/-- The result with `Some` of another state. -/
+private def anotherState : Owned → Owned
+  | .agg b tag _ => .agg b tag (Parts.ofList [some (.agg false 0 (Parts.ofList [some (codeV 6)]))])
+  | v => v
 
--- `ClosesHandBackState`: the value is the object's, and another is not.
-#eval show IO Unit from do
-  for marker in ["", "spawn "] do
-    FirstCaseCorners.expectNone "what a close hands back" <| match handedBack (metered marker true) with
-      | some [(some w, some (.owned held))] =>
-        FirstCaseCorners.problem (w == held && w == meterV 5 && meterV 6 != held) s!"{marker}: another value"
-      | some found => [s!"{marker}: {found.length} runs of the definition, with {found.map fun x => (x.1.isSome, x.2.isSome)}"]
-      | none => ["it does not link"]
+/-- The machine with every object held by every strand. -/
+private def allHeld (m : Machine SourcePt) : Machine SourcePt :=
+  { m with strands := m.strands.map fun y => { y with holding := m.objects.map (·.1) } }
+
+#guard ["", "spawn "].all fun marker => handsBack (metered marker true) == some [some true]
+-- A definition that hands back another value, and a state only read while a
+-- strand holds the object.
+#guard ["", "spawn "].all fun marker => handsBack (metered marker true) (alter := anotherState) == some [some false]
+#guard ["", "spawn "].all fun marker => handsBack (metered marker true) (stand := allHeld) == some [some false]
+
+/-- The targets of the calls in `main`, in the order of the text, each with
+whether it closes a handle. -/
+private def closing (p : Prog) : Option (List (String × Bool)) :=
+  p.linked.map fun l => ((List.range p.text.length).filterMap (l.prm.target "main" ·)).map fun t => (t.name, t.closes)
+
+-- The conditions on a close speak of its instance's name (`Reader.Closes`).
+#guard ["", "spawn "].all fun marker => closing (metered marker true) ==
+  some [("shared_new#0", false), ("shared_close#1", true), ("std::process::exit_status", false)]
+#guard closing (placing 1) ==
+  some [("slots_new#0", false), ("place_back#1", false), ("std::process::exit_status", false)]
 
 /-! ## Frames inside a definition (`Reader.InSource`) -/
 
