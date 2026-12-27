@@ -9,23 +9,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Read proof-start for the switch and long single-machine checks
+      - name: List the switch refs seen by proof-start
         env:
           GH_TOKEN: ${{ github.token }}
-          IDS: 52051821140 52044411026 52058726613 52041516541 52042042634 52042045018 52044100513 52044306386 52044406759 52044497827 52044500033 52044502135 52044513521 52044516205 52044999564 52045181115 52045277732 52045280171 52045303539 52045306215 52045500038 52047683670 52048434767 52048538126 52048437264 52048627513 52048907166 52048918376 52048924544 52048927432 52048921459 52048930245 52048951171 52048953511 52048992450 52049084342 52049163579 52049355496 52049358581 52049751715 52049976398 52049979108 52051148711 52052377774 52052523073 52052559767 52052565148 52052947199 52052968244 52052999423 52053036879 52053039494 52053097611 52053182338 52053821392 52053872126
         run: |
           api=repos/$GITHUB_REPOSITORY/actions
-          left=$(gh api rate_limit --jq '.resources.core.remaining')
-          echo "Requests left $left"
-          [ "$left" -ge 1650 ] || exit 1
-          for id in $IDS; do
+          for id in 52051821140 52044411026 52058726613; do
             job=$(gh api "$api/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.name == "proof-start") | .id')
             gh api --allow-escape-sequences "$api/jobs/$job/logs" > "$RUNNER_TEMP/start"
-            echo "$id $(grep -E '^[0-9T:.-]+Z (One machine builds|There is room)' "$RUNNER_TEMP/start" | cut -d' ' -f2-)"
-            case "$id" in
-              52051821140|52044411026|52058726613)
-                grep -m1 'modules changed or import a change' "$RUNNER_TEMP/start" || true
-                grep -E 'refs/remotes/origin/.*work-480-|new branch.*work-480-' "$RUNNER_TEMP/start" | tail -4
-                ;;
-            esac
+            echo "$id"
+            grep -E 'git .*fetch .*origin|git checkout |new branch.*work-480-' "$RUNNER_TEMP/start" | sed -E 's/.*new branch] +([^ ]+).*/\1/' | grep -Ev '^wf-try/.*/call/([0-9]{1,2}|1[0-8][0-9])$'
           done
