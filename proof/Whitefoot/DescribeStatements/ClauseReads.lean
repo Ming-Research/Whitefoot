@@ -47,7 +47,7 @@ structure ReturnReadsOf (R : Reader) (src : SourceProgram) (of : String → Prop
     CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ReturnArgs (R.setting src) (st.applyAll before) info v params → ResultEntry (R.setting src) info result →
     ConstantsKept (R.setting src).toRelSetting a1.store a2.store →
-    (∃ atEnd, CallEnds R src prior s made earlier g store events params atEnd c ∧
+    (∃ atEnd, CallEnds R src (m :: prior) s made earlier g store events params atEnd c ∧
       a2.history = R.history src (c.goesOnFrom made atEnd).trace ∧
       ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
     PostconditionsAtReturn (R.setting src) info

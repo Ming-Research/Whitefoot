@@ -84,12 +84,12 @@ found as it was before the call (`lookupsKept`); that the call brings into view
 no part on which the version and the store differed (`shownAlike`); and where the
 state finds each reference the return's clauses read through
 (`ReturnSelectionSource`). `atEnd` is the machine in which the call ended
-(`CallEnds`): where a clause reads through a parameter
+(`CallEnds`) in the execution `ms`, newest machine included: where a clause reads through a parameter
 (`CallInfo.readsThrough`) the two stores hold the same, and each place
 the call writes holds after it what that machine holds there. The return has
 the history of the machine it goes on from (`Control.goesOnFrom`), which is
 `atEnd` but at the join of a started call. -/
-structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+structure StoreKept (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (st : State (R.setting src))
     (info : CallInfo (R.setting src)) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
@@ -101,7 +101,7 @@ structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine So
     (∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)) →
     CallReturned (R.setting src) st info v a1 a2 params result
-  ended : CallEnds R src prior s made earlier g store events params atEnd c
+  ended : CallEnds R src ms s made earlier g store events params atEnd c
   history : a2.history = R.history src (c.goesOnFrom made atEnd).trace
   reads : ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p
   written : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
@@ -176,15 +176,15 @@ strand can read (`KeptRoot`) the caller's store, with the destinations the call
 left empty emptied (`Control.vacated`), is the store when the callee's last row
 has run. So the caller reads the same in the two, a value in a hidden slot
 among it. The return writes the destinations after that. -/
-structure BodyKept (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+structure BodyKept (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (st : State (R.setting src))
     (info : CallInfo (R.setting src)) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
     (a2 : ArrivalAt (R.setting src)) (params : List (RootEntry (R.setting src).toRelSetting))
     (result : RootEntry (R.setting src).toRelSetting) (atEnd : Machine SourcePt) (h : Frame SourcePt)
     (rs : List Owned) : Prop
-    extends StoreKept R src prior s made earlier g store events c st info a1 args a2 params result atEnd where
-  ends : CalleeEnds R src prior s g.act earlier h rs atEnd
+    extends StoreKept R src ms s made earlier g store events c st info a1 args a2 params result atEnd where
+  ends : CalleeEnds R src ms.tail s g.act earlier h rs atEnd
   returned : result.held = .owned (packResults rs)
   kept : ∀ under, atEnd.strand? s = some under →
     StrandLocal.SameOn (KeptRoot s under.holding h.act) atEnd.store (a2.store.emptied (c.vacated store))
@@ -193,7 +193,7 @@ structure BodyKept (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
 `dest`: `t` is the strand it ran in, whose only frame `h` returned `rs`
 (`FrameReturns`), and the result is what it returned. `StoreKept` alone leaves
 open which value `result` is, since no row of a table gives it. -/
-structure JoinKept (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (dest : Place) (next : SourcePt) (st : State (R.setting src))
     (info : CallInfo (R.setting src)) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
@@ -201,10 +201,10 @@ structure JoinKept (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
     (result : RootEntry (R.setting src).toRelSetting) (atEnd : Machine SourcePt) (t : StrandId)
     (under : Strand SourcePt) (n : Machine SourcePt) (later : List (Machine SourcePt)) (h : Frame SourcePt)
     (rs : List Owned) : Prop
-    extends StoreKept R src prior s made earlier g store events (.joinOne dest next) st info a1 args a2 params result
+    extends StoreKept R src ms s made earlier g store events (.joinOne dest next) st info a1 args a2 params result
       atEnd where
   child : t ∈ g.children
-  ends : FrameReturns R src prior t under n later h rs atEnd
+  ends : FrameReturns R src ms.tail t under n later h rs atEnd
   alone : under.frames = [h]
   into : under.resultTo = some dest
   atEntry : ParametersAtEntry h.act params
@@ -233,13 +233,13 @@ def BeforeReads (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntrySt
 those the row writes is as it was, the values around those keep their shape
 where no written place covers them, and those hold what they hold in the
 machine in which the call ended. -/
-structure TakenAfter (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+structure TakenAfter (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (written : List (String × Place))
     (a1 a2 : ArrivalAt (R.setting src)) (params : List (RootEntry (R.setting src).toRelSetting))
     (atEnd : Machine SourcePt) : Prop where
   same : a1.sameBut a2
-  ended : CallEnds R src prior s made earlier g store events params atEnd c
+  ended : CallEnds R src ms s made earlier g store events params atEnd c
   outside : ∀ p, (∀ w ∈ written, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p
   around : ∀ w ∈ written, ancestorsKept written a1.store a2.store w = true
   taken : ∀ w ∈ written, a2.store.get? w.2 = atEnd.store.get? w.2
@@ -283,7 +283,7 @@ def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       attributedWrite (st.applyAll before) a1 w.1 w.2 = true ∧
         PlaceApart (st.applyAll before) a1 w.1 w.2 (atCall := true)) ∧
     ∀ a2 params atEnd,
-      TakenAfter R src prior s made earlier g store events c
+      TakenAfter R src (m :: prior) s made earlier g store events c
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd →
       (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
         PlaceApart (st.applyAll before) a2 w.1 w.2 (atCall := true)) ∧
@@ -433,7 +433,7 @@ def ReturnKeepsStore (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStar
       ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
         (.call entry given dests resume) a1 args →
       ∃ a2 params result atEnd h rs,
-        BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
+        BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
           a1 args a2 params result atEnd h rs
 
 def ReturnsKeepStore : Prop := OfCalls ReturnKeepsStore
@@ -540,7 +540,7 @@ def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
           ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
             (.call entry given dests resume) a1 args →
         ∀ a2 params result atEnd h rs,
-          BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
+          BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
             a1 args a2 params result atEnd h rs →
           GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
 
@@ -561,7 +561,7 @@ def JoinGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
         ∃ start before info after st inputs a1 args,
           ArgumentsAt R src made earlier s g start before info after st inputs a1 args ∧
           ∃ a2 params result atEnd t under n later h rs,
-            JoinKept R src prior s made earlier g store events dest next (st.applyAll before) info a1 args
+            JoinKept R src (m :: prior) s made earlier g store events dest next (st.applyAll before) info a1 args
               a2 params result atEnd t under n later h rs ∧
             GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
 
@@ -577,8 +577,9 @@ structure ReturnGivesGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ 
 /-- What a call of the host is. The activation goes on from one of the call's
 continuations, by an arrival after the call that is `StoreKept`: what the host
 wrote is apart from what another root reads, and lies where the call's row says.
-The outcome has the declared type and meets the postconditions
-(`HostMeets.outcomes`, `HostGives`). A call that ends the execution goes on
+The outcome meets the postconditions (`HostMeets.outcomes`,
+`HostArgumentsAgree`). The writes also need the types of the individual
+targets (`HostGives`), including each selected element of a range. A call that ends the execution goes on
 nowhere, so nothing is said of it here. -/
 def HostCallDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
@@ -592,7 +593,7 @@ def HostCallDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySta
           ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
             (.host fn args waits dest writes next) a1 values →
           ∃ a2 params result atEnd,
-            StoreKept R src prior s made earlier g store events (.host fn args waits dest writes next)
+            StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
               (st.applyAll before) info a1 values a2 params result atEnd ∧
             GoesOn R src m prior s f start (st.applyAll before) info after a1 values a2 params result
 
@@ -622,7 +623,7 @@ structure InPlaceCallDescribed (R : Reader) (src : SourceProgram) (env : Env) (s
         ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
           ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args →
           ∃ a2 params result atEnd,
-            StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
+            StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params result
               atEnd ∧
             GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
   ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
@@ -685,7 +686,7 @@ def BodyGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior :
     ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry given dests resume) a1 args →
   ∀ a2 params result atEnd h rs,
-    BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
+    BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
       a1 args a2 params result atEnd h rs →
     ResultGiven R src info a1 a2 params result
 
@@ -698,7 +699,7 @@ def JoinGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior :
   ∀ start before info after st inputs a1 args,
     ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
   ∀ a2 params result atEnd t under n later h rs,
-    JoinKept R src prior s made earlier g store events dest next (st.applyAll before) info a1 args a2 params result
+    JoinKept R src (m :: prior) s made earlier g store events dest next (st.applyAll before) info a1 args a2 params result
       atEnd t under n later h rs →
     ResultGiven R src info a1 a2 params result
 
@@ -732,7 +733,7 @@ def BodyGoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior 
         ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
           (.call entry given dests resume) a1 args →
       ∀ a2 params result atEnd h rs,
-        BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
+        BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
           a1 args a2 params result atEnd h rs →
         WayOn R src m prior s f start (st.applyAll before) info after a1 args a2 result
 
@@ -747,7 +748,7 @@ def JoinGoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior 
       ∃ start before info after st inputs a1 args,
         ArgumentsAt R src made earlier s g start before info after st inputs a1 args ∧
         ∃ a2 params result atEnd t under n later h rs,
-          JoinKept R src prior s made earlier g store events dest next (st.applyAll before) info a1 args
+          JoinKept R src (m :: prior) s made earlier g store events dest next (st.applyAll before) info a1 args
             a2 params result atEnd t under n later h rs ∧
           WayOn R src m prior s f start (st.applyAll before) info after a1 args a2 result
 

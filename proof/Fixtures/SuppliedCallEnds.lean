@@ -79,12 +79,12 @@ def endsOf (p : Prog) (l : Linked) (outcome : Option Held := none) (written : Op
             (end_.strand? s).any (fun st => match st.mode with
               | .host k d _ _ (some w) => k == call && d == dest && w == v
               | _ => false) &&
+            (end_.trace[before.trace.size]? == some { strand := s, origin := g.origin, byHost := true,
+              kind := .hostProduce call v (given.map Prod.snd) }) &&
             given.all fun (q, _) => end_.store.get? q == (hostWritten before.store given).get? q).map (·.2)
         else
-          match writePairs ((made.afterRow s store events).emit s
-              [.hostNow fn args call v (given.map Prod.snd) (RowEvent.accesses events)]) s strand.writes given with
-          | .ok m => [m]
-          | .error _ => []
+          (later.head?.bind fun seen =>
+            hostNowEnd? (made.afterRow s store events) seen s g.origin strand events fn args v given).toList
       some { kind := if waits then "host, waiting" else "host", after := made.afterRow s store events, ends, moment }
     | _ => none
 
@@ -150,10 +150,11 @@ private def movedArgument : Option Bool := do
     let q := Place.binding f.act (binderName "t" [1])
     guard (m.store.get? q == some (.owned (ticketV 1)) && (store.get? q).isNone)
     let d ← p.declared l.src fn
+    let ticket ← m.store.get? q
     let ps : List (RootEntry p.setting.toRelSetting) :=
-      (d.ctx.params.zip ((store.get? q).toList ++ [.owned (codeV 6)])).map fun ((x, ty), h) =>
-        ⟨x, .binding f.act x, h, ty⟩
-    return decide (HostValuesAgree ps args) && args == [ticketV 1, codeV 6]
+      (d.ctx.params.zip [ticket, .owned (codeV 6)]).map fun ((x, ty), h) => ⟨x, .binding f.act x, h, ty⟩
+    return decide (HostValuesAgree ps args) && !decide (HostValuesAgree ps (args.drop 1)) &&
+      args == [ticketV 1, codeV 6]
 
 #guard movedArgument == some true
 
@@ -165,18 +166,19 @@ private def rangeWrites (n : Nat) (values : List Held) : Bool :=
   let a := Place.binding ([], 0) "a"
   let b := Place.binding ([], 0) "b"
   let ps : List (RootEntry stirred.setting.toRelSetting) :=
-    [⟨"a", a.root, .ref a, .ref (.one u8)⟩, ⟨"b", b.root, .ref b, .ref (.one u8)⟩,
-     ⟨"dest", base.root, .range base.run cells, .ref (.run false u8)⟩]
+    [⟨"a", a.root, .ref a, MT.ref (.one u8)⟩, ⟨"b", b.root, .ref b, MT.ref (.one u8)⟩,
+     ⟨"dest", base.root, .range base.run cells, MT.ref (.run false u8)⟩]
   let names := ["a", "b", "dest"]
-  let places := names.flatMap (selectedBy ps)
-  let types := ps.filterMap fun e => stirred.setting.referent e.ty
-  places == [a, b] ++ cells && (values.zip types).all fun (v, ty) => typedHeld stirred.setting v ty
+  (hostTargets? stirred.setting ps names).any fun targets =>
+    targets.map Prod.fst == [a, b] ++ cells && hostWritesFit stirred.setting targets values
 
 private def bytes (n : Nat) := List.replicate n (Held.owned (codeV 1))
 #guard rangeWrites 0 (bytes 2)
+#guard rangeWrites 3 []
 #guard rangeWrites 3 (bytes 5)
 #guard rangeWrites 3 (bytes 4)
 #guard !rangeWrites 3 (bytes 4 ++ [.owned .unit])
 #guard !rangeWrites 3 (bytes 3 ++ [.owned .unit])
+#guard !rangeWrites 3 (bytes 2 ++ [.ref (inMain "x" 0)])
 
 end SuppliedCallEnds

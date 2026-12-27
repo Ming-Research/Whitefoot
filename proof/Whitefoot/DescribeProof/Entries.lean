@@ -59,22 +59,6 @@ theorem soFar_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     inOrder := noneTaken_suffix prior m n later so.execution so.inOrder (sub.trans (List.suffix_cons _ _))
     before := fun ms shorter => so.before ms ((shorter.trans (List.suffix_cons _ _)).trans sub) }
 
-/-- The machine a call ended in, without its parameters. -/
-theorem callEnds_bare {prior : List (Machine SourcePt)} {s : StrandId} {made atEnd : Machine SourcePt}
-    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {store : Store} {events : List RowEvent}
-    {params : List (RootEntry (R.setting src).toRelSetting)} {c : Control SourcePt}
-    (h : CallEnds R src prior s made earlier g store events params atEnd c) :
-    CallEnds R src prior s made earlier g store events [] atEnd c := by
-  have none_ : ∀ act, ParametersAtEntry (σ := (R.setting src).toRelSetting) act [] := fun _ _ h => by cases h
-  cases h with
-  | body entry passed dests resume h rs ends _ => exact .body entry passed dests resume h rs ends (none_ _)
-  | joined dest next t under n later h rs child returns alone to_ _ =>
-    exact .joined dest next t under n later h rs child returns alone to_ (none_ _)
-  | host fn args waits dest writes next strand v values running gives wrote =>
-    exact .host fn args waits dest writes next strand v values running gives wrote
-  | inPlace c callee targs called own r noCall noJoin here first eq _ =>
-    exact .inPlace c callee targs called own r noCall noJoin here first eq (fun _ h => by cases h)
-
 /-- The run at a call goes on after it, by the arrival after the call that a
 part gives, to the caller's arrival in the newest machine. -/
 theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known : CodeKnown R src)
@@ -87,7 +71,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     {a1 a2 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (kept : StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params
+    (kept : StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params
       result atEnd)
     (goes : GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result)
     (places : (R.reading src m prior s f).place = (R.reading src made earlier s g).place ∧
@@ -117,11 +101,17 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     cases state
     exact kept.written
   have ended : R.CallEnded src s f.readAct (m :: prior) (SPt.of g.point) start (R.reading src made earlier s g) a1 args
-      a2 :=
-    ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl, rfl,
-      callEnds_bare kept.ended, leaves⟩
+      a2 := by
+    refine ⟨m, prior, made, earlier, g, strand, store, events, c, atEnd, params, List.suffix_refl _, row, rfl, rfl,
+      kept.ended, ?_, leaves⟩
+    intro before' info' after' st' into state
+    rw [at_.into] at into
+    rw [at_.state] at state
+    cases into
+    cases state
+    exact kept.given
   have begins : R.Begins src m prior s f start b out :=
-    .returned made earlier g strand store events c atEnd start a1 a2 b inputs args out row (callEnds_bare kept.ended)
+    .returned made earlier g strand store events c atEnd start a1 a2 b inputs args out row ⟨params, kept.ended⟩
       traced back leaves
   -- The run at the call has the arguments of the calls started before it, and the return keeps them.
   have starts : ∀ n later g' args acts info', R.StartRow src (m :: prior) s f.readAct n later g' args acts info' →

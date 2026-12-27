@@ -38,7 +38,7 @@ value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the valu
 
 The last four are of the functions with no source body
 (`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
-state and the trusted base read one declaration and one list of arguments
+state and the trusted base agree on the declaration and the postconditions with the arguments passed
 (#2169); `tableRows` and `closes`, what a library function does beyond its
 postconditions (#1872).
 

@@ -133,7 +133,7 @@ theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
     ∃ own r targs, CalledInPlace R src made s g info.callee targs a1.store own r ∧
       ValidAs made s g.readAct own (st.applyAll before) a1 ∧
       ∃ a2 params result, a2 = { a1 with history := R.history src (made.afterRow s a1.store own).trace } ∧
-        StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
+        StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params result
           (made.afterRow s a1.store own) ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   obtain ⟨five, _, noStart⟩ := row_in_place h covered free so row noJoin ⟨start, before, info, after, at_.into⟩
