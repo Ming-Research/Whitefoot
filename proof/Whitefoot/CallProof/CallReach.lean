@@ -168,6 +168,7 @@ theorem slots_before {a : StepR T} {q e : Place} {y : Sel} (window : WindowKept 
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp he
     refine ⟨_, by simp only [StepR.duringCall, selStep]; exact Option.map_eq_some_iff.mpr ⟨_, d, rfl⟩, ?_⟩
     refine List.mem_map.mpr ⟨j, ?_, rfl⟩
+    show j ∈ partOffsets w.duringCall n c
     have same := fun lt => slots j lt free
     cases w with
     | next =>

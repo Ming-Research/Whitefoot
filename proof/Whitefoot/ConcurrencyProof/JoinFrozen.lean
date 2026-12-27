@@ -254,7 +254,7 @@ theorem rootStable {r : Root} {env' : Env} {a y : Machine P} (inv : FrameStep.In
       have diff' : u'.store.get? ⟨r, []⟩ ≠ u.store.get? ⟨r, []⟩ := by
         rw [get_nil, get_nil]
         exact fun h => diff h.symm
-      rcases rel.store _ diff' with ⟨e, he, acc, hk, hw, hov⟩ | ⟨act, name, hr', _⟩
+      rcases rel.store .content _ diff' with ⟨e, he, acc, hk, hw, hov⟩ | ⟨act, name, hr', _⟩
       · refine quiet e ?_ acc hk hw (overlaps_root hov)
         rw [split]
         exact List.mem_append_left _ he
