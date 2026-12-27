@@ -8,7 +8,7 @@ import Whitefoot.SourceRootTypes
 types of the roots of those names (`Rooted`). Here both come from the point:
 each name in scope is a binding of the function (`scope_root`), a held value's
 name has no referent the code knows (`held_referent`), and in an atomic
-statement's guard the statement's binding is the newest name (`scope_inner`).
+statement's guard the statement's bindings are the newest names (`scope_inner`).
 So `row_typed` says of each walk `rowReads` lists that its value has the type
 the reading gives, where the roots have the source's types (`RootsTyped`).
 -/
@@ -477,53 +477,54 @@ theorem atomic_block {s : Tree} (is : s.stmt.prod = "atomic_stmt") : ∃ blk, (b
   refine ⟨(bracedBlocks s.stmt.kids).headD [], ?_⟩
   simp [blocksOf, valueForm?, formBlocks, is]
 
-theorem bound_atomic {s : Tree} (is : s.stmt.prod = "atomic_stmt") {x : String} {t : Tree}
-    (one : atomicTargets s.stmt = [(x, t)]) (blk : SPos) : boundIn s 0 blk = [(x, binderName x blk)] := by
-  have binds : bindsIn s 0 = [x] := by
-    unfold bindsIn
-    dsimp only
-    rw [is, one] <;> rfl
-  unfold boundIn
-  rw [binds] <;> rfl
+/-- The atomic statement a tree wraps binds in its block what the tree does. -/
+theorem bound_atomic {s : Tree} (is : s.stmt.prod = "atomic_stmt") (blk : SPos) :
+    boundIn s.stmt 0 blk = boundIn s 0 blk := by
+  have same : s.stmt.stmt = s.stmt := by
+    generalize s.stmt = t at is ⊢
+    unfold Tree.stmt
+    split
+    · exact absurd is (show ("stmt" : String) ≠ "atomic_stmt" by decide)
+    · rfl
+  unfold boundIn bindsIn
+  dsimp only
+  rw [same]
 
-/-- The scope of an atomic statement's guard is its binding onto the
+/-- The scope of an atomic statement's guard is its bindings onto the
 statement's. -/
-theorem guard_scope {s : Tree} (hs : stmtAt f.body pos = some s) (is : s.stmt.prod = "atomic_stmt") {x : String}
-    {t : Tree} (one : atomicTargets s.stmt = [(x, t)]) :
-    scopeAt f (pos ++ [0, 0]) = (x, binderName x (pos ++ [0])) :: scopeAt f pos := by
+theorem guard_scope {s : Tree} (hs : stmtAt f.body pos = some s) (is : s.stmt.prod = "atomic_stmt") :
+    scopeAt f (pos ++ [0, 0]) = boundIn s.stmt 0 (pos ++ [0]) ++ scopeAt f pos := by
   obtain ⟨blk, hb⟩ := atomic_block is
+  rw [bound_atomic is]
   unfold scopeAt
-  rw [scope_inner pos f.body [] _ hs hb, bound_atomic is one] <;> rfl
+  rw [scope_inner pos f.body [] _ hs hb] <;> rfl
 
 theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : RootsTyped prm sp src f rootTy pos phase st)
-    {s : Tree} (hs : stmtAt f.body pos = some s) (is : s.stmt.prod = "atomic_stmt") {x : String} {t : Tree}
-    (one : atomicTargets s.stmt = [(x, t)]) (none_ : m.held = [])
-    (names : rd.names = (x, binderName x (pos ++ [0])) :: scopeAt f pos)
-    (refers : rd.referent = fun r => if r == binderName x (pos ++ [0]) then
-      some (referentName (binderName x (pos ++ [0]))) else referentAt f pos r) :
+    {s : Tree} (hs : stmtAt f.body pos = some s) (is : s.stmt.prod = "atomic_stmt") (none_ : m.held = [])
+    (names : rd.names = boundIn s.stmt 0 (pos ++ [0]) ++ scopeAt f pos)
+    (refers : rd.referent = fun r => if (boundIn s.stmt 0 (pos ++ [0])).any (·.2 == r) then
+      some (referentName r) else referentAt f pos r) :
     Rooted rd (nameTy sp f (pos ++ [0, 0]) m rootTy) st := by
-  have binder : binderName x (pos ++ [0]) ∈ bindingRoots f := by
-    obtain ⟨blk, hb⟩ := atomic_block is
-    refine introduced_root (e := (x, binderName x (pos ++ [0]))) here hs (.inr ⟨0, ?_, ?_, rfl⟩)
-    · exact (List.getElem?_eq_some_iff.1 hb).1
-    · unfold bindsIn
-      dsimp only
-      rw [is, one]
-      exact List.mem_cons_self
   intro y r hy
   rw [names] at hy
   have bound : r ∈ bindingRoots f := by
-    rw [List.lookup_cons] at hy
-    cases e : y == x with
-    | true =>
+    rw [lookup_append] at hy
+    cases e : (boundIn s.stmt 0 (pos ++ [0])).lookup y with
+    | some r' =>
       rw [e] at hy
-      have hy : r = binderName x (pos ++ [0]) := (Option.some.inj hy).symm
-      rw [hy]
-      exact binder
-    | false =>
+      have same : r' = r := Option.some.inj hy
+      rw [same, bound_atomic is] at e
+      have mem := mem_of_lookup _ e
+      unfold boundIn at mem
+      obtain ⟨x, hx, shape⟩ := List.mem_map.1 mem
+      obtain ⟨blk, hb⟩ := atomic_block is
+      rw [← (Prod.mk.inj shape).2]
+      exact introduced_root (e := (x, binderName x (pos ++ [0]))) here hs
+        (.inr ⟨0, (List.getElem?_eq_some_iff.1 hb).1, List.mem_reverse.1 hx, rfl⟩)
+    | none =>
       rw [e] at hy
       exact scope_root here hy
-  rw [nameTy_scope (by rw [none_]; rfl), guard_scope hs is one, hy, Option.bind_some, refers]
+  rw [nameTy_scope (by rw [none_]; rfl), guard_scope hs is, hy, Option.bind_some, refers]
   refine ⟨fun ty ht => ?_, fun u hu ty ht => ?_⟩
   · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
     rw [← roots.bindings r bound ver hv]
@@ -531,11 +532,7 @@ theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : Roots
   · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
     dsimp only at hu
     split at hu
-    · next e =>
-      have e := eq_of_beq e
-      have hu := (Option.some.inj hu).symm
-      rw [← e] at hu
-      rw [← roots.referents r bound u (.inl hu) ver hv]
+    · rw [← roots.referents r bound u (.inl (Option.some.inj hu).symm) ver hv]
       exact ht
     · rw [← roots.referents r bound u (.inr hu) ver hv]
       exact ht
@@ -544,14 +541,13 @@ theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : Roots
 the reading gives its expression, where the roots have the source's types.
 
 - `held`: what the source says of the point's held values.
-- `single`: a walk of an atomic statement's guard is of a statement with one
-  target, the only one the symbolic code has edges for. -/
+- `atomic`: a walk of a guard is of an atomic statement, the only one the
+  symbolic code reads a guard for. -/
 theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) {pt : SourcePt} {tree : Tree} {fuel : Nat} {w : Tree → Tree}
     (mem : (tree, rd, fuel, q, w) ∈ rowReads prm sp src f pt) (here : pt.pos ∈ fnPositions f)
     (held : ∀ m ∈ heldMoves prm src f pt.pos pt.phase, HeldRead prm sp src f pt.pos m)
-    (single : q = pt.pos ++ [0, 0] → ∀ s, stmtAt f.body pt.pos = some s →
-      s.stmt.prod = "atomic_stmt" ∧ (atomicTargets s.stmt).length = 1)
+    (atomic : q = pt.pos ++ [0, 0] → ∀ s, stmtAt f.body pt.pos = some s → s.stmt.prod = "atomic_stmt")
     (roots : RootsTyped prm sp src f rootTy pt.pos pt.phase st) (wf : WF st) {e : Tree}
     (typed : (q, w e) ∈ typedExprs f) {fuel' : Nat} {name x : String} {acts : List (Act σ)}
     (h : exprActs prm sp src rd σ.truth fuel' name e = some (acts, x)) (formed : st.actsFormed acts = true) :
@@ -576,16 +572,13 @@ theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
         have H := held m hm
         exact walk_typed reads laws hf map ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, H.atoms, H.same⟩ typed h wf formed
           (rooted_names W here roots H (.inl hm) (fun _ => rfl) rfl)
-      · obtain ⟨⟨y, t⟩, ht, e⟩ := List.mem_map.1 mem
-        cases e
-        obtain ⟨is, one⟩ := single rfl s0 hs
-        have one : atomicTargets s0.stmt = [(y, t)] := by
-          obtain ⟨a, ha⟩ := List.length_eq_one_iff.1 one
-          rw [ha] at ht
-          rw [ha, List.mem_singleton.1 ht]
+      · split at mem
+        · cases mem
+        cases List.mem_singleton.1 mem
+        have is := atomic rfl s0 hs
         refine walk_typed (m := ⟨[], [], s0⟩) reads laws hf map
           ⟨fun z => ?_, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms, fun _ _ h => (by simp at h)⟩
-          (by rw [own]; exact typed) h wf formed (rooted_guard here roots hs is one rfl rfl rfl)
-        rw [guard_scope hs is one] <;> rfl
+          (by rw [own]; exact typed) h wf formed (rooted_guard here roots hs is rfl rfl rfl)
+        rw [guard_scope hs is] <;> rfl
 
 end Kernel.DescribeProof.RootTypes

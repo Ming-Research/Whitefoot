@@ -22,12 +22,13 @@ open StateProof StateProof.Growing StateProof.ValueActs
 variable {σ : StateSetting}
 
 /-- Under the valuation `v` the act changes nothing of the arrival and is
-taken, and `name` then stands for `h`. -/
+taken, and `name` then stands for `h`, a value of its node's type. -/
 structure Named (st : State σ) (act : Act σ) (name : String) (a : ArrivalAt σ) (v : SValuation)
     (h : Held) : Prop where
   taken : ActTaken σ st v a a act
   value : (st.perform act).isVal ((st.perform act).canon name) = true
   content : contentIn (evalAll σ v (st.perform act)) ((st.perform act).canon name) = some h
+  typed : ∀ t, (st.perform act).tyOf ((st.perform act).canon name) = some t → typedHeld σ h t = true
 
 /-- An act is taken where each valuation that covers the arrival, with the
 contents one that the run admits gives the nodes, takes it, and its name stands
@@ -37,14 +38,20 @@ theorem named_after {st : State σ} {act : Act σ} {name : String} {a : ArrivalA
       Named st act name a v h) :
     ActsTaken σ st [act] a a prior (FromAct st act a a prior) ∧
       ∀ w, FromAct st act a a prior w →
-        contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some h := by
+        contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some h ∧
+          ValueTyped (st.perform act) w name := by
   refine ⟨FormsProof.taken_here fun v holds covers =>
     (named v ⟨v, holds, fun _ _ => rfl⟩ covers).taken, ?_⟩
   rintro w ⟨v, batch, holds, covers, fresh, _, _, keeps⟩
   have one := named (v.supply batch) ⟨v, holds, fun n _ => by rw [evalAll_supply v st batch fresh]⟩
     (coversUnder_supply batch fresh covers)
-  rw [← keeps _ one.value]
-  exact one.content
+  have content : contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some h := by
+    rw [← keeps _ one.value]
+    exact one.content
+  refine ⟨content, fun h' t here type => ?_⟩
+  rw [content] at here
+  cases here
+  exact one.typed t type
 
 /-- The one node a read or a value adds has a content of its type where the
 node its name stands for does. -/
@@ -88,13 +95,18 @@ theorem lit_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
     rw [evalNode_val rfl] at shown
     rw [shown]
     exact filter_some_of (inTypeRange_of_typedHeld typed)
-  refine ⟨⟨rfl, new_nodes named wf' mem self.symm content typed⟩, ?_, ?_⟩
+  refine ⟨⟨rfl, new_nodes named wf' mem self.symm content typed⟩, ?_, ?_, ?_⟩
   · show (st.addValue name (.lit w) ty).isVal ((st.addValue name (.lit w) ty).canon name) = true
     rw [self]
     exact isVal_of_node (wf_parts wf').1 mem rfl
   · show contentIn _ ((st.addValue name (.lit w) ty).canon name) = _
     rw [self]
     exact content
+  · intro t type
+    have type : (st.addValue name (.lit w) ty).tyOf ((st.addValue name (.lit w) ty).canon name) = some t := type
+    rw [self, tyOf_of_mem (n := ⟨name, .val (.lit w), ty⟩) (wf_parts wf').1 mem] at type
+    cases type
+    exact typed
 
 /-! ## The read of a whole root -/
 
@@ -171,7 +183,7 @@ theorem whole_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
       ((st.perform (.read name root [])).canon name) = some h := by
     rw [performed, ← is]
     exact holds
-  refine ⟨⟨rfl, ?_, ?_, valid, ?_, ?_⟩, ?_, shown⟩
+  refine ⟨⟨rfl, ?_, ?_, valid, ?_, ?_⟩, ?_, shown, ?_⟩
   · unfold NewNodesTaken
     rw [performed]
     exact new_nodes named wf' mem is holds (by rw [nty]; exact typed)
@@ -184,6 +196,10 @@ theorem whole_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
     rfl
   · rw [performed, ← is]
     exact isVal_of_node (wf_parts wf').1 mem kind
+  · intro t type
+    rw [performed, ← is, tyOf_of_mem (wf_parts wf').1 mem, nty] at type
+    cases type
+    exact typed
 
 end DescribeProof
 end Kernel

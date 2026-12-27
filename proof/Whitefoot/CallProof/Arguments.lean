@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Points
+import Whitefoot.CallProof.RangeElements
 import Whitefoot.ComparedCalls
 
 /-!
@@ -8,7 +9,10 @@ import Whitefoot.ComparedCalls
 `argumentsDoNotInterfere` applies the judgment of a call to the store of the
 machine that makes it, where the answers of the state and of the function's
 row are true. `argumentsApart` gives `ArgumentsApart` from it, with the
-integers the call passes by value (`ValueArgsRealized`).
+integers the call passes by value (`ValueArgsRealized`). What a compared range
+holds below the length, which that judgment is silent of where the range's end
+is past it, `rangesDoNotInterfere` gives, with the row's judgment of such
+ranges (`RowRangesApartHoldsAt`).
 -/
 
 namespace Kernel
@@ -52,6 +56,89 @@ theorem compared_mem {es fs ks : List CallEffect} {a b : CallEffect} (h : (a, b)
     cases eq
     exact ⟨List.mem_append_right _ hf, first he⟩
 
+/-- The locations of a pair an accepted call compares, which the state's
+answers and the row's separate in one order or the other. -/
+theorem compared_locations {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {self callee : Boundary T K}
+    {o : OverlapAt T} {site : CallSite} {x y : CallEffect} (none_ : (eff5Check (o.withRow self) callee site).isNone = true)
+    (pair : (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
+      (y, x) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
+    (writes : (x.access.write || y.access.write) = true) :
+    ∃ lx ly, o.resolve x.access.path = some lx ∧ o.resolve y.access.path = some ly ∧
+      (judgeLoc o.tc (o.withRow self).pr lx ly = .disjoint ∨ judgeLoc o.tc (o.withRow self).pr ly lx = .disjoint) := by
+  rcases pair with h | h
+  · obtain ⟨l, l', hl, hl', j⟩ := disjoint_locations (ViewsProof.compared_apart none_ h writes)
+    exact ⟨l, l', hl, hl', .inl j⟩
+  · obtain ⟨l', l, hl', hl, j⟩ :=
+      disjoint_locations (ViewsProof.compared_apart none_ h (by rw [Bool.or_comm]; exact writes))
+    exact ⟨l, l', hl, hl', .inr j⟩
+
+/-- What a range one compared effect names holds below the present length is
+apart from what the other effect selects, a range below the length too, and
+covers no storage a part of the other's path ends at. -/
+theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {m : Machine P} (accepted : Accepted prog r.states)
+    (paths : PathsResolveByStep prog r) (cells : ∀ fn i, LawfulCells (r.states fn i).tc)
+    (written : ∀ f ∈ prog, f.boundary.NamesNoSummary) (answers : AnswersHoldAt c env r m)
+    (held : ReferencesHeldAt c env m) (targets : CoverTargetsHeldAt c env prog r m)
+    (rows : RowApartHoldsAt c env prog r m) (ranges : RowRangesApartHoldsAt c env prog r m) {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite}
+    {callee : Boundary T K} (run : RunningFrame c env m s st fr) (at_ : r.site fr.point = some (fn, i))
+    (hf : prog.fn? fn = some f) (hb : f.body = some b) (call : (b.node i).callSite? = some site)
+    (resolved : boundaryOf prog site.callee = some callee) (x y : CallEffect)
+    (pair : (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
+      (y, x) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
+    (writes : (x.access.write || y.access.write) = true) (X : Sel) (below : r.belowAt m fr fn i x.access.path = some X)
+    (p : Place) (mem : p ∈ X.places) :
+    (∀ Y, ((r.standsAt m fr fn i y.access.path = true ∧ r.selectedAt m fr fn i y.access.path = some Y) ∨
+      r.belowAt m fr fn i y.access.path = some Y) → ∀ q ∈ Y.places, p.overlaps q = false) ∧
+    ∀ n z, r.standsAt m fr fn i (y.access.path.upTo n) = true →
+      r.selectedAt m fr fn i (y.access.path.upTo n) = some z → p.covers z.storage = false := by
+  have passes := (accepted_body accepted hf hb).2 i
+  rw [fn_name hf] at passes
+  obtain ⟨callee', resolved', judged⟩ := accepted_call passes call
+  obtain rfl := Option.some.inj (resolved'.symm.trans resolved)
+  have noSummary : callee'.NamesNoSummary := by
+    unfold boundaryOf at resolved
+    obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp resolved
+    exact written g (List.mem_of_find?_eq_some hg)
+  obtain ⟨lx, ly, hx, hy, j⟩ := compared_locations (o := r.states fn i) (self := f.boundary)
+    (by rw [judged]; rfl) pair writes
+  have memY : y ∈ callAccesses callee' site.args ++ footprint callee' site.args ++ keySetReads site := by
+    rcases pair with h | h
+    · exact (compared_mem h).2
+    · exact (compared_mem h).1
+  have says : RowSays (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr (r.val m fr) m.store fr.act :=
+    ⟨fun p q y h hq => rows s st fr fn i f run at_ hf p q y (fun _ _ _ _ => ⟨trivial, trivial⟩) h hq,
+      fun p q x h hp => ranges s st fr fn i f run at_ hf p q x h hp⟩
+  have here : ∀ {a : CodePath} {l : Loc T} {X : Sel}, (r.states fn i).resolve a = some l →
+      r.standsAt m fr fn i a = true → r.selectedAt m fr fn i a = some X →
+      LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l X := by
+    intro a l X res sa ha
+    unfold Realization.standsAt at sa
+    unfold Realization.selectedAt OverlapAt.selected at ha
+    rw [res] at sa ha
+    exact ⟨(Bool.and_eq_true_iff.mp sa).1, (Bool.and_eq_true_iff.mp sa).2, ha⟩
+  have short : ∀ {a : CodePath} {l : Loc T} {X : Sel}, (r.states fn i).resolve a = some l →
+      r.belowAt m fr fn i a = some X →
+      l.belowLength (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = some X := by
+    intro a l X res ha
+    unfold Realization.belowAt at ha
+    rw [res] at ha
+    exact ha
+  obtain ⟨others, parts⟩ := below_apart (entry := m.store) (cells fn i) (held s st fr run)
+    (fun q no yes => answers s st fr fn i q run at_ (own_answer no yes)) says j (short hx below) mem
+  refine ⟨fun Y hY q hq => others Y (hY.imp (fun h => here hy h.1 h.2) (short hy)) q hq, fun n z sz hz => ?_⟩
+  cases res : (r.states fn i).resolve (y.access.path.upTo n) with
+  | none =>
+    unfold Realization.standsAt at sz
+    rw [res] at sz
+    cases sz
+  | some lz =>
+    obtain ⟨_, res', cut⟩ := paths.cut fn i y.access.path n ly hy
+    obtain rfl := Option.some.inj (res.symm.trans res')
+    exact parts lz z cut (paths.resolved _ _ _ _ hy)
+      (ViewsProof.comparedTargetsHeld targets paths run at_ hf hb call noSummary memY hy) (here res sz hz)
+
 theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
   intro T K C P _ _ _ _ prog c r env m s st fr fn i f b site callee x y accepted paths cells written answers held
     targets rows run at_ hf hb call resolved pair writes sy Y hY
@@ -69,16 +156,7 @@ theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
   have isNone : (eff5Check ((r.states fn i).withRow f.boundary) callee' site).isNone = true := by
     rw [judged]
     rfl
-  obtain ⟨lx, ly, hx, hy, j⟩ : ∃ lx ly, (r.states fn i).resolve x.access.path = some lx ∧
-      (r.states fn i).resolve y.access.path = some ly ∧
-      (judgeLoc (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr lx ly = .disjoint ∨
-        judgeLoc (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr ly lx = .disjoint) := by
-    rcases pair with h | h
-    · obtain ⟨l, l', hl, hl', j⟩ := disjoint_locations (ViewsProof.compared_apart isNone h writes)
-      exact ⟨l, l', hl, hl', .inl j⟩
-    · obtain ⟨l', l, hl', hl, j⟩ :=
-        disjoint_locations (ViewsProof.compared_apart isNone h (by rw [Bool.or_comm]; exact writes))
-      exact ⟨l, l', hl, hl', .inr j⟩
+  obtain ⟨lx, ly, hx, hy, j⟩ := compared_locations isNone pair writes
   have mem : x ∈ callAccesses callee' site.args ++ footprint callee' site.args ++ keySetReads site := by
     rcases pair with h | h
     · exact (compared_mem h).1
@@ -126,7 +204,8 @@ theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractRea
     (realized : RealizesCalls c env prog r) (paths : PathsResolveByStep prog r)
     (cells : ∀ fn i, LawfulCells (r.states fn i).tc) (written : ∀ f ∈ prog, f.boundary.NamesNoSummary)
     (answers : AnswersHoldAt c env r m) (held : ReferencesHeldAt c env m) (targets : CoverTargetsHeldAt c env prog r m)
-    (rows : RowApartHoldsAt c env prog r m) {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat}
+    (rows : RowApartHoldsAt c env prog r m) (ranges : RowRangesApartHoldsAt c env prog r m) {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat}
     {f : Fn T K} {b : BodyView T} {site : CallSite} {callee : Boundary T K} {store : Store} {evs : List RowEvent}
     {ctl : Control P} {args : List (String × Held)} (run : RunningFrame c env m s st fr)
     (at_ : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f) (hb : f.body = some b)
@@ -135,7 +214,9 @@ theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractRea
     (passed : ctl.passed = some args) : ArgumentsApart r m fr fn i site callee args := by
   have both := fun x y => argumentsDoNotInterfere T K C P prog c r env m s st fr fn i f b site callee x y accepted paths
     cells written answers held targets rows run at_ hf hb call resolved
-  refine ⟨fun x y pair writes sx sy p hp q hq => ?_, fun x y pair wy sy n z sz hz q hq => ?_, ?_⟩
+  refine ⟨fun x y pair writes sx sy p hp q hq => ?_, fun x y pair wy sy n z sz hz q hq => ?_,
+    fun x y pair writes X hX p hp => rangesDoNotInterfere accepted paths cells written answers held targets rows ranges run
+      at_ hf hb call resolved x y pair writes X hX p hp, ?_⟩
   · obtain ⟨X, hX, memX⟩ := ViewsProof.mem_places hp
     obtain ⟨Y, hY, memY⟩ := ViewsProof.mem_places hq
     exact ((both x y (.inl pair) writes sy Y hY).1 X sx hX).beside.1 p memX q memY

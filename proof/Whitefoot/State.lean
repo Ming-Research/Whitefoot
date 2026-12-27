@@ -934,6 +934,16 @@ def slotsApart (σ : StateSetting) (a : Owned) (ty : σ.Ty) (sel : SRowSelection
   (σ.rowSlots ty a sel idx).all fun ks => ks.all fun k =>
     (layoutPaths σ ty a q).all (pathsApart (σ.toRelSetting.slotPath ty k))
 
+/-- The offsets a range's ends give, which only the positions say. Ends in the
+other order leave none, since no element is at or past the first and below the
+second. Forming a range asks more (`selectorPlaces`, `runPartOf`): that its
+ends are in order and within the length [REF-4]. A row's range may also stand
+where the callee has not formed it, and there it names what it would read. -/
+def intervalOffsets (idx : String → Option Int) (lo hi : String) : Option (List Nat) := do
+  let l ← idx lo
+  let h ← idx hi
+  if 0 ≤ l ∧ 0 ≤ h then some (List.range' l.toNat (h - l).toNat) else none
+
 def observePath (σ : StateSetting) (idx : String → Option Int) :
     ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
   | [], path, ty, w, projected =>
@@ -1004,10 +1014,7 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         (List.range (count.getD 0).toNat).flatMap fun i => atIndex (Int.ofNat i))
     | .group sel =>
       let positions := w.bind fun a => match sel with
-        | .interval lo hi => do
-          let l ← idx lo
-          let h ← idx hi
-          if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
+        | .interval lo hi => intervalOffsets idx lo hi
         | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
       let deps := match sel with
         | .interval .. => []
@@ -1453,11 +1460,25 @@ def Term.observation (pos : Term → ObservationStep) : Term → ObservationPath
   | .measure t m => t.observation pos ++ [.measure m]
   | _ => [.missing]
 
+/-- A position that is a name or a literal has a value at every call. -/
+def Term.direct : Term → Bool
+  | .name _ | .lit .. => true
+  | _ => false
+
+/-- The step of a kept position. One that a read gives may have no value, in the
+form formation gives it: a range clause owes no definedness of what its guards
+and conclusions read, and states nothing where such a read selects no slot [REL-4].
+No element is then read at the position, and the step is one below every offset. The
+rule is the same for a read outside a range clause, whose definedness is owed apart
+from this. -/
+def keptStep (eval : Term → Option Int) (t : Term) : ObservationStep :=
+  match eval t.norm with
+  | some z => .index z
+  | none => if t.direct then .missing else .index (-1)
+
 def ReadUse.region (σ : StateSetting) (d : FormalReads) (req : Bool)
     (eval : Term → Option Int) (u : ReadUse) : ObservationPath :=
-  u.term.observation fun t =>
-    if u.keepPosition σ d req t then ((eval t).map ObservationStep.index).getD .missing
-    else .every
+  u.term.observation fun t => if u.keepPosition σ d req t then keptStep eval t else .every
 
 /-- Entry-only selections participate in the contract footprint. They
 do not impose equality on the current version. -/
