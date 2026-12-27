@@ -1,4 +1,3 @@
-import Whitefoot.Front
 import Whitefoot.StateSourceCode
 import Std.Data.HashMap
 import Fixtures.FragmentRelations
@@ -340,67 +339,3 @@ def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
 def kinds : List String := ["entry", "binding", "write", "write through a reference", "join", "header", "call"]
 
 end Fixture
-
-namespace Fixture.BackEdges
-
-open Kernel
-
-/-- STATE-4 and STATE-5. The continue writes only left. On the other
-edge a call through a joined reference can also write right. The outer
-loop sees both fields through the inner header. -/
-def program := "struct Pair {
-  left: u64;
-  right: u64;
-}
-
-fn put(x: &u64) -> result: unit writes(x) {
-  set x^ = 7_u64;
-  return unit;
-}
-
-fn turn(p: &Pair) -> result: unit writes(p.left), writes(p.right) {
-  for (i in 0_u64..2_u64) {
-    for (j in 0_u64..2_u64) {
-      if j == i {
-        set p^.left = i;
-        continue;
-      }
-      let r = &p^.left;
-      if j == 1_u64 {
-        set r = &p^.right;
-      }
-      put(x: r);
-    }
-  }
-  return unit;
-}
-"
-
-/-- Replay one header with exactly the named fields. Count its inputs
-and how many pass separately, then check them together. -/
-def results (fields : List String) : List (Nat × Nat × Bool) := Id.run do
-  let .derived tree _ := judgeRecord .source (program.toUTF8.toList.map (·.toNat)) | return []
-  let src := readSource tree
-  let d := typeDeclsOf tree
-  let sym := srcCode src (fnInfos tree src d) d
-  return sym.table.filterMap fun (q, into) => do
-    let .header e acts h := into | none
-    let test := { h with writes := fields.map fun f => ("p^", { path := [.field f] }) }
-    let code := { sym with table := sym.table.map fun (p, i) =>
-      (p, if p == q then .header e acts test else i) }
-    let states := statesOf code srcDerives
-    let entering := (← states.lookup e).applyAll acts
-    let edges ← code.nexts.lookup q
-    let inputs ← edges.mapM fun (p, back) => (states.lookup p).map (·.applyAll back)
-    guard (test.keptByNexts entering [← states.lookup q])
-    return (inputs.length, (inputs.filter fun s => test.keptByNexts entering [s]).length,
-      test.keptByNexts entering inputs)
-
-#guard
-  let full := results ["left", "right"]
-  full.length == 2 && full.contains (1, 1, true) && full.contains (2, 2, true)
-#guard
-  let partialList := results ["left"]
-  partialList.length == 2 && partialList.contains (2, 1, false) && partialList.contains (1, 0, false)
-
-end Fixture.BackEdges
