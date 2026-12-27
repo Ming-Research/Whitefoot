@@ -79,7 +79,7 @@ theorem led_forms (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
       by_cases steps : path = []
       · subst steps
         exact referent_led laws well covers formal (captured d formal) is_
-      · have both := led.place mem goes (by rw [formal]; rfl) steps
+      · have both := ledAlike.place led mem goes (by rw [formal]; rfl) steps
         rw [is_] at both
         cases to_ : formalPlace σ st v a root path with
         | none =>
@@ -107,7 +107,7 @@ theorem led_part {st : State σ} {a : ArrivalAt σ} {v : SValuation} {later : Li
   cases formal : st.formal? root with
   | none => rfl
   | some d =>
-    have both := led.place mem goes (by rw [formal]; rfl) steps
+    have both := ledAlike.place led mem goes (by rw [formal]; rfl) steps
     rw [leads] at both
     simp only [Option.filter, there, ↓reduceIte] at both
     rw [both, leads]
