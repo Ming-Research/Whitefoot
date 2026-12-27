@@ -77,9 +77,10 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
 /-! ## A reference passed on may depend on key sets -/
 
 /-- A call that passes the reference `argument` to a function whose effect
-row is `row`, beside a call that writes `left`. -/
-def passedReference (argument row : String) : Source :=
-  readSource (.node "program" (judgedItems (linesBytes [
+row is `row`, beside a call that writes `left`. The lines `after` follow the
+one that forms `named`. -/
+def passedReference (argument row : String) (after : List String := []) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes ([
     "fn peek(slot: &u64) -> result: unit " ++ row ++ " {",
     "  return unit;",
     "}",
@@ -92,19 +93,23 @@ def passedReference (argument row : String) : Source :=
     "fn main() -> status: std::process::ExitStatus pure {",
     "  let left = 0_u64;",
     "  let right = 0_u64;",
-    "  let named = &right;",
+    "  let named = &right;"] ++ after ++ [
     "  peek(slot: " ++ argument ++ ");",
     "  store(slot: &left, value: 5_u64);",
     "  return std::process::exit_status(code: 0_u8);",
-    "}"])))
+    "}"]))))
 
 -- The callee declares no access, so only the read of what the reference may
--- depend on refuses the overlap [PAR-1]; a borrow of a binding with no step
--- depends on no key set, and its pair is a site with the `let` of `named`
--- before it. The two `let` statements of words are one too.
-#guard sitesOf overlapCaseParams (passedReference "named" "pure") == [overlapCaseLets]
+-- depend on can refuse the overlap [PAR-1]; a borrow of a binding with no step
+-- depends on no key set, by itself or as the reference a variable was formed
+-- with, and its pair is a site. A variable that a statement rebinds has no
+-- place here, so such a read refuses it. The two `let` statements of words are
+-- a site too. The declaration can join the calls only when neither reads it.
+#guard sitesOf overlapCaseParams (passedReference "named" "pure") ==
+  [overlapCaseLets, { fn := "main", first := [3], count := 2 }]
 #guard sitesOf overlapCaseParams (passedReference "&right" "pure") ==
   [overlapCaseLets, { fn := "main", first := [2], count := 3 }]
+#guard sitesOf overlapCaseParams (passedReference "named" "pure" ["  set named = &right;"]) == [overlapCaseLets]
 
 /-! ## A call that writes a shared handle is no member -/
 

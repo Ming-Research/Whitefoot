@@ -206,40 +206,16 @@ def sitesOfRuns : List (SPos × SiteForm) := [([2], .run), ([1, 0, 1], .loop), (
   ([2, 0, 1], .loop), ([0, 0, 0], .run), ([1], .loop), ([2, 0, 1], .loop), ([1], .run),
   ([0], .run)]
 
-/-- Iterations that declare a reference. The rows release no reference
-(`codeOf`), so the last one stays in the store of the source run without sites,
-and in no activation of a member's: these are compared by their other roots. -/
+/-- Iterations that declare a reference (`Program.refers`). -/
 def referring : List Program := [
   { name := "an offset a reference captured",
     source := mainOf (array "a" 3 ::
       times 3 ["    let k = i;", "    let r = &a[k];", "    set k = 0_u64;", "    set r^ = i;"]),
-    watch := [("a", [0], cells [0, 1, 2])] },
+    watch := [("a", [0], cells [0, 1, 2])], among := [([1], 1, .loop)], refers := true },
   { name := "an element of a parameter by a reference of the iteration",
     source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
       (times 3 ["    let s = &r^[i];", "    set s^ = i;"]) [],
-    watch := [("a", [0], cells [0, 1, 2])] }]
-
-def values (s : Store) : List (Root × Held) := s.roots.filter fun x => x.2.targets.isNone
-
-def wrongReferring (p : Program) : List String :=
-  let c := p.code
-  let ps := p.watching
-  let expected := p.watch.map fun (_, _, v) => some v
-  let start := Machine.start c
-  match reference p with
-  | none => [s!"{p.name}: the source does not end"]
-  | some (vs, r) =>
-    (if vs.values == expected && r.ended.isSome && c.sites.any (·.form == .loop) then []
-      else [s!"{p.name}: no site, or the source"]) ++
-    [({} : Env), taking].flatMap fun env => picks.filterMap fun pick =>
-      match along c env.unordered pick (staysLocal c env.unordered) ps fuel true (last ps ps.none start) start with
-      | some (true, seen, m) =>
-        if seen == vs && m.ended == r.ended && !racesE m.trace.toList && !m.members.isEmpty &&
-            decide ((history m.trace).map Event.proj = (history r.trace).map Event.proj) &&
-            (values m.store).all (fun x => (values r.store).any fun y => decide (x = y)) &&
-            (values m.store).length == (values r.store).length then none
-        else some s!"{p.name}: ends otherwise"
-      | _ => some s!"{p.name}: a row of a place that is not its own, or out of steps"
+    watch := [("a", [0], cells [0, 1, 2])], among := [([0], 1, .loop)], refers := true }]
 
 #eval show IO Unit from do
   IO.println ("\n".intercalate (verdictsGiven ++ allowed.map fun (what, _, body, _) =>
@@ -250,7 +226,7 @@ def wrongReferring (p : Program) : List String :=
     ((runs.zip sitesOfRuns).filter fun (p, q, form) => !hasSite p.source q form).map (fun (p, _) =>
       s!"{p.name}: {reprStr (derived p.source)}") ++
     (if runs.length == sitesOfRuns.length then [] else ["a run without its site"]) ++
-    runs.flatMap wrong ++ referring.flatMap wrongReferring
+    runs.flatMap wrong ++ referring.flatMap wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end SiteCornersTesting

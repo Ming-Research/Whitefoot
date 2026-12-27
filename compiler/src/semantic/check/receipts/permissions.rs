@@ -1,7 +1,6 @@
-//! [MOD-8, PAR-1, PAR-4] the bytes of the records the draft's permission
-//! judgment keeps: a function's permissions, and how a callee's body
-//! accumulates the referent of a parameter, each with every answer about
-//! another body it was formed from.
+//! [MOD-8, PAR-1, PAR-4] the bytes of the records the specification's permission judgment keeps: a
+//! function's permissions, and how a callee's body accumulates the referent of a parameter, each
+//! with every answer about another body it was formed from.
 //!
 //! A record holds no id of the check that wrote it: a node is named by its
 //! item's own key and its path below the item, a function by its symbol and a
@@ -254,7 +253,7 @@ recorded_struct!(KeptAnswer { summary, asked });
 recorded_struct!(Summary { by, reads_measure });
 recorded_struct!(Permissions { pairs, loops, runs, storage, unplaced });
 recorded_struct!(PairPermission { first, second, verdict });
-recorded_struct!(LoopPermission { node, verdict, cells, shared, outlives, apart });
+recorded_struct!(LoopPermission { node, verdict, cells, shared, outlives, entered, apart });
 recorded_struct!(Overlapping { first, second, disposition });
 recorded_struct!(AccessSite { node, kind });
 recorded_struct!(Cell { node, accumulation });
@@ -267,7 +266,7 @@ recorded_enum!(Verdict { 0 => Granted, 1 => NotGranted(overlapping), 2 => Exclud
 recorded_enum!(Exclusion { 0 => MayWait, 1 => OneWordCell, 2 => SharedHandle, 3 => Leaves });
 recorded_enum!(Disposition { 0 => Refuted, 1 => Open, 2 => OverCeiling(ceiling) });
 recorded_enum!(Ceiling { 0 => Atoms, 1 => Instances });
-recorded_enum!(AccessKind { 0 => Read, 1 => Write, 2 => Consume, 3 => CapturedLength });
+recorded_enum!(AccessKind { 0 => Read, 1 => Write, 2 => Consume });
 recorded_enum!(PairSide { 0 => First, 1 => Second });
 recorded_enum!(EndKind {
     0 => Argument(position),
@@ -594,6 +593,7 @@ mod tests {
                     ],
                     shared: vec![SharedWrite { node: at(item, &[9]), argument: Some(2) }],
                     outlives: true,
+                    entered: vec![at(item, &[9])],
                     apart: Some(Apart::Holds),
                 }],
                 runs: vec![vec![at(item, &[1]), at(item, &[2])]],

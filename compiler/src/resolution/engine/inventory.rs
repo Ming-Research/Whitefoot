@@ -77,7 +77,6 @@ struct InventoryTables<'a> {
     /// The first match-field role of each owner node, so a binder finds
     /// its paired field without scanning every role.
     match_fields: std::collections::HashMap<NodeId, usize>,
-    rules: crate::RuleSet,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -146,14 +145,13 @@ fn check_inventory(
         index,
         prelude_origins,
         match_fields,
-        rules: modules.rules,
     };
     for (role_index, role) in roles.iter().enumerate() {
         if !include(role) {
             continue;
         }
         // [FORM-3] reserves the dotless operation families and the five
-        // operation-mode words from "No source declaration or FN-9
+        // operation-mode words from "No source declaration or REL-3
         // result-datum candidate in this closed list".
         //
         // x1 deletes the prelude-origin exemption that stood here. It existed
@@ -168,11 +166,11 @@ fn check_inventory(
         if let Some((reserved_role, checked_spelling)) = reserved_role(topology, role)
             && let Some((class, inventory_ordinal)) = reserved_name(checked_spelling)
         {
-            let mechanical_fix = reserved_name_fix(modules.rules, checked_spelling, |candidate| {
+            let mechanical_fix = reserved_name_fix(checked_spelling, |candidate| {
                 !index.with_spelling(candidate).is_empty()
             });
             return Ok(Some(ResolutionIssue {
-                rule: modules.rules.select(ResolutionRule::Form3, ResolutionRule::Type6),
+                rule: ResolutionRule::Type6,
                 origin: role.origin.clone(),
                 kind: ResolutionIssueKind::ReservedName {
                     spelling: checked_spelling.to_owned(),
@@ -397,7 +395,7 @@ fn match_binder_issue(
         || !arm_entry_conflicts.is_empty()
     {
         return Ok(Some(ResolutionIssue {
-            rule: tables.rules.select(ResolutionRule::Gram10, ResolutionRule::Type6),
+            rule: ResolutionRule::Type6,
             origin: declaration.origin.clone(),
             kind: ResolutionIssueKind::MatchBinderFreshness {
                 spelling: declaration.spelling.clone(),
@@ -444,7 +442,7 @@ fn collision_issue(
         return Ok(Some(collision(
             declaration,
             prelude_conflicts,
-            declaration_collision_rule(declaration, tables.rules),
+            ResolutionRule::Type6,
             COLLIDES_WITH_PRELUDE,
         )));
     }
@@ -487,7 +485,7 @@ fn collision_issue(
         return Ok(Some(collision(
             declaration,
             same_scope,
-            declaration_collision_rule(declaration, tables.rules),
+            ResolutionRule::Type6,
             COLLIDES_IN_ONE_SCOPE,
         )));
     }
@@ -532,7 +530,7 @@ fn collision_issue(
         collision(
             declaration,
             shadows,
-            declaration_collision_rule(declaration, tables.rules),
+            ResolutionRule::Type6,
             if shadows_prelude {
                 COLLIDES_WITH_PRELUDE
             } else if shadows_top_level {
@@ -542,17 +540,6 @@ fn collision_issue(
             },
         )
     }))
-}
-
-fn declaration_collision_rule(
-    declaration: &DeclarationRecord,
-    rules: crate::RuleSet,
-) -> ResolutionRule {
-    if matches!(declaration.role(), DeclarationRole::Invariant) {
-        rules.select(ResolutionRule::Inv1, ResolutionRule::Type6)
-    } else {
-        ResolutionRule::Type6
-    }
 }
 
 fn meta_for_record(

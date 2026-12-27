@@ -3,7 +3,7 @@ import Fixtures.VerdictInputs
 
 /-! # MOD-15 and FN-3 on function arguments: positions, aliases and sites
 
-The expected verdicts come from `spec/next/kernel-spec.md`. MOD-15 compares
+The expected verdicts come from `spec/kernel-spec.md`. MOD-15 compares
 two headers "after resolving every alias to its identity and renaming generic
 and contract-local binders consistently". FN-3 condition 1 refuses a group use
 whose lookup fails, and TYPE-6 lets a callable and a value share a spelling.

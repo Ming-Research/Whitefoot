@@ -150,7 +150,7 @@ def alwaysValid (prm : RowParams) (src : Source) (f : SourceFn) (r : String) : B
         (match t.place.root with
           | .binding x => (scopeAt f declared).any (·.2 == x)
           | _ => true) &&
-        writes.all (leavesValid (separatedBy fun _ => false) c.isRef (some t))
+        writes.all (leavesValid (separatedBy [] fun _ => false) c.isRef (some t))
 
 /-- Whether a run's members, with the views `ms`, may hand their references back:
 no statement of the run, the one that binds the variable among them, may end the
