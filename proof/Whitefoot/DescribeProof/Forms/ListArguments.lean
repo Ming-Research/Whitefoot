@@ -34,11 +34,11 @@ private theorem written_root (laws : StateLaws σ) {v : SValuation}
   | none =>
     have plain : st.projectionOf root = none := by unfold State.projectionOf; rw [hf]; rfl
     rw [plain] at lands
-    exact congrArg Place.root (show p = ⟨base.root, base.path ++ q⟩ from lands)
+    rw [show p = ⟨base.root, base.path ++ q⟩ from lands]
   | some d =>
     rw [projection_of_formal hf] at lands
     by_cases mode : d.mode.isSome = true
-    · rw [if_pos mode] at lands
+    · rw [ite_eq_left mode] at lands
       dsimp only at lands
       obtain ⟨b, es, ks, j, e, tail, capture, found, _, atP⟩ := lands
       obtain ⟨z, located, agree⟩ := covers.2.2.2.1 (root, old) (mem_of_lookup _ w.rootVer)
@@ -54,11 +54,11 @@ private theorem written_root (laws : StateLaws σ) {v : SValuation}
       have held := parts.held
       simp only [captureTyped, Bool.and_eq_true, beq_iff_eq, Option.any_eq_true] at held
       obtain ⟨⟨⟨_, eq⟩, _⟩, _, _, all⟩ := held
-      have cov := (Bool.and_eq_true _ _).1 (List.all_eq_true.1 all e (List.mem_of_getElem? found))
+      have cov := (Bool.and_eq_true _ _).mp (List.all_eq_true.1 all e (List.mem_of_getElem? found))
       rw [atP, eq]
       exact (StateProof.covers_iff.1 cov.1).1
-    · rw [if_neg mode] at lands
-      exact congrArg Place.root (show p = ⟨base.root, base.path ++ q⟩ from lands)
+    · rw [ite_eq_right mode] at lands
+      rw [show p = ⟨base.root, base.path ++ q⟩ from lands]
 
 private theorem operand_slot (laws : StateLaws σ) (wf : st.WellFormed = true)
     {op : Act σ} (formed : op.formedIn st = true) (quiet : rooting op = false)
@@ -133,7 +133,7 @@ theorem argument_refs (premises : DescribePremises w permits src env start recei
     (others : OthersKeep R src env m prior) (here : Here R src m prior s f strand fn s0 st0 inputs)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok a.store events c)
     (along : Along R src m prior s f st0 inputs acts a out) (formed : st0.actsFormed acts = true)
-    (rootless : Rootless acts) :
+    (eating : Eating acts) :
     RefsLast (st0.applyAll acts) f.readAct (m.emit s (events.map RowEvent.toEvKind)).trace a := by
   have logged := row_logged premises free reach here.ready here.at_ ran
   have from_ := acts_comes premises.laws along.taken here.wellFormed formed along.admits eating
