@@ -247,15 +247,18 @@ private def nestedWrites := program
   let src := readSource tree
   let sp := untypedParams tree
   let headers := src.fns.flatMap fun f =>
-    (buildFn DeclaredPlaces.params sp src f).headers.map fun (_, h) =>
+    (buildFn DeclaredPlaces.params sp src f).headers.map fun (point, h) =>
       let bare := fun r : String => (r.takeWhile (· != '@')).toString
-      (h.scope.map bare, h.anywhere.map (fun x : String × ChangedPlace => bare x.1), h.holders.map bare)
-  let lists := headers.flatMap fun (scope, possible, _) => [scope, possible]
-  unless headers.length == 2 && lists.all (fun rs =>
-      ["slot^", "k", "v", "w"].all (fun r => rs.contains r)) &&
-      (lists.filter (·.contains "i")).length == 2 do
-    throw (IO.userError s!"nested writes lost a possible root: {repr headers}")
-  unless headers.all (fun (scope, possible, holders) =>
+      let pos := if point.pos == [5] then [5, 0, 2] else [5]
+      (pos, h.scope.map bare, h.anywhere.map (fun x : String × ChangedPlace => bare x.1), h.holders.map bare)
+  -- The outer counter is in scope at the inner header only.
+  let atHeader := fun (pos : SPos) (hasCounter : Bool) =>
+    headers.any fun (q, scope, possible, _) =>
+      q == pos && [scope, possible].all fun rs =>
+        rs.contains "i" == hasCounter && ["slot^", "k", "v", "w"].all (fun r => rs.contains r)
+  unless headers.length == 2 && atHeader [5] false && atHeader [5, 0, 2] true do
+    throw (IO.userError s!"wrong roots at nested loop headers: {repr headers}")
+  unless headers.all (fun (_, scope, possible, holders) =>
       ["slot", "saved", "p", "q"].all fun r => !(scope ++ possible ++ holders).contains r) do
     throw (IO.userError s!"nested writes include fixed aliases: {repr headers}")
 
