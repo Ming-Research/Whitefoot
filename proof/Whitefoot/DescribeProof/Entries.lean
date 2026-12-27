@@ -8,16 +8,16 @@ import Whitefoot.DescribeProof.StartedCalls
 
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
-take, `WaysKept`, `ReferencesSelect`, `ReturnedReferencesValid` and
-`StartedCallsPrecede`. The first arrival
-of an activation reads the machine it arrives in (`first_reading`). An
-activation that arrives again after a point that makes a call left that point
-by a row (`left_from`, `left_row`), and the row's control says which part
-speaks of the call: a call of a body, a join of a started call, or a call made
-in place. The state before the call describes the machine at which it was
-made, so the arguments are taken there (`CallsTake`), and a part gives the
-arrival after the call. The transfers from it end at an arrival with the
-places the caller had at the call, and the machine reads each root of the
+take, `WaysKept`, `ReferencesSelect`, `RowsPassArguments`,
+`EntryArgumentsApart`, `ReturnedReferencesValid` and `StartedCallsPrecede`. The
+first arrival of an activation reads the machine it arrives in
+(`first_reading`). An activation that arrives again after a point that makes a
+call left that point by a row (`left_from`, `left_row`), and the row's control
+says which part speaks of the call: a call of a body, a join of a started call,
+or a call made in place. The state before the call describes the machine at
+which it was made, so the arguments are taken there (`CallsTake`), and a part
+gives the arrival after the call. The transfers from it end at an arrival with
+the places the caller had at the call, and the machine reads each root of the
 caller at that place still (`places_kept`), so the last arrival settles into
 the machine's.
 -/
@@ -67,7 +67,8 @@ theorem callEnds_bare {prior : List (Machine SourcePt)} {s : StrandId} {made atE
   | body entry passed dests resume h rs ends _ => exact .body entry passed dests resume h rs ends (none_ _)
   | joined dest next t under n later h rs child returns alone to_ _ =>
     exact .joined dest next t under n later h rs child returns alone to_ (none_ _)
-  | inPlace c noCall noJoin eq _ => exact .inPlace c noCall noJoin eq (fun _ h => by cases h)
+  | inPlace c callee targs called own r noCall noJoin here first eq _ =>
+    exact .inPlace c callee targs called own r noCall noJoin here first eq (fun _ h => by cases h)
 
 /-- The run at a call goes on after it, by the arrival after the call that a
 part gives, to the caller's arrival in the newest machine. -/
@@ -204,9 +205,9 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
           SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after →
           (R.symbolic src).opens (PointReading.statement p) = [] ∧ ∃ st a1 args,
             ArgumentsAt R src made earlier s g start before info after st inputs a1 args ∧
-              ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store_ events c a1 args := by
+              ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store_ events c a1 args := by
         intro evaluates start before info after into
-        have taken := calls made earlier sub described s g strand ready0 running start before info after
+        have taken := (calls made earlier sub).calls described s g strand ready0 running start before info after
         obtain ⟨st, state⟩ : ∃ st, R.stateAt src (SPt.of g.point) = some st := states _ _ _ (traced_run traced)
         obtain ⟨closed, a1, args, given⟩ := taken st inputs into state traced store_ events c row evaluates
         rw [here] at closed
@@ -282,12 +283,15 @@ theorem returnsGiveGuarantees (reach : JoinsReachTheirStarts) (callees : Callees
 
 open DescribeProof in
 /-- Entries and returns, from the four parts, that a call's writes are apart
-from what other roots read, that the ways to what references select are kept, the
-target each reference selects, the references valid at a return, and what the
+from what other roots read, that the ways to what references select are kept,
+the target each reference selects, what a row passes the function it enters and
+that those arguments are apart, the references valid at a return, and what the
 code has of the calls that are started. -/
-theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (entries : EntriesDescribed)
-    (writes : CallWritesApart) (store : ReturnsKeepStore) (returned : ReturnedReferencesValid)
-    (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) : EntriesAndReturns := by
+theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (passed : RowsPassArguments)
+    (apart : EntryArgumentsApart) (entries : EntriesDescribed) (writes : CallWritesApart)
+    (store : ReturnsKeepStore) (returned : ReturnedReferencesValid)
+    (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
+    EntriesAndReturns := by
   intro covered formed typed others rows reads parts R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h
   have ways := ways covered formed typed
@@ -297,7 +301,8 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (ent
         h.accepts.headers (formed R src h.accepts h.reads) run
       exact ⟨st, state⟩)
     (fun n later sub => (rows covered formed typed others R w permits src env start received h free n later (soFar_before so sub)).calls)
-    (entries covered formed typed others rows ways references reads R w permits src env start received h free m prior so)
+    (entries passed apart covered formed typed others rows ways references reads R w permits src env start received h free m prior
+      so)
     (store writes covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
     (guarantees returned inPlace parts writes covered formed typed others rows ways references reads R w permits src env start

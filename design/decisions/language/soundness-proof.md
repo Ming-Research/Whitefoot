@@ -147,6 +147,14 @@ The Lean source format proof composes item readers' local obligations over deriv
 - rejected: an agent proposed leaving the conversion to the full conformance work and proving its format afterwards; the architect rejected it for the owner, because a missing field found during the proof could force changes to the conversion and the chapters already using it.
 - rejected: an agent proposed implementing the shared representation, all readers and the proof together; the architect rejected it for the owner, because every part would wait for the slowest proof and one review would span several chapters.
 
+### decision lean-instance-names-are-computed-from-the-instance
+In the Lean model an instance's name in the source the machine runs is computed from its function and actuals, and distinct instances are proved to have distinct names; the entry's instance is `main`.
+- rejected: an agent proposed numbering the instances by their place among those the program reaches; the architect rejected it for the owner, because parts that number them separately could disagree.
+
+### decision lean-group-arguments-beside-names-are-kept-apart
+The Lean record view keeps a group introduction's arguments that are not one name or literal apart from its binder names, each with its position, and FN-3's check refuses an introduction that has any.
+- rejected: an agent proposed replacing the binder names with the full written arguments; the architect rejected it for the owner, because the merged proofs that read the names would have to be proved again.
+
 ### decision lean-type-checks-erase-typing-results
 Chapter 6 erases derived calls, types and access uses before judging each module, while chapter 5 checks access on the typed records.
 - rejected: an agent proposed proving each lookup, typing operation and check independent of the added results; the architect rejected it for the owner, because avoiding a pass over the records would require maintaining those proofs through every change to the readers.
@@ -823,7 +831,7 @@ Part L4 judges by TYPE-2 that no write may reach a measure, and its invariants l
 - rejected: an agent proposed a statement of its own, with an induction over every step, that no write lands on a descriptor word; the architect rejected it for the owner, because it repeats each block's proofs by kind of step, a form the owner refused for the release block.
 
 ### decision lean-arrivals-list-the-values-their-edges-make
-Each arrival of the Lean model's symbolic code lists its edge's values: a call's writes by reference, a run by name and state, a header's summaries by header and incoming state, others by root.
+Each Lean symbolic arrival lists its edge's values: a call's writes by reference, runs by name and state, in-place call results by state, header summaries by header and state, others by root.
 - replaced: the run fixture reading a loop header's values of its own from the header itself was on main; the architect changed it for the owner, because the symbolic code then gives them in one place, which the fixtures and part 4's proof read alike.
 - rejected: an agent proposed leaving arrivals unchanged, the fixtures and part 4 each finding from the state the binding each such value is in; the architect rejected it for the owner, because the inference would be written twice and could disagree, and part 4 would compute it in the kernel too.
 - rejected: an agent proposed listing a formed run by the root that holds it, as other values are; the architect rejected it for the owner, because the run would be read back from its binding and compared with itself, so a wrong capture would pass.
