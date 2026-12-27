@@ -199,9 +199,10 @@ def callOffsets (c : SiteCode) (site : Listed) (indices : List Nat) :
         let values ← indices.mapM fun i => do
           let (y, _) ← m.members.find? fun (_, k) => (k.origin, k.site) == key && k.taken && k.index == i
           let g ← (← m.strand? y).frames.head?
-          guard (match site.2.2, g.point.caller with
+          let rightFrame : Bool := match site.2.2, g.point.caller with
             | .loop, some (.member _) | .run, some (.call _) => true
-            | _, _ => false)
+            | _, _ => false
+          guard rightFrame
           let p ← (view.member i).accesses.findSome? fun a =>
             a.place.filter fun p => p.place.root == .binding (binderName "a" [0])
           let [o] := p.offsets | none
