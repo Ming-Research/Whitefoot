@@ -261,9 +261,10 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
     intro v
     simp only [failed]
     refine closed_cons rfl ?_
-    split
-    · exact closed_cons rfl (closed_cons rfl (closed_cons rfl (closed_one rfl)))
+    generalize failure = found
+    rcases found with _ | ⟨ty, k⟩
     · exact closed_nil
+    · exact closed_cons rfl (closed_cons rfl (closed_cons rfl (closed_one rfl)))
   have hApart : ∀ es, apart = some es → EdgesClosed es := by
     intro es h
     simp only [apart] at h
@@ -326,6 +327,7 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
       | exact closed_nil
       | exact closed_rootless (expr_rootless (by assumption))
       | exact closed_rootless (target_rootless (by assumption))
+      | exact closed_rootless (parts_rootless (N := fun i => nm s!"value {i}") (by assumption))
       | exact closed_rootless (parts_rootless (by assumption))
       | exact closed_rootless (atom_rootless (by assumption))
       | exact closed_rootless (update_rootless (by assumption)).1

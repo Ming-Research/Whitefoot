@@ -753,7 +753,7 @@ def Subject.launchNames {σ : StateSetting} (S : Subject σ) : List (LaunchSeen 
       let later := (m.trace.toList.drop x.m.trace.size).all fun e => match e.kind with
         | .refBind q _ _ => st.roots.all fun r => q != .binding act r.1
         | _ => true
-      ({ inside := x.frame.point.inside.isSome, to },
+      ({ inside := x.frame.point.inside.isSome, to := to },
         [(roots, "roots"), (acts, "acts"), (history, "history"), (later, "later")].filterMap fun y =>
           if y.1 then none else some y.2)
     | _, _ => ({ inside := x.frame.point.inside.isSome, to := "nothing" }, ["no state or no step"])
@@ -777,7 +777,7 @@ def launchNames (source : String) (view : Machine SourcePt → Machine SourcePt 
   let ways := [("a call", false), ("a call", true), ("a member", false), ("a member", true),
     ("the references read", false), ("the references read", true)]
   let absent := ways.filterMap fun (to, inside) =>
-    if all.contains { to, inside } then none else some s!"no launch goes to {to}, inside a member: {inside}"
+    if all.contains { to := to, inside := inside } then none else some s!"no launch goes to {to}, inside a member: {inside}"
   let refused := fun (what source part : String) (view : Machine SourcePt → Machine SourcePt) =>
     if (launchNames source view).any (·.2.contains part) then []
     else [s!"{what}: {part} holds, {repr (launchNames source view)}"]

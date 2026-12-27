@@ -319,7 +319,10 @@ theorem arrivalsAsStatements {ms : List (Machine SourcePt)} (ex : Execution (R.s
       rw [← List.map_reverse, List.getElem?_map]
       show ((fromStart ms)[0]?).map _ = _
       rw [(execution_steps ex).1, Option.map_some]
-    rw [first, Machine.asStatements_callsOnly (Machine.start_callsOnly (R.started src start received))] at hn
+    have same : (Machine.start (R.started src start received) : Machine SourcePt).asStatements (R.code src) =
+        Machine.start (R.started src start received) :=
+      Machine.asStatements_callsOnly (Machine.start_callsOnly (R.started src start received))
+    rw [first, same] at hn
     cases hn
     exact ready_start (R.started src start received) env ha
 
