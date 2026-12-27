@@ -26,7 +26,8 @@ private theorem sharing_kind {s : Tree} (group : openingGroup prm sp src s = .sh
   · next made =>
     obtain ⟨e, mem, one⟩ := List.any_eq_true.mp made
     refine .inr ⟨e, mem, ?_⟩
-    rcases Bool.or_eq_true.mp one with object | start
+    rw [Bool.or_eq_true] at one
+    rcases one with object | start
     · obtain ⟨⟨op, args⟩, eq⟩ := Option.isSome_iff_exists.mp object
       exact .inl ⟨op, args, eq⟩
     · obtain ⟨⟨callee, args⟩, eq⟩ := Option.isSome_iff_exists.mp start
