@@ -131,7 +131,7 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
         have ops := formed.1.1.2
         exact List.all_eq_true.1 ops ref (List.mem_append_right _ List.mem_cons_self)
       exact canon_of_has wS (has_of_isVal has)
-    exact rangeAt_parent taken.2.2.2.1 rfl same held
+    exact rangeAt_parent taken.2.2.1 rfl same held
   | _ => exact none_ rfl ⟨_, alive_quiet laws wS formed rfl cover al taken output coverT⟩
 
 /-! ## The acts of an edge -/

@@ -350,7 +350,7 @@ theorem placeAtPath_later (h : Later S T v w) {root : String} {path : SPath}
       have same : T.rangeSource root ref = S.rangeSource root ref := by
         unfold State.rangeSource
         rw [h.quiet.projectionOf, h.self (h.capture projection), canon_of_has h.before (h.capture projection)]
-      rw [within_later h source, same, rangeAddress_later h (src := S.rangeSource root ref) rfl (by
+      rw [same, rangeAddress_later h (src := S.rangeSource root ref) rfl (by
         show S.has (S.canon ref) = true
         rw [canon_of_has h.before (h.capture projection)]
         exact h.capture projection) path_]

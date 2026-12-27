@@ -30,27 +30,23 @@ theorem canonical_join (f : String → String) (a b : SPath) :
   unfold SPath.canonical
   exact List.map_append
 
-/-- A part of an aggregate in a value is one in what holds the value. -/
-theorem partAt_below {V W : Owned} {k r : Path} (held : V.at? k = some W) (inside : W.partAt r = true) (some_ : r ≠ []) :
-    V.partAt (k ++ r) = true := by
+/-- A successful read alone can cross a sparse map. The shorter address
+and the further part must both exclude such a crossing. -/
+theorem partAt_below {V W : Owned} {k r : Path} (held : V.at? k = some W) (clear : V.unmapped k = true)
+    (inside : W.partAt r = true) (some_ : r ≠ []) : V.partAt (k ++ r) = true := by
   unfold Owned.partAt at inside ⊢
   rw [List.dropLast_append_of_ne_nil some_, rel_at?_append, held, Option.bind_some]
-  exact inside
-
-/-- Whether a path's end is a part of an aggregate does not depend on the place the path is
-taken from. -/
-theorem partAt_moved {S : Store} {p p0 : Place} {V W : Owned} {k r : Path} (above : ownedAt S p0 = some V)
-    (held : ownedAt S p = some W) (inside : W.partAt r = true) (some_ : r ≠ []) (some' : k ≠ [])
-    (same : (⟨p.root, p.path ++ r⟩ : Place) = ⟨p0.root, p0.path ++ k⟩) : V.partAt k = true := by
-  have root : p.root = p0.root := (Place.mk.inj same).1
-  have path : (p.path ++ r).dropLast = (p0.path ++ k).dropLast := congrArg List.dropLast (Place.mk.inj same).2
-  rw [List.dropLast_append_of_ne_nil some_, List.dropLast_append_of_ne_nil some'] at path
-  have one := ownedAt_suffix S p r.dropLast
-  have two := ownedAt_suffix S p0 k.dropLast
-  rw [root, path, two, above, held, Option.bind_some, Option.bind_some] at one
-  unfold Owned.partAt at inside ⊢
-  rw [one]
-  exact inside
+  obtain ⟨last, rest⟩ := Bool.and_eq_true_iff.1 inside
+  refine Bool.and_eq_true_iff.2 ⟨last, ?_⟩
+  unfold Owned.unmapped at clear rest ⊢
+  refine List.all_eq_true.2 fun i hi => ?_
+  have lt := List.mem_range.1 hi
+  rw [List.length_append] at lt
+  by_cases small : i < k.length
+  · rw [List.take_append_of_le_length (Nat.le_of_lt small)]
+    exact List.all_eq_true.1 clear i (List.mem_range.2 small)
+  · rw [List.take_append, List.take_of_length_le (Nat.le_of_not_lt small), rel_at?_append, held, Option.bind_some]
+    exact List.all_eq_true.1 rest (i - k.length) (List.mem_range.2 (by omega))
 
 /-- What a longer path below an address walks, from what the version holds at the address. -/
 theorem walk_from {idx : String → Option Int} {V W : Owned} {e q : Place} {k0 k r : Path} {el t t' : σ.Ty}
@@ -275,11 +271,36 @@ theorem placed_selected {st : State σ} {a : ArrivalAt σ} {v : SValuation} (cov
         · cases is_
       · cases is_
 
+/-- At an unprojected root, the shorter path already checked every
+ancestor up to the value whose part is being read. -/
+private theorem placed_prefix {st : State σ} {v : SValuation} {root ver : String} {path : SPath}
+    {p p0 : Place} {V : Owned} {base : σ.Ty}
+    (own : st.formal? root = none) (at_ : st.rootVer root = some ver) (typed : st.tyOf ver = some base)
+    (here : v.place root = some p0) (content : contentIn (evalAll σ v st) ver = some (.owned V))
+    (first : placeAtPath σ st v root path = some p) :
+    ∃ k, p = ⟨p0.root, p0.path ++ k⟩ ∧ V.unmapped k = true := by
+  unfold placeAtPath at first
+  rw [here, at_] at first
+  dsimp only at first
+  rw [unprojected own] at first
+  dsimp only at first
+  split at first
+  · cases first
+    exact ⟨[], by simp, rfl⟩
+  · rw [content, typed] at first
+    dsimp only at first
+    obtain ⟨⟨k, _⟩, _, first⟩ := Option.bind_eq_some_iff.1 first
+    dsimp only at first
+    split at first
+    · next part => exact ⟨k, (Option.some.inj first).symm, partAt_unmapped part⟩
+    · cases first
+
 /-- And the other way, where the path ends at a part of an aggregate. -/
 theorem selected_placed {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
     {root ver : String} {base : σ.Ty} {path : SPath} {p p0 : Place} {W x : Owned} {r : Path}
     (own : st.formal? root = none) (at_ : st.rootVer root = some ver) (typed : st.tyOf ver = some base)
-    (here : v.place root = some p0) (steps : path ≠ []) {ks : List Place}
+    (here : v.place root = some p0) {short : SPath} (first : placeAtPath σ st v root short = some p)
+    (steps : path ≠ []) {ks : List Place}
     (selected : selectedPlace σ a.store (contentIndex (evalAll σ v st)) base (.ref p0 ks) path = some ⟨p.root, p.path ++ r⟩)
     (held : ownedAt a.store p = some W) (value : W.at? r = some x) (inside : W.partAt r = true) (some_ : r ≠ []) :
     placeAtPath σ st v root path = some ⟨p.root, p.path ++ r⟩ := by
@@ -288,7 +309,15 @@ theorem selected_placed {st : State σ} {a : ArrivalAt σ} {v : SValuation} (cov
     exact value
   obtain ⟨V, k, t, above, same, walk, _⟩ := selected_ref selected owned
   have content := (own_version covers own at_ here).symm.trans (ownedAt_get above)
-  have part := partAt_moved above held inside some_ (Writes.walk_ne_nil steps walk) same
+  obtain ⟨q, prefix_, clear⟩ := placed_prefix own at_ typed here content first
+  have inner : V.at? q = some W := by
+    rw [prefix_, ownedAt_suffix, above, Option.bind_some] at held
+    exact held
+  have pathEq : p.path ++ r = p0.path ++ k := (Place.mk.inj same).2
+  simp only [prefix_, List.append_assoc] at pathEq
+  have part : V.partAt k = true := by
+    rw [← List.append_cancel_left pathEq]
+    exact partAt_below inner clear inside some_
   have some' : path.isEmpty = false := not_empty (a := []) steps
   unfold placeAtPath
   rw [here, at_]
@@ -349,7 +378,7 @@ theorem root_part {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : 
     obtain ⟨p0, here, first⟩ := placed_selected covers formal at_ typed is_
     unfold placeUnder
     rw [canonical_join]
-    exact selected_placed covers formal at_ typed here (fun none_ => part.canonical (List.append_eq_nil_iff.1 none_).2)
+    exact selected_placed covers formal at_ typed here is_ (fun none_ => part.canonical (List.append_eq_nil_iff.1 none_).2)
       (part.selected held first leadsTy') held part.value part.inside (Writes.walk_ne_nil part.canonical part.walk)
   | some d =>
     obtain ⟨leads, alike⟩ := below d formal
@@ -494,7 +523,10 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         | none =>
           rw [unprojected formal] at isParent
           cases Option.some.inj isParent
-          exact selected_placed covers formal at_ typed here
+          have short := (Writes.throughPlace_at place).resolve_right (fun h => by
+            have bad := h.1
+            simp [plain] at bad)
+          exact selected_placed covers formal at_ typed here short.2
             (fun none_ => part.canonical (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 none_).2).2) whole held
             part.value part.inside (Writes.walk_ne_nil part.canonical part.walk)
         | some d =>
@@ -537,16 +569,24 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         rw [DescribeProof.RootTypes.pathTy_append, below, Option.bind_some]
         exact leads⟩) part.walk part.canonical
       rw [List.append_assoc] at long
-      have inside := partAt_below here part.inside (Writes.walk_ne_nil part.canonical part.walk)
+      have prefix_ := (rangeAddress_spec address).2
+      rw [version, Option.any_some] at prefix_
+      have inside := partAt_below here (partAt_unmapped prefix_) part.inside (Writes.walk_ne_nil part.canonical part.walk)
       unfold rangeAddress
       dsimp only
       rw [version, long, Option.bind_some]
       simp only [Option.any_some, inside, ↓reduceIte, Option.map_some]
+  have within : (t.capture == .plain ||
+      heldWithin σ st v t.root (t.capture.source (st.canon ref))) = true := by
+    rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, inside, _⟩
+    · exact Bool.or_eq_true_iff.2 (.inl plain)
+    · exact Bool.or_eq_true_iff.2 (.inr inside)
   unfold throughPlace
   dsimp only
   refine Option.bind_eq_some_iff.2 ⟨(), by rw [chosen]; rfl, Option.bind_eq_some_iff.2 ⟨h, content,
     Option.bind_eq_some_iff.2 ⟨rty, refers, Option.bind_eq_some_iff.2 ⟨_, by rw [canonical_join]; exact selected, ?_⟩⟩⟩⟩
   rw [canonical_join]
+  rw [within]
   cases plain : (t.capture == .plain) with
   | true =>
     rw [plain, ite_eq_left rfl] at version
@@ -554,9 +594,8 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     exact Option.bind_eq_some_iff.2 ⟨_, version, by simp [guard]⟩
   | false =>
     rw [plain, ite_eq_right Bool.false_ne_true] at version
-    have within := ((Writes.throughPlace_at place).resolve_left (fun h => by rw [plain] at h; cases h.1)).2.1
     simp only [Bool.false_eq_true, ↓reduceIte]
-    exact Option.bind_eq_some_iff.2 ⟨_, version, by simp [guard, within]⟩
+    exact Option.bind_eq_some_iff.2 ⟨_, version, by simp [guard]⟩
 
 /-! ## The read -/
 
