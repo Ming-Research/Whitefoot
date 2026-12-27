@@ -888,7 +888,7 @@ fn fresh_left(pair: &Pair) -> result: Box<Array<u64>> writes(pair.left) {
                     Verdict::Granted,
                     "the two rows name two fields:\n{source}"
                 ),
-                Some(condition) => {
+                Some(_) => {
                     assert!(left_overlapping(pair), "{:?}", pair.verdict);
                 }
             }

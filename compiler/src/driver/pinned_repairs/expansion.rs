@@ -60,7 +60,7 @@ fn pair(
     }
 }
 
-pub(super) fn draft_expansion() -> &'static [RepairPair] {
+pub(super) fn expansion() -> &'static [RepairPair] {
     static PAIRS: OnceLock<Vec<RepairPair>> = OnceLock::new();
     PAIRS.get_or_init(|| {
         let nine = pair(

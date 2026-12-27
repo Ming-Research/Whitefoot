@@ -20,7 +20,7 @@ use super::super::model::{
     DerivedConst, FunctionId,
 };
 use super::super::places::{PlaceSets, Places, ResolvedPlace};
-use super::{AnalysisInputs, GenericNames, DraftStop, SourceNames, Taken, build, validated, within_limit};
+use super::{AnalysisInputs, GenericNames, FormStop, SourceNames, Taken, build, validated, within_limit};
 use crate::ir::IrFunction;
 use crate::{DeclarationId, NodePath};
 
@@ -44,14 +44,14 @@ pub(crate) fn judge_contract(
     function: &CheckedFunction,
     declaration: &NodePath,
     inputs: &ContractInputs<'_>,
-) -> Result<Judged, DraftStop> {
+) -> Result<Judged, FormStop> {
     unnamed(inputs, |inputs| {
         let calling = calling(function, function.id, declaration);
         let form = build(&calling, inputs)?;
         validated(&calling, &form)?;
         within_limit(&calling, &form, inputs)?;
         contradiction::judge(&calling, &form, inputs)
-            .map_err(|why| DraftStop::State(SemanticCompilerFailure::state(function.id, why)))
+            .map_err(|why| FormStop::State(SemanticCompilerFailure::state(function.id, why)))
     })
 }
 
@@ -120,14 +120,14 @@ pub(crate) fn judge_entry(
     function: &CheckedFunction,
     declaration: &NodePath,
     inputs: &AnalysisInputs<'_>,
-) -> Result<Sources, DraftStop> {
+) -> Result<Sources, FormStop> {
     let mut calling = calling(function, function.id, declaration);
     calling.requirements.retain(|requirement| requirement.subject.is_some());
     let form = build(&calling, inputs)?;
     validated(&calling, &form)?;
     within_limit(&calling, &form, inputs)?;
-    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::DRAFT_VACUITY);
-    judged.map(|(sources, _)| sources).map_err(|why| DraftStop::State(SemanticCompilerFailure::state(calling.id, why)))
+    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::VACUITY);
+    judged.map(|(sources, _)| sources).map_err(|why| FormStop::State(SemanticCompilerFailure::state(calling.id, why)))
 }
 
 /// The fact sources of `formal`, a function parameter's declaration, over the
@@ -139,13 +139,13 @@ pub(crate) fn judge_supplied(
     supplied: FunctionId,
     binding: &NodePath,
     inputs: &AnalysisInputs<'_>,
-) -> Result<Sources, DraftStop> {
+) -> Result<Sources, FormStop> {
     let calling = calling(formal, supplied, binding);
     let form = build(&calling, inputs)?;
     validated(&calling, &form)?;
     within_limit(&calling, &form, inputs)?;
-    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::DRAFT_VACUITY);
-    judged.map(|(sources, _)| sources).map_err(|why| DraftStop::State(SemanticCompilerFailure::state(calling.id, why)))
+    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::VACUITY);
+    judged.map(|(sources, _)| sources).map_err(|why| FormStop::State(SemanticCompilerFailure::state(calling.id, why)))
 }
 
 /// `function` with that body, whose call at `site` is of `called`, and no

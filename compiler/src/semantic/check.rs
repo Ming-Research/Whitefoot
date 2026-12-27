@@ -10,7 +10,7 @@ mod contradictory_contracts;
 mod control;
 mod decision_cell;
 mod carried_limit;
-mod draft_acceptance;
+mod verdict;
 mod effect_repairs;
 mod effect_set;
 mod effect_suggestions;
@@ -55,7 +55,7 @@ mod write_admission;
 pub(crate) use behavior::supplied::judged as judged_bindings;
 /// What the draft's acceptance did with each function, for a test.
 #[cfg(test)]
-pub(crate) use draft_acceptance::log as draft_decisions;
+pub(crate) use verdict::log as decisions;
 #[cfg(test)]
 pub(crate) use contradictory_contracts::questions as contract_questions;
 
@@ -690,10 +690,10 @@ struct TypeContext<'unit> {
     taken_names: std::sync::OnceLock<taken_names::TakenNames>,
     /// What the new checker gave of each function it judged, each instance by
     /// itself.
-    draft_runs: HashMap<FunctionId, super::analysis_form::DraftRun>,
+    judged_runs: HashMap<FunctionId, super::analysis_form::JudgedRun>,
     /// Under the draft's rules, what the new checker's judgment of each
     /// contract with a postcondition gave [CALL-6].
-    contract_runs: HashMap<FunctionId, Result<super::kernel::sources::contradiction::Judged, super::analysis_form::DraftStop>>,
+    contract_runs: HashMap<FunctionId, Result<super::kernel::sources::contradiction::Judged, super::analysis_form::FormStop>>,
     /// Under the draft's rules, the interface members' contracts not judged
     /// yet [CALL-6].
     member_contracts: Vec<contradictory_contracts::MemberContract>,
@@ -706,7 +706,7 @@ struct TypeContext<'unit> {
     /// the state at its point is contradictory [STATE-1], described, in the
     /// functions it decided, for a test that shows a repair is not dead code.
     #[cfg(test)]
-    draft_contradictions: std::sync::Mutex<Vec<(FunctionId, String)>>,
+    contradictions: std::sync::Mutex<Vec<(FunctionId, String)>>,
 }
 
 /// Scratch of one structural body attempt. Only finite loop summaries survive
@@ -1561,9 +1561,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             target_ledger_sources: self.types.declarations.target_ledger_sources.borrow().clone(),
             wait_report_sources,
             #[cfg(test)]
-            draft_contradictions: self
+            contradictions: self
                 .types
-                .draft_contradictions
+                .contradictions
                 .lock()
                 .map(|mut found| std::mem::take(&mut *found))
                 .unwrap_or_default(),
@@ -3510,12 +3510,12 @@ impl<'unit> TypeContext<'unit> {
             effect_repairs: effect_repairs::RepairMode::Ordinary,
             contracts: Default::default(),
             taken_names: Default::default(),
-            draft_runs: Default::default(),
+            judged_runs: Default::default(),
             contract_runs: Default::default(),
             member_contracts: Vec::new(),
             bound_contracts: Default::default(),
             #[cfg(test)]
-            draft_contradictions: Default::default(),
+            contradictions: Default::default(),
             functions_by_declaration: Default::default(),
             nominals_by_declaration: Default::default(),
             signatures: Default::default(),

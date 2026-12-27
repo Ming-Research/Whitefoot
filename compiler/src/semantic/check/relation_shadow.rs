@@ -64,7 +64,7 @@ pub(super) struct Shadow {
     /// Whether the new formation formed it.
     formed: bool,
     /// The draft's rejection of a refused form, under the draft's rules.
-    draft: Option<DraftStop>,
+    draft: Option<RefusedForm>,
     /// The rejection of the place [TYPE-7] rejects, which the draft defines
     /// before [REL-5] and which is the one such rule the formation finds
     /// itself. It stands for an active rejection of how the relation is
@@ -131,7 +131,7 @@ fn definition_site<'site>(
 
 /// The draft's [REL-5] rejection of a refused form, with what lets an
 /// active rejection at the same node stand in its place.
-struct DraftStop {
+struct RefusedForm {
     stop: CheckStop,
     /// The refused node.
     node: crate::NodePath,
@@ -143,7 +143,7 @@ struct DraftStop {
     typing: bool,
 }
 
-impl DraftStop {
+impl RefusedForm {
     /// Whether `active` rejects the refused node, or a node containing it,
     /// under one of the earlier rules. Then that
     /// rule and REL-5 are established at one node, and [DIAG-4] cites the
@@ -266,7 +266,7 @@ impl Checker<'_, '_> {
             _ => None,
         };
         let draft = if symbolic {
-            self.draft_rejection(site.site, &new, text.oversized)
+            self.formation_rejection(site.site, &new, text.oversized)
         } else {
             None
         };
@@ -410,7 +410,7 @@ impl Checker<'_, '_> {
         // The certificate rejects a step that does not form [PRF-1], and
         // REF-4 is defined before it.
         let draft = match &formed {
-            Err(FormationFailure::Rangeless { node, base }) => Some(DraftStop {
+            Err(FormationFailure::Rangeless { node, base }) => Some(RefusedForm {
                 stop: self.rangeless(node, *base),
                 node: node.clone(),
                 earlier: &[],
@@ -608,7 +608,7 @@ impl Checker<'_, '_> {
             return None;
         }
         let [failure, _] = failures;
-        let draft = self.draft_rejection(site.site, &Err(failure?), None)?;
+        let draft = self.formation_rejection(site.site, &Err(failure?), None)?;
         Some(draft.stop)
     }
 
@@ -793,15 +793,15 @@ impl Checker<'_, '_> {
     /// the smallest node that fails its condition. A formed relation, or one
     /// that stops at a compiler failure or an earlier rule, has none: the
     /// active outcome stands for it.
-    fn draft_rejection(
+    fn formation_rejection(
         &self,
         site: Site,
         new: &Result<Formed<Read>, FormationFailure>,
         oversized: Option<Oversized>,
-    ) -> Option<DraftStop> {
+    ) -> Option<RefusedForm> {
         let (node, reason, pending) = match new {
             Err(FormationFailure::Untyped { node, operand }) => {
-                return Some(DraftStop {
+                return Some(RefusedForm {
                     stop: self.untyped(node, *operand),
                     node: node.clone(),
                     earlier: &[],
@@ -809,7 +809,7 @@ impl Checker<'_, '_> {
                 });
             }
             Err(FormationFailure::Rangeless { node, base }) => {
-                return Some(DraftStop {
+                return Some(RefusedForm {
                     stop: self.rangeless(node, *base),
                     node: node.clone(),
                     earlier: &[],
@@ -825,7 +825,7 @@ impl Checker<'_, '_> {
         };
         let tree = &self.types.declarations.tree;
         let Some(refused) = tree.node_with_path(node) else {
-            return Some(DraftStop {
+            return Some(RefusedForm {
                 stop: CheckStop::Compiler(super::super::SemanticCompilerFailure::InvalidCanonicalTree),
                 node: node.clone(),
                 earlier: &[],
@@ -857,7 +857,7 @@ impl Checker<'_, '_> {
                 mechanical_fix: mechanical_fix.map(str::to_owned),
             },
         );
-        Some(DraftStop {
+        Some(RefusedForm {
             stop,
             node: node.clone(),
             earlier: reason.earlier_rules(),

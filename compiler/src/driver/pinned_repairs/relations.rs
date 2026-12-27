@@ -5,7 +5,7 @@
 //! the active checker refuses at the same relation where one writes it, or
 //! a source of its own where the case also declares a row its body does not
 //! need [EFF-2], which the alternatives could not keep. A relation of too many
-//! nodes has its pairs in `draft_oversized`. The last pairs are of a
+//! nodes has its pairs in `oversized`. The last pairs are of a
 //! range step over a base with no range kind [REF-4] and of a reference or a
 //! run a relation reads whole [TYPE-7].
 
@@ -24,7 +24,7 @@ macro_rules! read_whole {
     };
 }
 
-pub(super) const DRAFT_RELATIONS: &[RepairPair] = &[
+pub(super) const RELATIONS: &[RepairPair] = &[
     RepairPair {
         name: "draft-pending-spawn-result.wf",
         rejected: super::proof_place_spellings::PENDING.rejected,

@@ -227,7 +227,7 @@ fn a_nested_requirement_resting_on_the_iterations_before_denies_the_loop_its_per
         let recording = Recording::start();
         let verdict = decided(&source);
         assert!(verdict.is_ok(), "{source}{verdict:?}");
-        let mut functions = recording.finish().into_iter().filter(|group| group.old.is_some()).flat_map(|group| group.functions);
+        let mut functions = recording.finish().into_iter().filter(|group| group.concrete).flat_map(|group| group.functions);
         let record = functions.find(|record| record.function == "probe").expect("the new checker judges the loop");
         let permissions = record.permissions.as_ref().unwrap_or_else(|failure| panic!("{}", failure.0));
         let [counted] = permissions.loops.as_slice() else { panic!("{source}{permissions:?}") };
@@ -277,7 +277,7 @@ impl Kept {
             &[SourceInput::new("draft.wf", source.as_bytes())],
             None,
             CompilerLimits::default(),
-            (crate::VerdictScope::Bundle),
+            crate::VerdictScope::Bundle,
             Some(self),
             |_, _| Ok(()),
         );

@@ -3398,7 +3398,7 @@ fn an_entry_build_reuses_every_analysis_its_module_verdicts_recorded() {
         &super::with_library_records(&graph, &inputs),
         &modules,
         CompilerLimits::default(),
-        super::Some(&cache),
+        Some(&cache),
     )
     .expect("every module is accepted");
     let (_, recorded) = cache.receipt_counts();

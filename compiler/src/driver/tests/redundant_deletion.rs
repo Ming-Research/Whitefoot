@@ -16,7 +16,7 @@ use crate::driver::{
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::Alternative;
 use crate::semantic::kernel::derive::Shortcuts;
-use crate::semantic::kernel::redundancy::{self, Change, Deletion, Repair, entry_deletion};
+use crate::semantic::kernel::redundancy::{self, Change, Deletion, Repair};
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::state::recording::Recording;
 use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
@@ -612,7 +612,7 @@ fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
     assert_eq!(rendered, words, "{name}");
     let written = applied(name, &inputs, &repair);
     if found.rule == "OP-5" {
-        assert_draft_repair(name, rejected, "redundant", words, &written);
+        assert_repair(name, rejected, "redundant", words, &written);
     }
     written
 }
@@ -620,7 +620,7 @@ fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
 /// The draft's rejection of the decided condition of `rejected` has the
 /// disposition `disposition` and the words `words` [DIAG-1, DIAG-5], and the
 /// draft accepts `repaired`.
-fn assert_draft_repair(name: &str, rejected: &[u8], disposition: &str, words: &str, repaired: &[u8]) {
+fn assert_repair(name: &str, rejected: &[u8], disposition: &str, words: &str, repaired: &[u8]) {
     let judge = |bytes: &[u8]| check(&[SourceInput::new(name, bytes)], limits());
     let failure = judge(rejected).expect_err("the draft rejects the source");
     assert_eq!(failure.rule_id(), Some("OP-5"), "{name}: {failure}");
@@ -726,7 +726,7 @@ fn pin_decided(name: &str, items: &str, render: impl Fn(&str) -> String, words: 
     })
     .expect("the states form");
     assert!(judged.redundant.is_empty() && judged.stopped.is_empty(), "{name}: {judged:?}");
-    assert_draft_repair(name, canonical(&source).as_bytes(), "decided", words, rewritten.as_bytes());
+    assert_repair(name, canonical(&source).as_bytes(), "decided", words, rewritten.as_bytes());
 }
 
 /// The active checker rejects `source` at OP-5, and the request writes

@@ -23,8 +23,6 @@ mod place_render;
 mod places;
 #[cfg(test)]
 pub(crate) use places::sets::counted;
-#[cfg(test)]
-pub(crate) use places::UnprovedSeparations;
 pub(crate) use places::{
     Places as CheckedPlaces, PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
     ResolvedPlace as CheckedResolvedPlace,
@@ -46,7 +44,7 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
 pub(crate) use check::{
-    contract_questions, draft_decisions, judged_bindings, take_expansion_work, take_reads_met,
+    contract_questions, decisions, judged_bindings, take_expansion_work, take_reads_met,
 };
 #[cfg(test)]
 pub(crate) use kernel::sources::own::withheld;
@@ -60,12 +58,7 @@ pub(crate) use entry::{EntryRejection, EntryRequest};
 /// that take it to the run phase.
 pub(crate) use analysis_form::{ProgramAnalysis, remove_parameters_of_one_definition};
 
-/// What the analysis phase's build reads beside its function, which a
-/// compiler test that visits each built function receives.
-#[cfg(test)]
-pub(crate) use analysis_form::AnalysisInputs;
-
-/// The table the overlap lowering reads, whichever checker permits.
+/// The table the overlap lowering reads.
 pub(crate) use overlap::{
     ConditionalCall, FunctionOverlap, IndexedCall, IndexedFamilyKind, IndexedReduction,
     LoopActualization, LoopCombine, LoopOverlap, ProgramOverlap, Site, Split, conditional_call,
@@ -2190,7 +2183,7 @@ pub enum SemanticCompilerFailure {
     },
     /// The new checker's state of a function did not form: a defect of the
     /// analysis phase or of the state, never a source verdict.
-    DraftState {
+    StateFormation {
         /// The function instance's dense identity.
         function: u32,
         /// Why, in the state's words.
@@ -2202,7 +2195,7 @@ impl SemanticCompilerFailure {
     /// The failure of `function`'s state for `why`. It ends the check, so its
     /// words are kept for the rest of the process.
     pub(crate) fn state(function: model::FunctionId, why: kernel::state::StateFailure) -> Self {
-        Self::DraftState { function: function.0, reason: why.0.leak() }
+        Self::StateFormation { function: function.0, reason: why.0.leak() }
     }
 }
 
@@ -2232,7 +2225,7 @@ impl CheckedProgram {
                 found.push(format!("the body of `{}`", function.name));
             }
         }
-        for (id, goal) in &self.data.draft_contradictions {
+        for (id, goal) in &self.data.contradictions {
             if let Some(function) = self.data.functions.iter().find(|function| function.id == *id)
                 && functions.contains(&function.name)
             {

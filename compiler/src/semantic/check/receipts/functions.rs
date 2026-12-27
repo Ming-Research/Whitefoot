@@ -57,7 +57,7 @@ struct FunctionKeys {
 
 /// The records of one inventory: their keys, formed before anything of it is
 /// judged, and which functions an earlier check settled.
-pub(in crate::semantic::check) struct DraftReceipts<'s> {
+pub(in crate::semantic::check) struct FunctionReceipts<'s> {
     store: &'s dyn ProofReceipts,
     items: ItemSpellings,
     /// By function id; `None` for a function with no body or outside the
@@ -117,14 +117,14 @@ fn row_text(callee: &EntailmentCallee) -> String {
 impl Checker<'_, '_> {
     /// The records of `functions` in `store`, of those `judged` marks.
     /// `reach` is given where the inventory is lowered.
-    pub(in crate::semantic::check) fn draft_receipts<'s>(
+    pub(in crate::semantic::check) fn function_receipts<'s>(
         &self,
         store: &'s dyn ProofReceipts,
         functions: &[CheckedFunctionInventory],
         callees: &[EntailmentCallee],
         (shared, reach): (&Shared, Option<&Reach<'_>>),
         judged: impl Fn(usize) -> bool,
-    ) -> Result<DraftReceipts<'s>, CheckStop> {
+    ) -> Result<FunctionReceipts<'s>, CheckStop> {
         let items = self.types.declarations.receipt_items()?;
         let mut lowered = vec![false; functions.len()];
         for id in reach.into_iter().flat_map(|reach| reach.executable) {
@@ -146,7 +146,7 @@ impl Checker<'_, '_> {
                 keys.push(None);
                 continue;
             }
-            let mut formed = self.draft_keys(&tables, index, lowered[index]);
+            let mut formed = self.function_keys(&tables, index, lowered[index]);
             settled[index] = formed
                 .proof
                 .as_ref()
@@ -163,12 +163,12 @@ impl Checker<'_, '_> {
             }
             keys.push(Some(formed));
         }
-        Ok(DraftReceipts { store, items, keys, settled })
+        Ok(FunctionReceipts { store, items, keys, settled })
     }
 
-    fn draft_keys(&self, tables: &Tables<'_>, index: usize, lowered: bool) -> FunctionKeys {
+    fn function_keys(&self, tables: &Tables<'_>, index: usize, lowered: bool) -> FunctionKeys {
         let mut text = StableText::default();
-        if self.draft_proof_text(tables, index, &mut text).is_none() {
+        if self.proof_text(tables, index, &mut text).is_none() {
             return FunctionKeys::default();
         }
         let proof = text.text.clone().into_bytes();
@@ -178,23 +178,23 @@ impl Checker<'_, '_> {
         let permission = tables
             .reach
             .filter(|_| lowered)
-            .and_then(|reach| self.draft_permission_text(tables, reach, index, proved, &mut text))
+            .and_then(|reach| self.permission_text(tables, reach, index, proved, &mut text))
             .map(|()| record_key("draft permission 1", &digest(text.text.as_bytes())));
         FunctionKeys { proof: Some(proof), body: Some(body), permission }
     }
 
     /// Writes what the judgment of `functions[index]` reads.
-    fn draft_proof_text(&self, tables: &Tables<'_>, index: usize, text: &mut StableText) -> Option<()> {
+    fn proof_text(&self, tables: &Tables<'_>, index: usize, text: &mut StableText) -> Option<()> {
         let CheckedFunctionInventory { function, binding_names } = tables.functions.get(index)?;
         text.label("draft function");
-        self.push_draft(tables, &analyzed_rendering(function), text)?;
-        self.push_draft(tables, &format!("{:?}\n{:?}", function.entry_reference_statements, function.obligations), text)?;
+        self.push_goal(tables, &analyzed_rendering(function), text)?;
+        self.push_goal(tables, &format!("{:?}\n{:?}", function.entry_reference_statements, function.obligations), text)?;
         text.label("bindings");
-        self.push_draft(tables, &format!("{binding_names:?}"), text)?;
+        self.push_goal(tables, &format!("{binding_names:?}"), text)?;
         text.label("contracts");
-        self.push_draft(tables, &tables.shared.contracts.body_text(function.id), text)?;
+        self.push_goal(tables, &tables.shared.contracts.body_text(function.id), text)?;
         text.label("row");
-        self.push_draft(tables, &row_text(tables.callees.get(index)?), text)?;
+        self.push_goal(tables, &row_text(tables.callees.get(index)?), text)?;
         text.label(&format!(
             "supplied {:?} judged at its template {:?}",
             tables.shared.supplied.get(index)?,
@@ -203,7 +203,7 @@ impl Checker<'_, '_> {
         let mut expanded = 0;
         while let Some(&(kind, value)) = text.named_since(expanded).first() {
             expanded += 1;
-            self.expand_draft(tables, index, (kind, usize::try_from(value).ok()?), text)?;
+            self.expand_goal(tables, index, (kind, usize::try_from(value).ok()?), text)?;
         }
         Some(())
     }
@@ -211,7 +211,7 @@ impl Checker<'_, '_> {
     /// Continues the text of the proof's key, which names the first `proved`
     /// identities, with what the permissions of `functions[index]` read
     /// besides.
-    fn draft_permission_text(
+    fn permission_text(
         &self,
         tables: &Tables<'_>,
         reach: &Reach<'_>,
@@ -225,7 +225,7 @@ impl Checker<'_, '_> {
             read += 1;
             let position = usize::try_from(value).ok()?;
             if read > proved {
-                self.expand_draft(tables, index, (kind, position), text)?;
+                self.expand_goal(tables, index, (kind, position), text)?;
             }
             if (kind, position) != (IdKind::Function, index) {
                 self.push_reach(tables, reach, kind, position, text)?;
@@ -250,12 +250,12 @@ impl Checker<'_, '_> {
             _ => return Some(()),
         };
         text.label("reaches");
-        self.push_draft(tables, &written, text)
+        self.push_goal(tables, &written, text)
     }
 
     /// Writes what the judgment of `functions[index]` reads of the entity
     /// `named` by its kind and its position in its table.
-    fn expand_draft(
+    fn expand_goal(
         &self,
         tables: &Tables<'_>,
         index: usize,
@@ -304,10 +304,10 @@ impl Checker<'_, '_> {
             },
         };
         text.label("expansion");
-        self.push_draft(tables, &written, text)
+        self.push_goal(tables, &written, text)
     }
 
-    fn push_draft(&self, tables: &Tables<'_>, rendering: &str, text: &mut StableText) -> Option<()> {
+    fn push_goal(&self, tables: &Tables<'_>, rendering: &str, text: &mut StableText) -> Option<()> {
         text.push(
             rendering,
             &mut |kind, value| self.receipt_spelling(kind, value),
@@ -316,7 +316,7 @@ impl Checker<'_, '_> {
     }
 }
 
-impl DraftReceipts<'_> {
+impl FunctionReceipts<'_> {
     /// Whether the entry of `functions[index]`, which an earlier check
     /// accepted, is unreachable; `None` where none did.
     pub(in crate::semantic::check) fn settled(&self, index: usize) -> Option<bool> {
@@ -339,13 +339,13 @@ impl DraftReceipts<'_> {
 
 /// The permission records of one inventory, with the names that rebind them.
 pub(in crate::semantic::check) struct PermissionRecords<'r> {
-    receipts: &'r DraftReceipts<'r>,
+    receipts: &'r FunctionReceipts<'r>,
     names: RecordNames<'r>,
 }
 
 impl<'r> PermissionRecords<'r> {
     pub(in crate::semantic::check) fn new(
-        receipts: &'r DraftReceipts<'r>,
+        receipts: &'r FunctionReceipts<'r>,
         types: &'r TypeContext<'_>,
         functions: &[CheckedFunctionInventory],
     ) -> Self {

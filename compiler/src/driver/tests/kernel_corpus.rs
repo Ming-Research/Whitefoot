@@ -496,7 +496,7 @@ const HELPERS: &[(&str, &[CaseLoop])] = &[
 /// and cells.
 fn case_loops(case: &CaseRecords) -> Vec<(String, String, Vec<String>)> {
     let mut loops = Vec::new();
-    for group in case.permissions.iter().filter(|group| group.old.is_some()) {
+    for group in case.permissions.iter().filter(|group| group.concrete) {
         for function in &group.functions {
             let Ok(permissions) = &function.permissions else {
                 continue;

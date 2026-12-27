@@ -16,7 +16,7 @@ use super::RepairPair;
 use super::super::check;
 use super::harness::{contradictory_successes, declared_functions};
 use crate::{CompilerLimits, SourceInput};
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 
 const MAIN: &str = "
 fn main() -> status: std::process::ExitStatus pure {
@@ -24,7 +24,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-pub(super) const DRAFT_SOURCES: &[RepairPair] = &[
+pub(super) const SOURCES: &[RepairPair] = &[
     RepairPair {
         name: "draft-source-effect-entries-out-of-order.wf",
         rejected: br#"struct Span {
@@ -2123,7 +2123,7 @@ fn only_an_integer_past_the_bounded_parts_is_repaired_by_a_binding() {
 /// because of that, and under the draft's rules the new checker, which
 /// decides the function, reports it as the active checker reports its own.
 #[test]
-fn a_guard_around_a_refuted_op17_goal_succeeds_only_in_a_contradictory_state_under_the_draft_rules() {
+fn a_guard_around_a_refuted_op17_goal_succeeds_only_in_a_contradictory_state() {
     let uninhabited = br#"fn bump(x: u8) -> r: u8 pure contract {
   requires x < 0_u8;
 } {
@@ -2158,9 +2158,9 @@ fn main() -> status: std::process::ExitStatus pure {
 /// Each pair's rejection says what the pair pins, and the new checker's own
 /// answers accept every repaired source.
 #[test]
-fn the_new_checker_decides_each_repaired_source() {
+fn the_checker_decides_each_repaired_source() {
     let mut wrong = Vec::new();
-    for pair in DRAFT_SOURCES.iter().chain([past_the_bounded_parts()]) {
+    for pair in SOURCES.iter().chain([past_the_bounded_parts()]) {
         let check = |source: &[u8]| {
             decisions(|| {
                 check(&[SourceInput::new(pair.name, source)], CompilerLimits::default())

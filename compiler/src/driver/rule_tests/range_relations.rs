@@ -7,7 +7,7 @@
 //! fact it rests on.
 
 use super::{MAIN, judge};
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 use crate::semantic::kernel::tallies::{Counting, Tally};
 
 /// Judges each `(name, items, rule)` under the draft's rules, `rule` being

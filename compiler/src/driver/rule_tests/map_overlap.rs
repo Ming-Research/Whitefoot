@@ -482,7 +482,7 @@ MAIN  return std::process::exit_status(code: 0_u8);
 
 /// A draft program whose statement on one object holds a loop of `body` in
 /// parts, after `guard`.
-fn draft_reads(guard: &str, body: &str) -> String {
+fn held_reads(guard: &str, body: &str) -> String {
     HELD_READS
         .replace("STATE", "\nstruct State {\n  left: ConcurrentHashMap<u64>;\n  right: ConcurrentHashMap<u64>;\n  numbers: Array<u64, 2>;\n}\n")
         .replace("PARAMETERS", "state: &Shared<State>")
@@ -534,10 +534,10 @@ fn a_statement_holds_what_its_split_loop_reads_before_the_loop() {
     let numbers = "      set v = s^.numbers[at];\n";
     let both = "      let w = s^.numbers[at];\n      set v = worth(slot: &s^.left[a]);\n      set v = v +wrap w;\n";
     let found = [
-        ("one map", locks_before_the_split(&draft_reads("", one))),
-        ("one of two maps", locks_before_the_split(&draft_reads("", EITHER))),
-        ("the rest", locks_before_the_split(&draft_reads("", numbers))),
-        ("a map and the rest", locks_before_the_split(&draft_reads("", both))),
+        ("one map", locks_before_the_split(&held_reads("", one))),
+        ("one of two maps", locks_before_the_split(&held_reads("", EITHER))),
+        ("the rest", locks_before_the_split(&held_reads("", numbers))),
+        ("a map and the rest", locks_before_the_split(&held_reads("", both))),
     ];
     println!("{found:?}");
     let least = [(1, 0), (2, 0), (0, 1), (1, 1)];
@@ -577,10 +577,10 @@ fn the_lock_report_names_a_split_loop_as_the_first_use() {
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        reported(&draft_reads("", EITHER)),
+        reported(&held_reads("", EITHER)),
         ["s^.left on every path, the loop", "s^.right on every path, the loop"]
     );
-    let guarded = draft_reads(
+    let guarded = held_reads(
         " when absent(slot: &s^.left[a])",
         "      set v = worth(slot: &s^.right[a]);\n",
     );

@@ -4,7 +4,7 @@
 
 use super::RepairPair;
 
-pub(super) const DRAFT_BINDINGS: &[RepairPair] = &[
+pub(super) const BINDINGS: &[RepairPair] = &[
     // A requirement of the supplied function the formal does not give.
     RepairPair {
         name: "draft-binding-requirement.wf",

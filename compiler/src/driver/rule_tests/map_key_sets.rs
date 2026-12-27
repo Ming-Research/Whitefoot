@@ -189,11 +189,11 @@ fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_
         crate::VerdictScope::Bundle,
         |checked, _| Ok(super::overlap_by_name(&checked)),
     )
-    .unwrap_or_else(|failure| panic!("the draft's rules accept the program: {failure}"));
+    .unwrap_or_else(|failure| panic!("the program is accepted: {failure}"));
     let functions = recording
         .finish()
         .into_iter()
-        .filter(|group| group.old.is_some())
+        .filter(|group| group.concrete)
         .flat_map(|group| group.functions)
         .collect::<Vec<_>>();
     let verdicts = PAIRS.map(|(name, first, second, _)| {

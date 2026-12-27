@@ -1516,7 +1516,7 @@ fn bounds_and_range_formation_records_are_answered() {
 /// subscript's `OP-4` at its site, a call requirement's callee and clause,
 /// a postcondition's block and ordinal, shared by its exits.
 #[test]
-fn keys_follow_the_draft_key() {
+fn keys_follow_the_goal_s_key() {
     let items = format!(
         "{NEED}\nfn index(a: Array<u64, 4>, i: u64) -> r: u64 pure contract {{\n  requires i < 4_u64;\n}} {{\n  let x = a[i];\n  return x;\n}}\n\n{EXITS}"
     );

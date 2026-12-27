@@ -6,7 +6,7 @@
 
 use super::RepairPair;
 
-pub(super) const DRAFT_LOOP_HEADERS: &[RepairPair] = &[RepairPair {
+pub(super) const LOOP_HEADERS: &[RepairPair] = &[RepairPair {
     name: "draft-loop-header-cover-ends-a-reference.wf",
     rejected: include_bytes!(
         "../../../../tests/conformance/cases/ref2-neg-loop-entered-on-two-fields-covers-a-third.wf"

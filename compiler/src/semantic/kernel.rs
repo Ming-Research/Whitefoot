@@ -1,7 +1,7 @@
 //! The proof side of the checker: the formation of relations, the state of a
 //! function's body, the one derivation, certificates, the type property
 //! table and the overlap permission. Its answers alone accept or reject each
-//! function (`check/draft_acceptance.rs`); what it cannot form or judge stops
+//! function (`check/verdict.rs`); what it cannot form or judge stops
 //! the function as unsupported.
 
 #[cfg_attr(

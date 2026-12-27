@@ -15,7 +15,7 @@ use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as 
 use crate::semantic::kernel::certificate;
 use crate::semantic::kernel::derive;
 use crate::semantic::kernel::permission::apart::{contained, payload, settled};
-use crate::semantic::kernel::sources::derivation::{Derivation, Judged};
+use crate::semantic::kernel::sources::derivation::Judged;
 use crate::semantic::kernel::state::StateFailure;
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::permission::recording::{FunctionRecord, GroupRecord, Recording};
@@ -69,7 +69,7 @@ fn concrete(items: &str) -> Vec<FunctionRecord> {
 fn concrete_of(groups: Vec<GroupRecord>) -> Vec<FunctionRecord> {
     groups
         .into_iter()
-        .filter(|group| group.old.is_some())
+        .filter(|group| group.concrete)
         .flat_map(|group| group.functions)
         .collect()
 }
@@ -472,7 +472,7 @@ fn each_inventory_reads_its_own_callee_bodies() {
         assert_eq!(outcome, "accepted", "the fixture is accepted");
     }
     let groups = recording.finish();
-    let concrete = groups.iter().filter(|group| group.old.is_some()).collect::<Vec<_>>();
+    let concrete = groups.iter().filter(|group| group.concrete).collect::<Vec<_>>();
     assert_eq!(concrete.len(), 2, "each program has its concrete inventory");
     let ids = concrete
         .iter()
@@ -1001,7 +1001,7 @@ fn an_inactive_step_leaves_a_needed_separation_certificate_holding() {
     };
     let (outcome, groups) = judged(&generic(&format!("{BOUNDED_STEPS}      use reflexive(0_u64);\n")));
     assert_eq!(outcome, "accepted", "the fixture is accepted");
-    let (concrete, symbolic): (Vec<_>, Vec<_>) = groups.into_iter().partition(|group| group.old.is_some());
+    let (concrete, symbolic): (Vec<_>, Vec<_>) = groups.into_iter().partition(|group| group.concrete);
     for groups in [concrete, symbolic] {
         let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
         let counted = only_loop(&records, "scatter_bounded");

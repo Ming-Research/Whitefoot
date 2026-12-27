@@ -69,7 +69,7 @@ const OVER_LIMIT_RANGE: RepairPair = RepairPair {
     ],
 };
 
-pub(super) const DRAFT_CARRIED_LIMIT: &[RepairPair] = &[OVER_LIMIT_RANGE, RepairPair {
+pub(super) const CARRIED_LIMIT: &[RepairPair] = &[OVER_LIMIT_RANGE, RepairPair {
     name: "draft-carried-invariant-over-limit.wf",
     rejected: br#"struct Leaf {
   v: u64;

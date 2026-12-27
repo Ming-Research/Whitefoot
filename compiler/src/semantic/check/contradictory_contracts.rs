@@ -15,7 +15,7 @@ use super::analysis_inputs::CheckerNames;
 use super::{CheckStop, CheckedFunctionInventory, FunctionSignature, TypeContext};
 use crate::syntax::NodeId;
 use crate::semantic::analysis_form::self_call::{ContractInputs, judge_contract, judge_entry};
-use crate::semantic::analysis_form::{AnalysisInputs, GenericNames, DraftStop, SourceNames};
+use crate::semantic::analysis_form::{AnalysisInputs, GenericNames, FormStop, SourceNames};
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::goal::CheckedRequirement;
 use crate::semantic::kernel::invariant::positions::LimitSite;
@@ -80,7 +80,7 @@ impl TypeContext<'_> {
             if let Ok(run) = &run {
                 questions::note(&functions[*index].function.name, run);
             }
-            if let Err(DraftStop::State(failure)) = run {
+            if let Err(FormStop::State(failure)) = run {
                 return Err(failure.into());
             }
             found.insert(functions[*index].function.id, run);
@@ -117,8 +117,8 @@ impl TypeContext<'_> {
             Ok(run) => read(self, signature, run),
             // [INV-2] a call of a function whose definition the build
             // supplies is refused where it is written.
-            Err(DraftStop::OverLimit(over)) if matches!(over.site, LimitSite::Construct(_)) => Ok(()),
-            Err(stop) => Err(self.draft_stop(stop)),
+            Err(FormStop::OverLimit(over)) if matches!(over.site, LimitSite::Construct(_)) => Ok(()),
+            Err(stop) => Err(self.form_stop(stop)),
         }
     }
 
@@ -188,7 +188,7 @@ impl TypeContext<'_> {
                 supplied: &|_: FunctionId| false,
             },
         )
-        .map_err(|stop| self.draft_stop(&stop))?;
+        .map_err(|stop| self.form_stop(&stop))?;
         #[cfg(test)]
         questions::note(&signature.name, &run);
         self.rejection_of(signature, &run)?;
@@ -308,7 +308,7 @@ impl TypeContext<'_> {
                 generics: &generics,
             },
         };
-        let entry = judge_entry(member, self.declarations.tree.path(declaration)?, &inputs).map_err(|stop| self.draft_stop(&stop))?;
+        let entry = judge_entry(member, self.declarations.tree.path(declaration)?, &inputs).map_err(|stop| self.form_stop(&stop))?;
         self.entry_verdict(declaration, member, contracts.entry_place(), &entry)
     }
 

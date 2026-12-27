@@ -12,7 +12,7 @@ use crate::semantic::analysis_form::{AnalysisInputs, build, judge_form};
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::check::analysis_inputs::Shared;
 use crate::semantic::check::{CheckStop, CheckedFunctionInventory, Checker, PermissionLedgerSource, TypeContext};
-use crate::semantic::check::receipts::{DraftReceipts, KeptPermissions, PermissionRecords, Reach};
+use crate::semantic::check::receipts::{FunctionReceipts, KeptPermissions, PermissionRecords, Reach};
 use crate::semantic::kernel::permission::accumulate::{AnswerRecords, Answers, Summaries};
 use crate::semantic::kernel::permission::{Bodies, Boundary, Permissions, Program, Read, judge, report};
 use crate::semantic::kernel::sources::Names;
@@ -84,7 +84,7 @@ impl Checker<'_, '_> {
         let receipts = self
             .receipts
             .filter(|_| self.reject_entailment)
-            .map(|store| self.draft_receipts(store, &functions, callees, (&shared, reach.as_ref()), judged))
+            .map(|store| self.function_receipts(store, &functions, callees, (&shared, reach.as_ref()), judged))
             .transpose()?;
         let settled = |index: usize| receipts.as_ref().and_then(|receipts| receipts.settled(index));
         for (index, checked) in functions.iter_mut().enumerate() {
@@ -102,7 +102,7 @@ impl Checker<'_, '_> {
                     continue;
                 }
                 let function = &checked.function;
-                match self.types.draft_verdict(function).map_err(|stop| self.types.attribute_to_request(function.id, stop)) {
+                match self.types.function_verdict(function).map_err(|stop| self.types.attribute_to_request(function.id, stop)) {
                     Ok(()) => {
                         if let Some(receipts) = &receipts {
                             let uninhabited = matches!(function.body_disposition, CheckedBodyDisposition::Uninhabited);
@@ -142,9 +142,9 @@ impl Checker<'_, '_> {
             #[cfg(test)]
             answered.extend(executable.iter().copied().zip(judged));
         }
-        #[cfg(test)]
-        crate::semantic::kernel::permission::recording::record_rows(boundaries);
         let functions = functions.into_iter().map(|checked| checked.function).collect::<Vec<_>>();
+        #[cfg(test)]
+        crate::semantic::kernel::permission::recording::record_lowered(&functions, boundaries);
         let mut overlap = ProgramOverlap::of(&functions, boundaries, permitted);
         prepare_storage_ledger(&mut overlap, &PermissionLedgerSource { tree: &self.types.declarations.tree })?;
         #[cfg(test)]
@@ -182,7 +182,7 @@ impl Checker<'_, '_> {
                 .get(*index)
                 .filter(|checked| checked.function.declaration == *declaration)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            match self.types.draft_verdict(&checked.function) {
+            match self.types.function_verdict(&checked.function) {
                 Ok(()) => {}
                 Err(CheckStop::Issue(issue)) => rejections.push(issue),
                 // A stop after a rejection is not reached.
@@ -197,7 +197,7 @@ impl Checker<'_, '_> {
     }
 
     /// Runs the new checker over the body and the contract of each function
-    /// `judged` marks, and keeps what it gives for [`TypeContext::draft_verdict`].
+    /// `judged` marks, and keeps what it gives for [`TypeContext::function_verdict`].
     fn judge_forms(
         &mut self,
         functions: &mut [CheckedFunctionInventory],
@@ -216,7 +216,7 @@ impl Checker<'_, '_> {
                 crate::in_parallel(&bodies, |index| judge_form(&functions[*index].function, inputs))
             })
         };
-        self.types.draft_runs.clear();
+        self.types.judged_runs.clear();
         for (index, run) in bodies.into_iter().zip(runs) {
             let function = &mut functions[index].function;
             #[cfg_attr(not(test), expect(unused_mut, reason = "a test leaves a clause not judged"))]
@@ -229,7 +229,7 @@ impl Checker<'_, '_> {
             if run.sources.as_ref().is_ok_and(|sources| sources.uninhabited) {
                 function.body_disposition = CheckedBodyDisposition::Uninhabited;
             }
-            self.types.draft_runs.insert(function.id, run);
+            self.types.judged_runs.insert(function.id, run);
         }
         self.types.judge_contracts(functions, callees, &shared.contracts, &shared.supplied, judged)
     }
@@ -245,7 +245,7 @@ impl TypeContext<'_> {
         callees: &[EntailmentCallee],
         shared: &Shared,
         reach: &Reach<'_>,
-        receipts: Option<&DraftReceipts<'_>>,
+        receipts: Option<&FunctionReceipts<'_>>,
     ) -> Result<Vec<Permissions>, CheckStop> {
         let records = receipts.map(|receipts| PermissionRecords::new(receipts, self, functions));
         let judged = self.with_inputs(functions, callees, shared, |inputs| {

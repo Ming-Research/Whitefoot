@@ -556,7 +556,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 /// may write where the row writes the map, as in each function but `bare`:
 /// `one`, `several` and `count` name one that nothing reads or writes through,
 /// `count` taking its length, and `fill` writes through one.
-const DRAFT_MAP: &str = r#"const names: Array<u8, 2> =[97_u8, 98_u8];
+const WRITTEN_MAP: &str = r#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn touch_entry(e: &Option<u8>) -> result: unit pure {
   return unit;
@@ -647,19 +647,19 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-fn draft_map() -> String {
+fn written_map() -> String {
     crate::compile_with_overlap(
-        &[crate::SourceInput::new("draft.wf", DRAFT_MAP.as_bytes())],
+        &[crate::SourceInput::new("draft.wf", WRITTEN_MAP.as_bytes())],
         crate::CompilerLimits::default(),
         crate::OverlapLowering::Off,
     )
-    .unwrap_or_else(|failure| panic!("the draft's rules compile the program: {failure}"))
+    .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
     .into_string()
 }
 
 #[test]
-fn an_unused_entry_of_a_map_the_row_leaves_out_reads_no_table_under_the_draft() {
-    let module = draft_map();
+fn an_unused_entry_of_a_map_the_row_leaves_out_reads_no_table() {
+    let module = written_map();
     let bare = emitted_function(&module, "bare");
     assert!(!bare.contains("= load "), "{bare}");
     assert!(!bare.contains("@wf__map_own_"), "{bare}");
@@ -668,8 +668,8 @@ fn an_unused_entry_of_a_map_the_row_leaves_out_reads_no_table_under_the_draft() 
 /// The write of `key` is the one use of the map in each: it loads the table
 /// once and makes its own entry.
 #[test]
-fn an_unused_entry_of_a_written_map_is_not_made_under_the_draft() {
-    let module = draft_map();
+fn an_unused_entry_of_a_written_map_is_not_made() {
+    let module = written_map();
     let wrong = ["one", "several", "count"]
         .into_iter()
         .map(|function| emitted_function(&module, function))
@@ -683,8 +683,8 @@ fn an_unused_entry_of_a_written_map_is_not_made_under_the_draft() {
 }
 
 #[test]
-fn an_entry_written_through_a_reference_is_made_under_the_draft() {
-    let module = draft_map();
+fn an_entry_written_through_a_reference_is_made() {
+    let module = written_map();
     let fill = emitted_function(&module, "fill");
     assert!(fill.contains("@wf__map_own_entries("), "{fill}");
     assert_exits(&module, 0);

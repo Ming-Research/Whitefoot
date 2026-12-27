@@ -8,7 +8,7 @@
 use super::expansion::Modules;
 use super::{MAIN, judge, span};
 use crate::CompilerLimits;
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 
 #[derive(Clone, Copy, Debug)]
 enum Expect {

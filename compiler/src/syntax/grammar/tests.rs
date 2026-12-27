@@ -434,7 +434,7 @@ fn fn_decl_opens_with_the_ordinary_fn_terminal() {
 #[test]
 fn diagnostic_order_contains_no_source_end() {
     assert!(
-        diagnostic_terminal_order()
+        super::diagnostic_terminal_order()
             .iter()
             .all(|item| !matches!(item, LookaheadPredicate::SourceEnd))
     );

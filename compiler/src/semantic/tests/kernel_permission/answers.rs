@@ -80,8 +80,8 @@ fn each_argument_a_call_accumulates_through_is_answered_apart() {
         let counted = only_loop(&functions, "count");
         assert_eq!(kind(&counted.verdict), "granted", "{total}: {shown}");
         assert_eq!(counted.shared.iter().map(|write| write.argument).collect::<Vec<_>>(), arguments, "{total}: {shown}");
-        let [_, new] = function(&functions, "count").0.overlaps.as_ref().expect("both tables of the function");
-        let split = &new.loops[0].split;
+        let table = function(&functions, "count").0.overlap.as_ref().expect("the function's table");
+        let split = &table.loops[0].split;
         assert_eq!((*split != Split::Undescribed).then(|| split.indexed().len()), families, "{total}: {split:?}");
     }
 }
@@ -137,27 +137,20 @@ fn an_answer_rests_on_no_loop_inside_that_is_overlapped_too() {
 }
 
 /// The boundaries of the runs of `name`, by the names of their two
-/// statements, and whether each is a conflict: the new checker's, which the
-/// active checker's agree with, every end having a place in the state.
+/// statements, and whether each is a conflict, every end having a place in
+/// the state.
 fn boundaries(source: &str, name: &str) -> Vec<(String, String, bool)> {
     let (outcome, groups) = judged(source);
     assert_eq!(outcome, "accepted");
     let functions = concrete_of(groups);
     let (record, permissions) = function(&functions, name);
     assert_eq!(permissions.unplaced, 0, "{name}");
-    let [active, new] = record.overlaps.as_ref().expect("both tables of the function");
-    let read = |table: &crate::semantic::overlap::FunctionOverlap| {
-        table
-            .storage
-            .iter()
-            .map(|pair| (pair.first_name.clone(), pair.second_name.clone(), pair.conflict.is_some()))
-            .collect::<Vec<_>>()
-    };
-    let new = read(new);
-    for boundary in &new {
-        assert!(read(active).contains(boundary), "{name}: {boundary:?} against {:?}", read(active));
-    }
-    new
+    let table = record.overlap.as_ref().expect("the function's table");
+    table
+        .storage
+        .iter()
+        .map(|pair| (pair.first_name.clone(), pair.second_name.clone(), pair.conflict.is_some()))
+        .collect()
 }
 
 /// [PAR-1, OWN-7] the new checker answers whether two ends are apart for each

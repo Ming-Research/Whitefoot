@@ -8,7 +8,7 @@
 
 use super::RepairPair;
 
-pub(super) const DRAFT_CERTIFICATES: &[RepairPair] = &[
+pub(super) const CERTIFICATES: &[RepairPair] = &[
     RepairPair {
         name: "draft-certificate-refuted.wf",
         rejected: br#"fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {

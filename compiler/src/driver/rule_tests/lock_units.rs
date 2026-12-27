@@ -117,7 +117,7 @@ fn module(statement: &Statement<'_>) -> String {
     let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
     match compile(&inputs, CompilerLimits::default()) {
         Ok(module) => module.into_string(),
-        Err(failure) => panic!("the draft's rules compile the program: {failure}"),
+        Err(failure) => panic!("the program compiles: {failure}"),
     }
 }
 

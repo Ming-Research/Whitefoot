@@ -3740,7 +3740,7 @@ pub(crate) struct CheckedProgramData {
     /// contradictory state, described, by the function it decided, for a
     /// test [STATE-1].
     #[cfg(test)]
-    pub(crate) draft_contradictions: Vec<(FunctionId, String)>,
+    pub(crate) contradictions: Vec<(FunctionId, String)>,
 }
 
 impl CheckedProgramData {

@@ -299,20 +299,14 @@ fn main() -> status: std::process::ExitStatus pure {{
 }
 
 #[test]
-fn measured_place_headers_retain_base_and_backedge_evidence() {
-    for (source, expected_count) in [
-        (
+fn headers_over_measured_places_are_accepted() {
+    for source in [
             include_bytes!(
                 "../../../../tests/conformance/cases/inv1-pos-key-set-entry-length-call-one-object.wf"
             )
             .as_slice(),
-            1,
-        ),
-        (
             include_bytes!("../../../../tests/conformance/cases/inv1-pos-measure-table-places.wf")
                 .as_slice(),
-            15,
-        ),
     ] {
         assert_accepts(source);
     }

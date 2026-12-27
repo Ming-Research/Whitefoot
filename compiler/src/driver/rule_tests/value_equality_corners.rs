@@ -5,7 +5,7 @@
 //! program stands beside one that breaks the one fact it rests on.
 
 use super::{MAIN, judge, span};
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 
 #[derive(Clone, Copy, Debug)]
 enum Expect {

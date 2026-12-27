@@ -107,8 +107,8 @@ pub(crate) type GenericNames = std::sync::Arc<std::collections::HashMap<crate::D
 /// What the new checker gave of one function under the draft's rules: its
 /// fact sources judged by the one derivation, or what stopped them.
 #[derive(Clone, Debug)]
-pub(crate) struct DraftRun {
-    pub(crate) sources: Result<super::kernel::sources::Sources, DraftStop>,
+pub(crate) struct JudgedRun {
+    pub(crate) sources: Result<super::kernel::sources::Sources, FormStop>,
     /// The verdict of each separation certificate, by its loop [PAR-3].
     pub(crate) certificates: std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart>,
 }
@@ -140,7 +140,7 @@ fn certificates(
 
 /// Why the new checker formed no fact sources of a function.
 #[derive(Clone, Debug)]
-pub(crate) enum DraftStop {
+pub(crate) enum FormStop {
     /// Its state did not form.
     State(SemanticCompilerFailure),
     /// A type at one of its positions carries an invariant on more paths than
@@ -148,7 +148,7 @@ pub(crate) enum DraftStop {
     OverLimit(Box<super::kernel::invariant::positions::OverLimit>),
 }
 
-impl From<SemanticCompilerFailure> for DraftStop {
+impl From<SemanticCompilerFailure> for FormStop {
     fn from(failure: SemanticCompilerFailure) -> Self {
         Self::State(failure)
     }
@@ -157,9 +157,9 @@ impl From<SemanticCompilerFailure> for DraftStop {
 /// [INV-2] whether the type at each position of `function`, whose analysis
 /// phase is `form`, is within the limit on carried invariants: the state of a
 /// function with a type over it does not form.
-fn within_limit(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Result<(), DraftStop> {
+fn within_limit(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Result<(), FormStop> {
     match super::kernel::invariant::positions::over_limit(function, form, inputs) {
-        Some(over) => Err(DraftStop::OverLimit(Box::new(over))),
+        Some(over) => Err(FormStop::OverLimit(Box::new(over))),
         None => Ok(()),
     }
 }
@@ -183,18 +183,18 @@ pub(crate) fn check_form(
 
 /// What the new checker gives of `function`, which has a body, over its
 /// analysis phase, which is dropped here.
-pub(crate) fn judge_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<DraftRun, SemanticCompilerFailure> {
+pub(crate) fn judge_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<JudgedRun, SemanticCompilerFailure> {
     let form = check_form(function, inputs)?;
     if let Err(over) = within_limit(function, &form, inputs) {
-        return Ok(DraftRun {
+        return Ok(JudgedRun {
             sources: Err(over),
             certificates: std::collections::BTreeMap::new(),
         });
     }
     let judged =
-        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY);
-    Ok(DraftRun {
-        sources: judged.map(|(sources, _)| sources).map_err(|why| DraftStop::State(SemanticCompilerFailure::state(function.id, why))),
+        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, VACUITY);
+    Ok(JudgedRun {
+        sources: judged.map(|(sources, _)| sources).map_err(|why| FormStop::State(SemanticCompilerFailure::state(function.id, why))),
         certificates: certificates(function, &form, inputs),
     })
 }
@@ -216,9 +216,9 @@ fn validated(function: &CheckedFunction, form: &IrFunction) -> Result<(), Semant
 /// of goals that succeed only there, which the pinned repairs are checked
 /// against.
 #[cfg(test)]
-const DRAFT_VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Asked;
+const VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Asked;
 #[cfg(not(test))]
-const DRAFT_VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Unasked;
+const VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Unasked;
 
 /// The program tables a build reads, made once from a checked program for
 /// the rewrites that take each function's analysis phase to the run phase.

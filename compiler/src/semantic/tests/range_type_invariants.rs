@@ -1,6 +1,6 @@
 //! TYPE-11 range sites, nested element identity and placed OP-10 writes.
 use super::with_semantics;
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::SemanticOutcome;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 

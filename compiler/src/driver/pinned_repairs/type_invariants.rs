@@ -8,7 +8,7 @@
 
 use super::RepairPair;
 
-pub(super) const DRAFT_TYPE_INVARIANTS: &[RepairPair] = &[
+pub(super) const TYPE_INVARIANTS: &[RepairPair] = &[
     // A call owes the invariant of the referent it is passed.
     RepairPair {
         name: "draft-call-hands-on-a-broken-value.wf",

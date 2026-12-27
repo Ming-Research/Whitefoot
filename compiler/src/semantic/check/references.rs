@@ -47,6 +47,8 @@ use super::super::places::compare::{BelowWindow, Comparison, Known, Meeting};
 use super::super::places::{
     CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions, PlaceRoot, PlaceStep, Places, ResolvedPlace,
 };
+#[cfg(test)]
+use super::super::places::Listing;
 use super::effect_set::{EffectPaths, EffectRow, EffectStep, GrowingPaths, effect_path_covers};
 use super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::{AccessRole, CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};

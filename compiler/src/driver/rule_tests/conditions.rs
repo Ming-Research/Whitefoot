@@ -3,7 +3,7 @@
 //! state at the condition, and admitted otherwise.
 
 use super::{MAIN, assert_accepted, judge, rejected};
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 
 /// The rejection of `items` for a redundant condition: the bytes it cites
 /// and its rendering.

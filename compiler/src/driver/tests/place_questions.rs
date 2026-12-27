@@ -103,7 +103,7 @@ const CASES: &[(&str, &str, bool)] = &[
 ];
 
 #[test]
-fn each_form_of_question_is_answered_by_the_new_checker() {
+fn each_form_of_question_is_answered() {
     let suite = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")

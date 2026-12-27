@@ -837,7 +837,7 @@ fn a_nongeneric_comparison_of_truth_values_rejects() {
 }
 
 /// The source of a draft case (`tests/conformance/cases`).
-fn draft_case(name: &str) -> String {
+fn case_text(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")
@@ -855,7 +855,7 @@ fn the_share2_cases_need_their_multiplied_step() {
         ("share2-pos-binding-named-only-in-needed-use-step-one-object.wf", CheckedType::Integer(IntegerType::U64)),
         ("share2-pos-binding-named-only-in-needed-inactive-range-use-one-object.wf", CheckedType::Bool),
     ] {
-        let source = draft_case(name);
+        let source = case_text(name);
         let items = source.split("\nfn main()").next().expect("the items before main");
         let call = "\nfn caller(flag: Bool) -> result: u8 pure waits {\n  let answer = certify::<Bool>(value: flag, scale: 2_u64, low: 3_u64, high: 4_u64);\n  return answer;\n}\n";
         let items = if ty == CheckedType::Bool { format!("{items}{call}") } else { items.to_owned() };

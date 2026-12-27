@@ -505,7 +505,7 @@ impl<'f> Alone<'_, 'f> {
                     }
                     _ => record.site.clone(),
                 };
-                return Ok(Some(Resting::Obligation { at, what: draft_name(drafted.kind).into() }));
+                return Ok(Some(Resting::Obligation { at, what: own_name(drafted.kind).into() }));
             }
         }
         // One the walk went over and did not answer is not derived either. A
@@ -519,7 +519,7 @@ impl<'f> Alone<'_, 'f> {
                 && record.key.carried.as_ref().is_none_or(|(_, atomic)| atomic.is_none())
         });
         if let Some((record, _)) = unanswered {
-            return Ok(Some(Resting::Obligation { at: record.site.clone(), what: draft_name(record.kind).into() }));
+            return Ok(Some(Resting::Obligation { at: record.site.clone(), what: own_name(record.kind).into() }));
         }
         if let Some(site) = judged.withheld.iter().find(|site| self.inside(statements, site)) {
             return Ok(Some(Resting::Obligation {
@@ -641,7 +641,7 @@ const fn record_name(kind: RecordKind) -> &'static str {
 }
 
 /// What the obligation of one of the checker's own records is.
-const fn draft_name(kind: OwnKind) -> &'static str {
+const fn own_name(kind: OwnKind) -> &'static str {
     match kind {
         OwnKind::PostconditionReads
         | OwnKind::MovedRequirementReads

@@ -62,7 +62,7 @@ pub(crate) fn record(
     let moved = if contract.moved { contract.selections() } else { Vec::new() };
     for (read, selection) in moved.into_iter().enumerate() {
         let formed = selection_goal(walk, state, &binder, RelationPlace::LocalInvariant, contract, selection, &[])?;
-        bounded &= walk.draft_bound(state, derivation, OwnKey::read(point, &contract.node, read), formed)?;
+        bounded &= walk.own_bound(state, derivation, OwnKey::read(point, &contract.node, read), formed)?;
     }
     let (claim, fact) = match relation {
         FormedRelation::Plain(relation) => match binder.instance(state, relation)? {

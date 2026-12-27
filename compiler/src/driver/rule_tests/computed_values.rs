@@ -410,7 +410,7 @@ fn looped(row: &str, bounds: &str, end: &str, body: &str) -> String {
 /// atom, whose places' subscripts owe their bounds, and its value bounds the
 /// binder.
 #[test]
-fn a_counted_endpoint_is_any_value_under_the_draft_rules() {
+fn a_counted_endpoint_is_any_value() {
     let bounds = "  requires b^.len < nodes^.len;\n  requires b^.len < a^.len;\n  requires i < c^.len;\n  requires i < nodes^.len;\n  requires c^[i].len < a^.len;\n";
     let below = "    let byte = a^[b^.len][k];\n";
     let mut found = Vec::new();

@@ -9,7 +9,7 @@ use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrInstruction, IrIntegerOperation, IrOperation, IrProof,
 };
 use crate::semantic::kernel::certificate::recording::{Records, Recording as Certificates};
-use crate::semantic::kernel::certificate::written::{NotPosed, Retired, TypeInvariantName, WrittenPremise};
+use crate::semantic::kernel::certificate::written::{NotPosed, TypeInvariantName, WrittenPremise};
 use crate::semantic::kernel::certificate::rejection::{
     Alternative, Condition, Disposition, Lookup, Rejection, Rel6,
 };

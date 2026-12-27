@@ -288,7 +288,7 @@ fn judge_input(
             let place = RelationPlace::LoopHeaderInvariant;
             let formed = selection_goal(walk, state, &binder, place, member.contract, *selection, &assuming)?;
             let Some(record) = record else {
-                bounded &= walk.draft_bound(state, derivation, OwnKey::read(point, member.site, read), formed)?;
+                bounded &= walk.own_bound(state, derivation, OwnKey::read(point, member.site, read), formed)?;
                 continue;
             };
             let answer = walk.answered(state, derivation, point, *record, formed)?;

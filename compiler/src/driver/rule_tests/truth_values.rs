@@ -26,7 +26,7 @@ fn refused(contract: &str, condition: u32, reason: &str, form: &str) {
 /// parameter's, so written alone it is no relation, as a clause, as a truth
 /// row's operand or through a definition's name.
 #[test]
-fn draft_rules_refuse_a_bare_float_comparison() {
+fn the_rules_refuse_a_bare_float_comparison() {
     for (contract, form) in [
         ("  requires fge(v, 0.0_f64);\n", "fge(v, 0.0_f64)"),
         ("  define ok = fge(v, 0.0_f64);\n  requires ok;\n", "ok"),
@@ -39,7 +39,7 @@ fn draft_rules_refuse_a_bare_float_comparison() {
 /// [REL-1, OP-16] two truth values of type `Bool` compare, an operation's
 /// result among them.
 #[test]
-fn draft_rules_compare_a_float_comparisons_result_with_a_bool() {
+fn the_rules_compare_a_float_comparisons_result_with_a_bool() {
     for contract in [
         "  requires fge(v, 0.0_f64) == flag;\n",
         "  requires fge(v, 0.0_f64) != flag;\n",
@@ -51,7 +51,7 @@ fn draft_rules_compare_a_float_comparisons_result_with_a_bool() {
 
 /// [REL-1, OP-17] a domain query is a relation written alone.
 #[test]
-fn draft_rules_take_a_domain_query_as_a_relation() {
+fn the_rules_take_a_domain_query_as_a_relation() {
     for contract in [
         "  requires cvt.defined::<f64, u8>(v);\n",
         "  define fits = cvt.defined::<f64, u8>(v);\n  requires fits;\n",
@@ -64,7 +64,7 @@ fn draft_rules_take_a_domain_query_as_a_relation() {
 /// [REL-2, REL-5] a relation is no value, so `==` and `!=` take none: a
 /// comparison and a domain query are relations.
 #[test]
-fn draft_rules_refuse_a_relation_as_a_side_of_an_equality() {
+fn the_rules_refuse_a_relation_as_a_side_of_an_equality() {
     for (contract, form) in [
         ("  define below = x < y;\n  requires below == flag;\n", "below == flag"),
         ("  define below = x < y;\n  requires below != flag;\n", "below != flag"),
@@ -79,7 +79,7 @@ fn draft_rules_refuse_a_relation_as_a_side_of_an_equality() {
 /// [REL-2, REL-5] a domain query's result is no value of a relation, so a
 /// variant atom has no such operand, in a clause of either form.
 #[test]
-fn draft_rules_refuse_a_domain_query_as_a_variant_atoms_operand() {
+fn the_rules_refuse_a_domain_query_as_a_variant_atoms_operand() {
     for clause in [
         "fits is True",
         "forall near(q in 0_u64..4_u64) when fits is True: q <= 4_u64",

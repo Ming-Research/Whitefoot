@@ -2,11 +2,11 @@
 //! function of it.
 
 use crate::driver::tests::module_inputs;
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 use crate::{CompilerLimits, SourceInput, form_module_graph};
 
 #[test]
-fn the_new_checker_decides_every_library_function() {
+fn the_checker_decides_every_library_function() {
     let limits = CompilerLimits::default();
     let graph = form_module_graph(SourceInput::new("modules.wfg", crate::library::GRAPH.as_bytes()), limits)
         .expect("the library's graph forms");

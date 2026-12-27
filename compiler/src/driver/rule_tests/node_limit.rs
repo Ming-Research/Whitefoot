@@ -39,7 +39,7 @@ fn program(doublings: usize, clauses: &str) -> String {
 /// the definition's name that brings the count past the limit, or at the
 /// comparison itself, with the repair of a value in a contract.
 #[test]
-fn draft_rules_form_4096_nodes_and_refuse_4097() {
+fn the_rules_form_4096_nodes_and_refuse_4097() {
     assert_accepted(&program(10, "  requires d10 <= e10;\n"));
     for (clause, form) in [("e10 <= e10", "e10 <= e10"), ("d10 <= e11", "e11")] {
         let source = program(11, &format!("  requires {clause};\n"));

@@ -348,7 +348,7 @@ fn a_postconditions_read_has_one_key_and_a_record_for_each_return() {
 /// [DIAG-2] a record and a goal no record owes are spelled alike: the record
 /// of a struct's own invariant has the empty path.
 #[test]
-fn a_carried_records_key_is_spelled_as_a_draft_goals() {
+fn a_carried_records_key_is_spelled_as_a_goals() {
     let items = format!("{LEAVES}{NEED}");
     with_sources_of(&items, "caller", &mut Scripted::all(Outcome::Proved), |kept, _, sources| {
         let records = records_of(kept, RecordKind::CarriedRequirement);

@@ -7,7 +7,7 @@
 
 use super::refusals::{assert_refused, verdict_of};
 use super::{MAIN, judge, rejected};
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 
 /// The enum and the calls that give its values: `seven` and `nine` bound
 /// what `Full` holds, `any` bounds nothing.

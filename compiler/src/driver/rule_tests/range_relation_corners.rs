@@ -332,7 +332,7 @@ fn narrow(v: &[u8]) -> r: u8 reads(v) contract {{
         ("an element the clause covers", program("1_u64"), None),
         ("an element past the clause", program("2_u64"), Some("OP-17")),
     ]);
-    let (verdict, _) = crate::semantic::draft_decisions::decisions(|| super::judge(&format!("{over}{}", super::MAIN)));
+    let (verdict, _) = crate::semantic::decisions::decisions(|| super::judge(&format!("{over}{}", super::MAIN)));
     let failure = verdict.expect_err("251 + 5 is no u8");
     assert_eq!(failure.rule_id(), REFUSED, "{failure}");
 }

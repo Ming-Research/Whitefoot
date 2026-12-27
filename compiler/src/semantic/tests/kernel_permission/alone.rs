@@ -6,7 +6,7 @@
 use super::super::apart_alone::{CONSTRUCTED_AFTER, NESTED_PAIR};
 use super::{
     MAIN,
-    FunctionRecord, Permissions, Recording, Relations, Verdict, case_source, concrete, concrete_of,
+    FunctionRecord, Permissions, Recording, Verdict, case_source, concrete, concrete_of,
     function, judged, kind, only_loop, report, with_semantics,
 };
 use crate::semantic::kernel::derive::theory;

@@ -68,7 +68,7 @@ fn the_build_reads_the_table_and_names_each_fault() {
 /// leaves Markdown to git's text conversion; the build reads the same table
 /// from it.
 #[test]
-fn a_draft_with_crlf_line_ends_builds_the_same_table() {
+fn a_specification_with_crlf_line_ends_builds_the_same_table() {
     assert_eq!(
         generate(&CORE.replace('\n', "\r\n"), &APPENDIX.replace('\n', "\r\n")),
         generate(CORE, APPENDIX)

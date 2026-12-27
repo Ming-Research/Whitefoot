@@ -256,7 +256,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 /// The pairs that need places the active rules do not tell apart: those
 /// selected by a value read from an element.
-pub(super) const DRAFT_SEPARATIONS: &[RepairPair] = &[
+pub(super) const ELEMENT_SEPARATIONS: &[RepairPair] = &[
     // [EFF-5, OWN-7] two elements selected by values read from elements.
     RepairPair {
         name: "draft-elements-selected-by-elements.wf",

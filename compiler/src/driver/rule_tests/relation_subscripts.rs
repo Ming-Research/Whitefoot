@@ -28,7 +28,7 @@ fn refused(source: &str, cited: &str, place: &str) -> String {
 }
 
 #[test]
-fn a_page_selector_s_subscript_in_a_requirement_is_decided_under_the_draft_rules() {
+fn a_page_selector_s_subscript_in_a_requirement_is_decided() {
     let source = |page: &str| {
         format!(
             "fn probe(p: &Paged<u64>) -> result: u64 reads(p) contract {{\n  requires 2_u64 <= p^.pages.len;\n  requires 0_u64 < p^.pages[{page}].len;\n}} {{\n  let r = &p^.pages[0_u64];\n  return r^[0_u64];\n}}\n{MAIN}"
@@ -40,7 +40,7 @@ fn a_page_selector_s_subscript_in_a_requirement_is_decided_under_the_draft_rules
 }
 
 #[test]
-fn a_local_invariant_s_subscript_is_decided_under_the_draft_rules() {
+fn a_local_invariant_s_subscript_is_decided() {
     let body = "  invariant small: 0_u64 <= rows^[i].len;\n";
     let verdict = decided(&probe("4_u64", body));
     assert!(verdict.is_ok(), "{verdict:?}");
@@ -63,7 +63,7 @@ fn looped(end: &str, index: &str) -> String {
 }
 
 #[test]
-fn a_header_invariant_s_subscript_is_decided_at_each_input_under_the_draft_rules() {
+fn a_header_invariant_s_subscript_is_decided_at_each_input() {
     for (end, index) in [("4_u64", "3_u64"), ("4_u64", "i"), ("3_u64", "k")] {
         let verdict = decided(&looped(end, index));
         assert!(verdict.is_ok(), "{end}, {index}: {verdict:?}");
@@ -91,7 +91,7 @@ fn certified(limit: &str, steps: &str) -> String {
 }
 
 #[test]
-fn a_certificate_step_s_subscript_is_decided_with_the_certificate_under_the_draft_rules() {
+fn a_certificate_step_s_subscript_is_decided_with_the_certificate() {
     let read = "    use (0_u64 <= rows^[i].len);\n";
     let steps = format!("    use n times (p < k);\n    use (j < n);\n{read}");
     let verdict = decided(&certified("4_u64", &steps));

@@ -932,7 +932,7 @@ fn a_bare_truth_value_in_a_contract_is_refused() {
 /// its read is written: behind a reference, a field or an element, or in a
 /// type invariant.
 #[test]
-fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
+fn the_rules_refuse_a_bare_truth_value_read_through_a_path() {
     for (items, form) in [
         ("fn probe(flag: &Bool) -> result: unit reads(flag) contract {\n  requires flag^;\n} {\n  let seen = flag^;\n  return unit;\n}\n", "flag^"),
         ("struct Pair {\n  low: u64;\n  on: Bool;\n}\n\nfn probe(pair: Pair) -> result: unit pure contract {\n  requires pair.on;\n} {\n  return unit;\n}\n", "pair.on"),
@@ -958,7 +958,7 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
 /// and a guard before one of two selected returns proves nothing at the
 /// other.
 #[test]
-fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
+fn the_rules_prove_an_entry_subscript_at_every_selected_exit() {
     let source = |body: &str| {
         format!(
             "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.len), writes(rows.next) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
@@ -982,7 +982,7 @@ fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
 /// [REL-1, OP-16] `!=` of two Bools in a range relation is the complement of
 /// their equality, so the relation forms.
 #[test]
-fn draft_rules_form_a_range_disequality_of_two_bools() {
+fn the_rules_form_a_range_disequality_of_two_bools() {
     let source =
         include_str!("../../../tests/conformance/cases/range1-neg-equality-bool-disequality.wf");
     assert_accepted(source);
@@ -995,7 +995,7 @@ fn draft_rules_form_a_range_disequality_of_two_bools() {
 /// instance at `Bool` is no rejection. A form the symbolic instance refuses
 /// is one: `.count` below a value of `T` selects nothing an integer has.
 #[test]
-fn draft_rules_judge_a_generic_relation_at_its_symbolic_instance() {
+fn the_rules_judge_a_generic_relation_at_its_symbolic_instance() {
     let source = "fn probe<T: copy>(value: T) -> result: u8 pure contract {\n  requires forall reflexive(q in 0_u64..1_u64): value <= value;\n} {\n  return 0_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let value = True();\n  let code = probe::<Bool>(value: value);\n  return std::process::exit_status(code: code);\n}\n";
     assert_accepted(source);
     let source = format!(
@@ -1072,7 +1072,7 @@ fn an_earlier_rule_is_cited_at_the_node_the_formation_refuses() {
 /// with its own reason and repair, also after a form the relation admits,
 /// here the operation `iand`, and in a definition.
 #[test]
-fn the_draft_says_how_to_read_a_reference_a_relation_reads_whole() {
+fn the_checker_says_how_to_read_a_reference_a_relation_reads_whole() {
     let mut wrong = Vec::new();
     for (clauses, cited, kind, fix) in [
         ("  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= n;\n", "n", "MissingDereference", "write `n^`"),
@@ -1138,7 +1138,7 @@ fn not_rel5(source: &str, condition: u32, reason: &str) -> Option<String> {
 /// No rule the draft defines before REL-5 rejects a value equality, so the
 /// rejection is REL-5's [DIAG-4].
 #[test]
-fn draft_rules_refuse_a_value_equality_of_a_type_that_has_no_equality() {
+fn the_rules_refuse_a_value_equality_of_a_type_that_has_no_equality() {
     let cases = [
         (
             "a Box",
@@ -1181,7 +1181,7 @@ fn draft_rules_refuse_a_value_equality_of_a_type_that_has_no_equality() {
 /// `n * n` over a const generic `n` are forms REL-5 condition 1 admits, and
 /// the draft's rules print no REL-5 for them.
 #[test]
-fn draft_rules_admit_a_product_with_a_const_generic_factor() {
+fn the_rules_admit_a_product_with_a_const_generic_factor() {
     let cases = [
         (
             "n * x",
@@ -1226,7 +1226,7 @@ const INSTRUCTIONS: &str = "enum Instr {
 /// - a guard excluding `Halt` beside two conclusions reading a `Jump` and a
 ///   `Branch` of one element, each requiring one variant.
 #[test]
-fn draft_rules_form_range_relations_whose_variants_do_not_conflict() {
+fn the_rules_form_range_relations_whose_variants_do_not_conflict() {
     let clauses = [
         "requires forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is not Jump: code^.inner[j].Branch.t < code^.inner.len;",
         "requires forall pairs(i in 0_u64..code^.inner.len, k in 0_u64..code^.inner.len) when code^.inner[i] is Jump: code^.inner[k].Branch.t < code^.inner.len;",
@@ -1250,7 +1250,7 @@ fn draft_rules_form_range_relations_whose_variants_do_not_conflict() {
 /// it and forms; one whose range clause reads no binder anywhere fails the
 /// condition at the invariant.
 #[test]
-fn draft_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
+fn the_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
     let declared = |invariant: &str| {
         format!("struct Cells {{\n  cells: Array<u64, 4>;\n  {invariant}\n}}\n{MAIN}")
     };
@@ -1271,7 +1271,7 @@ fn draft_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
 }
 
 #[test]
-fn the_draft_cites_the_specific_pending_read() {
+fn the_checker_cites_the_specific_pending_read() {
     for (case, read, join) in [
         (
             "cases/wait3-neg-different-pending-starts",
@@ -1308,7 +1308,7 @@ fn the_draft_cites_the_specific_pending_read() {
 }
 
 #[test]
-fn the_draft_cites_only_the_multiplier_token() {
+fn the_checker_cites_only_the_multiplier_token() {
     let source = "fn worker() -> out: u64 pure waits {
   return 3_u64;
 }

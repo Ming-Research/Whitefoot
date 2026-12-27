@@ -150,7 +150,7 @@ impl TypeContext<'_> {
             },
         };
         let sources = judge_supplied(&declared, SUPPLIED, self.declarations.tree.path(node)?, &inputs)
-            .map_err(|stop| self.draft_stop(&stop))?;
+            .map_err(|stop| self.form_stop(&stop))?;
         #[cfg(test)]
         judged::note(&formal.name, &actual.name);
         self.binding_verdict(node, formal, actual, &sources)
@@ -262,7 +262,7 @@ impl TypeContext<'_> {
                 clause: self.declarations.node_location(&clause)?,
                 atom,
                 instance,
-                disposition: crate::semantic::check::draft_acceptance::derived(payload),
+                disposition: crate::semantic::check::verdict::derived(payload),
                 mechanical_fix,
             },
         )

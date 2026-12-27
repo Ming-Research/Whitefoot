@@ -102,7 +102,6 @@ fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
             CheckedSeparationJudgment::Preserved { holder, .. } => {
                 *holder = CheckedReferenceHolder::Variable(BindingId(u32::MAX));
             },
-            other => panic!("{other:?} is not posed by the program"),
         }
         let sources = judged(&unnamed);
         assert_eq!(unresolved(&sources).as_ref(), Some(&separation.site));

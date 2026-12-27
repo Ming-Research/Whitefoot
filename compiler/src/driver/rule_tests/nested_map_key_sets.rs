@@ -78,7 +78,7 @@ fn verdicts(probe: &str) -> Result<(bool, bool), String> {
         .any(|[first, second]| first.callee_name == "total" && second.callee_name == "fill");
     let record = groups
         .iter()
-        .filter(|group| group.old.is_some())
+        .filter(|group| group.concrete)
         .flat_map(|group| &group.functions)
         .find(|record| record.function == "probe")
         .ok_or("the new checker does not judge it")?;

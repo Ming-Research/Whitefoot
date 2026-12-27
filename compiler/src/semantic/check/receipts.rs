@@ -19,10 +19,10 @@
 //! reported where its current source stands. What each record holds is told
 //! where it is made ([`draft`]).
 
-mod draft;
+mod functions;
 mod permissions;
 
-pub(super) use draft::{DraftReceipts, PermissionRecords, Reach};
+pub(super) use functions::{FunctionReceipts, PermissionRecords, Reach};
 pub(super) use permissions::KeptPermissions;
 
 use crate::semantic::RelationPlace;

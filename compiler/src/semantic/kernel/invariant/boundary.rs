@@ -490,7 +490,7 @@ fn judge(
                     position: owed.identity.position,
                     exit: site.leaves.clone(),
                 };
-                walk.draft_carried(state, derivation, &key, formed, (carried, &|walk, state| stated(walk, state, site, owed)))?
+                walk.own_carried(state, derivation, &key, formed, (carried, &|walk, state| stated(walk, state, site, owed)))?
                     .map(|answer| (held, answer))
                     .ok_or(Unsupported::RangeClause)
             }

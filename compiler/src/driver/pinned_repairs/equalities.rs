@@ -26,7 +26,7 @@ macro_rules! wide {
     };
 }
 
-pub(super) const DRAFT_EQUALITIES: &[RepairPair] = &[
+pub(super) const EQUALITIES: &[RepairPair] = &[
     // An obligation the comparison only stands beside: the comparison moves
     // into a function.
     RepairPair {

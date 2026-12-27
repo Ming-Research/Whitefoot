@@ -8,7 +8,7 @@
 
 use super::{MAIN, assert_accepted, judge, rejected, span};
 use crate::CompilationFailureKind;
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 use crate::semantic::withheld::unjudging;
 
 /// What the draft's acceptance did with each function of `source`, by name,
@@ -29,7 +29,7 @@ fn of<'d>(decisions: &'d [(String, Decision)], name: &str) -> Vec<&'d Decision> 
 /// Each case is accepted by the decision of the function that owes the
 /// obligation.
 #[test]
-fn the_new_checker_decides_the_ready_cases() {
+fn the_checker_decides_the_ready_cases() {
     let cases = [
         (
             "op17-pos-quotient-bound-from-a-later-guard",
@@ -75,7 +75,7 @@ fn the_new_checker_decides_the_ready_cases() {
 /// an element's field, and `place_back`'s requirement after `take_back`
 /// with no program read of the length.
 #[test]
-fn the_new_checker_decides_run_lengths_and_window_capacities() {
+fn the_checker_decides_run_lengths_and_window_capacities() {
     let cases = [
         (
             "ref4-pos-run-length-kept-across-an-element-write-call",
@@ -120,7 +120,7 @@ fn the_new_checker_decides_run_lengths_and_window_capacities() {
 /// parameter held at entry has its own, and the new checker decides each
 /// function by it. `None` is acceptance, else the rule of the rejection.
 #[test]
-fn the_new_checker_reads_each_rebinding_s_own_run_length() {
+fn the_checker_reads_each_rebinding_s_own_run_length() {
     let cases: [(&str, &str, &str, Option<&str>); 6] = [
         (
             "a guard before the loop does not bound the narrowed cursor after it",
@@ -300,7 +300,7 @@ fn a_division_domain_not_derived_rejects_at_op_17() {
 /// [REL-6] A function with a local invariant is decided: the call that uses
 /// the quotient under the later guard is accepted.
 #[test]
-fn a_function_with_a_local_invariant_is_decided_by_the_new_checker() {
+fn a_function_with_a_local_invariant_is_decided() {
     let source = "fn probe(dividend: i64, divisor: i64) -> result: unit pure contract {
   requires 1_i64 <= divisor;
 } {
@@ -839,7 +839,7 @@ fn a_range_clause_guarded_by_a_long_array_s_equality_is_judged() {
 /// A generic function instantiated twice has one verdict under the draft's
 /// rules: its symbolic body and each instance the new checker decides alike.
 #[test]
-fn a_generic_function_instantiated_twice_has_one_draft_verdict() {
+fn a_generic_function_instantiated_twice_has_one_verdict() {
     for (guard, accepted) in [("0_i64", true), ("-1_i64", false)] {
         let source = format!(
             "fn halve<T>(dividend: i64, divisor: i64) -> result: unit pure contract {{
@@ -965,7 +965,7 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
 /// through a `define` included, and rejected at the subscript where none
 /// does, where only a later one does, and where the entry state refutes it.
 #[test]
-fn the_new_checker_answers_a_requirement_s_subscript() {
+fn the_checker_answers_a_requirement_s_subscript() {
     let probe = |requirements: &str| {
         format!(
             "fn probe(rows: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{\n{requirements}}} {{\n  return unit;\n}}\n{MAIN}"

@@ -6,7 +6,7 @@
 
 use super::{MAIN, judge, rejected, span};
 use crate::CompilationFailure;
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 
 const TYPES: &str = "const second: u64 = 2_u64;
 
@@ -297,7 +297,7 @@ fn a_definition_s_unbounded_subscript_names_the_relation_that_reads_it() {
 /// `op17-pos-bitwise-not-mirrors-its-operand` pins, and a defined requirement
 /// over `rows` beside it takes nothing away.
 #[test]
-fn a_requirement_s_subscript_by_a_parameter_s_field_leaves_the_body_to_the_draft_rules() {
+fn a_requirement_s_subscript_by_a_parameter_s_field_leaves_the_body_unjudged() {
     let mut refused = Vec::new();
     for (parameter, offset, ty, greatest) in [
         ("at: u64", "at", "u64", u64::MAX),

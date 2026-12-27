@@ -7,7 +7,7 @@
 
 use super::RepairPair;
 
-pub(super) const DRAFT_TYPES: &[RepairPair] = &[
+pub(super) const TYPES: &[RepairPair] = &[
     RepairPair {
         name: "draft-struct-holds-itself.wf",
         rejected: include_bytes!(

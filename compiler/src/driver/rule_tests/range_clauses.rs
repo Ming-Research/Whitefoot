@@ -8,7 +8,7 @@
 //! on.
 
 use super::{MAIN, judge};
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 
 const NEED: &str = "struct Cell {
   first: u64;

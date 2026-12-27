@@ -1064,7 +1064,7 @@ pub(crate) fn unrecorded_requirement(
             let selections = if reads_owed { contract.selections() } else { Vec::new() };
             for (read, selection) in selections.into_iter().enumerate() {
                 let formed = selection_goal(walk, state, &binder, place, contract, selection, &[])?;
-                walk.draft_bound(state, derivation, OwnKey::read(at, &contract.node, read), formed)?;
+                walk.own_bound(state, derivation, OwnKey::read(at, &contract.node, read), formed)?;
             }
             match binder.instance(state, relation)? {
                 Ok(relation) => Fact::Relation(relation),
@@ -2028,7 +2028,7 @@ pub(crate) fn unrecorded_exits(
         };
         walk.selected_clauses.insert(contract.node.clone());
         for (read, _, formed) in owed.reads {
-            walk.draft_bound(state, derivation, OwnKey::read(end, &contract.node, read), formed)?;
+            walk.own_bound(state, derivation, OwnKey::read(end, &contract.node, read), formed)?;
         }
         let key = OwnKey::clause(end, &contract.node);
         match owed.instance {

@@ -43,11 +43,6 @@ fn each(cases: &[(&str, &str)], expected: bool) {
     let source = cases.iter().map(|(name, body)| updates(name, body)).collect::<Vec<_>>().join("\n");
     let (outcome, groups) = judged(&format!("{LOOK}{BUMP}{source}{MAIN}"));
     assert_eq!(outcome, "accepted", "the fixture is accepted");
-    let active = groups.iter().filter_map(|group| group.old.as_ref()).flatten().cloned().collect::<Vec<_>>();
-    let active = |name: &str| {
-        let of = active.iter().filter(|old| old.key.function == name && old.key.role == "PAR-2");
-        of.map(|old| format!("{} {}", old.granted, old.denial)).collect::<Vec<_>>()
-    };
     let functions = concrete_of(groups);
     let wrong = cases
         .iter()
@@ -55,7 +50,7 @@ fn each(cases: &[(&str, &str)], expected: bool) {
         .map(|(name, _)| {
             let shown = report(&functions, name);
             let loops = shown.lines().filter(|line| line.starts_with("PAR-2")).collect::<Vec<_>>().join("\n");
-            format!("{name}: {loops}\nthe active checker's loops: {:?}", active(name))
+            format!("{name}: {loops}")
         })
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "granted should be {expected}:\n{}", wrong.join("\n\n"));

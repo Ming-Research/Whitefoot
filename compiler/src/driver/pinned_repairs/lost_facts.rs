@@ -30,7 +30,7 @@ fn drafted(name: &str, rule: &'static str, sentences: &'static [&'static str]) -
 }
 
 /// Every pair of a lost fact under the draft's rules.
-pub(super) fn draft_lost_facts() -> &'static [RepairPair] {
+pub(super) fn lost_facts() -> &'static [RepairPair] {
     static PAIRS: OnceLock<Vec<RepairPair>> = OnceLock::new();
     PAIRS.get_or_init(|| {
         vec![

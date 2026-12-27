@@ -54,7 +54,7 @@ use super::{CheckStop, TypeContext, repairs};
 use crate::diagnostic_repairs::redundant::condition_fix;
 use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
 use crate::{DeclarationRecord, DeclarationRole, NodePath, Production};
-use crate::semantic::analysis_form::DraftStop;
+use crate::semantic::analysis_form::FormStop;
 use crate::semantic::explanations::CountedElementRelation;
 use crate::semantic::explanations::LostHeaderRelationNote;
 use crate::semantic::obligations::ObligationFamily;
@@ -198,7 +198,7 @@ const fn unjudged(kind: RecordKind) -> UnsupportedSemanticFeature {
 impl TypeContext<'_> {
     /// Under the draft's rules, the verdict of `function`, which the new
     /// checker's answers alone give.
-    pub(super) fn draft_verdict(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
+    pub(super) fn function_verdict(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
         if function.body.is_some() {
             self.body_verdict(function)
         } else {
@@ -220,15 +220,15 @@ impl TypeContext<'_> {
 
     fn body_verdict(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
         let defect = SemanticCompilerFailure::ObligationContract;
-        let run = self.draft_runs.get(&function.id).ok_or(defect)?;
+        let run = self.judged_runs.get(&function.id).ok_or(defect)?;
         // [INV-2] the limit holds at every position, whatever else the
         // function owes.
-        if let Err(stop @ DraftStop::OverLimit(_)) = &run.sources {
-            return Err(self.draft_stop(stop));
+        if let Err(stop @ FormStop::OverLimit(_)) = &run.sources {
+            return Err(self.form_stop(stop));
         }
         // [CALL-6] the contract is judged before anything its body owes.
         self.contract_rejection(function)?;
-        let sources = run.sources.as_ref().map_err(|stop| self.draft_stop(stop))?;
+        let sources = run.sources.as_ref().map_err(|stop| self.form_stop(stop))?;
         // An unmatched record is one the active checker formed of a type's
         // invariant that the carried set does not owe at the record's site
         // [REL-3, INV-2]: one of the two is wrong. What a clause owes is formed
@@ -339,7 +339,7 @@ impl TypeContext<'_> {
             };
             let by = drafted.owed.as_ref().ok_or(missing)?;
             let failure = Failure { answer: &drafted.answer, owed: Owed::Clause { place, by }, kind, certificate: None };
-            return Err(CheckStop::source_issue(self.draft_issue(member, sources, &failure)?));
+            return Err(CheckStop::source_issue(self.goal_issue(member, sources, &failure)?));
         }
         if let Some(gap) = sources.unformed.first() {
             let node = match &gap.at {
@@ -378,7 +378,7 @@ impl TypeContext<'_> {
                 .filter(|drafted| drafted.answer.outcome == Outcome::Proved && drafted.answer.contradictory == Some(true))
                 .map(|drafted| format!("a {:?} goal", drafted.kind)),
         );
-        if let Ok(mut kept) = self.draft_contradictions.lock() {
+        if let Ok(mut kept) = self.contradictions.lock() {
             kept.extend(found.into_iter().map(|found| (function.id, found)));
         }
     }
@@ -452,7 +452,7 @@ impl TypeContext<'_> {
         rejected: &Rejected<'_>,
     ) -> Result<SemanticIssue, CheckStop> {
         match rejected {
-            Rejected::Goal(failure) => self.draft_issue(function, sources, failure),
+            Rejected::Goal(failure) => self.goal_issue(function, sources, failure),
             Rejected::Condition(record, decided) => self.condition_issue(record, decided),
         }
     }
@@ -491,7 +491,7 @@ impl TypeContext<'_> {
 
     /// The rejection of one goal the new checker does not prove, at the
     /// construct that owes it, with its payload and repair.
-    fn draft_issue(&self, function: &CheckedFunction, sources: &Sources, failure: &Failure<'_>) -> Result<SemanticIssue, CheckStop> {
+    fn goal_issue(&self, function: &CheckedFunction, sources: &Sources, failure: &Failure<'_>) -> Result<SemanticIssue, CheckStop> {
         if let Some(rejection) = failure.certificate {
             return self.certificate_issue(rejection);
         }

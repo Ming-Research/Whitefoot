@@ -405,7 +405,7 @@ fn run_cases() -> Vec<(String, i32)> {
 /// decided against the case's run, whether or not the active checker owes
 /// anything there.
 #[test]
-fn no_condition_the_new_checker_decides_is_contradicted_by_a_run() {
+fn no_condition_the_checker_decides_is_contradicted_by_a_run() {
     let cases = run_cases();
     assert!(cases.len() > 500, "the manifest is read: {} cases", cases.len());
     let results = crate::in_parallel(&cases, |(id, exit)| held(&case(id), *exit));

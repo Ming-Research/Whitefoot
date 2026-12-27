@@ -1199,7 +1199,7 @@ impl<'c> Walk<'c> {
         key: OwnKey,
         drafted: obligations::Formed,
     ) -> Result<Option<Outcome>, StateFailure> {
-        let answer = self.draft_as(state, derivation, &key, None, drafted)?;
+        let answer = self.judged_as(state, derivation, &key, None, drafted)?;
         if answer.is_none() {
             self.open_own(&key, Unsupported::RangeClause);
         }
@@ -1209,7 +1209,7 @@ impl<'c> Walk<'c> {
     /// Judges the bound `formed` of a read of a clause, the own record of
     /// `key`; whether it is proved, as one that owes no bound is: a map's key
     /// selects an entry [TYPE-12].
-    pub(crate) fn draft_bound(
+    pub(crate) fn own_bound(
         &mut self,
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
@@ -1239,7 +1239,7 @@ impl<'c> Walk<'c> {
     /// Judges the goal of the carried invariant's own record of `key`, which
     /// is listed under its identity `carried`; `None`, nothing answered, where
     /// the derivation declines it.
-    pub(crate) fn draft_carried(
+    pub(crate) fn own_carried(
         &mut self,
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
@@ -1247,10 +1247,10 @@ impl<'c> Walk<'c> {
         drafted: obligations::Formed,
         carried: (CarriedAt, Stating<'_>),
     ) -> Result<Option<Answer>, StateFailure> {
-        self.draft_as(state, derivation, key, Some(carried), drafted)
+        self.judged_as(state, derivation, key, Some(carried), drafted)
     }
 
-    fn draft_as(
+    fn judged_as(
         &mut self,
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
@@ -1401,7 +1401,7 @@ impl<'c> Walk<'c> {
                         .find(|read| function.obligations.get(*read as usize).is_some_and(|entry| entry.site == node));
                     let Some(read) = read else {
                         let clause = clause.ok_or_else(|| StateFailure("a selected postcondition has no clause".to_owned()))?;
-                        self.draft_bound(state, derivation, OwnKey::read(point, clause, place), formed)?;
+                        self.own_bound(state, derivation, OwnKey::read(point, clause, place), formed)?;
                         continue;
                     };
                     match self.at_exit(state, derivation, point, formed)? {

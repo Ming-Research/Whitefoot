@@ -63,8 +63,8 @@ fn every_fixed_predicate_is_retained_without_identifier_priority() {
         panic!("fixed terminal inventory must classify");
     };
 
-    assert_eq!(classified.tokens().len(), fixed.len());
-    for (actual, expected) in classified.tokens().iter().zip(fixed.iter().copied()) {
+    assert_eq!(classified.tokens().len(), ALL_FIXED_TERMINALS.len());
+    for (actual, expected) in classified.tokens().iter().zip(ALL_FIXED_TERMINALS) {
         assert!(
             actual
                 .terminals()

@@ -1228,7 +1228,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let summary = judgment(b_first, "caller");
+    assert!(judgment(b_first, "caller").holds());
 
     let u_fallback = br#"fn normalized(value: i32) -> result: i32 pure contract {
   requires value == 1_i32;
@@ -1364,8 +1364,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    for (function, selected_route) in [("same_binding", false), ("matched", true), ("valued", true)]
-    {
+    for function in ["same_binding", "matched", "valued"] {
         assert!(judgment(source, function).holds());
     }
 
@@ -2782,7 +2781,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    for (function, is_goal) in [("signed", true), ("l0", false)] {
+    for function in ["signed", "l0"] {
         let summary = accepted_judgment(source, function);
         assert_eq!(summary.requirements.len(), 1);
         assert!(summary.requirements[0].discharged);

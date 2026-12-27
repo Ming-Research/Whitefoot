@@ -30,10 +30,10 @@ fn program(items: &str) -> String {
 fn right(verdict: &Result<(), CompilationFailure>, expected: &Expect) -> bool {
     match (verdict, expected) {
         (Ok(()), Accept) => true,
-        (Err(failure), NotAccepted()) => {
+        (Err(failure), NotAccepted(rules)) => {
             failure.rule_id().is_none_or(|rule| rules.contains(&rule))
         }
-        (Err(failure), Reject()) => {
+        (Err(failure), Reject(rules)) => {
             failure.rule_id().is_some_and(|rule| rules.contains(&rule))
         }
         _ => false,

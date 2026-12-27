@@ -30,7 +30,7 @@ impl Kept {
             &[SourceInput::new("draft.wf", source.as_bytes())],
             None,
             CompilerLimits::default(),
-            (VerdictScope::Bundle),
+            VerdictScope::Bundle,
             Some(self),
             |checked, _| Ok(permitted(&checked)),
         )
@@ -384,7 +384,7 @@ fn a_record_gives_back_whether_the_entry_is_reachable() {
                 &[SourceInput::new("draft.wf", source.as_bytes())],
                 None,
                 CompilerLimits::default(),
-                (VerdictScope::Bundle),
+                VerdictScope::Bundle,
                 Some(&records),
                 |checked, _| {
                     let probe = checked.data.functions.iter().find(|function| function.name == "probe");

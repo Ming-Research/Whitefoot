@@ -26,7 +26,7 @@ const REL6: Expect = Reject(&["REL-6"]);
 fn right(verdict: &Result<(), CompilationFailure>, expected: &Expect) -> bool {
     match (verdict, expected) {
         (Ok(()), Accept) => true,
-        (Err(failure), Reject()) => {
+        (Err(failure), Reject(rules)) => {
             failure.rule_id().is_some_and(|rule| rules.contains(&rule))
         }
         (Err(_), NotAccepted) => true,

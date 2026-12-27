@@ -10,7 +10,7 @@
 
 use super::RepairPair;
 
-pub(super) const DRAFT_SHARED_STATE: &[RepairPair] = &[
+pub(super) const SHARED_STATE: &[RepairPair] = &[
     RepairPair {
         name: "draft-atomic-second-target.wf",
         rejected: br#"fn main() -> status: std::process::ExitStatus pure waits {

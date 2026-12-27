@@ -4,7 +4,7 @@
 
 use super::RepairPair;
 
-pub(super) const DRAFT_CONTRADICTORY_CONTRACTS: &[RepairPair] = &[
+pub(super) const CONTRADICTORY_CONTRACTS: &[RepairPair] = &[
     // One route's bounds and a requirement.
     RepairPair {
         name: "draft-contradictory-route.wf",

@@ -4,7 +4,7 @@
 
 use super::expansion::Modules;
 use super::{MAIN, assert_accepted, judge, rejected};
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 use crate::semantic::take_reads_met;
 use crate::semantic::withheld::unjudging;
 use crate::{CompilationFailure, CompilationFailureKind, CompilerLimits};

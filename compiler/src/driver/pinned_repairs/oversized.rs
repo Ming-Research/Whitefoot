@@ -107,7 +107,7 @@ macro_rules! conjunctions {
     };
 }
 
-pub(super) const DRAFT_OVERSIZED: &[RepairPair] = &[
+pub(super) const OVERSIZED: &[RepairPair] = &[
     RepairPair {
         name: "draft-relation-too-many-nodes.wf",
         rejected: contract!("i: u64", concat!(

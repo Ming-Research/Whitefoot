@@ -6,7 +6,7 @@
 use std::sync::PoisonError;
 
 use super::{CheckStop, TypeContext};
-use crate::semantic::analysis_form::DraftStop;
+use crate::semantic::analysis_form::FormStop;
 use crate::semantic::kernel::invariant::limit::{CarriedSet, Excess, Owner};
 use crate::semantic::kernel::invariant::positions::{LimitSite, OverLimit};
 use crate::semantic::kernel::relation::Step;
@@ -43,10 +43,10 @@ impl TypeContext<'_> {
     /// The verdict of a judgment the new checker stopped for `stop`: the
     /// rejection of a type over the limit, at the instance of a callee the
     /// call that requested it is named with, or the compiler's failure.
-    pub(super) fn draft_stop(&self, stop: &DraftStop) -> CheckStop {
+    pub(super) fn form_stop(&self, stop: &FormStop) -> CheckStop {
         let over = match stop {
-            DraftStop::State(failure) => return (*failure).into(),
-            DraftStop::OverLimit(over) => over,
+            FormStop::State(failure) => return (*failure).into(),
+            FormStop::OverLimit(over) => over,
         };
         let stop = self.over_limit_issue(over).map_or_else(|stop| stop, CheckStop::source_issue);
         match over.site {

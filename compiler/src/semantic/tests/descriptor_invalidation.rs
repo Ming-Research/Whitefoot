@@ -2,7 +2,7 @@
 //! with the storage a write may replace [ENT-5, MSR-2].
 
 use super::{assert_accepts, assert_rule_kind, undischarged};
-use crate::{SemanticIssueKind, SemanticRule};
+use crate::SemanticRule;
 
 #[test]
 fn destructuring_a_boxed_window_preserves_its_empty_measure() {

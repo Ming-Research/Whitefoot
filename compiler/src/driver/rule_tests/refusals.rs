@@ -8,7 +8,7 @@
 
 use super::{MAIN, judge, rejected};
 use crate::{CompilationFailure, CompilerLimits, SourceInput};
-use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::decisions::{Decision, decisions};
 
 /// The callees whose requirements the cases owe at their calls.
 const BOUNDS: &str = "

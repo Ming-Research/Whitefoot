@@ -27,6 +27,7 @@ use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::overlap::storage::CalleeBoundary;
+use crate::semantic::overlap::{FunctionOverlap, Permitted, ProgramOverlap};
 use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst};
 
 /// An obligation's identity across the two checkers: the README's KEY.
@@ -86,14 +87,17 @@ struct Group {
     handles: Vec<bool>,
     bodies: BTreeMap<u32, Body>,
     contracts: Option<Arc<ContractTable>>,
-    /// Each callee's storage boundary, where the inventory is lowered.
-    rows: Vec<CalleeBoundary>,
+    /// Every function and each callee's storage boundary, where the inventory
+    /// is lowered.
+    lowered: Option<(Vec<CheckedFunction>, Vec<CalleeBoundary>)>,
     spellings: HashMap<NodePath, Spelling>,
 }
 
 /// One inventory's functions as judged.
 #[derive(Debug)]
 pub(crate) struct GroupRecord {
+    /// Whether the inventory is the lowered one, whose nodes are spelled.
+    pub(crate) concrete: bool,
     pub(crate) functions: Vec<FunctionRecord>,
 }
 
@@ -144,6 +148,9 @@ pub(crate) struct FunctionRecord {
     pub(crate) function: String,
     pub(crate) permissions: Result<Permissions, StateFailure>,
     pub(crate) counts: Counts,
+    /// The table lowering reads for the function; none where the inventory
+    /// is not lowered.
+    pub(crate) overlap: Option<FunctionOverlap>,
     /// Each node's spelling, where the group was spelled.
     pub(crate) spellings: HashMap<NodePath, Spelling>,
 }
@@ -305,14 +312,15 @@ pub(crate) fn spell(spell: impl Fn(&NodePath) -> Option<Spelling>) {
     group.spellings.extend(spellings);
 }
 
-/// Keeps the storage boundaries this thread's group is lowered with.
-pub(crate) fn record_rows(rows: &[CalleeBoundary]) {
+/// Keeps the functions and storage boundaries this thread's group is
+/// lowered with.
+pub(crate) fn record_lowered(functions: &[CheckedFunction], rows: &[CalleeBoundary]) {
     let Some(Sink(recorded, Some(group))) = current() else {
         return;
     };
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(group) = recorded.groups.get_mut(group) {
-        group.rows = rows.to_vec();
+        group.lowered = Some((functions.to_vec(), rows.to_vec()));
     }
 }
 
@@ -369,12 +377,12 @@ fn judge_group(group: Group) -> GroupRecord {
         bodies: &group.bodies,
         boundaries: &group.boundaries,
         handles: &group.handles,
-        rows: &group.rows,
+        rows: group.lowered.as_ref().map(|(_, rows)| rows.as_slice()).unwrap_or_default(),
     };
     let mut functions = Vec::new();
     let (answers, answers_again) = (Answers::default(), Answers::default());
     let (mut summaries, mut summaries_again) = (Summaries::new(&program, &answers), Summaries::new(&program, &answers_again));
-    for (id, body) in &group.bodies {
+    for body in group.bodies.values() {
         let read = body.read(&program);
         let before = Counts::so_far();
         let first = permissions(&program, read, &mut summaries);
@@ -389,10 +397,23 @@ fn judge_group(group: Group) -> GroupRecord {
             function: body.function.name.clone(),
             permissions,
             counts,
+            overlap: None,
             spellings,
         });
     }
-    GroupRecord { functions }
+    if let Some((lowered, rows)) = &group.lowered {
+        let mut permitted = vec![Permitted::default(); lowered.len()];
+        for (id, record) in group.bodies.keys().zip(&functions) {
+            if let (Some(permitted), Ok(permissions)) = (permitted.get_mut(*id as usize), &record.permissions) {
+                *permitted = permissions.permitted();
+            }
+        }
+        let tables = ProgramOverlap::of(lowered, rows, permitted);
+        for (id, record) in group.bodies.keys().zip(&mut functions) {
+            record.overlap = tables.functions.get(*id as usize).cloned();
+        }
+    }
+    GroupRecord { concrete: group.lowered.is_some(), functions }
 }
 
 #[cfg(test)]
