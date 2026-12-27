@@ -205,7 +205,7 @@ fn probe(flag: Bool, other: Bool, block: Block) -> result: Items pure contract {
 }
 ",
         "REL-6",
-        "result: Items",
+        "return move selected;",
         "",
     );
 }
@@ -278,7 +278,7 @@ fn probe(flag: Bool, other: Bool, block: Block) -> result: Ends pure contract {
 }
 ",
         "REL-6",
-        "result: Ends",
+        "return selected;",
         "",
     );
 }

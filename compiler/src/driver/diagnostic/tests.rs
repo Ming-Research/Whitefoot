@@ -281,10 +281,9 @@ fn a_supplied_requirement_is_quoted_from_its_declaring_record() {
     );
 }
 
-/// Each node an REL-3 payload names prints its own text: the clause and the
-/// selector, not the header line they sit on.
+/// REL-3 and REL-6 point at the failing exit and quote the written clause.
 #[test]
-fn a_postcondition_is_placed_at_its_selector_and_names_its_clause_by_its_own_text() {
+fn a_postcondition_names_the_failed_return_and_quotes_its_clause() {
     let source = br#"fn unproved(value: i32, choose: Bool) -> result: i32 pure contract {
   ensures result == value;
 } {
@@ -302,9 +301,9 @@ fn main() -> status: std::process::ExitStatus pure {
     let failure = stop("ensures.wf", source);
     assert_eq!(
         failure.to_string(),
-        r#"ensures.wf:1:42: error[REL-6]: UndischargedRelation
-  source: fn unproved(value: i32, choose: Bool) -> result: i32 pure contract {
-  marker:                                          ^^^^^^^^^^^
+        r#"ensures.wf:5:5: error[REL-6]: UndischargedRelation
+  source:     return 0_i32;
+  marker:     ^^^^^^^^^^^^^
   place: Postcondition
   clause: ensures.wf:2:3 "ensures result == value;"
   instance: value == 0_i32
@@ -314,7 +313,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     assert_eq!(
         failure.render(DiagnosticFormat::Json),
-        r#"{"rule":"REL-6","kind":"UndischargedRelation","category":"Source","stage":"Semantics","at":{"file":"ensures.wf","line":1,"column":42},"bytes":{"start":41,"end":52},"source":"fn unproved(value: i32, choose: Bool) -> result: i32 pure contract {","detail":{"place":"Postcondition","clause":{"at":{"file":"ensures.wf","line":2,"column":3},"bytes":{"start":71,"end":95},"text":"ensures result == value;"},"instance":"value == 0_i32","atom":"value == 0_i32","disposition":"Unproved","mechanical_fix":"add `requires value == 0_i32;` to the function, so that each caller establishes it; or guard `return 0_i32;` with `if value == 0_i32 { ... }`, so that it is reached only where `value == 0_i32` holds"}}"#
+        r#"{"rule":"REL-6","kind":"UndischargedRelation","category":"Source","stage":"Semantics","at":{"file":"ensures.wf","line":5,"column":5},"bytes":{"start":118,"end":131},"source":"    return 0_i32;","detail":{"place":"Postcondition","clause":{"at":{"file":"ensures.wf","line":2,"column":3},"bytes":{"start":71,"end":95},"text":"ensures result == value;"},"instance":"value == 0_i32","atom":"value == 0_i32","disposition":"Unproved","mechanical_fix":"add `requires value == 0_i32;` to the function, so that each caller establishes it; or guard `return 0_i32;` with `if value == 0_i32 { ... }`, so that it is reached only where `value == 0_i32` holds"}}"#
     );
 }
 
@@ -598,7 +597,7 @@ fn main() -> status: std::process::ExitStatus pure {
     check(&[SourceInput::new("page-width.wf", accepted.as_bytes())], CompilerLimits::default())
         .expect("the result is at most the page's length");
     let rendered = stop("page-width.wf", of("9_u64").as_bytes()).to_string();
-    assert!(rendered.starts_with("page-width.wf:1:42: error[REL-6]: UndischargedRelation\n"), "{rendered}");
+    assert!(rendered.starts_with("page-width.wf:5:3: error[REL-6]: UndischargedRelation\n"), "{rendered}");
     assert!(rendered.contains("\n  atom: 9_u64 <= p^.pages[k].len\n"), "{rendered}");
 }
 

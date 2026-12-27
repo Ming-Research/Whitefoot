@@ -510,7 +510,7 @@ fn a_field_with_one_input_equal_to_another_parameter_is_refused() {
   }
   return selected;
 }
-"], "REL-6", "result: Tagged");
+"], "REL-6", "return selected;");
 }
 
 /// [STATE-4, CALL-6] both fields of the struct are enum values, and `right` is at most 7

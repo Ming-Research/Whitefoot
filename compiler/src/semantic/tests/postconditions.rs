@@ -601,7 +601,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let found = undischarged(source);
     assert_eq!(found.place, crate::RelationPlace::Postcondition);
-    assert_eq!((found.site.as_str(), found.atom.as_str()), ("result: i32", "value == ‹what value held at entry›"));
+    assert_eq!((found.site.as_str(), found.atom.as_str()), ("return value;", "value == ‹what value held at entry›"));
 }
 
 #[test]
@@ -1698,7 +1698,7 @@ fn a_measured_postcondition_cannot_omit_a_direct_call_return() {
         );
         let found = undischarged(source.as_bytes());
         assert_eq!(found.place, crate::RelationPlace::Postcondition);
-        assert_eq!(found.site, "result: Slots<u8, 1>");
+        assert_eq!(found.site, format!("return {returned};"));
         assert!(found.mechanical_fix.contains(&format!("return {returned};")), "{found:?}");
     }
 }
@@ -1732,7 +1732,7 @@ fn a_bound_measured_call_return_still_refutes_a_wrong_postcondition() {
         let found = undischarged(source.as_bytes());
         assert_eq!(found.place, crate::RelationPlace::Postcondition);
         assert_eq!(found.disposition, crate::DerivedDisposition::Refuted);
-        assert!(found.site.starts_with("result: "), "{found:?}");
+        assert_eq!(found.site, "return move filled;", "{found:?}");
     }
 }
 
