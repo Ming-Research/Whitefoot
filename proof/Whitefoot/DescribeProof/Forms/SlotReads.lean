@@ -69,11 +69,14 @@ private theorem result_names {σ : StateSetting} {prm : RowParams} {source : Sou
   dsimp only at mem
   rcases List.mem_append.1 mem with mem | mem
   · rcases List.mem_append.1 mem with mem | mem
-    · split at mem <;> first
+    · have name : s!"{pt.pos}.0 result" = RootTypes.takenName pt.pos := by
+        change toString pt.pos ++ ".0 result" = (toString pt.pos ++ ".0 ") ++ "result"
+        rw [String.append_assoc, show ".0 " ++ "result" = ".0 result" by decide]
+      split at mem <;> first
         | (cases mem; done)
         | (split at mem
            · have eq := List.mem_singleton.1 mem
-             exact ⟨(Prod.mk.inj eq).1, (Prod.mk.inj (Prod.mk.inj eq).2).1⟩
+             exact ⟨(Prod.mk.inj eq).1, (Prod.mk.inj (Prod.mk.inj eq).2).1.trans name⟩
            · cases mem)
     · rw [one, ite_eq_right (by decide)] at mem
       cases mem
