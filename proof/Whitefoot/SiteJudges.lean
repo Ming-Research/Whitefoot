@@ -213,7 +213,7 @@ def products : List (String × List (String × Bool)) :=
         | .val (.row r args) =>
           let args := args.map here.canon
           if (rowKeyParts r).1 == "*" && args.contains binder && args.all (fun x => x == binder || shared x) &&
-              begins.any fun b => (judgeRowAct (siteStateParams src) (siteDerives src) b r args).isEmpty then
+              begins.any fun b => (judgeRowAct (siteStateParams prm src) (siteDerives src) b r args).isEmpty then
             some (r, args.map fun x => (x, x == binder))
           else none
         | _ => none).eraseDups
@@ -449,7 +449,7 @@ def setting : CertSetting (siteStateSetting src).toRelSetting
 /-- What the certificate's place gives its steps: the bindings live at the
 loop and its two names, of the binder's type. -/
 def scope : Scope (siteStateSetting src).toRelSetting :=
-  let tys := siteBindings src l.f
+  let tys := siteBindings prm src l.f
   let live : List (String × MT) := (scopeAt l.f l.loop).filterMap fun (x, r) => (tys.lookup r).map (x, ·)
   let named : List (String × MT) := match l.names, tys.lookup (hiddenName "lower" l.loop) with
     | some (a, b), some t => [(a, t), (b, t)]
@@ -459,7 +459,7 @@ def scope : Scope (siteStateSetting src).toRelSetting :=
 /-- The judgment of the certificate's steps; none where its state is not
 formed. -/
 def judge : Option StepJudge :=
-  (l.state prm src).map fun st => StepJudge.at (l.setting prm src) (l.scope src) st
+  (l.state prm src).map fun st => StepJudge.at (l.setting prm src) (l.scope prm src) st
 
 end CertifiedAt
 
@@ -492,8 +492,10 @@ def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePla
   obligations := fun m => if unproved.contains m then .unproved else .proved
   separateWith := fun rels => siteSeparate prm src (some rels)
   steps := fun l => ((loops.find? (·.location == l.location)).bind (·.judge prm src)).getD noSteps
-  basis := fun p q => separatedBy
-    (answered src p q fun r => (pairState prm src true p q false).any fun st => basisDecides st (.rel r)) p q
+  basis := fun p q =>
+    let apart := fun p q => separatedBy
+      (answered src p q fun r => (pairState prm src true p q false).any fun st => basisDecides st (.rel r)) p q
+    apart p q && ((p.argument.isNone && q.argument.isNone) || apart p.declared q.declared)
   identity := fun _ => rowHasIdentity
   body := bodyUses prm src
   callees := src.fns.flatMap fun f => f.refParams.map (f.name, ·)
@@ -561,13 +563,13 @@ def sharedKeys (prm : RowParams) (src : Source) (serves : Serves) (ms : List Mem
     keyBounds c.bound s.steps q.offsets
   return regions.eraseDups
 
-/-- The cells the members `ms` accumulate [PAR-4]: of the places outside them
+/-- Candidate cells the members `ms` accumulate [PAR-4]: of the places outside them
 that they assign or pass to a function, those they accumulate in one way
 (`cellHow`), shapes that meet taken as one. Each is judged by itself, so what
 bars one leaves the others. A shape that is no whole binding is a cell only where
 two members may reach one place of it (`contended`): elsewhere the accesses are
 separate and need no copies. -/
-def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
+def eligibleCells (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
     (ms : List SoloMember) : List SiteCell :=
   let members := ms.map fun m => MemberCtx.of prm src f outer m
   let shapes := CellShape.joined (members.flatMap (·.candidates))
@@ -577,6 +579,24 @@ def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMe
       if s.isBinding || contended prm src serves members s then
         how.family?.map fun family => { shape := s, how, family }
       else none
+
+/-- On distinct reference roots, use the enclosing row's separation
+[EFF-5]. Only the fields before the first subscript can occur in a
+covering row entry, so the actual index values are immaterial. On one
+root the shapes have already been separated by `CellShape.joined`. -/
+def cellRootsApart (src : Source) (fn : String) (s t : CellShape) : Bool :=
+  match s.root, t.root with
+  | .refParam x, .refParam y =>
+    let place := fun (a : CellShape) => MemberCtx.projectArgument { place := ⟨a.root, []⟩, fn } a.steps
+    x == y || rowSeparates src (place s) (place t)
+  | _, _ => true
+
+/-- Drop both cells of a pair whose two parameters might alias. Ordinary
+accesses to their places still have to pass the overlap judgment. -/
+def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
+    (ms : List SoloMember) : List SiteCell :=
+  let cells := eligibleCells prm src f outer serves ms
+  cells.filter fun a => cells.all fun b => cellRootsApart src f.name a.shape b.shape
 
 /-- The views of the members `ms` of one site, each with whether its obligations
 are proved, the cells they accumulate told as such; none when one of them has no

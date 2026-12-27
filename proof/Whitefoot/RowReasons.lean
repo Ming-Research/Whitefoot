@@ -1200,7 +1200,7 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
     (placed : c.Placed pt) (act : ActId) :
     RowEnds (Control.Settled c.Placed) RowFine (siteRow c.base.params c.base.source s pt act) := by
   by_cases missing : s.missingTarget c.base.params c.base.source pt = true
-  · rw [siteRow, if_pos missing]
+  · rw [siteRow, ite_eq_left missing]
     exact .outside _ (by decide +kernel)
   have hs : s ∈ c.sites := List.mem_of_find?_eq_some site
   have held := inside_held placed
@@ -1232,12 +1232,12 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
     cases kind : s.form with
     | run => exact absurd kind form
     | loop | certified =>
-      simp only [siteRow, missing, ↓reduceIte, fn, kind]
+      simp only [siteRow, ite_eq_right missing, fn, kind]
       exact row
   by_cases form : s.form = .run
   · simp only [form] at sound
     obtain ⟨ms, launch, each⟩ := mapM_ok_each (sound.2.2.1 pt.inside act pt.refs)
-    simp only [siteRow, missing, ↓reduceIte, fn, form, launch]
+    simp only [siteRow, ite_eq_right missing, fn, form, launch]
     split
     rotate_left
     · refine readRefs_ends _ (fun refs => .finish _ ?_) _ _
@@ -1286,7 +1286,7 @@ theorem siteRow_launched (formed : SitesFormed c) {s : SourceSite} {pt : SourceP
       cases kind : s.form with
       | run => exact absurd kind form
       | loop | certified =>
-        simp only [siteRow, present, ↓reduceIte, fn, kind, info, into, role]
+        simp only [siteRow, ite_eq_right present, fn, kind, info, into, role]
         exact ⟨_, _, _, rfl⟩
   cases kind : s.form with
   | run =>
@@ -1306,7 +1306,7 @@ theorem siteRow_launched (formed : SitesFormed c) {s : SourceSite} {pt : SourceP
         rw [final, Option.bind_some, next] at last
         cases last
       | some r =>
-        simp only [siteRow, present, ↓reduceIte, fn, kind, ready, launch, final, next, Option.bind_some, Option.map_some]
+        simp only [siteRow, ite_eq_right present, fn, kind, ready, ↓reduceIte, launch, final, next, Option.bind_some, Option.map_some]
         exact ⟨_, _, _, rfl⟩
   | loop | certified =>
     simp only [kind] at sound

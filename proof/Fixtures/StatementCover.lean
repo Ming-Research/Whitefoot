@@ -64,7 +64,17 @@ def stands (m : Machine SourcePt) (y s : StrandId) (pt : Option SourcePt) (q : S
 
 /-! ## Statements that touch a cell -/
 
-/-- The steps for member `y` that touch the binding of a cell, or a copy of it,
+/-- Compare an access, mapped back from a copy, with the whole family
+of places. Either path may end first. The free steps stand for all slots,
+but fixed slots and sibling fields stay apart. -/
+def touchesPart (m : Machine SourcePt) (y : StrandId) (cell : CellShape) (p : Place) : Bool :=
+  match stands m y y none { place := ⟨cell.root, []⟩ } with
+  | none => true
+  | some base =>
+    let path := base.path.map some ++ cell.steps.flatMap CellStep.inStore
+    base.root == p.root && (path.zip p.path).all fun (step, n) => step.isNone || step == some n
+
+/-- The steps for member `y` that touch a part of a cell, or a copy of it,
 and are of no statement that accumulates it: each by the position of its
 statement. `forced` are further bindings taken for cells. -/
 def otherTouches (c : SiteCode) (forced : List String) (m m' : Machine SourcePt) (y : StrandId)
@@ -72,18 +82,15 @@ def otherTouches (c : SiteCode) (forced : List String) (m m' : Machine SourcePt)
   match c.ctxOf? m y, pt with
   | some x, some q =>
     let x := x.withCells (x.cells ++ forced.map fun r => { root := .binding r, ty := (x.tys.lookup r).bind cellTy? })
-    let accumulates := fun (i : Nat) (r : String) =>
+    let accumulates := fun (i : Nat) (cell : CellShape) =>
       match c.launching? q with
-      | some s => (s.cells c.base.params c.base.source).any (·.root == r)
+      | some s => (s.cells c.base.params c.base.source).any fun a => cell.meets a.shape
       | none => (x.stmt? q.pos).any fun n => (x.accumulates q.pos n).any (·.cell == i) ||
           (x.plainAccesses q.pos n).any fun a => match a.use with
             | .callWrite j _ _ => j == i
             | _ => false
     if (memberStepAccesses m m' y).any fun a => x.cells.zipIdx.any fun (s, i) =>
-        match s.root with
-        | .binding r =>
-          ((ownerFor m y r).any fun act => (Place.binding act r).overlaps (m.standsFor a.place)) && !accumulates i r
-        | _ => false
+        touchesPart m y s (m.standsFor a.place) && !accumulates i s
     then [q.pos] else []
   | _, _ => []
 
@@ -176,6 +183,14 @@ inductive Later where
   deriving BEq
 
 def shown : List (String × Source × Later) := [
+  ("a histogram", AccumulatedPlaces.histogram [AccumulatedPlaces.addOne], .any),
+  ("a histogram through a parameter",
+    AccumulatedPlaces.referred ["    set h^[k] = h^[k] +wrap 1_u64;"], .any),
+  ("a field read beside an accumulated field",
+    AccumulatedPlaces.tally ["    set s.count = s.count +wrap 1_u64;", "    let o = s.other;"], .any),
+  ("two fixed elements with separate operations",
+    mainOf (array "h" 4 :: times 4 ["    set h[0_u64] = h[0_u64] +wrap 1_u64;",
+      "    set h[1_u64] = h[1_u64] *wrap 3_u64;"]), .any),
   ("an iteration passes its computed element to a call",
     AccumulatedPlaces.histogram ["    add(p: &h[k], v: i);"] AccumulatedForms.adder, .outside),
   ("the old value of a sum is released", summing [] [add], .some),

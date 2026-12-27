@@ -601,7 +601,7 @@ def projectArgument (q : SitePlace) (steps : List CellStep) : SitePlace :=
   let literals := steps.filterMap fun
     | .at n => some n
     | _ => none
-  let path := steps.zipIdx.map fun (step, i) =>
+  let path : List (StepR String) := steps.zipIdx.map fun (step, i) =>
     match step with
     | .field f => StepR.field f
     | .length => .measure Layout.len
@@ -616,8 +616,9 @@ def projectArgument (q : SitePlace) (steps : List CellStep) : SitePlace :=
 When the argument is itself the cell the call needs no projection. -/
 def callAccess (u : Use) (q : ResolvedPlace) (i : Nat) (g : String) (x : ParamPart) : FootAccess SitePlace :=
   let a := c.access u q
-  { a with use := .callWrite i g x, place :=
-      if c.ofWhole q || x.steps.isEmpty then a.place else a.place.map (projectArgument · x.steps) }
+  { a with
+    use := .callWrite i g x
+    place := if c.ofWhole q || x.steps.isEmpty then a.place else a.place.map (projectArgument · x.steps) }
 
 /-- The callee's effect row with each entry's reference parameter replaced by
 the place its actual refers to [EFF-5]; an entry whose actual refers to no
@@ -881,8 +882,8 @@ def afterWrites (i : Nat) (p : SPos) (σ : HeldState) : HeldState :=
 evaluated before the write. An offset given a new value still invalidates
 the saved value even when the written element is apart. -/
 def after (i : Nat) (written : Bool) (p : SPos) (σ : HeldState) : HeldState :=
-  let rest := (if written then c.afterWrites i p σ else σ).filter fun x => !(declaredBy c.f p).contains x.1
-  let given := match (c.stmt? p).bind (c.assigned? p) with
+  let rest : HeldState := (if written then c.afterWrites i p σ else σ).filter fun x => !(declaredBy c.f p).contains x.1
+  let given : HeldState := match (c.stmt? p).bind (c.assigned? p) with
     | some (q, e) => match c.keptAt q with
       | some x => rest.put x ((c.valueAt i σ p e).getD .varied)
       | none => rest
@@ -998,18 +999,16 @@ def withCells (cells : List CellShape) : MemberCtx :=
 /-- The reading of a member of a site, whose members may accumulate `cells`. -/
 def of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
     (cells : List CellShape := []) : MemberCtx :=
-  withCells { prm, src, f, outer, member := m, tys := siteBindings src f, inner := declaredInside m f } cells
+  withCells { prm, src, f, outer, member := m, tys := siteBindings prm src f, inner := declaredInside m f } cells
 
 /-- The reading of a function's whole body, whose cell is the part `x` of what a
 reference parameter leads to. -/
 def body (prm : RowParams) (src : Source) (f : SourceFn) (x : ParamPart) : MemberCtx :=
-  let m : SoloMember := .statement [] []
-  let tys := siteBindings src f
-  let ty := match tys.lookup x.param with
+  let c := MemberCtx.of prm src f [] (.statement [] [])
+  let ty := match c.tys.lookup x.param with
     | some (.ref (.one u)) => (siteTyBelow src (.owned u) x.steps).bind cellTy?
     | _ => none
-  withCells { prm, src, f, outer := [], member := m, tys, inner := declaredInside m f }
-    [{ x.shape with ty }]
+  c.withCells [{ x.shape with ty }]
 
 /-- What the temporaries hold of cell `i` before the statement at a position;
 none where that is not known. -/
@@ -1196,8 +1195,8 @@ def boundaries : List BNode :=
 
 /-- Whether the member writes nothing that owes an obligation [DER-1]: no
 operation but by a row whose Domain is always [OP-17], no subscript or payload,
-no proof, and no call but of such a row, of a construction or of a function of the
-source whose declaration has no requirement: a postcondition is the callee's
+no proof, and no call but of such a row, a prelude Bool constructor or a
+function of the source whose declaration has no requirement: a postcondition is the callee's
 to prove and no obligation of the call [CALL-6]. -/
 def owesNothing : Bool :=
   c.nodes.all fun (_, n) =>
@@ -1210,7 +1209,7 @@ def owesNothing : Bool :=
         | .function g => (c.src.fnDecl? g).any fun d =>
           !(d.kids.any fun k => k.prod == "contract_block" && hasNode k.kids "requires_clause")
         | .operation row => (callTargs n.kids).isEmpty && opRowTotal [] row []
-        | .construction _ _ => true
+        | .construction tag fields => boolConstruction c.src n tag fields
         | _ => false)
 
 /-- Whether every obligation of the member is proved: it owes none, or the one

@@ -1277,9 +1277,13 @@ private theorem selectSteps_root {c : MemberCtx} {p : SPos} : ∀ (steps : List 
   | s :: rest, q, z, h => by
     unfold MemberCtx.selectSteps at h
     split at h
-    · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
-      have same := selectSteps_root rest _ z h
-      exact same
+    · split at h
+      · split at h
+        · cases h
+          rfl
+        · cases h
+      · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
+        exact selectSteps_root rest _ z h
     · split at h
       · have same := selectSteps_root rest _ z h
         exact same

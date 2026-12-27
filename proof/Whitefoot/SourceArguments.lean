@@ -382,7 +382,7 @@ theorem sourceSiteArguments : SourceSiteArguments := by
   split at run
   · cases run
   rename_i present
-  rw [if_neg present]
+  rw [ite_eq_right present]
   split at run
   · cases run
   rename_i f hf

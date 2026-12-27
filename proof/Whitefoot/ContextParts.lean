@@ -61,7 +61,8 @@ def LaunchesFitTheirViews : Prop :=
   AfterRaceFree c env fun m => LaunchesFitIn c J (viewsAt c views m) (denotesAt c env den m) env m
 
 /-- Each access a view tells as one of cell `i` of a launch names a place that
-stands for the cell the launch lists under that number [PAR-4]. -/
+stands for the cell the launch lists under that number [PAR-4]. The reader
+owes this correspondence (#762). -/
 def CellsStandForThemselves : Prop :=
   AfterRaceFree c env fun m : Machine P => ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P)
       (members : List (P × List (String × Held))) (cells : List Cell) (next : P),

@@ -33,8 +33,7 @@ theorem siteSeparate_binding (prm : RowParams) (src : Source) (ask : Option (Lis
     rw [judge_self]
     rfl
   unfold siteSeparate
-  rw [same, Bool.false_and]
-  rfl
+  simp only [same, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 /-- The judgment's separations of a code with sites hold of the bindings
 its views' places stand for. -/
