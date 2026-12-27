@@ -36,7 +36,7 @@ fn runs_lowered(name: &str, lowerings: [OverlapLowering; 2], drivers: &[&str], r
     }
 }
 
-/// [TYPE-12, SHARE-1] a map in every position the draft allows.
+/// [TYPE-12, SHARE-1] a map in every position the rules allow.
 #[test]
 fn a_map_in_every_position_runs() {
     runs("map_values.wf", &["1"], 1);

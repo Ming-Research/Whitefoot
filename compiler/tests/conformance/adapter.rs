@@ -66,7 +66,6 @@ use super::corpus::{
 };
 use super::json;
 
-mod ledger;
 mod uncalled_readers;
 
 static NEXT_INVOCATION: AtomicU64 = AtomicU64::new(0);
@@ -556,6 +555,21 @@ fn executable_cases_with_unit_and_exit_status_keep_running() {
     }
 }
 
+/// A run case is held to the exit status its target names.
+#[test]
+fn a_map_program_with_another_exit_status_misses_its_target() {
+    let mut case = corpus::load()
+        .into_iter()
+        .find(|case| case.id == "share-pos-map-as-the-state-one-object")
+        .expect("the manifest has the case");
+    assert_eq!(case.expect, Expectation::Run(6));
+    let reached = reach(&case).verdict;
+    assert_eq!(outcome(&case, &reached), Outcome::Pass, "{reached:?}");
+    case.expect = Expectation::Run(5);
+    assert_eq!(outcome(&case, &reached), Outcome::Fail, "{reached:?}");
+    assert_eq!(reached, Verdict::Run(6));
+}
+
 /// One case's outcome, named as `runner.py` names it.
 ///
 /// x1 retires the readiness axis with the manifest statuses that carried it:
@@ -761,7 +775,7 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
             };
             println!(
                 "{}",
-                corpus::result_line(&format!("conformance/{}", case.id), word, Some(took))
+                corpus::result_line(&format!("conformance/{}", case.id), word, took)
             );
         }
     }

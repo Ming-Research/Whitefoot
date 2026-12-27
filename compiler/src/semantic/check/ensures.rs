@@ -1530,7 +1530,7 @@ impl<'unit> Checker<'_, 'unit> {
                 CheckedStatement::Atomic { targets, body, .. } => {
                     for target in targets {
                         let binding = &target.binding;
-                        let state = &target.referent;
+                        let state = &target.state;
 
                         bindings.insert(
                             *binding,
