@@ -185,7 +185,7 @@ theorem left_met (laws : StateLaws σ) {derives : State σ → Obligation → Bo
   obtain ⟨typed, type', names⟩ := state_read_typed laws wf formed own at_ covers place there type
   exact ClauseReads.carried_met laws sound plain wf' covers' folds stand kept
     (fun x hx => (congrArg (List.lookup x) names).trans (apart x hx))
-    ⟨content v' out, ty, type', typed⟩ type' carriers (judged bare) history r
+    ⟨(content v' out).1, ty, type', typed⟩ type' carriers (judged bare) history r
 
 end LeftStates
 end DescribeProof
