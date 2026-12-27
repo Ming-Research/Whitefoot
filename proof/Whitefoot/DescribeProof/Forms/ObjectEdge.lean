@@ -64,7 +64,8 @@ theorem object_edge {made : List (Act (R.setting src))} {gone : List String} (ac
     (follows : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
       versionsFollow (R.setting src) (st0.applyAll made) v a = true)
     (dst : e.dst = n) (near : ({ f with point := n } : Frame SourcePt).readAct = f.readAct)
-    (slots : ∀ v, out v → slotsAgree (R.setting src) (st0.applyAll made) v { a with store := m1.store } f.readAct
+    (slots : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
+      slotsAgree (R.setting src) (st0.applyAll made) v { a with store := m1.store } f.readAct
       (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
         f.readAct) = true)
     {st1 : Strand SourcePt} (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
@@ -108,7 +109,7 @@ theorem object_edge {made : List (Act (R.setting src))} {gone : List String} (ac
     exact taken.same gone
   · dsimp only
     rw [emptied, eq, slots_leave all]
-    exact ⟨taken.follows gone v covers (follows v holds covers) fun x mem => (left x mem).2.1, slots v holds⟩
+    exact ⟨taken.follows gone v covers (follows v holds covers) fun x mem => (left x mem).2.1, slots v holds covers⟩
 
 end Edge
 
