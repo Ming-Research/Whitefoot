@@ -133,6 +133,39 @@ private def grid := [threes, "  let grid = array_filled::<Array<u64, 3>, 2>(valu
 private def editDecl (body : List String) := "fn edit(part: &[Array<u64, 3>], i: u64) -> made: u64 writes(part)" ++
   " contract {\n  requires i < part^.len;\n} {\n" ++ "".intercalate (body.map ("  " ++ · ++ "\n")) ++ "}\n\n"
 
+/-! ## The slots a run argument brings to the callee -/
+
+private def argument (body : List String) (arg : String) := program
+  "fn count(part: &[u64]) -> made: u64 reads(part) {\n  let n = part^.len;\n  return n;\n}\n\n"
+  (body ++ [s!"  let n = count(part: {arg});", "  let g = n;"])
+
+/-- Read the actual parameter at the first point of the callee. Compare the
+captured places with the caller's array offsets as well as checking the slot
+condition of `ArgumentsLed`. Even for an empty run, try its base as an element. -/
+private def entrySlots (text : String) (path offsets : Path) : Except String (Bool × Bool × Bool) := do
+  let r ← followRun DeclaredPlaces.params text
+  let some (k, f) := r.carries.findSome? (fun k =>
+    (atPoint k.prev).bind fun f => if f.point.fn == "count" then some (k, f) else none)
+    | .error "no entry to count"
+  let some fn := r.src.fn? f.point.fn | .error "no function count"
+  let some sig := r.params.entry fn | .error "no signature for count"
+  let [(x, tx, true)] := sig.params | .error "expected one reference parameter"
+  let some ty := (tracedOf r.d).referent tx | .error "no referent type"
+  let a := r.read k f
+  let some p := a.place x | .error "no binding for part"
+  let some (.range b es _) := a.store.get? p | .error "no run in part"
+  let slot := fun (e : Place) => b.covers e && (slotUnder (tracedOf r.d) ty (e.path.drop b.path.length)).isSome
+  let expected := offsets.map fun i => b.toPlace.below [Layout.slots, i]
+  return (b.path == path && es == expected, es.all slot, slot b.toPlace)
+
+#eval expectRun "passing a slice of a run" (· == (true, true, false))
+  (entrySlots (argument [threes, "  let s = &v[0_u64..3_u64];"] "&s^[1_u64..3_u64]") [] [1, 2])
+#eval expectRun "passing a run of the second row" (· == (true, true, false))
+  (entrySlots (argument (grid ++ ["  let rows = &grid[0_u64..2_u64];"]) "&rows^[1_u64][0_u64..1_u64]")
+    [Layout.slots, 1] [0])
+#eval expectRun "passing an empty run" (· == (true, true, false))
+  (entrySlots (argument [threes] "&v[1_u64..1_u64]") [] [])
+
 private def programs : List (String × String) := [
   ("a field, an element and a part of a reference", program rowDecl
     ["  let s = make_row(first: 1_u64);", "  let r = &s;", "  let c = &r^.cells;", "  let i = 2_u64;", "  let e = &c^[i];",

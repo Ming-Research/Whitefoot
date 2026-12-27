@@ -1616,7 +1616,7 @@ def WaysKept : Prop :=
 /-- Each element of the run a reference holds lies in a slot of the storage that
 the path of a target the reference selects names below its root, where that
 storage has elements. The root says how it is reached (`State.projectionOf`),
-also for a run taken of another one, whose target names no projection. -/
+including a run taken of another one. -/
 def RunInSlots (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) (h : Held) : Prop :=
   ∀ b es ks, h = .range b es ks →
     ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), ∀ q ∈ es,
