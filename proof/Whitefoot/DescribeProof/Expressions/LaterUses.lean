@@ -252,7 +252,7 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
       Act σ).formedIn st = true) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc) {target base el : σ.Ty}
     (refers : σ.referent ty = some target) (elements : σ.element target = some el)
     (type : st.versionType root path = some base) (element : σ.element base = some el)
-    (holds : ∃ w, σ.typed w base = true) {p b : Place} {source : Held} (at_ : a.place root = some p)
+    (holds : parent = none → ∃ w, σ.typed w base = true) {p b : Place} {source : Held} (at_ : a.place root = some p)
     (from_ : rootSource st a root = some source) {r : RunBase} {es ks : List Place}
     (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
     (slots : parent ≠ none → ∀ e ∈ es, ∃ k, e = r.below (σ.toRelSetting.slotPath base k))
