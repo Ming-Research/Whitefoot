@@ -1682,7 +1682,7 @@ esac
 [ "$listing" != "${FAKE_ROOM_FAILS:-}" ] || { echo 'HTTP 503' >&2; exit 1; }
 # Without --paginate, gh gives the first page only.
 case "$listing $*" in
-rate\ * | *--paginate*) cat "$FAKE_ROOM/$listing" ;;
+rate\ * | *--paginate*) exec cat "$FAKE_ROOM/$listing" ;;
 *) jq '.[0]' "$FAKE_ROOM/$listing" ;;
 esac
 STANDIN
@@ -1721,7 +1721,11 @@ expect_room() {
     for run in $3; do
         IFS=: read -r id kind state <<< "$run"
         echo "$id" >> "$FAKE_ROOM/${state:-running}.ids"
-        jq -n --arg kind "$kind" -f "$work/room-jobs.jq" > "$FAKE_ROOM/jobs-$id"
+        # Every run of the same kind has the same two pages of jobs.
+        if [ ! -f "$work/room-$kind.json" ]; then
+            jq -n --arg kind "$kind" -f "$work/room-jobs.jq" > "$work/room-$kind.json"
+        fi
+        printf '%s\n' "$(<"$work/room-$kind.json")" > "$FAKE_ROOM/jobs-$id"
     done
     for state in queued running; do
         jq -Rn '[inputs | {id: tonumber}] | [{workflow_runs: .[:1]}, {workflow_runs: .[1:]}]' < "$FAKE_ROOM/$state.ids" > "$FAKE_ROOM/$state"
