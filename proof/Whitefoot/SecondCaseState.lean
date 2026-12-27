@@ -257,7 +257,7 @@ def secondCaseDeclared (src : Source) (name : String) : Option (DeclaredFn secon
 /-- The type of a place, given the bindings in scope by source name: its
 base binding's, each referent step selecting the referent, each subscript of
 an array or of a run its element, and each range a run of them [REF-4]. -/
-def secondCasePlaceTy (env : List (String × MT)) (p : Tree) : Option MT :=
+def placeTyWith (field : MT → String → Option (Nat × MT)) (env : List (String × MT)) (p : Tree) : Option MT :=
   match p.kids with
   | .node "pbase" [.leaf x] :: steps =>
     steps.foldl (fun t s =>
@@ -267,6 +267,7 @@ def secondCasePlaceTy (env : List (String × MT)) (p : Tree) : Option MT :=
           | .ref (.one u) => some (MT.owned u)
           | .ref (.run paged e) => some (MT.owned (.run paged e))
           | _ => none
+        else if let [.leaf _, .leaf x] := s.kids then (field t x.text).map Prod.snd
         else
           match s.kids, elementOf? t with
           | .leaf _ :: a :: more, some e =>
@@ -279,31 +280,32 @@ def secondCasePlaceTy (env : List (String × MT)) (p : Tree) : Option MT :=
 /-- The type of an atom, given the bindings in scope by source name: a
 literal's, a borrow's reference to its place's type or to the run it names, a
 place's. -/
-def secondCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
+def atomTyWith (field : MT → String → Option (Nat × MT)) (env : List (String × MT)) (a : Tree) : Option MT :=
   match a.kids with
   | [.leaf t] =>
     match literalValue t with
     | .ok v => firstCaseLitTy v
     | .error _ => none
   | [.node "borrow_expr" [_, p]] =>
-    (secondCasePlaceTy env p).bind fun t =>
+    (placeTyWith field env p).bind fun t =>
       match t with
       | .owned t => some (MT.ref (RefKind.ofReferent t))
       | .ref _ | .unread _ => none
-  | [.leaf _, p] => secondCasePlaceTy env p
-  | [p] => secondCasePlaceTy env p
+  | [.leaf _, p] => placeTyWith field env p
+  | [p] => placeTyWith field env p
   | _ => none
 
 /-- The type of an expression, given the bindings in scope by source name. -/
-def secondCaseExprTyIn (src : Source) (env : List (String × MT)) (e : Tree) : Option MT :=
+def exprTyWith (src : Source) (field : MT → String → Option (Nat × MT))
+    (result : String → Option MT) (env : List (String × MT)) (e : Tree) : Option MT :=
   match e.kids with
   | [a, .node "infix_tail" [op, _]] =>
-    if op.prod == "compare_op" then some (MT.owned Ty.bool) else secondCaseAtomTy env a
-  | [.node "atom" ak] => secondCaseAtomTy env (.node "atom" ak)
+    if op.prod == "compare_op" then some (MT.owned Ty.bool) else atomTyWith field env a
+  | [.node "atom" ak] => atomTyWith field env (.node "atom" ak)
   | [.node "truth_apply" _] => some (MT.owned Ty.bool)
   | [.node "call" ck] =>
     match resolveCall secondCaseParams src (.node "call" ck) with
-    | .function g => (secondCaseResult src g).map fun (_, t) => MT.owned t
+    | .function g => result g
     | .operation "array_filled" =>
       match callTargs ck with
       | [t, n] =>
@@ -315,7 +317,7 @@ def secondCaseExprTyIn (src : Source) (env : List (String × MT)) (e : Tree) : O
       match secondCaseDeclared src row with
       | some d => some d.resultTy
       | none =>
-        match (callArgs ck).mapM (fun (_, a) => (secondCaseAtomTy env a).bind MT.ownedTy?),
+        match (callArgs ck).mapM (fun (_, a) => (atomTyWith field env a).bind MT.ownedTy?),
             (callTargs ck).mapM (fun t => firstCaseTyOf [t]) with
         | some tys, some targs => (opRowType (Inventory.of []) [] row targs tys).map MT.owned
         | _, _ => none
@@ -325,8 +327,8 @@ def secondCaseExprTyIn (src : Source) (env : List (String × MT)) (e : Tree) : O
 /-- The type of each binding of a function, by its root: its parameters,
 then, statement by statement, each `let`'s initializer's type, and a counted
 loop's binder and captures the lower endpoint's. -/
-def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
-  let params := (secondCaseParamTys src f.name).map fun (x, t, _) => (x, t)
+def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
+    (expr : List (String × MT) → Tree → Option MT) : List (String × MT) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
   (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
     let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
@@ -336,14 +338,14 @@ def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
       if s.prod == "let_stmt" then
         match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun (r : Tree) => r.kids.find? (·.prod == "expr") with
         | _ :: .leaf x :: _, some e =>
-          match secondCaseExprTyIn src env e with
+          match expr env e with
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
         | _, _ => acc
       else if s.prod == "for_stmt" then
         match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with
         | some (lo :: _) =>
-          match secondCaseAtomTy env lo with
+          match atomTyWith field env lo with
           | some t =>
             (bindsIn s 0).map (fun x => (binderName x (pos ++ [0]), t)) ++
               [(hiddenName "lower" pos, t), (hiddenName "upper" pos, t)] ++ acc
@@ -351,6 +353,17 @@ def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
         | _ => acc
       else acc
     | none => acc
+
+def secondCasePlaceTy := placeTyWith secondCaseRelSetting.field
+
+def secondCaseAtomTy := atomTyWith secondCaseRelSetting.field
+
+def secondCaseExprTyIn (src : Source) :=
+  exprTyWith src secondCaseRelSetting.field fun g => (secondCaseResult src g).map fun (_, t) => MT.owned t
+
+def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
+  bindingsWith f ((secondCaseParamTys src f.name).map fun (x, t, _) => (x, t))
+    secondCaseRelSetting.field (secondCaseExprTyIn src)
 
 /-- The type of an expression at a position of a function. -/
 def secondCaseExprTy (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=

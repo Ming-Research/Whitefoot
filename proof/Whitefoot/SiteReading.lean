@@ -153,7 +153,7 @@ def declaredInside (m : SoloMember) (f : SourceFn) : List String :=
 
 def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
     (within : List (List SoloMember) := []) (withheld : Withheld := {}) : MemberCtx :=
-  { prm, src, f, outer, member := m, tys := secondCaseBindings src f, inner := declaredInside m f, within, withheld }
+  { prm, src, f, outer, member := m, tys := siteBindings src f, inner := declaredInside m f, within, withheld }
 
 /-- The members the statement at a position lies in, the outermost first: the
 longest of the paths granted inside the member that lead to it, and the member's
@@ -163,9 +163,9 @@ def MemberCtx.pathAt (c : MemberCtx) (p : SPos) : List SoloMember :=
     (fun best path => if best.length < path.length then path else best) (c.outer ++ [c.member])
 
 /-- Whether a type is known to hold no shared handle. -/
-def handleFree : MT → Bool
+def handleFree (src : Source) : MT → Bool
   | .owned (.int ..) | .owned .unit => true
-  | .owned t => t == Ty.bool || t == exitStatusTy || (elementOf? (.owned t)).isSome
+  | .owned t => t == Ty.bool || t == exitStatusTy || (SiteTypes.read src).freeOf .sharedHandle t
   | _ => false
 
 /-- The position of a field in its struct, where one struct of the source alone
@@ -318,8 +318,11 @@ def selectSteps (p : SPos) : ResolvedPlace → List Tree → Option ResolvedPlac
   | q, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf x] =>
-      (fieldIndex c.src x.text).bind fun i =>
-        selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.field i]⟩, offsets := q.offsets } rest
+      let field := match q.ty with
+        | some t => ((siteRelSetting c.src).field t x.text).map fun (i, u) => (i, some u)
+        | none => (fieldIndex c.src x.text).map (·, none)
+      field.bind fun (i, ty) =>
+        selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.field i]⟩, offsets := q.offsets, ty } rest
     | [.leaf _, a, .leaf _] =>
       match q.ty.bind elementOf?, c.offsetOf p a with
       | some e, some o =>
@@ -379,7 +382,7 @@ def placeAt (p : SPos) (t : Tree) : Option ResolvedPlace := c.readPlace ((fnPosi
 position. -/
 def name (p : SPos) (q : ResolvedPlace) : SitePlace :=
   { place := q.place, offsets := q.offsets, fn := c.f.name, path := c.pathAt p, depth := c.outer.length,
-    here := p, mayHold := !q.ty.any handleFree, withheld := c.withheld }
+    here := p, mayHold := !q.ty.any (handleFree c.src), withheld := c.withheld }
 
 /-- An access of a resolved place by the statement at a position, the member's own where its root is a
 binding declared inside the member. -/
@@ -672,7 +675,17 @@ shared-access cell would judge [TYPE-12], standing in: one type node unless
 every parameter and result is known to reach no one-word cell. -/
 def boundaryNodesOf (src : Source) (name : String) : List BNode :=
   match src.fnDecl? name with
-  | some d => if (declTypes d).all (boundaryFree src) then [] else [.type 0]
+  | some decl =>
+    if (declTypes decl).all (boundaryFree src) then [] else
+      let d := SiteTypes.read src
+      let safe := (d.signatures.lookup name).any fun sig =>
+        (sig.params ++ sig.results).all fun (_, t) =>
+          t.referent?.any fun u => d.freeOf .oneWordCell u && u.withArgs.all fun v =>
+            match v with
+            | .named _ _ _ fs => fs.isEmpty && d.freeOf .oneWordCell v
+            | .param _ => false
+            | _ => true
+      if safe then [] else [.type 0]
   | none => [.type 0]
 
 namespace MemberCtx
@@ -709,7 +722,9 @@ derivation derives each in the state [PAR-1] and [PAR-2] give it. An obligation
 inside a site granted in the member is asked again of that site's own member,
 which knows less there. -/
 def proved : Bool :=
-  c.owesNothing || c.member.owesNothing c.prm c.src c.f (soloCode c.prm c.src c.f (c.outer ++ [c.member]))
+  let d := SiteTypes.read c.src
+  d.ready c.f.name && ((d.signatures.isEmpty && c.owesNothing) ||
+    c.member.owesNothing c.prm c.src c.f (soloCode c.prm c.src c.f (c.outer ++ [c.member])))
 
 /-- Whether a statement of a run binds a reference variable that outlives it:
 it declares one, or assigns one declared outside, or a variable whose type is

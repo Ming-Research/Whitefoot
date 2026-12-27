@@ -677,10 +677,8 @@ def state : Option (State (siteStateSetting src)) := do
   l.named src r.products.get binder ((SitePair.merge launch (fun _ => r.resultsOf pt) begins begins).ordered false)
 
 /-- What part L10 reads at a certificate of a source: the products of `state`,
-one value two names of it read, and the instance a range fact has where the state
-holds it, at the versions at which it does (`heldRange`). It has no invariant that
-a type declares, so a step that may name one is given no verdict
-(`CertifiedAt.namesType`). -/
+one value two names of it read, the declarations of the first value's type
+and the instances of range facts held at their captured versions. -/
 def setting : CertSetting (siteStateSetting src).toRelSetting
     (stateDerivation (siteStateSetting src) (siteDerives src)) where
   basis := fun st s => basisDecides st s
@@ -690,7 +688,7 @@ def setting : CertSetting (siteStateSetting src).toRelSetting
     | [x, y] => some (x, y, .name (productName second i))
     | _ => none
   same := fun (st : State (siteStateSetting src)) s t => sameValue st s t
-  declared := fun _ => []
+  declared := (SiteTypes.read src).declared
   held := fun (st : State (siteStateSetting src)) fact vals =>
     match fact with
     | .range c => do
@@ -705,7 +703,7 @@ def setting : CertSetting (siteStateSetting src).toRelSetting
 loop and its two names, of the binder's type, and the range clauses a step may
 name there. -/
 def scope : Scope (siteStateSetting src).toRelSetting :=
-  let tys := secondCaseBindings src l.f
+  let tys := siteBindings src l.f
   let live : List (String × MT) := (scopeAt l.f l.loop).filterMap fun (x, r) => (tys.lookup r).map (x, ·)
   let named : List (String × MT) := match l.names, tys.lookup (hiddenName "lower" l.loop) with
     | some (a, b), some t => [(a, t), (b, t)]
@@ -714,10 +712,27 @@ def scope : Scope (siteStateSetting src).toRelSetting :=
     requires := (((siteStateParams src).entry l.f).map (·.contract.requires)).getD []
     headers := (enclosing l.loop).flatMap fun q => (siteHeaderInvariants src l.f q).filterMap id }
 
-/-- The judgment of the certificate's steps; none where its state is not
-formed. -/
-def judge : Option StepJudge :=
-  (l.state prm src).map fun st => StepJudge.at (l.setting prm src) (l.scope src) st
+/-- An inactive invariant of a concrete type states nothing [REL-3].
+Determine this after formation, so both lookups and arity still apply.
+This does not change whether the enclosing function is judged as written. -/
+def inactiveStep (d : SiteTypes) (sc : Scope (siteStateSetting src).toRelSetting) (s : FormedStep) : Bool :=
+  match s.named with
+  | some (fact, v :: _) =>
+    (typeOf (siteStateSetting src).toRelSetting (sc.ctx.rootTy .localInvariant []) v).any fun t =>
+      match fact with
+      | .typeRel n b r => d.inactive t (.rel n b r)
+      | .typeRange b c => d.inactive t (.range b c)
+      | .range _ => false
+  | _ => false
+
+/-- The judgment of the certificate's steps, where its state forms. -/
+def judge : Option StepJudge := do
+  let st ← l.state prm src
+  let sc := l.scope src
+  let d := SiteTypes.read src
+  let j := StepJudge.at (l.setting prm src) sc st
+  return { j with form := fun steps => (j.form steps).map fun ss =>
+    ss.filter fun s => !inactiveStep src d sc s }
 
 /-- What the reading of its iteration's accesses takes. -/
 def ctx : MemberCtx := .of prm src l.f l.outer (.iteration l.loop) (withheld := l.withheld)
@@ -920,14 +935,15 @@ def unfollowed : List String :=
       | some i => if inside p then named i && refused c states p else refused order ordered.get p).map
       (s!"an invariant at {·.1}")
 
-/-- Whether a step may name an invariant of a type, which this reading does not
-look up (#2149): a named step, but where the type of its first value is an
-integer's, which declares none [PRF-2]. -/
+/-- Only an unread first type or missing declaration reading leaves
+the type lookup open. A known type with no declaration is a lookup miss. -/
 def namesType (steps : List ProofUse) : Bool :=
+  let d := SiteTypes.read src
+  let sc := l.scope src
   steps.any fun
     | .named _ (v :: _) =>
-      !(typeOf (siteStateSetting src).toRelSetting ((l.scope src).ctx.rootTy .localInvariant []) v).any
-        (siteStateSetting src).toRelSetting.isInteger
+      d.table.isNone || !(typeOf (siteStateSetting src).toRelSetting
+        (sc.ctx.rootTy .localInvariant []) v).any MT.reads
     | _ => false
 
 /-- Whether an assignment of the loop's body may accumulate the place `w`
@@ -948,7 +964,7 @@ def mayAccumulate (w : SitePlace) : Bool :=
     | _ => true
 
 /-- Whether something the draft judges a certificate by is left out where it
-could change the verdict: a step may name a type's invariant (`namesType`), or of
+could change the verdict: a step lacks a type reading (`namesType`), or of
 two accesses that the reading leaves overlapping, without the steps where there
 are any, the pair may accumulate one cell (#2115) or was compared in part
 (`pairPartial`). -/
@@ -976,7 +992,7 @@ gives is one the draft gives:
   resolves to no place;
 - a part of the source it does not follow that may give the draft a fact
   (`CertifiedAt.unfollowed`);
-- a step that may name a type's invariant (#2149);
+- a step whose first argument has no type reading;
 - two accesses left overlapping that may accumulate one cell (#2115), or whose
   comparison is not formed or lacks something the operation table says of a row's
   result (`pairPartial`, #2190).

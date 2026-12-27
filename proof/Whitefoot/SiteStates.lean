@@ -1,4 +1,4 @@
-import Whitefoot.SecondCaseState
+import Whitefoot.SiteTypes
 import Whitefoot.StateReading
 import Whitefoot.StateJudgments
 import Whitefoot.Certificate
@@ -87,15 +87,10 @@ def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowReg
   | some d => if (rowEntries d).any fun e => e.writes == writes && e.mayName x then [{ path := [] }] else []
   | none => []
 
-/-- What the relation language reads of a source's types: the second case's,
-and the run of elements a reference to one refers to [REF-4]. -/
-def siteRelSetting : RelSetting :=
-  { secondCaseRelSetting with
-    referent := fun t =>
-      match t with
-      | .ref (.one t) => some (MT.owned t)
-      | .ref (.run _ e) => some (MT.owned (.run false e))
-      | _ => none }
+/-- The clauses the actual types carry, including parts of runs [INV-2]. -/
+def siteRelSetting (src : Source) : RelSetting :=
+  let d := SiteTypes.read src
+  { d.base with Carried := Lifted MT, carries := d.carries }
 
 /-- The cells by which a run of the elements of an array or of another run is
 formed [REF-4]: the elements in the order of their offsets, one slot each. -/
@@ -122,10 +117,16 @@ def siteRunCells : TypeCells MT where
 /-- What chapter 11 reads of a source: the second case's types, the runs of
 their elements, and the effect rows the source's functions declare. -/
 def siteStateSetting (src : Source) : StateSetting :=
+  let d := SiteTypes.read src
+  let σ := siteRelSetting src
   { secondCaseStateSetting with
-    toRelSetting := siteRelSetting
-    theoryContra := ObligationProblem.contra siteRelSetting
-    theorySup := ObligationProblem.sup siteRelSetting
+    toRelSetting := σ
+    theoryContra := ObligationProblem.contra σ
+    theorySup := ObligationProblem.sup σ
+    carriedClause := Lifted.clause
+    typed := if d.signatures.isEmpty then secondCaseTyped else d.cellsOf.typed
+    partSteps := if d.signatures.isEmpty then fun _ => [] else d.cellsOf.partSteps
+    partDepth := src.decls.foldl (fun n t => n + t.tokens.length) 0
     rangeCells := some siteRunCells
     rowPaths := declaredRegions src false
     rowWrites := fun fn => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
@@ -178,7 +179,7 @@ def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : Strin
 /-- The type of a name in scope, `scope` being the bindings in scope by source
 name. -/
 def scopedTy (src : Source) (f : SourceFn) (scope : List (String × String)) (x : String) : Option MT :=
-  (scope.lookup x).bind fun r => (secondCaseBindings src f).lookup r
+  (scope.lookup x).bind fun r => (siteBindings src f).lookup r
 
 /-- Each invariant the header of the loop at a position writes, its measures
 read by the types of the names in scope there, or none for one that does not
@@ -186,27 +187,52 @@ read [REL-1, STATE-5]. -/
 def siteHeaderInvariants (src : Source) (f : SourceFn) (q : SPos) : List (Option HeaderInvariant) :=
   match stmtAt f.body q with
   | some s => (s.stmt.kids.filter (·.prod == "header_invariant")).map fun n =>
-      (RelRead.headerInvariant n).map (·.measures siteRelSetting (scopedTy src f (headerScope f q s)))
+      (RelRead.headerInvariant n).map (·.measures (siteRelSetting src) (scopedTy src f (headerScope f q s)))
   | none => []
 
 /-- The local invariant the statement at a position is [REL-1]. -/
 def localRead (src : Source) (f : SourceFn) (q : SPos) : Option LocalInvariant :=
   (stmtAt f.body q).bind fun s =>
     if s.stmt.prod == "invariant_stmt" then
-      (RelRead.localInvariant s.stmt).map (·.measures siteRelSetting (scopedTy src f (scopeAt f q)))
+      (RelRead.localInvariant s.stmt).map (·.measures (siteRelSetting src) (scopedTy src f (scopeAt f q)))
     else none
+
+/-- Both entry and continuation use the same declaration. A written
+reference contributes its postconditions at the new referent version. -/
+def siteContext (d : SiteTypes) (src : Source) (fn : String) : PlaceCtx (siteRelSetting src) :=
+  let params := d.params src fn
+  { params, results := (d.result src fn).toList
+    written := params.filterMap fun (x, t) =>
+      if t.isRef && !(declaredRegions src true fn x).isEmpty then some x else none
+    supplied := (d.signatures.lookup fn).any (·.supplied) }
+
+def siteContract (d : SiteTypes) (src : Source) (fn : String) : Option Contract := do
+  let contract ← (src.fnDecl? fn).bind writtenContract
+  return contract.measures (siteRelSetting src) (d.params src fn) ((d.result src fn).map Prod.snd)
 
 /-- What the symbolic code reads of a source's types and declarations, its
 invariants among them. It is given no loop's separation certificate, whose
 steps are judged at two iterations (`CertifiedAt.judge`). -/
 def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) where
-  entry f := ((secondCaseStateParams src).entry f).map fun e =>
-    { fn := e.fn, params := e.params, contract := e.contract, ctx := {}, ranges := e.ranges }
-  declared n := (secondCaseDeclared src n).map fun d =>
-    { params := d.params, contract := d.contract, resultTy := d.resultTy,
-      ctx := { params := d.ctx.params, results := d.ctx.results } }
+  entry f := do
+    let d := SiteTypes.read src
+    guard (d.ready f.name)
+    let contract ← siteContract d src f.name
+    let ctx := siteContext d src f.name
+    return { fn := f.name, params := ctx.params.map fun (x, t) => (x, t, t.isRef), contract, ctx }
+  declared n :=
+    if n == "std::process::exit_status" then
+      (secondCaseDeclared src n).map fun d =>
+        { params := d.params, contract := d.contract, resultTy := d.resultTy,
+          ctx := { params := d.ctx.params, results := d.ctx.results, supplied := true } }
+    else do
+      let d := SiteTypes.read src
+      guard (d.ready n)
+      let contract ← siteContract d src n
+      let (_, resultTy) ← d.result src n
+      return { params := contract.params, contract, resultTy, ctx := siteContext d src n }
   litTy := firstCaseLitTy
-  exprTy := secondCaseExprTy src
+  exprTy := (SiteTypes.read src).exprAt src
   refOf := firstCaseRefOf
   stateOf := fun _ => none
   headerInvariants f q := (siteHeaderInvariants src f q).filterMap id
@@ -547,6 +573,13 @@ def Act.withholding {σ : StateSetting} (rows : List String) (a : Act σ) : Act 
   | .row name _ _ ty => if rows.contains name then .own name ty else a
   | _ => a
 
+/-- Remove the postcondition positions of REL-3 from this continuation
+only. The parameter requirements, row, argument reads and delivered result
+remain, so `callReadMap` still forms each new version [CALL-6, PAR-1]. -/
+def CallInfo.withoutPosts {σ : StateSetting} (info : CallInfo σ) : CallInfo σ :=
+  { info with contract := { info.contract with ensures := [] },
+              ctx := { info.ctx with results := [], written := [] } }
+
 /-- The code with what gives no fact withheld: such a row's result is a value of
 its own, such a call ensures nothing, and such an invariant is none. -/
 def SrcCode.withholding {σ : StateSetting} (c : SrcCode σ) (w : Withheld) : SrcCode σ :=
@@ -563,7 +596,7 @@ def SrcCode.withholding {σ : StateSetting} (c : SrcCode σ) (w : Withheld) : Sr
         | .header q as h => .header q (acts as) h
         | .continuation q as info after =>
           .continuation q (acts as)
-            (if w.calls.contains q then { info with contract := { info.contract with ensures := [] } } else info)
+            (if w.calls.contains q then info.withoutPosts else info)
             (acts after)
         | .invariant q as inv site => .invariant q (acts as) inv site)
       nexts := c.nexts.map fun (p, inputs) => (p, from_ inputs) }

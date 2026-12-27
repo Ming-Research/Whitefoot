@@ -114,7 +114,7 @@ writes miss the read at `mark`. No subscript of the invariant selects `q`.
 A return in the body bars overlap independently of the access judgment. -/
 def typedLimit (steps : List String) (extra : List String := []) (params : String := "")
     (first clause : List String := []) (leave : Bool := false) (readMark : Bool := true)
-    (receiver : String := "b") (owner : String := "Bounds") : Source :=
+    (receiver : String := "b") (owner : String := "Bounds") (inside : List String := []) : Source :=
   readSource (.node "program" (judgedItems (linesBytes (bounds ++ extra ++ [
     "fn fill(a: &Array<u64, 8>, b: " ++ owner ++ ", mark: u64" ++ params ++ ") -> result: unit writes(a) contract {",
     "  requires " ++ receiver ++ ".limit == mark;"] ++ clause ++ [
@@ -124,7 +124,7 @@ def typedLimit (steps : List String) (extra : List String := []) (params : Strin
     "    apart(p, q) {"] ++ steps.map ("      " ++ ·) ++ [
     "    }",
     "  ) {",
-    "    set a^[i] = i;"] ++
+    "    set a^[i] = i;"] ++ inside ++
     (if readMark then ["    if mark < 8_u64 {", "      let seen = a^[mark];", "    }"] else []) ++
     (if leave then ["    if i == 2_u64 {", "      return unit;", "    }"] else []) ++ [
     "  }",
@@ -202,6 +202,16 @@ def changedLimit (n : String) : Source :=
 def savedLimit : Source :=
   typedLimit ["use small(saved, q);"] (first := ["  let saved = b;", "  set b.limit = 0_u64;"])
 
+/-- A call returning a fresh value with the same invariant. Only a
+delivery before launch can supply a step, and only for that value. -/
+def freshLimit (before : Bool) : Source :=
+  let make := ["fn fresh() -> result: Bounds pure {", "  return Bounds(limit: 4_u64);", "}"]
+  let call := "let other = fresh();"
+  if before then
+    typedLimit ["use small(other, q);"] make (first := ["  " ++ call])
+  else
+    typedLimit [byType] make (first := ["  set b.limit = 0_u64;"]) (inside := ["    " ++ call])
+
 def byPart : String := "use small(b.inner, q);"
 
 /-- The limits of two instances must be substituted independently, even
@@ -246,6 +256,8 @@ def instanceInputs (src : Source) : Bool :=
 #eval show IO Unit from do
   let checks := [
     ("entry", typedLimit [byType], [true], "1"),
+    ("returned before launch", freshLimit true, [true], "1"),
+    ("returned inside the iteration", freshLimit false, [false], "not derived"),
     ("proved again", changedLimit "4_u64", [false], "1"),
     ("broken", changedLimit "0_u64", [false], "not derived"),
     ("copy", savedLimit, [true], "1"),
@@ -295,6 +307,18 @@ def carriedCount (src : Source) : Option Nat := do
   let sizes := [carriedCount (forkLimit 12 false), carriedCount (forkLimit 3 true)]
   unless sizes == [some 0, some 8] do
     throw <| IO.userError s!"expected zero and eight carried invariants, got {reprStr sizes}"
+
+/-- Nine levels give 512 paths to one invariant through 18 distinct
+steps. The refusal must retain just the first excess witness [INV-2]. -/
+#eval show IO Unit from do
+  let src := forkLimit 9 true
+  let d := SiteTypes.read src
+  let some t := (d.params src "fill").lookup "tree"
+    | throw <| IO.userError "missing tree parameter"
+  let some (.error refusal) := d.carried? t
+    | throw <| IO.userError "expected a refusal for the 512 paths"
+  unless refusal.ways == 18 && refusal.paths.length == 289 && !d.ready "fill" do
+    throw <| IO.userError s!"unexpected allowance: {refusal.ways} ways, {refusal.paths.length} paths"
 
 /-- What is listed of a verdict, and whether the loop is a site. -/
 def outcome (src : Source) : List (String × Bool) :=

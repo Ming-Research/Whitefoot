@@ -192,7 +192,7 @@ def loopSite (prm : RowParams) (src : Source) (f : SourceFn) (granted : List Sou
   | some pi =>
     let site : SourceSite := { fn := f.name, first := q, form := loopForm pi.stmt, outer }
     if pi.stmt.prod == "for_stmt" && (enterWith f.body q 0).isSome &&
-        ((secondCaseBindings src f).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
+        ((siteBindings src f).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
         fits prm src granted site then some site else none
   | none => none
 
