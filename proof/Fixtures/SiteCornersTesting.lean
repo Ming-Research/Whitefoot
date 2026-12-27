@@ -223,17 +223,18 @@ def values (s : Store) : List (Root × Held) := s.roots.filter fun x => x.2.targ
 
 def wrongReferring (p : Program) : List String :=
   let c := p.code
-  let ps := placesOf p.watch
+  let ps := p.watching
   let expected := p.watch.map fun (_, _, v) => some v
   let start := Machine.start c
   match reference p with
   | none => [s!"{p.name}: the source does not end"]
   | some (vs, r) =>
-    (if vs == expected && r.ended.isSome && c.sites.any (·.form == .loop) then [] else [s!"{p.name}: no site, or the source"]) ++
+    (if vs.values == expected && r.ended.isSome && c.sites.any (·.form == .loop) then []
+      else [s!"{p.name}: no site, or the source"]) ++
     [({} : Env), taking].flatMap fun env => picks.filterMap fun pick =>
-      match along c env.unordered pick (staysLocal c env.unordered) ps fuel true (last ps (ps.map fun _ => none) start) start with
-      | some (true, vs, m) =>
-        if vs == expected && m.ended == r.ended && !racesE m.trace.toList && !m.members.isEmpty &&
+      match along c env.unordered pick (staysLocal c env.unordered) ps fuel true (last ps ps.none start) start with
+      | some (true, seen, m) =>
+        if seen == vs && m.ended == r.ended && !racesE m.trace.toList && !m.members.isEmpty &&
             decide ((history m.trace).map Event.proj = (history r.trace).map Event.proj) &&
             (values m.store).all (fun x => (values r.store).any fun y => decide (x = y)) &&
             (values m.store).length == (values r.store).length then none
