@@ -93,7 +93,9 @@ theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Fr
     (row : CallRow R src prior s f.readAct made earlier g strand store events c)
     (at_ : ArgumentsAt R src made earlier s g k before info after st inputs a1 args)
     (value : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
-    (body : (R.setting src).rowOp info.callee = none)
+    (table : ∀ op, (R.setting src).rowOp info.callee = some op →
+      rowExecuted (R.setting src) info.callee params result a1.store a2.store = true ∧
+      rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 params = true)
     (taken : TakenAfter R src prior s made earlier g store events c
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd)
     (compared : callCompared (R.setting src) (st.applyAll before) info v a1.store params = true)
@@ -113,8 +115,13 @@ theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Fr
   obtain ⟨first, later⟩ := apart s f ready arrived made earlier g strand store events c row k before info after st
     inputs a1 args at_ v value covers
   obtain ⟨last, lookups, _⟩ := later a2 params atEnd taken
+  have rows : rowExecuted (R.setting src) info.callee params result a1.store a2.store = true ∧
+      rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 params = true := by
+    cases body : (R.setting src).rowOp info.callee with
+    | none => simp [rowExecuted, rowAgrees, body]
+    | some op => exact table op body
   refine ⟨taken.same, compared, ?_, ?_, shown, lookups,
-    fun cl tag hc u hu => ⟨available cl tag hc u hu, source cl tag hc u hu⟩, typed, constants, ?_, ?_⟩
+    fun cl tag hc u hu => ⟨available cl tag hc u hu, source cl tag hc u hu⟩, typed, constants, rows⟩
   · intro p free
     apply taken.outside
     rintro ⟨r, q⟩ hq
@@ -136,7 +143,5 @@ theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Fr
       · rw [resolved]
         exact hq
     exact ⟨(first _ mem).1, (first _ mem).2, last _ mem, taken.around _ mem⟩
-  · simp [rowExecuted, body]
-  · simp [rowAgrees, body]
 
 end Kernel.DescribeProof.Returns
