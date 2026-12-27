@@ -121,7 +121,7 @@ theorem kept_of_mem {st T : State σ} (w : WF T) (h : ∀ n ∈ st.nodes, n ∈ 
 /-- A join has each binding whose referent the source fixes at the version its
 inputs have it at. -/
 theorem good_join (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State σ} {inputs : List (State σ)}
-    (hf : joinFormed j fork inputs = true) (forked : Good F fork) (each : ∀ s ∈ inputs, WF s ∧ Good F s) :
+    (hf : joinFormed j fork inputs = true) (each : ∀ s ∈ inputs, WF s ∧ Good F s) :
     WF (join σ j fork inputs) ∧ Good F (join σ j fork inputs) := by
   have hw := fun s hs => (each s hs).1
   have B := Bounds.formed_of hl hf
@@ -170,9 +170,15 @@ theorem good_join (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State �
       rw [agree] at differ
       cases differ
     · exact Bounds.lookup_mem_nodup first.roots (B.roots first hfi) (List.mem_filter.1 mem).1
-  have clear := clear_join j forked.clear fun s hs => (each s hs).2.clear
+  -- The fork's nodes are an input's, and its known referents every input's.
+  have forked : Clear (fun r => ¬ F.Whole r) fork := by
+    intro n hn
+    rw [B.forkNodes first hfi] at hn
+    exact (each first hfi).2.clear n (List.mem_of_mem_drop hn)
+  have forkKnown : fork.known = F.known := (I.known first hfi).symm.trans (each first hfi).2.known
+  have clear := clear_join j forked fun s hs => (each s hs).2.clear
   refine ⟨wJ, ?_, clear, fun r R ver hr hv => ?_, fun y hy => ?_⟩
-  · exact G.known.trans (made.known.trans forked.known)
+  · exact G.known.trans (made.known.trans forkKnown)
   · obtain ⟨h1, h2⟩ := (each first hfi).2.held r R ver hr (same r ver ⟨R, hr⟩ hv)
     exact ⟨h1, h2.kept kept⟩
   · have at_ := (each first hfi).2.passed y hy
@@ -202,8 +208,9 @@ structure Enters (F : Fixes) (sig : EntrySig σ) : Prop where
   own : ∀ p ∈ sig.params, ∀ R, F.refers p.1 R →
     p.2.2 = true ∧ R = referentName p.1 ∧ F.version p.1 (entryVerName p.1)
   passed : ∀ y, F.passed y → ∃ ty, (y, ty, true) ∈ sig.params
+  apart : ∀ p ∈ sig.params, p.2.2 = true → ¬ F.Whole (referentName p.1)
 
-theorem good_entry (hl : StateLaws σ) (S : F.Sound) {sig : EntrySig σ} (hf : sig.formed = true) (E : Enters F sig) :
+theorem good_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) (E : Enters F sig) :
     WF (stateAtEntry σ sig) ∧ Good F (stateAtEntry σ sig) := by
   have shape := entryRoots_shape hf
   have w := wellFormed_iff.1 (entryRoots_wellFormed hl hf)
@@ -225,7 +232,7 @@ theorem good_entry (hl : StateLaws σ) (S : F.Sound) {sig : EntrySig σ} (hf : s
     have h2 := RootTypes.addMapped_fold h1.2 m .entry (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
     exact ⟨(h0.quiet.trans h1.1).trans h2.1, h2.2⟩
   have clear : Clear (fun r => ¬ F.Whole r) (stateAtEntry σ sig) :=
-    clear_entry sig fun p hp isRef => S.apart _ (knows p hp isRef)
+    clear_entry sig E.apart
   refine ⟨q.2, q.1.known.trans E.known.symm, clear, fun r R ver hr hv => ?_, fun y hy => ?_⟩
   · rw [q.1.rootVer] at hv
     have mem := mem_of_lookup _ hv
@@ -241,7 +248,7 @@ theorem good_entry (hl : StateLaws σ) (S : F.Sound) {sig : EntrySig σ} (hf : s
         simp only [paramRoots, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at at_
         rcases at_ with at_ | at_
         · exact at_.1
-        · exact absurd ⟨R, at_.1 ▸ hr⟩ (S.apart _ (knows _ hp rfl))
+        · exact absurd ⟨R, at_.1 ▸ hr⟩ (E.apart _ hp rfl)
     subst param
     obtain ⟨isRef', whole, version⟩ := E.own _ hp R hr
     cases (show isRef = true from isRef')
