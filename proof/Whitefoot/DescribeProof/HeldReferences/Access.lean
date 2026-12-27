@@ -148,7 +148,7 @@ theorem tracked_ref (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
   rw [places] at known
   cases formal : st.formal? r with
   | some d =>
-    rw [al.clean r ver t root (by rw [formal]; rfl) typed (by rw [ref']; rfl)] at known
+    rw [al.clean r ver t root (.inl (by rw [formal]; rfl)) typed (by rw [ref']; rfl)] at known
     cases known
   | none =>
     have contentV := (ordinary_held cover root formal at_).1.symm.trans ((sameHeld_eq same).trans content)

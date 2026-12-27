@@ -39,7 +39,7 @@ structure RunKeeps (R : Reader) (src : SourceProgram) (s : StrandId) (act : ActI
     R.CallEnded src s act ms p q a a1 args a2 → HoldsAt R src P p a before → HoldsAt R src P q b after
   settles : ∀ p (a b : ArrivalAt (R.setting src)) inputs, R.Traced src s act ms p a inputs →
     Settles (R.symbolic src) (R.derives src) p inputs a b → R.ValidFrom src act p a b → b.took = a.took →
-    HoldsAt R src P p a inputs → HoldsAt R src P p b inputs
+    (∃ m prior f, f.readAct = act ∧ b = R.reading src m prior s f) → HoldsAt R src P p a inputs → HoldsAt R src P p b inputs
 
 theorem beginsAt_later {s : StrandId} {act : ActId} {ms more : List (Machine SourcePt)} {p : SPt}
     {a : ArrivalAt (R.setting src)} (suffix : ms <:+ more) (h : R.BeginsAt src s act ms p a) :
@@ -72,16 +72,18 @@ theorem traced_keeps {s : StrandId} {act : ActId} {more : List (Machine SourcePt
     exact fun suffix => keeps.returned p q a b a1 a2 before args after (traced_longer suffix trace) back
       (callEnded_later suffix ended) (ih suffix)
   | later m ms p a inputs _ ih => exact fun suffix => ih ((List.suffix_cons m ms).trans suffix)
-  | settles m prior f a inputs trace _ _ settled valid took ih =>
-    exact fun suffix => keeps.settles _ a _ inputs (traced_longer suffix trace) settled valid took (ih suffix)
+  | settles m prior f a inputs trace _ own settled valid took ih =>
+    exact fun suffix => keeps.settles _ a _ inputs (traced_longer suffix trace) settled valid took
+      ⟨m, prior, f, own, rfl⟩ (ih suffix)
 
 theorem standing_keeps {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId}
     {P : State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop}
     (keeps : RunKeeps R src s act (m :: prior) P) {p : SPt} {a : ArrivalAt (R.setting src)}
     {inputs : SValuation → Prop} (h : R.Standing src m prior s act p a inputs) : HoldsAt R src P p a inputs := by
-  obtain ⟨a0, trace, rfl | ⟨f, _, _, _, took, settled, valid⟩⟩ := h
+  obtain ⟨a0, trace, rfl | ⟨f, own, _, read, took, settled, valid⟩⟩ := h
   · exact traced_keeps keeps trace (List.suffix_refl _)
-  · exact keeps.settles p a0 a inputs trace settled valid took (traced_keeps keeps trace (List.suffix_refl _))
+  · exact keeps.settles p a0 a inputs trace settled valid took ⟨m, prior, f, own, read⟩
+      (traced_keeps keeps trace (List.suffix_refl _))
 
 end HeldReferences
 end DescribeProof

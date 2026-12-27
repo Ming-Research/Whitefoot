@@ -1051,6 +1051,14 @@ def formalReads (σ : StateSetting) (sig : EntrySig σ) (x : String) : FormalRea
 /-- The referent root of a reference parameter. -/
 def referentName (x : String) : String := x ++ "^"
 
+/-- The binding a root reached through a reference is the referent of: the
+binding `x` of a root `x^` (`referentName`), a reference parameter or an
+atomic statement's binding, which holds the reference. -/
+def referentBinding (r : String) : Option String :=
+  match r.toList.reverse with
+  | '^' :: rest => some (String.ofList rest.reverse)
+  | _ => none
+
 /-- A carried invariant is rewritten in its own binder frame. Formation
 uses the type of that binder and the declaration's constants. -/
 def carriedFormed (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (ty : σ.Ty)

@@ -85,7 +85,7 @@ theorem version_held {S : State σ} {u : SValuation} {a : ArrivalAt σ} {A : Pla
   have some_ : (σ.referent ty).isSome = true := by rw [ref]; rfl
   cases formal : S.formal? root with
   | some d =>
-    rw [al.clean root ver ty mem (by rw [formal]; rfl) ht some_] at known
+    rw [al.clean root ver ty mem (.inl (by rw [formal]; rfl)) ht some_] at known
     cases known
   | none =>
     obtain ⟨p, at_, _⟩ := cover.2.2.2.1 (root, ver) mem

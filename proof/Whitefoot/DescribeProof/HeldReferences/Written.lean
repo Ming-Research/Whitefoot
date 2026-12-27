@@ -67,6 +67,7 @@ structure Puts (σ : StateSetting) (S : State σ) (u : SValuation) (s : Store) (
     (place : SPath) (x : String) : Prop where
   whole : place = []
   binding : S.formal? root = none
+  plain : referentBinding root = none
   beside : ∀ t ∈ S.targetsOf S.nodes.length x, t.root ≠ root
   tracked : Tracked σ S u s A (S.canon x)
 
@@ -255,7 +256,7 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
           rw [known] at known'
           obtain ⟨tg, one, settled⟩ := still h t el content (typeXT.trans typed') ref' known'
           exact ⟨tg, by rw [targets]; exact one, settled⟩
-        refine ⟨formalT, through, fun z content => ?_⟩
+        refine ⟨⟨formalT, asks.plain⟩, through, fun z content => ?_⟩
         cases ref_ : σ.referent ty with
         | none => rw [ref_] at ref; cases ref
         | some el =>

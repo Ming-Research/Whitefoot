@@ -710,14 +710,6 @@ below the root. -/
 def referentAt (f : SourceFn) (pos : SPos) (r : String) : Option String :=
   (referentPlaceAt f pos r).bind fun p => if p.path.isEmpty && !p.run then some p.root else none
 
-/-- The binding a root reached through a reference is the referent of: the
-binding `x` of a root `x^` (`referentName`), a reference parameter or an
-atomic statement's binding, which holds the reference. -/
-def referentBinding (r : String) : Option String :=
-  match r.toList.reverse with
-  | '^' :: rest => some (String.ofList rest.reverse)
-  | _ => none
-
 /-- The bindings whose values an edge from a point releases [STOR-3], by
 their roots: those of the places part L4 gives (`RowParams.release`) that are
 whole bindings. -/
