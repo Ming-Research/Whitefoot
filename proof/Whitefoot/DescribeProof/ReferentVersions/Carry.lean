@@ -88,6 +88,60 @@ theorem AtFormals.kept (before : AtFormals st v P) (well : st.WellFormed = true)
     rw [content_carried well after sub keeps (has_of_isVer hv)]
     exact holds
 
+/-- A quiet act leaves even the history unchanged. In particular a
+measure read cannot end a capture between two cuts. -/
+private theorem quiet_arrival {act : Act σ} {b : ArrivalAt σ}
+    (quiet : act.quiet = true) (taken : ActTaken σ st v a b act) : b = a := by
+  cases act with
+  | branch => exact taken.2.2
+  | constant | declare | write | through | atomic | leave => cases quiet
+  | _ => exact taken.1
+
+/-- Induct over the actual prefix, carrying a property of the contents
+relative to the arrival. Only acts changing the root table or a version
+need a local proof. At those cuts the earlier acts are available for
+recovering placement and separation from the original frame. -/
+theorem along_acts (laws : StateLaws σ)
+    (inv : ArrivalAt σ → String → FormalReads → σ.Ty → Held → Option Owned → Prop)
+    {acts : List (Act σ)} {b : ArrivalAt σ} {prior out : SValuation → Prop}
+    (taken : ActsTaken σ st acts a b prior out)
+    (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
+    (start : ∀ u, prior u → CoversUnder σ st a u → AtFormals st u (inv a))
+    (change : ∀ pre act post, acts = pre ++ act :: post → act.quiet = false →
+      ∀ c d inputs, ActsTaken σ st pre a c prior inputs →
+      ∀ u, (∃ x batch, inputs x ∧ u = x.supply batch ∧
+          ∀ n ∈ (st.applyAll pre).nodes, batch.lookup n.name = none) →
+        CoversUnder σ (st.applyAll pre) c u →
+        AtFormals (st.applyAll pre) u (inv c) →
+      ∀ v, ActTaken σ (st.applyAll pre) u c d act → ActOutput (st.applyAll pre) act u v →
+        CoversUnder σ ((st.applyAll pre).perform act) d v →
+        AtFormals ((st.applyAll pre).perform act) v (inv d)) :
+    ∀ w, out w → CoversUnder σ (st.applyAll acts) b w → AtFormals (st.applyAll acts) w (inv b) := by
+  induction taken with
+  | nil => exact start
+  | cons st act acts a b c prior out here _ ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    have wf := (Identities.perform_ok laws well formed.1).2
+    refine ih wf formed.2 ?_ ?_
+    · rintro w ⟨u, batch, given, cov, fresh, one, output⟩ cover
+      have old := start u given cov
+      have supplied : AtFormals st (u.supply batch) (inv a) := by
+        unfold AtFormals
+        rw [evalAll_supply u st batch fresh]
+        exact old
+      cases quiet : act.quiet with
+      | true =>
+        have eq := quiet_arrival quiet one
+        have keep := (Extend.perform_quiet laws (Extend.wellFormed_iff.1 well) act formed.1 quiet).1
+        rw [eq]
+        exact supplied.kept well wf keep.adds.nodes keep.roots keep.known output.1
+      | false =>
+        exact change [] act acts rfl quiet a b prior (.nil st a prior) (u.supply batch)
+          ⟨u, batch, given, rfl, fresh⟩ (coversUnder_supply batch fresh cov) supplied w one output cover
+    · intro pre next post eq quiet d e inputs earlier
+      exact change (act :: pre) next post (congrArg (List.cons act) eq) quiet d e inputs
+        (.cons st act pre a b d prior inputs here earlier)
+
 theorem AtFormals.measures (before : AtFormals st v P) (laws : StateLaws σ) (well : st.WellFormed = true) :
     AtFormals st.readMeasures v P := by
   have more := StateProof.measuresCover laws well
