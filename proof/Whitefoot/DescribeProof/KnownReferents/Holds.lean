@@ -355,7 +355,7 @@ theorem read_ref (hl : StateLaws σ) {st : State σ} (w : WF st) {v y vy x : Str
   have t1 : st.tyOf vy = some ty := Extend.tyOf_of_node? h1
   have t2 : st.tyOf x = some ty := Extend.tyOf_of_node? h2
   have older : st.olderRead ty st.nodes.length vy [] = some x := by
-    show StateProof.olderRead st vy [] ty = some x
+    show StateProof.Growing.olderRead st vy [] ty = some x
     rw [olderRead_whole]
     unfold State.olderAt
     simp [h1, t2, hl.same_ty_refl]
