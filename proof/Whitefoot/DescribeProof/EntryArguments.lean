@@ -373,9 +373,9 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
 theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references : ReferencesSelect)
     (passed : RowsPassArguments) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (writes : CallWritesApart) (store : ReturnsKeepStore)
-    (returned : ReturnedReferencesValid) (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed)
+    (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed)
     (started : StartedCallsPrecede) : EntriesAndReturns :=
-  entriesAndReturns ways references passed entryArgumentsApart suppliedReads closed entriesDescribed writes store returned guarantees
-    inPlace started
+  entriesAndReturns ways references passed entryArgumentsApart suppliedReads closed entriesDescribed writes store
+    guarantees inPlace started
 
 end Kernel

@@ -24,7 +24,7 @@ proved.
 - `ReturnsGiveGuarantees`: what its callee guarantees, and the way on
   from the return (`GoesOn`); and the same of a started call that is joined.
   It takes that the references a postcondition reads through are valid when
-  the callee returns (`ReturnedReferencesValid`, #2030), that what the clauses of
+  the callee returns (`ReturnedReferencesValid`, proved), that what the clauses of
   a library or host function read is there (`SuppliedReturnsReadThere`, #2176),
   and that the state a close hands back satisfies its type's invariants
   (`ClosedStatesHold`, #2176). It is in two halves, which
@@ -452,11 +452,13 @@ def ReturnsKeepStore : Prop := OfCalls ReturnKeepsStore
 /-! ## The references a function's postconditions read (#2030) -/
 
 /-- An obligation an exit of the function with the entry signature `sig` owes:
-a written postcondition's, or a type invariant's at a call of the function. -/
+a written postcondition's, or a type invariant's at a call of the function. A
+contract holds the names and clauses of a function and not its types, so the
+call is told by its callee too. -/
 def Reader.OwedAtEnd (R : Reader) (src : SourceProgram) (sig : EntrySig (R.setting src)) (o : Obligation) : Prop :=
   (∃ ex variantOf, o ∈ owedAtExit sig.contract ex false variantOf) ∨
     ∃ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after ∧
-      info.contract = sig.contract ∧ o ∈ invariantsOwedAtExit info
+      info.callee = sig.fn ∧ info.contract = sig.contract ∧ o ∈ invariantsOwedAtExit info
 
 /-- The reference parameter whose referent a read of a root selects, and
 whether it selects it at the function's entry. -/
@@ -469,7 +471,9 @@ def Term.throughParameter? : Term → Option (String × Bool)
 its ends reads through is valid in the machine after its last row's events
 (`FrameReturns`), at the binding that keeps what the function was given
 (`entryName`), and a place it refers to holds a value in the store the read
-selects. The postconditions are derived at the end from reads that reach a
+selects. A name that the postcondition's route binds is a field of the result
+and no parameter; formation admits no such binder [REL-5], and `RouteFits`
+gives it. The postconditions are derived at the end from reads that reach a
 value (`exitReads`), so this may not rest on their holding: it takes neither
 `ClauseReadsAvailable` nor a statement that does. The return of a member of an
 overlap site is left out: it ends no function, and a reference read at the
@@ -480,6 +484,7 @@ def ReturnedReferenceValid (R : Reader) (src : SourceProgram) (_ : Env) (_ : Ent
     ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = h.point.fn →
     ∀ o, R.OwedAtEnd src sig o → ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
     x ∈ sig.params.map (·.1) →
+    (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
     ∀ p held, (R.reading src n later s h).place x = some p → (R.reading src n later s h).entry.get? p = some held →
       (∀ w, held ≠ .owned w) →
       (R.setting src).refValid (R.history src atEnd.trace) (.binding h.act (entryName x)) = true ∧

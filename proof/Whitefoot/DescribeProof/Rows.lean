@@ -2,12 +2,14 @@ import Whitefoot.ClauseReadStatements
 import Whitefoot.EntryReturnStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 
 /-!
 # The parts give the statements about rows and reads (part L8)
 
 `RowTakesActs` from the parts `RowActsStatements.lean` states,
-`ClauseReadsAvailable` from those of `ClauseReadStatements.lean`, and
+`ClauseReadsAvailable` from those of `ClauseReadStatements.lean` and what a
+return's clauses read (`returnsReadThere` and `SuppliedReturnsReadThere`), and
 `FormsTakeActs` from the step of a row and the way from it to the next arrival.
 -/
 
@@ -29,7 +31,7 @@ theorem rowTakesActs_of_parts (ways : WaysKept) (references : ReferencesSelect) 
 
 theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (joins : JoinsAndHeaders) (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
-    (calls : CallsKeepReads) (roots : InvariantRootsLive) (invariants : InvariantsReadThere) (returns : ReturnsReadThere)
+    (calls : CallsKeepReads) (roots : InvariantRootsLive) (invariants : InvariantsReadThere)
     (passes : RowsPassArguments) (apart : EntryArgumentsApart) (entered : SuppliedEntriesMeet)
     (supplied : SuppliedReturnsReadThere) : ClauseReadsAvailable := by
   intro covered formed R w permits src env start received h free m prior so
@@ -42,7 +44,7 @@ theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : Other
         state traced _
       cases declared : R.declaration src info.callee with
       | none =>
-        exact (returns covered formed typed others rows R w permits src env start received h free m prior so).returns s
+        exact (returnsReadThere covered formed typed others rows R w permits src env start received h free m prior so).returns s
           act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into state
           traced declared
       | some _ =>

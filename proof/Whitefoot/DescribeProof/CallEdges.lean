@@ -28,11 +28,6 @@ def GivenBy (sp : SourceStateParams σ) (dc : DeclaredCall σ) (acts : List (Act
 /-- `GivenBy` for some call of a declared function. -/
 def Given (sp : SourceStateParams σ) (acts : List (Act σ)) (info : CallInfo σ) : Prop := ∃ dc, GivenBy sp dc acts info
 
-theorem declared_of {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String} {e : Tree}
-    {dc : DeclaredCall σ} (h : declaredCall? prm sp src caller e = some dc) : sp.declared dc.callee = some dc.decl := by
-  rcases declared_cases h with ⟨_, _, _, _, found, rfl⟩ | ⟨_, _, _, _, _, found, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, found, rfl⟩
-  all_goals exact found
-
 theorem given_of {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
     {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
     (declared : sp.declared dc.callee = some dc.decl)

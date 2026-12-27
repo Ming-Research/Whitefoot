@@ -17,11 +17,11 @@ namespace Kernel
 open ReadyArrivalsProof
 
 /-- The composition, for every start of the entry the trusted base makes. The
-seven statements it takes first are the parts' own, each stated for every
+six statements it takes first are the parts' own, each stated for every
 code, so for the code that carries the start (`Started`). -/
 def ChaptersGiveSafety : Prop :=
   OwnershipStepsProgress → CallStepsProgress → StepStaysCovered → ChapterTwelveRaceFree →
-  EventReadsTyped → TypedRowsEnd → FormedRowsEnd →
+  TypedRowsEnd → FormedRowsEnd →
   ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env)
     (start : EntryStart) (base : R.TrustedBase permits src env start),
     R.Accepts src → (∃ w : Witness R, ChapterPremises w src env start base.entry.2.formed) →
@@ -31,7 +31,7 @@ variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start :
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
-    (covered : StepStaysCovered) (eventReads : EventReadsTyped) (typedRows : TypedRowsEnd)
+    (covered : StepStaysCovered) (typedRows : TypedRowsEnd)
     (formedRows : FormedRowsEnd) (accepts : R.Accepts src)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received)))
@@ -52,7 +52,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       (h.ownership.types free) h.ownership.literals
   have ctx : StopsExcluded (R.started src start received) env .contexts :=
     contextStopsExcluded accepts h.ownership choice h.contexts plain h.rows.texts h.rows.once free
-  have reads := readsOfRuns eventReads accepts h free
+  have reads := readsOfRuns accepts h free
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none =>
@@ -85,7 +85,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
-  intro owned progress covered races eventReads typedRows formedRows R src permits env start base accepts ⟨w, h⟩
+  intro owned progress covered races typedRows formedRows R src permits env start base accepts ⟨w, h⟩
   have plain : start.CallerPlain := by
     obtain ⟨_, _, typed, _⟩ := base.entry.2.typed
     exact typed.callerPlain
@@ -93,7 +93,7 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
       (Machine.start (R.started src start base.entry.2.formed)) := permittedLaunches_started base.choice
   have free := racesExcluded races choice h.contexts plain
   refine ⟨fun m reach s why => ?_, ?_, fun m reach => free m (reaches_started.mpr reach)⟩
-  · have moves := stuckExcluded owned progress covered eventReads typedRows formedRows accepts choice base.supplied base.definitions h plain free m
+  · have moves := stuckExcluded owned progress covered typedRows formedRows accepts choice base.supplied base.definitions h plain free m
       (reaches_started.mpr reach) s why
     rwa [stepStrand_started] at moves
   intro ms ex none_ x hx source

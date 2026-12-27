@@ -109,6 +109,12 @@ theorem declared_cases {dc : DeclaredCall σ} (h : declaredCall? prm sp src call
           · cases h
       · cases h
 
+/-- The declaration follows the selected callee, including a linked instance. -/
+theorem CallEdges.declared_of {dc : DeclaredCall σ} (h : declaredCall? prm sp src caller e = some dc) :
+    sp.declared dc.callee = some dc.decl := by
+  rcases declared_cases h with ⟨_, _, _, _, found, rfl⟩ | ⟨_, _, _, _, _, found, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, found, rfl⟩
+  all_goals exact found
+
 /-- A call an expression makes of a function of the source is of its body. -/
 theorem declared_body {g : SourceFn} {as : List (String × Tree)} {dc : DeclaredCall σ}
     (called : callOf prm src e = some (g, as)) (h : declaredCall? prm sp src caller e = some dc) :
