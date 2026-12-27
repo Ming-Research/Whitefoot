@@ -55,7 +55,7 @@ theorem waits_kept (h : DescribePremises w permits src env entryStart received) 
   obtain ⟨strand, fn, s0, st0, inputs0, H⟩ := FormsProof.here_of h covered free before described ready
   have reach0 := newest_reached before.execution
   obtain ⟨owned, _⟩ := owned_reached h free reach0
-  have staged : Staged (R.source src) f.point := by
+  have staged : AtomicPoints.Staged (R.source src) f.point := by
     obtain ⟨_, y, found, _, _, run, rest, stack⟩ := id ready
     have tops := (keeps h covered free earlier made before y (List.mem_of_find?_eq_some found)).tops
     rw [run, stack, targets_run] at tops
@@ -128,7 +128,7 @@ theorem keeps_arrivals (h : DescribePremises w permits src env entryStart receiv
   apart := by
     intro s f st callers o look frames none_ state state_
     obtain ⟨q, at_⟩ := placed_at h covered free so look frames
-    have plain := (at_home h free (newest_reached so.execution) look (by rw [frames]; exact List.mem_cons_self)).2
+    have plain := (Home.at_home h free (newest_reached so.execution) look (by rw [frames]; exact List.mem_cons_self)).2
     exact at_.apart state_ (FormsProof.states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
       (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) _ _ state_) (binding_plain h plain state_) none_
   placed := by
