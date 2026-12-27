@@ -61,12 +61,10 @@ private theorem ref_dead (reach : R.Reached m) {fn r : Nat} {b : Body Ty} (point
       | ref => simp [Body.isOwn, decl] at own
       | own => exact ⟨t, rfl⟩
   have user := Creation.declared_name reach.1.2.2.2.2.2.2.2.2.1 body decl
-  rcases ref with ⟨u, other⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  rcases ref with ⟨u, other⟩ | ⟨y, rfl⟩
   · rw [decl] at other
     cases other
   · rw [Creation.entry_machine] at user
-    cases user
-  · rw [Creation.argument_machine] at user
     cases user
 
 /-- A place under one the frame above may write, or in a root no frame below it
