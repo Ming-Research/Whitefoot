@@ -235,8 +235,8 @@ theorem types_on_edge {env : Env} {start : EntryStart}
   rintro s f acts _ b out ⟨T, a, pre, post, held, listed, rfl, origin, taken⟩ w given cover
   rw [List.append_assoc] at listed
   cases origin with
-  | point S inputs state stands =>
-    exact types _ _ _ _ _ stands S _ pre (acts ++ post) listed state rfl b out taken w given cover
+  | point _ _ state stands =>
+    exact types _ _ _ _ _ stands _ _ pre (acts ++ post) listed state rfl b out taken w given cover
   | called q before after info S inputs args a1 targs own r into state stands first _ same refs =>
     obtain ⟨edge, formed, call⟩ := call_transfer know accepts into state
     have wf := know.states _ _ state
