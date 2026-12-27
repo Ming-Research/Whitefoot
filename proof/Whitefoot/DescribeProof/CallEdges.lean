@@ -308,7 +308,7 @@ theorem make_update {u : UpdateCall} {nm : String → String} {result site ver :
     (given : updateActs rd fuel dc u nm result site ver = some (acts, info, write)) :
     ∃ dc, Making prm sp src s dc ∧ ReadBy prm src rd fuel s dc acts info :=
   have kind := (kind_of kind (by decide) (by decide)).1
-  ⟨dc, ⟨e, .assigned kind expr h⟩, .inr ⟨u, nm, result, site, ver, write, kind, is, given⟩⟩
+  ⟨dc, ⟨e, .assigned kind expr, h⟩, .inr ⟨u, nm, result, site, ver, write, kind, is, given⟩⟩
 
 theorem make_given (kind : (testKind? s).getD s.prod = "give_stmt") (expr : s.kids.find? (·.prod == "expr") = some e)
     (h : declaredCall? prm sp src e = some dc) : Placing prm sp src s dc :=
