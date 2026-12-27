@@ -48,6 +48,11 @@ The construct table's rows run on the draft model's machine, with operation valu
 The Lean proof that starts pass only values covers all code with overlap sites from a source, since the starting row is undefined if an argument evaluates to a reference.
 - rejected: an agent proposed proving the premise only for programs without `spawn`; the architect rejected it for the owner, because programs with both starts and overlap sites would need an extra premise until the model checks argument types.
 
+### decision the-machine-lists-states-beside-a-statements-target
+The Lean machine's atomic header lists the objects a statement names beside its target; the statement holds all of them and writes only the target's state.
+- rejected: an agent proposed one list of all the objects in place of the target; the architect rejected it for the owner, because dozens of Lean works under way would all have to change (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
+- rejected: an agent proposed a second field of the strand for the objects held beside; the architect rejected it for the owner, because a clause left out there raises no Lean error and the theorem then says nothing of a cancellation (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
+
 ### decision the-machine-overlaps-one-code
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
@@ -820,7 +825,7 @@ Part L4 judges by TYPE-2 that no write may reach a measure, and its invariants l
 - rejected: an agent proposed a statement of its own, with an induction over every step, that no write lands on a descriptor word; the architect rejected it for the owner, because it repeats each block's proofs by kind of step, a form the owner refused for the release block.
 
 ### decision lean-arrivals-list-the-values-their-edges-make
-Each arrival of the Lean model's symbolic code lists its edge's values: a call's writes by reference, a run by name and state, a header's summaries by header and incoming state, others by root.
+Each Lean symbolic arrival lists its edge's values: a call's writes by reference, runs by name and state, in-place call results by state, header summaries by header and state, others by root.
 - replaced: the run fixture reading a loop header's values of its own from the header itself was on main; the architect changed it for the owner, because the symbolic code then gives them in one place, which the fixtures and part 4's proof read alike.
 - rejected: an agent proposed leaving arrivals unchanged, the fixtures and part 4 each finding from the state the binding each such value is in; the architect rejected it for the owner, because the inference would be written twice and could disagree, and part 4 would compute it in the kernel too.
 - rejected: an agent proposed listing a formed run by the root that holds it, as other values are; the architect rejected it for the owner, because the run would be read back from its binding and compared with itself, so a wrong capture would pass.

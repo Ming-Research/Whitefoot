@@ -217,7 +217,7 @@ def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     (seen : List (Held × Nat)) (next : P) (reads : List Access) (a : Access),
     (ms t).strand? s = some st → stepBy c env (ms t) s = some (ms (t + 1)) → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none → st.frames = fr :: rest →
-    evalTest [o] (h.test (seen.map (·.1))) (ms t).store [] = .ok (true, reads) → a ∈ reads →
+    evalTest (h.held o) (h.test (seen.map (·.1))) (ms t).store [] = .ok (true, reads) → a ∈ reads →
     (∀ fn i, r.site fr.point = some (fn, i) → PassedIn (r.states fn i).opened (ms t).store fr.act a.place) →
     ¬ CopyRoot a.place.root →
     ∃ q st₀ fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s st₀ fr ∧ AtNode prog r fr.point fn i f b ∧
