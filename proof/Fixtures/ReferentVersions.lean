@@ -1,4 +1,4 @@
-import Fixtures.CallForms
+import Fixtures.SuppliedCallStates
 import Fixtures.CallValues
 import Fixtures.LedAlike
 import Fixtures.SelectedReferences
@@ -408,13 +408,23 @@ private def takingProgram := taking ++ "\n" ++ FirstCaseCorners.textOf [
   "  return std::process::exit_status(code: 1_u8);",
   "}"]
 
-#eval FirstCaseCorners.expectNone "take_back through a reference parameter" <|
+private def takingStates : SuppliedCallStates.Prog :=
   let elem : Kernel.Ty := .int 64 false
   let win := Kernel.Ty.prelude "Slots" [elem] [.lit 4]
-  CallForms.checkEnd takingProgram
-    [("take_back", [win, elem], []), ("slots_new", [elem], [.lit 4]), ("place_back", [win, elem], [])] 7
+  { what := "take_back through a reference parameter"
+    text := takingProgram
+    picks := [("take_back", [win, elem], []), ("slots_new", [elem], [.lit 4]), ("place_back", [win, elem], [])]
+    tys := [("w", .owned win), ("p", .ref (.one win)), ("x", .owned elem), ("y", .owned elem)]
+    parts := [("f", [("p", { path := [], selection := .window "last" }),
+                     ("p", { path := [], selection := .measure "len" })])]
+    env := SuppliedCallStates.ends 0 7 }
+
+#eval FirstCaseCorners.expectNone takingStates.what <|
+  CallForms.checkEnd takingStates.text takingStates.picks 7
     (typed := fun prm => { prm with
       measure := fun _ s => if s.tokens.any (·.text == "len") then some (.word [Layout.len]) else none })
+
+#eval SuppliedCallStates.report "linked window return" [takingStates]
 
 /-! ## Instances that fail
 
