@@ -27,6 +27,14 @@ theorem emptied_apart {q : Place} : ∀ (ps : List Place) (s : Store), (∀ p �
     | none => rfl
     | some t => exact StateProof.get?_put_apart put (apart p List.mem_cons_self)
 
+/-- Use the root comparison before building `BodyKept`. Both the reads
+and the written places are fields of the store being built. -/
+theorem place_of_emptied {Z : Root → Prop} {t u : Store} {ps : List Place}
+    (same : StrandLocal.SameOn Z t (u.emptied ps)) {q : Place}
+    (root : Z q.root) (apart : ∀ d ∈ ps, d.overlaps q = false) : u.get? q = t.get? q := by
+  rw [← emptied_apart _ u apart]
+  exact same.get? q.path root
+
 variable {R : Reader} {src : SourceProgram} {prior earlier : List (Machine SourcePt)} {s : StrandId}
   {made atEnd : Machine SourcePt} {g h : Frame SourcePt} {store : Store} {events : List RowEvent}
   {c : Control SourcePt} {st : State (R.setting src)} {info : CallInfo (R.setting src)}
@@ -39,9 +47,15 @@ destinations the call left empty, the two stores hold the same. -/
 theorem kept_place (kept : BodyKept R src prior s made earlier g store events c st info a1 args a2 params result atEnd h rs)
     {under : Strand SourcePt} (running : atEnd.strand? s = some under) {q : Place}
     (root : KeptRoot s under.holding h.act q.root) (apart : ∀ d ∈ c.vacated store, d.overlaps q = false) :
-    a2.store.get? q = atEnd.store.get? q := by
-  rw [← emptied_apart _ a2.store apart]
-  exact (kept.kept under running).get? q.path root
+    a2.store.get? q = atEnd.store.get? q :=
+  place_of_emptied (kept.kept under running) root apart
+
+theorem reads_of_emptied {σ : StateSetting} {info : CallInfo σ} {params : List (RootEntry σ.toRelSetting)}
+    {Z : Root → Prop} {t u : Store} {ps : List Place} (same : StrandLocal.SameOn Z t (u.emptied ps))
+    (leads : ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held,
+      Z p.root ∧ ∀ d ∈ ps, d.overlaps p = false) :
+    ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, u.get? p = t.get? p :=
+  fun e he read p hp => place_of_emptied same (leads e he read p hp).1 (leads e he read p hp).2
 
 /-- `StoreKept.reads` of a call that ran a body: where a clause reads through a
 parameter, the reference leads to roots the strand can read, apart from the
@@ -51,7 +65,7 @@ theorem kept_reads (kept : BodyKept R src prior s made earlier g store events c 
     (leads : ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held,
       KeptRoot s under.holding h.act p.root ∧ ∀ d ∈ c.vacated store, d.overlaps p = false) :
     ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p :=
-  fun e he read p hp => kept_place kept running (leads e he read p hp).1 (leads e he read p hp).2
+  reads_of_emptied (info := info) (params := params) (kept.kept under running) leads
 
 /-- With the destinations the call left empty emptied, the arrival after the
 call holds what the machine's store does at each root of a state (`holdsAt`),

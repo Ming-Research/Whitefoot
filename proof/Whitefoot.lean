@@ -1513,6 +1513,7 @@ import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.BodyKept
+import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.FirstReads

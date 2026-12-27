@@ -1,0 +1,141 @@
+import Whitefoot.CallProof.OutsideKept
+import Whitefoot.DescribeProof.BodyKept
+import Whitefoot.StateProof.CallWrites
+
+/-!
+# The store the caller takes from a body call
+
+The machine's edits have physical places. The caller lists a symbolic
+root beside each such place. If a write covers a proper prefix of another
+write, separation makes their symbolic roots the same. Otherwise the head
+at the prefix survived the edits, including its variant and its size.
+-/
+
+namespace Kernel.DescribeProof.Returns
+
+open CallProof
+
+def Listed (ws : List (String × Place)) (q : Place) : Prop := ∃ x, (x, q) ∈ ws
+
+variable {ws : List (String × Place)} {a b : Store}
+
+/-- Change of a part preserves the shape above it. Only ancestors of the
+original written places need be aggregates, including above an empty slot. -/
+theorem ancestors (edits : KeptOutside (fun _ => True) (Listed ws) a b)
+    (separate : ∀ w ∈ ws, ∀ v ∈ ws, v.2.covers w.2 = true → v.1 = w.1)
+    (shapes : ∀ w ∈ ws, ∀ i < w.2.path.length,
+      ∃ hp tag ps, a.get? ⟨w.2.root, w.2.path.take i⟩ = some (.owned (.agg hp tag ps))) :
+    ∀ w ∈ ws, ancestorsKept ws a b w = true := by
+  intro w hw
+  unfold ancestorsKept
+  refine List.all_eq_true.mpr fun i hi => ?_
+  let p : Place := ⟨w.2.root, w.2.path.take i⟩
+  have above : p.covers w.2 = true := ov_covers_iff.mpr ⟨rfl, List.take_prefix i _⟩
+  dsimp only
+  rw [Bool.or_eq_true]
+  by_cases hit : ∃ v ∈ ws, v.2.covers p = true
+  · obtain ⟨v, hv, over⟩ := hit
+    exact Or.inl (List.any_eq_true.mpr ⟨v, hv, Bool.and_eq_true.mpr
+      ⟨beq_iff_eq.mpr (separate w hw v hv (ov_covers_trans over above)), over⟩⟩)
+  right
+  have head := edits.head (q := p) trivial (by
+    rintro d ⟨x, hx⟩
+    exact Bool.eq_false_iff.mpr fun cov => hit ⟨(x, d), hx, cov⟩)
+  obtain ⟨hp, tag, ps, was⟩ := shapes w hw i (List.mem_range.mp hi)
+  change a.get? p = _ at was
+  rw [was] at head
+  have after : ∃ qs, b.get? p = some (.owned (.agg hp tag qs)) ∧ ps.length = qs.length := by
+    generalize b.get? p = h at head ⊢
+    cases head with
+    | same => exact ⟨_, rfl, rfl⟩
+    | agg len => exact ⟨_, rfl, len⟩
+  obtain ⟨qs, now, len⟩ := after
+  simp only [p] at was now
+  simp [was, now, len]
+
+variable {R : Reader} {src : SourceProgram} {prior earlier : List (Machine SourcePt)} {s : StrandId}
+  {made atEnd : Machine SourcePt} {g : Frame SourcePt} {store : Store} {events : List RowEvent}
+  {c : Control SourcePt} {st : State (R.setting src)} {info : CallInfo (R.setting src)}
+  {a1 a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
+
+/-- The machine and the arrival agree on the written places even when
+another part of the same binding was moved into a by-value argument. -/
+theorem takenAfter (same : a1.sameBut a2)
+    (ended : CallEnds R src prior s made earlier g store events params atEnd c)
+    (edits : KeptOutside (fun _ => True) (Listed ws) a1.store a2.store)
+    (separate : ∀ w ∈ ws, ∀ v ∈ ws, v.2.covers w.2 = true → v.1 = w.1)
+    (shapes : ∀ w ∈ ws, ∀ i < w.2.path.length,
+      ∃ hp tag ps, a1.store.get? ⟨w.2.root, w.2.path.take i⟩ = some (.owned (.agg hp tag ps)))
+    {Z : Root → Prop} (kept : StrandLocal.SameOn Z atEnd.store (a2.store.emptied (c.vacated store)))
+    (targets : ∀ w ∈ ws, Z w.2.root ∧ ∀ d ∈ c.vacated store, d.overlaps w.2 = false) :
+    TakenAfter R src prior s made earlier g store events c ws a1 a2 params atEnd where
+  same := same
+  ended := ended
+  outside := by
+    intro p free
+    refine edits.apart (q := p) trivial ?_
+    rintro q ⟨x, listed⟩
+    exact Bool.eq_false_iff.mpr (free (x, q) listed)
+  around := ancestors edits separate shapes
+  taken := fun w hw => place_of_emptied kept (targets w hw).1 (targets w hw).2
+
+open StateProof.CallWrites (mem_callPlaces chosenTargets)
+
+/-- Apply the call comparison at this very return. The second half of
+`CallWriteApart` takes the store constructed above, so the lookup result
+and both apart judgments are for the same set of physical places. -/
+theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Frame SourcePt}
+    {strand : Strand SourcePt} {k : SPt} {before after : List (Act (R.setting src))}
+    {inputs args : SValuation → Prop} {v : SValuation} {result : RootEntry (R.setting src).toRelSetting}
+    (apart : CallWriteApart R src env start m prior) (ready : Ready m s f)
+    (arrived : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events c)
+    (at_ : ArgumentsAt R src made earlier s g k before info after st inputs a1 args)
+    (value : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    (body : (R.setting src).rowOp info.callee = none)
+    (taken : TakenAfter R src prior s made earlier g store events c
+      (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd)
+    (compared : callCompared (R.setting src) (st.applyAll before) info v a1.store params = true)
+    (one : ∀ w ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+      ∃ t qs, chosenTargets (st.applyAll before) v w = [t] ∧
+        rowPlaces (R.setting src) (st.applyAll before) v a1.store w.1 t w.2 = some qs)
+    (shown : shownAlike (R.setting src) (st.applyAll before) v a1 a2
+      (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true)
+    (typed : StoreTyped (R.setting src) (st.applyAll before) a2)
+    (constants : ConstantsKept (R.setting src).toRelSetting a1.entry a1.store)
+    (source : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+      ReturnSelectionSource (R.setting src) (st.applyAll before) info v
+        (returnFrame (R.setting src) params result a1.store a2.store a2.history) u)
+    (available : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+      u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)) :
+    CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result := by
+  obtain ⟨first, later⟩ := apart s f ready arrived made earlier g strand store events c row k before info after st
+    inputs a1 args at_ v value covers
+  obtain ⟨last, lookups, _⟩ := later a2 params atEnd taken
+  refine ⟨taken.same, compared, ?_, ?_, shown, lookups,
+    fun cl tag hc u hu => ⟨available cl tag hc u hu, source cl tag hc u hu⟩, typed, constants, ?_, ?_⟩
+  · intro p free
+    apply taken.outside
+    rintro ⟨r, q⟩ hq
+    obtain ⟨w, hw, t, ht, _, hq⟩ := mem_callPlaces.mp hq
+    obtain ⟨listed, yes⟩ := List.mem_filter.mp ht
+    obtain ⟨t', qs, unique, resolved⟩ := one w hw
+    rw [unique] at ht
+    have eq := List.mem_singleton.mp ht
+    subst t'
+    rw [resolved] at hq
+    exact free w hw t listed yes qs resolved q hq
+  · intro w hw
+    obtain ⟨t, qs, unique, resolved⟩ := one w hw
+    refine ⟨t, qs, unique, resolved, fun q hq => ?_⟩
+    have mem : (t.root, q) ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store := by
+      refine mem_callPlaces.mpr ⟨w, hw, t, ?_, rfl, ?_⟩
+      · rw [unique]
+        exact List.mem_singleton_self _
+      · rw [resolved]
+        exact hq
+    exact ⟨(first _ mem).1, (first _ mem).2, last _ mem, taken.around _ mem⟩
+  · simp [rowExecuted, body]
+  · simp [rowAgrees, body]
+
+end Kernel.DescribeProof.Returns

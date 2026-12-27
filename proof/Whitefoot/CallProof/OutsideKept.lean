@@ -73,7 +73,8 @@ theorem KeptOutside.widen (kept : KeptOutside Z D S s) {B : Place → Prop}
 /-- Add the edits of a row, before applying its control. -/
 theorem row_outside {r : StrandReach} {row : Row P} {events : List RowEvent} {ctl : Control P}
     (ok : execRow r row s [] = .ok t events ctl) (bound : FrameStep.Bound s) (base : KeptOutside Z D S s)
-    (placed : ∀ k a, (RowEvent.accesses events)[k]? = some a → a.writes = true → Z a.place.root → D a.place) :
+    (placed : ∀ (k : Nat) (a : Access), (RowEvent.accesses events)[k]? = some a →
+      a.writes = true → Z a.place.root → D a.place) :
     KeptOutside Z D S t := by
   intro root here
   refine (base root here).trans (((FrameStep.execRow_frame _ _ _ _ _ _ ok bound).2.2 root).within ?_)
