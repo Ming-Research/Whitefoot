@@ -11,6 +11,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import unittest
 
 
 BASE = "ffb1849141e616403e03c8930aba86007ba8927f"
@@ -327,6 +328,69 @@ def test_split_conflicts(scratch):
         print(f"{name}: migrate exit 1, three stages and conflicted result retained")
 
 
+class OldLayoutPreservation(unittest.TestCase):
+    def test_existing_split_destination(self):
+        # A tracked work-side file is Git input even when its path coincides
+        # with a path the projection needs to create.
+        path = f"{ROOT}/RowActsStatements/Forms.lean"
+        content = b"namespace Kernel\ndef migrationPathProbe : Nat := 1\nend Kernel\n"
+        git("cat-file", "-e", f"{LAYOUT_BASE}:{path}", statuses=(128,))
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            work = object_id("commit-tree", tree(LAYOUT_BASE, {path: content}, scratch),
+                             "-p", LAYOUT_BASE, "-m", "Add a file at a future split path")
+            self.assertEqual(blob(work, path), content)
+            for verb, revisions in (("generate", (work,)), ("migrate", (work, "HEAD"))):
+                with self.subTest(verb=verb):
+                    output = scratch / verb
+                    result = subprocess.run([sys.executable, str(TOOL), verb, *revisions, str(output)],
+                                            capture_output=True, text=True)
+                    if result.returncode == 2:
+                        self.assertIn(path, result.stderr)
+                        self.assertFalse(output.exists())
+                    elif verb == "migrate" and result.returncode == 1:
+                        self.assertIn(f"split path conflict: {path}", result.stdout)
+                        self.assertEqual((output / "conflicts/2" / path).read_bytes(), content)
+                        for listing in ("apply.txt", "remove.txt"):
+                            self.assertNotIn(path, (output / listing).read_text().splitlines())
+                    else:
+                        self.fail(f"{verb} exited {result.returncode} without reporting the tracked "
+                                  f"file at {path}: {result.stdout}{result.stderr}")
+
+    def test_open_scope_across_blocks(self):
+        # Lean's plain open applies through the enclosing namespace in the
+        # source file. Importing that file does not reopen the namespace.
+        module = f"{ROOT}/RowActsStatements"
+        path = module + ".lean"
+        source = blob(LAYOUT_BASE, path)
+        heading = next(line for line in source.splitlines(keepends=True)
+                       if line.startswith(b"/-! ## The forms of a statement"))
+        declaration = b"def migrationScopeProbe : Nat := succ 0"
+        edit = source.replace(b"namespace Kernel\n", b"namespace Kernel\n\nopen Nat\n", 1)
+        edit = edit.replace(heading, heading + b"\n" + declaration + b"\n", 1)
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            work = object_id("commit-tree", tree(LAYOUT_BASE, {path: edit}, scratch),
+                             "-p", LAYOUT_BASE, "-m", "Open Nat for a later row declaration")
+            for verb, revisions, prefix in (("generate", (work,), ""),
+                                            ("migrate", (work, "HEAD"), "apply")):
+                with self.subTest(verb=verb):
+                    output = scratch / verb
+                    result = subprocess.run([sys.executable, str(TOOL), verb, *revisions, str(output)],
+                                            capture_output=True, text=True)
+                    if result.returncode == 2:
+                        self.assertIn(path, result.stderr)
+                        self.assertIn("open Nat", result.stderr)
+                        self.assertFalse(output.exists())
+                        continue
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    forms = (output / prefix / module / "Forms.lean").read_bytes()
+                    before, found, _ = forms.partition(declaration)
+                    self.assertTrue(found, "missing declaration from the old branch")
+                    self.assertIn(b"open Nat", before.splitlines(),
+                                  f"{verb} moved the declaration out of its Lean open scope")
+
+
 def main():
     status = git("status", "--porcelain").stdout
     index = index_hash()
@@ -343,6 +407,9 @@ def main():
     assert git("status", "--porcelain").stdout == status
     assert index_hash() == index
     print("Original index and worktree status are preserved")
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(OldLayoutPreservation)
+    if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
