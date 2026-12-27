@@ -382,7 +382,7 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
     · split at h
       · rename_i hb
         cases h
-        exact .inr (Beside.set (beside.keep (OwnStep.begin_strands hb)) id (at_wait rfl frames leads callers))
+        exact .inr (Beside.set (beside.keep (OwnStep.begins_strands hb)) id (at_wait rfl frames leads callers))
       · cases h
   case atomicEnd next =>
     split at h

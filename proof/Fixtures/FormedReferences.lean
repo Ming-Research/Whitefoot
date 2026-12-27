@@ -87,14 +87,17 @@ def holds (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) : Bool :=
 def selected (l : Launch) (q : Option ResolvedPlace) : Option (List Place) :=
   q.bind (formedTargets l.ledger l.store l.act)
 
+/-- Literal offsets are read directly from the path, including a path that
+never consults the ledger. -/
+def shiftLiteral : SiteOffset → SiteOffset
+  | .lit n => .lit (n + 1)
+  | o => o
+
 /-- A ledger with one more in every number it keeps. -/
 def shifted (L : Ledger) : Ledger :=
-  let next : SiteOffset → SiteOffset := fun
-    | .lit n => .lit (n + 1)
-    | o => o
   let more := fun (e : LastBound) => { e with
     values := e.values.map (·.map (· + 1))
-    whole := e.whole.map fun q => { q with offsets := q.offsets.map next } }
+    whole := e.whole.map fun q => { q with offsets := q.offsets.map shiftLiteral } }
   { refs := fun act r => (L.refs act r).map more, headers := fun act key => (L.headers act key).map more }
 
 /-- A ledger whose targets at the headers are what the variables refer to
@@ -116,7 +119,14 @@ def Case.wrong (c : Case) : List String :=
       s!"other numbers: {reprStr (asked found fun l _ qs => qs.map fun q => q.map fun q =>
         (q.offsets, q.offsets.map (launchOffset l.ledger l.act)))}" ++
     say (asked found fun l r qs => !holds l r (qs.filter fun q => selected l q != theirs)) "it holds without its place" ++
-    say (asked found fun l r qs => qs.all (fun q => q.all (·.offsets.isEmpty)) || !holds { l with ledger := shifted l.ledger } r qs)
+    say (asked found fun l r qs =>
+      -- For a mixed path keep the literals fixed so they cannot mask a
+      -- failure to consult the ledger for the other offsets.
+      let changed := qs.map fun q => q.map fun p =>
+        if p.offsets.all (· matches .lit _) && p.current.isNone then
+          { p with offsets := p.offsets.map shiftLiteral }
+        else p
+      qs.all (fun q => q.all (·.offsets.isEmpty)) || !holds { l with ledger := shifted l.ledger } r changed)
       "it holds by other numbers"
 
 /-- The loop at a position of `main`, the run of `n` statements there. -/
