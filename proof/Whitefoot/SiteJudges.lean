@@ -402,9 +402,11 @@ def numberOf (made : List String) : StateM Numbering (Option Nat) :=
 /-- The number of a value of a state, which each value of another member that is
 one with it has too, with no proof [STATE-3]: a literal, one row's result at
 numbered operands, in either order where the row takes them so, the read of a
-version the launch has along a numbered path, or a value the launch has
-(`shared`). A value that each member has its own of, as a binder and what a join
-gives are, has none, nor has one made of such a value. The launch may have two
+version the launch has along a numbered path, a value the launch has (`shared`),
+or the value of a join whose every remaining input passes one. A value that each member has
+its own of, as a binder and what any other join gives are, has none, nor has one
+made of such a value. A version has the number of what it holds, where it is
+written whole. The launch may have two
 results of one row at two literals that are equal, so what a value is made of
 comes before the launch's name for it. Each value is gone through once, however
 many others it is an operand of. -/
@@ -435,8 +437,18 @@ def valueNumber {σ : StateSetting} (shared : String → Bool) (here : State σ)
             return k.map fun n => ["index", toString n]
         let steps ← path.mapM step
         match steps.mapM id with
-        | some ks => if shared ver then numberOf ("read" :: ver :: ks.flatten) else given
+        | some ks =>
+          if shared ver then numberOf ("read" :: ver :: ks.flatten)
+          else if path.isEmpty then valueNumber shared here fuel ver
+          else given
         | none => given
+      | some (.ver (.value y)) | some (.ver (.write _ [] (.value y))) => valueNumber shared here fuel y
+      | some (.ver (.joined j inputs)) => do
+        let remaining := ((here.joins.find? (·.2.1 == j)).map (·.2.2)).getD (List.range inputs.length)
+        match (← (remaining.filterMap (inputs[·]?)).mapM (valueNumber shared here fuel)).eraseDups with
+        | [k] => pure k
+        | _ => pure none
+      | some (.ver _) => if shared x then numberOf ["read", x] else pure none
       | _ => given
     modify fun s => { s with known := (x, found) :: s.known }
     return found
