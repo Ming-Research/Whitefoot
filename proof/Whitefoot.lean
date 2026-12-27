@@ -1556,6 +1556,8 @@ import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.BodyKept
+import Whitefoot.DescribeProof.Returns.Arrival
+import Whitefoot.DescribeProof.Returns.Parameters
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Others
