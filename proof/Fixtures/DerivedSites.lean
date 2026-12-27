@@ -109,6 +109,10 @@ def parted (first second : String) (body : List String) : Source :=
 def turning (before body : List String) : Source :=
   mainOf ([array "a" 6, array "b" 6] ++ before ++ ["  for (j in 0_u64..2_u64) {"] ++ body ++ ["  }"])
 
+/-- At the second pair of writes, `j` is 1 and `r` still leads to element 0. -/
+def previousElement : Source :=
+  turning ["  let r = &a[0_u64];"] ["    set r^ = 1_u64;", "    set b[j] = 2_u64;", "    set r = &a[j];"]
+
 /-- `r` leads to the first four elements of `a`, and from the second round of
 `turning` on to four of a part of it: two shapes. -/
 def unlike (body : List String) : Source :=
@@ -260,6 +264,9 @@ def expected : List (String × Source × List Listed) := [
   ("one of two parts beside a run between them",
     parted "0_u64..2_u64" "4_u64..6_u64" ("  let q = &a[2_u64..4_u64];" ::
       reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"]), [([4, 0, 0], 2, .run)]),
+  ("the first element through both references when the second part is chosen",
+    parted "0_u64..2_u64" "4_u64..6_u64" ("  let q = &a[4_u64..6_u64];" ::
+      reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"]), []),
   ("each element of two parts that share one, since every target of one is compared with every target of the other",
     parted "0_u64..2_u64" "1_u64..3_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"])), []),
   ("the same through a copy the iteration makes",
@@ -299,8 +306,7 @@ def expected : List (String × Source × List Listed) := [
   ("one element through it",
     turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[0_u64] = i;" ++ ["    set r = &a[3_u64..6_u64];"]), [lets]),
   ("the element the round before formed it for beside this round's of another array",
-    turning ["  let r = &a[0_u64];"] ["    set r^ = 1_u64;", "    set b[j] = 2_u64;", "    set r = &a[j];"],
-    [lets, ([3, 0, 0], 2, .run)]),
+    previousElement, [lets, ([3, 0, 0], 2, .run)]),
   ("the same beside this round's of its own array",
     turning ["  let r = &a[0_u64];"] ["    set r^ = 1_u64;", "    set a[j] = 2_u64;", "    set r = &a[j];"], [lets]),
   ("a reference that each round rebinds to a place of another shape",

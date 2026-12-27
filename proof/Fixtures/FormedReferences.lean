@@ -14,8 +14,8 @@ the moment its formation evaluated them, whatever the bindings and the
 references it went through hold at the launch, and a current target is what the
 variable referred to when control last arrived at the loop's header.
 
-Each check fails of a list without the place that holds, of one other number,
-and of a target read from what the variable refers to at the launch. -/
+Each case checks a missing place and changed offset values. Further controls
+change a header target or the slots held by a reference in the launch store. -/
 
 namespace FormedReferences
 
@@ -203,7 +203,37 @@ def program : Source :=
     ["  let k = 1_u64;", "  let e = &b[k];", "  set k = 2_u64;"] ++
     times 2 ["    let x = e^;", "    let y = k;", "    set q^[i] = x;"])
 
--- The members name two reference variables, and not the one `q` goes through.
-#guard ((⟨{ source := program, params := params }, [loop [7]]⟩ : SiteCode).outerReferences (loop [7])).length == 2
+def partCase : Case :=
+  { what := "the part through r", source := program, site := loop [7], name := "q", array := ("a", [0]),
+    slots := [3, 4], numbers := [[some 2, some 6, some 1, some 3]] }
+
+def element : Case :=
+  { what := "the element at the old value of k", source := program, site := loop [7], name := "e", array := ("b", [1]),
+    slots := [1], numbers := [[some 1]] }
+
+def previous : Case :=
+  { what := "the previous round's element", source := previousElement, site := run [3, 0, 0] 2, turn := 1,
+    name := "r", array := ("a", [0]), slots := [0], numbers := [[some 0]] }
+
+-- Both names must be found at the same site. There is no third one for `r`.
+#guard (partCase.code.outerReferences partCase.site).length == 2
+#eval show IO Unit from do
+  let problems := [partCase, element, previous].flatMap Case.wrong
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+/-- Keep the reading fixed and change the reference held at the launch. -/
+def holdsInstead (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) (h : Held) : Bool :=
+  holds { l with store := l.store.setRoot (.binding l.act r) (some h) } r qs
+
+#guard (asked partCase.found fun l r qs =>
+  let base : RunBase := ⟨Place.binding l.act (binderName "a" [0]), false⟩
+  holdsInstead l r qs (.range base (partCase.places [3, 4])) &&
+    !holdsInstead l r qs (.range base (partCase.places [2, 3]))) == some true
+
+-- The current binder is 1. Substituting its element for the saved one fails.
+#guard (asked previous.found fun l r qs =>
+  let a := Place.binding l.act (binderName "a" [0])
+  l.store.root? (.binding l.act (binderName "j" [3, 0])) == some (.owned (.int 64 false 1)) &&
+    !holdsInstead l r qs (.ref (a.below (Layout.slotPath 1)))) == some true
 
 end FormedReferences

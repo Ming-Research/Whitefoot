@@ -55,9 +55,14 @@ def outer : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", 
 /-- `r` leads to the run of all its elements. -/
 def run : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", "  let r = &c[0_u64..64_u64];"]
 
-/-- `r` leads to `c`, or to `d` where the branch is taken. -/
-def either : List String := outer ++ ["  let d = array_filled::<u64, 64>(value: 0_u64);", "  if count == 0_u64 {",
-  "    set r = &d;", "  }"]
+def beside : List String := outer ++ ["  let d = array_filled::<u64, 64>(value: 0_u64);"]
+
+/-- Either branch can reach the loop with two iterations. -/
+def either : List String := beside ++ ["  if words == 2_u64 {", "    set r = &d;", "  }"]
+
+/-- Only when `r` leads to `d` does iteration 0 read what iteration 1 writes. -/
+def readsSecond (first : List String) : Source :=
+  fill [] ["let seen = d[1_u64];", "set r^[i] = i;"] (first := first) (range := "2_u64")
 
 /-- A certified loop over three elements with the line `body`, in a loop whose
 rounds after the first have `r` lead to elements of a part of `c` and not of
@@ -157,6 +162,9 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill row ("let o = words * i;" :: guarded "o" "r") (first := either), [("holds", true)]),
   ("one element through it", fill [] ["set r^[0_u64] = i;"] (first := either),
     [("PAR-3: write c[0], write c[0]", false)]),
+  ("reading the second element of another array", readsSecond beside, [("holds", true)]),
+  ("reading the second element of the array the branch selects", readsSecond either,
+    [("PAR-3: read d[1], write d[i]", false)]),
   ("the binder's element through a reference that each round of a loop around this one rebinds to another shape",
     unlike "set r^[i] = i;", [("holds", true)]),
   ("one element through it, of whose target the reading says only what the rounds share",

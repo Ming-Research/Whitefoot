@@ -88,7 +88,7 @@ structure Program where
   every : Bool := false
   /-- The sites, where they are not the derived ones. -/
   sites : Option (List SourceSite) := none
-  /-- Sites that are among the derived ones. -/
+  /-- Sites that must be derived and launched in both modes. -/
   among : List Listed := []
   /-- Whether its iterations declare a reference. The rows release none
   (`codeOf`), so the last one stays in the store of the source run without
@@ -114,6 +114,15 @@ def reference (p : Program) : Option (List (Option Held) × Machine SourcePt) :=
 def withoutRefs (m : Machine SourcePt) : Machine SourcePt :=
   { m with store := { m.store with roots := m.store.roots.filter (·.2.targets.isNone) } }
 
+/-- Each visit to the site must have members in the requested mode. A launch
+of a preceding run of declarations has its own key even in the same strand. -/
+def launchedAs (c : SiteCode) (m : Machine SourcePt) (takes : Bool) (x : Listed) : Bool :=
+  let visits := m.launches.filter fun (_, pt) =>
+    (c.siteAt pt).any fun s => (s.first, s.count, s.form) == x
+  !visits.isEmpty && visits.all fun (key, _) =>
+    let members := m.members.filter fun (_, k) => (k.origin, k.site) == key
+    !members.isEmpty && members.all fun (_, k) => k.taken == takes
+
 /-- What is wrong with a program's executions. -/
 def wrong (p : Program) : List String :=
   let c := p.code
@@ -137,6 +146,8 @@ def wrong (p : Program) : List String :=
           | none => [s!"{p.name}, {what}, schedule {i}: out of steps"]
           | some (ok, vs, m) =>
             (if ok then [] else [s!"{p.name}, {what}, schedule {i}: a row of a place that is not its own"]) ++
+              (p.among.filter fun x => !launchedAs c m takes x).map (fun x =>
+                s!"{p.name}, {what}, schedule {i}: missing or wrong launch of {reprStr x}") ++
               (if alike vs m && m.members.any (·.2.taken) == takes then []
                 else [s!"{p.name}, {what}, schedule {i}: ends otherwise, stopped at {reprStr (m.strands.map fun st =>
                   (st.id, st.frames.map (·.point)))}"])) ++
@@ -222,7 +233,7 @@ def programs : List Program := [
       times 3 ["    set r^[i] = i;"] ++ ["  return unit;", "}",
         "fn main() -> status: std::process::ExitStatus pure {", array "a" 6, "  pour(r: &a[2_u64..5_u64]);",
         "  return exit_status(code: 0_u8);", "}"]),
-    watch := [("a", [0], cells [0, 0, 0, 1, 2, 0])] },
+    watch := [("a", [0], cells [0, 0, 0, 1, 2, 0])], among := [([0], 1, .loop)] },
   { name := "two calls that read through a reference",
     source := given "  let a = 7_u64;" "&u64) -> result: unit reads(r)"
       ["  let b = 0_u64;", "  let c = 0_u64;", "  put(s: &b, v: r^);", "  put(s: &c, v: r^);"]
@@ -243,21 +254,21 @@ def programs : List Program := [
     watch := [("y", [1], u64V 1), ("z", [2], u64V 4)], among := [([2], 2, .run)] },
   { name := "a loop through a reference that an assignment has rebound",
     source := mainOf ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++ times 3 ["    set r^[i] = i;"]),
-    watch := [("a", [0], cells [0, 0, 0]), ("b", [1], cells [0, 1, 2])] },
+    watch := [("a", [0], cells [0, 0, 0]), ("b", [1], cells [0, 1, 2])], among := [([4], 1, .loop)] },
   { name := "a loop through a reference that a branch has rebound",
     source := mainOf ([array "a" 3, array "b" 3, "  let c = 0_u64;", "  let r = &a;", "  if c == 0_u64 {", "    set r = &b;",
       "  }"] ++ times 3 ["    set r^[i] = i;"]),
-    watch := [("a", [0], cells [0, 0, 0]), ("b", [1], cells [0, 1, 2])] },
+    watch := [("a", [0], cells [0, 0, 0]), ("b", [1], cells [0, 1, 2])], among := [([5], 1, .loop)] },
   { name := "a copy of a reference rebound since beside the element that one leads to",
     source := six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set r = &a[0_u64];", "  set q^ = 1_u64;",
       "  set a[0_u64] = 2_u64;"],
-    watch := [("a", [0], cells [2, 1, 0, 0, 0, 0])] },
+    watch := [("a", [0], cells [2, 1, 0, 0, 0, 0])], among := [([5], 2, .run)] },
   { name := "a loop through a reference that each round rebinds alike",
     source := turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"]),
-    watch := [("a", [0], cells [0, 1, 2, 0, 1, 2])] },
+    watch := [("a", [0], cells [0, 1, 2, 0, 1, 2])], among := [([3, 0, 0, 0, 0], 1, .loop)] },
   { name := "a loop through a reference that each round rebinds to another shape",
     source := unlike (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]),
-    watch := [("a", [0], cells [0, 0, 1, 2, 0, 0])] },
+    watch := [("a", [0], cells [0, 0, 1, 2, 0, 0])], among := [([4, 0, 0, 0, 0], 1, .loop)] },
   { name := "loops through a copy of a reference, made before the loop and by each iteration",
     source := six (["  let r = &a;", "  let c = r;"] ++ times 2 ["    set c^[i] = 5_u64;"] ++
       times 2 ["    let q = r;", "    let k = i + 2_u64;", "    set q^[k] = 6_u64;"]),
