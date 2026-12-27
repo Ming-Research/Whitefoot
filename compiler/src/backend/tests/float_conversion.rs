@@ -699,7 +699,7 @@ const fn converts_totally(source: NumericType, destination: NumericType) -> bool
     }
 }
 
-/// [OP-6] `cvt.nearest` against the test-owned integer rounding oracle for
+/// [OP-17] `cvt.nearest` against the test-owned integer rounding oracle for
 /// all 20 float-destination pairs, including ties, overflow, subnormal and
 /// underflow ties, NaN and signed zero.
 #[test]
@@ -729,7 +729,7 @@ fn every_rounding_conversion_matches_the_integer_rounding_oracle() {
     assert!(output.stderr.is_empty());
 }
 
-/// [OP-8] Rounding needs no domain proof and lowers to the exact conversion's
+/// [OP-17] Rounding needs no domain proof and lowers to the exact conversion's
 /// direct instruction: no validity query, round trip, Result or assumption.
 #[test]
 fn rounding_conversion_lowers_to_the_direct_instruction() {

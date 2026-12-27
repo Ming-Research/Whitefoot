@@ -1,7 +1,6 @@
-//! [DER-1, STATE-1] What the new checker derives of a branch condition,
-//! held against the program's run. The active checker owes nothing at most
-//! conditions, so a comparison of the two checkers' obligations shows no
-//! wrong fact there; the run does.
+//! [DER-1, STATE-1] What the checker derives of a branch condition, held against the program's run.
+//! A condition is no obligation unless the basis decides it, so a wrong fact there shows in no
+//! verdict; the run shows it.
 //!
 //! Each branch edge the derivation proves is never taken gets, as its first
 //! statement, an allocation no heap can serve, which ends the process
@@ -78,7 +77,7 @@ fn untaken_edges(source: &[u8]) -> Result<Vec<Untaken>, StateFailure> {
     let accepted = check(&inputs, CompilerLimits::default());
     relations.finish();
     let (_, kept) = recording.finish();
-    accepted.expect("the active checker accepts the program");
+    accepted.expect("the checker accepts the program");
     let unit = checker_unit(&inputs);
     let view = SyntaxView::new(&unit).expect("a view");
     let forms = kept.iter().collect::<Vec<_>>();
@@ -218,7 +217,7 @@ fn holds_in_the_run(name: &str, source: &[u8]) -> Vec<Untaken> {
     assert_eq!(ends(source), Some(0), "{name} runs to its success");
     assert!(
         held.taken.is_empty(),
-        "{name}: the run takes edges the new checker proves are never taken: {:#?}",
+        "{name}: the run takes edges the checker proves are never taken: {:#?}",
         held.taken
     );
     held.edges
@@ -232,6 +231,32 @@ fn decides(edges: &[Untaken], condition: &str, truth: bool) -> bool {
 fn case(id: &str) -> Vec<u8> {
     std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf")))
         .unwrap_or_else(|_| panic!("{id} reads"))
+}
+
+fn next_case(id: &str) -> Vec<u8> {
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf")))
+        .unwrap_or_else(|_| panic!("{id} reads"))
+}
+
+/// [OP-5] The check rejects `source` at the `if` on `condition` because the
+/// state decides it false, and the run agrees: with the condition's value
+/// passed through a call that promises nothing, so that the test is no longer
+/// decided, the program still exits with 0.
+fn decided_false_in_the_run(name: &str, source: &[u8], condition: &str) {
+    let text = std::str::from_utf8(source).expect("UTF-8");
+    let failure = check(&[SourceInput::new("case.wf", source)], CompilerLimits::default())
+        .expect_err("the condition is decided");
+    assert_eq!(failure.rule_id(), Some("OP-5"), "{name}: {failure}");
+    let rendered = failure.to_string();
+    assert!(rendered.contains(&format!("\n  residual: {condition}\n  decided: False\n")), "{name}: {rendered}");
+    let test = format!("  if {condition} {{\n");
+    assert_eq!(text.matches(&test).count(), 1, "{name}");
+    let told = text.replace(
+        &test,
+        &format!("  let seen = {condition};\n  let told = same(value: seen);\n  if told {{\n"),
+    );
+    let run = format!("fn same(value: Bool) -> result: Bool pure {{\n  return value;\n}}\n\n{told}");
+    assert_eq!(ends(run.as_bytes()), Some(0), "{name}: the run finds the condition true");
 }
 
 /// The control: an edge the run takes, named as one it never takes, ends the
@@ -286,8 +311,7 @@ fn a_page_length_after_an_append_is_the_runs() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let edges = holds_in_the_run("a page after an append", source);
-    assert!(decides(&edges, "captured^.len != 1_u64", true), "{edges:#?}");
+    decided_false_in_the_run("a page after an append", source, "captured^.len != 1_u64");
 }
 
 /// [REF-4, STATE-2] a segment's length and that of a reference to it after
@@ -295,10 +319,12 @@ fn a_page_length_after_an_append_is_the_runs() {
 #[test]
 fn a_segment_length_after_an_element_write_is_the_runs() {
     let edges = holds_in_the_run(
-        "op4-pos-segment-place-measure-and-element",
-        &case("op4-pos-segment-place-measure-and-element"),
+        "op4-pos-segment-place-measure-and-element-test-undecided",
+        &next_case("op4-pos-segment-place-measure-and-element-test-undecided"),
     );
-    assert!(decides(&edges, "slot < borrowed^.len", false), "{edges:#?}");
+    for condition in ["storage.inner[0_u64].len != 2_u64", "arrays.inner[0_u64].len != 2_u64"] {
+        assert!(decides(&edges, condition, true), "{condition}: {edges:#?}");
+    }
 }
 
 /// [STATE-1, STATE-4] a sum only one earlier branch computed is named at a
@@ -348,8 +374,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let edges = holds_in_the_run("a sum one branch computed", source);
-    assert!(decides(&edges, "sum > 200_u64", true), "{edges:#?}");
+    decided_false_in_the_run("a sum one branch computed", source, "sum > 200_u64");
 }
 
 /// The manifest's cases that run one file with no arrangement of the host,
@@ -375,11 +400,10 @@ fn run_cases() -> Vec<(String, i32)> {
         .collect()
 }
 
-/// [STATE-1] no condition the new checker decides in a conformance case is
-/// decided against the case's run, whether or not the active checker owes
-/// anything there.
+/// [STATE-1] no condition the checker decides in a conformance case is decided against the case's
+/// run.
 #[test]
-fn no_condition_the_new_checker_decides_is_contradicted_by_a_run() {
+fn no_condition_the_checker_decides_is_contradicted_by_a_run() {
     let cases = run_cases();
     assert!(cases.len() > 500, "the manifest is read: {} cases", cases.len());
     let results = crate::in_parallel(&cases, |(id, exit)| held(&case(id), *exit));
@@ -403,5 +427,5 @@ fn no_condition_the_new_checker_decides_is_contradicted_by_a_run() {
         cases.len()
     );
     assert!(deciding > 0, "the corpus has decided conditions");
-    assert!(wrong.is_empty(), "a run takes an edge the new checker proves is never taken:\n{}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "a run takes an edge the checker proves is never taken:\n{}", wrong.join("\n"));
 }

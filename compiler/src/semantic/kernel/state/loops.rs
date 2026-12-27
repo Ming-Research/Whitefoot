@@ -288,6 +288,7 @@ impl State<'_> {
             | Node::Binder(_)
             | Node::Constant(_)
             | Node::ConstGeneric(_)
+            | Node::Identity { .. }
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Unspecified
