@@ -1,12 +1,14 @@
 import Whitefoot.CallProof.KeptPaths
+import Whitefoot.StateProof.Follows
 
 /-!
 # What a call can have reached, seen from the store it began in [EFF-1, WIN-2]
 
 `S` is the store a call began in, `s` a later one while it runs, and `D` holds
 of the places the call may write, each with all below it. Where no place of `D`
-covers a place, the place has one node in both (`SameNode`): it holds a value in
-both or in neither, of one shape, and the same value where that has no parts.
+covers a place, the place has one node in both (`SameNode`): it holds an owned
+value in both or in neither, of one shape, and the same value where that has no
+parts.
 
 A path is then read in `s` as it was in `S` (`reached_before`): each place it
 selects in `s` lies under a place of `D` or is one the path selects in `S`, a
@@ -22,14 +24,9 @@ open Joins RowComparison RowTail
 
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation} {S s : Store} {D : Place → Prop}
 
-/-- What a content is apart from what its parts hold. -/
-def nodeOf : Held → Held ⊕ (Bool × Nat × Nat)
-  | .owned (.agg h t ps) => .inr (h, t, ps.length)
-  | h => .inl h
-
-/-- A place holds a value in both stores or in neither, of one shape, and the
-same value where that has no parts. -/
-def SameNode (S s : Store) (p : Place) : Prop := (S.get? p).map nodeOf = (s.get? p).map nodeOf
+/-- A place holds an owned value in both stores or in neither, of one shape, and
+the same value where that has no parts (`Owned.node`). -/
+def SameNode (S s : Store) (p : Place) : Prop := (ownedAt S p).map Owned.node = (ownedAt s p).map Owned.node
 
 /-- A place of `D` covers `p`. -/
 def UnderWritten (D : Place → Prop) (p : Place) : Prop := ∃ d, D d ∧ d.covers p = true
@@ -38,31 +35,32 @@ theorem UnderWritten.trans {p q : Place} (h : UnderWritten D p) (cov : p.covers 
   obtain ⟨d, hd, c⟩ := h
   exact ⟨d, hd, ov_covers_trans c cov⟩
 
-theorem SameNode.present {p : Place} (h : SameNode S s p) : (S.get? p).isSome = (s.get? p).isSome := by
-  have := congrArg Option.isSome h
-  simpa only [Option.isSome_map] using this
+theorem owned_get {st : Store} {p : Place} {w : Owned} (h : st.get? p = some (.owned w)) : ownedAt st p = some w := by
+  unfold ownedAt
+  rw [h]
+
+theorem get_owned {st : Store} {p : Place} {w : Owned} (h : ownedAt st p = some w) : st.get? p = some (.owned w) := by
+  unfold ownedAt at h
+  split at h
+  · rename_i e
+    cases h
+    exact e
+  · cases h
 
 theorem SameNode.parts {p : Place} {k : Bool} {t : Nat} {ps : Parts} (h : SameNode S s p)
     (now : s.get? p = some (.owned (.agg k t ps))) : ∃ qs, S.get? p = some (.owned (.agg k t qs)) := by
   unfold SameNode at h
-  rw [now] at h
-  cases e : S.get? p with
-  | none =>
-    rw [e] at h
-    cases h
-  | some held =>
-    rw [e] at h
-    have same : nodeOf held = .inr (k, t, ps.length) := Option.some.inj h
-    cases held with
-    | ref => cases same
-    | range => cases same
-    | owned v =>
-      cases v with
-      | agg k' t' qs =>
-        obtain ⟨rfl, rest⟩ := Prod.mk.inj (Sum.inr.inj same)
-        obtain ⟨rfl, _⟩ := Prod.mk.inj rest
-        exact ⟨qs, rfl⟩
-      | _ => cases same
+  rw [owned_get now] at h
+  obtain ⟨w, hw, same⟩ := Option.map_eq_some_iff.mp h
+  cases w with
+  | agg k' t' qs =>
+    have same : Owned.agg k' t' (Parts.ofList (List.replicate qs.length none)) =
+        .agg k t (Parts.ofList (List.replicate ps.length none)) := same
+    cases (Owned.agg.inj same).1
+    cases (Owned.agg.inj same).2.1
+    exact ⟨qs, get_owned hw⟩
+  | keyed m => exact absurd (show Owned.keyed _ = Owned.agg k t _ from same) (by simp)
+  | _ => exact absurd same (by simp [Owned.node])
 
 /-- A slot of the storage at `q`. -/
 abbrev slotAt (tc : TypeCells T) (t : T) (q : Place) (h c j : Nat) : Place :=
