@@ -1009,6 +1009,16 @@ def slotsApart (σ : StateSetting) (a : Owned) (ty : σ.Ty) (sel : SRowSelection
   (σ.rowSlots ty a sel idx).all fun ks => ks.all fun k =>
     (layoutPaths σ ty a q).all (pathsApart (σ.toRelSetting.slotPath ty k))
 
+/-- The offsets a range's ends give, which only the positions say. Ends in the
+other order leave none, since no element is at or past the first and below the
+second. Forming a range asks more (`selectorPlaces`, `runPartOf`): that its
+ends are in order and within the length [REF-4]. A row's range may also stand
+where the callee has not formed it, and there it names what it would read. -/
+def intervalOffsets (idx : String → Option Int) (lo hi : String) : Option (List Nat) := do
+  let l ← idx lo
+  let h ← idx hi
+  if 0 ≤ l ∧ 0 ≤ h then some (List.range' l.toNat (h - l).toNat) else none
+
 def observePath (σ : StateSetting) (idx : String → Option Int) :
     ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
   | [], path, ty, w, projected =>
@@ -1079,10 +1089,7 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         (List.range (count.getD 0).toNat).flatMap fun i => atIndex (Int.ofNat i))
     | .group sel =>
       let positions := w.bind fun a => match sel with
-        | .interval lo hi => do
-          let l ← idx lo
-          let h ← idx hi
-          if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
+        | .interval lo hi => intervalOffsets idx lo hi
         | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
       let deps := match sel with
         | .interval .. => []

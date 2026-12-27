@@ -164,7 +164,7 @@ theorem entry_follows {sig : EntrySig σ} (formed : sig.formed = true) {st : Sta
         rw [snapshot]
         cases captureContents a.store h with
         | none => rfl
-        | some w => exact alike_self w []
+        | some w => exact AlikeProof.ownedAlike_refl w
 
 theorem untouched_same (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Untouched σ st v a a :=
   ⟨List.all_eq_true.2 fun _ _ => held_same _, fun _ _ _ _ => rfl⟩
