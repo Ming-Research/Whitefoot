@@ -57,36 +57,6 @@ def paramsFor (handles : List (String × String)) : RowParams :=
     arm := Fixture.params.arm
     outcome := Fixture.outcome }
 
-section
-variable {σ : StateSetting}
-
-def priorCarried (derives : State σ → Obligation → Bool) (st : State σ) (ty : σ.Ty) (v : String) : List SiteFault :=
-  let (view, t) := st.bindOperand "the value" "the value's version" v
-  firstRefused derives (fun _ => view) <| (σ.carries ty).zipIdx.map fun (k, i) =>
-    let (binder, clause) := σ.carriedClause k
-    .holds .typeInvariant i (clause.substMany [(binder, t)]) none
-
-def withoutFormationOrHandback (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
-  let formed := actRejections c derives
-    (fun
-      | .construct _ _ _ ty | .lit _ _ ty => !(σ.carries ty).isEmpty
-      | _ => false)
-    fun st a => match a with
-      | .construct name _ _ ty | .lit name _ ty => priorCarried derives (st.perform a) ty name
-      | _ => []
-  let objects := c.objects.flatMap fun (p, acts, v) =>
-    let faults : List SiteFault := match stateAt c derives p with
-      | none => [.noState]
-      | some st =>
-        let here := st.applyAll acts
-        match here.tyOf (here.canon v) with
-        | some ty => priorCarried derives here ty v
-        | none => [.unread "the value an object is made with"]
-    refusedAt p faults
-  formed ++ objects
-
-end
-
 /-- What the states of a symbolic code refuse, by judgment. -/
 def refusalsOf {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : Refusals :=
@@ -95,7 +65,7 @@ def refusalsOf {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) (c
     range := (rangeRejections c derives).length
     exit := (exitRejections sp src c derives).length
     invariant := (invariantRejections c derives).length
-    typeInvariant := (withoutFormationOrHandback c derives).length
+    typeInvariant := (typeInvariantRejections c derives).length
     entry := (entryRejections c derives).length
     formation := (formationRejections src c derives).length }
 
