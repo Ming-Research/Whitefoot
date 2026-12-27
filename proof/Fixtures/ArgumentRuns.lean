@@ -200,7 +200,7 @@ def judges (x : Case) : Judges (Pt × CodePath) where
   steps := fun _ => { form := fun _ => .ok [], derive := fun _ => .ok [] }
   basis := fun _ _ => false
   identity := fun cell row => x.sum.isSome && cell == 0 && row == "+"
-  body := fun _ => []
+  body := fun _ _ => []
   callees := []
   next := fun _ => []
   oneWord := fun _ => false
@@ -734,7 +734,7 @@ def Case.permittedAt (x : Case) (m : Machine Pt) : Bool :=
 /-- `RunsViewedAt`. The states are the node's by construction. -/
 def Case.viewed (x : Case) (m : Machine Pt) : Bool :=
   (x.atSites m).all fun (fr, n) => (x.nodeAt fr.point).isNone || match x.reading.views fr.point with
-    | .run xs => xs.length == n && (List.range 4).all fun cell => (x.judges.accOf .statements xs cell).isNone
+    | .run xs => xs.length == n
     | _ => false
 
 /-- The locations of two members at a point that the judges separate
@@ -775,7 +775,7 @@ def Case.listed (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) : Bool
     fr.act != b.act || (x.nodeAt fr.point).all fun (fn, i, _, body) =>
       (nodeContributes x.prog body i).all fun a => match a.path.root, (x.states fn i).resolve a.path with
         | .refParam _, some l => ((x.reading.views b.frame.point).member key.index).accesses.any fun u =>
-            !u.own && (!a.write || u.use.writes) && (u.place.bind (x.reading.loc b.frame.point)) == some l
+            !u.own && u.use.cell?.isNone && (!a.write || u.use.writes) && (u.place.bind (x.reading.loc b.frame.point)) == some l
         | _, _ => true
 
 /-- `MembersCallAt`. -/

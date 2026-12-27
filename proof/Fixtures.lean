@@ -78,6 +78,10 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.AccumulatedForms
+import Fixtures.CalleeCover
+import Fixtures.CellControls
+import Fixtures.StatementCover
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
 import Fixtures.SiteCertificates

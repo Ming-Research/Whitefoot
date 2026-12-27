@@ -1205,12 +1205,15 @@ private theorem memberArgs {pi : PosInfo} (hs : ScopePlain pi.scope) (caller : A
   · exact hs.lookup e
   · cases e
 
-private theorem finishOverlap {ms : List (P × List (String × Held))} {next : P}
-    (h : ∀ e ∈ ms, ArgsPlain e.2) : RowPlain (.finish (.overlap ms [] next)) := by
+private theorem finishOverlap {ms : List (P × List (String × Held))} {cells : List Cell} {next : P}
+    (h : ∀ e ∈ ms, ArgsPlain e.2) (hc : ∀ x ∈ cells, x.cell.outsideCopies = true) :
+    RowPlain (.finish (.overlap ms cells next)) := by
   refine .finish ?_ rfl
-  simp only [Control.outsideCopies, Control.places, Control.passes, Bool.and_eq_true, List.map_nil,
-    List.nil_append]
+  simp only [Control.outsideCopies, Control.places, Control.passes, Bool.and_eq_true]
   refine ⟨List.all_eq_true.mpr fun p hp => ?_, List.all_eq_true.mpr fun e he => argNames (h e he)⟩
+  rcases List.mem_append.mp hp with hp | hp
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hp
+    exact hc x hx
   obtain ⟨v, hv, hp⟩ := List.mem_flatMap.mp hp
   obtain ⟨e, he, hv⟩ := List.mem_flatMap.mp hv
   obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hv
@@ -1261,6 +1264,40 @@ private theorem readRefs_plain (home : String → ActId) {k : List (String × He
   | n :: names, _, plain => .read (binding_plain (plain n List.mem_cons_self)) fun _ _ =>
       readRefs_plain home rest names _ fun x hx => plain x (List.mem_cons_of_mem _ hx)
 
+/-- A binding a member may accumulate is one of its scope. -/
+private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {r : String} (h : r ∈ c.candidates) :
+    PlainName r := by
+  unfold MemberCtx.candidates at h
+  obtain ⟨⟨p, n⟩, _, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨x, _, h⟩ := List.mem_filterMap.mp h
+  obtain ⟨r', named, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · cases h
+  · cases h
+    exact (SourceNames.scopeAt hf _).lookup named
+
+/-- The cells a site's launch lists are bindings of the source. -/
+private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    ∀ x ∈ s.launchCells prm src pt act, x.cell.outsideCopies = true := by
+  intro x hx
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+  refine binding_plain ?_
+  unfold SourceSite.cells at hy
+  split at hy
+  rotate_left
+  · cases hy
+  rename_i f fn
+  have hf := fnOf rd.source fn
+  unfold cellsOf at hy
+  dsimp only at hy
+  obtain ⟨r, mem, hy⟩ := List.mem_filterMap.mp hy
+  obtain ⟨c, member, named⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp mem)
+  obtain ⟨m, _, rfl⟩ := List.mem_map.mp member
+  have plain : PlainName r := candidates_plain (c := MemberCtx.of prm src f s.outer m) hf named
+  obtain ⟨how, _, hy⟩ := Option.bind_eq_some_iff.mp hy
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hy
+  exact plain
+
 private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     RowPlain (siteRow prm src s pt act) := by
   unfold siteRow
@@ -1275,7 +1312,7 @@ private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : 
         · rename_i ms launch
           split
           · exact .outside _
-          · refine finishOverlap fun e he => ?_
+          · refine finishOverlap (fun e he => ?_) (launchCells_plain rd s pt act)
             obtain ⟨p, _, eq⟩ := mapM_ok_mem launch e he
             unfold siteMember at eq
             repeat' split at eq
@@ -1290,7 +1327,7 @@ private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : 
     · split
       · rename_i info _ _
         have hp := posInfo_plain hf info
-        refine finishOverlap fun e he => ?_
+        refine finishOverlap (fun e he => ?_) (launchCells_plain rd s pt act)
         obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
         intro a ha
         rcases List.mem_cons.mp ha with rfl | ha
@@ -1352,7 +1389,8 @@ theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c
     (act : ActId) : RowPlain (Code.rowAt c pt act) := by
   exact c.rowAt_cases pt act (fun _ _ => siteRow_plain names _ _ _) (sourceRowWith_plain names pt act)
     (fun _ => plainRow_plain names pt act) finishRet (fun _ _ _ _ => memberCallRow_plain names pt _)
-    fun w _ _ => w.row_plain act (plainRow_plain names _ act)
+    fun w _ _ => w.row_plain act (plainRow_plain (c := c.marking)
+      ⟨names.source, names.target, names.release, names.remaining⟩ _ act)
 
 /-- No step of an execution of a source's code names a member's copy, whatever
 its entry receives, where the caller keeps no binding under such a name. -/

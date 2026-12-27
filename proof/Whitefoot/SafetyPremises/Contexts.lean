@@ -41,10 +41,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   objects from that count.
 - `sites` and `views`: the reader's sites are of statements and counted loops
   of the source, none of which starts a context, and the view it gives of each
-  has their members (#762). With them the launches fit their views
+  has their members (#762). With them and `cells` the launches fit their views
   (`siteCode_launchesFit`), and no member's first frame makes a self-tail
   transfer (`firstFramesMakeNoTail`); and no join stands between two members of
   a run (`sitesFollow_of_formed`).
+- `cells`: each access the views tell as one of an accumulated cell names the
+  place the launch lists, read by `launchDenotes` (#762).
 - `names`: no name of the source, and none of a parameter of an instance the
   reader gives of a function with no source body, is one the machine keeps for
   a member's copy of a cell, and the reader releases no such place (#762).
@@ -52,7 +54,11 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   names of the caller's bindings the trusted base gives (`StartTyped`), no step
   names a copy (`siteCode_copiesUnnamed`).
 
-No premise is of a reason of chapter 12's. In an accepted source contexts are
+- `reduces`: a site's join finds a value in each cell it reduces and in each
+  member's copy of it. It speaks of what the rows left there: that a copy holds
+  a value is #2186's, and that a reduced cell holds one is #2118's.
+
+No other premise is of a reason of chapter 12's. In an accepted source contexts are
 joined, joins have results and no statement starts a host function
 (`siteCode_joinsDefined`); acceptance and the ownership premises give that
 statements begin on live objects outside every other, name at most one that
@@ -74,6 +80,8 @@ structure ContextPremises : Prop where
   counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env
   sites : SitesFormed (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
+  cells : CellsStandForThemselves (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))
   names : ReaderNames (R.code src).base.params (R.code src).base.source
+  reduces : ReductionsAreDefined (P := SourcePt) (R.started src start received) env
 
 end Kernel

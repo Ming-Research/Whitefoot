@@ -25,21 +25,18 @@ theorem runsViewedAt [DecidableEq T] [TypeSys T] [ContractReads K] {c : Started 
     (runs : ∀ pt s fn i f b, c.code.siteAt pt = some s → AtNode prog r pt fn i f b → s.form = .run)
     (states : ∀ pt s fn i f b, c.code.siteAt pt = some s → AtNode prog r pt fn i f b →
       R.states pt = (r.states fn i).withRow f.boundary) :
-    RunsViewedAt c env prog r J R m := by
+    RunsViewedAt c env prog r R m := by
   intro _ st g members cells next fn i f b _ site _ node
   obtain ⟨_, _, _, _, _, _, row⟩ := site
   obtain ⟨s, here, ⟨_, _, entries⟩, _⟩ := SiteCode.launch_row (c := c.code) row
   have form := runs g.point s fn i f b here node
-  obtain ⟨viewed, plain⟩ := read g.point s here
+  obtain ⟨viewed, _⟩ := read g.point s here
   unfold SourceSite.HasView at viewed
   simp only [form] at viewed entries
   obtain ⟨xs, view, length⟩ := viewed
-  refine ⟨⟨xs, view, ?_, fun cell => ?_⟩, states g.point s fn i f b here node⟩
-  · rw [length, mapM_ok_length entries]
-    simp [SourceSite.positions]
-  · have noCell := plain cell
-    rw [view] at noCell
-    exact noCell
+  refine ⟨⟨xs, view, ?_⟩, states g.point s fn i f b here node⟩
+  rw [length, mapM_ok_length entries]
+  simp [SourceSite.positions]
 
 /-- What the judges separate at a launch of a source's code, OWN-7's judgment
 separates there. -/
