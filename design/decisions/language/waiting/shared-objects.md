@@ -86,7 +86,7 @@ An optional `when` guard, a `Bool` expression that writes nothing, makes the sta
 
 ### decision guard-uses-state-invariants
 Under the draft, an `atomic` statement may use each held state's type invariants in its `when` guard. The guard's own relation becomes a fact at block entry [STATE-2].
-- replaced: The draft on main gave the block alone the state invariants. The owner changed it because the statement already holds the state when it tests the guard, so a guard indexing by a bounded field can use that bound without testing it again.
+- replaced: Giving the state invariants only at block entry in the draft was on main; the owner changed it, because the statement already holds the state when it tests the guard, so a guard indexing by a bounded field can use that bound without testing it again.
 
 ### decision guard-reaches-no-self-changing-handle
 A guard reaches no path that is or holds a self-changing host handle, which one PRE-2 table lists: `Clock`, `WallClock`, `MemoryMeter` and `HandleFactory`.
