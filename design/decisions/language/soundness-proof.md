@@ -987,6 +987,15 @@ The Lean model's acceptance judges that the relation of each loop invariant and 
 The Lean model's formation of a loop header judges that each further iteration keeps the version of every reference the loop does not bind again.
 - rejected: an agent proposed to take it as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because it would stay unproved until an induction over every path of the loop's body gave it, while the check gives it for each accepted program.
 
+### decision lean-header-formation-judges-that-its-summaries-cover
+In the Lean model a loop header's formation checks that its locations describe and take in every reference its inputs bring, since the locations are settled in an earlier pass than those inputs.
+- rejected: an agent proposed proving that the two passes give the same locations; the architect rejected it for the owner, because the proof would follow every act through both passes, while a check of the states at hand gives the fact.
+
+### decision lean-an-iteration-keeps-the-places-of-the-headers-roots
+L8's comparison of two arrivals at a loop's header asks the same place only of the roots the header's state has and of the counter.
+- rejected: an agent proposed asking it of every root and clearing the places an atomic statement opened when it is left; the architect rejected it for the owner, because the definition of where names lie would change and merged proofs would be redone.
+- replaced: asking it of every root was on main; the architect changed it for the owner, because a run whose loop body has an atomic statement does not meet it.
+
 ### decision lean-ownership-check-judges-invariant-reads
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
