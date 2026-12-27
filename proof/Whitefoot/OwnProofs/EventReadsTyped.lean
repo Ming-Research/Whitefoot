@@ -54,8 +54,8 @@ theorem entry_fits (h : d.Entered) : ∀ l ∈ rowHoles d.entry d.b d.f.act [], 
         simpa using fit
       obtain ⟨i, at_⟩ := List.mem_iff_getElem?.mp param
       have typed := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp at_).1)
-      simp only [at_, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at typed
-      have typed := (Bool.or_eq_true_iff.mp typed.1).imp id fun word => (Bool.and_eq_true_iff.mp word).2
+      simp only [at_, row, Bool.not_true, Bool.false_or] at typed
+      have typed := (Bool.or_eq_true_iff.mp typed).imp id fun word => (Bool.and_eq_true_iff.mp word).2
       have same : rootSel d.entry d.f.act (.refParam x) = v.sel? := by
         cases v with
         | owned _ => simp [rootSel, saved, Held.sel?]

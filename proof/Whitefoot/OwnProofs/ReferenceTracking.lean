@@ -313,7 +313,7 @@ def referenceTracking (R : Realized C P Ty) (runs : Nat → String → Option Bo
   At u t _ g _ := RecordedAt R runs u t g
   Wait u t _ g _ := RecordedAt R runs u t g
   Closed _ := True
-  keep hk _ k := fun fn j b pt hb => (k fn j b pt hb).keep (hk _ List.mem_cons_self)
+  keep hk k := fun fn j b pt hb => (k fn j b pt hb).keep (hk _ List.mem_cons_self)
   keepWait hk k := fun fn j b pt hb => (k fn j b pt hb).keep (hk _ List.mem_cons_self)
   children _ k := k
   childrenWait _ k := k
