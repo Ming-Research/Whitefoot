@@ -1,4 +1,6 @@
 import Fixtures.CallPremisesTesting
+import Fixtures.LedAlike
+import Whitefoot.ReferentVersions
 import Fixtures.Calls
 import Fixtures.OwnershipCases
 import Whitefoot.ViewsAgree
@@ -231,5 +233,24 @@ def besidePlacing (named : Bool) : Bool :=
 
 #guard !besidePlacing true
 #guard besidePlacing false
+
+end ReferentVersionsTesting
+
+/-! ## Only continuing below the selected slot needs its value
+
+Even if the caller uses only the first act of the remaining transfer,
+the empty slot in the version of this range rules out the cut. -/
+namespace ReferentVersionsTesting
+open Kernel LedAlike.Projected RelProbe StateProbe
+
+example (tail : List (Act stSetting)) :
+    ¬ ReferentVersionsAt projected (valuation vacant) atRead (remaining [.field "lo"] ++ tail) := by
+  intro cut
+  have first : ReferentVersionsAt projected (valuation vacant) atRead (remaining [.field "lo"]) :=
+    cut.restrict fun _ mem => List.mem_append_left _ mem
+  have impossible := first.projected (.form "ref" "s" [.index "i", .field "lo"] (T.ref u64) none)
+    (by simp [remaining]) "s" "i" [.field "lo"] rfl (by simp) formal rfl rfl rfl
+    (pl "xs").run [slot] [] rfl 0 slot rfl (by decide) rfl "now" vacant rfl rfl
+  cases impossible
 
 end ReferentVersionsTesting
