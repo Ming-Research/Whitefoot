@@ -823,6 +823,26 @@ theorem rangeAddress_val {st : State σ} {u v : SValuation} (hp : u.place = v.pl
   unfold rangeAddress
   rw [hp, he]
 
+theorem selected_val {u v : SValuation} (holds : u.holds = v.holds) (memo : List (String × Option Held)) (t : RefTarget) :
+    t.selected u memo = t.selected v memo := by
+  unfold RefTarget.selected
+  rw [holds]
+
+/-- A read and a write resolve the same place under valuations that agree
+on the choices, root places and evaluated contents of this state. -/
+theorem throughPlace_val {S : State σ} {u v : SValuation} (place : u.place = v.place) (holds : u.holds = v.holds)
+    (same : evalAll σ u S = evalAll σ v S) (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
+    throughPlace σ S u s ref t path = throughPlace σ S v s ref t path := by
+  unfold throughPlace
+  dsimp only
+  rw [same, selected_val holds]
+  have within : ∀ r x, heldWithin σ S u r x = heldWithin σ S v r x := by
+    intro r x
+    unfold heldWithin
+    dsimp only
+    rw [same, place]
+  simp only [placeAtPath_val place same, rangeAddress_val place same, within]
+
 theorem placeAtPath_root {st : State σ} {u : SValuation} {root : String} {path : SPath} {p : Place}
     (h : placeAtPath σ st u root path = some p) : ∃ old, st.rootVer root = some old := by
   cases hr : st.rootVer root with
