@@ -1,4 +1,3 @@
-import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.DescribeProof.Forms.Carrying
 import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.Forms.Completed
@@ -546,15 +545,12 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
     apart_placed (others.apart s f strand callers o H.at_ frames off st0 H.state) _
       (StateProof.mem_of_lookup _ version) _ place rfl
   have holds : strand.holding = [o] := by
-    have short := (Guards.fine_reaches reach strand (List.mem_of_find?_eq_some H.at_)).held
-    cases eq : strand.holding with
-    | nil =>
-      rw [eq] at held
+    have shape := reached_strands (codeRealizes h.accepts h.ownership free) reach
+    rcases (shape.2.2 strand (List.mem_of_find?_eq_some H.at_)).holding with empty | ⟨x, one⟩
+    · rw [empty] at held
       cases held
-    | cons x xs =>
-      rw [eq] at held short
-      obtain rfl : xs = [] := List.length_eq_zero_iff.1 (by simpa using short)
-      rw [List.mem_singleton.1 held]
+    · rw [one] at held
+      exact (List.mem_singleton.mp held).symm ▸ one
   have ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok m.store [] (.atomicEnd n) := by
     rw [row]

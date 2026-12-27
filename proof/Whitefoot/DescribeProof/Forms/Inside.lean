@@ -262,7 +262,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
           subst c
           obtain rfl := Option.some.inj (stands.symm.trans G.stands)
           refine ⟨x', target', r, o, targets', record, ?_⟩
-          rw [here, opened_one refers, if_pos rfl]
+          rw [here, opened_one refers, ite_eq_left rfl]
       · have away : prodAt fn1.body g.point.pos = some "atomic_stmt" → g.point.phase ≠ 0 :=
           fun at' zero => first ⟨at', zero⟩
         rw [opens_away h.reads G.mem G.named away] at opened

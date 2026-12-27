@@ -36,29 +36,26 @@ theorem writes_follow (covered : StepStaysCovered) (codeFormed : AcceptedCodeFor
   simp only [State.actsFormed, Bool.and_true] at formedAct
   obtain ⟨wf0, apart0⟩ := begins_apart know h.accepts (EntryRecords.reading_outside h free ex ready) from_
   have wf := FormsProof.acts_wellFormed know.laws wf0 formedPre
-  cases taken with
-  | cons _ _ _ _ _ _ _ _ _ rest =>
-    cases rest
-    obtain ⟨u, batch, hu, coversU, fresh, one, keeps, _⟩ := hv
-    obtain ⟨begun, hbegun, _⟩ := Identities.acts_keep know.laws came wf0 formedPre u hu
-    have apart := (acts_apart know.laws came wf0 formedPre ⟨u, hu⟩).2 (apart0 ⟨begun, hbegun⟩)
-    have supplied := coversUnder_supply batch fresh coversU
-    have was := versionsFollow_val (evalAll_supply u _ batch fresh) (before u hu coversU)
-    cases act with
-    | write root place wk ver =>
-      have known : wk ≠ .effect := by simpa [Act.changesStore] using changes
-      have rooted := formedAct
-      simp only [Act.formedIn, Bool.and_eq_true] at rooted
-      exact follows_write know.laws wf supplied formedAct known one keeps covers
-        (apart.beside know.laws wf supplied rooted.2) was
-    | through ref place wk ver =>
-      have known : wk ≠ .effect := by simpa [Act.changesStore] using changes
-      have rooted := formedAct
-      simp only [Act.formedIn, Bool.and_eq_true] at rooted
-      exact follows_through know.laws wf supplied formedAct known one keeps covers
-        (apart.beside know.laws wf supplied rooted.1.2) was
-    | declare x root y ver => exact follows_declare know.laws wf supplied formedAct one keeps covers was
-    | _ => cases changes
+  obtain ⟨u, batch, hu, coversU, fresh, one, keeps, _⟩ := FormsProof.from_one taken v hv
+  obtain ⟨begun, hbegun, _⟩ := Identities.acts_keep know.laws came wf0 formedPre u hu
+  have apart := (acts_apart know.laws came wf0 formedPre ⟨u, hu⟩).2 (apart0 ⟨begun, hbegun⟩)
+  have supplied := coversUnder_supply batch fresh coversU
+  have was := versionsFollow_val (evalAll_supply u _ batch fresh) (before u hu coversU)
+  cases act with
+  | write root place wk ver =>
+    have known : wk ≠ .effect := by simpa [Act.changesStore] using changes
+    have rooted := formedAct
+    simp only [Act.formedIn, Bool.and_eq_true] at rooted
+    exact follows_write know.laws wf supplied formedAct known one keeps covers
+      (apart.beside know.laws wf supplied rooted.2) was
+  | through ref place wk ver =>
+    have known : wk ≠ .effect := by simpa [Act.changesStore] using changes
+    have rooted := formedAct
+    simp only [Act.formedIn, Bool.and_eq_true] at rooted
+    exact follows_through know.laws wf supplied formedAct known one keeps covers
+      (apart.beside know.laws wf supplied rooted.1.2) was
+  | declare x root y ver => exact follows_declare know.laws wf supplied formedAct one keeps covers was
+  | _ => cases changes
 
 end DescribeProof
 end Kernel
