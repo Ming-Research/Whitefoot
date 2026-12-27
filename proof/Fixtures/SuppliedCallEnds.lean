@@ -72,6 +72,7 @@ def endsOf (p : Prog) (l : Linked) (outcome : Option Held := none) (written : Op
       let values := written.getD (p.env.inputs.hostWrites g.origin call)
       let given := (writes.map strand.reached).zip values
       let ends := if waits then
+          let produced : Event := ⟨s, .hostProduce call v (given.map Prod.snd), g.origin, true⟩
           ((during.zip (during.drop 1)).filter fun (before, end_) =>
             (before.strand? s).any (fun st => match st.mode with
               | .host k d _ _ none => k == call && d == dest
@@ -79,8 +80,7 @@ def endsOf (p : Prog) (l : Linked) (outcome : Option Held := none) (written : Op
             (end_.strand? s).any (fun st => match st.mode with
               | .host k d _ _ (some w) => k == call && d == dest && w == v
               | _ => false) &&
-            (end_.trace[before.trace.size]? == some { strand := s, origin := g.origin, byHost := true,
-              kind := .hostProduce call v (given.map Prod.snd) }) &&
+            end_.trace[before.trace.size]? == some produced &&
             given.all fun (q, _) => end_.store.get? q == (hostWritten before.store given).get? q).map (·.2)
         else
           (later.head?.bind fun seen =>
