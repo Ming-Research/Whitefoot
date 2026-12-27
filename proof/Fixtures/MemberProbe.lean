@@ -155,6 +155,12 @@ def moved (n : Nat) : Program :=
     sites := some [{ fn := "main", first := [5], count := 2 }] }
 
 def programs : List Program := [
+  { name := "an unsigned sum saturates only at the join",
+    source := mainOf ("  let s = 250_u8;" :: times 2 ["    set s = s +sat 3_u8;"]),
+    watch := [("s", [0], .owned (.int 8 false 255))] },
+  { name := "exclusive or with the old Bool on the right",
+    source := mainOf ("  let b = 0_u64 == 0_u64;" :: times 3 ["    let bit = i == 1_u64;", "    set b = bxor(bit, b);"]),
+    watch := [("b", [0], .owned (.bool false))] },
   { name := "two declarations", source := mainOf ["  let x = 1_u64;", "  let y = 2_u64;"],
     watch := [("x", [0], u64V 1), ("y", [1], u64V 2)], every := true },
   { name := "two assignments",
@@ -274,5 +280,34 @@ def controls : List (Program × SourceSite) := [
     (if stops (moved 0) then [] else ["a use of a reference to a moved value does not stop"]) ++
     (controls.filter fun (p, s) => !differs p s).map fun (p, _) => s!"{p.name}: no schedule ends otherwise"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+/-- [PAR-1, PAR-2, WAIT-2] The upper bound is captured before either
+iteration marks it. Each iteration has its own run of two identical marks.
+When only the outer site is taken the inner statements write an initially
+unmarked copy in order. When only the inner site is taken they join into
+the original binding. Check that both levels actually ran as requested. -/
+def nestedMarks : Program :=
+  { name := "a loop that marks its upper bound twice per iteration",
+    source := mainOf ["  let s = 2_u64;", "  for (i in 0_u64..s) {",
+      "    set s = 7_u64;", "    set s = 7_u64;", "  }"],
+    watch := [("s", [0], u64V 7)] }
+
+#eval show IO Unit from do
+  let p := nestedMarks
+  let c := p.code
+  let ps := placesOf p.watch
+  let start := Machine.start c
+  let some (expected, ref) := reference p | throw <| IO.userError "no reference execution of the marks"
+  unless ref.ended.isSome && expected == p.watch.map (fun (_, _, v) => some v) do
+    throw <| IO.userError "the source must end with s equal to 7"
+  for (outer, inner) in [(true, false), (false, true), (true, true), (false, false)] do
+    let env : Env := { overlap := fun origin _ => if origin.isEmpty then outer else inner }
+    let some (ok, vs, m) := along c env.unordered (fun _ k => k - 1) (staysLocal c env.unordered)
+        ps fuel true (last ps [none] start) start
+      | throw <| IO.userError "nested marks ran out of steps"
+    let levels := m.members.map fun (_, k) => (k.origin.length, k.taken)
+    unless levels.count (0, outer) == 2 && levels.count (1, inner) == 4 && levels.length == 6 &&
+        ok && vs == expected && endsAlike (some ref) m && !racesE m.trace.toList do
+      throw <| IO.userError s!"marks, outer {outer}, inner {inner}: members {reprStr levels}, ended {m.ended.isSome}"
 
 end MemberProbe

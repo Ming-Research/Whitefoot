@@ -88,9 +88,22 @@ def outcome (src : Source) : List (String × Bool) :=
       | .rejected r => if r.rule == "PAR-3" then "PAR-3: " ++ "; ".intercalate (pairNamed src l r) else r.rule,
      (sitesOf secondCaseParams src).any fun s => s.form == .certified && s.fn == l.f.name && s.first == l.loop)
 
+-- A read whose value escapes the addition precludes both a certificate
+-- and a site [PAR-3, PAR-4]. Require the iteration to have been read even
+-- where the model withholds a rejection for an unsupported accumulation.
+#eval show IO Unit from do
+  let src := fill [] ["set sum = sum +wrap i;", "if i < 64_u64 {", "  set a^[i] = sum;", "}"]
+    (first := ["  let sum = 0_u64;"])
+  let [(verdict, false)] := outcome src | throw <| IO.userError "expected one certificate and no iteration site"
+  unless verdict == "left out" || verdict.startsWith "PAR-3:" do
+    throw <| IO.userError s!"a certificate for a sum read by its members: {verdict}"
+
 def expected : List (String × Source × List (String × Bool)) := [
   ("the binder's element", fill [] (guarded "i"), [("holds", true)]),
   ("one element", fill [] ["set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
+  ("a sum leaves the conflicting element writes for the certificate",
+    fill [] ["set sum = sum +wrap i;", "set a^[0_u64] = i;"] (first := ["  let sum = 0_u64;"]),
+    [("PAR-3: write a[0], write a[0]", false)]),
   ("the next iteration's element",
     fill [] ["if i < 64_u64 {", "  set a^[i] = i;", "  let k = i + 1_u64;", "  if k < 64_u64 {",
       "    let seen = a^[k];", "  }", "}"],
