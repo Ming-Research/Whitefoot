@@ -35,7 +35,7 @@ def indexAt (extra : Extra) (s : StrandId) : Nat → Nat
 theorem between (extra : Extra) (s : StrandId) (k : Nat) :
     boundary extra s (indexAt extra s k) ≤ k ∧ k < boundary extra s (indexAt extra s k + 1) := by
   induction k with
-  | zero => simp [indexAt, boundary]
+  | zero => simp [indexAt, boundary]; omega
   | succ k ih =>
     simp only [indexAt]
     split
@@ -64,11 +64,9 @@ theorem index_of_between (extra : Extra) (s : StrandId) {k i : Nat}
     indexAt extra s k = i := by
   have bounds := between extra s k
   by_cases left : indexAt extra s k < i
-  · have := mono extra s (Nat.succ_le_of_lt left)
-    omega
+  · exact False.elim (Nat.not_lt_of_ge (Nat.le_trans (mono extra s (Nat.succ_le_of_lt left)) lo) bounds.2)
   by_cases right : i < indexAt extra s k
-  · have := mono extra s (Nat.succ_le_of_lt right)
-    omega
+  · exact False.elim (Nat.not_lt_of_ge (Nat.le_trans (mono extra s (Nat.succ_le_of_lt right)) bounds.1) hi)
   omega
 
 def ofExtra (extra : Extra) : Numbering where
@@ -136,7 +134,7 @@ private theorem extend {extra : Extra} (reach : Reaches c env (Machine.start c) 
       have same := Option.some.inj (atX.symm.trans found)
       subst x
       omega
-    rw [ite_eq_right ne]
+    simp only [ite_eq_right ne]
     exact step.2 t source x atX
 
 /-- Choose the sizes from the end of the path backwards. An earlier step
@@ -176,6 +174,7 @@ section
 variable {Ty : Type} (R : Realized C P Ty) (ord : ActOrder)
   (goes : Machine (Point P) → StepSource → Machine (Point P) → Prop)
 
+omit [Code C P] in
 /-- A real stack never starts at an intermediate point. An empty return
 is idle but still a real point of the execution. -/
 theorem calm_project (clock : Numbering) (u : Machine P) :
