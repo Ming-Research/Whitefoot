@@ -185,7 +185,7 @@ theorem returned (before : Here R src G p a prior)
   have I := D.incoming state hf fn
   have formed := acceptedCodeFormed R src D.accepts D.reads
   obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (FormsProof.state_made formed.1 state)
-  obtain ⟨_, formedIn⟩ := FormsProof.formed_into formed state
+  obtain ⟨_, _, formedIn⟩ := FormsProof.formed_into formed state
   subst eq
   cases back with
   | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken _ _ _ _ rest =>
