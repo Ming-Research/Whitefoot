@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.Arguments
+import Whitefoot.DescribeProof.ClauseReads.InPlace
 import Whitefoot.DescribeProof.Expressions.OwnNames
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Forms.Simple
@@ -262,6 +263,71 @@ theorem Captured.passes (laws : StateLaws (R.setting src)) {info : CallInfo (R.s
   · exact each p.2.2.1 h (zip_name (fun p : Part (R.setting src) => p.2.2.1) mem)
   · rw [flags p (List.of_mem_zip mem).1]
     exact kinds (p.1, h) (zip_name (fun p : Part (R.setting src) => p.1) mem)
+
+/-- A row that computes an operation uses the values by position. Membership
+by name suffices exactly when the names are distinct and in the same order. -/
+private theorem ordered_values {ρ : RelSetting} {params : List (RootEntry ρ)} {args : List (String × Held)}
+    (names : params.map (·.name) = args.map (·.1)) (once : (params.map (·.name)).Nodup)
+    (passed : ∀ e ∈ params, (e.name, e.held) ∈ args) : params.map (·.held) = args.map (·.2) := by
+  induction params generalizing args with
+  | nil => cases args <;> cases names <;> rfl
+  | cons e es ih =>
+    cases args with
+    | nil => cases names
+    | cons a rest =>
+      obtain ⟨head, tail⟩ := List.cons.inj names
+      have distinct : ((a :: rest).map (·.1)).Nodup := names ▸ once
+      obtain ⟨fresh, more⟩ := List.nodup_cons.1 once
+      have first : (e.name, a.2) ∈ a :: rest := by rw [head]; exact List.mem_cons_self
+      have same := value_once distinct (passed e List.mem_cons_self) first
+      rw [List.map_cons, List.map_cons, same]
+      refine congrArg (a.2 :: ·) (ih tail more ?_)
+      intro x hx
+      rcases List.mem_cons.1 (passed x (List.mem_cons_of_mem _ hx)) with eq | mem
+      · exact absurd (List.mem_map.2 ⟨x, hx, (congrArg Prod.fst eq).trans head.symm⟩) fresh
+      · exact mem
+
+/-- When the row applies an operation in place, the same operand list works
+for every valuation of the arrival after the arguments. -/
+theorem Done.operands (laws : StateLaws (R.setting src)) {info : CallInfo (R.setting src)}
+    {as : List (String × Tree)} {ps : List (Part (R.setting src))} {b : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop} {args : List (String × Held)} {fuel : Nat} {own : List RowEvent}
+    (done : Done R src m prior s f strand st0 inputs rd fuel as ps b out own args)
+    {value : String → Tree → Option (List (Act (R.setting src)) × String)} {nm : String → String}
+    (made : Made value nm info.ctx.params as ps)
+    (values : info.values = ps.filterMap fun p => if p.2.2.2 then none else some (p.1, p.2.2.1))
+    (refs : info.refs = ps.filterMap fun p => if p.2.2.2 then some (p.1, p.2.2.1) else none)
+    (formed : info.argumentsFormed (st0.applyAll (ps.flatMap (·.2.1))) = true)
+    (order : as.map (·.1) = info.ctx.params.map (·.1))
+    (plain : ∀ p ∈ info.ctx.params, (R.setting src).referent p.2 = none)
+    {ws : List Owned} (owned : ownedAll (args.map (·.2)) = some ws) :
+    ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) b v →
+      ∃ params, ReturnArgs (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) info v params ∧
+        params.map (·.held) = ws.map Held.owned := by
+  have captured : Captured R src m prior s f st0 inputs rd as ps b out args := by
+    refine ⟨done.along, done.entry, done.took, done.place, ?_⟩
+    intro v holds covers
+    obtain ⟨hs, eq, stands⟩ := done.stands v holds covers
+    exact ⟨hs, eq, _, stands⟩
+  have flags : ∀ p ∈ ps, p.2.2.2 = false := by
+    intro p hp
+    obtain ⟨ty, mem, is⟩ := made.kind p hp
+    rw [is, show (R.setting src).referent ty = none from plain _ mem]
+    rfl
+  have kinds : ∀ a ∈ args, a.2.targets.isSome = false := by
+    intro a ha
+    obtain ⟨w, hw⟩ := ownedAll_values owned (List.mem_map.2 ⟨a, ha, rfl⟩)
+    rw [hw]
+    rfl
+  intro v holds covers
+  obtain ⟨params, ret, passed⟩ :=
+    captured.passes laws made values refs formed (borrowed := []) flags kinds v holds covers
+  refine ⟨params, ret, Eq.trans (ordered_values ?_ (List.nodup_cons.1 ret.2.1).2 passed) (ownedAll_eq owned)⟩
+  obtain ⟨hs, eq, stands⟩ := done.stands v holds covers
+  have len : (as.map (·.1)).length = hs.length := by
+    rw [← made.names, (stands_each stands).1, List.length_map, List.length_map]
+  rw [eq, List.map_fst_zip (Nat.le_of_eq len), order, ← ret.1, List.map_map]
+  rfl
 
 end Row
 
