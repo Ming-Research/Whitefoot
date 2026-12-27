@@ -1,6 +1,6 @@
 import Whitefoot.RegionReads
 import Whitefoot.StateProof.Frozen
-import Whitefoot.StateProof.OwnWrite
+import Whitefoot.StateProof.RowPlaces
 import Whitefoot.ViewsProof.DuringCall
 
 /-!
@@ -37,7 +37,7 @@ theorem descriptor_support (i : String → Option Int) : ∀ (o : ObservationPat
     | true =>
       cases he : σ.element ty with
       | none =>
-        rw [OwnWrite.elements_untyped i base ty w he, List.mem_singleton] at hx
+        rw [RowPlaces.elements_untyped i base ty w he, List.mem_singleton] at hx
         exact hno _ rfl hx
       | some el =>
         cases w with

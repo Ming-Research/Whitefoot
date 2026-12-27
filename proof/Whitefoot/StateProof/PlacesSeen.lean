@@ -118,6 +118,7 @@ theorem FoundOn.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {y : Obser
   · exact Or.inr ⟨word, k + 1, c, r, a, i, rest, hc.cons bound shaped hx, variants_cons variant hx vs, hr, hw, ha, hi,
       read, e⟩
 
+omit [DecidableEq T] in
 /-- A step that looks an element or a segment up reads the length for that alone. -/
 theorem looked_up {t : σ.Ty} (words : WordsBesideSlots σ t) {a : Owned} {wd : Path} {q : LayoutQuery}
     (hwd : wd ∈ layoutPaths σ t a q) {x : ObservedPart} (hl : x.lookup = lookupOf σ t a q wd)
