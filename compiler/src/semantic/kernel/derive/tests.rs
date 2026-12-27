@@ -1138,7 +1138,7 @@ fn a_disequality_proves_the_disjunction_of_its_two_sides() {
     }
 }
 
-/// T2's C3 row, `range2-neg-ordinary-variable-product` and
+/// T2's C3 row, `range2-neg-ordinary-disjunction` and
 /// `-signed-division` [DER-1 step 1]: the range fact `xs[k] == v` is
 /// instanced at the problem's read `xs[0]`, which then is v.
 #[test]
