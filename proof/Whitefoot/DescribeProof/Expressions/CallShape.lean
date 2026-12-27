@@ -139,7 +139,8 @@ theorem target_expr {who : String} {u : TargetUpdate} (h : targetUpdateOf? prm s
 
 /-- A `let` that takes a value apart evaluates no expression that is a call. -/
 theorem no_place (kind : s.prod = "let_stmt")
-    (one : s.prod = "let_stmt" → (RootTypes.among letParts s.kids).length ≤ 1) {p : Tree} (place : s.kids.find? (·.prod == "place") = some p)
+    (one : s.prod = "let_stmt" → (RootTypes.among letParts s.kids).length ≤ 1) {p : Tree}
+    (place : s.kids.find? (·.prod == "place") = some p)
     (at_ : RowCall s e) : False := by
   have is := found_prod place
   have mem := List.mem_of_find?_eq_some place
@@ -194,7 +195,8 @@ set_option maxHeartbeats 4000000 in
 source evaluates its arguments and enters the function, but for an update in
 place. -/
 theorem stmtRow_calls (one : pi.stmt.prod = "let_stmt" → (RootTypes.among letParts pi.stmt.kids).length ≤ 1)
-    (at_ : RowCall pi.stmt e) (call : callOf prm src e = some (g, as)) (update : updateOf prm src pi.stmt = none) :
+    (at_ : RowCall pi.stmt e) (call : callOf prm src e = some (g, as))
+    (plain : pi.stmt.prod = "set_stmt" → updateOf prm src pi.stmt = none) :
     Leads (fun row => ∃ dests resume, row = callRow mk prm src act pi.scope pi.fuel g as dests resume)
       (stmtRow mk prm src info ⟨name, pos, 0, caller⟩ act f pi) := by
   have same : ∀ y, RowCall pi.stmt y → y = e := fun y aty => rowCall_same one aty at_
@@ -236,6 +238,7 @@ theorem stmtRow_calls (one : pi.stmt.prod = "let_stmt" → (RootTypes.among letP
       · simp only [stmtRow, Formed.early0, other, ↓reduceIte]
         stops
     | assigned other expr =>
+      have update := plain other
       have target : targetUpdateOf? prm src name pi.stmt = none := by
         cases h : targetUpdateOf? prm src name pi.stmt with
         | none => rfl

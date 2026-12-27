@@ -489,7 +489,7 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
     · exact .inl (by rw [called]; exact Option.some_ne_none _)
     · exact .inr (by rw [started]; exact Option.some_ne_none _)
   have stands' : stmtAt f'.body e'.src.pos = some s0 := by rw [posEq]; exact stands
-  rcases symEdges_sited stands' here has with ⟨five, _⟩ | ⟨stage, s', rowed', x, sited, startEq, callEq, actsEq⟩
+  rcases symEdges_sited stands' here has with ⟨five, _⟩ | ⟨stage, s', _, _, rowed', _, x, sited, startEq, callEq, actsEq⟩
   · rw [five] at phaseEq
     exact absurd phaseEq (by decide)
   -- The edge's own call or start, as the edges of the statement's row say it.
@@ -498,10 +498,12 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
     intro c called
     rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with five | ⟨_, dc, making, given⟩
+    rcases sited.1 c' called' with five | ⟨_, dc, making, read⟩
     · cases five
-    · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at given
-      exact ⟨dc, making, given⟩
+    · obtain ⟨y, aty, made⟩ := making
+      have given := read.given (declared_of made)
+      rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at given
+      exact ⟨dc, ⟨y, aty, made⟩, given⟩
   rcases placed with ⟨s, rowed, at_⟩ | ⟨es, i, second, stageP, _⟩
   · obtain ⟨rfl, phaseSame⟩ := rowed_same posEq rowed rowed'
     have point : e'.src = p := point_ext fnEq posEq phaseSame (edgeCaller.trans caller.symm)
@@ -515,7 +517,7 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
       rw [← acts, ← given] at givenBy
       exact ⟨g, hg, entered, before, info, ⟨dc, givenBy⟩, givenBy.callee.trans callee, listed,
         .inl ⟨unmarked, into⟩⟩
-    · obtain ⟨_, given, _, y, g, as, aty, spawned, callee⟩ := sited.2 before info (startEq.trans started)
+    · obtain ⟨_, given, _, _, y, g, as, aty, spawned, callee⟩ := sited.2 before info (startEq.trans started)
       obtain rfl := rowCall_same one aty.call at_
       obtain ⟨marked_, hg, entered⟩ := enters_spawned enters spawned
       exact ⟨g, hg, entered, before, info, given, callee, listed, .inr ⟨marked_, starts⟩⟩
@@ -544,7 +546,7 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
       rcases kind with ⟨_, _, _, c, called, _⟩ | ⟨_, started⟩
       · obtain ⟨_, ⟨y, aty, _⟩, _⟩ := edgeCall c called
         exact single y aty
-      · obtain ⟨_, _, _, y, _, _, aty, _⟩ := sited.2 before info (startEq.trans started)
+      · obtain ⟨_, _, _, _, y, _, _, aty, _⟩ := sited.2 before info (startEq.trans started)
         exact single y aty.call
 
 /-- The row at a point the program reaches ends as an expression of the point's

@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.RowCalls
 import Whitefoot.DescribeProof.Forms.Points
+import Whitefoot.RowActsStatements
 
 /-!
 # The edges that carry a call (part L8, #1992)
@@ -65,6 +66,25 @@ theorem given_update {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat}
     cases eq
     exact ⟨declared, _, nm, result, site, given⟩
 
+/-- The edge's acts `acts` evaluate, by the reading `rd`, the arguments of the
+call `dc` of the statement `s`, which is given `info`: each argument as an
+atom, but of an in-place update the target as the read of the value the update
+replaces [OP-12]. -/
+def ReadBy (prm : RowParams) (src : Source) (rd : ActReads σ) (fuel : Nat) (s : Tree) (dc : DeclaredCall σ)
+    (acts : List (Act σ)) (info : CallInfo σ) : Prop :=
+  (s.prod = "set_stmt" → updateOf prm src s = none) ∧
+      (∃ nm result site, callInfoOf rd fuel dc nm result site = some (acts, info)) ∨
+    ∃ u nm result site ver write, s.prod = "set_stmt" ∧ updateOf prm src s = some u ∧
+      updateActs rd fuel dc u nm result site ver = some (acts, info, write)
+
+theorem ReadBy.given {prm : RowParams} {src : Source} {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat}
+    {s : Tree} {dc : DeclaredCall σ} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : ReadBy prm src rd fuel s dc acts info) (declared : sp.declared dc.callee = some dc.decl) :
+    GivenBy sp dc acts info := by
+  rcases h with ⟨_, _, _, _, made⟩ | ⟨_, _, _, _, _, _, _, _, made⟩
+  · exact given_of declared made
+  · exact given_update declared made
+
 theorem GivenBy.callee {sp : SourceStateParams σ} {dc : DeclaredCall σ} {acts : List (Act σ)} {info : CallInfo σ}
     (h : GivenBy sp dc acts info) : info.callee = dc.callee := by
   obtain ⟨_, value, nm, result, site, made⟩ := h
@@ -96,13 +116,21 @@ row of the statement `s` evaluates it. -/
 def Making (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (dc : DeclaredCall σ) : Prop :=
   ∃ e, RowCall s e ∧ declaredCall? prm sp src e = some dc
 
+/-- `Making` for a call that updates no place where it stands [OP-12]. -/
+def Placing (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (dc : DeclaredCall σ) : Prop :=
+  Making prm sp src s dc ∧ (s.prod = "set_stmt" → updateOf prm src s = none)
+
 /-- What an edge of the statement `s` says of a call: only the statement's own
-row has a call or a start, but for the join that binds a start's result. -/
-def Sited (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (phase : Nat)
-    (ed : SymEdge σ) : Prop :=
+row has a call or a start, but for the join that binds a start's result, and
+the edge evaluates the arguments by the reading `rd`. -/
+def Sited (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ) (fuel : Nat) (s : Tree)
+    (phase : Nat) (ed : SymEdge σ) : Prop :=
   (∀ c, ed.call = some c → phase = 5 ∨ phase = 0 ∧
-    ∃ dc, Making prm sp src s dc ∧ GivenBy sp dc ed.acts c.info) ∧
-  ∀ acts info, ed.start = some (acts, info) → phase = 0 ∧ Given sp acts info ∧ Starting prm src s info.callee
+    ∃ dc, Making prm sp src s dc ∧ ReadBy prm src rd fuel s dc ed.acts c.info) ∧
+  ∀ acts info, ed.start = some (acts, info) → phase = 0 ∧ Given sp acts info ∧
+    (∃ e launch result site, RowStart s e ∧
+      startCall prm sp src rd fuel e launch result site = some (acts, info)) ∧
+    Starting prm src s info.callee
 
 section Statement
 
@@ -131,31 +159,34 @@ theorem quiet_mk {est : List String} {k : Nat} {q : Option Arrival} {acts : List
 
 /-- Edges that start nothing and whose calls are ones of the statement `s`,
 given their arguments by the edge's acts. -/
-def Calling (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (es : List (SymEdge σ)) : Prop :=
+def Calling (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ) (fuel : Nat) (s : Tree)
+    (es : List (SymEdge σ)) : Prop :=
   ∀ ed ∈ es, ed.start = none ∧ ∀ c, ed.call = some c →
-    ∃ dc, Making prm sp src s dc ∧ GivenBy sp dc ed.acts c.info
+    ∃ dc, Making prm sp src s dc ∧ ReadBy prm src rd fuel s dc ed.acts c.info
 
-variable {s : Tree}
+variable {s : Tree} {rd : ActReads σ} {fuel : Nat}
 
-theorem calling_nil : Calling prm sp src s [] := fun _ h => by cases h
+theorem calling_nil : Calling prm sp src rd fuel s [] := fun _ h => by cases h
 
-theorem Quiet.calling {es : List (SymEdge σ)} (h : Quiet es) : Calling prm sp src s es := fun ed mem =>
+theorem Quiet.calling {es : List (SymEdge σ)} (h : Quiet es) : Calling prm sp src rd fuel s es := fun ed mem =>
   ⟨(h ed mem).2, fun c is => by rw [(h ed mem).1] at is; cases is⟩
 
-theorem calling_append {es es' : List (SymEdge σ)} (h : Calling prm sp src s es) (h' : Calling prm sp src s es') :
-    Calling prm sp src s (es ++ es') :=
+theorem calling_append {es es' : List (SymEdge σ)} (h : Calling prm sp src rd fuel s es)
+    (h' : Calling prm sp src rd fuel s es') :
+    Calling prm sp src rd fuel s (es ++ es') :=
   fun ed mem => (List.mem_append.1 mem).elim (h ed) (h' ed)
 
-theorem calling_flat {α : Type} {l : List α} {F : α → List (SymEdge σ)} (each : ∀ x, Calling prm sp src s (F x)) :
-    Calling prm sp src s (l.flatMap F) := by
+theorem calling_flat {α : Type} {l : List α} {F : α → List (SymEdge σ)}
+    (each : ∀ x, Calling prm sp src rd fuel s (F x)) :
+    Calling prm sp src rd fuel s (l.flatMap F) := by
   intro ed mem
   obtain ⟨x, _, mem⟩ := List.mem_flatMap.1 mem
   exact each x ed mem
 
 theorem calling_mk {est : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)} {info : CallInfo σ}
     {after : List (Act σ)} {owns : List (String × String)}
-    (given : ∃ dc, Making prm sp src s dc ∧ GivenBy sp dc acts info) :
-    Calling prm sp src s (mkEdge f pt est k q acts (some { info, after }) owns) := by
+    (given : ∃ dc, Making prm sp src s dc ∧ ReadBy prm src rd fuel s dc acts info) :
+    Calling prm sp src rd fuel s (mkEdge f pt est k q acts (some { info, after }) owns) := by
   intro ed mem
   unfold mkEdge at mem
   obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
@@ -163,17 +194,17 @@ theorem calling_mk {est : List String} {k : Nat} {q : Option Arrival} {acts : Li
   cases is
   exact given
 
-theorem Calling.sited {phase : Nat} {es : List (SymEdge σ)} (h : Calling prm sp src s es) (zero : phase = 0) :
-    ∀ ed ∈ es, Sited prm sp src s phase ed := fun ed mem =>
+theorem Calling.sited {phase : Nat} {es : List (SymEdge σ)} (h : Calling prm sp src rd fuel s es) (zero : phase = 0) :
+    ∀ ed ∈ es, Sited prm sp src rd fuel s phase ed := fun ed mem =>
   ⟨fun c is => .inr ⟨zero, (h ed mem).2 c is⟩, fun _ _ is => (by rw [(h ed mem).1] at is; cases is)⟩
 
 theorem Quiet.sited {phase : Nat} {es : List (SymEdge σ)} (h : Quiet es) :
-    ∀ ed ∈ es, Sited prm sp src s phase ed := fun ed mem =>
+    ∀ ed ∈ es, Sited prm sp src rd fuel s phase ed := fun ed mem =>
   ⟨fun _ is => (by rw [(h ed mem).1] at is; cases is), fun _ _ is => (by rw [(h ed mem).2] at is; cases is)⟩
 
 theorem joining_sited {est : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)}
     {call : Option (SymCall σ)} {owns : List (String × String)} {phase : Nat} (five : phase = 5) :
-    ∀ ed ∈ mkEdge f pt est k q acts call owns, Sited prm sp src s phase ed := by
+    ∀ ed ∈ mkEdge f pt est k q acts call owns, Sited prm sp src rd fuel s phase ed := by
   intro ed mem
   unfold mkEdge at mem
   obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
@@ -196,6 +227,18 @@ theorem kind_of {s : Tree} {k : String} (h : (testKind? s).getD s.prod = k) (one
     subst h
     unfold testKind? at test
     split at test <;> cases test <;> first | exact absurd rfl one | exact absurd rfl two
+
+/-- A statement of another kind than an assignment updates no place. -/
+theorem no_update {k : String} (h : (testKind? s).getD s.prod = k) (other : k ≠ "set_stmt") :
+    s.prod = "set_stmt" → updateOf prm src s = none := by
+  intro is
+  refine absurd ?_ other
+  rw [← h]
+  have none_ : testKind? s = none := by
+    unfold testKind? valueForm?
+    simp [is]
+  rw [none_]
+  exact is
 
 theorem bound_start {e : Tree} (kind : s.prod = "let_stmt") (form : valueForm? s = none)
     (found : ((s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun n => n.kids.find? (·.prod == "expr")) = some e) :
@@ -227,9 +270,9 @@ variable {e : Tree} {dc : DeclaredCall σ}
 theorem make_tuple (kind : (testKind? s).getD s.prod = "let_stmt")
     (tuple : (formOf s).any (·.2 == "tuple") = true)
     (h : ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src (.node "expr" [c])) = some dc) :
-    Making prm sp src s dc := by
+    Placing prm sp src s dc := by
   obtain ⟨c, found, h⟩ := Option.bind_eq_some_iff.1 h
-  refine ⟨_, .tuple (kind_of kind (by decide) (by decide)).1 ?_ found, h⟩
+  refine ⟨⟨_, .tuple (kind_of kind (by decide) (by decide)).1 ?_ found, h⟩, no_update kind (by decide)⟩
   cases form : formOf s with
   | none =>
     rw [form] at tuple
@@ -239,47 +282,51 @@ theorem make_tuple (kind : (testKind? s).getD s.prod = "let_stmt")
     exact congrArg some (eq_of_beq (show (x.2 == "tuple") = true from tuple))
 
 theorem make_passed (kind : (testKind? s).getD s.prod = "let_stmt") (pass : propagated? s = some e)
-    (h : declaredCall? prm sp src e = some dc) : Making prm sp src s dc := by
+    (h : declaredCall? prm sp src e = some dc) : Placing prm sp src s dc := by
+  have other := no_update (prm := prm) (src := src) kind (by decide)
   have kind := kind_of kind (by decide) (by decide)
   unfold propagated? at pass
   obtain ⟨rhs, right, inside⟩ := Option.bind_eq_some_iff.1 pass
-  exact ⟨e, .passed kind.1 (no_value kind.2) right inside, h⟩
+  exact ⟨⟨e, .passed kind.1 (no_value kind.2) right inside, h⟩, other⟩
 
 theorem make_bound (kind : (testKind? s).getD s.prod = "let_stmt")
     (found : ((s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun n => n.kids.find? (·.prod == "expr")) = some e)
-    (h : declaredCall? prm sp src e = some dc) : Making prm sp src s dc := by
+    (h : declaredCall? prm sp src e = some dc) : Placing prm sp src s dc := by
+  have other := no_update (prm := prm) (src := src) kind (by decide)
   have kind := kind_of kind (by decide) (by decide)
   obtain ⟨rhs, right, inside⟩ := Option.bind_eq_some_iff.1 found
-  exact ⟨e, .bound kind.1 (no_value kind.2) right inside, h⟩
+  exact ⟨⟨e, .bound kind.1 (no_value kind.2) right inside, h⟩, other⟩
 
 theorem make_assigned (kind : (testKind? s).getD s.prod = "set_stmt") (expr : s.kids.find? (·.prod == "expr") = some e)
-    (h : declaredCall? prm sp src e = some dc) : Making prm sp src s dc :=
-  ⟨e, .assigned (kind_of kind (by decide) (by decide)).1 expr, h⟩
+    (h : declaredCall? prm sp src e = some dc) (none_ : updateOf prm src s = none) : Placing prm sp src s dc :=
+  ⟨⟨e, .assigned (kind_of kind (by decide) (by decide)).1 expr, h⟩, fun _ => none_⟩
 
-theorem make_update {rd : ActReads σ} {fuel : Nat} {u : UpdateCall} {nm : String → String} {result site ver : String}
+theorem make_update {u : UpdateCall} {nm : String → String} {result site ver : String}
     {acts : List (Act σ)} {info : CallInfo σ} {write : Act σ} (kind : (testKind? s).getD s.prod = "set_stmt")
     (expr : s.kids.find? (·.prod == "expr") = some e) (h : declaredCall? prm sp src e = some dc)
+    (is : updateOf prm src s = some u)
     (given : updateActs rd fuel dc u nm result site ver = some (acts, info, write)) :
-    ∃ dc, Making prm sp src s dc ∧ GivenBy sp dc acts info :=
-  ⟨dc, make_assigned kind expr h, given_update (declared_of h) given⟩
+    ∃ dc, Making prm sp src s dc ∧ ReadBy prm src rd fuel s dc acts info :=
+  have kind := (kind_of kind (by decide) (by decide)).1
+  ⟨dc, ⟨e, .assigned kind expr h⟩, .inr ⟨u, nm, result, site, ver, write, kind, is, given⟩⟩
 
 theorem make_given (kind : (testKind? s).getD s.prod = "give_stmt") (expr : s.kids.find? (·.prod == "expr") = some e)
-    (h : declaredCall? prm sp src e = some dc) : Making prm sp src s dc :=
-  ⟨e, .given (kind_of kind (by decide) (by decide)).1 expr, h⟩
+    (h : declaredCall? prm sp src e = some dc) : Placing prm sp src s dc :=
+  ⟨⟨e, .given (kind_of kind (by decide) (by decide)).1 expr, h⟩, no_update kind (by decide)⟩
 
 theorem make_alone {c : Tree} {rest : List Tree} (kind : (testKind? s).getD s.prod = "expr_stmt")
-    (kids : s.kids = c :: rest) (h : declaredCall? prm sp src (.node "expr" [c]) = some dc) : Making prm sp src s dc :=
-  ⟨_, .alone (kind_of kind (by decide) (by decide)).1 kids, h⟩
+    (kids : s.kids = c :: rest) (h : declaredCall? prm sp src (.node "expr" [c]) = some dc) : Placing prm sp src s dc :=
+  ⟨⟨_, .alone (kind_of kind (by decide) (by decide)).1 kids, h⟩, no_update kind (by decide)⟩
 
 theorem make_returned (kind : (testKind? s).getD s.prod = "return_stmt")
     (exprs : s.kids.filter (·.prod == "expr") = [e]) (h : declaredCall? prm sp src e = some dc) :
-    Making prm sp src s dc :=
-  ⟨e, .returned (kind_of kind (by decide) (by decide)).1 exprs, h⟩
+    Placing prm sp src s dc :=
+  ⟨⟨e, .returned (kind_of kind (by decide) (by decide)).1 exprs, h⟩, no_update kind (by decide)⟩
 
 theorem make_tested {k : String} (kind : (testKind? s).getD s.prod = k) (test : k = "if_stmt" ∨ k = "match_stmt")
     (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some e)
-    (h : declaredCall? prm sp src e = some dc) : Making prm sp src s dc := by
-  refine ⟨e, ?_, h⟩
+    (h : declaredCall? prm sp src e = some dc) : Placing prm sp src s dc := by
+  refine ⟨⟨e, ?_, h⟩, no_update kind (by rcases test with rfl | rfl <;> decide)⟩
   cases form : valueForm? s with
   | some v =>
     rw [form] at expr
@@ -306,12 +353,13 @@ theorem make_tested {k : String} (kind : (testKind? s).getD s.prod = k) (test : 
 
 end Making
 
-/-- Close `Making` from the facts the edges' dispatch leaves. -/
+/-- Close `Placing` from the facts the edges' dispatch leaves. -/
 local macro "making" : tactic => `(tactic| first
   | exact make_tuple (by assumption) (by assumption) (by assumption)
   | exact make_passed (by assumption) (by assumption) (by assumption)
   | exact make_bound (by assumption) (by first | assumption | with_unfolding_all assumption) (by assumption)
   | exact make_assigned (by assumption) (by first | assumption | with_unfolding_all assumption) (by assumption)
+      (by assumption)
   | exact make_given (by assumption) (by first | assumption | with_unfolding_all assumption) (by assumption)
   | exact make_alone (by assumption) (by assumption) (by assumption)
   | exact make_returned (by assumption) (by assumption) (by assumption)
@@ -319,23 +367,25 @@ local macro "making" : tactic => `(tactic| first
       (by assumption))
 
 /-- A start that a binding or an expression statement stands for. -/
-theorem started_sited {s e : Tree} {phase : Nat} {rd : ActReads σ} {fuel : Nat} {launch : String → String}
+theorem started_sited {s e : Tree} {phase : Nat} {launch : String → String}
     {result site : String} {acts : List (Act σ)} {info : CallInfo σ} (zero : phase = 0) (at_ : RowStart s e)
     (form : s.prod = "let_stmt" → valueForm? s = none ∧ propagated? s = none ∧
       (formOf s).any (·.2 == "tuple") = false)
     (made : startCall prm sp src rd fuel e launch result site = some (acts, info)) {es : List (SymEdge σ)}
     (quiet : Quiet es) :
-    ∀ ed ∈ es.map (fun x : SymEdge σ => { x with start := some (acts, info) }), Sited prm sp src s phase ed := by
+    ∀ ed ∈ es.map (fun x : SymEdge σ => { x with start := some (acts, info) }),
+      Sited prm sp src rd fuel s phase ed := by
   intro ed mem
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem
   refine ⟨fun _ is => (by rw [show x.call = none from (quiet x hx).1] at is; cases is), fun _ _ is => ?_⟩
   cases is
+  have whole := made
   unfold startCall at made
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at made
   obtain ⟨⟨g, as⟩, call, d, declared, ⟨_, _⟩, given, _, _, eq⟩ := made
   cases eq
   have made := given_of (dc := { callee := g.name, decl := d, args := as, enters := true }) declared given
-  refine ⟨zero, ⟨_, made⟩, form,
+  refine ⟨zero, ⟨_, made⟩, ⟨e, launch, result, site, at_, whole⟩, form,
     e, g, as, at_, call, ?_⟩
   unfold callInfoOf callInfoBy at given
   obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 given
@@ -355,7 +405,7 @@ theorem later_kind {s : Tree} {k : String} {ph n : Nat} (kind : (testKind? s).ge
 set_option maxHeartbeats 4000000 in
 /-- Every edge of a statement is at its first row, or at a phase it goes on
 at. -/
-theorem stmtEdges_later {s : Tree} {rd : ActReads σ} {fuel : Nat} (some_ : stmtEdges prm sp src f pt s rd fuel ≠ []) :
+theorem stmtEdges_later {s : Tree} (some_ : stmtEdges prm sp src f pt s rd fuel ≠ []) :
     pt.phase = 0 ∨ laterAt s.prod pt.phase = true := by
   refine Classical.byContradiction fun other => some_ ?_
   have notZero : pt.phase ≠ 0 := fun h => other (.inl h)
@@ -381,24 +431,24 @@ theorem stmtEdges_later {s : Tree} {rd : ActReads σ} {fuel : Nat} (some_ : stmt
 
 set_option maxHeartbeats 16000000 in
 /-- A statement's edges carry a call or a start only as `Sited` says. -/
-theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
-    ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel, Sited prm sp src s pt.phase ed := by
+theorem stmtEdges_sited {s : Tree} :
+    ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel, Sited prm sp src rd fuel s pt.phase ed := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
     form i moved fields apart values
-  have hNil : ∀ ed ∈ ([] : List (SymEdge σ)), Sited prm sp src s pt.phase ed := fun _ h => by cases h
+  have hNil : ∀ ed ∈ ([] : List (SymEdge σ)), Sited prm sp src rd fuel s pt.phase ed := fun _ h => by cases h
   have hEdge : ∀ (k : Nat) q acts owns, Quiet (edge k q acts none owns) := fun _ _ _ _ => quiet_mk
-  have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after holder, Making prm sp src s dc →
-      Calling prm sp src s (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder ⟨e, at_, made⟩
+  have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after holder, Placing prm sp src s dc →
+      Calling prm sp src rd fuel s (callEdgeWith est k q dc after holder) := by
+    intro est k q dc after holder ⟨making_, plain⟩
     simp only [callEdgeWith]
     split
-    · exact calling_mk ⟨dc, ⟨e, at_, made⟩, given_of (declared_of made) (by assumption)⟩
+    · exact calling_mk ⟨dc, making_, .inl ⟨plain, nm, _, _, by assumption⟩⟩
     · exact calling_nil
-  have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after holder, Making prm sp src s dc →
-      Calling prm sp src s (callEdge k q dc after holder) := fun k q dc after holder => hWith [] k q dc after holder
+  have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after holder, Placing prm sp src s dc →
+      Calling prm sp src rd fuel s (callEdge k q dc after holder) := fun k q dc after holder => hWith [] k q dc after holder
   have hBranches : ∀ acts c, Quiet (branches acts c) := by
     intro acts c
     simp only [branches]
@@ -422,8 +472,8 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
     · refine quiet_flat ?_
       rintro ⟨_, _⟩
       exact hEdge _ _ _ _
-  have hReturningCall : ∀ (k : Nat) (dc : DeclaredCall σ) after holder, Making prm sp src s dc →
-      Calling prm sp src s (returningCall k dc after holder) := by
+  have hReturningCall : ∀ (k : Nat) (dc : DeclaredCall σ) after holder, Placing prm sp src s dc →
+      Calling prm sp src rd fuel s (returningCall k dc after holder) := by
     intro k dc after holder making_
     simp only [returningCall]
     split
@@ -434,8 +484,7 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
         obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
         refine ⟨rfl, fun c is => ?_⟩
         cases is
-        obtain ⟨e, at_, made⟩ := making_
-        exact ⟨dc, ⟨e, at_, made⟩, given_of (declared_of made) given⟩
+        exact ⟨dc, making_.1, .inl ⟨making_.2, nm, _, _, given⟩⟩
       · exact calling_nil
     · refine calling_flat ?_
       rintro ⟨_, _⟩
@@ -452,7 +501,7 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
     · exact quiet_nil
   have hStart : ∀ q e, pt.phase = 0 → RowStart s e → (s.prod = "let_stmt" → valueForm? s = none ∧
       propagated? s = none ∧ (formOf s).any (·.2 == "tuple") = false) →
-        ∀ ed ∈ startEdge q e, Sited prm sp src s pt.phase ed := by
+        ∀ ed ∈ startEdge q e, Sited prm sp src rd fuel s pt.phase ed := by
     intro q e zero at_ form
     simp only [startEdge]
     split
@@ -470,10 +519,11 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
         | (dsimp only)
     · cases h
   have hJoins : ∀ (k : Nat) q acts call owns, pt.phase = 5 →
-      ∀ ed ∈ edge k q acts call owns, Sited prm sp src s pt.phase ed := fun _ _ _ _ _ five => joining_sited five
+      ∀ ed ∈ edge k q acts call owns, Sited prm sp src rd fuel s pt.phase ed := fun _ _ _ _ _ five => joining_sited five
   have hUpdate : ∀ (k : Nat) q acts (info : CallInfo σ) after owns,
-      (∃ dc, Making prm sp src s dc ∧ GivenBy sp dc acts info) →
-        Calling prm sp src s (edge k q acts (some { info, after }) owns) := fun _ _ _ _ _ _ given => calling_mk given
+      (∃ dc, Making prm sp src s dc ∧ ReadBy prm src rd fuel s dc acts info) →
+        Calling prm sp src rd fuel s (edge k q acts (some { info, after }) owns) :=
+    fun _ _ _ _ _ _ given => calling_mk given
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
     startEdge edge apart site listed discarding
   by_cases leaving : leavePhase 0 ≤ pt.phase
@@ -503,7 +553,8 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
          rintro ⟨⟨_, _⟩, _⟩
          exact hWith _ _ _ _ _ _ (by making))
       | exact (hUpdate _ _ _ _ _ _ (make_update (by assumption)
-          (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption))).sited
+          (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption)
+          (by assumption))).sited
           (by assumption)
       | exact hStart _ _ (by assumption)
           (.alone (kind_of (by assumption) (by decide) (by decide)).1 (by assumption))
@@ -560,16 +611,26 @@ def Rowed (f : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
   pt.phase = 0 ∧ partMove? (scopeAt f pt.pos) s0.stmt = none ∧ s = s0.stmt ∨
     pt.phase = afterPartMove ∧ ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ s = m.stmt
 
+/-- The names of `rd` are those the point's row reads its statement's trees by:
+the scope's, and before them those of the values a part move holds. -/
+def NamedAt (f : SourceFn) (pt : SourcePt) (s0 : Tree) (rd : ActReads σ) : Prop :=
+  partMove? (scopeAt f pt.pos) s0.stmt = none ∧ rd.names = scopeAt f pt.pos ∨
+    ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ rd.names = m.names pt.pos ++ scopeAt f pt.pos
+
 /-- An edge with a call or a start is of the row that evaluates its arguments,
-but for the join that binds a start's result. -/
+but for the join that binds a start's result, and evaluates them by what the
+point's walks read names by (`rowReads`). -/
 theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed : SymEdge σ}
     (h : ed ∈ symEdgesOf prm sp src f pt) (has : ed.call ≠ none ∨ ed.start ≠ none) :
     (pt.phase = 5 ∧ ed.start = none) ∨ (listStage? prm src f.name s0.stmt pt.phase = none ∧
-      ∃ s, Rowed f pt s0 s ∧ ∃ x : SymEdge σ, Sited prm sp src s 0 x ∧ x.start = ed.start ∧
+      ∃ s rd fuel, Rowed f pt s0 s ∧ (NamedAt f pt s0 rd ∧ ∃ written, (SPt.of pt).phase = pt.phase →
+          (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) ∧
+        ∃ x : SymEdge σ, Sited prm sp src rd fuel s 0 x ∧ x.start = ed.start ∧
         x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts)) := by
-  have off : ∀ {s : Tree} {ph : Nat} {x : SymEdge σ}, Sited prm sp src s ph x → (x.call ≠ none ∨ x.start ≠ none) →
+  have off : ∀ {rd : ActReads σ} {fuel : Nat} {s : Tree} {ph : Nat} {x : SymEdge σ}, Sited prm sp src rd fuel s ph x →
+      (x.call ≠ none ∨ x.start ≠ none) →
       ph = 0 ∨ ph = 5 ∧ x.start = none := by
-    intro s ph x sited has
+    intro rd fuel s ph x sited has
     cases started : x.start with
     | some y => exact .inl (sited.2 y.1 y.2 started).1
     | none =>
@@ -578,6 +639,15 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         | none => exact absurd called has
         | some c => exact (sited.1 c called).elim (fun h => .inr ⟨h, rfl⟩) fun h => .inl h.1
       · exact absurd started has
+  have give : ∀ {s : Tree} {rd : ActReads σ} {fuel : Nat} {x : SymEdge σ}, Sited prm sp src rd fuel s 0 x →
+      Rowed f pt s0 s → NamedAt f pt s0 rd →
+      (∃ written, (SPt.of pt).phase = pt.phase → (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) →
+      x.start = ed.start ∧ x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts) →
+      ∃ s rd fuel, Rowed f pt s0 s ∧ (NamedAt f pt s0 rd ∧ ∃ written, (SPt.of pt).phase = pt.phase →
+          (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) ∧
+        ∃ x : SymEdge σ, Sited prm sp src rd fuel s 0 x ∧ x.start = ed.start ∧
+        x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts) :=
+    fun sited rowed named listed same => ⟨_, _, _, rowed, ⟨named, listed⟩, _, sited, same⟩
   unfold symEdgesOf at h
   simp only [stands] at h
   cases stage : listStage? prm src f.name s0.stmt pt.phase with
@@ -593,7 +663,12 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
       simp only [moved] at h
       have sited := stmtEdges_sited ed h
       rcases off sited has with zero | five
-      · exact .inr ⟨rfl, _, .inl ⟨zero, moved, rfl⟩, ed, zero ▸ sited, rfl, rfl, fun _ => rfl⟩
+      · rw [zero] at sited
+        refine .inr ⟨rfl, give sited (.inl ⟨zero, moved, rfl⟩) (.inl ⟨moved, rfl⟩) ⟨id, fun _ => ?_⟩
+          ⟨rfl, rfl, fun _ => rfl⟩⟩
+        unfold rowReads
+        rw [stands]
+        exact List.mem_append_left _ List.mem_cons_self
       · exact .inl five
     | some m =>
       simp only [moved] at h
@@ -607,7 +682,15 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         · rename_i eleven
           obtain ⟨x, hx, eq⟩ := List.mem_map.1 h
           have sited := stmtEdges_sited x hx
-          refine .inr ⟨rfl, _, .inr ⟨by simpa using eleven, m, moved, rfl⟩, x, sited, ?_⟩
+          refine .inr ⟨rfl, give sited (.inr ⟨by simpa using eleven, m, moved, rfl⟩) (.inr ⟨m, moved, rfl⟩)
+            ⟨m.written, fun phase => ?_⟩ ?_⟩
+          · unfold rowReads
+            rw [stands]
+            refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
+            unfold heldMoves
+            rw [phase, stands]
+            simp only [stage, moved]
+            exact List.mem_singleton.2 rfl
           subst eq
           cases called : x.call with
           | none => exact ⟨rfl, rfl, fun h => absurd rfl h⟩
