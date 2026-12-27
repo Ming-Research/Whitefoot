@@ -371,25 +371,13 @@ the theory rose from 172,370 to 173,296 (0.54%) and literals from 5,438,240 to
 - `store/store.wf:54` in Firn: `shared_map_new` is not in the draft's prelude. The draft
   creates the map as a value, `map_new`, inside the state of a shared object, `shared_new` (OP-1, SHARE-2).
 
-## Running the comparisons again
+## Reproducing the two-checker comparison
 
-Both are jobs of `.github/workflows/downstream-compare.yml`, started for one
-program at a time on the branch that holds the compiler to judge:
-
-```
-gh workflow run downstream-compare.yml --ref <branch> -f program=firn
-```
-
-with `halo` and `snowghost` for the other two. The job `compare` judges the
-obligations and `loops` the loop permissions. The rows are the `SHORTCUT STUDY`
-lines of each job's log, which name every record that only one checker grants, with
-why. Each took under six minutes with its build (run 51320958353). The other jobs
-time the derivation and are not needed here. The job `loops` can be started this
-way only once it is on main; a work of the engine, which cannot start a workflow by
-hand, copies the two jobs into a `tmp-<name>.yml` that starts on `wf-try/**`.
-
-To judge a change not merged yet, merge its branch into a side commit and run
-there.
+The two checkers, their study and the workflow are together at `2137ff44ed`.
+Use the `compare` and `loops` jobs of that revision's
+`.github/workflows/downstream-compare.yml` for the pinned program. They print
+`SHORTCUT STUDY` lines for obligations and permissions respectively. The
+switch to v1.0 retired the comparison along with the former checker.
 
 ## Limits
 
