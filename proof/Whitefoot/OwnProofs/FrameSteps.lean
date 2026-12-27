@@ -28,8 +28,9 @@ Root tracking (`ExitFrames.lean`), the origins of state selections
 (`StateHeld.lean`), the names that hold references (`ReferenceNames.lean`),
 the saved calls (`CallHistory.lean`), the statement bindings no caller holds
 (`OpenBelow.lean`), the callers of a function that waits
-(`WaitingAbove.lean`) and the authority to write a state
-(`WritableStates.lean`) are instances of this induction.
+(`WaitingAbove.lean`), the authority to write a state
+(`WritableStates.lean`) and the reference variables that hold a run
+(`ReferenceTracking.lean`) are instances of this induction.
 -/
 
 namespace Kernel.FrameSteps

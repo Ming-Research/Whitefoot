@@ -22,7 +22,7 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
       StepsFaithful (R.started src start received) env (R.judges src) (viewsAt (R.started src start received) (R.views src) m)
         (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m :=
   .of_parts h.covered
-    (launchWordsApart (c := R.started src start received) (r := w.launchReading src) h.views h.own7 h.facts h.apart
+    (launchWordsApart (c := R.started src start received) (r := w.launchReading src) h.own7 h.facts h.apart
       h.spared)
     (siteCode_launchesFit (c := R.started src start received) h.sites h.views
       (launchDenotes (w.launchReading src))) h.waits h.places h.counted
@@ -38,7 +38,7 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
     RaceFreeRuns (R.started src start received) env := by
   have separate : LaunchesSeparate (R.started src start received) env (R.judges src) (R.views src)
       (launchDenotes (w.launchReading src)) :=
-    launchesSeparate (c := R.started src start received) (r := w.launchReading src) h.views h.own7 h.facts h.apart
+    launchesSeparate (c := R.started src start received) (r := w.launchReading src) h.own7 h.facts h.apart
   have along : ∀ m n : Machine SourcePt, Reaches (R.started src start received) env m n →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) m → ¬ Race m.trace → ¬ Race n.trace := by
     intro m n reach

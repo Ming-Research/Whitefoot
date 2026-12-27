@@ -657,6 +657,12 @@ structure Good (allow : SRoot → Prop) (a : AState Ty) : Prop where
 variable {allow : SRoot → Prop}
 variable {xs ys : List (Holder Ty)} {a : AState Ty}
 
+/-- A state good for some roots is good for more. -/
+theorem Good.weaken {more : SRoot → Prop} (h : Good allow a) (sub : ∀ r, allow r → more r) : Good more a :=
+  ⟨h.liveScope, h.liveNodup, h.holders.unique, fun x hx l hl =>
+    have p := h.holders.paths x hx l hl
+    ⟨p.known, sub _ p.root, p.suffix, p.knownParts, p.suffixParts⟩⟩
+
 theorem no_holders : Holders allow ([] : List (Holder Ty)) :=
   ⟨by simp, by simp⟩
 

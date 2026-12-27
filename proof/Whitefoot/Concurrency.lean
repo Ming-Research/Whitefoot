@@ -94,10 +94,13 @@ descriptor words `w` that say which places those are, such as the `head` and
 `cap` of the ring that holds `r[i]` (`StepR.positionWords`). An access at a
 place reads its words first and no row names them [EFF-2]. The two are apart
 because separate places may be found through one word: `r[0]` and `r[1]`
-through the one `head`. As a function it is `place`. -/
+through the one `head`. A member may read the words of one place at several
+values of its offsets, and `found k q x w` says that one such reading found
+place `x` through word `w`. As a function it is `place`. -/
 structure PlaceReading (Q : Type) where
   place : Nat → Q → Place → Prop
   words : Nat → Q → Place → Prop
+  found : Nat → Q → Place → Place → Prop
 
 instance {Q : Type} : CoeFun (PlaceReading Q) fun _ => Nat → Q → Place → Prop := ⟨PlaceReading.place⟩
 
@@ -164,10 +167,11 @@ def SeparationSound {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : 
 depend on. The first part speaks of two places of distinct members that the
 derivation proves apart, as `SeparationSound` does, where the second is one
 its member's view writes; what a certificate's relations separate, they
-separate in both orders. The second speaks of one place: what it stands for
-overlaps none of its own words, which is what two uses of one accumulated
-cell that is one place need, whose places are not separated [PAR-4]; for a
-cell that takes elements the site says it (`Cell.NamedBy`). `word_of_pair`
+separate in both orders. The second speaks of one place: what a reading of it
+finds overlaps none of the words it was found through, which is what two uses
+of one accumulated cell that is one place need, whose places are not
+separated [PAR-4]; for a cell that takes elements the site says it
+(`Cell.NamedBy`). `word_of_pair`
 (`ConcurrencyProof/Judgments.lean`) joins them over the pairs the judgment
 permits. -/
 def PositionReadsApart {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
@@ -177,7 +181,7 @@ def PositionReadsApart {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q)
       ∃ l b rels, V o n = .certified l ∧ judgeProofSteps (J.steps l) b l.steps = .ok rels ∧
         J.separateWith rels p q = .proved ∧ J.separateWith rels q p = .proved) →
     w.overlaps y = false) ∧
-  ∀ o n k p x w, den o n k p x → (den o n).words k p w → x.overlaps w = false
+  ∀ o n k p x w, (den o n).found k p x w → x.overlaps w = false
 
 /-- Storage member `y` owns: a binding of an activation that an origin under
 `y` began, or the root of an object that such an origin created. A member's
@@ -189,33 +193,82 @@ def ownRootB (y : StrandId) : Root → Bool
 
 def OwnRoot (y : StrandId) (r : Root) : Prop := ownRootB y r = true
 
+/-- Roots at which every admitted program access is a read [EXEC-2].
+Object creation and the machine's final release are separate events. -/
+def Root.immutableB : Root → Bool
+  | .constant _ | .frozen _ => true
+  | .binding _ _ | .state _ | .word _ => false
+
+theorem Root.immutableB_iff (r : Root) :
+    r.immutableB = true ↔ ∀ (a : Access) (holding : List ObjId),
+      a.place.root = r → a.admitted holding = true → a.writes = false := by
+  constructor
+  · intro immutable a holding root admitted
+    unfold Access.admitted at admitted
+    rw [root] at admitted
+    have read : a.kind = .read := by
+      cases r <;> simp [Root.immutableB] at immutable <;> exact eq_of_beq admitted
+    simp [Access.writes, read]
+  · intro reads
+    cases r with
+    | constant | frozen => rfl
+    | binding act name =>
+      have bad : true = false := reads { kind := .write, place := ⟨.binding act name, []⟩ } [] rfl rfl
+      contradiction
+    | state o =>
+      have bad : true = false := reads { kind := .write, place := ⟨.state o, []⟩ } [o] rfl
+        (by simp [Access.admitted])
+      contradiction
+    | word o =>
+      have bad : true = false := reads { kind := .write, place := ⟨.word o, []⟩, claim := true } [] rfl rfl
+      contradiction
+
 /-- Whether access `u` of member `k`'s view covers access `a` of the machine,
 the view's places read by `R`: `u` is not of the member's own storage, it
 writes where `a` consumes or writes, and its place is unresolved, or stands
 for a place that covers `a`'s, or `a` only reads and is of a word that says
 where that place is [EXEC-5]. A row that names `r[i]` says nothing of the
 ring's `head`, which finding the element reads [EFF-2]; a write of `head`,
-and a read of `len`, are no such reads. A use of an accumulated cell
-counts its words only where it stands for a place of the cell. -/
+and a read of `len`, are no such reads. A use of an accumulated cell counts a
+word only where a reading found a place of the cell through it. -/
 def FootAccess.Covers {Q : Type} (u : FootAccess Q) (R : PlaceReading Q) (k : Nat) (a : Access) : Prop :=
   u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
     (u.place = none ∨ (∃ q x, u.place = some q ∧ R k q x ∧ x.covers a.place = true) ∨
       a.writes = false ∧ ∃ q w, u.place = some q ∧ R.words k q w ∧ w.covers a.place = true ∧
-        (u.use.cell? = none ∨ ∃ x, R k q x))
+        (u.use.cell? = none ∨ ∃ x, R k q x ∧ R.found k q x w))
 
-/-- Private storage belongs to the accessing member. Otherwise the concrete
-root must predate the members, even for an unresolved path [PAR-1]. Only
-non-private view accesses enter the pair comparison, and one of them covers
-the access (`FootAccess.Covers`). -/
+/-- Private storage belongs to the accessing member. No member of the site
+owns an external root, even for an unresolved path [PAR-1]. At an immutable
+external root only reads are covered, with no view entry needed [EFF-2].
+Elsewhere a non-private access of the view must cover the access. -/
 def AccessCovered {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) (y : StrandId)
     (k : MemberKey) (a : Access) : Prop :=
   OwnRoot y a.place.root ∨
     (∀ (y' : StrandId) (k' : MemberKey), (y', k') ∈ m.members → k'.origin = k.origin →
       k'.site = k.site → ¬ OwnRoot y' a.place.root) ∧
-    ∃ u ∈ ((V k.origin k.site).member k.index).accesses, u.Covers (den k.origin k.site) k.index a
+    if a.place.root.immutableB then a.writes = false else
+      ∃ u ∈ ((V k.origin k.site).member k.index).accesses, u.Covers (den k.origin k.site) k.index a
 
-/-- A write is covered only by a place the view names, never as a read of a
-word. -/
+/-- A covered write outside the member cannot be at an immutable root,
+even when a write of the view has an unresolved place. -/
+theorem AccessCovered.notImmutable {P Q : Type} {V : Views Q} {den : Denotes Q} {m : Machine P} {y : StrandId}
+    {k : MemberKey} {a : Access} (h : AccessCovered V den m y k a) (outside : ¬ OwnRoot y a.place.root)
+    (writes : a.writes = true) : a.place.root.immutableB = false := by
+  have cover := (h.resolve_left outside).2
+  cases imm : a.place.root.immutableB with
+  | false => rfl
+  | true => simp [imm, writes] at cover
+
+/-- Recover the view entry for an external access once a write at the
+same root has ruled out the immutable case. -/
+theorem AccessCovered.listed {P Q : Type} {V : Views Q} {den : Denotes Q} {m : Machine P} {y : StrandId}
+    {k : MemberKey} {a : Access} (h : AccessCovered V den m y k a) (outside : ¬ OwnRoot y a.place.root)
+    (writable : a.place.root.immutableB = false) :
+    ∃ u ∈ ((V k.origin k.site).member k.index).accesses, u.Covers (den k.origin k.site) k.index a := by
+  simpa only [writable, Bool.false_eq_true, ↓reduceIte] using (h.resolve_left outside).2
+
+/-- A write outside the member requires a listed write, never a read of a
+position word. -/
 theorem AccessCovered.ofWrite {P Q : Type} {V : Views Q} {den : Denotes Q} {m : Machine P} {y : StrandId}
     {k : MemberKey} {a : Access} (h : AccessCovered V den m y k a) (writes : a.writes = true) :
     OwnRoot y a.place.root ∨
@@ -225,8 +278,11 @@ theorem AccessCovered.ofWrite {P Q : Type} {V : Views Q} {den : Denotes Q} {m : 
         u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
         (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧
           x.covers a.place = true) := by
-  rcases h with own | ⟨others, u, mem, notOwn, wr, unknown | placed | ⟨reads, _⟩⟩
+  by_cases own : OwnRoot y a.place.root
   · exact .inl own
+  have others := (h.resolve_left own).1
+  obtain ⟨u, mem, notOwn, wr, unknown | placed | ⟨reads, _⟩⟩ :=
+    h.listed own (h.notImmutable own writes)
   · exact .inr ⟨others, u, mem, notOwn, wr, .inl unknown⟩
   · exact .inr ⟨others, u, mem, notOwn, wr, .inr placed⟩
   · rw [writes] at reads
@@ -386,14 +442,14 @@ def wordCallsIn {P Q : Type} (J : Judges Q) (V : Views Q) (m : Machine P) : Bool
     | _ => true
 
 /-- What a use of a cell in a member's view says of place `q`, which it names
-[PAR-4]: `q` stands only for places the cell takes, and where it stands for
-one, no word it is found through lies in a place the cell takes. Two members'
+[PAR-4]: `q` stands only for places the cell takes, and no word that a reading
+of it found one through lies in a place the cell takes. Two members'
 uses of one cell are not separated, so nothing else keeps a word that one of
 them reads apart from what the other writes. For a cell that is one place the
 second part is part of `PositionReadsApart` (`Cell.namedBy_one`). -/
 structure Cell.NamedBy {Q : Type} (cl : Cell) (R : PlaceReading Q) (k : Nat) (q : Q) : Prop where
   parts : ∀ x, R k q x → ∃ sub, cl.places.Part x sub
-  words : ∀ t w, R k q t → R.words k q w → ∀ x sub, cl.places.Part x sub → x.overlaps w = false
+  words : ∀ t w, R k q t → R.found k q t w → ∀ x sub, cl.places.Part x sub → x.overlaps w = false
 
 /-- A cell that is one place asks what it did: each place the use names is the
 cell's. -/
@@ -412,7 +468,7 @@ theorem Cell.namedBy_one {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes 
     rw [one]
     exact ⟨h x hx, rfl⟩
   · rw [(only x sub part).trans (h t ht).symm]
-    exact positions.2 o n k q t w ht hw
+    exact positions.2 o n k q t w hw
 
 /-- What part L2 gives of each launch, from the construct table that gives the
 site's view, at every site that the execution reaching `m` passes, whatever

@@ -724,23 +724,40 @@ theorem steps_valid {c : Ctx Ty} {a b : AState Ty} {evs : List (InvEv (Loc Ty) S
   | kill s x ih => exact ih h
   | withBoundWrites s writes ih => exact ih h
 
+omit [DecidableEq Ty] in
+theorem selects_sel {h : Held} {x : Sel} (hs : h.selects x = true) : h.sel? = some x := by
+  cases h <;> cases x <;> simp_all [Held.selects, Held.sel?]
+
+omit [DecidableEq Ty] in
+theorem held_of {h : Held} {z : Sel} (hz : h.sel? = some z) : h = z.capture h.selectors := by
+  cases h with
+  | owned w => simp [Held.sel?] at hz
+  | ref q ks => cases hz; rfl
+  | range b es ks => cases hz; rfl
+
 end Selections
 
 section Row
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-theorem decl_not_machine (d : RowRun C P Ty) {y : String} {m : Ty × BindMode} (h : d.b.decl? y = some m) :
-    machineName y = false := by
-  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-  have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
+omit [DecidableEq Ty] in
+/-- A declared name is none of the machine's. -/
+theorem declared_name {prog : OwnProgram Ty} (names : namesFormed prog = true) {b : Body Ty} (mem : b ∈ prog) {y : String}
+    {m : Ty × BindMode} (h : b.decl? y = some m) : machineName y = false := by
+  have body := List.all_eq_true.mp names b mem
   unfold Body.decl? at h
   obtain ⟨e, found, _⟩ := Option.map_eq_some_iff.mp h
   have same : e.1 = y := by simpa using List.find?_some found
-  have inList : y ∈ (d.b.params ++ d.b.locals).map (·.1) :=
+  have inList : y ∈ (b.params ++ b.locals).map (·.1) :=
     List.mem_map.mpr ⟨e, List.mem_of_find?_eq_some found, same⟩
   simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 y
     (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl inList))))
+
+theorem decl_not_machine (d : RowRun C P Ty) {y : String} {m : Ty × BindMode} (h : d.b.decl? y = some m) :
+    machineName y = false := by
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
+  exact declared_name names (List.mem_of_getElem? d.body) h
 
 omit [Code C P] [DecidableEq Ty] in
 theorem ref_not_written {b : Body Ty} {y : String} {t : Ty} (h : b.decl? y = some (t, .ref)) :

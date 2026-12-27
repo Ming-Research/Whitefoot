@@ -1,4 +1,5 @@
 import Whitefoot.StopStatements
+import Whitefoot.SourceSites
 import Whitefoot.CellTypes
 
 /-!
@@ -873,14 +874,57 @@ def memberWalk (prm : RowParams) (src : Source) (pt : SourcePt) : Walk T Unit :=
         | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
-/-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). The
-launch of a site and a member's return read nothing. -/
-def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
-  match code.siteAt pt with
+/-- The reads of the reference variables a site's members are given
+(`readRefs`), whose values the row does not look at. -/
+def refsWalk : List String → Walk T Unit
+  | [] => pure ()
+  | _ :: names => do Walk.skip; refsWalk names
+
+/-- The walk of the row that launches a site (`siteRow`). Only the step before
+the launch of a run, which reads the reference variables its members name,
+reads anything. -/
+def siteWalk (src : Source) (s : SourceSite) (pt : SourcePt) : Walk T Unit :=
+  match src.fn? s.fn, s.form with
+  | some f, .run => if s.ready f pt then pure () else refsWalk (usedRefs f s.positions)
+  | _, _ => pure ()
+
+/-- The walk of the header of a counted loop that is a site (`loopHeaderRow`):
+its binder, its bound and the reference variables its iterations name. -/
+def loopHeaderWalk (f : SourceFn) (pt : SourcePt) : Walk T Unit := do
+  if (posInfo f pt.pos).isNone then .outside whyNormalExit
+  else
+    Walk.word tc "a counted loop binder that is no u64"
+    Walk.word tc "a counted loop binder that is no u64"
+    refsWalk (usedRefs f [pt.pos])
+
+/-- The walk of the row at a point outside any member (`SiteCode.plainRow`).
+The edge out of a run reads nothing. -/
+def plainWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
+  match code.base.source.fn? pt.fn with
   | none => sourceWalk x tc code.base.params code.base.source pt act
-  | some _ =>
-    if pt.caller.isSome && !pt.returnsMember then memberWalk x tc code.base.params code.base.source pt
-    else pure ()
+  | some f =>
+    if pt.phase == 2 && code.isLoop pt.fn pt.pos then loopHeaderWalk tc f pt
+    else if pt.phase == runLeavePhase && code.inRun pt.fn pt.pos then pure ()
+    else sourceWalk x tc code.base.params code.base.source pt act
+
+/-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). A
+member's own row reads what the source's row reads there, in another activation
+(`MemberAt.row`), and a member's return reads nothing. -/
+def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
+  match code.siteAt pt, pt.caller with
+  | some s, _ => siteWalk code.base.source s pt
+  | none, none => plainWalk x tc code pt act
+  | none, some (.call _) =>
+    if code.inRun pt.fn pt.pos then
+      if pt.returnsMember then pure ()
+      else if pt.phase == 0 then memberWalk x tc code.base.params code.base.source pt
+      else sourceWalk x tc code.base.params code.base.source pt act
+    else sourceWalk x tc code.base.params code.base.source pt act
+  | none, some (.member w) =>
+    if code.hasMember w then
+      if pt.phase == memberReturnPhase then pure () else plainWalk x tc code { pt with caller := none } act
+    else sourceWalk x tc code.base.params code.base.source pt act
+  | none, some (.launch _ _ _) => sourceWalk x tc code.base.params code.base.source pt act
 
 /-- The walk of the guard of the atomic statement at a point
 (`atomicHeader`). -/

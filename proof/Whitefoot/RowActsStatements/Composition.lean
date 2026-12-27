@@ -7,6 +7,7 @@ namespace Kernel
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed FormsTake
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic →
+      EveryDescribed FormsTake
 
 end Kernel

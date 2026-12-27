@@ -1,5 +1,4 @@
-import Whitefoot.EventReads
-import Whitefoot.OwnProofs.GuardReads
+import Whitefoot.OwnProofs.EventReadsTyped
 import Whitefoot.OwnProofs.PartBoundaries
 import Whitefoot.OwnProofs.RowEntries
 
@@ -13,9 +12,8 @@ reached row gives a value of the kind chapter 7's view gives its place, and so
 does each read of a guard a strand evaluates (`readsTyped_of`).
 
 - `boundaryFacts_start` gives the facts before a row's first event from the
-  frame invariant and the open state's type, of the frame's data alone.
-- `facts_at` gives them at each boundary of a run, from the row that ends
-  there with the cut's store (`CutRow.Standing`).
+  frame's data, including the kinds of its declared references.
+- `facts_at` gives them at each boundary of a run.
 - `moves_from` finds the boundary before the event a cut lies in, and the
   accesses the event has made since.
 -/
@@ -36,17 +34,18 @@ no parameter was passed such a state, and what a reference variable holds. -/
 theorem boundaryFacts_start (d : RowSite P T) (h : d.Entered)
     (opened : ∀ l ∈ (d.b.openState d.j d.entry d.f.act).toList, ∃ t o, l = ⟨.state o, []⟩ ∧
       d.types d.entry l.root = some t ∧ holdsFitExcept d.tc d.entry t l [] = true)
-    (apart : StatesOpened d.b d.entry d.entry d.f.act) (refs : RefsKinded d.tc d.b d.runs d.entry d.f.act) :
+    (apart : StatesOpened d.b d.entry d.entry d.f.act)
+    (refs : RefsKinded d.tc d.b d.runs d.entry d.f.act) :
     BoundaryFacts d [] d.entry d.history [] := by
   obtain ⟨G, shared⟩ := h.shared
   have agree := h.agrees
   unfold frameAgrees fitsIn refsTyped at agree
   simp only [Bool.and_eq_true] at agree
-  obtain ⟨⟨⟨⟨live, targets⟩, _⟩, ⟨_, entries, holders⟩, formed⟩, _⟩ := agree
+  obtain ⟨⟨⟨⟨live, _⟩, _⟩, ⟨_, _, holders⟩, formed⟩, _⟩ := agree
   refine {
     constants := h.constants
     live := live
-    entries := fun l mem => ?_
+    entries := EventReads.entry_fits h
     opened := opened
     held := fun g mem valid => ?_
     shared := ⟨G, shared.1⟩
@@ -55,34 +54,6 @@ theorem boundaryFacts_start (d : RowSite P T) (h : d.Entered)
     apart := apart
     newest := fun _ _ _ _ => .inl rfl
     refs := refs }
-  · simp only [rowHoles, List.nil_append, List.mem_flatMap] at mem
-    obtain ⟨⟨x, u, mode⟩, param, target⟩ := mem
-    dsimp only at target
-    split at target
-    · rename_i reached
-      obtain ⟨isRef, row⟩ := Bool.and_eq_true_iff.mp reached
-      obtain rfl : mode = .ref := by simpa using isRef
-      cases saved : d.entry.root? (.binding d.f.act (entryName x)) with
-      | none => simp [heldTargets, saved] at target
-      | some v =>
-        have inside : l ∈ v.targets.getD [] := by simpa [heldTargets, saved] using target
-        have fit := List.all_eq_true.mp targets _ param
-        simp only [row, Bool.not_true, Bool.or_false] at fit
-        have fit : selFitsExcept d.tc d.entry [] u (rootSel d.entry d.f.act (.refParam x)) = true := by
-          simpa using fit
-        obtain ⟨i, at_⟩ := List.mem_iff_getElem?.mp param
-        have typed := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp at_).1)
-        simp only [at_, row, Bool.not_true, Bool.false_or] at typed
-        have typed := (Bool.or_eq_true_iff.mp typed).imp id fun word => (Bool.and_eq_true_iff.mp word).2
-        have same : rootSel d.entry d.f.act (.refParam x) = v.sel? := by
-          cases v with
-          | owned _ => simp [rootSel, saved, Held.sel?]
-          | ref _ _ => simp [rootSel, saved, Held.sel?]
-          | range _ _ _ => simp [rootSel, saved, Held.sel?]
-        rw [same] at fit
-        obtain ⟨U, placed, held⟩ := EntryOccupancy.target_fit saved typed fit inside
-        exact ⟨U, held, placed⟩
-    · cases target
   · obtain ⟨v, ts, root, places, _, exist, there, fit⟩ := holder_of_frameAgrees h.agrees mem valid
     have hit := List.all_eq_true.mp shared.1 g mem
     simp only [valid, Option.isSome_none, Bool.false_or, root, places, Bool.and_eq_true, List.any_eq_true] at hit
@@ -153,7 +124,8 @@ theorem answered (d : RowPart C P Ty) (runs : String → Option Bool) : (site d 
 /-- What the store of a run holds before an event is what `EventReadsTyped`
 asks of it. -/
 theorem facts_at {d : RowPart C P Ty} {runs : String → Option Bool} {pre post : List (Ev Ty)} {e : Ev Ty}
-    (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre) (boundary : d.Boundary pre)
+    (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre)
+    (boundary : d.Boundary pre)
     (refs : RefsKinded d.R.tc d.b runs d.store d.f.act) :
     BoundaryFacts (site d runs) pre d.store (d.m.afterRow d.strand d.store d.events).trace d.events := by
   obtain ⟨h⟩ := standing_at split at_
@@ -239,14 +211,21 @@ theorem moves_from (d : RowPart C P Ty) (runs : String → Option Bool) {pre pos
 
 /-! ## Rows -/
 
-/-- An access an ordinary row is about to make belongs to an event of its node,
+/-- What `ReferencesKinded` says of the row: its declared variables before each
+event. -/
+def RowKinded (d : RowPart C P Ty) (runs : String → Option Bool) : Prop :=
+  ∀ (pre post : List (Ev Ty)) (e : Ev Ty) (row : Row P) (u : Store) (acc : List RowEvent),
+    d.node.evs = pre ++ e :: post →
+    RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
+    (RowEvent.accesses acc).length = (nodeAccesses d.widths d.context d.input pre).length →
+    RefsKinded d.R.tc d.b runs u d.f.act
+
+/-- An access a row is about to make belongs to an event of its node,
 and what `EventReadsTyped` asks before that event holds of the run: what the
 store held there, and that the row has made the event's earlier accesses since. -/
 theorem event_stands (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
-    (refs : ∀ (row : Row P) (u : Store) (acc : List RowEvent),
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
-        RefsKinded d.R.tc d.b runs u d.f.act)
+    (refs : RowKinded d runs)
     {sa : SAccess Ty}
     (index : (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa) :
     ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (left right : List (SAccess Ty)) (row₀ : Row P)
@@ -262,16 +241,15 @@ theorem event_stands (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
   have inside : evAccesses d.widths d.context (d.after pre) pre.length e = left ++ sa :: right := inside
   obtain ⟨row₀, s₀, acc₀, path₀, at_, moves⟩ := moves_from d runs split d.path left (sa :: right) inside count
   have boundary := boundaries C P Ty (d.cut path₀) named pre e post split row₀ s₀ acc₀ path₀ at_
-  have facts := facts_at (d := d.cut path₀) (runs := runs) (post := post) (e := e) split at_ boundary (refs _ _ _ path₀)
+  have facts := facts_at (d := d.cut path₀) (runs := runs) (post := post) (e := e) split at_
+    boundary (refs _ _ _ _ _ _ split path₀ at_.2)
   exact ⟨pre, e, post, left, right, row₀, s₀, acc₀, _, split, count, facts, inside, moves⟩
 
 /-- Whatever a row does next, it is its node's next access, and what it reads
 is of that access's kind. -/
-theorem read_typed (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
+theorem read_typed (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
-    (refs : ∀ (row : Row P) (u : Store) (acc : List RowEvent),
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
-        RefsKinded d.R.tc d.b runs u d.f.act)
+    (refs : RowKinded d runs)
     {a : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access a value) :
     a.claim = false ∧ ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
       a.kind = sa.kind ∧ (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined d.store holding = true →
@@ -284,8 +262,9 @@ theorem read_typed (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : P
   refine ⟨plain, sa, index, kind, fun reads holding h defined got => ?_⟩
   obtain ⟨pre, e, post, left, right, _, _, _, _, split, _, facts, inside, moves⟩ :=
     event_stands d boundaries named refs index
-  exact (core P Ty (site d runs) (entered d runs named)).1 (answered d runs) pre post e left right sa d.st.reach _
-    d.row _ d.store _ _ d.events a holding h split facts inside reads moves ⟨plain, matched, held⟩ defined got
+  exact (eventReadsTyped P Ty (site d runs) (entered d runs named)).1 (answered d runs) pre post e left right
+    sa d.st.reach _ d.row _ d.store _ _ d.events a holding h split facts inside reads moves
+    ⟨plain, matched, held⟩ defined got
 
 omit [DecidableEq Ty] in
 /-- The kinds of the accesses from one on. -/
@@ -300,11 +279,9 @@ theorem tape_step [DecidableEq Ty] {c : Ctx Ty} {runs : String → Option Bool} 
 
 /-- From every cut on, what a row's reads give is of the kinds of its node's
 accesses from there on. -/
-theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
+theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
-    (refs : ∀ (row : Row P) (u : Store) (acc : List RowEvent),
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
-        RefsKinded d.R.tc d.b runs u d.f.act) :
+    (refs : RowKinded d runs) :
     ∀ (row : Row P) (s : Store) (acc : List RowEvent),
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
       RowAnswers d.R.tc d.st.reach row (tapeOf d.context runs
@@ -316,7 +293,7 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
         ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc).length]? = some sa ∧
         a.kind = sa.kind ∧ (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined s holding = true →
           s.get? a.place = some h → Kind.admitsAt d.R.tc (accessKind d.context runs sa) h) :=
-    fun path => read_typed core (d.cut path) boundaries named refs
+    fun path => read_typed (d.cut path) boundaries named refs
   intro row
   induction row with
   | read p k ih =>
@@ -414,7 +391,7 @@ open ReadsTyped in
 their nodes do, each read of a row and of a guard gives a value of the kind
 chapter 7's view gives its place, once each event's reads do from the facts
 before it. -/
-theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P]
+theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P]
     [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Option Bool}
     (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.Reached m) (attempts : RowsAttemptTheirNode R)
     (headers : HeadersMatchTheirStatements R)
@@ -425,8 +402,10 @@ theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold)
   · have running : RunningFrame R.code R.env m s x f := ⟨reach, live, look, none_, run, fs, frames⟩
     obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of (reached m reach) running
     let d := RowPart.ofPrefix (reached m reach) attempts running point body atNode state .entry
-    exact ⟨fn, j, d.context, input, node, d.widths.key, point, d.nodeAtRow, row_answers core d boundaries named
-      ((refs m s x f fs fn j b reach live look none_ frames point body).2 run) _ _ _ .entry⟩
+    obtain ⟨_, along⟩ := refs m s x f fs fn j b reach live look none_ frames point body
+    exact ⟨fn, j, d.context, input, node, d.widths.key, point, d.nodeAtRow, row_answers d boundaries named
+      (fun pre post e row u acc split path count =>
+        along run input node pre post e row u acc d.nodeAtRow split path count) _ _ _ .entry⟩
   · have here := reached m reach
     have words : h.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
     have alone : h.held o = [o] := (reached_strands here.1 here.2.2.1).held_alone look waits
@@ -465,7 +444,7 @@ theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold)
       have kind := matched.1.1.1
       rw [w] at kind
       cases kind
-    · exact (core P Ty d entered).2 y p guard t o sa q v only saved decl stateTy fit
+    · exact (eventReadsTyped P Ty d entered).2 y p guard t o sa q v only saved decl stateTy fit
         (refs m s x f fs fn j b reach live look none_ frames point body).1 (List.mem_of_getElem? index)
         ⟨rfl, matched, held⟩ defined got
 

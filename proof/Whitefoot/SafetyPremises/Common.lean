@@ -35,11 +35,12 @@ the values of the symbols each of the two judgments captured, at each frame;
 what the target of each loop-header summary is at each frame, in both views
 (`Loc.cover`); how a value of a type shows its variant; the types typing gives
 what the rows form of their own, a literal, an operation's result and a
-construction (`SourceTypes`); and, at each point a site is launched from, the
-state of OWN-7's judgment there and the location each place of the site's view
-names there, if it resolves to one. What a view's place stands for is not
-chosen: `launchDenotes` reads it from these (`launchReading`). The reading of a
-program gives the last two (#762). -/
+construction (`SourceTypes`); and, at each point a site is launched from, what
+OWN-7's judgment of two of its members reads: the location each place of the
+site's view names, the answers to the judgment's questions and the values each
+member's own run gives its symbols (`atLaunch`). What a view's place stands for
+is not chosen: `launchDenotes` reads it from these (`launchReading`). The
+reading of a program gives the last two (#762). -/
 structure Witness (R : Reader) where
   nodeOf : NodeMap SourcePt R.BodyTy
   views : ViewMap
@@ -52,8 +53,7 @@ structure Witness (R : Reader) where
   okTag : Nat
   errTag : Nat
   types : SourceTypes R.BodyTy
-  launchStates : SourcePt → OverlapAt R.BodyTy
-  overlapLoc : SourcePt → R.OverlapPlace → Option (Loc R.BodyTy)
+  atLaunch : LaunchReading SourcePt R.OverlapPlace R.BodyTy
 
 /-- Chapter 9's realization of the reader's layout under a witness. The
 operand a node dispatches on is the one the source's own rows evaluate. -/
@@ -76,15 +76,11 @@ start are the program's from `start` (`startWith_started`). -/
 def Reader.started (R : Reader) (src : SourceProgram) (start : EntryStart) (received : start.Formed) :
     Started SiteCode := ⟨R.code src, start, received⟩
 
-/-- How a witness reads the views of the program's sites at their launches,
-with chapter 9's values and targets. -/
+/-- How a witness reads the views of the program's sites at their launches, with
+chapter 9's targets. The views are the reader's own. -/
 def Witness.launchReading {R : Reader} (w : Witness R) (src : SourceProgram) :
-    LaunchReading SourcePt R.OverlapPlace R.BodyTy where
-  views := R.views src
-  states := w.launchStates
-  loc := w.overlapLoc
-  val := w.callVal
-  targets := w.targets
+    LaunchReading SourcePt R.OverlapPlace R.BodyTy :=
+  { w.atLaunch with views := R.views src, targets := w.targets }
 
 /-- Chapter 7's view of the program and its execution under a witness, as
 part L4's statements take it. -/

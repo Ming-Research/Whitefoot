@@ -93,13 +93,13 @@ theorem update_apart {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
     (I : Inside d pre post (.update p f args ws)) {left right l₁ : List (SAccess Ty)} {sa : SAccess Ty}
     (eq : accs d pre (.update p f args ws) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
-    (before₁ : left = resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d pre p :: l₁)
+    (before₁ : left = resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d.context (d.after pre) p :: l₁)
     (rest : args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = l₁ ++ sa :: right)
     {acc : Access} {value : Option Held} (T : Tries d acc value sa) {i : Nat} {a : Access}
     (low : (RowEvent.accesses I.acc₁).length ≤ i) (made : (RowEvent.accesses d.events)[i]? = some a)
     (nonread : a.kind ≠ .read) : a.place.overlaps acc.place = false := by
   obtain ⟨l, x, r, left', q, hx, before, reads, hq, at_⟩ := argument_split before₁ rest
-  obtain ⟨_, _, _, _, _, _, struck, _, _⟩ := argument_state I hx hq
+  obtain ⟨_, _, struck, _⟩ := argument_state I.judged hx hq d.widths
   have mem : sa ∈ accs d pre (.update p f args ws) := by rw [eq]; simp
   rw [I.count₁] at low
   -- an access of an argument before is in a binding that this one is not in
@@ -110,7 +110,7 @@ theorem update_apart {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
       a.place.overlaps acc.place = false := by
     intro b K U own
     obtain ⟨y, hy, root⟩ := struck_root (gone := l.flatMap (takes d.context))
-      (fun s high index nonread => struck s (own s high index nonread) nonread) made nonread
+      (fun s high index nonread => (struck s (own s high index nonread) nonread).2) made nonread
     exact ov_overlaps_of_root fun same =>
       U.off_left (fun y hy => (U.operands.dead y hy).1) at_ mem T y hy (same ▸ root)
   have where_ := fun s (high : i < d.made) index nonread =>

@@ -197,29 +197,6 @@ theorem first_accepted {x : Arg Ty} {r : List (Arg Ty)} {b : AState Ty} {rs : Li
     rw [RowEditEvents.argsFrom_ref] at clean
     exact (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c r _ _ clean)).2
 
-omit [DecidableEq Ty] in
-/-- An operand's one access that is no read takes a value and marks no update's
-target. -/
-theorem operand_takes {kw : ReadWidths} {a : AState Ty} {x : Arg Ty} {sa : SAccess Ty}
-    (mem : sa ∈ RowOperands.argAccesses kw c a x) (nonread : sa.kind ≠ .read) :
-    sa.kind = .consume ∧ sa.updateTarget = false := by
-  cases x with
-  | ref p => exact absurd (resolveAccesses_read mem) nonread
-  | own l =>
-    cases l with
-    | lit v => cases mem
-    | use p m =>
-      cases m with
-      | bare =>
-        rcases List.mem_append.mp mem with h | h
-        · exact absurd (resolveAccesses_read h) nonread
-        · exact absurd (valueRead_read h) nonread
-      | move =>
-        rcases List.mem_append.mp mem with h | h
-        · exact absurd (resolveAccesses_read h) nonread
-        · rw [List.mem_singleton.mp h]
-          exact ⟨rfl, rfl⟩
-
 end Arguments
 
 /-- No location the analysis holds of the reference `g` is rooted at one of

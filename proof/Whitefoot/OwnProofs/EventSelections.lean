@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.EventStores
 import Whitefoot.OwnProofs.PlaceWrites
 import Whitefoot.OwnProofs.RowKeyEdits
 import Whitefoot.OwnProofs.StatesApart
@@ -21,22 +22,6 @@ namespace EventCut
 open PlaceReads FirstAccess
 
 section Geometry
-
-/-- The elements a stored range selects are slots of its base. -/
-theorem held_sibs {s : Store} (ranges : rangesWellFormed s = true) {r : Root} {held : Held} {z : Sel}
-    (stored : s.root? r = some held) (sel : held.sel? = some z) : SibsO (some z) := by
-  cases held with
-  | owned v => cases sel
-  | ref q ks => cases sel; trivial
-  | range b es ks => cases sel; exact (ov_root_range ranges stored).1
-
-theorem sibs_under {z : Sel} (sibs : SibsO (some z)) : RowOperands.under (RowOperands.anchor z).root z := by
-  cases z with
-  | one q => rfl
-  | elems b es =>
-    refine ⟨rfl, fun e he => ?_⟩
-    obtain ⟨k, rfl⟩ := sibs e he
-    rfl
 
 /-- A place strictly above one of the places a selection holds is strictly
 above each of them. -/
@@ -339,18 +324,6 @@ theorem access_chosen (I : Inside d pre post e) {G : TargetMap}
     exact ⟨x, (reaches_of_fresh I same named.root valid fresh).chosen entry valid, within⟩
   · cases held
 
-/-- The judgment keeps an event's arguments and an exchange's targets apart. -/
-theorem args_apart (I : Inside d pre post e) : argumentsApart d.context (d.after pre) e = true := by
-  have args := d.reached.1.2.2.1
-  unfold programArgsApart at args
-  have af := List.all_eq_true.mp args d.fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp d.body).1)
-  simp only [d.body] at af
-  have aj := List.all_eq_true.mp af d.j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp d.atNode).1)
-  simp only [Realized.ins_of_stateAt d.body d.state, d.atNode, Option.bind_some, id] at aj
-  change nodeArgsApart d.context d.input d.node.evs = true at aj
-  rw [I.split] at aj
-  exact RowShares.nodeArgs_split d.context pre d.input e _ aj
-
 /-- What the judgment answers of two locations holds of what they select, under
 the valuation of a key set too. -/
 theorem compared_under (I : Inside d pre post e) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) {G : TargetMap}
@@ -385,7 +358,7 @@ theorem exchange_chosen {p q : RPlace Ty} (I : Inside d pre post (.swap p q)) {G
   obtain ⟨⟨l, hl, sx⟩, _⟩ := hx
   obtain ⟨⟨r, hr, sy⟩, _⟩ := hy
   have verdict : exchangeVerdict d.context.tc d.context.proves l r ≠ .overlap := by
-    have a := args_apart I
+    have a := I.judged.apart
     unfold argumentsApart at a
     have k : exchangeTargetsApart d.context (d.after pre) p q = true := (Bool.and_eq_true_iff.mp a).2
     have pair := List.all_eq_true.mp k (l, r) (List.mem_flatMap.mpr ⟨l, hl, List.mem_map.mpr ⟨r, hr, rfl⟩⟩)

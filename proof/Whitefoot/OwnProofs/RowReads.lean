@@ -527,7 +527,7 @@ theorem Here.through_of (H : Here d pre e post s prior)
           RowEdit.lengthPlace d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = true) ∧
         (slotFilled d.R.tc x.before (RowKept.startTy d) q = true ∨ q ∈ x0.places) := by
   obtain ⟨_, hroot, rest, hsteps⟩ := RowOperands.holder_some hh
-  obtain ⟨ss, x0, part, fold, origin⟩ := RowFormedStep.start d (s := x.before) (prior := x.prior)
+  obtain ⟨ss, x0, part, fold, origin, _⟩ := RowFormedStep.start d (s := x.before) (prior := x.prior)
     (a := (d.captures pre).input) (fun _ _ => access_lookup x)
     (fun g gm valid => by
       obtain ⟨t, x1, hd, hx, _⟩ := H.holder gm valid

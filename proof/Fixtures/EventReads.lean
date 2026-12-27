@@ -7,11 +7,13 @@ import Whitefoot.FirstCaseRealizes
 /-!
 # `EventReadsTyped` at reads of two programs
 
-`EventReadsTyped` is open (#1925). Here its conditions and its conclusion hold
+The conditions of `EventReadsTyped` and its conclusion hold
 together (`RowRead`, `GuardRead`) at reads that runs reach:
 
 - the read of the `u64` upper endpoint by the header of the first concurrent
   case's counted loop;
+- the read of the handle that case's `main` begins its atomic statement on,
+  which `EventReads.handle_read` says gives a handle;
 - the two reads of the guard of that case's atomic statement, of the binding
   and of the state;
 - in `taken`, the read of a `u64` subscript after the same event has consumed
@@ -36,6 +38,18 @@ theorem header_reads_endpoint :
       ∃ d : RowSite SourcePt String, d.entry = m.store ∧ (d.fn, d.j) = (0, 2) ∧ RowRead d (.value "u64") false := by
   have found : anyWithin firstCaseCode ({} : Env).unordered
       (rowReadAt firstRun (0, 2) [] 1 4 (.value "u64") false) 8 (Machine.start firstCaseCode) = true := by
+    decide +kernel
+  obtain ⟨m, reach, test⟩ := anyWithin_reaches found
+  exact ⟨m, reach, row_read (R := firstRun) (Realized.reached_of_premises (firstCase_premises _ m reach))
+    first_named test⟩
+
+/-- `main` begins its atomic statement on the handle its binding `cell`
+holds. -/
+theorem begin_reads_handle :
+    ∃ m, Reaches firstCaseCode ({} : Env).unordered (Machine.start firstCaseCode) m ∧
+      ∃ d : RowSite SourcePt String, d.entry = m.store ∧ (d.fn, d.j) = (0, 5) ∧ RowRead d (.value "Shared<u64>") false := by
+  have found : anyWithin firstCaseCode ({} : Env).unordered
+      (rowReadAt firstRun (0, 5) [] 0 4 (.value "Shared<u64>") false) 16 (Machine.start firstCaseCode) = true := by
     decide +kernel
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
   exact ⟨m, reach, row_read (R := firstRun) (Realized.reached_of_premises (firstCase_premises _ m reach))
