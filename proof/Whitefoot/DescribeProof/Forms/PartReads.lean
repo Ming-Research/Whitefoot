@@ -13,7 +13,8 @@ its binder (`does_binds`).
 
 That a read at a place the row has found is taken, and names what the store has
 there, is a fact of the evaluation of places, the same for a part a source tree
-names and for one a statement takes: `PlaceReads` states it.
+names and for one a statement takes. The place proof (#2181) supplies
+this fact as `PlaceReads`.
 -/
 
 namespace Kernel

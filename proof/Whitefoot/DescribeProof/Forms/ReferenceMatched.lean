@@ -104,8 +104,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 variable (R src m prior s f st0 inputs strand fn rd fuel written) in
 /-- The forming of a reference to a part of the value at a found place is taken,
 after other acts that place no root, give none a new version and change no store.
-The value has the part, and the name stands for a reference to it, with no key
-set it depends on and of the name's type. -/
+The value has the part. The name stands for a reference of its type to that
+part, with the keys the walk carried to the place. The place proof (#2181)
+supplies this fact. -/
 structure PlaceForms : Prop where
   part : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
