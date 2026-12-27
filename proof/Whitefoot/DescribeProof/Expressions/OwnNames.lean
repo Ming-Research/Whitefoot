@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.RootTypes.Proved
 import Whitefoot.DescribeProof.RootsFrom
 import Whitefoot.DescribeProof.VersionsKept
@@ -143,6 +144,32 @@ theorem referents_known (R : Reader) (src : SourceProgram) (accepts : R.Accepts 
     exact (applyAll_referents laws acts (wellFormed _ _ at_) formed known).of_known
       (invariant_from laws (R.derives src) (after at_ formed) inv site).known
 
+/-- A row may resume after an operation. Its continuation keeps the known
+referents of the state in which its arguments finished. -/
+theorem _root_.Kernel.EdgeFrom.formed {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {st : State (R.setting src)}
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (h : EdgeFrom R src m prior s f st a inputs) : st.WellFormed = true ∧ Referents st := by
+  have wf := Formed.accepted_wellFormed R src accepts reads laws
+  have known := referents_known R src accepts reads laws
+  cases h with
+  | point _ _ state _ => exact ⟨wf _ _ state, known _ _ state⟩
+  | called q before after info st _ _ _ _ _ _ into state _ _ _ _ =>
+    have at_ : stateAt (R.symbolic src) (R.derives src) (SPt.of f.point) = some st := state
+    have formed := (acceptedCodeFormed R src accepts reads).2 q
+      (RootsLive.listed_order accepts reads (RootsLive.into_listed reads into fun eq => by cases eq))
+    unfold SymCode.formedAt at formed
+    dsimp only at formed
+    rw [into, Bool.and_eq_true] at formed
+    have call := formed.2
+    simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at call
+    have start := wf _ _ at_
+    have returned := (Identities.acts_ok laws before st start call.1.1).2
+    exact ⟨((transfersExtend (R.setting src) (R.derives src) laws).2.2.2.2.1 _ info returned call.1.2).2,
+      (applyAll_referents laws before start call.1.1 (known _ _ at_)).of_known
+        (call_from laws returned call.1.2).known⟩
+
 end Formals
 
 /-! ## The names of a reading -/
@@ -269,11 +296,11 @@ theorem _root_.Kernel.OnEdge.named (accepts : R.Accepts src) (reads : R.Reads sr
       ∀ i, r ≠ tempName "arg" i := by
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   have root := reading_root reads hf listed scope
-  obtain ⟨st0, before, after, _, transfer, state, rfl, _⟩ := edge
+  obtain ⟨st0, _, before, after, _, transfer, rfl, from_, _⟩ := edge
   have all := transfers_formed R src accepts reads _ st0 _ transfer
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at all
-  have known := applyAll_referents laws before (Formed.accepted_wellFormed R src accepts reads laws _ st0 state)
-    all.1.1 (referents_known R src accepts reads laws _ st0 state)
+  obtain ⟨wf, roots⟩ := from_.formed accepts reads laws
+  have known := applyAll_referents laws before wf all.1.1 roots
   exact ⟨known.ordinary fun y => root.no_referent reads hf y, root.own reads hf, root.no_temporary reads hf⟩
 
 end DescribeProof

@@ -119,7 +119,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
   have edge' := edge
   obtain ⟨after, transfer⟩ := edge
   have on : EdgeOf R src m prior s f (ps.flatMap (·.2.1) ++ []) st0 (R.reading src m prior s f) inputs :=
-    ⟨⟨st0, [], after, inputs, by simpa using transfer, along.state, rfl, along.stands, .nil _ _ _⟩,
+    ⟨⟨st0, _, [], after, inputs, by simpa using transfer, rfl, .point _ _ along.state along.stands, .nil _ _ _⟩,
       fun _ _ _ _ => .inl rfl⟩
   obtain ⟨tree, n, listed⟩ := given.reads
   have placed : NamesPlaced rd.names f.readAct st0 (R.reading src m prior s f) inputs := fun _ _ _ x r scope =>

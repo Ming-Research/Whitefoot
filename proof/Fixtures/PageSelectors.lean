@@ -464,6 +464,11 @@ theorem rows_read : RowsRead src prm reading where
       exact absurd there (by decide)
     · rw [ite_eq_right (by simpa using e)] at hd'
       exact absurd hd' (by simp)
+  inPlace := by
+    intro _ _ _ _ _ _ _ dc _ _ _ declared runs _
+    obtain ⟨_, _, resolved, _⟩ := declaredCall_operation declared runs
+    unfold resolveCall at resolved
+    split at resolved <;> cases resolved
 
 /-- The conditions on the places, the rows and the types hold of one reading of
 a source that borrows a page, names a page in its effect row and reads the page

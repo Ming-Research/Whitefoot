@@ -64,7 +64,7 @@ theorem start_read {σ : StateSetting} {sp : SourceStateParams σ} {rd : ActRead
     {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
     (h : startCall prm sp src rd fuel e launch result site = some (acts, info)) :
     ∃ g as decl, spawnOf prm src e = some (g, as) ∧ sp.declared g.name = some decl ∧ info.refs = [] ∧
-      callInfoOf rd fuel { callee := g.name, decl, args := as, enters := true } launch result site = some (acts, info) := by
+      callInfoOf rd fuel { callee := g.name, decl, args := as } launch result site = some (acts, info) := by
   unfold startCall at h
   obtain ⟨⟨g, as⟩, spawn, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨decl, declared, h⟩ := Option.bind_eq_some_iff.1 h
@@ -314,12 +314,13 @@ theorem arguments_given (H : Known w permits src env start received m prior)
     (callee : info.callee = g.name) {as : List (String × Tree)} {store : Store} {events : List RowEvent}
     {c : Control SourcePt} {Q : List (String × Held) → Control SourcePt → Prop}
     (ends : Ends R src m prior s f strand st inputs rd before info as Q store events c)
-    (enters : ∀ args, Q args c → (∀ b ∈ args, machineName b.1 = false) →
+    (enters : ∀ args, Q args c →
       ((∃ entry dests resume, c = .call entry (boundArgs g.refParams args) dests resume) ∨
         ∃ entry dest next walk, c = .start entry args dest next walk) ∧
+      ((∀ b ∈ args, machineName b.1 = false) →
       (∀ b ∈ args, b.2.targets.isSome = true → g.refParams.contains b.1 = true) ∧
-        ∀ b ∈ args, b.2.targets.isSome = false → (b.1 ∈ info.refs.map (·.1)) → g.refParams.contains b.1 = false) :
-    ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c := by
+        ∀ b ∈ args, b.2.targets.isSome = false → (b.1 ∈ info.refs.map (·.1)) → g.refParams.contains b.1 = false)) :
+    ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨value, nm, ps, b, out, fuel', args, made, rfl, values, refs, done, rfl, q⟩ := ends
   obtain ⟨sig, entry, _, params, flag⟩ := H.base.reads.entry g hg
   have entered := EntryRows.entered_signature H.base.accepts H.base.reads hg entry given callee
@@ -341,37 +342,44 @@ theorem arguments_given (H : Known w permits src env start received m prior)
     refine param_plain H.base.reads hg ?_
     rw [← params, ← is]
     exact List.mem_map.2 ⟨y, hy, rfl⟩
-  refine ⟨b, out, done.along.taken, done.entry, done.place, done.took, fun _ _ => rfl, fun v holds covers => ?_⟩
-  obtain ⟨hs, eq, _⟩ := done.stands v holds covers
-  have inside : ∀ x ∈ args, x.1 ∈ as.map (·.1) := by
-    intro x hx
-    rw [eq] at hx
-    exact (List.of_mem_zip hx).1
-  obtain ⟨shape, some_, none_⟩ := enters args q fun x hx => plain _ (inside x hx)
-  have kinds : ∀ x ∈ args, x.2.targets.isSome = g.refParams.contains x.1 := by
-    intro x hx
-    cases ref : x.2.targets.isSome with
-    | true => exact (some_ x hx ref).symm
-    | false =>
-      cases listed : g.refParams.contains x.1 with
-      | false => rfl
-      | true =>
-        have name := inside x hx
-        rw [← made.names] at name
-        obtain ⟨p, hp, is⟩ := List.mem_map.1 name
-        have yes := flags p hp
-        rw [is, listed] at yes
-        have mem : x.1 ∈ info.refs.map (·.1) := by
-          rw [refs]
-          exact List.mem_map.2 ⟨(p.1, p.2.2.1), List.mem_filterMap.2 ⟨p, hp, by rw [yes]; rfl⟩, is⟩
-        rw [none_ x hx ref mem] at listed
-        cases listed
-  obtain ⟨params', ret, all⟩ := done.passes H.base.laws made values refs
-    (EntryRows.listed_formed H.base.accepts listed state) flags kinds v holds covers
-  refine ⟨params', ret, ?_⟩
+  refine ⟨b, out, done.along.taken, done.entry, done.place, done.took, fun _ _ => rfl, ?_⟩
+  obtain ⟨shape, kindsOf⟩ := enters args q
+  have pass : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll (ps.flatMap (·.2.1))) b v →
+      ∃ params, ReturnArgs (R.setting src) (st.applyAll (ps.flatMap (·.2.1))) info v params ∧
+        ∀ e ∈ params, (e.name, e.held) ∈ args := by
+    intro v holds covers
+    obtain ⟨hs, eq, _⟩ := done.stands v holds covers
+    have inside : ∀ x ∈ args, x.1 ∈ as.map (·.1) := by
+      intro x hx
+      rw [eq] at hx
+      exact (List.of_mem_zip hx).1
+    obtain ⟨some_, none_⟩ := kindsOf fun x hx => plain _ (inside x hx)
+    have kinds : ∀ x ∈ args, x.2.targets.isSome = g.refParams.contains x.1 := by
+      intro x hx
+      cases ref : x.2.targets.isSome with
+      | true => exact (some_ x hx ref).symm
+      | false =>
+        cases listed : g.refParams.contains x.1 with
+        | false => rfl
+        | true =>
+          have name := inside x hx
+          rw [← made.names] at name
+          obtain ⟨p, hp, is⟩ := List.mem_map.1 name
+          have yes := flags p hp
+          rw [is, listed] at yes
+          have mem : x.1 ∈ info.refs.map (·.1) := by
+            rw [refs]
+            exact List.mem_map.2 ⟨(p.1, p.2.2.1), List.mem_filterMap.2 ⟨p, hp, by rw [yes]; rfl⟩, is⟩
+          rw [none_ x hx ref mem] at listed
+          cases listed
+    obtain ⟨params', ret, all⟩ := done.passes H.base.laws made values refs
+      (EntryRows.listed_formed H.base.accepts listed state) flags kinds v holds covers
+    exact ⟨params', ret, all⟩
   rcases shape with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
-  · exact fun e he => List.mem_append_left _ (all e he)
-  · exact all
+  · intro v holds covers
+    obtain ⟨params', ret, all⟩ := pass v holds covers
+    exact ⟨params', ret, fun e he => List.mem_append_left _ (all e he)⟩
+  · exact pass
 
 /-! ## Calls and starts of the source's functions -/
 
@@ -481,7 +489,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
-    ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c := by
+    ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨hg, ck, kids, sub⟩ := callOf_args is
   have made := given_of (declared_of declared) read
   have same : dc.callee = g.name ∧ dc.args = as := by
@@ -492,13 +500,14 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
   have leads := call_leads H ready found at_ (siteless H ready ran evaluates) call is plain
   rw [← same.2] at leads sub
   have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads).ok ran
-  refine arguments_given H state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ends fun args q names => ?_
+  refine arguments_given H state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ends fun args q => ?_
   obtain ⟨entry, dests, resume, rfl⟩ := q
+  refine ⟨.inl ⟨_, _, _, rfl⟩, fun names => ?_⟩
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
   have kinds := call_kinds (R := w.realized src env start received) (Others.owned_reached H.base H.free H.reach).1
     ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran names
-  exact ⟨.inl ⟨_, _, _, rfl⟩, fun b hb ref => (kinds b hb).symm.trans ref,
+  exact ⟨fun b hb ref => (kinds b hb).symm.trans ref,
     fun b hb none_ _ => (kinds b hb).symm.trans none_⟩
 
 /-- What the row of a start takes of the arguments. -/
@@ -513,17 +522,17 @@ theorem started_given (H : Known w permits src env start received m prior) (read
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
-    ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c := by
+    ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨g, as, decl, is, declared, none_, read⟩ := start_read read
   obtain ⟨hg, ck, kids, sub⟩ := spawnOf_args is
   have made := given_of (sp := R.stateParams src) declared read
   have leads := start_leads H ready found at_ (siteless H ready ran evaluates) call is plain
   have listed := List.mem_append_right (R.symbolic src).continuations listed
   have ends := (arguments_row H ready found at_ state stands listed call.call kids sub read leads).ok ran
-  refine arguments_given H state listed hg ⟨_, made⟩ made.callee ends fun args q _ => ?_
+  refine arguments_given H state listed hg ⟨_, made⟩ made.callee ends fun args q => ?_
   obtain ⟨owned, entry, dest, next, walk, rfl⟩ := q
   have plain := ownedAll_plain owned
-  refine ⟨.inr ⟨_, _, _, _, rfl⟩, fun b hb ref => ?_, fun b _ _ mem => ?_⟩
+  refine ⟨.inr ⟨_, _, _, _, rfl⟩, fun _ => ⟨fun b hb ref => ?_, fun b _ _ mem => ?_⟩⟩
   · rw [plain b.2 (List.mem_map.2 ⟨b, hb, rfl⟩)] at ref
     cases ref
   · rw [none_] at mem
@@ -552,7 +561,7 @@ theorem starts_take (H : Known w permits src env start received m prior) (ready 
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
     (R.symbolic src).opens (PointReading.statement f.point) = [] ∧
-      ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c := by
+      ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨fn, tree, rd, fuel, written, at_, plain, e, launch, result, site, call, read⟩ :=
     start_at H.base.reads (Others.ready_plain H.base H.free H.reach ready) listed
   refine ⟨?_, started_given H ready found at_ state ⟨_, traced, .inl rfl⟩ listed call plain read ran evaluates⟩

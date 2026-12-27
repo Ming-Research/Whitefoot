@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.OwnNames
 import Whitefoot.DescribeProof.RootTypes.Proved
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.RowActsStatements
@@ -25,16 +26,16 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 
 theorem _root_.Kernel.OnEdge.next (edge : OnEdge R src m prior s f (acts ++ later) st a held) :
     OnEdge R src m prior s f acts st a held := by
-  obtain ⟨st0, before, after, inputs, transfer, rest⟩ := edge
-  exact ⟨st0, before, later ++ after, inputs, by simpa only [List.append_assoc] using transfer, rest⟩
+  obtain ⟨st0, a0, before, after, inputs, transfer, rest⟩ := edge
+  exact ⟨st0, a0, before, later ++ after, inputs, by simpa only [List.append_assoc] using transfer, rest⟩
 
 theorem _root_.Kernel.OnEdge.formed (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (edge : OnEdge R src m prior s f acts st a held) : st.WellFormed = true ∧ st.actsFormed acts = true := by
-  obtain ⟨st0, before, after, _, transfer, state, rfl, _⟩ := edge
+  obtain ⟨st0, _, before, after, _, transfer, rfl, from_, _⟩ := edge
   have all := transfers_formed R src accepts reads _ st0 _ transfer
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at all
   exact ⟨wellFormed_iff.2 (applyAll_wf laws (wellFormed_iff.1
-    (Formed.accepted_wellFormed R src accepts reads laws _ st0 state)) all.1.1), all.1.2⟩
+    (from_.formed accepts reads laws).1) all.1.1), all.1.2⟩
 
 /-- What the source says of a part move's held values at a state on an edge. -/
 theorem held_at {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -76,7 +77,7 @@ theorem _root_.Kernel.OnEdge.given (accepts : R.Accepts src) (reads : R.Reads sr
       some (acts, x)) :
     ∃ t, rd.exprTy e = some t ∧ (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t := by
   have formed := (edge.formed accepts reads laws).2
-  obtain ⟨st0, before, after, _, transfer, _, rfl, _⟩ := edge
+  obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   have named : (SPt.of f.point).fn = fn.name := (eq_of_beq (by have is := List.find?_some found; exact is)).symm
   obtain ⟨wf, wanted⟩ := (coded R src accepts reads laws hf).along _ st0 _ before (acts ++ after) transfer named

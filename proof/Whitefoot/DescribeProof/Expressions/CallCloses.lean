@@ -78,13 +78,13 @@ theorem stmtEdges_shut (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod �
   have hBranches : ∀ acts c, SiteEdges.Closed acts → Shut (branches acts c) := fun _ _ h =>
     shut_append (hEdge _ _ _ _ _ (closed_append h (closed_cons rfl closed_nil)))
       (hEdge _ _ _ _ _ (closed_append h (closed_cons rfl closed_nil)))
-  have hWith : ∀ est (k : Nat) q dc after holder, Shut (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder
+  have hWith : ∀ est (k : Nat) q dc after, Shut (callEdgeWith est k q dc after) := by
+    intro est k q dc after
     simp only [callEdgeWith]
     split
     · exact mkEdge_closed (closed_rootless (call_rootless (by assumption)))
     · exact shut_nil
-  have hCall : ∀ (k : Nat) q dc after holder, Shut (callEdge k q dc after holder) := hWith []
+  have hCall : ∀ (k : Nat) q dc after, Shut (callEdge k q dc after) := hWith []
   have hEnding : ∀ (k : Nat) acts call, SiteEdges.Closed acts → Shut (ending k acts call) := by
     intro k acts call h e mem
     simp only [ending] at mem
@@ -104,14 +104,14 @@ theorem stmtEdges_shut (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod �
     split
     · exact hEnding _ _ _ h
     · exact shut_flat fun x hx => hEdge _ _ _ _ _ (closed_append h (hReturned x hx))
-  have hReturningCall : ∀ (k : Nat) dc after holder, Shut (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after, Shut (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _ (closed_rootless (call_rootless (by assumption)))
       · exact shut_nil
-    · exact shut_flat fun x _ => hCall _ _ _ _ _
+    · exact shut_flat fun x _ => hCall _ _ _ _
   have hObject : ∀ q e name holder after, SiteEdges.Closed after → Shut (objectEdge q e name holder after) := by
     intro q e name holder after h
     simp only [objectEdge]
@@ -165,8 +165,8 @@ theorem stmtEdges_shut (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod �
     with_reducible repeat' first
       | exact shut_nil
       | exact absurd (by assumption) kind
-      | exact hCall _ _ _ _ _
-      | exact hReturningCall _ _ _ _
+      | exact hCall _ _ _ _
+      | exact hReturningCall _ _ _
       | exact hStart _ _
       | exact none_some (hApart (by assumption))
       | exact some_none (hApart (by assumption)) (by assumption)
@@ -178,7 +178,7 @@ theorem stmtEdges_shut (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod �
       | refine shut_append ?_ ?_
       | (refine shut_flat ?_
          rintro ⟨⟨_, _⟩, _⟩ _
-         exact hWith _ _ _ _ _ _)
+         exact hWith _ _ _ _ _)
       | exact closed_nil
       | exact hSucceeded _
       | exact hFailed _
