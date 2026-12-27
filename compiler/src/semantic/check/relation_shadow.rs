@@ -37,7 +37,7 @@ use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    Bound, CallForm, DomainSide, Env, FormationFailure, Formed, Literal, Name,
+    CallForm, DomainSide, Env, FormationFailure, Formed, Literal, Name,
     Arguments, Oversized, Parts, Read, ReadWhole, Refusal, Root, Selected, SelectedRow, Site, StepForm, Sum, Unanswered, Untyped,
     Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };

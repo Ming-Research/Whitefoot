@@ -57,7 +57,7 @@ fn key_set_scratch_name(result: IrValueId) -> String {
 /// keep, the scratch place of each new key set and each entries selection to
 /// write, the storage of each wake test, and the word a suspended statement
 /// keeps its snapshot jobs in, once per call.
-pub(super) fn record_prelude(program: &IrProgram, function: &IrFunction) -> String {
+pub(super) fn record_prelude(function: &IrFunction) -> String {
     let mut records = BTreeMap::new();
     let mut scratch = Vec::new();
     let mut selections = Vec::new();

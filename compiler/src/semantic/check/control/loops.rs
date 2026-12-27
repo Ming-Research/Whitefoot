@@ -13,7 +13,7 @@ use crate::{
 };
 
 use super::super::super::model::{
-    BindingId, CheckedExpression, CheckedLoopId, CheckedLoopInvariant, CheckedMode,
+    BindingId, CheckedLoopId, CheckedLoopInvariant, CheckedMode,
     CheckedStatement, CheckedType, IntegerType,
 };
 use super::super::super::places::{CaptureId, PlaceStep};

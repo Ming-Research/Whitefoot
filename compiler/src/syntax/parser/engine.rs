@@ -419,13 +419,9 @@ impl<'classified> Parser<'classified> {
         Ok(())
     }
 
-    /// Schedules `production`'s right-hand side in the grammar the bundle's
-    /// rules read.
+    /// Schedules `production`'s right-hand side.
     fn push_root(&mut self, production: Production) -> Result<(), Stop> {
-        let root = production
-            .root()
-            .ok_or(Stop::Compiler(ParseCompilerFailure::InvalidGrammarData))?;
-        self.push_task(Task::Execute(root))
+        self.push_task(Task::Execute(production.root()))
     }
 
     fn schedule_selected(

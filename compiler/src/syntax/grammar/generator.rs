@@ -395,16 +395,6 @@ fn atom_text(token: Tok) -> String {
     )
 }
 
-fn table<T>(
-    out: &mut String,
-    name: &str,
-    element: &str,
-    items: &[T],
-    render: impl Fn(&T) -> String,
-) {
-    emit_table(out, "const", name, element, items, render);
-}
-
 /// A table too large for a `const`, whose every use is a borrow.
 ///
 /// A `const` array is re-materialized at each use, so clippy's

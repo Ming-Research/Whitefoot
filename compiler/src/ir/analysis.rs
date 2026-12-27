@@ -848,7 +848,7 @@ impl IrAnalysisInstruction {
             }
             | Self::Hold {
                 root, new_content, ..
-            } => vec[IrNewContent {
+            } => vec![IrNewContent {
                 root: *root,
                 content: *new_content,
             }],

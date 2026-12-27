@@ -375,6 +375,7 @@ fn a_recorded_verdict_is_reused_exactly_while_its_inputs_are_unchanged() {
         })
         .collect::<Vec<_>>();
     assert_eq!(
+        rules,
         vec![
             ("pkg::base".to_owned(), Some("MOD-15".to_owned())),
             ("pkg::user".to_owned(), Some("REL-6".to_owned())),

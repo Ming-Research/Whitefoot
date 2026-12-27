@@ -6,11 +6,10 @@ use crate::syntax::NodeId;
 use crate::{
     BuiltinPreludeId, DeclarationClass, DeclarationRole, LexicalUseRole, Production,
     ResolvedTarget, SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
-    UnsupportedSemanticFeature,
 };
 
 use super::super::model::{
-    CellContent, CheckedConst, CheckedConstructor, CheckedField, CheckedNominal,
+    CellContent, CheckedConstructor, CheckedField, CheckedNominal,
     CheckedNominalKind, CheckedType, CheckedVariant, IntegerType, NominalId,
 };
 use super::{CheckStop, Checker, PreludeType};

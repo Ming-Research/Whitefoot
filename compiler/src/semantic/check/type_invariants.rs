@@ -25,7 +25,7 @@ use crate::semantic::goal::{
     CheckedCallRequirement, ConcreteGoal, GoalDatum, GoalExpression, GoalProjection, GoalTemplate,
 };
 use crate::semantic::postcondition::{
-    CheckedPostconditionSelector, CheckedRoutedRequirement, NormalizedRelation, ParameterDenotation,
+    CheckedPostconditionSelector, CheckedRoutedRequirement, ParameterDenotation,
     PayloadRoute, PostconditionPlace, PostconditionPlaceRoot, RelationDatum, RelationTemplate,
     RelationTerm,
 };

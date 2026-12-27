@@ -17,8 +17,7 @@ use super::{
 /// module's inventory scope [MOD-3, MOD-5].
 pub(super) struct ModuleView<'a> {
     pub(super) modules: &'a [crate::ModuleRecord],
-    /// The rules the unit is judged under, which a refused use cites.
-    pub(super) }
+}
 
 impl ModuleView<'_> {
     fn name(&self, module: crate::ModuleId) -> String {

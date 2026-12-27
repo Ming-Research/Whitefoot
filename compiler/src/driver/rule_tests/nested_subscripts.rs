@@ -15,7 +15,7 @@ use crate::{CompilationFailure, CompilerLimits, SourceInput};
 
 macro_rules! case {
     ($name:literal) => {
-        include_str!(concat!("../../../../../tests/conformance/cases/", $name, ".wf"))
+        include_str!(concat!("../../../../tests/conformance/cases/", $name, ".wf"))
     };
 }
 

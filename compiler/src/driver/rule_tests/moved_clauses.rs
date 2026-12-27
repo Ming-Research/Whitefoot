@@ -723,7 +723,7 @@ fn an_unchanged_place_of_an_ordinary_postcondition_holds_its_entry_value() {
 /// as redundant rather than for its form.
 #[test]
 fn a_certificate_over_a_box_s_content_is_rejected_as_redundant() {
-    let source = include_str!("../../../../../tests/conformance/cases/prf1-neg-box-content-field-factor.wf");
+    let source = include_str!("../../../../tests/conformance/cases/prf1-neg-box-content-field-factor.wf");
     let (verdict, made) = decisions(|| judge(source));
     let failure = verdict.expect_err("the certificate is redundant");
     assert_eq!((failure.rule_id(), failure.kind_name()), (Some("PRF-1"), Some("RejectedCertificate")), "{failure}");

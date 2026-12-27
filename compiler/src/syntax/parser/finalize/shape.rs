@@ -237,10 +237,7 @@ fn verify(
             push_task(tasks, ShapeTask::Execute(*child), limits)?;
         }
     } else {
-        let root = shape
-            .production
-            .root()
-            .ok_or(FinalizeCompilerFailure::InvalidGrammarData)?;
+        let root = shape.production.root();
         push_task(tasks, ShapeTask::Execute(root), limits)?;
     }
     while let Some(task) = tasks.pop() {

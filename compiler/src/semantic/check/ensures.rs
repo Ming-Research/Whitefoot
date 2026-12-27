@@ -28,7 +28,6 @@ use super::super::postcondition::{
     RelationTerm, SelectedPostconditionReturn,
 };
 use super::generics::GenericArgument;
-use super::publication;
 use super::super::model::MovedClause;
 use super::requires::{
     ClauseKind, ClausePlaces, ExpandedClauseDatum, ExpandedClauseExpression, StoppedDefinitions,

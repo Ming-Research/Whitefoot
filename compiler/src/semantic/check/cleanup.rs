@@ -108,10 +108,7 @@ impl<'unit> TypeContext<'unit> {
                     fallthrough_drops,
                     ..
                 } => {
-                    for key in targets
-                        .iter()
-                        .flat_map(crate::semantic::CheckedTarget::expressions)
-                    {
+                    for key in targets.iter().map(|target| target.handle.as_ref()) {
                         self.validate_expression_release_graphs(key)?;
                     }
                     if let Some(guard) = guard {

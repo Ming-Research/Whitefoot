@@ -393,10 +393,7 @@ impl Records<'_> {
                 continues,
                 ..
             } => {
-                for key in targets
-                    .iter()
-                    .flat_map(crate::semantic::CheckedTarget::expressions)
-                {
+                for key in targets.iter().map(|target| target.handle.as_ref()) {
                     self.expression(key);
                 }
                 if let Some(guard) = guard {

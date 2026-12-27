@@ -222,7 +222,7 @@ fn a_call_that_writes_a_key_never_runs_beside_the_entries_it_selects() {
 /// while the lowering hands one of them out.
 #[test]
 fn the_clears_of_two_maps_are_handed_out() {
-    let found = handing_out(include_str!("../../../../../tests/programs/map_clears_together.wf"));
+    let found = handing_out(include_str!("../../../../tests/programs/map_clears_together.wf"));
     assert!(found.iter().any(|(name, _)| name.starts_with("wf_clear_both")), "{found:?}");
 }
 
@@ -433,7 +433,7 @@ fn a_loop_that_writes_one_map_by_a_key_of_each_round_is_not_split() {
 /// lowering splits both.
 #[test]
 fn the_reading_loops_of_a_statement_are_split() {
-    let source = include_str!("../../../../../tests/programs/map_split_reads_held.wf");
+    let source = include_str!("../../../../tests/programs/map_split_reads_held.wf");
     assert_eq!(splitting(source), ["by_changing_key", "by_one_key"]);
 }
 
@@ -596,7 +596,7 @@ fn the_lock_report_names_a_split_loop_as_the_first_use() {
 /// lowering splits those that write and the one that reads.
 #[test]
 fn the_loops_in_a_branch_of_a_statement_are_split() {
-    let source = include_str!("../../../../../tests/programs/map_split_writes_held.wf");
+    let source = include_str!("../../../../tests/programs/map_split_writes_held.wf");
     let found = splitting(source);
     for name in ["uneven", "write_entries", "write_numbers"] {
         assert!(found.iter().any(|split| split == name), "{name} of {found:?}");

@@ -144,14 +144,14 @@ fn constructions_and_group_members_are_applications_of_their_writer() {
     for (source, writer, target) in [
         (
             include_str!(
-                "../../../../../tests/conformance/cases/fn12-neg-last-level-constructs-at-two-types.wf"
+                "../../../../tests/conformance/cases/fn12-neg-last-level-constructs-at-two-types.wf"
             ),
             "fn level0<",
             "Cell",
         ),
         (
             include_str!(
-                "../../../../../tests/conformance/cases/fn12-neg-group-member-signature-applies-a-doubling-struct.wf"
+                "../../../../tests/conformance/cases/fn12-neg-group-member-signature-applies-a-doubling-struct.wf"
             ),
             "fn build<interface Reader<R>>",
             "S8",
@@ -526,7 +526,7 @@ fn a_bundle_reads_no_library_body() {
 #[test]
 fn a_cycle_is_reported_before_the_limit() {
     let source = include_str!(
-        "../../../../../tests/conformance/cases/fn6-neg-reported-before-the-expansion-limit.wf"
+        "../../../../tests/conformance/cases/fn6-neg-reported-before-the-expansion-limit.wf"
     );
     let (failure, _) = rejected(source);
     assert_eq!(failure.rule_id(), Some("FN-6"), "{failure}");

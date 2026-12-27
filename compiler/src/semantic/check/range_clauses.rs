@@ -445,7 +445,7 @@ impl Checker<'_, '_> {
             // one, which the walk reads from the written steps; what they
             // read is judged here.
             {
-                let premise = self.types.declarations.tree.step_premise(step)?;
+                let premise = step;
                 if self
                     .types
                     .declarations
@@ -472,7 +472,7 @@ impl Checker<'_, '_> {
                     "write each instance as its own `use NAME(arguments);` step",
                 );
             }
-            let premise = self.types.declarations.tree.step_premise(step)?;
+            let premise = step;
             let Some(list) = self
                 .types
                 .declarations

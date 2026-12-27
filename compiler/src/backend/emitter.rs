@@ -2142,7 +2142,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.entry_prelude
                     .push_str(&contexts::context_group_prelude(self.function));
                 self.entry_prelude
-                    .push_str(&shared::record_prelude(self.program, self.function));
+                    .push_str(&shared::record_prelude(self.function));
             }
         }
         let reachable = self.enclosing_blocks(&reachable);

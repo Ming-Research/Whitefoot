@@ -176,15 +176,15 @@ const other: Shade = Shade(red: 1_u64, blue: {second}_u64);
 #[test]
 fn a_call_through_a_formal_with_a_contract_is_taken_from_its_record() {
     for source in [
-        include_str!("../../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf"),
-        include_str!("../../../../../tests/conformance/cases/msr3-pos-entry-written-reference-ensures.wf"),
+        include_str!("../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf"),
+        include_str!("../../../../tests/conformance/cases/msr3-pos-entry-written-reference-ensures.wf"),
     ] {
         let records = Kept::default();
         let (cold, worked_out) = records.permits(source);
         assert!(worked_out > 0, "nothing was recorded yet");
         assert_eq!(records.permits(source), (cold, 0));
     }
-    let source = include_str!("../../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf");
+    let source = include_str!("../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf");
     let promised = "    ensures stack^.inner.len == entry(stack)^.inner.len;\n";
     assert_eq!(source.matches(promised).count(), 1);
     let weaker = source.replace(promised, "    ensures stack^.inner.len <= entry(stack)^.inner.len;\n");

@@ -124,7 +124,7 @@ fn assert_accepted(source: &str) {
 // [REF-1, REF-2] On the third pass the first element of the new range
 // replaces the parent of the field selected in the previous pass.
 const STALE_TARGET: &str =
-    include_str!("../../../../tests/conformance/cases/ref2-neg-loop-new-root-stale-target.wf");
+    include_str!("../../../tests/conformance/cases/ref2-neg-loop-new-root-stale-target.wf");
 
 #[test]
 fn a_stale_projection_on_a_new_loop_root_is_rejected() {
@@ -381,7 +381,7 @@ fn a_write_through_the_stale_projection_is_rejected_at_its_place() {
 /// [REL-3, REL-5] Even a type bound must wait for the executable join.
 #[test]
 fn a_proof_read_before_its_join_fails_at_the_read() {
-    let source = include_str!("../../../../tests/conformance/cases/wait3-neg-proof-does-not-join.wf");
+    let source = include_str!("../../../tests/conformance/cases/wait3-neg-proof-does-not-join.wf");
     let (failure, at) = rejected(source);
     let text = failure.to_string();
     assert_eq!(failure.rule_id(), Some("REL-5"), "{text}");
@@ -518,7 +518,7 @@ fn a_map_is_placed_as_an_ordinary_value() {
     );
     // A program of maps in every position: an array field of a shared state, a
     // local, an Option payload, a Box, another map's entry and a frozen object.
-    let every_position = include_str!("../../../../tests/programs/map_values.wf");
+    let every_position = include_str!("../../../tests/programs/map_values.wf");
     assert_accepted(every_position);
 }
 
@@ -764,40 +764,40 @@ fn a_match_through_a_reference_reads_an_entry_in_place() {
 fn a_relation_not_formed_is_rejected_with_its_condition() {
     let cases: [(&str, &str, u32, &str); 15] = [
         (
-            include_str!("../../../../tests/conformance/cases/range1-neg-three-binders.wf"),
+            include_str!("../../../tests/conformance/cases/range1-neg-three-binders.wf"),
             "Requirement",
             5,
             "ManyBinders",
         ),
         (
-            include_str!("../../../../tests/conformance/cases/range1-neg-vacuous-guard-variant.wf"),
+            include_str!("../../../tests/conformance/cases/range1-neg-vacuous-guard-variant.wf"),
             "Requirement",
             5,
             "ConflictingVariants",
         ),
         (
             include_str!(
-                "../../../../tests/conformance/cases/range1-neg-vacuous-not-guard-variant.wf"
+                "../../../tests/conformance/cases/range1-neg-vacuous-not-guard-variant.wf"
             ),
             "Requirement",
             5,
             "ConflictingVariants",
         ),
         (
-            include_str!("../../../../tests/conformance/cases/range1-neg-vacuous-two-variants.wf"),
+            include_str!("../../../tests/conformance/cases/range1-neg-vacuous-two-variants.wf"),
             "Requirement",
             5,
             "ConflictingVariants",
         ),
         (
-            include_str!("../../../../tests/conformance/cases/type11-neg-no-binder-datum.wf"),
+            include_str!("../../../tests/conformance/cases/type11-neg-no-binder-datum.wf"),
             "TypeInvariant",
             4,
             "BinderUnread",
         ),
         (
             include_str!(
-                "../../../../tests/conformance/cases/range1-neg-unchanged-readonly-parameter.wf"
+                "../../../tests/conformance/cases/range1-neg-unchanged-readonly-parameter.wf"
             ),
             "Postcondition",
             2,
@@ -805,21 +805,21 @@ fn a_relation_not_formed_is_rejected_with_its_condition() {
         ),
         (
             include_str!(
-                "../../../../tests/conformance/cases/range1-neg-unchanged-loop-invariant.wf"
+                "../../../tests/conformance/cases/range1-neg-unchanged-loop-invariant.wf"
             ),
             "LoopHeaderInvariant",
             2,
             "NoTwoVersions",
         ),
         (
-            include_str!("../../../../tests/conformance/cases/range1-neg-unchanged-requirement.wf"),
+            include_str!("../../../tests/conformance/cases/range1-neg-unchanged-requirement.wf"),
             "Requirement",
             2,
             "NoTwoVersions",
         ),
         (
             include_str!(
-                "../../../../tests/conformance/cases/range1-neg-unchanged-type-invariant.wf"
+                "../../../tests/conformance/cases/range1-neg-unchanged-type-invariant.wf"
             ),
             "TypeInvariant",
             2,
@@ -827,7 +827,7 @@ fn a_relation_not_formed_is_rejected_with_its_condition() {
         ),
         (
             include_str!(
-                "../../../../tests/conformance/cases/range1-neg-unchanged-result-rooted.wf"
+                "../../../tests/conformance/cases/range1-neg-unchanged-result-rooted.wf"
             ),
             "Postcondition",
             2,
@@ -835,35 +835,35 @@ fn a_relation_not_formed_is_rejected_with_its_condition() {
         ),
         (
             include_str!(
-                "../../../../tests/conformance/cases/range1-neg-variant-integer-operand.wf"
+                "../../../tests/conformance/cases/range1-neg-variant-integer-operand.wf"
             ),
             "Requirement",
             2,
             "NotAVariant",
         ),
         (
-            include_str!("../../../../tests/conformance/cases/range1-neg-variant-undeclared.wf"),
+            include_str!("../../../tests/conformance/cases/range1-neg-variant-undeclared.wf"),
             "Requirement",
             2,
             "NotAVariant",
         ),
         (
             include_str!(
-                "../../../../tests/conformance/cases/range2-neg-bool-guard-undefined-payload.wf"
+                "../../../tests/conformance/cases/range2-neg-bool-guard-undefined-payload.wf"
             ),
             "Requirement",
             5,
             "ConflictingVariants",
         ),
         (
-            include_str!("../../../../tests/conformance/cases/call4-neg-type-parameter-step.wf"),
+            include_str!("../../../tests/conformance/cases/call4-neg-type-parameter-step.wf"),
             "Postcondition",
             1,
             "NoSuchStep",
         ),
         (
             include_str!(
-                "../../../../tests/conformance/cases/op5-neg-unused-formal-formation-3.wf"
+                "../../../tests/conformance/cases/op5-neg-unused-formal-formation-3.wf"
             ),
             "Requirement",
             1,
@@ -984,7 +984,7 @@ fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
 #[test]
 fn draft_rules_form_a_range_disequality_of_two_bools() {
     let source =
-        include_str!("../../../../tests/conformance/cases/range1-neg-equality-bool-disequality.wf");
+        include_str!("../../../tests/conformance/cases/range1-neg-equality-bool-disequality.wf");
     assert_accepted(source);
 }
 
@@ -1011,7 +1011,7 @@ macro_rules! case {
     ($name:literal) => {
         (
             $name,
-            include_str!(concat!("../../../../tests/conformance/cases/", $name, ".wf")),
+            include_str!(concat!("../../../tests/conformance/cases/", $name, ".wf")),
         )
     };
 }

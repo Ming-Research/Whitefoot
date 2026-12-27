@@ -9,7 +9,7 @@ use super::{MAIN, span};
 
 macro_rules! case {
     ($name:literal) => {
-        include_str!(concat!("../../../../../tests/conformance/cases/", $name, ".wf"))
+        include_str!(concat!("../../../../tests/conformance/cases/", $name, ".wf"))
     };
 }
 
@@ -60,8 +60,8 @@ fn an_entry_subscript_is_bounded_by_what_was_true_before_the_append() {
 #[test]
 fn a_rebound_offset_is_read_at_its_entry_value() {
     for (source, name) in [
-        (include_str!("../../../../../tests/conformance/cases/fn9-neg-formal-subscript-offset-rebound.wf"), "width"),
-        (include_str!("../../../../../tests/conformance/cases/fn9-neg-range-formal-subscript-offset-rebound.wf"), "span"),
+        (include_str!("../../../../tests/conformance/cases/fn9-neg-formal-subscript-offset-rebound.wf"), "width"),
+        (include_str!("../../../../tests/conformance/cases/fn9-neg-range-formal-subscript-offset-rebound.wf"), "span"),
     ] {
         let verdict = decided_of(source, name);
         assert!(verdict.is_ok(), "{source}{verdict:?}");

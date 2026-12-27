@@ -83,7 +83,7 @@ fn a_length_one_branch_changes_keeps_its_bounds_after_the_join() {
 /// The text of a case the verdict ledger holds.
 macro_rules! case {
     ($name:literal) => {
-        include_str!(concat!("../../../../../tests/conformance/cases/", $name, ".wf"))
+        include_str!(concat!("../../../../tests/conformance/cases/", $name, ".wf"))
     };
 }
 

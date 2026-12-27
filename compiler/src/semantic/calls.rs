@@ -322,10 +322,7 @@ pub(crate) fn collect_statement_calls(
                 body,
                 ..
             } => {
-                for key in targets
-                    .iter()
-                    .flat_map(crate::semantic::CheckedTarget::expressions)
-                {
+                for key in targets.iter().map(|target| target.handle.as_ref()) {
                     collect_expression_calls(caller, key, calls);
                 }
                 if let Some(guard) = guard {
@@ -488,10 +485,7 @@ pub(crate) fn for_each_call(statements: &[super::model::CheckedStatement], visit
                 body,
                 ..
             } => {
-                for target in targets
-                    .iter()
-                    .flat_map(crate::semantic::CheckedTarget::expressions)
-                {
+                for target in targets.iter().map(|target| target.handle.as_ref()) {
                     expression(target, visit);
                 }
                 if let Some(guard) = guard {

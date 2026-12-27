@@ -93,7 +93,7 @@ use super::model::{
     CheckedFunction, CheckedGenericRequirement, CheckedMode, CheckedNominal, CheckedNominalKind,
     CheckedNumericType, CheckedParameter, CheckedProgramData, CheckedSetTarget, CheckedShared,
     CheckedStatement, CheckedType, CheckedValue, DerivedConst, DerivedConstId, FunctionId,
-    NominalId, ValueInitializerKind, evaluate_const_operation,
+    NominalId, evaluate_const_operation,
 };
 use super::overlap::storage::{CalleeBoundary, LedgerSource};
 use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
@@ -2469,10 +2469,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     body,
                     ..
                 } => {
-                    for key in targets
-                        .iter_mut()
-                        .flat_map(crate::semantic::CheckedTarget::expressions_mut)
-                    {
+                    for key in targets.iter_mut().map(|target| target.handle.as_mut()) {
                         self.install_expression_call_requirements(
                             check_context,
                             key,

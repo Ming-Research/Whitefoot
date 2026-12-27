@@ -6,17 +6,15 @@
 //! record and the judgment that answered it. [DIAG-1] admits one rule and one
 //! location, selected by the order in which obligations are decided.
 
-use crate::diagnostic_repairs::described;
 use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::TypeContext;
-use crate::syntax::NodeId;
 use crate::{
     NodePath, Production, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind,
-    SemanticLocation, SemanticRule, StaticObligationDisposition, UnsupportedSemanticFeature,
+    SemanticLocation, SemanticRule,
 };
 
 use super::super::model::{
-    CheckedFunction, CheckedNumericType, CheckedReferencePreservationUse, FunctionId,
+    CheckedFunction, CheckedReferencePreservationUse, FunctionId,
 };
 use super::{CheckStop, repairs};
 

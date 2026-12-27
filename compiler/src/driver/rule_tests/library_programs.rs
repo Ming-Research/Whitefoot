@@ -16,7 +16,7 @@ fn accepted(name: &str, source: &[u8]) {
 fn the_vector_program_is_accepted() {
     accepted(
         "grow-vector-program.wf",
-        include_bytes!("../../../../../tests/programs/containers/grow-vector-program.wf"),
+        include_bytes!("../../../../tests/programs/containers/grow-vector-program.wf"),
     );
 }
 
@@ -25,6 +25,6 @@ fn the_vector_program_is_accepted() {
 fn the_priority_queue_program_is_accepted() {
     accepted(
         "priority-queue-program.wf",
-        include_bytes!("../../../../../tests/programs/containers/priority-queue-program.wf"),
+        include_bytes!("../../../../tests/programs/containers/priority-queue-program.wf"),
     );
 }

@@ -130,20 +130,6 @@ const fn production_fix(production: Production) -> Option<&'static str> {
     }
 }
 
-/// The rule that owns `production`'s definition in the grammar the site's
-/// bundle reads.
-fn owning_rule(
-    production: Production,
-    site: DiagnosticSite<'_>,
-) -> Result<SyntaxRule, DiagnosticResult> {
-    production
-        .owner()
-        .map(SyntaxRule::from)
-        .ok_or(DiagnosticResult::Compiler(
-            ParseCompilerFailure::InvalidGrammarData,
-        ))
-}
-
 /// The repair a name slot admits, selected by the lexical class the slot's
 /// grammar position writes.
 ///
@@ -620,7 +606,7 @@ fn qualified_value_override(
         )));
     }
     Some(SyntaxIssue {
-        rule: context.SyntaxRule::Mod13,
+        rule: SyntaxRule::Mod13,
         coordinate: site.path.path(),
         expected: expected.finish(),
         mechanical_fix: Some(SyntaxRepair::QualifiedValue(site.path)),
@@ -1180,7 +1166,7 @@ fn descend_or_issue(
         let node = arm_node(decision, arm).map_err(DiagnosticResult::Compiler)?;
         let Some(node) = node else {
             return Ok(Some(SyntaxIssue {
-                rule: owning_rule(decision.production(), site)?,
+                rule: SyntaxRule::from(decision.production().owner()),
                 coordinate: boundary_coordinate(
                     site.source,
                     site.source_len,
@@ -1210,7 +1196,7 @@ fn descend_or_issue(
         return Ok(None);
     }
     Ok(Some(SyntaxIssue {
-        rule: owning_rule(decision.production(), site)?,
+        rule: SyntaxRule::from(decision.production().owner()),
         coordinate: boundary_coordinate(
             site.source,
             site.source_len,
@@ -1290,10 +1276,7 @@ fn direct_mismatch_inner(
             });
         }
     }
-    let rule = match owning_rule(context.production, site) {
-        Ok(rule) => rule,
-        Err(result) => return result,
-    };
+    let rule = SyntaxRule::from(context.production.owner());
     match boundary_coordinate(site.source, site.source_len, site.tokens, site.cursor, 0) {
         Ok(coordinate) => DiagnosticResult::Issue(SyntaxIssue {
             rule,
@@ -1381,11 +1364,7 @@ fn probe(
                                 _ => task_context.match_binder,
                             },
                         };
-                        let Some(root) = production.root() else {
-                            return DiagnosticResult::Compiler(
-                                ParseCompilerFailure::InvalidGrammarData,
-                            );
-                        };
+                        let root = production.root();
                         if let Err(failure) =
                             push_probe(&mut tasks, ProbeTask::Execute(root, nested), site.limits)
                         {
@@ -1613,10 +1592,7 @@ fn diagnose_decision_inner(
         Ok(coordinate) => coordinate,
         Err(failure) => return DiagnosticResult::Compiler(failure),
     };
-    let rule = match owning_rule(decision.production(), site) {
-        Ok(rule) => rule,
-        Err(result) => return result,
-    };
+    let rule = SyntaxRule::from(decision.production().owner());
     DiagnosticResult::Issue(SyntaxIssue {
         rule,
         coordinate,

@@ -1,11 +1,11 @@
 //! Atomic targets and their ordinary reference, effect and scope judgments [SHARE-2].
 use super::super::super::model::{
-    BindingId, CheckedCallSeparationPositions, CheckedExpression, CheckedMode, CheckedNominalKind,
+    BindingId, CheckedExpression, CheckedMode, CheckedNominalKind,
     CheckedShared, CheckedStatePath, CheckedStatement,
-    CheckedTarget, CheckedType, IntegerType, expression_children,
+    CheckedTarget, CheckedType, expression_children,
 };
 use super::super::super::places::{
-    CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places, ResolvedPlace,
+    PlaceRoot, Places, ResolvedPlace,
 };
 use super::super::expressions::calls::user::WAIT1_DECLARE_THE_CALLER_WAITING;
 use super::super::references::{HandleWatch, ReferenceInfo, ReferenceKind};
@@ -15,7 +15,7 @@ use super::{ControlCounters, ControlScope, StatementResult};
 use crate::semantic::check::FunctionContext;
 use crate::syntax::NodeId;
 use crate::{
-    DeclarationClass, DeclarationId, DeclarationRole, LexicalUseRole, Production, ResolvedTarget,
+    DeclarationId, DeclarationRole, LexicalUseRole, Production, ResolvedTarget,
     SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
 };
 use std::collections::{HashMap, HashSet};
@@ -85,7 +85,6 @@ impl Checker<'_, '_> {
         let mut block_bindings = bindings.clone();
         let mut effects = EffectSet::NONE;
         let mut targets: Vec<CheckedTarget> = Vec::new();
-        let mut handles: Vec<Places> = Vec::new();
         let mut watches: Vec<Option<Rc<HandleWatch>>> = Vec::new();
         let mut statement_roots = Vec::new();
         // Whether an earlier target's state may change more than once.

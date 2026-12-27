@@ -110,7 +110,7 @@ fn the_declaring_module_and_a_cache_change_no_rejection() {
 /// Two invariants of one type broken in the reverse of their declaration
 /// order.
 const TWO_INVARIANTS: &str =
-    include_str!("../../../../../tests/conformance/cases/inv2-neg-two-invariants-broken.wf");
+    include_str!("../../../../tests/conformance/cases/inv2-neg-two-invariants-broken.wf");
 
 const SEALED: &str = "struct Sealed {
   value: u64;

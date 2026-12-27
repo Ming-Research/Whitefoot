@@ -34,21 +34,21 @@ fn the_new_checker_decides_the_ready_cases() {
         (
             "op17-pos-quotient-bound-from-a-later-guard",
             include_str!(
-                "../../../../../tests/conformance/cases/op17-pos-quotient-bound-from-a-later-guard.wf"
+                "../../../../tests/conformance/cases/op17-pos-quotient-bound-from-a-later-guard.wf"
             ),
             "probe",
         ),
         (
             "op17-pos-bitwise-not-mirrors-its-operand",
             include_str!(
-                "../../../../../tests/conformance/cases/op17-pos-bitwise-not-mirrors-its-operand.wf"
+                "../../../../tests/conformance/cases/op17-pos-bitwise-not-mirrors-its-operand.wf"
             ),
             "probe",
         ),
         (
             "call6-pos-a-returned-call-is-the-callee-s-value",
             include_str!(
-                "../../../../../tests/conformance/cases/call6-pos-a-returned-call-is-the-callee-s-value.wf"
+                "../../../../tests/conformance/cases/call6-pos-a-returned-call-is-the-callee-s-value.wf"
             ),
             "forward",
         ),
@@ -80,21 +80,21 @@ fn the_new_checker_decides_run_lengths_and_window_capacities() {
         (
             "ref4-pos-run-length-kept-across-an-element-write-call",
             include_str!(
-                "../../../../../tests/conformance/cases/ref4-pos-run-length-kept-across-an-element-write-call.wf"
+                "../../../../tests/conformance/cases/ref4-pos-run-length-kept-across-an-element-write-call.wf"
             ),
             "probe",
         ),
         (
             "ref4-pos-loop-cursor-length-kept-across-a-field-write",
             include_str!(
-                "../../../../../tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf"
+                "../../../../tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf"
             ),
             "probe",
         ),
         (
             "state2-pos-length-below-capacity-at-a-requirement-read",
             include_str!(
-                "../../../../../tests/conformance/cases/state2-pos-length-below-capacity-at-a-requirement-read.wf"
+                "../../../../tests/conformance/cases/state2-pos-length-below-capacity-at-a-requirement-read.wf"
             ),
             "again",
         ),
@@ -251,7 +251,7 @@ fn at_most(value: i64, limit: i64) -> result: unit pure contract {
 #[test]
 fn a_guard_too_weak_for_the_quotient_s_clause_rejects_at_the_call() {
     let source = include_str!(
-        "../../../../../tests/conformance/cases/op17-neg-quotient-bound-guard-too-weak.wf"
+        "../../../../tests/conformance/cases/op17-neg-quotient-bound-guard-too-weak.wf"
     );
     let ((failure, cited), decisions) = decisions(|| rejected(source));
     assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
@@ -444,7 +444,7 @@ fn a_local_invariant_not_derived_rejects_at_rel_6() {
 #[test]
 fn a_redundant_certificate_rejects_at_prf_1() {
     let source = include_str!(
-        "../../../../../tests/conformance/cases/prf1-neg-certificate-redundant-after-header-bound.wf"
+        "../../../../tests/conformance/cases/prf1-neg-certificate-redundant-after-header-bound.wf"
     );
     let ((failure, _), decisions) = decisions(|| rejected(source));
     assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");

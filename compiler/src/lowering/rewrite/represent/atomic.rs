@@ -3,14 +3,14 @@
 //! each placeholder the expansion left turned into its runtime operation.
 
 use super::{
-    Capture, CaptureSource, ChunkSignature, Deferred, HelperKind, Output, PendingHelper, Representation, RewriteFailure, lowered,
+    Capture, CaptureSource, ChunkSignature, HelperKind, Output, PendingHelper, Representation, RewriteFailure, lowered,
     represent,
 };
 use crate::lowering::builder::field_maps;
 use crate::lowering::rewrite::expand::{HeldEntries, Layout};
 use crate::{
     IrAddressed, IrAtomicStep, IrAtomicUnit, IrConstant, IrDrop, IrDropSubject, IrInstruction, IrNominalId,
-    IrNominalKind, IrOperation, IrRecord, IrRootId, IrShared, IrStep, IrTableTake, IrType,
+    IrNominalKind, IrOperation, IrRootId, IrShared, IrStep, IrTableTake, IrType,
     IrValueId, IrWakeTest,
 };
 

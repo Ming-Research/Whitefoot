@@ -243,7 +243,6 @@ impl<'unit> Checker<'_, 'unit> {
         let (effective, formal_effects, formal_contract) = self.behavior_call_signature(
             check_context,
             binding_site,
-            Some(function.id),
             &formal,
             &actual,
         )?;

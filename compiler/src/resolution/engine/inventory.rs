@@ -170,7 +170,7 @@ fn check_inventory(
                 !index.with_spelling(candidate).is_empty()
             });
             return Ok(Some(ResolutionIssue {
-                rule: modules.ResolutionRule::Type6,
+                rule: ResolutionRule::Type6,
                 origin: role.origin.clone(),
                 kind: ResolutionIssueKind::ReservedName {
                     spelling: checked_spelling.to_owned(),
@@ -395,7 +395,7 @@ fn match_binder_issue(
         || !arm_entry_conflicts.is_empty()
     {
         return Ok(Some(ResolutionIssue {
-            rule: tables.ResolutionRule::Type6,
+            rule: ResolutionRule::Type6,
             origin: declaration.origin.clone(),
             kind: ResolutionIssueKind::MatchBinderFreshness {
                 spelling: declaration.spelling.clone(),

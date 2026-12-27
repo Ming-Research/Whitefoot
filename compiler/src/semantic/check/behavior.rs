@@ -713,7 +713,6 @@ impl<'unit> Checker<'_, 'unit> {
         &mut self,
         check_context: &CheckContext<'_>,
         node: NodeId,
-        instance: Option<super::super::model::FunctionId>,
         formal: &FunctionSignature,
         actual: &FunctionSignature,
     ) -> Result<
@@ -919,7 +918,6 @@ impl<'unit> Checker<'_, 'unit> {
                 let _ = self.behavior_call_signature(
                     check_context,
                     *binding,
-                    None,
                     &signature,
                     &actual,
                 )?;
@@ -971,7 +969,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .types
                     .behavior_binding_site(node, *key, &substitution)?;
                 let _ =
-                    self.behavior_call_signature(check_context, source, None, &formal, &actual)?;
+                    self.behavior_call_signature(check_context, source, &formal, &actual)?;
             }
         }
         Ok(())

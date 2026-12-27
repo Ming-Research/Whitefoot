@@ -4,20 +4,20 @@ use super::{
     ReferenceOrigin, Resolver, Settles, Subscript, TABLE, Types,
 };
 
-const CORE: &str = include_str!("../../../../../spec/next/kernel-spec.md");
-const APPENDIX: &str = include_str!("../../../../../spec/next/kernel-appendix.md");
+const CORE: &str = include_str!("../../../../../spec/kernel-spec.md");
+const APPENDIX: &str = include_str!("../../../../../spec/kernel-appendix.md");
 
-/// The faults `generate` reports for the draft with one text replaced.
+/// The faults `generate` reports for the specification with one text replaced.
 fn faults_with(core: (&str, &str), appendix: (&str, &str)) -> Vec<String> {
     assert!(
         CORE.contains(core.0) && APPENDIX.contains(appendix.0),
-        "the replaced text is in the draft"
+        "the replaced text is in the specification"
     );
     generate(&CORE.replacen(core.0, core.1, 1), &APPENDIX.replacen(appendix.0, appendix.1, 1))
-        .expect_err("the changed draft is refused")
+        .expect_err("the changed specification is refused")
 }
 
-/// [TYPE-12] the build reads the draft's table whole, and refuses a cell
+/// [TYPE-12] the build reads the property table whole, and refuses a cell
 /// holding a value whose meaning the block does not implement, a value the
 /// table of values does not give its column, a row the block does not
 /// resolve, a form left without a row, and a known value the table of values

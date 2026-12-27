@@ -188,7 +188,7 @@ impl<'unit> Checker<'_, 'unit> {
             // parentheses and carries two affine expressions around a
             // `compare_op`; a named premise is the one IDENT it cites, with
             // its instance where it is one of a range fact.
-            let premise = self.types.declarations.tree.step_premise(premise_node)?;
+            let premise = premise_node;
             let relation_form = self.types.declarations.tree.relation(premise)?.is_some();
             let range_instance = self
                 .types
@@ -382,7 +382,7 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<WrittenStep> {
         let tree = &self.types.declarations.tree;
-        let premise = tree.step_premise(step).ok()?;
+        let premise = step;
         let decimal = tree
             .direct_token_with(step, crate::syntax::terminal::TerminalPredicate::Digits)
             .ok()?

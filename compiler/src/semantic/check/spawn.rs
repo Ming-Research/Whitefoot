@@ -511,7 +511,7 @@ impl DeclarationInventory<'_> {
                 Production::ProofUse => {
                     let range = self
                         .tree
-                        .first_child_with(self.tree.step_premise(current)?, Production::AtomList)?
+                        .first_child_with(current, Production::AtomList)?
                         .is_some();
                     return Ok(Some(if range {
                         SemanticRule::Prf2

@@ -49,15 +49,15 @@ fn guarded_pigeons(count: u32, values: i128) -> Problem {
     problem
 }
 
-/// The number DER-1 of the draft writes is the one the decision nests
+/// The number DER-1 writes is the one the decision nests
 /// trials to.
 #[test]
-fn the_levels_are_the_draft_s() {
-    let draft = include_str!("../../../../../../spec/next/kernel-spec.md");
+fn the_levels_are_the_specification_s() {
+    let specification = crate::ACTIVE_KERNEL_SPEC_TEXT;
     let numerals = ["zero", "one", "two", "three", "four"];
     let written = format!("The decision is made at level {}", numerals[usize::from(TRIAL_LEVELS)]);
-    assert_eq!(draft.matches(written.as_str()).count(), 1, "the draft writes `{written}` once");
-    assert_eq!(draft.matches("The decision is made at level ").count(), 1, "the draft writes one level");
+    assert_eq!(specification.matches(written.as_str()).count(), 1, "the specification writes `{written}` once");
+    assert_eq!(specification.matches("The decision is made at level ").count(), 1, "the specification writes one level");
 }
 
 /// [DER-1] step 4: problems refuted at a known level and at none below it.

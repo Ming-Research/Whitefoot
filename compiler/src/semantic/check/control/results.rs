@@ -374,7 +374,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let covered = self
             .types
-            .covered_field_releases(check_context, (place, node), &fields, &covered)?;
+            .covered_field_releases(check_context, node, &fields, &covered)?;
         Ok(Checker::continuing_statement(
             CheckedStatement::DestructuringLet {
                 node_path: self.types.declarations.tree.path(node)?.clone(),
@@ -713,7 +713,7 @@ impl<'unit> TypeContext<'unit> {
     fn covered_field_releases(
         &self,
         check_context: &CheckContext<'_>,
-        (place, destructuring): (NodeId, NodeId),
+        destructuring: NodeId,
         fields: &[super::super::super::model::CheckedField],
         covered: &[usize],
     ) -> Result<Vec<CheckedProjectedDrop>, CheckStop> {

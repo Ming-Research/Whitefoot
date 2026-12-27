@@ -446,7 +446,7 @@ fn a_route_and_a_carried_postcondition_name_their_place() {
         ("a definition's name", route("  define kept = a;\n", "kept", ""), "Postcondition", "3"),
         (
             "a carried range postcondition",
-            include_str!("../../../../../tests/conformance/cases/rel5-neg-no-exit-selects-a-carried-range-postcondition.wf").to_owned(),
+            include_str!("../../../../tests/conformance/cases/rel5-neg-no-exit-selects-a-carried-range-postcondition.wf").to_owned(),
             "TypeInvariant",
             "7",
         ),

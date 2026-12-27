@@ -429,7 +429,7 @@ mod formatting_tests {
     use super::{
         CompilationFailureKind, CompilationStage, CompilerLimits, FormatGrammar,
         ModuleProgramFailure, SourceInput, canonical_format, form_module_program_graph,
-        form_module_program_graph, format_module_program,
+        format_module_program,
     };
     use std::path::PathBuf;
 

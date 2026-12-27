@@ -10,7 +10,7 @@ use super::{CompilationFailureKind, CompilerLimits, check};
 use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
 use crate::driver::redundant_deletion::{Carried, Judgment, Span, apply, delete_redundant, judgment};
 use crate::driver::{
-    CompilationFailure, RedundantDeletion, canonical_syntax, check, delete_redundant_in_program,
+    CompilationFailure, RedundantDeletion, canonical_syntax, delete_redundant_in_program,
     delete_redundant_sources,
 };
 use crate::semantic::kernel::certificate::Outcome as Certificate;
