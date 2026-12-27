@@ -525,18 +525,21 @@ theorem edgesReachArrivals
     | ret => cases goes
     | tail => cases goes
     | endExecution => cases goes
-    | call => exact absurd
+    | call =>
+      exact absurd
         (calling R w permits src env entryStart received h free made reachMade s g strand store events _ left.2.1 running
-        row True.intro) nocall
-    | joinOne => exact absurd
+          row True.intro) nocall
+    | joinOne =>
+      exact absurd
         (calling R w permits src env entryStart received h free made reachMade s g strand store events _ left.2.1
-        running row True.intro) nocall
+          running row True.intro) nocall
     | host _ _ waits =>
       cases waits with
       | false => exact absurd rfl once
-      | true => exact absurd
+      | true =>
+        exact absurd
           (calling R w permits src env entryStart received h free made reachMade s g strand store events _ left.2.1
-          running row rfl) nocall
+            running row rfl) nocall
     | overlap =>
       obtain ⟨liveMade, y, foundY, _, owes, runs, callers, frames⟩ := left.2.1
       obtain rfl := Option.some.inj (running.symm.trans foundY)
@@ -553,9 +556,8 @@ theorem edgesReachArrivals
         rfl
       obtain ⟨inputs, edge⟩ : R.EdgeTaken src made earlier s g f n1 st1 n1.view [] :=
         stepsMade.goes describedMade s g left.2.1 nocall n1 st1 f
-      ((stepBy_started (R.started src entryStart received) env made s).symm.trans step) none1 found1 goesOn
-      (by rw [frame]) strand store
-          events _ running row
+          ((stepBy_started (R.started src entryStart received) env made s).symm.trans step) none1 found1 goesOn
+          (by rw [frame]) strand store events _ running row
       refine reached_of_edge h free covered known parts' ex ready arrives left left.1 (List.suffix_refl _)
         (.inl left.2.1) rfl rfl rfl edge (.inr ⟨made, earlier, g, strand, store, events, _, callRow, rfl, n1, sub1, rfl⟩)
         (.row made earlier g strand store events _ inputs callRow) (holds ▸ apart) ?_ fun u one => ?_
