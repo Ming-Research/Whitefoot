@@ -4,7 +4,7 @@ import Whitefoot.ComparedCalls
 import Whitefoot.RowWalks
 import Whitefoot.SourceRootTypes
 import Whitefoot.LedPlaces
-import Whitefoot.RegionReads
+import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
 
 /-!
@@ -1148,8 +1148,8 @@ a start, over the node of chapter 9's view the point stands at.
 `comparedCallsApart` (`DescribeProof/ComparedCalls.lean`) proves it at one
 machine from the answers of the states there and of the function's row
 (`RowApartHoldsAt`, which `RowApartSound` gives where no parallel group's
-permission was taken); #1967 takes it of the machines so far, in the induction
-that gives those answers. The start of an execution is no step: what its
+permission was taken, and `RowRangesApartHoldsAt`); #1967 takes it of the
+machines so far, in the induction that gives those answers. The start of an execution is no step: what its
 arguments meet is the trusted base's. -/
 def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) (m : Machine SourcePt) : Prop :=
@@ -1163,6 +1163,25 @@ def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (start 
     ctl.passed = some args →
     letI := R.bodyTypes src; ArgumentsApart (w.realization src) m fr fn i site callee args
 
+/-- What an activation that a row entered finds at its first arrival, of the regions a
+caller compares: each position has one value in the entry's reading and in chapter 9's
+(`EntryPositionsRead`), and what each reference parameter leads to has the parameter's
+type (`ParametersTyped`). It speaks of the machine and of the arguments there. It takes
+neither that the arrival is described nor that the arguments are apart, which
+`EntriesDescribed` proves with it. Item #814 owes it, with `ParametersReachStorage`. -/
+def EntriesRead (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed) :
+    Prop :=
+  letI := R.bodyTypes src
+  ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+    Execution (R.started src start received) env (m :: prior) → NoneTaken m → prior ≠ [] →
+    ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
+      ∀ g ∈ (R.source src).fns, f.point = entryOf g → ∀ sig, (R.stateParams src).entry g = some sig →
+        ∀ i j body fn b n o, w.nodeOf.node f.point = some (i, j) → (R.bodies src)[i]? = some body →
+          viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o) →
+          RegionReads.EntryPositionsRead (R.setting src) fn.boundary o (w.callVal m f) sig
+              (entryFrame (R.setting src) sig (R.reading src m prior s f)).roots m.store ∧
+            ∃ rt, RegionReads.ParametersTyped (R.cells src) rt m.store f.act body.params
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -1175,16 +1194,19 @@ call (`ComparedCallsApart`) of an execution that took no parallel group's
 permission. `apart` says that the function's row and contract hold two places
 apart in the store of each such machine (`RowApartHoldsAt`), and `ranges` that
 they do for the elements a range still has where its window lost others
-(`RowRangesApartHoldsAt`). `writes` says that chapters 7 and 9 list each write the acts make
-through a reference (`WriteActsListed`; #2170), without which the row's entry for the
-write says nothing of the act. No proof takes it yet: #814 needs it for
-`ParametersReach.reached`.
+(`RowRangesApartHoldsAt`). `own` says it of the entries of one parameter that EFF-5
+compares (`OwnEntriesApartHoldsAt`; #1967, as `apart` and `ranges`). `writes` says that
+chapters 7 and 9 list each write the acts make through a reference (`WriteActsListed`;
+#2170), without which the row's entry for the write says nothing of the act. No proof
+takes it yet: #814 needs it for `ParametersReach.reached`.
 `regions` says that the regions a state reads of a parameter are the paths
 chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing
-(`AllSelectionsEnd`; #2090 takes the condition away). `runs` says that a point is
-one node in the views of chapters 7 and 9, which read one value for a symbol there
-(`RunsAgree`; #762 for the nodes and #2088 for the values).
+(`AllSelectionsEnd`; #2090 takes the condition away). `entries` says what `regions`
+does of the regions a caller compares at a function's entry (`EntryRegionsListed`;
+#2170), and `entered` what an activation finds of them there (`EntriesRead`; #814).
+`runs` says that a point is one node in the views of chapters 7 and 9, which read one
+value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
@@ -1237,12 +1259,19 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     letI := R.bodyTypes src; RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
   ranges : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     letI := R.bodyTypes src; RowRangesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+  own : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
+    letI := R.bodyTypes src; OwnEntriesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
   regions : letI := R.bodyTypes src
     RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node
       (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src))
+  entries : letI := R.bodyTypes src
+    RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
+      ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))
+      w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  entered : RaceFreeRuns (R.started src start received) env → EntriesRead w src env start received
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
 
 /-- What a piece takes of one execution in which no overlap site's permission is
