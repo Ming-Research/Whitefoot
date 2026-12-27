@@ -137,4 +137,40 @@ theorem known_at_walk (laws : StateLaws σ) {st check : State σ} {v : SValuatio
         · rw [observe_missing] at each
           exact nomatch each _ List.mem_cons_self
 
+/-- Apply the checked bound to this pair of typed children. The earlier
+valuation supplies the offset. The current one identifies any observed
+length or whole value. -/
+theorem slot_at_walk (laws : StateLaws σ) {st check : State σ} {v : SValuation} {a : ArrivalAt σ}
+    {d : FormalReads} {root ver i : String} {ty el u : σ.Ty} {V W X x y : Owned} {q : Path}
+    {first front : SPath} {z : Int} {b : Nat} {g : Bool} {t : σ.Ty}
+    {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    (well : st.WellFormed = true) (covers : CoversUnder σ st a v) (formal : st.formal? root = some d)
+    (at_ : st.rootVer root = some ver) (typed : st.tyOf ver = some ty)
+    (value : contentValue (evalAll σ v st) ver = some V)
+    (capture : a.capture d = contentIn (evalAll σ v st) d.capture)
+    (start : WalkStart st v a d ty V first el W X)
+    (walkX : walkPath σ (offsetAt st v) X el front = some (q, u))
+    (atX : X.at? q = some x) (atW : W.at? q = some y)
+    (before : check.formal? root = some d)
+    (nodes : ∀ i ∈ (first ++ front).subscripts, check.node? (check.canon i) = st.node? (st.canon i))
+    {a₀ : ArrivalAt σ} {v₀ : SValuation} {ver₀ : String}
+    (formed : check.WellFormed = true) (covered : CoversUnder σ check a₀ v₀) (folds : StoresFold a₀)
+    (whole : first ++ front ≠ [] ∨ check.projectionOf root = none)
+    (subs : (first ++ front).subscripts.all check.readsVal = true)
+    (offset : OperandHolds σ check v₀ i (.owned (.int b g z)))
+    (rooted : check.rootVer root = some ver₀) (type₀ : check.tyOf ver₀ = some ty)
+    (element : σ.element u = some t) (plain : slotIsOffset σ u = true) (single : σ.selectsElement u = true)
+    (typedW : σ.typed y u = true) (typedX : σ.typed x u = true)
+    (bounded : Bounded derives check root (first ++ front) i) : σ.slot u y z = σ.slot u x z := by
+  have leads : pathTy σ ty (first ++ front) = some u := by
+    have rest := Writes.walk_type walkX
+    cases start with
+    | plain .. => exact rest
+    | run _ _ _ _ _ elTy _ _ => simp only [List.singleton_append, pathTy, elTy, Option.bind_some, rest]
+  obtain ⟨n, len, _⟩ := laws.measure_present u "len" x typedX (laws.element_len u t element)
+  obtain ⟨read, known⟩ := known_at_walk (m := "len") (n := n) laws well covers formal at_ typed value
+    capture start walkX atX atW before nodes
+  exact slot_bounded laws sound formed covered folds whole subs offset rooted type₀ leads element plain single
+    typedW typedX read (fun h => (known h len).trans len.symm) bounded
+
 end Kernel.LedAlike
