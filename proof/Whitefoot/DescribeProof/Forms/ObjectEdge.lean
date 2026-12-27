@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.Guards
+import Whitefoot.DescribeProof.Forms.Carrying
 import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.Forms.Completed
 import Whitefoot.DescribeProof.Forms.EdgeEnd
@@ -13,8 +14,9 @@ import Whitefoot.DescribeProof.Forms.Plain
 
 A row that makes an object, shares a handle or completes an atomic statement ends
 with an event of the machine, and its edge's acts lead to an arrival that agrees
-with the machine after the step (`ObjectTaken`). No binding leaves scope after
-them, so that is all `Reader.EdgeTaken` asks (`object_edge`). A completion's
+with the machine after the step (`ObjectTaken`). After them only the bindings leave
+scope that hold what a moved part's first row took, and no valid reference selects a
+place of one, so that is all `Reader.EdgeTaken` asks (`object_edge`). A completion's
 acceptance gives the point it goes to a state and an edge (`Here.goes_on`), so the
 statement there is one whose row takes no value a statement kept (`unread_row`),
 and the hidden slots the point asks for are those the completion's own point had
@@ -37,18 +39,48 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {strand : Strand SourcePt} {e : SymEdge (R.setting src)} {t : Store} {events : List RowEvent} {c : Control SourcePt}
   {a : ArrivalAt (R.setting src)} {n : SourcePt} {fn : SourceFn}
 
-/-- A row whose edge's acts lead to the machine after the step took that edge. -/
-theorem object_edge (taken : ObjectTaken R src m prior s f st0 inputs m1 n e.acts a out)
-    (gives : R.StartGives src m s f (st0.applyAll e.acts) out)
+/-- What the slots are to hold is the same once bindings have left scope. -/
+theorem slots_leave {σ : StateSetting} {gone : List (Act σ)} (all : Formed.AllLeave gone) (S : State σ) (v : SValuation)
+    (b : ArrivalAt σ) (act : ActId) (xs : List (String × String × Option Nat)) :
+    slotsAgree σ (S.applyAll gone) v b act xs = slotsAgree σ S v b act xs := by
+  obtain ⟨nodes, aliases⟩ := Formed.leaves_state all S
+  have canon : (S.applyAll gone).canon = S.canon := by
+    funext x
+    unfold State.canon
+    rw [aliases]
+  unfold slotsAgree
+  rw [evalAll_of_nodes v nodes, canon]
+
+/-- So are the values a start is given. -/
+theorem gives_leave {S : State (R.setting src)} {gone : List (Act (R.setting src))} (all : Formed.AllLeave gone)
+    (gives : R.StartGives src m s f S out) : R.StartGives src m s f (S.applyAll gone) out := by
+  intro strand store events entry args dest next rel found ran acts info mem y x h value given v holds
+  rw [Formed.leaves_content all]
+  exact gives strand store events entry args dest next rel found ran acts info mem y x h value given v holds
+
+theorem names_leave (gone : List String) : Formed.AllLeave (gone.map (Act.leave (σ := R.setting src))) := by
+  intro x mem
+  obtain ⟨root, _, rfl⟩ := List.mem_map.1 mem
+  exact ⟨root, rfl⟩
+
+/-- A row whose edge's acts lead to the machine after the step, but for the
+bindings `gone` that then leave scope, took that edge. -/
+theorem object_edge {made : List (Act (R.setting src))} {gone : List String} (acts : e.acts = made ++ gone.map .leave)
+    (taken : ObjectTaken R src m prior s f st0 inputs m1 n made a out)
+    (refs : gone ≠ [] → RefsLast (st0.applyAll made) f.readAct m1.trace a)
+    (left : ∀ x ∈ gone, a.place x = some (.binding f.readAct x) ∧ (st0.applyAll made).formal? x = none ∧
+      Unselected m1.trace (.binding f.readAct x))
+    (validity : ReadsTrace (R.setting src) (R.history src))
+    (gives : R.StartGives src m s f (st0.applyAll made) out)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (noCall : e.call = none) (noExit : e.exit = none) (noState : e.opens = [])
     (started : R.StartedHold src (m :: prior) s f inputs)
-    (early : ∀ root, .leave root ∈ e.acts → ∀ pos, root ∉ rootsBefore fn pos)
-    (follows : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll e.acts) a v →
-      versionsFollow (R.setting src) (st0.applyAll e.acts) v a = true)
+    (early : ∀ root, .leave root ∈ made → ∀ pos, root ∉ rootsBefore fn pos)
+    (follows : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
+      versionsFollow (R.setting src) (st0.applyAll made) v a = true)
     (dst : e.dst = n) (near : ({ f with point := n } : Frame SourcePt).readAct = f.readAct)
-    (slots : ∀ v, out v → slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := m1.store } f.readAct
+    (slots : ∀ v, out v → slotsAgree (R.setting src) (st0.applyAll made) v { a with store := m1.store } f.readAct
       (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
         f.readAct) = true)
     {st1 : Strand SourcePt} (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
@@ -66,20 +98,33 @@ theorem object_edge (taken : ObjectTaken R src m prior s f st0 inputs m1 n e.act
     rfl
   unfold Reader.EdgeTaken Reader.EdgeTakenBy
   rw [near]
-  refine ⟨inputs, fn, e, st0, e.acts, [], a, out, fn_, edge_, dst, noCall, noExit, taken.along.state,
-    taken.along.stands, started, gives, (List.append_nil _).symm, taken.along.taken, early,
-    fun _ mem => absurd mem List.not_mem_nil, taken.holds, fun gone' perm => ?_,
+  have eq : st0.applyAll e.acts = (st0.applyAll made).applyAll (gone.map Act.leave) := by
+    rw [acts, State.applyAll_append]
+  have all := names_leave (R := R) (src := src) gone
+  refine ⟨inputs, fn, e, st0, made, gone.map .leave, a, out, fn_, edge_, dst, noCall, noExit, taken.along.state,
+    taken.along.stands, started, by rw [eq]; exact gives_leave all gives, acts, taken.along.taken, early,
+    fun root mem o at_ => ?_, taken.holds, fun gone' perm => ?_,
     fun _ _ _ _ mem => absurd mem List.not_mem_nil, fun r _ => taken.places r, fun r mem => ?_, ?_,
     fun v holds covers => ?_⟩
-  · obtain rfl := List.perm_nil.1 perm
-    exact ⟨a, .nil _ _ taken.valid⟩
+  · obtain ⟨x, there, same⟩ := List.mem_map.1 mem
+    cases same
+    rw [(left _ there).1] at at_
+    cases (show Root.binding f.readAct root = .state o from congrArg Place.root (Option.some.inj at_))
+  · cases gone with
+    | nil =>
+      obtain rfl := List.perm_nil.1 perm
+      exact ⟨a, .nil _ _ taken.valid⟩
+    | cons x xs =>
+      refine leaves_chain validity gone' taken.valid (refs (List.cons_ne_nil x xs)) fun y mem => ?_
+      obtain ⟨root, there, rfl⟩ := List.mem_map.1 (perm.mem_iff.1 mem)
+      exact ⟨root, rfl, (left root there).1, .inr (left root there).2.2⟩
   · rw [noState] at mem
     cases mem
-  · rw [emptied]
-    exact taken.same []
+  · rw [emptied, eq]
+    exact taken.same gone
   · dsimp only
-    rw [emptied]
-    exact ⟨taken.follows [] v covers (follows v holds covers) fun _ mem => absurd mem List.not_mem_nil, slots v holds⟩
+    rw [emptied, eq, slots_leave all]
+    exact ⟨taken.follows gone v covers (follows v holds covers) fun x mem => (left x mem).2.1, slots v holds⟩
 
 end Edge
 
@@ -524,7 +569,8 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
   have wf : (st0.applyAll [.leave (referentName b)]).WellFormed = true := acts_wellFormed h.laws H.wellFormed formed
   have keeps : ∀ v, out v → ∃ v0, inputs v0 ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v0 ∧
       KeepsInputs st0 v0 v := fun v admitted => fromAct_keeps (from_one taken.along.taken v admitted)
-  refine object_edge (by rw [acts]; exact taken)
+  refine object_edge (gone := []) (List.append_nil _).symm (by rw [acts]; exact taken) (fun some_ => absurd rfl some_)
+    (fun _ mem => absurd mem List.not_mem_nil) validity
     (no_start H.at_ ran (fun _ _ _ _ _ is => nomatch is) _) H.fn_ edge_ noCall noExit
     noState H.started (fun root mem pos there => ?_) (fun v admitted covers => ?_) dst
     (((SourcePt.reading_plain caller).1 f.act).trans H.own.symm) (fun v admitted => ?_) found on

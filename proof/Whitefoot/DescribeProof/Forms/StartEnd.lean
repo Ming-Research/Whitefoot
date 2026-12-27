@@ -135,7 +135,7 @@ theorem started_taken {w : Witness R} {permits : HostPermits}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok a.store evs (.start entry args dest n walk))
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
-    ObjectTaken R src m prior s f st0 inputs m1 n acts a held := by
+    ObjectTaken R src m prior s f st0 inputs m1 n acts a held ∧ EndsQuiet m m1 s evs := by
   have reach := newest_reached ex
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
@@ -146,9 +146,9 @@ theorem started_taken {w : Witness R} {permits : HostPermits}
     exact OwnStep.fresh_child (FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src entryStart received)))
       f.origin strand
       (List.mem_of_find?_eq_some at_)
-  refine object_taken (Z := RowControl.Elsewhere (childOf m f)) (fun r mem => ?_) along places ?_ (fun _ => trivial)
+  refine ⟨object_taken (Z := RowControl.Elsewhere (childOf m f)) (fun r mem => ?_) along places ?_ (fun _ => trivial)
     (fun r _ p there => ?_) (fun r v ts look targets => started_unnamed hfrom.1 run row look targets)
-    ⟨_, callers, _, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩
+    ⟨_, callers, _, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩, new, trace, fun e mem _ _ _ kind => ?_⟩
   · rw [valid r mem, trace]
     exact (valid_started new _ starts).symm
   · rw [stored]
@@ -156,6 +156,9 @@ theorem started_taken {w : Witness R} {permits : HostPermits}
   · rw [places] at there
     exact RowControl.elsewhere_of_accessible other _
       (Arrivals.placed_within (Arrivals.stores_within h free ex) s f there)
+  · obtain ⟨i, is⟩ := starts e mem
+    rw [is] at kind
+    cases kind
 
 end Arrival
 

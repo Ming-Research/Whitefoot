@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.Expressions.RowReads
 import Whitefoot.DescribeProof.Forms.HandleSlot
 import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Forms.PlainRows
+import Whitefoot.DescribeProof.Forms.SecondRow
 
 /-!
 # The row that makes an object or a further handle (part L8, #2123)
@@ -52,14 +53,14 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done acts : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
-  {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
+  {fn : SourceFn} {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
   {written : Tree → Tree} {acc : List RowEvent}
 
 /-! ## The row's walk -/
 
 /-- An atom of the statement, evaluated. -/
 theorem does_atom {Post : Store → List RowEvent → Control SourcePt → Prop}
-    (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {ak : List Tree}
+    (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {ak : List Tree}
     (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
     (gives : atomActs rd name fuel (.node "atom" ak) = some (acts, x))
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
@@ -103,8 +104,8 @@ theorem object_apart {why : String} (mem : why ∈ ["an object's value that is a
   decide +kernel
 
 /-- What such a row does. -/
-theorem does_object (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {ak : List Tree}
-    (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
+theorem does_object (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
+    {ak : List Tree} (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
     (gives : atomActs rd name fuel (.node "atom" ak) = some (acts, x))
     (along : Along R src m prior s f st0 inputs [] a held) (edge : OnEdge R src f st0 acts)
     (op : ObjectOp) (d : Place) (n : SourcePt)

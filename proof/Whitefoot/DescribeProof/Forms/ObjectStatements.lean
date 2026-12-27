@@ -66,36 +66,36 @@ inductive Shaped (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
         s!"{pos}.0 {"result"}" (hiddenName "result" pos) [] →
       Shaped prm sp src fn name pos pi rd fuel e op
 
-theorem object_shaped (grown : Grown pi.stmt) (next : pi.next = followingWith fn.body pos)
-    (mem : e ∈ rowExprs pi.stmt) (object : objectOf prm src e = some (op, as))
-    (single : pi.stmt.prod = "return_stmt" → pi.stmt.kids.filter (·.prod == "expr") = [e])
-    (form : formOf pi.stmt = none)
+theorem object_shaped (next : pi.next = followingWith fn.body pos) (kids0 : RowKids e pi.stmt)
+    (object : objectOf prm src e = some (op, as))
     (some_ : stmtEdges prm sp src fn { fn := name, pos, phase := 0 } pi.stmt rd fuel ≠ []) :
     Shaped prm sp src fn name pos pi rd fuel e op := by
   obtain ⟨_, declared, _, _, _⟩ := object_alone (sp := sp) object
   have none_ := fun tag => object_no_value (sp := sp) (rd := rd) (fuel := fuel) object σ.truth tag
-  by_cases ret : pi.stmt.prod = "return_stmt"
-  · exact .keeps 1 (.inl rfl) (return_makes ret (single ret) object)
-  by_cases bare : pi.stmt.prod = "expr_stmt"
-  · obtain ⟨ks, eq⟩ := node_of_prod (by decide) bare
-    obtain ⟨c, b, rfl⟩ := call_kids (grown _ _ eq)
-    have kids : pi.stmt.kids = [.node "call" c, .leaf b] := by rw [eq]; rfl
-    obtain rfl : e = .node "expr" [.node "call" c] := by simpa [rowExprs, bare, kids] using mem
+  have prod := kids0.prod
+  have form_ := kids0.form
+  generalize eq : pi.stmt = stmt0 at kids0
+  cases kids0 with
+  | returns ks single =>
+    have ret : pi.stmt.prod = "return_stmt" := by rw [eq]; rfl
+    exact .keeps 1 (.inl rfl) (return_makes ret (by rw [eq]; exact single) object)
+  | bare c b is =>
+    subst is
+    have bare : pi.stmt.prod = "expr_stmt" := by rw [eq]; rfl
+    have kids : pi.stmt.kids = [c, .leaf b] := by rw [eq]; rfl
     exact .keeps 15 (.inr ⟨rfl, bare⟩) (expr_makes bare kids object)
-  by_cases sets : pi.stmt.prod = "set_stmt"
-  · obtain ⟨ks, eq⟩ := node_of_prod (by decide) sets
-    obtain ⟨x, p, y, e0, z, rfl⟩ := set_kids (grown _ _ eq)
+  | sets x p y z =>
+    obtain ⟨e0, rfl⟩ := node_of_prod (by decide) prod
+    have sets : pi.stmt.prod = "set_stmt" := by rw [eq]; rfl
     have kids : pi.stmt.kids = [.leaf x, .node "place" p, .leaf y, .node "expr" e0, .leaf z] := by rw [eq]; rfl
     have expr : pi.stmt.kids.find? (·.prod == "expr") = some (.node "expr" e0) := by simp [kids, Tree.prod]
     have target : pi.stmt.kids.find? (·.prod == "place") = some (.node "place" p) := by simp [kids, Tree.prod]
-    obtain rfl : e = .node "expr" e0 := by simpa [rowExprs, sets, expr] using mem
     exact .keeps 1 (.inl rfl) (set_makes sets target expr object)
-  by_cases gives : pi.stmt.prod = "give_stmt"
-  · obtain ⟨ks, eq⟩ := node_of_prod (by decide) gives
-    obtain ⟨x, e0, y, rfl⟩ := give_kids (grown _ _ eq)
+  | gives x y =>
+    obtain ⟨e0, rfl⟩ := node_of_prod (by decide) prod
+    have gives : pi.stmt.prod = "give_stmt" := by rw [eq]; rfl
     have kids : pi.stmt.kids = [.leaf x, .node "expr" e0, .leaf y] := by rw [eq]; rfl
     have expr : pi.stmt.kids.find? (·.prod == "expr") = some (.node "expr" e0) := by simp [kids, Tree.prod]
-    obtain rfl : e = .node "expr" e0 := by simpa [rowExprs, gives, expr] using mem
     have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, gives]
     cases init : enclosingInit fn.body pos with
     | none =>
@@ -106,17 +106,11 @@ theorem object_shaped (grown : Grown pi.stmt) (next : pi.next = followingWith fn
         (by simp [propagated?, kids, Tree.prod]) fun act pi' same => ?_
       simp only [stmtRow, early1, same, gives, init, expr, BEq.rfl, Bool.true_or, ↓reduceIte]
       exact unread_edge
-  by_cases lets : pi.stmt.prod = "let_stmt"
-  · obtain ⟨ks, eq⟩ := node_of_prod (by decide) lets
-    obtain ⟨x, y, z, v, cs, rfl, _, _, _, right⟩ := let_kids (grown _ _ eq) (by rw [← eq]; exact form)
+  | lets x y z v cs right inner _ =>
+    have lets : pi.stmt.prod = "let_stmt" := by rw [eq]; rfl
+    have form := form_ lets
     have kids : pi.stmt.kids = [.leaf x, .leaf y, .leaf z, .node v cs] := by rw [eq]; rfl
-    have shapes : Shapes (.ref v) [.node v cs] :=
-      grown.kid (by rw [kids]; exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-        List.mem_cons_self))) _ _ rfl
-    have inner : (Tree.node v cs).kids.find? (·.prod == "expr") = some e := by
-      simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at right
-      rw [eq] at mem
-      rcases right with rfl | rfl | rfl | rfl <;> simpa [rowExprs, letRights, Tree.prod, Tree.kids] using mem
+    have inner : (Tree.node v cs).kids.find? (·.prod == "expr") = some e := inner
     simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at right
     rcases right with rfl | rfl | rfl | rfl
     · have noValue : valueForm? pi.stmt = none := by simp [valueForm?, kids, Tree.prod]
@@ -151,37 +145,25 @@ theorem object_shaped (grown : Grown pi.stmt) (next : pi.next = followingWith fn
       have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, tests, Tree.prod]
       refine absurd ?_ some_
       simp only [stmtEdges, early0, test, tests, inner, declared, none_, Option.getD_some, ↓reduceIte]
-  have noValue : valueForm? pi.stmt = none := by simp [valueForm?, lets]
-  by_cases branches : pi.stmt.prod = "if_stmt"
-  · have expr : pi.stmt.kids.find? (·.prod == "expr") = some e := by simpa [rowExprs, branches] using mem
-    have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, noValue, branches]
+  | tests p ks among found =>
+    have kids : pi.stmt.kids = ks := by rw [eq]; rfl
+    have expr : pi.stmt.kids.find? (·.prod == "expr") = some e := by rw [kids]; exact found
+    have named : pi.stmt.prod = p := by rw [eq]; rfl
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at among
     refine absurd ?_ some_
-    simp only [stmtEdges, early0, test, noValue, expr, declared, none_, Option.getD_some, Option.getD_none, ↓reduceIte]
-  by_cases matches_ : pi.stmt.prod = "match_stmt"
-  · have expr : pi.stmt.kids.find? (·.prod == "expr") = some e := by simpa [rowExprs, matches_] using mem
-    have test : testKind? pi.stmt = some "match_stmt" := by simp [testKind?, noValue, matches_]
-    refine absurd ?_ some_
-    simp only [stmtEdges, early0, test, noValue, expr, declared, object_dispatched object, none_, Option.getD_some,
-      Option.getD_none, ↓reduceIte]
-  exfalso
-  by_cases value : pi.stmt.prod = "value_if"
-  · have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, noValue, value]
-    have expr : pi.stmt.kids.find? (·.prod == "expr") = some e := by simpa [rowExprs, value] using mem
-    refine some_ ?_
-    simp only [stmtEdges, early0, test, noValue, expr, declared, none_, Option.getD_some, Option.getD_none, ↓reduceIte]
-  · unfold rowExprs at mem
-    split at mem
-    all_goals first
-      | exact absurd mem List.not_mem_nil
-      | (next is => first
-          | exact ret is
-          | exact sets is
-          | exact gives is
-          | exact branches is
-          | exact matches_ is
-          | exact value is
-          | exact bare is
-          | exact lets is)
+    rcases among with rfl | rfl | rfl
+    · have noValue : valueForm? pi.stmt = none := by simp [valueForm?, named]
+      have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, noValue, named]
+      simp only [stmtEdges, early0, test, noValue, expr, declared, none_, Option.getD_some, Option.getD_none,
+        ↓reduceIte]
+    · have noValue : valueForm? pi.stmt = none := by simp [valueForm?, named]
+      have test : testKind? pi.stmt = some "match_stmt" := by simp [testKind?, noValue, named]
+      simp only [stmtEdges, early0, test, noValue, expr, declared, object_dispatched object, none_, Option.getD_some,
+        Option.getD_none, ↓reduceIte]
+    · have noValue : valueForm? pi.stmt = none := by simp [valueForm?, named]
+      have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, noValue, named]
+      simp only [stmtEdges, early0, test, noValue, expr, declared, none_, Option.getD_some, Option.getD_none,
+        ↓reduceIte]
 
 /-- The release of an expression statement's handle leaves no scope. -/
 theorem released_quiet {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "expr_stmt") :
@@ -202,7 +184,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f g : Frame SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
   {strand st1 : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {t : Store} {events : List RowEvent}
-  {c : Control SourcePt} {e : Tree} {op : ObjectOp} {as : List Tree}
+  {c : Control SourcePt} {e e' : Tree} {op : ObjectOp} {as : List Tree} {pi : PosInfo} {rd : ActReads (R.setting src)}
+  {fuel : Nat} {written : Tree → Tree} {gone : List String}
 
 /-- A delivery whose continuation leaves no root leaves no atomic statement's
 block. -/
@@ -210,15 +193,13 @@ def DeliveriesStay (fn : SourceFn) (pos : SPos) : Prop :=
   ∀ at_ x q, enclosingInit fn.body pos = some (at_, x) → followingWith fn.body at_ = some q →
     throughCompletion fn.body pos 0 (stmtContinuation posInfo fn pos q) = stmtContinuation posInfo fn pos q
 
-/-- A statement whose first row makes an object or shares a handle took its
-edge. -/
+/-- A statement whose own row makes an object or shares a handle took its edge. -/
 theorem object_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
-    (H : Here R src m prior s f strand fn s0 st0 inputs) (first : f.point.phase = 0)
-    (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
-    (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = none) (mem : e ∈ rowExprs s0.stmt)
-    (object : objectOf (R.params src) (R.source src) e = some (op, as))
-    (single : s0.stmt.prod = "return_stmt" → s0.stmt.kids.filter (·.prod == "expr") = [e])
-    (form : formOf s0.stmt = none) (delivers : DeliveriesStay fn f.point.pos) (plain : m.Plain)
+    (H : Here R src m prior s f strand fn s0 st0 inputs)
+    (open_ : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone)
+    (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt)
+    (object : objectOf (R.params src) (R.source src) e' = some (op, as))
+    (delivers : DeliveriesStay fn f.point.pos) (plain : m.Plain)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
@@ -233,48 +214,30 @@ theorem object_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
     · exact row
     · rw [row] at ran
       cases ran
-  obtain ⟨pi, read⟩ := statement_row (sp := R.stateParams src) H.caller H.fn_ H.stands listed moved
-  have stmt : pi.stmt = s0.stmt := (read.whole first).1
-  obtain ⟨some_, _, _⟩ := H.listed h.accepts h.reads
-  rw [read.edges] at some_
-  have at_ : f.point = { fn := f.point.fn, pos := f.point.pos, phase := 0 } := by
-    rw [← first, ← H.caller]
-  have shaped : Shaped (R.params src) (R.stateParams src) (R.source src) fn f.point.fn f.point.pos pi
-      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) (s0.stmt.tokens.length * 4 + 8) e op := by
-    refine object_shaped (by rw [stmt]; exact grown_at h.reads H.mem H.stands) read.next
-      (by rw [stmt]; exact mem) object (by rw [stmt]; exact single) (by rw [stmt]; exact form) ?_
+  have some_ := open_.some_ (H.listed h.accepts h.reads).1
+  have at_ := opening_at H
+  have shaped : Shaped (R.params src) (R.stateParams src) (R.source src) fn f.point.fn f.point.pos pi rd
+      fuel e' op := by
+    refine object_shaped open_.next (object_restated h H open_ kids mem object).1 object ?_
     rw [← at_]
     exact some_
-  have named : s0.stmt.prod ≠ "" := fun none_ => by simp [rowExprs, none_] at mem
   cases shaped with
   | binds at0 x kind makes passed jumps =>
     rw [← at_] at makes
-    have kind : s0.stmt.prod = "let_stmt" ∧ at0 = f.point.pos ∨
-        s0.stmt.prod = "give_stmt" ∧ enclosingInit fn.body f.point.pos = some (at0, x) := by
-      rw [← stmt]
-      exact kind
-    have ret : s0.stmt.prod ≠ "return_stmt" := by
+    have ret : pi.stmt.prod ≠ "return_stmt" := by
       rcases kind with ⟨kind, _⟩ | ⟨kind, _⟩ <;> rw [kind] <;> decide
-    have other : s0.stmt.prod ∉ RootTypes.guardNames := by
-      rcases kind with ⟨kind, _⟩ | ⟨kind, _⟩ <;> rw [kind] <;> decide
-    have passed : propagated? s0.stmt = none := by rw [← stmt]; exact passed
-    refine binding_goes h H first source read makes mem object named other ret passed moved ?_ ?_ free reach others
-      expressions writes ran step found on
-    · exact second_row H moved f.act fun pi' same _ => jumps f.act pi' (same.trans stmt.symm)
-    · intro q next
-      rcases kind with ⟨_, rfl⟩ | ⟨_, init⟩
-      · exact SiteResume.continuation_stays H.stands next 0
-      · exact delivers at0 x q init next
+    refine binding_goes h H source open_ makes kids mem object ret passed (second_row H open_ f.act fun pi' same =>
+      jumps f.act pi' same) (fun q next => ?_) free reach others expressions writes ran step found on
+    rcases kind with ⟨_, rfl⟩ | ⟨_, init⟩
+    · exact SiteResume.continuation_stays H.stands next 0
+    · exact delivers at0 x q init next
   | keeps phase late makes =>
     rw [← at_] at makes
-    have other : s0.stmt.prod ∉ RootTypes.guardNames := fun guard => by
-      simp only [RootTypes.guardNames, List.mem_cons, List.not_mem_nil, or_false] at guard
-      rcases guard with guard | guard | guard <;> simp [rowExprs, guard] at mem
-    refine keeping_goes h H first source read makes mem object named other (late.imp_right And.left) ?_ plain
+    refine keeping_goes h H source open_ makes kids mem object (late.imp_right And.left) ?_ plain
       (slots_apart H h.accepts h.reads h.laws) free reach others expressions writes ran step found on
     rcases late with rfl | ⟨rfl, kind⟩
     · exact first_quiet
-    · exact released_quiet H.stands (by rw [← stmt]; exact kind)
+    · exact released_quiet H.stands (by rw [← open_.kind]; exact kind)
 
 end Statements
 

@@ -136,12 +136,12 @@ theorem created_kept {w : Witness R} {permits : HostPermits}
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ∃ o, ObjectTaken R src m prior s f st0 inputs m1 n (done ++ [.own name ty]) a
         (FromKnown (st0.applyAll done) (.own name ty) a a held name (.owned (.handle o))) ∧
-      m1.store.root? (.binding f.act x) = some (.owned (.handle o)) := by
+      m1.store.root? (.binding f.act x) = some (.owned (.handle o)) ∧ EndsQuiet m m1 s evs := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
   obtain ⟨_, after, _, put, kept, trace, found⟩ := create_leaves hfrom run frames row
   have absent := made_absent (f := f) hfrom
-  refine ⟨(f.origin, (m.counts f.origin).creations), ?_, ?_⟩
+  refine ⟨(f.origin, (m.counts f.origin).creations), ?_, ?_, ends_created (afterRow_events ..).symm trace⟩
   · have before := apart_placed (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
       along.state)
     have placed : ∀ r ∈ (st0.applyAll done).roots, ∀ p, a.place r.1 = some p →
@@ -189,13 +189,14 @@ theorem shared_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ObjectTaken R src m prior s f st0 inputs m1 n (done ++ [.own name ty]) a
         (FromKnown (st0.applyAll done) (.own name ty) a a held name (.owned (.handle o))) ∧
-      m1.store.root? (.binding f.act x) = some (.owned (.handle o)) := by
+      m1.store.root? (.binding f.act x) = some (.owned (.handle o)) ∧ EndsQuiet m m1 s evs := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
   obtain ⟨put, trace, found⟩ := share_leaves hfrom run frames row
   refine ⟨object_taken (Z := (· ≠ .binding f.act x)) (fun r mem => ?_)
     (along.step (taken_own formed (typed _) a held)) places (sameOn_put put) (fun _ wrong => nomatch wrong)
-    (fun r mem p there => ?_) apart.held ⟨_, callers, f.children, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩, ?_⟩
+    (fun r mem p there => ?_) apart.held ⟨_, callers, f.children, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩, ?_,
+    ends_shared (afterRow_events ..).symm trace⟩
   · rw [slot_roots] at mem
     rw [valid r mem, trace, afterRow_events]
     exact (valid_shared_apart fun _ _ _ last => last_apart apart.traced last).symm

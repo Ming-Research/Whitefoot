@@ -1,0 +1,448 @@
+import Whitefoot.DescribeProof.Forms.ObjectEdge
+import Whitefoot.DescribeProof.Forms.ReferencesHome
+import Whitefoot.DescribeProof.Forms.SecondStatement
+
+/-!
+# The row that opens a statement (part L8, #2123)
+
+A statement's own row is executed at its first phase, or, where it moves a part of
+a binding, at the phase after that move, over the values the first row held
+[WIN-3]. In both cases the row and the edges are those of one statement at phase 0
+(`OpenAt`), whose edges at the later phase also let the bindings leave scope that
+held values (`leaving`). The row consumes each of them (`Spent`), so no reference
+selects a place of one once the step is taken (`spent_left`). What the row reads
+stands for what the source wrote (`object_restated`, `start_restated`).
+-/
+
+namespace Kernel
+
+namespace FormsProof
+
+open DescribeProof DescribeProof.Formed DescribeProof.RootTypes StateProof
+
+/-! ## The row and the edges -/
+
+/-- The point the statement at `pt` is read at. -/
+def opening (pt : SourcePt) : SourcePt := { pt with phase := 0 }
+
+/-- The edge `e` of a statement as the edge of the point `pt`, on which the
+bindings `gone` leave scope last. -/
+def leaving {σ : StateSetting} (pt : SourcePt) (gone : List String) (e : SymEdge σ) : SymEdge σ :=
+  match e.call with
+  | some c => { e with src := pt, call := some { c with after := c.after ++ gone.map .leave } }
+  | none => { e with src := pt, acts := e.acts ++ gone.map .leave }
+
+section Open
+
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
+  {pt : SourcePt} {s0 : Tree} {pi : PosInfo} {rd : ActReads σ} {fuel : Nat} {written : Tree → Tree}
+  {gone : List String}
+
+/-- The row and the edges of the point `pt` are those of the statement `pi.stmt` at
+phase 0. `rd`, `fuel` and `written` are as `ReadAt` has them, and the bindings `gone`
+leave scope on each edge. -/
+structure OpenAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn) (pt : SourcePt)
+    (s0 : Tree) (pi : PosInfo) (rd : ActReads σ) (fuel : Nat) (written : Tree → Tree) (gone : List String) : Prop where
+  row : ∀ act, sourceRowOf prm src posInfo pt act =
+    stmtRow (fun q _ => q) prm src posInfo (opening pt) act fn pi
+  edges : ∀ es, stmtEdges prm sp src fn (opening pt) pi.stmt rd fuel = es → (∀ e ∈ es, e.src = opening pt) →
+    symEdgesOf prm sp src fn pt = es.map (leaving pt gone)
+  some_ : symEdgesOf prm sp src fn pt ≠ [] → stmtEdges prm sp src fn (opening pt) pi.stmt rd fuel ≠ []
+  scope : pi.scope = rd.names
+  fuels : pi.fuel = fuel
+  next : pi.next = followingWith fn.body pt.pos
+  reads : (pi.stmt, rd, fuel, pt.pos, written) ∈ rowReads prm sp src fn pt
+  types : ∀ e, rd.exprTy e = sp.exprTy fn pt.pos (written e)
+  kind : pi.stmt.prod = s0.stmt.prod
+  either : (pt.phase = 0 ∧ gone = [] ∧ written = id ∧ pi.stmt = s0.stmt ∧
+      partMove? (scopeAt fn pt.pos) s0.stmt = none) ∨
+    ∃ m, pt.phase = afterPartMove ∧ partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧
+      gone = m.held.map (fun x => binderName x.1 pt.pos) ∧ written = m.written ∧ pi.stmt = m.stmt ∧
+      rd.names = m.names pt.pos ++ scopeAt fn pt.pos
+
+/-- A statement that moves no part is read so at its first row. -/
+theorem open_first (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (first : pt.phase = 0)
+    (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none) :
+    ∃ pi, OpenAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id [] := by
+  obtain ⟨pi, read⟩ := statement_row (sp := sp) caller fn_ stands listed moved
+  have at_ : opening pt = pt := by
+    cases pt with
+    | mk name pos phase from_ =>
+      obtain rfl : phase = 0 := first
+      rfl
+  refine ⟨pi, {
+    row := fun act => by rw [at_]; exact read.row act
+    edges := fun es eq own => ?_
+    some_ := fun some_ => by rw [at_, ← read.edges]; exact some_
+    scope := read.scope
+    fuels := read.fuels
+    next := read.next
+    reads := read.reads
+    types := fun _ => rfl
+    kind := read.kind
+    either := .inl ⟨first, rfl, rfl, (read.whole first).1, moved⟩ }⟩
+  have eq : stmtEdges prm sp src fn pt pi.stmt (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) = es := by
+    rw [at_] at eq
+    exact eq
+  rw [read.edges, eq]
+  have same : ∀ e ∈ es, leaving pt [] e = e := by
+    intro e mem
+    have from_ := (own e mem).trans at_
+    unfold leaving
+    split
+    · next c called =>
+      have whole : { c with after := c.after ++ ([] : List String).map .leave } = c := by
+        rw [List.map_nil, List.append_nil]
+      rw [whole, ← called, ← from_]
+    · rw [List.map_nil, List.append_nil, ← from_]
+  exact ((List.map_congr_left same).trans (List.map_id' es)).symm
+
+/-- A statement that moves a part is read so at its second row. -/
+theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
+    (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
+    ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) := by
+  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
+  have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
+  have first : pt.phase ≠ 0 := by rw [second]; decide
+  have zero : (pt.phase == 0) = false := beq_eq_false_iff_ne.2 first
+  have after : (pt.phase == afterPartMove) = true := beq_iff_eq.2 second
+  have leaves : ((m.names pt.pos).map fun (_, r) => Act.leave (σ := σ) r) =
+      (m.held.map fun x => binderName x.1 pt.pos).map .leave := by
+    unfold PartMove.names
+    rw [List.map_map, List.map_map]
+    rfl
+  have edges : symEdgesOf prm sp src fn pt =
+      (stmtEdges prm sp src fn (opening pt) m.stmt
+        { actReads prm sp src fn pt with
+          names := m.names pt.pos ++ scopeAt fn pt.pos
+          exprTy := fun e => sp.exprTy fn pt.pos (m.written e) }
+        (s0.stmt.tokens.length * 4 + 8)).map (leaving pt (m.held.map fun x => binderName x.1 pt.pos)) := by
+    unfold symEdgesOf
+    simp only [stands, ← named, listed, moved, zero, after, leaves, Bool.false_eq_true, ↓reduceIte]
+    rfl
+  refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope },
+    { actReads prm sp src fn pt with
+      names := m.names pt.pos ++ scopeAt fn pt.pos
+      exprTy := fun e => sp.exprTy fn pt.pos (m.written e) },
+    s0.stmt.tokens.length * 4 + 8, {
+    row := fun act => ?_
+    edges := fun es eq _ => by rw [edges, eq]
+    some_ := fun some_ none_ => some_ (by rw [edges, none_]; rfl)
+    scope := by rw [scope]
+    fuels := fuels
+    next := next
+    reads := ?_
+    types := fun _ => rfl
+    kind := Formed.partMove_prod moved
+    either := .inr ⟨m, second, moved, rfl, rfl, rfl, rfl⟩ }⟩
+  · unfold sourceRowOf sourceRowWith opening
+    rw [second] at listed
+    simp only [caller, fn_, info, stmt, scope, second, listed, moved]
+    rw [ite_eq_right (show afterPartMove ≠ 0 by decide), ite_eq_left (show afterPartMove = afterPartMove from rfl)]
+  · unfold rowReads
+    rw [stands]
+    refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
+    unfold heldMoves
+    rw [stands]
+    simp [← named, listed, moved]
+
+theorem OpenAt.first (o : OpenAt prm sp src fn pt s0 pi rd fuel written gone) (first : pt.phase = 0) :
+    pi.stmt = s0.stmt ∧ partMove? (scopeAt fn pt.pos) s0.stmt = none := by
+  rcases o.either with ⟨_, _, _, stmt, moved⟩ | ⟨m, second, _⟩
+  · exact ⟨stmt, moved⟩
+  · rw [first] at second
+    exact absurd second (by decide)
+
+/-- The call of the statement that is read is that of the source's, and it moves
+each binding that leaves scope, or borrows with what one holds. -/
+theorem OpenAt.restated (o : OpenAt prm sp src fn pt s0 pi rd fuel written gone) {e e' : Tree}
+    (kids : RowKids e s0.stmt) (W : Written e) (mem : e' ∈ rowExprs pi.stmt) {ck' : List Tree}
+    (call : e'.kids = [.node "call" ck']) :
+    ∃ ck, Restated prm src written s0.stmt pi.stmt e e' ck ck' ∧
+      ∀ y ∈ gone, ∃ x, y = binderName x pt.pos ∧ rd.names.lookup x = some y ∧
+        (∃ a ∈ argumentsOf ck, (movedPart? a).isSome = true) ∧
+        (moveOf x ∈ argumentsOf ck' ∨
+          (∃ b ∈ argumentsOf ck', Borrowing b) ∧ ∃ a ∈ argumentsOf ck, Borrowing a) := by
+  rcases o.either with ⟨_, rfl, rfl, stmt, _⟩ | ⟨m, _, moved, rfl, rfl, stmt, names⟩
+  · rw [stmt] at mem ⊢
+    exact ⟨ck', restated_own prm src kids W mem call, fun _ mem => absurd mem List.not_mem_nil⟩
+  · rw [stmt] at mem ⊢
+    obtain ⟨ck, same, part, held⟩ := restated_moved prm src moved kids W mem call
+    refine ⟨ck, same, fun y there => ?_⟩
+    obtain ⟨z, inside, rfl⟩ := List.mem_map.1 there
+    refine ⟨z.1, rfl, ?_, part, held z inside⟩
+    rw [names]
+    have found : ∀ l : List (String × Tree), z ∈ l →
+        (l.map fun (x, _) => (x, binderName x pt.pos)).lookup z.1 = some (binderName z.1 pt.pos) := by
+      intro l
+      induction l with
+      | nil => exact fun mem => absurd mem List.not_mem_nil
+      | cons w l ih =>
+        intro mem
+        show List.lookup z.1 ((w.1, binderName w.1 pt.pos) :: _) = _
+        rw [List.lookup_cons]
+        by_cases same : z.1 = w.1
+        · rw [show (z.1 == w.1) = true from beq_iff_eq.2 same, same]
+        · rw [show (z.1 == w.1) = false from beq_eq_false_iff_ne.2 same]
+          rcases List.mem_cons.1 mem with rfl | mem
+          · exact absurd rfl same
+          · exact ih mem
+    unfold PartMove.names
+    rw [List.lookup_append, found m.held inside]
+    rfl
+
+end Open
+
+/-! ## What the statement's calls state -/
+
+section Calls
+
+variable {prm : RowParams} {src : Source} {written : Tree → Tree} {s t e e' : Tree} {ck ck' : List Tree} {op : ObjectOp}
+
+theorem object_call {as : List Tree} (object : objectOf prm src e = some (op, as)) :
+    ∃ ck, e.kids = [.node "call" ck] ∧ as = argumentsOf ck := by
+  unfold objectOf at object
+  split at object
+  · next ck kids =>
+    split at object
+    · cases object
+    · split at object
+      · cases object
+        exact ⟨ck, kids, rfl⟩
+      · cases object
+  · cases object
+
+/-- The source's call makes the object that the statement read makes. -/
+theorem Restated.object (same : Restated prm src written s t e e' ck ck')
+    (object : objectOf prm src e' = some (op, argumentsOf ck')) : objectOf prm src e = some (op, argumentsOf ck) := by
+  rw [same.call] at object
+  rw [same.source]
+  unfold objectOf at object ⊢
+  simp only [Tree.kids, same.leaf, same.resolved] at object ⊢
+  split at object
+  · cases object
+  · next plain =>
+    rw [ite_eq_right plain]
+    split at object
+    · next made =>
+      rw [made]
+      cases object
+      rfl
+    · cases object
+
+/-- A call that starts a function gives each of its parameters an argument. -/
+theorem start_call {g : SourceFn} {as : List (String × Tree)} (spawn : spawnOf prm src e = some (g, as)) :
+    ∃ ck name, e.kids = [.node "call" ck] ∧ hasLeaf ck "spawn" = true ∧
+      resolveCall prm src (.node "call" ck) = .function name ∧ src.fn? name = some g ∧
+      as = ((callArgs ck).zip g.params).map fun ((n, a), p) => (n.getD p, a) := by
+  obtain ⟨ck, call⟩ := SourceStarts.spawnOf_marked spawn
+  obtain ⟨kids, marked⟩ := SourceStarts.spawnCall_shape call
+  unfold spawnOf at spawn
+  rw [call] at spawn
+  dsimp only at spawn
+  split at spawn
+  · next name resolved =>
+    obtain ⟨g', found, eq⟩ := Option.map_eq_some_iff.1 spawn
+    cases eq
+    exact ⟨ck, name, kids, marked, resolved, found, rfl⟩
+  · cases spawn
+
+/-- The source's call starts the function that the statement read starts. -/
+theorem Restated.spawn (same : Restated prm src written s t e e' ck ck') {g : SourceFn} {name : String}
+    (marked : hasLeaf ck' "spawn" = true) (resolved : resolveCall prm src (.node "call" ck') = .function name)
+    (found : src.fn? name = some g) : ∃ as, spawnOf prm src e = some (g, as) := by
+  rw [same.leaf] at marked
+  rw [same.resolved] at resolved
+  refine ⟨((callArgs ck).zip g.params).map fun ((n, a), p) => (n.getD p, a), ?_⟩
+  unfold spawnOf spawnCall?
+  rw [same.source]
+  simp only [Tree.kids, marked, ↓reduceIte, resolved, found, Option.map_some]
+
+end Calls
+
+/-! ## The strand -/
+
+section Strand
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
+  {strand : Strand SourcePt} {fn : SourceFn} {s0 stmt : Tree} {pi : PosInfo} {rd : ActReads (R.setting src)}
+  {fuel : Nat} {written : Tree → Tree} {gone : List String} {done : List (Act (R.setting src))}
+  {a : ArrivalAt (R.setting src)} {t : Store} {events : List RowEvent} {c : Control SourcePt}
+
+/-- What a row that evaluates atoms of the statement `stmt` is read by. -/
+structure Evaluates (R : Reader) (src : SourceProgram) (env : Env) (entryStart : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src))
+    (strand : Strand SourcePt) (fn : SourceFn) (stmt : Tree) (rd : ActReads (R.setting src)) (fuel : Nat)
+    (written : Tree → Tree) : Prop where
+  ready : Ready m s f
+  at_ : m.strand? s = some strand
+  fn_ : (R.source src).fn? f.point.fn = some fn
+  laws : StateLaws (R.setting src)
+  wellFormed : st0.WellFormed = true
+  formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
+    st0.actsFormed acts = true
+  expressions : ExpressionsTake R src env entryStart m prior
+  reads : (stmt, rd, fuel, f.point.pos, written) ∈
+    rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
+
+theorem Evaluates.places (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
+    (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 done)
+    (rootless : Rootless done) (r : String) : a.place r = (R.reading src m prior s f).place r := by
+  obtain ⟨after, mem⟩ := edge
+  have formed := row.formed done after mem
+  exact (acts_keep row.laws along.taken row.wellFormed formed along.admits).2.2 r (unplaced rootless r)
+
+theorem Here.evaluates (H : Here R src m prior s f strand fn s0 st0 inputs) (laws : StateLaws (R.setting src))
+    (expressions : ExpressionsTake R src env entryStart m prior)
+    (open_ : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone) :
+    Evaluates R src env entryStart m prior s f st0 strand fn pi.stmt rd fuel written where
+  ready := H.ready
+  at_ := H.at_
+  fn_ := H.fn_
+  laws := laws
+  wellFormed := H.wellFormed
+  formed := fun acts after mem => by
+    have all := H.formed _ mem
+    rw [actsFormed_append, Bool.and_eq_true] at all
+    exact all.1
+  expressions := expressions
+  reads := open_.reads
+
+/-- The strand stands at the start of the statement's row. -/
+theorem Here.opened (H : Here R src m prior s f strand fn s0 st0 inputs)
+    (validity : ReadsTrace (R.setting src) (R.history src))
+    (row : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
+    (open_ : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone) :
+    Begun R src m prior s f st0 inputs strand fn (opening f.point) pi [] (R.reading src m prior s f) inputs := by
+  refine ⟨H.along, ?_⟩
+  have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand) validity
+  rw [row, open_.row f.act, ← H.own] at stood
+  exact stood
+
+/-! ## The bindings that leave scope -/
+
+variable (R src f strand gone) in
+/-- The strand's row consumes each binding of `gone`, a binding of the statement's
+own, and then puts no reference anywhere. -/
+structure Spent : Prop where
+  own : ∀ x ∈ gone, referentBinding x = none
+  spends : ∀ x ∈ gone, Spends strand.reach (.binding f.readAct x) (Code.rowAt (R.code src) f.point f.act)
+
+/-- So after the step no reference selects a place of one. -/
+theorem spent_left {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (H : Here R src m prior s f strand fn s0 st0 inputs) (spent : Spent R src f strand gone)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
+    (ends : EndsQuiet m m1 s events) (formed : st0.actsFormed done = true)
+    (places : ∀ r, a.place r = (R.reading src m prior s f).place r) :
+    ∀ x ∈ gone, a.place x = some (.binding f.readAct x) ∧ (st0.applyAll done).formal? x = none ∧
+      Unselected m1.trace (.binding f.readAct x) := by
+  intro x mem
+  refine ⟨(places x).trans (reading_place (spent.own x mem)), ?_, ends.unselected ?_⟩
+  · exact ((states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
+      (accepted_wellFormed R src h.accepts h.reads h.laws) _ _ H.state).acts h.laws (wellFormed_iff.1 H.wellFormed)
+        formed).own (spent.own x mem)
+  · obtain ⟨pre, v, more, rfl, quiet⟩ := spent.spends x mem _ _ _ _ _ ran
+    exact unselected_emit (ExitHistory.recording (Others.owned_reached h free reach).1) rfl rfl rfl quiet
+
+/-! ## The arguments -/
+
+/-- What the row of a statement that makes an object evaluates is typed as the
+source's argument, and is the one binding that leaves scope, moved, if one does. -/
+theorem object_restated {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received) (H : Here R src m prior s f strand fn s0 st0 inputs)
+    (open_ : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone)
+    {e e' : Tree}
+    (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt) {op : ObjectOp} {as : List Tree}
+    (object : objectOf (R.params src) (R.source src) e' = some (op, as)) :
+    RowKids e' pi.stmt ∧
+      (∀ a ∈ as, (∃ ak, a = .node "atom" ak) ∧ (f.point.pos, written (atomExpr a)) ∈ typedExprs fn) ∧
+      (∀ ty, rd.exprTy e' = some ty → ∀ o, (R.setting src).typed (.handle o) ty = true) ∧
+      ∀ y ∈ gone, ∀ a, as = [a] → ∃ x, y = binderName x f.point.pos ∧ rd.names.lookup x = some y ∧ a = moveOf x := by
+  have here := (H.listed h.accepts h.reads).2.2
+  have inside : e ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_singleton.2 rfl
+  obtain ⟨named, other⟩ := row_named inside
+  have W := row_written (root_of (stmt_derived h.reads H.mem H.stands)) inside
+  obtain ⟨ck', call, rfl⟩ := object_call object
+  obtain ⟨ck, same, left⟩ := open_.restated kids W mem call
+  have made := same.object object
+  obtain ⟨typed, operands⟩ := object_argument h.reads H.mem here H.stands named other inside made
+  refine ⟨same.kids, fun a there => ⟨?_, ?_⟩, fun ty is => ?_, fun y gone_ a one => ?_⟩
+  · exact node_of (same.atoms a there) (by decide)
+  · rw [same.exprs]
+    exact (operands _ (by rw [← same.args]; exact List.mem_map_of_mem there)).2
+  · rw [open_.types, same.back] at is
+    exact (h.reads.types.objects fn H.mem _ typed op _ ty made is).1
+  · obtain ⟨x, eq, found, ⟨p, part, moved⟩, what⟩ := left y gone_
+    refine ⟨x, eq, found, ?_⟩
+    rcases what with moves | ⟨_, b, borrows, borrow⟩
+    · rw [one] at moves
+      exact (List.mem_singleton.1 moves).symm
+    · have args := same.args
+      rw [one] at args
+      rw [← args] at part borrows
+      rw [List.mem_singleton.1 part] at moved
+      rw [List.mem_singleton.1 borrows] at borrow
+      obtain ⟨amp, q, kids⟩ := borrow
+      simp [movedPart?, kids] at moved
+
+/-- What the row of a statement that starts a function evaluates is typed as the
+source's arguments are. Each binding that leaves scope is moved by one, or one is a
+borrow. -/
+theorem start_restated {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received) (H : Here R src m prior s f strand fn s0 st0 inputs)
+    (open_ : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone)
+    {e e' : Tree}
+    (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt) {g : SourceFn} {as : List (String × Tree)}
+    (spawn : spawnOf (R.params src) (R.source src) e' = some (g, as)) :
+    (∃ ck ck', Restated (R.params src) (R.source src) written s0.stmt pi.stmt e e' ck ck') ∧
+      (∃ as', spawnOf (R.params src) (R.source src) e = some (g, as')) ∧
+      (∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn) ∧
+      ∀ y ∈ gone, ∃ x, y = binderName x f.point.pos ∧ rd.names.lookup x = some y ∧
+        (moveOf x ∈ as.map (·.2) ∨ ∃ b ∈ as.map (·.2), Borrowing b) := by
+  have here := (H.listed h.accepts h.reads).2.2
+  have inside : e ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_singleton.2 rfl
+  obtain ⟨named, other⟩ := row_named inside
+  have W := row_written (root_of (stmt_derived h.reads H.mem H.stands)) inside
+  obtain ⟨ck', name, call, marked, resolved, found, rfl⟩ := start_call spawn
+  obtain ⟨ck, same, left⟩ := open_.restated kids W mem call
+  have own : e.kids = [.node "call" ck] := by rw [same.source]; rfl
+  have operands := (call_operands h.reads H.mem here H.stands named other inside own).2.2
+  have statement : (f.point.pos, s0) ∈ statementsOf fn :=
+    List.mem_filterMap.2 ⟨f.point.pos, here, by rw [H.stands]; rfl⟩
+  have arity : (callArgs ck).length = g.params.length :=
+    h.reads.arguments fn H.mem _ statement e inside ck own name g (same.resolved.symm.trans resolved) found
+  have count : (callArgs ck').length = (callArgs ck).length := by
+    have := congrArg List.length same.args
+    simpa using this
+  have args : (((callArgs ck').zip g.params).map fun ((n, a), p) => (n.getD p, a)).map (·.2) = argumentsOf ck' := by
+    rw [List.map_map]
+    have first : ((fun x : String × Tree => x.2) ∘
+        fun (x : (Option String × Tree) × String) => (x.1.1.getD x.2, x.1.2)) =
+        (fun x : Option String × Tree => x.2) ∘ Prod.fst := rfl
+    show List.map ((fun x : String × Tree => x.2) ∘ fun (x : (Option String × Tree) × String) =>
+      (x.1.1.getD x.2, x.1.2)) _ = _
+    rw [first, ← List.map_map, List.map_fst_zip (by omega)]
+  refine ⟨⟨ck, ck', same⟩, same.spawn marked resolved found, fun z there => ?_, fun y gone_ => ?_⟩
+  · have there : z.2 ∈ argumentsOf ck' := by
+      rw [← args]
+      exact List.mem_map_of_mem there
+    refine ⟨node_of (same.atoms _ there) (by decide), ?_⟩
+    rw [same.exprs]
+    exact (operands _ (by rw [← same.args]; exact List.mem_map_of_mem there)).2
+  · obtain ⟨x, eq, looked, _, what⟩ := left y gone_
+    rw [args]
+    exact ⟨x, eq, looked, what.imp_right And.left⟩
+
+end Strand
+
+end FormsProof
+
+end Kernel

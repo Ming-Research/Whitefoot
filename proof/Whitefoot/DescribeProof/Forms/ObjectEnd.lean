@@ -1,4 +1,6 @@
+import Whitefoot.DescribeProof.Forms.HeldSlots
 import Whitefoot.DescribeProof.Forms.Made
+import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.OwnProofs.ExitHolding
 
@@ -107,6 +109,114 @@ theorem object_taken {Z : Root → Prop} {acts : List (Act (R.setting src))} {a 
     exact both.2.trans (leaves_follow gone formal follows)
   strand
 
+/-! ## The references the trace put last -/
+
+section Last
+
+variable {σ : StateSetting} {S T : State σ} {act : ActId} {t : History} {a b : ArrivalAt σ}
+
+/-- Events that put no reference anywhere leave the last ones as they are. -/
+theorem RefsLast.later (refs : RefsLast S act t a) {new : List Event} (quiet : ∀ e ∈ new, Unbinding e) :
+    RefsLast S act (t ++ new.toArray) a := by
+  intro r mem q at_ held there refers
+  obtain ⟨is, last⟩ := refs r mem q at_ held there refers
+  refine ⟨is, fun valid => ?_⟩
+  rw [last_quiet new t quiet]
+  refine last ?_
+  have none_ := valid_reorder (t := t) (A := new) (B := []) (fun _ mem => absurd mem List.not_mem_nil) quiet valid
+  simpa using none_
+
+/-- A root placed where an owned value is put holds no reference. -/
+theorem RefsLast.put (refs : RefsLast S act t a) {root : String} {o : ObjId} (place : b.place = a.place)
+    (put : a.store.put (Place.binding act root) (some (.owned (.handle o))) = some b.store)
+    (more : ∀ r ∈ T.roots, r.1 = root ∨ ∃ r' ∈ S.roots, r'.1 = r.1)
+    (at_root : a.place root = some (.binding act root)) :
+    RefsLast T act t b := by
+  rw [Place.binding, Store.put_root] at put
+  have stored := (Option.some.inj put).symm
+  have old : ∀ q held, b.store.get? q = some held → held.targets.isNone = false →
+      q.root ≠ .binding act root ∧ a.store.get? q = some held := by
+    intro q held there refers
+    rw [stored] at there
+    by_cases same : q.root = .binding act root
+    · exfalso
+      unfold Store.get? at there
+      rw [same, Store.root?_setRoot_self] at there
+      split at there
+      · cases there
+        cases refers
+      · obtain ⟨v, _, eq⟩ := Option.map_eq_some_iff.1 there
+        rw [← eq] at refers
+        cases refers
+      · cases there
+    · refine ⟨same, ?_⟩
+      unfold Store.get? at there ⊢
+      rw [Store.root?_setRoot_other _ _ same] at there
+      exact there
+  intro r mem q at_ held there refers
+  rw [place] at at_
+  obtain ⟨apart, there⟩ := old q held there refers
+  rcases more r mem with is | ⟨r', mem', is⟩
+  · rw [is, at_root] at at_
+    exact absurd (congrArg Place.root (Option.some.inj at_)).symm apart
+  · rw [← is] at at_ ⊢
+    exact refs r' mem' q at_ held there refers
+
+/-- The roots once a binding is declared for a value of its own. -/
+theorem declared_roots {name y root ver : String} {ty : σ.Ty} :
+    ∀ r ∈ (S.applyAll [.own name ty, .declare y root name ver]).roots, r.1 = root ∨ ∃ r' ∈ S.roots, r'.1 = r.1 := by
+  intro r mem
+  have mem : r ∈ ((S.perform (.own name ty)).perform (.declare y root name ver)).roots := mem
+  rcases declare_roots _ _ _ _ _ r mem with is | old
+  · exact .inl is
+  · rw [own_roots] at old
+    exact .inr ⟨r, old, rfl⟩
+
+end Last
+
+variable (m m1 s) in
+/-- The trace of the machine `m1` is that of `m` with a row's records and then
+events that put no reference anywhere. -/
+def EndsQuiet (evs : List RowEvent) : Prop := ∃ new : List Event,
+  m1.trace = (m.emit s (evs.map RowEvent.toEvKind)).trace ++ new.toArray ∧ ∀ e ∈ new, Unbinding e
+
+/-- A creation's events are of that kind, and so are a share's. -/
+theorem ends_created {evs : List RowEvent} {u : History} {g : StrandId} {o : ObjId} {d : Place}
+    (eq : (m.emit s (evs.map RowEvent.toEvKind)).trace = u) (trace : m1.trace = Creation.createdTrace u s g o d) :
+    EndsQuiet m m1 s evs := by
+  subst eq
+  simp only [Creation.createdTrace, Creation.append_cons, Creation.append_nil] at trace
+  refine ⟨[⟨s, .create o, g, false⟩, ⟨s, Creation.written ⟨.state o, []⟩, g, false⟩, ⟨s, Creation.written d, g, false⟩],
+    by rw [trace]; apply Array.ext'; simp, fun e mem r ts b h => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl <;> cases h
+
+theorem ends_shared {evs : List RowEvent} {u : History} {g : StrandId} {o : ObjId} {d : Place}
+    (eq : (m.emit s (evs.map RowEvent.toEvKind)).trace = u)
+    (trace : m1.trace = Creation.appendEvents (Creation.appendEvents u s g [.share o]) s g [Creation.written d]) :
+    EndsQuiet m m1 s evs := by
+  subst eq
+  simp only [Creation.append_cons, Creation.append_nil] at trace
+  refine ⟨[⟨s, .share o, g, false⟩, ⟨s, Creation.written d, g, false⟩],
+    by rw [trace]; apply Array.ext'; simp, fun e mem r ts b h => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl <;> cases h
+
+/-- What the row leaves unselected stays so, and its last references are the
+machine's. -/
+theorem EndsQuiet.unselected {evs : List RowEvent} (ends : EndsQuiet m m1 s evs) {x : Root}
+    (un : Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace x) : Unselected m1.trace x := by
+  obtain ⟨new, trace, quiet⟩ := ends
+  rw [trace]
+  exact un.append new quiet
+
+theorem EndsQuiet.last {evs : List RowEvent} (ends : EndsQuiet m m1 s evs) {S : State (R.setting src)} {act : ActId}
+    {a : ArrivalAt (R.setting src)} (refs : RefsLast S act (m.emit s (evs.map RowEvent.toEvKind)).trace a) :
+    RefsLast S act m1.trace a := by
+  obtain ⟨new, trace, quiet⟩ := ends
+  rw [trace]
+  exact refs.later quiet
+
 variable {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
   {evs : List RowEvent} {name y root ver : String} {ty : (R.setting src).Ty} {d : Place} {n : SourcePt}
 
@@ -130,11 +240,13 @@ theorem created_taken {w : Witness R} {permits : HostPermits}
       .ok a.store evs (.create .shared walk v d n))
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ∃ a1 out, ObjectTaken R src m prior s f st0 inputs m1 n
-      (done ++ [.own name ty, .declare y root name ver]) a1 out := by
+      (done ++ [.own name ty, .declare y root name ver]) a1 out ∧ a1.place = a.place ∧
+      (∃ o, a.store.put d (some (.owned (.handle o))) = some a1.store) ∧ EndsQuiet m m1 s evs := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
   obtain ⟨x, after, rfl, put, kept, trace, found⟩ := create_leaves hfrom run frames row
   rw [afterRow_events] at trace
+  have later := ends_created rfl trace
   have unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
       ExitFacts.rootsOf ts v.support (· ≠ .state (f.origin, (m.counts f.origin).creations)) :=
     fun _ _ _ there targets => StackOrder.unmade_after hfrom.1 (made_absent (f := f) hfrom) run row
@@ -149,7 +261,8 @@ theorem created_taken {w : Witness R} {permits : HostPermits}
   refine ⟨a1, out, object_taken (Z := (· ≠ .state (f.origin, (m.counts f.origin).creations)))
     (fun _ _ => by rw [history]; exact (reads _ _).1) along1 (fun r => (congrFun same r).trans (places r))
     (by rw [stored]; exact kept) (fun _ e => nomatch e)
-    (fun r mem p there => placed r mem p (by rw [← same]; exact there)) ?_ ⟨_, callers, f.children, found, ?_, ?_, rfl⟩⟩
+    (fun r mem p there => placed r mem p (by rw [← same]; exact there)) ?_ ⟨_, callers, f.children, found, ?_, ?_, rfl⟩,
+    same, ⟨_, put.trans (congrArg some stored.symm)⟩, later⟩
   · rw [stored]
     exact unnamed_put put unnamed
   · exact run.2.2.2.2.1
@@ -173,17 +286,19 @@ theorem shared_taken {w : Witness R} {permits : HostPermits}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok a.store evs (.share o d n))
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ∃ a1 out, ObjectTaken R src m prior s f st0 inputs m1 n
-      (done ++ [.own name ty, .declare y root name ver]) a1 out := by
+      (done ++ [.own name ty, .declare y root name ver]) a1 out ∧ a1.place = a.place ∧
+      (∃ o, a.store.put d (some (.owned (.handle o))) = some a1.store) ∧ EndsQuiet m m1 s evs := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
   obtain ⟨put, trace, found⟩ := share_leaves hfrom run frames row
   rw [afterRow_events] at trace
+  have later := ends_shared rfl trace
   obtain ⟨a1, out, along1, same, history, stored⟩ := arrives_shared writes ready at_ along edge formed reads (typed _)
     valid refs place put trace
   refine ⟨a1, out, object_taken (Z := fun _ => True) (fun _ _ => by rw [history]; exact (reads _ _).1) along1
     (fun r => (congrFun same r).trans (places r)) (by rw [stored]; exact .refl _) (fun _ => trivial)
     (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)
-    ⟨_, callers, f.children, found, ?_, ?_, rfl⟩⟩
+    ⟨_, callers, f.children, found, ?_, ?_, rfl⟩, same, ⟨_, put.trans (congrArg some stored.symm)⟩, later⟩
   · exact run.2.2.2.2.1
   · exact owes_none run.2.2.2.1
 

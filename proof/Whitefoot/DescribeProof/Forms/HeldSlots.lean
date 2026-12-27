@@ -12,7 +12,7 @@ no valid reference selects a place of one (`Unselected`), which the consumption
 of the whole binding gives (`unselected_consumed`), and no later record of the
 row puts a reference anywhere (`Quiet`, `Spends`). An operand that is a borrow
 may use a held value as an offset; a row that asks for owned values stops there
-(`Stops`), so it consumes each held value or does not end (`moved_operands`).
+(`Stops`), so it consumes each held value or does not end (`restated_moved`).
 -/
 
 namespace Kernel
@@ -373,54 +373,6 @@ theorem holdOperand_held (held : List (String × Tree)) {a : Tree} (atom : a.pro
       · exact .inl mem
       · rw [List.mem_singleton.1 mem]
         exact .inr rfl
-
-/-- The second row of a statement with one expression: the statement with other
-operands, as many, which move each held value or have a borrow among them. -/
-theorem moved_operands {s e : Tree} {m : PartMove} (moves : partMove? scope s = some m) (one : rowExprs s = [e])
-    (atoms : ∀ a ∈ operandsOf e, a.prod = "atom") :
-    ∃ ops, m.stmt = .node s.prod (withRowExprs s [withOperands e ops]).kids ∧
-      ops.length = (operandsOf e).length ∧ (∀ o ∈ ops, o.prod = "atom") ∧
-      ∀ z ∈ m.held, moveOf z.1 ∈ ops ∨ (∃ b ∈ ops, Borrowing b) ∧ ∃ a ∈ operandsOf e, Borrowing a := by
-  unfold partMove? at moves
-  generalize endedOwners scope s = ended at moves
-  cases ended with
-  | nil => cases moves
-  | cons owner owners =>
-    have moves := Option.some.inj moves
-    rw [one] at moves
-    let I : List Tree → List Tree × List (String × Tree) → Prop := fun pre st =>
-      st.1.length = pre.length ∧ (∀ o ∈ st.1, o.prod = "atom") ∧
-        ∀ z ∈ st.2, moveOf z.1 ∈ st.1 ∨ (∃ b ∈ st.1, Borrowing b) ∧ ∃ a ∈ pre, Borrowing a
-    have inner := folded_along (I := I) ((operandsOf e).drop (updateOperands s))
-      ((operandsOf e).take (updateOperands s)) ((operandsOf e).take (updateOperands s), [])
-      ⟨rfl, fun o mem => atoms o (List.mem_of_mem_take mem), fun _ mem => absurd mem List.not_mem_nil⟩
-      (f := fun (done, held) a =>
-        let (a', held) := holdOperand scope (owner :: owners) held a
-        (done ++ [a'], held))
-      fun pre st a ha h => by
-        obtain ⟨done, held⟩ := st
-        obtain ⟨len, prods, each⟩ := h
-        obtain ⟨prod, new⟩ := holdOperand_held (scope := scope) (ended := owner :: owners) held
-          (atoms a (List.mem_of_mem_drop ha))
-        refine ⟨?_, fun o mem => ?_, fun z mem => ?_⟩
-        · show (done ++ [_]).length = (pre ++ [a]).length
-          rw [List.length_append, List.length_append]
-          exact congrArg (· + 1) len
-        · rcases List.mem_append.1 mem with mem | mem
-          · exact prods o mem
-          · rw [List.mem_singleton.1 mem]
-            exact prod
-        · rcases new with ⟨borrow, source⟩ | new
-          · exact .inr ⟨⟨_, List.mem_append_right _ List.mem_cons_self, borrow⟩,
-              ⟨a, List.mem_append_right _ List.mem_cons_self, source⟩⟩
-          · rcases new z mem with old | here
-            · rcases each z old with there | ⟨⟨b, hb, is⟩, ⟨a', ha', is'⟩⟩
-              · exact .inl (List.mem_append_left _ there)
-              · exact .inr ⟨⟨b, List.mem_append_left _ hb, is⟩, ⟨a', List.mem_append_left _ ha', is'⟩⟩
-            · exact .inl (List.mem_append_right _ (List.mem_singleton.2 here.symm))
-    rw [List.take_append_drop] at inner
-    subst moves
-    exact ⟨_, rfl, inner⟩
 
 end Operands
 

@@ -1488,6 +1488,8 @@ import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Closed
 import Whitefoot.DescribeProof.Forms.PlainGroup
 import Whitefoot.DescribeProof.Forms.HeldSlots
+import Whitefoot.DescribeProof.Forms.SecondStatement
+import Whitefoot.DescribeProof.Forms.SecondRow
 import Whitefoot.DescribeProof.Forms.SharingJumps
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments

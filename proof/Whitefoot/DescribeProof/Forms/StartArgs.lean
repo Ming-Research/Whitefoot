@@ -125,6 +125,12 @@ theorem Argued.rootless {rd : ActReads σ} {fuel : Nat} {nm : String → String}
   | nil => exact fun _ mem => absurd mem List.not_mem_nil
   | cons gives _ ih => exact rootless_append (atom_rootless gives) ih
 
+theorem Argued.eating {rd : ActReads σ} {fuel : Nat} {nm : String → String} {as : List (String × Tree)}
+    {ps : List (String × List (Act σ) × String)} (h : Argued rd fuel nm as ps) : Eating (argumentActs ps) := by
+  induction h with
+  | nil => exact eating_nil
+  | cons gives _ ih => exact eating_append (atom_eats gives) ih
+
 theorem Argued.names {rd : ActReads σ} {fuel : Nat} {nm : String → String} {as : List (String × Tree)}
     {ps : List (String × List (Act σ) × String)} (h : Argued rd fuel nm as ps) :
     as.map (·.1) = ps.map (·.1) := by
@@ -210,7 +216,7 @@ section Row
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
-  {strand : Strand SourcePt} {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)}
+  {strand : Strand SourcePt} {fn : SourceFn} {stmt : Tree} {rd : ActReads (R.setting src)}
   {fuel : Nat} {written : Tree → Tree} {nm : String → String}
 
 variable (R src) in
@@ -224,7 +230,7 @@ def Stand (st : State (R.setting src)) (b : ArrivalAt (R.setting src)) (out : SV
 
 /-- The arguments of a call, evaluated one after another. -/
 theorem does_args {Post : Store → List RowEvent → Control SourcePt → Prop}
-    (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {as : List (String × Tree)}
+    (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {as : List (String × Tree)}
     {ps : List (String × List (Act (R.setting src)) × String)} (argued : Argued rd fuel nm as ps) :
     (∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn) →
     ∀ {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
