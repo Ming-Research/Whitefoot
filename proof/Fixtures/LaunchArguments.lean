@@ -30,4 +30,11 @@ def controls : Option (List Bool) := do
 
 #eval InPlaceMoments.expect "capture, launch and the two calls" controls (some [false, false, true, true])
 
+example (next : SourcePt) (plain : next.caller = none) :
+    (Control.goto next).evaluatesArguments = true := by
+  simp [Control.evaluatesArguments, plain]
+
+example (entry next : SourcePt) (args : List (String × Held)) (dest : Option Place) :
+    (Control.start entry args dest next none).evaluatesArguments = true := rfl
+
 end LaunchArguments

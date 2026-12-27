@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.StartsPrecede
 
@@ -55,10 +56,8 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
     | exact absurd rfl (noCall _ _ _ _)
     | exact absurd rfl (noStart _ _ _ _ _)
 
-/-- The row by which an activation left a call's point last, where it entered no
-body and joined no started call: it is at no join's phase, evaluated the call's
-arguments, and started no call. -/
-theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
+/-- Excluding a join and a start at a call point uses only the row. -/
+private theorem row_at_call {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
@@ -68,7 +67,7 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (row : CallRow R src prior s act made earlier g strand store events c)
     (noJoin : ∀ dest next, c ≠ .joinOne dest next) (call : PassesCall (R.symbolic src) (SPt.of g.point)) :
-    (SPt.of g.point).phase ≠ 5 ∧ c.evaluatesArguments = true ∧
+    (SPt.of g.point).phase ≠ 5 ∧ (∀ ms cells next, c ≠ .overlap ms cells next) ∧
       ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk := by
   have ex : Execution (R.started src entryStart received) env (made :: earlier) :=
     execution_suffix _ made earlier so.execution (row.before.trans (List.suffix_cons _ _))
@@ -84,23 +83,80 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     obtain ⟨_, _, found, _, _, _, callers, frames⟩ := id row.ready
     cases found.symm.trans row.running
     exact never_overlaps h free made reach ⟨row.ready, row.running, frames, row.row⟩
-  refine ⟨fun five => ?_, ?_, ?_⟩
+  refine ⟨fun five => ?_, noSite, ?_⟩
   · rw [SPt.of_plain caller] at five
     have ran := row.row
     rw [source_at_join caller five] at ran
     unfold sourceRowOf at ran
     obtain ⟨dest, next, is⟩ := sourceRow_joins five ran
     exact noJoin dest next is
-  · cases c <;> first
-      | rfl
-      | exact absurd rfl (noJoin _ _)
-      | exact absurd rfl (noSite _ _ _)
   · rintro entry passed dest next walk rfl
     obtain ⟨_, _, _, before, info, _, _, _, ⟨no, _⟩ | ⟨_, starts⟩⟩ :=
       EntryCalls.row_begins h.accepts h.reads caller state
         (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.row)
     · cases no
     · exact (startedCallsPrecede acceptedCodeFormed R src h.accepts h.reads h.laws).alone _ _ _ starts call
+
+/-- A jump from the last row before this arrival leaves a running frame.
+The actual successor is in the execution, so its point cannot be a launch. -/
+private theorem jump_plain {w : Witness R} {permits : HostPermits} {env : Env}
+    {entryStart : EntryStart} {received : entryStart.Formed}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.goto next)) :
+    next.caller = none := by
+  obtain ⟨n, from_, sub, step, live, changed⟩ :=
+    left_changed so.execution ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
+  have reach := newest_reached (execution_suffix (m :: prior) n (made :: earlier) so.execution sub)
+  obtain ⟨owned, run⟩ := Others.owned_reached h free (newest_reached
+    (execution_suffix (m :: prior) made earlier so.execution (row.before.trans (List.suffix_cons _ _))))
+  have mine : stepBy (R.started src entryStart received) env made s = some n := by
+    by_cases same : from_ = .strand s
+    · subst same
+      exact step
+    · have away := not_supplied (R := w.realized src env entryStart received) row.running
+        (ready_away row.ready row.running) step
+      exact absurd (record_kept (R := w.realized src env entryStart received) owned row.running same away step live) changed
+  have taken : (w.realized src env entryStart received).StepFrom made s strand n :=
+    ⟨owned, run.agree, row.running, mine, run.share, run, (Others.owned_reached h free reach).1.2.2.2.2⟩
+  obtain ⟨_, st, found, going, pending, mode, callers, frames⟩ := id row.ready
+  obtain rfl := Option.some.inj (found.symm.trans row.running)
+  obtain ⟨eff, eq⟩ := goto_machine taken pending mode frames row.row
+  have now : Ready n s { g with point := next } := by
+    refine ⟨live, { strand with steps := strand.steps + 1, frames := { g with point := next } :: callers },
+      ?_, going, pending, mode, callers, rfl⟩
+    rw [eq, ExitOthers.commit_strand?]
+    refine FrameStep.strand?_setStrand_self _ (y := strand) (ExitOthers.strand_id row.running) ?_
+    unfold Machine.strand?
+    rw [Machine.afterRow_strands]
+    exact row.running
+  exact Others.ready_plain h free reach now
+
+/-- At an arrival the call's row evaluated the arguments, including when
+the operation ended in an ordinary jump. -/
+theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
+    {entryStart : EntryStart} {received : entryStart.Formed}
+    (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events c)
+    (noJoin : ∀ dest next, c ≠ .joinOne dest next) (call : PassesCall (R.symbolic src) (SPt.of g.point)) :
+    (SPt.of g.point).phase ≠ 5 ∧ c.evaluatesArguments = true ∧
+      ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk := by
+  obtain ⟨five, noSite, noStart⟩ := row_at_call h covered free so row noJoin call
+  refine ⟨five, ?_, noStart⟩
+  cases c <;> first
+    | rfl
+    | exact absurd rfl (noJoin _ _)
+    | exact absurd rfl (noSite _ _ _)
+    | simp only [Control.evaluatesArguments, jump_plain h free so ready arrives row]
 
 /-- What a call that the row made in place leaves its caller, from any
 continuation of the call and wherever its arguments are evaluated
@@ -127,7 +183,7 @@ theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
         StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
           (made.afterRow s a1.store own) ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
-  obtain ⟨five, _, noStart⟩ := row_in_place h covered free so row noJoin ⟨start, before, info, after, at_.into⟩
+  obtain ⟨five, _, noStart⟩ := row_at_call h covered free so row noJoin ⟨start, before, info, after, at_.into⟩
   obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart given
   obtain ⟨listed, owed⟩ := continuation_given h.accepts h.reads at_.into five
   obtain ⟨params, result, all⟩ := kept h covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed

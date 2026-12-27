@@ -15,12 +15,15 @@ variable {R : Reader}
 /-! ## Piece 2: a row and the acts of its edge -/
 
 /-- Whether a row that ends so evaluated the arguments of the call at its
-point. The join of a started call evaluates none: the start did. The row that
-begins an overlap site evaluates none either: its point is the first member's
-statement, and that call's arguments are evaluated at the member's entry, whose
-row is the statement's own (`SiteCode.member_row`). -/
-def Control.evaluatesArguments {P : Type} : Control P → Bool
+point. The join of a started call evaluates none: the start did. A site may read
+outer references and then launch its members in a separate row. Both rows
+leave the evaluation of arguments to the members (`SiteCode.member_row`). -/
+def Control.evaluatesArguments : Control SourcePt → Bool
   | .joinOne _ _ | .overlap _ _ _ => false
+  | .goto next =>
+    match next.caller with
+    | some (.launch ..) => false
+    | _ => true
   | _ => true
 
 /-- What the evaluation of a call's arguments gives, of a row at a point that

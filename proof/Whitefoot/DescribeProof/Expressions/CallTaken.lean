@@ -169,6 +169,13 @@ theorem sourceRow_join (five : pt.phase = 5) : Unevaluated (sourceRowOf prm src 
           show (if 5 = afterPartMove then 0 else 5) = 5
           decide
 
+/-- Neither reading the outer references nor launching the members
+evaluates the arguments of a member call. -/
+theorem siteRow_quiet {code : SiteCode} {z : SourceSite} (site : code.siteAt pt = some z) (act : ActId) :
+    Unevaluated (siteRow code.base.params code.base.source z pt act) := by
+  refine (RowReasons.siteRow_controls site act).mono ?_
+  rintro _ (⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩) <;> rfl
+
 end Quiet
 
 /-! ## What the proofs of a machine's rows take -/
@@ -498,8 +505,8 @@ theorem siteless {r : StrandReach}
       simp only [SiteCode.rowAt, site]
       rfl
     rw [row] at ran
-    rcases own_execRow_finishes r (RowReasons.siteRow_controls site f.act) ran with
-      ⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩ <;> cases evaluates
+    have quiet := own_execRow_finishes r (siteRow_quiet site f.act) ran
+    exact absurd (evaluates.symm.trans quiet) (by decide)
 
 /-- The row of a point that makes a call does what a call's row does, where it
 evaluates the arguments of a function of the source and updates no place. -/
