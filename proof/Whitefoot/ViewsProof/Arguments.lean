@@ -437,7 +437,7 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
     have at' := node_at va hb hn ca.view
     have cut := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).1
     rw [← at'.answers] at cut
-    unfold cutCallOk accessesApart at cut
+    unfold cutCallOk eff5Check at cut
     have eff := ca.effects sub ws hr
     have plain : ∀ a ∈ callPaths callee site, (o.resolve a).any (Loc.plain o.tc) = true := by
       intro a ha
@@ -454,8 +454,8 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
       rw [cells] at this
       exact this
     have rowMem : ∀ x ∈ callee.cut.substRow site.args,
-        x ∈ callAccesses callee.cut (site.args.map (CallArg.sparing (v.written n))) :=
-      fun x hx => row_accesses (substRow_sparing _ hx)
+        x ∈ callAccesses callee.cutRead (site.args.map (CallArg.sparing (v.written n))) :=
+      fun x hx => cutRead_accesses (row_accesses (substRow_sparing _ hx))
     refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, ?_⟩
     · -- a key set beside a write or a consumption
       unfold argSetsApart
@@ -525,7 +525,7 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
               obtain ⟨a, ha, resa⟩ := List.any_eq_true.mp named
               obtain ⟨ha, kept⟩ := List.mem_filter.mp ha
               have resa : o.resolve a = some l := beq_iff_eq.mp resa
-              obtain ⟨z, hz, argz, pathz⟩ : ∃ z ∈ callAccesses callee.cut
+              obtain ⟨z, hz, argz, pathz⟩ : ∃ z ∈ callAccesses callee.cutRead
                   (site.args.map (CallArg.sparing (v.written n))), z.arg = 0 ∧ z.access.path = a := by
                 cases mv with
                 | true =>
