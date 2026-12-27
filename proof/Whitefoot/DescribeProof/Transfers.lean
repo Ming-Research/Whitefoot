@@ -29,9 +29,18 @@ theorem lookup_entry {β : Type} {p : SPt} {b : β} : ∀ l : List (SPt × β), 
       simp only [List.lookup, hne]
       exact lookup_entry l hn.2 h
 
-/-- Each transfer's acts are formed in the state before them. -/
-theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
-    ∀ p st acts, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) → st.actsFormed acts = true := by
+/-- The only temporary an edge can start with is a call result. Keep the
+state that produced it, since the two transfers share a source point. -/
+def TransferStart (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SPt)
+    (st : State σ) (acts : List (Act σ)) : Prop :=
+  st.temporariesKept [] acts = true ∨
+    ∃ (S : State σ) (before : List (Act σ)) (info : CallInfo σ), stateAt c derives p = some S ∧ S.actsFormed before = true ∧
+      info.formedIn (S.applyAll before) = true ∧ st = callContinuation σ (S.applyAll before) info ∧
+      st.temporariesKept [st.canon info.result] acts = true
+
+theorem transfers_start (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
+    ∀ p st acts, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      st.actsFormed acts = true ∧ TransferStart (R.symbolic src) (R.derives src) p st acts := by
   have nodup := table_nodup R src reads
   have fed := table_fed R src accepts reads
   have nexts := nexts_listed R src reads
@@ -44,6 +53,15 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
     rw [order]
     exact (topo_spec c.table nodup).2.2.2 x hx fun d hd => order ▸ fed x hx d hd
   intro p st acts h
+  have ordinary : ∀ q ∈ c.order, (p, acts) ∈ (SymCode.into c q : Into σ SPt).edges ++ SymCode.nextInputs c q →
+      stateAt c derives p = some st → TransferStart c derives p st acts := by
+    intro q hq mem at_
+    have here := codeFormed.2 q hq
+    simp only [SymCode.formedAt, SymCode.temporariesKept, Bool.and_eq_true] at here
+    have one := List.all_eq_true.1 here.1.2.1.1 (p, acts) mem
+    change (stateAt c derives p).all (·.temporariesKept [] acts) = true at one
+    rw [at_] at one
+    exact .inl one
   unfold SrcCode.transfers at h
   dsimp only at h
   rcases List.mem_append.1 h with h | h
@@ -54,23 +72,28 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
       dsimp only at here
       rw [into_entry nodup hx, Bool.and_eq_true] at here
       have formed := here.2
+      have plain : (p, acts) ∈ into.edges → stateAt c derives p = some st → TransferStart c derives p st acts :=
+        fun mem => ordinary q (listed _ hx) (List.mem_append_left _ (by rw [into_entry nodup hx]; exact mem))
       cases into with
       | entry sig => cases hm
       | step p0 acts0 =>
         simp only [List.mem_singleton, Prod.mk.injEq] at hm
         obtain ⟨rfl, hs, rfl⟩ := hm
         have hs' : stateAt c derives p = some st := hs.symm
+        refine ⟨?_, plain List.mem_cons_self hs'⟩
         simpa only [Into.formedIn, hs', Option.map_some, Option.getD_some] using formed
       | header p0 acts0 h0 =>
         simp only [List.mem_singleton, Prod.mk.injEq] at hm
         obtain ⟨rfl, hs, rfl⟩ := hm
         have hs' : stateAt c derives p = some st := hs.symm
+        refine ⟨?_, plain List.mem_cons_self hs'⟩
         simp only [Into.formedIn, hs', Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
         exact formed.1.1.1
       | invariant p0 acts0 inv site =>
         simp only [List.mem_singleton, Prod.mk.injEq] at hm
         obtain ⟨rfl, hs, rfl⟩ := hm
         have hs' : stateAt c derives p = some st := hs.symm
+        refine ⟨?_, plain List.mem_cons_self hs'⟩
         simp only [Into.formedIn, hs', Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
         exact formed.1.1
       | join j f ins =>
@@ -78,6 +101,7 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
         simp only [Prod.mk.injEq] at e
         obtain ⟨rfl, hs, rfl⟩ := e
         have hs' : stateAt c derives p0 = some st := hs
+        refine ⟨?_, plain hi hs'⟩
         simp only [Into.formedIn, Bool.and_eq_true] at formed
         have one := List.all_eq_true.1 formed.1 _ hi
         simpa only [hs', Option.map_some, Option.getD_some] using one
@@ -86,11 +110,17 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
         rcases hm with ⟨rfl, hs, rfl⟩ | ⟨rfl, hs, rfl⟩
         · have hs' : stateAt c derives p = some st := hs.symm
           simp only [Into.formedIn, hs', Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-          exact formed.1.1
+          exact ⟨formed.1.1, plain List.mem_cons_self hs'⟩
         · obtain ⟨st0, hs0, rfl⟩ := Option.map_eq_some_iff.1 hs.symm
           have hs' : stateAt c derives p = some st0 := hs0
           simp only [Into.formedIn, hs', Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-          exact formed.2
+          have tmp := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 here.1).2).1
+          simp only [SymCode.temporariesKept, into_entry nodup hx, Bool.and_eq_true] at tmp
+          have kept := tmp.2
+          change (stateAt c derives p).all (fun S => (callContinuation _ (S.applyAll before) info).temporariesKept
+            [(callContinuation _ (S.applyAll before) info).canon info.result] acts) = true at kept
+          rw [hs'] at kept
+          exact ⟨formed.2, .inr ⟨st0, before, info, hs', formed.1.1, formed.1.2, rfl, kept⟩⟩
     · obtain ⟨⟨q, inputs⟩, hx, hm⟩ := List.mem_flatMap.1 h
       obtain ⟨⟨p0, acts0⟩, hi, e⟩ := List.mem_map.1 hm
       simp only [Prod.mk.injEq] at e
@@ -107,6 +137,7 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
       rw [found, Bool.and_eq_true] at here
       have one := List.all_eq_true.1 (Bool.and_eq_true_iff.1 here.1).1 _ hi
       have hs' : stateAt c derives p0 = some st := hs
+      refine ⟨?_, ordinary q (hq' ▸ listed y hy) (List.mem_append_right _ (by rw [found]; exact hi)) hs'⟩
       simpa only [hs', Option.all_some] using one
   · obtain ⟨⟨p0, before, info⟩, hx, e⟩ := List.mem_map.1 h
     simp only [Prod.mk.injEq] at e
@@ -117,8 +148,13 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
     split at none'
     · rename_i formed
       simp only [Bool.and_eq_true] at formed
-      exact formed.1.1.1
+      exact ⟨formed.1.1.1, .inl formed.2.2⟩
     · cases none'
+
+/-- Each transfer's acts are formed in the state before them. -/
+theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
+    ∀ p st acts, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) → st.actsFormed acts = true := by
+  exact fun p st acts mem => (transfers_start R src accepts reads p st acts mem).1
 
 /-! ## Acts taken from a covered arrival -/
 

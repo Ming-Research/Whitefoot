@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.InPlaceCalls
+import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.OwnProofs.ExitSeparate
 
@@ -47,13 +48,11 @@ theorem alive_history {S : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Pl
 /-- The result is a new value node. Neither an operation's result nor an
 uninterpreted call result gives a path to a reference. -/
 theorem result_follows (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) {info : CallInfo σ}
-    (formed : info.formedIn S = true) (unchanged : callValued σ S info = S)
+    (formed : info.formedIn S = true)
     (w : SValuation) (s : Store) (A : Place → σ.Ty → Prop) :
     Follows σ (callContinuation σ S info) w s A ((callContinuation σ S info).canon info.result) := by
   have ok := callFormed_of formed
-  have fresh : (callValued σ S info).has info.result = false := by
-    rw [unchanged]
-    exact (fresh_name ok.formed.fresh).new
+  have fresh := CallReads.result_fresh ok.formed (CallReads.callValued_versions wf info ok.formed.nodes)
   have more := callReadMap_result laws (wellFormed_iff.1 wf) ok
   have facts := callFacts_quiet laws (wellFormed_iff.1 wf) formed
   let T := callContinuation σ S info
@@ -79,6 +78,40 @@ theorem result_follows (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed =
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt}
+
+/-- The temporary list used to follow any prefix of a transfer can be
+initialized from the roots alone. Even at a continuation the result node
+cannot denote a reference with a known target. -/
+theorem transfer_kept (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
+    (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
+    ∃ made, ActsKept S made acts ∧
+      ∀ v a A, Alive (R.setting src) S v a A → Lasts (R.setting src) S v a made := by
+  obtain ⟨formed, start⟩ := transfers_start R src accepts know.reads p S acts mem
+  rcases start with kept | ⟨T, before, info, at_, ok, call, rfl, kept⟩
+  · exact ⟨[], actsKept_of formed kept, fun _ _ A al => ⟨A, al, fun _ h => nomatch h⟩⟩
+  · have wf := (Identities.acts_ok know.laws before T (know.states _ _ at_) ok).2
+    refine ⟨_, actsKept_of formed kept, fun v a A al => ⟨A, al, ?_⟩⟩
+    intro x hx
+    obtain rfl := List.mem_singleton.1 hx
+    exact result_follows know.laws wf call v a.store A
+
+/-- Stop at the actual read. The remaining acts need only be listed. -/
+theorem transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
+    (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (wf : S.WellFormed = true) (taken : ActsTaken (R.setting src) S pre a b inputs out)
+    (start : ∀ v, inputs v → CoversUnder (R.setting src) S a v → ∃ A, Alive (R.setting src) S v a A)
+    {w : SValuation} (holds : out w) (cover : CoversUnder (R.setting src) (S.applyAll pre) b w) :
+    ∃ A, Alive (R.setting src) (S.applyAll pre) w b A := by
+  obtain ⟨made, kept, init⟩ := transfer_kept know accepts mem
+  have lasts : ∀ v, inputs v → CoversUnder (R.setting src) S a v → Lasts (R.setting src) S v a made := by
+    intro v hv cov
+    obtain ⟨A, al⟩ := start v hv cov
+    exact init v a A al
+  obtain ⟨A, al, _⟩ := acts_alive know.laws taken wf (actsKept_append (xs := pre) kept).1 lasts w holds cover
+  exact ⟨A, al⟩
 
 /-- The same root is a binding of this activation both at the point
 and after evaluating all the operands. -/
@@ -133,7 +166,7 @@ theorem in_place (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
   refine ⟨⟨A, alive_history old b.history valid, ?_⟩, ?_⟩
   · intro x mem
     obtain rfl := List.mem_singleton.1 mem
-    exact result_follows laws wf formed unchanged w a.store A
+    exact result_follows laws wf formed w a.store A
   · intro r ver p h t ty mem at_ still content type ref known
     have own : referentBinding r = none := by
       cases eq : referentBinding r with
