@@ -124,6 +124,7 @@ theorem made (laws : StateLaws σ) (wf : WF st) {ty : σ.Ty} {xs : List (Act σ)
   have there := applyAll_wf laws wf before
   rw [State.actsFormed, Bool.and_eq_true] at tail
   rw [State.applyAll_append]
+  change SlotValue (((st.applyAll pre).perform (.own x ty)).applyAll post) out x
   cases rest with
   | cons _ _ _ _ _ _ _ _ _ after =>
     exact acts laws after (perform_wf laws there tail.1) tail.2 (own laws there tail.1)
