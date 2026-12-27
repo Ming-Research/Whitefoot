@@ -581,6 +581,7 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
     | (with_reducible apply RowFinishes.consume; intro)
     | (with_reducible apply RowFinishes.read; intro)
     | (with_reducible apply RowFinishes.of_withArgs; intro)
+    | (with_reducible refine RowFinishes.of_withHandles ?_; intro)
     | (with_reducible apply RowFinishes.of_withPlace; intro)
     | (with_reducible apply RowFinishes.of_withAtom; intro)
     | (with_reducible apply RowFinishes.of_withExpr; intro)
@@ -804,7 +805,9 @@ theorem atomicRow_begins (fn : src.fn? p.fn = some f) (plain : p.caller = none)
           (simp only [stmtRow, early0, early11, h, kind, entry, ↓reduceIte]
            repeat' first
              | exact .outside _
-             | (refine .write _ _ _ (.finish _ ?_)
+             | (refine RowFinishes.of_withHandles ?_; intro)
+             | apply RowFinishes.of_writeAll
+             | (refine .finish _ ?_
                 have eq := Option.some.inj (by assumption : some e = some _)
                 subst eq
                 exact ⟨_, _, rfl⟩)

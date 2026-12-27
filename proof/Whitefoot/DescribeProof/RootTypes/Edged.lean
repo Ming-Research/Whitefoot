@@ -38,7 +38,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
-    form i moved fields apart values
+    form i moved fields apart values tag targets binders guard
   have hEdge : ∀ (k : Nat) q acts owns, Good (Passes q) (Clean prm sp src f) st acts →
       AllGood (Clean prm sp src f) st (edge k q acts none owns) := fun _ _ _ _ h => made_good h
   have hQuiet : ∀ (k : Nat) q acts owns, Rootless acts → AllGood (Clean prm sp src f) st (edge k q acts none owns) :=
@@ -56,20 +56,20 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     refine call_good rootless_nil fun hf hi => ?_
     obtain ⟨w', val⟩ := called_value laws X.wf rootless_nil hf hi
     exact h _ w' val
-  have hWith : ∀ est (k : Nat) q dc after holder, (∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy →
+  have hWith : ∀ est (k : Nat) q dc after, (∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy →
       Good (Passes q) (Clean prm sp src f) t after) →
-      AllGood (Clean prm sp src f) st (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder h
+      AllGood (Clean prm sp src f) st (callEdgeWith est k q dc after) := by
+    intro est k q dc after h
     simp only [callEdgeWith]
     split
     · next made => exact named_good laws X.wf made h
     · exact good_nil
-  have hCall : ∀ (k : Nat) q dc after holder, (∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy →
+  have hCall : ∀ (k : Nat) q dc after, (∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy →
       Good (Passes q) (Clean prm sp src f) t after) →
-      AllGood (Clean prm sp src f) st (callEdge k q dc after holder) := fun k q dc after holder h => hWith [] k q dc after holder h
-  have hCallQuiet : ∀ (k : Nat) q dc after holder, Rootless after →
-      AllGood (Clean prm sp src f) st (callEdge k q dc after holder) :=
-    fun k q dc after holder h => hCall k q dc after holder fun _ _ _ => good_rootless h
+      AllGood (Clean prm sp src f) st (callEdge k q dc after) := fun k q dc after h => hWith [] k q dc after h
+  have hCallQuiet : ∀ (k : Nat) q dc after, Rootless after →
+      AllGood (Clean prm sp src f) st (callEdge k q dc after) :=
+    fun k q dc after h => hCall k q dc after fun _ _ _ => good_rootless h
   have hBranches : ∀ acts c, Rootless acts → AllGood (Clean prm sp src f) st (branches acts c) := by
     intro acts c h
     exact good_both (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
@@ -103,9 +103,9 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       · exact rootless_nil
   have hReturningQuiet : ∀ (k : Nat) acts, Rootless acts → AllGood (Clean prm sp src f) st (returning k acts) :=
     fun k acts h => hReturning k acts (good_rootless h)
-  have hReturningCall : ∀ (k : Nat) dc after holder, (∀ t, AllWanted (Clean prm sp src f) t after) →
-      AllGood (Clean prm sp src f) st (returningCall k dc after holder) := by
-    intro k dc after holder h
+  have hReturningCall : ∀ (k : Nat) dc after, (∀ t, AllWanted (Clean prm sp src f) t after) →
+      AllGood (Clean prm sp src f) st (returningCall k dc after) := by
+    intro k dc after h
     simp only [returningCall]
     split
     · split
@@ -115,7 +115,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       simp only [returned, List.mem_map] at hx
       obtain ⟨p, _, made⟩ := hx
       cases made
-      refine hCall _ _ _ _ _ fun t _ _ => Good.mono (Good.more (good_still fun _ => h t) ?_) no_passes
+      refine hCall _ _ _ _ fun t _ _ => Good.mono (Good.more (good_still fun _ => h t) ?_) no_passes
       split
       · exact list_rootless fun _ => rfl
       · exact rootless_nil
@@ -146,14 +146,14 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
   -- A binding of what an expression the statement evaluates gives.
   have hBinds : ∀ (now : P) (e : Tree) (ty : σ.Ty) (root : String), Evals prm sp src P rd B e ty →
       Bound prm sp src f root ty → ∀ x ver,
-      (∀ dc, declaredCall? prm sp src e = some dc → ∀ (k : Nat) q holder,
-        AllGood (Clean prm sp src f) st (callEdge k q dc [Act.declare x root (nm0 "result") ver] holder)) ∧
+      (∀ dc, declaredCall? prm sp src e = some dc → ∀ (k : Nat) q,
+        AllGood (Clean prm sp src f) st (callEdge k q dc [Act.declare x root (nm0 "result") ver])) ∧
       (∀ q name holder, AllGood (Clean prm sp src f) st (objectEdge q e name holder [Act.declare x root name ver])) ∧
       ∀ name acts v, exprActs prm sp src rd σ.truth fuel name e = some (acts, v) → ∀ (k : Nat) q,
         AllGood (Clean prm sp src f) st (edge k q (acts ++ [Act.declare x root v ver]) none []) := by
     intro now e ty root ev b x ver
     have c := b.clean reads hf
-    refine ⟨fun dc called k q holder => hCall _ _ _ _ _ fun t _ val => named_bind (val.trans (congrArg some (ev.decl called))) c,
+    refine ⟨fun dc called k q => hCall _ _ _ _ fun t _ val => named_bind (val.trans (congrArg some (ev.decl called))) c,
       fun q name holder => hObject _ _ _ _ _ fun acts ty' quiet => ?_, fun name acts v made k q => hEdge _ _ _ _ ?_⟩
     · by_cases same : rd.exprTy e = some ty'
       · cases same.symm.trans ev.reads
@@ -263,12 +263,12 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       | exact hStart _ _
       | exact hUpdate _ _ _ _ _ _ _ _ (by assumption)
       | exact hEdge _ _ _ _ binder_good
-      | exact hEdge _ _ _ _ (good_leave _)
+      | exact hEdge _ _ _ _ (good_leaves _ _)
       | (refine hQuiet _ _ _ _ ?_)
       | (refine hBranches _ _ ?_)
       | (refine hReturningQuiet _ _ ?_)
-      | (refine hCallQuiet _ _ _ _ _ ?_)
-      | (refine hReturningCall _ _ _ _ fun _ => silent_wanted (rootless_silent ?_))
+      | (refine hCallQuiet _ _ _ _ ?_)
+      | (refine hReturningCall _ _ _ fun _ => silent_wanted (rootless_silent ?_))
       | (refine hEnding _ _ (good_rootless ?_))
       | (refine good_both ?_ ?_)
       | exact rootless_nil
@@ -308,7 +308,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
         split
         · next dc called =>
           split
-          · exact hCall _ _ _ _ _ fun t w val => hListed is tuple _ rfl dc called t w val _
+          · exact hCall _ _ _ _ fun t w val => hListed is tuple _ rfl dc called t w val _
           · exact good_nil
         · exact good_nil
       · split
@@ -316,8 +316,8 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
           split
           · next dc called =>
             split
-            · exact hCallQuiet _ _ _ _ _ rootless_nil
-            · refine good_both (hCall _ _ _ _ _ fun t w val => ?_) (hReturningCall _ _ _ _ (hFailed _))
+            · exact hCallQuiet _ _ _ _ rootless_nil
+            · refine good_both (hCall _ _ _ _ fun t w val => ?_) (hReturningCall _ _ _ (hFailed _))
               exact hSucceeded is e he t [] _ w rootless_nil
                 (fun ty ev _ => val.trans (congrArg some (ev.decl called))) _
           · split
@@ -334,7 +334,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
             obtain ⟨onCall, onObject, onValue⟩ := hBinds now e ty _ ev b x.text (nm "version")
             dsimp only
             split
-            · next called => exact onCall _ called _ _ _
+            · next called => exact onCall _ called _ _
             · exact hStart _ _
             · exact onObject _ _ _
             · split
@@ -360,7 +360,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       obtain ⟨onCall, onObject, onValue⟩ := hBinds now e ty _ ev b x (nm "version")
       dsimp only
       split
-      · next called => exact onCall _ called _ _ _
+      · next called => exact onCall _ called _ _
       · exact onObject _ _ _
       · split
         · next made => exact onValue _ _ _ made _ _
@@ -370,8 +370,8 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
   · split
     · split
       · split
-        · exact hCallQuiet _ _ _ _ _ rootless_nil
-        · exact hReturningCall _ _ _ _ fun _ => trivial
+        · exact hCallQuiet _ _ _ _ rootless_nil
+        · exact hReturningCall _ _ _ fun _ => trivial
       · exact hObjectQuiet _ _ _ _
       · split
         · next made => exact hReturningQuiet _ _ (expr_rootless made)
@@ -389,8 +389,8 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       split
       · next dc called =>
         split
-        · exact hCallQuiet _ _ _ _ _ rootless_nil
-        · refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => hWith _ _ _ _ _ _ fun t w val => ?_
+        · exact hCallQuiet _ _ _ _ rootless_nil
+        · refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => hWith _ _ _ _ _ fun t w val => ?_
           have mem := mem_index hx
           exact result_arm reads laws hf X.types dispatched found called w val (hSteps _ _ _ _ _ mem)
       · split
@@ -420,29 +420,24 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
   -- An atomic statement's start.
   · have is := kind_plain dispatched (by decide) (by decide)
     split
-    · next x target entry one _ =>
-      dsimp only
-      split
-      · next hacts q sty rty gs hp tys guard_ =>
-        split
-        · next root _ _ =>
-          obtain ⟨hty, sty', rty', e1, e2, e3, b, e4⟩ := X.types.atomic is x target one
-          have same : sty = sty' ∧ rty = rty' := by
-            have e1 : rd.exprTy (.node "expr" [.node "atom" [target]]) = some hty := e1
-            rw [e1, Option.bind_some, e2, Option.bind_some, e3, Option.map_some] at tys
-            cases tys
-            exact ⟨rfl, rfl⟩
-          obtain ⟨rfl, rfl⟩ := same
-          have state := want_referent reads hf b.typed e4
-          refine hEdge _ _ _ _ (atomic_good (place_rootless hp) ?_ state (b.clean reads hf))
-          split at guard_
-          · obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_
-            cases e
-            exact rootless_append (expr_rootless made) (rootless_one rfl)
-          · cases guard_
-            exact rootless_nil
-        · exact good_nil
-      · exact good_nil
+    · next b bs handles binds gs entry _ read made guard_ _ =>
+      obtain ⟨plain, all⟩ := binds_wanted (C := Clean prm sp src f)
+        (((atomicTargets s).map (·.2)).zip (atomicBindings s pt.pos)).zipIdx made
+      refine hEdge _ _ _ _ (good_mid (reads_rootless _ read) plain ?_ fun _ hc => all (fun y hy => ?_) _ hc)
+      · simp only [guard] at guard_
+        split at guard_
+        · obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_
+          cases e
+          exact rootless_append (expr_rootless made) (rootless_one rfl)
+        · cases guard_
+          exact rootless_nil
+      · obtain ⟨member, at_⟩ := bound_target (mem_index (x := y.1) (k := y.2) hy)
+        obtain ⟨hty, sty, rty, e1, e2, e3, b, e4⟩ := X.types.atomic is _ _ member
+        refine ⟨hty, sty, rty, e1, e2, e3, ?_, ?_⟩
+        · rw [at_]
+          exact b.clean reads hf
+        · rw [at_]
+          exact want_referent reads hf b.typed e4
     · exact good_nil
 
 end Kernel.DescribeProof.RootTypes

@@ -129,6 +129,10 @@ theorem binder_roots (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed =
     exact values.quiet.roots
   · exact values.quiet.roots
 
+/-- An act that opens no other place's root writes no effect. -/
+theorem closed_no_effect {act : Act σ} (shut : Opening.opening act = false) : writesEffect act = false := by
+  cases act <;> first | rfl | exact shut
+
 /-- After acts that open no other place's root, each root is a binding of its own
 or has the name of one that was there. -/
 theorem closed_roots (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, Opening.Closed acts →
@@ -154,6 +158,8 @@ theorem closed_roots (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : St
         refine .inl ?_
         simpa [Opening.opening] using shut
       · exact .inr ⟨r', old, rfl⟩
+    | write => exact absurd shut rootless
+    | through => exact absurd shut rootless
     | atomic => cases shut
     | constant => cases shut
     | leave root => exact .inr ⟨r', (List.mem_filter.1 (show r' ∈ st.roots.filter (·.1 != root) from mem')).1, rfl⟩

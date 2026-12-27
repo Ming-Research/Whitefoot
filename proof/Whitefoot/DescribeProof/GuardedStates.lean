@@ -75,7 +75,7 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     (described : R.Described src env start (n :: later)) {s : StrandId} {f : Frame SourcePt} (ready : Ready n s f)
     {x : Strand SourcePt} (look : n.strand? s = some x) {store : Store} {evs : List RowEvent} {o : ObjId} {hd : Atomic}
     {next : SourcePt} (row : execRow x.reach (Code.rowAt (R.code src) f.point f.act) n.store [] =
-      .ok store evs (.atomicBegin o hd next)) :
+      .ok store evs (.atomicBegin o hd next)) (alone : hd.beside = []) :
     ∃ fn t z target own, fn ∈ (R.source src).fns ∧ f.point.fn = fn.name ∧ f.point.caller = none ∧
       stmtAt fn.body f.point.pos = some t ∧ t.stmt.prod = "atomic_stmt" ∧ atomicTargets t.stmt = [(z, target)] ∧
       f.point.phase = 0 ∧ OneType w src env start received n o own ∧
@@ -106,7 +106,7 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     rcases H.row with code | code
     · rw [code] at row
       obtain ⟨_, _, ⟨z, target, targets, rfl, _⟩, written⟩ :=
-        binds_writes plain (atomicRow_binds H.fn_ H.caller H.stands kind phase) row
+        binds_writes plain (atomicRow_binds H.fn_ H.caller H.stands kind phase) row alone
       exact ⟨z, target, targets, written⟩
     · rw [code] at row
       cases row
@@ -168,11 +168,14 @@ theorem begun_type {w : Witness R} {permits : HostPermits} (h : DescribePremises
     waited prior m so.execution st seen look mode
   rw [frames] at eq
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+  have owned := (owned_reached h free (newest_reached so.execution)).1
+  have alone := ((reached_strands owned.1 owned.2.2.1).2.2 st (List.mem_of_find?_eq_some look)).alone _ _ _ _ mode
   obtain ⟨fn, t, z, target, own, hf, named, caller, stands, kind, targets, zero, one, gives⟩ :=
-    row_type h covered free (soFar_before so sub) (so.before _ sub) ready found ran.row
+    row_type h covered free (soFar_before so sub) (so.before _ sub) ready found ran.row alone
   obtain ⟨z', target', targets', rfl⟩ :=
     ListedActs.atomic_act h.accepts h.reads h.laws hf named caller stands kind zero transfer act
-  obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
+  rw [targets] at targets'
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (List.mem_singleton.1 targets')
   obtain ⟨pre, post, rfl⟩ := List.append_of_mem act
   refine ⟨made, earlier, own, sub, one,
     gives ty (act_typed h.accepts h.reads h.laws hf (mem_bodyPositions stands) stands kind targets named transfer), ?_⟩
@@ -338,7 +341,7 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
         obtain rfl := OneType.same earlier_ sub (sub'.trans ((List.suffix_cons _ _).trans within)) one one'
         exact meets_other h.types type' type E.met
     obtain ⟨live, value⟩ := met unheld
-    obtain ⟨ob, found, alive⟩ := all_live h free _ m so.execution st mem o (.inr (by rw [mode]; simp [Mode.begun]))
+    obtain ⟨ob, found, alive⟩ := all_live h free _ m so.execution st mem o (.inr (by rw [mode]; simp [Mode.begun, Atomic.target_mem_held]))
     have shared : ob.kind = .shared := by
       obtain ⟨ob0, found0⟩ := Option.ne_none_iff_exists'.1 there0
       have life := (OtherStep.Inv.step inv0 step).life o

@@ -103,9 +103,8 @@ theorem binding_fresh {R : Reader} {src : SourceProgram} (accepts : R.Accepts sr
       exact (List.mem_filter.1 he).1
   have at_ := (Formed.edge_at _ _ _ _ member).1
   rw [esrc] at at_
-  obtain ⟨_, _, x', target', targets', _, pre, v, ver, more, acts, roots⟩ :=
-    AtomicPoints.symEdges_first stands phase kind e at_
-  obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
+  obtain ⟨pre, v, ver, more, acts, roots⟩ :=
+    (AtomicPoints.symEdges_first stands phase kind e at_).2.2.2 x target targets
   obtain ⟨acts', begins, mem⟩ := Formed.edge_coded accepts reads hf he
   rw [esrc, state] at mem
   obtain ⟨after, eq⟩ := begins.1 (pre ++ [.declare x (binderName x (p.pos ++ [0])) v ver]) more (by rw [acts]; simp)
@@ -143,7 +142,7 @@ section Row
 /-- Such a row makes the write it ends by. -/
 theorem binds_writes {P : Type} {Q : Place → Held → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
     {row : Row P} (h : Binds Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
-      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl →
+      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl → Alone ctl →
       ∃ p v, Q p v ctl ∧ ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = p := by
   induction h with
   | read p k _ ih =>
@@ -158,8 +157,12 @@ theorem binds_writes {P : Type} {Q : Place → Held → Control P → Prop} {r :
     split at ran
     · exact ih _ ran
     · cases ran
+  | beside ws o hd next many =>
+    intro s acc s' evs ctl ran alone
+    obtain rfl := writes_finish ws ran
+    exact absurd alone many
   | write p v c q =>
-    intro s acc s' evs ctl ran
+    intro s acc s' evs ctl ran _
     simp only [execRow] at ran
     split at ran
     · cases ran
@@ -249,7 +252,7 @@ theorem begins_added {c : C} {env : Env} {k k1 : Machine P} (recording : k.recor
     · cases raw
     · split at raw
       · cases raw
-        exact ((OtherStrands.Quiet.refl (by rw [Machine.afterRow_record]; exact recording)).begun
+        exact ((OtherStrands.Quiet.refl (by rw [Machine.afterRow_record]; exact recording)).allBegun
           (by assumption)).installed _
       · cases raw
   obtain ⟨more, trace', apart⟩ := quiet.events
@@ -339,9 +342,10 @@ theorem waiting_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
     · subst mine
       obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
       obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
+      have alone := (reached_strands owned.1 owned.2.2.1).held_alone found mode1
       obtain ⟨X, strands, id_, _, _, _, open_, _, which⟩ :=
-        Strands.atomic_strands live0 found going room pend1 mode1 frames1 raw
-      obtain ⟨X', strands', id', pend', _⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 raw
+        Strands.atomic_strands live0 found going room pend1 mode1 frames1 alone raw
+      obtain ⟨X', strands', id', pend', _⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 alone raw
       have there : (commit N es).strand? s = some X := by
         show Strands.strandAt N.strands s = some X
         rw [strands]
@@ -467,10 +471,11 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
       ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = Place.binding f.act (binderName z (f.point.pos ++ [0])) := by
     have row' : execRow x.reach (Code.rowAt (R.code src) f.point f.act) made'.store [] =
       .ok store evs (.atomicBegin o hd next) := row
+    have alone := ran_alone (R := w.realized src env entryStart received) ready running row' step (good n1 reach1).1
     rcases code with code | code
     · rw [code] at row'
       obtain ⟨_, _, ⟨z, target, targets, rfl, _⟩, written⟩ :=
-        binds_writes plain (atomicRow_binds found caller stands kind phase) row'
+        binds_writes plain (atomicRow_binds found caller stands kind phase) row' alone
       exact ⟨z, target, targets, written⟩
     · rw [code] at row'
       cases row'

@@ -48,6 +48,7 @@ theorem stmtRow_stays (mk : SourcePt → List Passed → P) (prm : RowParams) (s
     | (apply RowFinishes.read; intro)
     | (apply RowFinishes.of_withArgs; intro)
     | (apply RowFinishes.of_withPlace; intro)
+    | (apply RowFinishes.of_withHandles; intro)
     | (apply RowFinishes.of_withAtom; intro)
     | (apply RowFinishes.of_withExpr; intro)
     | (apply RowFinishes.of_withExprs; intro)

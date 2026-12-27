@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.OwnWriteTyped
 import Whitefoot.DescribeProof.CreatedStates
 
 /-!
@@ -176,10 +177,13 @@ open DescribeProof.ObjectStates in
 /-- The object part of the description follows from the expression and write
 parts of the row proof. The description of every earlier machine is available
 even when the strand has pending work after the creating row. -/
-theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSelect) (writes : WritesTakeActs)
+theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSelect)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (led : WrittenPlacesLed)
     (expressions : ExpressionsTakeActs) : ObjectStatesKept := by
   intro covered formed typed others _ R w permits src env start received h free m prior so
-  have values := expressions covered formed typed (ways covered formed typed) references writes others
+  have ways := ways covered formed typed
+  have writes := writesTakeActs covered formed ways references others frames reach led
+  have values := expressions covered formed typed ways references writes others
   constructor
   · intro n mem o p acts x st ty created listed at_ type own u as_ to_
     have eq : m = n := Option.some.inj (show some m = some n from mem)

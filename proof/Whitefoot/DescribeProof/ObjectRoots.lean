@@ -184,9 +184,9 @@ theorem mkEdge_first {established : List String} {k : Nat} {p : SPos} {ph : Nat}
   · exact (Prod.mk.inj goes).2.symm
 
 theorem stmtEdges_twelve_first {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s : Tree} {rd : ActReads σ}
-    {fuel : Nat} (twelve : pt.phase = 12) : ∀ e ∈ stmtEdges prm sp src f pt s rd fuel, ∃ b t x target,
-      atomicAround f.body pt.pos = some b ∧ stmtAt f.body b = some t ∧ atomicTargets t.stmt = [(x, target)] ∧
-        LetsFirst (rootOf b x) e := by
+    {fuel : Nat} (twelve : pt.phase = 12) : ∀ e ∈ stmtEdges prm sp src f pt s rd fuel, ∃ b t,
+      atomicAround f.body pt.pos = some b ∧ stmtAt f.body b = some t ∧
+        ∀ x target, atomicTargets t.stmt = [(x, target)] → LetsFirst (rootOf b x) e := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at twelve ⊢
   subst twelve
@@ -194,19 +194,22 @@ theorem stmtEdges_twelve_first {prm : RowParams} {sp : SourceStateParams σ} {sr
   have early : (leavePhase 0 ≤ 12) = False := eq_false (by decide)
   simp only [stmtEdges, early, ↓reduceIte] at he
   split at he
-  · rename_i b x target found
+  · rename_i b bs found
     obtain ⟨c, around, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨t, stands, same⟩ := Option.map_eq_some_iff.1 found
-    obtain ⟨rfl, targets⟩ := Prod.mk.inj same
-    exact ⟨c, t, x, target, around, stands, targets, mkEdge_first e he⟩
+    refine ⟨c, t, around, stands, fun x target targets => ?_⟩
+    rw [atomicBindings, targets] at same
+    change [(x, binderName x (c ++ [0]))] = b :: bs at same
+    obtain ⟨rfl, rfl⟩ := List.cons.inj same
+    exact mkEdge_first e he
   · cases he
 
 /-- The completion of a statement on its way out of an atomic statement's block
 lets the root of that statement's object leave first. -/
 theorem symEdges_twelve_first {prm : RowParams} {sp : SourceStateParams σ} {src : Source} (twelve : pt.phase = 12) :
-    ∀ e ∈ symEdgesOf prm sp src f pt, ∃ b t x target,
-      atomicAround f.body pt.pos = some b ∧ stmtAt f.body b = some t ∧ atomicTargets t.stmt = [(x, target)] ∧
-        LetsFirst (rootOf b x) e := by
+    ∀ e ∈ symEdgesOf prm sp src f pt, ∃ b t,
+      atomicAround f.body pt.pos = some b ∧ stmtAt f.body b = some t ∧
+        ∀ x target, atomicTargets t.stmt = [(x, target)] → LetsFirst (rootOf b x) e := by
   intro e he
   unfold symEdgesOf at he
   split at he
@@ -230,7 +233,7 @@ theorem symEdges_twelve_first {prm : RowParams} {sp : SourceStateParams σ} {src
 first. -/
 theorem symEdges_seven_first {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
     (stands : stmtAt f.body pt.pos = some s0) (seven : pt.phase = 7) (kind : s0.stmt.prod = "atomic_stmt") :
-    ∀ e ∈ symEdgesOf prm sp src f pt, ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧
+    ∀ e ∈ symEdgesOf prm sp src f pt, ∀ x target, atomicTargets s0.stmt = [(x, target)] →
       LetsFirst (rootOf pt.pos x) e := by
   intro e he
   have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
@@ -242,19 +245,24 @@ theorem symEdges_seven_first {prm : RowParams} {sp : SourceStateParams σ} {src 
   have early : (leavePhase 0 ≤ 7) = False := eq_false (by decide)
   simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at he
   split at he
-  · rename_i x target targets
-    exact ⟨x, target, targets, mkEdge_first e he⟩
+  · rename_i b bs bound
+    intro x target targets
+    rw [atomicBindings, targets] at bound
+    change [(x, binderName x (pos ++ [0]))] = b :: bs at bound
+    obtain ⟨rfl, rfl⟩ := List.cons.inj bound
+    exact mkEdge_first e he
   · cases he
 
-private theorem opens_after {hacts gs rest : List (Act σ)} {r a c d : Act σ} :
-    (hacts ++ [r, a, c, d] ++ gs) ++ rest = (hacts ++ [r]) ++ a :: (c :: d :: (gs ++ rest)) := by
+private theorem opens_after {hacts gs rest : List (Act σ)} {a c d : Act σ} :
+    (hacts ++ [a, c, d] ++ gs) ++ rest = hacts ++ a :: (c :: d :: (gs ++ rest)) := by
   simp only [List.append_assoc, List.cons_append, List.nil_append]
 
 /-- The edge of an atomic statement's first row gives the state the root of the
 statement's object, by an act before which no root leaves. -/
 theorem symEdges_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
-    (stands : stmtAt f.body pt.pos = some s0) (phase : pt.phase = 0) (kind : s0.stmt.prod = "atomic_stmt") :
-    ∀ e ∈ symEdgesOf prm sp src f pt, ∃ x target xs v ty site ys, atomicTargets s0.stmt = [(x, target)] ∧
+    (stands : stmtAt f.body pt.pos = some s0) (phase : pt.phase = 0) (kind : s0.stmt.prod = "atomic_stmt")
+    {x : String} {target : Tree} (targets : atomicTargets s0.stmt = [(x, target)]) :
+    ∀ e ∈ symEdgesOf prm sp src f pt, ∃ xs v ty site ys,
       Formed.Plain xs ∧ e.acts = xs ++ .atomic (rootOf pt.pos x) v ty site :: ys := by
   intro e he
   have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
@@ -266,15 +274,23 @@ theorem symEdges_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
   have early : (leavePhase 0 ≤ 0) = False := eq_false (by decide)
   simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at he
   split at he
-  · rename_i x target entry targets enters
-    split at he
-    · split at he
-      · obtain ⟨_, _, _, _, _, left, none_, _⟩ := AtomicPoints.mkEdge_is he
-        refine ⟨x, target, _, _, _, _, _, targets, ?_, (none_ rfl).2.trans opens_after⟩
-        exact Formed.plain_append (Formed.place_rootless (by assumption)).plain
-          (Formed.plain_cons rfl Formed.plain_nil)
-      · cases he
-    · cases he
+  · rename_i b bs handles binds gs entry _ read made guard_ enters
+    obtain ⟨_, _, _, _, _, _, none_, _⟩ := AtomicPoints.mkEdge_is he
+    have quiet := RootTypes.reads_rootless _ read
+    rw [atomicBindings, targets] at made
+    have one : (([(x, target)].map (·.2)).zip
+        ([(x, target)].map fun t => (t.1, binderName t.1 (pos ++ [0])))).zipIdx =
+        [((target, x, binderName x (pos ++ [0])), 0)] := rfl
+    rw [one, stateBinds] at made
+    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+    dsimp only at made
+    obtain ⟨more, tail, made⟩ := Option.bind_eq_some_iff.1 made
+    rw [stateBinds] at tail
+    obtain rfl := Option.some.inj tail
+    obtain rfl := Option.some.inj made
+    exact ⟨_, _, _, _, _, quiet.plain, (none_ rfl).2.trans opens_after⟩
   · cases he
 
 end Edges

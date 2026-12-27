@@ -58,11 +58,13 @@ edge's other acts, each root that leaves scope on it leaves the state [STATE-3].
 
 namespace Kernel
 
-/-- A call an edge makes: what the call is given, and the acts that take its
-result. -/
+/-- A call an edge makes: what the call is given, the acts that take its
+result, and the operation that gives the result where the rows carry the call
+out where it stands (`DeclaredCall.applies`). -/
 structure SymCall (σ : StateSetting) where
   info : CallInfo σ
   after : List (Act σ)
+  applies : Option String := none
 
 /-- What an edge that ends its activation returns: the name of the returned
 value, which the acts of the statement's edges made, and the variants it may
@@ -154,7 +156,7 @@ def startCall {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     Option (List (Act σ) × CallInfo σ) := do
   let (g, args) ← spawnOf prm src e
   let decl ← sp.declared g.name
-  let dc : DeclaredCall σ := { callee := g.name, decl, args, enters := true }
+  let dc : DeclaredCall σ := { callee := g.name, decl, args }
   let (acts, info) ← callInfoOf rd fuel dc launch result site
   guard info.refs.isEmpty
   return (acts, info)
@@ -242,6 +244,48 @@ def listedValues (prm : RowParams) (src : Source) (pos : SPos) (scope : List (St
     let phase := if (partMove? scope (.node "return_stmt" [e])).isSome then 20 + 2 * i + 1 else if i = 0 then 0 else 20 + 2 * i
     s!"{pos}.{phase} {if (objectOf prm src e).isSome then "object" else "value"}"
 
+/-- The bindings an atomic statement at a position makes, one for each handle
+it names, by source name and binding [SHARE-2]. -/
+def atomicBindings (s : Tree) (pos : SPos) : List (String × String) :=
+  (atomicTargets s).map fun t => (t.1, binderName t.1 (pos ++ [0]))
+
+/-- The reads of an atomic statement's guard, in the scope of its block: it
+names the statement's bindings, each a reference to a state that is a root of its own, and is typed
+at the first position of the statement's block [SHARE-2, STATE-3]. -/
+def guardReadsAt {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (s : Tree)
+    (rd : ActReads σ) : ActReads σ :=
+  let bound := boundIn s 0 (pos ++ [0])
+  { rd with
+    names := bound ++ rd.names,
+    referent := fun r => if bound.any (·.2 == r) then some (referentName r) else rd.referent r,
+    place := fun r => if bound.any (·.2 == r) then some { root := referentName r } else rd.place r,
+    exprTy := sp.exprTy f (pos ++ [0, 0]) }
+
+/-- The acts by which an atomic statement reads its handles, in the order
+written [SHARE-2]. `nm` names a value by its tag, the first handle's as a
+statement on one names it. -/
+def handleReads {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (nm : Nat → String → String) :
+    List (Tree × Nat) → Option (List (Act σ))
+  | [] => some []
+  | (target, i) :: rest => do
+    let (acts, q) ← placeActs rd (nm i "handle") fuel target
+    match q.root, q.through with
+    | some root, none => return acts ++ .read (nm i "handle") root q.path :: (← handleReads rd fuel nm rest)
+    | _, _ => none
+
+/-- The acts by which it takes the state of each object it names as a root of
+its own and binds a reference to it [STATE-3]. `handles` gives each handle's
+place, its binding by source name and binding, and its number. -/
+def stateBinds {σ : StateSetting} (sp : SourceStateParams σ) (rd : ActReads σ) (nm : Nat → String → String) :
+    List ((Tree × String × String) × Nat) → Option (List (Act σ))
+  | [] => some []
+  | ((target, x, binder), i) :: rest => do
+    let sty ← sp.stateOf (← rd.exprTy (.node "expr" [.node "atom" [target]]))
+    let rty ← sp.refOf sty
+    let state := referentName binder
+    return [.atomic state (nm i "state") sty (nm i "atomic"), .form (nm i "reference") state [] rty none,
+      .declare x binder (nm i "reference") (nm i "binding")] ++ (← stateBinds sp rd nm rest)
+
 -- spec SHARE-2 68d11f1e3039559a
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
 its steps, its operands read by `rd`. -/
@@ -255,15 +299,11 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   let again : Option Arrival := some ((pt.pos, 1), [])
   let expr? := fun (n : Tree) => n.kids.find? (·.prod == "expr")
   -- A declared call to `q`, its result named at phase 0, with the acts
-  -- that take its result. Where the rows carry the call out where it
-  -- stands, no return gives the result, and the root that takes it holds
-  -- it once the edge is taken.
+  -- that take its result.
   let callEdgeWith := fun (established : List String) (k : Nat) (q : Option Arrival) (dc : DeclaredCall σ)
-      (after : List (Act σ)) (holder : Option String) =>
+      (after : List (Act σ)) =>
     match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
-    | some (acts, info) =>
-      mkEdge f pt established k q acts (some { info, after })
-        (if dc.enters then [] else holder.toList.map fun r => (info.result, r))
+    | some (acts, info) => mkEdge f pt established k q acts (some { info, after, applies := dc.applies }) []
     | none => []
   let callEdge := callEdgeWith []
   -- Edge `k` of a test goes on where the row that makes the test does
@@ -369,14 +409,13 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   let returning := fun (k : Nat) (acts : List (Act σ)) =>
     if returned.isEmpty then ending k acts none
     else returned.flatMap fun (q, rest) => edge k (some q) (acts ++ rest) none []
-  -- A call the rows carry out where it stands, before the activation ends:
-  -- `holder` is the root that holds its result on a way that goes on.
-  let returningCall := fun (k : Nat) (dc : DeclaredCall σ) (after : List (Act σ)) (holder : Option String) =>
+  -- A call the rows carry out where it stands, before the activation ends.
+  let returningCall := fun (k : Nat) (dc : DeclaredCall σ) (after : List (Act σ)) =>
     if returned.isEmpty then
       match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
-      | some (acts, info) => ending k acts (some { info, after })
+      | some (acts, info) => ending k acts (some { info, after, applies := dc.applies })
       | none => []
-    else returned.flatMap fun (q, rest) => callEdge k (some q) dc (after ++ rest) holder
+    else returned.flatMap fun (q, rest) => callEdge k (some q) dc (after ++ rest)
   -- An object's creation or a further handle, a value of its own named
   -- `name`, which the root `holder` holds once the edge is taken.
   let objectEdge := fun (q : Option Arrival) (e : Tree) (name holder : String) (after : List (Act σ)) =>
@@ -446,17 +485,16 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   | _, 9 | _, 14 | "return_stmt", 13 | "let_stmt", 13 => returning 0 []
   | _, 12 =>
     -- The atomic statement completes on the leaving edge, and the root of
-    -- its state leaves scope [SHARE-2, SHARE-3].
-    match (atomicAround f.body pt.pos).bind fun a => (stmtAt f.body a).map fun s => (a, atomicTargets s.stmt) with
-    | some (a, [(x, _)]) =>
-      edge 0 (some ((pt.pos, 13), [])) [.leave (referentName (binderName x (a ++ [0])))] none []
+    -- each state it names leaves scope [SHARE-2, SHARE-3].
+    match (atomicAround f.body pt.pos).bind fun a => (stmtAt f.body a).map fun s => atomicBindings s.stmt a with
+    | some (b :: bs) => edge 0 (some ((pt.pos, 13), [])) ((b :: bs).map fun b => .leave (referentName b.2)) none []
     | _ => []
   | "atomic_stmt", 7 =>
-    -- The block's end completes the statement, and the root of the
-    -- statement's state leaves scope [SHARE-2].
-    match atomicTargets s with
-    | [(x, _)] => edge 0 (some ((pt.pos, 8), [])) [.leave (referentName (binderName x (pt.pos ++ [0])))] none []
-    | _ => []
+    -- The block's end completes the statement, and the root of
+    -- each state it names leaves scope [SHARE-2].
+    match atomicBindings s pt.pos with
+    | b :: bs => edge 0 (some ((pt.pos, 8), [])) ((b :: bs).map fun b => .leave (referentName b.2)) none []
+    | [] => []
   | "atomic_stmt", 8 => edge 0 next [] none []
   | "let_stmt", 0 =>
     let apart : Option (List (SymEdge σ)) :=
@@ -490,15 +528,15 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     else if (formOf s).any (·.2 == "tuple") then
       match (s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src (.node "expr" [c]) with
       | some dc => match dc.enters, listed with
-        | true, some acts => callEdge 0 resume dc acts none
+        | true, some acts => callEdge 0 resume dc acts
         | _, _ => []
       | none => []
     else if let some e := propagated? s then
       match declaredCall? prm sp src e with
       | some dc =>
-        if dc.enters then callEdge 0 again dc [] none
+        if dc.enters then callEdge 0 again dc []
         else
-          callEdge 0 next dc (succeeded (nm0 "result")) none ++ returningCall 1 dc (failed (nm0 "result")) none
+          callEdge 0 next dc (succeeded (nm0 "result")) ++ returningCall 1 dc (failed (nm0 "result"))
       | none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
         | some (acts, v) => edge 0 next (acts ++ succeeded v) none [] ++ returning 1 (acts ++ failed v)
@@ -509,8 +547,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       let root := binderName x.text pt.pos
       let bind := fun (v : String) => [Act.declare x.text root v (nm "version")]
       match declaredCall? prm sp src e, spawnOf prm src e, objectOf prm src e with
-      | some dc, _, _ => callEdge 0 (if dc.enters then resume else next) dc
-          (bind (nm0 "result")) (some root)
+      | some dc, _, _ => callEdge 0 (if dc.enters then resume else next) dc (bind (nm0 "result"))
       -- A starting call's join binds its result.
       | none, some _, _ => startEdge next e
       | none, none, some _ => objectEdge resume e (nm "object") root (bind (nm "object"))
@@ -533,7 +570,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       let bind := fun (v : String) => [Act.declare (σ := σ) x root v (nm "version")]
       let resumed := target.map (stmtContinuation posInfo f pt.pos)
       match declaredCall? prm sp src e, objectOf prm src e with
-      | some dc, _ => callEdge 0 (if dc.enters then resumed else target) dc (bind (nm0 "result")) (some root)
+      | some dc, _ => callEdge 0 (if dc.enters then resumed else target) dc (bind (nm0 "result"))
       | none, some _ => objectEdge resumed e (nm "object") root (bind (nm "object"))
       | none, none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
@@ -551,13 +588,11 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
           edge 0 resume acts (some { info, after := [write] }) []
         | none => []
       | some dc, none =>
-        if dc.enters then callEdge 0 again dc [] none
+        if dc.enters then callEdge 0 again dc []
         else
-          match targetActs rd fuel (nm "written") (nm0 "result") p,
-              (placeActs (σ := σ) rd (nm "written") fuel p).bind fun (_, q) =>
-                if q.path.isEmpty then q.root else none with
-          | some ws, holder => callEdge 0 next dc ws holder
-          | none, _ => []
+          match targetActs rd fuel (nm "written") (nm0 "result") p with
+          | some ws => callEdge 0 next dc ws
+          | none => []
       | none, _ =>
         if (objectOf prm src e).isSome then objectEdge again e (nm0 "result") (hiddenName "result" pt.pos) []
         else
@@ -581,7 +616,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     match s.kids with
     | c :: _ =>
       match declaredCall? prm sp src (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
-      | some dc, _ => callEdge 0 (if dc.enters then (discarding c).orElse fun _ => resume else next) dc [] none
+      | some dc, _ => callEdge 0 (if dc.enters then (discarding c).orElse fun _ => resume else next) dc []
       | none, some _ => startEdge resume (.node "expr" [c])
       | none, none =>
         if (objectOf prm src (.node "expr" [c])).isSome then
@@ -599,8 +634,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | [e] =>
       match declaredCall? prm sp src e, objectOf prm src e with
       | some dc, _ =>
-        if dc.enters then callEdge 0 again dc [] none
-        else returningCall 0 dc [] (some (hiddenName "ret0" pt.pos))
+        if dc.enters then callEdge 0 again dc []
+        else returningCall 0 dc []
       | none, some _ => objectEdge again e (nm0 "result") (hiddenName "result" pt.pos) []
       | none, none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
@@ -627,11 +662,10 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | some c =>
       match declaredCall? prm sp src c with
       | some dc =>
-        if dc.enters then callEdge 0 again dc [] none
+        if dc.enters then callEdge 0 again dc []
         else
-          callEdge 0 (onEdge [] 0) dc [.branch (nm0 "result") true (nm "true")] none ++
-            callEdge 1 (onEdge [] 1) dc
-              [.branch (nm0 "result") false (nm "false")] none
+          callEdge 0 (onEdge [] 0) dc [.branch (nm0 "result") true (nm "true")] ++
+            callEdge 1 (onEdge [] 1) dc [.branch (nm0 "result") false (nm "false")]
       | none =>
         match exprActs prm sp src rd σ.truth fuel (nm "condition") c with
         | some (acts, v) => branches acts v
@@ -643,11 +677,11 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | some c =>
       match declaredCall? prm sp src c with
       | some dc =>
-        if dc.enters then callEdge 0 again dc [] none
+        if dc.enters then callEdge 0 again dc []
         else
           (armSteps [] (nm0 "result") (some (.value held (nm0 "result")))).zipIdx.flatMap
             fun ((steps, established), k) =>
-              callEdgeWith established k (onEdge established k) dc steps none
+              callEdgeWith established k (onEdge established k) dc steps
       | none =>
         match exprActs prm sp src rd σ.truth fuel (nm "scrutinee") (dispatchedExpr c) with
         | some (acts, v) =>
@@ -708,39 +742,23 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | none => []
   | "invariant_stmt", 0 => edge 0 next [] none []
   | "atomic_stmt", 0 =>
-    -- The statement reads its handle; at each arrival its object's state
-    -- is a root of its own, the statement's binding a reference to it; the
-    -- guard, read through that binding, holds on the edge into the block
-    -- [STATE-3, SHARE-2, SHARE-3].
-    match atomicTargets s, enterWith f.body pt.pos 0 with
-    | [(x, target)], some entry =>
-      let binder := binderName x (pt.pos ++ [0])
-      let state := referentName binder
-      let tys : Option (σ.Ty × σ.Ty) :=
-        (rd.exprTy (.node "expr" [.node "atom" [target]])).bind fun hty =>
-          (sp.stateOf hty).bind fun sty => (sp.refOf sty).map fun rty => (sty, rty)
-      -- The guard reads the binding, in scope at the block's first
-      -- position.
-      let inner : ActReads σ :=
-        { rd with
-          names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
-          place := fun r => if r == binder then some { root := state } else rd.place r,
-          exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }
-      let guard : Option (List (Act σ)) := match atomicGuard? s with
-        | some g => (exprActs prm sp src inner σ.truth fuel (nm "guard") g).map fun (gs, c) =>
-            gs ++ [.branch c true (nm "guard holds")]
-        | none => some []
-      match placeActs rd (nm "handle") fuel target, tys, guard with
-      | some (hacts, q), some (sty, rty), some gs =>
-        match q.root, q.through with
-        | some root, none =>
-          edge 0 (some entry)
-            (hacts ++ [.read (nm "handle") root q.path, .atomic state (nm "state") sty (nm "atomic"),
-              .form (nm "reference") state [] rty none, .declare x binder (nm "reference") (nm "binding")] ++ gs)
-            none [(nm "state", state)]
-        | _, _ => []
-      | _, _, _ => []
-    | _, _ => []
+    -- The statement reads its handles; at each arrival the state of each
+    -- object it names is a root of its own, the statement's binding a
+    -- reference to it; the guard, read through those bindings, holds on the
+    -- edge into the block [STATE-3, SHARE-2, SHARE-3].
+    let tag := fun (i : Nat) (t : String) => nm (if i = 0 then t else s!"{t} {i}")
+    let targets := (atomicTargets s).map (·.2)
+    let bound := atomicBindings s pt.pos
+    let guard : Option (List (Act σ)) := match atomicGuard? s with
+      | some g => (exprActs prm sp src (guardReadsAt sp f pt.pos s rd) σ.truth fuel (nm "guard") g).map fun (gs, c) =>
+          gs ++ [.branch c true (nm "guard holds")]
+      | none => some []
+    match bound, handleReads rd fuel tag targets.zipIdx, stateBinds sp rd tag (targets.zip bound).zipIdx, guard,
+      enterWith f.body pt.pos 0 with
+    | b :: bs, some reads, some binds, some gs, some entry =>
+      edge 0 (some entry) (reads ++ binds ++ gs) none
+        ((b :: bs).zipIdx.map fun (b, i) => (tag i "state", referentName b.2))
+    | _, _, _, _, _ => []
   | _, _ => []
 
 /-- The edge of one expression of a result list that makes a handle, as

@@ -5,6 +5,7 @@ import Whitefoot.DescribeProof.Others.Holds
 import Whitefoot.DescribeProof.UnheldStates
 import Whitefoot.OwnProofs.AtomicEnds
 import Whitefoot.OwnProofs.HoldingEnds
+import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # An atomic statement leaves its object's state as its type asks (#2011)
@@ -57,8 +58,7 @@ theorem began_type {w : Witness R} {permits : HostPermits} (h : DescribePremises
   obtain rfl : fn' = fn := Formed.same_of_nodup_map h.reads.functionKeys fn' H.mem fn hf (H.named.symm.trans named)
   obtain ⟨some_, all, here⟩ := H.listed h.accepts h.reads
   obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ some_
-  obtain ⟨x', target', xs, v, ty, site, ys, targets', plain, acts⟩ := symEdges_opens stands zero kind e he
-  obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
+  obtain ⟨xs, v, ty, site, ys, plain, acts⟩ := symEdges_opens stands zero kind targets e he
   obtain ⟨taken, begins, transfer⟩ := all e he
   obtain ⟨after, eq⟩ := begins.1 (xs ++ [.atomic (rootOf g.point.pos x) v ty site]) ys
     (by rw [acts]; simp only [List.append_assoc, List.cons_append, List.nil_append])
@@ -163,6 +163,38 @@ theorem began_act {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (so.before _ sub) there hf fn1 stands kind targets zero
   exact ⟨n, later, g, st0, acts, v, ty, site, sub, begins, there, fn1, rfl, zero, transfer, mem, typed⟩
 
+/-- The source may list several targets. At a realized begin chapter 7's
+control check still requires the header to have no other target. -/
+theorem single_target {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+    {f : Frame SourcePt} (ready : Ready m s f) {b : SPos} {o : ObjId} (began : LastBegan (R.code src) prior f.act b o)
+    {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : f.point.fn = fn.name) {t : Tree}
+    (stands : stmtAt fn.body b = some t) (kind : t.stmt.prod = "atomic_stmt") :
+    ∃ x target, atomicTargets t.stmt = [(x, target)] := by
+  obtain ⟨n, later, sub, ⟨g, z, store, evs, hd, next, there, act, rfl, zero, found, row⟩, _⟩ := began
+  rw [ready_id h free (newest_reached so.execution) ready] at there found
+  have fn1 := (one_function h covered free prior.length prior m (Nat.le_refl _) so s f ready n later g
+    (sub.trans (List.suffix_cons _ _)) there act).trans named
+  have so0 := soFar_before so sub
+  obtain ⟨strand, fn', s0, st0, inputs, H⟩ := here_of h covered free so0 (so.before _ sub) there
+  obtain rfl : fn' = fn := Formed.same_of_nodup_map h.reads.functionKeys fn' H.mem fn hf (H.named.symm.trans fn1)
+  obtain rfl := Option.some.inj (H.stands.symm.trans stands)
+  have reach := newest_reached so0.execution
+  obtain ⟨live, y, look, _, owes, run, callers, stack⟩ := id there
+  obtain rfl := Option.some.inj (found.symm.trans look)
+  obtain ⟨_, _, _, _, _, _, at_⟩ := SharesKept.at_of (R := w.realized src env start received)
+    (owned_reached h free reach).1 (s := s) (f := g) (st := z) ⟨reach, live, found, owes, run, callers, stack⟩ row
+  have alone := Strands.controlMatches_alone at_.control
+  obtain rfl := Option.some.inj (found.symm.trans H.at_)
+  rcases H.row with code | code
+  · rw [code] at row
+    obtain ⟨_, _, ⟨x, target, targets, _⟩, _⟩ :=
+      binds_ran H.reach_plain (atomicRow_binds H.fn_ H.caller H.stands kind zero) row alone
+    exact ⟨x, target, targets⟩
+  · rw [code] at row
+    cases row
+
 /-- What is known where a step makes an object held by no strand: the atomic
 statement at `b` of the function `fn` completes, which the activation of the frame
 `f` last began on the object, and the object's state meets the type `ty`, the one
@@ -219,13 +251,12 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨some_, all, _⟩ := H.listed h.accepts h.reads
   obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ some_
   have flat := not_nested h.accepts.contexts H.mem
-  have staged : Stage fn.body f.point.pos f.point.phase := by
-    have tops := (keeps h covered free prior m so st (List.mem_of_find?_eq_some look)).tops
-    rw [frames, mode, targets_run] at tops
-    exact tops.staged _ List.mem_cons_self fn H.fn_
-  obtain ⟨b, t, x, target, opened, stands, targets, first⟩ : ∃ b t x target,
-      Open fn.body b f.point.pos f.point.phase ∧ stmtAt fn.body b = some t ∧ atomicTargets t.stmt = [(x, target)] ∧
-        LetsFirst (rootOf b x) e := by
+  have tops := (keeps h covered free prior m so st (List.mem_of_find?_eq_some look)).tops
+  rw [frames, mode, targets_run] at tops
+  have staged : Stage fn.body f.point.pos f.point.phase := tops.staged _ List.mem_cons_self fn H.fn_
+  obtain ⟨b, t, opened, stands, first⟩ : ∃ b t,
+      Open fn.body b f.point.pos f.point.phase ∧ stmtAt fn.body b = some t ∧
+        ∀ x target, atomicTargets t.stmt = [(x, target)] → LetsFirst (rootOf b x) e := by
     rcases phase with seven | twelve
     · have at_ := staged.ends seven
       have kind : s0.stmt.prod = "atomic_stmt" := by
@@ -233,10 +264,10 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
         unfold AtomicAt Formed.prodAt at at'
         rw [H.stands, Option.map_some] at at'
         exact Option.some.inj at'
-      obtain ⟨x, target, targets, first⟩ := symEdges_seven_first H.stands seven kind e he
-      exact ⟨_, s0, x, target, ⟨by rw [seven]; rfl, .inr ⟨rfl, seven, at_⟩⟩, H.stands, targets, first⟩
-    · obtain ⟨b, t, x, target, around, stands, targets, first⟩ := symEdges_twelve_first twelve e he
-      exact ⟨b, t, x, target, ⟨by rw [twelve]; rfl, .inl (around_of around)⟩, stands, targets, first⟩
+      exact ⟨_, s0, ⟨by rw [seven]; rfl, .inr ⟨rfl, seven, at_⟩⟩, H.stands,
+        symEdges_seven_first H.stands seven kind e he⟩
+    · obtain ⟨b, t, around, stands, first⟩ := symEdges_twelve_first twelve e he
+      exact ⟨b, t, ⟨by rw [twelve]; rfl, .inl (around_of around)⟩, stands, first⟩
   have kind : t.stmt.prod = "atomic_stmt" := by
     have at' : AtomicAt fn.body b := by
       rcases opened.2 with around | ⟨_, _, at'⟩
@@ -245,8 +276,12 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     unfold AtomicAt Formed.prodAt at at'
     rw [stands, Option.map_some] at at'
     exact Option.some.inj at'
+  obtain ⟨_, began0, _⟩ := tops.held _ List.mem_cons_self b ⟨fn, H.fn_, opened⟩
+  obtain ⟨x, target, targets⟩ := single_target h covered free so ready began0 H.mem H.named stands kind
+  have first := first x target targets
+  have memTarget : (x, target) ∈ atomicTargets t.stmt := by rw [targets]; exact List.mem_cons_self
   -- The object the strand holds is where the reading places the root.
-  obtain ⟨obj, r, one, record, placed⟩ := open_held h covered free so look frames H.fn_ H.stands opened stands targets
+  obtain ⟨obj, r, one, record, placed⟩ := open_held h covered free so look frames H.fn_ H.stands opened stands memTarget
   obtain rfl : o = obj := by
     rw [one] at holds
     exact List.mem_singleton.1 holds
@@ -254,7 +289,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     rcases opened.2 with around | ⟨eq, seven, _⟩
     · exact .inl ((around.inBlock H.stands).trans (List.dropLast_prefix _))
     · exact .inr ⟨eq.symm, .inl seven⟩
-  obtain ⟨o', place, began⟩ := placed_inside h covered free so ready H.fn_ stands kind targets inside
+  obtain ⟨o', place, began⟩ := placed_inside h covered free so ready H.fn_ stands kind memTarget inside
   have place : (R.reading src m prior s f).place (rootOf b x) = some ⟨.state o', []⟩ := place
   obtain rfl : o = o' := by
     have there := (Arrivals.reading_record record).2.1

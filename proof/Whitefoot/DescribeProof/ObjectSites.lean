@@ -716,7 +716,7 @@ theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 in
   have took := (expressions.values s f strand H.ready H.at_ fn H.fn_ tree rd fuel f.point.pos w reading
     (atomExpr (.node "atom" ak)) typed nm acts x gives _ _ inputs []
     (H.along.inRow stood.valid.validWith edge)).2 ⟨k, _, stood.path, FormsProof.keepsComplete_refl _⟩ fin walked_
-  obtain ⟨gave, _⟩ := FormsProof.walked H.along edge (fun ne => absurd rfl ne) took
+  obtain ⟨gave, _⟩ := FormsProof.walked H.along (Formed.expr_rootless gives) edge (fun ne => absurd rfl ne) took
   cases fin with
   | stops why =>
     have stops : execRow strand.reach

@@ -153,9 +153,9 @@ theorem calling_flat {α : Type} {l : List α} {F : α → List (SymEdge σ)} (e
   exact each x ed mem
 
 theorem calling_mk {est : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)} {info : CallInfo σ}
-    {after : List (Act σ)} {owns : List (String × String)}
+    {after : List (Act σ)} {applies : Option String} {owns : List (String × String)}
     (given : ∃ dc, Making prm sp src s dc ∧ GivenBy sp dc acts info) :
-    Calling prm sp src s (mkEdge f pt est k q acts (some { info, after }) owns) := by
+    Calling prm sp src s (mkEdge f pt est k q acts (some { info, after, applies }) owns) := by
   intro ed mem
   unfold mkEdge at mem
   obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
@@ -375,7 +375,7 @@ theorem started_sited {s e : Tree} {phase : Nat} {rd : ActReads σ} {fuel : Nat}
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at made
   obtain ⟨⟨g, as⟩, call, d, declared, ⟨_, _⟩, given, _, _, eq⟩ := made
   cases eq
-  have made := given_of (dc := { callee := g.name, decl := d, args := as, enters := true }) declared given
+  have made := given_of (dc := { callee := g.name, decl := d, args := as }) declared given
   refine ⟨zero, ⟨_, made⟩, form,
     e, g, as, at_, call, ?_⟩
   unfold callInfoOf callInfoBy at given
@@ -431,15 +431,15 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
     form i moved fields apart values
   have hNil : ∀ ed ∈ ([] : List (SymEdge σ)), Sited prm sp src s pt.phase ed := fun _ h => by cases h
   have hEdge : ∀ (k : Nat) q acts owns, Quiet (edge k q acts none owns) := fun _ _ _ _ => quiet_mk
-  have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after holder, Making prm sp src s dc →
-      Calling prm sp src s (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder ⟨e, at_, made⟩
+  have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src s dc →
+      Calling prm sp src s (callEdgeWith est k q dc after) := by
+    intro est k q dc after ⟨e, at_, made⟩
     simp only [callEdgeWith]
     split
     · exact calling_mk ⟨dc, ⟨e, at_, made⟩, given_of (declared_of made) (by assumption)⟩
     · exact calling_nil
-  have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after holder, Making prm sp src s dc →
-      Calling prm sp src s (callEdge k q dc after holder) := fun k q dc after holder => hWith [] k q dc after holder
+  have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src s dc →
+      Calling prm sp src s (callEdge k q dc after) := fun k q dc after => hWith [] k q dc after
   have hBranches : ∀ acts c, Quiet (branches acts c) := by
     intro acts c
     simp only [branches]
@@ -463,9 +463,9 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
     · refine quiet_flat ?_
       rintro ⟨_, _⟩
       exact hEdge _ _ _ _
-  have hReturningCall : ∀ (k : Nat) (dc : DeclaredCall σ) after holder, Making prm sp src s dc →
-      Calling prm sp src s (returningCall k dc after holder) := by
-    intro k dc after holder making_
+  have hReturningCall : ∀ (k : Nat) (dc : DeclaredCall σ) after, Making prm sp src s dc →
+      Calling prm sp src s (returningCall k dc after) := by
+    intro k dc after making_
     simp only [returningCall]
     split
     · split
@@ -480,7 +480,7 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
       · exact calling_nil
     · refine calling_flat ?_
       rintro ⟨_, _⟩
-      exact hCall _ _ _ _ _ making_
+      exact hCall _ _ _ _ making_
   have hObject : ∀ q e name holder after, Quiet (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
@@ -536,13 +536,13 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
       | exact (quiet_append (hEdge _ _ _ _) (hReturning _ _)).sited
       | exact (quiet_append (hEdge _ _ _ _) (hEdge _ _ _ _)).sited
       | exact hJoins _ _ _ _ _ (by assumption)
-      | exact (hCall _ _ _ _ _ (by making)).sited (by assumption)
-      | exact (hReturningCall _ _ _ _ (by making)).sited (by assumption)
-      | exact (calling_append (hCall _ _ _ _ _ (by making)) (hReturningCall _ _ _ _ (by making))).sited (by assumption)
-      | exact (calling_append (hCall _ _ _ _ _ (by making)) (hCall _ _ _ _ _ (by making))).sited (by assumption)
+      | exact (hCall _ _ _ _ (by making)).sited (by assumption)
+      | exact (hReturningCall _ _ _ (by making)).sited (by assumption)
+      | exact (calling_append (hCall _ _ _ _ (by making)) (hReturningCall _ _ _ (by making))).sited (by assumption)
+      | exact (calling_append (hCall _ _ _ _ (by making)) (hCall _ _ _ _ (by making))).sited (by assumption)
       | (refine Calling.sited (calling_flat ?_) (by assumption)
          rintro ⟨⟨_, _⟩, _⟩
-         exact hWith _ _ _ _ _ _ (by making))
+         exact hWith _ _ _ _ _ (by making))
       | exact (hUpdate _ _ _ _ _ _ (make_update (by assumption)
           (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption))).sited
           (by assumption)

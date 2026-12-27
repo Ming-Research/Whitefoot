@@ -261,7 +261,7 @@ theorem atomic_act {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) 
     (kind : s0.stmt.prod = "atomic_stmt") (zero : p.phase = 0) {st : Option (State (R.setting src))}
     {acts : List (Act (R.setting src))} (mem : (SPt.of p, st, acts) ∈ (R.symbolic src).transfers (R.derives src))
     {root ver : String} {ty : (R.setting src).Ty} {site : String} (act : Act.atomic root ver ty site ∈ acts) :
-    ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧ root = rootOf p.pos x := by
+    ∃ x target, (x, target) ∈ atomicTargets s0.stmt ∧ root = rootOf p.pos x := by
   obtain ⟨g, hg, part⟩ := transfers_parts R src mem
   obtain ⟨settled, sig, entry, _, _, table, nexts, starts⟩ := part_placed R src accepts reads laws hg
   obtain ⟨inTable, inNexts, inStarts⟩ :=
@@ -302,12 +302,11 @@ theorem atomic_act {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) 
   have samePhase : p.phase = e.src.phase := samePhase
   obtain rfl : g = f := same_of_nodup_map reads.functionKeys g hg f hf (efn.symm.trans (sameFn.symm.trans fn))
   rw [samePos] at stands ⊢
-  obtain ⟨called, _, x, target, targets, all, _⟩ := symEdges_first stands (samePhase.symm.trans zero) kind e he
-  refine ⟨x, target, targets, ?_⟩
+  obtain ⟨called, _, all, _⟩ := symEdges_first stands (samePhase.symm.trans zero) kind e he
   rcases makes with made | ⟨c, some_, _⟩
-  · rcases all _ made with opens | ⟨_, _, _, eq⟩
+  · rcases all _ made with opens | ⟨x, target, mem, _, _, _, eq⟩
     · cases opens
-    · injection eq
+    · exact ⟨x, target, mem, by injection eq⟩
   · rw [called] at some_
     cases some_
 

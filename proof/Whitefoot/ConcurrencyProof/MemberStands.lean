@@ -230,8 +230,8 @@ inductive Stands (m : Machine P) (s t : StrandId) (o : ObjId) (F O : Prop) : Pro
   | fresh (absent : m.obj? o = none) (f : F)
   | held {x : Strand P} (look : m.strand? s = some x) (active : x.completed = false)
       (holds : o ∈ x.reach.holding)
-  | test {x : Strand P} {h : Atomic} {seen : List (Held × Nat)} {next : P} (look : m.strand? s = some x)
-      (mode : x.mode = .atomic o h seen next) (alone : ∀ z ∈ m.strands, z.id ≠ s → z.id ≠ t → o ∉ z.holding)
+  | test {x : Strand P} {t' : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P} (look : m.strand? s = some x)
+      (mode : x.mode = .atomic t' h seen next) (named : o ∈ h.held t') (alone : ∀ z ∈ m.strands, z.id ≠ s → z.id ≠ t → o ∉ z.holding)
   | owed (zero : OtherStep.Zero m o) (own : O)
 
 /-- How an object stands that two steps beside each other both touch. -/
@@ -273,8 +273,9 @@ theorem zero_there (h : OtherStep.Zero m o) : m.obj? o ≠ none := by
   rw [found]
   simp
 
-theorem begun_holds {h : Atomic} {seen : List (Held × Nat)} {next : P} (mode : x.mode = .atomic o h seen next) :
-    HeldLive.Holds x o := .inr (by rw [mode]; simp [Mode.begun])
+theorem begun_holds {t : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
+    (mode : x.mode = .atomic t h seen next) (named : o ∈ h.held t) :
+    HeldLive.Holds x o := .inr (by rw [mode]; exact List.contains_iff_mem.mpr named)
 
 /-- What both of two separated strands touch, one of which is in no atomic
 statement of its own, stands alike for them. -/
@@ -286,13 +287,13 @@ theorem meet (good : Good c env m) (sides : Sides m s t) (quiet : Quiet m s)
     cases h' with
     | fresh _ f' => exact .fresh absent f f'
     | held look active holds => exact absurd absent (counted_there (good.reached look active holds))
-    | test look mode => exact absurd absent (counted_there (good.holds look (begun_holds mode)))
+    | test look mode named => exact absurd absent (counted_there (good.holds look (begun_holds mode named)))
     | owed zero => exact absurd absent (zero_there zero)
   | owed zero own =>
     cases h' with
     | fresh absent => exact absurd absent (zero_there zero)
     | held look active holds => exact absurd zero (not_zero (good.reached look active holds))
-    | test look mode => exact absurd zero (not_zero (good.holds look (begun_holds mode)))
+    | test look mode named => exact absurd zero (not_zero (good.holds look (begun_holds mode named)))
     | owed _ own' => exact .owed zero own own'
   | held look active holds =>
     have counted := good.reached look active holds
@@ -300,7 +301,7 @@ theorem meet (good : Good c env m) (sides : Sides m s t) (quiet : Quiet m s)
     | fresh absent => exact absurd absent (counted_there counted)
     | owed zero => exact absurd zero (not_zero counted)
     | held look' active' holds' => exact .held counted look look' active active' holds holds'
-    | test _ _ alone =>
+    | test _ _ _ alone =>
       obtain ⟨z, hz, own, under⟩ := holderUnder good.reach _ _ (Nat.lt_succ_self _)
         (List.mem_of_find?_eq_some look) active o holds
       rw [foundId look] at under
@@ -319,7 +320,7 @@ theorem earlier (reach : Reaches c env (Machine.start c) m) (step : stepAt c env
   | held look holds =>
     obtain ⟨_, _, mv⟩ := moves reach step live
     exact .held look (mv.adds.active _ _ rfl look) holds
-  | test look mode _ alone => exact .test look mode fun z hz ne _ => alone z hz ne
+  | test look mode named _ alone => exact .test look mode named fun z hz ne _ => alone z hz ne
   | over owes _ =>
     have zero : OtherStep.Zero m o := by
       obtain ⟨s, x, _, look, over⟩ := owes
@@ -478,9 +479,9 @@ theorem later {a : Access} (use : StateUse n m₂ src' o a) :
   | held look holds =>
     obtain ⟨_, y', look', after, active, _⟩ := T.record look
     exact .held look' active (by rw [← after.reach]; exact holds)
-  | test look mode _ alone =>
+  | test look mode named _ alone =>
     obtain ⟨_, y', look', after, _, _⟩ := T.record look
-    refine .test look' (by rw [← after.mode]; exact mode) fun z hz ne ne' => ?_
+    refine .test look' (by rw [← after.mode]; exact mode) named fun z hz ne ne' => ?_
     have found := (T.others ne' ne (strand?_of_nodup (strandIds_nodup T.start) hz)).1
     exact alone z (List.mem_of_find?_eq_some found) ne
   | over owes _ => exact .owed (T.owing_zero owes) owes

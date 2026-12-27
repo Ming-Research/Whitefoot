@@ -43,10 +43,11 @@ theorem edge_opens {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams
   · obtain ⟨kind, phase⟩ := first
     unfold Formed.prodAt at kind
     obtain ⟨s0, stands, kind⟩ := Option.map_eq_some_iff.1 kind
-    obtain ⟨⟨x, _, _, opens⟩, _⟩ := Opening.atomic_opens stands phase kind e edge
+    obtain ⟨opens, _⟩ := Opening.atomic_opens stands phase kind e edge
     rw [opens]
     intro z hz
-    exact ⟨_, _, List.mem_singleton.1 hz⟩
+    obtain ⟨t, _, rfl⟩ := List.mem_map.1 hz
+    exact ⟨_, t.1, rfl⟩
   · have none_ : e.opens = [] :=
       Opening.opens_closed (Opening.symEdges_shut _ _ _ (fun kind phase => first ⟨kind, phase⟩) e edge)
     rw [none_]

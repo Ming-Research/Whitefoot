@@ -1,0 +1,211 @@
+import Fixtures.InPlaceEnds
+import Fixtures.RowActsInstances
+import Fixtures.EntryReturnInstances
+
+/-!
+# The moment at which a call made in place has ended
+
+A row that makes a call in place reads the operands, computes the result and
+goes on [CALL-6, SET-1]. `CalledInPlace` is the moment between: the store and the
+records of the call's own evaluation. Three statements are of it.
+
+- `ArgumentsGiven` says that the acts before the call lead to an arrival with
+  that store, and that the operation gives the result once.
+- `CallEnds` says that the call ended there, and not after the rest of the row.
+- `OnEdge` says that the acts after the call go on from there (`EdgeFrom`).
+
+Each run here is taken apart at every row that makes such a call, under the
+valuation of its own arrival. The controls change the operation's result, and
+put the end of the call after the whole row.
+-/
+
+namespace InPlaceMoments
+
+open Kernel Fixture DeclaredPlaces StatementInstances
+
+/-- What is seen of a call made in place at a row of a run.
+
+- `evaluated`: the acts before the call lead to the store of the call's own
+  evaluation.
+- `given`: the operation gives the row's result at the operands those acts give.
+- `first`: the accesses of the evaluation are the first of the row's, which makes
+  `more` records after it.
+- `reads`: each root an act after the call reads, with whether its reference is
+  valid after the evaluation, and after the whole row.
+- `left`: how many acts after the call are not taken from the evaluation's end,
+  on the way the row went.
+- `leaves`: the acts taken leave at each root what the activation goes on with. -/
+structure Moment where
+  evaluated : Bool
+  given : Bool
+  first : Bool
+  more : Nat
+  reads : List (String × Bool × Bool)
+  left : Option Nat
+  leaves : Bool
+  deriving BEq, Repr
+
+/-- Where a root's place holds a reference, whether its binding is valid after a
+trace. -/
+def holder (s : Store) (t : Array Event) (act : ActId) (r : String) : Bool :=
+  (s.get? (Place.binding act r)).all fun h => h.targets.isNone || Kernel.refValid t (.binding act r)
+
+/-- An act that reads a root is taken only where the reference it holds is valid:
+of an arrival whose history is a trace's, `holder` says so. -/
+theorem read_holds {R : Reader} {src : SourceProgram} (reads : ReadsTrace (R.setting src) (R.history src))
+    {st : State (R.setting src)} {v : SValuation} {a a' : ArrivalAt (R.setting src)} {name r : String} {path : SPath}
+    {act : ActId} {t : Array Event} (place : a.place r = some (Place.binding act r)) (history : a.history = R.history src t)
+    (taken : ActTaken (R.setting src) st v a a' (.read name r path)) : holder a.store t act r = true := by
+  have valid : holderValid a r = true := taken.2.2.2.1
+  unfold holderValid at valid
+  rw [place, history] at valid
+  unfold holder
+  rw [← (reads t (.binding act r)).1]
+  exact valid
+
+section Run
+
+variable {σ : StateSetting}
+
+/-- The evaluation of the call a row begins with: its store, its records and its
+result, with the type arguments it is written with. -/
+def evaluated (code : SourceCode) (sp : SourceStateParams σ) (m : Machine SourcePt) (strand : Strand SourcePt)
+    (f : Frame SourcePt) : Option (Store × List RowEvent × Owned × List String) := do
+  let fn ← code.source.fn? f.point.fn
+  let (stmt, scope, fuel) ← statementRead fn f.point
+  let e ← (rowExprs stmt).head?
+  let dc ← declaredCall? code.params sp code.source e
+  guard !dc.enters
+  match execRow strand.reach (withExpr (Q := SourcePt) code.params code.source f.readAct scope fuel e
+      fun h => .finish (.endExecution "" [] h)) m.store [] with
+  | .ok store own (.endExecution _ _ (.owned r)) =>
+    return (store, own, r, (e.kids.head?.map fun c => callTargs c.kids).getD [])
+  | _ => none
+
+/-- The points from which the code goes on to `q` by points of its own alone,
+which have a tag, each with the acts of those steps. At a join there is one for
+each edge into it. -/
+def waysTo (c : SrcCode σ) : Nat → SPt → List (SPt × List (Act σ))
+  | 0, q => [(q, [])]
+  | n + 1, q =>
+    let on := fun (r : SPt) (acts : List (Act σ)) => (waysTo c n r).map fun (p, before) => (p, before ++ acts)
+    match SymCode.into c q with
+    | .step r acts | .invariant r acts _ _ => if r.tag == "" then [(q, [])] else on r acts
+    | .join _ _ inputs => inputs.flatMap fun (r, acts) => if r.tag == "" then [] else on r acts
+    | _ => [(q, [])]
+
+variable [DecidableEq σ.Ty]
+
+/-- The acts taken from an arrival, as far as they are, with how many are left. -/
+def takenFar (later : SValuation) (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (v : SValuation) :
+    Option (Nat × ArrivalAt σ × State σ) :=
+  (List.range (acts.length + 1)).findSome? fun left =>
+    let first := acts.take (acts.length - left)
+    (takeActs later st first a v).map fun x => (left, x.1, st.applyAll first)
+
+/-- Each call made in place along a run of `main`, by the point of its row.
+`change` changes the result the operation is taken to have given. -/
+def seenOf (code : SourceCode) (sp : SourceStateParams σ) (F : FactsSpec σ) (change : Owned → Owned) :
+    List ((String × SPos) × Moment) :=
+  let ks := (RowActsInstances.Destructuring.carried code F).filter fun k => (atPoint k.prev).isSome
+  let read := fun (k : FactsCarry) (f : Frame SourcePt) => arrivalRead σ F.hist F.referent (some k.records) [] f k.prev
+  let value := fun (k : FactsCarry) (f : Frame SourcePt) =>
+    witnessValuation F.src (read k f) f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
+  (ks.zip ks.tail).filterMap fun (k, k') => do
+    let f ← atPoint k.prev
+    let f' ← atPoint k'.prev
+    let strand ← k.prev.strand? []
+    let (store, own, r, targs) ← evaluated code sp k.prev strand f
+    let .ok last events _ := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+    -- The points the row can lead to: the one the run goes on at, or an end of its activation.
+    let targets := if f'.act == f.act then [SPt.of f'.point] else F.sym.exits.map (·.point)
+    let ways := (targets.flatMap (waysTo F.sym 6)).filterMap fun (first, acts) =>
+      match SymCode.into F.sym first with
+      | .continuation p before info after => if p == SPt.of f.point then some (before, info, after ++ acts) else none
+      | _ => none
+    -- An activation that goes on does so when its strand has made the releases the row left.
+    let last := if f'.act == f.act then k'.prev.store else last
+    let [(before, info, after)] := ways | none
+    let st ← stateAt F.sym F.derives (SPt.of f.point)
+    let trace := fun (es : List RowEvent) => (k.prev.emit [] (es.map RowEvent.toEvKind)).trace
+    let r := change r
+    let there := takeActs (value k' f') st before (read k f) (value k f)
+    let roots := after.filterMap fun
+      | .read _ root _ => some root
+      | _ => none
+    let far := there.bind fun x =>
+      let u := (renewed (st.applyAll before) x.2 (value k' f')).supply [(info.result, some (.owned r))]
+      let next := callContinuation σ (st.applyAll before) info
+      if coversB next x.1 u then takenFar (value k' f') next after x.1 (placed u x.1) else none
+    return ((f.point.fn, f.point.pos), {
+      evaluated := there.any fun x => EntryReturnInstances.sameStore x.1.store store
+      given := there.any fun x => (argsOf (st.applyAll before) x.2 info).any fun ws =>
+        match code.params.operation info.callee targs ws with
+        | .ok w => sameHeld (some (.owned w)) (some (.owned r))
+        | _ => false
+      first := decide (RowEvent.accesses own = (RowEvent.accesses events).take (RowEvent.accesses own).length)
+      more := events.length - own.length
+      reads := roots.map fun root => (root, holder store (trace own) f.act root, holder store (trace events) f.act root)
+      left := far.map (·.1)
+      leaves := far.any fun (_, b, st) => st.roots.all fun z => (b.place z.1).all fun p =>
+        sameHeld (b.store.get? p) (last.get? p) })
+
+end Run
+
+def seen (text : String) (change : Owned → Owned := id) : List ((String × SPos) × Moment) :=
+  (treeOf text).toList.flatMap fun tree =>
+    let σ := sourceStateSettingOf (typeDeclsOf tree)
+    let sp := InPlaceResults.reading tree
+    let src := readSource tree
+    let F : FactsSpec σ :=
+      { src, sym := Kernel.srcCode InPlaceResults.params sp src, derives := srcDerives, hist := fun _ => ()
+        referent := referentBinding }
+    seenOf { source := src, params := InPlaceResults.params } sp F change
+
+/-- Whether a call is as the three statements say. -/
+def Moment.agrees (x : Moment) : Bool :=
+  x.evaluated && x.given && x.first && x.reads.all (·.2.1) && x.left == some 0 && x.leaves
+
+/-- Another result of the same type. -/
+def other : Owned → Owned
+  | .int bits signed z => .int bits signed (z + 1)
+  | .agg k t ps => .agg k (1 - t) ps
+  | w => w
+
+def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO Unit :=
+  unless got == want do throw (IO.userError s!"{what}: found {repr got}")
+
+/-! ## Every form of a statement that makes one call in place -/
+
+#eval expect "a call in each program" (InPlaceResults.programs.filterMap fun x =>
+  let found := seen x.2
+  if found.length == 1 && found.all (·.2.agrees) then none else some (x.1, found)) []
+
+-- With another result the operation did not give it. An act after the call that
+-- goes by the result, or puts it at a root, then leaves what the row did not.
+#eval expect "a call with another result" (InPlaceResults.programs.filterMap fun x =>
+  let found := seen x.2 other
+  if found.length == 1 && found.all (!·.2.given) && (InPlaceResults.unread.contains x.1 || found.all fun y => !(y.2.left == some 0 && y.2.leaves)) then none
+  else some (x.1, found)) []
+
+/-! ## A write that ends what an act before it read through -/
+
+-- The subscript of the target is read after the call. Its binding is valid where
+-- the call ended, and not after the row, whose write ends it. So each act before
+-- the write is taken from the one end, and the read is not from the other
+-- (`read_holds`). The fixture's setting reads no history, so it does not take the
+-- write, which has to end the reference (`historyAfter`): the write is left, and
+-- the leave of the payload at the end of its arm.
+#eval expect "an element" ((seen InPlaceEnds.element).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
+  [(("main", [3, 0, 0]), true, [(InPlaceEnds.payload 3, true, false)], some 2)]
+#eval expect "a target that reads nothing"
+  ((seen InPlaceEnds.whole).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
+  [(("main", [2, 0, 0]), true, [], some 2)]
+
+/-! ## A return of what the call gave -/
+
+-- The row does nothing after the call, so the machine in which the call ended is
+-- the one after the row, which `EndReads` reads the result in.
+#eval expect "a returned call" ((seen (InPlaceResults.returned [])).map fun x => (x.1, x.2.agrees, x.2.more)) [(("total", [0]), true, 0)]
+
+end InPlaceMoments

@@ -153,9 +153,10 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
   range base. The relation admits no overlapped run (#1890) or self-tail transfer
-  (#1889), and no closing of a shared handle and no creation of a frozen
-  object or a one-word cell (#1899), so it is false of a program that reaches
-  one. `RealizesProgram` follows from the
+  (#1889), no closing of a shared handle, no creation of a frozen object or a
+  one-word cell (#1899) and no atomic statement that names a state beside its
+  target (#2125), so it is false of a program that reaches one.
+  `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
@@ -204,7 +205,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
 - `invariantReads`: the bodies list what the loops' invariants and the local
   invariants read, their certificates' steps and those of the loops'
   separation certificates included, which chapter 7 judges there
-  (`InvariantReadsListed`; #2081, under #762).
+  (`InvariantReadsListed`; #2169).
 - `certifiedSteps`: the steps of the certified loops acceptance judges are
   steps the source writes, whose reads `invariantReads` lists
   (`CertifiedStepsWritten`; #762, and #2108 for which loop each is).
@@ -349,7 +350,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   of a loop's header or of an invariant statement read through points where the
   state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
   exit's clauses read through (`ExitSources`, #2189); that each write leaves a
-  value (`WriteGives`, #2182, #2154 and #2025 for a row's writes, #2187 and #1995
+  value (`WriteGives`, #2182, #2154 and #2025 for a row's writes, #2187 and #2192
   about a call); and that each value whose measure a relation of the state reads has
   its type (`MeasuresTyped`, #1967).
 - `overlapped`: of an execution that takes a permission, only that no strand is
@@ -389,8 +390,10 @@ structure StatePremises : Prop where
   above that no member writes what another reads to find a place.
 - `covered`: the views cover what their members access: an access lies under a
   listed place, or reads a word that says where one is (`FootAccess.Covers`),
-  both read by `launchDenotes`, as in `launchesSeparate`. It is unproved here;
-  `S5-PREMISES/1920.md` has what remains.
+  both read by `launchDenotes`, as in `launchesSeparate`. `rowCoveredFromStart`
+  proves what a call accesses to lie under its callee's row, in the store in which
+  the callee first runs. The rest, up to the places of the launch, is #2184's;
+  `S5-PREMISES/2158.md` has the premises.
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).
@@ -416,8 +419,8 @@ structure StatePremises : Prop where
 No premise is of a reason of chapter 12's. In an accepted source contexts are
 joined, joins have results and no statement starts a host function
 (`siteCode_joinsDefined`); acceptance and the ownership premises give that
-statements begin on live objects outside every other and hold no self-tail
-call, and that guards only read (`statementStops_never`,
+statements begin on live objects outside every other, name at most one that
+may change more than once and hold no self-tail call, and that guards only read (`statementStops_never`,
 `guardStops_never`). No execution gives another, where the reader's parameters
 give none (`RowPremises.texts`, `siteCode_contextStops`) and no member waits
 (`noMemberWaits`).
@@ -462,9 +465,11 @@ structure ContextPremises : Prop where
   12's (#762); the entry it gives for a supplied definition is the first point
   of no function of the source and no member's at a site; and a host function
   it gives that waits takes a reference, as each one PRE-2 declares does, so no
-  start calls one (#2081 owes these two). The machine's and the rows' own
+  start calls one (#2169 owes these two). The machine's and the rows' own
   reasons all have an owner, so no strand is stuck for a reason of no part
-  (`siteCode_stops`). -/
+  (`siteCode_stops`).
+- `once`: the rows and the judgment of SHARE-2 read one answer to whether the
+  state a handle names settles once (part L3, #1879). -/
 structure RowPremises : Prop where
   formed : SourceFormed (R.code src).base.params (R.code src).base.source
   typed : SourceTyped w.types (R.code src) (R.cells src) (R.answers src) (R.bodies src) w.nodeOf
@@ -473,6 +478,7 @@ structure RowPremises : Prop where
     ReferencesKinded (w.realized src env start received) w.types.runs
   modeled : StopsExcluded (R.started src start received) env .unmodeled
   texts : ReaderTexts (R.code src).base.params (R.code src).base.source
+  once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source
 
 /-- What each chapter's statements take of one program under one
 environment, from one start of its entry. -/
