@@ -29,6 +29,8 @@ def positions : Valuation := fun _ => 0
 
 def slot (k : Nat) : Place := w.below [Layout.slots, k]
 
+deriving instance DecidableEq for Sel
+
 abbrev Reaches (steps : List (StepR T)) (p : Place) : Prop :=
   CallReaches cells types positions st (RegionReads.Shaped cells) (.one w) steps p
 
