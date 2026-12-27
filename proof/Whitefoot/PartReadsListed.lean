@@ -79,8 +79,8 @@ A position that reads through a reference has none. -/
 def Term.atEntry (d : FormalReads) : Term → State σ → Option (State σ × Term)
   | .lit b s z, view => some (view, .lit b s z)
   | .name x, view => do
-    guard (d.byValue.contains x && (σ.constant x).isNone)
-    let read ← view.nodes.find? fun n => view.positionMatches n.name (.name x)
+    guard (d.byValue.contains x && d.params.contains x && (σ.constant x).isNone)
+    let read ← view.nodes.find? fun n => view.positionMatches n.name (.name x) && (σ.range n.ty).isSome
     return view.bindOperand "the position" "the position's version" read.name
   | .add a b, view =>
     (a.atEntry d view).bind fun (view, a) => (b.atEntry d view).map fun (view, b) => (view, .add a b)
