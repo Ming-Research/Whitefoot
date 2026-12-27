@@ -837,7 +837,7 @@ In the Lean machine and symbolic code, a test's edge into a block that runs no s
 
 ### decision lean-ownership-covers-the-prefix-before-any-site-is-taken
 Part L4's ownership statements hold up to and including the first launch that takes a site's permission, so safety takes the remaining steps and the reduction at the join as a separate premise.
-- rejected: an agent proposed merging the ownership proofs only once they cover both schedules and the reduction at the join; the architect rejected it for the owner, because the in-order case and the proofs that use it would wait for SAFE-2's wording and for the model to read programs with reductions.
+- rejected: an agent proposed merging both schedules and the join proof together; the architect rejected it for the owner, because the in-order proof and its users would wait for SAFE-2's wording and for the model to read programs with reductions.
 
 ### decision lean-members-in-order-are-read-in-the-activation-that-reached-their-site
 Part L8 reads an overlap member run in order as an arrival, at its statement, of the activation that reached the site; the second member goes on from the state the first left.
