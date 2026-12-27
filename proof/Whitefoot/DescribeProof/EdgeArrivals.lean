@@ -433,9 +433,8 @@ theorem edgesReachArrivals
           Ready m s g → m.strand? s = some strand →
             execRow strand.reach (Code.rowAt (R.code src) g.point g.act) m.store [] = .ok store events c →
               CallsOut c → PassesCall (R.symbolic src) (SPt.of g.point)) : EdgesReachArrivals := by
-  intro covered formed typed ways references writes expressions others started parts steps R w permits src env
-      entryStart received h free m
-    prior so s f ready arrives p last _ nocall
+  intro covered formed typed ways references referents alike writes expressions others started parts steps
+    R w permits src env entryStart received h free m prior so s f ready arrives p last _ nocall
   have ex := so.execution
   obtain ⟨made, earlier, g, left, here⟩ := last_left ex last
   subst here
@@ -459,9 +458,8 @@ theorem edgesReachArrivals
   obtain ⟨n1, strand, store, events, ctl, sub1, step, live1, running, row, goes⟩ := next_point h free ex ready arrives left
   have soMade := soFar_before so left.1
   have describedMade := so.before _ left.1
-  have stepsMade := steps covered formed typed ways references writes expressions others R w permits src env
-      entryStart received h free made earlier
-    soMade
+  have stepsMade := steps covered formed typed ways references referents alike writes expressions others R w permits
+    src env entryStart received h free made earlier soMade
   have callRow : CallRow R src prior s f.readAct made earlier g strand store events ctl :=
     ⟨left.1, left.2.1, left.2.2.1, left.2.2.2, running, row⟩
   have none1 : NoneTaken n1 := noneTaken_suffix prior m n1 (made :: earlier) ex so.inOrder sub1
@@ -593,8 +591,8 @@ theorem edgesReachArrivals
         unfold Strand.goesOn
         rw [modeM, framesM]
         rfl
-      have stepsZ := steps covered formed typed ways references writes expressions others R w permits src env
-          entryStart received h free z rest
+      have stepsZ := steps covered formed typed ways references referents alike writes expressions others R w permits
+        src env entryStart received h free z rest
         (soFar_before so (List.suffix_refl _))
       obtain ⟨inputs, _, edge⟩ := stepsZ.enters (so.before _ (List.suffix_refl _)) s g stz callers o hd seen next foundZ
         pendZ modeZ framesZ m stm f
