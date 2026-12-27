@@ -249,7 +249,7 @@ private def nestedWrites := program
   let headers := src.fns.flatMap fun f =>
     (buildFn DeclaredPlaces.params sp src f).headers.map fun (_, h) =>
       let bare := fun r : String => (r.takeWhile (· != '@')).toString
-      (h.scope.map bare, h.anywhere.map (bare ·.1), h.holders.map bare)
+      (h.scope.map bare, h.anywhere.map (fun (r, _) => bare r), h.holders.map bare)
   let lists := headers.flatMap fun (scope, possible, _) => [scope, possible]
   unless headers.length == 2 && lists.all (fun rs =>
       ["slot^", "k", "v", "w"].all (fun r => rs.contains r)) &&
