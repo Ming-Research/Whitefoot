@@ -188,7 +188,7 @@ theorem Along.inRow (h : Along R src m prior s f st0 inputs done a held) {acts :
     {acc : List RowEvent} (valid : ValidWith m s f.readAct acc (st0.applyAll done) a)
     (edge : OnEdge R src f st0 (done ++ acts)) : InRow R src m prior s f acc acts (st0.applyAll done) a held := by
   obtain ⟨after, edge⟩ := edge
-  exact ⟨⟨st0, done, after, inputs, edge, h.state, rfl, h.stands, h.taken⟩, valid, h.placed⟩
+  exact ⟨⟨st0, _, done, after, inputs, edge, rfl, .point _ _ h.state h.stands, h.taken⟩, valid, h.placed⟩
 
 variable (R src m s f st0) in
 /-- The strand's row came to stand before `row` with the store of the arrival
