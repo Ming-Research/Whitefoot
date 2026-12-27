@@ -1588,6 +1588,7 @@ import Whitefoot.DescribeProof.KnownReferents.Holds
 import Whitefoot.DescribeProof.KnownReferents.Transfers
 import Whitefoot.DescribeProof.KnownReferents.Code
 import Whitefoot.DescribeProof.KnownReferents.Source
+import Whitefoot.DescribeProof.KnownReferents.Places
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof

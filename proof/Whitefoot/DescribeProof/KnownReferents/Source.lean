@@ -70,13 +70,12 @@ theorem within_more (f : SourceFn) : ∀ (n : Nat) (q : SPos) (r : String) (p : 
 full search at that position. -/
 theorem within_points {n : Nat} {p : ReferentPlace} (le : n ≤ (fnPositions f).length + 1)
     (h : referentWithin f (fnPositions f) n q r = some p) (path : p.path = []) (run : p.run = false) :
-    Points f r p.root := by
+    referentAt f q r = some p.root := by
   have more : ∀ m, n ≤ m → referentWithin f (fnPositions f) m q r = some p := by
     intro m hm
     induction hm with
     | refl => exact h
     | step _ ih => exact within_more f _ _ _ _ ih
-  refine ⟨q, ?_⟩
   simp [referentAt, referentPlaceAt, more _ le, path, run]
 
 /-- An atomic binding, named by the block in which it is in scope. -/
@@ -154,7 +153,7 @@ referent of another fixed binding. The latter includes copying its name. -/
 def Takes (f : SourceFn) (q : SPos) (p : Tree) (R : String) : Prop :=
   ∃ y : Tok, ∃ b, (scopeAt f q).lookup y.text = some b ∧
     ((p.kids = [.node "pbase" [.leaf y]] ∧ R = b) ∨
-      ∃ step, p.kids = [.node "pbase" [.leaf y], step] ∧ isReferentStep step = true ∧ Points f b R)
+      ∃ step, p.kids = [.node "pbase" [.leaf y], step] ∧ isReferentStep step = true ∧ referentAt f q b = some R)
 
 def Origin (f : SourceFn) (r R : String) : Prop :=
   (R = referentName r ∧ (r ∈ f.refParams ∨ ∃ q, AtomicAt f r q)) ∨
@@ -173,7 +172,7 @@ theorem origin_within (f : SourceFn) : ∀ {n : Nat}, n ≤ (fnPositions f).leng
   | zero => intro _ pos r rp h; unfold referentWithin at h; cases h
   | succ n ih =>
     intro le pos r rp found path run
-    have point := within_points le found path run
+    have point : Points f r rp.root := ⟨pos, within_points le found path run⟩
     rw [referentWithin] at found
     obtain ⟨_, found⟩ := RootTypes.guarded found
     split at found
