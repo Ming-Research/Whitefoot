@@ -18,6 +18,11 @@ of the arrival.
 - A start in each round of a loop. In the second round the names stand for what
   the second start was given, and the first start is out of reach.
 
+`CallsTake.starts` says that a start gives its function what those names stand
+for once the acts that evaluate them are taken. It speaks of each start, and of
+one whose result no binding takes it is all that does: `Reader.StartRow` and
+`Reader.StartGives` speak of the others alone.
+
 The statement is of every valuation a run admits; the check takes one, that of
 the arrival, under which the state covers it (`DeclaredPlaces.problems`).
 -/
@@ -162,5 +167,42 @@ def rounds : String := program ["  let seed = 7_u8;", "  for (i in 0_u64..2_u64)
   [[{ inReach := true, kept := true }], [{ inReach := false, kept := false }, { inReach := true, kept := true }]]
 #guard startedHold rounds
 #guard !startedHold rounds (reach := fun _ => true)
+
+/-! ## A start whose result no binding takes -/
+
+/-- Each start of `main` along its run: whether a binding takes its result, and
+whether the names of its arguments stand for the values it gives once the acts
+before it are taken, as `CallsTake.starts` asks under the valuation of the
+arrival. -/
+def startsGive (text : String) (change : Held → Held := id) : List (Bool × Bool) :=
+  (treeOf text).toList.flatMap fun tree =>
+    let σ := sourceStateSettingOf (typeDeclsOf tree)
+    let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
+    let F : FactsSpec σ :=
+      { src := readSource tree, sym := symOf tree, derives := srcDerives, hist := fun _ => ()
+        referent := referentBinding }
+    let ks := RowActsInstances.Destructuring.carried code F
+    (ks.zip ks.tail).filterMap fun (k, k') => do
+      let g ← ready k.prev
+      let strand ← k.prev.strand? []
+      guard (some strand.steps != (k'.prev.strand? []).map (·.steps))
+      match execRow strand.reach (Code.rowAt code g.point g.act) k.prev.store [] with
+      | .ok _ _ (.start _ args dest _ _) =>
+        let a := arrivalRead σ F.hist F.referent (some k.records) [] g k.prev
+        let v := witnessValuation F.src a g.act g.point ((k.wits.lookup g.act).getD { last := g.point })
+        let (_, before, info) ← F.sym.starts.find? (·.1 == SPt.of g.point)
+        let st ← stateAt F.sym F.derives (SPt.of g.point)
+        return (dest.isSome, argumentsKept (st.applyAll before) v info.values (args.map fun (y, h) => (y, change h)))
+      | _ => none
+
+def discarded : String := program ["  let seed = 7_u8;", "  spawn keep(x: seed);", "  set seed = 0_u8;"]
+
+#eval expect "the run of `discarded`" (problems "discarded" discarded) []
+#eval expect "the start" (startsGive discarded) [(false, true)]
+-- Another value given is refused.
+#eval expect "the start, another value given" (startsGive discarded other) [(false, false)]
+-- What is said of a start whose result a binding takes says nothing of it.
+#guard (arrivals discarded).all (·.2.isEmpty)
+#eval expect "a start whose result is bound" (startsGive assigned) [(true, true)]
 
 end StartedArguments

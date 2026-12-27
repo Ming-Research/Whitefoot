@@ -192,6 +192,10 @@ theorem no_later_runnable {body : List Tree} (none' : firstRunnable body 0 = non
     rw [none'] at found
     cases found
 
+theorem entry_phase (g : SourceFn) : (entryOf g).phase = 0 := by
+  unfold entryOf entryWith
+  split <;> rfl
+
 theorem entry_cases (f : SourceFn) :
     Runnable f.body (entryOf f).pos ∨ (firstRunnable f.body 0 = none ∧ (entryOf f).pos = [0]) := by
   unfold entryOf entryWith

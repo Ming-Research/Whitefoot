@@ -320,7 +320,7 @@ site.
   (`InRow`). The edge into the block finds it before it binds the statement's
   reference, at the machine that tests the guard, where the row that found it
   is over. What it says is what `places` does.
-- `calls`: a call's arguments (`CallsTake`). -/
+- `calls`: the arguments of a call the row makes or starts (`CallsTake`). -/
 structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   values : ∀ s f strand, Ready m s f → m.strand? s = some strand →
