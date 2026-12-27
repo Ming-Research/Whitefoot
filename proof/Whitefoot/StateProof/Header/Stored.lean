@@ -55,7 +55,7 @@ theorem supplied_window (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyVal
       have same : u = b := overlay
       subst u
       refine put_unchanged closed before (current.mono ?_ (fun _ r => .inl r)) read
-      exact fun _ h => h.resolve_right fun e => Bool.true_ne_false (locs.symm.trans e.1)
+      exact fun _ h => h.resolve_right fun e => Bool.false_ne_true (e.1.symm.trans locs)
     | false =>
       rw [cap, hw] at within
       have inner := row_part laws ok rows locs within ref path before read overlay
@@ -97,7 +97,7 @@ theorem stored_selected (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyVal
     rw [active, Bool.true_and, typed] at lacks
     obtain ⟨both, less⟩ := Bool.or_eq_false_iff.1 lacks
     obtain ⟨picks, within⟩ := Bool.or_eq_false_iff.1 both
-    simp only [Bool.not_eq_false] at picks within
+    simp only [Bool.not_eq_false'] at picks within
     by_cases has : ((t.place v memo).isSome && (call.gives σ v memo types).any fun g => (g.1[k]?).isSome) = true
     · obtain ⟨somePlace, window⟩ := Bool.and_eq_true_iff.1 has
       obtain ⟨⟨p, q⟩, hp⟩ := Option.isSome_iff_exists.1 somePlace
@@ -174,6 +174,12 @@ theorem stored_off (off : t.target.selected v memo = false)
     cases el
     exact kept _ eq
 
+private theorem checked_some {P : Prop} [Decidable P] {result : Option Differing}
+    (h : (if P then result else none) = some d) : P ∧ result = some d := by
+  split at h
+  · next yes => exact ⟨yes, h⟩
+  · cases h
+
 /-- Reading the node check and the row's postcondition together. The
 pending changes have to be to the same source in the same version. -/
 theorem stored_tracks (laws : StateLaws σ) {r : String} {projection : Option String}
@@ -184,68 +190,66 @@ theorem stored_tracks (laws : StateLaws σ) {r : String} {projection : Option St
     Tracks v memo (namedAt σ cs projection.isSome ty) (roomsAt σ cs projection.isSome ty) o d
       (nodeContent σ v memo types ⟨name, .ver (.stored old call k t), ty⟩) := by
   simp only [Ver.differing] at checked
+  obtain ⟨conditions, checked⟩ := checked_some checked
+  simp only [Bool.and_eq_true, beq_iff_eq] at conditions
+  obtain ⟨⟨⟨⟨⟨_, proj⟩, op⟩, operand⟩, first⟩, rows⟩ := conditions
+  subst projection
+  obtain ⟨x, i, param⟩ : ∃ x i, (σ.rowRefs call.callee)[k]? = some (x, i) := by
+    cases hp : (σ.rowRefs call.callee)[k]? with
+    | none => rw [hp] at operand; cases operand
+    | some z => exact ⟨z.1, z.2, rfl⟩
+  rw [param] at operand rows
+  obtain ⟨ts, arg, mem⟩ : ∃ ts, call.operands[i]? = some (.ref ts) ∧ t ∈ ts := by
+    cases ha : call.operands[i]? with
+    | none => simp [ha] at operand
+    | some a =>
+      cases a with
+      | value => simp [ha] at operand
+      | ref ts => exact ⟨ts, rfl, by simpa [ha] using operand⟩
+  have listed : ListedRows σ call.callee x t.src cs := by
+    intro row member
+    exact List.all_eq_true.1 rows (x, row) (List.mem_filter.2 ⟨member, by simp⟩)
+  obtain ⟨typed, start⟩ := prev _ _ first
+  have skip : t.target.selected v memo = false →
+      nodeContent σ v memo types ⟨name, .ver (.stored old call k t), ty⟩ = contentIn memo old := by
+    intro off
+    have no : ∀ a, call.puts σ v memo types k t a = none := by
+      intro a
+      cases gives : call.gives σ v memo types <;> simp [TableCall.puts, TableTarget.place, off, gives]
+    simp only [nodeContent, TableCall.lacks, off, Bool.false_and]
+    cases contentValue memo old with
+    | none => rfl
+    | some a => rw [Option.bind_some, no]; rfl
   split at checked
-  case isFalse => cases checked
-  next conditions =>
-    simp only [Bool.and_eq_true, beq_iff_eq] at conditions
-    obtain ⟨⟨⟨⟨⟨_, proj⟩, op⟩, operand⟩, first⟩, rows⟩ := conditions
-    subst projection
-    obtain ⟨x, i, param⟩ : ∃ x i, (σ.rowRefs call.callee)[k]? = some (x, i) := by
-      cases hp : (σ.rowRefs call.callee)[k]? with
-      | none => rw [hp] at operand; cases operand
-      | some z => exact ⟨z.1, z.2, rfl⟩
-    rw [param] at operand rows
-    obtain ⟨ts, arg, mem⟩ : ∃ ts, call.operands[i]? = some (.ref ts) ∧ t ∈ ts := by
-      cases ha : call.operands[i]? with
-      | none => simp [ha] at operand
-      | some a =>
-        cases a with
-        | value => simp [ha] at operand
-        | ref ts => exact ⟨ts, rfl, by simpa [ha] using operand⟩
-    have listed : ListedRows σ call.callee x t.src cs := by
-      intro row member
-      exact List.all_eq_true.1 rows (x, row) (List.mem_filter.2 ⟨member, by simp⟩)
-    obtain ⟨typed, start⟩ := prev _ _ first
-    have skip : t.target.selected v memo = false →
-        nodeContent σ v memo types ⟨name, .ver (.stored old call k t), ty⟩ = contentIn memo old := by
-      intro off
-      have no : ∀ a, call.puts σ v memo types k t a = none := by
-        intro a
-        cases gives : call.gives σ v memo types <;> simp [TableCall.puts, TableTarget.place, off, gives]
-      simp only [nodeContent, TableCall.lacks, off, Bool.false_and]
-      cases contentValue memo old with
-      | none => rfl
-      | some a => rw [Option.bind_some, no]; rfl
+  · next knownOld =>
+    cases checked
+    have prior := (prev _ _ knownOld).2
+    cases active : t.target.selected v memo with
+    | false => rw [skip active]; exact prior
+    | true =>
+      rcases stored_selected (name := name) laws ok op param arg mem listed active typed start
+          (tracks_listed prior _) with yes | ⟨_, same⟩
+      · exact yes
+      · rw [same]
+        exact prior
+  · next src before due knownOld =>
     split at checked
-    · next knownOld =>
-      cases checked
+    · next eq =>
+      obtain ⟨hs, hb, less⟩ := eq
+      subst src before
       have prior := (prev _ _ knownOld).2
       cases active : t.target.selected v memo with
-      | false => rw [skip active]; exact prior
+      | false =>
+        rw [skip active]
+        exact stored_off active prior checked
       | true =>
         rcases stored_selected (name := name) laws ok op param arg mem listed active typed start
-            (tracks_listed prior _) with yes | ⟨_, same⟩
-        · exact yes
-        · rw [same]
-          exact prior
-    · next src before due knownOld =>
-      split at checked
-      · next eq =>
-        obtain ⟨hs, hb, less⟩ := eq
-        subst src before
-        have prior := (prev _ _ knownOld).2
-        cases active : t.target.selected v memo with
-        | false =>
-          rw [skip active]
-          exact stored_off active prior checked
-        | true =>
-          rcases stored_selected (name := name) laws ok op param arg mem listed active typed start
-              ⟨prior.1, fun _ e => nomatch e⟩ with yes | ⟨no, _⟩
-          · exact tracks_listed yes d
-          · rw [less] at no
-            cases no
-      · cases checked
+            ⟨prior.1, fun _ e => nomatch e⟩ with yes | ⟨no, _⟩
+        · exact tracks_listed yes d
+        · rw [less] at no
+          cases no
     · cases checked
+  · cases checked
 
 end HeaderPlaces
 end StateProof
