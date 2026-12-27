@@ -262,7 +262,7 @@ theorem heldWithin_at {st : State σ} {v : SValuation} {t : RefTarget} {ref ver 
       ((st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ v st)))
       (contentIn (evalAll σ v st) (st.rangeSource t.root ref).ref) (st.tyOf (st.rangeSource t.root ref).ref)
       (st.tyOf ver) (contentValue (evalAll σ v st) ver) = true := by
-  unfold heldWithin at h
+  dsimp only [heldWithin] at h
   rw [hr] at h
   exact h
 
