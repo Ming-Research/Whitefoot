@@ -23,7 +23,7 @@ private theorem same_pick {l : List TableTarget} {u : TableTarget}
   cases l with
   | nil => cases ht
   | cons h l =>
-    have nil : l = [] := List.length_eq_zero_iff.1 (by simp at len; omega)
+    have nil : l = [] := by simpa using len
     subst l
     exact (List.mem_singleton.1 ht).trans (List.mem_singleton.1 hu).symm
 

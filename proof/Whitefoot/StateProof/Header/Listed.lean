@@ -71,7 +71,7 @@ theorem backedge_projection (laws : StateLaws σ) {entering input : State σ}
   | none => simp [State.projectionOf, formal, ApartIn]
   | some d =>
     cases mode : d.mode with
-    | none => simp [State.projectionOf, formal, mode, ApartIn, guard]
+    | none => simp [State.projectionOf, formal, mode, ApartIn, guard, option_failure]
     | some m =>
       have projected : entering.projectionOf r = some d.capture := by
         simp [State.projectionOf, formal, mode, guard]
@@ -203,8 +203,12 @@ theorem direct_differs {path : SPath} {wk : WriteKind}
         have here := (named_back (named_closed cs false ty) prior named).elim id id
         rw [walk] at got
         split at got
-        · exact written_at prior here y got
-        · split at got
+        · next eq _ =>
+          cases eq
+          exact written_at prior here y got
+        · next eq _ =>
+          cases eq
+          split at got
           · cases got
           · exact written_at prior here y got
         · cases got
@@ -260,7 +264,8 @@ theorem nested_differs {places : List ChangedPlace}
     refine .named (listed_named ok listed ⟨_, mem, [], [], rfl, ?_⟩)
     exact TagNames.part rfl (by simp) (.here projected ty)
   · split at got
-    · next w x hw _ =>
+    · next w t x hw ht _ =>
+      cases ht
       cases got
       exact (prev.value hw).trans ((overlay_differs projected w x ty places).mono
         (fun _ => listed_named ok listed) (fun _ => listed_rooms listed))
@@ -353,7 +358,7 @@ theorem joined_differs {j : String} {ins : List String}
   cases taken : v.took j with
   | none => rw [taken] at got; cases got
   | some i =>
-    rw [taken] at got
+    simp only [taken] at got
     cases which : ins[i]? with
     | none => rw [which] at got; cases got
     | some x =>
