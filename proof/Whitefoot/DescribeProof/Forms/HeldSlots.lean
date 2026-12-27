@@ -89,13 +89,14 @@ theorem unselected_emit (recording : m.record = true) {pre more : List RowEvent}
     Unselected (m.emit s ((pre ++ .access a v :: more).map RowEvent.toEvKind)).trace x := by
   let event : EvKind → Event := fun k => { strand := s, kind := k, origin := m.originOf s }
   have eq : (m.emit s ((pre ++ .access a v :: more).map RowEvent.toEvKind)).trace =
-      ((m.trace ++ (pre.map fun ev => event ev.toEvKind).toArray).push (event (.access a))) ++
-        (more.map fun ev => event ev.toEvKind).toArray := by
+      ((m.trace ++ ((pre.map RowEvent.toEvKind).map event).toArray).push (event (.access a))) ++
+        ((more.map RowEvent.toEvKind).map event).toArray := by
     apply Array.ext'
     simp [Machine.emit, recording, event, RowEvent.toEvKind]
   rw [eq]
   refine Unselected.append _ (unselected_consumed (a := a) rfl taken plain whole) fun e mem => ?_
-  obtain ⟨ev, there, rfl⟩ := List.mem_map.1 mem
+  obtain ⟨k, inside, rfl⟩ := List.mem_map.1 mem
+  obtain ⟨ev, there, rfl⟩ := List.mem_map.1 inside
   intro r ts b h
   cases ev with
   | access _ _ => cases h
@@ -222,7 +223,7 @@ theorem spends_move (straight : r.redirect = []) {x y : String} (there : scope.l
     rw [withAtom]
     exact (stops_outside _).spends _
   | 1 =>
-    show Spends r _ (withPlace prm src act scope 0 _ _)
+    show Spends r _ (withPlace prm src act scope 0 (.node "place" [.node "pbase" [wordLeaf x]]) fun q => .consume q k)
     rw [withPlace]
     exact (stops_outside _).spends _
   | 2 =>
@@ -290,7 +291,6 @@ theorem stops_borrow {a : Tree} (borrow : Borrowing a) {k : Held → Row P}
             (stops_operands.operands prm src act scope n).1 _ _ (fun _ => .outside "") fun lo =>
               (stops_operands.operands prm src act scope n).1 _ _ (fun _ => .outside "") fun hi => run _ _ _ _
     rw [withAtom, kids]
-    dsimp only
     split
     · exact ofRun _ _
     · split

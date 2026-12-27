@@ -241,13 +241,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
   arguments := by
     intro f hf x hx e he ck kids name g callee found
     have h := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp facts.arguments f hf) x hx) e he
-    unfold argumentsRead at h
-    rw [kids] at h
-    dsimp only at h
-    rw [callee] at h
-    dsimp only at h
-    rw [found] at h
-    exact beq_iff_eq.mp h
+    simp only [argumentsRead, kids, callee, found, Option.all_some, beq_iff_eq] at h
+    exact h
 
 end Facts
 

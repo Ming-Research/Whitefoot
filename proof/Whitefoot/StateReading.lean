@@ -240,7 +240,9 @@ named constants hold at the start of an execution.
   [MSR-1].
 - `arguments`: a call of a source function writes one argument for each
   parameter (`ArgumentsWritten`), so a row that pairs the two leaves no
-  argument out [GRAM-8]. -/
+  argument out [GRAM-8]. It speaks of source functions alone, and not of a
+  prelude function or one a host module supplies. #2169 proves it of each
+  accepted program. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
   table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
