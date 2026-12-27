@@ -156,7 +156,8 @@ structure FormationFacts {σ : StateSetting} (start : State σ) (b : ArrivalAt �
         partKeys st (evalAll σ v st) (st.canon ref) own t = keys)
 
 /-- What remains to be supplied for formation after the acts that find a
-place. The equality between the root's keys and the keys of the binding
+place. At each cut the standing row and edge give an `InRow` by
+`OperandPremises.inRow` for #2199. The equality between the root's keys and the keys of the binding
 read on the way is proved separately by `BindingKeys.at_formation`. -/
 def ReferencesForm : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
@@ -169,6 +170,7 @@ def ReferencesForm : Prop :=
     ∀ ty act later, at_.forming name ty = some act →
     ∀ st b held, K.Edge (acts ++ act :: later) st b held → NamesPlaced rd.names f.readAct st b held →
     ∀ c out, ActsTaken (R.setting src) st acts b c held out →
+    ∀ acc events first next, K.Stands first acc st b → K.Stands next (acc ++ events) (st.applyAll acts) c →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v →
     ∀ place keys, c.store.placeExists place = true → at_.Is (st.applyAll acts) c v place →
       at_.Keys (st.applyAll acts) v keys → FormationFacts st b (st.applyAll acts) c v at_ keys
@@ -392,7 +394,8 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
             have says := value v holds covers
             have is := says.1 there (forming_inUse forming formed)
             have facts := forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace (.inl typedPlace) fuel' name as at_
-              found ty form later forming st b held edge_ placed c out taken v holds covers y.place y.keys there is says.2
+              found ty form later forming st b held edge_ placed c out taken acc events _ _ stands row
+              v holds covers y.place y.keys there is says.2
             ⟨is, {
               root := fun r known => by
                 obtain ⟨before, valid, leads, whole, capture⟩ := facts.root r known

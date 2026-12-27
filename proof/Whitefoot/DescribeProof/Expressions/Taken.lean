@@ -28,7 +28,9 @@ theorem at_reading (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (t
     (fn_ : (R.source src).fn? f.point.fn = some fn)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (reads : (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    (edge : ∀ {acts st a held}, K.Edge acts st a held → OnEdge R src m prior s f acts st a held) :
+    (active : EvaluatingFrame m s f)
+    (edge : ∀ {acts st a held}, K.Edge acts st a held → EdgeOf R src m prior s f acts st a held)
+    (valid : ∀ {row acc st a}, K.Stands row acc st a → ∃ recorded, ValidWith m s f.readAct recorded st a) :
     OperandPremises env start received m prior s f K fn rd q written where
   premises := ⟨w, permits, h⟩
   free := free
@@ -44,7 +46,12 @@ theorem at_reading (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (t
   keys := keys R w permits src env start received h free m prior so
   fn_ := fn_
   reads := ⟨tree, fuel, reads⟩
-  edge := edge
+  active := active
+  inRow := by
+    intro acts st a held row acc atEdge stands
+    obtain ⟨recorded, ok⟩ := valid stands
+    exact ⟨recorded, (edge atEdge).on, ok, (edge atEdge).placed⟩
+  edge := fun atEdge => (edge atEdge).on
 
 /-- Only the expression that exchanges two places writes after its operands.
 The two writes are a property of the actual row. -/
@@ -80,7 +87,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm)
   have takes := writes R w permits src env start received h free m prior so
   let K := rowWalking h free reach ready found plain takes False
   have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so
-    K fn_ reads (fun edge => EdgeOf.on edge)
+    K fn_ reads (.inl ready) (fun edge => edge) (fun stands => ⟨_, RowAt.valid stands⟩)
   have stands : RowAt R src m s f strand False
       (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc st a :=
     ⟨⟨u, prefix_, kept, False.elim⟩, row.2.1⟩
