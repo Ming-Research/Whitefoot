@@ -266,7 +266,7 @@ theorem value_dispatched
   have crossH : Within [holds_] ∧ DescribeProof.Formed.Plain [holds_] := by
     rw [isHolds]
     exact ⟨within_one rfl, plain_cons rfl plain_nil⟩
-  have crossD : Within ((zs.map binder).map Binds.act) ∧
+  have crossD : Within ((zs.map binder).map (Binds.act (σ := R.setting src))) ∧
       DescribeProof.Formed.Plain ((zs.map binder).map (Binds.act (σ := R.setting src))) := by
     constructor <;>
     · intro act mem
@@ -465,7 +465,9 @@ theorem value_match_takes
       obtain ⟨after, mem⟩ := edge
       have formed := row.formed _ after mem
       obtain ⟨_, u, there, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed along.admits
-      exact (says u there covers).2 ty type
+      have both := (says u there covers).2 ty type
+      unfold typedHeld at both
+      exact (Bool.and_eq_true_iff.1 both).2
     refine value_dispatched row history self loops holds edges (fun m' from_ => ?_) rootless edge along (aside := [])
       stood'.path (.refl _) stood'.valid typed (fun u there covers => (says u there covers).1) (fits w fitting) arms
       (full w fitting) (spares acts b out edge rootless along)
