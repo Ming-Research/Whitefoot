@@ -1,10 +1,25 @@
 # Who gives each premise of the safety composition
 
+Each work writes only its own numbered note in `S5-PREMISES/`. To
+correct another note or this record, give its file, heading and the sentence
+or row to replace, then give the replacement in the correcting work's own
+note. The later correction takes precedence. Search the numbered notes for
+the premise or passage when reading its current account.
+
+For the premise and ownership tables, use the original columns under
+`New rows` or `Changed rows`. Start each row with the premise or item as
+this record spells it. To find an owner, read the `Owner` column, then the
+owner's note and any later correction. This record and its notes are
+deleted when item 516 merges.
+
 `chaptersGiveSafety` (`proof/Whitefoot/SafetyProof.lean`) proves SAFE-1 to
-SAFE-3 of one accepted program from `ChapterPremises`
-(`proof/Whitefoot/SafetyPremises.lean`) and four statements:
-`OwnershipStepsProgress`, which is proved, and `CallStepsProgress`,
-`StepStaysCovered` and `ChapterTwelveRaceFree`, which are open. This record says of each premise what gives it: a
+SAFE-3 of one accepted program from `ChapterPremises` and seven statements
+of the proof blocks. Those statements give ownership and call progress,
+state coverage, race freedom, typed event reads, and well-typed and formed
+row ends. [1879](S5-PREMISES/1879.md) records
+the premises of the composition, and [2066](S5-PREMISES/2066.md) records
+the proof of `CallStepsProgress`. The current statement inventory comes
+from `lake exe theorems`. This record says of each premise what gives it: a
 statement of the draft model (named with its status, proved or open), an item that
 owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
@@ -14,29 +29,6 @@ An item "owes" a premise when its result is a proof of it for the code and
 the views that the reader of item 762 gives (`Reader`, `Safety.lean`). Until
 then the safety of an accepted program is not proved; no premise here is a
 condition of acceptance.
-
-## Where changes are written
-
-This file is not edited any more; it is deleted, with the directory
-`S5-PREMISES/`, when item 516 merges. An item writes the rows and the text it
-changes or adds in a file of its own, `S5-PREMISES/<item>.md`.
-
-- A row goes in a table with the columns of the table it belongs to (`Premise`,
-  `What it says or what gives it`, `Owner`; or `Item`, `Owns`, `Leaves to`),
-  under `New rows` or `Changed rows`. It begins with the premise or item as
-  this file spells it.
-- Text goes in a section of the same file that names the heading and the first
-  words of the paragraph it replaces, or says that it is new.
-- What an item's file gives overrides this file. The current row or paragraph
-  is the one that no other file supersedes.
-- After merging main, an item searches this file and `S5-PREMISES/` for each
-  premise, item and paragraph its own file names. Where another item's file,
-  or an edit of this file newer than its own file, changed one, its file gives
-  the whole current row or paragraph and links the other. Two files that give
-  one row, neither linking the other, are not reconciled; the next item that
-  changes the row reconciles them.
-- To find who owes a premise, read the `Owner` column here, then that item's
-  file, then search `S5-PREMISES/` for the premise's name.
 
 ## How the work is divided
 
@@ -105,7 +97,7 @@ chapter 7's relation, whose bodies name at most one result (#1891).
 | `realizes`, `callsTyped` | `viewsRealize` (proved), from GRAM-8's argument count, L3's typing, L5's `judgeOp12`, L6's `returnCheck` and `fn10Check` for calls, updates, starts, transfers and returns, where the calls are read as `CallsRead` says; `otherEventsTyped` is the rest | #1877, proved; #762: `CallsRead` and `otherEventsTyped`, but for its three conditions on formed places, #508 |
 | `realizes`, `nodeOf` of the entry | the map between the code's points and chapter 7's nodes | #1225 |
 | `realizes`, `entryTakesNothing` | the composition's entry takes nothing; an entry with parameters is #1824's | #1824 |
-| `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input`, `.endExecution`, `.close`, `.create .frozen` and `.create .word` (below). It does not accept the row of a mark, which neither reads nor releases an old value, so the safety theorem does not cover a program with one ([LEAN-L12/2115.md](LEAN-L12/2115.md#a-mark-only-writes)) | #2143 for a mark; #1876 for `.host`, `.input` and `.endExecution`, #1889 for `.tail`, #1890 for `.overlap`; #1899 for `.close`, `.create .frozen` and `.create .word`; #1225 for the rows |
+| `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input`, `.endExecution`, `.close`, `.create .frozen` and `.create .word` (below) | #1876 for `.host`, `.input` and `.endExecution`, #1889 for `.tail`, #1890 for `.overlap`; #1899 for `.close`, `.create .frozen` and `.create .word`; #1225 for the rows |
 | `realizes`, `joinsTakeUnboundStarts` | the rows of a join | #1225 |
 | `realizes`, `apartGround`, that a covering pair of entries was compared | `viewsRealize` (proved), from the function's row where it holds the two places apart without its contract (`RowAloneSeparates`) | #1877, proved up to that limit; #1891 beyond it |
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
@@ -116,7 +108,7 @@ chapter 7's relation, whose bodies name at most one result (#1891).
 | `realizes`, that each value written has its type's shape (`fitsF`) | the construct table's rows: an enum's value carries no heap flag. A map's value has a shape only where its element type is an entry's (`TypeCells.entryType`), which `PropertyTable.lean` gives as `Option`; `LawfulCells` does not ask it | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below); that is of the executions that take no parallel group's permission, since the states need not cover an overlapped member's arrival | #1880; #2118: in an execution that takes a permission |
 | `constants` | L3's folded constants | #762 |
-| `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. It does not hold of a mark, an assignment of a constant by which a member accumulates a cell: its row neither reads nor releases an old value ([LEAN-L12/2115.md](LEAN-L12/2115.md#a-mark-only-writes)). `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225; #2143: a mark |
+| `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
 | `transfers`, `named`, `states`, `results`, `owners` | `transfersFollowTailCalls`, `programPlacesNamed`, `readOnlyStatesKept`, `resultsReceived` and `programReleasesOwners`, each decided on the bodies the reader gives; `states` also needs SHARE-2's judgment (`AtomicStmt.readOnlyWrites`) read on these bodies. `results` is false of a program whose expression statement drops a result of a type that is not primitive: the `expr_stmt` row of `Rows.lean` gives the call's results bindings and releases them where the parameter `RowParams.discarded` gives the releases, and gives the call no destination where it does not | #762, which also gives `discarded`; #1872 for results whose release does work |
 | `handles`, `walks`, `starts`, `edges` | `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` and `EdgeInputs`: the rows | #1225 |
@@ -253,7 +245,6 @@ Three boundaries go with these statements.
 | `faithful`, `firstFrame` | `FirstFrameTailsIn`: PAR-1 lets no member with a tail transfer overlap | #1882 |
 | `faithful`, `names` | `CopiesUnnamedIn`: no step names a member's copy of a cell. The source's names come from the construct table [GRAM-13], and the names of the copies are reserved to the machine (`machineName`, `Realizes.lean`) | #1882 |
 | `stops`, a member whose step waits | `MembersNeverWait` (L12, proved) excludes it, from `permitted`, `sites` and `stayLocal`; the composition uses it | none |
-| `reduces` | `ReductionsAreDefined` at a site's join ([1882.md](S5-PREMISES/1882.md)) | #2186 for copies, #2118 for the reduced cell |
 | `stops`, every other reason of chapter 12's | that contexts are joined, that statements begin on live objects, and that no row gives one of these texts of its own | #1882 |
 
 ### The handles of an overlapped run
@@ -270,7 +261,7 @@ execution gives the in-order result take them (`HandlesFaithful`,
 | `HandlesFaithful` | `HandlesFaithfulFollows` (proved), from `HandleViewsFaithful`, `HandlesNotMade` and `CreationsListHandles` | the premises below |
 | `HandlesNotMade`, the rows | `KeptRowsMakeNoHandle` (proved) gives it from `RowsKeepHandles` at every control but `.overlap` and `.tail`, whose arguments `Control.carriedHandles` does not list | #1225 for `RowsKeepHandles`; #1976 for the arguments of `.overlap` and `.tail` |
 | `HandlesNotMade`, the inputs and what the host gives | no statement. `HostMeets` gives that each value is owned and of its declared type (`typedHeld`), and a handle is such a value at a handle type. What is missing is that no declared type of an input, an outcome or a host write holds a handle | #1225, which derives from `HostMeets` that a host value holds no handle of the program's, or adds it there; #1976 once #1896 adds host functions whose results do hold handles, which this premise excludes |
-| `HandlesNotMade`, the cells a site accumulates | `Family.MakesNoHandle` at launch and join requires a mark and an identity to hold no handles and a combination to introduce none, even on operands outside the cell type. The laws at typed values in `CellLaws.lean` alone do not prove it | open for the [whole binding families](LEAN-L12/2115.md) |
+| `HandlesNotMade`, the cells a site accumulates | no site of a `SiteCode` lists a cell | none while that is so |
 | `CreationsListHandles`, the walks | `DerivedWalksListHandles` (proved) gives them of the derived walk: at a value that fits its type under `LawfulCells`, and of a word at every value | #1225, that a creation carries the derived walk (`CreationsWalkTheirType`); #1899, that the realization admits `.create .frozen` and `.create .word`, of a value that fits |
 | `CreationsListHandles`, that a frozen value holds no handle of a shared object | SHARE-1 and TYPE-12 on the value's type, and that a handle's type says which kind of object it names | #1976 |
 | `ViewsTellHandles` | the answer of `Judges.holdsHandle` read against the store, of an access with no resolved place too. #1920 proves that a view covers the accesses, not what the answer says | #1975 |
@@ -313,8 +304,8 @@ owners read their conclusions, and they take these.
 | `RunningCovered` | the cover of the execution's arrivals (`ArrivalsCoveredIn`), at each running frame's. `coveredInOrder` gives it of an execution that takes no parallel group's permission, and nothing gives it of another: the states need not cover an overlapped member's arrival | #1880: the executions that take no permission. For the others `holds` needs another ground, #2118 |
 | `LocalDerivationSound` | `DerivesSound` (#1205), at the frames of the run, given that each read of a question of chapter 7 is available there and each reference it reads through points where the state records. The second follows along a run as it does for the clauses (`ClauseReadsAvailable`, #2001) | #1880, with `RunningCovered` and `QueryAgrees` |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1880 |
-| `CellsAccumulate`, `CellsLawfulIn` | owed. `siteCode_touchesAccumulate` gives which statements touch a listed cell, and `ConcurrencyProof/CellRuns.lean` compares the runs ([LEAN-L12/2115.md](LEAN-L12/2115.md#for-the-proof-about-runs-2186)) | #2186 |
-| `MemberSite.Contributions`, that no row of a member ends an atomic statement (`EndsNoStatement`), whatever its copies hold at the launch | proved of a site that lists no cell, with the rest of `Contributions` (`siteCode_contributions`, [1923.md](S5-PREMISES/1923.md#the-members-of-a-site)) | #2186: a site that lists one |
+| `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
+| `MemberSite.Contributions`, that no row of a member ends an atomic statement (`EndsNoStatement`), whatever its copies hold at the launch | proved for every source, with the rest of `Contributions` (`siteCode_contributions`, [1923.md](S5-PREMISES/1923.md#the-members-of-a-site)) | none |
 
 ## What each item owns
 
