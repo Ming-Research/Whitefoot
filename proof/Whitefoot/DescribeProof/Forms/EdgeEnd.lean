@@ -57,11 +57,12 @@ variable (t) in
 /-- The row's store once those consumptions are made. -/
 abbrev rowStore (owed : List RowEvent) : Store := t.emptied ((RowEvent.accesses owed).map (·.place))
 
-variable (R src s f st0 out e made a m1) in
 /-- The successor reads its slots after the outstanding releases. The
 valuation covers the arrival just before the trailing scope exits, as
 in the last comparison of `Reader.EdgeTakenBy`. -/
-def EdgeSlots : Prop :=
+def EdgeSlots (R : Reader) (src : SourceProgram) (s : StrandId) (f : Frame SourcePt)
+    (st0 : State (R.setting src)) (out : SValuation → Prop) (e : SymEdge (R.setting src))
+    (made : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (m1 : Machine SourcePt) : Prop :=
   ∀ st1, m1.strand? s = some st1 → ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
     slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := m1.store.emptied st1.owedPlaces } f.readAct
       (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
