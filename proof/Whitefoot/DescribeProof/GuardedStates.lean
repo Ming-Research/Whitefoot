@@ -85,7 +85,7 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
   obtain ⟨owned, agreed⟩ := owned_reached h free reach
   obtain ⟨live, y, found, going, owes, run, callers, stack⟩ := id ready
   obtain rfl := Option.some.inj (look.symm.trans found)
-  have staged : Staged (R.source src) f.point := by
+  have staged : AtomicPoints.Staged (R.source src) f.point := by
     have tops := (keeps h covered free later n so x (List.mem_of_find?_eq_some look)).tops
     rw [run, stack, targets_run] at tops
     exact tops.staged _ List.mem_cons_self
@@ -98,7 +98,7 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     exact Option.some.inj atomic
   have plain : x.reach.redirect = [] := by
     have none_ : x.redirect = [] :=
-      ((Strands.reached_strands owned.1 owned.2.2.1).2.2 x (List.mem_of_find?_eq_some look)).redirect
+      ((reached_strands owned.1 owned.2.2.1).2.2 x (List.mem_of_find?_eq_some look)).redirect
     unfold Strand.reach
     split <;> exact none_
   obtain ⟨z, target, targets, written⟩ : ∃ z target, atomicTargets s0.stmt = [(z, target)] ∧
@@ -291,7 +291,7 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
   have reach := newest_reached so.execution
   obtain ⟨owned, _⟩ := owned_reached h free reach
   have mem := List.mem_of_find?_eq_some look
-  have shapes := (ExitFacts.reached_inv1 owned.1 owned.2.2.1).1
+  have shapes := (reached_inv1 owned.1 owned.2.2.1).1
   -- A strand that waits holds nothing, so no strand holds the object.
   have holds : st.holding = [] := by
     rcases (shapes.2.2 st mem).mode with run | ⟨_, _, _, _, _, other, _⟩ | ⟨_, _, _, _, _, _, _, _, none_, _⟩ |
