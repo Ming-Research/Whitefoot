@@ -56,8 +56,8 @@ taken from. -/
 theorem partAt_moved {S : Store} {p p0 : Place} {V W : Owned} {k r : Path} (above : ownedAt S p0 = some V)
     (held : ownedAt S p = some W) (inside : W.partAt r = true) (some_ : r ≠ []) (some' : k ≠ [])
     (same : (⟨p.root, p.path ++ r⟩ : Place) = ⟨p0.root, p0.path ++ k⟩) : V.partAt k = true := by
-  have root : p.root = p0.root := congrArg Place.root same
-  have path : (p.path ++ r).dropLast = (p0.path ++ k).dropLast := congrArg (fun q => q.path.dropLast) same
+  have root : p.root = p0.root := (Place.mk.inj same).1
+  have path : (p.path ++ r).dropLast = (p0.path ++ k).dropLast := congrArg List.dropLast (Place.mk.inj same).2
   rw [List.dropLast_append_of_ne_nil some_, List.dropLast_append_of_ne_nil some'] at path
   have one := ownedAt_suffix S p r.dropLast
   have two := ownedAt_suffix S p0 k.dropLast
@@ -720,8 +720,8 @@ theorem found_part (laws : StateLaws (R.setting src)) (well : st0.WellFormed = t
     simpa only [State.actsFormed, Bool.and_true] using formedAct
   obtain ⟨last, acts, content⟩ := part_read laws (acts_wellFormed laws well formed) runs (prior := out) reading one got
     (fun w holds covers =>
-      let ⟨is_, reads⟩ := found_later laws well selects along is_ still taken edge formed (reading_known reading one)
-        holds covers
+      let ⟨is_, reads⟩ := found_later laws well selects along is_ still taken edge formed
+        (reading_known (q := q.goOn more) reading one) holds covers
       ⟨is_, reads (there w holds covers).1, (there w holds covers).2⟩) value
   refine ⟨last, acts, fun w holds => ?_⟩
   rw [State.applyAll_append st0 (done ++ mid)]
