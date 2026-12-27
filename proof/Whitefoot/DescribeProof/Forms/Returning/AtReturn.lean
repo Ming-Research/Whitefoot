@@ -19,7 +19,7 @@ namespace Kernel.FormsProof
 
 open DescribeProof
 open DescribeProof.RootTypes (part_placed param_binder binding_root binder_chars binder_name binder_no_referent
-  Slot Kinds held_chars captureWords machineWords param_char)
+  Slot Kinds held_chars captureWords machine_first param_char)
 
 private theorem scope_keeps (keeps : Tree → SPos → List (String × String)) {x : String × String} :
     ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
@@ -197,7 +197,9 @@ theorem Here.return_off (h : Here R src m prior s f strand fn s0 st0 inputs)
       · exact ordinary.1 (by rw [chars] <;> rfl)
       · exact (show ∀ w ∈ captureWords, w.toList[1]? ≠ some 'r' by decide +kernel) _ capture (second _ rfl)
   · exact binder_no_referent _ _ _ eq
-  · exact (show ∀ w ∈ machineWords, w.toList[1]? ≠ some 'r' by decide +kernel) _ hw (second _ (binder_name eq))
+  · have first := machine_first w' hw
+    rw [← binder_name eq, chars] at first
+    cases first
 
 /-- Collect the facts about the machine and the state used after the row
 has evaluated its return value or selected the failure arm. -/
