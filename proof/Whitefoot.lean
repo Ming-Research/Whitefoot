@@ -273,6 +273,7 @@ import Whitefoot.SourceSitesFollow
 import Whitefoot.RowReasons
 import Whitefoot.CopyNames
 import Whitefoot.BodyPositions
+import Whitefoot.StatementNodes
 import Whitefoot.SourceNames
 import Whitefoot.OperandMoves
 import Whitefoot.SourceViews
@@ -1414,6 +1415,7 @@ import Whitefoot.DescribeProof.ClauseReads.Uses
 import Whitefoot.DescribeProof.ClauseReads.FormedUses
 import Whitefoot.DescribeProof.ClauseReads.Selected
 import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.DescribeProof.ClauseReads.EntryFree
 import Whitefoot.DescribeProof.ClauseReads.AtState
 import Whitefoot.DescribeProof.ClauseReads.HeaderReads
 import Whitefoot.DescribeProof.ClauseReads.AtHeader
@@ -1458,6 +1460,21 @@ import Whitefoot.DescribeProof.OwnWriteHistory
 import Whitefoot.DescribeProof.OwnWriteTaken
 import Whitefoot.DescribeProof.OwnWriteTyped
 import Whitefoot.DescribeProof.WritesFollow
+import Whitefoot.DescribeProof.EntrySteps
+import Whitefoot.DescribeProof.EntryWay
+import Whitefoot.DescribeProof.RowCalls
+import Whitefoot.DescribeProof.CallEdges
+import Whitefoot.DescribeProof.SourceForms
+import Whitefoot.DescribeProof.PointEdges
+import Whitefoot.DescribeProof.EntryCalls
+import Whitefoot.DescribeProof.CallPoints
+import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.EntryFrame
+import Whitefoot.DescribeProof.EntryGiven
+import Whitefoot.DescribeProof.EntryArrivals
+import Whitefoot.DescribeProof.EntriesProof
+import Whitefoot.StateProof.StoresAlike
+import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames
