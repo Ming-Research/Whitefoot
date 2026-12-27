@@ -109,6 +109,17 @@ private theorem root_absent {s : Store} {b : ActId} (bound : FrameStep.Bound s)
   | none => rfl
   | some v => exact (off (bound b x (by rw [h]; rfl))).elim
 
+/-- An edit at an old root can be replayed on the caller's side. The
+callee's own entry copies are readable but belong to its activation. -/
+theorem caller_root (last : w.At m) (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m w.call.strand st f) {root : Root} (old : w.Old root) :
+    KeptRoot w.call.strand st.holding w.call.act root := by
+  refine ⟨kept_readable last reach run.2.1 run.2.2.1 (.inl old), ?_⟩
+  intro x eq
+  subst root
+  have earlier : w.call.act.2 < w.call.act.2 := old.2
+  exact Nat.lt_irrefl _ earlier
+
 /-- From the caller's store with the vacated destinations removed to
 the end of the callee's last row, all edits at readable roots are under
 the callee's row as selected when the call began. This includes changes
@@ -141,8 +152,8 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   cases root with
   | frozen _ | word _ => exact False.elim hr.1
   | state o =>
-    exact edits _ ⟨held_at_return last reach run act ran (o := o) hr.1,
-      fun _ eq => by cases eq, fun _ _ eq => by cases eq⟩
+    exact edits (.state o) ⟨held_at_return last reach run act ran (o := o) hr.1,
+      ⟨fun _ eq => by cases eq, fun _ _ eq => by cases eq⟩⟩
   | constant k =>
     have firstC := (reaches_keeps_constants begun.reached.2.2.1).1 k
     have endC := (reaches_keeps_constants run.1).1 k
@@ -160,7 +171,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       have steps := steps.row start finish ran w.call.strand
       rcases alive_or_absent begun path reach run ran steps (z := ⟨.binding b x, []⟩) was
           (ov_covers_refl _) with live | ⟨empty, gone⟩
-      · exact edits _ ⟨was, fun _ eq => by cases eq, fun u y eq => (live u y eq).1⟩
+      · exact edits (.binding b x) ⟨was, ⟨fun _ eq => by cases eq, fun u y eq => (live u y eq).1⟩⟩
       · exact .same .refl (gone.trans empty.symm)
     · obtain ⟨_, _, ready, is⟩ := begun.running
       have away : b ∉ (ms (j + 1)).store.acts := fun active =>

@@ -65,6 +65,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
           (RefTarget.selected v (evalAll (R.setting src) v (st.applyAll before))) = [t] →
           targetAt (R.setting src) (st.applyAll before) v a1.store t e.held ty = true →
           ∀ (p : Place) (a b : Owned) (el tp : (R.setting src).Ty) (path : SPath) (r : Path),
+            WaysKept.WalkOrigin (st.applyAll before) v t p el path →
             ownedAt a1.store p = some a → ownedAt a2.store p = some b → WaysKept.LiesAlong e.held (p.below r) →
             walkPath (R.setting src) (contentIndex (evalAll (R.setting src) v (st.applyAll before))) a el path =
               some (r, tp) → WaysKept.SlotsAbove (R.setting src) el a b r)
@@ -105,7 +106,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   intro e he read valid ty referent present r refs used t only target
   obtain ⟨roots, _, machine⟩ := places e he read
   have heads := heads_after replayed away beforeVacant (kept under running) roots machine
-  exact heads.target (fun p hp _ => present p hp)
+  exact heads.target_from (fun p hp _ => present p hp)
     (slots v hv cov e he read valid ty referent present r refs used t only target) target
 
 end Kernel.DescribeProof.Returns
