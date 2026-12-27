@@ -55,7 +55,7 @@ theorem sym_walks (fn : pt.fn = f.name) :
             have w := rows { pt with phase := 0 } fn hs source _ edge member
             have done := held_leaves reads hf formal m pt.pos
             cases called : edge.call with
-            | none => exact ⟨w.acts.append done, w.after, w.start⟩
+            | none => exact ⟨w.acts.append done, (fun _ h => nomatch h), w.start⟩
             | some c =>
               refine ⟨w.acts, fun call h => ?_, w.start⟩
               cases h
@@ -63,7 +63,7 @@ theorem sym_walks (fn : pt.fn = f.name) :
           · exact rows pt fn hs source _
 
 theorem fn_walks : FnWalks (sourceFixes sp f) prm sp src f := by
-  have all : EdgeList (sourceFixes sp f) ((fnPoints f).flatMap (symEdgesOf prm sp src f)) := by
+  have all : EdgeList (sourceFixes sp f) ((Formed.fnPoints f).flatMap (symEdgesOf prm sp src f)) := by
     intro e he
     obtain ⟨member, fn, _⟩ := Formed.edge_at prm sp src f he
     exact sym_walks reads hf formal rows fn e member

@@ -1,5 +1,5 @@
 import Fixtures.TypedWalks
-import Whitefoot.KnownReferents
+import Whitefoot.DescribeProof.KnownReferents.Proved
 
 /-!
 # The references whose referent the source fixes
@@ -229,3 +229,6 @@ def joined : State StateCounter.cx :=
 #guard joined.refersWhole "r2" "a" && !joined.refersWhole "r2" "b"
 
 end KnownReferents
+
+#print axioms Kernel.DescribeProof.KnownReferents.source_walks
+#print axioms Kernel.referentsKnown

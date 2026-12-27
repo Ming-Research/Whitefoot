@@ -10,7 +10,7 @@ place before the guard, even when there are several handles.
 
 namespace Kernel.DescribeProof.KnownReferents
 
-open RootTypes (Each Derived Own stmt_derived root_of)
+open RootTypes (Each Own stmt_derived root_of)
 open DeliveryProof (atomicPre blockTail inv_seqApp inv_seqCons inv_opt inv_term inv_seqNil)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -26,7 +26,7 @@ private theorem before_when {x : Ebnf} {ks : List Tree} (shape : Shapes x ks)
     have ne := RootTypes.shapes_spell RootTypes.sat_when shape no t hk (words t hk)
     simp [Tree.isLeafOf, ne]
 
-private theorem atomic_cut (D : Each Derived s) (is : s.prod = "atomic_stmt") :
+private theorem atomic_cut (D : Each RootTypes.Derived s) (is : s.prod = "atomic_stmt") :
     (∀ p ∈ s.kids, p.prod = "place" → p ∈ s.kids.takeWhile (fun k => !k.isLeafOf "when")) ∧
     ∀ w g rest, s.kids.dropWhile (fun k => !k.isLeafOf "when") = w :: g :: rest → g.prod = "expr" := by
   obtain ⟨ks, rfl⟩ := RootTypes.node_of is (by decide)
