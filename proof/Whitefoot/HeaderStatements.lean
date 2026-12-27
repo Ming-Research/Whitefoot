@@ -6,7 +6,7 @@ import Whitefoot.DescribeStatements
 What the joins and the loops' headers on a way take (`JoinsTake`) has two parts,
 and the first takes two statements more.
 
-- `HeadersLedAlike` (#2191): below a parameter's referent, a header's own
+- `HeadersLedAlike` (#2198): below a parameter's referent, a header's own
   target gives its holder the reference the holder has.
 - `SavedPlacesNamed` (#2195): each place a header's reference holds, where the
   header knows it by the reference alone, is one its location names.
@@ -81,7 +81,7 @@ structure AtHeaders (R : Reader) (src : SourceProgram)
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
       P (est.applyAll eacts) (st.applyAll acts) h v a'
 
-/-- #2191. A header makes the versions itself, so what is led alike in the state
+/-- #2198. A header makes the versions itself, so what is led alike in the state
 an edge leads from does not give it. The state's agreement with the store does
 not either: it is of what the contract names of a referent (`formalAgreement`),
 and a contract that bounds a subscript only by a requirement can leave the length

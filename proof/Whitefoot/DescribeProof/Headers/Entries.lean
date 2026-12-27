@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Chain
 import Whitefoot.DescribeProof.Headers.Took
+import Whitefoot.DescribeProof.Headers.Whole
 import Whitefoot.StateProof.Header.SummaryInputs
 
 /-!
