@@ -34,7 +34,7 @@ theorem site_begins {prm : RowParams} {src : Source} {z : SourceSite} {p : Sourc
 
 /-- A row that begins an activation is that of the source's statement: a site's
 row begins the site or reads what its members are given, and the rows at a
-loop's header and at the edge out of a run only go on. -/
+loop's header, after its iterations and at the edge out of a run only go on. -/
 theorem source_begins {R : Reader} {src : SourceProgram} {p : SourcePt} (caller : p.caller = none) {act : ActId}
     {r : StrandReach} {s store : Store} {events : List RowEvent} {ctl : Control SourcePt} {ph : Nat}
     (begins : ¬ BeginsNone ph ctl)
@@ -52,9 +52,11 @@ theorem source_begins {R : Reader} {src : SourceProgram} {p : SourcePt} (caller 
     · split at ran
       · exact absurd (own_execRow_finishes r (loopHeaderRow_finishes (fun _ => True.intro) _ _ _) ran) begins
       · split at ran
-        · exact absurd
-            (own_execRow_finishes r (edge_finishes (fun _ => True.intro) fun _ _ _ _ => True.intro) ran) begins
-        · exact ran
+        · exact absurd (own_execRow_finishes r (loopEndRow_finishes (fun _ => True.intro) _ _ _) ran) begins
+        · split at ran
+          · exact absurd
+              (own_execRow_finishes r (edge_finishes (fun _ => True.intro) fun _ _ _ _ => True.intro) ran) begins
+          · exact ran
   | some z =>
     have row : (R.code src).rowAt p act = siteRow (R.params src) (R.source src) z p act := by
       simp only [SiteCode.rowAt, site]
