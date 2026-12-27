@@ -142,7 +142,8 @@ section Row
 /-- Such a row makes the write it ends by. -/
 theorem binds_writes {P : Type} {Q : Place → Held → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
     {row : Row P} (h : Binds Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
-      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl → Alone ctl →
+      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl →
+      (∀ o hd n, ctl = .atomicBegin o hd n → hd.beside = []) →
       ∃ p v, Q p v ctl ∧ ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = p := by
   induction h with
   | read p k _ ih =>
@@ -157,10 +158,11 @@ theorem binds_writes {P : Type} {Q : Place → Held → Control P → Prop} {r :
     split at ran
     · exact ih _ ran
     · cases ran
-  | beside ws o hd next many =>
+  | several writes o hd n many =>
     intro s acc s' evs ctl ran alone
-    obtain rfl := writes_finish ws ran
-    exact absurd alone many
+    have ends : RowFinishes (fun c => c = .atomicBegin o hd n) (writeAll writes (.finish (.atomicBegin o hd n))) :=
+      .of_writeAll (.finish _ rfl)
+    exact absurd (alone o hd n (own_execRow_finishes r ends ran)) many
   | write p v c q =>
     intro s acc s' evs ctl ran _
     simp only [execRow] at ran

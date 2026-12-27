@@ -2,6 +2,8 @@ import Whitefoot.ClauseReadStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.ClauseReads.Entry
 import Whitefoot.ConcurrencyProof.StepReasons
+import Whitefoot.DescribeProof.CallerRecords
+import Whitefoot.SafetyProof
 
 /-!
 # The parts give the statements about rows and reads (part L8)
@@ -63,7 +65,9 @@ theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : Takin
       rcases StepReasons.stop_operations stop owner with
         ⟨f, st, ready, at_, row⟩ | ⟨st, o, header, seen, next, at_, active, owes, mode, _, test⟩
       · exact (each _).stops described s f st why ready rfl at_ row owner
-      · exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode test owner }
+      · have shape := reached_strands (codeRealizes h.accepts h.ownership free) (DescribeProof.newest_reached so.execution)
+        rw [shape.held_alone at_ mode] at test
+        exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode test owner }
 
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
   intro covered formed typed ways references writes expressions others started parts R w permits src env start
