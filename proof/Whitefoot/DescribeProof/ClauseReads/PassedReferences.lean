@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.Others
+import Whitefoot.EntryReturnStatements
 import Whitefoot.OwnProofs.PassedFits
 
 /-!
