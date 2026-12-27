@@ -1,3 +1,4 @@
+import Fixtures.FirstCaseCorners
 import Fixtures.HiddenSlots
 
 /-!

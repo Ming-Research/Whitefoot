@@ -13,7 +13,8 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Fixtures.EdgesTaken Whitefoot.DescribeProof.Forms.MatchRows
+        Fixtures.EdgesTaken Fixtures.StatePlacesTesting
+        Whitefoot.DescribeProof.Forms.ResultMatched Whitefoot.DescribeProof.Forms.MatchTrees
     steps:
       - uses: actions/checkout@v7
         with:
