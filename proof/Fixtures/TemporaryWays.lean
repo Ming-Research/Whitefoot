@@ -65,13 +65,17 @@ def second : Place := (pl "op").below [1]
 /-- A `Jump`, with storage beside its one field. -/
 def idle : Owned := .agg false 0 (Parts.ofList [some (u 5), some (u 6)])
 
-/-- `op` holds a `Branch`, and `r` a reference a loop's header saved, below `op`. The
-header chooses the target by the value `c`, and names every place below `op`. -/
+/-- The target a loop's header gives a reference it saved below `op`: it is chosen by the
+value `c`, and its location names every place below `op`. -/
+def target : RefTarget :=
+  { cond := [], root := "op", ver := "op0", path := [], choice := some "c"
+    capture := .saved { root := "op", steps := [], cover := true } }
+
+/-- `op` holds a `Branch`, and `r` a reference a loop's header saved, below `op`. -/
 def start : Cx :=
   (((({} : Cx).applyAll [.lit "b" (branch 1 2) T.insn, .declare "op" "op" "b" "op0", .lit "other" (branch 3 4) T.insn,
       .lit "idle" idle T.insn, .lit "w" (u 9) u64]).addNode "c" (.val .own) (T.ref u64)).addNode "h"
-    (.val (.summary [{ cond := [], root := "op", ver := "op0", path := [],
-      capture := .saved { root := "op", steps := [], cover := true }, choice := some "c" }])) (T.ref u64)).perform
+    (.val (.summary [target])) (T.ref u64)).perform
     (.declare "r" "r" "h" "r0")
 
 def entered : ArrivalAt cx :=
