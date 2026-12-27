@@ -488,6 +488,24 @@ private theorem coverHeld_source {act : ActId} {opened : Bool} {ws : List Place}
   · simp [hr]
   · simp [hr]
 
+/-- A write at `q` ends none of `refs`: it is strictly above no place one
+selects, and at or above no range's base and no key set. -/
+private theorem protectHeld_of {refs : List Held} {q : Place}
+    (h : ∀ w ∈ refs, (∀ p ∈ w.targets.getD [], machineRel.properPrefix q p = false) ∧
+      (∀ p, w.base = some p → q.covers p = false) ∧ ∀ p ∈ w.selectors, q.covers p = false) :
+    protectHeld refs q = true := by
+  unfold protectHeld
+  apply List.all_eq_true.mpr
+  intro w hw
+  obtain ⟨ht, hbase, keys⟩ := h w hw
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+    ⟨List.all_eq_true.mpr (fun p hp => by simp [ht p hp]), ?_⟩, ?_⟩
+  · cases hbp : w.base with
+    | none => rfl
+    | some p => simp [hbase p hbp]
+  · rw [Bool.not_eq_true']
+    exact List.any_eq_false.mpr fun p hp => by simp [keys p hp]
+
 /-- The actual node and resume edge witness the call link. The caller's
 write entries and valid holders are read in the row's store. Only the
 callee's entry targets need the new bindings. -/
@@ -538,23 +556,14 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
       · simp [hx]
     | _ => rfl
   · intro q hq
-    simp only [WaitingView.allowsStructural, protectHeld, Bool.and_eq_true]
-    refine ⟨hstr q hq, ?_⟩
-    apply List.all_eq_true.mpr
-    intro w hw
+    simp only [WaitingView.allowsStructural, Bool.and_eq_true]
+    refine ⟨hstr q hq, protectHeld_of fun w hw => ?_⟩
     obtain ⟨z, hz, hx⟩ := List.mem_filterMap.mp hw
     cases hi : z.invalid with
     | some => simp [hi] at hx
     | none =>
       have found : store.root? (.binding act z.name) = some w := by simpa [hi] using hx
-      obtain ⟨ht, hbase, keys⟩ := hprot q hq z hz hi w found
-      refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
-        ⟨List.all_eq_true.mpr (fun p hp => by simp [ht p hp]), ?_⟩, ?_⟩
-      · cases hbp : w.base with
-        | none => rfl
-        | some p => simp [hbase p hbp]
-      · rw [Bool.not_eq_true']
-        exact List.any_eq_false.mpr fun p hp => by simp [keys p hp]
+      exact hprot q hq z hz hi w found
 
 /-- An ordinary call's result goes to a whole owned binding. A place written there
 would make that binding live before the call, so the result-landing check
@@ -3821,7 +3830,8 @@ private theorem opened_binder {g : Frame P} {fn k : Nat} {b : Body Ty}
 
 /-- The calling frame waits on its callee: what the callee may write
 (`RowDone.calledWrites`) is under the frame's own writes and leaves what the
-frame holds valid where it resumes. -/
+frame holds valid where it resumes. Its structural writes end no reference
+valid after the event either, the ones a join leaves invalid included. -/
 theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a u : AState Ty} {e : Ev Ty} {ws : List (RPlace Ty)} {fresh : ActId}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
@@ -3846,7 +3856,10 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     let before := stateBeforeLast c a node.evs
     CheckedCall c (R.val m f) m.store store f.act before cb args (callActuals e) (callOffset e) →
     Joins.Transfer k ((evStep c before e).1.atHeader k (reboundAt b k)) u →
-    waitsHeld R.tc R.prog R.pr (bindArgs store fresh args) fn k f.act fa fresh dests = true := by
+    waitsHeld R.tc R.prog R.pr (bindArgs store fresh args) fn k f.act fa fresh dests = true ∧
+      ∀ g ∈ (evStep c before e).1.holders, g.invalid = none → ∀ w, store.root? (.binding f.act g.name) = some w →
+        ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) (cb.structuralRow R.tc) fresh,
+          protectHeld [w] q = true := by
   intro c before call tr
   let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
   have params := (h.1.comparedRows hb hn ha he hcb hrow).1
@@ -3898,9 +3911,12 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
   have ready : noPreparedRefs store f.act = true := ctx.noPreparedRefs_of_noTail (call_no_tail formed he hc)
   have sep := h.callDestination hp hm hs hr hfn hb hn ha he hc hcb hen ctrl updates bound pushed
     (fun q hq name root => ((writes q hq).2 name root).1)
-  refine waitsAtCall (R := R) hb hn hed hu he hc hcb hlt ready sep (fun q hq => covered b (writes q hq).1)
+  refine ⟨waitsAtCall (R := R) hb hn hed hu he hc hcb hlt ready sep (fun q hq => covered b (writes q hq).1)
     (fun q hq => covered (b.structuralRow R.tc) (parts q hq).1) ?_
-    (fun q hq name root => (tr.live name).mp ((writes q hq).2 name root).2)
+    (fun q hq name root => (tr.live name).mp ((writes q hq).2 name root).2),
+    fun g hg hv w hw q hq => protectHeld_of fun x hx => by
+      rw [List.mem_singleton.mp hx]
+      exact (parts q hq).2 g hg hv w hw⟩
   intro q hq z hz valid w hw
   obtain ⟨g', hg', name, hv, _⟩ := tr.refs z hz valid
   obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hg'
