@@ -1469,6 +1469,21 @@ fn postcondition_records_are_answered_at_each_exit() {
     assert_eq!(sources.unselected, vec![u32::try_from(record).expect("a record number")]);
 }
 
+/// [REF-4, DIAG-1] Reporting an open bound on a captured length must
+/// not look for a length on the element type of the range.
+#[test]
+fn an_open_bound_can_name_the_length_of_a_range_of_structs() {
+    let items = "fn index(a: Array<Inner, 4>, b: Array<u64, 4>) -> r: u64 pure {
+  let part = &a[0_u64..2_u64];
+  return b[part^.len];
+}
+";
+    with_sources_of(items, "index", &mut open(), |form, _, sources| {
+        let bound = answer_of(form, sources, RecordKind::Bounds);
+        assert!(matches!(bound.outcome, Outcome::Open { .. }), "{bound:?}");
+    });
+}
+
 /// [OP-4, REF-4] a subscript's bounds record and a range formation's two
 /// records are answered over the place's values.
 #[test]
