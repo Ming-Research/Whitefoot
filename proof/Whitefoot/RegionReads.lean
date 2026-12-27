@@ -27,9 +27,12 @@ variable {σ : StateSetting} {T K : Type} {tc : TypeCells T}
 /-! ## An observation and a path that go one way -/
 
 /-- No word of the layout that a state reads of a value of type `t` lies in the
-value's slots. -/
+value's slots. The word of the length is read as the one an element or a segment is
+looked up by, as a word of a row's selector, or as the measure that is asked for. -/
 def WordsBesideSlots (σ : StateSetting) (t : σ.Ty) : Prop :=
-  ∀ a q wd, wd ∈ layoutPaths σ t a q → ∃ i rest, wd = i :: rest ∧ i ≠ Layout.slots
+  ∀ a q wd, wd ∈ layoutPaths σ t a q → ∃ i rest, wd = i :: rest ∧ i ≠ Layout.slots ∧
+    (i = Layout.len → (lookupOf σ t a q wd).isSome = true ∨ (∃ sel, q = .rowSlots sel) ∨
+      ∃ m, q = .measure m ∧ σ.measurePath t a m = some wd)
 
 /-- The state's type `t`, with the elements `u`, and chapter 9's type `b` have
 the same slots in each value that fits `b`: a slot the state finds for an
@@ -113,6 +116,12 @@ inductive RunSeen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → 
 def plainStep : StepR T → Bool
   | .deref | .key _ | .keys _ => false
   | _ => true
+
+/-- A step that selects by the length of what it is taken from [WIN-2, REF-4], as
+`RStep.byLength` says of a step of the source. -/
+def lengthStep : StepR T → Bool
+  | .part _ _ | .page _ _ => true
+  | _ => false
 
 /-- A value has the shape of a window of type `b`, but at its slots. -/
 def Shaped (tc : TypeCells T) (b : T) (a : Owned) : Prop := windowShapedExcept tc b a (fun _ => true) = true
@@ -256,7 +265,10 @@ is the state's type for what it refers to and `t` chapter 7's type of the parame
   it where that is no measure (`Whole`), and is that of a measure where the region
   is.
 - `selects`: each entry of the row selects by what its tokens write at the types it is
-  taken from, and the state's setting gives the slots (`RowRegion.Selects`). -/
+  taken from, and the state's setting gives the slots (`RowRegion.Selects`).
+- `lengths`: where a path selects a part or a page of a window, a compared path of the
+  parameter names the window's length or a place around it. EFF-1 refuses a row that
+  names no such length, and a contract selects neither. -/
 structure ParameterListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : TypeCells T) (own : Boundary T K)
     (o : OverlapAt T) (d : FormalReads) (ty : σ.Ty) (t : T) : Prop where
   read : ∀ eval val, CoversRead own o (positionTerms σ d) eval val → ∀ r ∈ d.regions σ eval false,
@@ -272,6 +284,10 @@ structure ParameterListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc 
         (row.measured = false → Whole val (row.region eval) ts) ∧
         (row.measured = true → ∃ m, StepR.measure m ∈ ts)
   selects : ∀ row ∈ d.rows, row.Selects σ ty
+  lengths : ∀ w c ts k r, (w, c) ∈ comparedCovers own → o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) →
+    ts[k]? = some r → lengthStep r = true →
+      ∃ w' c' us, (w', c') ∈ comparedCovers own ∧ o.resolve c' = some (.path ⟨.refParam d.parameter, us⟩) ∧
+        (us = ts.take k ++ [.measure Layout.len] ∨ us <+: ts.take k)
 
 /-- The regions the states of the symbolic code read of each parameter are compared
 paths of chapter 9, at each point, in the state after any of the acts of an edge.

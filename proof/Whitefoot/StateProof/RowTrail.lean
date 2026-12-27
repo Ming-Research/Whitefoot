@@ -279,22 +279,31 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
     cases F.sel
     exact done (run_before lawful wrote F.fit path F.comes seen.1 seen.2 y hy ht z at_)
 
-/-- A row's write under an entry of another parameter leaves what the state observes
-of it. -/
-theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
-    (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
+/-- What `Entered.away` gives of a path of the parameter `d` when a written entry of
+another parameter selects `q`: the entry is away from it, a place of `D` that the path
+meets was written through `d` itself, and where a step of the path selects by a length,
+the entry is away from a path to that length or to a place around it. -/
+def Sidesteps (tc : TypeCells T) (val : Valuation) (s : Store) (D : List Place) (q : Place) (x : Sel)
+    (ts : List (StepR T)) : Prop :=
+  Away tc val s q x ts ∧
+    (∀ e ∈ D, (∀ k w, StandsFrom tc val s x (ts.take k) (.one w) → e.covers w = false) ∨
+      ∀ z, e.covers z = true → q.overlaps z = false) ∧
+    ∀ k r, ts[k]? = some r → lengthStep r = true → ∃ us, Away tc val s q x us ∧
+      (us = ts.take k ++ [.measure Layout.len] ∨ us <+: ts.take k)
+
+/-- Each region of the parameter goes the way of a path that a written entry of another
+parameter sidesteps. -/
+theorem formal_paths {D : List Place} (F : FormalAt σ o.tc rt val self o s act S a d ty t u h x)
     (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
-    (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {ver : String} (hty : S.tyOf ver = some ty) {p : Place}
-    (typed : (RowEdit.addressTy tc a.store rt p).isSome = true)
-    {y : String} (ne : y ≠ d.parameter) (source : Placed self o val s act y p) :
-    protectedApart S a d ver p = true := by
-  subst cells
-  obtain ⟨q, entered, under⟩ := source
+    (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {y : String} (ne : y ≠ d.parameter) {q : Place}
+    (entered : Entered self o val s act y q) :
+    ∀ r ∈ d.regions σ (frozenIndex S a.entry (a.inputs d) d) false, ∃ ts,
+      SeenFrom σ o.tc (Shaped o.tc) (fun n => frozenIndex S a.entry (a.inputs d) d (.name n)) val ty r ts h ∧
+        FromTyped o.tc u x ts ∧ Sidesteps o.tc val s D q x ts := by
   have away : ∀ b c ts, (b, c) ∈ comparedCovers self → o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) →
       .deref ∉ ts → ∀ us, StepsReached ts us → Away o.tc val s q x us :=
     fun b c ts hc res nd us reached => entered.away whole below ne hc res nd reached F.root
-  refine protectedApart_of F.held hty F.typed
-    (observed_away (val := val) lawful wrote F.sel F.mode F.fit F.comes (fun r hr => ?_) under typed)
+  intro r hr
   rcases F.listed.read _ val F.read r hr with ⟨ranged, m, rest, rfl⟩ | ⟨b, c, ts, hc, res, goes⟩
   · -- the length of a range lies in no place
     have hm := F.mode
@@ -315,8 +324,8 @@ theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Pl
         | succ k =>
           obtain ⟨y, hy, _⟩ := stands_step hw
           exact no y hy
-      refine ⟨[.measure (Layout.len + 1)], ⟨RunSeen.measure m rest _, fun c l h e => (by cases e)⟩, RunTyped.measure _, ⟨?_, ?_⟩,
-        fun e _ => Or.inl fun k w hw => absurd hw (never k w)⟩
+      refine ⟨[.measure (Layout.len + 1)], ⟨RunSeen.measure m rest _, fun c l h e => (by cases e)⟩, RunTyped.measure _,
+        ⟨?_, ?_⟩, fun e _ => Or.inl fun k w hw => absurd hw (never k w), fun k r hr hl => ?_⟩
       · intro Y hY
         rcases hY with hY | ⟨front, t', lo, hi, z, e, _⟩
         · obtain ⟨y, hy, _⟩ := stands_step hY
@@ -325,19 +334,48 @@ theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Pl
           rw [List.getLast?_concat] at last
           cases last
       · exact fun k w hw => absurd hw (never k w)
+      · cases k with
+        | zero =>
+          cases hr
+          cases hl
+        | succ k => cases hr
   · obtain ⟨seen, path⟩ := goes_from goes F.sel F.mode F.elem F.keyed
     have nd : .deref ∉ ts := fun hm => Bool.false_ne_true (path.plain _ hm)
-    refine ⟨ts, seen, path, away b c ts hc res nd ts (Or.inl rfl), fun e he => ?_⟩
-    obtain ⟨y, q', entered, cov⟩ := since e he
-    · by_cases same : y = d.parameter
+    refine ⟨ts, seen, path, away b c ts hc res nd ts (Or.inl rfl), fun e he => ?_, fun k r hr hl => ?_⟩
+    · obtain ⟨y, q', entered, cov⟩ := since e he
+      by_cases same : y = d.parameter
       · rw [same] at entered
         obtain ⟨c', ts', us', x', X, hc', res', nd', reached', root', now, hq⟩ := entered
         rw [F.root] at root'
         cases root'
-        exact Or.inr fun z hz => ov_apart_of_covers ((away true c' ts' hc' res' nd' us' reached').1 X now q' hq) (ov_covers_refl q)
-          (ov_covers_trans cov hz)
+        exact Or.inr fun z hz => ov_apart_of_covers ((away true c' ts' hc' res' nd' us' reached').1 X now q' hq)
+          (ov_covers_refl q) (ov_covers_trans cov hz)
       · refine Or.inl fun k w hw => Bool.eq_false_iff.2 fun h => ?_
-        exact Bool.eq_false_iff.1 ((entered.away whole below same hc res nd (Or.inl rfl) F.root).2 k w hw) (ov_covers_trans cov h)
+        exact Bool.eq_false_iff.1 ((entered.away whole below same hc res nd (Or.inl rfl) F.root).2 k w hw)
+          (ov_covers_trans cov h)
+    · obtain ⟨b', c', us, hc', res', named⟩ := F.listed.lengths b c ts k r hc res hr hl
+      refine ⟨us, away b' c' us hc' res' (fun hm => ?_) us (Or.inl rfl), named⟩
+      rcases named with rfl | sub
+      · rcases List.mem_append.1 hm with hm | hm
+        · exact nd (List.mem_of_mem_take hm)
+        · cases List.mem_singleton.1 hm
+      · exact nd (List.mem_of_mem_take (sub.subset hm))
+
+/-- A row's write under an entry of another parameter leaves what the state observes
+of it. -/
+theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
+    (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
+    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
+    (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {ver : String} (hty : S.tyOf ver = some ty) {p : Place}
+    (typed : (RowEdit.addressTy tc a.store rt p).isSome = true)
+    {y : String} (ne : y ≠ d.parameter) (source : Placed self o val s act y p) :
+    protectedApart S a d ver p = true := by
+  subst cells
+  obtain ⟨q, entered, under⟩ := source
+  refine protectedApart_of F.held hty F.typed
+    (observed_away (val := val) lawful wrote F.sel F.mode F.fit F.comes (fun r hr => ?_) under typed)
+  obtain ⟨ts, seen, path, away, met, _⟩ := formal_paths F whole below since ne entered r hr
+  exact ⟨ts, seen, path, away, met⟩
 
 end Formal
 

@@ -215,6 +215,8 @@ import Whitefoot.StateProof.RowPlaces
 import Whitefoot.StateProof.OwnEntry
 import Whitefoot.StateProof.Reached
 import Whitefoot.StateProof.RowTrail
+import Whitefoot.StateProof.CallSpared
+import Whitefoot.StateProof.CallAttributed
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
