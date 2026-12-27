@@ -75,8 +75,8 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     exact good_both (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
       (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
   have hSteps : ∀ after v m steps est, (steps, est) ∈ armSteps after v m → ArmStep s pt.pos v after m steps := fun after v m steps est mem =>
-    arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
-      (N := fun k tag => nm s!"arm {k} {tag}") mem
+    (arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
+      (N := fun k tag => nm s!"arm {k} {tag}") mem).1
   have hArms : ∀ acts after v m, (∀ steps, ArmStep s pt.pos v after m steps → ∀ p,
       Good p (Clean prm sp src f) st (acts ++ steps)) →
       AllGood (Clean prm sp src f) st (armEdges acts after v m) := by
