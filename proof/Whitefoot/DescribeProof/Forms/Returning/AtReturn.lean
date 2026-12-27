@@ -236,13 +236,7 @@ theorem Here.returns (h : Here R src m prior s f strand fn s0 st0 inputs)
     inScope := Scope.scope_has premises.accepts premises.reads premises.laws h.mem stands kind after lt five six state
     stays := fun outside _ _ _ x mem _ _ found =>
       Scope.scope_stays premises.accepts premises.reads premises.laws h.mem stands outside kind after lt five six found x mem
-    owned := ?_
     params := h.return_params premises point five six (.inl early)
     outer := fun _ kept => h.given_apart premises free ex kept }
-  intro t events gone rel next ran
-  obtain ⟨running, strand', at_, _, owes, mode, callers, frames⟩ := h.ready
-  obtain rfl := Option.some.inj (h.at_.symm.trans at_)
-  exact ReferenceNames.scope_owned (R := w.realized src env entryStart received)
-    (Others.owned_reached premises free reach).1 ⟨reach, running, h.at_, owes, mode, callers, frames⟩ ran
 
 end Kernel.FormsProof

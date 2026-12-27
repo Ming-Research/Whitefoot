@@ -194,8 +194,6 @@ theorem propagates_after (h : Returns R src m prior s f st0 inputs strand fn pi 
       (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
     (spares : Spares st0 f.readAct a (outcomeName pos)) (unset : ¬ HasRoot st0 (outcomeName pos))
     (late : ∀ fn' pos', outcomeName pos ∉ rootsBefore fn' pos')
-    (vacant : ∀ row t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row t acc →
-      ∀ h, t.root? (.binding f.readAct (outcomeName pos)) = some h → h.targets.isNone = true)
     (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
       y ≠ binderName x.text pos ∧ y ≠ outcomeName pos)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, none⟩ pi acc a held) :
@@ -229,17 +227,11 @@ theorem propagates_after (h : Returns R src m prior s f st0 inputs strand fn pi 
       (fun y mem => by rw [taken]; exact mem) past.path past.aside past.valid typed (slot _ got) (fits w got)
       (read w (Bool.and_eq_true_iff.1 (fits w got)).2)
       spares unset late (fun y mem h' at_ => ?_) fresh
-    rcases List.mem_cons.1 mem with is | mem
-    · rw [is] at at_
-      exact vacant _ _ _ past.path h' at_
-    · rw [List.mem_singleton.1 mem] at at_
-      rcases past.emptied.slot with ⟨gone, _⟩ | same
-      · rw [gone] at at_
-        cases at_
-      · have got : a.store.root? (.binding f.readAct (hiddenName "result" pos)) = some (.owned w) := got
-        rw [same, got] at at_
-        obtain rfl := Option.some.inj at_
-        rfl
+    rw [List.mem_singleton.1 mem] at at_
+    have root : a.store.root? (.binding f.readAct (hiddenName "result" pos)) = some (.owned w) := got
+    rw [root] at at_
+    cases at_
+    rfl
   | _ => exact does_outside fun owner => absurd owner forwarded_apart
 
 end FormsProof

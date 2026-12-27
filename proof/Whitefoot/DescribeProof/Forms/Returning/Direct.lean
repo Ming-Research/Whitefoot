@@ -299,8 +299,7 @@ activation returns.
 - `beside`, `outer`: the row's store `t` differs from the arrival's at bindings
   `aside`, to which no reference given on entry refers.
 - `stays`: outside an atomic statement, the state where the row goes on once
-  it has released what is in scope has the bindings of the scope that the state here has.
-- `owned`: what the row releases holds no reference. -/
+  it has released what is in scope has the bindings of the scope that the state here has. -/
 theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
     (accepts : R.Accepts src) (reads : R.Reads src) (history : ReadsTrace (R.setting src) (R.history src))
@@ -322,8 +321,6 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     (stays : (atomicAround fn.body pos).isSome = false → ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [],
       HasRoot (st0.applyAll done) x → ∀ next,
       R.stateAt src (SPt.of { fn := name, pos, phase := 4 }) = some next → (next.rootVer x).isSome = true)
-    (owned : ∀ t events gone rel next, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
-      .ok t events (.scopeExit gone rel next) → ∀ x ∈ rel, ∀ h, t.root? x.1.root = some h → h.targets = none)
     {hs : List Held} (along : Along R src m prior s f st0 inputs done a held) {t : Store}
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) t acc)
@@ -554,7 +551,6 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       (fun x mem => reserved x ((List.mem_append.1 mem).elim (List.mem_append_left _) fun mem =>
         List.mem_append_right _ (within_slots x mem))) inScope
       (fun x mem => apart.after path x (List.mem_append_right _ (within_slots x mem))) names stays
-      (owned _ _ _ _ _ ran)
     exact does_finish (.inl ⟨e, List.mem_singleton.2 rfl, by rw [isE], by rw [isE], shut, _, _, _, _, _, b, out, going⟩)
 
 end Direct

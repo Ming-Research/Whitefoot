@@ -249,7 +249,7 @@ theorem does_declare {stmt : Tree} {Post : Store → List RowEvent → Control S
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.write (Place.binding f.readAct root) (.owned w) next) t acc)
     (beside : Beside f.readAct aside a.store t)
-    (vacant : ∀ y ∈ aside, ∀ h, t.root? (.binding f.readAct y) = some h → h.targets.isNone = true)
+    (vacant : ∀ y ∈ aside, ∀ h, a.store.root? (.binding f.readAct y) = some h → h.targets.isNone = true)
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
     (rest : ∀ b out t' acc', Along R src m prior s f st0 inputs (done ++ [.declare x root v ver]) b out →
       Beside f.readAct aside b.store t' → b.place = a.place →
@@ -297,7 +297,7 @@ theorem does_declare {stmt : Tree} {Post : Store → List RowEvent → Control S
         · rw [Store.root?_setRoot_other _ _ is] at got
           rw [vacant r.1 inside h got] at refers
           cases refers
-      · refine (beside'.root (.binding f.readAct r.1) fun y mem is => ?_).symm.trans got
+      · refine (beside'.root (.binding f.readAct r.1) fun y mem is => ?_).trans got
         rw [(Root.binding.inj is).2] at inside
         exact inside mem
     have valid' := left _ (Or.inl ⟨_, _, _, _, path, move⟩) keeps
@@ -446,8 +446,8 @@ most at the binding it took the outcome from.
 - `read`: the variants the row and the setting read are the same [ERR-3].
 - `spares`: the state's references are apart from the binding `%outcome`, which
   the state has not (`unset`) and no statement has in scope (`late`).
-- `vacant`: the row's store holds no reference at it or where the outcome was
-  taken from, whose names the bound name is not (`fresh`). -/
+- `vacant`: a slot the outcome came from holds no reference in the arrival.
+  Its name differs from those of the payload and the outcome (`fresh`). -/
 theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {x v : String}
@@ -470,7 +470,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
     (spares : Spares (st0.applyAll done) f.readAct a (outcomeName pos))
     (unset : ¬ HasRoot (st0.applyAll done) (outcomeName pos))
     (late : ∀ fn' pos', outcomeName pos ∉ rootsBefore fn' pos')
-    (vacant : ∀ y ∈ outcomeName pos :: aside, ∀ h, t.root? (.binding f.readAct y) = some h → h.targets.isNone = true)
+    (vacant : ∀ y ∈ aside, ∀ h, a.store.root? (.binding f.readAct y) = some h → h.targets.isNone = true)
     (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
       y ≠ binderName x pos ∧ y ≠ outcomeName pos) :
     Does strand.reach
@@ -546,7 +546,18 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       have own : b.place (binderName x pos) = some (Place.binding f.readAct (binderName x pos)) := by
         rw [placed]
         exact (row.places along edge rootless _).trans (reading_place (binder_own _ _))
-      refine does_declare row.atReads along1 edge4 (binder_own _ _) own says path beside1 vacant
+      have noRef : ∀ z ∈ outcomeName pos :: aside, ∀ u,
+          b.store.root? (.binding f.readAct z) = some u → u.targets.isNone = true := by
+        intro z mem u got
+        rw [store] at got
+        rcases List.mem_cons.1 mem with rfl | mem
+        · rw [Store.root?_setRoot_self] at got
+          cases got
+          rfl
+        · have ne := (fresh z (among z mem)).2
+          rw [Store.root?_setRoot_other _ _ fun eq => ne (Root.binding.inj eq).2] at got
+          exact vacant z mem u got
+      refine does_declare row.atReads along1 edge4 (binder_own _ _) own says path beside1 noRef
         (valid_of_trace h.history past f.readAct _).1 fun c out' t' acc' along2 beside2 placed2 store2 valid2 => ?_
       -- No binding the outcome was taken from is a root after these acts.
       have off : ∀ z ∈ takenNames (R.params src) (R.source src) name pi.stmt pos, ∀ r ∈
@@ -675,7 +686,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       (fun z mem => (among' z mem).reserved)
       (fun z mem => (roots z).2 ⟨fun is => unset (is ▸ h.scope row edge rootless z mem), h.scope row edge rootless z mem⟩)
       (h.outer _ fun z mem => among' z (List.mem_append_left _ mem)) h.names
-      (fun outside z mem has => h.stays outside done edge rootless z mem ((roots z).1 has).2) h.owned along2 path ?_ back.1 back.2
+      (fun outside z mem has => h.stays outside done edge rootless z mem ((roots z).1 has).2) along2 path ?_ back.1 back.2
       fun z rs isExit same u holds _ => ?_
     · rw [(stayed _ mem).1 root rfl]
       exact late fn' pos'
@@ -728,8 +739,8 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
 
 - `read`: what the row and the setting read of a value of that type is the same
   [ERR-3].
-- `spares`, `unset`, `late`, `vacant`: nothing refers to the binding only the
-  acts have, and neither the state nor the row's store has it. -/
+- `spares`, `unset`, `late`: nothing refers to the binding only the
+  acts have, and the state has no root of its name. -/
 theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none) (noValue : valueForm? pi.stmt = none)
@@ -747,8 +758,6 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
       Spares (st0.applyAll acts) f.readAct b (outcomeName pos))
     (unset : ∀ acts, OnEdge R src f st0 acts → Rootless acts → ¬ HasRoot (st0.applyAll acts) (outcomeName pos))
     (late : ∀ fn' pos', outcomeName pos ∉ rootsBefore fn' pos')
-    (vacant : ∀ row t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row t acc →
-      ∀ h, t.root? (.binding f.readAct (outcomeName pos)) = some h → h.targets.isNone = true)
     (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
       y ≠ binderName x.text pos ∧ y ≠ outcomeName pos)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :
@@ -801,7 +810,7 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
         (.refl _) stood.valid typed
         (fun u holds covers => (says u holds covers).1) fits (read w (Bool.and_eq_true_iff.1 fits).2)
         (spares acts b out edge rootless along) (unset acts edge rootless) late
-        (fun y mem => by rw [List.mem_singleton.1 mem]; exact vacant _ _ _ stood.path) fresh
+        (fun _ mem => by cases mem) fresh
     | _ => exact does_outside fun owner => absurd owner forwarded_apart
 
 end FormsProof

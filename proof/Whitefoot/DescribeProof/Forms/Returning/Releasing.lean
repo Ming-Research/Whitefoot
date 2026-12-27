@@ -12,9 +12,8 @@ A return's row leaves to its strand the releases of the owners in scope
 [STOR-3], and its edge makes each by an act that consumes the binding.
 `releases_taken` takes these acts one after another, in the order in which the
 strand does the releases: each empties its binding, and leaves valid the
-references that the consumption does. A binding that is released holds no
-reference (`ReferenceNames.scope_owned`), so every reference the row left is
-still where the state has it.
+references that the consumption does. A reference still held in the
+arrival's store must be at another binding, where the row left it.
 
 A row can release a slot of its own too, which the state has not as a root and
 no act names. No reference selects a place of it, so its release changes no
@@ -226,7 +225,7 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       st0.actsFormed acts = true)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok t events (.scopeExit gone rel next))
-    (owned : ∀ x ∈ rel, ∀ h, t.root? x.1.root = some h → h.targets = none) (ver : String → String) :
+    (ver : String → String) :
     ∀ (rs : List String) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)}
       {held : SValuation → Prop} {pre : List RowEvent},
       Along R src m prior s f st0 inputs done a held →
@@ -234,13 +233,12 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       ValidAs m s f.readAct (events ++ pre) (st0.applyAll done) a →
       KeepsReferences (st0.applyAll done) f.readAct t a.store → (∀ r ∈ rs, referentBinding r = none) →
       (∀ r ∈ rs, a.place r = some (Place.binding f.readAct r)) →
-      (∀ r ∈ rs, ∃ w, (Place.binding f.readAct r, w) ∈ rel) →
       owedConsumes strand.reach [] rel = pre ++ rs.map (consumed f.readAct) →
       ∃ b out, Along R src m prior s f st0 inputs (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) b out ∧
         b.place = a.place ∧ b.store = a.store.emptied (rs.map (Place.binding f.readAct)) ∧
         ValidAs m s f.readAct (events ++ owedConsumes strand.reach [] rel)
           (st0.applyAll (done ++ rs.map fun r => Act.write r [] .consumed (ver r))) b
-  | [], done, a, held, pre, along, _, valid, _, _, _, _, owes => by
+  | [], done, a, held, pre, along, _, valid, _, _, _, owes => by
     have owes : owedConsumes strand.reach [] rel = pre := by
       rw [owes]
       exact List.append_nil _
@@ -249,7 +247,7 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       exact along
     · rw [List.map_nil, List.append_nil, owes]
       exact valid
-  | r :: rs, done, a, held, pre, along, edge, valid, keeps, own, places, mine, owes => by
+  | r :: rs, done, a, held, pre, along, edge, valid, keeps, own, places, owes => by
     obtain ⟨act, is⟩ : ∃ act : Act (R.setting src), act = .write r [] .consumed (ver r) := ⟨_, rfl⟩
     have shape : (done ++ (r :: rs).map fun r => Act.write r [] .consumed (ver r)) =
         done ++ [act] ++ rs.map fun r => Act.write r [] .consumed (ver r) := by
@@ -279,13 +277,10 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       rw [is] at mem
       obtain ⟨z, old, eq⟩ := write_names mem
       by_cases same : y.1 = r
-      · exfalso
-        obtain ⟨w, listed⟩ := mine r List.mem_cons_self
-        rw [same] at there
-        have none_ : h.targets = none := owned _ listed h there
-        rw [none_] at refers
-        cases refers
-      · rw [Store.root?_setRoot_other _ _ fun is => same (Root.binding.inj is).2, ← eq]
+      · rw [same, Store.root?_setRoot_self] at there
+        cases there
+      · rw [Store.root?_setRoot_other _ _ fun is => same (Root.binding.inj is).2] at there
+        rw [← eq]
         exact keeps z old h (by rw [eq]; exact there) refers
     have valid' := (left t (.inr ⟨releases, rfl, events, _, ran⟩) kept).2.1 valid
     have state : (st0.applyAll done).perform act = st0.applyAll (done ++ [act]) := by
@@ -293,10 +288,9 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       rfl
     rw [state, List.append_assoc] at valid'
     rw [state, ← store] at kept
-    obtain ⟨c, out', along', placed', store', valid''⟩ := releases_taken writes ready at_ formed ran owned ver rs
+    obtain ⟨c, out', along', placed', store', valid''⟩ := releases_taken writes ready at_ formed ran ver rs
       (along.step taken fun _ => placed) edge valid' kept (fun x mem => own x (List.mem_cons_of_mem _ mem))
       (fun x mem => by rw [placed]; exact places x (List.mem_cons_of_mem _ mem))
-      (fun x mem => mine x (List.mem_cons_of_mem _ mem))
       (owes.trans (List.append_assoc pre [consumed f.readAct r] (rs.map (consumed f.readAct))).symm)
     rw [shape]
     refine ⟨c, out', along', placed'.trans placed, ?_, valid''⟩
@@ -486,7 +480,6 @@ nothing refers into (`apart`), and the bindings `scope`, of which the edge
 releases `rs`.
 
 - `beside`: the row may have filled bindings `aside` that no act names.
-- `owned`: what the row releases holds no reference.
 - `reserved`, `present`: `aside` and `slots` have names no reference is formed of,
   and each binding of the scope is a root of the state.
 - `stays`: the state at the point where the row goes on has the bindings of
@@ -515,8 +508,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
     (apart : ∀ x ∈ slots, Unreferred (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding f.readAct x))
     (names : ∀ x ∈ scope, referentBinding x = none)
     (stays : ∀ x ∈ scope, HasRoot (st0.applyAll done) x → ∀ st1,
-      R.stateAt src (SPt.of next) = some st1 → (st1.rootVer x).isSome = true)
-    (owned : ∀ x ∈ rel, ∀ h, t.root? x.1.root = some h → h.targets = none) :
+      R.stateAt src (SPt.of next) = some st1 → (st1.rootVer x).isSome = true) :
     ∃ b out, Going R src m prior s f st0 inputs strand.reach e t acc (.scopeExit (slots ++ scope) rel next)
       (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) (slots ++ scope) [] [] aside b out := by
   have state : st0.applyAll (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) =
@@ -553,18 +545,12 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
     rw [List.append_nil, List.append_nil] at same
     exact (valid r mem).trans same.symm
   have keeps : KeepsReferences (st0.applyAll done) f.readAct t a.store := fun r mem h there _ =>
-    (beside.root _ fun x hx is => off x hx ⟨r, mem, (Root.binding.inj is).2⟩).symm.trans there
-  obtain ⟨b, out, along', placed, store, valid'⟩ := releases_taken writes ready at_ formed ran owned ver rs along edge
+    (beside.root (.binding f.readAct r.1) fun x hx is => off x hx ⟨r, mem, (Root.binding.inj is).2⟩).trans there
+  obtain ⟨b, out, along', placed, store, valid'⟩ := releases_taken writes ready at_ formed ran ver rs along edge
     before keeps (fun r mem => names r (inScope r mem))
     (fun r mem => by
       rw [places]
-      exact reading_place (names r (inScope r mem)))
-    (fun r mem => by
-      have there : Place.binding f.readAct r ∈ ((R.params src).release pt f.readAct scope).map (·.1) := by
-        rw [each.places, isRs]
-        exact List.mem_map_of_mem mem
-      obtain ⟨x, inside, eq⟩ := List.mem_map.1 there
-      exact ⟨x.2, by rw [parts, ← eq]; exact List.mem_append_right _ inside⟩) all_
+      exact reading_place (names r (inScope r mem))) all_
   have owed : leftOwed strand.reach (st0.applyAll e.acts) f.readAct (.scopeExit (slots ++ scope) rel next) =
       rs.map (consumed f.readAct) := by
     rw [← ofScope, acts, state]
@@ -655,8 +641,6 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
     (names : ∀ x ∈ returnScope posInfo fn pi.stmt pos 9 [], referentBinding x = none)
     (stays : ∀ x ∈ returnScope posInfo fn pi.stmt pos 9 [], HasRoot st0 x → ∀ next,
       R.stateAt src (SPt.of { fn := name, pos, phase := 4 }) = some next → (next.rootVer x).isSome = true)
-    (owned : ∀ gone rel next, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
-      .ok a.store acc (.scopeExit gone rel next) → ∀ x ∈ rel, ∀ h, a.store.root? x.1.root = some h → h.targets = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 9, none⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 9, none⟩ pi rd fuel a.store acc := by
   have named : name = fn.name := row.named
@@ -703,7 +687,7 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
     isRel isRs ran made (by rw [isE])
     (releases_listed (row.listed e (by rw [edges]; exact List.mem_singleton.2 rfl)) DescribeProof.Formed.within_nil made)
     (fun _ h => by cases h) (fun _ _ _ eq => by simp at eq) begun.along (fun r => by rw [begun.along.begins]) begun.stood.valid (.refl _)
-    (fun _ h => by cases h) gone reserved inScope apart names stays (owned _ _ _ ran)
+    (fun _ h => by cases h) gone reserved inScope apart names stays
   unfold Takes
   rw [steps, edges]
   exact does_finish ⟨e, List.mem_singleton.2 rfl, by rw [isE], by rw [isE],

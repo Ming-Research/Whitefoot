@@ -198,8 +198,6 @@ structure Returns : Prop where
   stays : (atomicAround fn.body pos).isSome = false → ∀ done, OnEdge R src f st0 done → DescribeProof.Formed.Rootless done →
     ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x → ∀ next,
       R.stateAt src (SPt.of { fn := name, pos, phase := 4 }) = some next → (next.rootVer x).isSome = true
-  owned : ∀ t events gone rel next, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
-    .ok t events (.scopeExit gone rel next) → ∀ x ∈ rel, ∀ h, t.root? x.1.root = some h → h.targets = none
   params : ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = f.point.fn →
     ∀ x ∈ sig.params.map (·.1), HasRoot st0 x
   outer : ∀ aside : List String, (∀ x ∈ aside, Kept pos x) → GivenApart R src m prior s f aside
@@ -283,7 +281,7 @@ theorem Returns.does_wide (h : Returns R src m prior s f st0 inputs strand fn pi
     (fun x mem => (List.mem_append.1 mem).elim (absent x) fun mem => absent x (wide x (List.mem_append_right _ mem)))
     (fun x mem => ((List.mem_append.1 mem).elim (kept x) fun mem =>
       kept x (wide x (List.mem_append_right _ mem))).reserved) (h.scope row edge rootless)
-    (h.outer _ kept) h.names (fun outside => h.stays outside done edge rootless) h.owned along path beside valid entries value
+    (h.outer _ kept) h.names (fun outside => h.stays outside done edge rootless) along path beside valid entries value
 
 /-- The same of a row whose store may lack what it took out of the slots of the
 statement's earlier rows. -/
