@@ -252,8 +252,11 @@ def refused : List Refused := [
   { name := "a field read besides", source := tally ["    let o = s.count;", "    set s.count = s.count +wrap 1_u64;",
     "    set s.other = o;"], first := [1] },
   { name := "the struct written whole besides",
-    source := tally ["    set s.count = s.count +wrap 1_u64;", "    set s = Tally(count: 0_u64, other: 0_u64);"],
-    first := [1] },
+    -- Construct outside the member so only the write can refuse the site.
+    source := mainWith record (["  let s = Tally(count: 1_u64, other: 2_u64);",
+      "  let zero = Tally(count: 0_u64, other: 0_u64);"] ++ times 4
+      ["    set s.count = s.count +wrap 1_u64;", "    set s = zero;"]),
+    first := [2] },
   { name := "an element read whole beside its field",
     source := tallies ["    let w = h[k];", "    set h[k].count = h[k].count +wrap 1_u64;"], first := [6] },
   { name := "a field of an element written plainly", source := tallies ["    set h[k].count = i;"], first := [6] },

@@ -2,7 +2,7 @@ import Fixtures.MemberProbe
 
 /-! # Accumulation in called functions and through temporaries (PAR-4)
 
-Each accepted program holds a loop whose iterations add to a binding in a called
+Each accepted program holds a loop whose iterations accumulate a binding in a called
 function, or keep its old value or their result in a temporary first. The loop
 is a site with the cells listed, and the program ends as its source does, in
 order and taken. Each refused one differs in what [PAR-4] rests on, and its loop
@@ -50,6 +50,11 @@ def sumTo (n : Int) : List Watched := [("s", [0], u64V n)]
 
 def accepted : List Accepted := [
   { name := "a call that adds", source := calling adder ["    add(p: &s, v: i);"], watch := sumTo 16 },
+  { name := "a callee whose temporary is initialized by False",
+    source := mainWith ["fn collect(p: &Bool, v: Bool) -> result: unit writes(p) {",
+      "  let t = False();", "  set t = p^;", "  set p^ = bor(t, v);", "  return unit;", "}"]
+      ("  let s = False();" :: times 2 ["    let hit = i == 0_u64;", "    collect(p: &s, v: hit);"]),
+    cells := [("s", 0, "bor Bool")], watch := [("s", [0], .owned (.bool true))] },
   { name := "a call through a second function",
     source := calling (adder ++ over "forward" ["  add(p: p, v: v);"]) ["    forward(p: &s, v: i);"], watch := sumTo 16 },
   { name := "a call that accumulates two bindings by two rows",

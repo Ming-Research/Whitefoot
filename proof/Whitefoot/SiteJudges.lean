@@ -213,7 +213,7 @@ def products : List (String × List (String × Bool)) :=
         | .val (.row r args) =>
           let args := args.map here.canon
           if (rowKeyParts r).1 == "*" && args.contains binder && args.all (fun x => x == binder || shared x) &&
-              begins.any fun b => (judgeRowAct (siteStateParams src) (siteDerives src) b r args).isEmpty then
+              begins.any fun b => (judgeRowAct (siteStateParams prm src) (siteDerives src) b r args).isEmpty then
             some (r, args.map fun x => (x, x == binder))
           else none
         | _ => none).eraseDups
@@ -449,7 +449,7 @@ def setting : CertSetting (siteStateSetting src).toRelSetting
 /-- What the certificate's place gives its steps: the bindings live at the
 loop and its two names, of the binder's type. -/
 def scope : Scope (siteStateSetting src).toRelSetting :=
-  let tys := siteBindings src l.f
+  let tys := siteBindings prm src l.f
   let live : List (String × MT) := (scopeAt l.f l.loop).filterMap fun (x, r) => (tys.lookup r).map (x, ·)
   let named : List (String × MT) := match l.names, tys.lookup (hiddenName "lower" l.loop) with
     | some (a, b), some t => [(a, t), (b, t)]
@@ -459,7 +459,7 @@ def scope : Scope (siteStateSetting src).toRelSetting :=
 /-- The judgment of the certificate's steps; none where its state is not
 formed. -/
 def judge : Option StepJudge :=
-  (l.state prm src).map fun st => StepJudge.at (l.setting prm src) (l.scope src) st
+  (l.state prm src).map fun st => StepJudge.at (l.setting prm src) (l.scope prm src) st
 
 end CertifiedAt
 

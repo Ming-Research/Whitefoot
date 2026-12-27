@@ -174,42 +174,39 @@ def filledTy (src : Source) (ck : List Tree) : Option Ty :=
     | _, _ => none
   | _ => none
 
-/-- The name a call's callee is written by, without its type arguments. -/
-def writtenCallee (ck : List Tree) : List String :=
-  ((ck.find? (·.prod == "callee")).map fun c => calleePath (c.tokens.length * 4 + 8) c).getD []
-
-/-- The type of a call's result by the operation table's row of the callee's
-name, or as the second whole program's calls are typed. -/
-def siteRowTy (src : Source) (env : List (String × MT)) (ck : List Tree) : Option MT :=
-  let row := match writtenCallee ck, (callArgs ck).mapM (fun (_, a) => (siteAtomTy src env a).bind MT.ownedTy?),
-      (callTargs ck).mapM (fun t => firstCaseTyOf [t]) with
-    | [n], some tys, some targs => (opRowType (Inventory.of []) [] n targs tys).map MT.owned
-    | _, _, _ => none
-  row.orElse fun _ => secondCaseExprTyIn src env (.node "expr" [.node "call" ck])
-
 /-- The type of an expression, given the bindings in scope by source name: a
 construction of a struct of the source is of that struct, a call of a function
 of the source of its result's type, and one of `array_filled` of the array it
 names. -/
-def siteExprTyIn (src : Source) (env : List (String × MT)) (e : Tree) : Option MT :=
+def siteExprTyIn (prm : RowParams) (src : Source) (env : List (String × MT)) (e : Tree) : Option MT :=
   match e.kids with
   | [a, .node "infix_tail" [op, _]] =>
     if op.prod == "compare_op" then some (MT.owned Ty.bool) else siteAtomTy src env a
   | [.node "atom" ak] => siteAtomTy src env (.node "atom" ak)
   | [.node "call" ck] =>
-    match writtenCallee ck with
-    | [n] =>
-      if (structFields src n).isSome then (siteTyOf src [n]).map .owned
-      else if (src.fn? n).isSome then (siteResult src n).map fun x => .owned x.2
-      else if n == "array_filled" then (filledTy src ck).map .owned
-      else siteRowTy src env ck
-    | _ => siteRowTy src env ck
-  | _ => secondCaseExprTyIn src env e
+    let call := Tree.node "call" ck
+    match resolveCall prm src call with
+    | .construction tag fields =>
+      if boolConstruction src call tag fields then some (.owned Ty.bool)
+      else
+        match src.expand (callPath call) with
+        | [n] => if (structFields src n).isSome then (siteTyOf src [n]).map .owned else none
+        | _ => none
+    | .function g => (siteResult src g).map fun x => .owned x.2
+    | .operation "array_filled" => (filledTy src ck).map .owned
+    | .operation row =>
+      let result := match (callArgs ck).mapM (fun (_, a) => (siteAtomTy src env a).bind MT.ownedTy?),
+          (callTargs ck).mapM (fun t => firstCaseTyOf [t]) with
+        | some tys, some targs => (opRowType (Inventory.of []) [] row targs tys).map MT.owned
+        | _, _ => none
+      result.orElse fun _ => secondCaseExprTyIn prm src env e
+    | _ => none
+  | _ => secondCaseExprTyIn prm src env e
 
 /-- The type of each binding of a function, by its root: its parameters, then,
 statement by statement, each `let`'s initializer's type, and a counted loop's
 binder and captures the lower endpoint's. -/
-def siteBindings (src : Source) (f : SourceFn) : List (String × MT) :=
+def siteBindings (prm : RowParams) (src : Source) (f : SourceFn) : List (String × MT) :=
   let params := (siteParamTys src f.name).map fun (x, t, _) => (x, t)
   let depth := (f.body.map (·.tokens.length)).sum + 1
   (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
@@ -220,7 +217,7 @@ def siteBindings (src : Source) (f : SourceFn) : List (String × MT) :=
       if s.prod == "let_stmt" then
         match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun (r : Tree) => r.kids.find? (·.prod == "expr") with
         | _ :: .leaf x :: _, some e =>
-          match siteExprTyIn src env e with
+          match siteExprTyIn prm src env e with
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
         | _, _ => acc
@@ -237,8 +234,8 @@ def siteBindings (src : Source) (f : SourceFn) : List (String × MT) :=
     | none => acc
 
 /-- The type of an expression at a position of a function. -/
-def siteExprTy (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
-  let tys := siteBindings src f
-  siteExprTyIn src ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
+def siteExprTy (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
+  let tys := siteBindings prm src f
+  siteExprTyIn prm src ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
 
 end Kernel
