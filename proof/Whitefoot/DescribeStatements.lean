@@ -1793,7 +1793,7 @@ structure ReturnReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs →
     ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args →
     ((∀ dest next, c ≠ .joinOne dest next) →
-      ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events c a1 args) →
+      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args) →
     args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ReturnArgs (R.setting src) (st.applyAll before) info v params → ResultEntry (R.setting src) info result →
     ConstantsKept (R.setting src).toRelSetting a1.store a2.store →

@@ -84,7 +84,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     {a1 a2 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
     (argued : (∀ dest next, c ≠ .joinOne dest next) →
-      ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events c a1 args)
+      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
     (kept : StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params
       result atEnd)
