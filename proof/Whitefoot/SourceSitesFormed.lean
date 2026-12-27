@@ -410,4 +410,6 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
     | loop => exact ⟨pi, info, kind, body⟩
     | certified => exact ⟨pi, info, kind, body⟩
 
+#print axioms member_atomless
+
 end Kernel

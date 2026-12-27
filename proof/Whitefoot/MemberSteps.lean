@@ -826,6 +826,9 @@ theorem sourceRow_asSource {m : Machine SourcePt} {xs ys : List (ActId × Member
 end MemberAt
 
 -- The axioms the theorems depend on, printed where they are built.
+#print axioms Place.covers_renamed
+#print axioms Place.overlaps_renamed
+#print axioms RowsAlong.callee_run
 #print axioms release_asSource
 #print axioms refValid_asSource
 #print axioms MemberAt.sourceRow_asSource
