@@ -357,7 +357,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         (references_home H others h.laws along argued.eating formed)
       have gives := start_gives h.laws h.accepts H.wellFormed argued along stand formed values
         (fun acts' info' given => start_only h H only rfl given) (fun mem => start_values made mem) H.at_ ran
-      refine object_edge (gone := gone)
+      refine object_edge (made := argumentActs ps) (gone := gone)
         (e := leaving f.point gone (launchEdge (opening f.point) q (argumentActs ps) info)) rfl taken
         (fun _ => ends.last refs) (spent_left h H spent free reach ran ends formed places) h.validity gives H.fn_ edge_
         rfl rfl (rootless.within.opens (roots := gone) rfl) H.started (fun root mem => ?_) ?_ rfl

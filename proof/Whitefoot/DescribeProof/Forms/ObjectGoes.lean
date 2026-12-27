@@ -220,10 +220,11 @@ theorem taken_goes
         { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct) = true)
     (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
     R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
-  have within : Within (acts ++ [.own name ty] ++ after) :=
+  let made := acts ++ [Act.own (σ := R.setting src) name ty] ++ after
+  have within : Within made :=
     within_append (within_append (atom_rootless making.gives).within (within_one rfl)) each
-  refine object_edge (gone := gone)
-    (e := leaving f.point gone (handleEdge (opening f.point) q (acts ++ [.own name ty] ++ after) owns (some (acts, x))))
+  refine object_edge (made := made) (gone := gone)
+    (e := leaving f.point gone (handleEdge (opening f.point) q made owns (some (acts, x))))
     rfl taken (fun _ => refs) (spent_left h H making.spent free reach ran ends (making.whole h H) places) h.validity
     (no_start H.at_ ran quiet _) H.fn_ making.mem rfl rfl (within.opens (roots := gone) rfl) H.started
     (fun root mem => ?_) ?_ rfl (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) slots found on
