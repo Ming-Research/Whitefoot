@@ -1476,6 +1476,7 @@ import Whitefoot.DescribeProof.LedRuns
 import Whitefoot.DescribeProof.LedCaptures
 import Whitefoot.DescribeProof.LedPaths
 import Whitefoot.DescribeProof.LedObservations
+import Whitefoot.DescribeProof.LedMatches
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Runs
