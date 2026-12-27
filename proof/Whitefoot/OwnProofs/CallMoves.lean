@@ -225,13 +225,13 @@ private theorem waited_present (h : R.StepFrom m s st m') (waits : w.Awaits m q)
   rw [eq]
   exact now
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 /-- A step that keeps the call under way and whose events spare what was there
 before it changes an old root that stands by writes under the selected places,
 and keeps a place present that none of them lies strictly above, if a frame
 that saves it (`saves`) and a wait for its value (`waited`) keep it so. -/
 private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event}
-    (grows : n'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves n' e) (rel : FrameStep.Rel s m n')
+    (grows : n'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves m n' e) (rel : FrameStep.Rel s m n')
     (old : w.Old r) (there : Standing r m.store) (stands : Standing r n'.store)
     (saves : ∀ {q : Place} {y : Strand P} {above : List (Frame P)} {g k : Frame P}, m.strand? w.call.strand = some y →
       y.frames = above ++ g :: w.below → k ∈ above → q ∈ k.dests → w.Present n' q)
