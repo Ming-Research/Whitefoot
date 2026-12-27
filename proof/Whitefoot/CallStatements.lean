@@ -128,6 +128,15 @@ def RowRangesApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [Contract
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     RowRangesApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.act
 
+/-- The entries of a function's row at one parameter that EFF-5 compares are
+apart at every running frame of machine `m` (`OwnEntriesApart`).
+`CallProof.ownEntriesApart` proves it from the premises of `RowApartSound`. -/
+def OwnEntriesApartHoldsAt {T K C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env)
+    (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    OwnEntriesApart f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+
 /-- EFF-5, clause 1, and STATE-6: two places of different roots that a
 function's row and contract hold apart (`rowApart`) are apart at any running
 frame of it, in an execution of code that realizes an accepted program

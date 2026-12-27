@@ -1096,6 +1096,19 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
 
 /-! ## The call that starts an execution -/
 
+/-- The entry's activation is linked to the call that started it, in every
+store in which the paths of that call still select what it passed. -/
+theorem entry_linked {ok : String → Prop} {e : EntryCall T} {start now : Store} (made : e.Made callee o v start a)
+    (kept : e.Selects ok callee start a now) :
+    Linked ok e.state e.val (start.recall now e.act) e.act (fun _ => none) callee e.site.args o v
+      (start.recall now a) a e.passed := by
+  refine ⟨made.cells, made.chosen, ?_, made.steps⟩
+  intro w cv x u mem root hu
+  rw [rootSel_recall] at hu
+  obtain ⟨arg, roots, rest⟩ := kept.2 w cv x u mem root hu
+  exact ⟨arg, ⟨fun p hp => (recall_other (roots.1 p hp).1).trans (recall_other (roots.1 p hp).2).symm,
+    fun b hb => (recall_other (roots.2 b hb).1).trans (recall_other (roots.2 b hb).2).symm⟩, rest⟩
+
 /-- The covers of the entry are apart in every store in which the paths of the
 call that started it still select what it passed. The entry's caller has no
 reference parameter, so no row of its own. -/
@@ -1111,15 +1124,7 @@ theorem entry_apart {ok : String → Prop} {e : EntryCall T} {start now : Store}
       exact (none_ h).elim
     · rintro _ _ _ _ _ _ _ _ ⟨_, h, _⟩
       exact (none_ h).elim
-  have linked : Linked ok e.state e.val (start.recall now e.act) e.act (fun _ => none) callee e.site.args o v
-      (start.recall now a) a e.passed := by
-    refine ⟨made.cells, made.chosen, ?_, made.steps⟩
-    intro w cv x u mem root hu
-    rw [rootSel_recall] at hu
-    obtain ⟨arg, roots, rest⟩ := kept.2 w cv x u mem root hu
-    exact ⟨arg, ⟨fun p hp => (recall_other (roots.1 p hp).1).trans (recall_other (roots.1 p hp).2).symm,
-      fun b hb => (recall_other (roots.2 b hb).1).trans (recall_other (roots.2 b hb).2).symm⟩, rest⟩
-  refine linked.coversApart (E := start) (fun _ _ _ _ _ _ _ _ _ sep => ?_) named
+  refine (entry_linked made kept).coversApart (E := start) (fun _ _ _ _ _ _ _ _ _ sep => ?_) named
     (fun x _ l _ res => made.plain x l res) made.judged made.rooted ?_
   · refine grounded caller (fun _ _ _ _ h _ _ => (none_ h).elim) (fun _ _ _ _ h _ _ _ =>
       absurd (show false = true from h) Bool.false_ne_true)

@@ -11,7 +11,8 @@ from chapter 9's judgment of the store. In the second an offset is past the
 length of a ring, where the judgment would be false without its condition. In
 the third a node's argument is a path the source does not pass. The judgment
 of the store (`ArgumentsApart`) is decided for the first two, each of its
-clauses, and a call apiece shows what its last two refuse. One more is a call
+clauses, and a call apiece shows what `around` and `positions` refuse
+(`Fixtures/EntryRanges.lean` shows it of `below`). One more is a call
 by which a function passes its own parameters on.
 -/
 
@@ -140,6 +141,23 @@ def aroundHolds (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : 
   (comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)).all fun x =>
     clear r m x.1 x.2 && clear r m x.2 x.1
 
+/-- What `x` has below the length, where its path ends in a range, is apart
+from what `y` selects and covers no storage a part of `y`'s path ends at. -/
+def belowApart (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
+  !(x.access.write || y.access.write) ||
+    (r.belowAt m frame "main" 0 x.access.path).all fun X => X.places.all fun p =>
+      (!r.standsAt m frame "main" 0 y.access.path || (r.selectedAt m frame "main" 0 y.access.path).all fun Y =>
+        Y.places.all fun q => !p.overlaps q) &&
+      ((r.belowAt m frame "main" 0 y.access.path).all fun Y => Y.places.all fun q => !p.overlaps q) &&
+      (List.range (y.access.path.steps.length + 1)).all fun n =>
+        !r.standsAt m frame "main" 0 (y.access.path.upTo n) ||
+          (r.selectedAt m frame "main" 0 (y.access.path.upTo n)).all fun z => !p.covers z.storage
+
+/-- `ArgumentsApart.below`, decided. -/
+def belowHolds (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause) : Bool :=
+  (comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)).all fun x =>
+    belowApart r m x.1 x.2 && belowApart r m x.2 x.1
+
 instance (val : Valuation) (v : String) (z : Int) (s : RStep) (t : StepR FTy) : Decidable (PositionIs val v z s t) := by
   unfold PositionIs
   split <;> infer_instance
@@ -169,13 +187,14 @@ theorem upTo_min (p : CodePath) (n : Nat) : p.upTo n = p.upTo (min n p.steps.len
 theorem min_mem (n k : Nat) : min n k ∈ List.range (k + 1) :=
   List.mem_range.mpr (Nat.lt_succ_of_le (Nat.min_le_right _ _))
 
-/-- The three clauses, each decided, are the judgment. -/
+/-- The four clauses, each decided, are the judgment. -/
 theorem argumentsApart_of
-    (h : (pairsApart false r m s b && aroundHolds r m s b && positionsHold r m s b args) = true) :
+    (h : (pairsApart false r m s b && aroundHolds r m s b && belowHolds r m s b && positionsHold r m s b args) = true) :
     ArgumentsApart r m frame "main" 0 s b args := by
   obtain ⟨h, positions⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, below⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨apart, around⟩ := Bool.and_eq_true_iff.mp h
-  refine { apart := ?_, around := ?_, positions := ?_ }
+  refine { apart := ?_, around := ?_, below := ?_, positions := ?_ }
   · intro x y hxy hw hx hy p hp q hq
     have at_ := List.all_eq_true.mp apart (x, y) hxy
     simp only [hw, hx, hy, Bool.not_true, Bool.not_false, Bool.true_and, Bool.and_self, Bool.false_or,
@@ -192,6 +211,25 @@ theorem argumentsApart_of
     have at_ := List.all_eq_true.mp both _ (min_mem n _)
     simp only [hn, hz, Option.all_some, Bool.not_true, Bool.false_or, List.all_eq_true, Bool.not_eq_true'] at at_
     exact at_ q hq
+  · intro x y hxy hw X hX p hp
+    have both : belowApart r m x y = true := by
+      rcases hxy with h | h
+      · exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp below _ h)).1
+      · exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp below _ h)).2
+    unfold belowApart at both
+    simp only [hw, hX, Bool.not_true, Bool.false_or, Option.all_some] at both
+    have at_ := List.all_eq_true.mp both p hp
+    obtain ⟨at_, parts⟩ := Bool.and_eq_true_iff.mp at_
+    obtain ⟨whole, ranges⟩ := Bool.and_eq_true_iff.mp at_
+    refine ⟨fun Y hY q hq => ?_, fun n z hn hz => ?_⟩
+    · rcases hY with ⟨hy, hY⟩ | hY
+      · simp only [hy, hY, Bool.not_true, Bool.false_or, Option.all_some] at whole
+        simpa only [Bool.not_eq_true'] using List.all_eq_true.mp whole q hq
+      · simp only [hY, Option.all_some] at ranges
+        simpa only [Bool.not_eq_true'] using List.all_eq_true.mp ranges q hq
+    · rw [upTo_min] at hn hz
+      have at_ := List.all_eq_true.mp parts _ (min_mem n _)
+      simpa only [hn, hz, Bool.not_true, Bool.false_or, Option.all_some, Bool.not_eq_true'] using at_
   · intro k move place offsets v bits signed z ha hv e he n step l t hs hl ht
     have at_ := List.all_eq_true.mp positions k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp ha).1)
     simp only [ha, hv] at at_
@@ -228,7 +266,52 @@ theorem around_decided (h : ArgumentsApart r m frame "main" 0 s b args) : around
   List.all_eq_true.mpr fun x hx => Bool.and_eq_true_iff.mpr
     ⟨clear_of (h.around x.1 x.2 (.inl hx)), clear_of (h.around x.2 x.1 (.inr hx))⟩
 
-/-- And one of which the third is false by `positions`. -/
+theorem belowApart_of {x y : CallEffect} (h : (x.access.write || y.access.write) = true →
+    ∀ X, r.belowAt m frame "main" 0 x.access.path = some X → ∀ p ∈ X.places,
+      (∀ Y, ((r.standsAt m frame "main" 0 y.access.path = true ∧ r.selectedAt m frame "main" 0 y.access.path = some Y) ∨
+        r.belowAt m frame "main" 0 y.access.path = some Y) → ∀ q ∈ Y.places, p.overlaps q = false) ∧
+      ∀ n z, r.standsAt m frame "main" 0 (y.access.path.upTo n) = true →
+        r.selectedAt m frame "main" 0 (y.access.path.upTo n) = some z → p.covers z.storage = false) :
+    belowApart r m x y = true := by
+  unfold belowApart
+  cases hw : (x.access.write || y.access.write) with
+  | false => rfl
+  | true =>
+    cases hX : r.belowAt m frame "main" 0 x.access.path with
+    | none => rfl
+    | some X =>
+      simp only [Bool.not_true, Bool.false_or, Option.all_some]
+      refine List.all_eq_true.mpr fun p hp => ?_
+      obtain ⟨others, parts⟩ := h hw X hX p hp
+      refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, List.all_eq_true.mpr fun n _ => ?_⟩
+      · cases hy : r.standsAt m frame "main" 0 y.access.path with
+        | false => rfl
+        | true =>
+          cases hY : r.selectedAt m frame "main" 0 y.access.path with
+          | none => rfl
+          | some Y =>
+            simp only [Bool.not_true, Bool.false_or, Option.all_some, List.all_eq_true, Bool.not_eq_true']
+            exact others Y (.inl ⟨hy, hY⟩)
+      · cases hY : r.belowAt m frame "main" 0 y.access.path with
+        | none => rfl
+        | some Y =>
+          simp only [Option.all_some, List.all_eq_true, Bool.not_eq_true']
+          exact others Y (.inr hY)
+      · cases hn : r.standsAt m frame "main" 0 (y.access.path.upTo n) with
+        | false => rfl
+        | true =>
+          cases hz : r.selectedAt m frame "main" 0 (y.access.path.upTo n) with
+          | none => rfl
+          | some z =>
+            simp only [Bool.not_true, Bool.false_or, Option.all_some, Bool.not_eq_true']
+            exact parts n z hn hz
+
+/-- One of which the third is false is refused by `below`. -/
+theorem below_decided (h : ArgumentsApart r m frame "main" 0 s b args) : belowHolds r m s b = true :=
+  List.all_eq_true.mpr fun x hx => Bool.and_eq_true_iff.mpr
+    ⟨belowApart_of (h.below x.1 x.2 (.inl hx)), belowApart_of (h.below x.2 x.1 (.inr hx))⟩
+
+/-- And one of which the fourth is false by `positions`. -/
 theorem positions_decided (h : ArgumentsApart r m frame "main" 0 s b args) : positionsHold r m s b args = true := by
   refine List.all_eq_true.mpr fun k _ => ?_
   split
