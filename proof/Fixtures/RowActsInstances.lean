@@ -193,7 +193,7 @@ structure Tested where
 
 /-- The guard's test in a store. -/
 def testIn (o : ObjId) (h : Atomic) (s : Store) : Option Bool :=
-  match evalTest [o] (h.test []) s [] with
+  match evalTest (h.held o) (h.test []) s [] with
   | .ok (b, _) => some b
   | .error _ => none
 
