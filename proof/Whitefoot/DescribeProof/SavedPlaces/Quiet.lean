@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.SavedPlaces.Entering
 import Whitefoot.DescribeProof.HeldReferences.Known
+import Whitefoot.StateProof.Header.Locations
 
 /-!
 # Keeping the names of places when only reads and facts are added
