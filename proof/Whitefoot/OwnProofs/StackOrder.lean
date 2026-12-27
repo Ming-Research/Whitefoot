@@ -2525,6 +2525,7 @@ runs it (`callerAct_apart`). -/
 def _root_.Kernel.CallerAct (R : Realized C P Ty) (a : ActId) : Prop :=
   a = ([], 0) ∧ (Code.entryStart (P := P) R.code).caller ≠ []
 
+omit [DecidableEq Ty] in
 private theorem caller_below {a : ActId} (caller : CallerAct R a)
     (low : a.1 = [] → (Code.entryStart (P := P) R.code).act.2 ≤ a.2) : False := by
   obtain ⟨rfl, lent⟩ := caller
