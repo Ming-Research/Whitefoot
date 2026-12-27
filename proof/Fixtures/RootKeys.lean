@@ -242,11 +242,12 @@ def atomic : String := waiting "" ["  let a = 1_u64;", "  let p = &a;", "  let c
 /-- The state is read through its binding on entry. The block then points
 that binding at a parameter with a key set. -/
 def reassigned (condition : String) : String :=
-  waiting ("fn f(cell: Shared<u64>, slot: &u64) -> made: u64 reads(slot) waits {\n" ++
+  waiting ("fn f(cell: Shared<u64>, slot: &u64, flag: Bool) -> made: u64 reads(slot) waits {\n" ++
     "  atomic value = &cell" ++ condition ++ " {\n    set value^ = 1_u64;\n    set value = slot;\n  }\n" ++
     "  return 3_u64;\n}\n\n")
     ["  let a = 1_u64;", "  let cell = shared_new::<u64>(value: 3_u64);",
-     "  let handle = shared_share::<u64>(shared: &cell);", "  let x = f(cell: move handle, slot: &a);", "  let y = x;"]
+     "  let handle = shared_share::<u64>(shared: &cell);", "  let yes = True();",
+     "  let x = f(cell: move handle, slot: &a, flag: yes);", "  let y = x;"]
 
 /-- At both phases of completion the version and the live binding are still
 present. No reading of this row may send the binding back to the opened state.
@@ -262,7 +263,7 @@ def bindingAtEnd (condition : String) : Except String (List (Nat × List (String
       (callRejections r.sym derives).isEmpty do
     throw "the symbolic code or its use of references was refused"
   let edges := r.sym.transfers derives
-  let ends ← r.carries.mapM fun (k : FactsCarry) => do
+  let phases ← r.carries.mapM fun (k : FactsCarry) => do
     let some f := StatementInstances.atPoint k.prev | return []
     let pt := SPt.of f.point
     if pt.fn != "f" || pt.pos != [0] then return []
@@ -271,7 +272,7 @@ def bindingAtEnd (condition : String) : Except String (List (Nat × List (String
     let roots := (rowReads r.prm r.params r.src fn f.point).filterMap fun (_, rd, _, _, _) => rd.referent b
     if pt.phase == 0 then
       unless condition.isEmpty || roots == [referentName b] do throw "missing guard reading"
-      return []
+      return [(pt.phase, [])]
     let st ← r.stateOf f
     let a := r.read k f
     let some p := a.place b | .error "missing binding"
@@ -279,9 +280,9 @@ def bindingAtEnd (condition : String) : Except String (List (Nat × List (String
     unless edges.any (·.1 == pt) && (st.rootVer b).isSome && (tracedOf r.d).refValid a.history p.root &&
         h.selectors == [chosen] do throw "missing edge, version or live reference with its key set"
     return [(pt.phase, roots.map fun root => (root, formalValid st a root && h.selectors == rootKeys st a root))]
-  return ends.flatten
+  return phases.flatten
 
-#eval expectRun "reassigned at completion" (· == [(7, []), (8, [])]) (bindingAtEnd "")
-#eval expectRun "reassigned after guard" (· == [(7, []), (8, [])]) (bindingAtEnd " when true")
+#eval expectRun "reassigned at completion" (· == [(0, []), (7, []), (8, [])]) (bindingAtEnd "")
+#eval expectRun "reassigned after guard" (· == [(0, []), (7, []), (8, [])]) (bindingAtEnd " when flag")
 
 end RootKeys
