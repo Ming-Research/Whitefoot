@@ -22,8 +22,8 @@ theorem _root_.Kernel.LaunchReading.reflects_cover {P : Type} (view : LaunchRead
     {pt : P} {act : ActId} {a b : Place}
     (covers : (view.place pt act a).covers (view.place pt act b) = true) :
     a.covers b = true := by
-  have over := view.keeps pt act a b (Bool.or_eq_true.mpr (.inl covers))
-  rcases Bool.or_eq_true.mp over with done | back
+  have over := view.keeps pt act a b (Bool.or_eq_true_iff.mpr (.inl covers))
+  rcases Bool.or_eq_true_iff.mp over with done | back
   · exact done
   obtain ⟨root, tail, eq⟩ := ov_covers_iff.mp back
   have same : b.below tail = a := by
@@ -37,7 +37,7 @@ theorem _root_.Kernel.LaunchReading.reflects_cover {P : Type} (view : LaunchRead
     simpa [Place.below] using ov_covers_refl b
   | cons i is =>
     have mapped := ov_covers_trans covers (view.covers pt act _ _ (ov_covers_below b [i + 1]))
-    have overlap := view.keeps pt act a _ (Bool.or_eq_true.mpr (.inl mapped))
+    have overlap := view.keeps pt act a _ (Bool.or_eq_true_iff.mpr (.inl mapped))
     rw [← same] at overlap
     exact absurd overlap (Bool.eq_false_iff.mp (ov_below_apart b [] is [] (Nat.ne_of_lt (Nat.lt_succ_self i))))
 
@@ -126,7 +126,7 @@ theorem base_spared (read : ViewsHaveTheirMembers c.code J r.views)
   cases x with
   | one a =>
     exact Bool.eq_false_iff.mp (apart.1 a (List.mem_singleton.mpr rfl) place mem)
-      (Bool.or_eq_true.mpr (.inr covers))
+      (Bool.or_eq_true_iff.mpr (.inr covers))
   | elems b es => exact Bool.eq_false_iff.mp (apart.2.2 place mem b rfl) covers
 
 end Kernel.CallProof
