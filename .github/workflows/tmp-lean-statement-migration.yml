@@ -1,0 +1,62 @@
+name: Lean statement migration trial
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install exact Git trial objects
+        run: |
+          git --version
+          git config user.name 'Whitefoot migration trial'
+          git config user.email 'migration-trial@example.invalid'
+          git index-pack --stdin --fix-thin < proof/lean-migration-trial.pack
+      - name: Reproduce old failures
+        shell: bash
+        run: |
+          reproduce() {
+            local commit=$1 case_name=$2 diagnostic=$3 exit_code=0
+            local old_tool="$RUNNER_TEMP/old-split-statements.py"
+            local log="$RUNNER_TEMP/$case_name.log"
+            git show "$commit:proof/split-statements.py" > "$old_tool"
+            WF_2057_TEST_TOOL="$old_tool" python3 -I - "$case_name" > "$log" 2>&1 <<'PY' || exit_code=$?
+          import pathlib
+          import runpy
+          import sys
+          import tempfile
+
+          tests = runpy.run_path("proof/test-split-statements.py")
+          name = sys.argv[1]
+          with tempfile.TemporaryDirectory() as path:
+              if name in ("test_attributed_insertion", "test_open_scope"):
+                  tests[name]()
+              else:
+                  tests[name](pathlib.Path(path))
+          PY
+            cat "$log"
+            printf '%s %s: regression exit %s\n' "$commit" "$case_name" "$exit_code"
+            test "$exit_code" -eq 1
+            grep -F "$diagnostic" "$log"
+          }
+          reproduce 02a69c66e0 test_attributed_insertion 'accepted an ambiguous attributed declaration'
+          reproduce 02a69c66e0 test_open_scope 'assert part.splitlines().count'
+          reproduce 02a69c66e0 test_renamed_destination 'assert new in (result / "apply.txt")'
+          reproduce b50abab64c test_safety_scope_boundary 'unknown boundaries'
+          reproduce edbf746460 test_split_conflicts 'boundaries must be ordered'
+      - name: Verify migration and declaration scopes
+        shell: bash
+        run: |
+          exit_code=0
+          python3 -I proof/test-split-statements.py || exit_code=$?
+          printf 'python3 -I proof/test-split-statements.py: exit %s\n' "$exit_code"
+          exit "$exit_code"
