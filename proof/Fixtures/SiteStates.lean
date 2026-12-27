@@ -83,6 +83,15 @@ def scaled (steps : List String) : Source :=
     steps.map ("      " ++ ·) ++ (if steps.isEmpty then [] else ["    }"]) ++
     ["    let last = o + words;", "    let left = e - last;", "  }", "  return unit;", "}"])
 
+/-- An iteration whose subscript is an element of `seen`, all of which are below
+`limit`. The subscript's own read says that `seen` has a value, which the
+requirement speaks of. -/
+def selected (limit : Nat) : Source :=
+  programOf ["fn pick(seen: &Array<u64, 8>, count: u64) -> result: unit reads(seen) contract {",
+    "  requires count <= 8_u64;", s!"  requires forall low(x in 0_u64..8_u64): seen^[x] < {limit}_u64;", "} {",
+    "  let c = array_filled::<u64, 3>(value: 0_u64);", "  for (i in 0_u64..count) {", "    let at = seen^[i];",
+    "    let v = c[at];", "  }", "  return unit;", "}"]
+
 #eval show IO Unit from do
   let proved : List (String × List String) := [
     ("a computed offset", owed (computed 3) "main" (.iteration [1])),
@@ -97,6 +106,7 @@ def scaled (steps : List String) : Source :=
       owed (inner ["q in 0_u64..3_u64,", "invariant low: j <= 2_u64,", "invariant below: j <= q"]) "main" (.iteration [1])),
     ("a local invariant the member does not derive and nothing needs", owed (stated []) "write" (.statement [1] [2])),
     ("what a local invariant's steps give", owed (scaled ["use words times (i + 1_u64 <= m);"]) "rows" (.iteration [0])),
+    ("a subscript that a range requirement bounds", owed (selected 3) "pick" (.iteration [1])),
     ("an iteration inside a member", owed (computed 3) "main" (.iteration [1]) [.statement [1] [1]])]
   let refused : List (String × List String) := [
     ("a computed offset past the end", owed (computed 2) "main" (.iteration [1])),
@@ -105,6 +115,7 @@ def scaled (steps : List String) : Source :=
     ("a subscript that needs a local invariant the member does not derive",
       owed (stated ["    let v = a[k];"]) "write" (.statement [1] [2])),
     ("the same difference without the invariant's steps", owed (scaled []) "rows" (.iteration [0])),
+    ("a range requirement that bounds the subscript too high", owed (selected 4) "pick" (.iteration [1])),
     ("a bound an earlier member establishes", owed asked "write" (.statement [1] [2]))]
   -- What only the loop's own header gives is the subscript's bound: nothing else
   -- of the iteration is left unproved.

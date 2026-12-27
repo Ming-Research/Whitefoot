@@ -7,8 +7,8 @@ launch and they themselves establish, and not with what an earlier member of the
 inner site does [PAR-1]. Where an outer site is permitted by what the inner
 members lose, the outer one is granted and the inner one is not (`fits`). Each
 program that shows this stands beside one in which nothing is lost, and both are
-granted. The programs are those of the compiler's tests of the same rule
-(`kernel_permission/resting.rs`, `alone.rs`), over arrays. -/
+granted. The programs have the shapes of the compiler's tests of the same rule
+(`kernel_permission/resting.rs`, `alone.rs`). -/
 
 namespace NestedSites
 
@@ -20,24 +20,18 @@ def returning (name test : String) (states : List String) : List String :=
     ["} {", "  loop {", s!"    if {test} \{", "      return value;", "    }", "  }", "}"]
 
 /-- Each iteration writes the first of its own four elements, and reads, in a
-loop inside it, the element `at` after that of its own four. That `at` is below
-four its call says where `limit` is four, and else only the inner loop's invariant,
-which the inner iterations before it establish. The bounds come from calls and
-from requirements, not from branches: the inner loop's invariant is derived for
-each member that holds the loop, and of the facts that hold in one branch only the
-derivation tries each case. -/
-def spread (clause : List String) (limit : Nat) : Source :=
-  programOf (returning "small" "value < 4_u64" ["result == value", "result < 4_u64"] ++
-    returning "capped" s!"value < {limit}_u64" ["result == value", s!"result < {limit}_u64"] ++
-    ["fn spread(count: u64, steps: u64, seen: &Array<u64, 8>, out: &Array<u64, 68>) -> result: unit " ++
-      "reads(seen), writes(out) contract {",
-    "  requires count <= 16_u64;", "  requires steps <= 8_u64;", "  requires 1_u64 <= steps;",
-    "  requires seen^[0_u64] < 4_u64;", "} {"] ++ clause ++ ["    let base = k * 4_u64;",
-    "    set out^[base] = k;", "    for (", "      j in 1_u64..steps,",
-    "      invariant forall low(x in 0_u64..j): seen^[x] < 4_u64", "    ) {", "      let before = j - 1_u64;",
-    "      let seat = seen^[before];", "      let at = capped(value: seat);", "      let p = base + at;",
-    "      let v = out^[p];", "      let next = seen^[j];", "      let near = small(value: next);", "    }", "  }",
-    "  return unit;", "}"])
+loop inside it, the element `at` after that of its own four. The inner loop's
+invariant says that `at` is below four, as each inner iteration goes on only where
+the next has that too, and so does a call before the read, where `asked`. The
+lines `clause` open the outer loop. -/
+def spread (clause : List String) (asked : Bool) : Source :=
+  programOf (["fn four(k: u64) -> result: unit pure contract {", "  ensures k < 4_u64;", "} {", "  if k < 4_u64 {",
+      "    return unit;", "  }", "  loop {", "  }", "}",
+    "fn spread(count: u64, steps: u64, out: &Array<u64, 68>) -> result: unit writes(out) contract {",
+    "  requires count <= 16_u64;", "  requires steps <= 8_u64;", "} {"] ++ clause ++ ["    let base = k * 4_u64;",
+    "    set out^[base] = k;", "    for (", "      j in 1_u64..steps,", "      invariant low: j <= 4_u64", "    ) {",
+    "      let at = j - 1_u64;"] ++ (if asked then ["      four(k: at);"] else []) ++
+    ["      let p = base + at;", "      let v = out^[p];", "      four(k: j);", "    }", "  }", "  return unit;", "}"])
 
 def counted : List String := ["  for (k in 0_u64..count) {"]
 def certified : List String := ["  for (", "    k in 0_u64..count,", "    apart(a, b) {", "    }", "  ) {"]
@@ -68,17 +62,18 @@ def writeFirst : List String :=
   ["let u = i;", "set a^[u] = u;", "set u = x;", "high(k: u);", "let v = a^[x];"]
 def bound : List String := ["  requires 8_u64 <= x;"]
 
-/-- The run inside the inner loop, which takes nothing from either. -/
-def inside : Listed := ([0, 0, 2, 0, 4], 2, .run)
+/-- The run inside the inner loop from its statement `at_`, which takes nothing
+from either. -/
+def inside (at_ : Nat) : Listed := ([0, 0, 2, 0, at_], 2, .run)
 
 def expected : List (String × Source × List Listed) := [
-  ("an outer loop that rests on its inner loop's invariant", spread counted 8, [([0], 1, .loop), inside]),
-  ("one that a call in the inner loop separates", spread counted 4,
-    [([0], 1, .loop), ([0, 0, 2], 1, .loop), inside]),
-  ("a certified loop that rests on its inner loop's invariant", spread certified 8,
-    [([0], 1, .certified), inside]),
-  ("one that a call in the inner loop separates", spread certified 4,
-    [([0], 1, .certified), ([0, 0, 2], 1, .loop), inside]),
+  ("an outer loop that rests on its inner loop's invariant", spread counted false, [([0], 1, .loop), inside 2]),
+  ("one that a call in the inner loop separates", spread counted true,
+    [([0], 1, .loop), ([0, 0, 2], 1, .loop), inside 3]),
+  ("a certified loop that rests on its inner loop's invariant", spread certified false,
+    [([0], 1, .certified), inside 2]),
+  ("one that a call in the inner loop separates", spread certified true,
+    [([0], 1, .certified), ([0, 0, 2], 1, .loop), inside 3]),
   ("two runs that together take the separation of the run around them", belowAbove [],
     [([0], 2, .run), ([0, 0, 0], 2, .run)]),
   ("the same where a requirement separates it", belowAbove ["  requires x < y;"],

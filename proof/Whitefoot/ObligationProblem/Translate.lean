@@ -1942,15 +1942,25 @@ def exTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
         ← exLe E n.name (if i == 0 then chosen else other))
   | _ => .ok []
 
-/-- A type fact says that the values it names exist under its condition. -/
+/-- A node and those it is a copy of a part of, one through another. -/
+def Env.copied (E : Env σ) : Nat → String → List String
+  | 0, x => [x]
+  | n + 1, x =>
+    x :: match (E.st.node? x).bind E.copyOf with
+      | some c => E.copied n c.1
+      | none => []
+
+/-- A type fact says that the values it names exist under its condition, and
+with each the nodes it is read from, as a part exists only in a whole that
+does. -/
 def presentTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
   if f.source == .type && E.asksEx then do
     let c ← condTr E f.cond
-    let ls ← f.stated.names.mapM fun x =>
-      match findAt Key.same E.keys (.ex x), (E.st.tyOf x).bind (defaultHeld σ) with
-      | some a, some _ => if E.st.isVal x then pure [exists_ a] else pure []
-      | _, _ => pure []
-    return (c, ls.flatten)
+    return (c, f.stated.names.flatMap fun x =>
+      if E.st.isVal x && ((E.st.tyOf x).bind (defaultHeld σ)).isSome then
+        (E.copied E.st.nodes.length x).filterMap fun y =>
+          (findAt Key.same E.keys (.ex (E.holder y))).map exists_
+      else [])
   else return ([], [])
 
 /-- A type fact says, under its condition, that a part whose copy it names is
