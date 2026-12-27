@@ -212,6 +212,8 @@ def boundAlong (prm : RowParams) (text : String) : Except String (List Bound) :=
 target, and what the state's joins record of that join. -/
 structure Entered where
   root : String
+  /-- The join and the input. -/
+  took : Took
   /-- Whether the state records the input (`InputsKept`). -/
   kept : Bool
   /-- The same, with the input taken out of each record of the join. -/
@@ -220,6 +222,8 @@ structure Entered where
   fewer : Bool
   /-- Whether a record of the join is under an input of another join. -/
   under : Bool
+  /-- Whether the state has records of the join under different conditions. -/
+  varied : Bool
   deriving BEq, Repr
 
 /-- The records of a state's joins without one input of one join. -/
@@ -241,18 +245,22 @@ def entered {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arrival
       t.cond.filterMap fun w =>
         let records := st.joins.filter (·.2.1 == w.join)
         if records.isEmpty then none else
-        some { root, kept := decide (InputsKept st t.cond), without := decide (InputsKept (withoutInput st w) t.cond),
+        some { root, took := w, kept := decide (InputsKept st t.cond), without := decide (InputsKept (withoutInput st w) t.cond),
                fewer := records.any fun e => e.2.2.length < inputCount st w.join,
-               under := records.any fun e => !e.1.isEmpty }
+               under := records.any fun e => !e.1.isEmpty, varied := (records.map (·.1)).eraseDups.length > 1 }
 
-/-- `entered` at each point where the run's `main` executes a row next. -/
-def enteredAlong (prm : RowParams) (text : String) : Except String (List Entered) := do
+/-- `entered` at each point where the run's first strand executes a row next, of
+whichever of its activations runs there. -/
+def enteredAt (prm : RowParams) (text : String) : Except String (List (SourcePt × List Entered)) := do
   let r ← followRun prm text
   let found ← r.carries.mapM fun (k : FactsCarry) => do
     let some f := atPoint k.prev | return []
     let st ← r.stateOf f
-    return entered st (r.read k f) (r.value k f)
+    return [(f.point, entered st (r.read k f) (r.value k f))]
   return found.flatten
+
+def enteredAlong (prm : RowParams) (text : String) : Except String (List Entered) :=
+  (enteredAt prm text).map fun found => found.flatMap (·.2)
 
 /-! ## The end of another passage's call -/
 

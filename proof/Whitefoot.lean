@@ -1549,6 +1549,10 @@ import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
+import Whitefoot.DescribeProof.ReferencesSelect.Halves
+import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
+import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
+import Whitefoot.DescribeProof.ReferencesSelect.JoinRecords
 import Whitefoot.DescribeProof.ReferencesSelect.Leads
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.Walks
