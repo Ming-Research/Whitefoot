@@ -486,7 +486,7 @@ private def beginsAt : Mode Probe.Pt → Bool
   | _ => false
 
 private def failsAt (m : Machine Probe.Pt) : Mode Probe.Pt → Bool
-  | .atomic o h [] next => next == (0, 2) && failedEval (evalTest [o] (h.test []) m.store [])
+  | .atomic o h [] next => next == (0, 2) && failedEval (evalTest (h.held o) (h.test []) m.store [])
   | _ => false
 
 /-- The root strand has begun the statement at point `(0, 1)`. -/

@@ -15,9 +15,6 @@ open DeliveryProof (inv_seqCons inv_seqNil)
 
 /-! ## The trees a node has -/
 
-theorem found_prod {ks : List Tree} {q : String} {k : Tree} (h : ks.find? (·.prod == q) = some k) : k.prod = q :=
-  eq_of_beq (by have is := List.find?_some h; exact is)
-
 theorem stmt_same {s : Tree} (h : s.prod ≠ "stmt") : s.stmt = s := by
   unfold Tree.stmt
   split

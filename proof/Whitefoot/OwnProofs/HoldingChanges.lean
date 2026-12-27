@@ -361,7 +361,8 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       exact HoldingStep.same hst h2 hid hhold
     · obtain ⟨st', h2, hid, hres, hred, hwit, hcp, hrs, hcase⟩ :=
-        atomic_strands hend hs hcomp hexh hp hmode hfr hss
+        atomic_strands hend hs hcomp hexh hp hmode hfr
+          (hsh.held_alone hs hmode) hss
       rcases hcase with ⟨hh, hf', seen', hmd⟩ | ⟨hh, hmd, hf'⟩
       · exact HoldingStep.same hst h2 hid hh
       · exact HoldingStep.takes hst h2 hid
