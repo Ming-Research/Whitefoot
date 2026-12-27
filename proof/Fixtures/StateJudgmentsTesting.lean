@@ -4,7 +4,7 @@ import Fixtures.StateJudgments
 # Obligations of a state in places the first programs leave out
 
 Each program is one function, and the judgments that must refuse it are read
-from the draft specification alone: OP-17's Domain column, OP-4 and REF-4 for
+from the specification alone: OP-17's Domain column, OP-4 and REF-4 for
 subscripts and runs, REL-3's place table with REL-6 for ends, invariants and
 requirements, MSR-3 for the version a postcondition reads, and INV-2 for the
 types that carry an invariant. Beside `StateJudgments.lean`: the other

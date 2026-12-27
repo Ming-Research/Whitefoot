@@ -1142,7 +1142,7 @@ fn a_multi_file_example_that_states_a_wrong_verdict_fails() {
     // rule is MOD-5, not the MOD-7 it declares. The second changes only a body
     // and holds only against the accepted program: on the first one's graph it
     // would be rejected for the missing edge and its declared MOD-5 would hold.
-    // The third's MOD-7 holds only if the graph and the other files are the
+    // The third's MOD-15 holds only if the graph and the other files are the
     // accepted program's.
     let overlays = format!(
         "{}\nprose\n\n{}\nprose\n\n{}\nprose\n\n{}",
@@ -1153,7 +1153,7 @@ fn a_multi_file_example_that_states_a_wrong_verdict_fails() {
             "fn answer() -> result: u8 pure {\n  return 4_u8;\n}\n"
         )]),
         fenced(&[(
-            "part=data/answer.wf over=previous reject MOD-7",
+            "part=data/answer.wf over=previous reject MOD-15",
             "fn answer() -> result: u16 pure {\n  return 3_u16;\n}\n"
         )]),
     );
