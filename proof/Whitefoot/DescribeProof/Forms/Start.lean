@@ -312,7 +312,8 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     rw [row] at ran ⊢
     by_cases header : (f.point.phase == 2 && (R.code src).isLoop f.point.fn f.point.pos) = true
     · simp only [SiteCode.plainRow, found, header, ↓reduceIte] at ran
-      refine .inr ⟨beq_iff_eq.mp (Bool.and_eq_true.mp header).1, ?_⟩
+      simp only [Bool.and_eq_true, beq_iff_eq] at header
+      refine .inr ⟨header.1, ?_⟩
       exact own_execRow_finishes strand.reach
         (loopHeaderRow_finishes (Q := fun c => ∃ q, c = .goto q) (fun q => ⟨q, rfl⟩) _ _ _) ran
     · left
