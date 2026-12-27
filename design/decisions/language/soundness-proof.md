@@ -835,6 +835,10 @@ In the Lean machine and symbolic code, a test's edge into a block that runs no s
 - rejected: an agent proposed that the machine or the arrival record carry the number of the edge taken; the architect rejected it for the owner, because the machine's control and the comparison of machines would change, and many proved theorems with them.
 - rejected: an agent proposed finding the edge again from the store before the row; the architect rejected it for the owner, because a scope's releases come between leaving a point and arriving at the next, so records would change at steps that do not arrive.
 
+### decision lean-ownership-covers-the-prefix-before-any-site-is-taken
+Part L4's ownership statements hold up to and including the first launch that takes a site's permission, so safety takes the remaining steps and the reduction at the join as a separate premise.
+- rejected: the architect rejected an agent's proposal to wait for both schedules and the join before giving any ownership result for programs with sites, because the in-order case and the proofs that use it would wait for SAFE-2's wording and for the model to read programs with reductions.
+
 ### decision lean-members-in-order-are-read-in-the-activation-that-reached-their-site
 Part L8 reads an overlap member run in order as an arrival, at its statement, of the activation that reached the site; the second member goes on from the state the first left.
 - rejected: an agent proposed keeping the meaning of an arrival and giving each member a symbolic code and state of its own; the architect rejected it for the owner, because one statement would have two states to prove equal and keep equal.
