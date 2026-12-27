@@ -20,7 +20,7 @@ what the judgment says (`after_stands`):
   since what the strand can read is the same when it runs again
   (`joined_since`);
 - after a row that makes a call, at the machine the call returned to, which is
-  the premise `CallsKeepReads` (#2135).
+  the premise `CallsKeepReads`, which `callsKeepReads` proves.
 -/
 
 namespace Kernel
