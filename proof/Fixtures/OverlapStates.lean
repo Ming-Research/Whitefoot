@@ -731,7 +731,8 @@ def Target.check (t : Target) (code : SiteCode) (visits : List Visit) : List Str
       return x.frame.origin).eraseDups
     if origins != entries.map (·.frame.origin) then return [s!"{t.fn} {t.pos}: unexpected iteration identities"]
     for phase in [2, leavePhase 1] do
-      unless real.any (fun x => x.frame.point.pos == t.pos && x.frame.point.sourcePhase == phase) do
+      unless real.any (fun x => x.frame.point.pos == t.pos && x.frame.point.sourcePhase == phase &&
+          x.frame.point.inside.map (·.region) == t.parent) do
         return [s!"{t.fn} {t.pos}: missing loop phase {phase}"]
   for (x, i) in entries.zipIdx do
     let k := i % width
@@ -776,7 +777,7 @@ def programs : List (String × String × List Target) := [
   ("a loop with a local", text [] (array "a" 4 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]),
     [loopAt "main" [1]]),
   ("a loop over an empty range", text [] [array "a" 3, "  for (i in 2_u64..2_u64) {", "    set a[i] = 1_u64;", "  }",
-    "  let x = 1_u64;", "  let y = 2_u64;"], [loopAt "main" [1] []]),
+    "  let x = 1_u64;", "  let y = 2_u64;"], [loopAt "main" [1] [] (some [1])]),
   ("a site of calls in a conditional that is a member", scopeBefore "  let sum = one +wrap one;",
     [runAt "main" [1, 0, 2] (some [1])]),
   ("a loop whose iterations end in a call",
