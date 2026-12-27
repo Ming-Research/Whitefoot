@@ -131,7 +131,22 @@ def copyBesideMark : Source := calling [] ["    let t = s;", "    if i == 2_u64 
 /-- A difference that nothing reads, of the value itself. -/
 def unreadDifference : Source := twoSides ["    let d = s - 1_u64;", "    set s = s +wrap 3_u64;"]
 
+/-- Each write is an accumulation on its own. The unused sum also needs
+an operand that is independent of every accumulated cell. -/
+def mixed (before : List String) (sum : String) : Source :=
+  mainOf (["  let s = 1_u64;", "  let u = 2_u64;"] ++
+    times 2 (before ++ [sum, "    set s = s +wrap i;", "    set u = u +wrap i;"]))
+
+def mixedCall : Source :=
+  mainWith ["fn both(p: &u64, q: &u64, v: u64) -> result: unit writes(p), writes(q) {",
+    "  let t = p^ +wrap q^;", "  set p^ = p^ +wrap v;", "  set q^ = q^ +wrap v;", "  return unit;", "}"]
+    (["  let s = 1_u64;", "  let u = 2_u64;"] ++ times 2 ["    both(p: &s, q: &u, v: i);"])
+
 def refused : List Refused := [
+  { name := "a kept sum of two cells", source := mixed [] "    let t = s +wrap u;", first := [2] },
+  { name := "a kept sum of two copied cells",
+    source := mixed ["    let a = s;", "    let b = u;"] "    let t = a +wrap b;", first := [2] },
+  { name := "a callee that keeps a sum of two cells", source := mixedCall, first := [2] },
   { name := "a callee that compares the referent",
     source := calling (over "below" ["  if p^ < 100_u64 {", "    set p^ = p^ +wrap v;", "  }"]) ["    below(p: &s, v: i);"] },
   { name := "a callee that returns it",
