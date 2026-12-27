@@ -195,6 +195,36 @@ def ownRootB (y : StrandId) : Root → Bool
 
 def OwnRoot (y : StrandId) (r : Root) : Prop := ownRootB y r = true
 
+/-- Roots at which every admitted program access is a read [EXEC-2].
+Object creation and the machine's final release are separate events. -/
+def Root.immutableB : Root → Bool
+  | .constant _ | .frozen _ => true
+  | .binding _ _ | .state _ | .word _ => false
+
+theorem Root.immutableB_iff (r : Root) :
+    r.immutableB = true ↔ ∀ (a : Access) (holding : List ObjId),
+      a.place.root = r → a.admitted holding = true → a.writes = false := by
+  constructor
+  · intro immutable a holding root admitted
+    unfold Access.admitted at admitted
+    rw [root] at admitted
+    have read : a.kind = .read := by
+      cases r <;> simp [Root.immutableB] at immutable <;> exact eq_of_beq admitted
+    simp [Access.writes, read]
+  · intro reads
+    cases r with
+    | constant | frozen => rfl
+    | binding act name =>
+      have bad : true = false := reads { kind := .write, place := ⟨.binding act name, []⟩ } [] rfl rfl
+      contradiction
+    | state o =>
+      have bad : true = false := reads { kind := .write, place := ⟨.state o, []⟩ } [o] rfl
+        (by simp [Access.admitted])
+      contradiction
+    | word o =>
+      have bad : true = false := reads { kind := .write, place := ⟨.word o, []⟩, claim := true } [] rfl rfl
+      contradiction
+
 /-- Whether access `u` of member `k`'s view covers access `a` of the machine,
 the view's places read by `R`: `u` is not of the member's own storage, it
 writes where `a` consumes or writes, and its place is unresolved, or stands
@@ -209,19 +239,38 @@ def FootAccess.Covers {Q : Type} (u : FootAccess Q) (R : PlaceReading Q) (k : Na
       a.writes = false ∧ ∃ q w, u.place = some q ∧ R.words k q w ∧ w.covers a.place = true ∧
         (u.use.cell? = none ∨ ∃ x, R k q x ∧ R.found k q x w))
 
-/-- Private storage belongs to the accessing member. Otherwise the concrete
-root must predate the members, even for an unresolved path [PAR-1]. Only
-non-private view accesses enter the pair comparison, and one of them covers
-the access (`FootAccess.Covers`). -/
+/-- Private storage belongs to the accessing member. No member of the site
+owns an external root, even for an unresolved path [PAR-1]. At an immutable
+external root only reads are covered, with no view entry needed [EFF-2].
+Elsewhere a non-private access of the view must cover the access. -/
 def AccessCovered {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) (y : StrandId)
     (k : MemberKey) (a : Access) : Prop :=
   OwnRoot y a.place.root ∨
     (∀ (y' : StrandId) (k' : MemberKey), (y', k') ∈ m.members → k'.origin = k.origin →
       k'.site = k.site → ¬ OwnRoot y' a.place.root) ∧
-    ∃ u ∈ ((V k.origin k.site).member k.index).accesses, u.Covers (den k.origin k.site) k.index a
+    if a.place.root.immutableB then a.writes = false else
+      ∃ u ∈ ((V k.origin k.site).member k.index).accesses, u.Covers (den k.origin k.site) k.index a
 
-/-- A write is covered only by a place the view names, never as a read of a
-word. -/
+/-- A covered write outside the member cannot be at an immutable root,
+even when a write of the view has an unresolved place. -/
+theorem AccessCovered.notImmutable {P Q : Type} {V : Views Q} {den : Denotes Q} {m : Machine P} {y : StrandId}
+    {k : MemberKey} {a : Access} (h : AccessCovered V den m y k a) (outside : ¬ OwnRoot y a.place.root)
+    (writes : a.writes = true) : a.place.root.immutableB = false := by
+  have cover := (h.resolve_left outside).2
+  cases imm : a.place.root.immutableB with
+  | false => rfl
+  | true => simp [imm, writes] at cover
+
+/-- Recover the view entry for an external access once a write at the
+same root has ruled out the immutable case. -/
+theorem AccessCovered.listed {P Q : Type} {V : Views Q} {den : Denotes Q} {m : Machine P} {y : StrandId}
+    {k : MemberKey} {a : Access} (h : AccessCovered V den m y k a) (outside : ¬ OwnRoot y a.place.root)
+    (writable : a.place.root.immutableB = false) :
+    ∃ u ∈ ((V k.origin k.site).member k.index).accesses, u.Covers (den k.origin k.site) k.index a := by
+  simpa only [writable, Bool.false_eq_true, ↓reduceIte] using (h.resolve_left outside).2
+
+/-- A write outside the member requires a listed write, never a read of a
+position word. -/
 theorem AccessCovered.ofWrite {P Q : Type} {V : Views Q} {den : Denotes Q} {m : Machine P} {y : StrandId}
     {k : MemberKey} {a : Access} (h : AccessCovered V den m y k a) (writes : a.writes = true) :
     OwnRoot y a.place.root ∨
@@ -231,8 +280,11 @@ theorem AccessCovered.ofWrite {P Q : Type} {V : Views Q} {den : Denotes Q} {m : 
         u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
         (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧
           x.covers a.place = true) := by
-  rcases h with own | ⟨others, u, mem, notOwn, wr, unknown | placed | ⟨reads, _⟩⟩
+  by_cases own : OwnRoot y a.place.root
   · exact .inl own
+  have others := (h.resolve_left own).1
+  obtain ⟨u, mem, notOwn, wr, unknown | placed | ⟨reads, _⟩⟩ :=
+    h.listed own (h.notImmutable own writes)
   · exact .inr ⟨others, u, mem, notOwn, wr, .inl unknown⟩
   · exact .inr ⟨others, u, mem, notOwn, wr, .inr placed⟩
   · rw [writes] at reads

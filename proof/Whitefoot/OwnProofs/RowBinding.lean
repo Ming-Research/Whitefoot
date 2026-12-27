@@ -1537,9 +1537,10 @@ theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
 the body. -/
 def StateRoot (b : Body Ty) (r : SRoot) : Prop := ∀ name, r = .state name → name ∈ b.atomicBinders
 
-private theorem event_state_root {d : RowRun C P Ty} {e : Ev Ty} {node : Node Ty}
-    (hn : node ∈ d.b.nodes) (he : e ∈ node.evs) : Joins.FormationRoot (StateRoot d.b) e := by
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body hn he).1
+private theorem event_state_root {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {e : Ev Ty}
+    {node : Node Ty} (calls : callsTyped tc prog = true) (body : prog[fn]? = some b) (hn : node ∈ b.nodes)
+    (he : e ∈ node.evs) : Joins.FormationRoot (StateRoot b) e := by
+  have typed := (callsTyped_at calls body hn he).1
   cases e <;> try exact True.intro
   case atomicBegin x p guard =>
     intro name eq
@@ -1558,22 +1559,29 @@ private theorem event_state_root {d : RowRun C P Ty} {e : Ev Ty} {node : Node Ty
       exact (Creation.typed_root ‹_› name root).elim
     · contradiction
 
-/-- The state before an event of the node names a statement's state only
+/-- The analysis's state after events of a node names a statement's state only
 through that statement's binding. -/
+theorem good_after {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {fn j : Nat}
+    {b : Body Ty} {node : Node Ty} {input : AState Ty} (checked : accepted tc pr prog = true)
+    (formed : programFormed tc pr prog = true) (calls : callsTyped tc prog = true) (body : prog[fn]? = some b)
+    (atNode : b.nodes[j]? = some node) (ins : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some input))
+    {pre : List (Ev Ty)} (inside : ∀ e ∈ pre, e ∈ node.evs) :
+    Joins.Good (StateRoot b) (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) input) := by
+  obtain ⟨_, pass⟩ := Joins.final_pass_for checked formed body (by simp [StateRoot])
+    fun _ hn _ he => event_state_root calls body hn he
+  have hj := (List.getElem?_eq_some_iff.mp atNode).1
+  rw [(pass.atNode hj).before] at ins
+  have start : Joins.Good (StateRoot b) input := Option.some.inj (Option.some.inj ins) ▸ (pass.goodAt hj).1
+  refine Joins.fold_inv (fun a : AState Ty => Joins.Good (StateRoot b) a) start fun a h ev mem => ?_
+  have hm : ev ∈ ((b.nodes[j]?).getD {}).evs := by rw [atNode]; exact inside ev mem
+  exact h.event _ ev (pass.formed.2 j hj ev hm)
+
+/-- The same of the state before an event of a row's node. -/
 theorem state_good {d : RowRun C P Ty} {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
     Joins.Good (StateRoot d.b) (d.captures pre).input := by
-  have roots : ∀ n ∈ d.b.nodes, ∀ ev ∈ n.evs, Joins.FormationRoot (StateRoot d.b) ev :=
-    fun _ hn _ he => event_state_root hn he
-  obtain ⟨_, pass⟩ := Joins.final_pass_for d.reached.1.1 d.reached.1.2.1 d.body (by simp [StateRoot]) roots
-  have hj := (List.getElem?_eq_some_iff.mp d.atWhole).1
-  have hi := Realized.ins_of_stateAt d.body d.state
-  rw [(pass.atNode hj).before] at hi
-  have start : Joins.Good (StateRoot d.b) d.input := Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
-  unfold RowRun.captures capturesThrough
-  apply Joins.fold_inv (fun a : CaptureState Ty => Joins.Good (StateRoot d.b) a.input) start
-  intro a h ev mem
-  have hm : ev ∈ ((d.b.nodes[d.j]?).getD {}).evs := by rw [d.atWhole]; exact d.mem_whole (hp.subset mem)
-  exact h.event d.context ev (pass.formed.2 d.j hj ev hm)
+  rw [(d.capturePositions pre).2.2.1]
+  exact good_after d.reached.1.1 d.reached.1.2.1 d.reached.1.2.2.2.1 d.body d.atWhole
+    (Realized.ins_of_stateAt d.body d.state) fun _ mem => d.mem_whole (hp.subset mem)
 
 private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name : String}
     {p : RPlace Ty} {l : Loc Ty} (hp : pre <+: d.node.evs) (ev : e ∈ d.node.evs)
@@ -1581,7 +1589,7 @@ private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name :
     StateRoot d.b l.known.root := by
   have good := state_good (d := d.toRowRun) hp
   have direct : StateRoot d.b p.root := by
-    have hr := event_state_root (d := d.toRowRun) (List.mem_of_getElem? d.atWhole) (d.mem_whole ev)
+    have hr := event_state_root d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole ev)
     cases e with
     | formRef x q =>
       by_cases same : (x == name) = true

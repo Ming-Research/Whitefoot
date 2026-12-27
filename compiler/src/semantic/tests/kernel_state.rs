@@ -1,7 +1,6 @@
-//! [STATE-1] the new checker's state (C2) over the analysis phase: what a
-//! place holds after a write, a call, a rebinding, a join and a loop header,
-//! the one path comparison against the active overlap judgment, and the
-//! facts a join keeps.
+//! [STATE-1] the checker's state (C2) over the analysis phase: what a place holds after a write, a
+//! call, a rebinding, a join and a loop header, the one path comparison against the active overlap
+//! judgment, and the facts a join keeps.
 //!
 //! Each fixture is checked by the ordinary checker, whose schedule forms the
 //! analysis phase with the program's own callee rows; a recording keeps the
@@ -702,11 +701,10 @@ fn a_write_below_unknown_steps_is_compared_with_work_that_grows_with_its_levels(
     }
 }
 
-/// A function that takes a reference down `levels` two-way choices and then
-/// writes through it and rebinds it in `loops` nested loops. Both arms of a
-/// choice take the same field here and the other field goes no deeper, so that
-/// the active checker, which lists paths and walks types, checks it at any
-/// depth; [`part_the_arms`] parts them.
+/// A function that takes a reference down `levels` two-way choices and then writes through it and
+/// rebinds it in `loops` nested loops. Both arms of a choice take the same field here and the other
+/// field goes no deeper, so that the front end, which walks types, checks it at any depth;
+/// [`part_the_arms`] parts them.
 fn carried_descent(levels: usize, loops: usize) -> String {
     let types = (1..=levels)
         .map(|level| {
@@ -804,11 +802,9 @@ fn sliced_again(levels: usize) -> String {
     format!("fn sliced_again(items: &[Counter], n: u64) -> result: unit writes(items) {{\n  let r = &items^[0_u64..items^.len];\n{slices}  for (i in 0_u64..r^.len) {{\n    set r^[i].count = 1_u8;\n  }}\n  return unit;\n}}\n")
 }
 
-/// [STATE-5, REF-4] finding which elements of the base a loop writes through
-/// a slice that may be sliced again at each branch before it grows with the
-/// branches and not with the choices they make together, and the elements'
-/// other field keeps its value. The active checker's own time bounds how many
-/// branches the test can take: it grows with the choices.
+/// [STATE-5, REF-4] finding which elements of the base a loop writes through a slice that may be
+/// sliced again at each branch before it grows with the branches and not with the choices they make
+/// together, and the elements' other field keeps its value.
 #[test]
 fn the_writes_of_a_loop_through_a_slice_sliced_again_grow_with_its_branches() {
     let [few, many] = [3, 6].map(|levels| {
@@ -1484,8 +1480,8 @@ fn an_end_place_and_an_end_take_change_one_slot() {
     assert_eq!(otherwise, early);
 }
 
-/// The questions the active judgment asks its oracle, `window_length_is_shared`
-/// being the consumer's setting rather than a question.
+/// The questions the structural judgment asks its oracle, `window_length_is_shared` being the
+/// consumer's setting rather than a question.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Question {
     IndicesDistinct(CapturedValue, CapturedValue),
@@ -1561,22 +1557,22 @@ fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
     }
 }
 
-/// The active judgment's step for one of the state's.
+/// The structural judgment's step for one of the state's.
 fn active_step(step: Step) -> PlaceStep {
     match step {
         Step::Field(field) => PlaceStep::Field(field),
         Step::Payload { variant, field } => PlaceStep::Payload { variant, field },
         Step::Deref => PlaceStep::Deref,
-        // The active judgment subscripts a shared map as any other place.
+        // The structural judgment subscripts a shared map as any other place.
         Step::Index(index) | Step::Key(index) => PlaceStep::Index(captured(index)),
         Step::Entries(selection) => PlaceStep::Entries(captured(selection)),
         Step::Page(index) => PlaceStep::Page(captured(index)),
         Step::Range { start, end } => PlaceStep::Range(captured_range(start, end)),
         Step::Part { part, .. } => PlaceStep::Part(part),
         Step::Measure(measure) => PlaceStep::Measure(measure),
-        Step::All => panic!("the active judgment has no `all` step"),
-        Step::Tag => panic!("the active judgment has no tag step"),
-        Step::Tail(_) => panic!("the active judgment has no step of a loop header's description"),
+        Step::All => panic!("the structural judgment has no `all` step"),
+        Step::Tag => panic!("the structural judgment has no tag step"),
+        Step::Tail(_) => panic!("the structural judgment has no step of a loop header's description"),
     }
 }
 
@@ -1597,8 +1593,8 @@ fn question(condition: &Condition) -> Question {
     }
 }
 
-/// Checks `compare` against the active judgment over every ordered pair of
-/// `paths`, the active judgment reading one window length where `shared`.
+/// Checks `compare` against the structural judgment over every ordered pair of `paths`, the
+/// structural judgment reading one window length where `shared`.
 fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
     let place = |path: &[Step]| ResolvedPlace {
         root: PlaceRoot::Binding(BindingId(0)),
@@ -1615,8 +1611,8 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
             let overlaps = places_overlap(&oracle, &left, &right);
             let asked = oracle.asked.into_inner();
             let pair = format!("{read:?} beside {written:?}: {mine:?}, active {overlaps} asking {asked:?}");
-            // A key and a key set are no integers: where the paths first differ
-            // at one, no condition relates them, whatever the active judgment asks.
+            // A key and a key set are no integers: where the paths first differ at one, no
+            // condition relates them, whatever the structural judgment asks.
             if let Some((left, right)) = read.iter().zip(written).find(|(left, right)| left != right)
                 && (matches!(left, Step::Key(_) | Step::Entries(_)) || matches!(right, Step::Key(_) | Step::Entries(_)))
             {
@@ -1625,21 +1621,20 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                     "a key of another class, or a key beside another step, may overlap: {pair}"
                 );
             }
-            // A value read of one variant's payload finds what a write of
-            // another's left there [STATE-3]; the active judgment asks whether
-            // the storage is one [OWN-7].
+            // A value read of one variant's payload finds what a write of another's left there
+            // [STATE-3]; the structural judgment asks whether the storage is one [OWN-7].
             let variants = read.iter().zip(written).find(|(left, right)| left != right).is_some_and(|steps| {
                 matches!(steps, (Step::Payload { variant: left, .. }, Step::Payload { variant: right, .. }) if left != right)
             });
             match &mine {
                 Overlap::Disjoint if variants => {}
-                Overlap::Disjoint => assert!(!overlaps, "disjoint only where the active judgment separates without a proof: {pair}"),
+                Overlap::Disjoint => assert!(!overlaps, "disjoint only where the structural judgment separates without a proof: {pair}"),
                 Overlap::Meet { conditions, .. } => {
                     for condition in conditions {
                         let wanted = question(condition);
                         assert!(
                             asked.iter().any(|asked| asked.same(wanted)),
-                            "a condition is the negation of a question the active judgment asks: {pair}"
+                            "a condition is the negation of a question the structural judgment asks: {pair}"
                         );
                         let proving = Recorder::new(Some(wanted), shared);
                         assert!(
@@ -1660,7 +1655,7 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                                 ..
                             }
                     ) && !matches!(&mine, Overlap::Meet { conditions, .. } if !conditions.is_empty()),
-                    "where the active judgment overlaps unasked, the pair may overlap: {pair}"
+                    "where the structural judgment overlaps unasked, the pair may overlap: {pair}"
                 );
             }
         }
@@ -1668,12 +1663,11 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
     pairs
 }
 
-/// [OWN-7, WIN-2] the state's one path comparison agrees with the active
-/// overlap judgment over every step kind, every window part, every measure
-/// and paths of an index below a range: each condition is the negation of
-/// the one question the active judgment asks, a disjoint answer is one the
-/// active judgment gives without a proof, and a pair the active judgment
-/// overlaps unasked may overlap.
+/// [OWN-7, WIN-2] the state's one path comparison agrees with the structural overlap judgment over
+/// every step kind, every window part, every measure and paths of an index below a range: each
+/// condition is the negation of the one question the structural judgment asks, a disjoint answer is
+/// one the structural judgment gives without a proof, and a pair the structural judgment overlaps
+/// unasked may overlap.
 #[test]
 fn compare_agrees_with_the_active_overlap_judgment() {
     let [a, b, c, d, length] = [0, 1, 2, 3, 9].map(ValueId);
@@ -1802,7 +1796,7 @@ fn a_write_below_one_page_keeps_the_elements_of_another() {
 /// element reads its old value where it lies below the old length.
 #[test]
 fn a_next_row_write_keeps_the_live_elements() {
-    let items = "fn push(row: &Slots<u64, 4>, value: u64) -> result: unit writes(row.next), writes(row.len) {\n  place_back(window: row, value: value);\n  return unit;\n}\n\nfn pushes(row: &Slots<u64, 4>, i: u64, x: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n} {\n  let before = row^[i];\n  push(row: row, value: x);\n  let after = row^[i];\n  return after;\n}\n";
+    let items = "fn push(row: &Slots<u64, 4>, value: u64) -> result: unit writes(row.len), writes(row.next) {\n  place_back(window: row, value: value);\n  return unit;\n}\n\nfn pushes(row: &Slots<u64, 4>, i: u64, x: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n} {\n  let before = row^[i];\n  push(row: row, value: x);\n  let after = row^[i];\n  return after;\n}\n";
     with_state_of(items, "pushes", |kept, state| {
         let before = bound(kept, state, 0);
         let after = bound(kept, state, 2);
@@ -1956,10 +1950,20 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
 /// element (`range2-neg-call-last-covers-successive-removals`).
 #[test]
 fn a_last_row_write_renews_every_filled_element() {
-    let items = "fn refill(row: &Slots<u64, 2>) -> result: unit writes(row.last), writes(row.next), writes(row.len) contract {\n  requires row^.len == 2_u64;\n  ensures row^.len == 2_u64;\n} {\n  let removed_last = take_back(window: row);\n  let removed_first = take_back(window: row);\n  place_back(window: row, value: 9_u64);\n  place_back(window: row, value: 9_u64);\n  return unit;\n}\n\nfn probe(row: &Slots<u64, 2>) -> result: u64 writes(row) {\n  let before = row^[0_u64];\n  refill(row: row);\n  let after = row^[0_u64];\n  return after;\n}\n";
+    let items = "fn refill(row: &Slots<u64, 2>) -> result: unit writes(row.last), writes(row.len), writes(row.next) contract {\n  requires row^.len == 2_u64;\n  ensures row^.len == 2_u64;\n} {\n  let removed_last = take_back(window: row);\n  let removed_first = take_back(window: row);\n  place_back(window: row, value: 9_u64);\n  place_back(window: row, value: 9_u64);\n  return unit;\n}\n\nfn probe(row: &Slots<u64, 2>) -> result: u64 writes(row) {\n  let before = row^[0_u64];\n  refill(row: row);\n  let after = row^[0_u64];\n  return after;\n}\n";
     with_state_of(items, "probe", |kept, state| {
         let after = bound(kept, state, 2);
         assert!(is_fresh(state, after), "row^[0]: {:?}", state.node(after));
+    });
+}
+
+/// [REF-4, OWN-7] `all` is a range step, which is apart from a measure: a
+/// write of an element through it leaves the number of segments.
+#[test]
+fn a_write_through_all_keeps_the_number_of_segments() {
+    let items = "fn probe(s: &Segments<u64>, x: u64) -> result: u64 writes(s) {\n  let before = s^.len;\n  let all = &s^.all;\n  if 0_u64 < all^.len {\n    set all^[0_u64] = x;\n  }\n  let after = s^.len;\n  return after;\n}\n";
+    with_state_of(items, "probe", |kept, state| {
+        assert_eq!(bound(kept, state, 0), bound(kept, state, 3));
     });
 }
 
@@ -2126,72 +2130,16 @@ fn an_atomic_targets_reads_follow_the_writes_of_the_state_it_holds() {
     });
 }
 
-/// [SHARE-2, STATE-1] two targets of one statement may name one object: a
-/// write through one leaves the other's state a new value.
-#[test]
-fn a_write_through_one_target_renews_another_targets_state() {
-    let items = "fn probe(left: Shared<Counter>, right: Shared<Counter>, x: u8) -> result: u8 pure waits {\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {\n    set a = u^.count;\n    set t^.count = x;\n    set b = u^.count;\n  }\n  return b;\n}\n";
-    held_reads(items, "probe", |state, reads| {
-        let [before, after] = reads.as_slice() else {
-            panic!("two reads: {reads:?}");
-        };
-        assert_ne!(before, after);
-        assert!(is_fresh(state, *after), "{:?}", state.node(*after));
-    });
-}
-
-/// [SHARE-2, STATE-1, STATE-5] the same where references that may name either
-/// target select the places: `r` and `s` name one field where the targets are
-/// one object and each takes another target, so a write through `s`, in a
-/// loop or not, leaves both a read through `r` and a read of a target a new
-/// value.
-#[test]
-fn a_write_through_a_reference_to_either_target_renews_both_states() {
-    let write = "    set s^ = x;\n";
-    let looped = "    for (i in 0_u64..3_u64) {\n      set s^ = x;\n    }\n";
-    for (write, read) in [(write, "t^.count"), (write, "r^"), (looped, "r^"), (looped, "t^.count")] {
-        let items = format!(
-            "fn probe(left: Shared<Counter>, right: Shared<Counter>, x: u8, one: Bool, two: Bool) -> result: u8 pure waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {{\n    let r = &t^.count;\n    if one {{\n      set r = &u^.other;\n    }}\n    let s = &t^.other;\n    if two {{\n      set s = &u^.count;\n    }}\n    set a = {read};\n{write}    set b = {read};\n  }}\n  return b;\n}}\n"
-        );
-        held_reads(&items, "probe", |state, reads| {
-            let [before, after] = reads.as_slice() else {
-                panic!("two reads of {read}: {reads:?}");
-            };
-            assert_ne!(before, after, "{read} after {write}: {:?}", state.node(*after));
-        });
-    }
-}
-
-/// [SHARE-2, EFF-5, STATE-1] a call writes one target through its row, in a
-/// loop or not: where the targets may be one object, the other's state is a
-/// new value.
-#[test]
-fn a_call_that_writes_one_target_renews_the_others_state() {
-    let call = "    stir(c: t);\n";
-    let looped = "    for (i in 0_u64..3_u64) {\n      stir(c: t);\n    }\n";
-    for write in [call, looped] {
-        let items = format!(
-            "fn stir(c: &Counter) -> result: unit writes(c.count) {{\n  set c^.count = 7_u8;\n  return unit;\n}}\n\nfn probe(left: Shared<Counter>, right: Shared<Counter>) -> result: u8 pure waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {{\n    set a = u^.count;\n{write}    set b = u^.count;\n  }}\n  return b;\n}}\n"
-        );
-        held_reads(&items, "probe", |state, reads| {
-            let [before, after] = reads.as_slice() else {
-                panic!("two reads: {reads:?}");
-            };
-            assert_ne!(before, after, "{write}: {:?}", state.node(*after));
-        });
-    }
-}
-
 /// [SHARE-2, STATE-1] two entry targets on two handles may be one entry, the
 /// handles one map and the keys one key: a write of one entry leaves the
 /// other a new value.
 #[test]
 fn a_write_of_one_held_entry_renews_another() {
     let read = |into: &str| {
-        format!("    match u^ {{\n      Some(value: v) => {{\n        set {into} = v^;\n      }}\n      None() => {{\n      }}\n    }}\n")
+        format!("    match s^[l] {{\n      Some(value: v) => {{\n        set {into} = v^;\n      }}\n      None() => {{\n      }}\n    }}\n")
     };
     let items = format!(
-        "fn probe(left: Shared<ConcurrentHashMap<u8>>, right: Shared<ConcurrentHashMap<u8>>, k: &[u8], l: &[u8]) -> result: u8 reads(k), reads(l) waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left[k], u = &right[l] {{\n{}    set t^ = Some<u8>(value: 9_u8);\n{}  }}\n  return b;\n}}\n",
+        "fn probe(store: Shared<ConcurrentHashMap<u8>>, k: &[u8], l: &[u8]) -> result: u8 reads(k), reads(l) waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic s = &store {{\n{}    set s^[k] = Some<u8>(value: 9_u8);\n{}  }}\n  return b;\n}}\n",
         read("a"),
         read("b"),
     );
@@ -2202,25 +2150,6 @@ fn a_write_of_one_held_entry_renews_another() {
             assert_ne!(before, after);
         }
     });
-}
-
-/// [SHARE-2, STATE-5, OP-17] a loop calls a front row on a window named by a
-/// reference that may name either target: the first window of one or the
-/// second of the other. Where the targets are one object, the loop may change
-/// a window of each that the reference does not name through that target.
-#[test]
-fn a_storage_row_in_a_loop_through_a_reference_to_either_target_renews_both() {
-    for read in ["t^.second", "u^.first"] {
-        let items = format!(
-            "struct Pair {{\n  first: Ring<u8, 4>;\n  second: Ring<u8, 4>;\n}}\n\nfn probe(left: Shared<Pair>, right: Shared<Pair>, one: Bool) -> result: u64 pure waits {{\n  let a = 0_u64;\n  let b = 0_u64;\n  atomic t = &left, u = &right {{\n    let w = &t^.first;\n    if one {{\n      set w = &u^.second;\n    }}\n    set a = {read}.len;\n    for (i in 0_u64..3_u64) {{\n      if w^.len < 4_u64 {{\n        place_front(window: w, value: 1_u8);\n      }}\n    }}\n    set b = {read}.len;\n  }}\n  let before = a;\n  let after = b;\n  return after;\n}}\n"
-        );
-        with_state_of(&items, "probe", |kept, state| {
-            let before = bound(kept, state, 3);
-            let after = bound(kept, state, 4);
-            assert_ne!(before, after, "len of {read}: {:?}", state.node(after));
-            assert_eq!(state.validate(), Ok(()));
-        });
-    }
 }
 
 // Adversarial tests: each checks a value of the table against what the
@@ -2899,7 +2828,7 @@ fn a_call_through_a_joined_reference_renews_its_row_at_each_target() {
 /// arm.
 #[test]
 fn a_window_row_through_a_joined_reference_renews_each_windows_length() {
-    let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.next), writes(row.len) {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";
+    let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.len), writes(row.next) {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";
     with_state_of(items, "joined_push", |kept, state| {
         let v_len = bound(kept, state, 2);
         let w_len = bound(kept, state, 3);

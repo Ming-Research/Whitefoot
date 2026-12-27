@@ -75,10 +75,7 @@ fn writing_the_read_scalar_field_still_denies_the_loop() {
         "    let s = state^.shared.scale;",
         "    let s = state^.shared.scale;\n    set state^.shared.scale = i;",
     );
-    assert!(matches!(
-        denied(source.as_bytes(), "fill_scalar", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source.as_bytes(), "fill_scalar");
 }
 
 #[test]
@@ -90,10 +87,7 @@ fn a_whole_referent_read_still_overlaps_its_element_map() {
             "    let s = state^.shared.scale;",
             "    let snapshot = state^;\n    let s = snapshot.shared.scale;",
         );
-    assert!(matches!(
-        denied(source.as_bytes(), "fill_scalar", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source.as_bytes(), "fill_scalar");
 }
 
 #[test]
@@ -102,10 +96,7 @@ fn a_shifted_read_of_the_written_field_still_denies_the_loop() {
         "    let s = state^.shared.scale;\n    set state^.one.inner[i] = i +wrap s;",
         "    let next = i +wrap 1_u64;\n    if next < n {\n      let s = state^.one.inner[next];\n      set state^.one.inner[i] = i +wrap s;\n    }",
     );
-    assert!(matches!(
-        denied(source.as_bytes(), "fill_scalar", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source.as_bytes(), "fill_scalar");
 }
 
 #[test]
@@ -148,27 +139,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the left-inverse certificate must discharge: {outcome:?}");
-        };
-        let function = program
-            .data
-            .functions
-            .iter()
-            .find(|f| f.name == "scatter")
-            .unwrap();
-        let [certificate] = function.range_facts.certified.as_slice() else {
-            panic!("one retained certificate");
-        };
-        assert_eq!(certificate.writes.len(), 1);
-        assert_eq!(certificate.reads.len(), 1);
-        let table = Table::of(&program);
-        let judged = only_loop(&table, "scatter");
-        assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{judged:?}");
-        assert_eq!(
-            judged.actualization,
-            Some(LoopActualization::IndependentMap)
-        );
-    });
+    assert_eq!(
+        permitted(source, "scatter").actualization,
+        Some(LoopActualization::IndependentMap)
+    );
 }

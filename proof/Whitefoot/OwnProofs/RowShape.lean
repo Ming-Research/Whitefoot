@@ -189,7 +189,7 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
       obtain ⟨w', _, hw', _⟩ := kept.value
       exact .inl ⟨w', hw'⟩
     | none =>
-      obtain ⟨ss, x0, part, fold, origin⟩ := RowFormedStep.start d (s := x.before) (prior := x.prior)
+      obtain ⟨ss, x0, part, fold, origin, _⟩ := RowFormedStep.start d (s := x.before) (prior := x.prior)
         (a := (d.captures pre).input) (fun _ _ => access_lookup x)
         (fun g gm valid => by
           obtain ⟨t, x1, hd, hx, _⟩ := H.holder gm valid

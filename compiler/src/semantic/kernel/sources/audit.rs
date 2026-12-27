@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::obligations::{self, ExitRecords, ObligationKey, OwnKind, RecordKind};
+use super::obligations::{self, ObligationKey, OwnKind, RecordKind};
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
 use super::{own, separations};
 use crate::NodePath;
@@ -20,7 +20,6 @@ use crate::semantic::kernel::state::facts::{Fact, Instance};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedType};
-use crate::semantic::RelationPlace;
 use crate::semantic::obligations::ObligationSubject;
 
 /// What the audit of one function's sources found.
@@ -50,7 +49,7 @@ pub(crate) struct Audit {
 pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: &Sources) -> Result<Audit, StateFailure> {
     let mut audit = Audit::default();
     let form = state.form();
-    let owed = ExitRecords::of(state, function)?.owed;
+    let owed = obligations::exits_owed(state)?;
     let listed = sources
         .unanswered
         .iter()
@@ -64,9 +63,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             // goal.
             (RecordKind::Condition, Some(Slot::Condition(_) | Slot::Unowed)) => continue,
             (
-                RecordKind::Postcondition
-                | RecordKind::CarriedPostcondition
-                | RecordKind::RelationBounds(RelationPlace::Postcondition),
+                RecordKind::Postcondition | RecordKind::CarriedPostcondition,
                 Some(Slot::Exits(exits)),
             ) => {
                 exits.len() == owed.get(&number).copied().unwrap_or(0)
@@ -74,15 +71,13 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             // [STATE-5] a header invariant is answered at its base input
             // first, and at each next-header input the walk reaches.
             (
-                RecordKind::HeaderInvariant | RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant),
+                RecordKind::HeaderInvariant,
                 Some(Slot::Inputs(inputs)),
             ) => !inputs.is_empty() && !listed.contains_key(&number),
-            // [PRF-1] a certificate's verdict answers its steps' bounds.
-            (RecordKind::CertificateBounds, Some(Slot::Certified)) => true,
-            // [REL-3, OP-11] the draft's rules do not owe it.
+            // [REL-3, OP-11] the specification's rules do not owe it.
             (RecordKind::CarriedRequirement, Some(Slot::Unowed)) => continue,
             (RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
-            | (_, Some(Slot::Condition(_) | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified | Slot::Unowed) | None) => {
+            | (_, Some(Slot::Condition(_) | Slot::Exits(_) | Slot::Inputs(_) | Slot::Unowed) | None) => {
                 audit
                     .defects
                     .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
@@ -105,9 +100,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                 audit.invariants += 1;
             }
             audit.separations += usize::from(kind.separation());
-        } else if let Some(why) = listed.get(&number)
-            && kind != RecordKind::RelationBounds(RelationPlace::Postcondition)
-        {
+        } else if let Some(why) = listed.get(&number) {
             audit.unsupported.push((*why).clone());
         } else {
             audit
@@ -130,17 +123,17 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             )),
         }
     }
-    for drafted in sources.drafted() {
+    for own_goal in sources.own_goals() {
         // The shared list has a record of every obligation of the other kinds.
-        if own::stands_for(drafted.kind, drafted.carried.as_ref().map(|carried| carried.position)).is_none() {
+        if own::stands_for(own_goal.kind, own_goal.carried.as_ref().map(|carried| carried.position)).is_none() {
             audit.defects.push(format!(
                 "a {:?} goal in block {} has no record of the shared list",
-                drafted.kind, drafted.point.block.0
+                own_goal.kind, own_goal.point.block.0
             ));
         }
         // The goal of a requirement's ranges is the one clause that states
         // ranges alone [REL-4].
-        match (drafted.kind, &drafted.answer.goal.claim) {
+        match (own_goal.kind, &own_goal.answer.goal.claim) {
             (OwnKind::RangeEndpoints, Claim::Clause { clause, at, .. }) => {
                 check_read(state, *at, &mut audit.defects);
                 if !clause.conclusions.is_empty() || clause.endpoints.is_empty() {
@@ -150,10 +143,10 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             (_, claim) => check_claim(state, claim, &mut audit.defects),
         }
     }
-    audit.own = sources.drafted().count();
+    audit.own = sources.own_goals().count();
     audit.carried = sources
-        .drafted()
-        .filter(|drafted| drafted.kind == OwnKind::CarriedInvariant)
+        .own_goals()
+        .filter(|own_goal| own_goal.kind == OwnKind::CarriedInvariant)
         .count();
     audit.unformed = sources.unformed.len();
     for answer in sources.answers.iter().flat_map(Slot::answers) {
@@ -187,7 +180,7 @@ fn carried_records(function: &CheckedFunction, sources: &Sources) -> Vec<String>
         .map(|record| format!("the type invariant of record {record} is not owed at its site"))
         .collect::<Vec<_>>();
     let members = sources
-        .drafted()
+        .own_goals()
         .filter_map(|goal| Some((&goal.carried.as_ref()?.key, goal.answer.order)))
         .collect::<HashSet<_>>();
     for ((record, key), slot) in function.obligations.iter().zip(&sources.keys).zip(&sources.answers) {
@@ -216,9 +209,9 @@ fn carried_records(function: &CheckedFunction, sources: &Sources) -> Vec<String>
 /// formed. A carried record and the goal that answers it are one obligation,
 /// so a goal shares a key with such a record alone. An obligation owed at several edges
 /// has one key and one answer for each edge, so there the key and the edge
-/// together are met once: the edges that leave an atomic block and the returns
-/// that select a postcondition's reads, each of which has its record, and the
-/// function's exits, at each of which a carried invariant has its goal.
+/// together are met once: the edges that leave an atomic block, each of which
+/// has its record, and the function's exits, at each of which a carried
+/// invariant has its goal.
 fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources) -> Vec<String> {
     let mut defects = Vec::new();
     let mut recorded: HashSet<(&ObligationKey, Option<NodePath>)> = HashSet::new();
@@ -226,7 +219,7 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
     for (key, record) in sources.keys.iter().zip(&function.obligations) {
         let edge = match record.subject {
             ObligationSubject::AtomicExit { .. } => Some(record.site.clone()),
-            _ => record.exit.clone(),
+            _ => None,
         };
         if !recorded.insert((key, edge)) {
             defects.push(format!("two records share the key {key:?}"));
@@ -245,11 +238,11 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
             }
         }
     }
-    let mut drafted = HashSet::new();
-    for goal in sources.drafted() {
+    let mut seen = HashSet::new();
+    for goal in sources.own_goals() {
         match &goal.carried {
             Some(carried) => {
-                if keys.contains(&carried.key) || !drafted.insert((&carried.key, &carried.exit)) {
+                if keys.contains(&carried.key) || !seen.insert((&carried.key, &carried.exit)) {
                     defects.push(format!("two goals or a goal and another record share the key {carried:?}"));
                 }
             }

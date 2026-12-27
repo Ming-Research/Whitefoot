@@ -77,6 +77,26 @@ theorem base_rooted {t : Ty} {base : RunBase} {es : List Place}
   | none => simp [stored] at placed
   | some u => exact RowEdit.Placed.rooted (.inl ⟨u, (RowEdit.storage_facts stored).1⟩)
 
+/-- A valid reference variable of a frame that agrees holds a selection of its
+declared type, each place of which exists and fits. -/
+theorem holder_placed (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
+    (shared : frameShared tc val s rt b act G a) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) :
+    ∃ v t sel u, s.root? (.binding act z.name) = some v ∧ b.decl? z.name = some (t, .ref) ∧ v.sel? = some sel ∧
+      RowEdit.selectionPlaced tc s rt t sel = true ∧ ∀ d ∈ sel.places, s.placeExists d = true ∧
+        RowFormedStep.PlaceAt tc s rt u d ∧ holdsFitExcept tc s u d [] = true := by
+  obtain ⟨v, ts, root, targets, _, exist, _, fits⟩ := holder_of_frameAgrees agree mem valid
+  obtain ⟨⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩, _⟩ := SharesKept.holder_of_frame shared mem valid
+  have same : w.held = v := Option.some.inj (known.symm.trans root)
+  rw [same] at qualified
+  obtain ⟨t, sel, decl, selects, placed⟩ := qualified_placed qualified
+  simp only [heldFits, decl, Bool.and_eq_true] at fits
+  rw [selects] at fits
+  obtain ⟨u, typed, each⟩ := RowFormedStep.placed_places placed
+  obtain ⟨u', typed', fit⟩ := RowFormedStep.selFits_iff.mp fits.1
+  obtain rfl := Option.some.inj (typed.symm.trans typed')
+  obtain rfl := Option.some.inj (targets.symm.trans (RowFormedStep.held_parts selects).1)
+  exact ⟨v, t, sel, u, root, decl, selects, placed, fun d hd => ⟨List.all_eq_true.mp exist d hd, each d hd, fit d hd⟩⟩
+
 /-- A valid reference variable of a frame that agrees holds a selection whose
 places exist and hold values, which fit outside every frozen value. -/
 theorem holder_good (closed : RowEdit.ClosedTypes rt) (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
@@ -119,10 +139,10 @@ theorem holder_good (closed : RowEdit.ClosedTypes rt) (agree : frameAgrees tc va
   · have there := List.all_eq_true.mp exist d hd
     exact ⟨there, holds_of_holdsFitExcept_nil (fit d hd), good_of_placed (each d hd) there (fit d hd)⟩
   · cases sel with
-    | one q => exact (each d hd).rooted
+    | one q => exact (each d hd).2.1.rooted
     | elems base es =>
       rcases ov_reach_elems.mp hd with inside | ⟨_, rfl⟩
-      · exact (each d inside).rooted
+      · exact (each d inside).2.1.rooted
       · exact base_rooted placed
 
 end Frame

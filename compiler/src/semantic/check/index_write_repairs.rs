@@ -174,7 +174,6 @@ impl Checker<'_, '_> {
         };
         if tree.first_child_with(*first, Production::SetStmt)? != Some(write)
             || !function.substitution.entries().is_empty()
-            || !function.held_parameters.is_empty()
         {
             return Ok(false);
         }
@@ -194,7 +193,6 @@ impl Checker<'_, '_> {
             if tree.first_child_with(statement, Production::Call)? != Some(node)
                 || !callee.substitution.entries().is_empty()
                 || callee.formal_parameter.is_some()
-                || !callee.held_parameters.is_empty()
                 || callee
                     .parameters
                     .iter()

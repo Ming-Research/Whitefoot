@@ -1,4 +1,4 @@
-//! The parts of a value equality [OP-16, RANGE-1]: what `left == right`
+//! The parts of a value equality [OP-16, REL-1]: what `left == right`
 //! states of two values of one equality type, part by part. The formation
 //! of a written relation and the state's reading of a computed truth value
 //! [STATE-2] take them from here.
