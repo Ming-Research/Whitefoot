@@ -1596,6 +1596,8 @@ import Whitefoot.DescribeProof.Expressions.BindingKeys
 import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.DescribeProof.Expressions.Constructions
 import Whitefoot.DescribeProof.Expressions.Values
+import Whitefoot.DescribeProof.Expressions.BorrowStores
+import Whitefoot.DescribeProof.Expressions.Taken
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations

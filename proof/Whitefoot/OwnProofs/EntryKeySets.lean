@@ -1385,18 +1385,25 @@ theorem rowBindingOccupied : RowBindingOccupied :=
     ⟨(boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior
       rfl cut).occupied, entryInnerFilled d.toRowContext cut⟩
 
-/-- The places a formation selects exist, and fit outside the activation. -/
-theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
-  intro C P Ty _ _ d x
+/-- A prefix ending at an event boundary also supplies existence. Its end
+can be an inner boundary, even when the rest of the row stops. -/
+theorem RowContext.formedPlacesPresent {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (d : RowContext C P Ty) (last : EndShaped d) (x : RowAccess d.toRowRun) :
+    FormedPlacesPresentAt d x := by
   obtain ⟨pre, e, sa, post, left, right, events, inside, count⟩ := x.positions.1
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, events.symm⟩
-  have B := boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior rfl cut
+  have B := boundary_sound d (EntryKeys.entryKeySetsHeld d) last _ pre s prior rfl cut
   have next := RowShares.accesses_event d.toRowRun pre e
   have len := congrArg List.length inside
   simp only [List.length_append, List.length_cons] at len
   exact RowFormedStep.rowFormedStep C P Ty d pre e post s prior events cut B.shaped
-    (entry_keys d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) cut)
-    (B.fits (EntryKeys.entryKeySetsHeld d.toRowContext) events cut) B.occupied x (by omega) (by omega)
+    (entry_keys d (EntryKeys.entryKeySetsHeld d) cut)
+    (B.fits (EntryKeys.entryKeySetsHeld d) events cut) B.occupied x (by omega) (by omega)
+
+/-- The places a formation selects exist, and fit outside the activation. -/
+theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
+  intro C P Ty _ _ d x
+  exact d.toRowContext.formedPlacesPresent (RowShape.endShaped d) x
 
 /-- The last binding of a surviving reference gives its selection. -/
 theorem rowLastBinding : RowLastBinding :=

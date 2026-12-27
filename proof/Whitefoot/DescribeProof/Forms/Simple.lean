@@ -112,7 +112,7 @@ theorem continue_takes (row : AtRow R src env entryStart m prior s f st0 strand 
 
 theorem expr_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "expr_stmt") {c : Tree} {rest : List Tree} (kids : pi.stmt.kids = c :: rest)
-    (inside : (f.point.pos, .node "expr" [c]) ∈ typedExprs fn)
+    (isCall : c.prod = "call") (inside : (f.point.pos, .node "expr" [c]) ∈ typedExprs fn)
     (call : callOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) (.node "expr" [c]) = none)
     (spawn : spawnOf (R.params src) (R.source src) (.node "expr" [c]) = none)
@@ -143,7 +143,15 @@ theorem expr_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     rw [edges]
     simp only [stmtRow, early0, kind, kids, call, spawn, object, library, next, row.scope, row.fuels, ↓reduceIte]
     intro stood
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
+    have present : RowBorrowPresent R src strand f rd fuel (.node "expr" [c]) a.store := by
+      intro borrow
+      cases c with
+      | leaf => cases isCall
+      | node prod ks =>
+        have eq : prod = "call" := isCall
+        subst prod
+        exact absurd rfl borrow
+    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood present ?_
     intro h b out acc along _ stood _
     exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along stood.valid (.refl _) fun _ mem => mem
 
@@ -203,6 +211,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (spawn : spawnOf (R.params src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (library : ∀ marked, instanceOf? (R.params src) (R.source src) name marked e = none)
+    (present : RowBorrowPresent R src strand f rd fuel e a.store)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
@@ -232,7 +241,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       row.fuels, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
     intro stood
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
-      edge_.before stood ?_
+      edge_.before stood present ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
       (fun _ => declares along (expr_rootless gives) (binder_own _ _) fun v holds covers =>

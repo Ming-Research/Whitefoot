@@ -8,6 +8,30 @@ namespace Kernel
 
 /-! ## Evaluation (#2181, #2182, #2154) -/
 
+/-- Only a direct borrow of a single place needs its target at the end
+of this walk. A stopped walk or a borrow of a run needs no such evidence. -/
+def BorrowAtEnd (e : Tree) (fin : WalkEnd Held) : Prop :=
+  borrowedOutright e ≠ none → ∀ t events p keys, fin = .gives t events (.ref p keys) → t.placeExists p = true
+
+/-- The value clause separately, so the proof of a call can use it before
+all the clauses of `ExpressionsTake` have been assembled. -/
+def ValuesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f strand, Ready m s f → m.strand? s = some strand →
+    ∀ fn, (R.source src).fn? f.point.fn = some fn →
+    ∀ tree rd fuel q w,
+      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
+    ∀ e, (q, w e) ∈ typedExprs fn → ∀ name acts x,
+      exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
+    ∀ st a held acc, InRow R src m prior s f acc acts st a held →
+    TypedAfter rd st acts e x ∧
+    ((∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+        (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) s0 acc ∧ KeepsComplete s0 a.store) →
+      ∀ fin : WalkEnd Held, Walks (Q := SourcePt) strand.reach a.store
+          (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) fin → BorrowAtEnd e fin →
+        WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
+          (fun _ v h => StandsFor rd (st.applyAll acts) e x v h) [] fin)
+
 /-- Each walk takes its acts. A walk of a strand's row is one the row came to
 stand before, with the records `acc` (`RowPrefix`), and the complete values the
 row can read there are in the arrival's store (`KeepsComplete`). Otherwise the
@@ -22,7 +46,8 @@ site.
   `exprActs` gives it has, a value of the expression's type (`StandsFor`).
   However the walk ends, the acts give that name a node of the type the reading
   gives the expression (`TypedAfter`), which is what a condition, a scrutinee,
-  an argument and an operation are formed by.
+  an argument and an operation are formed by. Only execution asks the
+  consumer of a direct borrow for the target's existence (`BorrowAtEnd`).
 - `places`: a place, found where the store has one there and the edge still
   uses it (`PlaceAt.InUse`), `later` being acts of the edge after the walk's.
   It is walked with the fuel of the reading or less, as the place inside an
@@ -45,20 +70,7 @@ site.
 - `calls`: the arguments of a call the row makes or starts (`CallsTake`). -/
 structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
-  values : ∀ s f strand, Ready m s f → m.strand? s = some strand →
-    ∀ fn, (R.source src).fn? f.point.fn = some fn →
-    ∀ tree rd fuel q w,
-      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ e, (q, w e) ∈ typedExprs fn → ∀ name acts x,
-      exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
-    ∀ st a held acc, InRow R src m prior s f acc acts st a held →
-    TypedAfter rd st acts e x ∧
-    ((∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-        (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) s0 acc ∧ KeepsComplete s0 a.store) →
-      ∀ fin : WalkEnd Held, Walks (Q := SourcePt) strand.reach a.store
-          (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) fin →
-        WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
-          (fun _ v h => StandsFor rd (st.applyAll acts) e x v h) [] fin)
+  values : ValuesTake R src env start m prior
   places : ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,

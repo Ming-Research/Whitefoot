@@ -1,6 +1,6 @@
 import Fixtures.RowActsInstances
 import Whitefoot.DescribeProof.Expressions.Listed
-import Whitefoot.DescribeProof.Expressions.Values
+import Whitefoot.DescribeProof.Expressions.BorrowStores
 import Whitefoot.SecondCaseBodies
 
 /-!
@@ -367,5 +367,50 @@ theorem one_argument {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q 
     present
   exact first.map (g := fun h => [(param, h)]) (g' := fun h => [(param, h)])
     (fun _ _ _ h says => ⟨h, rfl, says⟩) fun h g alike => ⟨h, g, rfl, rfl, alike⟩
+
+/-! ## A held atom while the row is ahead of its acts (#2124) -/
+
+namespace Ahead
+
+def root : Root := .binding ([], 0) "pair"
+def before : Store :=
+  { acts := [([], 0)], roots := [(root, .owned (.agg false 0 (.full .unit (.full .unit .nil))))] }
+def afterTake : Store :=
+  { acts := [([], 0)], roots := [(root, .owned (.agg false 0 (.vacant (.full .unit .nil))))] }
+
+#guard (before.get? ⟨root, [0]⟩).isSome && (afterTake.get? ⟨root, [0]⟩).isNone
+#guard afterTake.placeExists ⟨root, [0]⟩ && afterTake.placeExists ⟨root, [1]⟩
+
+theorem different_stores : PlacesRemain afterTake before :=
+  (PlacesRemain.refl before).take (p := ⟨root, [0]⟩) rfl
+
+/-- At the successful end of the paired walks the row writes the held
+atom to a binding. Use that write's selection at the row's store and
+apply the expression clause to the walk from the arrival. -/
+theorem held_atom {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (values : ValuesTake R src env start m prior)
+    {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} (ready : Ready m s f)
+    (found : m.strand? s = some strand) {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn)
+    {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
+    (reads : (tree, rd, fuel, f.point.pos, id) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    {ak : List Tree} (inside : (f.point.pos, atomExpr (.node "atom" ak)) ∈ typedExprs fn)
+    {name x : String} {acts : List (Act (R.setting src))}
+    (gives : atomActs rd name fuel (.node "atom" ak) = some (acts, x))
+    {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
+    (row : InRow R src m prior s f acc acts st a held) {k : Held → Row SourcePt} {s0 s1 t : Store}
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) k) s0 acc)
+    (kept : KeepsComplete s0 a.store) {events : List RowEvent} {h : Held}
+    (walk : Walks (Q := SourcePt) strand.reach a.store
+      (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak)) (.gives t events h))
+    (remain : PlacesRemain s1 t)
+    (bound : borrowedOutright (atomExpr (.node "atom" ak)) ≠ none → ∀ p keys, h = .ref p keys → BoundBorrow s1 p keys) :
+    WalkTaken st acts a held (fun events b => ValidOn m s f.readAct acc events st a (st.applyAll acts) b)
+      (fun _ v y => StandsFor rd (st.applyAll acts) (atomExpr (.node "atom" ak)) x v y) [] (.gives t events h) := by
+  have taken := (values s f strand ready found fn fn_ tree rd fuel f.point.pos id reads
+    (atomExpr (.node "atom" ak)) inside name acts x gives st a held acc row).2
+  exact taken ⟨k, s0, path, kept⟩ _ walk (bound_at_end remain bound)
+
+end Ahead
 
 end TypedWalks
