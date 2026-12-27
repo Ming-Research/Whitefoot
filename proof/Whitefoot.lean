@@ -964,6 +964,7 @@ import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
 import Whitefoot.ArgumentPaths
+import Whitefoot.RowCover
 import Whitefoot.SiblingStatements
 import Whitefoot.ArgumentStatements
 import Whitefoot.Renaming
@@ -998,6 +999,19 @@ import Whitefoot.CallProof.Climb
 import Whitefoot.CallProof.Touches
 import Whitefoot.CallProof.Launches
 import Whitefoot.CallProof.Members
+import Whitefoot.CallProof.ClosedStates
+import Whitefoot.CallProof.RowWalks
+import Whitefoot.CallProof.AccessCauses
+import Whitefoot.CallProof.StrandTurns
+import Whitefoot.CallProof.RowPlaces
+import Whitefoot.CallProof.RowHits
+import Whitefoot.CallProof.RowPaths
+import Whitefoot.CallProof.RowSources
+import Whitefoot.CallProof.RowClimb
+import Whitefoot.CallProof.RowCovered
+import Whitefoot.CallProof.OtherAccesses
+import Whitefoot.CallProof.RowOutside
+import Whitefoot.CallProof.RowNodes
 import Whitefoot.CallProof.Kept
 import Whitefoot.CallProof.Arguments
 import Whitefoot.CallProof.RowComposes
