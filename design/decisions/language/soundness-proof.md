@@ -292,8 +292,10 @@ At the entry's return with a handle-free status, L4 says the handles given are t
 - rejected: an agent proposed forbidding droppable shared types that can hold their own handle; the overseer rejected it for the owner, because shared lists and graphs accepted today would be refused, with a separate change to the specification and its verdicts.
 
 ### decision l4-assignments-release-the-old-value-of-every-type
-In the Lean model, an assignment over a target that holds a value reads the old value, writes the new one and releases the old one, by one rule for all types.
+In the Lean model, an assignment over a held value reads it, writes the new one and releases the old, by one rule for all types, but a member's constant accumulation of a cell only writes.
 - rejected: an agent proposed that the realization relation neither read nor release an old value with copy; the architect rejected it for the owner, because the relation would split by type and many merged ownership proofs would be redone, for fewer steps in the model.
+- replaced: one rule for every assignment, a member's marks included, was on main; the architect changed it for the owner, because a member's copy starts unwritten, so there is no old value to read, and releasing an integer or a `Bool` does nothing.
+- rejected: an agent proposed changing the machine so that only an overlapped member's row differs; the architect rejected it for the owner, because it goes beyond this change and the proofs of other parts rest on the machine.
 
 ### decision l4-first-concurrent-instance-is-the-generated-code
 Part L4's first concurrent case of realization is the code the construct table generates for `tests/programs/bound_context_block_end.wf`, judged against chapter 7 bodies written by hand.
@@ -948,7 +950,7 @@ An execution's faithfulness in the Lean model includes that no step names a memb
 - rejected: an agent proposed asking only that a site's listed cells are no copies; the architect rejected it for the owner, because it saves almost nothing of what is proved in the end.
 
 ### decision joins-and-guards-are-defined-by-acceptance
-The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments and that the reader's sites are formed, which leaves no join between two members and no start in one.
+The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments, that the reader's sites are formed, and that a site's join finds a value in each cell and copy it reduces.
 - rejected: an agent proposed that the reader also give, as conditions of its own, that a start calls a function of the source and a guard only reads; the architect rejected it for the owner, because acceptance already judges both.
 
 ### decision lean-warnings-fail-the-proof-check
