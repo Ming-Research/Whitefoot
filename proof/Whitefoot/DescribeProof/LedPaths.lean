@@ -44,7 +44,7 @@ theorem no_element {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     Option.bind_some, typed]
   cases s with
   | index i => exact absurd rfl (other i)
-  | field _ | payload .. => rfl
+  | field _ | payload _ _ => rfl
 
 /-- One nonempty prefix of a direct use, given the agreement of the two
 walks from each possible start. The presence condition concerns this
@@ -83,7 +83,7 @@ theorem path_of_walks (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       rw [mode] at held
       cases h with
       | owned _ => cases held
-      | range .. => simp at held
+      | range _ _ _ => simp at held
       | ref q ks =>
         simp only [Bool.and_eq_true, beq_iff_eq] at held
         exact ⟨ks, by rw [held.1.2]⟩
@@ -132,7 +132,7 @@ theorem of_prefixes {st : State σ} {v : SValuation} {a : ArrivalAt σ} {later :
       cases formal : st.formal? r with
       | none => rfl
       | some d =>
-        apply Bool.or_eq_true.2
+        rw [Bool.or_eq_true]
         right
         apply List.all_eq_true.2
         intro n inside
