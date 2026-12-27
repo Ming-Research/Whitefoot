@@ -16,9 +16,9 @@ root holds at the edge's source, also one a later act of the edge has ended. A
 block whose last statement puts a reference to its own binding into an outer one
 forms it and ends it on one edge (`blockEnd`), and there the wider one is false.
 
-No run here has a reference to a run of slots: `takeAct` takes no act that makes
-one, so what `LiveReference` asks of the reference such an act starts from
-(`Act.parent?`) is not decided.
+The runs with references to a run of slots are in `SelectedRuns.lean`. What
+`LiveReference` asks of the reference that an act takes a part of
+(`Act.parent?`) is not decided: a part of an ended one counts as live here.
 -/
 
 namespace SelectedReferences
@@ -46,9 +46,10 @@ def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a
     return (ref, h, valid)
 
 /-- The version each root with a valid binding has at an arrival, with whether
-it selects one target, which resolves to the place it holds. -/
-def versions {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) :
-    List (String × String × Bool) :=
+it selects one target, which resolves to the place it holds. A control has `seen`
+put another reference in the place of the one it holds. -/
+def versions {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (seen : Held → Held := fun h => h) : List (String × String × Bool) :=
   let memo := evalAll σ v st
   st.roots.filterMap fun (root, ver) => do
     let ty ← (st.tyOf ver).bind σ.referent
@@ -57,7 +58,7 @@ def versions {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
     guard (σ.refValid a.history p.root)
     let h ← contentIn memo ver
     let selects := match (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
-      | [t] => targetAt σ st v a.store t h ty
+      | [t] => targetAt σ st v a.store t (seen h) ty
       | _ => false
     return (root, ver, selects)
 
@@ -121,12 +122,18 @@ def followRun (prm : RowParams) (text : String) : Except String Followed :=
     if ended != some 0 then .error s!"the run ends with {ended}" else
     .ok { d := typeDeclsOf tree, prm, params := tracedParams tree, src, sym, carries := ks }
 
-/-- What fails along the run of a program's `main` in activation after
-activation: the edge, how many of its acts are taken, and the references, those
-the wider statement alone speaks of among them. -/
-def failures (prm : RowParams) (text : String) : Except String (List Failure) := do
-  let r ← followRun prm text
-  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) => do
+/-- An edge a run takes: the state at its source and its acts, and after each
+number of them the state, the arrival and the valuation there. -/
+structure Passed (σ : StateSetting) where
+  edge : String
+  source : State σ
+  acts : List (Act σ)
+  passed : List (Nat × State σ × ArrivalAt σ × SValuation)
+
+/-- The edges the run of a program's `main` takes in activation after activation. -/
+def Followed.edges (r : Followed) : Except String (List (Passed (tracedOf r.d))) := do
+  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) =>
+      show Except String (List (Passed (tracedOf r.d))) from do
     let some f := atPoint k.prev | return []
     let at_ := s!"{f.point.fn} {f.point.pos} {f.point.phase}"
     let st ← r.stateOf f
@@ -135,7 +142,7 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
       (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g) else none) | return []
     let edges := (symEdgesOf r.prm r.params r.src fn f.point).filter fun (e : SymEdge (tracedOf r.d)) =>
       e.dst == g.point
-    let found ← edges.mapM fun (e : SymEdge (tracedOf r.d)) => do
+    edges.mapM fun (e : SymEdge (tracedOf r.d)) => do
       let edge := s!"{at_} to {g.point.pos} {g.point.phase}"
       let passed ← (List.range (e.acts.length + 1)).mapM fun n =>
         match takeActsWith recorded (r.value k' g) st (e.acts.take n) (r.read k f) (r.value k f) with
@@ -145,20 +152,29 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
             | _ => "an act of another kind"
           Except.error s!"{edge}: {act} is not taken, act {n} of {e.acts.length}"
         | some (b, w) => .ok (n, st.applyAll (e.acts.take n), b, w)
-      let steps := passed.zip e.acts
-      return passed.flatMap fun (n, now, b, w) =>
-        let values := (unselected st now b w).map fun ((ref, h, valid) : String × Held × Bool) =>
-          let before := steps.take n
-          let given := (before.find? fun ((_, was, _, _), act) =>
-            !was.has ref && (was.perform act).has ref).any fun (_, act) => act.givesReference
-          let ended := before.any fun ((_, was, c, u), act) => was.has ref && (act.ends was u c).any h.endedBy
-          ({ edge, taken := n, ref, live := valid || (given && !ended), known := now.placesKnown ref } : Failure)
-        let roots := (versions now b w).filterMap fun ((root, ver, selects) : String × String × Bool) =>
-          if now.placesKnown ver && !selects then
-            some ({ edge, taken := n, ref := s!"{ver} of {root}", live := true, known := true } : Failure) else none
-        values ++ roots
-    return found.flatten
+      return ({ edge, source := st, acts := e.acts, passed } : Passed (tracedOf r.d))
   return found.flatten
+
+/-- What fails along the run of a program's `main` in activation after
+activation: the edge, how many of its acts are taken, and the references, those
+the wider statement alone speaks of among them. A control has `seen` as `versions`
+has it. -/
+def failures (prm : RowParams) (text : String) (seen : Held → Held := fun h => h) : Except String (List Failure) := do
+  let r ← followRun prm text
+  let edges ← r.edges
+  return edges.flatMap fun e =>
+    let steps := e.passed.zip e.acts
+    e.passed.flatMap fun (n, now, b, w) =>
+      let values := (unselected e.source now b w).map fun ((ref, h, valid) : String × Held × Bool) =>
+        let before := steps.take n
+        let given := (before.find? fun ((_, was, _, _), act) =>
+          !was.has ref && (was.perform act).has ref).any fun (_, act) => act.givesReference
+        let ended := before.any fun ((_, was, c, u), act) => was.has ref && (act.ends was u c).any h.endedBy
+        ({ edge := e.edge, taken := n, ref, live := valid || (given && !ended), known := now.placesKnown ref } : Failure)
+      let roots := (versions now b w seen).filterMap fun ((root, ver, selects) : String × String × Bool) =>
+        if now.placesKnown ver && !selects then
+          some ({ edge := e.edge, taken := n, ref := s!"{ver} of {root}", live := true, known := true } : Failure) else none
+      values ++ roots
 
 /-! ## The version a reference variable holds now -/
 

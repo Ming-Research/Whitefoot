@@ -1,4 +1,5 @@
 import Whitefoot.StateCall
+import Whitefoot.TypeSteps
 import Whitefoot.Interpreter
 import Whitefoot.Realizes
 import Whitefoot.Interface.Relations
@@ -379,12 +380,12 @@ def leadsAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arrival
   (st.formal? root).isNone || placeUnder σ st v root path == formalPlace σ st v a root path
 
 /-- Formation names the place the store has at the path, whether or not the
-reference has an extent. It reads the selected object once. The supplied extent
+reference has an extent, and there is such a place. It reads the selected object once. The supplied extent
 must denote its measured length before the history or the storage can change. -/
 def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term) : Bool :=
   match extent with
-  | none => leadsAlike σ st v a root path
+  | none => leadsAlike σ st v a root path && ((st.formal? root).isNone || (placeUnder σ st v root path).isSome)
   | some e =>
     let f := frameOf σ st (evalAll σ v st) a.entry a.store a.history
     let p := placeUnder σ st v root path
@@ -502,10 +503,12 @@ def Act.mayEnd {σ : StateSetting} : Act σ → Bool
   | _ => false
 
 /-- Whether a write puts no reference anywhere but in a binding, whole: no field, element
-or referent of a parameter holds one [REF-1]. -/
+or referent of a parameter holds one [REF-1]. Nor does the reference refer into the
+binding it is put in, whose type is a reference type and so no referent [REF-1]. -/
 def State.bindsWhole {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .write root place (.value x) _ =>
-    ((st.tyOf (st.canon x)).bind σ.referent).isNone || place.isEmpty && (st.formal? root).isNone
+    ((st.tyOf (st.canon x)).bind σ.referent).isNone || place.isEmpty && (st.formal? root).isNone &&
+      (st.targetsOf st.nodes.length x).all (·.root != root)
   | .through _ _ (.value x) _ => ((st.tyOf (st.canon x)).bind σ.referent).isNone
   | _ => true
 
@@ -551,6 +554,22 @@ identify the binding. -/
 def heldReferenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (ref : String) : Bool :=
   validReferenceSource st a (evalAll σ v st) ref false
+
+/-- A valid reference that bindings hold is one a valid binding's place holds. -/
+theorem heldReferenceValid_source {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref : String}
+    (valid : heldReferenceValid st a v ref = true) (held : st.holdersOf ref ≠ []) :
+    ∃ r ∈ st.holdersOf ref, ∃ p, a.place r.1 = some p ∧ σ.refValid a.history p.root = true ∧
+      sameHeld (a.store.get? p) (contentIn (evalAll σ v st) (st.canon ref)) = true := by
+  unfold heldReferenceValid validReferenceSource at valid
+  have some_ : (st.holdersOf ref).isEmpty = false := by
+    cases e : st.holdersOf ref with
+    | nil => exact absurd e held
+    | cons _ _ => rfl
+  simp only [some_, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at valid
+  obtain ⟨r, mem, found⟩ := List.any_eq_true.1 valid
+  obtain ⟨p, at_, both⟩ := (Option.any_eq_true _ _).1 found
+  rw [Bool.and_eq_true, Bool.and_eq_true] at both
+  exact ⟨r, mem, p, at_, both.1.1, both.2⟩
 
 /-- Whether an act formed the value `x` as a reference and no version of the
 state, a past one included, has held it. A read of a variable names the value the
@@ -693,11 +712,12 @@ def historyAfter {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (p : 
 /-- The root in the store that a root of the state leaves with [REF-2]: its
 binding, which its scope ends, or, of the state an atomic statement opened, the
 object's, whose references from the statement's strand end when the statement
-completes [SHARE-2]. -/
+completes [SHARE-2]. It is the root of the store the place is, whichever that is: a
+run may place a declaration at any that is fresh, and a reference to one that has left
+selects no target. -/
 def ArrivalAt.leaving {σ : StateSetting} (a : ArrivalAt σ) (root : String) : List Root :=
   match a.place root with
-  | some ⟨.binding act x, []⟩ => [.binding act x]
-  | some ⟨.state o, []⟩ => [.state o]
+  | some ⟨r, []⟩ => [r]
   | _ => []
 
 /-- The arrival after a root leaves the state counts as valid the references of
@@ -720,9 +740,10 @@ def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : P
 
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in
-the backing root or at or below a slot of the parent capture. The array holds a value where the root is
-not a range formal: the version of a range formal has a content whatever its
-array holds. That version lists the elements of its capture.
+the backing root or at or below a slot of the parent capture. The array holds
+a value, but for a range formal's own run: the version of a range formal lists
+the elements of its capture, and has a content whatever their array holds. An
+array that one of those elements is or has is read as any other.
 An ordinary path has the type and address given by its source. A path below an
 element of a run has those of the element, the run its parent captured being
 such a range.
@@ -739,9 +760,9 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
   let known := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
   let runAt := fun (b : Place) (es : List Place) (ty : σ.Ty) =>
     decide es.Nodup && (σ.element ty).isSome &&
-      known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
-      es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
-        (src.versionPath (some p) (some parent) q).isSome
+      known.any (t.capture.leadsTo · b) &&
+      ((t.path.isEmpty && (st.projectionOf t.root).isSome) || (ownedAt s b).isSome) &&
+      es.all fun q => b.covers q && (src.versionPath (some p) (some parent) q).isSome
   match h with
   | .ref q _ =>
     if t.capture == .plain then
@@ -775,11 +796,35 @@ def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held)
   ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
     run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
 
+/-- The places a reference with a target in the root `root` is taken from, each with its
+type: that of the root, where no parameter's reference gives it, and each that a root with
+a valid binding refers to, where its version has a known place and selects a target in
+`root` too. -/
+def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String) :
+    List (Place × σ.Ty) :=
+  let memo := evalAll σ v st
+  (match st.formal? root, a.place root, (st.rootVer root).bind st.tyOf with
+    | none, some p, some ty => [(p, ty)]
+    | _, _, _ => []) ++
+  st.roots.flatMap fun (r, ver) =>
+    match contentIn memo ver, (st.tyOf ver).bind σ.referent,
+        (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
+    | some h, some ty, [t] =>
+      if ((a.place r).any fun p => σ.refValid a.history p.root) && st.placesKnown ver && t.root == root
+      then h.typedPlaces ty else []
+    | _, _, _ => []
+
 /-- A reference value that no binding of the state holds resolves in the store as one of
-a binding does (`SelectedSource`). -/
-def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) : Prop :=
+a binding does (`SelectedSource`), and steps of types lead to each place it holds from
+one it is taken from (`rootSpots`). The target of a reference that a loop's header saved
+says only that it lies somewhere below, so without the steps a write could pass that
+follows one of a whole variant above the place. -/
+def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) : Prop :=
   st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
-    st.tyOf (st.canon ref) = some t → σ.referent t = some ty → SelectedSource σ st v s ref h ty
+    st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
+    ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+      targetAt σ st v a.store t h ty = true ∧
+      ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootSpots σ st v a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
@@ -792,10 +837,10 @@ counts as valid the references this change of the store leaves valid
 store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). A new root has a store root to itself, whose whole content its
 version gives. The elements a run is formed of are slots of what it is taken of
-(`TakesSlots`). A write through a reference no binding holds, such as one of the
-run of an element's place, asks that it resolves still (`TemporaryResolves`):
-`referenceValid` asks of it only that it has a content, whatever was written since
-it was formed. A branch edge is taken where the
+(`TakesSlots`), and those of a run taken of another run are elements of that one. A write through a reference no binding holds, such as one of the
+run of an element's place, asks that it resolves still and that steps of types lead to
+it still (`TemporaryResolves`): `referenceValid` asks of it only that it has a content,
+whatever was written since it was formed. A branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
@@ -829,7 +874,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p ∧
       StoreTyped σ (st.perform (.through ref place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
-      TemporaryResolves σ st v a.store ref
+      TemporaryResolves σ st v a ref
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
@@ -895,7 +940,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
-      TakesSlots σ (st.versionType root path) (some ty) (v.own name)
+      ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
+          contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
+        TakesSlots σ (st.versionType root path) (some ty) (v.own name))
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
@@ -1964,11 +2011,13 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → w.at? q = some w' → σ.typed w' ty' = true
   /-- A value's type says of each part only that it is of the part's type, so a
   value with a part replaced by another of that type is of its type still
-  [TYPE-12] (L3). Without it a write through one reference to a part of what
-  another refers to could leave no value of the type there
-  (`Fixtures/ReferentTypes.lean`). -/
-  part_replaced : ∀ (idx : String → Option Int) (w w' w'' : Owned) (ty ty' : σ.Ty) (path : SPath) (q : Path),
-    σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → σ.typed w' ty' = true →
+  [TYPE-12] (L3). The part is any that steps of the type lead to, a slot no offset
+  selects included, for a reference may refer to an element that a later length
+  leaves out. Without it a write through one reference to a part of what another
+  refers to could leave no value of the type there (`Fixtures/ReferentTypes.lean`,
+  `Fixtures/ReplacedSlots.lean`). -/
+  part_replaced : ∀ (w w' w'' : Owned) (ty ty' : σ.Ty) (q : Path),
+    σ.typed w ty = true → TypeLeads σ (tagsIn w) ty q ty' → (w.at? q).isSome = true → σ.typed w' ty' = true →
     w.setAt q (some w') = some w'' → σ.typed w'' ty = true
   measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →

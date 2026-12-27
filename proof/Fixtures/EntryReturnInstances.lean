@@ -38,11 +38,6 @@ section Checks
 
 variable {σ : StateSetting}
 
-theorem any_some {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) : ∃ x, o = some x ∧ p x = true := by
-  cases o with
-  | none => cases h
-  | some x => exact ⟨x, rfl, h⟩
-
 def sameRoots : List (Root × Held) → List (Root × Held) → Bool
   | [], [] => true
   | (r, h) :: l, (s, k) :: m => decide (r = s) && (h.same k && sameRoots l m)
@@ -456,7 +451,7 @@ theorem leadsB_sound {start : SPt} {a : ArrivalAt secondCaseStateSetting} {v lat
   obtain ⟨⟨b, w⟩, way, h⟩ := any_some h
   simp only [Bool.and_eq_true] at h
   obtain ⟨cov, follow, slots, same⟩ := h
-  refine ⟨b, w, reach_sound noConstants way, at_, coversB_sound cov, follow, slots, fun y hy => ?_⟩
+  refine ⟨b, w, reach_sound noConstants noRuns way, at_, coversB_sound cov, follow, slots, fun y hy => ?_⟩
   have e := List.all_eq_true.mp same y hy
   simp only [Bool.and_eq_true, decide_eq_true_eq] at e
   refine ⟨e.1, fun z hz => ?_⟩
@@ -543,12 +538,12 @@ theorem returnB_sound {t : Store} {k0 k : FactsCarry} {m : Machine SourcePt} {f 
     obtain ⟨⟨b, w⟩, taken', h⟩ := any_some h
     refine ⟨k0, k, m, f, f', _, before, after, info, st, to_, a1, _, b, v1, _, w, _, _, ended, ran0, ran, next, ready,
       ready',
-      rfl, rfl, act, into, at_, takeActs_sound noConstants taken, returnedB_sound noConstants moved returned,
+      rfl, rfl, act, into, at_, takeActs_sound noConstants noRuns taken, returnedB_sound noConstants moved returned,
       argsB_sound args, ran', paramsRead_sound reads,
       fun g hg e he _ => by rw [paramsOf_root he]; simp only [rootsOf, hg], ⟨settled, ?_⟩,
       ⟨rfl, rfl, x, rfl, typed⟩, fun e he => ?_, fun s hs => ?_,
       ⟨⟨_, rfl, coversB_sound cov1, keepsB_sound keeps⟩, sameHeld_eq value, inputsB_sound inputs⟩,
-      takeActs_sound noConstants taken', leadsB_sound at_to h, fun y hy => ?_,
+      takeActs_sound noConstants noRuns taken', leadsB_sound at_to h, fun y hy => ?_,
       List.contains_iff_mem.mp live, List.contains_iff_mem.mp live'⟩
     · intro y _ _ hy
       rw [noConstants y] at hy

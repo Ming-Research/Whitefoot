@@ -118,6 +118,15 @@ def ofParameter := program ("fn work(part: &[u64]) -> made: u64 writes(part) {\n
     "  return 3_u64;\n}\n\n")
   (lines ([four, "work(part: &v[0_u64..4_u64]);"] ++ reads))
 
+/-- A run of the array that an element of a parameter's run is, in one borrow and
+through a reference to the element. The parameter is given the rows of the grid
+from `first` on, and `at_` is the element's offset among them. -/
+def ofElement (forms : List String) (rows : Nat := 2) (first : Nat := 0) (at_ : Nat := 1) := program ("fn edit(part: &[Array<u64, 4>], i: u64) -> made: u64 writes(part)" ++
+    " contract {\n  requires i < part^.len;\n} {\n" ++
+    "".intercalate (lines (forms ++ ["set tail^[0_u64] = 9_u64;", "return tail^[1_u64];"]) |>.map (· ++ "\n")) ++ "}\n\n")
+  (lines ([four, s!"let grid = array_filled::<Array<u64, 4>, {rows}>(value: v);",
+    s!"let x = edit(part: &grid[{first}_u64..{rows}_u64], i: {at_}_u64);"] ++ reads))
+
 /-- Each run lies in slots, and some run is as `seen` asks. Where the path
 leads to such storage, words of the length in their place would not lie so.
 `called` says that the run also has the runs a parameter was given. -/
@@ -130,6 +139,19 @@ def expectSlots (what text : String) (seen : List (HeldRun → Bool)) (called : 
   [fun r => r.saved && r.size == 4, fun r => r.saved && r.size == 3, fun r => r.saved && r.size == 2]
 #eval expectSlots "emptied" emptied [fun r => r.saved && r.size == 0, fun r => r.ofReference && r.size == 0]
 #eval expectSlots "ofParameter" ofParameter [fun r => r.ofParameter && r.saved] (called := true)
+#eval expectSlots "ofElement" (ofElement ["let tail = &part^[i][1_u64..3_u64];"])
+  [fun r => r.placed && !r.ofReference && r.size == 2] (called := true)
+#eval expectSlots "ofElement, through a reference" (ofElement ["let slot = &part^[i];", "let tail = &slot^[1_u64..3_u64];"])
+  [fun r => r.ofReference && r.size == 2] (called := true)
+-- The element's offset is the number of the part that holds an array's slots, and
+-- not its slot in the grid. A target that read its path from the place of the
+-- parameter's run, and not from the elements passed, would take the one for the
+-- other.
+#eval expectSlots "ofElement, at the number of a part" (ofElement ["let slot = &part^[i];", "let tail = &slot^[1_u64..3_u64];"] 5 1 3)
+  [fun r => r.placed && r.ofReference && r.size == 2] (called := true)
+#eval expectSlots "a run of a run of an element, at the number of a part"
+  (ofElement ["let run = &part^[i][0_u64..4_u64];", "let tail = &run^[1_u64..3_u64];"] 5 1 3)
+  [fun r => r.placed && r.ofReference && r.size == 2, fun r => r.placed && !r.ofReference && r.size == 4] (called := true)
 
 end RunSlots
 
