@@ -71,14 +71,17 @@ def judged (ofReference : Bool) (lo hi : Nat) : Option (List Bool × List Bool) 
 
 /-- Ask REF-4 in exactly the state before taking the run. The fixture
 array type has no fixed length, and the signature has no lower bound on
-it. The endpoints are in order, but the upper bound is not derived. -/
+it. The setting of StoreWays has no arithmetic theory, so check the
+refusal of the upper bound by the measure it mentions, independently
+of what is derived about the two endpoints. -/
 def missingUpper (via : Bool) : Bool :=
   let acts := bound via 2 4
   let before := start.applyAll (acts.dropLast.dropLast)
   let parent := if via then some "a" else none
-  match judgeRange (ObligationProblem.derives (σ := σ)) before "r^" [] (.interval .contiguous "lo" "hi" parent) with
-  | [.obligation _] => true
-  | _ => false
+  let faults := judgeRange (ObligationProblem.derives (σ := σ)) before "r^" [] (.interval .contiguous "lo" "hi" parent)
+  faults.any fun
+    | .obligation (.entails [] (.rel (.cmp .le _ (.measure _ "len")))) => true
+    | _ => false
 
 #guard missingUpper false && missingUpper true
 

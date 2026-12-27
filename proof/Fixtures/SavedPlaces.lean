@@ -124,8 +124,12 @@ def element := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &
   twice "i" ["set x^ = 9_u64;", "set x = &s^[i];"] ++ reads))
 def ofRunOfRun := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let r = &s^[1_u64..4_u64];", "let x = &r^[0_u64];"] ++
   twice "i" ["set x^ = 9_u64;", "let t = &r^[1_u64..3_u64];", "set x = &t^[i];"] ++ reads))
+/-- A rebound run's length at a header need not equal its initial length. -/
+def writeFirst (r : String) : List String :=
+  [s!"if 0_u64 < {r}^.len \{", s!"  set {r}^[0_u64] = 9_u64;", "}"]
+
 def runOfRun := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let r = &s^[1_u64..4_u64];"] ++
-  twice "i" ["set r^[0_u64] = 9_u64;", "set r = &s^[0_u64..2_u64];"] ++ reads))
+  twice "i" (writeFirst "r" ++ ["set r = &s^[0_u64..2_u64];"]) ++ reads))
 def fieldOf := program pairDecl (lines (pairs ++ ["let s = &v[0_u64..4_u64];", "let x = &s^[0_u64].left;"] ++
   twice "i" ["set x^ = 9_u64;", "set x = &s^[i].left;"] ++ pairReads))
 def fieldOfElement := program pairDecl (lines (pairs ++
@@ -139,12 +143,12 @@ def reboundBefore := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let
 def sourceEnded := program "" (lines ([four, "let x = &v[3_u64];"] ++
   twice "i" ["set x^ = 9_u64;", "let s = &v[0_u64..3_u64];", "let t = &s^[1_u64..3_u64];", "set x = &t^[i];"] ++ reads))
 def exchanged := program "" (lines ([four, "let x = &v[0_u64..2_u64];", "let y = &v[2_u64..4_u64];"] ++
-  twice "i" ["set x^[0_u64] = 9_u64;", "let t = &x^[0_u64..2_u64];", "set x = &y^[0_u64..2_u64];", "set y = &t^[0_u64..2_u64];"] ++ reads))
+  twice "i" (writeFirst "x" ++ ["let t = x;", "set x = y;", "set y = t;"]) ++ reads))
 def exchangedElements := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &s^[0_u64];", "let y = &s^[3_u64];"] ++
   twice "i" ["set x^ = 9_u64;", "let t = &x^;", "set x = &y^;", "set y = &t^;"] ++ reads))
 def offsetReturned := program "fn offset(count: u64) -> made: u64 pure {\n  return 1_u64;\n}\n\n"
   (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
-    twice "i" ["set x^ = 9_u64;", "let k = offset(count: i);", "set x = &s^[k];"] ++ reads))
+    twice "i" ["set x^ = 9_u64;", "let k = offset(count: i);", "if k < 4_u64 {", "  set x = &s^[k];", "}"] ++ reads))
 def nested := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
   twice "i" (twice "j" ["set x^ = 9_u64;", "set x = &s^[j];"] ++ ["set x = &s^[2_u64];"]) ++ reads))
 
@@ -176,10 +180,11 @@ def payload := program crateDecl (lines (crate "5_u64" ++ ["let q = &b;"] ++ inP
 
 def ofArray := working "" "part: &Array<u64, 4>" "writes(part)" (["let s = &part^[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
   twice "i" ["set x^ = 9_u64;", "set x = &s^[i];"]) ([four, "work(part: &v);"] ++ reads)
-def ofRange := working "" "part: &[u64]" "writes(part)" (["let s = &part^[0_u64..3_u64];", "let x = &s^[0_u64];"] ++
+def rangeRow := "writes(part) contract {\n  requires 3_u64 <= part^.len;\n}"
+def ofRange := working "" "part: &[u64]" rangeRow (["let s = &part^[0_u64..3_u64];", "let x = &s^[0_u64];"] ++
   twice "i" ["set x^ = 9_u64;", "set x = &s^[i];"]) ([four, "work(part: &v[1_u64..4_u64]);"] ++ reads)
-def runOfRange := working "" "part: &[u64]" "writes(part)" (["let s = &part^[0_u64..3_u64];"] ++
-  twice "i" ["set s^[0_u64] = 9_u64;", "set s = &part^[1_u64..2_u64];"]) ([four, "work(part: &v[1_u64..4_u64]);"] ++ reads)
+def runOfRange := working "" "part: &[u64]" rangeRow (["let s = &part^[0_u64..3_u64];"] ++
+  twice "i" (writeFirst "s" ++ ["set s = &part^[1_u64..2_u64];"]) ([four, "work(part: &v[1_u64..4_u64]);"] ++ reads)
 /-- The loop writes a field of an element through the reference it saved. -/
 def fieldWritten := working pairDecl "part: &Array<Pair, 4>" "writes(part)" (["let s = &part^[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
   twice "i" ["set x^.left = 9_u64;", "set x = &s^[i];"]) (pairs ++ ["work(part: &v);"] ++ pairReads)
