@@ -187,8 +187,8 @@ theorem checked_before (laws : StateLaws σ) {c : SrcCode σ} {derives : State �
   have names : (⟨.root root, front ++ s :: tail⟩ : ActPath).namesTo (front.length + 1) =
       (front ++ [s]).subscripts := by
     have eq : (front ++ s :: tail).take (front.length + 1) = front ++ [s] := by
-      rw [List.take_append]
-      simp
+      have left : ((front ++ [s]) ++ tail).take (front ++ [s]).length = front ++ [s] := List.take_left
+      simpa using left
     simp [ActPath.namesTo, eq]
   have facts := step_checked listed accepted transfer place
   dsimp only at facts
