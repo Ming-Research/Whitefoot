@@ -1,9 +1,7 @@
-//! [PAR-4] what a helper that reads a measure of what it accumulates into
-//! may and may not do beside it. The reference is the draft's PAR-4: the
-//! helper's body writes the referent only by accumulations with one row or
-//! one mark and reads it only as their old values or in a measure no such
-//! write reaches, and every pair of iterations of a granted loop gives the
-//! sequential result.
+//! [PAR-4] what a helper that reads a measure of what it accumulates into may and may not do beside
+//! it. The reference is the specification's PAR-4: the helper's body writes the referent only by
+//! accumulations with one row or one mark and reads it only as their old values or in a measure no
+//! such write reaches, and every pair of iterations of a granted loop gives the sequential result.
 
 use super::{concrete, kind, only_loop, report};
 

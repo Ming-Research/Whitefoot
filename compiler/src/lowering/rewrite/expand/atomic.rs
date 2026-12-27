@@ -21,7 +21,7 @@ use crate::semantic::model::IntegerType;
 use crate::semantic::{
     BindingId, CheckedExpression, CheckedFunction, CheckedMode, CheckedPlaceRoot,
     CheckedPlaces, CheckedStateParts, CheckedStatement, CheckedTarget,
-    CheckedTargetKind, CheckedType, CheckedValue, FunctionId,
+    CheckedType, CheckedValue, FunctionId,
 };
 use crate::{
     IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrAtomicUnit, IrBlock, IrBlockId, IrConstant,
@@ -171,14 +171,6 @@ struct Target<'a> {
     state: IrValueId,
     /// How the statement takes a map target.
     table: Option<IrTableTake>,
-}
-
-impl Target<'_> {
-    /// Whether the target names one entry of a map, which its binding
-    /// reaches through an entry step before each use.
-    fn entry(&self) -> bool {
-        matches!(self.checked.kind, CheckedTargetKind::MapEntry(_))
-    }
 }
 
 struct Group {
@@ -494,11 +486,10 @@ impl<'a> Expansion<'_, '_, 'a> {
             if let IrInstruction::Analysis(IrAnalysisInstruction::Hold {
                 root,
                 new_content,
-                key,
                 ..
             }) = &self.function.blocks[entry.index()].instructions[*position]
             {
-                holds.push((*position, *root, *new_content, *key));
+                holds.push((*position, *root, *new_content));
             }
         }
         if holds.len() != targets.len() {
@@ -617,7 +608,6 @@ impl<'a> Expansion<'_, '_, 'a> {
                 if let Some(last) = read.last().copied().max(eager) {
                     self.take_through(&mut statement, &mut at, last, &direct, true, &mut before)?;
                 }
-                self.entries(&statement, &mut at, &roots)?;
                 let evaluated = Guard {
                     expression: guard,
                     instructions: guard_instructions.clone(),
@@ -697,7 +687,6 @@ impl<'a> Expansion<'_, '_, 'a> {
                     reached.into_iter().map(|group| (group, source.clone())).collect();
                 let mut at = Cursor { block: entry, at };
                 self.take_lazily_through(&mut statement, &mut at, last, &direct, inner, &mut blocks)?;
-                self.entries(&statement, &mut at, &roots)?;
             }
             if (super::contexts::Sites {
                 function: self.function,
@@ -817,13 +806,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             }
             let source = indexes.iter().find_map(|index| {
                 let target = &targets[*index];
-                // A map entry or key set is taken before the guard.
-                if matches!(
-                    target.kind,
-                    CheckedTargetKind::MapEntry(_) | CheckedTargetKind::MapSet(_)
-                ) {
-                    Some((sites.target)(target))
-                } else if guard_roots.iter().any(|root| root.binding == target.binding) {
+                if guard_roots.iter().any(|root| root.binding == target.binding) {
                     Some(sites.guard.clone())
                 } else if !body_roots.iter().any(|root| root.binding == target.binding) {
                     Some((sites.target)(target))
@@ -877,57 +860,15 @@ impl<'a> Expansion<'_, '_, 'a> {
             for index in indexes {
                 setup.extend(runs[index].iter().cloned());
                 statement.bindings.insert(targets[index].binding, group);
-                // A map target reads its table from the state and numbers
-                // its records beside the hold.
                 let target = &targets[index];
-                let (_, root, state, key) = holds[index];
-                let unit = IrAtomicUnit { root, map: None };
-                let in_guard = guard_roots.iter().any(|root| root.binding == target.binding);
-                let read = target.reads && !in_guard;
-                let take = match &target.kind {
-                    CheckedTargetKind::Object => None,
-                    CheckedTargetKind::MapEntry(_) if !grouped => Some(IrTableTake::Entry {
-                        record: self.record(IrRecordKind::TableEntry)?,
-                        key: key.ok_or(RewriteFailure::malformed())?,
-                        read,
-                        // A guard keeps the entry's reservation until its
-                        // watch is entered.
-                        inserts: target.inserts || in_guard,
-                        stable_absence: targets.len() > 1,
-                    }),
-                    kind => {
-                        let record = self.record(IrRecordKind::TableHold)?;
-                        let (whole, key, set) = match kind {
-                            CheckedTargetKind::MapWhole => (true, None, None),
-                            CheckedTargetKind::MapEntry(_) => (false, Some(key.ok_or(RewriteFailure::malformed())?), None),
-                            CheckedTargetKind::MapSet(_) => (false, None, Some(key.ok_or(RewriteFailure::malformed())?)),
-                            CheckedTargetKind::Object => return Err(RewriteFailure::malformed()),
-                        };
-                        Some(IrTableTake::Hold {
-                            record,
-                            whole,
-                            key,
-                            set,
-                            read,
-                        })
-                    }
-                };
-                if let Some(take) = &take {
-                    setup.push((
-                        IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Table {
-                            unit,
-                            take: take.clone(),
-                        })),
-                        origin,
-                    ));
-                }
+                let (_, root, state) = holds[index];
                 members.push(statement.targets.len());
                 statement.targets.push(Target {
                     checked: target,
-                    unit,
+                    unit: IrAtomicUnit { root, map: None },
                     written: !target.reads,
                     state,
-                    table: take,
+                    table: None,
                 });
             }
             let flag = self.group_flag(eager, group, &mut setup, origin)?;
@@ -981,9 +922,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         guard_roots: &[Root],
         body_roots: &[Root],
     ) -> Result<Units, RewriteFailure> {
-        let (_, root, _, None) = *hold else {
-            return Err(RewriteFailure::malformed());
-        };
+        let (_, root, _) = *hold;
         // A split loop runs in functions of its own, which find no entry
         // through the statement's lock of it.
         let mut split = false;
@@ -1036,7 +975,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         setup: &mut Vec<(IrInstruction, IrOrigin)>,
     ) -> Result<(), RewriteFailure> {
         let origin = statement.origin;
-        let (_, root, state, _) = *hold;
+        let (_, root, state) = *hold;
         let first = statement.groups.len();
         let several = beside || units.taken.len() > 1;
         for unit in &units.taken {
@@ -1059,9 +998,6 @@ impl<'a> Expansion<'_, '_, 'a> {
                     },
                     None => IrTableTake::Hold {
                         record: self.record(IrRecordKind::TableHold)?,
-                        whole: true,
-                        key: None,
-                        set: None,
                         read,
                     },
                 };
@@ -1488,31 +1424,6 @@ impl<'a> Expansion<'_, '_, 'a> {
         Ok(())
     }
 
-    /// [SHARE-2] the entry step that gives a map entry target's binding the
-    /// address of its entry, at `at`, for each time `roots`, the places a
-    /// statement or guard reaches, name it.
-    fn entries(&mut self, statement: &Statement<'_>, at: &mut Cursor, roots: &[Root]) -> Result<(), RewriteFailure> {
-        for root in roots {
-            let Some(target) = statement
-                .targets
-                .iter()
-                .find(|target| target.checked.binding == root.binding && target.entry())
-            else {
-                continue;
-            };
-            let root = target.unit.root;
-            let ty = self.function.analysis.roots[root.index()].ty;
-            let result = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::malformed())?;
-            self.function.values.push(IrType::Checked(ty));
-            self.step(
-                at,
-                IrAtomicStep::Entry { root, result },
-                statement.origin,
-            );
-        }
-        Ok(())
-    }
-
     /// The watch a false guard registers before it parks: a statement's one
     /// object watched at once; or the objects of each group in `read`
     /// entered in a watch record, every group given up, and then the park.
@@ -1855,7 +1766,7 @@ type Setup = (Vec<(IrInstruction, IrOrigin)>, BTreeMap<usize, SourceDescription>
 
 /// A target's hold: its place in its block, the root it gives the state, the
 /// state and the target's key or key set.
-type Hold = (usize, IrRootId, IrValueId, Option<IrValueId>);
+type Hold = (usize, IrRootId, IrValueId);
 
 /// The ledger's sites of a statement's guard and of each target.
 struct Sites<'s> {

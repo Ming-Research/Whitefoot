@@ -1,5 +1,4 @@
-//! A walk over the conformance cases for the tests that record what the
-//! active checker does on each, beside a block of the new checker.
+//! A walk over the conformance cases for the tests that record what the checker does on each.
 
 use std::path::{Path, PathBuf};
 

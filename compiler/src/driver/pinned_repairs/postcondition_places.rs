@@ -1,4 +1,4 @@
-//! [ENT-2, FN-9] the repairs of a subscript in a place a postcondition
+//! [STATE-1, REL-3] the repairs of a subscript in a place a postcondition
 //! forms at its selected returns, pinned with the programs they produce. The
 //! pair form and the harness that compiles every pair are
 //! `driver::pinned_repairs`'s; the family lives apart only to keep each file
@@ -27,10 +27,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "\n  residual: i < rows^.len\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires i < rows^.len;` to the `contract` of `width`, which each caller then establishes, or establish it before the `return` on line 7 and every other `return` that selects this postcondition\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the function, so that each caller establishes it; or establish `i < rows^.len` before `return Some<u64>(value: 0_u64);` and before every other exit that this postcondition covers\n",
         ],
         repaired: &[
             br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> reads(rows) contract {
@@ -86,10 +87,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "\n  residual: i < rows^.len\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires i < rows^.len;` to the `contract` of `width`, which each caller then establishes, or establish it before the `return` on line 6 and every other `return` that selects this postcondition\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the function, so that each caller establishes it; or establish `i < rows^.len` before `return 0_u64;` and before every other exit that this postcondition covers\n",
         ],
         repaired: &[br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 reads(rows) contract {
   define w = rows^[i].len;
@@ -125,10 +127,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "\n  residual: i < entry(rows)^.len\n  disposition: Refuted\n",
-            "\n  mechanical_fix: `i < entry(rows)^.len` is false at the `return` on line 8, which selects this postcondition, with `rows^.len` at its function-entry value: index within the storage, or change the statements or requirements that fix the index\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `entry(rows)^[i]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `i < entry(rows)^.len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i < rows^.len;
@@ -167,10 +170,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "\n  residual: i < entry(rows)^.len\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires i < rows^.len;` to the `contract` of `grow_claim`, which each caller then establishes, or establish it with `rows^.len` at its function-entry value before the `return` on line 8 and every other `return` that selects this postcondition, which a test made after the body changes it does not\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the function, so that each caller establishes it; or establish `i < rows^.len` before the body changes a value it reads, on the way to `return 0_u64;` and to every other exit that this postcondition covers: the postcondition reads the values at function entry, and a test after the change reads the later ones\n",
         ],
         repaired: &[
             br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
@@ -226,10 +230,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "\n  residual: i < rows^.len\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `i < rows^.len` reads `i` at its function-entry value, and a clause reading it is unavailable at the `return` on line 6, where the body has rebound it: give the new value its own name instead of rebinding `i`, and add `requires i < rows^.len;` to the `contract` of `width`, which each caller then establishes\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the function, so that each caller establishes it; or establish `i < rows^.len` before the body changes a value it reads, on the way to `return 0_u64;` and to every other exit that this postcondition covers: the postcondition reads the values at function entry, and a test after the change reads the later ones\n",
         ],
         repaired: &[br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64, j: u64) -> r: u64 pure contract {
   requires i < rows^.len;
@@ -241,62 +246,6 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   loop {
   }
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
-        // The contract already requires the inner bound at entry; only the call
-        // that rebinds `i` keeps it from the place, so the repair offers the
-        // rename alone.
-        name: "bounds-below-a-rebound-offset-the-contract-requires.wf",
-        rejected: br#"fn bump(x: &u64) -> result: unit writes(x) {
-  set x^ = 0_u64;
-  return unit;
-}
-
-fn claim(rows: &Slots<Slots<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
-  requires i < rows^.len;
-  requires 0_u64 < rows^.len;
-  requires rows^.len < rows^.cap;
-  requires j < rows^[i].len;
-  ensures r <= rows^[i][j].len;
-} {
-  let fresh = slots_new::<Slots<u8, 8>, 4>();
-  place_back(window: rows, value: move fresh);
-  bump(x: &i);
-  return 0_u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "OP-4",
-        sentences: &[
-            "\n  residual: j < rows^[i].len\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `j < rows^[i].len` reads `i` at its function-entry value, and a clause reading it is unavailable at the `return` on line 16, where the body has rebound it: give the new value its own name instead of rebinding `i`\n",
-        ],
-        repaired: &[br#"fn bump(x: &u64) -> result: unit writes(x) {
-  set x^ = 0_u64;
-  return unit;
-}
-
-fn claim(rows: &Slots<Slots<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
-  requires i < rows^.len;
-  requires 0_u64 < rows^.len;
-  requires rows^.len < rows^.cap;
-  requires j < rows^[i].len;
-  ensures r <= rows^[i][j].len;
-} {
-  let fresh = slots_new::<Slots<u8, 8>, 4>();
-  place_back(window: rows, value: move fresh);
-  let k = i;
-  bump(x: &k);
-  return 0_u64;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -325,10 +274,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "\n  residual: i < rows^.len\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires i < rows^.len;` to the `contract` of `span`, which each caller then establishes, or establish it with `rows^.len` at its function-entry value before the `return` on line 6 and every other `return` that selects this postcondition, which a test made after the body changes it does not\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the function, so that each caller establishes it; or establish `i < rows^.len` before the body changes a value it reads, on the way to `return 0_u64;` and to every other exit that this postcondition covers: the postcondition reads the values at function entry, and a test after the change reads the later ones\n",
         ],
         repaired: &[
             br#"fn span(rows: &[Slots<u8, 8>], other: &[Slots<u8, 8>], i: u64) -> r: u64 reads(other.len) contract {
@@ -383,10 +333,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "\n  residual: k < entry(p)^.pages.len\n  disposition: Refuted\n",
-            "\n  mechanical_fix: `k < entry(p)^.pages.len` is false at the `return` on line 7, which selects this postcondition, with `p^.pages.len` at its function-entry value: index within the storage, or change the statements or requirements that fix the index\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `entry(p)^.pages[k]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `k < entry(p)^.pages.len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"fn f(p: &Paged<Slots<u8, 8>>, k: u64, i: u64) -> r: u64 writes(p) contract {
   requires k + 1_u64 == p^.pages.len;
