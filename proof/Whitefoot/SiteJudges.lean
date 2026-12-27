@@ -508,23 +508,22 @@ def siteAnswers (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p
 
 /-! ## Separation -/
 
-/-- The cells of the types of the places this file resolves: an `Array`, whose
-subscript selects slot `i` [TYPE-12] and whose ranges are runs of those slots
-[REF-4], and every other, of which nothing is said. -/
+/-- Arrays and runs select logical slot `i` [TYPE-12]. Their ranges keep
+the source's kind even when the same offsets select them [REF-4]. -/
 def siteCells : TypeCells String where
   copy := fun _ => false
   dropStatus := fun _ => .unavailable
   fields := fun _ => []
   variants := fun _ => []
-  elem := fun t => if t == arrayCell then some "element" else none
+  elem := fun t => (siteRangeKind t).map fun _ => "element"
   window := fun _ => false
   subscript := fun _ => directSubscript
-  rangeKind := fun t => if t == arrayCell then some .contiguous else none
+  rangeKind := siteRangeKind
   pageSize := fun _ => 0
   segmentExtent := fun _ _ _ => none
   segmented := fun _ => false
   handle := fun _ => false
-  primitive := fun t => t != arrayCell
+  primitive := fun t => (siteRangeKind t).isNone
   scalar := fun _ v => v.isInt 64 false
   releaseAction := fun _ => false
   word := "u64"
@@ -841,7 +840,7 @@ gives:
 - an obligation of the iteration it does not prove, since the facts it would add
   are then missing too;
 - an invariant anywhere in the function, whose facts it does not read (#2148);
-- a step that names a range fact (#2148) or a type's invariant (#2167);
+- a step that names a range fact (#2148) or a type's invariant (#2207);
 - two accesses left overlapping that may accumulate one cell (#2115), or whose
   offsets the reading compares without all that the states say of them, such as
   the facts and values that depend on a branch taken (#2148), what the operation
@@ -852,7 +851,7 @@ gives:
   makes both (`contradicts`, #2167);
 - two accesses left overlapping of which one is to a place whose target, or an
   offset of it, a loop's header gave a variable: of either this reading knows only
-  that it is one for the round (`pairPartial`, #2167).
+  that it is one for the round (`pairPartial`, #2209).
 
 An unread certificate must prevent acceptance without a [PAR-3] rejection.
 #2175 must list the source's sites and certificates and report unread forms.

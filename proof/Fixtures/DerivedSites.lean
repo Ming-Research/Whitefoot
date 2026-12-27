@@ -5,7 +5,7 @@ import Whitefoot.SourceSites
 Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests. A line marked
-#2148, #2166, #2167 or #2190 is a limit of the model, not the draft's answer:
+#2148, #2166, #2167, #2190 or #2209 is a limit of the model, not the draft's answer:
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -340,7 +340,7 @@ def expected : List (String × Source × List Listed) := [
   ("the same beside another element of what it leads to in the inner loop's",
     nested [] (first := ["    let q = r;"]) (reaching 3 "q" (reaching 3 "r"
       ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]) ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
-  ("each element of an array, through a reference that a loop of the iteration rebinds (#2167)",
+  ("each element of an array, through a reference that a loop of the iteration rebinds (#2209)",
     six (times 3 ["    let q = &a[i];", "    for (k in 0_u64..2_u64) {", "      set q^ = k;", "      set q = &a[i];", "    }"]), []),
   ("the elements of a parameter that is a run",
     pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[i] = i;"]), [([0], 1, .loop)]),
@@ -455,6 +455,61 @@ def lastOf (first : NodeKind) (shared : Bool) : ValueKind :=
 #guard lastOf (.val (.lit (.int 64 false 1))) false == .one 64
 #guard lastOf (.val .own) false == .own
 #guard lastOf (.ver .base) false == .unfollowed
+
+/-- Both branches copy the same captured element back to `r`. The last
+binding can be any of three statements, but there is only one target. -/
+def copiedBack : Source :=
+  programOf ["fn pick(c: u64, d: u64) -> result: unit pure {", array "a" 2, "  let k = 0_u64;", "  let r = &a[k];",
+    "  if c == 0_u64 {", "    let x = r;", "    set r = x;", "  }",
+    "  if d == 0_u64 {", "    let y = r;", "    set r = y;", "  }",
+    "  set r^ = 1_u64;", "  set a[1_u64] = 2_u64;", "  return unit;", "}"]
+
+def copyCounts : Option (Nat × Nat) := do
+  let f ← copiedBack.fn? "pick"
+  let w := RefFlow.of (FnReads.of params copiedBack f)
+  let r := binderName "r" [2]
+  guard w.closed
+  let targets := w.targets [5] r
+  guard (targets.all Option.isSome)
+  return ((w.at_ ([5], 0) r).length, targets.length)
+
+#eval show IO Unit from do
+  unless copyCounts == some (3, 1) do
+    throw <| IO.userError s!"expected three last bindings and one target, got {reprStr copyCounts}"
+
+/-- Inside an iteration, two more copies must still read the offset from
+the outer copy, even though its source has since been rebound. -/
+def copyInside : Bool := Id.run do
+  let src := elementAt (["  let q = r;", "  set r = &a[0_u64];"] ++
+    times 2 ["    let x = q;", "    let y = x;", "    set y^ = i;"])
+  let some f := src.fn? "main" | return false
+  let c := MemberCtx.of params src f [] (.iteration [5])
+  let atWrite := fun r => (c.flow.targets [5, 0, 2] r).map fun t => t.bind c.fromOutside
+  let [some q] := atWrite (binderName "q" [3]) | return false
+  return (q.offsets.any (· matches .captured ..)) && atWrite (binderName "y" [5, 0, 1]) == [some q]
+
+#guard copyInside
+
+/-- Check the inferred binding, the place of the borrow, the state and
+the path compared for overlap. The two run kinds have the same indices. -/
+def sliceKind (spelling : String) (paged : Bool) (kind : RangeKind) : Bool := Id.run do
+  let src := pourRuns "writes(r)" [("r", spelling)]
+    ("  let q = &r^[0_u64..2_u64];" :: times 2 ["    set q^[i] = i;"])
+  let some f := src.fn? "pour" | return false
+  let c := FnReads.of params src f
+  let some (q, some place) := c.formsAt [0] | return false
+  let some r := through? f [0] place | return false
+  let some part := c.readFrom [0] place (c.atEntry r).place | return false
+  let [.range cell _ _] := part.place.steps | return false
+  let e := Ty.int 64 false
+  let ref := MT.ref (.run paged e)
+  let base := MT.owned (.run paged e)
+  return (c.tys.lookup q).any (MT.same ref) && part.ty.any (MT.same base) &&
+    (secondCaseRelSetting.referent ref).any (MT.same base) && siteRunCells.rangeKind base == some kind &&
+    siteCells.rangeKind cell == some kind && derived src == [([1], 1, .loop)]
+
+#guard sliceKind "&[u64]" false .contiguous
+#guard sliceKind "&Run<u64>" true .run
 
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, sites) =>

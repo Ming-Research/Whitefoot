@@ -34,8 +34,9 @@ not read here is refused, never permitted.
 What the parts of the model this reads that are not built yet would give stands
 in here, each on the side that refuses more: a call's boundary reaches a
 one-word cell [TYPE-12] unless every parameter and result type of its callee is
-a scalar; only an `Array` has elements; a field is known by its name alone,
-where one struct of the source declares it; and a place holds a shared handle
+a scalar; element steps are read on arrays, contiguous ranges and runs that
+may cross pages; a field is known by its name alone where one struct of the
+source declares it; and a place holds a shared handle
 unless its type is known to hold none (all part L3, #762).
 -/
 
@@ -70,19 +71,17 @@ structure SitePlace extends TargetPlace where
 def SitePlace.binding (r : String) : SitePlace := { place := ⟨.binding r, []⟩ }
 
 /-- What the reading of a member's accesses takes besides its function's: the
-member, those it lies in, the outermost first, the bindings that the member's
-own block, or a block inside it, declares, and what each reference variable may
-refer to. -/
+member, those it lies in, the outermost first, and what each reference variable
+may refer to with offsets read at this member's boundary. -/
 structure MemberCtx extends FnReads where
   outer : List SoloMember
   member : SoloMember
-  inner : List String
   flow : RefFlow
 
 def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember) :
     MemberCtx :=
-  let c := FnReads.of prm src f
-  { toFnReads := c, outer, member := m, inner := declaredInside m f, flow := .of c }
+  let c := { FnReads.of prm src f with inner := declaredInside m f }
+  { toFnReads := c, outer, member := m, flow := .of c }
 
 /-- Whether a type is known to hold no shared handle. -/
 def handleFree : MT → Bool
@@ -93,13 +92,12 @@ def handleFree : MT → Bool
 /-- Whether a step is a field's or one element's. -/
 def isPlain : StepR String → Bool
   | .field _ => true
-  | .index t _ => t == arrayCell
+  | .index t _ => (siteRangeKind t).isSome
   | _ => false
 
-/-- Whether a step is a field, or an element or a range of an array, the steps
-the places of `MemberCtx.placesAt` have. -/
+/-- Whether a step selects a field, an element or a range of an array or run. -/
 def isKept : StepR String → Bool
-  | .range t _ _ => t == arrayCell
+  | .range t _ _ => (siteRangeKind t).isSome
   | s => isPlain s
 
 /-- Whether an entry of an effect row names a path at or above the steps
@@ -138,23 +136,17 @@ variable (c : MemberCtx)
 launch names its offsets. One that a formation captured is the one the last of
 its holders declared outside the member keeps, or, of a reference the member
 forms itself, one of its own. The member finds no target at the header of a
-loop of its own (#2167). -/
+loop of its own (#2209). -/
 def fromOutside (q : TargetPlace) : Option TargetPlace :=
   let own := fun (loop : SPos) => c.member.region.isPrefixOf loop
   if (q.offsets.any fun o => match o with | .header loop .. => own loop | _ => false) ||
       q.current.any (fun t => own t.loop) then none
-  else
-    some { q with offsets := q.offsets.map fun
-      | .captured root formed holders =>
-        match holders.find? fun h => !c.inner.contains h with
-        | some h => .captured root formed [h]
-        | none => .value root formed
-      | o => o }
+  else some q
 
 /-- The places a `place` node at a position may name: one, or, through a
 reference variable, one for each target the variable may have there
 (`RefFlow.targets`), none standing for one this reading does not resolve. What
-a `match` or an atomic statement binds has none (#2167). -/
+a `match` or an atomic statement binds has none (#2208). -/
 def placesAt (p : SPos) (t : Tree) : List (Option ResolvedPlace) :=
   match through? c.f p t with
   | some r => (c.flow.targets p r).map fun q => c.readFrom p t (q.bind c.fromOutside)
