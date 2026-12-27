@@ -20,7 +20,7 @@ The same holds of the structural entries alone (`Part`): the row check covers
 each structural substituted entry with structural entries
 (`structuralWritesCovered`).
 
-`Within.row` is the step of a row and `strandStep` that of a strand. The call
+`Within.row` is the step of a row and `step_at` that of a strand. The call
 proof follows a whole call with them (`Aliasing.lean`), and the proofs of the
 waiting frames one step (`Waiting.lean`, `Suspended.lean`).
 -/
@@ -788,7 +788,13 @@ def Live (w : Call) (R : Realized C P Ty) (chosen : Place → Prop) (b : Body Ty
     (m : Machine P) : Prop :=
   ∃ (a : ActId) (pos : 0 < a.2 ∨ a.1 = []), Fixed { w with act := a, positive := pos } R chosen b m
 
-private theorem step_at (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : Within chosen b w.act m.store)
+/-- Following a full row needs its body at replacement. A fixed subset of
+entries can also be followed along a path with no such step. -/
+def AtTransfer (R : Realized C P Ty) (w : Call) (m : Machine P) (b : Body Ty) : Prop :=
+  ∀ {s st f store evs entry args rel}, RunningFrame R.code R.env m s st f →
+    R.result m st f = .ok store evs (.tail entry args rel) → R.prog[w.fn]? = some b
+
+private theorem step_at (h : R.Reached m) (hb : AtTransfer R w m b) (old : Within chosen b w.act m.store)
     (loc : Located w R.nodeOf m.strands) (hu : stepStrand R.code R.env m sid = .next u effects)
     (deep : Stays w u.strands) : ∃ (a : ActId) (pos : 0 < a.2 ∨ a.1 = []), Within chosen b a u.store ∧
       Located { w with act := a, positive := pos } R.nodeOf u.strands ∧
@@ -866,6 +872,7 @@ private theorem step_at (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : W
               by simp only [Machine.noteClaims_store, Machine.emit_store], hu⟩
           by_cases tail : ∃ entry args rel, ctl = .tail entry args rel
           · obtain ⟨entry, args, rel, rfl⟩ := tail
+            have hb := hb run res
             refine transfer (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
               (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
               (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact loc.counted h)
@@ -916,7 +923,7 @@ private theorem step_at (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : W
         change _ (resumed_strands hend hs hc hex hp hfr hmode hu) rfl .same, .inl rfl⟩
 
 /-- While the followed activation is on a stack, no transfer has replaced it. -/
-theorem step_kept (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : Within chosen b w.act m.store)
+theorem part_kept (h : R.Reached m) (hb : AtTransfer R w m b) (old : Within chosen b w.act m.store)
     (loc : Located w R.nodeOf m.strands) (hu : stepStrand R.code R.env m sid = .next u effects)
     (stays : Stays w u.strands) (there : ∃ y ∈ u.strands, ∃ z ∈ y.frames, z.act = w.act) :
     Within chosen b w.act u.store ∧ Located w R.nodeOf u.strands := by
@@ -926,11 +933,17 @@ theorem step_kept (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : Within 
   · obtain ⟨y, hy, z, hz, eq⟩ := there
     exact (gone y hy z hz eq).elim
 
+theorem step_kept (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : Within chosen b w.act m.store)
+    (loc : Located w R.nodeOf m.strands) (hu : stepStrand R.code R.env m sid = .next u effects)
+    (stays : Stays w u.strands) (there : ∃ y ∈ u.strands, ∃ z ∈ y.frames, z.act = w.act) :
+    Within chosen b w.act u.store ∧ Located w R.nodeOf u.strands :=
+  part_kept h (fun _ _ => hb) old loc hu stays there
+
 theorem strandStep (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b m)
     (hu : stepStrand R.code R.env m sid = .next u effects)
     (deep : Deep w u.strands) : Live w R chosen b u := by
   obtain ⟨a, pos, old, loc⟩ := live
-  obtain ⟨a', pos', kept, at', _⟩ := step_at (w := { w with act := a, positive := pos }) h hb old loc hu
+  obtain ⟨a', pos', kept, at', _⟩ := step_at (w := { w with act := a, positive := pos }) h (fun _ _ => hb) old loc hu
     fun y hy => .inl (deep y hy)
   exact ⟨a', pos', kept, at'⟩
 

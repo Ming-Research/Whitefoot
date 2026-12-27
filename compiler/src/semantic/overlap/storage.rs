@@ -30,15 +30,12 @@ use crate::semantic::places::{
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CalleeBoundary {
     pub(crate) name: String,
-    /// [SHARE-3] a signature that may observe or decide an independent cell.
-    pub(crate) decision_cell: bool,
     pub(crate) parameter_declarations: Vec<crate::DeclarationId>,
     pub(crate) parameter_modes: Vec<CheckedMode>,
     /// Whether consuming each owned parameter, or writing through each
     /// reference parameter (including view elements), can release storage.
     /// Used only by the lowering boundary, never by the permission verdict.
     pub(crate) parameter_releases: Vec<bool>,
-    pub(crate) reads: Vec<CheckedStatePath>,
     pub(crate) writes: Vec<CheckedStatePath>,
 }
 
@@ -166,12 +163,6 @@ impl CallStorageEffects {
     fn absorb(&mut self, other: Self) {
         self.borrowed.extend(other.borrowed);
         self.released.extend(other.released);
-    }
-
-    /// Whether reference formation here loads an owner slot.
-    #[cfg(test)]
-    pub(crate) fn has_owner_slot_borrow(&self) -> bool {
-        self.borrowed.iter().any(|place| place.owner)
     }
 
     /// The first two ends, one released and one borrowed, of this earlier

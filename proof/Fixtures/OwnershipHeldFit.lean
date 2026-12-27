@@ -409,7 +409,7 @@ end
 
 The same nesting as `shadowStateType`, with the reference into the state
 held by a frame that waits below the one that begins: a helper's entry,
-or the first statement's own binding. The draft excludes the second
+or the first statement's own binding. The specification excludes the second
 begin: an atomic statement counts as a waiting call, and the first
 statement's block reaches it [SHARE-2, WAIT-1]. A statement that has
 ended before the call is no such nesting. -/

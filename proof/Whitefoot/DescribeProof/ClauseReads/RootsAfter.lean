@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.ClauseReads.RootsBefore
 import Whitefoot.DescribeProof.ClauseReads.RootsExit
 import Whitefoot.DescribeProof.ClauseReads.RootsLeft
@@ -17,7 +18,7 @@ what the judgment says (`after_stands`):
 - after a row that goes on otherwise, at the first machine at which the strand
   runs in the activation again (`left_first`);
 - after a row that makes a call, at the machine the call returned to, which is
-  the premise `CallsKeepReads` (#2135).
+  the premise `CallsKeepReads`, which `callsKeepReads` proves.
 -/
 
 namespace Kernel
@@ -240,9 +241,9 @@ theorem row_same {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId} 
 at the moment the way from that row agrees with, the bindings of `ends` that the
 state `S` has no more ended: the binding is declared as the read takes it, and
 stands. `S` keeps the roots where the relation is read (`here`). -/
-theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPermits}
+theorem after_stands (covered : StepStaysCovered) (calls : CallsKeepReads) {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView}
     {ends : List Root} (moment : R.Moment src m prior s f t ends) {n : Machine SourcePt}
     {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
@@ -255,6 +256,7 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
         referentBinding x = none) ∧
       Stands t.store (t.trace.push ⟨[], .scopeEnd (endedIn S f.readAct ends), [], false⟩) b f.readAct x ∧
       ∀ held, t.store.root? (.binding f.readAct x) = some held → held.counted := by
+  have ex := so.execution
   obtain ⟨i, j, b, node, r, point, body, nodeAt, mem, rfl, declared, listed⟩ := listed
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
       (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => Others.owned_reached h free reach
@@ -425,7 +427,12 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
     have stands : Stands y.store y.trace b g.act x := by
       by_cases called : ∃ entry args dests resume, c = .call entry args dests resume
       · obtain ⟨entry, args, dests, resume, rfl⟩ := called
-        exact calls R w permits src env start received h free n n1 y earlier later s strand g store events entry args dests resume exy
+        have atReturn : DescribedSoFar (R := R) src env start received y later := by
+          rcases List.suffix_cons_iff.mp sub with eq | earlier'
+          · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+            exact so
+          · exact soFar_before so earlier'
+        exact calls covered R w permits src env start received h free n n1 y earlier later s strand g store events entry args dests resume atReturn
           livey between mine row.ready row.running res actsy firsty i j b out x at'.point at'.body at'.left usable
       · obtain ⟨fn2, j2, b2, o2, val, rt, releasing, point2, body2, left2, agree⟩ :=
           left_first (R := w.realized src env start received) good exy livey between mine changed row.ready row.running res

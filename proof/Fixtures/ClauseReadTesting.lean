@@ -7,7 +7,7 @@ import Whitefoot.FirstCaseState
 
 `ClauseReadCounterexamples` states `InvariantReadsListed` of edges written by
 hand. Here the symbolic code is read from source text, and what the premise
-asks is compared with the draft's own rules, not with the model's output:
+asks is compared with the specification's own rules, not with the model's output:
 
 - where a relation is judged is REL-3's: a local invariant on entry to the next
   statement of its block, or at the block's normal end before its releases
@@ -353,7 +353,7 @@ def asked : List Asked :=
 
 -- The body points one of the three references at its own `t`, so the reference
 -- has ended where the loop goes round. A range's reads are judged as any
--- other's: the draft's `REF-2`, by the answer to `range_invalid_reference`.
+-- other's: the specification's `REF-2`, by the answer to `range_invalid_reference`.
 #guard [hi, g, v].all fun r => ok (body [.formRef r (B t)])
 #guard [hi, g, v].all fun r => rules (withReads (body [.formRef r (B t)]) reads) == [("REF-2", 7)]
 -- Pointed at a binding outside the loop, it is valid at every input.

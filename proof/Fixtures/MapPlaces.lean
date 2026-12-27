@@ -501,7 +501,7 @@ private def fillFromArgument : Bool := Id.run do
 
 #guard fillFromArgument
 
--- The draft cases `share-neg-map-key-set-written-one-object` and
+-- The case `share-neg-map-key-set-written-one-object` and
 -- `share-neg-map-selected-key-set-write-invalidates-one-object` insert an
 -- existing key into the selecting set.
 -- A second set with the same content is a control for place identity.

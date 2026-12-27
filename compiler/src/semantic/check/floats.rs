@@ -43,12 +43,12 @@ pub(super) fn parse_float_literal(bytes: &[u8]) -> Result<CheckedValue, Option<S
     Ok(CheckedValue::Float { ty, bits })
 }
 
-/// One float value in the source spelling that denotes it [FORM-5, OP-1].
+/// One float value in the source spelling that denotes it [FORM-5, OP-7].
 ///
 /// A finite value is its unique canonical literal, suffix included, which is
 /// the spelling [FORM-7] admits for it. No literal denotes a non-finite value
 /// [FORM-5], so those render as the operation producing them: `finf` and its
-/// `fneg`, and `fnan` for the one NaN, whatever its encoding [OP-8].
+/// `fneg`, and `fnan` for the one NaN, whatever its encoding [OP-17].
 pub(in crate::semantic) fn float_value_spelling(ty: FloatType, bits: u64) -> String {
     let (suffix, finite, infinite, negative) = match ty {
         FloatType::F32 => {
@@ -312,7 +312,7 @@ mod tests {
 
     /// [FORM-5] a finite value renders as the one literal the lexer admits
     /// for it, which a diagnostic once rendered as its bit pattern; a value no
-    /// literal denotes renders as the operation producing it [OP-1, OP-8].
+    /// literal denotes renders as the operation producing it [OP-17].
     #[test]
     fn a_float_value_renders_as_its_canonical_source_spelling() {
         for (ty, bits, spelling) in [

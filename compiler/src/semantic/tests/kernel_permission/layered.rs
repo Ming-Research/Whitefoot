@@ -1,8 +1,7 @@
-//! [PAR-1] permissions of statements one inside another, and what a member
-//! owes where only the statement before proves it. The verdicts expected are
-//! those the draft's [PAR-1] gives: permissions of members inside one another
-//! are taken together only where each obligation and each separation is derived
-//! with no fact of a member before any of the members it lies in.
+//! [PAR-1] permissions of statements one inside another, and what a member owes where only the
+//! statement before proves it. The verdicts expected are those the specification's [PAR-1] gives:
+//! permissions of members inside one another are taken together only where each obligation and each
+//! separation is derived with no fact of a member before any of the members it lies in.
 
 use super::{FunctionRecord, concrete, function, kind, report};
 

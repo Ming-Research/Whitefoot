@@ -48,7 +48,7 @@ theorem Ongoing.At.passed_old {w : Ongoing R} (at' : w.At m) (reach : R.Reached 
   have reachable := StackOrder.targetsAt reach root ht
   have outside : passedOutside f.act (.binding f.act (entryName x), v) = true :=
     List.all_eq_true.mp (StackOrder.passedOutsideAt reach f.act) _ (ov_root?_mem root)
-  simp only [passedOutside, ov_isEntryName, ht, bne_self_eq_false, Bool.true_or, Bool.not_true, Bool.false_or,
+  simp only [passedOutside, ov_isEntryName, ht, bne_self_eq_false, Bool.not_true, Bool.false_or,
     Option.getD_some, Bool.and_eq_true] at outside
   obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ v ts root ht
   have old : ∀ q : Place, ExitFacts.accessible f.act q.root → outsideAct f.act q = true →
