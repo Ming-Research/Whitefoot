@@ -251,6 +251,7 @@ import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.OwnPlaces
 import Fixtures.OpenObjects
+import Fixtures.ReturnReads
 import Fixtures.OverlapStatesTesting
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
@@ -369,6 +370,7 @@ import Fixtures.AtomicArrivals
 import Fixtures.WaitingArrivals
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
+import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances

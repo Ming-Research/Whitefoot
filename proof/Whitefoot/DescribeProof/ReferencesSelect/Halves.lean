@@ -1,0 +1,28 @@
+import Whitefoot.DescribeStatements
+
+/-!
+# The two halves of what a live reference selects
+
+`ReferencesSelect` says of a live reference that its one selected target resolves to
+the place it holds, and that a read through it finds that target. The first is
+`ReferencesSelectSources`, and the second holds of every reference
+(`SelectedTargetsKept`).
+-/
+
+namespace Kernel
+
+theorem referencesSelect_of_halves (targets : SelectedTargetsKept) (sources : ReferencesSelectSources) :
+    ReferencesSelect := by
+  intro covered formed ways R w permits src env start received h free m prior so
+  have source := sources covered formed ways R w permits src env start received h free m prior so
+  have kept := targets covered formed R w permits src env start received h free m prior so
+  intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
+  obtain ⟨values, versions⟩ :=
+    source s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
+  have kept := kept s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
+  exact ⟨fun ref h t ty content typed referent reads known live =>
+      ⟨values ref h t ty content typed referent reads known live, kept ref⟩,
+    fun root ver p h t ty mem place valid content typed referent known reads =>
+      ⟨versions root ver p h t ty mem place valid content typed referent known reads, kept ver⟩⟩
+
+end Kernel
