@@ -92,3 +92,14 @@ most (the soundness decisions' additions are read on the file as it was):
 To be counted by item #1813, over a window of the same length (14 days)
 starting at the merge of #1802. The number of merges will differ, so compare
 conflicting merges per merge replayed (before: 467 of 4,487).
+
+## Lean statement files (#2057)
+
+From a checkout with main's history, run
+`python3 -I research/investigations/merge-conflicts/test_lean_statement_baseline.py`
+to check the baseline before comparing splits. It replays four recorded
+merges from their parents and requires a conflict in each selected path.
+All five Lean files named in #2057 and the shared L8 notes occur in the
+sample. Use these commits with candidate layouts to distinguish conflicts
+within a block from conflicts between blocks. Remove the baseline script
+once the layout comparison records its reproducible cases and results.
