@@ -687,7 +687,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       (fun z mem => (roots z).2 ⟨fun is => unset (is ▸ h.scope row edge rootless z mem), h.scope row edge rootless z mem⟩)
       (h.outer _ fun z mem => among' z (List.mem_append_left _ mem)) h.names
       (fun outside z mem has => h.stays outside done edge rootless z mem ((roots z).1 has).2) along2 path ?_ back.1 back.2
-      fun z rs isExit same u holds _ => ?_
+      fun z isExit u holds _ => ?_
     · rw [(stayed _ mem).1 root rfl]
       exact late fn' pos'
     · -- The binding only the acts have was declared, so it is the function's own.
@@ -727,11 +727,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       exact sameOn_fewer (beside_set beside _ _) fun r off z mem => off z ((List.mem_cons.1 mem).elim
         (fun is => is ▸ List.mem_cons_self) fun mem => List.mem_cons_of_mem _ (List.mem_append_right _ (among z mem)))
     · obtain rfl := Option.some.inj isExit
-      have values : rs = [.agg false k (Parts.ofList [some y])] :=
-        (List.map_inj_right (fun _ _ is => Held.owned.inj is)).1
-          (same.symm : rs.map Held.owned = [Owned.agg false k (Parts.ofList [some y])].map Held.owned)
-      rw [values]
-      exact failed u holds
+      exact .single (failed u holds)
 
 /-! ## A propagation whose operand enters no function -/
 

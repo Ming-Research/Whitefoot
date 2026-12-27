@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Returning.Filled
 import Whitefoot.DescribeProof.Forms.Returning.Ends
 import Whitefoot.DescribeProof.Forms.Returning.Roots
 import Whitefoot.DescribeProof.Forms.Returning.Slots
@@ -326,10 +327,8 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) t acc)
     (beside : Beside f.readAct aside a.store t) (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
     (entries : EntriesValidAs m s f.readAct acc (st0.applyAll done) a)
-    (value : ∀ x rs, exit = some x → hs = rs.map Held.owned → ∀ v, held v →
-      CoversUnder (R.setting src) (st0.applyAll done) a v →
-        contentIn (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) =
-          some (.owned (packResults rs))) :
+    (value : ∀ x, exit = some x → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+      ReturnContents (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) hs) :
     Does strand.reach
       (Reached R src m prior s f st0 inputs strand.reach es) (R.SiteReached src)
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) t acc := by
@@ -496,7 +495,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
         refine ended_along h row.laws accepts reads history there at_ into along formed made beside outer entries
           fun v holds covers => ?_
         rw [val]
-        exact value x rs gives (ownedAll_eq values) v holds covers
+        exact (value x gives v holds covers).owned (ownedAll_eq values)
   · -- What is in scope is released.
     rw [ite_eq_right owes] at some_ mine ⊢
     rw [ite_eq_right owes]

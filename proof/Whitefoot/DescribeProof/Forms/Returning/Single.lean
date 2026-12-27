@@ -263,10 +263,8 @@ theorem Returns.does_wide (h : Returns R src m prior s f st0 inputs strand fn pi
     (beside : Beside f.readAct aside a.store t)
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
     (entries : EntriesValidAs m s f.readAct acc (st0.applyAll done) a)
-    (value : ∀ x rs, exit = some x → hs = rs.map Held.owned → ∀ v, held v →
-      CoversUnder (R.setting src) (st0.applyAll done) a v →
-        contentIn (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) =
-          some (.owned (packResults rs))) :
+    (value : ∀ x, exit = some x → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+      ReturnContents (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) hs) :
     Does strand.reach
       (Reached R src m prior s f st0 inputs strand.reach
         (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel))
@@ -298,10 +296,8 @@ theorem Returns.does_beside (h : Returns R src m prior s f st0 inputs strand fn 
       a.store t)
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
     (entries : EntriesValidAs m s f.readAct acc (st0.applyAll done) a)
-    (value : ∀ x rs, exit = some x → hs = rs.map Held.owned → ∀ v, held v →
-      CoversUnder (R.setting src) (st0.applyAll done) a v →
-        contentIn (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) =
-          some (.owned (packResults rs))) :
+    (value : ∀ x, exit = some x → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+      ReturnContents (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) hs) :
     Does strand.reach
       (Reached R src m prior s f st0 inputs strand.reach
         (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel))
@@ -320,10 +316,8 @@ theorem Returns.does (h : Returns R src m prior s f st0 inputs strand fn pi rd f
     (along : Along R src m prior s f st0 inputs done a held)
     (stood : Stood R src m s f st0 strand
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) acc done a)
-    (value : ∀ x rs, exit = some x → hs = rs.map Held.owned → ∀ v, held v →
-      CoversUnder (R.setting src) (st0.applyAll done) a v →
-        contentIn (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) =
-          some (.owned (packResults rs))) :
+    (value : ∀ x, exit = some x → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+      ReturnContents (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) hs) :
     Does strand.reach
       (Reached R src m prior s f st0 inputs strand.reach
         (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel))
@@ -362,16 +356,11 @@ theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel
     rw [one_row kind one (no_tail gives fn) call object (no_instance gives name none), row.scope, row.fuels] at stood ⊢
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood ?_
     intro w b out acc along _ stood says
-    refine h.does row (.inl rfl) edges rootless along stood fun y rs is values v holds covers => ?_
+    refine h.does row (.inl rfl) edges rootless along stood fun y is v holds covers => ?_
     obtain rfl := Option.some.inj is
-    match rs, values with
-    | [], values => cases values
-    | [r], values =>
-      obtain rfl := (List.cons.inj values).1
-      have said := (says v holds covers).1
-      rw [expr_named gives, zero_name] at said
-      exact said
-    | _ :: _ :: _, values => cases values
+    have said := (says v holds covers).1
+    rw [expr_named gives, zero_name] at said
+    exact .single said
 
 end FormsProof
 

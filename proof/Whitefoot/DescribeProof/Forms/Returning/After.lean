@@ -163,14 +163,9 @@ theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd 
   refine does_take row.plain free owned stood fun h' t acc got past => ?_
   refine h.does_beside row (.inr (.inl rfl)) edges rootless_nil begun.along past.path
     (sameOn_fewer past.aside fun r off z mem => off z (List.mem_append_right _ (by rw [taken]; exact mem)))
-    past.valid past.entries fun y rs is values v holds covers => ?_
+    past.valid past.entries fun y is v holds covers => ?_
   obtain rfl := Option.some.inj is
-  match rs, values with
-  | [], values => cases values
-  | [r], values =>
-    obtain rfl := (List.cons.inj values).1
-    exact slot _ got v holds covers
-  | _ :: _ :: _, values => cases values
+  exact .single (slot _ got v holds covers)
 
 /-- **A propagation whose outcome a call returned.** Its premises are those of
 `propagates` and `returns_after`. -/

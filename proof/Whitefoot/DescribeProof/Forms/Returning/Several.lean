@@ -164,13 +164,6 @@ theorem field_values {σ : StateSetting} (rd : ActReads σ) (ty : σ.Ty) :
   | _, [], _ :: _, _, count, _, _ => by cases count
   | _, _ :: _, [], _, count, _, _ => by cases count
 
-theorem pack_many {ws : List Owned} (many : ws.length ≠ 1) :
-    packResults ws = .agg false 0 (Parts.ofList (ws.map some)) := by
-  rcases ws with _ | ⟨_, _ | ⟨_, _⟩⟩
-  · rfl
-  · exact absurd rfl many
-  · rfl
-
 /-- **A return of several expressions, each evaluated where it stands.** -/
 theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
@@ -262,7 +255,7 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
       rw [declared] at isPacked edges
       obtain rfl : [] = packed := isPacked
       rw [List.append_nil] at edges
-      exact h.does row (.inl rfl) edges flat along stood fun _ _ is => by cases is
+      exact h.does row (.inl rfl) edges flat along stood fun _ is => by cases is
     | some ty =>
       rw [declared] at isPacked edges
       obtain rfl : [packing fn s!"{pos}.{0} {"values"}" parts ty] = packed := isPacked
@@ -291,13 +284,11 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
           r ∈ (st0.applyAll (parts.flatMap (·.1))).roots := fun r mem => by rw [← roots]; exact mem
       refine h.does row (.inl rfl) edges rootless (along.step taken fun _ => rfl)
         ⟨stood.path, fun r mem => stood.valid r (before r mem), fun r mem => stood.entries r (before r mem)⟩
-        fun x rs is same v holds _ => ?_
+        fun x is v holds _ => ?_
       obtain rfl := Option.some.inj is
       have got := content v holds
-      have back : rs = ws := by
-        have eq : rs.map Held.owned = ws.map Held.owned := same.symm.trans values
-        exact (List.map_inj_right (fun _ _ is => Held.owned.inj is)).1 eq
-      rw [back, pack_many (ws := ws) (by omega), State.applyAll_append]
+      refine .packed values ?_
+      rw [pack_many (ws := ws) (by omega), State.applyAll_append]
       show contentIn _ (State.canon _ s!"{pos}.0 {"values"}") = _
       rw [← zero_name]
       exact got

@@ -296,7 +296,7 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
   | none =>
     rw [declared] at edges
     exact h.does_wide row (.inr (.inr rfl)) edges rootless_nil begun.along path wide kept (absent rootless_nil) beside
-      valid entries fun _ _ is => by cases is
+      valid entries fun _ is => by cases is
   | some ty =>
     rw [declared] at edges
     change _ = returningEdges _ _ _ _ _ _ [listing (R.params src) (R.source src) fn pos ty] at edges
@@ -315,13 +315,13 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
       begun.along.step taken fun _ => rfl
     refine h.does_wide row (.inr (.inr rfl)) edges rootless along path wide kept (absent rootless) beside
       (fun r mem => valid r (by rw [roots] at mem; exact mem)) (fun r mem => entries r (by rw [roots] at mem; exact mem))
-      fun x rs is same v holds _ => ?_
+      fun x is v holds _ => ?_
     obtain rfl := Option.some.inj is
-    have back : rs = ws := (List.map_inj_right (fun _ _ is => Held.owned.inj is)).1 (same.symm.trans values)
+    refine .packed values ?_
     have many : es.length ≠ 1 := fun eq => by
       obtain ⟨e, is⟩ := List.length_eq_one_iff.1 eq
       exact several e is
-    rw [back, pack_many (ws := ws) (by omega)]
+    rw [pack_many (ws := ws) (by omega)]
     exact content v holds
 
 end FormsProof

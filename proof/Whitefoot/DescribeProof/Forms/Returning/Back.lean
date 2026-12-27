@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.Forms.Holes
 import Whitefoot.DescribeProof.Forms.Returning.AtReturn
-import Whitefoot.ReadRecords.Derived
+import Whitefoot.DescribeProof.Forms.Returning.Later
 
 /-!
 # The last row after a join or release (part L8, #2124)
@@ -13,24 +13,6 @@ be an operation outside its domain.
 namespace Kernel.FormsProof
 
 open DescribeProof
-
-/-- Even a function that declares a list of results has a first result.
-Its identifier is the first child, so `readFn` keeps it. -/
-theorem results_present {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
-    {bound : List (String × Owned)} (reads : StateReading source prm sp bound) {fn : SourceFn} (mem : fn ∈ source.fns) :
-    fn.results ≠ [] := by
-  obtain ⟨ks, rfl, shapes, tokens⟩ := fn_derived reads mem
-  have decl : ReadRecords.Good (.node "fn_decl" ks) := ⟨shapes, tokens⟩
-  obtain ⟨result, found⟩ := decl.has (q := "fn_decl") rfl "result_binding" (by decide +kernel)
-  have binding := decl.child found
-  have form := binding.good.rhs binding.prod
-    (e := .seq [.term .ident, .term (.fixed ":"), .ref "rtype"]) (by decide +kernel)
-  obtain ⟨tok, rest, kids, _⟩ := ReadRecords.seq_term form
-  apply List.ne_nil_of_mem (a := tok.text)
-  apply List.mem_filterMap.2
-  refine ⟨result, List.mem_filter.2 ⟨binding.mem, beq_iff_eq.2 binding.prod⟩, ?_⟩
-  rw [kids]
-  rfl
 
 private theorem taking_stuck {r : StrandReach} {why : String} :
     ∀ (ps : List (Place × Option Bool)) {k : List Held → Row SourcePt} {t : Store} {acc : List RowEvent},
