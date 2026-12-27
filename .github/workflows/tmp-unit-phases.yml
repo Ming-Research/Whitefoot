@@ -1,0 +1,144 @@
+name: Diagnose unit part one
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+jobs:
+  phases:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: fe5419990900fd3f0c7498dfede9e2dac698befb
+          path: before
+      - uses: actions/checkout@v7
+        with:
+          ref: b0a4aab5f7bdc8985904922fd464d21f8e765ee1
+          path: after
+      - name: Instrument the two unit builds
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          nproc
+          grep -m1 'model name' /proc/cpuinfo
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          (cd after && sh .github/host-toolchain.sh start)
+          for arm in before after; do
+            (cd "$arm" && python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path("compiler/src")
+          def edit(path, pairs):
+              p=root/(path+".rs")
+              s=p.read_text()
+              for a,b in pairs:
+                  assert a in s,a
+                  s=s.replace(a,b,1)
+              p.write_text(s)
+          with (root/"lib.rs").open("a") as f:
+              f.write(r'''
+          #[cfg(test)]
+          mod probe {
+              use std::{cell::Cell,time::Instant,io::Write};
+              thread_local! {pub static DATA: Cell<[u64;24]> = const {Cell::new([0;24])};}
+              pub fn add(i:usize,n:u64){DATA.with(|d|{let mut v=d.get();v[i]+=n;d.set(v)})}
+              pub struct Watch(pub usize,pub Instant);
+              impl Drop for Watch {fn drop(&mut self){add(self.0,self.1.elapsed().as_micros() as u64);}}
+              pub fn log(s:String){
+                  static OUT:std::sync::Mutex<()> = std::sync::Mutex::new(());
+                  let _lock=OUT.lock().unwrap();
+                  writeln!(std::fs::OpenOptions::new().create(true).append(true).open(std::env::var("PROBE").unwrap()).unwrap(),"{s}").unwrap();
+              }
+              pub struct Reader(pub Instant);
+              impl Drop for Reader {fn drop(&mut self){log(format!("reader {} {}",std::thread::current().name().unwrap(),self.0.elapsed().as_micros()));}}
+          }
+          ''')
+          def watch(path,fn,i,count=None):
+              p=root/(path+".rs")
+              s=p.read_text()
+              k=s.index("{",s.index("fn "+fn))+1
+              p.write_text(s[:k]+f'#[cfg(test)] let _timer=crate::probe::Watch({i},std::time::Instant::now());'+('' if count is None else f'#[cfg(test)] crate::probe::add({count},1);')+s[k:])
+          driver="driver/tests/"
+          kernel="semantic/kernel/"
+          watch(kernel+"state/recording","observe(",6,7)
+          watch(kernel+"state/recording","judge_twice(",8)
+          watch(kernel+"state/recording","audit_sources(",9)
+          watch(kernel+"permission/recording","observe(",10,11)
+          watch(kernel+"sources","judge_state(",12,13)
+          watch(kernel+"certificate","judge_owed(",14,15)
+          edit(driver+"conformance_walk",[("for entry in graph.entries() {","crate::probe::add(16,1); for entry in graph.entries() {crate::probe::add(17,1);")])
+          edit("semantic/tests/kernel_derive/redundancy",[("for round in 0..times {","for round in 0..times { let _t=crate::probe::Watch(4+round,std::time::Instant::now()); crate::probe::add(18+round,forms.len() as u64);")])
+          edit(driver+"kernel_corpus",[
+          ("CORPUS.get_or_init(|| {",'''let start=std::time::Instant::now(); let result=CORPUS.get_or_init(|| {let init=std::time::Instant::now();'''),
+          ("over_cases(&cases, case_records)", "let rows:Vec<_>=over_cases(&cases, case_records)"),
+          (".collect()\n    })",'''.collect();
+                  crate::probe::log(format!("init {} {} {}",std::process::id(),rows.len(),init.elapsed().as_micros())); rows
+              }); crate::probe::log(format!("acquire {} {}",std::thread::current().name().unwrap(),start.elapsed().as_micros())); result'''),
+          ("fn case_records(path: &Path) -> CaseRecords {",'''fn case_records(path: &Path) -> CaseRecords {
+              crate::probe::DATA.with(|d|d.set([0;24]));
+              let begin=std::time::Instant::now();'''),
+          ("let refusal = check_case(path);","let refusal = check_case(path); let checked=begin.elapsed();"),
+          ("let (states, kept) = states.finish();","let (states, kept) = states.finish(); let finished=begin.elapsed();"),
+          ("    CaseRecords {\n        case:",'''    let repeated=begin.elapsed();
+              let n=kept.len(); drop(kept);
+              let total=begin.elapsed();
+              crate::probe::DATA.with(|d|{
+                  let mut v=d.get(); v[0]=total.as_micros() as u64; v[1]=checked.as_micros() as u64; v[2]=(finished-checked).as_micros() as u64; v[3]=(total-repeated).as_micros() as u64;
+                  v[20]=n as u64;v[21]=states.len() as u64;v[22]=permissions.len() as u64;v[23]=path.is_dir() as u64;
+                  crate::probe::log(format!("case {} {:?}",path.file_name().unwrap().to_str().unwrap(),v));
+              });
+              CaseRecords {
+                  case:''')])
+          for p in (root/"driver/tests").glob("*.rs"):
+              s=p.read_text()
+              if "corpus()" in s:
+                  p.write_text(re.sub(r'(#\[test\]\s+fn \w+\(\) \{)',r'\1 let _reader=crate::probe::Reader(std::time::Instant::now());',s))
+          PY
+            )
+          done
+      - name: Run both cold unit parts on the same host
+        shell: bash
+        run: |
+          for ARM in before after; do
+            export ARM PROBE="$RUNNER_TEMP/$ARM.txt"
+            (
+              cd "$ARM"
+              rustup show active-toolchain
+              cargo fetch --locked --manifest-path compiler/Cargo.toml
+              export TOOLCHAIN_READY="sh .github/host-toolchain.sh wait"
+              make check-group GROUP=unit SHARD=1/5 > "$RUNNER_TEMP/$ARM.log" 2>&1 || { status=$?; tail -80 "$RUNNER_TEMP/$ARM.log"; exit "$status"; }
+              grep -E 'exit |test result:' "$RUNNER_TEMP/$ARM.log"
+            )
+            python3 - <<'PY'
+          import os,ast,collections
+          from pathlib import Path
+          def inventory(arm):
+              base=Path(arm)/"tests/conformance/cases"
+              return {p.name:{str(f.relative_to(base)):f.read_bytes() for f in (p.rglob("*") if p.is_dir() else [p]) if f.is_file()} for p in base.iterdir() if p.is_dir() or p.suffix==".wf"}
+          a,b=map(inventory,["before","after"])
+          arm=os.environ["ARM"]
+          rows={}
+          acq=collections.Counter()
+          readers={}
+          init=[]
+          for line in Path(os.environ["PROBE"]).read_text().splitlines():
+              tag,name,value=line.split(" ",2)
+              if tag=="case":
+                  assert name not in rows
+                  rows[name]=ast.literal_eval(value)
+              if tag=="reader": readers[name]=int(value)
+              if tag=="acquire": acq[name]+=int(value)
+              if tag=="init": init.append((name,value))
+          print(arm,init)
+          assert len(init)==1 and rows.keys()==(a if arm=="before" else b).keys()
+          for k,v in acq.items(): print(k,"acquire/outside us",v,readers.get(k,0)-v)
+          print("us or counts: total check finish drop round0 round1 state nstate twice audit perm nperm judge_state njudge cert ncert programs entries forms0 forms1 kept states groups dirs")
+          for group in ["all","same","changed","exclusive","modules"]:
+              data=[v for k,v in rows.items() if group=="all" or group==("exclusive" if k not in a or k not in b else "same" if a[k]==b[k] else "changed") or (group=="modules" and v[-1])]
+              print(group,len(data),list(map(sum,zip(*data))))
+          for k in sorted(rows,key=lambda k:-rows[k][0])[:15]:print(k,rows[k])
+          PY
+          done
