@@ -140,7 +140,7 @@ op2-pos-runtime-division-aliases: arrivals 12; contents by entry 11; contents by
 
 op2-pos-runtime-division-images: arrivals 17; contents by entry 20; contents by binding 6; contents by write 4; contents by call 15; facts from a value's type 216; facts from a branch's condition 6; facts from a function's entry 26; facts from a call 15
 
-op2-pos-unsigned-literal-division-images: arrivals 9; contents by entry 7; contents by binding 5; contents by call 4; facts from a value's type 64; facts from a branch's condition 2; facts from a function's entry 2; facts from a call 3
+op2-pos-unsigned-literal-division-images: arrivals 9; contents by entry 7; contents by binding 5; contents by call 4; facts from a value's type 64; facts from an application of an operation table row 2; facts from a branch's condition 2; facts from a function's entry 2; facts from a call 3
 
 op2-pos-wrap-untouched-by-dissolution: arrivals 6; contents by entry 2; contents by binding 1; contents by call 3; facts from a value's type 28; facts from a branch's condition 2
 
