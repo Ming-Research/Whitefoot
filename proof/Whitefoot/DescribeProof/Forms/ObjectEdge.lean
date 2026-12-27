@@ -29,6 +29,21 @@ namespace FormsProof
 
 open DescribeProof StateProof
 
+/-- A row of this group cannot return. Where it passes no call, a step that goes
+on took its edge. The implication about a stop applies even to a join. -/
+def SharingRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (strand : Strand SourcePt) : Prop :=
+  Does strand.reach (fun t events c =>
+    ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
+    (∀ rs, c ≠ .ret rs) ∧
+    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
+      match c with
+      | .scopeExit names rel _ =>
+        let gone := names.map (Root.binding f.act)
+        R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach t events gone rel) gone
+      | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view [])
+    (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store []
+
 /-! ## The edge -/
 
 section Edge

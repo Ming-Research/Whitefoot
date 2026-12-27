@@ -136,6 +136,37 @@ theorem Making.formed : (Act.own name ty).formedIn (st0.applyAll acts) = true :=
   simp only [State.actsFormed, Bool.and_true] at one
   exact one
 
+/-- Evaluating the operand can reach a site even where there is no next step.
+A successful evaluation finishes with the object's control. -/
+theorem Making.evaluated (expressions : ExpressionsTake R src env entryStart m prior) :
+    Does strand.reach (ObjectRow R src m prior s f st0 inputs acts d
+      { fn := f.point.fn, pos := q.1.1, phase := q.1.2 }) (R.SiteReached src)
+      (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  have row := H.evaluates h.laws expressions making.open_
+  have begun := H.opened h.validity making.source making.open_
+  have edge := (making.onEdge h H).before.before
+  have stood := begun.stood
+  rw [making.steps] at stood
+  rw [making.source, making.open_.row, ← H.own, making.steps]
+  exact does_object row making.inside making.gives begun.along edge op d _ stood
+
+/-- A creation or share returns no result from the activation and leaves no scope
+at this step. When it goes on, its event gives the edge's handle. -/
+theorem Making.sharing (expressions : ExpressionsTake R src env entryStart m prior)
+    (goes : ∀ {t events c m1 st1 g},
+      execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c →
+      stepBy (R.started src entryStart received) env m s = some m1 → m1.strand? s = some st1 →
+      st1.goesOn = some g →
+      (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view []) :
+    SharingRow R src env m prior s f strand := by
+  have does := making.evaluated h H expressions
+  refine ⟨fun t events c ran _ => ⟨?_, ?_⟩, does.2⟩
+  · obtain ⟨_, _, _, _, _, control⟩ := does.ok ran
+    rcases control with ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> exact fun _ eq => nomatch eq
+  · intro m1 st1 g step found on
+    obtain ⟨off, taken⟩ := goes ran ((stepBy_started (R.started src entryStart received) env m s).trans step) found on
+    cases c <;> first | exact taken | exact absurd rfl (off _ _ _)
+
 /-- The row's end, before its event. -/
 theorem making_ran (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
@@ -149,14 +180,8 @@ theorem making_ran (free : RaceFreeRuns (R.started src entryStart received) env)
       ((∃ walk v, c = .create .shared walk v d { fn := f.point.fn, pos := q.1.1, phase := q.1.2 }) ∨
         ∃ o, c = .share o d { fn := f.point.fn, pos := q.1.1, phase := q.1.2 }) := by
   have row := H.evaluates h.laws expressions making.open_
-  have begun := H.opened h.validity making.source making.open_
   have edge := (making.onEdge h H).before.before
-  have stood := begun.stood
-  rw [making.steps] at stood
-  have does := does_object row making.inside making.gives begun.along edge op d _ stood
-  have ran' := ran
-  rw [making.source, making.open_.row, ← H.own, making.steps] at ran'
-  obtain ⟨a, out, along, rfl, valid, control⟩ := does.ok ran'
+  obtain ⟨a, out, along, rfl, valid, control⟩ := (making.evaluated h H expressions).ok ran
   have rootless := atom_rootless making.gives
   have logged := row_logged h free reach H.ready H.at_ ran
   have before : st0.actsFormed acts = true := by
@@ -536,8 +561,7 @@ theorem continuation_slots (h : R.Reads src) (H : Here R src m prior s f strand 
       (e := handleEdge f.point t [] [] none) ⟨rfl, rfl, .inl came⟩ f.act
   · exact slots_unread unread H.fn_ H.stands ret
 
-variable {w : Witness R} {permits : HostPermits} {m1 : Machine SourcePt} {st1 : Strand SourcePt} {g : Frame SourcePt}
-  {t : Store} {events : List RowEvent} {c : Control SourcePt} {e e' : Tree} {op : ObjectOp} {as : List Tree}
+variable {w : Witness R} {permits : HostPermits} {e e' : Tree} {op : ObjectOp} {as : List Tree}
 
 /-- A binding statement or a delivery that makes an object took its edge. -/
 theorem binding_goes (h : DescribePremises w permits src env entryStart received)
@@ -558,16 +582,15 @@ theorem binding_goes (h : DescribePremises w permits src env entryStart received
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
-    (writes : WritesTake R src env entryStart m prior)
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
-    (on : st1.goesOn = some g) :
-    (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
+    (writes : WritesTake R src env entryStart m prior) :
+    SharingRow R src env m prior s f strand := by
   obtain ⟨ak, acts, v, ty, q, there, making⟩ := making_of h H source open_ makes kids mem object
     (plain_cons rfl plain_nil) fun q there => by
       obtain ⟨t, on, rfl⟩ := Option.map_eq_some_iff.1 there
       exact ⟨stays t on, continuation_quiet t⟩
   obtain ⟨t, on', rfl⟩ := Option.map_eq_some_iff.1 there
+  refine making.sharing h H expressions ?_
+  intro t events c m1 st1 g ran step found on
   refine bound_goes h H making free reach others expressions writes (binder_own _ _)
     (continuation_slots h.reads H (by rw [← open_.kind]; exact ret) (fun zero => ?_) (following_came on') unread)
     ran step found on
@@ -588,16 +611,15 @@ theorem keeping_goes (h : DescribePremises w permits src env entryStart received
     (unnamed : SlotsApart st0) (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
-    (writes : WritesTake R src env entryStart m prior)
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
-    (on : st1.goesOn = some g) :
-    (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
+    (writes : WritesTake R src env entryStart m prior) :
+    SharingRow R src env m prior s f strand := by
   obtain ⟨ak, acts, v, ty, q, there, making⟩ := making_of h H source open_ makes kids mem object plain_nil
     fun q there => by
       obtain rfl := Option.some.inj there
       exact ⟨Formed.stays_here H.stands, quiet⟩
   obtain rfl := Option.some.inj there
+  refine making.sharing h H expressions ?_
+  intro t events c m1 st1 g ran step found on
   exact kept_goes h H making free reach others expressions writes plain unnamed (slots_one late) ran step found on
 
 end Forms

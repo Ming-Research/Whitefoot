@@ -72,6 +72,15 @@ theorem joining_edges {name : String} {pos : SPos} {caller : Option ActId} {e : 
     · cases mem
   · cases mem
 
+/-- A point with an edge at phase 7 ends an atomic block. -/
+theorem ending_kind {name : String} {pos : SPos} {caller : Option ActId}
+    (some_ : stmtEdges prm sp src fn ⟨name, pos, 7, caller⟩ s rd fuel ≠ []) : s.prod = "atomic_stmt" := by
+  simp only [stmtEdges, early7, ↓reduceIte] at some_
+  split at some_ <;> first
+    | (exact absurd rfl some_)
+    | (exact tested_kind (by decide) (by decide) (by assumption))
+    | (exfalso; omega)
+
 /-- An edge past a join, or past a completion a jump or a delivery makes, goes
 where control comes to from another statement. -/
 theorem jumping_lands (stands : stmtAt fn.body pt.pos = some s0)
@@ -357,6 +366,81 @@ theorem jumping_goes {w : Witness R} {permits : HostPermits}
   cases c <;> exact took
 
 end Rows
+
+/-! ## From the later rows to the group's three claims about ready strands -/
+
+section Later
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+  {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
+
+/-- Only starting the join and completing an atomic statement remain beside the
+jumps. Neither evaluates an operand. -/
+theorem later_sharing_row {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (described : R.Described src env entryStart (m :: prior)) (others : OthersKeep R src env m prior)
+    (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior)
+    (H : Here R src m prior s f strand fn s0 st0 inputs) (group : R.rowGroup src f.point = .sharing)
+    (later : f.point.phase ≠ 0) (second : f.point.phase ≠ afterPartMove) :
+    SharingRow R src env m prior s f strand := by
+  obtain ⟨pi, rd, fuel, written, read, which⟩ := later_sharing H later second group
+  by_cases jump : f.point.phase = 6 ∨ f.point.phase = 15 ∨ f.point.phase = 13
+  · have takes := jumping_takes h expressions writes H group jump
+    refine ⟨fun t events c ran _ => ⟨?_, ?_⟩, takes.2⟩
+    · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, going⟩ := takes.1 _ _ _ ran
+      intro rs eq
+      subst c
+      rcases going.leads with ⟨eq | eq, _⟩ | ⟨_, eq⟩ <;> cases eq
+    · intro m1 st1 g step found on
+      exact jumping_goes h free (newest_reached so.execution) others expressions writes H group jump ran
+        ((stepBy_started (R.started src entryStart received) env m s).trans step) found on
+  rcases H.row with source | stops
+  case inr =>
+    unfold SharingRow
+    rw [stops]
+    exact does_outside fun owner => absurd owner normalExit_apart
+  have row := source.trans (read.row f.act)
+  by_cases join : f.point.phase = 5
+  · have passes := joining_passes h.accepts h.reads H group join
+    have early5 : (leavePhase 0 ≤ 5) = False := eq_false (by decide)
+    have at5 : f.point = ⟨f.point.fn, f.point.pos, 5, f.point.caller⟩ := by rw [← join]
+    rw [at5] at row
+    simp only [stmtRow, early5, ↓reduceIte] at row
+    unfold SharingRow
+    split at row
+    · rw [row]
+      exact does_finish fun no => absurd passes no
+    · rw [row]
+      exact does_outside fun owner => absurd owner (by decide +kernel)
+  have phase : (f.point.phase = 7 ∧ s0.stmt.prod = "atomic_stmt") ∨ f.point.phase = 12 := by
+    by_cases end_ : f.point.phase = 7
+    · have some_ := (H.listed h.accepts h.reads).1
+      rw [read.edges, show f.point = ⟨f.point.fn, f.point.pos, 7, f.point.caller⟩ by rw [← end_]] at some_
+      exact .inl ⟨end_, read.kind.symm.trans (ending_kind some_)⟩
+    · exact .inr (by omega)
+  have finish : ∃ n, Code.rowAt (R.code src) f.point f.act = .finish (.atomicEnd n) := by
+    rw [row]
+    rcases phase with ⟨at7, _⟩ | at12
+    · rw [show f.point = ⟨f.point.fn, f.point.pos, 7, f.point.caller⟩ by rw [← at7]]
+      simp only [stmtRow, early7, ↓reduceIte]
+      exact ⟨_, rfl⟩
+    · rw [show f.point = ⟨f.point.fn, f.point.pos, 12, f.point.caller⟩ by rw [← at12]]
+      simp only [stmtRow, early12, ↓reduceIte]
+      exact ⟨_, rfl⟩
+  obtain ⟨n, finish⟩ := finish
+  have ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok m.store [] (.atomicEnd n) := by rw [finish]; rfl
+  unfold SharingRow
+  rw [finish]
+  refine does_finish fun _ => ⟨fun _ eq => nomatch eq, ?_⟩
+  intro m1 st1 g step found on
+  exact (completion_goes h covered free h.validity so described others H phase ran
+    ((stepBy_started (R.started src entryStart received) env m s).trans step) found on).2
+
+end Later
 
 end FormsProof
 

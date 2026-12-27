@@ -203,10 +203,10 @@ theorem start_shape {σ : StateSetting} {src : Source} {prm : RowParams} {sp : S
 section Goes
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
-  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
-  {s : StrandId} {f g : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
-  {strand st1 : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {t : Store} {events acc : List RowEvent}
-  {c : Control SourcePt} {pi : PosInfo} {pt : SourcePt} {rd : ActReads (R.setting src)} {fuel : Nat}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
+  {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {acc : List RowEvent}
+  {pi : PosInfo} {pt : SourcePt} {rd : ActReads (R.setting src)} {fuel : Nat}
   {written : Tree → Tree} {gone : List String} {stmt : Tree} {nm : String → String} {as : List (String × Tree)}
   {ps : List (String × List (Act (R.setting src)) × String)} {dest : Option Place} {n : SourcePt}
 
@@ -279,11 +279,8 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct = [])
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (ex : Execution (R.started src entryStart received) env (m :: prior)) (others : OthersKeep R src env m prior)
-    (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior)
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
-    (on : st1.goesOn = some g) :
-    (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
+    (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior) :
+    SharingRow R src env m prior s f strand := by
   have reach := newest_reached ex
   have some_ := open_.some_ (H.listed h.accepts h.reads).1
   rw [launches.edges] at some_
@@ -336,9 +333,13 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       have stood := begun.stood
       rw [shape] at stood
       have does := does_start row argued operands begun.along onEdge callee stood
+      refine ⟨fun t events c ran _ => ?_, by rw [source, open_.row, ← H.own, shape]; exact does.2⟩
       have ran' := ran
       rw [source, open_.row, ← H.own, shape] at ran'
       obtain ⟨hs, a, out, entry, walk, along, rfl, valid, stand, owned, rfl⟩ := does.ok ran'
+      refine ⟨fun _ eq => nomatch eq, ?_⟩
+      intro m1 st1 g step found on
+      have step := (stepBy_started (R.started src entryStart received) env m s).trans step
       have places := row.places along onEdge rootless
       have spent : Spent R src f strand gone := by
         refine ⟨fun y mem => ?_, fun y mem => ?_⟩
@@ -356,11 +357,11 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         (references_home H others h.laws along argued.eating formed)
       have gives := start_gives h.laws h.accepts H.wellFormed argued along stand formed values
         (fun acts' info' given => start_only h H only rfl given) (fun mem => start_values made mem) H.at_ ran
-      refine ⟨fun _ _ _ is => (nomatch is), object_edge (gone := gone)
+      refine object_edge (gone := gone)
         (e := leaving f.point gone (launchEdge (opening f.point) q (argumentActs ps) info)) rfl taken
         (fun _ => ends.last refs) (spent_left h H spent free reach ran ends formed places) h.validity gives H.fn_ edge_
         rfl rfl (rootless.within.opens (roots := gone) rfl) H.started (fun root mem => ?_) ?_ rfl
-        (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) (fun v _ => ?_) found on⟩
+        (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) (fun v _ => ?_) found on
       · exact nomatch rootless.plain _ mem
       · refine along_follows h.laws writes H.ready H.wellFormed H.formed H.follows along onEdge
           (fun act mem crossed => ?_) fun pre root post eq => nomatch rootless.plain (.leave root) (by
@@ -380,17 +381,13 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
     (spawn : spawnOf (R.params src) (R.source src) e' = some (callee, as))
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (ex : Execution (R.started src entryStart received) env (m :: prior)) (others : OthersKeep R src env m prior)
-    (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior)
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
-    (on : st1.goesOn = some g) :
-    (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
-  have source : Code.rowAt (R.code src) f.point f.act =
-      sourceRowOf (R.params src) (R.source src) posInfo f.point f.act := by
-    rcases H.row with row | row
-    · exact row
-    · rw [row] at ran
-      cases ran
+    (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior) :
+    SharingRow R src env m prior s f strand := by
+  rcases H.row with source | stops
+  case inr =>
+    unfold SharingRow
+    rw [stops]
+    exact does_outside fun owner => absurd owner normalExit_apart
   have at_ := opening_at H
   have inside : e ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_singleton.2 rfl
   obtain ⟨named, other⟩ := row_named inside
@@ -415,8 +412,7 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
       (by rw [shape']; rfl) (rhs := .node "ordinary_let_rhs" [.node "expr" [.node "call" ck'], .leaf k])
       (by simp [Tree.prod]) (e := e') (by rw [same.call]; simp [Tree.prod, Tree.kids]) spawn
     rw [← at_] at launches
-    refine launch_goes h H source open_ launches kids mem spawn (fun q next => ?_) free ex others expressions writes ran
-      step found on
+    refine launch_goes h H source open_ launches kids mem spawn (fun q next => ?_) free ex others expressions writes
     refine ⟨Formed.stays H.stands (.inl next), started_quiet h.reads H.mem H.stands binds next, ?_⟩
     rw [H.own]
     exact plain_slots h.reads H.mem H.fn_ H.stands
@@ -445,8 +441,7 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
     have launches := expr_launches (sp := R.stateParams src) (name := f.point.fn) (pi := pi) (rd := rd) (fuel := fuel)
       kind' open_.next (c := c0) (rest := [.leaf b]) (by rw [stmt]; rfl) spawn
     rw [← at_] at launches
-    refine launch_goes h H source open_ launches kids mem spawn (fun q next => ?_) free ex others expressions writes ran
-      step found on
+    refine launch_goes h H source open_ launches kids mem spawn (fun q next => ?_) free ex others expressions writes
     obtain ⟨t', on', rfl⟩ := Option.map_eq_some_iff.1 next
     refine ⟨SiteResume.continuation_stays H.stands on' 0, continuation_quiet t', ?_⟩
     refine continuation_slots h.reads H (by rw [kind]; decide) (fun zero => ⟨passed, (open_.first zero).2⟩)
