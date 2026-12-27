@@ -134,7 +134,7 @@ theorem place_measured (laws : StateLaws σ)
         rw [formal]
         rfl
       | some d => exact (there.reads.root r root d formal).valid
-    obtain ⟨taken, z', value', names⟩ := measure_at_taken laws counts well formed covers (is_.1 r root) got
+    obtain ⟨taken, z', value', names⟩ := measure_at_taken laws counts well formed covers (is_.1 r root).1 got
       (there.root r root) typed measured valid (there.reads.root r root) there.based
     rw [value] at value'
     cases value'
@@ -149,13 +149,13 @@ theorem place_measured (laws : StateLaws σ)
       obtain ⟨is_, there⟩ := each v holds covers
       have later : Later st st v (v.supply batch) := .supply well fresh
       obtain ⟨valid, h, rty, held, refers, selected, kept, _⟩ := there.reads.through root ref through
-      obtain ⟨_, _, place⟩ := is_.2 ref through
+      obtain ⟨⟨_, _, place⟩, _, _⟩ := is_.2 ref through
       obtain ⟨known, has_⟩ := through_known place
       have leads := there.through root ref rty through refers
       obtain ⟨taken, ty', z', type, value', content, isVal⟩ := through_measure_taken laws counts well runs
         (coversUnder_supply batch fresh covers) formed (valid_later later known has_ valid)
         (by rw [evalAll_supply v st batch fresh]; exact held) refers (source_later later known has_ selected)
-        (kept_later later known has_ kept) ((is_later later is_).2 ref through) got (versionsTyped_supply fresh there.based)
+        (kept_later later known has_ kept) ((is_later later is_).2 ref through).1 got (versionsTyped_supply fresh there.based)
         (fun ty' type => by
           rw [leads] at type
           cases type
@@ -205,7 +205,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     obtain ⟨is_, there⟩ := each v holds covers
     obtain ⟨valid, alike, whole⟩ := there.root r root
     obtain ⟨taken, ks, content, isVal⟩ := form_taken (v := v.supply batch) laws well formed
-      (by rw [placeUnder_supply fresh]; exact is_.1 r root) valid
+      (by rw [placeUnder_supply fresh]; exact (is_.1 r root).1) valid
       (by
         unfold leadsAlike at alike ⊢
         rw [placeUnder_supply fresh, formalPlace_supply fresh]
@@ -222,7 +222,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       obtain ⟨is_, there⟩ := each v holds covers
       have later : Later st st v (v.supply batch) := .supply well fresh
       obtain ⟨valid, of_⟩ := there.through root ref through
-      obtain ⟨t, one, place⟩ := is_.2 ref through
+      obtain ⟨⟨t, one, place⟩, _, _⟩ := is_.2 ref through
       obtain ⟨known, has_⟩ := through_known place
       have inside : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
         rw [one]

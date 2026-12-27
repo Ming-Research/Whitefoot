@@ -638,9 +638,9 @@ theorem part_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
       exact reading) formed got' fun v holds covers => ?_
     obtain ⟨is_, reads, ty, last, part, parts⟩ := each v holds covers
     obtain ⟨type, alike⟩ := parts.root r0 root
-    obtain ⟨placed, longer⟩ := root_part covers (is_.1 r0 root) held type part fun d formal =>
+    obtain ⟨placed, longer⟩ := root_part covers (is_.1 r0 root).1 held type part fun d formal =>
       ⟨(reads.root r0 root d formal).leads, alike d formal⟩
-    refine ⟨⟨fun r1 same => ?_, fun _ none_ => by cases none_⟩, ⟨fun r1 same d formal => ?_, fun none_ => ?_⟩⟩
+    refine ⟨⟨fun r1 same => ?_, fun _ _ none_ => by cases none_⟩, ⟨fun r1 same d formal => ?_, fun none_ => ?_⟩⟩
     · have same : q.root = some r1 := same
       rw [root] at same
       cases same
@@ -664,13 +664,13 @@ theorem part_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
   | none =>
     refine place_read laws well runs reading formed got' fun v holds covers => ?_
     obtain ⟨is_, reads, ty, last, part, parts⟩ := each v holds covers
-    refine ⟨⟨fun r1 same => ?_, fun ref through => ?_⟩, ⟨fun r1 same => ?_, fun _ ref through => ?_⟩⟩
+    refine ⟨⟨fun r1 same => ?_, fun _ ref through => ?_⟩, ⟨fun r1 same => ?_, fun _ ref through => ?_⟩⟩
     · have same : q.root = some r1 := same
       rw [root] at same
       cases same
     · have through : q.through = some ref := through
       obtain ⟨_, h, rty, content, refers, ⟨t, one, resolves⟩, kept, _⟩ := reads.through root ref through
-      obtain ⟨t', one', place⟩ := is_.2 ref through
+      obtain ⟨⟨t', one', place⟩, _, _⟩ := is_.2 ref through
       rw [one] at one'
       cases one'
       obtain ⟨leads, alike⟩ := parts.through root ref through
@@ -711,7 +711,7 @@ theorem found_part_read (laws : StateLaws (R.setting src)) (well : st0.WellForme
     (selects : SelectsReferences R src env start m prior) (along : Along R src m prior s f st0 inputs done b held)
     {q : PlaceAt} {place : Place}
     (is_ : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) b v →
-      q.Is (st0.applyAll done) b v place ∧ FoundThrough (st0.applyAll done) b v q)
+      q.Is (st0.applyAll done) b v place)
     (still : ∀ act ∈ mid, steady act = true) {out : SValuation → Prop}
     (taken : ActsTaken (R.setting src) (st0.applyAll done) mid b b held out) {more : SPath} {name : String}
     {act : Act (R.setting src)} (reading : (q.goOn more).reading name = some act)

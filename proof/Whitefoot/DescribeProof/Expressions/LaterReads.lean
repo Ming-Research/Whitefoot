@@ -76,14 +76,8 @@ theorem temporary_unheld {st : State σ} {ref : String} (temporary : st.temporar
             | consumed => exact Bool.noConfusion (one : false = true)
         | _ => exact Bool.noConfusion (one : false = true)
 
-/-- What the walk that found a place says of the reference it is reached through, where
-its acts know no root of it. -/
-def FoundThrough (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) : Prop :=
-  q.root = none → ∀ ref, q.through = some ref →
-    referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
-
 /-- What a read of the value `u` at the place takes of the state it is made in, beside
-what the walk that found the place says.
+that `q` is the place (`PlaceAt.Is`).
 
 - `root`: `FormalReadAt`, below a parameter's referent.
 - `through`: below a reference alone, that the state reads its target, and that the
@@ -108,24 +102,22 @@ theorem through_held {st : State σ} {v : SValuation} {s : Store} {ref : String}
 
 /-- What the read takes, from what the walk found and what is so where the read is. -/
 theorem reads_later {S T : State σ} {v w : SValuation} (h : Later S T v w) {a : ArrivalAt σ} {q : PlaceAt} {p : Place}
-    {u : Owned} (is_ : q.Is S a v p) (found : FoundThrough S a v q) (there : ReadsThere T a w q p u)
+    {u : Owned} (is_ : q.Is S a v p) (there : ReadsThere T a w q p u)
     (resolves : ∀ ref held t ty, q.root = none → q.through = some ref → T.holdersOf ref ≠ [] →
       heldReferenceValid T a w ref = true → contentIn (evalAll σ w T) (T.canon ref) = some held →
       T.tyOf (T.canon ref) = some t → σ.referent t = some ty → T.readsTarget ref = true →
       SelectedSource σ T w a.store ref held ty ∧ TargetKept σ T w ref) : ReadsAt T a w q p u := by
   refine ⟨there.root, fun root ref through => ?_⟩
-  obtain ⟨t, _, place⟩ := is_.2 ref through
+  obtain ⟨⟨t, _, place⟩, _, temporary⟩ := is_.2 ref through
   obtain ⟨held, _, content, _⟩ := through_held place
   have known := known_of_content content
   have has_ : S.has (S.canon ref) = true := by
     obtain ⟨n, mem, name⟩ := node_of_content content
     rw [← name]
     exact has_of_mem mem
-  obtain ⟨t', _, place'⟩ := (is_later h is_).2 ref through
+  obtain ⟨⟨t', _, place'⟩, valid', _⟩ := (is_later h is_).2 ref through
   obtain ⟨held', rty, content', refers⟩ := through_held place'
-  obtain ⟨valid, temporary⟩ := found root ref through
   obtain ⟨reads, fits⟩ := there.through root ref through
-  have valid' := valid_later h known has_ valid
   obtain ⟨tr, type, refers'⟩ := Option.bind_eq_some_iff.1 refers
   refine ⟨valid', held', rty, content', refers, ?_⟩
   suffices both : SelectedSource σ T w a.store ref held' rty ∧ TargetKept σ T w ref from
@@ -154,7 +146,7 @@ theorem found_later (laws : StateLaws (R.setting src)) (well : st0.WellFormed = 
     (selects : SelectsReferences R src env start m prior) (along : Along R src m prior s f st0 inputs done b held)
     {q : PlaceAt} {place : Place}
     (is_ : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) b v →
-      q.Is (st0.applyAll done) b v place ∧ FoundThrough (st0.applyAll done) b v q)
+      q.Is (st0.applyAll done) b v place)
     (still : ∀ act ∈ mid, steady act = true) {out : SValuation → Prop}
     (taken : ActsTaken (R.setting src) (st0.applyAll done) mid b b held out) {act : Act (R.setting src)}
     (edge : OnEdge R src f st0 (done ++ mid ++ [act])) (formed : st0.actsFormed (done ++ mid) = true)
@@ -165,14 +157,14 @@ theorem found_later (laws : StateLaws (R.setting src)) (well : st0.WellFormed = 
   rw [actsFormed_append, Bool.and_eq_true] at formed
   obtain ⟨formedDone, formedMid⟩ := formed
   have wellDone := acts_wellFormed laws well formedDone
-  have way := along.step taken
+  have way := along.step taken fun _ => rfl
   obtain ⟨after, listed⟩ := edge
   have covers' := covers
   rw [State.applyAll_append] at covers'
   obtain ⟨v, holds', before, later⟩ := later_of_acts laws taken wellDone formedMid still w holds covers'
   rw [← State.applyAll_append] at later
-  obtain ⟨is_, found⟩ := is_ v holds' before
-  refine ⟨is_later later is_, fun there => reads_later later is_ found there
+  have is_ := is_ v holds' before
+  refine ⟨is_later later is_, fun there => reads_later later is_ there
     fun ref h t ty root through holders valid content type refers reads => ?_⟩
   exact (selects s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs way.stands st0
     (done ++ mid ++ [act] ++ after) (done ++ mid) ([act] ++ after) listed way.state (List.append_assoc _ _ _) b out
@@ -194,7 +186,7 @@ theorem found_read (laws : StateLaws (R.setting src)) (well : st0.WellFormed = t
     (selects : SelectsReferences R src env start m prior) (along : Along R src m prior s f st0 inputs done b held)
     {q : PlaceAt} {place : Place}
     (is_ : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) b v →
-      q.Is (st0.applyAll done) b v place ∧ FoundThrough (st0.applyAll done) b v q)
+      q.Is (st0.applyAll done) b v place)
     (still : ∀ act ∈ mid, steady act = true) {out : SValuation → Prop}
     (taken : ActsTaken (R.setting src) (st0.applyAll done) mid b b held out) {name : String}
     {act : Act (R.setting src)} (reading : q.reading name = some act)
@@ -214,7 +206,7 @@ theorem found_read (laws : StateLaws (R.setting src)) (well : st0.WellFormed = t
   have both := place_read laws wellMid runs (prior := out) reading one got fun w holds covers =>
     let ⟨is_, reads⟩ := found_later laws well selects along is_ still taken edge formed (reading_known reading one)
       holds covers
-    ⟨is_, reads (there w holds covers)⟩
+    ⟨is_.names, reads (there w holds covers)⟩
   obtain ⟨last, acts, content⟩ := both
   refine ⟨last, acts, fun w holds => ?_⟩
   rw [State.applyAll_append st0 (done ++ mid)]
