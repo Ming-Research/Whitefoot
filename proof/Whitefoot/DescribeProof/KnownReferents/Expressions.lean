@@ -61,15 +61,15 @@ theorem exchange_walks (I : Inputs F rd A) (args : ∀ a ∈ (callArgs ck).map (
   refine gives_bind (ev.place _ _ both.1) fun ⟨_, _⟩ ha => ?_
   refine gives_bind (ev.place _ _ both.2) fun ⟨_, _⟩ hb => ?_
   refine gives_bind (gives_any _) fun _ _ => ?_
-  refine gives_bind (reading_calm _ _) fun _ h1 => ?_
-  refine gives_bind (reading_calm _ _) fun _ h2 => ?_
+  refine gives_bind (reading_calm (F := F) _ _) fun _ h1 => ?_
+  refine gives_bind (reading_calm (F := F) _ _) fun _ h2 => ?_
   refine gives_bind (writing_calm ha.2 _ _) fun _ h3 => ?_
   refine gives_bind (writing_calm hb.2 _ _) fun _ h4 => ?_
   exact gives_some ((ha.1.append hb.1).append (.calm h1 (.calm h2 (.calm h3 (.calm h4 (walks_one trivial))))))
 
 theorem operand_walks (I : Inputs F rd A) {args : List Tree} (ok : ∀ a ∈ args, A a) (N : Nat → String) :
     Gives (args.zipIdx.mapM fun (a, i) => atomActs rd (N i) fuel a) fun ps => ∀ x ∈ ps, Walks F x.1 :=
-  gives_mapM _ fun ⟨a, i⟩ mem => (evaluations I fuel).atom _ a (ok a (zipped_mem mem))
+  gives_mapM _ fun ⟨a, i⟩ mem => (evaluations I fuel).atom (N i) a (ok a (zipped_mem mem))
 
 theorem expr_walks (I : Inputs F rd A) (ok : Args A e) {truth : σ.Ty}
     (h : exprActs prm sp src rd truth fuel name e = some (as, v)) : Walks F as := by
@@ -213,25 +213,23 @@ theorem update_walks (I : Inputs F rd A) (args : Arguments A dc.args) {u : Updat
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨acts, q⟩, got, h⟩ := Option.bind_eq_some_iff.1 h
-  dsimp only at h
-  obtain ⟨⟨take, write⟩, which, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨⟨before, call⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨walk, out⟩ := (evaluations I fuel).place _ _ path _ got
-  have both : Calm F take ∧ Calm F write := by
-    split at which
-    · next root hr _ =>
-      cases which
-      exact ⟨trivial, out.root rfl root hr⟩
-    · cases which
-      exact ⟨trivial, trivial⟩
-    · cases which
-      exact ⟨trivial, trivial⟩
-    · cases which
-  cases h
-  refine ⟨info_walks ?_ args made, both.2⟩
-  intro n a ha
-  split
-  · exact gives_some (walk.append (walks_one both.1))
-  · exact (evaluations I fuel).atom _ _ ha
+  have given : ∀ {take : Act σ} (old : String), Calm F take → ∀ n a, A a →
+      Gives (if n == old then some (acts ++ [take], old) else atomActs rd n fuel a)
+        fun x => Walks F x.1 := by
+    intro take old c n a ha
+    split
+    · exact gives_some (walk.append (walks_one c))
+    · exact (evaluations I fuel).atom _ _ ha
+  dsimp only at h
+  split at h
+  all_goals
+    obtain ⟨⟨take, write⟩, which, h⟩ := Option.bind_eq_some_iff.1 h
+    cases which
+  all_goals
+    obtain ⟨⟨before, call⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
+    cases h
+    refine ⟨info_walks (given _ trivial) args made, ?_⟩
+    first | exact trivial | exact out.root rfl _ (by assumption)
 
 end Kernel.DescribeProof.KnownReferents

@@ -1589,6 +1589,8 @@ import Whitefoot.DescribeProof.KnownReferents.Transfers
 import Whitefoot.DescribeProof.KnownReferents.Code
 import Whitefoot.DescribeProof.KnownReferents.Source
 import Whitefoot.DescribeProof.KnownReferents.Places
+import Whitefoot.DescribeProof.KnownReferents.Captures
+import Whitefoot.DescribeProof.KnownReferents.Declarations
 import Whitefoot.DescribeProof.KnownReferents.Inputs
 import Whitefoot.DescribeProof.KnownReferents.Evaluation
 import Whitefoot.DescribeProof.KnownReferents.Expressions
