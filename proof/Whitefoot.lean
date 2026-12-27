@@ -1588,8 +1588,10 @@ import Whitefoot.DescribeProof.RootTypes.Proved
 import Whitefoot.DescribeProof.KnownReferents.Targets
 import Whitefoot.DescribeProof.KnownReferents.Holds
 import Whitefoot.DescribeProof.KnownReferents.Transfers
+import Whitefoot.DescribeProof.KnownReferents.Code
 import Whitefoot.DescribeProof.HeldReferences.Runs
 import Whitefoot.DescribeProof.RootKeys.Acts
+import Whitefoot.DescribeProof.RootKeys.Transfers
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof

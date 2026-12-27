@@ -55,7 +55,7 @@ theorem keys_eq (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (cover
     rw [ordinary S wf g (S.whole _ passed)] at agree
     have entry := (agree.2.2 (version_has wf hv)).1
     have live : σ.refValid a.history p.root = true := by simpa [found, place] using valid
-    simp [ArrivalAt.capture, place, live, entry]
+    simp [ArrivalAt.capture, place, live, entry, guard]
 
 /-- An ordinary binding's version reads the place assigned to it. -/
 theorem stored (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (cover : CoversUnder σ st a v)
@@ -91,6 +91,7 @@ theorem same_store (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (co
   | none => rfl
   | some d =>
     have passed := S.passes r R d hr (lookup_some_mem found)
+    dsimp only
     rw [equal (S.whole _ passed) (g.passed _ passed) (gt.passed _ passed)]
 
 /-- The uses of an old version need just this equality, including across a
@@ -109,6 +110,7 @@ theorem keys_kept (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (kep
   | none => rfl
   | some d =>
     have hv := g.passed d.parameter (S.passes r R d hr (lookup_some_mem found))
+    dsimp only
     rw [kept _ (version_has wf hv)]
 
 theorem carry_old (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (held : Carries F st v)
