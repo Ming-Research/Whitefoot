@@ -433,7 +433,9 @@ theorem byValue_not_reading (bound : List (String × Owned)) :
     unfold entryRead
     rw [he]
     simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, List.all_eq_true]
-    exact ⟨⟨hn, hp⟩, hr⟩
+    refine ⟨⟨⟨hn, hp⟩, hr⟩, fun x hx => ?_⟩
+    simp only [Bool.not_eq_true', Option.isNone_iff_eq_none]
+    exact reading.parameters f hf x hx
   revert all
   decide +kernel
 

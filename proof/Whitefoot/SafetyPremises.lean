@@ -201,7 +201,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
 - `invariantReads`: the bodies list what the loops' invariants and the local
   invariants read, their certificates' steps and those of the loops'
   separation certificates included, which chapter 7 judges there
-  (`InvariantReadsListed`; #2081, under #762).
+  (`InvariantReadsListed`; #2169).
 - `certifiedSteps`: the steps of the certified loops acceptance judges are
   steps the source writes, whose reads `invariantReads` lists
   (`CertifiedStepsWritten`; #762, for whose loops `certifiedOf_written` says
@@ -346,8 +346,8 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   derivation asks of an arrival is among them: that each reference the clauses
   of a loop's header or of an invariant statement read through points where the
   state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
-  exit's clauses read through (`ExitSources`, #2180); that each write leaves a
-  value (`WriteGives`, #2182, #2154 and #2025 for a row's writes, #2180 and #1995
+  exit's clauses read through (`ExitSources`, #2189); that each write leaves a
+  value (`WriteGives`, #2182, #2154 and #2025 for a row's writes, #2187 and #1995
   about a call); and that each value whose measure a relation of the state reads has
   its type (`MeasuresTyped`, #1967).
 - `overlapped`: of an execution that takes a permission, only that no strand is
@@ -387,8 +387,10 @@ structure StatePremises : Prop where
   above that no member writes what another reads to find a place.
 - `covered`: the views cover what their members access: an access lies under a
   listed place, or reads a word that says where one is (`FootAccess.Covers`),
-  both read by `launchDenotes`, as in `launchesSeparate`. It is unproved here;
-  `S5-PREMISES/1920.md` has what remains.
+  both read by `launchDenotes`, as in `launchesSeparate`. `rowCoveredFromStart`
+  proves what a call accesses to lie under its callee's row, in the store in which
+  the callee first runs. The rest, up to the places of the launch, is #2184's;
+  `S5-PREMISES/2158.md` has the premises.
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).
@@ -460,7 +462,7 @@ structure ContextPremises : Prop where
   12's (#762); the entry it gives for a supplied definition is the first point
   of no function of the source and no member's at a site; and a host function
   it gives that waits takes a reference, as each one PRE-2 declares does, so no
-  start calls one (#2081 owes these two). The machine's and the rows' own
+  start calls one (#2169 owes these two). The machine's and the rows' own
   reasons all have an owner, so no strand is stuck for a reason of no part
   (`siteCode_stops`). -/
 structure RowPremises : Prop where

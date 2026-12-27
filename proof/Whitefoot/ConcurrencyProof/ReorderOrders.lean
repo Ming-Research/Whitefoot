@@ -164,7 +164,7 @@ theorem endsOld (hp : CleanupPremises c env) (reach : Reaches c env.unordered (M
     (step : stepAt c env.unordered m src = some n) (he : e ∈ stepEvents m n)
     (ends : ordered (.handleEnd o) e = true) : m.obj? o ≠ none := by
   have kind : e.kind = .handleEnd o := by simpa [ordered] using ends
-  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   obtain ⟨s, x, before, _, look, here, _⟩ := HandleOrder.origin (o := o) reach step low hj
     (by rw [kind]; simp [EvKind.usesObject, EvKind.objectUse])
   have from' := here.src
