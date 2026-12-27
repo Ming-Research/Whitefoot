@@ -230,7 +230,7 @@ every bare place, `ExpressionsTake.places` would be false of `x`. -/
 theorem nowhere (named : q.root = some r) (gone : st.rootVer r = none) (a : ArrivalAt σ) (v : SValuation) (p : Place) :
     ¬ q.Is st a v p := by
   intro is
-  have found := is.1 r named
+  have found := (is.1 r named).1
   cases place : v.place r <;> simp [placeUnder, placeAtPath, place, gone] at found
 
 /-- The statement leaves it out. -/
@@ -243,7 +243,7 @@ theorem unused (named : q.root = some r) (own : q.through = none) (gone : st.roo
 /-- It also leaves out a place with steps after the last act that goes to it. -/
 theorem passed (steps : q.path ≠ []) : ¬ q.InUse st [] := by
   intro used
-  rcases used.2 with none_ | ⟨_, mem, _⟩
+  rcases used.2.1 with none_ | ⟨_, mem, _⟩
   · exact steps none_
   · cases mem
 

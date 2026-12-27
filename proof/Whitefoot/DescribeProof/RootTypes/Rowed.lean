@@ -163,6 +163,7 @@ theorem row_good (here : pt.pos ∈ fnPositions f) (w : WF st) (typed : Typed (W
             rooted := fun _ t wt tt => scope_rooted reads hf map here wt tt
             wf := w
             typed := typed
+            sub := sub
             self := stmt_same bare
             returned := fun one => returned_of fun taking => ?_ } e he).row sub
         have := res.result one s0 hs
@@ -207,6 +208,7 @@ theorem row_good (here : pt.pos ∈ fnPositions f) (w : WF st) (typed : Typed (W
                 rooted := fun _ t wt tt => second_rooted reads hf map here wt tt mem H
                 wf := w
                 typed := typed
+                sub := sub
                 self := self
                 returned := fun one => absurd (show (0 : Nat) = 1 from one) (by decide) } e0 he0).second sub
               (by rw [List.map_map]; rfl) pt
@@ -223,6 +225,7 @@ theorem row_good (here : pt.pos ∈ fnPositions f) (w : WF st) (typed : Typed (W
                 rooted := fun h => h.elim
                 wf := w
                 typed := typed
+                sub := sub
                 self := self
                 returned := fun one => returned_of fun taking => ?_ } e he).row sub
             have := res.result one s0 hs

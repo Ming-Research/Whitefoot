@@ -123,6 +123,9 @@ theorem ofBegin {o : ObjId} (ok : beginStatement m y o = .ok n) : RefsOpen m n :
     · cases ok
   · cases ok
 
+theorem ofBegins {os : List ObjId} (ok : beginStatements m y os = .ok n) : RefsOpen m n :=
+  beginStatements_keeps (R := RefsOpen m) (fun _ kept one => kept.trans (ofBegin one)) (same rfl) ok
+
 theorem ofEnd {o : ObjId} {r : Option Place} (ok : endHandle m y o r = .ok (n, ps)) : RefsOpen m n := by
   simp only [endHandle] at ok
   split at ok

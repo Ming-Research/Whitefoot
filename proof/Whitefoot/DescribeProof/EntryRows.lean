@@ -22,18 +22,19 @@ open _root_.Kernel.DescribeProof.Formed
 
 /-! ## The row is the source's -/
 
-theorem site_begins {prm : RowParams} {src : Source} {z : SourceSite} {act : ActId} {r : StrandReach}
-    {s store : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
-    (ran : execRow r (siteRow prm src z act) s acc = .ok store events ctl) {ph : Nat} : BeginsNone ph ctl := by
-  unfold siteRow at ran
-  repeat' split at ran
-  all_goals
-    simp only [execRow] at ran
-    cases ran
-  exact True.intro
+theorem site_begins {prm : RowParams} {src : Source} {z : SourceSite} {p : SourcePt} {act : ActId} {ph : Nat} :
+    RowFinishes (BeginsNone ph) (siteRow prm src z p act) := by
+  unfold siteRow
+  dsimp only
+  repeat' first
+    | exact .outside _
+    | exact .finish _ True.intro
+    | exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
+    | split
 
 /-- A row that begins an activation is that of the source's statement: a site's
-row begins the site. -/
+row begins the site or reads what its members are given, and the rows at a
+loop's header and at the edge out of a run only go on. -/
 theorem source_begins {R : Reader} {src : SourceProgram} {p : SourcePt} (caller : p.caller = none) {act : ActId}
     {r : StrandReach} {s store : Store} {events : List RowEvent} {ctl : Control SourcePt} {ph : Nat}
     (begins : ¬ BeginsNone ph ctl)
@@ -41,13 +42,25 @@ theorem source_begins {R : Reader} {src : SourceProgram} {p : SourcePt} (caller 
     execRow r (sourceRowOf (R.params src) (R.source src) posInfo p act) s [] = .ok store events ctl := by
   change execRow r ((R.code src).rowAt p act) s [] = _ at ran
   cases site : (R.code src).siteAt p with
-  | none => exact (congrArg (fun row => execRow r row s []) (SiteCode.rowAt_base site act)).symm.trans ran
-  | some z =>
-    have row : (R.code src).rowAt p act = siteRow (R.params src) (R.source src) z act := by
+  | none =>
+    have row : (R.code src).rowAt p act = (R.code src).plainRow p act := by
       simp only [SiteCode.rowAt, site, caller]
+    rw [row] at ran
+    unfold SiteCode.plainRow at ran
+    split at ran
+    · exact ran
+    · split at ran
+      · exact absurd (own_execRow_finishes r (loopHeaderRow_finishes (fun _ => True.intro) _ _ _) ran) begins
+      · split at ran
+        · exact absurd
+            (own_execRow_finishes r (edge_finishes (fun _ => True.intro) fun _ _ _ _ => True.intro) ran) begins
+        · exact ran
+  | some z =>
+    have row : (R.code src).rowAt p act = siteRow (R.params src) (R.source src) z p act := by
+      simp only [SiteCode.rowAt, site]
       rfl
     rw [row] at ran
-    exact absurd (site_begins ran) begins
+    exact absurd (own_execRow_finishes r site_begins ran) begins
 
 /-! ## A call that owes its callee's requirements -/
 
@@ -158,7 +171,7 @@ structure Passed (R : Reader) (src : SourceProgram) (made : Machine SourcePt) (e
   owed : (SPt.of h.point, before, info) ∈ (R.symbolic src).owedCalls
   given : CallEdges.Given (R.stateParams src) before info
   callee : info.callee = g.name
-  taken : ArgumentsGiven R src st before info (R.reading src made earlier caller h) inputs store events c a1 values
+  taken : ArgumentsGiven R src made caller h st before info (R.reading src made earlier caller h) inputs store events c a1 values
   wellFormed : (st.applyAll before).WellFormed = true
   folds : StoresFold a1
   covers : ∃ v, values v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v
@@ -264,7 +277,7 @@ theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises
         ((marked = false ∧ ∃ q after,
             SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after) ∨
           marked = true ∧ (SPt.of f.point, before, info) ∈ (R.symbolic src).starts) →
-        ArgumentsTaken R src st before info (R.reading src made earlier s f) inputs store events c by
+        ArgumentsTaken R src made s f st before info (R.reading src made earlier s f) inputs store events c by
     obtain ⟨marked, ⟨g, hg, at_, before, info, given, callee, owed, side⟩, takes⟩ := given
     obtain ⟨a1, values, taken⟩ := takes before info side
     have transfer := owed_transfer h.reads owed state

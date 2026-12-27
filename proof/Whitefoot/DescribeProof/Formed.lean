@@ -1550,7 +1550,7 @@ theorem states_induction {c : SrcCode σ} {derives : State σ → Obligation →
               rw [hf, hs] at into2
               have both : joinFormed j fs sts = true ∧ sts.all (·.knownRooted) = true := by
                 have three : (joinFormed j fs sts && sts.all (·.knownRooted) &&
-                  sts.all (·.hasRootsOf (_root_.Kernel.join σ j fs sts))) = true := into2
+                  sts.all (·.hasRootsOf (Kernel.join σ j fs sts))) = true := into2
                 exact (Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp three).1
               refine result ▸ join q here' j fork ins fs sts kind (forkLook.symm.trans hf) (wf fork fs hf) both.1
                 fun s hs' => ?_

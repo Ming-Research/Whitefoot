@@ -606,7 +606,7 @@ def judge : Judges Unit where
   nodes := []
   holdsHandle := fun _ => false
 
-def reading : LaunchReading Pt Unit FTy where
+def reading : RunReading Pt Unit FTy where
   views := fun _ => .run []
   states := fun _ => real.states "main" 0
   loc := fun _ _ => none
@@ -627,7 +627,9 @@ theorem runs_read (twice : Bool) : RunsRead (code twice) {} prog real judge read
   judged _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ taken := by cases taken
   listed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
   calls _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
-  opened _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  waits _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  opens _ _ _ _ _ _ _ _ yes := by cases (show false = true from yes)
+  passes _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
 
 theorem states_held (twice : Bool) : ∀ q, q ≤ 3 → PassedStatesHeldAt (code twice) {} real (ms twice) q := by
   intro p hp q act x u le _ hu y _ h _ _

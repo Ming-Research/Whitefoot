@@ -165,8 +165,8 @@ theorem Passed.arguments
     {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
     ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
       ∀ e ∈ params, (e.name, e.held) ∈ args := by
-  obtain ⟨params, given, mem⟩ := passed.taken.2.2.2.2.2 v hv cov
-  rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact ⟨params, given, mem⟩
+  have given := passed.taken.2.2.2.2.2
+  rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact given v hv cov
 
 /-- The first arrival of the activation a row began reads what the row passed. -/
 theorem passed_arrived (h : DescribePremises w permits src env entryStart received)
@@ -289,9 +289,9 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
       cases referent
     · cases refs.symm.trans refs'
       obtain ⟨live, -⟩ := gives.references v hv cov e.name r e.held e.ty rty refs one.content one.type referent
-      exact (selects caller g.readAct _ _ inputs ⟨_, passed.traced, .inl rfl⟩ st before before []
+      exact ((selects caller g.readAct _ _ inputs ⟨_, passed.traced, .inl rfl⟩ st before before []
         (owed_transfer h.reads passed.owed passed.state) passed.state (List.append_nil _).symm a1 values passed.taken.1
-        v hv cov).1 r e.held e.ty rty one.content one.type referent reads (references_known formed refs) live
+        v hv cov).1 r e.held e.ty rty one.content one.type referent reads (references_known formed refs) live).1
   · obtain ⟨p, at_, held, -⟩ := arrived.placed e he
     exact h.ownership.counted free m reach p e.held held
 

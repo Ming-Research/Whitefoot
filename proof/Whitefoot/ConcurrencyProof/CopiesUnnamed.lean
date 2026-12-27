@@ -83,6 +83,15 @@ private theorem emit (h : m.Plain) (y : StrandId) (ks : List EvKind)
     (kinds : ∀ k ∈ ks, k.Open := by kinds_open) : (m.emit y ks).Plain :=
   keep h (Machine.emit_strands _ _ _) (Machine.emit_store _ _ _) (RefsOpen.emit kinds)
 
+private theorem guardEvents {header : Atomic} {o : ObjId} {reads : List Access} :
+    ∀ k ∈ header.effects o ++ reads.map EvKind.access, k.Open := by
+  intro k hk
+  rcases List.mem_append.mp hk with effect | read
+  · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
+    exact True.intro
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp read
+    exact True.intro
+
 private theorem counted (h : m.Plain) (o : StrandId) (k : Counts) : (m.setCounts o k).Plain := keep h rfl rfl
 
 private theorem noted (h : m.Plain) (o : StrandId) (site : Nat) (pt : P) : (m.noteLaunch o site pt).Plain :=
@@ -317,8 +326,8 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     all_goals first
       | (cases h; done)
       | (cases h
-         exact set (still hm (OwnStep.begin_strands (by assumption)) (.ofBegin (by assumption))
-        (RefsOpen.ofBegin (by assumption)))
+         exact set (still hm (OwnStep.begins_strands (by assumption)) (.ofBegins (by assumption))
+           (RefsOpen.ofBegins (by assumption)))
            ⟨result, True.intro⟩)
   | atomicEnd next =>
     simp only [applyControl] at h
@@ -470,7 +479,7 @@ private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : Str
         | (cases h
            exact set (emit hm _ _) ⟨hst.1, True.intro⟩)
         | (cases h
-           exact set (emit hm _ _) (goto ⟨hst.1, True.intro⟩))
+           exact set (emit hm _ _ guardEvents) (goto ⟨hst.1, True.intro⟩))
         | (cases h
            exact set hm ⟨hst.1, True.intro⟩)
 

@@ -2,6 +2,7 @@ import Whitefoot.ContextParts
 import Whitefoot.SourceNames
 import Whitefoot.SourceRowsProof
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
+import Whitefoot.MemberRowsProof
 
 /-!
 # A source's rows name no member's copy, and refer to no temporary
@@ -357,6 +358,19 @@ theorem plain_withPlace (hs : ScopePlain scope) {n : Tree} {k : Place → Row P}
     (hk : ∀ q : Place, q.Open → RowPlain (k q)) :
     RowPlain (withPlace prm src act scope fuel n k) :=
   (plain_operands prm src act hs fuel).2.1 n k hk
+
+private theorem plain_withHandles (hs : ScopePlain scope) {ps : List Tree} {k : List ObjId → Row P}
+    (hk : ∀ os, RowPlain (k os)) : RowPlain (withHandles prm src act scope fuel ps k) := by
+  induction ps generalizing k with
+  | nil =>
+    rw [withHandles]
+    exact hk []
+  | cons p ps ih =>
+    rw [withHandles]
+    refine plain_withPlace hs fun q hq => .read hq.outside fun h _ => ?_
+    split
+    · exact ih fun os => hk (_ :: os)
+    · exact .outside _
 
 theorem plain_withAtoms (hs : ScopePlain scope) {ns : List Tree} {k : List Held → Row P}
     (hk : ∀ vs : List Held, (∀ v ∈ vs, v.Plain) → RowPlain (k vs)) :
@@ -891,8 +905,17 @@ private theorem filteredOf {n k : Tree} {q : Tree → Bool} {r : List Tree} (e :
 
 private theorem valueOf {s v : Tree} (e : valueForm? s = some v) (h : s.Clean) : v.Clean := value h e
 
-private theorem targetOf {s t : Tree} {x : String} {r : List (String × Tree)} (e : atomicTargets s = (x, t) :: r)
-    (h : s.Clean) : OpenName x := target h e
+/-- What an atomic statement writes: a reference to a state in each of its
+bindings. -/
+private theorem stateWrites {s : Tree} (h : s.Clean) {act : ActId} {pos : SPos} {os : List ObjId} :
+    ∀ w ∈ ((Kernel.atomicTargets s).zip os).map fun t =>
+        (Place.binding act (binderName t.1.1 pos), Held.ref ⟨.state t.2, []⟩),
+      (w.1.outsideCopies = true ∧ ¬ w.1.Displaced) ∧ w.2.Plain := by
+  intro w hw
+  obtain ⟨⟨t, o⟩, ht, rfl⟩ := List.mem_map.mp hw
+  have named : (Place.binding act (binderName t.1 pos)).Open :=
+    binding_open (binder_open (SourceNames.atomicTargets h t (List.of_mem_zip ht).1) _)
+  exact ⟨⟨named.outside, named.kept⟩, ref_plain state_open⟩
 
 private theorem spawnedOf {s : Tree} {x : String} {ck : List Tree} (e : spawnBinding? s = some (x, ck))
     (h : s.Clean) : OpenName x := spawned h e
@@ -921,8 +944,7 @@ local macro "name_plain" : tactic => `(tactic|
     | (lightly first
         | exact letName (by assumption)
         | exact SourceNames.binder (by assumption) _
-        | exact enclosingInit_plain (by assumption) (by assumption)
-        | exact targetOf (by assumption) (by assumption))
+        | exact enclosingInit_plain (by assumption) (by assumption))
     | (rename_i h
        repeat' split at h
        all_goals first
@@ -1048,6 +1070,7 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
            | with_reducible exact keptWrites (consValues (by value_plain) noValues)
            | exact armWrites hc rfl (through := none) nowhere
            | exact armWrites hc rfl (through := some _) (selected (by lightly assumption))
+           | exact stateWrites hc
            | exact partWrites hc
            | exact packedWrites (listBindings hc))
     | (with_reducible refine write_open (binding_open (binder_open ?_ _)) ?_ ?_
@@ -1074,6 +1097,7 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
     | (with_reducible refine plain_withArgs hs ?_ ?_
        · exact spawn fns (by lightly assumption) (by tree_clean)
        intro _ _)
+    | (with_reducible refine plain_withHandles hs ?_; intro _)
     | (with_reducible refine plain_withPlace hs ?_; intro _ _)
     | (with_reducible refine plain_withAtom hs ?_; intro _ _)
     | (with_reducible refine plain_withExpr hs ?_; intro _ _)
@@ -1265,26 +1289,111 @@ private theorem finishOverlap {ms : List (P × List (String × Held))} {next : P
 
 variable {prm : RowParams} {src : Source}
 
-private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (act : ActId) :
-    RowPlain (siteRow prm src s act) := by
+/-- A member's private references name plain bindings. -/
+private theorem inputs_plain {w : MemberAt} (names : ∀ x ∈ w.outer, OpenName x.1) : ArgsPlain w.inputs := by
+  intro a ha
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
+  exact ⟨plainName_append (by decide +kernel) (by decide +kernel) x.1, ref_plain (binding_open (names x hx))⟩
+
+private theorem outerNames_plain {inside : Option MemberAt} {act : ActId} {names : List String}
+    (h : NamesOf OpenName names) : ∀ x ∈ outerNames inside act names, OpenName x.1 := by
+  intro x hx
+  obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hx
+  exact h n hn
+
+/-- The references a launching point holds name no copy. -/
+private theorem refs_plain (pt : SourcePt) : ArgsPlain pt.refs := by
+  intro x hx
+  unfold SourcePt.refs at hx
+  split at hx
+  · have ok := (List.mem_filter.mp hx).2
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at ok
+    exact ⟨ok.1.2, fun p hp => List.all_eq_true.mp ok.2 p hp⟩
+  · cases hx
+
+private theorem args_append {as bs : List (String × Held)} (h : ArgsPlain as) (h' : ArgsPlain bs) :
+    ArgsPlain (as ++ bs) := fun a ha => (List.mem_append.mp ha).elim (h a) (h' a)
+
+private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
+  unfold usedRefs
+  split
+  · exact fun _ no => nomatch no
+  · intro n hn
+    obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp (List.mem_filter.mp hn).1)
+    try dsimp only at e
+    split at e
+    · exact ((SourceNames.scopeAt hf _).lookup e).plain
+    · cases e
+
+private theorem readRefs_plain (home : String → ActId) {k : List (String × Held) → Row SourcePt}
+    (rest : ∀ refs, RowPlain (k refs)) :
+    ∀ (names : List String) (read : List (String × Held)), NamesPlain names → RowPlain (readRefs home names read k)
+  | [], read, _ => rest read
+  | n :: names, _, plain => .read (binding_plain (plain n List.mem_cons_self)) fun _ _ =>
+      readRefs_plain home rest names _ fun x hx => plain x (List.mem_cons_of_mem _ hx)
+
+private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    RowPlain (siteRow prm src s pt act) := by
   unfold siteRow
   split
   · exact .outside _
   · rename_i f fn
     have hf := fnOf rd.source fn
     split
-    · exact .outside _
-    · rename_i ms launch
+    · split
+      · split
+        · exact .outside _
+        · rename_i ms launch
+          split
+          · exact .outside _
+          · refine finishOverlap fun e he => ?_
+            obtain ⟨p, _, eq⟩ := mapM_ok_mem launch e he
+            unfold siteMember at eq
+            repeat' split at eq
+            all_goals first
+              | (cases eq; done)
+              | (cases eq
+                 exact args_append (memberArgs (posInfo_plain hf (by assumption)).scope act) (refs_plain pt))
+              | (cases eq
+                 exact args_append (inputs_plain (outerNames_plain (posInfo_plain hf (by assumption)).here))
+                   (refs_plain pt))
+      · exact readRefs_plain _ (fun _ => .finish rfl rfl noValues) _ _ (usedRefs_plain hf _)
+    · split
+      · rename_i info _ _
+        have hp := posInfo_plain hf info
+        refine finishOverlap fun e he => ?_
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
+        intro a ha
+        rcases List.mem_cons.mp ha with rfl | ha
+        · exact ⟨binder_plain (binder hp.stmt 0).plain _, owned_plain _⟩
+        · exact args_append
+            (inputs_plain (outerNames_plain fun x hx => hp.header x (List.mem_filter.mp hx).1)) (refs_plain pt) a ha
+      · exact .outside _
+
+/-- The rows of a source's points outside any member are plain. -/
+private theorem plainRow_plain {c : SiteCode} (rd : ReaderNames c.base.params c.base.source) (pt : SourcePt)
+    (act : ActId) : RowPlain (c.plainRow pt act) := by
+  unfold SiteCode.plainRow
+  split
+  · exact sourceRowWith_plain rd pt act
+  · rename_i f fn
+    have hf := fnOf rd.source fn
+    split
+    · unfold loopHeaderRow
       split
       · exact .outside _
-      · refine finishOverlap fun e he => ?_
-        obtain ⟨p, _, eq⟩ := mapM_ok_mem launch e he
-        unfold siteMember at eq
-        repeat' split at eq
-        all_goals first
-          | (cases eq; done)
-          | (cases eq
-             exact memberArgs (posInfo_plain hf (by assumption)).scope act)
+      · rename_i pi info
+        have hp := posInfo_plain hf info
+        refine .read (binding_plain (binder_plain (binder hp.stmt 0).plain _)) fun _ _ =>
+          .read (binding_plain (hidden _ _)) fun _ _ => ?_
+        split
+        · split
+          · exact readRefs_plain _ (fun _ => .finish rfl rfl noValues) _ _ (usedRefs_plain hf _)
+          · exact .finish rfl rfl noValues
+        · exact .outside _
+    · split
+      · exact plain_edge hf rd noNames fun _ no => nomatch no
+      · exact sourceRowWith_plain rd pt act
 
 private theorem memberCallRow_plain (rd : ReaderNames prm src) (pt : SourcePt) (caller : ActId) :
     RowPlain (memberCallRow prm src pt caller) := by
@@ -1312,15 +1421,9 @@ open SourceCopies
 /-- Each row of a source's code with sites is plain. -/
 theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c.base.source) (pt : SourcePt)
     (act : ActId) : RowPlain (Code.rowAt c pt act) := by
-  show RowPlain (c.rowAt pt act)
-  unfold SiteCode.rowAt
-  split
-  · exact sourceRowWith_plain names pt act
-  · split
-    · split
-      · exact finishRet
-      · exact memberCallRow_plain names pt _
-    · exact siteRow_plain names _ act
+  exact c.rowAt_cases pt act (fun _ _ => siteRow_plain names _ _ _) (sourceRowWith_plain names pt act)
+    (fun _ => plainRow_plain names pt act) finishRet (fun _ _ _ _ => memberCallRow_plain names pt _)
+    fun w _ _ => w.row_plain act (plainRow_plain names _ act)
 
 /-- No step of an execution of a source's code names a member's copy, whatever
 its entry receives, where the caller keeps no binding under such a name. -/

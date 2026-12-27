@@ -158,12 +158,6 @@ theorem edge_live (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt}
 
 /-! ## The way along an edge -/
 
-/-- Each point of the code's table has a state. -/
-theorem listed_stated (accepts : R.Accepts src) (reads : R.Reads src) {x} (h : x ∈ (R.symbolic src).table) :
-    ∃ st, R.stateAt src x.1 = some st :=
-  accepted_stated R src accepts reads x.1
-    ((topo_spec _ (table_nodup R src reads)).2.2.2 x h (table_fed R src accepts reads x h))
-
 /-- The next-header inputs of a header are those its function lists. -/
 theorem nextInputs_listed (reads : R.Reads src) {H : SPt} {ins : List (SPt × List (Act (R.setting src)))}
     (h : (H, ins) ∈ (R.symbolic src).nexts) : SymCode.nextInputs (R.symbolic src) H = ins := by

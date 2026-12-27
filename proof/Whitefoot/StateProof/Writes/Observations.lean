@@ -237,12 +237,6 @@ theorem observe_every_range (i : String → Option Int) (o : ObservationPath) (b
           observePath σ i (.index (Int.ofNat j) :: o) base ty (some a) true :=
   step_every i o base ty (some a) true
 
-/-- The offsets of an interval, which only the positions give. -/
-def intervalOffsets (i : String → Option Int) (lo hi : String) : Option (List Nat) := do
-  let l ← i lo
-  let h ← i hi
-  if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
-
 /-- What a selection of offsets observes. -/
 def offsetsPart (σ : StateSetting) (i : String → Option Int) (o : ObservationPath) (base : Path) (ty : σ.Ty)
     (a : Owned) (projected : Bool) : Option (List Nat) → List ObservedPart

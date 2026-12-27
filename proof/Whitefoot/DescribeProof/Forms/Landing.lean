@@ -76,17 +76,17 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
-    form i moved fields apart values
+    form i moved fields apart values tag targets binders guard
   have hEdge : ∀ (k : Nat) q acts call owns, Continues (edge k q acts call owns) :=
     fun _ _ _ _ _ => continues_mk
-  have hWith : ∀ est (k : Nat) q dc after holder, Continues (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder
+  have hWith : ∀ est (k : Nat) q dc after, Continues (callEdgeWith est k q dc after) := by
+    intro est k q dc after
     simp only [callEdgeWith]
     split
     · exact continues_mk
     · exact continues_nil
-  have hCall : ∀ (k : Nat) q dc after holder, Continues (callEdge k q dc after holder) :=
-    fun k q dc after holder => hWith [] k q dc after holder
+  have hCall : ∀ (k : Nat) q dc after, Continues (callEdge k q dc after) :=
+    fun k q dc after => hWith [] k q dc after
   have hBranches : ∀ acts c, Continues (branches acts c) := by
     intro acts c
     exact continues_append (hEdge _ _ _ _ _) (hEdge _ _ _ _ _)
@@ -105,14 +105,14 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
     split
     · exact hEnding _ _ _
     · exact continues_flat fun _ _ => hEdge _ _ _ _ _
-  have hReturningCall : ∀ (k : Nat) dc after holder, Continues (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after, Continues (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _
       · exact continues_nil
-    · exact continues_flat fun _ _ => hCall _ _ _ _ _
+    · exact continues_flat fun _ _ => hCall _ _ _ _
   have hObject : ∀ q e name holder after, Continues (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
@@ -153,13 +153,13 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
       | exact continues_nil
       | exact hBranches _ _
       | exact hArms _ _ _ _
-      | (refine continues_flat fun ⟨⟨_, _⟩, _⟩ _ => hWith _ _ _ _ _ _)
+      | (refine continues_flat fun ⟨⟨_, _⟩, _⟩ _ => hWith _ _ _ _ _)
       | (refine continues_append ?_ ?_)
       | exact hEnding _ _ _
       | exact hReturning _ _
-      | exact hReturningCall _ _ _ _
+      | exact hReturningCall _ _ _
       | exact hEdge _ _ _ _ _
-      | exact hCall _ _ _ _ _
+      | exact hCall _ _ _ _
       | exact hObject _ _ _ _ _
       | exact hStart _ _
       | exact hApart _ rfl
@@ -312,7 +312,7 @@ theorem target_lands (stands : stmtAt fn.body pt.pos = some s0) (first : pt.phas
     omega
 
 /-- Phase 8 is an atomic statement's alone. -/
-theorem other_eight {name : String} {pos : SPos} {caller : Option ActId} (kind : s.prod ≠ "atomic_stmt") :
+theorem other_eight {name : String} {pos : SPos} {caller : Option SiteCaller} (kind : s.prod ≠ "atomic_stmt") :
     stmtEdges prm sp src fn ⟨name, pos, 8, caller⟩ s rd fuel = [] := by
   have other : (testKind? s).getD s.prod ≠ "atomic_stmt" := by
     unfold testKind?
@@ -537,15 +537,23 @@ theorem came_fresh {d : SourcePt} (fn_ : (R.source src).fn? d.fn = some fn) (cam
 
 /-- The row at a point is the statement's, or that of a site's launch, which
 begins at no hidden binding. -/
-theorem row_begins {d : SourcePt} (plain : d.caller = none) {act : ActId} {N : Root → Prop}
-    (own : Begins N (sourceRowOf (R.params src) (R.source src) posInfo d act)) :
-    Begins N (Code.rowAt (R.code src) d act) := by
+theorem row_begins (reads : R.Reads src) {d : SourcePt} (plain : d.caller = none)
+    (header : d.phase ≠ 2) (leave : d.phase ≠ runLeavePhase) {act : ActId}
+    (own : Begins (fun r => r ≠ .binding act (hiddenName "result" d.pos))
+      (sourceRowOf (R.params src) (R.source src) posInfo d act)) :
+    Begins (fun r => r ≠ .binding act (hiddenName "result" d.pos)) (Code.rowAt (R.code src) d act) := by
   show Begins _ ((R.code src).rowAt d act)
   unfold SiteCode.rowAt
   split
-  · exact own
+  · exact launch_begins (fun g hg => reads_unhashed reads hg) _ _ _
   · rw [plain]
-    exact launch_begins
+    show Begins _ ((R.code src).plainRow d act)
+    unfold SiteCode.plainRow
+    split
+    · exact own
+    · simp only [beq_eq_false_iff_ne.2 header, beq_eq_false_iff_ne.2 leave,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      exact own
 
 /-- No hidden slot is listed where an edge of a plain statement goes. -/
 theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ : (R.source src).fn? pt.fn = some fn)
@@ -557,13 +565,20 @@ theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ 
   obtain ⟨sameFn, plain, lands⟩ := landed
   have fn' : (R.source src).fn? e.dst.fn = some fn := by rw [sameFn]; exact fn_
   rcases lands with came | ⟨here, zero, late⟩
-  · refine SitePlaces.no_slots ?_ (row_begins plain
+  · have phases : e.dst.phase ≠ 2 ∧ e.dst.phase ≠ runLeavePhase := by
+      unfold runLeavePhase
+      rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+    refine SitePlaces.no_slots ?_ (row_begins reads plain phases.1 phases.2
       (fresh_begins (fun g hg => reads_unhashed reads hg) plain (came_fresh fn' came) act))
     rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
   · obtain ⟨ret, passed, moved⟩ := first zero
     have here : e.dst.pos = pt.pos := here
     have late : leavePhase 0 ≤ e.dst.phase ∨ e.dst.phase = 12 := late
-    have begins := row_begins (R := R) (src := src) plain (act := act) (later_begins plain late (by
+    have phases : e.dst.phase ≠ 2 ∧ e.dst.phase ≠ runLeavePhase := by
+      unfold leavePhase at late
+      unfold runLeavePhase
+      omega
+    have begins := row_begins reads plain phases.1 phases.2 (act := act) (later_begins plain late (by
       intro g pi found info
       obtain rfl : fn = g := Option.some.inj (fn'.symm.trans found)
       obtain ⟨s1, at_, eq⟩ := Option.map_eq_some_iff.1 info

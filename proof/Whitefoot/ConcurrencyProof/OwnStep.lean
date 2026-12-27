@@ -42,6 +42,11 @@ theorem begin_strands {m n : Machine P} {y : StrandId} {o : ObjId} (ok : beginSt
     | (cases ok; done)
     | (cases ok; rw [Machine.emit_strands] <;> rfl)
 
+theorem begins_strands {m n : Machine P} {y : StrandId} {os : List ObjId}
+    (ok : beginStatements m y os = .ok n) : n.strands = m.strands :=
+  beginStatements_keeps (R := fun u => u.strands = m.strands)
+    (fun _ kept one => (begin_strands one).trans kept) rfl ok
+
 theorem close_strands {m n : Machine P} {y : StrandId} {hs : List ObjId} {h d : Place} {ps : List Pending}
     (ok : Kernel.close m y hs h d = .ok (n, ps)) : n.strands = m.strands := by
   simp only [Kernel.close] at ok
@@ -250,8 +255,8 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok
       · cases ok
       · cases ok
-        exact (h.keep ((h.rel.emit _ _).drop act) (Machine.emit_strands _ _ _)).set r hs hid
-          (.of_frames hsteps hfr)
+        exact (h.keep ((h.rel.emit _ _).drop act ⟨x, hs, .inl ⟨_, hp⟩⟩)
+          (Machine.emit_strands _ _ _)).set r hs hid (.of_frames hsteps hfr)
   row := fun h ok src => h.keep ((frameWalk c env s).row h.rel ok src)
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := fun h hs hid _ fr _ adv _ _ => h.set (h.rel.set hs hid fr) hs hid adv

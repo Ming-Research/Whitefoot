@@ -84,7 +84,8 @@ theorem good_still (h : s.actsFormed acts = true → AllWanted C s acts) : Good 
 theorem good_rootless (h : Rootless acts) : Good p C s acts :=
   good_of h.plain fun _ => silent_wanted (rootless_silent h)
 
-theorem good_leave (r : String) : Good p C s [Act.leave r] := ⟨[], [r], rfl, fun _ => plain_nil, fun _ => trivial⟩
+theorem good_leaves {α : Type} (l : List α) (F : α → String) : Good p C s (l.map fun x => Act.leave (F x)) :=
+  ⟨[], l.map F, by simp [leaving, Function.comp_def], fun _ => plain_nil, fun _ => trivial⟩
 
 /-- Acts that evaluate, then acts that write. -/
 theorem good_after {core : List (Act σ)} {rest : List String} (quiet : Rootless acts) (plain : Plain core)
@@ -124,6 +125,72 @@ theorem flatten_wanted (hl : StateLaws σ) (I : State σ → Prop) : ∀ (ls : L
     exact AllWanted.append.2 ⟨one, flatten_wanted hl I ls _ (applyAll_wf hl w f1) i' f2 fun x mem =>
       each x (List.mem_cons_of_mem _ mem)⟩
 
+/-! ## Parts all taken before any is bound -/
+
+/-- The first act of the pair gives no root a type and gives the value the
+second binds the type of its root, in each state `I` holds of. -/
+def TakesValue (C : String → σ.Ty → Prop) (I : State σ → Prop) (l : Act σ × Act σ) : Prop :=
+  Formed.rooting l.1 = false ∧ ∃ x root name ver u, l.2 = .declare x root name ver ∧ C root u ∧
+    ∀ t, WF t → I t → l.1.formedIn t = true → valueTy (t.perform l.1) name = some u
+
+theorem takes_values (hl : StateLaws σ) {I : State σ → Prop}
+    (keep : ∀ t a, WF t → a.formedIn t = true → Formed.rooting a = false → I t → I (t.perform a)) :
+    ∀ {ls : List (Act σ × Act σ)} {t : State σ}, WF t → I t → t.actsFormed (ls.map (·.1)) = true →
+      (∀ l ∈ ls, TakesValue C I l) → ∀ l ∈ ls, ∃ x root name ver u, l.2 = .declare x root name ver ∧ C root u ∧
+        valueTy (t.applyAll (ls.map (·.1))) name = some u
+  | [], _, _, _, _, _, _, mem => by cases mem
+  | l0 :: ls, t, w, i, hf, each, l, mem => by
+    rw [List.map_cons] at hf
+    obtain ⟨g1, g2⟩ := formed_cons hf
+    obtain ⟨quiet, x, root, name, ver, u, made, c, gives⟩ := each l0 List.mem_cons_self
+    have w1 := perform_wf hl w g1
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact ⟨x, root, name, ver, u, made, c, (keeps_acts hl w1 g2).value (gives t w i g1)⟩
+    · exact takes_values hl keep w1 (keep t _ w g1 quiet i) g2 (fun y hy => each y (List.mem_cons_of_mem _ hy)) l mem
+
+theorem declares_wanted (hl : StateLaws σ) : ∀ {ls : List (Act σ × Act σ)} {t : State σ}, WF t →
+    t.actsFormed (ls.map (·.2)) = true → (∀ l ∈ ls, ∃ x root name ver u, l.2 = .declare x root name ver ∧ C root u ∧
+      valueTy t name = some u) → AllWanted C t (ls.map (·.2))
+  | [], _, _, _, _ => trivial
+  | l :: ls, t, w, hf, each => by
+    rw [List.map_cons] at hf ⊢
+    obtain ⟨g1, g2⟩ := formed_cons hf
+    obtain ⟨x, root, name, ver, u, made, c, val⟩ := each l List.mem_cons_self
+    have kept := keeps_act hl w g1
+    refine ⟨?_, declares_wanted hl (perform_wf hl w g1) g2 fun y hy => ?_⟩
+    · rw [made]
+      exact (declare_wanted val c).1
+    · obtain ⟨x, root, name, ver, u, made, c, val⟩ := each y (List.mem_cons_of_mem _ hy)
+      exact ⟨x, root, name, ver, u, made, c, kept.value val⟩
+
+/-- The bindings of parts that are all taken before any of them is bound, with
+acts between that give no root a type. -/
+theorem apart_wanted (hl : StateLaws σ) {I : State σ → Prop}
+    (keep : ∀ t a, WF t → a.formedIn t = true → Formed.rooting a = false → I t → I (t.perform a))
+    {ls : List (Act σ × Act σ)} {after : List (Act σ)} {t : State σ} (w : WF t) (i : I t) (quiet : Rootless after)
+    (each : ∀ l ∈ ls, TakesValue C I l) (hf : t.actsFormed (ls.map (·.1) ++ after ++ ls.map (·.2)) = true) :
+    AllWanted C t (ls.map (·.1) ++ after ++ ls.map (·.2)) := by
+  obtain ⟨f1, f2⟩ := formed_append hf
+  have w1 := applyAll_wf hl w f1
+  obtain ⟨g1, g2⟩ := formed_append f1
+  have quiet' : Rootless (ls.map (·.1)) := fun a mem => by
+    obtain ⟨l, hl', rfl⟩ := List.mem_map.1 mem
+    exact (each l hl').1
+  refine AllWanted.append.2 ⟨silent_wanted (rootless_silent (rootless_append quiet' quiet)),
+    declares_wanted hl w1 f2 fun l mem => ?_⟩
+  obtain ⟨x, root, name, ver, u, made, c, val⟩ := takes_values hl keep w i g1 each l mem
+  refine ⟨x, root, name, ver, u, made, c, ?_⟩
+  rw [applyAll_append]
+  exact (keeps_acts hl (applyAll_wf hl w g1) g2).value val
+
+theorem declared_ty {t : State σ} {h v n : String} {ty : σ.Ty} (w : WF t) (val : valueTy t v = some ty)
+    (f : (Act.declare h h v n : Act σ).formedIn t = true) (ty' : σ.Ty)
+    (e : (t.perform (.declare h h v n)).rootTyOf h = some ty') : ty' = ty := by
+  simp only [Act.formedIn, Bool.and_eq_true] at f
+  have e := (rootTyOf_declare w (fresh_name f.1.1).new f.2 h).symm.trans e
+  rw [ite_eq_left rfl] at e
+  exact Option.some.inj (e.symm.trans val)
+
 /-- A value held in a root of the machine's own, each binding taking a part of
 it. -/
 theorem held_wanted (hl : StateLaws σ) {t : State σ} {h v n : String} {ty : σ.Ty} {ls : List (List (Act σ))} (w : WF t)
@@ -133,13 +200,7 @@ theorem held_wanted (hl : StateLaws σ) {t : State σ} {h v n : String} {ty : σ
     (hf : t.actsFormed (.declare h h v n :: ls.flatten) = true) : AllWanted C t (.declare h h v n :: ls.flatten) := by
   obtain ⟨f1, f2⟩ := formed_cons hf
   have w1 := perform_wf hl w f1
-  have at1 : ∀ ty', (t.perform (.declare h h v n)).rootTyOf h = some ty' → ty' = ty := by
-    intro ty' e
-    have f := f1
-    simp only [Act.formedIn, Bool.and_eq_true] at f
-    have e := (rootTyOf_declare w (fresh_name f.1.1).new f.2 h).symm.trans e
-    rw [ite_eq_left rfl] at e
-    exact Option.some.inj (e.symm.trans val)
+  have at1 := declared_ty w val f1
   refine ⟨fun r ty' g => ?_, flatten_wanted hl (fun s => ∀ ty', s.rootTyOf h = some ty' → ty' = ty) ls _ w1 at1 f2
     fun l mem s w i f => ?_⟩
   · obtain ⟨rfl, _⟩ := g
@@ -160,145 +221,70 @@ theorem held_wanted (hl : StateLaws σ) {t : State σ} {h v n : String} {ty : σ
     · exact e.elim
   · exact absurd e.symm ne
 
-/-! ## Bindings made after every value they take -/
-
-/-- The act places a root of a wanted type, by the value the state has. -/
-def Given (C : String → σ.Ty → Prop) (t : State σ) (a : Act σ) : Prop :=
-  ∃ x root name ver ty, a = .declare x root name ver ∧ valueTy t name = some ty ∧ C root ty
-
-theorem Given.keep {S T : State σ} {a : Act σ} (h : Given C S a) (kept : Keeps S T) : Given C T a := by
-  obtain ⟨x, root, name, ver, ty, e, val, c⟩ := h
-  exact ⟨x, root, name, ver, ty, e, kept.value val, c⟩
-
-theorem takes_given (hl : StateLaws σ) (I : State σ → Prop) : ∀ (ps : List (Act σ × Act σ)) (t : State σ), WF t → I t →
-    t.actsFormed (ps.map (·.1)) = true → (∀ p ∈ ps, ∀ t, WF t → I t → p.1.formedIn t = true →
-      I (t.perform p.1) ∧ Given C (t.perform p.1) p.2) → ∀ p ∈ ps, Given C (t.applyAll (ps.map (·.1))) p.2
-  | [], _, _, _, _, _ => fun _ mem => by cases mem
-  | q :: ps, t, w, i, hf, each => fun p mem => by
-    obtain ⟨f1, f2⟩ := formed_cons (a := q.1) (as := ps.map (·.1)) hf
-    obtain ⟨i', given⟩ := each q List.mem_cons_self t w i f1
-    have w1 := perform_wf hl w f1
-    rcases List.mem_cons.1 mem with rfl | mem
-    · have kept : Keeps (t.perform p.1) ((t.perform p.1).applyAll (ps.map (·.1))) := keeps_acts hl w1 f2
-      exact given.keep kept
-    · have rest := takes_given hl I ps (t.perform q.1) w1 i' f2 (fun x m => each x (List.mem_cons_of_mem _ m)) p mem
-      exact rest
-
-theorem declares_wanted (hl : StateLaws σ) : ∀ (ps : List (Act σ × Act σ)) (t : State σ), WF t →
-    t.actsFormed (ps.map (·.2)) = true → (∀ p ∈ ps, Given C t p.2) → AllWanted C t (ps.map (·.2))
-  | [], _, _, _, _ => trivial
-  | q :: ps, t, w, hf, given => by
-    obtain ⟨f1, f2⟩ := formed_cons (a := q.2) (as := ps.map (·.2)) hf
-    have first : AllWanted C t [q.2] := by
-      obtain ⟨x, root, name, ver, ty, e, val, c⟩ := given q List.mem_cons_self
-      rw [e]
-      exact declare_wanted val c
-    exact ⟨first.1, declares_wanted hl ps (t.perform q.2) (perform_wf hl w f1) f2 fun p mem =>
-      (given p (List.mem_cons_of_mem _ mem)).keep (keeps_act hl w f1)⟩
-
-/-- Values are taken, acts follow that place no root, and then each value gets
-its root: each is good where its take gives a value of the type its root
-wants, whatever takes went before it. -/
-theorem taken_wanted (hl : StateLaws σ) (I : State σ → Prop) {ps : List (Act σ × Act σ)} {mid : List (Act σ)}
-    {t : State σ} (w : WF t) (i : I t) (quiet : Rootless (ps.map (·.1))) (quiet' : Rootless mid)
-    (each : ∀ p ∈ ps, ∀ t, WF t → I t → p.1.formedIn t = true → I (t.perform p.1) ∧ Given C (t.perform p.1) p.2)
-    (hf : t.actsFormed (ps.map (·.1) ++ mid ++ ps.map (·.2)) = true) :
-    AllWanted C t (ps.map (·.1) ++ mid ++ ps.map (·.2)) := by
-  obtain ⟨before, f3⟩ := formed_append hf
-  obtain ⟨f1, f2⟩ := formed_append before
-  have given := takes_given hl I ps t w i f1 each
-  refine AllWanted.append.2 ⟨silent_wanted (rootless_silent (rootless_append quiet quiet')),
-    declares_wanted hl ps _ (applyAll_wf hl w before) f3 fun p mem => ?_⟩
-  rw [applyAll_append]
-  exact (given p mem).keep (keeps_acts hl (applyAll_wf hl w f1) f2)
-
-theorem takes_rootless {ps : List (Act σ × Act σ)} (h : ∀ p ∈ ps, Formed.rooting p.1 = false) :
-    Rootless (ps.map (·.1)) := fun a mem => by
-  obtain ⟨p, hp, rfl⟩ := List.mem_map.1 mem
-  exact h p hp
-
-theorem declares_plain {ps : List (Act σ × Act σ)} (h : ∀ p ∈ ps, ∃ x root name ver, p.2 = .declare x root name ver) :
-    Plain (ps.map (·.2)) := fun a mem => by
-  obtain ⟨p, hp, rfl⟩ := List.mem_map.1 mem
-  obtain ⟨x, root, name, ver, e⟩ := h p hp
-  show Formed.lets p.2 = false
-  rw [e]
-  rfl
-
-/-- Each binding takes a part of the value a root of the machine's own holds. -/
-theorem held_taken (hl : StateLaws σ) {t : State σ} {h v n : String} {ty : σ.Ty} {ps : List (Act σ × Act σ)}
-    {mid : List (Act σ)} (w : WF t) (val : valueTy t v = some ty) (free : ∀ ty, C h ty) (quiet : Rootless mid)
-    (each : ∀ p ∈ ps, ∃ name path x root ver u, p = (.read name h path, .declare x root name ver) ∧
+/-- A value held in a root of the machine's own, whose parts are all read
+before any is bound. -/
+theorem held_apart (hl : StateLaws σ) {t : State σ} {h v n : String} {ty : σ.Ty} {ls : List (Act σ × Act σ)}
+    {after : List (Act σ)} (w : WF t) (val : valueTy t v = some ty) (free : ∀ ty, C h ty) (quiet : Rootless after)
+    (each : ∀ l ∈ ls, ∃ name path x root ver u, l = (.read name h path, .declare x root name ver) ∧
       pathTy σ ty path = some u ∧ C root u)
-    (hf : t.actsFormed (.declare h h v n :: (ps.map (·.1) ++ mid ++ ps.map (·.2))) = true) :
-    AllWanted C t (.declare h h v n :: (ps.map (·.1) ++ mid ++ ps.map (·.2))) := by
+    (hf : t.actsFormed (.declare h h v n :: (ls.map (·.1) ++ after ++ ls.map (·.2))) = true) :
+    AllWanted C t (.declare h h v n :: (ls.map (·.1) ++ after ++ ls.map (·.2))) := by
   obtain ⟨f1, f2⟩ := formed_cons hf
-  have w1 := perform_wf hl w f1
-  have at1 : ∀ ty', (t.perform (.declare h h v n)).rootTyOf h = some ty' → ty' = ty := by
-    intro ty' e
-    have f := f1
-    simp only [Act.formedIn, Bool.and_eq_true] at f
-    have e := (rootTyOf_declare w (fresh_name f.1.1).new f.2 h).symm.trans e
-    rw [ite_eq_left rfl] at e
-    exact Option.some.inj (e.symm.trans val)
-  refine ⟨fun r ty' g => ?_, taken_wanted hl (fun s => ∀ ty', s.rootTyOf h = some ty' → ty' = ty) w1 at1
-    (takes_rootless fun p mem => ?_) quiet (fun p mem s w i f => ?_) f2⟩
+  refine ⟨fun r ty' g => ?_, apart_wanted hl (I := fun s => ∀ ty', s.rootTyOf h = some ty' → ty' = ty)
+    (fun s a w f no i ty' e => ?_) (perform_wf hl w f1) (declared_ty w val f1) quiet (fun l mem => ?_) f2⟩
   · obtain ⟨rfl, _⟩ := g
     exact free _
-  · obtain ⟨name, path, x, root, ver, u, rfl, _⟩ := each p mem
-    rfl
-  · obtain ⟨name, path, x, root, ver, u, rfl, hp, c⟩ := each p mem
-    have f : (Act.read name h path : Act σ).formedIn s = true := f
-    obtain ⟨t', u', at', path', val'⟩ := value_read hl w f
-    cases i t' at'
+  · rcases rootTyOf_perform hl w f e with e | g
+    · exact i _ e
+    · exact absurd g (rootless_silent (rootless_one no) a List.mem_cons_self s h ty')
+  · obtain ⟨name, path, x, root, ver, u, rfl, hp, c⟩ := each l mem
+    refine ⟨rfl, x, root, name, ver, u, rfl, c, fun s w i g => ?_⟩
+    obtain ⟨t', u', at', path', val'⟩ := value_read hl w g
+    have same := i t' at'
+    subst same
     rw [hp] at path'
     cases path'
-    refine ⟨fun ty' e => ?_, x, root, name, ver, u, rfl, val', c⟩
-    rcases rootTyOf_perform hl w f e with e | e
-    · exact i _ e
-    · exact False.elim e
+    exact val'
 
 /-- Each binding takes a part of the place the acts before evaluated. -/
 theorem placed_wanted (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option σ.Ty} {fuel : Nat} {name : String}
-    {pl : Tree} {as : List (Act σ)} {q : PlaceAt} (hp : placeActs rd name fuel pl = some (as, q)) {st S : State σ}
+    {pl : Tree} {as after : List (Act σ)} {q : PlaceAt} (hp : placeActs rd name fuel pl = some (as, q)) {st S : State σ}
     (w : WF st) (formed : st.actsFormed as = true) (rooted : ∀ t, WF t → Typed W t → Rooted rd B t)
-    (typed : Typed W st) (w' : WF S) (after : Keeps (st.applyAll as) S) (typed' : Typed W S)
-    {ps : List (Act σ × Act σ)} {mid : List (Act σ)} (quiet : Rootless mid)
-    (each : ∀ p ∈ ps, ∃ name' take more x root ver o v, p = (take, .declare x root name' ver) ∧
+    (typed : Typed W st) (w' : WF S) (kept : Keeps (st.applyAll as) S)
+    (typed' : Typed W S) (quiet : Rootless after) {ls : List (Act σ × Act σ)}
+    (each : ∀ l ∈ ls, ∃ name' take more x root ver o v, l = (take, .declare x root name' ver) ∧
       ({ q with path := q.path ++ more } : PlaceAt).reading name' = some take ∧ State.startsAtOffset more = false ∧
       PlaceTyped rd B pl (some o) ∧ pathTy σ o more = some v ∧ C root v)
-    (hf : S.actsFormed (ps.map (·.1) ++ mid ++ ps.map (·.2)) = true) :
-    AllWanted C S (ps.map (·.1) ++ mid ++ ps.map (·.2)) := by
-  refine taken_wanted hl (fun s => Typed W s ∧ Keeps (st.applyAll as) s) w' ⟨typed', after⟩
-    (takes_rootless fun p mem => ?_) quiet (fun p mem s w1 i f => ?_) hf
-  · obtain ⟨name', take, more, x, root, ver, o, v, rfl, read, _⟩ := each p mem
-    exact Formed.reading_rootless _ _ _ read
-  · obtain ⟨name', take, more, x, root, ver, o, v, rfl, read, part, types, path, c⟩ := each p mem
-    have f : take.formedIn s = true := f
-    obtain ⟨u, v', eo, pv, val⟩ := place_below hl hp w formed (rooted st w typed) w1 i.2 (rooted s w1 i.1) part read f types
+    (hf : S.actsFormed (ls.map (·.1) ++ after ++ ls.map (·.2)) = true) :
+    AllWanted C S (ls.map (·.1) ++ after ++ ls.map (·.2)) := by
+  refine apart_wanted hl (I := fun s => Typed W s ∧ Keeps (st.applyAll as) s) (fun s a w f no i => ?_) w'
+    ⟨typed', kept⟩ quiet (fun l mem => ?_) hf
+  · have one : s.actsFormed [a] = true := by
+      show (a.formedIn s && true) = true
+      rw [Bool.and_true]
+      exact f
+    exact ⟨Typed.applyAll hl (acts := [a]) w one (silent_wanted (rootless_silent (rootless_one no))) i.1,
+      i.2.trans (keeps_act hl w f)⟩
+  · obtain ⟨name', take, more, x, root, ver, o, v, rfl, read, part, types, path, c⟩ := each l mem
+    refine ⟨Formed.reading_rootless _ _ _ read, x, root, name', ver, v, rfl, c, fun s w1 i g1 => ?_⟩
+    obtain ⟨u, v', eo, pv, val⟩ :=
+      place_below hl hp w formed (rooted st w typed) w1 i.2 (rooted s w1 i.1) part read g1 types
     cases eo
     rw [path] at pv
     cases pv
-    have still : Formed.rooting take = false := Formed.reading_rootless _ _ _ read
-    have one : s.actsFormed [take] = true := by
-      show (take.formedIn s && true) = true
-      rw [Bool.and_true]
-      exact f
-    exact ⟨⟨Typed.applyAll hl w1 one (silent_wanted (rootless_silent (rootless_one still))) i.1,
-      i.2.trans (keeps_act hl w1 f)⟩, x, root, name', ver, _, rfl, val, c⟩
+    exact val
 
 /-- Each binding is a reference the acts form. -/
-theorem formed_wanted (hl : StateLaws σ) {t : State σ} {ps : List (Act σ × Act σ)} {mid : List (Act σ)} (w : WF t)
-    (quiet : Rootless mid) (each : ∀ p ∈ ps, ∃ name take x root ver v, p = (take, .declare x root name ver) ∧
+theorem formed_wanted (hl : StateLaws σ) {t : State σ} {ls : List (Act σ × Act σ)} {after : List (Act σ)} (w : WF t)
+    (quiet : Rootless after) (each : ∀ l ∈ ls, ∃ name take x root ver v, l = (take, .declare x root name ver) ∧
       (∃ r path, take = .form name r path v none ∨ take = .refPart name r path v) ∧ C root v)
-    (hf : t.actsFormed (ps.map (·.1) ++ mid ++ ps.map (·.2)) = true) :
-    AllWanted C t (ps.map (·.1) ++ mid ++ ps.map (·.2)) := by
-  refine taken_wanted hl (fun _ => True) w trivial (takes_rootless fun p mem => ?_) quiet
-    (fun p mem s w1 _ f => ⟨trivial, ?_⟩) hf
-  · obtain ⟨name, take, x, root, ver, v, rfl, ⟨r, path, rfl | rfl⟩, _⟩ := each p mem <;> rfl
-  · obtain ⟨name, take, x, root, ver, v, rfl, ⟨r, path, rfl | rfl⟩, c⟩ := each p mem
-    · exact ⟨x, root, name, ver, v, rfl, value_form f, c⟩
-    · exact ⟨x, root, name, ver, v, rfl, value_refPart f, c⟩
+    (hf : t.actsFormed (ls.map (·.1) ++ after ++ ls.map (·.2)) = true) :
+    AllWanted C t (ls.map (·.1) ++ after ++ ls.map (·.2)) := by
+  refine apart_wanted hl (I := fun _ => True) (fun _ _ _ _ _ _ => trivial) w trivial quiet (fun l mem => ?_) hf
+  obtain ⟨name, take, x, root, ver, v, rfl, ⟨r, path, form⟩, c⟩ := each l mem
+  rcases form with rfl | rfl
+  · exact ⟨rfl, x, root, name, ver, v, rfl, c, fun _ _ _ g => value_form g⟩
+  · exact ⟨rfl, x, root, name, ver, v, rfl, c, fun _ _ _ g => value_refPart g⟩
 
 /-! ## The place an evaluation reads -/
 

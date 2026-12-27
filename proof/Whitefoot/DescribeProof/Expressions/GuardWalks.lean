@@ -15,7 +15,8 @@ defined, and a binding it reads that holds a reference is valid in the trace.
 What takes a place, or writes, the test refuses itself.
 
 The header of the statement the strand waits at is the one its source gives it
-(`waitingHeader_of_rows`), and its whole test is checked (`guard_checked`). That
+(`waitingHeader_of_rows`), since it names no object beside its target
+(`StrandShape.alone`), and its whole test is checked (`guard_checked`). That
 the test is a walk of the guard's tree, which `GuardAt` asks of where a walk
 begins, is not proved here (#2182).
 -/
@@ -180,7 +181,7 @@ def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f o
   stands_kept := fun row roots => ⟨row.checked, row.same, validWith_kept row.valid roots⟩
   left_kept := fun _ _ => trivial
   left_after := fun _ _ => trivial
-  edge_after := onEdge_after
+  edge_after := fun edge _ taken => onEdge_after edge taken
   edge_first := onEdge_first
   own := fun _ => rfl
   read := by
@@ -259,14 +260,17 @@ theorem guard_checked (h : DescribePremises w permits src env start received) (f
           m.store [] = true := by
   have mem : strand ∈ m.strands := List.mem_of_find?_eq_some found
   have own : f.readAct = f.act := read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
+  obtain ⟨good, run⟩ := owned_reached h free reach
   have same : header = atomicHeaderAt (R.params src) (R.source src) f.point f.readAct := by
     obtain ⟨g, rest, stack, same⟩ := waitingHeader_of_rows (c := R.started src start received)
       (SiteCode.givesHeaders (R.code src)) reach mem mode
     rw [frames] at stack
     cases stack
+    rw [((reached_strands good.1 good.2.2.1).2.2 strand mem).alone _ _ _ _ mode] at same
     rw [own]
-    exact same
-  obtain ⟨good, run⟩ := owned_reached h free reach
+    rw [(R.code src).headerAt_source
+      (never_member h free reach found (by rw [frames]; exact List.mem_cons_self))] at same
+    exact same.trans (atomicHeaderBy_beside _ _ _ _ _)
   have words : header.words[seen.length]? = none := by
     rw [same, atomicHeaderBy_words]
     rfl

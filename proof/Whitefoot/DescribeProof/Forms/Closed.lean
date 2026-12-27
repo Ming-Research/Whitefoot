@@ -148,7 +148,8 @@ theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
     extras := fun x mem => owed_unreferred quiet (hidden (going.extras x mem).reserved)
     formal := fun x mem => ((states_referents laws code (accepted_wellFormed R src accepts reads laws) _ _ h.state).acts
       laws (StateProof.Extend.wellFormed_iff.1 h.wellFormed) formed).own (going.bound x mem)
-    follows := along_follows laws writes h.ready h.wellFormed h.formed h.follows going.along on (fun act mem cross => ?_)
+    follows := along_follows laws writes h.ready h.wellFormed h.formed h.follows going.along on
+      (fun act mem => closed_no_effect (shut act mem)) (fun act mem cross => ?_)
       going.leaves
     next := edge_next h accepts reads laws code edge_ noCall noExit going.acts early
     slots := fun _ _ _ _ => ?_
