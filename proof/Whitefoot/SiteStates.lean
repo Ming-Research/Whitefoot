@@ -496,7 +496,7 @@ def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteSt
       if !m.holds fn p || h.invariants.isEmpty then []
       else
         let nexts := ((c.nexts.lookup p).getD []).map fun (q, acts) =>
-          (states.lookup q).map fun st => nextBatchState (st.applyAll acts) h
+          (states.lookup q).map fun (st : State (siteStateSetting src)) => nextBatchState (st.applyAll acts) h
         h.invariants.zipIdx.filterMap fun (inv, k) =>
           let one := { h with invariants := [inv] }
           if failed.contains (p, k) || nexts.all (fun st => st.any fun x => one.batch.all (derives x))
