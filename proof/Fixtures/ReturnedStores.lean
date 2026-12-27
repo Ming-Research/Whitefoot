@@ -249,6 +249,27 @@ example : (pair.root? count.root).map Held.shape ≠
   intro eq
   cases eq
 
+-- Project the store comparison from the call itself. Either change
+-- would leave the sibling and the vacancy intact.
+example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt}
+    {st : State (R.setting src)} {acts : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a b : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
+    {entry resume : SourcePt} {events : List RowEvent} {args : List (String × Held)}
+    {t : Store} (initial : b.store = pair)
+    (bad : t = afterMove 1 pair.acts ∨ t = afterMove 0 []) :
+    ¬ ArgumentsGiven R src m s f st acts info a inputs t events (.call entry args [token] resume) b values := by
+  intro given
+  have agree := given.2.2.2.2.1
+  rw [initial] at agree
+  rcases bad with rfl | rfl
+  · have shape := agree.2.2 ⟨count.root, []⟩ (by
+      intro d mem _
+      obtain rfl := List.mem_singleton.mp mem
+      decide)
+    change some (HeldShape.agg false 0 2) = some (HeldShape.agg false 1 2) at shape
+    cases shape
+  · exact (by decide : pair.acts ≠ (afterMove 0 []).acts) agree.2.1
+
 end Beside
 
 /-! The spelling of a suffix alone cannot recover the write. A field
