@@ -3,13 +3,13 @@
 What the compiler's build derives from the specification, and how the specification's identity, integrity and version are kept.
 
 ### decision build-derives-spec-identity-and-grammar
-The build script derives each specification's SHA-256 identity and grammar tables from its rules file and appendix, the active one's and the draft's, and a source is parsed by its rules' grammar.
+The build derives the specification's SHA-256 identity and grammar tables from its core and appendix. All sources use that grammar.
 - replaced: Deriving them from `spec/kernel-spec.md` alone was on main; the owner changed it, because the host module interfaces move into an appendix file of their own, so that adding a host capability does not change the core's text.
 - replaced: A `Status:` line repeating the version, a committed copy of the generated parser tables and a test comparing a fresh generation with that copy was on main; the owner changed it, because each copy needs synchronization work and gives no other source of truth.
 - rejected: an agent proposed removing the grammar generator and keeping only a frozen table; the owner rejected it, because grammar amendments still need a reproducible path from the normative productions to the parser's data.
 
-### decision build-derives-the-draft-type-property-table
-The build script derives the checker's type property table from `spec/next/kernel-spec.md` and `spec/next/kernel-appendix.md`, beside the active specification's identity and grammar.
+### decision build-derives-the-type-property-table
+The build derives the checker's type property table from the same core and appendix as the grammar.
 - rejected: an agent proposed a hand-written table in the compiler, compared with the active checker and aligned with the specification at the switch; the owner rejected it, because two tables drift unseen until then, which outweighs the sanitizer and I/O host runs of each merge editing the draft.
 
 ### decision python-checks-spec-document-integrity

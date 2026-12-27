@@ -20,6 +20,8 @@ def graphProbe (id rule : String) : Probe := { id, kind := .reject, rule := some
 def graphProbes : List Probe :=
   [graphProbe "mod1-neg-later-dependency" "MOD-1", graphProbe "mod1-neg-self-dependency" "MOD-1",
    graphProbe "mod1-neg-row-registers-bound-path" "MOD-1",
+   graphProbe "mod9-neg-an-entry-name-written-twice" "MOD-9",
+   graphProbe "mod9-neg-an-entry-of-an-unregistered-module" "MOD-9",
    graphProbe "mod10-neg-unknown-standard-module" "MOD-10", graphProbe "mod10-neg-standard-row" "MOD-10",
    graphProbe "mod10-neg-standard-entry" "MOD-10",
    graphProbe "mod11-neg-binding-cycle" "MOD-11", graphProbe "mod11-neg-package-bound-twice" "MOD-11",

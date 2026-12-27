@@ -46,7 +46,7 @@ def parseLine (line : String) : IO (Except String Case) := do
   match read with
   | .error e => return .error s!"a manifest line is not a case ({e}): {line}"
   | .ok c =>
-    if ← System.FilePath.isDir c.source then return .ok c
+    if ← System.FilePath.isDir s!"../{c.source}" then return .ok c
     return .ok { c with source := c.source ++ ".wf" }
 
 /-- The manifest's cases, or the first line that is not one. -/

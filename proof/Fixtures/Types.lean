@@ -37,11 +37,11 @@ def fld (name : String) (ty : Ty) : Field := { name, ty }
 writes out, each with the reason. Two rejections of CONST-2 have no case to
 probe: an IDENT `cvalue` whose lookup finds no const, and a dependency cycle. -/
 def notProbed : List (String × String) :=
-  let mapReason := "the map Placement is `any but const item` (#459), so this is an accepted use"
+  let mapReason := "TYPE-9 admits a map anywhere but a const item"
   [ ("type9-neg-map-field", mapReason),
-    ("type9-neg-map-box-content", mapReason),
-    ("type9-neg-map-entry-value", mapReason),
-    ("type9-neg-map-type-argument-in-a-result", mapReason),
+    ("type9-neg-map-box-content", "TYPE-9 admits the map in a box. EFF-2 rejects the unused read."),
+    ("type9-pos-map-entry-value-one-object", mapReason),
+    ("type9-pos-map-type-argument-in-a-result-one-object", mapReason),
     ("const2-neg-enum-not-const-eligible", "the specification admits an enum const item (#459)") ]
 
 /-! ## CONST-2's evaluation -/
