@@ -41,5 +41,5 @@ A formal member relates references to its caller through substituted effect path
 - rejected: an agent proposed attaching runtime region identities or storage brands to reference types; the owner rejected it, because references stay local path names in one heap.
 
 ### decision no-contract-requires-a-held-state
-No contract says that its references come from one held atomic statement; a function that reads several places as one observation takes one reference to the state that holds them.
-- replaced: a `requires held` clause naming references whose referents one caller-held statement protects was on main; the owner changed it, because one object per statement makes one reference to its state say the same with no clause of its own.
+A caller can pass a reference to the whole state of one object. A user function cannot require by contract that the caller holds that object in an atomic statement.
+- replaced: A `requires held` clause naming references protected by one caller-held atomic statement was on main; the owner changed it, because retiring snapshot export left no host function using that guarantee and keeping it would require separate language rules, checks and proofs.
