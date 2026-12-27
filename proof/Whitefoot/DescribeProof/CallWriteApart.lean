@@ -95,7 +95,7 @@ theorem place_root {σ : StateSetting} (laws : StateLaws σ) {S : State σ} {a :
       obtain ⟨b, hb, path⟩ := Option.bind_eq_some_iff.1 path
       cases hb
       obtain ⟨_, covers, _⟩ := Option.bind_eq_some_iff.1 path
-      exact (covers_iff.1 (of_guard_some covers)).1.symm
+      exact (covers_iff.1 (of_guard_some covers)).1
     | some x =>
       rw [hq] at path
       dsimp only [Option.bind_some] at path
@@ -125,7 +125,7 @@ theorem place_root {σ : StateSetting} (laws : StateLaws σ) {S : State σ} {a :
           dsimp only at path
           obtain ⟨e', found, _⟩ := Option.bind_eq_some_iff.1 path
           have covers : e'.covers z = true := List.find?_some (p := fun q : Place => q.covers z) found
-          rw [← (covers_iff.1 covers).1]
+          rw [(covers_iff.1 covers).1]
           exact (covers_iff.1 (held_covered F.held e' (List.mem_of_find?_eq_some found))).1
 
 /-! ## A place it writes -/
