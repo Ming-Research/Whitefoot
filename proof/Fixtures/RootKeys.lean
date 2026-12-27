@@ -239,53 +239,49 @@ def atomic : String := waiting "" ["  let a = 1_u64;", "  let p = &a;", "  let c
 #eval expectRun "a key set on a reference to a local" (fun t => t.other == [("main", "p")])
   (along [] atomic atomicParams fun b h => if b == "p" then withKeys [chosen] h else h)
 
-/-- A guard reads the state through its binding on entry. A later assignment
-in the block can point that binding at a parameter with a key set. -/
-def reassigned (condition body : String) : String := waiting ("fn f(cell: Shared<u64>, slot: &u64) -> made: u64 reads(slot) waits {\n" ++
-    "  atomic value = &cell" ++ condition ++ " {\n" ++ body ++ "  }\n" ++
+/-- The state is read through its binding on entry. The block then points
+that binding at a parameter with a key set. -/
+def reassigned (condition : String) : String :=
+  waiting ("fn f(cell: Shared<u64>, slot: &u64) -> made: u64 reads(slot) waits {\n" ++
+    "  atomic value = &cell" ++ condition ++ " {\n    set value^ = 1_u64;\n    set value = slot;\n  }\n" ++
     "  return 3_u64;\n}\n\n")
-  ["  let a = 1_u64;", "  let cell = shared_new::<u64>(value: 3_u64);",
-   "  let handle = shared_share::<u64>(shared: &cell);", "  let x = f(cell: move handle, slot: &a);", "  let y = x;"]
+    ["  let a = 1_u64;", "  let cell = shared_new::<u64>(value: 3_u64);",
+     "  let handle = shared_share::<u64>(shared: &cell);", "  let x = f(cell: move handle, slot: &a);", "  let y = x;"]
 
-def bindingAtEnd (prm : RowParams) (text : String) : Except String
-    (Bool × List (SPt × String) × List Bool × List (SPt × Bool × Bool × List (String × Bool × Bool))) := do
-  let r ← followRun prm text (entering ["f"])
+/-- At both phases of completion the version and the live binding are still
+present. No reading of this row may send the binding back to the opened state.
+The guard must still be able to read the binding at the start. -/
+def bindingAtEnd (condition : String) : Except String (List (Nat × List (String × Bool))) := do
+  let prm := LeavingAtomic.withVariants [("f", "cell"), ("main", binderName "cell" [1])]
+  let r ← followRun prm (reassigned condition) (entering ["f"])
   let derives : State (tracedOf r.d) → Obligation → Bool := ObligationProblem.derives
+  let states := statesOf r.sym derives
+  unless r.src.fns.all referencesCopied && (stateRejections r.params r.src r.sym derives).isEmpty &&
+      (incompleteFlow prm r.src r.sym states).isEmpty && (missingCalls prm r.params r.src r.sym).isEmpty &&
+      (unformedCalls r.sym states).isEmpty && (unformedSteps r.sym derives states).isEmpty &&
+      (callRejections r.sym derives).isEmpty do
+    throw "the symbolic code or its use of references was refused"
   let edges := r.sym.transfers derives
   let ends ← r.carries.mapM fun (k : FactsCarry) => do
     let some f := StatementInstances.atPoint k.prev | return []
-    let some fn := r.src.fn? f.point.fn | .error "missing function"
+    let pt := SPt.of f.point
+    if pt.fn != "f" || pt.pos != [0] then return []
+    let some fn := r.src.fn? pt.fn | .error "missing function"
+    let b := binderName "value" (pt.pos ++ [0])
+    let roots := (rowReads r.prm r.params r.src fn f.point).filterMap fun (_, rd, _, _, _) => rd.referent b
+    if pt.phase == 0 then
+      unless condition.isEmpty || roots == [referentName b] do throw "missing guard reading"
+      return []
     let st ← r.stateOf f
     let a := r.read k f
-    let pt := SPt.of f.point
-    let b := binderName "value" (pt.pos ++ [0])
-    let some p := a.place b | return []
-    let some h := a.store.get? p | return []
-    if (st.rootVer b).isNone || !(tracedOf r.d).refValid a.history p.root then return []
-    let roots := (rowReads r.prm r.params r.src fn f.point).filterMap fun (_, rd, _, _, _) => do
-      let root ← rd.referent b
-      return (root, formalValid st a root, h.selectors == rootKeys st a root)
-    return [(pt, edges.any (·.1 == pt), h.selectors == [chosen], roots)]
-  let faults := (stateRejections r.params r.src r.sym derives).map fun x =>
-    (x.point, match x.fault with
-      | .unread why => why
-      | .operation _ => "operation"
-      | .noState => "no state"
-      | .obligation _ => "obligation"
-      | _ => "formation")
-  let states := statesOf r.sym derives
-  return (r.src.fns.all referencesCopied, faults,
-    [(incompleteFlow prm r.src r.sym states).isEmpty, (missingCalls prm r.params r.src r.sym).isEmpty,
-     (unformedCalls r.sym states).isEmpty, (unformedSteps r.sym derives states).isEmpty,
-     (callRejections r.sym derives).isEmpty], ends.flatten)
+    let some p := a.place b | .error "missing binding"
+    let some h := a.store.get? p | .error "missing reference"
+    unless edges.any (·.1 == pt) && (st.rootVer b).isSome && (tracedOf r.d).refValid a.history p.root &&
+        h.selectors == [chosen] do throw "missing edge, version or live reference with its key set"
+    return [(pt.phase, roots.map fun root => (root, formalValid st a root && h.selectors == rootKeys st a root))]
+  return ends.flatten
 
-#eval bindingAtEnd atomicParams atomic
-def checkEnd (condition body : String) :=
-  bindingAtEnd (LeavingAtomic.withVariants [("f", "cell"), ("main", binderName "cell" [1])]) (reassigned condition body)
-
-#eval checkEnd " when value^ == 3_u64" "    set value = slot;\n    let y = value^;\n"
-#eval checkEnd "" "    set value = slot;\n    let y = value^;\n"
-#eval checkEnd "" "    set value^ = 1_u64;\n    set value = slot;\n"
-#eval checkEnd " when value^ == 3_u64" "    set value = slot;\n"
+#eval expectRun "reassigned at completion" (· == [(7, []), (8, [])]) (bindingAtEnd "")
+#eval expectRun "reassigned after guard" (· == [(7, []), (8, [])]) (bindingAtEnd " when true")
 
 end RootKeys
