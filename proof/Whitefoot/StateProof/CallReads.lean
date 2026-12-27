@@ -1686,7 +1686,7 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallR
     obtain ⟨new, he, _⟩ := hW.nodes
     rw [he, List.length_append]
     exact Nat.le_add_left _ _
-  obtain ⟨hr1, hr2, hr3, _⟩ := fresh_parts Fm.fresh
+  obtain ⟨_, hr2, hr3, _⟩ := fresh_parts Fm.fresh
   have hrb := result_fresh Fm hW
   have hfree : NameFree (callValued σ st info) info.result := by
     intro _
