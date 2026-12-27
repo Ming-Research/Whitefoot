@@ -200,7 +200,7 @@ private theorem nodup_suffix {α : Type} : ∀ (A : List α) {B : List α}, (A +
   | _ :: A, _, h => nodup_suffix A (List.nodup_cons.mp h).2
 
 /-- A list of distinct entries of another list is no longer than it. -/
-private theorem nodup_length {α : Type} [DecidableEq α] :
+theorem nodup_length {α : Type} [DecidableEq α] :
     ∀ {l m : List α}, l.Nodup → (∀ a ∈ l, a ∈ m) → l.length ≤ m.length
   | [], _, _, _ => Nat.zero_le _
   | a :: l, m, nd, sub => by
@@ -339,17 +339,20 @@ private theorem elab_int {sc : NameScope} {w : TyW} {b : Nat} {s : Bool}
           cases hp : primTy kw with
           | none => simp [typeTokens, hp] at tokens
           | some u =>
-            have good : elabTy sc none default [.prim kw] = .ok u := by
+            have good : shapeTy sc none default [.prim kw] = .ok u := by
               first
-                | (simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, hp]; done)
-                | (simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, hp]; rfl)
-                | (simp [elabTy, elabArgs, elabItems, hp]; done)
-                | (simp [elabTy, elabArgs, elabItems, hp]; rfl)
-            rw [good] at ok
-            cases ok
+                | (simp only [shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hp]; done)
+                | (simp only [shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hp]; rfl)
+                | (simp [shapeTy, shapeArgs, shapeItems, hp]; done)
+                | (simp [shapeTy, shapeArgs, shapeItems, hp]; rfl)
+            have same := (elab_atom (by intros; simp) (by intros; simp)).mp ok
+            rw [good] at same
+            cases same
             simp [writtenIntTy, hp]
       | name q k =>
-        obtain ⟨found, args, _, eq⟩ := elabTy_name ok
+        obtain ⟨found, args, _, head⟩ := elabTy_name ok
+        have eq := Except.ok.inj
+          (head.symm.trans ((elab_atom (by intros; simp) (by intros; simp)).mp ok))
         simp only [namedTy] at eq
         split at eq <;> first | cases eq | simp at eq
       | _ => first | (simp [typeTokens] at tokens; done) | cases tokens
@@ -508,7 +511,7 @@ private theorem cterm_of {sc : NameScope} {s : String} {pt : Point} {site : Site
     (hl : lookup sc (constNameUse s pt site) = .ok (.target (.decl (.decl n k) d') .namedConst))
     (hs : constantScope sc n k = some src) :
     ctermTy sc pt site (.name s) = some (elabTy! src none src.d.constTy) := by
-  simp only [ctermTy, hl, namedConstTy, hs, Option.map_some]
+  simp only [ctermTy, hl, hs, Option.map_some]
 
 private theorem from_candidates {xs acc : List Found} {x : Found}
     (h : x ∈ xs.foldl (fun (l : List Found) y =>
@@ -800,7 +803,7 @@ private theorem step_cases (inv : Inventory) (env : ConstEnv) (c : ConstItem) :
   cases h1 : env.any (·.1 == c.name) with
   | true =>
     left
-    simp only [step, h1, eq_self_iff_true, ↓reduceIte]
+    simp only [step, h1, ↓reduceIte]
   | false =>
     cases h2 : c.value.idents.all (fun x => env.any (·.1 == x)) with
     | false =>
@@ -811,10 +814,10 @@ private theorem step_cases (inv : Inventory) (env : ConstEnv) (c : ConstItem) :
       | ok v =>
         right
         refine ⟨rfl, v, ?_⟩
-        simp only [step, h1, h2, h3, Bool.false_eq_true, eq_self_iff_true, ↓reduceIte]
+        simp only [step, h1, h2, h3, Bool.false_eq_true, ↓reduceIte]
       | error e =>
         left
-        simp only [step, h1, h2, h3, Bool.false_eq_true, eq_self_iff_true, ↓reduceIte]
+        simp only [step, h1, h2, h3, Bool.false_eq_true, ↓reduceIte]
 
 private theorem foldl_grows (inv : Inventory) : ∀ (l : List ConstItem) (env : ConstEnv),
     ∃ T, l.foldl (step inv) env = env ++ T ∧

@@ -19,7 +19,7 @@ variable {sc : NameScope} {pt : Point} {w : TyW} {s : Site}
 
 /-- The binding induction in a declaration of a unit module: the checks of
 the declaration, every supplier's arguments and every member's table. -/
-private theorem supplied (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+theorem supplied (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
     (encoding : ArgumentEncoding) :
     OnArgumentScopes fun sc => ArgumentsPass sc.pr sc.l3 sc.p → CompleteRecords sc.p →
       ∃ u, Checked u sc ∧ (∀ ref, SuppliedAt sc.pr sc.l3 sc.p u ref) ∧ MemberResults sc := by
@@ -98,7 +98,7 @@ theorem Readers.row (r : Readers sc)
   | header h =>
     have shape := (header_row r.shape h).2
     exact r.typeRow (Slice.of_type mem (header_at h)) shape
-      (fun _ read path => r.clean.header_arguments h read path)
+      (fun _ read _ => r.clean.header_arguments h read)
   | generic g hg =>
     have pos := generic_at (d := sc.d) (row := (none, g.ty, sc.d.site))
       (List.mem_map.mpr ⟨g, hg, rfl⟩)
@@ -137,7 +137,17 @@ theorem Readers.witnesses (r : Readers sc) : ExpansionWitnesses sc := by
   · intro pt s w source
     by_cases mem : (pt, w, s) ∈ expansionItems sc.d
     · obtain ⟨xs, tr, element⟩ := r.row mem
-      exact ⟨xs, tr.read, element, fun _ => tr.tracks⟩
+      refine ⟨xs, tr.read, ?_, fun _ => tr.tracks⟩
+      intro u ok
+      have shape := elab_strip ok
+      rw [strip_run] at shape
+      obtain ⟨a, t, rfl, part, _⟩ := element _ shape
+      obtain ⟨_, _, _, items, _, _, ys, _, _, _, _, body, _, inner, one⟩ := elab_paged ok
+      have same := expands_functional tr.read (body ▸ inner)
+      subst same
+      simp only [typeParts, part, Option.toList_some, List.append_nil, List.cons.injEq,
+        and_true] at one
+      exact ⟨a, rfl, one ▸ part⟩
     · obtain ⟨rfl, e, he, rfl, rfl⟩ := Or.resolve_left source mem
       obtain ⟨a, read, _⟩ := (r.entry e he).2
       -- A shaped record's entry is its raw stream, which has a

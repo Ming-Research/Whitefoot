@@ -34,9 +34,9 @@ theorem release_keeps_frames {R : Realized C P Ty} {m m' : Machine P} {s : Stran
   obtain ⟨a, hma, hst''⟩ :=
     ConsumeKeeps.strand?_replace hX hsm (by rw [hm'] at hst'; exact hst')
   by_cases hts : t = s
-  · rw [if_pos hts] at hst''
+  · rw [ite_eq_left hts] at hst''
     exact ⟨st, by rw [hts]; exact hst, by subst hst''; rfl⟩
-  · rw [if_neg hts] at hst''
+  · rw [ite_eq_right hts] at hst''
     exact ⟨a, hma, by subst hst''; rfl⟩
 
 end

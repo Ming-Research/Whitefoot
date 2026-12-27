@@ -1,7 +1,7 @@
 import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.Strands
+import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # Sources of pending work throughout an execution
@@ -194,7 +194,8 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
     split at hc
     · cases hc
       rw [setStrand_strands]
-      have same : (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]).strands = m.strands := by
+      have same : (if (ends.map (Root.binding f.act)).isEmpty then m
+        else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]).strands = m.strands := by
         split
         · rfl
         · exact Machine.emit_strands ..
@@ -233,11 +234,18 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
         exact Due.nil
       exact base.complete he
     · cases hc
+  case input => rw [ctlInput_strands hc]; apply h.empty; exact empty
+  case host =>
+    obtain ⟨_, same, _⟩ := ctlHost_strands hc
+    rw [same]
+    apply h.empty
+    exact empty
+  case endExecution => rw [ctlEnd_strands hc]; exact h
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
 variable [Code C P]
 
-private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
+private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} (reach : R.ReachedWith K m)
     (step : stepStrand R.code R.env m s = .next n e) : Queues R n.strands := by
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape step
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -250,7 +258,8 @@ private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
     exact h.pending (st := { st with steps := st.steps + 1, pending := ps }) due step
   | nil =>
     rcases shape.mode with mode | ⟨g, rest, ids, next, hfr, mode, _⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩
+        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, mode⟩
     · rw [stepStrand_row hend hs hc hex hp mode] at step
       unfold rowStep at step
       have hr : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
@@ -299,18 +308,27 @@ private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
            simp only [setStrand_strands, Machine.emit_strands]
            apply h.empty
            simp [Strand.goto, hfr])
+    · rw [resumed_strands hend hs hc hex hp hfr mode step]
+      apply h.empty
+      exact hp
 
-theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
+theorem due_at {K : Machine P → Prop} (reach : R.ReachedWith K m) (found : m.strand? s = some st) :
     Due R st.id st.frames st.pending := by
   suffices h : Queues R m.strands from h st (List.mem_of_find?_eq_some found)
-  refine reaches_invariant (fun m => Queues R m.strands) ?_ ?_ reach.2.2.1
+  refine reach.invariant (fun m => Queues R m.strands) ?_ ?_
   · intro x hx
-    simp only [Machine.start, List.mem_singleton] at hx
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     exact Due.nil
-  intro x y src path h step
+  intro x y src hr _ h step
+  have path := hr.2.2.1
   cases src with
-  | host => exact (StrandsShape.no_production (reached_strands reach.1 path) step).elim
+  | host =>
+    obtain ⟨_, _, _, _, _, _, _, mem, _, _, mode, same⟩ := HostCalls.produced_strands step
+    rw [same]
+    have idle := HostCalls.idle reach.1 path mem ⟨_, _, _, _, _, mode⟩
+    apply h.empty
+    exact idle
   | terminate =>
     obtain ⟨_, _, _, same, _⟩ := stepAt_terminate step
     rw [same]
@@ -322,7 +340,6 @@ theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
     simp only [hs] at step
     split at step
     · obtain rfl := Option.some.inj step
-      have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
       exact h.strand (n := z) hr hs
     · cases step
 
@@ -336,11 +353,11 @@ private theorem DueBinding.concrete {f : Frame P} {u : Store} {q : Place}
   obtain ⟨dead, misses⟩ := safe fn j b a pt body state
   refine ⟨dead, ?_⟩
   intro g hg valid
-  obtain ⟨ne, away⟩ := misses g hg valid
+  obtain ⟨ne, away, awayKeys⟩ := misses g hg valid
   refine ⟨ne, ?_⟩
   intro held ts hv ht
   rw [eq]
-  exact (tracked fn j b a pt body state).away hg valid away hv ht
+  exact (tracked fn j b a pt body state).away hg valid away awayKeys hv ht
 
 theorem pendingOfAligned
     (frames : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)

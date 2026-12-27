@@ -1,0 +1,9 @@
+public struct Pair {
+  public a: u64;
+  public b: u64;
+}
+
+public fn field(s: Pair) -> r: unit pure contract {
+  define t = s;
+  requires t.a < 10_u64;
+} doc "Carries a contract.";

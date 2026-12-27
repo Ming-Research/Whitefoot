@@ -63,6 +63,6 @@ fn projected_paths_use_the_existing_current_offset_identity() {
     };
     assert_eq!(table.intern(path(0)), table.intern(path(1)));
     let mut old = path(0);
-    old.supersede_binding(BindingId(1));
+    old.supersede_term(CapturedTerm::Binding(BindingId(1)));
     assert_ne!(table.intern(old), table.intern(path(1)));
 }

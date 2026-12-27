@@ -1,0 +1,25 @@
+struct Cup<const n: u64> {
+  used: u64;
+  invariant fits(ring): ring.used <= n;
+}
+
+fn four(ring: Cup<4>) -> result: unit pure {
+  return unit;
+}
+
+fn full<const m: u64>() -> made: Cup<m> pure {
+  let made = Cup<m>(used: m);
+  return made;
+}
+
+fn form() -> result: unit pure {
+  let exact = Cup<4>(used: 4_u64);
+  four(ring: exact);
+  let filled = full::<4>();
+  four(ring: filled);
+  return unit;
+}
+
+fn main() -> code: i32 pure {
+  return 0_i32;
+}

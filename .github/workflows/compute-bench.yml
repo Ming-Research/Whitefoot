@@ -16,10 +16,9 @@
 #
 # With `experiment: par-suite` it serves the generated --par baseline suite
 # and reuses the formal paired instrument. Its H1 cells are observations;
-# incomplete data, checksum errors and a failed formal null control stop it. On
-# the owner's i9-14900K the par-suite and the placement counts take the whole
-# machine and need the owner's nod; the step that times or counts holds the
-# machine's other jobs off while it runs.
+# incomplete data, checksum errors and a failed formal null control stop it. A
+# hosted runner shares its cores, so the suite measures the visible cells alone,
+# as a trend whose labels decide nothing.
 #
 # research-boundary: manual-only
 # Explicitly requested framework comparison; no push or pull-request trigger.
@@ -50,11 +49,6 @@ on:
         type: choice
         options: [scoreboard, placement, par-suite]
         default: scoreboard
-      placement_runner:
-        description: Where placement or par-suite runs, GitHub or the owner's i9-14900K runner
-        type: choice
-        options: [github, 14900k]
-        default: github
       placement_rounds:
         description: Par-suite rounds over every image and width (at least 3)
         type: string
@@ -95,10 +89,10 @@ defaults:
   run:
     shell: bash
 
-# A par-suite run on the 14900K waits for the one running before it; GitHub
+# A par-suite or placement run waits for the one running before it; GitHub
 # keeps one waiting run per group, so a third dispatch replaces the waiting one.
 concurrency:
-  group: compute-bench-${{ github.ref }}-${{ inputs.experiment }}-${{ inputs.placement_runner }}
+  group: compute-bench-${{ github.ref }}-${{ inputs.experiment }}
   cancel-in-progress: ${{ inputs.experiment == 'scoreboard' }}
 
 env:
@@ -121,7 +115,7 @@ jobs:
     steps:
       # No historical compiler is built here, so a shallow checkout is enough.
       # The manifest records the revision from it.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
@@ -161,7 +155,8 @@ jobs:
       #
       # The cache is not optional: a miss pays the compiler build and the
       # oneTBB build together, and that is most of a cold leg.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: compute-cache
         with:
           path: |
             ~/.cargo/registry
@@ -235,7 +230,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && github.event_name == 'workflow_dispatch'
         with:
           name: compute-bench-${{ matrix.os }}
@@ -246,32 +241,47 @@ jobs:
             ${{ runner.temp }}/results/table.txt
             ${{ runner.temp }}/results/logs/
 
+      - uses: ./.github/actions/cache-save
+        if: steps.compute-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+            ${{ runner.temp }}/scratch/whitefoot-compute-deps
+          key: ${{ runner.os }}-${{ matrix.os }}-computebench-${{ hashFiles('compiler/Cargo.lock', 'research/experiments/compute-bench/rayon/Cargo.lock', 'research/experiments/compute-bench/deps.sh') }}
+
   par-suite:
-    name: par-suite (${{ inputs.placement_runner }})
+    name: par-suite
     if: inputs.experiment == 'par-suite'
-    runs-on: ${{ inputs.placement_runner == '14900k' && fromJSON('["self-hosted", "14900k"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check the host tools
         run: |
           if [ -d "$HOME/.cargo/bin" ]; then
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
+          # The suite links the compiler's LLVM with /usr/bin/clang, so it
+          # takes the pinned major, not the hosted image's older clang.
+          sh .github/host-toolchain.sh start clang
+          sh .github/host-toolchain.sh wait clang
           for tool in /usr/bin/clang cargo make python3 git awk sed timeout lscpu; do
             command -v "$tool"
           done
           lscpu
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: layout-cache
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             compiler/target
-          key: ${{ runner.os }}-${{ runner.arch }}-par-suite-${{ inputs.placement_runner }}-${{ hashFiles('compiler/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-par-suite-${{ hashFiles('compiler/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-par-suite-${{ inputs.placement_runner }}-
+            ${{ runner.os }}-${{ runner.arch }}-par-suite-
       - name: Build the compiler and qualify the instrument
         run: |
           cargo fetch --locked --manifest-path compiler/Cargo.toml
@@ -285,40 +295,23 @@ jobs:
             --build-dir "$RUNNER_TEMP/par-pilot-build" --results "$RUNNER_TEMP/par-pilot" \
             --phase pilot --rounds 3 --workers 1 2 \
             --startup-ns 0 --allowance-source uncalibrated-zero
-      # Only the i9-14900K measures for a verdict, held-out cells and the
-      # maintained kernels' verdict included. A hosted runner shares its
-      # cores, so it measures the visible cells alone, as an exploratory
-      # sizing run whose labels decide nothing.
+      # A hosted runner shares its cores, so it measures the visible cells
+      # alone, as an exploratory sizing run whose labels decide nothing.
       - name: Measure the frozen baseline grid
         env:
           ROUNDS: ${{ inputs.placement_rounds }}
-          PLACEMENT_RUNNER: ${{ inputs.placement_runner }}
         run: |
-          if [ "$PLACEMENT_RUNNER" = 14900k ]; then
-            # On the owner's own machine this run takes it whole: the gate of the
-            # wf-agents engine holds the machine's other jobs off until this step
-            # ends.
-            gate="$HOME/.wf-agents-runner/measure-gate.sh"
-            [ -f "$gate" ] || { echo "::error::the machine has no measurement gate: the wf-agents engine's docs/installing.md, 'The gate on a machine that measurements run on', says how to install it"; exit 1; }
-            source "$gate"
-            wait_for_a_quiet_machine
-          fi
-          widths=(1 2 4 8 16)
-          phase=(--phase visible --skip-kernels)
-          if [ "$PLACEMENT_RUNNER" = 14900k ]; then widths+=(32); phase=(--phase verdict); fi
           python3 -B research/experiments/par-suite/run.py \
             --compiler "$GITHUB_WORKSPACE/compiler/target/gate/whitefootc" \
             --build-dir "$RUNNER_TEMP/par-build" --results "$RUNNER_TEMP/par-results" \
-            "${phase[@]}" --rounds "$ROUNDS" --workers "${widths[@]}" default \
+            --phase visible --skip-kernels --rounds "$ROUNDS" --workers 1 2 4 8 16 default \
             --startup-ns 0 --allowance-source uncalibrated-zero
-          if [ "$PLACEMENT_RUNNER" != 14900k ]; then
-            echo "Hosted exploratory run: visible cells only, no verdict." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "Hosted exploratory run: visible cells only, no verdict." >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/par-results/summary.txt" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: par-suite-${{ inputs.placement_runner }}
+          name: par-suite
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/par-results/
@@ -328,14 +321,23 @@ jobs:
             ${{ runner.temp }}/par-build/kernels-seq/
             ${{ runner.temp }}/par-build/kernels-par/
 
+      - uses: ./.github/actions/cache-save
+        if: steps.layout-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: ${{ runner.os }}-${{ runner.arch }}-par-suite-${{ hashFiles('compiler/Cargo.lock') }}
+
   # The layout reading of the code-placement study: no seconds are recorded.
   placement:
-    name: placement (${{ inputs.placement_runner }})
+    name: placement
     if: inputs.experiment == 'placement'
-    runs-on: ${{ inputs.placement_runner == '14900k' && fromJSON('["self-hosted", "14900k"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -350,10 +352,8 @@ jobs:
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
           version=$(tr -d '[:space:]' < .github/llvm-major)
-          if [ "${{ inputs.placement_runner }}" = github ]; then
-            sh .github/host-toolchain.sh start clang
-            sh .github/host-toolchain.sh wait clang
-          fi
+          sh .github/host-toolchain.sh start clang
+          sh .github/host-toolchain.sh wait clang
           missing=
           for tool in /usr/bin/clang cargo make taskset perl python3 git nm objdump; do
             command -v "$tool" >/dev/null || missing="$missing $tool"
@@ -391,21 +391,14 @@ jobs:
             "$RUNNER_TEMP/placement" 0 "$CPUS"
 
       # Branch misses and decoded micro-ops, on a host whose kernel exposes
-      # hardware counters (the hosted Xeon 6975P-C and the 14900K; the hosted
-      # EPYC machines do not). The harness names a host without them. On the
-      # owner's own machine the run takes it whole: the gate of the wf-agents
-      # engine holds the machine's other jobs off until this step ends.
+      # hardware counters (the hosted Xeon 6975P-C does; the hosted EPYC
+      # machines do not). The harness names a host without them. The hosted
+      # image's perf_event_paranoid setting keeps a user's process from them.
       - name: Count records' front-end events
         env:
           CPUS: ${{ inputs.placement_cpus }}
-          PLACEMENT_RUNNER: ${{ inputs.placement_runner }}
         run: |
-          if [ "$PLACEMENT_RUNNER" = 14900k ]; then
-            gate="$HOME/.wf-agents-runner/measure-gate.sh"
-            [ -f "$gate" ] || { echo "::error::the machine has no measurement gate: the wf-agents engine's docs/installing.md, 'The gate on a machine that measurements run on', says how to install it"; exit 1; }
-            source "$gate"
-            wait_for_a_quiet_machine
-          fi
+          sudo sysctl -w kernel.perf_event_paranoid=-1
           bash research/investigations/code-placement/placement.sh counters "$RUNNER_TEMP/placement" "$CPUS" \
             > "$RUNNER_TEMP/placement/counters-log.txt"
           {
@@ -416,10 +409,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: code-placement-${{ inputs.placement_runner }}
+          name: code-placement
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/placement/manifest.txt

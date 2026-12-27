@@ -1,0 +1,21 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Counter<const n: i32> {
+  x: u8;
+}
+
+fn above<const n: i32>(c: Counter<n + 2147483648>) -> r: u8 pure {
+  doc "The literal lies in the unsigned 64-bit range. Only the value of the operation must lie in i32's range, at an instance.";
+  return c.x;
+}
+
+fn divided<const n: i32>(c: Counter<n / 0>) -> r: u8 pure {
+  doc "The zero divisor of a symbolic argument is judged at an instance.";
+  return c.x;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "Instantiates no template.";
+  return exit_status(code: 0_u8);
+}

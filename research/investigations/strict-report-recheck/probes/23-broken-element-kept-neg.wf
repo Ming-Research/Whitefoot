@@ -1,0 +1,15 @@
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn probe(w: &Slots<Sealed, 4>) -> result: unit writes(w) contract {
+  requires 1_u64 <= w^.len;
+} {
+  set w^[0_u64].value = 31_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

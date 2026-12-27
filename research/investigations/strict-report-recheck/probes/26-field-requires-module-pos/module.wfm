@@ -1,0 +1,6 @@
+public struct Entry {
+  public readonly head: u64;
+  public readonly other: u64;
+}
+
+public fn main() -> status: std::process::ExitStatus pure doc "Runs the case.";

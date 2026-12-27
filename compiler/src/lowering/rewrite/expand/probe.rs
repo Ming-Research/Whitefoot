@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use super::{Placement, RewriteFailure, intern, whole_place};
 use crate::lowering::builder::{Needle, recognize_byte_walk};
 use crate::semantic::model::IntegerType;
-use crate::semantic::{BindingId, CheckedPlaceRoot, CheckedStatement, CheckedType};
+use crate::semantic::{BindingId, CheckedPlaceRoot, CheckedPlaces, CheckedStatement, CheckedType};
 use crate::{
     IrAnalysisInstruction, IrBlock, IrBlockId, IrConstant, IrEnumType, IrFunction, IrInstruction,
     IrIntegerOperation, IrMatchTarget, IrNewContent, IrOperation, IrOrigin, IrParameterOf, IrPlace,
@@ -378,6 +378,7 @@ fn probe(
             displaces_live_value: false,
             releases_displaced_storage: false,
             atomic_read_out: false,
+            written_places: CheckedPlaces::default(),
         }),
     ];
     step.origins = vec![origin; 2];

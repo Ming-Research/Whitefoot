@@ -17,14 +17,10 @@ statement binding's declared type. Two facts give it:
   first one the search finds is declared as the open statement's binding.
 
 The second fact is one of the whole run, not of the row: the analysis's state on
-entry need not hold the open statement's binding valid, for two reasons, and
+entry need not hold the open statement's binding valid, and
 the entry agreement then says nothing of its type. A forward predecessor that
 no forward label reaches has no binding, so the join into a node inside the
-statement holds it invalid (`Fixtures/OpenBinderDeadPredecessor.lean`). And
-with every node forward reachable, a structural write through another reference
-parameter inside the statement ends the binding's validity, as the analysis
-judges the parameter's target possibly an ancestor of the state
-(`Fixtures/OpenBinderWriteThroughParam.lean`).
+statement holds it invalid (`Fixtures/OpenBinderDeadPredecessor.lean`).
 -/
 
 namespace Kernel
@@ -46,6 +42,19 @@ theorem boundState_eq {s : Store} {act : ActId} {x : String} {q : Place}
     exact ⟨o, rfl, heq⟩
   · cases h
 
+omit [DecidableEq Ty] in
+/-- The statement open on entry to a node is the one the pass labels it with. -/
+theorem label_of_open {b : Body Ty} {j : Nat} {x : String} (hopen : b.openBinder j = some x) :
+    (b.opensOnEntry[j]?).bind id = some (some x) := by
+  unfold Body.openBinder at hopen
+  revert hopen
+  cases b.opensOnEntry[j]? with
+  | none => simp
+  | some l =>
+    cases l with
+    | none => simp
+    | some l' => cases l' <;> simp
+
 end Places
 
 section Row
@@ -55,15 +64,15 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- The node of a row inside an open statement begins none. -/
 theorem open_no_begin (d : RowContext C P Ty) {x : String}
     (label : (d.b.opensOnEntry[d.j]?).bind id = some (some x)) : d.node.beginsAtomic = false := by
-  have formed := nodeFormed_of_programFormed d.reached.1.2.1 (RowEditEvents.node_at d.toRowRun)
-  have quiet := Guards.open_label (Hold.closed_of_form d.reached.1.2.1 d.body) d.atNode label formed
+  have formed := nodeFormed_of_programFormed d.reached.1.2.1 d.nodeAtRow
+  have quiet := Guards.open_label (Hold.closed_of_form d.reached.1.2.1 d.body) d.atWhole label formed
   cases hb : d.node.beginsAtomic with
   | false => rfl
   | true =>
     unfold Node.beginsAtomic at hb
     obtain ⟨e, he, hbe⟩ := List.any_eq_true.mp hb
     cases e
-    case atomicBegin y h g => exact ((quiet _ he).1 y h g rfl).elim
+    case atomicBegin y h g => exact ((quiet _ (d.mem_whole he)).1 y h g rfl).elim
     all_goals simp at hbe
 
 end Row
@@ -77,15 +86,7 @@ theorem openStateRootTyped : OpenStateRootTyped := by
   intro C P Ty _ _ d x t q hopen hdecl hs
   obtain ⟨o, hq, saved⟩ := boundState_eq hs
   subst hq
-  have label : (d.b.opensOnEntry[d.j]?).bind id = some (some x) := by
-    unfold Body.openBinder at hopen
-    revert hopen
-    cases d.b.opensOnEntry[d.j]? with
-    | none => simp
-    | some l =>
-      cases l with
-      | none => simp
-      | some l' => cases l' <;> simp
+  have label := label_of_open hopen
   have hxb : x ∈ d.b.atomicBinders := BinderSet.label_binder d.j (Pr.label_lt label) x label
   show d.R.rootTy d.st.frames d.store (.state o) = some t
   refine (congrFun (RowShares.boundary_types d (open_no_begin d label) d.finalBoundary) (.state o)).trans ?_

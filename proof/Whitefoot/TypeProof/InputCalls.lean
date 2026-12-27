@@ -68,11 +68,8 @@ theorem owner_not_program {nm : String} {e : DeclId} {dd : Decl}
     e ≠ .program k name := by
   intro he
   subst he
-  have mem : (DeclId.program k name, dd) ∈ Prelude.decls := List.mem_of_find?_eq_some h
-  have fixed : Prelude.decls.all
-      (fun x => match x.1 with | .program .. => false | _ => true) = true := by rfl
-  have bad : false = true := List.all_eq_true.mp fixed _ mem
-  contradiction
+  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp h
+  simp at eq
 
 variable {u0 : Modules.BoundUnit}
 
@@ -228,6 +225,14 @@ theorem call_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
         fun _ hx => header_known C L hret (List.mem_append_right _ hx)⟩ :
         SigReads (key p m) _ _ dv)
   targs := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.1
+  targsRead := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.2.2.1
+  targsKinds := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.2.2.2.1
+  targsJudged := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.2.2.2.2
+  targsJudgedKnown xs hx :=
+    judged_known C L h (fun _ hw => raw_covered C.source (decls_file (retained_decls h)).2
+      (call_mem hc (List.mem_append_right _ hw))) xs hx
+  bareKinds := ((E.scopes n f d h).2.2.2.2.1 j c hc).2.2.2.2.1
+  bareRead := ((E.scopes n f d h).2.2.2.2.1 j c hc).2.2.2.1
   bare := ((E.scopes n f d h).2.2.2.2.1 j c hc).2.1
   targsKnown xs hx :=
     expanded_known C L h (fun _ hw => call_mem hc (List.mem_append_right _ hw)) xs hx
@@ -236,7 +241,7 @@ theorem call_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
 
 /-- `InputTyping.Reads` for a retained declaration. -/
 theorem retained_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
-    (T : Tables pr l3 p m) (O : Operations l3) (hm : m ∈ p.unitModules)
+    (T : Tables pr l3 p m) (O : Operations pr l3 p m) (hm : m ∈ p.unitModules)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
     Reads (key p m) (NameScope.of pr l3 (read p m).program n f d) (NameScope.of pr l3 p n f d)
       ((read p m).inventory pr l3) (Inventory.ofProgram pr l3 p) :=

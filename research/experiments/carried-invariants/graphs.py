@@ -28,9 +28,10 @@ A graph is a list of types. A type has an id, whether it is nominal, its
 owned-part steps in order, each (place, kind, target) with kind one of
 field, payload, inner and index, and its declared invariants, each the
 number of its own bound variables, in declaration order. An item is
-(path of places, declaring id, rank). The walk follows INV-2: a path stops
-before a nominal type already on it, and an invariant is lifted where its
-own bound variables and the path's subscripts number at most two.
+(path of places, declaring id, rank). The walk follows the compiler's: a
+path stops before a nominal type already on it, where arrays, buffers and
+windows are not nominal, and an invariant is lifted where its own bound
+variables and the path's subscripts number at most two.
 """
 
 import collections
@@ -154,8 +155,10 @@ def builder():
 # ---------------------------------------------------------------- the walk
 
 def walk(g, root, rule="inv2", counters=None):
-    """The carried list of `root`, in order, by INV-2's rule or the model's,
-    which stops before any type already on the path."""
+    """The carried list of `root`, in order. The rule "inv2", also in
+    `inv2_prefixes`, is the compiler's walk, which stops before a type marked
+    nominal already on the path. The rule "model" is the Lean model's and
+    INV-2's: it stops before any type already on the path."""
     c = counters if counters is not None else collections.Counter()
     items = []
     start_nominals = frozenset([root]) if g[root].nominal else frozenset()
@@ -860,8 +863,8 @@ def blocked_fork(depth):
 
 
 def array_of_nodes():
-    """Array<Node, 2> whose element's field is the same array type: INV-2
-    takes one more prefix than the model, and no more items."""
+    """Array<Node, 2> whose element's field is the same array type: the
+    compiler's walk takes one more prefix than the model, and no more items."""
     types, add, link = builder()
     scalar = add("u64", nominal=False)
     row = add("Array<Node,2>", nominal=False)
@@ -1963,7 +1966,7 @@ def lean_compare(dump_paths, log):
         check(count == cm["prefixes"], f"{key}: Lean prefixes {count} / model rule {cm['prefixes']}")
         check(items == model, f"{key}: Lean {items} / tool's model rule {model}")
         if model != inv2:
-            fail(f"{key}: the model and INV-2 carry other items: {model} / {inv2}")
+            fail(f"{key}: the model and the compiler's walk carry other items: {model} / {inv2}")
     check(len(got) == len(cases), f"Lean gave {len(got)} values for {len(cases)} graphs")
 
 
@@ -2408,8 +2411,8 @@ def selftest():
         expect_fail(f"{name} reference", lambda: run_arms(g, root, wrong, name),
                     ("walk differs from", "pruned walk differs", "shared suffix list differs",
                      "ordered enumeration differs", "sorted stack walk differs"))
-    # The model's rule and INV-2 on the array of nodes: one more prefix, the
-    # same items; making the element's field another type changes the items.
+    # The model's rule and the compiler's walk on the array of nodes: one more
+    # prefix in the walk, the same items; making the element's field another type changes the items.
     g, root = array_of_nodes()
     ci, cm = collections.Counter(), collections.Counter()
     check(walk(g, root, counters=ci) == walk(g, root, rule="model", counters=cm), "self-test: array of nodes items")

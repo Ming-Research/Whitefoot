@@ -107,7 +107,8 @@ preferring the proof of use to come from facts rather than from scope
 (section 5.1, A-fact).
 
 **Check plan (section 8):** conformance cases for each rule, a program test
-with Firn's shape, and two measurements on the 14900K's 8 P-cores: first,
+with Firn's shape, and two measurements on the 14900K's 8 P-cores (the 14900K times nothing now; a run still to be made
+is on the NUC, with its four cores): first,
 before any language change, Firn's SET rewritten as one statement under
 today's compiler, which already takes a later-ordered target at its first
 use (Q0, since measured: section 8.2); then, after implementation, Firn's 40 sites as one statement each
@@ -1571,7 +1572,8 @@ changes none of them.
 
 ### 8.2 Measurements
 
-All on the 14900K's 8 P-cores, through CI, with a twin control, following the
+All on the 14900K's 8 P-cores (the 14900K times nothing now, so a run still to be
+made is on the NUC), through CI, with a twin control, following the
 counter study's procedure (section 8.3 there). Each arm is Firn's SET
 benchmark with AOF off, 8 cores, as the board item measured 21.4 M/s.
 

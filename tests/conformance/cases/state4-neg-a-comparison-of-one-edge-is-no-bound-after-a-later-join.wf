@@ -1,0 +1,23 @@
+fn gap(first: u8, second: u8, moved: u8) -> d: u8 pure contract {
+  requires first >= 2_u8;
+  requires second <= 9_u8;
+} {
+  doc "x < y holds on the first if's true edge only; the second if lowers x and raises y, which keeps the comparison where it held and gives it nowhere else, so y - x is not derived.";
+  let x = first;
+  let y = second;
+  let less = 0_u8;
+  if x < y {
+    set less = 1_u8;
+  }
+  if moved == 1_u8 {
+    set x = 1_u8;
+    set y = 9_u8;
+  }
+  let d = y - x;
+  return d;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let d = gap(first: 8_u8, second: 5_u8, moved: 0_u8);
+  return std::process::exit_status(code: d);
+}

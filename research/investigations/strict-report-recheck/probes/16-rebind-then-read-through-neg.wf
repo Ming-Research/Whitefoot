@@ -1,0 +1,11 @@
+fn probe(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {
+  let p = &a^;
+  let before = p^;
+  set p = &b^;
+  let after = p^;
+  return before +wrap after;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

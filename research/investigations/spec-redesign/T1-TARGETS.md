@@ -24,27 +24,25 @@ first: 228 reject, 156 accept and 104 run cases; none cites a SNAP or HOLD rule.
 | section 4, ready lines of existing cases | 35 | the cases whose target differs from the manifest's verdict or rule and which the draft compiler could not reach when this record was written: 33 reject, 2 accept; #796 moved 10 of them into `t1.jsonl` (section 4) |
 | section 7, read and unchanged | 136 | the cases that cite only ids with one destination and keep their verdict, so the ledger holds no entry: 44 reject, 58 accept, 34 run |
 
-317 + 35 + 136 = 488, as this item wrote them. `t1.jsonl` also held 16 `new-case` entries whose verdict the draft
+317 + 35 + 136 = 488, as this item wrote them; which cases have an entry now is in the ledger,
+`tests/conformance/next/ledger/`, and the ready lines still waiting for the checker are the ones section 4 lists. `t1.jsonl` also held 16 `new-case` entries whose verdict the draft
 compiler reaches, and section 4 held 15 new-case lines it did not reach (their sources are in
 `tests/conformance/next/cases/`). Since #796, `t1.jsonl` also holds the 16 ready lines its new checker reaches (10
-existing cases, 6 new cases), and 10 of its entries the new checker does not reach yet are in
-`NEW-CHECKER-PENDING.md` until a later work brings them back; an eleventh, `ent6-pos-field-image-call-result`, reached
-its target in #796's fourth judgment of them (fast run 48118630365), and a twelfth,
-`call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths`, in its fifth (fast run 48140916108), and both are back
-in `t1.jsonl`.
+existing cases, 6 new cases). Twelve of its entries were out of the ledger while the new checker did not reach them, and
+all are back.
 
 ### The section 6 kinds
 
 | Conclusion section 6 kind | Class used here | Cases |
 | --- | --- | --- |
-| reject to accept: a value moved, copied, exchanged, passed or returned keeps its facts | `transfer-keeps-facts` | 16 existing cases (15 with a target of accept; `ent1-neg-generic-transitive-callee-postconditions` stays a rejection, at REL-6) and 6 new ones (class `new-case`), all ready lines (section 4) |
-| reject to accept: a form the old rules could not write | `relation-shape-widened` | the 3 counted-endpoint cases, ready lines; the new `rel2-pos-*` cases (clause constants beyond `i128`) |
-| reject to accept: a stronger derivation | `derivation-stronger` | 3 cases, ready lines |
+| reject to accept: a value moved, copied, exchanged, passed or returned keeps its facts | `transfer-keeps-facts` | 16 existing cases (15 with a target of accept; `ent1-neg-generic-transitive-callee-postconditions` stays a rejection, at REL-6) and 6 new ones (class `new-case`), all in the ledger now (section 4) |
+| reject to accept: a form the old rules could not write | `relation-shape-widened` | the 3 counted-endpoint cases, in `t1.jsonl` since #1855; the new `rel2-pos-*` cases (clause constants beyond `i128`) |
+| reject to accept: a stronger derivation | `derivation-stronger` | 3 cases, in the ledger now |
 | accept to reject: a test or certificate that is now provable (kind 1) | `now-redundant` | 2 accept cases and 3 reject cases whose rejection moves to PRF-1, ready lines; 5 accepting pairs |
 | accept to reject: over the ceiling N (kind 2) | none | there is no N (`research/investigations/derivation-ceiling/DESIGN.md`, "What the owner chose") |
 | accept to reject: the eight items left behind (kind 3, which must be zero) | none | see section 3 |
 | accept to reject: `std::snapshot` or a `held` clause (kind 4) | none | no case of the family cites SNAP or HOLD (checked by script) |
-| rule ids change | `renumbered` | the 317 entries, and 8 ready lines whose rejection moves to REL-6 |
+| rule ids change | `renumbered` | the 317 entries, and 8 cases whose rejection moves to REL-6, ready lines when this was written |
 
 ## 2. The destinations chosen
 
@@ -111,8 +109,8 @@ this reading and not by a run.
 
 ## 4. Ready lines: targets the draft compiler cannot reach
 
-A ready line is written as the ledger would hold it. It moves into `tests/conformance/next/ledger/t1.jsonl` when the
-block named in the table merges and its change makes the ledger test judge it; the new cases' sources are already in
+The ready lines are in `tests/conformance/next/ready/t1.jsonl` (`spec/next/README.md`), each with what it waits for. A line moves into
+`tests/conformance/next/ledger/t1.jsonl` when the ledger test lists it as reached; the new cases' sources are already in
 `tests/conformance/next/cases/`. The ledger test is not changed. The lines #796 moved are no longer listed here, and
 what it found for the others of C3 and C4 is in "What #796 found" below.
 
@@ -123,13 +121,9 @@ table names the block whose merge makes the draft compiler reach the line.
 
 | Block | Class | Existing cases | New cases |
 | --- | --- | --- | --- |
-| C4 | `transfer-keeps-facts` | `ent1-neg-generic-transitive-callee-postconditions`<br>`ent2-neg-placement-page-writable-field`<br>`ent2-neg-placement-segment-writable-field`<br>`ent2-neg-placement-entries-writable-payload-field`<br>`ent2-neg-indexed-aggregate-goal-datum` | none |
-| C4 | `relation-shape-widened` | `ent2-neg-counted-subscript-endpoint`<br>`ent2-neg-writable-field-below-subscript-endpoint`<br>`ent2-neg-element-offset-readonly-field-endpoint` | none |
-| C5 | `renumbered` | `ent2-neg-requirement-names-append-slot-element`<br>`ent2-neg-requirement-readonly-field-unbounded-subscript`<br>`ent2-neg-requirement-measure-unbounded-subscript`<br>`ent2-neg-definition-expanded-before-bound`<br>`ent2-neg-requirement-place-offset-through-definition-unbounded`<br>`ent5-neg-grow-then-element-write-invariant`<br>`ent5-neg-grow-nested-old-capacity-range`<br>`ent5-neg-grow-capacity-dependent-range` | none |
-| C8 | `now-redundant` | `msr4-pos-shift-quotient-digit-stored-as-byte` | none |
-| C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact`<br>`rel2-pos-a-side-below-the-i128-minimum-is-exact`<br>`rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact` |
-| C3, C4 | `new-case` | none | `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` |
-| C13 (item 480), or the draft's rules forming a type invariant before the active checker's MSR-3 judgment | `renumbered` | `msr3-neg-entry-bare-type-invariant`<br>`msr3-neg-entry-ordinary-type-invariant`<br>`msr3-neg-entry-range-type-invariant` | none |
+| C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact` |
+
+The file also holds the lines of "A bare `Bool` in a contract" below.
 
 #796 answered the fact sources (C4, #471) by the one derivation (C3, #470) and let the new checker decide, under the
 draft's rules, each function whose records it answers. Its temporary ready-line walk (fast run 48028590890, commit
@@ -147,26 +141,48 @@ and `-nested-release`, which #796's later merges had already brought within reac
 `rel2-pos-cancelling-products-fold-exactly` and the four `ent5-pos-header-*-certificate-deleted` new cases
 (`FAMILY-VERDICTS.md`).
 
+#1656 cites REL-6 for a subscript a relation reads whose bound is not derived, and the new checker answers one a
+requirement reads. The five requirement cases of the `C5` row then reached their targets and moved into `t1.jsonl`. The
+targets of `ent5-neg-counted-next-slot-bound` and `fn9-neg-forwarded-route-place-context` changed there from OP-4 to
+REL-6: the subscript each is rejected at is read by a header invariant and by a postcondition, whose reads REL-4 and
+REL-6 own, and OP-4 judges the subscripts the body evaluates. A walk of every ready line on that change (run
+51150178596) reached five more: `ent2-neg-placement-segment-writable-field`, whose requirement reads a subscript, and
+four that earlier works had brought within reach, `ent2-neg-indexed-aggregate-goal-datum`,
+`msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted`, `rel2-pos-a-side-below-the-i128-minimum-is-exact`
+and `rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact`. They are in `t1.jsonl`.
+
+#1669 lets the new checker answer the subscripts a header invariant, a local invariant and a certificate's step read,
+and gives a read below a page selector its value. `ent2-neg-placement-page-writable-field` then reached its target (run
+51178228769) and moved into `t1.jsonl`.
+
+#1664 let the new checker decide functions with range clauses. `ent5-neg-grow-nested-old-capacity-range` and
+`ent5-neg-grow-capacity-dependent-range` then reached their targets (run 51233935207) and moved into `t1.jsonl`.
+#1855 let the draft's front end drop the active rules' limit on a counted loop's endpoints [GRAM-13, STATE-5], and the
+three `ent2-neg-*-endpoint` lines moved into `t1.jsonl`.
+
 ### What #796 found
 
 The verdicts below are the draft's rules' on commit c055500a0. A rejection whose kind is the active checker's is the
 active verdict a function keeps where the new checker does not decide it (`compiler/src/semantic/check/draft_acceptance.rs`).
+The first two cases have reached their targets since and are in `ledger/t1.jsonl`.
 
 | Case | Under the draft's rules now | What it waits for |
 | --- | --- | --- |
 | `ent1-neg-generic-transitive-callee-postconditions` | reject [OP-4] at `lookup[bounded]`, the active verdict: `select` keeps it because the walk does not answer its subscript's record | C4: the record's goal at that subscript; the target is [REL-6] |
-| `ent2-neg-placement-page-writable-field`, `ent2-neg-placement-segment-writable-field` | reject [OP-2], the active verdict: `probe` keeps it because the subscript of its own requirement, owed in its entry state [REL-3, REL-4], is a record the new checker does not answer | C5 |
 | `ent2-neg-placement-entries-writable-payload-field` | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write | C4: a write through a reference read back at the written path |
-| `ent2-neg-indexed-aggregate-goal-datum` | the new checker rejects at [OP-17]: `ref^.len.value +defined 254_u8` is not derived | C4, as above |
-| `ent2-neg-counted-subscript-endpoint`, `ent2-neg-writable-field-below-subscript-endpoint`, `ent2-neg-element-offset-readonly-field-endpoint` | reject [ENT-2] `InvalidCountedEndpoint`, before any checker | the draft's front end dropping the active endpoint restriction [STATE-5] |
-| `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` (C3, C4) | not reached when #842 let the new checker decide local invariants (run 50813755215); the other four `*-certificate-deleted` cases moved into `t1.jsonl` then | C7 (#474) |
 
-The `C5` rows' requirement cases stay where they are: under REL-3 a requirement's read is proved defined in the
-function's entry state after its earlier requirements, a record the new checker does not answer yet, so each keeps the
-active [OP-4] rejection at the same site (`ent2-neg-requirement-names-append-slot-element`,
-`ent2-neg-definition-expanded-before-bound`, `ent2-neg-requirement-measure-unbounded-subscript`,
-`ent2-neg-requirement-place-offset-through-definition-unbounded`, and `-readonly-field-unbounded-subscript`, a
-module-form case the probe did not read, by the same kind); the three `ent5-neg-grow-*` cases keep RANGE-3 (C6).
+`ent5-neg-grow-then-element-write-invariant` reaches REL-6 since item 1103, which judges a type invariant with a range
+clause, and is in `t1.jsonl`.
+
+### A bare `Bool` in a contract
+
+REL-2 admits a truth value in a relation only as the operand of a variant atom, and #1715 made the draft's rules
+refuse a bare one at REL-5. The six `ent4-*` entries of `t1.jsonl` and `pre1-pos-prelude-enums` of `t8.jsonl` have that
+target. Each of the lines below is one of those cases with `is True` written, and keeps its point and its former
+verdict. The active grammar has no `is` in these clauses, so the draft front end reaches them at the switch (C13,
+#480); the last line belongs in `t8.jsonl`.
+
+They are in `tests/conformance/next/ready/t1.jsonl` and `tests/conformance/next/ready/t8.jsonl`.
 
 What each block gives: C4 states that a value keeps its facts when it moves ([STATE-3], [STATE-4]) and the
 state's fact sources ([STATE-2], [STATE-5], [STATE-6]); C3 is the one derivation ([DER-1]); C5 is the relation
@@ -174,40 +190,6 @@ language ([REL-2], [REL-4], [REL-6]), which also moves the eight existing reject
 and the new `rel2-pos-*` cases; C8 is the redundancy rule ([PRF-1], [DER-3]). The five `*-certificate-deleted`
 accepting pairs wait for C3 and C4: they are accepted only when the state derives the consumer invariant from the
 joined values.
-
-The existing-case lines that wait (20):
-
-```jsonl
-{"id": "msr4-pos-shift-quotient-digit-stored-as-byte", "target": {"kind": "reject", "rule": "PRF-1"}, "rules": ["PRF-1", "DER-3", "OP-17", "STATE-2", "REL-3", "REL-6", "STATE-5"], "class": "now-redundant", "why": "The certificate `use 10 times remainder_bound` is a weighted premise of the target `total <= 10 * mask + 9`; the `*` row with a constant operand states `scaled == 10 * remainder` [OP-17], so the facts of the state decide the target by the basis alone [DER-3] and PRF-1 rejects the certificate as redundant. Pair: the same program with the certificate deleted, which keeps the run."}
-{"id": "ent2-neg-counted-subscript-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
-{"id": "ent1-neg-generic-transitive-callee-postconditions", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["FN-2", "REL-6", "CALL-6", "OP-4"], "class": "transfer-keeps-facts", "why": "The postcondition `relay` states holds at the call's continuation whether or not the body derives it [CALL-6], so the subscript in `select` is derived from `<= 7`; the rejection is `relay`'s own return, where `clamp`'s `<= 8` does not derive `<= 7` [REL-6]. The old compiler rejects at the subscript under OP-4."}
-{"id": "ent2-neg-writable-field-below-subscript-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
-{"id": "ent2-neg-element-offset-readonly-field-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
-{"id": "ent2-neg-requirement-names-append-slot-element", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["STATE-1", "REL-3", "REL-4", "REL-6"], "class": "renumbered", "why": "The subscript of a read in a requirement is a read whose definedness REL-4 owes in the state the requirement row of REL-3 names, and REL-6 rejects an obligation not derived there; the old compiler cites OP-4 at the same site. The verdict stays reject."}
-{"id": "ent2-neg-requirement-readonly-field-unbounded-subscript", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["STATE-1", "REL-3", "REL-4", "REL-6"], "class": "renumbered", "why": "The subscript of a read in a requirement is a read whose definedness REL-4 owes in the state the requirement row of REL-3 names, and REL-6 rejects an obligation not derived there; the old compiler cites OP-4 at the same site. The verdict stays reject."}
-{"id": "ent2-neg-requirement-measure-unbounded-subscript", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["STATE-1", "REL-3", "REL-4", "REL-6"], "class": "renumbered", "why": "The subscript of a read in a requirement is a read whose definedness REL-4 owes in the state the requirement row of REL-3 names, and REL-6 rejects an obligation not derived there; the old compiler cites OP-4 at the same site. The verdict stays reject."}
-{"id": "ent2-neg-definition-expanded-before-bound", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["STATE-1", "REL-3", "REL-4", "REL-6"], "class": "renumbered", "why": "The subscript of a read in a requirement is a read whose definedness REL-4 owes in the state the requirement row of REL-3 names, and REL-6 rejects an obligation not derived there; the old compiler cites OP-4 at the same site. The verdict stays reject."}
-{"id": "ent2-neg-requirement-place-offset-through-definition-unbounded", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["STATE-1", "REL-3", "REL-4", "REL-6"], "class": "renumbered", "why": "The subscript of a read in a requirement is a read whose definedness REL-4 owes in the state the requirement row of REL-3 names, and REL-6 rejects an obligation not derived there; the old compiler cites OP-4 at the same site. The verdict stays reject."}
-{"id": "ent5-neg-grow-then-element-write-invariant", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-6", "STATE-3", "OP-10"], "class": "renumbered", "why": "The range postcondition or type invariant is an instance owed at the return [REL-3] and not derived after the write or the capacity replacement [STATE-3], which REL-6 rejects; the old compiler cites RANGE-3, which the map merges into DER-1, a rule that rejects nothing. The verdict stays reject."}
-{"id": "ent5-neg-grow-nested-old-capacity-range", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-6", "STATE-3", "OP-10"], "class": "renumbered", "why": "The range postcondition or type invariant is an instance owed at the return [REL-3] and not derived after the write or the capacity replacement [STATE-3], which REL-6 rejects; the old compiler cites RANGE-3, which the map merges into DER-1, a rule that rejects nothing. The verdict stays reject."}
-{"id": "ent5-neg-grow-capacity-dependent-range", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-6", "STATE-3", "OP-10"], "class": "renumbered", "why": "The range postcondition or type invariant is an instance owed at the return [REL-3] and not derived after the write or the capacity replacement [STATE-3], which REL-6 rejects; the old compiler cites RANGE-3, which the map merges into DER-1, a rule that rejects nothing. The verdict stays reject."}
-{"id": "ent2-neg-placement-page-writable-field", "target": {"kind": "accept"}, "rules": ["STATE-3", "OP-17", "REL-6"], "class": "transfer-keeps-facts", "why": "A write below a subscript gives the root a new version whose read along the same path is the written value [STATE-3]; the writable field read back through a fresh reference is that value, so the addition's domain is derived. The old rule's restriction to readonly fields below a subscript is gone."}
-{"id": "ent2-neg-placement-segment-writable-field", "target": {"kind": "accept"}, "rules": ["STATE-3", "OP-17", "REL-6"], "class": "transfer-keeps-facts", "why": "A write below a subscript gives the root a new version whose read along the same path is the written value [STATE-3]; the writable field read back through a fresh reference is that value, so the addition's domain is derived. The old rule's restriction to readonly fields below a subscript is gone."}
-{"id": "ent2-neg-placement-entries-writable-payload-field", "target": {"kind": "accept"}, "rules": ["STATE-3", "OP-17", "REL-6"], "class": "transfer-keeps-facts", "why": "A write below a subscript gives the root a new version whose read along the same path is the written value [STATE-3]; the writable field read back through a fresh reference is that value, so the addition's domain is derived. The old rule's restriction to readonly fields below a subscript is gone."}
-{"id": "ent2-neg-indexed-aggregate-goal-datum", "target": {"kind": "accept"}, "rules": ["STATE-2", "STATE-3", "OP-17"], "class": "transfer-keeps-facts", "why": "The comparison states a relation about the value read from the subscripted writable place [STATE-2], and a read of the same version along the same path through a reference is that value [STATE-3], so the guard's relation reaches the addition and its domain is derived."}
-{"id": "msr3-neg-entry-bare-type-invariant", "target": {"kind": "reject", "rule": "REL-5", "span": {"start": 82, "end": 93}}, "rules": ["MSR-3", "REL-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (TYPE-11 -> REL-3); the construct or declaration is refused by its own admission condition, which no fact decides. The rejection the manifest cites as MSR-3 is REL-5's, condition 2: the entry former reads a referent with two versions [MSR-3], which only a postcondition gives, and a type invariant reads its binder at one version; the former is the smallest node whose condition fails, the span the target keeps. MSR-3 states the two versions and rejects nothing."}
-{"id": "msr3-neg-entry-ordinary-type-invariant", "target": {"kind": "reject", "rule": "REL-5", "span": {"start": 82, "end": 99}}, "rules": ["MSR-3", "REL-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (TYPE-11 -> REL-3); the construct or declaration is refused by its own admission condition, which no fact decides. The rejection the manifest cites as MSR-3 is REL-5's, condition 2: the entry former reads a referent with two versions [MSR-3], which only a postcondition gives, and a type invariant reads its binder at one version; the former is the smallest node whose condition fails, the span the target keeps. MSR-3 states the two versions and rejects nothing."}
-{"id": "msr3-neg-entry-range-type-invariant", "target": {"kind": "reject", "rule": "REL-5", "span": {"start": 125, "end": 133}}, "rules": ["MSR-3", "REL-3", "REL-1", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (TYPE-11 -> REL-3; RANGE-1 -> REL-1); the construct or declaration is refused by its own admission condition, which no fact decides. The rejection the manifest cites as MSR-3 is REL-5's, condition 2: the entry former reads a referent with two versions [MSR-3], which only a postcondition gives, and a type invariant reads its binder at one version; the former is the smallest node whose condition fails, the span the target keeps. MSR-3 states the two versions and rejects nothing."}
-```
-
-The new-case lines (4) that the draft compiler does not reach:
-
-```jsonl
-{"id": "msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted", "target": {"kind": "run", "exit": 0}, "rules": ["PRF-1", "DER-3", "OP-17", "REL-6"], "class": "new-case", "why": "The program of msr4-pos-shift-quotient-digit-stored-as-byte with the certificate `use 10 times remainder_bound` deleted, which PRF-1 rejects there as redundant [DER-3]: `scaled == 10 * remainder` is a result fact of the `*` row [OP-17], so total_bound is derived by the basis alone."}
-{"id": "rel2-pos-an-ensures-side-beyond-i128-is-exact", "target": {"kind": "run", "exit": 0}, "rules": ["REL-2", "DER-1", "REL-6", "STATE-1"], "class": "new-case", "why": "The ensures side equals x exactly although a partial sum is 2^127 [REL-2], so the postcondition is derived at the return [REL-6]. Source: msr5-neg-ensures-side-leaves-i128 of the unmerged branch claude/clause-i128-overflow."}
-{"id": "rel2-pos-a-side-below-the-i128-minimum-is-exact", "target": {"kind": "run", "exit": 0}, "rules": ["REL-2", "DER-1", "REL-6", "STATE-1"], "class": "new-case", "why": "The side folds exactly to -2^127 - 1 [REL-2]; x <= that contradicts the type of x, so the entry state is contradictory and the instance uninhabited [STATE-1]. Source: msr5-neg-side-folds-below-i128-minimum of the unmerged branch claude/clause-i128-overflow."}
-{"id": "rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact", "target": {"kind": "run", "exit": 0}, "rules": ["REL-2", "DER-1", "REL-6", "STATE-1"], "class": "new-case", "why": "x < -2^127 is a comparison of mathematical values [REL-1, REL-2] and contradicts the type of x, so the instance is uninhabited [STATE-1]. Source: msr5-neg-strict-bound-below-i128-minimum of the unmerged branch claude/clause-i128-overflow."}
-```
 
 The controls of the new accept cases are in `t1.jsonl` and are reached today: `state3-neg-*` (four),
 `state4-neg-an-arms-value-is-no-fact-at-the-join`, `call6-neg-a-returned-call-carries-only-the-callee-s-bound`,
@@ -222,8 +204,8 @@ into the ledger in #796.
 | Witness | Cases | Target and ground |
 | --- | --- | --- |
 | #226, immutable data at a join | `state4-neg-an-arms-value-is-no-fact-at-the-join`, `state4-pos-the-addition-inside-the-arm` | the program of `CHAPTERS-1-2.md`, "Data that one arm computes, at the join (#226)", rejects at [OP-17] (the owner's item wants it rejected, and [STATE-4] gives the same); the pair moves the addition into the arm. Both are in the ledger |
-| #309, an exchange keeps the length | `state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound` (ready), `state3-neg-a-swap-carries-only-the-length-bound-it-was-given` (ledger) | the original `research/experiments/halo-coroutines/witnesses/length_transport/probe.wf` of Halo-wf at `main`, commit `c0f3dc4`, copied unchanged (31 lines, exit 0); the control lowers its requirement to 255 and rejects at [REL-6]. The redundancy rule's judgment of the test `if saved.inner.len < saved.inner.cap` in its loop is C8's: if [OP-5] rejects it, that is a finding about the program, which is not edited |
-| #216, a write under another outer subscript | `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` (ready), `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact` (ledger) | the item's program text is in neither the repository nor the engine's records, so the cases are written from its description: write `rows^[a][k]`, the fact over `rows^[b][l]`, `k < l` keeps the fact, `k <= l` does not |
+| #309, an exchange keeps the length | `state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound` (ledger), `state3-neg-a-swap-carries-only-the-length-bound-it-was-given` (ledger) | the original `research/experiments/halo-coroutines/witnesses/length_transport/probe.wf` of Halo-wf at `main`, commit `c0f3dc4`, copied unchanged (31 lines, exit 0); the control lowers its requirement to 255 and rejects at [REL-6]. The redundancy rule's judgment of the test `if saved.inner.len < saved.inner.cap` in its loop is C8's: if [OP-5] rejects it, that is a finding about the program, which is not edited |
+| #216, a write under another outer subscript | `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` (ledger), `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact` (ledger) | the item's program text is in neither the repository nor the engine's records, so the cases are written from its description: write `rows^[a][k]`, the fact over `rows^[b][l]`, `k < l` keeps the fact, `k <= l` does not |
 | PR #481, clause constants beyond `i128` | the nine `rel2-pos-*` cases and `rel2-neg-a-folded-bound-is-no-stronger-than-it-states` | the item says 8 `msr5-*` cases; the branch `claude/clause-i128-overflow` adds 9 (5 reject, 4 accept) beside `inv1-neg-strict-below-i128-minimum`, `inv1-pos-strict-above-i128-minimum` and `range1-neg-term-product-leaves-i128`. [REL-2] folds a constant expression "exactly, with no bound on its size", so all nine are accepted; the five rejects of the branch are the cases whose accept target is a ready line or reached |
 
 The ids of the nine are new and differ from the branch's, which is based on the active specification v0.150 and amends
@@ -263,7 +245,7 @@ reject cases that cite the rule, all families counted, then the number among the
 | STATE-6 | 1 | 1 | 1, 1 | `state6-*` (new) |
 | DER-1 | 94 | 113 | 25, 12 | the merged ENT-3, ENT-4, RANGE-3 cases |
 | DER-2 | 0 | 0 | 0, 0 | the ceiling cases are T2's (the draft's two ceilings, 4096 atoms and 256 instances) |
-| DER-3 | 0 | 0 | 0, 0 | the redundancy basis is C8's: the ready lines of class `now-redundant` cite it, with their pairs |
+| DER-3 | 0 | 0 | 0, 0 | the redundancy basis is C8's: the ledger's lines of class `now-redundant` cite it, with their pairs |
 | INV-2 | 0 | 0 | 0, 0 | the invariants a type carries are T3's |
 | GIVE-2 | 1 | 1 | 1, 1 | `give2-pos-two-deliveries-agree-in-mode-and-type` (new) and `x-match-give1-wrong-type` |
 | CALL-6 | 42 | 22 | 17, 11 | the ledger |
@@ -577,14 +559,16 @@ and the same differing cases on 0c264c192, the merge of main's certificate judgi
 
 Every difference rejects a case whose target accepts or runs; none accepts what its target rejects.
 
-- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive: `ent4-pos-origin-boolean`,
-  `ent4-pos-origin-nested`, `ent4-pos-origin-affine-child`, `ent2-pos-borrowed-page-length-after-append`,
+- Back in `t1.jsonl`, once the new checker derived the fact each missed: `ent2-pos-borrowed-page-length-after-append`,
   `msr4-pos-shift-quotient-product-bound`,
   `msr4-pos-narrow-shift-quotient-product-bound`, `msr5-pos-two-measure-clause`,
   `msr5-pos-measures-through-owned-transfers`, `msr3-pos-entry-written-reference-ensures`,
   and `call4-pos-result-field-measure-reaches-the-caller`.
 - Back in `t1.jsonl`: `ent6-pos-field-image-call-result`, which differed on the commits above and reaches its target on
   80b6e022a (fast run 48118630365) and on aa40dddf0 (fast run 48119944058), the commit before #796 changed the fact sources' questions of contradiction.
+  Also back, since a computed truth value is what it states in the new checker: `ent4-pos-origin-boolean`,
+  `ent4-pos-origin-nested` and `ent4-pos-origin-affine-child`, whose target is REL-5 now that a contract tests a `Bool`
+  only with `is` ("A bare `Bool` in a contract").
 - Back in `t1.jsonl`: `call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths`, which reaches its target on
   0c7c9f03d (fast run 48140916108), after a range's `len` stopped being renewed by a write through the range, and not on
   9d4e5c46f, the commit before that change (fast run 48143352947).

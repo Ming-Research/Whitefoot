@@ -19,6 +19,11 @@ void *wf__par_acquire_lane(uint64_t bytes);
 void wf__par_publish(void *frame, void (*run)(void *));
 void wf__par_join(void *frame);
 void wf__par_release(void *frame);
+/* What the running atomic statement keeps for its parts, NULL outside one:
+ * set by the thread that runs the statement and seen by every callback it
+ * publishes, on whichever thread that runs. */
+void **wf__par_statement(void);
+void wf__par_set_statement(void **statement);
 int wf__par_pool_active(void);
 uint64_t wf__par_split_budget(uint64_t span, uint64_t weight);
 uint64_t wf__par_recursion_budget(void);

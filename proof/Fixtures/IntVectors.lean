@@ -32,7 +32,7 @@ def samples (t : IntTy) : List Int :=
 neighbours. -/
 def shifts (t : IntTy) : List Nat := [0, 1, 3, 7, t.bits / 2, t.bits - 1]
 
-def val2 (o : Op) (t : IntTy) (a b : Int) : Option Owned := o.apply .canonical [] [t.val a, t.val b]
+def val2 (o : Op) (t : IntTy) (a b : Int) : Option Owned := o.apply [] [t.val a, t.val b]
 
 /-- The `BitVec` operation of a total two-operand row. -/
 def bvBinary (o : Op) (w : Nat) (x y : BitVec w) : BitVec w :=
@@ -70,12 +70,12 @@ def unaryFails : List String :=
     (samples t).filterMap fun a =>
       let x := BitVec.ofInt t.bits a
       let ok :=
-        Op.inot.apply .canonical [] [t.val a] == some (t.val (ofBv t (~~~x))) &&
+        Op.inot.apply [] [t.val a] == some (t.val (ofBv t (~~~x))) &&
         (if t.signed then
-          Op.inegWrap.apply .canonical [] [t.val a] == some (t.val (ofBv t (-x))) &&
-          Op.iabsWrap.apply .canonical [] [t.val a] ==
+          Op.inegWrap.apply [] [t.val a] == some (t.val (ofBv t (-x))) &&
+          Op.iabsWrap.apply [] [t.val a] ==
             some (t.val (ofBv t (if x.msb then -x else x)))
-        else Op.inegWrap.apply .canonical [] [t.val a] == none)
+        else Op.inegWrap.apply [] [t.val a] == none)
       if ok then none else some s!"inot, ineg.wrap, iabs.wrap {repr t} {a}"
 
 #eval expect "inot, ineg.wrap and iabs.wrap against BitVec" unaryFails
@@ -88,13 +88,13 @@ def shiftFails : List String :=
       let x := BitVec.ofInt t.bits a
       let shr := if t.signed then x.sshiftRight s else x >>> s
       let ok :=
-        Op.ishl.apply .canonical [] [t.val a, u32 s] == some (t.val (ofBv t (x <<< s))) &&
-        Op.ishr.apply .canonical [] [t.val a, u32 s] == some (t.val (ofBv t shr)) &&
-        Op.ishlWrap.apply .canonical [] [t.val a, u32 (s + t.bits)] == some (t.val (ofBv t (x <<< s))) &&
-        Op.ishrWrap.apply .canonical [] [t.val a, u32 (s + t.bits)] == some (t.val (ofBv t shr)) &&
-        Op.irotl.apply .canonical [] [t.val a, u32 s] == some (t.val (ofBv t (x.rotateLeft s))) &&
-        Op.irotr.apply .canonical [] [t.val a, u32 s] == some (t.val (ofBv t (x.rotateRight s))) &&
-        Op.ishl.apply .canonical [] [t.val a, u32 t.bits] == none
+        Op.ishl.apply [] [t.val a, u32 s] == some (t.val (ofBv t (x <<< s))) &&
+        Op.ishr.apply [] [t.val a, u32 s] == some (t.val (ofBv t shr)) &&
+        Op.ishlWrap.apply [] [t.val a, u32 (s + t.bits)] == some (t.val (ofBv t (x <<< s))) &&
+        Op.ishrWrap.apply [] [t.val a, u32 (s + t.bits)] == some (t.val (ofBv t shr)) &&
+        Op.irotl.apply [] [t.val a, u32 s] == some (t.val (ofBv t (x.rotateLeft s))) &&
+        Op.irotr.apply [] [t.val a, u32 s] == some (t.val (ofBv t (x.rotateRight s))) &&
+        Op.ishl.apply [] [t.val a, u32 t.bits] == none
       if ok then none else some s!"shifts and rotations {repr t} {a} {s}"
 
 #eval expect "ishl, ishr, their wrap rows, irotl and irotr against BitVec" shiftFails
@@ -117,11 +117,11 @@ def countFails : List String :=
     (samples t).filterMap fun a =>
       let x := BitVec.ofInt t.bits a
       let ok :=
-        Op.ipopcount.apply .canonical [] [t.val a] == some (u32 (popcount x)) &&
-        Op.ictz.apply .canonical [] [t.val a] == some (u32 (ctz x)) &&
-        Op.iclz.apply .canonical [] [t.val a] == some (u32 (clz x)) &&
+        Op.ipopcount.apply [] [t.val a] == some (u32 (popcount x)) &&
+        Op.ictz.apply [] [t.val a] == some (u32 (ctz x)) &&
+        Op.iclz.apply [] [t.val a] == some (u32 (clz x)) &&
         (if t.bits == 8 then true
-         else Op.ibswap.apply .canonical [] [t.val a] == some (t.val (ofBv t (BitVec.ofNat t.bits (bswap x)))))
+         else Op.ibswap.apply [] [t.val a] == some (t.val (ofBv t (BitVec.ofNat t.bits (bswap x)))))
       if ok then none else some s!"counts and ibswap {repr t} {a}"
 
 #eval expect "ipopcount, ictz, iclz and ibswap bit by bit" countFails
@@ -134,9 +134,9 @@ def reinterpretFails : List String :=
       (samples s).filterMap fun a =>
         let wrapped := d.val (ofBv d (BitVec.ofInt d.bits a))
         let ok :=
-          Op.cvtWrap.apply .canonical [s.ty, d.ty] [s.val a] == some wrapped &&
+          Op.cvtWrap.apply [s.ty, d.ty] [s.val a] == some wrapped &&
           (if s.bits == d.bits && s.signed != d.signed then
-            Op.reinterpret.apply .canonical [s.ty, d.ty] [s.val a] == some wrapped
+            Op.reinterpret.apply [s.ty, d.ty] [s.val a] == some wrapped
            else true)
         if ok then none else some s!"reinterpret and cvt.wrap {repr s} {repr d} {a}"
 

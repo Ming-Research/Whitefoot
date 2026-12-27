@@ -1,0 +1,12 @@
+fn pick(nodes: &Array<Node, 4>, kids: &[u64], i: u64, j: u64) -> result: u64 reads(nodes), reads(kids) contract {
+  requires i < 4_u64;
+  requires nodes^[i].first + nodes^[i].count <= kids^.len;
+  requires j < nodes^[i].count;
+} {
+  let at = nodes^[i].first + j;
+  return kids^[at];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

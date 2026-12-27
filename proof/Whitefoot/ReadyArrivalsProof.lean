@@ -313,7 +313,7 @@ theorem ready_start [Code C P] (c : C) (env : Env) {a : StepArrival P}
     (h : a ∈ startArrivals (Machine.start c : Machine P)) : Ready (Machine.start c) a.strand a.frame := by
   obtain ⟨st, hst, hid, rest, hf⟩ := mem_startArrivals h
   have e := hst
-  simp only [Machine.start, List.mem_singleton] at e
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at e
   rw [← hid]
   subst e
   exact ready_of_mem (strandIds_nodup (env := env) (Reaches.refl _)) hst rfl rfl rfl rfl hf
@@ -419,13 +419,13 @@ theorem readyOf_iff {m : Machine P} (nd : (m.strands.map (·.id)).Nodup) {s : St
 /-! ## What `arrivalsOf` and `readyArrivals` read -/
 
 section
-variable {σ : StateSetting} [BEq P] {hist : Array Event → σ.History} {joinOf : P → Option String}
-  {preds : P → List P} {referent : String → Option String}
+variable {σ : StateSetting} [BEq P] [PointReading P] {hist : Array Event → σ.History} {joinOf : P → Option String}
+  {preds : P → List P} {opens : P → List (String × String)} {referent : String → Option String}
 
 theorem mem_arrivalsOf {l : List (Machine P)} {x : P × ArrivalAt σ}
-    (h : x ∈ arrivalsOf σ hist joinOf preds referent l) :
+    (h : x ∈ arrivalsOf σ hist joinOf preds opens referent l) :
     ∃ j m a, l[j]? = some m ∧ a ∈ arrivalsAt l j ∧
-      x = (a.frame.point, arrivalRead σ hist referent (arrivalRecords joinOf preds l)[j]? a.strand a.frame m) := by
+      x = (a.frame.point, arrivalRead σ hist referent (arrivalRecords joinOf preds opens l)[j]? a.strand a.frame m) := by
   unfold arrivalsOf at h
   obtain ⟨j, _, hx⟩ := List.mem_flatMap.mp h
   revert hx
@@ -438,8 +438,8 @@ theorem mem_arrivalsOf {l : List (Machine P)} {x : P × ArrivalAt σ}
 
 theorem mem_readyArrivals {l : List (Machine P)} {j : Nat} {m : Machine P} {s : StrandId} {f : Frame P}
     (hm : l[j]? = some m) (hr : (s, f) ∈ readyOf m) :
-    (f.point, arrivalRead σ hist referent (arrivalRecords joinOf preds l)[j]? s f m) ∈
-      readyArrivals σ hist joinOf preds referent l := by
+    (f.point, arrivalRead σ hist referent (arrivalRecords joinOf preds opens l)[j]? s f m) ∈
+      readyArrivals σ hist joinOf preds opens referent l := by
   unfold readyArrivals
   obtain ⟨hlt, _⟩ := List.getElem?_eq_some_iff.mp hm
   refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hlt, ?_⟩
@@ -492,12 +492,12 @@ theorem ready_since_arrival : ReadySinceArrival := by
         subst this
         simp [hm']
 
-/-- Where every ready strand of every execution is covered, so is every
-arrival `arrivalsOf` reads. -/
+/-- Where every ready strand of an execution is covered, so is every arrival
+`arrivalsOf` reads of it. -/
 theorem covered_arrivals : ArrivalsCovered := by
-  intro C P C' P' σ _ _ _ _ sym code env derives hist joinOf preds referent pointOf cov ms ex x hx
+  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds opens referent pointOf ms ex cov x hx
   obtain ⟨j, m, a, hm, ha, rfl⟩ := mem_arrivalsOf hx
   have nd := strandIds_nodup (execution_reaches ex j m hm)
-  exact cov ms ex _ (mem_readyArrivals hm ((readyOf_iff nd).mpr (arrivalsAt_ready ex hm ha)))
+  exact cov _ (mem_readyArrivals hm ((readyOf_iff nd).mpr (arrivalsAt_ready ex hm ha)))
 
 end Kernel

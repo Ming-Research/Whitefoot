@@ -49,7 +49,7 @@ Left out:
 - deadlock in general: the first case rules out only a stop where every
   strand waits;
 - the judgments of parts L3, L4, L6 and L13, which the model does not run on
-  a source (among them part 3 of #1221), and `RelayWaitingChildKept`;
+  a source (among them part 3 of #1221);
 - that part L9's one derivation derives the guarded variant's obligation,
   and that the theory step finds no state of the variants contradictory
   (`FirstCaseDivisionFacts.lean`);

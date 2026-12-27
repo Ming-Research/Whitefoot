@@ -9,7 +9,7 @@ in-order choice pushes a frame per child onto the executing strand.
 
 namespace Kernel.Lineage
 
-variable {P : Type} {o x : StrandId} {m n u : Machine P}
+variable {P : Type} {o x : StrandId} {m n u : Machine P} {N : StrandId → Prop}
   {base len site k : Nat} {taken : Bool}
 
 theorem countsSet (m : Machine P) (o : StrandId) (c : Counts) (x : StrandId) :
@@ -50,10 +50,10 @@ theorem Recorded.cons {d : StrandId × MemberKey} :
     · exact ⟨j+1, by omega, by rw [show base + (j+1) = base+1+j by omega,
         show k + (j+1) = k+1+j by omega]⟩
 
-structure Allocation (o : StrandId) (len site k : Nat) (taken : Bool)
+structure Allocation (N : StrandId → Prop) (o : StrandId) (len site k : Nat) (taken : Bool)
     (m n : Machine P) : Prop where
   roots : Roots n.store
-  trace : Trace o [] m n
+  trace : Trace N o [] m n
   acts : ∀ a, a ∈ n.store.acts ↔ a ∈ m.store.acts ∨
     (a.2 = 0 ∧ Fresh o (m.counts o).started len a.1)
   records : ∀ d, d ∈ n.members ↔ d ∈ m.members ∨
@@ -62,17 +62,17 @@ structure Allocation (o : StrandId) (len site k : Nat) (taken : Bool)
   started : ∀ x, (n.counts x).started =
     (m.counts x).started + (if x = o then len else 0)
 
-theorem Allocation.nil (roots : Roots m.store) : Allocation o 0 site k taken m m :=
+theorem Allocation.nil (roots : Roots m.store) : Allocation N o 0 site k taken m m :=
   ⟨roots, .same rfl, by simp [Fresh], by simp [Recorded], fun _ => rfl, by simp⟩
 
 theorem Allocation.cons
-    (trace : Trace o [] m u)
+    (trace : Trace N o [] m u)
     (acts : u.store.acts = (o ++ [(m.counts o).started], 0) :: m.store.acts)
     (mem : u.members = m.members ++
       [(o ++ [(m.counts o).started], ⟨o, site, k, taken⟩)])
     (orig : u.origins = (m.setCounts o { m.counts o with started := (m.counts o).started + 1 }).origins)
-    (rest : Allocation o len site (k+1) taken u n) :
-    Allocation o (len+1) site k taken m n := by
+    (rest : Allocation N o len site (k+1) taken u n) :
+    Allocation N o (len+1) site k taken m n := by
   have count : ∀ x, u.counts x = if x = o then
       { m.counts o with started := (m.counts o).started + 1 } else m.counts x := by
     intro x
@@ -96,8 +96,8 @@ theorem Allocation.cons
     · subst x; simp; omega
     · simp [eq]
 
-def copies (id : StrandId) (cells : List Cell) : List (Place × Place) :=
-  ((List.range cells.length).zip cells).map fun (i, cl) => (cl.cell, copyPlace (id, 0) i)
+def copies (id : StrandId) (cells : List Cell) : List (CellPlaces × Place) :=
+  ((List.range cells.length).zip cells).map fun (i, cl) => (cl.places, copyPlace (id, 0) i)
 
 theorem copies_local (id : StrandId) (cells : List Cell) : Redirects id (copies id cells) := by
   intro d hd
@@ -106,7 +106,7 @@ theorem copies_local (id : StrandId) (cells : List Cell) : Redirects id (copies 
 
 theorem copy_mem {cells : List Cell} {i : Nat} {cl : Cell}
     (id : StrandId) (h : cells[i]? = some cl) :
-    (cl.cell, copyPlace (id, 0) i) ∈ copies id cells := by
+    (cl.places, copyPlace (id, 0) i) ∈ copies id cells := by
   obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp h
   have bound : i < ((List.range cells.length).zip cells).length := by simpa
   have mem := List.getElem_mem bound
@@ -122,13 +122,19 @@ def New (s : StrandId) (cells : List Cell) (r : StrandReach) (st : Strand P) : P
 def Inputs (o : StrandId) (entries : List (P × List (String × Held))) : Prop :=
   ∀ e ∈ entries, Args o e.2
 
-theorem bindKinds (a : ActId) (args : List (String × Held)) :
-    ∀ k ∈ bindEvents a args, Kind o [] k := by
+theorem bindKinds (a : ActId) (args : List (String × Held)) (ok : Args a.1 args)
+    (near : a.1 = o ∨ (∃ i, a.1 = o ++ [i]) ∧ N a.1) :
+    ∀ k ∈ bindEvents a args, Kind N o [] k := by
   intro k hk
-  obtain ⟨⟨name, v⟩, _, eq⟩ := List.mem_filterMap.mp hk
+  obtain ⟨⟨name, v⟩, passed, eq⟩ := List.mem_filterMap.mp hk
   simp only [Option.map_eq_some_iff] at eq
-  obtain ⟨_, _, rfl⟩ := eq
-  trivial
+  obtain ⟨ts, targets, rfl⟩ := eq
+  intro b other eq
+  cases eq
+  refine ⟨near, fun p hp => ok _ passed p ?_⟩
+  show p ∈ v.targets.getD [] ++ v.support.places
+  rw [targets]
+  exact hp
 
 def Children (o : StrandId) (base len : Nat) (s : StrandId) (cells : List Cell)
     (r : StrandReach) (m n : Machine P) (ids : List StrandId) : Prop :=
@@ -139,20 +145,20 @@ def Children (o : StrandId) (base len : Nat) (s : StrandId) (cells : List Cell)
 
 private theorem copyArgs (o : StrandId) (cells : List Cell) :
     Args o (((List.range cells.length).zip cells).filterMap fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h)) := by
+      cl.initialCopy.map fun h => (copyName i, h)) := by
   intro d hd
   obtain ⟨⟨i, cl⟩, _, eq⟩ := List.mem_filterMap.mp hd
   simp only [Option.map_eq_some_iff] at eq
   obtain ⟨h, hh, rfl⟩ := eq
-  cases kind : cl.family <;> simp [kind, Family.initialCopy] at hh
-  subst h
-  simp [Held.places, Held.targets, Held.base]
+  obtain ⟨v, rfl⟩ := Cell.initial_owned hh
+  simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
 theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
     {entries : List (P × List (String × Held))} {ids : List StrandId}
     (roots : Roots m.store) (args : Inputs o entries)
+    (anew : ∀ x, Fresh o (m.counts o).started entries.length x → N x)
     (run : startMembers m s o site cells r k entries = (n, ids)) :
-    Allocation o entries.length site k true m n ∧
+    Allocation N o entries.length site k true m n ∧
     Children o (m.counts o).started entries.length s cells r m n ids := by
   induction entries generalizing m k ids with
   | nil =>
@@ -163,7 +169,7 @@ theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
     obtain ⟨pt, vs⟩ := e
     let x := o ++ [(m.counts o).started]
     let init := ((List.range cells.length).zip cells).filterMap fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h)
+      cl.initialCopy.map fun h => (copyName i, h)
     let t : Strand P := {
       id := x, frames := [{point := pt, act := (x, 0), origin := x}],
       member := true, starter := s, redirect := copies x cells ++ r.redirect,
@@ -185,18 +191,19 @@ theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
           ((args _ List.mem_cons_self).extend (show o <+: x from ⟨_, rfl⟩) d)
           (copyArgs x cells d)
       have initStore := bind (a := (x, 0)) roots ok
-      have q : Quiet o [] counted u := by
+      have q : Quiet N o [] counted u := by
         refine .emit _ _ _ ?_
         intro k hk
         rcases List.mem_cons.mp hk with rfl | tail
-        · trivial
-        · exact bindKinds _ _ k tail
-      obtain ⟨alloc, mem, extra, eq, all, present⟩ :=
-        ih (k := k+1) (q.store initStore.1).1
-          (fun e he => args e (List.mem_cons_of_mem _ he)) next
+        · exact ⟨⟨_, rfl⟩, anew x .first⟩
+        · exact bindKinds _ _ (fun d hd => ok d (List.mem_append_left _ hd)) (.inr ⟨⟨_, rfl⟩, anew x .first⟩) k tail
       have ns : (u.counts o).started = (m.counts o).started + 1 := by
         rw [q.count]
         simp [counted, countsSet]
+      obtain ⟨alloc, mem, extra, eq, all, present⟩ :=
+        ih (k := k+1) (q.store initStore.1).1
+          (fun e he => args e (List.mem_cons_of_mem _ he))
+          (fun y hy => anew y (Fresh.cons.mpr (.inr (by rw [ns] at hy; exact hy)))) next
       rw [ns] at mem all present
       refine ⟨Allocation.cons (Trace.trans (.same rfl) q.trace)
         ((q.store initStore.1).2.trans initStore.2) q.members q.origins alloc, ?_,
@@ -222,7 +229,7 @@ def First (f : Frame P) : Prop :=
 theorem orderBatch {entries : List (P × List (String × Held))} {fs : List (Frame P)}
     (roots : Roots m.store) (args : Inputs o entries)
     (run : inOrderMembers m o site k entries = (n, fs)) :
-    Allocation o entries.length site k false m n ∧ n.strands = m.strands ∧
+    Allocation N o entries.length site k false m n ∧ n.strands = m.strands ∧
     (fs.map Frame.act).Nodup ∧ ∀ f ∈ fs, First f ∧ Fresh o (m.counts o).started entries.length f.origin := by
   induction entries generalizing m k fs with
   | nil =>

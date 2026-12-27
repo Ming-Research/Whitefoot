@@ -1,0 +1,39 @@
+struct Cell {
+  value: u64;
+}
+
+nocopy struct Row {
+  cells: Box<Segments<Cell>>;
+}
+
+fn probe(s: &Segments<Row>) -> result: u64 writes(s) {
+  doc "REF-2, REF-4: within^[0] is the element that one^[0].cells.inner[0][0] names, two runs of all apart.";
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^[0_u64].cells.inner.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^[0_u64].cells.inner[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let within = &all^[0_u64].cells.inner.all;
+  if within^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &within^[0_u64].value;
+  set one^[0_u64].cells.inner[0_u64][0_u64] = Cell(value: 9_u64);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

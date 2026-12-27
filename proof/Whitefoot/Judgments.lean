@@ -67,10 +67,12 @@ inductive SubscriptFailure where
   deriving Repr
 
 /-- What a branch condition fails [OP-5]: its value mode and type, or its
-being redundant, with its decided truth. -/
+being decided by its basis, with its truth: redundant where the deletion alone
+does what the program did, and decided where it does not. -/
 inductive ConditionFailure where
   | modeAndType (exact : Bool) (ty : Ty)
   | redundant (truth : Bool)
+  | decided (truth : Bool)
   deriving Repr
 
 /-- The payload of a rejection [DIAG-1], as its rule's Rejection line names
@@ -118,8 +120,8 @@ inductive Repair where
   /-- The repair of an `==` whose operands' type is not an equality type: the
   part OP-16 names (`eqRepairPart`). -/
   | eqPart (part : Ty)
-  /-- OP-5's repair of a redundant condition: remove the test and its dead
-  branch, keeping the selected branch, the true one or the false one, with its
+  /-- OP-5's repair of a condition its basis decides: remove the test and its
+  dead branch, keeping the selected branch, the true one or the false one, with its
   execution and delivery [GIVE-1]. -/
   | removeTest (keeps : Bool)
   deriving Repr
@@ -173,10 +175,10 @@ form of constant capacity zero takes its element type at an element all the
 same. A type parameter's places are its argument's, in each instance. -/
 def placeStepTys (inv : Inventory) (t : Ty) : List (Ty × ValuePlace) :=
   match t with
-  | .named _ ts cs =>
+  | .named _ ts cs fs =>
     match (rowOf inv t).parts with
-    | .fieldsOwned => (declFieldTys inv t ts cs).map (·, ValuePlace.field)
-    | .payloadFieldsOwned => (declFieldTys inv t ts cs).map (·, ValuePlace.payloadField)
+    | .fieldsOwned => (declFieldTys inv t ts cs fs).map (·, ValuePlace.field)
+    | .payloadFieldsOwned => (declFieldTys inv t ts cs fs).map (·, ValuePlace.payloadField)
     | .elementsOwned => (ts.take 1).map (·, ValuePlace.element)
     | .contentOwned => (ts.take 1).map (·, ValuePlace.cellContent)
     | .entriesOwned | .entriesReached => (ts.take 1).map fun v => (Ty.option v, ValuePlace.entry)
@@ -231,13 +233,13 @@ its declaration's summary names, read at its arguments; else the first its
 arguments give at a pair of a parameter and a place the declaration reaches. -/
 def placeSums (inv : Inventory) (S : PlaceTable) : Ty → List PlaceSum
   | .param k => ValuePlace.all.map fun s => ({ needs := [k * siteCount + s.idx] } : PlaceSum)
-  | .named d ts cs =>
+  | .named d ts cs fs =>
     let args := placeSumsList inv S ts
     let inner := S.get (d, capOf cs)
     let below := inner.needs.foldl
       (fun (acc : PlaceSum) n => acc.join ((args.getD (n / siteCount) []).getD (n % siteCount) {}))
-      ({ refused := inner.refused.map fun (u, s') => (u.subst ts cs, s') } : PlaceSum)
-    ValuePlace.all.map fun s => (ownPlaceSum inv (.named d ts cs) s).join below
+      ({ refused := inner.refused.map fun (u, s') => (u.subst ts cs fs, s') } : PlaceSum)
+    ValuePlace.all.map fun s => (ownPlaceSum inv (.named d ts cs fs) s).join below
   | .int b s => ValuePlace.all.map (ownPlaceSum inv (.int b s))
   | .float b => ValuePlace.all.map (ownPlaceSum inv (.float b))
   | .unit => ValuePlace.all.map (ownPlaceSum inv .unit)
@@ -264,13 +266,45 @@ def placeRound (inv : Inventory) (S : PlaceTable) : PlaceTable :=
 def placeSummaries (inv : Inventory) : PlaceTable :=
   iterateRounds (placeRound inv) (roundBoundBy inv siteCount) ((keys inv).map fun k => (k, ({} : PlaceSum)))
 
+/-- A type's summary at a place, under a table. A caller with many questions
+computes `placeSummaries` once and reads it here. -/
+def placeSumIn (inv : Inventory) (S : PlaceTable) (t : Ty) (s : ValuePlace) : PlaceSum :=
+  (placeSums inv S t).getD s.idx {}
+
 /-- A type's summary at a place, under the placement summaries. -/
 def placeSumAt (inv : Inventory) (t : Ty) (s : ValuePlace) : PlaceSum :=
-  (placeSums inv (placeSummaries inv) t).getD s.idx {}
+  placeSumIn inv (placeSummaries inv) t s
 
 /-- Whether a value of a type may take a place: `PlacementHolds`, computed. -/
 def decidePlacement (inv : Inventory) (t : Ty) (s : ValuePlace) : Bool :=
   (placeSumAt inv t s).refused.isNone
+
+-- spec TYPE-9 64126a5817638ae9
+/-- The first type of a list, each at its place, whose Placement cell refuses
+the place, each type's parts taken in declared order before the next of the
+list. A type met before gives nothing new, since its parts take the same
+places wherever it stands; this ends the walk of a recursive type. The first
+argument bounds the steps. -/
+def firstRefusedPart (inv : Inventory) : Nat → List (Ty × ValuePlace) → List Ty → Option (Ty × ValuePlace)
+  | 0, _, _ => none
+  | _ + 1, [], _ => none
+  | n + 1, (t, s) :: rest, seen =>
+    if (rowOf inv t).placement.admits s then
+      if seen.contains t then firstRefusedPart inv n rest seen
+      else firstRefusedPart inv n (placeStepTys inv t ++ rest) (t :: seen)
+    else some (t, s)
+
+/-- What a rejection of a type at a place reports: the type itself or its
+first refused part, with the place it would take. The summaries decide whether
+one is refused; they keep the refusal the fewest rounds reach, which need not
+be the first, so the walk names it. Where the walk's steps run out the
+summaries' own refusal is named. `S` is the inventory's `placeSummaries`. -/
+def misplacedIn (inv : Inventory) (S : PlaceTable) (t : Ty) (s : ValuePlace) : Option (Ty × ValuePlace) :=
+  (placeSumIn inv S t s).refused.map fun found => (firstRefusedPart inv (2 ^ 24) [(t, s)] []).getD found
+
+/-- `misplacedIn` under the placement summaries. -/
+def misplacedAt (inv : Inventory) (t : Ty) (s : ValuePlace) : Option (Ty × ValuePlace) :=
+  misplacedIn inv (placeSummaries inv) t s
 
 -- spec TYPE-9 5cc920af2ad11b35
 /-- What takes a place: a value of a type, or a reference, which takes no
@@ -306,11 +340,11 @@ types are read at the instance's arguments (`instQuestions`). -/
 abbrev FnPlaces := List (Ty × ValuePlace)
 
 /-- The questions of an instance of a function: each of its places read at the
-instance's type arguments `args` and const arguments `cargs`, reported at a
+instance's type, const and function arguments `args`, `cargs` and `fargs`, reported at a
 written `targ` or at the `call` whose operands supply them. -/
-def instQuestions (places : FnPlaces) (args : List Ty) (cargs : List CArg) (at_ : Type9At) :
+def instQuestions (places : FnPlaces) (args : List Ty) (cargs : List CArg) (fargs : List FnTy) (at_ : Type9At) :
     List PlaceQuestion :=
-  places.map fun (t, s) => (⟨.value (t.subst args cargs), s, at_⟩ : PlaceQuestion)
+  places.map fun (t, s) => (⟨.value (t.subst args cargs fargs), s, at_⟩ : PlaceQuestion)
 
 /-- The questions of a program's own declarations: each field type at a
 field, and each payload field type at a payload field, reported at the
@@ -334,19 +368,24 @@ def Type9At.text : Type9At → String
 -- spec TYPE-9 998e88cee4269034
 /-- TYPE-9 over a program's questions, in the semantic stage: the first
 question whose type refuses its place, or a type below it refuses the place
-its step gives, is rejected at its site, with the refused type `placeSumAt`
+its step gives, is rejected at its site, with the refused type `misplacedIn`
 gives (`PlaceFaultReached`), the place it would take and the places its
-Placement cell admits, and with a repair. -/
-def judgeType9 (inv : Inventory) (qs : List PlaceQuestion) : Verdict :=
+Placement cell admits, and with a repair. `S` is the inventory's
+`placeSummaries`. -/
+def judgeType9In (inv : Inventory) (S : PlaceTable) (qs : List PlaceQuestion) : Verdict :=
   firstReject (qs.map fun q =>
     match q.placed with
     | .reference _ => .accept
     | .value t =>
-      match (placeSumAt inv t q.site).refused with
+      match misplacedIn inv S t q.site with
       | none => .accept
-      | some (u, s) =>
+      | some found =>
         .reject "TYPE-9" .semantic q.at_.text
-          (.placement u s (ValuePlace.all.filter (rowOf inv u).placement.admits)) (some .given))
+          (.placement found.1 found.2 (ValuePlace.all.filter (rowOf inv found.1).placement.admits)) (some .given))
+
+/-- `judgeType9In` under the placement summaries. -/
+def judgeType9 (inv : Inventory) (qs : List PlaceQuestion) : Verdict :=
+  judgeType9In inv (placeSummaries inv) qs
 
 /-! ## OP-16 -/
 
@@ -445,8 +484,13 @@ def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Opt
   (firstFaultItem inv env items).map (·.2)
 
 -- spec CONST-2 1e1f091c366696a8
--- spec CONST-2 f681d11e91ef2889
--- spec CONST-2 000f4f432c63d400
+-- spec CONST-2 ca7f5c14d161be8a
+-- spec CONST-2 8f0f46abfd3c291c
+-- spec CONST-2 63c2385430930271
+-- spec CONST-2 964ad55c68b0c198
+-- spec CONST-2 fcd90197196b8035
+-- spec CONST-2 e525e71bac124e20
+-- spec CONST-2 eeec7d40d72622d1
 /-- CONST-2 over a module: the lookups in the resolution stage, refused with
 the lookup payload; then, in the semantic stage, each const item's type
 admitted, the dependency graph acyclic, each `cvalue` defining a value of its

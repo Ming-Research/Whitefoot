@@ -12,16 +12,18 @@ namespace Kernel
 namespace ExitFacts
 
 /-- A reference selects its targets and, even for an empty range, its base.
-The predicate on roots applies to both. -/
-def rootsOf (ts : List Place) (base : Option Place) (allowed : Root → Prop) : Prop :=
-  (∀ q ∈ ts, allowed q.root) ∧ ∀ q, base = some q → allowed q.root
+It also depends on the key sets that selected its entries, which a scope
+end of their roots ends as well (`RefSupport.endedBy`) [REF-2, PRE-1]. The
+predicate on roots applies to all of them. -/
+def rootsOf (ts : List Place) (support : RefSupport) (allowed : Root → Prop) : Prop :=
+  (∀ q ∈ ts, allowed q.root) ∧ ∀ q ∈ support.places, allowed q.root
 
 /-- The last binding of `r` records the selection now held there. The lower
 bound on its index distinguishes a new handoff from a previous binding of
 the very same reference. -/
-def recorded (trace : History) (start : Nat) (r : Root) (ts : List Place) (base : Option Place) : Prop :=
-  ∃ i, start ≤ i ∧ lastBind trace r = some (i, ts, base) ∧
-    ∃ e, trace[i]? = some e ∧ e.kind = .refBind r ts base
+def recorded (trace : History) (start : Nat) (r : Root) (ts : List Place) (support : RefSupport) : Prop :=
+  ∃ i, start ≤ i ∧ lastBind trace r = some (i, ts, support) ∧
+    ∃ e, trace[i]? = some e ∧ e.kind = .refBind r ts support
 
 /-- For each holder still valid in the analysis, relate its actual selection
 to the record that `refValid` checks. Both the holder and its selection must
@@ -31,7 +33,7 @@ def records {Ty : Type} (store : Store) (trace : History) (act : ActId) (a : ASt
   ∀ h ∈ a.holders, h.invalid = none →
     let r := Root.binding act h.name
     allowed r ∧ ∀ held ts, store.root? r = some held → held.targets = some ts →
-      recorded trace 0 r ts held.base ∧ rootsOf ts held.base allowed
+      recorded trace 0 r ts held.support ∧ rootsOf ts held.support allowed
 
 /-- An activation can reach its own bindings and those of older activations
 on the same strand, named constants and shared state [SHARE-2]. This bound
@@ -42,12 +44,13 @@ def accessible (act : ActId) : Root → Prop
   | _ => False
 
 /-- A reference parameter's entry target and its next argument at a self
-transfer can reach only older bindings, constants or shared state [FN-10]. -/
+transfer can reach only older bindings, constants or shared state [FN-10].
+This includes each key set the reference depends on [PRE-1]. -/
 def parameterRoots {Ty : Type} (store : Store) (act : ActId) (b : Body Ty) : Prop :=
   ∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) →
     ∀ name ∈ [entryName x, tempName "arg" i], ∀ held ts,
       store.root? (.binding act name) = some held → held.targets = some ts →
-      rootsOf ts held.base (fun r => accessible act r ∧ ∀ y, r ≠ .binding act y)
+      rootsOf ts held.support (fun r => accessible act r ∧ ∀ y, r ≠ .binding act y)
 
 /-- Read the analysis at a frame's current node, including the resume node
 of a caller and the destination of an exit with releases still pending. -/
@@ -68,7 +71,7 @@ def bindingRelease {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (store
     atFrame R f fun _ a =>
       x ∉ a.live ∧ ∀ h ∈ a.holders, h.invalid = none → h.name ≠ x ∧
         ∀ held ts, store.root? (.binding f.act h.name) = some held → held.targets = some ts →
-          rootsOf ts held.base (· ≠ p.root)
+          rootsOf ts held.support (· ≠ p.root)
 
 end ExitFacts
 
@@ -89,15 +92,15 @@ The running frame is still at the source point here. -/
 def ScopeExitRecords : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
-    (fn j : Nat) (o : AState Ty) (store : Store) (evs : List RowEvent) (ends : List Root)
+    (fn j : Nat) (o : AState Ty) (store : Store) (evs : List RowEvent) (ends : List String)
     (rs : List (Place × (Owned → List ObjId))) (n : P),
     R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → R.outAt fn j = some o →
     R.result m st f = .ok store evs (.scopeExit ends rs n) →
     let trace := (m.afterRow s store evs).trace
-    ExitFacts.records store trace f.act o (· ∉ ends) ∧
+    ExitFacts.records store trace f.act o (· ∉ ends.map (Root.binding f.act)) ∧
       ∀ g ∈ callers, ExitFacts.atFrame R g fun _ a =>
-        ExitFacts.records store trace g.act a (· ∉ ends)
+        ExitFacts.records store trace g.act a (· ∉ ends.map (Root.binding f.act))
 
 /-- A self transfer binds each reference parameter again in this row.
 Every earlier scope end precedes this binding, even for an unchanged target. -/
@@ -112,7 +115,7 @@ def TransferRecords : Prop :=
     ∀ (x : String) (t : Ty), (x, t, BindMode.ref) ∈ b.params →
       let r := Root.binding f.act x
       ∃ held ts, store.root? r = some held ∧ held.targets = some ts ∧
-        ExitFacts.recorded trace m.trace.size r ts held.base ∧ refValid trace r = true
+        ExitFacts.recorded trace m.trace.size r ts held.support ∧ refValid trace r = true
 
 /-- Only the head of the work due matters for this step. Ends of life owe
 no write to a receiver. Object releases consume whole object roots. A

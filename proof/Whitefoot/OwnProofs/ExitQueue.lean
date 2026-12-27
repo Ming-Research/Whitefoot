@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.DistinctReleases
 import Whitefoot.OwnProofs.ExitFacts
+import Whitefoot.OwnProofs.LiveSelectors
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.ReleaseOwners
@@ -20,8 +21,8 @@ open ExitFacts ReleaseOwners
 variable {C P Ty : Type} {b : Body Ty} {a : AState Ty}
 
 /-- A local release can affect neither a surviving holder nor any of its
-possible local targets. A release below the root leaves the root due. The
-binding is no reference variable of the frame's function. -/
+possible local targets or key sets. A release below the root leaves the root
+due. The binding is no reference variable of the frame's function. -/
 def DueBinding [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
     (p : Place) (tail : List Pending) : Prop :=
   ∃ x, p.root = .binding f.act x ∧
@@ -30,7 +31,7 @@ def DueBinding [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
     (∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ ∀ t, b.decl? x ≠ some (t, .ref)) ∧
     atFrame R f fun _ a =>
       x ∉ a.live ∧ ∀ h ∈ a.holders, h.invalid = none → h.name ≠ x ∧
-        ∀ l ∈ h.targets, l.root ≠ .binding x
+        (∀ l ∈ h.targets, l.root ≠ .binding x) ∧ ∀ d ∈ h.dependencies, d.selector.root ≠ .binding x
 
 /-- The pending work of one strand, with the remaining queue attached
 to each entry. Other strands' work never enters this queue. -/
@@ -160,12 +161,12 @@ theorem edge_lt {fn j k : Nat} {node : Node Ty} (form : programFormed R.tc R.pr 
     exact Nat.lt_of_le_of_lt le lt
 
 private theorem disjoint {fn j k : Nat} {node : Node Ty} {o : AState Ty} {x : String}
-    (reach : R.Reached m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (ho : (analyzeBody R.tc (R.pr fn) b).pass.outs[j]? = some (some o))
     (edge : k ∈ node.succ ∨ node.back = some k)
     (ha : R.stateAt fn k = some a) (hx : Eligible b o x) :
     x ∉ a.live ∧ ∀ h ∈ a.holders, h.invalid = none → h.name ≠ x ∧
-      ∀ l ∈ h.targets, l.root ≠ .binding x := by
+      (∀ l ∈ h.targets, l.root ≠ .binding x) ∧ ∀ d ∈ h.dependencies, d.selector.root ≠ .binding x := by
   obtain ⟨acc, form, _, typed, _, _, _, _, names, _⟩ := reach.1
   have source := ExitPlaces.sourceNames names (List.mem_of_getElem? hb)
   have ins := Realized.ins_of_stateAt hb ha
@@ -202,8 +203,9 @@ private theorem disjoint {fn j k : Nat} {node : Node Ty} {o : AState Ty} {x : St
       simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at formed
       exact ⟨formed.1.2 e he, formed.1.1.1.1.1.2 e he, et.1⟩
     have live := (LiveTargets.pass_live pass form hb nodes k lt).1
-    rw [Option.some.inj (Option.some.inj ((pass.atNode lt).before.symm.trans ins))] at live
-    exact fun l hl eq => dead (live h hm hv l hl x eq)
+    have keys := (LiveSelectors.pass_selectors_live pass form hb nodes k lt).1
+    rw [Option.some.inj (Option.some.inj ((pass.atNode lt).before.symm.trans ins))] at live keys
+    exact ⟨fun l hl eq => dead (live h hm hv l hl x eq), fun d hd eq => dead (keys h hm hv d hd x eq)⟩
 
 private theorem drop_queued (i : Nat) (rs : Releases) :
     (queued rs).drop i = queued (rs.drop i) := by
@@ -216,12 +218,15 @@ private theorem drop_queued (i : Nat) (rs : Releases) :
 /-- Use the analysis of the actual edge even while the destination
 cannot run because releases are due. -/
 private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {ends : List Root} {rs : Releases} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) ∧
-      ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at reach.1 run
+      ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x ∧ ∀ {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty},
+        R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
+        R.stateAt fn j = some a → (b.decl? x).isSome = true →
+        b.isOwn x = true ∧ x ∉ (node.evs.foldl (fun s e => (evStep (ctxAt R.tc (R.pr fn) b j) s e).1) a).live := by
+  obtain ⟨fn, j, from_, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, input, node, atNode, acts, _⟩ := stepRealizes_ok hz
@@ -290,15 +295,22 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
           obtain rfl := Option.some.inj (body.symm.trans hb)
           exact disjoint reach hb hn output edge state eligible
     · intro pw hpw
-      obtain ⟨x, _, root, _⟩ := groups.concrete matched 0 pw.1
+      obtain ⟨x, eligible, root, _⟩ := groups.concrete matched 0 pw.1
         (by rw [List.drop_zero]; exact List.mem_map.mpr ⟨pw, hpw, rfl⟩)
-      exact ⟨x, root⟩
+      refine ⟨x, root, fun pt body nd' state decl => ?_⟩
+      obtain ⟨efn, ej⟩ := Prod.mk.inj (Option.some.inj (from_.symm.trans pt))
+      subst efn
+      subst ej
+      obtain rfl := Option.some.inj (hb.symm.trans body)
+      obtain rfl := Option.some.inj (hn.symm.trans nd')
+      obtain rfl := Option.some.inj ((Realized.stateAt_of (R := R) hb hi).symm.trans state)
+      exact eligible.declared written decl
 
 /-- Use the analysis of the actual edge even while the destination
 cannot run because releases are due. -/
 theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {ends : List Root} {rs : Releases} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) :=
   (scope_both reach run res callers).1
@@ -306,10 +318,23 @@ theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
 /-- A scope exit queues only releases of bindings of the activation that
 leaves scope: no release of an object's state or value. -/
 theorem scope_places {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {ends : List Root} {rs : Releases} {n : P}
+    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) :
     ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x :=
-  (scope_both reach run res []).2
+  fun pw mem => ((scope_both reach run res []).2 pw mem).imp fun _ h => h.1
+
+/-- A binding whose release a scope exit queues, where the body declares it, is
+an own-mode one that the analysis holds dead after the node's events. -/
+theorem scope_dead {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store events (.scopeExit ends rs n)) {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    {a : AState Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some a) :
+    ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x ∧ ((b.decl? x).isSome = true →
+      b.isOwn x = true ∧
+        x ∉ (node.evs.foldl (fun s e => (evStep (ctxAt R.tc (R.pr fn) b j) s e).1) a).live) :=
+  fun pw mem => ((scope_both reach run res []).2 pw mem).imp fun _ h => ⟨h.1, h.2 point body atNode state⟩
 
 end Kernel.ExitHistory

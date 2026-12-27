@@ -40,7 +40,39 @@ private theorem restoreValue {v t old : Owned} {path : Path}
   induction path generalizing v t with
   | nil => simp [Owned.setAt] at clear
   | cons i rest ih =>
-    obtain ⟨hp, tag, ps, qs, x, rfl, rfl, put, edit⟩ := RowKept.edit_part clear
+    by_cases hk : ∃ e, v = .keyed e
+    · obtain ⟨e, rfl⟩ := hk
+      obtain ⟨x, set, edit⟩ := RowKept.edit_keyed clear
+      unfold Sparse.set? at set
+      obtain ⟨pw, hpw, rfl⟩ := Option.map_eq_some_iff.mp set
+      have back (a : Owned) (part : e.get i = some a) :
+          (e.put i pw).set? i (some a) = some (.keyed e) := by
+        have undone : (e.put i pw).set? i (e.get i) = some (.keyed e) := by
+          simp [Sparse.set?, Sparse.get, Sparse.numbers_put, Sparse.pack_unpack, Sparse.put_put]
+        rwa [part] at undone
+      rcases edit with ⟨rfl, _⟩ | ⟨a, b, part, rfl, changed⟩
+      · have part : e.get i = some old := by
+          cases h : e.get i with
+          | none => simp [Owned.at?, h] at get
+          | some a =>
+            have eq : a = old := by simpa [Owned.at?, h] using get
+            rw [eq]
+        rw [Owned.setAt]
+        simp only [List.isEmpty_nil, ↓reduceIte]
+        exact back old part
+      · have sub : a.at? rest = some old := by simpa only [Owned.at?, part] using get
+        have undo := ih sub changed
+        have next : (e.put i pw).get i = some b := by
+          simp only [Sparse.get, Sparse.find_put, Sparse.numbers_put, ↓reduceIte]
+          exact Sparse.unpack_pack hpw
+        cases rest with
+        | nil => simp [Owned.setAt] at changed
+        | cons j js =>
+          rw [Owned.setAt]
+          simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, next, undo]
+          exact back a part
+    obtain ⟨hp, tag, ps, qs, x, rfl, rfl, put, edit⟩ :=
+      RowKept.edit_part clear (fun e h => hk ⟨e, h⟩)
     rcases edit with ⟨rfl, rfl⟩ | ⟨a, b, part, rfl, changed⟩
     · have part : ps.get? i = some (some old) := by
         cases h : ps.get? i with
@@ -124,9 +156,9 @@ theorem uncovered {w : Owned} (put : s.put d none = some u) (get : u.get? q = so
 private theorem slot_uncovered (put : s.put d none = some u)
     (ok : formationStep tc val u (.one q) a = some y) (slot : a.isSlot = true) :
     d.covers q = false := by
-  have desc : ∃ n h c, descriptor u q = some (n, h, c) := by
+  have reads : (∃ v, u.get? q = some (.owned v)) ∨ ∃ n h c, descriptor u q = some (n, h, c) := by
     cases hd : descriptor u q with
-    | some v => exact ⟨v.1, v.2.1, v.2.2, rfl⟩
+    | some v => exact .inr ⟨v.1, v.2.1, v.2.2, rfl⟩
     | none =>
       unfold formationStep at ok
       split at ok
@@ -135,9 +167,18 @@ private theorem slot_uncovered (put : s.put d none = some u)
           cases hg : u.get? q with
           | none => simp [selStep, hg] at ok
           | some v => cases v <;> simp [selStep, hg, hd] at ok
+        | key _ | keys _ =>
+          left
+          cases hg : u.get? q with
+          | none => simp [selStep, hg] at ok
+          | some v =>
+            cases v with
+            | owned w => exact ⟨w, rfl⟩
+            | _ => simp [selStep, hg] at ok
         | _ => first | cases slot; done | simp [selStep, hd] at ok
       · contradiction
-  obtain ⟨_, _, _, hd⟩ := desc
+  rcases reads with ⟨_, get⟩ | ⟨_, _, _, hd⟩
+  · exact uncovered put get
   have word := (ov_desc_words hd).1
   unfold wordAt at word
   split at word
@@ -161,10 +202,28 @@ private theorem whole_observed (put : s.put d none = some u) (whole : d.path = [
     simp [Place.overlaps, Place.covers, hp, ne, Ne.symm ne]
   have word (i) : wordAt s q i = wordAt u q i := by
     rw [wordAt, wordAt, same (q.below [i]) rfl]
-  refine ⟨word _, word _, word _, ?_⟩
-  rintro t i rfl
-  obtain ⟨_, v, hv⟩ := RowEdit.segment_before ok
-  exact ⟨v, v, hv, (same q rfl).symm.trans hv, .inl rfl⟩
+  refine ⟨word _, word _, word _, ?_, ?_⟩
+  · cases a with
+    | key i | keys i =>
+      unfold formationStep at ok
+      split at ok
+      · cases hg : u.get? q with
+        | none => simp [selStep, hg] at ok
+        | some v =>
+          cases v with
+          | owned w =>
+            cases w with
+            | agg h t ps =>
+              exact show ∃ h t ps ps', u.get? q = some (.owned (.agg h t ps)) ∧
+                  s.get? q = some (.owned (.agg h t ps')) from
+                ⟨h, t, ps, ps, hg, (same q rfl).symm.trans hg⟩
+            | _ => simp [selStep, hg] at ok
+          | _ => simp [selStep, hg] at ok
+      · contradiction
+    | _ => exact True.intro
+  · rintro t i rfl
+    obtain ⟨_, v, hv⟩ := RowEdit.segment_before ok
+    exact ⟨v, v, hv, (same q rfl).symm.trans hv, .inl rfl⟩
 
 /-- The plain end-of-row selection can also be carried back over a
 later whole move, before recovering the checks at formation. -/
@@ -196,20 +255,32 @@ structure Projection (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Roo
   storage : ∀ q, x = .one q → a.isSlot = true → ∃ t, RowEdit.storageAt tc s rt q = some t
   variant : ∀ tag i, a = .payload tag i →
     ∃ q hp ps, x = .one q ∧ s.get? q = some (.owned (.agg hp tag ps))
+  length : ∀ i b es, a = .measure i → x = .elems b es →
+    RowEdit.lengthPlace tc s rt (b.below [Layout.lengths, es.length]) = true
 
 theorem projection [DecidableEq Ty] (fresh : RowEdit.freshStep tc val s rt x a = some y) :
     Projection tc val s rt x a y := by
   unfold RowEdit.freshStep at fresh
   split at fresh
   · rename_i parent
-    refine ⟨fresh, ?_, ?_, ?_⟩
+    refine ⟨fresh, ?_, ?_, ?_, ?_⟩
     · rintro rfl
       cases x <;> simp [RowEdit.parentFits] at parent
     · rintro q rfl slot
-      obtain ⟨t, ht⟩ := ov_baseTy_of_isSlot slot
       have h : RowEdit.slotBase tc s rt (.one q) a = true := by
         cases a <;> first | exact parent | cases slot
-      exact ⟨t, by simpa [RowEdit.slotBase, ht] using h⟩
+      have keyed (hk : (RowEdit.storageAt tc s rt q).any tc.keyed = true) :
+          ∃ t, RowEdit.storageAt tc s rt q = some t := by
+        cases eq : RowEdit.storageAt tc s rt q with
+        | none => simp [eq] at hk
+        | some t => exact ⟨t, rfl⟩
+      rcases ov_baseTy_of_isSlot slot with ⟨i, rfl⟩ | ⟨i, rfl⟩ | ⟨t, ht⟩
+      · exact keyed h
+      · exact keyed h
+      · refine ⟨t, ?_⟩
+        cases a with
+        | key _ | keys _ => cases ht
+        | _ => first | simpa [RowEdit.slotBase, ht, beq_iff_eq] using h | cases ht
     · rintro tag i rfl
       cases x with
       | elems => simp [formationStep, selStep] at fresh
@@ -224,6 +295,8 @@ theorem projection [DecidableEq Ty] (fresh : RowEdit.freshStep tc val s rt x a =
             exact ⟨q, hp, ps, rfl, get⟩
           | _ => simp at parent
         · contradiction
+    · rintro i b es rfl rfl
+      exact measure_length parent
   · contradiction
 
 private theorem same_tag {hp tag ps} (put : s.put d none = some u)
@@ -235,9 +308,27 @@ private theorem same_tag {hp tag ps} (put : s.put d none = some u)
   generalize s.get? q = h at head ⊢
   cases head <;> exact ⟨_, rfl⟩
 
+/-- A take leaves a length it does not cover, and what tells it. -/
+private theorem length_before (put : s.put d none = some u) (h : RowEdit.lengthPlace tc u rt q = true) :
+    RowEdit.lengthPlace tc s rt q = true := by
+  obtain ⟨b, n, t, rfl, storage, keyed, value⟩ := lengthPlace_iff.mp h
+  have safe := uncovered put value
+  refine lengthPlace_iff.mpr ⟨b, n, t, rfl, ?_, keyed, ?_⟩
+  · rw [← storage]
+    refine (RowEdit.storageAt_put put fun cover => ?_).symm
+    rw [ov_covers_trans cover (ov_covers_below b _)] at safe
+    cases safe
+  · have edit : RowKept.Edit s u d := .inr ⟨_, put⟩
+    have head := edit.head (q := b.below [Layout.lengths, n]) (Bool.eq_false_iff.mp safe)
+    rw [value] at head
+    generalize s.get? (b.below [Layout.lengths, n]) = w at head ⊢
+    cases head
+    rfl
+
 theorem Projection.before [DecidableEq Ty] (law : LawfulCells tc) (take : Clear tc rt s u d)
     (h : Projection tc val u rt x a y) : Projection tc val s rt x a y := by
-  refine ⟨RowEdit.replay_step law h.formed h.direct ?_, h.direct, ?_, ?_⟩
+  refine ⟨RowEdit.replay_step law h.formed h.direct ?_, h.direct, ?_, ?_,
+    fun i b es ha hx => length_before take.put (h.length i b es ha hx)⟩
   · rintro q rfl slot
     have safe := slot_uncovered take.put h.formed slot
     rcases take.source with whole | ⟨w, t, read, typed⟩
@@ -300,21 +391,30 @@ theorem Walk.before [DecidableEq Ty] (law : LawfulCells tc) (take : Clear tc rt 
   | nil => exact .nil _
   | cons head _ ih => exact .cons (head.before law take) ih
 
+/-- Each measure `p` takes of selected entries is at a place that holds their
+number. -/
+def LengthsHeld (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) (act : ActId)
+    (p : RPlace Ty) : Prop :=
+  ∀ (n i : Nat) b es, p.steps[n]? = some (.measure i) →
+    concretize tc val s act (p.take n) = some (.elems b es) →
+    RowEdit.lengthPlace tc s rt (b.below [Layout.lengths, es.length]) = true
+
 /-- The checked prefix before each newly selected field or slot.
 Comparing rows also uses the exact selection, via `Walk.steps`. -/
-structure Checked (tc : TypeCells Ty) (val : Valuation) (s : Store) (act : ActId)
+structure Checked (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) (act : ActId)
     (p : RPlace Ty) (x : Sel) : Prop where
   concrete : concretize tc val s act p = some x
   bounds : boundsHold tc val s act p = true
   shape : shapedAlong tc val s act p = true
   variants : variantsProved (fun q => q.holds tc val s act) p = true
+  lengths : LengthsHeld tc val s rt act p
 
 variable {act : ActId} {p : RPlace Ty}
 
-theorem Checked.snoc [DecidableEq Ty] (h : Checked tc val s act p x) (step : Projection tc val s rt x a y) :
-    Checked tc val s act (p.extend [a]) y := by
+theorem Checked.snoc [DecidableEq Ty] (h : Checked tc val s rt act p x) (step : Projection tc val s rt x a y) :
+    Checked tc val s rt act (p.extend [a]) y := by
   obtain ⟨bound, shape⟩ := RowComparison.snoc_bound h.concrete step.formed h.bounds h.shape
-  refine ⟨?_, bound, shape, ?_⟩
+  refine ⟨?_, bound, shape, ?_, ?_⟩
   · rw [show p.extend [a] = ⟨p.root, p.steps ++ [a]⟩ from rfl, ov_conc_snoc, h.concrete]
     exact (formation_ok step.formed).1
   · simp only [variantsProved, List.all_eq_true, List.mem_range]
@@ -334,26 +434,40 @@ theorem Checked.snoc [DecidableEq Ty] (h : Checked tc val s act p x) (step : Pro
         obtain ⟨q, hp, ps, hx, get⟩ := step.variant tag j rfl
         simp [Query.holds, h.concrete, hx, get]
       | _ => rfl
+  · intro i m b es at' pick
+    by_cases lt : i < p.steps.length
+    · have cut : (p.extend [a]).take i = p.take i := by
+        simp [RPlace.take, RPlace.extend, List.take_append_of_le_length (Nat.le_of_lt lt)]
+      rw [cut] at pick
+      exact h.lengths i m b es ((List.getElem?_append_left lt).symm.trans at') pick
+    · have hi := (List.getElem?_eq_some_iff.mp at').1
+      have eq : i = p.steps.length := by simp [RPlace.extend] at hi; omega
+      subst i
+      have last : (p.extend [a]).take p.steps.length = p := by
+        simp [RPlace.take, RPlace.extend]
+      rw [last, h.concrete] at pick
+      have step' : a = .measure m := by simpa [RPlace.extend] using at'
+      exact step.length m b es step' (Option.some.inj pick)
 
-theorem Walk.checked [DecidableEq Ty] (h : Walk tc val s rt x ss y) (start : Checked tc val s act p x) :
-    Checked tc val s act (p.extend ss) y := by
+theorem Walk.checked [DecidableEq Ty] (h : Walk tc val s rt x ss y) (start : Checked tc val s rt act p x) :
+    Checked tc val s rt act (p.extend ss) y := by
   induction h generalizing p with
   | nil => simpa [RPlace.extend] using start
   | cons head _ ih => simpa [RPlace.extend] using ih (start.snoc head)
 
 section
-variable {C P : Type} [Code C P] [DecidableEq Ty] {r : RowContext C P Ty}
+variable {C P : Type} [Code C P] [DecidableEq Ty] {r : RowDone C P Ty}
   {i j : Nat}
 
 /-- Two actual access cuts in the same realized row. In particular
 the upper cut can be the end of the row. -/
-structure Interval (r : RowContext C P Ty) (i j : Nat) (s u : Store) : Prop where
+structure Interval (r : RowDone C P Ty) (i j : Nat) (s u : Store) : Prop where
   lo : r.snapshot i = some s
   hi : r.snapshot j = some u
   order : i ≤ j
   within : j ≤ (RowEvent.accesses r.events).length
 
-def During (r : RowContext C P Ty) (i j : Nat) (test : RowAccess r.toRowRun → Prop) : Prop :=
+def During (r : RowDone C P Ty) (i j : Nat) (test : RowAccess r.toRowRun → Prop) : Prop :=
   ∀ a : RowAccess r.toRowRun, i ≤ (RowEvent.accesses a.prior).length → (RowEvent.accesses a.prior).length < j → test a
 
 theorem Interval.forward (h : Interval r i j s u) (prop : Store → Prop) (start : prop s)
@@ -425,6 +539,35 @@ private theorem clear_holder {root : Root} (put : s.put d none = some u)
     obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp put
     exact set eq.symm rfl
 
+private theorem clear_reference {root : Root} {held : Held} (put : s.put d none = some u)
+    (found : u.root? root = some held) (ref : held.sel? ≠ none) : s.root? root = some held := by
+  have set {w : Option Held} (eq : u = s.setRoot d.root w) (no : w.bind Held.sel? = none) :
+      s.root? root = some held := by
+    rw [eq] at found
+    by_cases h : root = d.root
+    · rw [h, Store.root?_setRoot_self] at found
+      rw [found] at no
+      exact absurd no ref
+    rw [Store.root?_setRoot_other _ _ h] at found
+    exact found
+  unfold Store.put at put
+  split at put
+  · exact set (Option.some.inj put).symm rfl
+  · split at put <;> try contradiction
+    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp put
+    exact set eq.symm rfl
+
+/-- Clearing values installs no reference, so a binding that holds one after
+the interval held the same one before it. -/
+theorem Interval.reference (h : Interval r i j s u) {root : Root} {held : Held}
+    (access : During r i j (fun a => a.before = a.after ∨ a.before.put a.access.place none = some a.after))
+    (found : u.root? root = some held) (ref : held.sel? ≠ none) : s.root? root = some held := by
+  apply h.backward (fun t => t.root? root = some held) found
+  intro a lo hi rest
+  rcases access a lo hi with eq | put
+  · exact eq.symm ▸ rest
+  · exact clear_reference put rest ref
+
 theorem Interval.holder (h : Interval r i j s u) {root : Root}
     (access : During r i j (fun a => a.before = a.after ∨ a.before.put a.access.place none = some a.after))
     (found : (u.root? root).bind Held.sel? = some x) :
@@ -437,7 +580,7 @@ theorem Interval.holder (h : Interval r i j s u) {root : Root}
 
 /-- Split only at the actual's snapshot. The target of an update
 can be a proper part, while every subsequent move is whole. -/
-structure Evaluation (r : RowContext C P Ty) (rt : Root → Option Ty)
+structure Evaluation (r : RowDone C P Ty) (rt : Root → Option Ty)
     (i j k : Nat) (s now u : Store) : Prop where
   first : Interval r i j s now
   last : Interval r j k now u
@@ -472,18 +615,21 @@ theorem Evaluation.direct (e : Evaluation r rt i j k s now u) (law : LawfulCells
     (fresh : RowEdit.fresh r.context val r.m.store now rt r.f.act (r.captures pre).refs p = some z)
     (finalSel : resolveFormation r.context val u r.f.act [] p = some y) :
     z = y ∧ resolveFormation r.context val s r.f.act [] p = some y ∧
-      Checked r.R.tc val s r.f.act p y := by
+      Checked r.R.tc val s rt r.f.act p y := by
   unfold RowEdit.fresh at fresh
   unfold resolveFormation at finalSel ⊢
   rw [RowBinding.direct_resolution nd, root] at fresh finalSel ⊢
   obtain ⟨eq, path⟩ := e.walk (x := x) (ss := p.steps) (val := val) law nd fresh finalSel
-  exact ⟨eq, path.steps, path.checked (p := ⟨p.root, []⟩) ⟨root s, rfl, rfl, rfl⟩⟩
+  exact ⟨eq, path.steps, path.checked (p := ⟨p.root, []⟩) ⟨root s, rfl, rfl, rfl, fun _ _ _ _ no => by cases no⟩⟩
 
 omit [DecidableEq Ty] in
-private theorem held_start (tc : TypeCells Ty) (val : Valuation) (act : ActId)
+private theorem held_start (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option Ty) (act : ActId)
     (held : (s.root? (.binding act name)).bind Held.sel? = some x) :
-    Checked tc val s act ⟨.binding name, [.deref]⟩ x := by
-  refine ⟨?_, rfl, rfl, rfl⟩
+    Checked tc val s rt act ⟨.binding name, [.deref]⟩ x := by
+  refine ⟨?_, rfl, rfl, rfl, fun n _ _ _ no => by
+    cases n with
+    | zero => cases no
+    | succ n => cases n <;> cases no⟩
   obtain ⟨v, hv, picked⟩ := Option.bind_eq_some_iff.mp held
   cases v with
   | owned => cases picked
@@ -501,7 +647,7 @@ theorem Evaluation.through (e : Evaluation r rt i j k s now u) (law : LawfulCell
       ⟨.binding name, .deref :: ss⟩ = some z)
     (finalSel : resolveFormation r.context val u r.f.act [] ⟨.binding name, .deref :: ss⟩ = some y) :
     z = y ∧ resolveFormation r.context val s r.f.act [] ⟨.binding name, .deref :: ss⟩ = some y ∧
-      Checked r.R.tc val s r.f.act ⟨.binding name, .deref :: ss⟩ y := by
+      Checked r.R.tc val s rt r.f.act ⟨.binding name, .deref :: ss⟩ y := by
   have hr : r.context.body.isRef name = true := ref
   simp only [resolveFormation, resolvePlaceWith, hr, ↓reduceIte, List.lookup] at finalSel
   cases he : (u.root? (.binding r.f.act name)).bind Held.sel? with
@@ -513,13 +659,13 @@ theorem Evaluation.through (e : Evaluation r rt i j k s now u) (law : LawfulCell
     obtain ⟨before, middle⟩ := e.holder he
     have atSource : ss.foldl (fun (o : Option Sel) a => o.bind fun w =>
         RowEdit.freshStep r.R.tc val now rt w a) (some start) = some z := by
-      rcases RowBinding.boundary_lookup (d := r) cut before with absent | captured
+      rcases RowBinding.boundary_lookup (d := r.toRowContext) cut before with absent | captured
       · simp only [RowEdit.fresh, resolvePlaceWith, formationStore, hr, ↓reduceIte, absent, middle] at fresh
         exact fresh
       · simp only [RowEdit.fresh, resolvePlaceWith, hr, ↓reduceIte, captured] at fresh
         exact fresh
     obtain ⟨eq, path⟩ := e.walk (ss := ss) (val := val) law nd atSource finalSel
-    refine ⟨eq, ?_, path.checked (held_start r.R.tc val r.f.act before)⟩
+    refine ⟨eq, ?_, path.checked (held_start r.R.tc val rt r.f.act before)⟩
     simp only [resolveFormation, resolvePlaceWith, hr, ↓reduceIte, List.lookup, before]
     exact path.steps
 

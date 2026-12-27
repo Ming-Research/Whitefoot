@@ -367,7 +367,7 @@ theorem definition_facts (e : SuccessfulEntry) (checks : RootChecks e)
   obtain ⟨_, _, passed⟩ := e.modules
   obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
   obtain ⟨_, headers, _⟩ := e.view e.r e.entry i reach
-  obtain ⟨_, quiet, _⟩ := (checks i reach).1 sc (instance_of_defined defined)
+  obtain ⟨_, _, quiet, _⟩ := (checks i reach).1 sc (instance_of_defined defined)
   exact ⟨reachable_definition_scope bound e.entry reach defined, (headers sc (.inl defined)).1, quiet⟩
 
 /-- Both the inferred requests and the types returned to a caller use
@@ -388,7 +388,7 @@ theorem boundary_facts (boundary : BoundaryConstsQuiet) (e : SuccessfulEntry) (c
   | none =>
     have hsc : instanceScope e.pr e.l3 e.p i.fn = some sb := by
       simpa only [instanceScope, defn] using hb
-    obtain ⟨_, quiet, _⟩ := (checks i reach).1 sb hsc
+    obtain ⟨_, _, quiet, _⟩ := (checks i reach).1 sb hsc
     exact quiet
   | some x =>
     obtain ⟨m, f, d⟩ := x

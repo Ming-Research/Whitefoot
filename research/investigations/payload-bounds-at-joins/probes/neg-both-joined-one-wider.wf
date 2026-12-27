@@ -1,0 +1,44 @@
+enum Slot {
+  Found(index: u64);
+  Second(index: u64);
+  Absent();
+}
+
+fn seven(index: u64) -> result: Slot pure contract {
+  requires index <= 7_u64;
+  ensures when Found(index: at): at <= 7_u64;
+} {
+  return Slot::Found(index: index);
+}
+
+fn nine(index: u64) -> result: Slot pure contract {
+  requires index <= 9_u64;
+  ensures when Found(index: at): at <= 9_u64;
+} {
+  return Slot::Found(index: index);
+}
+
+fn probe(flag: Bool, other: Bool) -> result: Slot pure contract {
+  ensures when Found(index: at): at <= 7_u64;
+} {
+  let first = if flag {
+    give seven(index: 1_u64);
+  } else {
+    give seven(index: 2_u64);
+  }
+  let second = if flag {
+    give seven(index: 3_u64);
+  } else {
+    give nine(index: 9_u64);
+  }
+  let selected = if other {
+    give first;
+  } else {
+    give second;
+  }
+  return selected;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -10,9 +10,8 @@ The family is the manifest cases whose first cited rule is OWN, REF, EFF or ERR:
 destinations and 2 reject by OP-2, which the redesign renames OP-17, so 308 are owed an entry. The ledger holds
 306 entries for them, one for each case but the two of the table below, and 13 `new-case` entries. The
 other 129 cases of the family cite only ids with one destination, whose verdicts the manifest and the rule map already give,
-so they have no entry. Fifteen of the entries, which #796's new checker does not reach yet, are in `NEW-CHECKER-PENDING.md`
-until a later work brings them back; a sixteenth, `own6-pos-a-helper-re-lends-its-view-destination`, reached its target
-in #796's fifth judgment of them (fast run 48140916108) and is back in `t6.jsonl`.
+so they have no entry. Sixteen of the entries were out of the ledger while #796's new checker did not reach them, and all
+are back.
 
 Every entry of an existing case has class `renumbered` except four of class `tightened` (below). Its `why` names
 each id it splits and the sentence of the redesigned rule the case exercises. The family follows the owner's
@@ -120,7 +119,7 @@ binding's, which no effect row names). The verdicts that change are these four:
 | --- | --- | --- | --- |
 | `eff5-neg-contract-atomic-targets` | reject EFF-5 | reject SHARE-2 | tightened |
 | `eff5-pos-contract-atomic-disjoint-fields` | accept | reject SHARE-2 | tightened |
-| `eff1-pos-entries-indexed-payload-row` | run, exit 41 | reject SHARE-2 | tightened (table below) |
+| `eff1-pos-entries-indexed-payload-row` | run, exit 41 | reject EFF-1, and SHARE-2 with its row in order | tightened (table below) |
 | `share-neg-map-entries-as-a-range` | reject REF-4 | reject SHARE-2 | tightened (table below) |
 
 None of these four is in the four classes that conclusion section 6 lists for a program that goes from accepted to
@@ -145,24 +144,15 @@ The exchange of #217 has its refusal already: `op11-neg-wildcard-ancestor-exchan
 citing REF-1, REF-2, OWN-7 and OP-11, which are kept) rejects the exchange of a place with its own ancestor by OP-11, so
 it has no entry and is not rewritten.
 
-## Rows the draft rules cannot judge yet
+## Rows whose source calls `shared_map_new`
 
-A row here is a complete ledger line. The ledger test judges each entry of `t6.jsonl` under the draft rules and
-fails an entry whose target they do not reach, so these two are held here, and the block named beside each moves
-it into `t6.jsonl` when its checker merges and the row's target holds.
+The draft's prelude has no `shared_map_new`, so the draft refuses these two sources at that name. Each is removed, and a case
+that keeps its question in one-object form replaces it.
 
-| Row | What the draft rules reach today | Moved by |
+| Row | Its line | Replaced by |
 | --- | --- | --- |
-| `eff1-pos-entries-indexed-payload-row` | judgment differs: reject OP-1, the unresolved `shared_map_new` | C10, the shared-state checker with a map a field of a state |
-| `share-neg-map-entries-as-a-range` | judgment differs: reject OP-1, the unresolved `shared_map_new` | C10 |
-
-```jsonl
-{"id":"eff1-pos-entries-indexed-payload-row","target":{"kind":"reject","rule":"SHARE-2"},"rules":["EFF-1","EFF-2","SHARE-2"],"class":"tightened","why":"Not one of the four classes of conclusion section 6 for an accepted program that becomes rejected (redundant-rule fallout, over the ceiling N, left out of the eight, snapshot and held): its ground is section 5, chapter 12, one shared object per atomic statement, and the rule map's row of SHARE-2. The binding of an atomic statement is the whole state of one handle's object, and entry and key-set targets leave, with the map a field of the state. The target `&store[keys]` names no handle's place, so under the redesigned rules the statement is SHARE-2's rejection at its handle (the failed condition is that the place is a handle). This is a reading of the map row and of SHARE-2's text: the shared-state work (C10 with T7) settles the form of the rejection when the new checker lands."}
-{"id":"share-neg-map-entries-as-a-range","target":{"kind":"reject","rule":"SHARE-2"},"rules":["REF-4","SHARE-2"],"class":"tightened","why":"Not one of the four classes of conclusion section 6 for an accepted program that becomes rejected (redundant-rule fallout, over the ceiling N, left out of the eight, snapshot and held): its ground is section 5, chapter 12, one shared object per atomic statement, and the rule map's row of SHARE-2. The binding of an atomic statement is the whole state of one handle's object, and entry and key-set targets leave, with the map a field of the state. The target `&store[keys]` names no handle's place, so under the redesigned rules the statement is SHARE-2's rejection at its handle (the failed condition is that the place is a handle). This is a reading of the map row and of SHARE-2's text: the shared-state work (C10 with T7) settles the form of the rejection when the new checker lands."}
-```
-
-Both rows read the target as SHARE-2's rejection at the handle, from the rule map's note on SHARE-2 and the text of
-SHARE-2; if C10 or T7 settles another rule or location for an entry target, the row changes before it moves.
+| `eff1-pos-entries-indexed-payload-row` | `ledger/t6.jsonl`: removed | `eff1-pos-entries-indexed-payload-row-one-object`, run 41 |
+| `share-neg-map-entries-as-a-range` | `ledger/t7.jsonl`: removed | `share-neg-map-entries-as-a-range-one-object`, reject REF-4 |
 
 ## The cases of other families that cite OWN-1, REF-4, EFF-2 or ERR-4
 

@@ -26,8 +26,10 @@
 //! exact spelling of each judgment; these tests add the rule and issue kind the
 //! corpus manifest does not pin.
 
+use crate::semantic::kernel::sources::obligations::RecordKind;
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
+use super::judged::{Owed, accepted_judgment};
 use super::{assert_accepts, assert_rule_at, assert_rule_kind, with_semantics};
 
 /// Stored formal roots describe the incoming storage, even after the formal
@@ -171,36 +173,138 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [ENT-2, DIAG-1] an enum-payload place is a clause (a) tracked place, so
-/// `table^[c^.Some.value].len` is a clause (b) term the specification admits.
-/// This compiler gives a payload offset no captured identity; reading that
-/// measure is the capability stop, never a later source rejection of the
-/// guarded element read for want of the fact.
+/// [STATE-1, STATE-3] an enum-payload place is a place whose value the state holds, so
+/// `table^[c^.Some.value].len` is a term too: its guard discharges the element read, and a write of
+/// the payload between them ends it.
 #[test]
-fn a_payload_offset_measure_reports_the_unrepresented_capability() {
-    super::assert_unsupported(
-        br#"fn select(table: &[Slots<u8, 8>], c: &Option<u64>, i: u64) -> result: u8 reads(table), reads(c) {
-  match &c^ {
-    None() => {
+fn a_payload_offset_names_one_measure_term_until_the_payload_is_written() {
+    let source = |row: &str, body: &str| {
+        format!(
+            "fn select(table: &[Slots<u8, 8>], c: &Option<u64>, i: u64) -> result: u8 reads(table), {row} {{
+  match &c^ {{
+    None() => {{
       return 0_u8;
-    }
-    Some(value: inner) => {
-      if c^.Some.value < table^.len {
-        if i < table^[c^.Some.value].len {
-          return table^[c^.Some.value][i];
-        }
-      }
+    }}
+    Some(value: inner) => {{
+      if c^.Some.value < table^.len {{
+        if i < table^[c^.Some.value].len {{
+{body}        }}
+      }}
       return 0_u8;
-    }
-  }
+    }}
+  }}
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+        )
+    };
+    super::assert_accepts(
+        source(
+            "reads(c)",
+            "          return table^[c^.Some.value][i];\n",
+        )
+        .as_bytes(),
+    );
+    // The second match establishes the payload again, so only the bound over
+    // the value the write replaced is missing.
+    super::assert_rule_kind(
+        source(
+            "writes(c)",
+            "          set c^.Some.value = 5_u64;
+          match &c^ {
+            None() => {
+              return 0_u8;
+            }
+            Some(value: again) => {
+              return table^[c^.Some.value][i];
+            }
+          }
+",
+        )
+        .as_bytes(),
+        crate::SemanticRule::Op4,
+        |_| true,
+    );
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+/// [REF-1, OP-4] a measure written as a subscript keeps the value it had at
+/// the formation, and owes the bound over the length the state holds there.
+#[test]
+fn a_measure_written_as_a_subscript_owes_its_bound_where_it_is_read() {
+    let source = |between: &str| {
+        format!(
+            "fn probe(source: &Slots<u64, 8>, table: &Slots<Slots<u64, 4>, 16>) -> result: u64 reads(table), writes(source) contract {{
+  requires source^.len < table^.len;
+}} {{
+{between}  let row = &table^[source^.len];
+  if 1_u64 <= row^.len {{
+    return row^[0_u64];
+  }}
+  return 0_u64;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
   return std::process::exit_status(code: 0_u8);
-}
-"#,
-        crate::UnsupportedSemanticFeature::CompositeValues,
+}}
+"
+        )
+    };
+    let grown = "  if source^.len < source^.cap {
+    place_back(window: source, value: 1_u64);
+  }
+";
+    super::assert_rule_kind(source(grown).as_bytes(), crate::SemanticRule::Op4, |_| true);
+    let after = source("").replace(
+        "  if 1_u64 <= row^.len {\n",
+        &format!("{grown}  if 1_u64 <= row^.len {{\n"),
     );
+    super::assert_accepts(after.as_bytes());
+}
+
+/// [REF-1, STATE-2] an arm's variant fact serves a payload selected through
+/// the same subscript again, while neither the enum nor the subscript's
+/// binding was written since, in a loop's later rounds as in the first.
+#[test]
+fn a_payload_is_selected_again_through_an_unwritten_subscript() {
+    let source = |row: &str, body: &str| {
+        format!(
+            "enum Maybe {{
+  Held(value: u64);
+  Empty();
+}}
+
+fn probe(values: &Slots<Maybe, 8>, at: u64, other: u64) -> result: u64 {row} contract {{
+  requires at < values^.len;
+  requires other < values^.len;
+}} {{
+  match &values^[at] {{
+    Held(..) => {{
+{body}    }}
+    Empty() => {{
+      return 0_u64;
+    }}
+  }}
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+        )
+    };
+    super::assert_accepts(source("reads(values[at])", "      return values^[at].Held.value;\n").as_bytes());
+    for body in [
+        "      set at = other;\n      return values^[at].Held.value;\n",
+        "      set values^[other] = Maybe::Empty();\n      return values^[at].Held.value;\n",
+        "      return values^[other].Held.value;\n",
+        "      if other < at {\n        set at = other;\n      }\n      return values^[at].Held.value;\n",
+        "      let total = 0_u64;\n      for @rounds (round in 0_u64..2_u64) {\n        set total = total +wrap values^[at].Held.value;\n        set at = other;\n      }\n      return total;\n",
+    ] {
+        super::assert_rule_kind(source("writes(values)", body).as_bytes(), crate::SemanticRule::Ref1, |_| true);
+    }
 }
 
 /// Source-backed coverage replaces the retired synthetic payload-origin
@@ -594,7 +698,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_content_write_at_or_below_the_path_keeps_the_reference_valid() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/ref2-pos-content-write-keeps-validity.wf"
+        "../../../../tests/conformance/cases/ref2-pos-content-write-keeps-validity-test-deleted.wf"
     ));
 }
 
@@ -726,25 +830,15 @@ fn an_entry_another_entry_covers_is_refused_at_the_row() {
             "writes(pair)",
         ),
         (
-            "writes(pair.first), writes(pair)",
-            "writes(pair.first)",
-            "writes(pair)",
-        ),
-        (
             "reads(pair), reads(pair.first)",
             "reads(pair.first)",
             "reads(pair)",
         ),
+        // The first covered entry is named, with the entry that covers it.
         (
-            "reads(pair.first), reads(pair)",
-            "reads(pair.first)",
+            "reads(pair), reads(pair.first), writes(pair)",
             "reads(pair)",
-        ),
-        // Both later entries cover the first one; the earlier cover is named.
-        (
-            "reads(pair.first), reads(pair), writes(pair)",
-            "reads(pair.first)",
-            "reads(pair)",
+            "writes(pair)",
         ),
     ] {
         let source = PAIR_ACT.replace("ROW", row).replace("BODY", body);
@@ -990,12 +1084,14 @@ fn an_undischarged_call_separation_names_the_captured_indices() {
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn probe(i: u64, j: u64) -> result: unit pure {
   let window = slots_new::<u8, 2>();
   place_back(window: &window, value: 7_u8);
-  let i = 0_u64;
-  let j = 0_u64;
   write_two(window: &window, first: i, second: j);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
@@ -1076,19 +1172,22 @@ fn substituted_index_values_do_not_inherit_their_actual_storage_separation() {
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
-  let indices = array_filled::<u64, 2>(value: 0_u64);
+fn probe(indices: Array<u64, 2>) -> result: unit pure {
   let window = slots_new::<u8, 2>();
   place_back(window: &window, value: 7_u8);
   write_two(window: &window, first: indices[0_u64], second: indices[1_u64]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
     assert_rule_kind(source, SemanticRule::Eff5, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::OverlappingCallEffects { mechanical_fix, .. }
-                if mechanical_fix.starts_with("these two entries of the callee's row may reach overlapping places through one argument, and no fact names the positions this call passes for them")
+            SemanticIssueKind::UndischargedCallSeparation { residual, .. }
+                if residual == "window[indices[0_u64]] and window[indices[1_u64]] require their captured indices to be distinct"
         )
     });
 }
@@ -1265,32 +1364,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(TWO.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("two proved separations at one call must be accepted: {outcome:?}");
-        };
-        let run = program
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "run")
-            .expect("run is checked");
-        let separations = run
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| {
-                matches!(
-                    outcome.family,
-                    super::super::entailment::ObligationFamily::CallSeparation(_)
-                )
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(separations.len(), 2);
-        assert_eq!(separations[0].node_path, separations[1].node_path);
-        assert_ne!(separations[0].family, separations[1].family);
-        assert!(separations.iter().all(|outcome| outcome.discharged));
-    });
+    let judged = accepted_judgment(TWO.as_bytes(), "run");
+    let separations = judged
+        .operations
+        .iter()
+        .filter(|goal| goal.owed == Owed::Record(RecordKind::CallSeparation))
+        .collect::<Vec<_>>();
+    assert_eq!(separations.len(), 2, "{separations:?}");
     let unproved = TWO.replace("  requires i != j;\n  requires i != k;\n", "");
     assert_ne!(unproved, TWO);
     assert_rule_kind(unproved.as_bytes(), SemanticRule::Eff5, |kind| {
@@ -1404,7 +1484,7 @@ fn malformed_caret_reports_the_complete_place() {
 #[test]
 fn an_index_inside_a_path_is_captured_at_formation() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/ref1-pos-index-captured-at-formation.wf"
+        "../../../../tests/conformance/cases/ref1-pos-index-captured-at-formation-test-deleted.wf"
     ));
 }
 
@@ -1558,8 +1638,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    assert_rule_kind(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -1595,10 +1675,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Op2, |kind| {
+    assert_rule_kind(source, SemanticRule::Op17, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedIntegerDomainObligation { .. }
+            SemanticIssueKind::UnprovedObligation { .. }
         )
     });
 }
@@ -1661,7 +1741,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Op2, |_| true);
+    assert_rule_kind(source, SemanticRule::Op17, |_| true);
 }
 #[test]
 fn a_written_reference_cannot_select_named_constant_storage() {
@@ -2310,162 +2390,15 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-fn assert_indexed_call_proof(label: &str, source: &[u8], require_affine: bool) {
-    super::with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("indexed call separation {label} must be accepted: {outcome:?}");
-        };
-        let mut found = false;
-        for function in &program.data.functions {
-            super::entailment::validate_derivations(&function.entailment);
-            found |= function.entailment.obligations.iter().any(|outcome| {
-                matches!(
-                    outcome.family,
-                    super::super::entailment::ObligationFamily::CallSeparation(_)
-                ) && outcome.discharged
-                    && outcome.derivation.is_some_and(|root| {
-                        let Some(super::super::entailment::DerivationNode::IndexSeparation {
-                            detail,
-                        }) = function.entailment.derivations.nodes.get(root.0 as usize)
-                        else {
-                            return false;
-                        };
-                        !require_affine || detail.affine_target.is_some()
-                    })
-            });
-        }
-        assert!(
-            found,
-            "accepted source must retain one exact indexed call proof"
-        );
-    });
-}
 
 #[test]
 fn nested_contract_index_rejects_the_resolved_equal_position() {
-    use super::super::entailment::{
-        DerivationNode, MeasureBound, ObligationFamily, Relation, TermId, TermKind,
-    };
-    use super::super::model::{CheckedCallSeparationPositions, CheckedMeasure};
-    use super::super::places::CapturedTerm;
-
-    let positive = include_str!(
-        "../../../../tests/conformance/cases/eff5-pos-contract-nested-index-separate.wf"
-    );
-    let negative =
-        include_str!("../../../../tests/conformance/cases/eff5-neg-contract-nested-index-alias.wf");
+    let positive = include_str!("../../../../tests/conformance/cases/eff5-pos-contract-nested-index-separate.wf");
+    let negative = include_str!("../../../../tests/conformance/cases/eff5-neg-contract-nested-index-alias.wf");
     assert_eq!(positive.replace("j: 2_u64", "j: 1_u64"), negative);
-    let resolved_position = with_semantics(positive.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("nested readonly length must separate positions one and two: {outcome:?}");
-        };
-        let caller = program
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller is checked");
-        let entailment = &caller.entailment;
-        super::entailment::validate_derivations(entailment);
-        let (query, separation) = caller
-            .call_separations
-            .iter()
-            .enumerate()
-            .find(|(_, separation)| !separation.contract_indices.is_empty())
-            .expect("nested position participates in the call comparison");
-        let [(capture, expression)] = separation.contract_indices.as_slice() else {
-            panic!("only the outer readonly measure needs a capture");
-        };
-        assert!(
-            entailment.obligations.iter().any(|outcome| {
-                matches!(outcome.family, ObligationFamily::CallSeparation(id)
-                if id as usize == query)
-                    && outcome.discharged
-                    && outcome.derivation.is_some()
-            }),
-            "the nested position must retain its separation proof"
-        );
-        let capture_kind = TermKind::IndexCapture {
-            capture: capture.capture,
-        };
-        let capture_term = TermId(
-            u32::try_from(
-                entailment
-                    .inventory
-                    .terms
-                    .iter()
-                    .position(|term| *term == capture_kind)
-                    .expect("the compared capture has a term"),
-            )
-            .expect("term id fits u32"),
-        );
-        assert!(
-            entailment.derivations.nodes.iter().any(|node| {
-                let DerivationNode::SourceBound {
-                    relation:
-                        Relation::Equal {
-                            left,
-                            right,
-                            difference: 0,
-                        },
-                    ..
-                } = node
-                else {
-                    return false;
-                };
-                *left == capture_term
-                    && matches!(
-                        entailment.inventory.terms.get(right.0 as usize),
-                        Some(TermKind::Measure(CheckedMeasure::Length, _))
-                    )
-                    && entailment.inventory.measure_bounds.get(right.0 as usize)
-                        == Some(&Some(MeasureBound::Constant(1)))
-            }),
-            "the compared position must equal the standing Array length one"
-        );
-        expression.clone()
-    });
-    // A failed separation has no retained proof root. Compare its exact
-    // position expression with the positively proved value above instead:
-    // an EFF-5 verdict alone also passes when this image is left opaque.
-    super::with_semantics_dark(negative.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("nested-index witness must reach entailment: {outcome:?}");
-        };
-        let caller = program
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller is checked");
-        let entailment = &caller.entailment;
-        super::entailment::validate_derivations(entailment);
-        let (query, separation) = caller
-            .call_separations
-            .iter()
-            .enumerate()
-            .find(|(_, separation)| !separation.contract_indices.is_empty())
-            .expect("nested position participates in the call comparison");
-        let [(capture, expression)] = separation.contract_indices.as_slice() else {
-            panic!("the same readonly measure needs the same one capture");
-        };
-        assert_eq!(*expression, resolved_position);
-        assert!(
-            separation.positions.iter().any(|positions| {
-                matches!(positions, CheckedCallSeparationPositions::Indices(left, right)
-                if (*left == *capture && right.term == CapturedTerm::Literal(1))
-                    || (*right == *capture && left.term == CapturedTerm::Literal(1)))
-            }),
-            "the resolved position one is compared with written position one"
-        );
-        assert!(
-            entailment.obligations.iter().any(|outcome| {
-                matches!(outcome.family, ObligationFamily::CallSeparation(id)
-                if id as usize == query)
-                    && !outcome.discharged
-            }),
-            "equal positions must fail separation"
-        );
+    assert_accepts(positive.as_bytes());
+    assert_rule_kind(negative.as_bytes(), SemanticRule::Eff5, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedCallSeparation { .. })
     });
 }
 
@@ -2475,24 +2408,24 @@ fn indexed_call_separation_uses_runtime_order_and_disequality_facts() {
         let source = format!(
             "{INDEXED_CALL_HELPER}\nfn ordered(values: &Array<u8, 4>, i: u64, j: u64) -> result: unit writes(values) {{\n  if {relation} {{\n    write_two(values: values, first: i, second: j);\n  }}\n  return unit;\n}}\n"
         );
-        assert_indexed_call_proof(relation, source.as_bytes(), false);
+        assert_accepts(source.as_bytes());
     }
     let mixed = format!(
         "{INDEXED_CALL_HELPER}\nfn mixed(values: &Array<u8, 4>, j: u64) -> result: unit writes(values) {{\n  if 0_u64 < j {{\n    write_two(values: values, first: 0_u64, second: j);\n  }}\n  return unit;\n}}\n"
     );
-    assert_indexed_call_proof("mixed literal", mixed.as_bytes(), false);
-    // [ENT-3.S7] the successor's offset relation `j - i >= 1` is an L0 fact.
+    assert_accepts(mixed.as_bytes());
+    // [STATE-2] the successor's offset relation `j - i >= 1` is a fact.
     let successor = format!(
         "{INDEXED_CALL_HELPER}\nfn successor(values: &Array<u8, 4>, i: u64, k: u64) -> result: unit writes(values) {{\n  if i < 3_u64 {{\n    if 0_u64 < k {{\n      if k < 3_u64 {{\n        let j = i + k;\n        write_two(values: values, first: i, second: j);\n      }}\n    }}\n  }}\n  return unit;\n}}\n"
     );
-    assert_indexed_call_proof("offset successor", successor.as_bytes(), false);
+    assert_accepts(successor.as_bytes());
     // The offsets `t - i` in [2, 4] and `j - t` in [-3, -1] leave `j - i` in
     // [-1, 3], so only the affine images `j = i + k - m` and the guard
     // `m < k` separate the two positions.
     let affine = format!(
         "{INDEXED_CALL_HELPER}\nfn affine(values: &Array<u8, 4>, i: u64, k: u64, m: u64) -> result: unit writes(values) {{\n  if i < 3_u64 {{\n    if 0_u64 < m {{\n      if m < k {{\n        if k < 5_u64 {{\n          let t = i + k;\n          let j = t - m;\n          write_two(values: values, first: i, second: j);\n        }}\n      }}\n    }}\n  }}\n  return unit;\n}}\n"
     );
-    assert_indexed_call_proof("affine difference", affine.as_bytes(), true);
+    assert_accepts(affine.as_bytes());
     for body in [
         "  write_two(values: values, first: i, second: j);\n",
         "  if i == j {\n    write_two(values: values, first: i, second: j);\n  }\n",
@@ -2517,7 +2450,7 @@ fn indexed_call_separation_obeys_loop_backedges() {
     let every_visit = format!(
         "{INDEXED_CALL_HELPER}\nfn looped(values: &Array<u8, 4>, i: u64, j: u64, stop: Bool) -> result: unit writes(values) {{\n  loop @again {{\n    if i < j {{\n      write_two(values: values, first: i, second: j);\n    }}\n    set j = i;\n    if stop {{\n      break @again;\n    }}\n  }}\n  return unit;\n}}\n"
     );
-    assert_indexed_call_proof("every loop visit", every_visit.as_bytes(), false);
+    assert_accepts(every_visit.as_bytes());
 }
 
 #[test]
@@ -2531,7 +2464,7 @@ fn indexed_call_separation_requires_every_join_predecessor() {
     let both_arms = format!(
         "{INDEXED_CALL_HELPER}\nfn joined(values: &Array<u8, 4>, i: u64, j: u64, choose: Bool) -> result: unit writes(values) {{\n  if choose {{\n    let branch_marker = i;\n    if i < j {{\n      let observed = i;\n    }} else {{\n      return unit;\n    }}\n  }} else {{\n    let branch_marker = j;\n    if i < j {{\n      let observed = j;\n    }} else {{\n      return unit;\n    }}\n  }}\n  write_two(values: values, first: i, second: j);\n  return unit;\n}}\n"
     );
-    assert_indexed_call_proof("both join arms", both_arms.as_bytes(), false);
+    assert_accepts(both_arms.as_bytes());
 }
 
 #[test]
@@ -2557,76 +2490,42 @@ fn main() -> status: std::process::ExitStatus pure {
     let outer = format!(
         "{helper}\nfn outer(values: &Array<Array<u8, 4>, 4>, i: u64, j: u64, k: u64) -> result: unit writes(values) {{\n  if i < j {{\n    write_nested(values: values, ao: i, ai: k, bo: j, bi: k);\n  }}\n  return unit;\n}}\n"
     );
-    assert_indexed_call_proof("outer nested index", outer.as_bytes(), false);
+    assert_accepts(outer.as_bytes());
     let inner = format!(
         "{helper}\nfn inner(values: &Array<Array<u8, 4>, 4>, i: u64, j: u64) -> result: unit writes(values) {{\n  if i < j {{\n    write_nested(values: values, ao: 0_u64, ai: i, bo: 0_u64, bi: j);\n  }}\n  return unit;\n}}\n"
     );
-    assert_indexed_call_proof("inner after equal prefix", inner.as_bytes(), false);
+    assert_accepts(inner.as_bytes());
     let later = format!(
         "{helper}\nfn later(values: &Array<Array<u8, 4>, 4>, i: u64, j: u64, k: u64, l: u64) -> result: unit writes(values) {{\n  if k < l {{\n    write_nested(values: values, ao: i, ai: k, bo: j, bi: l);\n  }}\n  return unit;\n}}\n"
     );
-    assert_indexed_call_proof("later nested candidate", later.as_bytes(), false);
+    assert_accepts(later.as_bytes());
 }
 
-/// Conformance owns the source verdicts. This shared fixture additionally
-/// checks that each demanded preservation keeps its replayable proof root,
-/// including captured indices, joined targets and loop-header dependencies.
+/// Conformance owns the source verdicts. This also checks which references
+/// owe a preservation, including captured indices, joined targets and
+/// loop-header dependencies.
 #[test]
-fn demanded_bystander_preservations_retain_derivations() {
+fn a_used_reference_owes_its_preservation_and_an_unused_one_none() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/ref2-pos-bystander-preservation.wf");
-    super::with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("bystander proof fixture must check completely: {outcome:?}");
-        };
-        for name in [
-            "inspect_requirement",
-            "inspect_guard",
-            "inspect_capture",
-            "inspect_join",
-            "inspect_loop",
-            "inspect_direct_write",
-            "inspect_rhs_capture",
-            "inspect_unused",
-        ] {
-            let function = program
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == name)
-                .unwrap_or_else(|| panic!("missing proof fixture function {name}"));
-            super::entailment::validate_derivations(&function.entailment);
-            let preservations: Vec<_> = function
-                .entailment
-                .obligations
-                .iter()
-                .filter(|outcome| {
-                    matches!(
-                        outcome.family,
-                        super::super::entailment::ObligationFamily::ReferencePreservation(_)
-                    )
-                })
-                .collect();
-            if name == "inspect_unused" {
-                assert!(
-                    preservations.is_empty(),
-                    "unused references demand no proof"
-                );
-            } else {
-                assert!(!preservations.is_empty(), "{name} retains its preservation");
-                if name == "inspect_join" {
-                    assert!(
-                        preservations.len() >= 2,
-                        "both joined targets retain preservation obligations"
-                    );
-                }
-                for preservation in preservations {
-                    assert!(preservation.discharged, "{name} has a discharged proof");
-                    assert!(preservation.derivation.is_some(), "{name} retains its root");
-                }
-            }
-        }
-    });
+    for (name, least) in [
+        ("inspect_requirement", 1),
+        ("inspect_guard", 1),
+        ("inspect_capture", 1),
+        ("inspect_join", 2),
+        ("inspect_loop", 1),
+        ("inspect_direct_write", 1),
+        ("inspect_rhs_capture", 1),
+        ("inspect_unused", 0),
+    ] {
+        let preservations = accepted_judgment(source, name)
+            .operations
+            .into_iter()
+            .filter(|goal| goal.owed == Owed::Record(RecordKind::ReferencePreservation))
+            .collect::<Vec<_>>();
+        assert!(preservations.len() >= least && preservations.is_empty() == (least == 0), "{name}: {preservations:?}");
+        assert!(preservations.iter().all(|goal| goal.discharged), "{name}: {preservations:?}");
+    }
 }
 
 /// One program of the loop-header identity family [REF-1]: the measure

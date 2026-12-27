@@ -1,0 +1,31 @@
+enum Held {
+  One(window: Slots<u64, 8>);
+  Nothing();
+}
+
+fn within(hs: &Array<Held, 1>) -> result: unit pure contract {
+  requires forall small(k in 0_u64..1_u64) when hs^[0_u64] is One: hs^[0_u64].One.window.len <= 8_u64;
+} {
+  return unit;
+}
+
+fn probe(a: &Array<Held, 1>, b: &Array<Held, 1>, f1: Bool, f2: Bool, f3: Bool) -> result: unit pure {
+  let r = a;
+  if f1 {
+    set r = b;
+  }
+  let s = a;
+  if f2 {
+    set s = b;
+  }
+  let w = r;
+  if f3 {
+    set w = s;
+  }
+  within(hs: w);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

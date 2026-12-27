@@ -1,0 +1,11 @@
+fn probe(rows: &Slots<Slots<u8, 8>, 4>, at: u64, v: &[u8]) -> result: unit pure contract {
+  requires at < rows^.len;
+  requires forall small(k in 0_u64..rows^[at].len) when k < v^.len: v^[k] <= 3_u8;
+} {
+  doc "The first requirement bounds the subscript the upper end of the range reads at.";
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

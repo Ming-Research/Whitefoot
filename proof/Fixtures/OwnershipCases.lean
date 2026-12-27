@@ -3,8 +3,7 @@ import Fixtures.Lowering
 /-!
 # Conformance cases of chapter 7, transcribed for the model of part L4
 
-Each case is a conformance case, of the manifest or new in the draft's
-ledger, written as the bodies chapter 7 judges: its functions' structural
+Each case is a conformance case, written as the bodies chapter 7 judges: its functions' structural
 graphs and the events of their nodes. A transcription
 keeps every binding, place, consumption, reference, assignment, call and
 scope exit of the case, writes a call of a built-in that only builds a value
@@ -16,8 +15,8 @@ body that releases its parameter at its end. A probe has no manifest case: it
 puts one conclusion of a statement to the machine.
 
 `lake exe runs` checks each case's record, its kind and the rule the model
-gives, against its case in the overlay `check-spec-next.py --overlay` writes
-(`Runs.lean`); the `#guard`s here check that the model gives each case the
+gives, against its case in the manifest
+(`RunChecks/Ownership.lean`); the `#guard`s here check that the model gives each case the
 verdict its record states, that the header summaries of each case's bodies
 settle, and that the lowered code of each runs as the record says.
 -/
@@ -26,13 +25,13 @@ namespace OwnFixture
 
 open Kernel
 
-/-- A transcribed case: the manifest case, its kind under the draft
+/-- A transcribed case: the manifest case, its kind under the specification
 (`accept`, a run case included, or `reject`), the rules the manifest case
 cites, the rule of the first rejection the model gives, and its program. -/
 structure Case where
   id : Option String
   kind : String
-  oldRules : List String := []
+  rules : List String := []
   modelRule : Option String
   low : Lowered
 
@@ -45,10 +44,10 @@ def Case.agrees (c : Case) : Bool :=
   c.verdict == c.modelRule && ((c.kind == "reject") == c.modelRule.isSome)
 
 /-- Returning an exit status. -/
-def retStatus (n : Nat) : Ev T := .ret (some (.leaf (lit (status n)))) none
+def retStatus (n : Nat) : Ev T := .ret [.leaf (lit (status n))] none
 
 /-- Returning unit. -/
-def retUnit : Ev T := .ret (some (.leaf (lit .unit))) none
+def retUnit : Ev T := .ret [.leaf (lit .unit)] none
 
 /-- The prelude's `release` at a type: a body that releases its parameter at
 its end. -/
@@ -79,7 +78,7 @@ def apartBoth (fn : Nat) (p q : RPlace T) : List (Nat × Query T) := [(fn, .apar
 def viewMove : Case where
   id := some "view1-neg-a-move-of-a-shared-view"
   kind := "reject"
-  oldRules := ["OWN-1", "REF-1"]
+  rules := ["OWN-1", "REF-1"]
   modelRule := some "OWN-1"
   low := { prog := [{
     locals := [("count", "u64", .own), ("window", "u64", .ref), ("taken", "u64", .own)],
@@ -94,7 +93,7 @@ def viewMove : Case where
 def moveOfCopy : Case where
   id := some "own1-neg-move-of-copy"
   kind := "reject"
-  oldRules := ["OWN-1", "FORM-1"]
+  rules := ["OWN-16", "FORM-1"]
   modelRule := some "OWN-16"
   low := { prog := [{
     locals := [("flag", "bool", .own), ("dup", "bool", .own)],
@@ -108,13 +107,13 @@ def moveOfCopy : Case where
 def useAfterRelease : Case where
   id := some "own1-neg-use-after-release"
   kind := "reject"
-  oldRules := ["OWN-1", "PRE-1"]
+  rules := ["OWN-17", "PRE-1"]
   modelRule := some "OWN-17"
   low := { prog := [{
       locals := [("released", "Box<Slots<u8>>", .own), ("remaining", "u64", .own)],
       nodes := [
         nd [.init "released" (.leaf (lit (boxed (empty 4))))] [1],
-        nd [.call 1 [.own (mv (B "released"))] [] none false] [2],
+        nd [.call 1 [.own (mv (B "released"))] [] [] false] [2],
         nd [.init "remaining" (.leaf (bare (at_ "released" [.field 0, .measure Layout.len])))] [3],
         nd [.scopeExit [["released", "remaining"]]] [4],
         nd [retStatus 0] []] },
@@ -124,7 +123,7 @@ def useAfterRelease : Case where
 def carriedOwner : Case where
   id := some "continue-neg-carried-owner"
   kind := "reject"
-  oldRules := ["OWN-11"]
+  rules := ["OWN-11"]
   modelRule := some "OWN-11"
   low := { prog := [{
       locals := [("owned", "Box<u64>", .own), ("i", "u64", .own)],
@@ -132,7 +131,7 @@ def carriedOwner : Case where
         nd [.init "owned" (.leaf (lit (boxed (u 1))))] [1],
         nd [.init "i" (.leaf (lit (u 0)))] [2],
         nd [] [3, 5] none (some "i"),
-        nd [.call 1 [.own (mv (B "owned"))] [] none false] [4],
+        nd [.call 1 [.own (mv (B "owned"))] [] [] false] [4],
         nd [] [] (some 2),
         nd [.scopeExit [["owned", "i"]]] [6],
         nd [retStatus 0] []] },
@@ -144,39 +143,40 @@ def carriedOwner : Case where
 def branchesDisagree : Case where
   id := some "liv1-neg-branches-disagree-on-liveness"
   kind := "reject"
-  oldRules := ["LIV-1", "OWN-1"]
+  rules := ["LIV-1", "OWN-1", "OWN-17"]
   modelRule := some "LIV-1"
   low := { prog := [{
       locals := [("c", "Slots<u8>", .own), ("flag", "u64", .own), ("taken", "u64", .own),
         ("cond", "bool", .own)],
       nodes := [
-        nd [.init "c" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [1],
+        nd [.init "c" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [1],
         nd [.init "flag" (.leaf (lit (u 1)))] [2],
         nd [.init "taken" (.leaf (lit (u 0)))] [3],
         nd [.init "cond" (.leaf (lit (bool true)))] [4],
         nd [.branch (B "cond")] [5, 6],
-        nd [.call 1 [.own (mv (B "c"))] [] (some "taken") false] [7],
+        nd [.call 1 [.own (mv (B "c"))] [] ["taken"] false] [7],
         nd [.assign (B "taken") (.leaf (lit (u 7))), .scopeExit []] [7],
         nd [.scopeExit [["c", "flag", "taken", "cond"]]] [8],
         nd [retStatus 0] []] },
-    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)], result := some "u64",
+    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)], results := ["u64"],
       nodes := [
         nd [.init "n" (.leaf (bare (at_ "cell" [.measure Layout.len])))] [1],
         nd [.scopeExit [["cell"]]] [2],
-        nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
+        nd [.ret [.leaf (bare (B "n"))] none] []] }] }
 
 /-- `release::<Ticket>` of a type that lacks drop: its parameter is live on
-the edge leaving its scope [PROV-6]. -/
+the edge leaving its scope [PROV-6]. The source of this program,
+`pre1-neg-release-linear`, is refused before its ownership is judged, since
+`release` bounds its parameter by drop [FN-2]. -/
 def releaseLinear : Case where
-  id := some "pre1-neg-release-linear"
+  id := none
   kind := "reject"
-  oldRules := ["PRE-1", "PROV-6"]
   modelRule := some "PROV-6"
   low := { prog := [{
       locals := [("ticket", "Ticket", .own)],
       nodes := [
         nd [.init "ticket" (.agg false 0 [lit (u 7)])] [1],
-        nd [.call 1 [.own (mv (B "ticket"))] [] none false] [2],
+        nd [.call 1 [.own (mv (B "ticket"))] [] [] false] [2],
         nd [.scopeExit [["ticket"]]] [3],
         nd [retStatus 0] []] },
     releaseFn "Ticket"] }
@@ -186,13 +186,13 @@ the case's `Token` is the fixtures' `Ticket`. -/
 def partiallyConsumed : Case where
   id := some "prov6-neg-linear-value-partially-consumed"
   kind := "reject"
-  oldRules := ["PROV-6", "OWN-1", "WIN-3"]
+  rules := ["PROV-7", "OWN-1", "WIN-3"]
   modelRule := some "PROV-7"
   low := { prog := [{
     locals := [("run", "Slots<u8>", .own), ("tickets", "Slots<Ticket>", .own), ("chunk", "Chunk", .own),
       ("page", "Slots<u8>", .own)],
     nodes := [
-      nd [.init "run" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [1],
+      nd [.init "run" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [1],
       nd [.init "tickets" (.leaf (lit (empty 2)))] [2],
       nd [.init "chunk" (.agg false 0 [mv (B "run"), mv (B "tickets")])] [3],
       nd [.init "page" (.leaf (mv (at_ "chunk" [.field 0]))), .scopeExit []] [4],
@@ -203,7 +203,7 @@ def partiallyConsumed : Case where
 def slotMove : Case where
   id := some "win3-neg-move-out-of-window-slot"
   kind := "reject"
-  oldRules := ["WIN-3", "OWN-1"]
+  rules := ["WIN-3", "OWN-1"]
   modelRule := some "WIN-3"
   low := { prog := [{
     locals := [("r", "Slots<Box<u64>>", .own), ("taken", "Box<u64>", .own)],
@@ -218,7 +218,7 @@ def slotMove : Case where
 def overwriteLinear : Case where
   id := some "win3-neg-overwrite-linear-place"
   kind := "reject"
-  oldRules := ["WIN-3", "PROV-6", "SET-1"]
+  rules := ["WIN-4", "PROV-6", "SET-1"]
   modelRule := some "WIN-4"
   low := { prog := [{
     locals := [("first", "Ticket", .own), ("second", "Ticket", .own), ("v", "u64", .own)],
@@ -234,7 +234,7 @@ def overwriteLinear : Case where
 def refToRef : Case where
   id := some "ref1-neg-reference-to-reference-variable"
   kind := "reject"
-  oldRules := ["REF-1"]
+  rules := ["REF-1"]
   modelRule := some "REF-1"
   low := { prog := [{
     locals := [("a", "u64", .own), ("p", "u64", .ref), ("q", "u64", .ref), ("seen", "u64", .own)],
@@ -250,7 +250,7 @@ def refToRef : Case where
 def useAfterMove : Case where
   id := some "ref2-neg-use-after-move"
   kind := "reject"
-  oldRules := ["REF-2", "OWN-1"]
+  rules := ["REF-2", "OWN-1"]
   modelRule := some "REF-2"
   low := { prog := [{
     locals := [("values", "Array<u64>", .own), ("v", "Owner", .own), ("p", "u64", .ref),
@@ -268,17 +268,17 @@ def useAfterMove : Case where
 def dangle : Case where
   id := some "reject-own10-dangle"
   kind := "reject"
-  oldRules := ["REF-3", "FN-1"]
+  rules := ["REF-3", "FN-1"]
   modelRule := some "REF-3"
   low := { prog := [
     { nodes := [nd [retStatus 0] []] },
-    { params := [("x", "u64", .own)], nodes := [nd [.ret none (some (B "x"))] []] }] }
+    { params := [("x", "u64", .own)], nodes := [nd [.ret [] (some (B "x"))] []] }] }
 
 /-- `&p^[lo..hi]` with neither bound proved [REF-4]. -/
 def pagedRangeBound : Case where
   id := some "ref4-neg-paged-range-bound"
   kind := "reject"
-  oldRules := ["REF-4"]
+  rules := ["REF-4", "TYPE-12"]
   modelRule := some "REF-4"
   low := { prog := [
     { nodes := [nd [retStatus 0] []] },
@@ -288,7 +288,7 @@ def pagedRangeBound : Case where
       nodes := [
         nd [.formRange "run" (via "p") 100 101] [1],
         nd [.init "n" (.leaf (bare (via "run" [.measure Layout.len])))] [2],
-        nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
+        nd [.ret [.leaf (bare (B "n"))] none] []] }] }
 
 /-! ## Acceptances -/
 
@@ -297,13 +297,13 @@ STOR-3]. -/
 def releaseBox : Case where
   id := some "pre1-pos-release-box"
   kind := "accept"
-  oldRules := ["PRE-1", "PROV-6", "OWN-1", "STOR-3"]
+  rules := ["PRE-1", "PROV-6", "OWN-1", "STOR-3"]
   modelRule := none
   low := { prog := [{
       locals := [("released", "Box<Slots<u8>>", .own)],
       nodes := [
         nd [.init "released" (.leaf (lit (boxed (storage 1 4 0 [some (.int 8 false 7), none, none, none]))))] [1],
-        nd [.call 1 [.own (mv (B "released"))] [] none false] [2],
+        nd [.call 1 [.own (mv (B "released"))] [] [] false] [2],
         nd [.scopeExit [["released"]]] [3],
         nd [retStatus 0] []] },
     releaseFn "Box<Slots<u8>>"] }
@@ -312,13 +312,13 @@ def releaseBox : Case where
 def affineCall : Case where
   id := some "own1-pos-explicit-affine-call"
   kind := "accept"
-  oldRules := ["OWN-1", "FN-1"]
+  rules := ["OWN-1", "OWN-16", "FN-1"]
   modelRule := none
   low := { prog := [{
       locals := [("b", "Slots<u8>", .own)],
       nodes := [
         nd [.init "b" (.leaf (lit (storage 1 1 0 [some (.int 8 false 0)])))] [1],
-        nd [.call 1 [.own (mv (B "b"))] [] none false] [2],
+        nd [.call 1 [.own (mv (B "b"))] [] [] false] [2],
         nd [.scopeExit [["b"]]] [3],
         nd [retStatus 0] []] },
     { params := [("buf", "Slots<u8>", .own)],
@@ -328,20 +328,21 @@ def affineCall : Case where
 def revives : Case where
   id := some "own17-pos-a-whole-assignment-revives-a-dead-binding"
   kind := "accept"
+  rules := ["OWN-17", "SET-1", "OWN-1"]
   modelRule := none
   low := { prog := [{
       locals := [("token", "Token", .own), ("first", "u64", .own), ("second", "u64", .own)],
       nodes := [
         nd [.init "token" (.agg false 0 [lit (u 1)])] [1],
-        nd [.call 1 [.own (mv (B "token"))] [] (some "first") false] [2],
+        nd [.call 1 [.own (mv (B "token"))] [] ["first"] false] [2],
         nd [.assign (B "token") (.agg false 0 [lit (u 2)])] [3],
-        nd [.call 1 [.own (mv (B "token"))] [] (some "second") false] [4],
+        nd [.call 1 [.own (mv (B "token"))] [] ["second"] false] [4],
         nd [.scopeExit [["token", "first", "second"]]] [5],
         nd [retStatus 0] []] },
-    { params := [("token", "Token", .own)], locals := [("value", "u64", .own)], result := some "u64",
+    { params := [("token", "Token", .own)], locals := [("value", "u64", .own)], results := ["u64"],
       nodes := [
         nd [.destructure (mv (B "token")) [("value", 0)] []] [1],
-        nd [.ret (some (.leaf (bare (B "value")))) none] []] }] }
+        nd [.ret [.leaf (bare (B "value"))] none] []] }] }
 
 /-- A loop body consumes an outer binding and reinitializes it before the
 backedge [OWN-11, LIV-1]; the counted loop's test is the Bool `more`, which
@@ -349,33 +350,33 @@ the body clears, so the run takes one iteration. -/
 def loopRestores : Case where
   id := some "liv1-pos-loop-moves-and-restores-an-outer-binding"
   kind := "accept"
-  oldRules := ["LIV-1", "OWN-11", "SET-1"]
+  rules := ["LIV-1", "OWN-11", "SET-1"]
   modelRule := none
   low := { prog := [{
       locals := [("c", "Slots<u8>", .own), ("i", "u64", .own), ("more", "bool", .own),
         ("taken", "u64", .own), ("values", "Array<u8>", .own)],
       nodes := [
-        nd [.init "c" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [1],
+        nd [.init "c" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [1],
         nd [.init "i" (.leaf (lit (u 0)))] [2],
         nd [.init "more" (.leaf (lit (bool true)))] [3],
         nd [.branch (B "more")] [4, 8] none (some "i"),
-        nd [.call 1 [.own (mv (B "c"))] [] (some "taken") false] [5],
-        nd [.init "values" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [6],
-        nd [.assign (B "c") (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [7],
+        nd [.call 1 [.own (mv (B "c"))] [] ["taken"] false] [5],
+        nd [.init "values" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [6],
+        nd [.assign (B "c") (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [7],
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit [["taken", "values"]]] [] (some 3),
         nd [.scopeExit [["c", "i", "more"]]] [9],
         nd [retStatus 0] []] },
-    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)], result := some "u64",
+    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)], results := ["u64"],
       nodes := [
         nd [.init "n" (.leaf (bare (at_ "cell" [.measure Layout.len])))] [1],
         nd [.scopeExit [["cell"]]] [2],
-        nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
+        nd [.ret [.leaf (bare (B "n"))] none] []] }] }
 
 /-- `set left = move right` releases the old value [WIN-3, WIN-4]. -/
 def setReleasesOld : Case where
   id := some "win3-pos-affine-set-target-releases-old-value"
   kind := "accept"
-  oldRules := ["WIN-3", "SET-1"]
+  rules := ["WIN-4", "SET-1"]
   modelRule := none
   low := { prog := [{
     locals := [("left", "Cell", .own), ("right", "Cell", .own)],
@@ -389,9 +390,9 @@ def setReleasesOld : Case where
 /-- `move holder.bytes` consumes the owner and leaves no part [WIN-3,
 PROV-7]. -/
 def fieldMove : Case where
-  id := some "type10-pos-owned-bytes-field"
+  id := some "type10-pos-owned-bytes-field-test-undecided"
   kind := "accept"
-  oldRules := ["TYPE-10", "WIN-3"]
+  rules := ["TYPE-10", "WIN-3"]
   modelRule := none
   low := { prog := [{
     locals := [("value", "Box<u64>", .own), ("holder", "Holder", .own), ("recovered", "Box<u64>", .own),
@@ -405,11 +406,11 @@ def fieldMove : Case where
       nd [retStatus 42] []] }] }
 
 /-- A write of `a[1]` keeps a reference to `a[1]` valid, and it reads the new
-content [REF-2]; SKELETON's F5, first half. -/
+content [REF-2]. -/
 def contentWrite : Case where
-  id := some "ref2-pos-content-write-keeps-validity"
+  id := some "ref2-pos-content-write-keeps-validity-test-deleted"
   kind := "accept"
-  oldRules := ["REF-2", "REF-1", "SET-1"]
+  rules := ["REF-2", "REF-1", "SET-1"]
   modelRule := none
   low := { prog := [{
     locals := [("a", "Array<u64>", .own), ("p", "u64", .ref), ("seen", "u64", .own)],
@@ -425,7 +426,7 @@ def contentWrite : Case where
 def arrayView : Case where
   id := some "view1-pos-array-view-domain-1"
   kind := "accept"
-  oldRules := ["REF-4", "SET-1", "OP-4"]
+  rules := ["REF-4", "SET-1", "OP-4"]
   modelRule := none
   low := {
     prog := [{
@@ -443,7 +444,7 @@ def arrayView : Case where
 def twoReads : Case where
   id := some "x-borrow-two-shared-reads-run"
   kind := "accept"
-  oldRules := ["REF-1", "TYPE-7", "EFF-5"]
+  rules := ["REF-1", "TYPE-7", "EFF-5"]
   modelRule := none
   low := { prog := [{
     locals := [("a", "u64", .own), ("s1", "u64", .ref), ("s2", "u64", .ref), ("sum", "u64", .own)],
@@ -461,7 +462,7 @@ scope at its return. -/
 def indexResult : Case where
   id := some "ref3-pos-index-result"
   kind := "accept"
-  oldRules := ["REF-3", "REF-4", "EFF-1"]
+  rules := ["REF-3", "REF-4", "EFF-1"]
   modelRule := none
   low := {
     prog := [{
@@ -469,14 +470,14 @@ def indexResult : Case where
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 6, u 6, u 6, u 6])))] [1],
         nd [.formRange "part" (B "a") 0 4] [2],
-        nd [.call 1 [.ref (via "part")] [] (some "seen") false] [3],
+        nd [.call 1 [.ref (via "part")] [] ["seen"] false] [3],
         nd [.scopeExit [["a", "part", "seen"]]] [4],
         nd [retStatus 0] []] },
-    { params := [("values", "Range<u64>", .ref)], locals := [("first", "u64", .own)], result := some "u64",
+    { params := [("values", "Range<u64>", .ref)], locals := [("first", "u64", .own)], results := ["u64"],
       row := [rowReads "values"],
       nodes := [
         nd [.init "first" (.leaf (bare (via "values" [.index "Range<u64>" 0])))] [1],
-        nd [.ret (some (.leaf (bare (B "first")))) none] []] }],
+        nd [.ret [.leaf (bare (B "first"))] none] []] }],
     facts := [(0, .le 0 4), (0, .leLen 4 (B "a"))] }
 
 /-- `helper(frame: &object, other: &object)` whose row writes only
@@ -485,13 +486,13 @@ its row, so `frame` is reached by no entry. -/
 def disjointFields : Case where
   id := some "eff5-pos-contract-disjoint-fields"
   kind := "accept"
-  oldRules := ["EFF-5", "OWN-7", "EFF-2", "FN-8", "FN-9"]
+  rules := ["EFF-5", "OWN-7", "EFF-2", "REL-2", "REL-3", "REL-1"]
   modelRule := none
   low := { prog := [{
       locals := [("object", "Pair", .own)],
       nodes := [
         nd [.init "object" (.agg false 0 [lit (u 0), lit (u 0)])] [1],
-        nd [.call 1 [.ref (B "object"), .ref (B "object")] [at_ "object" [.field 1]] none false] [2],
+        nd [.call 1 [.ref (B "object"), .ref (B "object")] [at_ "object" [.field 1]] [] false] [2],
         nd [.scopeExit [["object"]]] [3],
         nd [retUnit] []] },
     { params := [("frame", "Pair", .ref), ("other", "Pair", .ref)], row := [rowWrites "other" [.field 1]],
@@ -504,7 +505,7 @@ def disjointFields : Case where
 def disjointIndexWrite : Case where
   id := some "ent5-pos-disjoint-symbolic-index-write"
   kind := "accept"
-  oldRules := ["ENT-5", "OWN-7", "OP-4"]
+  rules := ["OWN-7", "OP-4", "STATE-3"]
   modelRule := none
   low := {
     prog := [
@@ -515,7 +516,7 @@ def disjointIndexWrite : Case where
         nodes := [
           nd [.assign (via "rows" [.index "Range<Slots<u8>>" 101]) (.leaf (lit (empty 8))), .scopeExit []] [1],
           nd [.init "value" (.leaf (bare (via "rows" [.index "Range<Slots<u8>>" 100, .index "Slots<u8>" 102])))] [2],
-          nd [.ret (some (.leaf (bare (B "value")))) none] []] }],
+          nd [.ret [.leaf (bare (B "value"))] none] []] }],
     facts := [(1, .lt 100 101)] }
 
 /-- A guaranteed self transfer of `exchange`, whose `spare` and `empty` are
@@ -524,31 +525,31 @@ left out, and its count is the Bool `more`, so the transfer runs once. -/
 def selfTransfer : Case where
   id := some "fn10-pos-self-transfer"
   kind := "accept"
-  oldRules := ["FN-10", "FN-6", "STOR-3", "REF-1"]
+  rules := ["FN-10", "FN-6", "STOR-3", "REF-1"]
   modelRule := none
   low := { prog := [{
       locals := [("left", "Box<u64>", .own), ("right", "Box<u64>", .own), ("seen", "u64", .own)],
       nodes := [
         nd [.init "left" (.leaf (lit (boxed (u 2))))] [1],
         nd [.init "right" (.leaf (lit (boxed (u 8))))] [2],
-        nd [.call 1 [.own (lit (bool true)), .own (mv (B "left")), .own (mv (B "right"))] [] (some "seen") false] [3],
+        nd [.call 1 [.own (lit (bool true)), .own (mv (B "left")), .own (mv (B "right"))] [] ["seen"] false] [3],
         nd [.scopeExit [["left", "right", "seen"]]] [4],
         nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("left", "Box<u64>", .own), ("right", "Box<u64>", .own)],
       locals := [("spare", "Box<u64>", .own), ("empty", "Token", .own), ("observed", "Token", .ref),
         ("high", "u64", .own)],
-      result := some "u64",
+      results := ["u64"],
       nodes := [
         nd [.branch (B "more")] [1, 6],
         nd [.init "spare" (.leaf (lit (boxed (u 1))))] [2],
         nd [.init "empty" (.agg false 0 [lit (u 1)])] [3],
         nd [.formRef "observed" (B "empty")] [4],
-        nd [.call 1 [.own (lit (bool false)), .own (mv (B "right")), .own (mv (B "left"))] [] none true,
+        nd [.call 1 [.own (lit (bool false)), .own (mv (B "right")), .own (mv (B "left"))] [] [] true,
           .scopeExit [["spare", "empty", "observed"], ["more", "left", "right"]]] [5],
         nd [.transfer 1 3] [],
         nd [.init "high" (.leaf (bare (at_ "left" [.field 0])))] [7],
         nd [.scopeExit [["more", "left", "right"]]] [8],
-        nd [.ret (some (.leaf (bare (B "high")))) none] []] }] }
+        nd [.ret [.leaf (bare (B "high"))] none] []] }] }
 
 /-- The guaranteed self transfer of `sum`, whose reference parameter `bytes`
 is a range: the transfer passes a reference on as the same parameter
@@ -559,7 +560,7 @@ the first element in place of the sum. -/
 def selfTransferRange : Case where
   id := some "fn10-pos-self-transfer"
   kind := "accept"
-  oldRules := ["FN-10", "FN-6", "STOR-3", "REF-1"]
+  rules := ["FN-10", "FN-6", "STOR-3", "REF-1"]
   modelRule := none
   low := {
     prog := [{
@@ -567,20 +568,20 @@ def selfTransferRange : Case where
         nodes := [
           nd [.init "bytes" (.leaf (lit (full [.int 8 false 3, .int 8 false 3, .int 8 false 3,
             .int 8 false 3])))] [1],
-          nd [.call 1 [.own (lit (bool true)), .ref (at_ "bytes" [.range "Array<u8>" 0 4])] [] (some "total")
+          nd [.call 1 [.own (lit (bool true)), .ref (at_ "bytes" [.range "Array<u8>" 0 4])] [] ["total"]
             false] [2],
           nd [.scopeExit [["bytes", "total"]]] [3],
           nd [retStatus 0] []] },
       { params := [("more", "bool", .own), ("bytes", "Range<u8>", .ref)],
-        locals := [("first", "u8", .own)], result := some "u8", row := [rowReads "bytes"],
+        locals := [("first", "u8", .own)], results := ["u8"], row := [rowReads "bytes"],
         nodes := [
           nd [.branch (B "more")] [1, 3],
-          nd [.call 1 [.own (lit (bool false)), .ref (via "bytes")] [] none true,
+          nd [.call 1 [.own (lit (bool false)), .ref (via "bytes")] [] [] true,
             .scopeExit [["more", "bytes"]]] [2],
           nd [.transfer 1 2] [],
           nd [.init "first" (.leaf (bare (via "bytes" [.index "Range<u8>" 0])))] [4],
           nd [.scopeExit [["more", "bytes"]]] [5],
-          nd [.ret (some (.leaf (bare (B "first")))) none] []] }],
+          nd [.ret [.leaf (bare (B "first"))] none] []] }],
     facts := [(0, .le 0 4), (0, .leLen 4 (B "bytes"))] }
 
 /-! ## Probes -/
@@ -682,7 +683,7 @@ def loopEntryDisagrees : Case where
         nd [.init "cond" (.leaf (lit (bool false)))] [2],
         nd [.init "again" (.leaf (lit (bool false)))] [3],
         nd [.branch (B "cond")] [4, 5],
-        nd [.call 1 [.own (mv (B "owned"))] [] none false] [5],
+        nd [.call 1 [.own (mv (B "owned"))] [] [] false] [5],
         nd [.branch (B "again")] [6, 7],
         nd [] [] (some 5),
         nd [.scopeExit [["owned", "cond", "again"]]] [8],
@@ -700,7 +701,7 @@ def rangeArgUnproved : Case where
       locals := [("a", "Array<u64>", .own)],
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 6, u 6])))] [1],
-        nd [.call 1 [.ref (at_ "a" [.range "Array<u64>" 0 2])] [] none false] [2],
+        nd [.call 1 [.ref (at_ "a" [.range "Array<u64>" 0 2])] [] [] false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] },
     { params := [("values", "Range<u64>", .ref)], nodes := [nd [retUnit] []] }],
@@ -709,10 +710,10 @@ def rangeArgUnproved : Case where
 /-- The callee of an atomic update: it releases its second argument and
 returns its first. -/
 def keepFirst : Body T :=
-  { params := [("old", "Box<u64>", .own), ("more", "Box<u64>", .own)], result := some "Box<u64>",
+  { params := [("old", "Box<u64>", .own), ("more", "Box<u64>", .own)], results := ["Box<u64>"],
     nodes := [
       nd [.scopeExit [["more"]]] [1],
-      nd [.ret (some (.leaf (mv (B "old")))) none] []] }
+      nd [.ret [.leaf (mv (B "old"))] none] []] }
 
 /-- `set cell = keep_first(move cell, move extra)`, an atomic update whose
 other argument is consumed [OP-12, OWN-1]; then `cell.inner` is read. -/
@@ -762,8 +763,8 @@ def updateCopy : Case where
         nd [.init "seen" (.leaf (bare (B "n")))] [3],
         nd [.scopeExit [["n", "seen"]]] [4],
         nd [retStatus 0] []] },
-    { params := [("a", "u64", .own), ("b", "u64", .own)], result := some "u64",
-      nodes := [nd [.ret (some (.leaf (bare (B "a")))) none] []] }] }
+    { params := [("a", "u64", .own), ("b", "u64", .own)], results := ["u64"],
+      nodes := [nd [.ret [.leaf (bare (B "a"))] none] []] }] }
 
 /-- `bump(&o)`, whose body is `set r^.0 = keep(move r^.0)`, an atomic update
 through a reference parameter of a part whose type has no copy [OP-12,
@@ -777,15 +778,15 @@ def updateThroughParam : Case where
       locals := [("o", "Outer", .own)],
       nodes := [
         nd [.init "o" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
-        nd [.call 1 [.ref (B "o")] [at_ "o" [.field 0]] none false] [2],
+        nd [.call 1 [.ref (B "o")] [at_ "o" [.field 0]] [] false] [2],
         nd [.scopeExit [["o"]]] [3],
         nd [retStatus 0] []] },
     { params := [("r", "Outer", .ref)], row := [rowWrites "r" [.field 0]],
       nodes := [
         nd [.update (via "r" [.field 0]) 2 [] []] [1],
         nd [retUnit] []] },
-    { params := [("old", "Inner", .own)], result := some "Inner",
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    { params := [("old", "Inner", .own)], results := ["Inner"],
+      nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 /-! ## Calls that pass references on -/
 
@@ -800,7 +801,7 @@ def rebindParam : Case where
       locals := [("o", "Outer", .own)],
       nodes := [
         nd [.init "o" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
-        nd [.call 1 [.ref (B "o")] [] none false] [2],
+        nd [.call 1 [.ref (B "o")] [] [] false] [2],
         nd [.scopeExit [["o"]]] [3],
         nd [retStatus 0] []] },
     { params := [("r", "Outer", .ref)], locals := [("local", "Outer", .own), ("s", "Inner", .ref)],
@@ -823,7 +824,7 @@ def paramUnderParam : Case where
       locals := [("w", "Slots<u64>", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.call 1 [.ref (B "w"), .ref (at_ "w" [.index "Slots<u64>" 1])] [B "w"] none false] [2],
+        nd [.call 1 [.ref (B "w"), .ref (at_ "w" [.index "Slots<u64>" 1])] [B "w"] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Slots<u64>", .ref), ("r", "u64", .ref)], row := [rowWrites "p"],
@@ -846,7 +847,7 @@ def exchangeTransfer : Case where
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
         nd [.init "y" (.agg false 0 [lit (u 3), lit (u 4)])] [2],
-        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .ref (B "y")] [B "x", B "y"] none false] [3],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .ref (B "y")] [B "x", B "y"] [] false] [3],
         nd [.scopeExit [["x", "y"]]] [4],
         nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("src", "Pair", .ref), ("dst", "Pair", .ref)],
@@ -855,7 +856,7 @@ def exchangeTransfer : Case where
         nd [.branch (B "more")] [1, 5],
         nd [.init "v" (.leaf (bare (via "src" [.field 0])))] [2],
         nd [.assign (via "dst" [.field 0]) (.leaf (bare (B "v"))), .scopeExit []] [3],
-        nd [.call 1 [.own (lit (bool false)), .ref (via "dst"), .ref (via "src")] [via "dst", via "src"] none true,
+        nd [.call 1 [.own (lit (bool false)), .ref (via "dst"), .ref (via "src")] [via "dst", via "src"] [] true,
           .scopeExit [["v"], ["more", "src", "dst"]]] [4],
         nd [.transfer 1 3] [],
         nd [.scopeExit [["more", "src", "dst"]]] [6],
@@ -876,12 +877,12 @@ def delegatePair : Case where
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
         nd [.init "y" (.agg false 0 [lit (u 3), lit (u 4)])] [2],
-        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x"] none false] [3],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x"] [] false] [3],
         nd [.scopeExit [["x", "y"]]] [4],
         nd [retStatus 0] []] },
     { params := [("p", "Pair", .ref), ("r", "Pair", .ref)], row := [rowWrites "p", rowReads "r"],
       nodes := [
-        nd [.call 2 [.ref (via "p"), .ref (via "r")] [via "p"] none false] [1],
+        nd [.call 2 [.ref (via "p"), .ref (via "r")] [via "p"] [] false] [1],
         nd [retUnit] []] },
     { params := [("q", "Pair", .ref), ("s", "Pair", .ref)], row := [rowWrites "q", rowReads "s"],
       nodes := [
@@ -903,12 +904,12 @@ def writeThenRead : Case where
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
         nd [.init "y" (.agg false 0 [lit (u 3), lit (u 4)])] [2],
-        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x"] none false] [3],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x"] [] false] [3],
         nd [.scopeExit [["x", "y"]]] [4],
         nd [retStatus 0] []] },
     { params := [("p", "Pair", .ref), ("r", "Pair", .ref)], row := [rowWrites "p", rowReads "r"],
       nodes := [
-        nd [.call 2 [.ref (via "p")] [via "p"] none false] [1],
+        nd [.call 2 [.ref (via "p")] [via "p"] [] false] [1],
         nd [.read (via "r" [.field 0])] [2],
         nd [retUnit] []] },
     { params := [("q", "Pair", .ref)], row := [rowWrites "q"],
@@ -927,7 +928,7 @@ def fieldBeside : Case where
       locals := [("x", "Pair", .own)],
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
-        nd [.call 1 [.ref (B "x"), .ref (at_ "x" [.field 1])] [at_ "x" [.field 0]] none false] [2],
+        nd [.call 1 [.ref (B "x"), .ref (at_ "x" [.field 1])] [at_ "x" [.field 0]] [] false] [2],
         nd [.scopeExit [["x"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Pair", .ref), ("r", "u64", .ref)], row := [rowWrites "p" [.field 0], rowReads "r"],
@@ -947,12 +948,12 @@ def narrowRowDelegate : Case where
       locals := [("x", "Pair", .own)],
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
-        nd [.call 1 [.ref (B "x"), .ref (at_ "x" [.field 1])] [at_ "x" [.field 0]] none false] [2],
+        nd [.call 1 [.ref (B "x"), .ref (at_ "x" [.field 1])] [at_ "x" [.field 0]] [] false] [2],
         nd [.scopeExit [["x"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Pair", .ref), ("r", "u64", .ref)], row := [rowWrites "p" [.field 0], rowReads "r"],
       nodes := [
-        nd [.call 2 [.ref (via "p"), .ref (via "r")] [via "p" [.field 0]] none false] [1],
+        nd [.call 2 [.ref (via "p"), .ref (via "r")] [via "p" [.field 0]] [] false] [1],
         nd [retUnit] []] },
     { params := [("q", "Pair", .ref), ("s", "u64", .ref)], row := [rowWrites "q" [.field 0], rowReads "s"],
       nodes := [
@@ -975,14 +976,14 @@ def subRangeTransfer : Case where
           nd [.init "bytes" (.leaf (lit (full [.int 8 false 3, .int 8 false 3, .int 8 false 3,
             .int 8 false 3])))] [1],
           nd [.call 1 [.own (lit (bool true)), .ref (at_ "bytes" [.range "Array<u8>" 0 4])]
-            [at_ "bytes" [.range "Array<u8>" 0 4]] none false] [2],
+            [at_ "bytes" [.range "Array<u8>" 0 4]] [] false] [2],
           nd [.scopeExit [["bytes"]]] [3],
           nd [retStatus 0] []] },
       { params := [("more", "bool", .own), ("bytes", "Range<u8>", .ref)], row := [rowWrites "bytes"],
         nodes := [
           nd [.branch (B "more")] [1, 3],
           nd [.call 1 [.own (lit (bool false)), .ref (via "bytes" [.range "Range<u8>" 1 2])]
-            [via "bytes" [.range "Range<u8>" 1 2]] none true, .scopeExit [["more", "bytes"]]] [2],
+            [via "bytes" [.range "Range<u8>" 1 2]] [] true, .scopeExit [["more", "bytes"]]] [2],
           nd [.transfer 1 2] [],
           nd [.assign (via "bytes" [.index "Range<u8>" 0]) (.leaf (lit (.int 8 false 9))), .scopeExit []] [4],
           nd [.scopeExit [["more", "bytes"]]] [5],
@@ -1001,7 +1002,7 @@ def heldAtWrite : Case where
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
         nd [.formRef "r" (at_ "x" [.field 0])] [2],
-        nd [.call 1 [.ref (B "x")] [at_ "x" [.field 0]] none false] [3],
+        nd [.call 1 [.ref (B "x")] [at_ "x" [.field 0]] [] false] [3],
         nd [.init "seen" (.leaf (bare (via "r")))] [4],
         nd [.scopeExit [["x", "r", "seen"]]] [5],
         nd [retStatus 0] []] },
@@ -1020,14 +1021,14 @@ they leave, and the test of `front`, which passes, is left out. -/
 def swapSamePlace : Case where
   id := some "op11-pos-swap-same-place-admission"
   kind := "accept"
-  oldRules := ["OP-11", "EFF-5", "EFF-1"]
+  rules := ["OP-11", "EFF-5", "EFF-1"]
   modelRule := none
   low := {
     prog := [{
       locals := [("r", "Slots<Box<u64>>", .own), ("front", "u64", .own)],
       nodes := [
         nd [.init "r" (.leaf (lit (full [boxed (u 1), boxed (u 2)])))] [1],
-        nd [.call 1 [.ref (B "r"), .own (lit (u 0)), .own (lit (u 1))] [B "r"] none false] [2],
+        nd [.call 1 [.ref (B "r"), .own (lit (u 0)), .own (lit (u 1))] [B "r"] [] false] [2],
         nd [.init "front" (.leaf (bare (at_ "r" [.index "Slots<Box<u64>>" 0, .field 0])))] [3],
         nd [.scopeExit [["r", "front"]]] [4],
         nd [retStatus 0] []] },
@@ -1067,7 +1068,7 @@ def fieldArgProg : OwnProgram T := [{
     nodes := [
       nd [.init "value" (.leaf (lit (boxed (u 1))))] [1],
       nd [.init "holder" (.agg false 0 [mv (B "value")])] [2],
-      nd [.call 1 [.own (mv (at_ "holder" [.field 0]))] [] none false] [3],
+      nd [.call 1 [.own (mv (at_ "holder" [.field 0]))] [] [] false] [3],
       nd [.scopeExit [["value", "holder"]]] [4],
       nd [retStatus 0] []] },
   releaseFn "Box<u64>"]
@@ -1088,15 +1089,15 @@ def earlyExitProg : OwnProgram T := [{
 /-! ## Calls whose arguments are apart
 
 `RealizesProgram` requires every call and update to keep an argument that
-consumes its place apart from its other arguments, and every exchange to keep
-valid the reference its second operand goes through (`programArgsApart`, the
-parts of EFF-5's comparison and of OP-11's exclusion a run needs). Chapter 7
+consumes its place apart from its other arguments, the part of EFF-5's
+comparison a run needs, and every possible pair of an exchange's targets to be
+equal or disjoint, as OP-11 does (`programArgsApart`). Chapter 7
 alone accepts the two programs below, and EFF-5 refuses them; their runs read
 a place an argument consumed. `probeAncestorExchange` (`OwnershipProbes.lean`)
 is an exchange chapter 7 alone accepts and OP-11 refuses. -/
 
 /-- The accepted cases whose calls do not keep a consumed argument apart, or
-whose exchanges end the reference of their second operand. -/
+whose exchanges have a target that may be a proper ancestor of the other. -/
 def unapart : List String :=
   (cases.filter fun c => c.kind == "accept" && !programArgsApart cells c.low.pr c.low.prog).map
     fun c => c.id.getD "probe"
@@ -1111,8 +1112,8 @@ def updateReadsTarget : Lowered := { prog := [{
       nd [.init "seen" (.leaf (bare (at_ "cell" [.field 0])))] [3],
       nd [.scopeExit [["cell", "seen"]]] [4],
       nd [retStatus 0] []] },
-  { params := [("old", "Box<u64>", .own), ("more", "u64", .own)], result := some "Box<u64>",
-    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+  { params := [("old", "Box<u64>", .own), ("more", "u64", .own)], results := ["Box<u64>"],
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 /-- `peek(r: &x.inner, owner: move x)`: a reference argument names a place
 the next argument consumes [EFF-5]. -/
@@ -1120,7 +1121,7 @@ def refThenMove : Lowered := { prog := [{
     locals := [("x", "Box<u64>", .own)],
     nodes := [
       nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
-      nd [.call 1 [.ref (at_ "x" [.field 0]), .own (mv (B "x"))] [] none false] [2],
+      nd [.call 1 [.ref (at_ "x" [.field 0]), .own (mv (B "x"))] [] [] false] [2],
       nd [retStatus 0] []] },
   { params := [("r", "u64", .ref), ("owner", "Box<u64>", .own)],
     nodes := [nd [.scopeExit [["owner"]]] [1], nd [retUnit] []] }] }
@@ -1130,6 +1131,71 @@ def refThenMove : Lowered := { prog := [{
   (checkRun updateReadsTarget).stuck updateReadsTarget
 #guard accepted cells refThenMove.pr refThenMove.prog &&
   !programArgsApart cells refThenMove.pr refThenMove.prog
+
+/-! ## References to an update's target
+
+After `set p = f(move p)` a reference to the target itself reads the value
+the update committed, and one into it is ended [REF-2, OP-12]: the same for a
+target in a slot, beside a slot no fact tells from it, and for one a joined
+reference names. -/
+
+/-- The callee of the updates below. -/
+private def renewed : Body T :=
+  { params := [("old", "Box<u64>", .own)], results := ["Box<u64>"],
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }
+
+/-- `turn(&v, 0, 1)`, whose body forms a reference to `v^[j]`, or to its
+content where `inside`, updates `v^[i]`, and reads the content through the
+reference. -/
+private def updateBesideSlot (inside : Bool) : Lowered := {
+  prog := [{
+      locals := [("v", "Slots<Box<u64>>", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [boxed (u 1), boxed (u 2)])))] [1],
+        nd [.call 1 [.ref (B "v"), .own (lit (u 0)), .own (lit (u 1))] [B "v"] [] false] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("v", "Slots<Box<u64>>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
+      locals := [("r", if inside then "u64" else "Box<u64>", .ref), ("seen", "u64", .own)],
+      row := [rowWrites "v"],
+      syms := [(100, "i"), (101, "j")],
+      nodes := [
+        nd [.formRef "r" (via "v" (.index "Slots<Box<u64>>" 101 :: if inside then [.field 0] else []))] [1],
+        nd [.update (via "v" [.index "Slots<Box<u64>>" 100]) 2 [] []] [2],
+        nd [.init "seen" (.leaf (bare (via "r" (if inside then [] else [.field 0]))))] [3],
+        nd [.scopeExit [["seen", "r", "i", "j", "v"]]] [4],
+        nd [retUnit] []] },
+    renewed],
+  facts := [(1, .ltLen 100 ⟨.refParam "v", []⟩), (1, .ltLen 101 ⟨.refParam "v", []⟩)] }
+
+/-- An update of what `r` names, `x` or `w` as a branch chose, and then a
+read of the target through `r`, or through a reference to the content of `x`
+formed before where `inside`. -/
+private def updateJoined (inside : Bool) : Lowered := {
+  prog := [{
+      locals := [("x", "Box<u64>", .own), ("w", "Box<u64>", .own), ("c", "bool", .own), ("r", "Box<u64>", .ref),
+        ("part", "u64", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.init "w" (.leaf (lit (boxed (u 2))))] [2],
+        nd [.init "c" (.leaf (lit (bool true)))] [3],
+        nd [.formRef "part" (at_ "x" [.field 0])] [4],
+        nd [.formRef "r" (B "x")] [5],
+        nd [.branch (B "c")] [6, 7],
+        nd [.formRef "r" (B "w")] [7],
+        nd [.update (via "r") 1 [] []] [8],
+        nd [.init "seen" (.leaf (bare (if inside then via "part" else via "r" [.field 0])))] [9],
+        nd [.scopeExit [["x", "w", "c", "r", "part", "seen"]]] [10],
+        nd [retStatus 0] []] },
+    renewed] }
+
+/-- The rules of the rejections the model gives a program. -/
+private def rejectedBy (low : Lowered) : List String := (checkOwnership cells low.pr low.prog).map (·.rule)
+
+#guard (rejectedBy (updateBesideSlot false)) == []
+#guard (rejectedBy (updateBesideSlot true)) == ["REF-2"]
+#guard (rejectedBy (updateJoined false)) == []
+#guard (rejectedBy (updateJoined true)) == ["REF-2"]
 
 /- An accepted case exchanges a place it reaches through a reference as the
 exchange's second operand (`swapSamePlace`). -/
@@ -1190,15 +1256,12 @@ of their own activation (`tailArgsFromParams`), rows that cover what the
 bodies reach (`rowsCover`), calls that record their callees' substituted
 `writes` entries (`writesFromRows`), written entries kept apart from another
 parameter's (`refArgsApart`), distinct call bindings and no machine name
-declared or named (`namesFormed`), no descriptor word written by an assignment, an
-update or an exchange, nor bound to a reference variable or passed as a reference
-argument (`measuresKept`), and the named constants held
+declared or named (`namesFormed`), and the named constants held
 by the store the execution starts with (`constantsHeld`). -/
 def dischargedPremises (L : Lowered) (cells : TypeCells T := OwnFixture.cells) : List (String × Bool) :=
   [("callsTyped", callsTyped cells L.prog), ("tailArgsFromParams", tailArgsFromParams cells L.pr L.prog),
    ("rowsCover", rowsCover cells L.pr L.prog), ("writesFromRows", writesFromRows L.prog),
    ("refArgsApart", refArgsApart cells L.pr L.prog), ("namesFormed", namesFormed L.prog),
-   ("measuresKept", measuresKept cells L.pr L.prog),
    ("constantsHeld", constantsHeld cells L.prog (Machine.start L).store)]
 
 /-- The premises of `dischargedPremises` program `L` misses. -/
@@ -1302,7 +1365,7 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
     match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
       f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames (edit f.act m.store)) b f.act [] [] a
+        (stackRootTy c.low.prog { node := fun p => some p } st.frames (edit f.act m.store)) b f.act [] [] a
     | none => false
   | _, _ => false
 
@@ -1330,7 +1393,7 @@ def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
         execRow st.reach (c.low.rowAt pt f.act) m.store [] with
     | some o, .ok store evs ctl =>
       f.point == pt && frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store evs).trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
+        (stackRootTy c.low.prog { node := fun p => some p } st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
     | _, _ => false
   | _, _ => false
 
@@ -1375,7 +1438,7 @@ not. -/
 #guard heldAt arrayView (0, 3) fun _ s => s
 #guard !heldAt arrayView (0, 3) fun act s =>
   let v := Place.binding act "values"
-  s.setRoot (.binding act "view") (some (.range v [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
+  s.setRoot (.binding act "view") (some (.range v.run [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
 
 /-- At the first step of `c`'s run at `pt`, the findings of the strand's
 frames (`stackChecks`), in the machine's store with `edit` applied to it. -/

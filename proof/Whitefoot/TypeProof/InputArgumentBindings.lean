@@ -51,9 +51,7 @@ theorem bindingFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr
     have bcov : SourceRecord.roleCovered sc.f (p.view sc.f)
         (bindUse q (sc.d.sitesAt 0 0 sc.d.site).argument) = true := nominal_covered rfl rfl rfl gcov
     have flat : ∀ w ∈ args, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t := fun w hw => tokCov_of (tcov w hw)
-    have hx : (expandArgs (onto (read p m).program sc) none (sc.d.sitesAt 0 0 sc.d.site).argument args).1 =
-        (expandArgs sc none (sc.d.sitesAt 0 0 sc.d.site).argument args).1 :=
-      congrArg Prod.fst (args_agree P.L fmt sp h none _ flat).1
+    have hx := argumentKinds_onto P.L fmt sp h none (sc.d.sitesAt 0 0 sc.d.site).argument flat
     rw [lookup_onto P.L h bcov]
     cases hl : lookup sc (bindUse q (sc.d.sitesAt 0 0 sc.d.site).argument) with
     | error miss => rfl

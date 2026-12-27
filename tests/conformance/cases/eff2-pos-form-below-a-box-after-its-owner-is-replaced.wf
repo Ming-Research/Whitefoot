@@ -1,0 +1,37 @@
+struct Inner {
+  c: Box<u64>;
+}
+
+struct Holder {
+  b: Box<Inner>;
+}
+
+fn make(value: u64) -> result: Holder pure {
+  let leaf = box_new::<u64>(value: value);
+  let inner = Inner(c: move leaf);
+  let boxed = box_new::<Inner>(value: move inner);
+  return Holder(b: move boxed);
+}
+
+fn touch(x: &u64) -> result: unit pure {
+  return unit;
+}
+
+fn replace(p: &Holder, r: &Holder, fresh: Holder) -> result: unit writes(p) {
+  doc "Forms a reference below r's boxes, replaces the owner through p, and passes the reference on; nothing reads through it, so the row names p alone.";
+  let inner = &r^.b.inner;
+  set p^ = move fresh;
+  touch(x: &inner^.c.inner);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "p and r name one owner, which EFF-5 admits because replace reads and writes nothing through r.";
+  let h = make(value: 1_u64);
+  let g = make(value: 2_u64);
+  replace(p: &h, r: &h, fresh: move g);
+  if h.b.inner.c.inner != 2_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

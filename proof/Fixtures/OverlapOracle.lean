@@ -11,7 +11,8 @@ queries, so the true ones are the strongest state. Where the judgment says
 disjoint, and the two places meet the premises `OverlapSound` takes of them
 (`boundsHold`, `shapedAlong`), no machine place one selects overlaps one the
 other selects; where it says equal or disjoint, each pair is equal or does
-not overlap; where it says one place, they select the same places. How many
+not overlap, as it is where `equalOrDisjoint` admits an exchange of the two;
+where it says one place, they select the same places. How many
 pairs of the first places it gives each verdict is fixed (`verdictCounts`):
 the guards the judgment holds for places a resolution never forms, such as
 a place with a referent step, change none of them.
@@ -94,13 +95,15 @@ def oracleSel (val : Valuation) (p : RPlace T) : List Place := selPlaces cells v
 /-- Whether the judgment of one pair agrees with the machine's places. -/
 def pairSound (val : Valuation) (p : RPlace T) (ps : List Place) (q : RPlace T) (qs : List Place) : Bool :=
   let pr := oraclePr val
+  let equalOrApart := ps.all fun a => qs.all fun b => a == b || !a.overlaps b
+  (!equalOrDisjoint p q || equalOrApart) &&
   match judge cells pr p q with
   | .disjoint =>
     !(boundsHold cells val oracleStore oracleAct p && boundsHold cells val oracleStore oracleAct q &&
         shapedAlong cells val oracleStore oracleAct p &&
         shapedAlong cells val oracleStore oracleAct q) ||
       ps.all fun a => qs.all fun b => !a.overlaps b
-  | .sameOrDisjoint => ps.all fun a => qs.all fun b => a == b || !a.overlaps b
+  | .sameOrDisjoint => equalOrApart
   | .same => ps == qs
   | .overlap => true
 
@@ -115,8 +118,8 @@ under one of the anchor's places. -/
 def unsoundCovers (places : List (RPlace T)) (val : Valuation) : List (RPlace T × RPlace T) :=
   coverAnchors.flatMap fun c =>
     (places.filter fun p =>
-      (judgeLoc cells (oraclePr val) (.path p) (.cover c (0, "a") []) == .disjoint ||
-        judgeLoc cells (oraclePr val) (.cover c (0, "a") []) (.path p) == .disjoint) &&
+      (judgeLoc cells (oraclePr val) (.path p) (.cover c (0, "a") [] false) == .disjoint ||
+        judgeLoc cells (oraclePr val) (.cover c (0, "a") [] false) (.path p) == .disjoint) &&
       (oracleSel val p).any fun a => (oracleSel val c).any a.overlaps).map fun p => (c, p)
 
 /-- What the judgment says of every pair of the first places, under every
@@ -128,6 +131,14 @@ def verdictCounts : List Nat :=
   [PathVerdict.same, .disjoint, .sameOrDisjoint, .overlap].map fun v => vs.countP (· == v)
 
 #guard oraclePlaces.length == 43
+#guard equalOrDisjoint (at_ "a" [.field 0, .index tW 0]) (at_ "a" [.field 0, .index tW 1])
+#guard !equalOrDisjoint (at_ "a" [.field 0]) (at_ "a" [.field 0, .index tW 1])
+#guard !equalOrDisjoint (at_ "a" [.field 0]) (at_ "a" [.field 1])
+-- [OP-11] Two entries of one map may be exchanged whichever keys or key sets
+-- select them, though no positions separate them (`judge`).
+#guard equalOrDisjoint (at_ "a" [.key 0]) (at_ "a" [.key 1])
+#guard equalOrDisjoint (at_ "a" [.keys 0, .index "Entries" 0]) (at_ "a" [.keys 1, .index "Entries" 1])
+#guard !equalOrDisjoint (at_ "a" [.key 0]) (at_ "a" [.keys 1, .index "Entries" 1])
 #guard verdictCounts == [387, 12648, 72, 3534]
 #guard oracleVals.all fun v => (unsoundPairs oraclePlaces v).isEmpty
 #guard oracleVals.all fun v => (unsoundPairs (oraclePlaces ++ extraPlaces) v).isEmpty

@@ -1,0 +1,56 @@
+enum Slot {
+  Found(index: u64);
+  Absent();
+}
+
+struct Tables {
+  values: Box<Array<u32>>;
+  others: Box<Array<u32>>;
+}
+
+fn make(count: u64, other: u64) -> result: Tables pure {
+  let values = box_array_filled::<u32>(count: count, value: 0_u32);
+  let others = box_array_filled::<u32>(count: other, value: 0_u32);
+  return Tables(values: move values, others: move others);
+}
+
+fn find(index: u64, count: u64) -> result: Slot pure contract {
+  ensures when Found(index: at): at < count;
+} {
+  if index < count {
+    return Slot::Found(index: index);
+  }
+  return Slot::Absent();
+}
+
+fn probe(flag: Bool, other: Bool) -> result: u32 pure {
+  let tables = make(count: 8_u64, other: 9_u64);
+  let first = if flag {
+    give find(index: 1_u64, count: tables.values.inner.len);
+  } else {
+    give find(index: 2_u64, count: tables.values.inner.len);
+  }
+  let second = if flag {
+    give find(index: 3_u64, count: tables.values.inner.len);
+  } else {
+    give find(index: 4_u64, count: tables.values.inner.len);
+  }
+  let selected = if other {
+    give first;
+  } else {
+    give second;
+  }
+  match selected {
+    Found(index: at) => {
+      let value = tables.values.inner[at];
+      return value;
+    }
+    Absent() => {
+      return 0_u32;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

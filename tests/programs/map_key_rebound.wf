@@ -1,0 +1,40 @@
+const key_names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Ledger {
+  table: ConcurrentHashMap<u8>;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let table = map_new::<u8>(capacity: 2_u64);
+  let initial = Ledger(table: move table);
+  let state = shared_new::<Ledger>(value: move initial);
+  let key = &key_names[0_u64..1_u64];
+  atomic m = &state {
+    set key = &key_names[1_u64..2_u64];
+    set m^.table[key] = Some<u8>(value: 5_u8);
+  }
+  let first = &key_names[0_u64..1_u64];
+  let under_first = None<u8>();
+  let under_second = None<u8>();
+  atomic m = &state {
+    set under_first = m^.table[first];
+    set under_second = m^.table[key];
+  }
+  match under_first {
+    Some(value: stray) => {
+      return std::process::exit_status(code: 1_u8);
+    }
+    None() => {
+    }
+  }
+  match under_second {
+    Some(value: stored) => {
+      if stored == 5_u8 {
+        return std::process::exit_status(code: 0_u8);
+      }
+    }
+    None() => {
+    }
+  }
+  return std::process::exit_status(code: 2_u8);
+}

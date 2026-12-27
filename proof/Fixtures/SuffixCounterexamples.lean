@@ -15,7 +15,7 @@ namespace SuffixCounter
 open Kernel
 
 /-- One storage type `0`, injective under `slot`, a run of segments where
-`seg`, with extents `ext`, no element type, no range, page or handle. -/
+`seg` and a window otherwise, with extents `ext`, no element type, no range, page or handle. -/
 def suffixCells (seg : Bool) (ext : Owned → Nat → Option (Nat × Nat)) (slot : Nat → Nat → Nat → Nat) :
     TypeCells Nat where
   copy _ := false
@@ -23,16 +23,17 @@ def suffixCells (seg : Bool) (ext : Owned → Nat → Option (Nat × Nat)) (slot
   fields _ := []
   variants _ := []
   elem _ := none
-  window _ := true
+  window _ := !seg
   subscript _ := { injective := true, reads := false, slot := slot }
   rangeKind _ := none
   pageSize _ := 0
   segmentExtent _ := ext
   segmented _ := seg
   handle _ := false
-  primitive _ := false
+  primitive t := t == 1
+  scalar t v := t == 1 && v.isInt 64 false
   releaseAction _ := false
-  word := 0
+  word := 1
 
 def act0 : ActId := ([], 0)
 
@@ -58,7 +59,7 @@ def baseA : Place := Place.binding act0 "x"
 
 def slotA : Place := baseA.below [Layout.slots, 0]
 
-def selA : Sel := .elems baseA [slotA, slotA]
+def selA : Sel := .elems baseA.run [slotA, slotA]
 
 def sA : List (StepR Nat) := [.index 0 0]
 
@@ -68,10 +69,10 @@ def sA' : List (StepR Nat) := [.index 0 1]
 #guard shapedFrom tcA Sym.own storeA selA sA && shapedFrom tcA Sym.own storeA selA sA'
 #guard (stepsFrom tcA Sym.own storeA selA sA).map Sel.places == some [slotA]
 #guard (stepsFrom tcA Sym.own storeA selA sA').map Sel.places == some [slotA]
-#guard overlapsLoc tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid sA') == false
+#guard overlapsLoc tcA (holdsIn tcA storeA) (.cover anchor0 tid sA false) (.cover anchor0 tid sA' false) == false
 
 theorem lawfulA : LawfulCells tcA := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
   · intro _ _ _ _ _ _ _ _ _ _ h
     exact h
   · intro _ h
@@ -83,11 +84,11 @@ theorem lawfulA : LawfulCells tcA := by
   · intro _ h
     simp [tcA, suffixCells] at h
   · intro _ _
-    rfl
+    exact ⟨rfl, rfl⟩
 
 #guard !selA.wellFormed
-#guard !(Loc.cover anchor0 tid []).readsBelow tcA Sym.own storeA (fun _ => some selA)
-  (.range baseA [slotA, slotA])
+#guard !(Loc.cover anchor0 tid [] false).readsBelow tcA Sym.own storeA (fun _ => some selA)
+  (.range baseA.run [slotA, slotA])
 
 end duplicateElements
 
@@ -121,7 +122,7 @@ def sB' : List (StepR Nat) := [.segment 0 1]
 #guard shapedFrom tcB Sym.own storeB selB sB && shapedFrom tcB Sym.own storeB selB sB'
 #guard (stepsFrom tcB Sym.own storeB selB sB).map Sel.places == some [slotB]
 #guard (stepsFrom tcB Sym.own storeB selB sB').map Sel.places == some [slotB]
-#guard overlapsLoc tcB (holdsIn tcB storeB) (.cover anchor0 tid sB) (.cover anchor0 tid sB') == false
+#guard overlapsLoc tcB (holdsIn tcB storeB) (.cover anchor0 tid sB false) (.cover anchor0 tid sB' false) == false
 
 theorem overlappingNotLawful : ¬ LawfulCells tcB := by
   intro h
@@ -162,10 +163,10 @@ def sC' : List (StepR Nat) := [.index 0 2]
 #guard (selStep tcC Sym.own storeC selC (.index 0 2)).map Sel.places == some [slotC]
 #guard (stepsFrom tcC Sym.own storeC selC sC).isNone
 #guard (stepsFrom tcC Sym.own storeC selC sC').isNone
-#guard overlapsLoc tcC (holdsIn tcC storeC) (.cover anchor0 tid sC) (.cover anchor0 tid sC') == false
+#guard overlapsLoc tcC (holdsIn tcC storeC) (.cover anchor0 tid sC false) (.cover anchor0 tid sC' false) == false
 
 theorem lawfulC : LawfulCells tcC := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl, fun _ h => absurd h Bool.false_ne_true, fun _ => rfl⟩
   · intro _ _ _ c n hn i k hi hk h
     change i % c = k % c at h
     rwa [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h
@@ -184,7 +185,7 @@ theorem lawfulC : LawfulCells tcC := by
     · intro _ _ _ _ _ _ _ _ he
       cases he
   · intro _ _
-    rfl
+    exact ⟨rfl, rfl⟩
 
 end indexIntoSegments
 
@@ -194,15 +195,15 @@ An index among captured elements selects at their own level. The suffix's
 level count starts with no preceding step, so it counts the index as a
 descent. The empty suffix already selects the very same slot. -/
 
-def singleSlot : Sel := .elems baseA [slotA]
+def singleSlot : Sel := .elems baseA.run [slotA]
 
 #guard singleSlot.wellFormed
-#guard (Loc.cover anchor0 tid []).readsBelow tcA Sym.own storeA (fun _ => some singleSlot)
-  (.range baseA [slotA])
+#guard (Loc.cover anchor0 tid [] false).readsBelow tcA Sym.own storeA (fun _ => some singleSlot)
+  (.range baseA.run [slotA])
 #guard (stepsFrom tcA Sym.own storeA singleSlot sA).map Sel.places == some [slotA]
 #guard (stepsFrom tcA Sym.own storeA singleSlot []).map Sel.places == some [slotA]
 #guard levelsOf sA == 1
-#guard mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid [])
+#guard mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA false) (.cover anchor0 tid [] false)
 
 /-! ## A step into the slots aggregate beside an index
 
@@ -221,7 +222,7 @@ def slotsPlace : Place := baseA.below [Layout.slots]
 
 #guard !tcA.segmented 0 && windowShaped tcA 0 oneWindow
 #guard levelsOf slotsField == levelsOf sA
-#guard mayProperPrefix tcA (holdsIn tcA windowStore) (.cover anchor0 tid slotsField) (.cover anchor0 tid sA)
+#guard mayProperPrefix tcA (holdsIn tcA windowStore) (.cover anchor0 tid slotsField false) (.cover anchor0 tid sA false)
 #guard machineRel.properPrefix slotsPlace slotA
 
 #guard (stepsFrom tcA Sym.own windowStore (.one baseA) slotsField).map Sel.places == some [slotsPlace]
@@ -233,15 +234,15 @@ The store's only binding holds an empty range based at the binding itself.
 The check on stored ranges tests the elements alone. A referent step reaches
 the range while the empty suffix selects its base. -/
 
-def rangeStore : Store := { roots := [(baseA.root, .range baseA [])] }
+def rangeStore : Store := { roots := [(baseA.root, .range baseA.run [])] }
 
 def referent : List (StepR Nat) := [.deref]
 
 #guard rangesWellFormed rangeStore
 #guard levelsOf referent == 0
-#guard mayProperPrefix tcA (holdsIn tcA rangeStore) (.cover anchor0 tid []) (.cover anchor0 tid referent)
+#guard mayProperPrefix tcA (holdsIn tcA rangeStore) (.cover anchor0 tid [] false) (.cover anchor0 tid referent false)
 
-#guard (stepsFrom tcA Sym.own rangeStore (.one baseA) referent).bind Sel.base? == some baseA
+#guard (stepsFrom tcA Sym.own rangeStore (.one baseA) referent).bind Sel.base? == some baseA.run
 #guard (stepsFrom tcA Sym.own rangeStore (.one baseA) []).map Sel.places == some [baseA]
 
 /-! The name used as the prefix judgment's initial base can have a length
@@ -261,13 +262,13 @@ def reslicedIndex : List (StepR Nat) := [.range 0 0 1, .index 0 0]
 def emptySlice : List (StepR Nat) := [.range 0 0 0]
 
 #guard (stepsFrom tcA Sym.own storeA singleSlot reslicedIndex).map Sel.places == some [slotA]
-#guard mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid reslicedIndex) (.cover anchor0 tid [])
-#guard !mayProperPrefix tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid reslicedIndex)
-#guard mayProperPrefix tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid (sA ++ [.field 0]))
-#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid (sA ++ [.field 0])) (.cover anchor0 tid [])
+#guard mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid reslicedIndex false) (.cover anchor0 tid [] false)
+#guard !mayProperPrefix tcA (holdsIn tcA storeA) (.cover anchor0 tid sA false) (.cover anchor0 tid reslicedIndex false)
+#guard mayProperPrefix tcA (holdsIn tcA storeA) (.cover anchor0 tid sA false) (.cover anchor0 tid (sA ++ [.field 0]) false)
+#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid (sA ++ [.field 0]) false) (.cover anchor0 tid [] false)
 #guard (stepsFrom tcA Sym.own storeA singleSlot emptySlice).map Sel.places == some []
-#guard (stepsFrom tcA Sym.own storeA singleSlot emptySlice).bind Sel.base? == some baseA
-#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid emptySlice)
+#guard (stepsFrom tcA Sym.own storeA singleSlot emptySlice).bind Sel.base? == some baseA.run
+#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA false) (.cover anchor0 tid emptySlice false)
 
 /-! ## Proper ancestry versus equality [REF-2]
 
@@ -275,22 +276,22 @@ The indexed slot is below the slots aggregate. Two field steps reach
 that same slot, so only consumption or release uses the equality case. -/
 
 #guard !mayProperPrefix tcA (holdsIn tcA windowStore)
-  (.cover anchor0 tid sA) (.cover anchor0 tid slotsField)
+  (.cover anchor0 tid sA false) (.cover anchor0 tid slotsField false)
 
 def firstSlotByFields : List (StepR Nat) := slotsField ++ [.field 0]
 
 #guard (stepsFrom tcA Sym.own windowStore (.one baseA) firstSlotByFields).map Sel.places == some [slotA]
 #guard !mayProperPrefix tcA (holdsIn tcA windowStore)
-  (.cover anchor0 tid firstSlotByFields) (.cover anchor0 tid sA)
+  (.cover anchor0 tid firstSlotByFields false) (.cover anchor0 tid sA false)
 #guard mayPrefixOrSelf tcA (holdsIn tcA windowStore)
-  (.cover anchor0 tid firstSlotByFields) (.cover anchor0 tid sA)
+  (.cover anchor0 tid firstSlotByFields false) (.cover anchor0 tid sA false)
 
 /-! Even at unknown depth, distinct fields after a common referent step
 separate both comparisons [OWN-7]. -/
 
 #guard !mayProperPrefix tcA (holdsIn tcA storeA)
-  (.cover anchor0 tid [.deref, .field 0]) (.cover anchor0 tid [.deref, .field 1])
+  (.cover anchor0 tid [.deref, .field 0] false) (.cover anchor0 tid [.deref, .field 1] false)
 #guard !mayPrefixOrSelf tcA (holdsIn tcA storeA)
-  (.cover anchor0 tid [.deref, .field 0]) (.cover anchor0 tid [.deref, .field 1])
+  (.cover anchor0 tid [.deref, .field 0] false) (.cover anchor0 tid [.deref, .field 1] false)
 
 end SuffixCounter

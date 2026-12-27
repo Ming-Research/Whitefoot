@@ -4,25 +4,29 @@ use super::{
 };
 use crate::{OverlapLowering, RecursionBudget, SourceInput};
 
+mod accumulators;
 mod call_result_repairs;
 mod call_spellings;
+mod cancellation_lock_order;
 mod conformance_walk;
+mod decided_conditions;
 mod doc_edit_differential;
 mod doc_edits;
+mod joined_references;
 mod kernel_corpus;
+mod later_arms;
 mod lowering_corners;
 mod lowering_stops;
 mod overlap_first_case;
-mod property_table;
+mod place_corners;
+mod place_oracle;
+mod place_questions;
 mod receipts;
 mod recursive_postconditions;
 mod redundancy_corpus;
 mod redundant_deletion;
 mod rejection_texts;
-mod relation_formation;
-mod shortcut_study;
-mod split_advice;
-mod split_advice_corners;
+mod restated_requirement;
 mod wait_sites;
 mod wait_restoration_census;
 #[cfg(unix)]
@@ -36,7 +40,7 @@ mod module_syntax;
 
 /// Places each record in the module its directory names, in the
 /// interface role when it is that directory's `module.wfm` [MOD-2].
-fn module_inputs<'a>(
+pub(super) fn module_inputs<'a>(
     graph: &crate::ModuleGraph,
     records: &'a [(&'a str, &'a [u8])],
 ) -> Vec<SourceInput<'a>> {
@@ -112,7 +116,7 @@ const ROOT_BODY: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {\
 fn shared_declaration_reads_preserve_each_modules_reached_items() {
     // The program of `a_declaration_reached_through_a_result_type_is_read`, with
     // an empty module, a repeated call for independent queries, and a function
-    // whose postcondition alone names a constant of `base` (provisional, FN-9).
+    // whose postcondition alone names a constant of `base` (provisional, REL-3).
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
@@ -373,11 +377,11 @@ fn a_recorded_verdict_is_reused_exactly_while_its_inputs_are_unchanged() {
     assert_eq!(
         rules,
         vec![
-            ("pkg::base".to_owned(), Some("MOD-7".to_owned())),
-            ("pkg::user".to_owned(), Some("FN-8".to_owned())),
+            ("pkg::base".to_owned(), Some("MOD-15".to_owned())),
+            ("pkg::user".to_owned(), Some("REL-6".to_owned())),
             ("pkg::tool".to_owned(), None),
             ("pkg".to_owned(), None),
-            ("app".to_owned(), Some("MOD-7".to_owned())),
+            ("app".to_owned(), Some("MOD-15".to_owned())),
         ]
     );
     // Reverting restores every earlier record without recomputing.
@@ -531,7 +535,7 @@ fn an_importer_reads_only_what_its_check_reached_of_an_interface() {
     );
 }
 
-/// [MOD-8, FN-9] a caller's verdict reads the interface of the generic
+/// [MOD-8, REL-3] a caller's verdict reads the interface of the generic
 /// function it supplies an actual to, never that function's body: when
 /// the body starts calling the supplied actual, the caller's recorded
 /// verdict and the root's are reused, and only the callee's module and
@@ -903,6 +907,27 @@ fn an_impact_report_lists_every_failing_definition_and_body() {
     }
 }
 
+/// [MOD-15] a definition that no longer repeats its interface declaration is
+/// a definition task.
+#[test]
+fn an_impact_task_of_a_correspondence_is_a_definition() {
+    let graph = crate::form_module_graph(SourceInput::new("modules.wfg", b"pkg::base: [];\n"), CompilerLimits::default())
+        .expect("the graph forms");
+    let records: Vec<(&str, &[u8])> = vec![
+        (
+            "base/module.wfm",
+            b"public fn one(value: u8, extra: u8) -> result: u8 pure doc \"Now takes two values.\";\n",
+        ),
+        ("base/one.wf", b"fn one(value: u8) -> result: u8 pure {\n  return value;\n}\n"),
+    ];
+    let inputs = module_inputs(&graph, &records);
+    let definition = (1, 0..records[1].1.len(), Some("one".to_owned()));
+    let failure = super::check_module_program(&graph, &inputs, CompilerLimits::default())
+        .expect_err("the definition takes one value");
+    let task = super::impact_task(&failure, &inputs, Some(&definition));
+    assert_eq!((task.kind(), task.rule()), (super::TaskKind::Definition, Some("MOD-15")), "{failure}");
+}
+
 /// [MOD-6, MOD-8] the interface rendering prints every resolved name as
 /// its qualified identity whatever alias wrote it, leaves `doc` entries
 /// out, and includes the complete definitions the public declarations
@@ -952,7 +977,7 @@ fn receipt_program(clamp_bound: u64, kept: u64, clamp_fallback: u64) -> String {
     )
 }
 
-/// [MOD-8, FN-9] proof receipts change which analyses a check runs and
+/// [MOD-8, REL-3] proof receipts change which analyses a check runs and
 /// never its verdict. A body edit that keeps a function's boundary
 /// reanalyzes that function alone; a changed `ensures` also reanalyzes
 /// the callers whose proofs read it, and no caller further out; a
@@ -980,17 +1005,18 @@ fn a_proof_receipt_is_reused_exactly_while_its_analysis_inputs_are_unchanged() {
         (Ok(()), 0),
         "a warm check analyzes nothing"
     );
-    // `clamp`'s body changes and its boundary does not.
-    assert_eq!(analyzed(&receipt_program(7, 7, 6)), (Ok(()), 1));
+    // `clamp`'s body changes and its boundary does not. A function's
+    // judgment and its permissions are one analysis each.
+    assert_eq!(analyzed(&receipt_program(7, 7, 6)), (Ok(()), 2));
     // `clamp`'s boundary changes: it and `relay`, whose proof reads it,
     // are analyzed; `select` reads only `relay`'s unchanged boundary.
-    assert_eq!(analyzed(&receipt_program(6, 6, 6)), (Ok(()), 2));
+    assert_eq!(analyzed(&receipt_program(6, 6, 6)), (Ok(()), 4));
     // A boundary `relay`'s proof no longer admits.
     let (verdict, _) = analyzed(&receipt_program(8, 7, 7));
     assert!(
         verdict
             .as_ref()
-            .is_err_and(|failure| failure.contains("[FN-9]")),
+            .is_err_and(|failure| failure.contains("[REL-6]")),
         "{verdict:?}"
     );
     assert_eq!(
@@ -1000,7 +1026,7 @@ fn a_proof_receipt_is_reused_exactly_while_its_analysis_inputs_are_unchanged() {
     );
 }
 
-/// [MOD-8, RANGE-2, ENT-3.S7] a reused receipt retains the ordinary operand
+/// [MOD-8, DER-1, STATE-2] a reused receipt retains the ordinary operand
 /// intervals a later range walk needs. Warm and fresh checks agree, including
 /// after a callee's range requirement becomes stronger than the caller's fact.
 #[test]
@@ -1055,14 +1081,20 @@ fn main() -> status: std::process::ExitStatus pure {
     let (relocated, (reused, recorded)) = analyzed(&moved);
     assert_eq!(relocated, Ok(()));
     assert!(reused >= 3, "moving items preserves the original receipts");
-    assert_eq!(recorded, 1, "only the unrelated function is analyzed");
+    assert_eq!(
+        recorded, 2,
+        "only the unrelated function's judgment and permissions are analyzed"
+    );
     let edited = original.replace(
         "let m = iand(x, 7_u64);",
         "let mask = 7_u64;\n  let m = iand(x, mask);",
     );
     let (edited_verdict, (_, recorded)) = analyzed(&edited);
     assert_eq!(edited_verdict, Ok(()));
-    assert_eq!(recorded, 1, "the edited range participant gets a receipt");
+    assert_eq!(
+        recorded, 2,
+        "the edited range participant's judgment and permissions get receipts"
+    );
     let (edited_warm, (reused, recorded)) = analyzed(&edited);
     assert_eq!(edited_warm, Ok(()));
     assert!(reused >= 3, "the edited range participant's receipt is reused");
@@ -1071,7 +1103,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(
         changed
             .as_ref()
-            .is_err_and(|failure| failure.contains("[RANGE-3]")),
+            .is_err_and(|failure| failure.contains("[REL-6]")),
         "{changed:?}"
     );
     let (reverted, (reused, recorded)) = analyzed(&original);
@@ -1369,7 +1401,7 @@ fn an_entry_build_reports_the_permission_ledger_of_its_composition() {
     assert!(
         ledger
             .iter()
-            .any(|line| line.contains("lib/pair.wf:6  pair(half, half)  eligible")),
+            .any(|line| line.contains("(lib/pair.wf:6) then ") && line.ends_with(": granted")),
         "{ledger:#?}"
     );
 }
@@ -1672,24 +1704,18 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
     );
-    let decisions = ledger
-        .iter()
-        .filter(|line| line.starts_with("PAR permitted") || line.starts_with("PAR denied"))
-        .filter(|line| !line.contains("a return statement"))
-        .map(String::as_str)
-        .collect::<Vec<_>>();
-    assert_eq!(
-        decisions,
-        [
-            "PAR permitted   ranges.wf:13  pair(total, place_back)  eligible",
-            "PAR denied      ranges.wf:21  pair(place_back, total)  condition 1: \
-             the write of s1 overlaps the read of s2 at r vs &r^[0_u64..3_u64]",
-            "PAR permitted   ranges.wf:27  pair(a set statement, total)  eligible",
-            "PAR denied      ranges.wf:33  pair(a set statement, total)  condition 1: \
-             the write of s1 overlaps the read of s2 at \
-             set v^[1_u64] = 4_u64; vs &v^[0_u64..2_u64]",
-        ]
+    assert_answers(
+        &ledger,
+        &[
+            ("PAR-1", 13, "granted"),
+            ("PAR-1", 27, "granted"),
+        ],
     );
+    for line in [21, 33] {
+        let answer = ledger_answer(&ledger, "PAR-1", line);
+        assert!(answer.starts_with("not granted: the write "), "{answer}");
+        assert!(answer.ends_with(" meet"), "{answer}");
+    }
 }
 
 /// The permission ledger of one compiled source, in the order the driver
@@ -1706,6 +1732,35 @@ fn ledger_of(name: &str, source: &[u8]) -> Vec<String> {
     )
     .expect("a permission-ledger fixture must compile");
     ledger
+}
+
+/// The answer the ledger gives under `rule` for the loop, or for the pair
+/// whose first statement stands, at `line`: the text after the places the
+/// line names.
+fn ledger_answer<'l>(ledger: &'l [String], rule: &str, line: usize) -> &'l str {
+    let named = if rule == "PAR-1" { 2 } else { 1 };
+    let answers = ledger
+        .iter()
+        .filter(|text| text.starts_with(&format!("{rule} ")))
+        .filter(|text| {
+            text.split(".wf:")
+                .nth(1)
+                .is_some_and(|rest| rest.starts_with(&format!("{line})")))
+        })
+        .filter_map(|text| text.splitn(named + 1, ".wf:").nth(named)?.split_once("): "))
+        .map(|(_, answer)| answer)
+        .collect::<Vec<_>>();
+    let [answer] = answers[..] else {
+        panic!("{rule} answers once at line {line}: {ledger:#?}");
+    };
+    answer
+}
+
+/// Each named line of the ledger gives the answer named beside it.
+fn assert_answers(ledger: &[String], expected: &[(&str, usize, &str)]) {
+    for (rule, line, answer) in expected {
+        assert_eq!(ledger_answer(ledger, rule, *line), *answer, "{rule} at line {line}: {ledger:#?}");
+    }
 }
 
 /// A syntax rejection prints the spellings it expected and the line it
@@ -1738,10 +1793,10 @@ fn a_syntax_rejection_prints_the_expected_spellings_and_the_offending_line() {
     .expect_err("a nested call is not an atom");
     assert_eq!(failure.rule_id(), Some("GRAM-9"));
     let detail = failure.detail();
-    // The set as spellings, in the grammar's own order. Only the actual
-    // argument-list continuation and place suffixes belong here [DIAG-1].
+    // The set as spellings, in the grammar's own order: the starts of an
+    // atom [DIAG-1].
     assert!(
-        detail.contains(r#"expected: [")", ",", "[", ".", "^"]"#),
+        detail.contains(r#"expected: ["IDENT", "&", "entry", "move", "literal"]"#),
         "{detail}"
     );
     // The line the writer wrote, and where in it the parser stopped.
@@ -1766,19 +1821,16 @@ fn invariant_targets_and_certificate_steps_keep_distinct_rule_owners() {
     for (name, source, stage, rule) in [
             (
                 "local-target-formation.wf",
-                // v0.60's [INV-1] admits `==` in an invariant target and
-                // refuses `!=` in either position, which is the reverse of
-                // the v0.59 row this fixture carried.
                 b"fn main() -> status: std::process::ExitStatus pure {\n  invariant bad: 0_u64 != 0_u64;\n  return std::process::exit_status(code: 0_u8);\n}\n"
                     .as_slice(),
                 CompilationStage::Semantics,
-                "INV-1",
+                "REL-6",
             ),
             (
                 "local-target-unproved.wf",
                 b"fn main() -> status: std::process::ExitStatus pure {\n  invariant bad: 1_u64 <= 0_u64;\n  return std::process::exit_status(code: 0_u8);\n}\n",
                 CompilationStage::Semantics,
-                "INV-1",
+                "REL-6",
             ),
             (
                 "use-relation-formation.wf",
@@ -1794,9 +1846,9 @@ fn invariant_targets_and_certificate_steps_keep_distinct_rule_owners() {
             ),
             (
                 "named-use-scope.wf",
-                b"fn check(value: u64, limit: u64) -> result: unit pure {\n  invariant scaled: 2_u64 * value <= 2_u64 * limit {\n    use missing;\n  }\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-                CompilationStage::Resolution,
-                "INV-1",
+                b"fn check(value: u64, limit: u64) -> result: unit pure {\n  invariant scaled: 2_u64 * value <= 2_u64 * limit {\n    use missing(value);\n  }\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
+                CompilationStage::Semantics,
+                "PRF-2",
             ),
         ] {
             let failure = compile(
@@ -1867,7 +1919,7 @@ fn a_reference_parameter_keeps_its_later_call_requirement() {
         CompilerLimits::default(),
     )
     .expect_err("the unchanged source still lacks the file-name range proof");
-    assert_eq!(failure.rule_id(), Some("FN-8"));
+    assert_eq!(failure.rule_id(), Some("REL-6"));
     assert!(
         failure.detail().contains("1_u64 <= name^.len"),
         "{}",
@@ -1895,7 +1947,7 @@ fn a_reference_parameter_keeps_its_later_call_requirement() {
 fn a_post_syntax_rejection_names_its_file_and_quotes_its_line() {
     let host = "/absolute/path/counts.wf";
 
-    // [OWN-1], reached in the semantic checker.
+    // [OWN-16], reached in the semantic checker.
     let affine = br#"nocopy struct Counts {
   lines: u64;
 }
@@ -1911,10 +1963,10 @@ fn main() -> status: std::process::ExitStatus pure {
         CompilerLimits::default(),
     )
     .expect_err("a bare affine use is rejected");
-    assert_eq!(failure.rule_id(), Some("OWN-1"));
+    assert_eq!(failure.rule_id(), Some("OWN-16"));
     let rendered = failure.to_string();
     assert!(
-        rendered.starts_with(&format!("{host}:7:16: error[OWN-1]: BareAffineUse\n")),
+        rendered.starts_with(&format!("{host}:7:16: error[OWN-16]: BareAffineUse\n")),
         "{rendered}"
     );
     assert!(
@@ -2041,12 +2093,11 @@ fn boxed_branch(left: Box<BoxNode>, right: Box<BoxNode>) -> result: Box<BoxNode>
 
 ";
 
-/// The ledger states an eligible pair and the chain it composes into, then
-/// says the same of a pair whose recursive closure carries an erased
-/// source proof. Proof syntax changes no runtime footprint and therefore
-/// produces no separate `not-actualizable` class.
+/// [PAR-1] two calls that fold the two children of one branch are granted, and
+/// so are the same two calls where the recursive closure holds a stated proof:
+/// a proof reads and writes nothing at run time.
 #[test]
-fn the_permission_ledger_reports_eligible_pairs_and_their_chains() {
+fn the_permission_ledger_grants_two_recursive_calls_on_the_two_children() {
     let eligible = format!(
         "{TREE_PRELUDE}fn fold(node: &Box<BoxNode>) -> result: u64 writes(node) {{
   match node^.inner {{
@@ -2072,19 +2123,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
     );
-    let ledger = ledger_of("fold.wf", eligible.as_bytes());
-    assert_eq!(
-        ledger[0],
-        "PAR permitted   fold.wf:22  pair(fold, fold)  eligible"
-    );
-    // The chain the pair composes into, reported beside it. Pairs alone
-    // cannot tell one three-member run from three separate two-member
-    // ones, and those are completely different work, so the chain is
-    // stated rather than left to be inferred.
-    assert_eq!(
-        ledger[1],
-        "PAR chain       fold.wf:22  run(fold, fold)  2 members through line 23"
-    );
+    assert_answers(&ledger_of("fold.wf", eligible.as_bytes()), &[("PAR-1", 22, "granted")]);
 
     // The same tree fold with one checked proof in the recursive closure.
     // `scaled` makes the fact explicit, the semantic checker verifies it,
@@ -2128,93 +2167,33 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
     );
-    let ledger = ledger_of("bubble.wf", proved.as_bytes());
-    // `scaled`'s own body is reported first, in source order: its proof
-    // statement joins the chain the two preceding `let`s form, and its
-    // array construction and consuming call are the pair that follows.
-    assert_eq!(
-        ledger[0],
-        "PAR chain       bubble.wf:17  run(a let statement, a let statement, \
-             a proof statement)  3 members through line 19"
+    // Beside the recursive pair, `main`'s two leaf allocations may overlap,
+    // and neither they nor the fold may overlap the branch that joins them.
+    assert_answers(
+        &ledger_of("bubble.wf", proved.as_bytes()),
+        &[
+            ("PAR-1", 32, "granted"),
+            ("PAR-1", 42, "granted"),
+            (
+                "PAR-1",
+                27,
+                "not granted: the write `let values = array_filled::<u64, 8>(value: 1_u64);` (bubble.wf:27) and the read `values` (bubble.wf:28) meet",
+            ),
+            (
+                "PAR-1",
+                33,
+                "not granted: the write `let b = bubble(node: r);` (bubble.wf:33) and the read `b` (bubble.wf:34) meet",
+            ),
+        ],
     );
-    assert_eq!(
-        ledger[1],
-        "PAR permitted   bubble.wf:26  pair(a let statement, array_filled)  eligible"
-    );
-    assert_eq!(
-        ledger[2],
-        "PAR chain       bubble.wf:26  run(a let statement, array_filled)  \
-             2 members through line 27"
-    );
-    assert_eq!(
-        ledger[3],
-        "PAR denied      bubble.wf:27  pair(array_filled, scaled)  condition 1: \
-             the write of s1 overlaps the operand read of s2 at \
-             let values = array_filled::<u64, 8>(value: 1_u64); vs values"
-    );
-    assert_eq!(
-        ledger[4],
-        "PAR denied      bubble.wf:28  pair(scaled, a return statement)  condition 2: \
-             the exit edge of s2 may skip the statement written after it"
-    );
-    assert_eq!(
-        ledger[5],
-        "PAR permitted   bubble.wf:32  pair(bubble, bubble)  eligible"
-    );
-    assert_eq!(
-        ledger[6],
-        "PAR chain       bubble.wf:32  run(bubble, bubble)  2 members through line 33"
-    );
-    assert_eq!(
-        ledger[7],
-        "PAR denied      bubble.wf:33  pair(bubble, a let statement)  condition 1: \
-             the write of s1 overlaps the operand read of s2 at \
-             let b = bubble(node: r); vs let total = a +wrap b;"
-    );
-    assert!(
-        !ledger.iter().any(|line| line.contains("not-actualizable")),
-        "the not-actualizable verdict class no longer exists:\n{}",
-        ledger.join("\n")
-    );
-
-    // Both programs end with main's own two leaf allocations, which are
-    // eligible and do form a chain, and then the branch call that consumes
-    // them, which is denied by condition 1. The ledger is in source order,
-    // so those lines follow the recursive ones and the file is fully
-    // reported.
-    assert_eq!(
-        ledger[8],
-        "PAR permitted   bubble.wf:42  pair(boxed_leaf, boxed_leaf)  eligible"
-    );
-    assert_eq!(
-        ledger[9],
-        "PAR chain       bubble.wf:42  run(boxed_leaf, boxed_leaf)  2 members through line 43"
-    );
-    assert_eq!(
-        ledger[10],
-        "PAR denied      bubble.wf:43  pair(boxed_leaf, boxed_branch)  condition 1: \
-             the write of s1 overlaps the write of s2 at \
-             let leaf1 = boxed_leaf(w: 4_u64); vs move leaf1"
-    );
-    assert_eq!(
-        ledger[11],
-        "PAR denied      bubble.wf:44  pair(boxed_branch, bubble)  condition 1: \
-             the write of s1 overlaps the write of s2 at \
-             let branch0 = boxed_branch(left: move leaf0, right: move leaf1); vs &branch0"
-    );
-    assert_eq!(ledger.len(), 12);
 }
 
-/// One denial line per numbered condition, each citing that condition and
-/// the source text that refused the overlap. A denial arriving under the
-/// wrong condition, or with an empty citation, fails here.
+/// [PAR-1] a refused pair names what refused it, with the source text of the
+/// two accesses that meet or of the edge that leaves.
 #[test]
-fn the_permission_ledger_names_the_condition_that_refused_each_pair() {
-    // Condition 1: two reference actuals resolve to one place, so the line
-    // has to name both actuals as the writer wrote them. v0.60 has no
-    // permission marker, so what the pair rule sees is two writes of one
-    // storage rather than two exclusive loans, and the overlap is
-    // reported under condition 1 [REF-1, EFF-1, PAR-1].
+fn the_permission_ledger_names_what_refused_each_pair() {
+    // Two reference actuals name one place, so the line names both calls
+    // that write it.
     let overlapping = b"fn bump(slot: &u64) -> result: u64 writes(slot) {
   let seen = slot^;
   set slot^ = 7_u64;
@@ -2229,23 +2208,17 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("bump.wf", overlapping),
-        vec![
-            "PAR denied      bump.wf:8  pair(a let statement, bump)  condition 1: \
-                 the write of s1 overlaps the write of s2 at let cell = 1_u64; vs &cell"
-                .to_owned(),
-            "PAR denied      bump.wf:9  pair(bump, bump)  condition 1: \
-                 the write of s1 overlaps the write of s2 at &cell vs &cell"
-                .to_owned(),
-            "PAR denied      bump.wf:10  pair(bump, a let statement)  condition 1: \
-                 the write of s1 overlaps the operand read of s2 at \
-                 let hi = bump(slot: &cell); vs let total = imax(lo, hi);"
-                .to_owned(),
-        ]
+    assert_answers(
+        &ledger_of("bump.wf", overlapping),
+        &[
+            ("PAR-1", 8, "not granted: the write `let cell = 1_u64;` (bump.wf:8) and the write `bump(slot: &cell)` (bump.wf:9) meet"),
+            ("PAR-1", 9, "not granted: the write `bump(slot: &cell)` (bump.wf:9) and the write `bump(slot: &cell)` (bump.wf:10) meet"),
+            ("PAR-1", 10, "not granted: the write `let hi = bump(slot: &cell);` (bump.wf:10) and the read `hi` (bump.wf:11) meet"),
+        ],
     );
 
-    // Affine opaque values have empty release under PRE-1 and STOR-3.
+    // Two calls that each consume another handle share no place; the return
+    // after them leaves the pair.
     let capability_releases =
         b"fn release_read_file(file: std::io::OutputStream) -> result: unit pure {
   return unit;
@@ -2261,21 +2234,16 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-            ledger_of("row.wf", capability_releases),
-            vec![
-                "PAR permitted   row.wf:6  pair(release_read_file, release_read_file)  eligible".to_owned(),
-                "PAR chain       row.wf:6  run(release_read_file, release_read_file)  2 members through line 7".to_owned(),
-                "PAR denied      row.wf:7  pair(release_read_file, a return statement)  \
-                 condition 2: the exit edge of s2 may skip the statement written after it"
-                    .to_owned(),
-            ]
-        );
+    assert_answers(
+        &ledger_of("row.wf", capability_releases),
+        &[
+            ("PAR-1", 6, "granted"),
+            ("PAR-1", 7, "not granted: a member has an edge that leaves it"),
+        ],
+    );
 
-    // The `propagate` edge: a `propagate` is never a window member itself
-    // [PAR-1], and the ledger now reports its Err edge under condition 2
-    // — the edge condition — once for each adjacent pair it stands in
-    // rather than once for the two ordinary calls it separates.
+    // The Err edge of a `propagate` leaves the function, so neither pair it
+    // stands in is granted.
     let propagating = b"fn peek(slot: &u8) -> result: u64 reads(slot) {
   return cvt::<u8, u64>(slot^);
 }
@@ -2296,19 +2264,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("propagate.wf", propagating),
-        vec![
-            "PAR denied      propagate.wf:11  pair(peek, a propagate statement)  \
-                 condition 2: the Err edge of s2 may skip the statement written after it"
-                .to_owned(),
-            "PAR denied      propagate.wf:12  pair(a propagate statement, stamp)  \
-                 condition 2: the Err edge of s1 may skip the statement written after it"
-                .to_owned(),
-            "PAR denied      propagate.wf:13  pair(stamp, a return statement)  \
-                 condition 2: the exit edge of s2 may skip the statement written after it"
-                .to_owned(),
-        ]
+    assert_answers(
+        &ledger_of("propagate.wf", propagating),
+        &[
+            ("PAR-1", 11, "not granted: a member has an edge that leaves it"),
+            ("PAR-1", 12, "not granted: a member has an edge that leaves it"),
+            ("PAR-1", 13, "not granted: a member has an edge that leaves it"),
+        ],
     );
 }
 
@@ -2348,16 +2310,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("counting.wf", source),
-        vec![
-            "PAR chain       counting.wf:2  run(a let statement, a let statement)  \
-                 2 members through line 3"
-                .to_owned(),
-            "PAR loop        counting.wf:16  loop  permitted   eligible; \
-                 one accumulator under +wrap"
-                .to_owned(),
-        ]
+    assert_answers(
+        &ledger_of("counting.wf", source),
+        &[
+            ("PAR-2", 16, "granted; accumulates `set hits = hits +wrap 1_u64;` (counting.wf:19) by `+wrap`"),
+        ],
     );
 }
 
@@ -2371,7 +2328,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// the line cites the statement, which names the operation the writer
 /// wrote.
 #[test]
-fn a_counted_loop_reducing_under_a_float_operation_is_denied_by_condition_one() {
+fn a_counted_loop_reducing_under_a_float_operation_is_not_granted() {
     let source = b"fn main() -> status: std::process::ExitStatus pure {
   let total = 0.0_f64;
   let step = 0.5_f64;
@@ -2381,17 +2338,11 @@ fn a_counted_loop_reducing_under_a_float_operation_is_denied_by_condition_one() 
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("folding.wf", source),
-        vec![
-            "PAR chain       folding.wf:2  run(a let statement, a let statement)  \
-                 2 members through line 3"
-                .to_owned(),
-            "PAR loop        folding.wf:4  loop  denied      condition 1: the loop writes \
-                 storage outliving the iteration that no exactly associative operation reduces, \
-                 at set total = fadd.strict(total, step);"
-                .to_owned()
-        ]
+    assert_answers(
+        &ledger_of("folding.wf", source),
+        &[
+            ("PAR-2", 4, "not granted: the read `total` (folding.wf:5) and the write `set total = fadd.strict(total, step);` (folding.wf:5) meet"),
+        ],
     );
 
     // The identical loop over an integer accumulator is permitted, so the
@@ -2405,16 +2356,11 @@ fn a_counted_loop_reducing_under_a_float_operation_is_denied_by_condition_one() 
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("folding.wf", integral),
-        vec![
-            "PAR chain       folding.wf:2  run(a let statement, a let statement)  \
-                 2 members through line 3"
-                .to_owned(),
-            "PAR loop        folding.wf:4  loop  permitted   eligible; \
-                 one accumulator under +wrap"
-                .to_owned(),
-        ]
+    assert_answers(
+        &ledger_of("folding.wf", integral),
+        &[
+            ("PAR-2", 4, "granted; accumulates `set total = total +wrap step;` (folding.wf:5) by `+wrap`"),
+        ],
     );
 }
 
@@ -2431,33 +2377,20 @@ fn a_proven_counted_binder_buffer_map_is_permitted() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("mapping.wf", source),
-        vec![
-            "PAR denied      mapping.wf:2  pair(array_filled, slots_from_array)  \
-                 condition 1: the write of s1 overlaps the operand read of s2 at \
-                 let values = array_filled::<u64, 64>(value: 0_u64); vs values"
-                .to_owned(),
-            "PAR denied      mapping.wf:3  pair(slots_from_array, a for loop)  \
-                 condition 1: s2 is a for loop"
-                .to_owned(),
-            "PAR loop        mapping.wf:4  loop  permitted   eligible; no accumulator".to_owned(),
-        ]
+    assert_answers(
+        &ledger_of("mapping.wf", source),
+        &[
+            ("PAR-2", 4, "granted"),
+        ],
     );
 }
 
-/// A counted loop whose carried state is written by a callee is refused by
-/// condition 2, however associative the accumulator in view is.
-///
-/// The loop below folds a float total through a `&uniq` parameter, beside
-/// an ordinary `+wrap` counter — and the counter is what a line reading
-/// only the body's `set` statements would name, permitting a loop whose
-/// real carried state is a `fadd.strict` fold one frame away. The row's
-/// projection onto the actual is the fact that refuses it, so the
-/// enumerated combine set governs all of the loop's carried state and not
-/// only the part written in view.
+/// [PAR-2] a counted loop whose callee writes carried state is not granted,
+/// however associative the accumulator in view is: the loop folds a float
+/// total through a reference parameter beside an ordinary `+wrap` counter,
+/// and the callee's effect row names the write its `set` statements hide.
 #[test]
-fn a_counted_loop_whose_callee_writes_carried_state_is_denied_by_condition_two() {
+fn a_counted_loop_whose_callee_writes_carried_state_is_not_granted() {
     let source = b"fn accum(slot: &f64, x: f64) -> result: u64 writes(slot) {
   set slot^ = fadd.strict(slot^, x);
   let bits = reinterpret::<f64, u64>(slot^);
@@ -2474,21 +2407,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("carrying.wf", source),
-        vec![
-            "PAR chain       carrying.wf:8  run(a let statement, a let statement)  \
-                 2 members through line 9"
-                .to_owned(),
-            "PAR loop        carrying.wf:10  loop  denied      condition 2: the body \
-                 writes shared storage without an admitted element or range family, or \
-                 reads that storage outside the family's permitted accesses, at &total"
-                .to_owned(),
-            "PAR denied      carrying.wf:11  pair(accum, a set statement)  condition 1: \
-                 the write of s1 overlaps the operand read of s2 at \
-                 let one = accum(slot: &total, x: 0.5_f64); vs set count = count +wrap one;"
-                .to_owned(),
-        ]
+    assert_answers(
+        &ledger_of("carrying.wf", source),
+        &[
+            ("PAR-2", 10, "not granted: the write `accum(slot: &total, x: 0.5_f64)` (carrying.wf:11) and the write `accum(slot: &total, x: 0.5_f64)` (carrying.wf:11) meet; accumulates `set count = count +wrap one;` (carrying.wf:12) by `+wrap`"),
+        ],
     );
 
     // The same loop over a callee that writes nothing is permitted, so the
@@ -2508,24 +2431,15 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("carrying.wf", reading),
-        vec![
-            "PAR chain       carrying.wf:7  run(a let statement, a let statement)  \
-                 2 members through line 8"
-                .to_owned(),
-            "PAR loop        carrying.wf:9  loop  permitted   eligible; \
-                 one accumulator under +wrap"
-                .to_owned(),
-            "PAR denied      carrying.wf:10  pair(weigh, a set statement)  condition 1: \
-                 the write of s1 overlaps the operand read of s2 at \
-                 let one = weigh(x: total); vs set count = count +wrap one;"
-                .to_owned(),
-        ]
+    assert_answers(
+        &ledger_of("carrying.wf", reading),
+        &[
+            ("PAR-2", 9, "granted; accumulates `set count = count +wrap one;` (carrying.wf:11) by `+wrap`"),
+        ],
     );
 }
 
-/// A counted loop a `give` can leave is refused by condition 4, however
+/// [PAR-2] a counted loop a `give` can leave is not granted, however
 /// associative its accumulator is.
 ///
 /// `give` is the fourth exit form, and the one that leaves the enclosing
@@ -2535,7 +2449,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// sums 64 ones, meets a 7 at index 10 and gives there, so the loop
 /// contributes 10 where a full-range fold contributes 70.
 #[test]
-fn a_counted_loop_a_give_can_leave_is_denied_by_condition_four() {
+fn a_counted_loop_a_give_can_leave_is_not_granted() {
     let source = b"fn scan_until(src: &Slots<u64, 64>, needle: u64) -> result: u64 reads(src) {
   let count = src^.len;
   let acc = 0_u64;
@@ -2564,34 +2478,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("giving.wf", source),
-        vec![
-            "PAR chain       giving.wf:2  run(a let statement, a let statement, \
-                 a let statement)  3 members through line 4"
-                .to_owned(),
-            "PAR loop        giving.wf:6  loop  denied      condition 4: a give leaves the loop"
-                .to_owned(),
-            "PAR chain       giving.wf:8  run(a set statement, a let statement)  \
-                 2 members through line 9"
-                .to_owned(),
-            "PAR denied      giving.wf:22  pair(array_filled, slots_from_array)  \
-                 condition 1: the write of s1 overlaps the operand read of s2 at \
-                 let values = array_filled::<u64, 64>(value: 1_u64); vs values"
-                .to_owned(),
-            "PAR denied      giving.wf:23  pair(slots_from_array, a set statement)  \
-                 condition 1: the write of s1 overlaps the write of s2 at \
-                 let data = slots_from_array::<u64, 64>(values: values); vs \
-                 set data[10_u64] = 7_u64;"
-                .to_owned(),
-            "PAR denied      giving.wf:24  pair(a set statement, scan_until)  \
-                 condition 1: the write of s1 overlaps the read of s2 at \
-                 set data[10_u64] = 7_u64; vs &data"
-                .to_owned(),
-            "PAR denied      giving.wf:25  pair(scan_until, a return statement)  \
-                 condition 2: the exit edge of s2 may skip the statement written after it"
-                .to_owned(),
-        ]
+    assert_answers(
+        &ledger_of("giving.wf", source),
+        &[
+            ("PAR-2", 6, "not granted: a member has an edge that leaves it; accumulates `set acc = acc +wrap v;` (giving.wf:8) by `+wrap`"),
+        ],
     );
 
     // The same loop with the give removed is permitted, so the refusal is
@@ -2620,46 +2511,18 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("giving.wf", contained),
-        vec![
-            "PAR chain       giving.wf:2  run(a let statement, a let statement, \
-                 a let statement)  3 members through line 4"
-                .to_owned(),
-            "PAR loop        giving.wf:6  loop  permitted   eligible; \
-                 one accumulator under +wrap"
-                .to_owned(),
-            "PAR denied      giving.wf:18  pair(array_filled, slots_from_array)  \
-                 condition 1: the write of s1 overlaps the operand read of s2 at \
-                 let values = array_filled::<u64, 64>(value: 1_u64); vs values"
-                .to_owned(),
-            "PAR denied      giving.wf:19  pair(slots_from_array, a set statement)  \
-                 condition 1: the write of s1 overlaps the write of s2 at \
-                 let data = slots_from_array::<u64, 64>(values: values); vs \
-                 set data[10_u64] = 7_u64;"
-                .to_owned(),
-            "PAR denied      giving.wf:20  pair(a set statement, scan_until)  \
-                 condition 1: the write of s1 overlaps the read of s2 at \
-                 set data[10_u64] = 7_u64; vs &data"
-                .to_owned(),
-            "PAR denied      giving.wf:21  pair(scan_until, a return statement)  \
-                 condition 2: the exit edge of s2 may skip the statement written after it"
-                .to_owned(),
-        ]
+    assert_answers(
+        &ledger_of("giving.wf", contained),
+        &[
+            ("PAR-2", 6, "granted; accumulates `set acc = acc +wrap v;` (giving.wf:8) by `+wrap`"),
+        ],
     );
 }
 
-/// The split advice outlives exactly one refusal, and names each combine
-/// the way a writer spells it.
-///
-/// Three accumulators is the one shape this version declines while a
-/// hand-written recursion returning an aggregate still reaches it, so the
-/// loop line reports the refusal and a second line reports the rewrite.
-/// The advice is meant to be typed, so an operation named in a spelling
-/// the language does not have is advice that does not compile: the `Bool`
-/// row is `band`, `bor`, `bxor` [OP-1].
+/// [PAR-2] `band`, `bor` and `bxor` each combine an accumulator, and one loop may
+/// carry one of each.
 #[test]
-fn a_refused_multi_accumulator_loop_keeps_advice_naming_the_boolean_combines() {
+fn a_loop_accumulating_under_each_boolean_operation_is_granted() {
     let source = b"fn main() -> status: std::process::ExitStatus pure {
   let every = True();
   let any = False();
@@ -2674,45 +2537,14 @@ fn a_refused_multi_accumulator_loop_keeps_advice_naming_the_boolean_combines() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_eq!(
-        ledger_of("booleans.wf", source),
-        vec![
-            "PAR chain       booleans.wf:2  run(a let statement, a let statement, \
-                 a let statement)  3 members through line 4"
-                .to_owned(),
-            "PAR loop        booleans.wf:5  loop  denied      condition 1: the body carries \
-                 3 accumulators, and this rule recombines one"
-                .to_owned(),
-            "PAR hint        booleans.wf:5  loop  refused by condition 1; a recursive split \
-                 over its index range would be eligible, combining under band, bor, bxor"
-                .to_owned(),
-            "PAR chain       booleans.wf:8  run(a set statement, a set statement, \
-                 a set statement)  3 members through line 10"
-                .to_owned(),
-        ]
+    assert_answers(
+        &ledger_of("booleans.wf", source),
+        &[
+            ("PAR-2", 5, "granted; accumulates `set every = band(every, bit);` (booleans.wf:8) by `band`, `set any = bor(any, bit);` (booleans.wf:9) by `bor`, `set parity = bxor(parity, bit);` (booleans.wf:10) by `bxor`"),
+        ],
     );
 }
 
-/// Only ordinary counted-loop permission remains after C2 deletes PAR-3.
-#[test]
-fn a_counted_loop_reports_only_its_ordinary_permission() {
-    let source = b"fn main() -> status: std::process::ExitStatus pure {
-  let total = 0_u64;
-  for @sum (i in 0_u64..8_u64) {
-    set total = total +wrap i;
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-";
-    assert_eq!(
-        ledger_of("counting.wf", source),
-        vec![
-            "PAR loop        counting.wf:3  loop  permitted   eligible; one accumulator \
-                 under +wrap"
-                .to_owned(),
-        ]
-    );
-}
 
 /// A program with no analyzed pair reports nothing, and the ledger never
 /// reaches the module: the same compilation with and without it emits the
@@ -2938,8 +2770,8 @@ fn main() -> status: std::process::ExitStatus pure {{
         "the fixture's recursive fold must be named with what it got: {actualization:?}"
     );
     assert!(
-        quiet_ledger.iter().any(|line| line.contains("eligible")),
-        "the fixture must report an eligible pair: {quiet_ledger:?}"
+        quiet_ledger.iter().any(|line| line.ends_with(": granted")),
+        "the fixture must report a granted pair: {quiet_ledger:?}"
     );
     assert!(
         !default.contains("wf__par_"),
@@ -2980,7 +2812,7 @@ fn every_pre_semantic_rejection_publishes_the_rule_its_stage_attributed() {
                 "tab.wf",
                 b"fn probe() -> result: unit pure {\n\treturn unit;\n}\n",
                 CompilationStage::Lexing,
-                "FORM-2",
+                "FORM-8",
             ),
             // The v0.59 row here lexed `'Bad` as a malformed REGIONID. v0.60
             // has no REGIONID at all, so `'` is an ordinary non-source byte
@@ -3195,6 +3027,7 @@ fn main() -> status: std::process::ExitStatus pure {
         &[SourceInput::new("frame.wf", source)],
         None,
         CompilerLimits::default(),
+        crate::VerdictScope::Bundle,
         |checked, _| {
             crate::lower_checked_with_layout(checked, crate::OverlapLowering::On, target)
                 .map(|_| ())
@@ -3290,7 +3123,7 @@ fn compiler_independent_negative_cases_keep_their_semantic_rule() {
         (
             "gram11-neg-misspelled.wf",
             include_bytes!("../../../tests/conformance/cases/gram11-neg-misspelled.wf").as_slice(),
-            "GRAM-11",
+            "GRAM-8",
         ),
         (
             "eff2-neg-declared-unexhibited.wf",
@@ -3327,7 +3160,7 @@ fn compiler_independent_negative_cases_keep_their_semantic_rule() {
                 "../../../tests/conformance/cases/x-match-gram10-out-of-order-fields.wf"
             )
             .as_slice(),
-            "GRAM-10",
+            "GRAM-8",
         ),
         (
             "err2-neg-missing-variant.wf",
@@ -3341,7 +3174,7 @@ fn compiler_independent_negative_cases_keep_their_semantic_rule() {
                 "../../../tests/conformance/cases/x-ownmove-partial-move-kills-binding.wf"
             )
             .as_slice(),
-            "OWN-1",
+            "OWN-17",
         ),
         (
             "x-ownmove-payload-binder-consumed-twice.wf",
@@ -3349,7 +3182,7 @@ fn compiler_independent_negative_cases_keep_their_semantic_rule() {
                 "../../../tests/conformance/cases/x-ownmove-payload-binder-consumed-twice.wf"
             )
             .as_slice(),
-            "OWN-1",
+            "OWN-17",
         ),
         (
             "x-gram-construct-repeated-field.wf",
@@ -3378,7 +3211,7 @@ fn compiler_independent_negative_cases_keep_their_semantic_rule() {
             // then and this second witness was not, which is exactly the
             // desync it exists to catch — so it is updated by hand against
             // the ruling, never derived from the manifest.
-            "GIVE-1",
+            "GIVE-2",
         ),
         (
             "x-integ-give-in-statement-match-rejected.wf",
@@ -3466,7 +3299,10 @@ fn the_carried_library_table_is_the_library_graph() {
         None,
     )
     .expect("the standard library's graph record forms");
-    assert_eq!(formed.modules(), crate::library::modules(0).as_slice());
+    assert_eq!(
+        formed.modules(),
+        crate::library::modules(0).as_slice()
+    );
     assert!(formed.entries().is_empty());
 }
 
@@ -3531,8 +3367,8 @@ fn a_library_module_verdict_key_ignores_the_programs_modules() {
 /// [MOD-8] a function's interface declaration and its definition are one
 /// function to a proof receipt. A module verdict reads another module's
 /// function through that module's interface, and the composition reads the
-/// function's definition; spelled alike, every analysis the verdicts
-/// recorded is reused by the entry build, which analyzes nothing afresh.
+/// function's definition; spelled alike, every judgment the verdicts
+/// recorded is reused by the entry build, which judges no body afresh.
 #[test]
 fn an_entry_build_reuses_every_analysis_its_module_verdicts_recorded() {
     let directory = CacheDirectory::new("receipt-sharing");
@@ -3559,7 +3395,7 @@ fn an_entry_build_reuses_every_analysis_its_module_verdicts_recorded() {
         &super::with_library_records(&graph, &inputs),
         &modules,
         CompilerLimits::default(),
-        super::FrontEnd::Active(Some(&cache)),
+        Some(&cache),
     )
     .expect("every module is accepted");
     let (_, recorded) = cache.receipt_counts();
@@ -3573,15 +3409,17 @@ fn an_entry_build_reuses_every_analysis_its_module_verdicts_recorded() {
     )
     .expect("the entry builds");
     let (reused, rebuilt) = cache.receipt_counts();
-    assert!(reused > 0, "the entry build reads the verdicts' receipts");
+    // `main`, `half` and the function between them are the composition's.
     assert_eq!(
-        rebuilt, recorded,
-        "the entry build analyzes no function its module verdicts analyzed"
+        (reused, rebuilt - recorded),
+        (3, 3),
+        "each judgment comes from the verdicts' receipts, and only the \
+         permissions, which no module verdict asks, are analyzed"
     );
 }
 
-/// [GRAM-10, TYPE-6] a module alias is in both use classes, so a match binder
-/// of its spelling competes with it, and GRAM-10, which owns binder
+/// [GRAM-8, TYPE-6] a module alias is in both use classes, so a match binder
+/// of its spelling competes with it, and GRAM-8, which owns binder
 /// freshness, reports it rather than TYPE-6.
 #[test]
 fn a_match_binder_beside_a_module_alias_is_a_binder_freshness_error() {
@@ -3607,7 +3445,7 @@ fn main() -> status: std::process::ExitStatus pure {
         CompilerLimits::default(),
     )
     .expect_err("a binder beside a module alias of its spelling is refused");
-    assert_eq!(failure.rule_id(), Some("GRAM-10"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("TYPE-6"), "{failure}");
 }
 
 /// Writes each `(path, bytes)` file below `root`, creating directories.

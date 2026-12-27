@@ -234,11 +234,12 @@ self_test() {
     mkdir -p "$work/timing" || return 1
     cat > "$work/timing/await-file" <<'EOF' || return 1
 #!/bin/sh
-# The bound keeps a broken start, release or publication from hanging a case.
+# The bound (about 60 s of polls) ends a wait whose release or publication never
+# comes, so a start that never returns cannot hang a case.
 attempts=0
 while [ ! -f "$1" ]; do
     attempts=$((attempts + 1))
-    if [ "$attempts" -ge 500 ] || [ ! -d "${1%/*}" ]; then
+    if [ "$attempts" -ge 6000 ] || [ ! -d "${1%/*}" ]; then
         echo "self-test: $1 was not published" >&2
         exit 1
     fi
@@ -364,6 +365,63 @@ EOF
         sh "$me" wait sanitizers > "$work/out" 2>&1 || {
             echo 'self-test: a delayed sanitizer wait rejected an on-time install' >&2
             cat "$work/out" >&2
+            exit 1
+        }
+
+        # A release that appears only after 600 polls is late, not broken,
+        # so the wait for it must still succeed.
+        mkdir -p "$work/late" || exit 1
+        late_polls=0
+        late_sleep() {
+            late_polls=$((late_polls + 1))
+            [ "$late_polls" -lt 600 ] || : > "$work/late/release"
+        }
+        late_code=0
+        (
+            set -- "$work/late/release"
+            TOOLCHAIN_TEST_NATIVE_SLEEP=late_sleep
+            export TOOLCHAIN_TEST_NATIVE_SLEEP
+            . "$work/timing/await-file"
+        ) || late_code=$?
+        [ "$late_code" -eq 0 ] || {
+            echo 'self-test: a release published after 600 polls was not waited for' >&2
+            exit 1
+        }
+
+        # A release that never comes ends the wait at the bound, after 5999
+        # polls, with the 'not published' message. The stand-in stops a wait
+        # that polls past the bound with another status, so a missing bound
+        # fails this case instead of hanging it. The poll count is written
+        # once, when the subshell exits, not on each poll.
+        mkdir -p "$work/never" || exit 1
+        never_code=0
+        (
+            never_polls=0
+            trap 'printf "%s\n" "$never_polls" > "$work/never.polls"' EXIT
+            never_sleep() {
+                never_polls=$((never_polls + 1))
+                if [ "$never_polls" -gt 6000 ]; then
+                    echo 'self-test: the wait polled past its bound' >&2
+                    exit 3
+                fi
+            }
+            set -- "$work/never/release"
+            TOOLCHAIN_TEST_NATIVE_SLEEP=never_sleep
+            export TOOLCHAIN_TEST_NATIVE_SLEEP
+            . "$work/timing/await-file"
+        ) 2> "$work/never.err" || never_code=$?
+        [ "$never_code" -eq 1 ] || {
+            echo "self-test: a release that never came ended with status $never_code, not 1" >&2
+            cat "$work/never.err" >&2
+            exit 1
+        }
+        grep -qF "$work/never/release was not published" "$work/never.err" || {
+            echo 'self-test: a release that never came did not say it was not published' >&2
+            cat "$work/never.err" >&2
+            exit 1
+        }
+        [ "$(cat "$work/never.polls")" = 5999 ] || {
+            echo "self-test: a release that never came was polled $(cat "$work/never.polls") times, not 5999" >&2
             exit 1
         }
     ) || return 1

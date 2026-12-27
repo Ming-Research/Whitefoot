@@ -20,7 +20,6 @@ structure SuccessfulEntry where
   r : DeclRef
   faithful : EncodingFaithful enc
   modules : ∃ sel u, ModulesPass pr l3 sel p u
-  inputs : ExternalResults pr l3 p
   view : ViewOf enc pr l3 p
   entry : Entry pr l3 p r
   success : EntrySuccess enc pr l3 p r
@@ -38,13 +37,15 @@ def RootChecks (e : SuccessfulEntry) : Prop :=
     (∀ sc, instanceScope e.pr e.l3 e.p i.fn = some sc →
       let σ := typeParts i.args
       let ρ := constants i.args
+      let φ := fnParts i.args
       instanceArgs e.inv (typeBinders sc.d.header.generics).length (e.enc.pack i).tys = some (σ, ρ) ∧
+      instanceFns e.inv (e.enc.pack i).fns = some φ ∧
       constQuestions sc ρ = [] ∧
-      ∀ q site, (q, site) ∈ functionQuestions (typeDecl sc e.inv).2 (some (σ, ρ)) →
+      ∀ q site, (q, site) ∈ functionQuestions (typeDecl sc e.inv).2 (some (σ, ρ, φ)) →
         judgeType9 e.inv [q] = .accept) ∧
     ∀ d, Requested e.pr e.l3 e.p i d →
       let ρ := constants d.args
-      let sub := Ty.subst (typeParts d.args) ρ
+      let sub := Ty.subst (typeParts d.args) ρ (fnParts d.args)
       constQuestions d.scope ρ = [] ∧
       (∀ pt owner q site, (pt, owner, q, site) ∈ rawExchanges d.scope sub →
         judgeType9 e.inv [q] = .accept) ∧
@@ -89,7 +90,7 @@ def FieldProjection (pr : Params) (l3 : L3Params) (p : Modules.Program) : Prop :
       ∀ f ∈ (elaborate sc d).allFields,
         ∃ w ∈ d.fields, ∃ a b, f.ty = elabTy! sc none w.ty ∧
           ItemAt sc none w.site w.ty a ∧ Use sc w.site a ∧ typePart a = some f.ty ∧
-          substitute xs a = some b ∧ typePart b = some (f.ty.subst (typeParts xs) (constants xs))
+          substitute xs a = some b ∧ typePart b = some (f.ty.subst (typeParts xs) (constants xs) (fnParts xs))
 
 def LayoutDescendants (e : SuccessfulEntry) : Prop :=
   ∀ i, e.reaches i → ∀ t, e.rootAt i t → Concrete e.inv t →
@@ -112,7 +113,7 @@ def RootInstanceChecks : Prop :=
     ∀ i, e.reaches i → ∀ t, e.rootAt i t → Concrete e.inv t → ∃ s, PlacementHolds e.inv t s
 
 def WrittenConstsEvaluate : Prop :=
-  ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → ExternalResults pr l3 p → WrittenEvaluation pr l3 p
+  ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → WrittenEvaluation pr l3 p
 
 def RootArgumentsLiteral : Prop :=
   ∀ e : SuccessfulEntry, RootChecks e → WrittenEvaluation e.pr e.l3 e.p → EntryLiterals e
@@ -135,10 +136,10 @@ def RootCycleTransfer : Prop :=
 theorem successfulRootsHold_of_parts (instances : RootInstanceChecks) (written : WrittenConstsEvaluate)
     (arguments : RootArgumentsLiteral) (values : RootValuesConcrete) (fields : RootFieldsConcrete)
     (cycles : RootCycleTransfer) : SuccessfulRootsHold := by
-  intro enc faithful pr l3 sel p u pass inputs view r entry success i reach t root
-  let e : SuccessfulEntry := ⟨enc, pr, l3, p, r, faithful, ⟨sel, u, pass⟩, inputs, view, entry, success⟩
+  intro enc faithful pr l3 sel p u pass view r entry success i reach t root
+  let e : SuccessfulEntry := ⟨enc, pr, l3, p, r, faithful, ⟨sel, u, pass⟩, view, entry, success⟩
   obtain ⟨checks, placed⟩ := instances e
-  have evals := written pr l3 sel p u pass inputs
+  have evals := written pr l3 sel p u pass
   have literals := arguments e checks evals
   have concrete := values e checks evals literals i reach t root
   have below := fields.2 e checks evals literals i reach t root concrete

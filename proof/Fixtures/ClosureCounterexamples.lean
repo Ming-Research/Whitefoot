@@ -5,7 +5,7 @@ import Whitefoot.TypeProof.Execution
 # Short walks of part L13 (#1062)
 
 A fuel too short for the execution-closure walk or for the walk of a type's
-parts must not make the model accept a program the draft rejects. The two
+parts must not make the model accept a program the specification rejects. The two
 programs are `stor8-neg-entry-closure-allocates` and
 `stor8-neg-entry-closure-holds-heap-layout` with `wipe`'s value four
 `Option`s deep. At fuel 64 each is rejected by MOD-17.
@@ -36,7 +36,7 @@ def deepLayout : Program :=
   wipeProgram (wipeDef payload)
 
 -- The closure has ended at three. The fifth part is the first on the heap.
-#guard (derivedTypes deepLayout rootMain "wipe").contains deep
+#guard (derivedTypes deepLayout rootMod rootMain "wipe").contains deep
 #guard closureEnds fixtureParams 3 (deepLayout.typed fixtureParams l3Fixture) (.decl rootMod "main")
 #guard holdsHeap fixtureParams 3 deep == none
 #guard runProbeAt 3 deepLayout == .unfinished
@@ -54,7 +54,7 @@ def deepLayout : Program :=
 -- Test usesHeapOnOwn directly on its two inputs. In particular, isolate
 -- an allocating call from the Box result that typing would also record.
 private def layoutWith (types : List TyRef) (calls : List CallView) : Program :=
-  wipeProgram { fnDef "wipe" rootMain 93 123 [] with types, calls }
+  wipeProgram { fnDef "wipe" rootMain 93 123 [] with typing := [(rootMod, { types, calls })] }
 
 #guard
   let box := boxOf (prim "u8")

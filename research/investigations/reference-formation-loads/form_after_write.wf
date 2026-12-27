@@ -1,0 +1,32 @@
+struct Inner {
+  c: Box<u64>;
+}
+
+struct Holder {
+  b: Box<Inner>;
+}
+
+fn make(value: u64) -> result: Holder pure {
+  let leaf = box_new::<u64>(value: value);
+  let inner = Inner(c: move leaf);
+  let boxed = box_new::<Inner>(value: move inner);
+  return Holder(b: move boxed);
+}
+
+fn touch(x: &u64) -> result: unit pure {
+  return unit;
+}
+
+fn stale(p: &Holder, r: &Holder, fresh: Holder) -> result: unit writes(p) {
+  let inner = &r^.b.inner;
+  set p^ = move fresh;
+  touch(x: &inner^.c.inner);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let h = make(value: 1_u64);
+  let g = make(value: 2_u64);
+  stale(p: &h, r: &h, fresh: move g);
+  return std::process::exit_status(code: 0_u8);
+}

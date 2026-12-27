@@ -280,66 +280,45 @@ impl FunctionEmitter<'_, '_> {
 
         let source_ty = self.output.type_name(self.program, source_type)?;
         let destination_ty = self.output.type_name(self.program, destination_type)?;
-        let converted = self.next_temporary()?;
-        let nan = self.next_temporary()?;
+        let converted = if mode == IrConversionMode::Exact {
+            self.value_name(result)
+        } else {
+            format!("%{}", self.next_temporary()?)
+        };
+        // A NaN converts to a NaN, whose bits are chosen where they are read.
         writeln!(
             self.output,
-            "  %{converted} = {opcode} {source_ty} {} to {destination_ty}\n  %{nan} = fcmp uno {source_ty} {}, {}",
-            self.value_name(value),
-            self.value_name(value),
+            "  {converted} = {opcode} {source_ty} {} to {destination_ty}",
             self.value_name(value)
         )
         .map_err(|_| BackendFailure::TextEmission)?;
-        let valid = if total || mode == IrConversionMode::Exact {
+        if mode == IrConversionMode::Exact {
+            return Ok(());
+        }
+        let valid = if total {
             "true".to_owned()
         } else {
+            let nan = self.next_temporary()?;
             let widened = self.next_temporary()?;
             let exact = self.next_temporary()?;
             let valid = self.next_temporary()?;
             writeln!(
                 self.output,
-                "  %{widened} = fpext {destination_ty} %{converted} to {source_ty}\n  %{exact} = fcmp oeq {source_ty} {}, %{widened}\n  %{valid} = or i1 %{nan}, %{exact}",
+                "  %{nan} = fcmp uno {source_ty} {}, {}\n  %{widened} = fpext {destination_ty} {converted} to {source_ty}\n  %{exact} = fcmp oeq {source_ty} {}, %{widened}\n  %{valid} = or i1 %{nan}, %{exact}",
+                self.value_name(value),
+                self.value_name(value),
                 self.value_name(value)
             )
             .map_err(|_| BackendFailure::TextEmission)?;
             format!("%{valid}")
         };
-        let selected = if mode == IrConversionMode::Defined {
-            String::new()
-        } else {
-            let selected = if mode == IrConversionMode::Exact {
-                self.value_name(result)
-            } else {
-                format!("%{}", self.next_temporary()?)
-            };
-            let canonical_nan = canonical_nan_operand(destination_type)?;
-            writeln!(
-                self.output,
-                "  {selected} = select i1 %{nan}, {destination_ty} {canonical_nan}, {destination_ty} %{converted}"
-            )
-            .map_err(|_| BackendFailure::TextEmission)?;
-            selected
-        };
-        if mode == IrConversionMode::Exact {
-            Ok(())
-        } else {
-            self.emit_conversion_outcome(
-                result,
-                result_type,
-                mode,
-                destination_type,
-                &selected,
-                &valid,
-            )
-        }
+        self.emit_conversion_outcome(
+            result,
+            result_type,
+            mode,
+            destination_type,
+            &converted,
+            &valid,
+        )
     }
-}
-
-fn canonical_nan_operand(ty: IrType) -> Result<String, BackendFailure> {
-    let bits = match ty {
-        IrType::Float { width: 32 } => 0x7fc0_0000,
-        IrType::Float { width: 64 } => 0x7ff8_0000_0000_0000,
-        _ => return Err(BackendFailure::InvalidIr),
-    };
-    constant_operand(IrConstant::Float { ty, bits }, ty)
 }

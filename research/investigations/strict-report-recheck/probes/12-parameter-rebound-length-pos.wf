@@ -1,0 +1,20 @@
+fn write_both(first: &[u64], second: &u64) -> result: unit reads(first), writes(second) {
+  if 0_u64 < first^.len {
+    set second^ = first^[0_u64];
+  }
+  return unit;
+}
+
+fn probe(a: &[u64], b: &[u64]) -> result: u64 reads(a), writes(b) contract {
+  requires 1_u64 <= a^.len;
+  requires 2_u64 <= b^.len;
+} {
+  write_both(first: a, second: &b^[0_u64]);
+  let first = a^[0_u64];
+  set a = &b^[0_u64..1_u64];
+  return first;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,217 @@
+fn weigh(slot: &Option<u64>) -> value: u64 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 1_u64;
+    }
+  }
+}
+
+fn size(map: &ConcurrentHashMap<u64>) -> sum: u64 reads(map) {
+  let sum = 0_u64;
+  for (i in 0_u64..100_u64) {
+    let count = map_count::<u64>(map: map);
+    set sum = sum +wrap count;
+  }
+  return sum;
+}
+
+fn listed(map: &ConcurrentHashMap<u64>) -> sum: u64 reads(map) {
+  let sum = 0_u64;
+  for (i in 0_u64..100_u64) {
+    let found = key_set_new(capacity: 8_u64);
+    let next = map_scan::<u64>(map: map, cursor: 0_u64, count: 100000_u64, keys: &found);
+    let count = found.len;
+    set sum = sum +wrap count;
+  }
+  return sum;
+}
+
+fn tally(entries: &Entries<u64>) -> count: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn beside_count(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
+  doc "A count beside a call that reads an entry it is handed.";
+  let one = size(map: map);
+  let two = weigh(slot: &map^[b]);
+  set map^[b] = Some<u64>(value: 1_u64);
+  return one +wrap two;
+}
+
+fn beside_scan(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
+  doc "A scan beside the same.";
+  let one = listed(map: map);
+  let two = weigh(slot: &map^[b]);
+  set map^[b] = Some<u64>(value: 1_u64);
+  return one +wrap two;
+}
+
+fn beside_key_set(map: &ConcurrentHashMap<u64>, ks: &KeySet, b: &[u8]) -> sum: u64 reads(ks), reads(b), writes(map) {
+  doc "A count beside a call that reads the entries of a key set.";
+  let one = size(map: map);
+  let two = tally(entries: &map^[ks^]);
+  set map^[b] = Some<u64>(value: 1_u64);
+  return one +wrap two;
+}
+
+fn around_written(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
+  doc "Counts before and after a named reference that is written later.";
+  let one = size(map: map);
+  let r = &map^[b];
+  let again = size(map: map);
+  set r^ = Some<u64>(value: 1_u64);
+  let gap = again -wrap one;
+  let two = 1_u64 +wrap gap;
+  return one +wrap two;
+}
+
+fn around_read(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
+  doc "Counts before and after a named reference that is only read.";
+  let one = size(map: map);
+  let r = &map^[b];
+  let again = size(map: map);
+  let seen = weigh(slot: r);
+  let gap = again -wrap one;
+  let two = seen +wrap gap;
+  set map^[b] = Some<u64>(value: 1_u64);
+  return one +wrap two;
+}
+
+fn before_named(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
+  doc "A count before a named reference that a call reads.";
+  let one = size(map: map);
+  let r = &map^[b];
+  let two = weigh(slot: r);
+  set map^[b] = Some<u64>(value: 1_u64);
+  return one +wrap two;
+}
+
+fn small(map: &ConcurrentHashMap<u64>) -> result: Bool reads(map) {
+  let count = map_count::<u64>(map: map);
+  return count < 1000_u64;
+}
+
+fn before_branch(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
+  doc "A count beside a branch on a call, which names an entry only to read it.";
+  let one = size(map: map);
+  let two = 0_u64;
+  if small(map: map) {
+    let r = &map^[b];
+    set two = weigh(slot: r);
+  }
+  set map^[b] = Some<u64>(value: 1_u64);
+  return one +wrap two;
+}
+
+fn beside_parameter<fn look(slot: &Option<u64>) -> value: u64 reads(slot)>(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
+  doc "A count beside a call of a function parameter that reads an entry it is handed.";
+  let one = size(map: map);
+  let two = look(slot: &map^[b]);
+  set map^[b] = Some<u64>(value: 1_u64);
+  return one +wrap two;
+}
+
+fn beside_two(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
+  doc "A count beside two calls that each read an entry they are handed.";
+  let one = size(map: map);
+  let two = weigh(slot: &map^[b]);
+  let three = weigh(slot: &map^[b]);
+  set map^[b] = Some<u64>(value: 1_u64);
+  let gap = three -wrap two;
+  let sum = one +wrap two;
+  return sum +wrap gap;
+}
+
+fn written_after_read(map: &ConcurrentHashMap<u64>, ks: &KeySet) -> sum: u64 reads(ks), writes(map) {
+  doc "Entries selected to write, then by the same key set for a call that reads them, then written.";
+  let one = size(map: map);
+  let named = &map^[ks^];
+  let two = tally(entries: &map^[ks^]);
+  if 0_u64 < named^.len {
+    set named^[0_u64] = Some<u64>(value: 1_u64);
+  }
+  return one +wrap two;
+}
+
+fn looked_up_in_rounds(map: &ConcurrentHashMap<u64>, b: &[u8]) -> sum: u64 reads(b), writes(map) {
+  doc "A split loop that selects an absent entry in each round for a call that reads it, before the entry is written.";
+  let one = size(map: map);
+  let found = 0_u64;
+  for (i in 0_u64..64_u64) {
+    let v = weigh(slot: &map^[b]);
+    set found = found +wrap v;
+  }
+  set map^[b] = Some<u64>(value: 1_u64);
+  let two = found -wrap 63_u64;
+  return one +wrap two;
+}
+
+fn add_entry(form: u64, map: &ConcurrentHashMap<u64>, ks: &KeySet, b: &[u8]) -> sum: u64 reads(ks), reads(b), writes(map) {
+  let sum = 0_u64;
+  if form == 0_u64 {
+    set sum = beside_count(map: map, b: b);
+  } else if form == 1_u64 {
+    set sum = beside_scan(map: map, b: b);
+  } else if form == 2_u64 {
+    set sum = beside_key_set(map: map, ks: ks, b: b);
+  } else if form == 3_u64 {
+    set sum = around_written(map: map, b: b);
+  } else if form == 4_u64 {
+    set sum = around_read(map: map, b: b);
+  } else if form == 5_u64 {
+    set sum = before_named(map: map, b: b);
+  } else if form == 6_u64 {
+    set sum = before_branch(map: map, b: b);
+  } else if form == 7_u64 {
+    set sum = beside_parameter::<fn weigh>(map: map, b: b);
+  } else if form == 8_u64 {
+    set sum = beside_two(map: map, b: b);
+  } else if form == 9_u64 {
+    set sum = written_after_read(map: map, ks: ks);
+  } else {
+    set sum = looked_up_in_rounds(map: map, b: b);
+  }
+  return sum;
+}
+
+fn wrong_reads(form: u64, map: &ConcurrentHashMap<u64>) -> wrong: u64 writes(map) {
+  doc "Gives 64 new keys a value in one form, and counts the times a read of the map did not count the entries before that.";
+  let bytes = array_filled::<u8, 64>(value: 0_u8);
+  let wrong = 0_u64;
+  for (i in 0_u64..64_u64) {
+    let end = i + 1_u64;
+    let ks = key_set_new(capacity: 1_u64);
+    key_set_insert(keys: &ks, key: &bytes[0_u64..end]);
+    let sum = add_entry(form: form, map: map, ks: &ks, b: &bytes[0_u64..end]);
+    let counted = i *wrap 100_u64;
+    let due = counted +wrap 1_u64;
+    if sum != due {
+      set wrong = wrong +wrap 1_u64;
+    }
+  }
+  return wrong;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  doc "The forms of read_beside_selection.wf, and those of selection_corners.wf that name one object: a map is read whole beside a selection of its entries. The status is 1 where a read of a local map went wrong and 2 where one of a map held whole did.";
+  for (form in 0_u64..11_u64) {
+    let own = map_new::<u64>(capacity: 1_u64);
+    let missed = wrong_reads(form: form, map: &own);
+    if missed != 0_u64 {
+      return std::process::exit_status(code: 1_u8);
+    }
+    let made = map_new::<u64>(capacity: 1_u64);
+    let store = shared_new::<ConcurrentHashMap<u64>>(value: move made);
+    let lost = 0_u64;
+    atomic t = &store {
+      set lost = wrong_reads(form: form, map: t);
+    }
+    if lost != 0_u64 {
+      return std::process::exit_status(code: 2_u8);
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}

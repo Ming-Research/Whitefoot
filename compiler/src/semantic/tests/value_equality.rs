@@ -49,7 +49,7 @@ fn equality_types_are_structural_after_nominal_substitution() {
             let SemanticOutcome::SourceIssue { issue } = outcome else {
                 panic!("{ty}: {outcome:?}")
             };
-            assert_eq!(issue.rule(), SemanticRule::Op1, "{ty}: {issue:?}");
+            assert_eq!(issue.rule(), SemanticRule::Op7, "{ty}: {issue:?}");
             let SemanticIssueKind::InvalidEqualityType { mechanical_fix } = issue.kind() else {
                 panic!("{ty}: {issue:?}")
             };
@@ -63,14 +63,14 @@ fn equality_reports_the_first_bad_part_in_declaration_order() {
     let source = format!(
         "struct EqualityBad {{\n  first: Array<f32, 2>;\n  second: f64;\n}}\n\nfn same(left: EqualityBad, right: EqualityBad) -> result: Bool pure {{\n  return left != right;\n}}\n\n{MAIN}"
     );
-    assert_rule_kind(source.as_bytes(), SemanticRule::Op1, |kind| {
+    assert_rule_kind(source.as_bytes(), SemanticRule::Op7, |kind| {
         matches!(kind, SemanticIssueKind::InvalidEqualityType { mechanical_fix }
             if mechanical_fix.contains("field `first`, element type") && mechanical_fix.contains("f32") && !mechanical_fix.contains("second"))
     });
     let source = format!(
         "enum EqualityBad {{\n  EqualityFirst(ok: u32, bad: f32);\n  EqualitySecond(earlier: f64);\n}}\n\nfn same(left: EqualityBad, right: EqualityBad) -> result: Bool pure {{\n  return left == right;\n}}\n\n{MAIN}"
     );
-    assert_rule_kind(source.as_bytes(), SemanticRule::Op1, |kind| {
+    assert_rule_kind(source.as_bytes(), SemanticRule::Op7, |kind| {
         matches!(kind, SemanticIssueKind::InvalidEqualityType { mechanical_fix }
             if mechanical_fix.contains("payload field `EqualityFirst.bad`") && !mechanical_fix.contains("EqualitySecond"))
     });
@@ -93,7 +93,7 @@ fn symbolic_equality_requires_int_or_eq_even_inside_a_nominal() {
                     let SemanticOutcome::SourceIssue { issue } = outcome else {
                         panic!("{ty}: {outcome:?}")
                     };
-                    assert_eq!(issue.rule(), SemanticRule::Op1, "{ty}: {issue:?}");
+                    assert_eq!(issue.rule(), SemanticRule::Op7, "{ty}: {issue:?}");
                     assert!(matches!(
                         issue.kind(),
                         SemanticIssueKind::InvalidEqualityType { .. }
@@ -109,8 +109,8 @@ fn reference_kinds_are_not_values_but_copy_referents_compare() {
     let source = format!(
         "fn same(left: &u32, right: &u32) -> result: Bool pure {{\n  return left == right;\n}}\n\n{MAIN}"
     );
-    assert_rule_kind(source.as_bytes(), SemanticRule::Op1, |kind| {
-        matches!(kind, SemanticIssueKind::InvalidEqualityType { .. })
+    assert_rule_kind(source.as_bytes(), SemanticRule::Type7, |kind| {
+        matches!(kind, SemanticIssueKind::MissingDereference { .. })
     });
     let source = format!(
         "{DECLARATIONS}fn same(left: &EqualityWrap<u32>, right: &EqualityWrap<u32>) -> result: Bool reads(left), reads(right) {{\n  return left^ == right^;\n}}\n\n{MAIN}"
@@ -166,7 +166,7 @@ fn equality_preflight_resolves_generic_numeric_literal_types() {
     let source = format!(
         "fn same<T: Float>(left: T) -> result: Bool pure {{\n  return left == 0_T;\n}}\n\n{MAIN}"
     );
-    assert_rule_kind(source.as_bytes(), SemanticRule::Op1, |kind| {
+    assert_rule_kind(source.as_bytes(), SemanticRule::Op7, |kind| {
         matches!(kind, SemanticIssueKind::InvalidEqualityType { .. })
     });
 }
@@ -174,7 +174,7 @@ fn equality_preflight_resolves_generic_numeric_literal_types() {
 #[test]
 fn eq_bound_argument_rejection_names_the_argument_and_first_bad_field() {
     let source = include_bytes!("../../../../tests/conformance/cases/fn2-neg-eq-bound-float.wf");
-    assert_rule_at(source, SemanticRule::Fn2, "BoundFloat");
+    assert_rule_at(source, SemanticRule::Fn2, "same::<BoundFloat>(left: value, right: value)");
     assert_rule_kind(source, SemanticRule::Fn2, |kind| {
         matches!(kind, SemanticIssueKind::InvalidEqualityType { mechanical_fix }
             if mechanical_fix.contains("field `fraction`") && mechanical_fix.contains("f64"))

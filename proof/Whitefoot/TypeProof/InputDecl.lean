@@ -42,7 +42,7 @@ private theorem name_prel {k : ModId} {f : FileId} {dom : Domain} {s y : String}
 
 /-- A lookup in a prelude signature's scope finds no declaration. -/
 theorem prelude_decl {n : String} {sig : Modules.Sig} {u : NameUse} {r : DeclRef} {d : DeclView}
-    {c : DeclClass} (h : lookup (preludeScope pr l3 n sig) u = .ok (.target (.decl r d) c)) : False := by
+    {c : DeclClass} (h : lookup (preludeScope n sig) u = .ok (.target (.decl r d) c)) : False := by
   cases r with
   | decl k name =>
     obtain ⟨_, _, seen, _, _⟩ := lookup_located h (.inl rfl)
@@ -59,7 +59,8 @@ theorem prelude_decl {n : String} {sig : Modules.Sig} {u : NameUse} {r : DeclRef
     · obtain ⟨_, _, hp⟩ := hr
       unfold Modules.resolvePath at hp
       split at hp
-      · exact name_prel hp
+      · obtain ⟨_, _, hp⟩ := Option.bind_eq_some_iff.mp hp
+        exact name_prel hp
       · split at hp
         · split at hp
           · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hp
@@ -71,7 +72,7 @@ theorem prelude_decl {n : String} {sig : Modules.Sig} {u : NameUse} {r : DeclRef
       · cases e
 
 theorem prelude_group {n : String} {sig : Modules.Sig} {pt : Point} {site : Site} {q : Modules.Path}
-    {g : GroupTarget} (h : groupTarget (preludeScope pr l3 n sig) pt site q = some g) : False := by
+    {g : GroupTarget} (h : groupTarget (preludeScope n sig) pt site q = some g) : False := by
   unfold groupTarget at h
   split at h
   · rename_i r d c hl
@@ -80,19 +81,21 @@ theorem prelude_group {n : String} {sig : Modules.Sig} {pt : Point} {site : Site
 
 /-- A prelude signature's types name no program declaration. -/
 theorem prelude_known {n : String} {sig : Modules.Sig} (x : Param) :
-    KnownMT (key p m) (paramMT (preludeScope pr l3 n sig) x) := by
+    KnownMT (key p m) (paramMT (preludeScope n sig) x) := by
   refine paramKnown (bang_known (key := key p m) (s := default) fun t ok => ?_)
-  unfold elabTy at ok
-  split at ok <;> try contradiction
+  rw [← known_strip]
+  have shape := elab_strip ok
+  unfold shapeTy at shape
+  split at shape <;> try contradiction
   rename_i ty he
-  cases ok
-  simp only [elabArgs] at he
+  rw [← Except.ok.inj shape]
+  simp only [shapeArgs] at he
   obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
   cases e
-  obtain ⟨ka, _, _⟩ := items_known (key := key p m) key_prelude (sc := preludeScope pr l3 n sig)
+  obtain ⟨ka, _, _⟩ := items_known (key := key p m) key_prelude (sc := preludeScope n sig)
     (Cov := fun _ => True) (pt := none) (site := default)
     (binding := fun r b =>
-      bindingItems (FullArguments.bound (preludeScope pr l3 n sig).p) (preludeScope pr l3 n sig) r b)
+      bindingShapes (FullArguments.bound (preludeScope n sig).p) (preludeScope n sig) r b)
     (fun _ _ _ _ _ _ hl => (prelude_decl hl).elim)
     (fun _ _ _ _ _ hg _ _ _ _ _ => (prelude_group hg).elim)
     (x.ty.length + 1) false 1 x.ty (fun _ _ => trivial) [] (fun _ h => nomatch h) _ _ _ hr
@@ -104,7 +107,7 @@ variable {u0 : Modules.BoundUnit}
 
 /-- Every field of `Reads` but the calls follows from the premises. -/
 theorem reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
-    (T : Tables pr l3 p m) (O : Operations l3) (hm : m ∈ p.unitModules)
+    (T : Tables pr l3 p m) (O : Operations pr l3 p m) (hm : m ∈ p.unitModules)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d)
     (calls : ∀ j c, (j, c) ∈ d.writtenCalls →
       CallReads (key p m) (NameScope.of pr l3 (read p m).program n f d) (NameScope.of pr l3 p n f d)
@@ -123,13 +126,17 @@ theorem reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions p
   namedConst := fun u hu _ _ _ hl => named_const C L E hm h (single_covered f (p.view f) u hu) hl
   written := (E.scopes n f d h).2.2.1
   writtenKnown := fun _ _ _ hw _ ok => written_known C L h hw ok
+  shapes := E.shapes n f d h
+  suffixes := E.suffixes n f d h
+  shapesKnown := fun _ _ _ hw _ ok => shape_known C L h hw ok
   header := fun _ hx => paramAt E h (paramMem (List.mem_append_left _ hx))
   headerKnown := fun _ hx => header_known C L h (List.mem_append_left _ hx)
   intros := intros_eq C L h
   formals := fun _ hg _ hs _ hx => paramAt E h (formalMem hg hs hx)
   formalsKnown := fun _ hg _ hs _ hx => formal_known C L h hg hs (List.mem_append_right _ hx)
   preludeKnown := fun _ _ _ x _ => prelude_known x
-  ops := fun _ _ _ _ get args => opsKnown O get args
+  ops := O.rows
+  opsKnown := fun _ _ _ _ _ get args => opsKnown O get args
   calls := calls
   destrs := fun _ _ hs _ _ _ _ _ _ hk => destr_reads C L h hs hk
 

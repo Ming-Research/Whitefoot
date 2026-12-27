@@ -128,7 +128,7 @@ fn union_equality_uses_typed_variant_views_and_nested_array_loops() {
             is_union_enum(program.nominals(), program.elements(), nominal.id()).expect("layout")
         );
         assert!(
-            crate::target::is_memory_only(
+            crate::target::holds_union_inline(
                 program.nominals(),
                 program.elements(),
                 IrType::Nominal(nominal.id())

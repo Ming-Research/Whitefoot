@@ -143,7 +143,7 @@ Prospective rejection criteria:
   it is not yet an absolute service-level promise. Fix the consumer's numeric
   pause, tail-latency and reserve limits before performance acceptance.
 
-Future execution belongs in CI, precise timings on the idle 14900K. Start
+Future execution belongs in CI, precise timings on the NUC. Start
 with a timed small sample, then interleave same-source before/after runs and
 a base twin; record revisions, allocator, affinity, driver/worker counts,
 the exact kernel release and its page-table/COW source, page/huge-page settings,
@@ -196,8 +196,7 @@ roughly 10–13 ms per GB of RSS on several bare-metal and modern VM systems
 (other entries are slower). **Deduction:** scaling those entries to about
 200–240 MB RSS gives a few milliseconds, making quiescence the likely capture
 pause limit rather than a large page-table copy. This is not a Whitefoot
-measurement. The 14900K runner is a Hyper-V guest
-(`.github/workflows/io-bench.yml:32`), absent from Redis's table; measure its
+measurement. The NUC is absent from Redis's table; measure its
 fork time. The later fault and page-copy cost remains on the parent's write
 path, as the versioned kernel source above shows.
 

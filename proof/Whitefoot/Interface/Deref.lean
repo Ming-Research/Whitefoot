@@ -27,9 +27,9 @@ reached only as the base of a subscript, which selects the element at that
 offset in logical order, or of its `len`, the number of its elements
 [REF-4]. -/
 def derefStep : Held → DerefSel → Option (Place ⊕ Nat)
-  | .ref p, .whole => some (.inl p)
-  | .range _ es, .index i => (es[i]?).map Sum.inl
-  | .range _ es, .len => some (.inr es.length)
+  | .ref p _, .whole => some (.inl p)
+  | .range _ es _, .index i => (es[i]?).map Sum.inl
+  | .range _ es _, .len => some (.inr es.length)
   | _, _ => none
 
 end Kernel

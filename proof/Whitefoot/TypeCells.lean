@@ -1,4 +1,5 @@
 import Whitefoot.Statements
+import Whitefoot.Scalars
 
 /-!
 # The cells of the type property table that chapter 7 reads (TYPE-12)
@@ -48,15 +49,15 @@ inductive DropStatus where
 
 /-- The cells of a type's row that chapter 7 reads, over a description of
 types `Ty`. `fields` are a struct's field types in declaration order and
-`variants` an enum's payload field types for each variant; `elem` is a
-storage shape's element type or a map's owned entry type. `canHoldElements`
-says whether a value can hold a part of the type given by `elem`. `window`
-says whether the row gives both `len` and `cap` [WIN-1]; `handle` says whether
-a value of the type names an object whose state is a root of its own [OWN-15];
-`primitive` says whether a place of the type has no place under it [TYPE-1];
-`releaseAction` says whether the
-type's own release action does work, apart from its owned parts: ending a
-handle or freeing an allocation [STOR-3]. `word` is the type of a descriptor
+`variants` an enum's payload field types for each variant. `elem` is a
+storage shape's element type or the entry type reached through a map
+or its entries view. For owned elements, `canHoldElements` says whether
+the type's capacity permits any to be present. `window` says whether the
+row gives both `len` and `cap` [WIN-1]. `handle` says whether a value of
+the type names an object whose state is a root of its own [OWN-15].
+`primitive` says whether a place of the type has no place under it [TYPE-1].
+`releaseAction` says whether the type's own release ends a handle or frees
+an allocation [STOR-3]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
 from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
 type is such a run, whose Subscript value is `segment offset`, so that a segment
@@ -64,7 +65,14 @@ index and the selector `all` go over it [REF-4]; a type is paged, so that a page
 selection goes over it, where its `pageSize` is positive. `state` is the
 state type of a shared object a handle of the type names, and `none` for a
 type that names no shared object [SHARE-1]: the type of the place an atomic
-statement's binding names [SHARE-2]. -/
+statement's binding names [SHARE-2]. `content` is, for a handle of a frozen
+object or a one-word cell, the kind of that object and the type of what it
+holds. What the entry receives is judged by it (`StartTyped`), and cells that
+leave it out admit no such object there. `size` is the const argument that a
+type's constant `len` or `cap` equals in every state [TYPE-12], and `none` for
+a type whose storage has no constant measure. `noValue` says whether the type
+is an enum that declares no variant, which has no value: its `fields` and
+`variants` are those of a struct without fields, which has one. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   dropStatus : Ty → DropStatus
@@ -79,10 +87,35 @@ structure TypeCells (Ty : Type) where
   segmented : Ty → Bool
   handle : Ty → Bool
   primitive : Ty → Bool
+  /-- Whether a scalar is a value of a primitive type: an integer of its
+  width, signedness and range, a float of its format, or `unit` [TYPE-1]. It
+  has no default, so a table cannot leave the check out. -/
+  scalar : Ty → Owned → Bool
   releaseAction : Ty → Bool
   word : Ty
   state : Ty → Option Ty := fun _ => none
   canHoldElements : Ty → Bool := fun _ => true
+  /-- A map owns its keyed slots. An Entries reference reaches the slots of
+  the map it was formed from without owning them. -/
+  keyed : Ty → Bool := fun _ => false
+  keySet : Ty → Bool := fun _ => false
+  entryView : Ty → Option Ty := fun _ => none
+  content : Ty → Option (ObjKind × Ty) := fun _ => none
+  size : Ty → Option Nat := fun _ => none
+  noValue : Ty → Bool := fun _ => false
+  /-- The order in which a release takes the values of a map's entries, an
+  input of the execution (`Prelude.MapInputs.releases`) that linking puts
+  here. Every statement about release walks holds for each such order. -/
+  entryOrder : EntryOrder := {}
+  /-- A handle through which the object's state is only read [SHARE-1]. -/
+  readOnly : Ty → Bool := fun _ => false
+  /-- Whether a reference to the type names a run of elements, whose length
+  the reference holds and no place does [REF-4]. Realization lists no read of
+  that length (`lengthOmitted`), so a type set here whose reference holds one
+  place, such as an array, would let a step leave out the read of its `len`
+  word; one left unset would leave a program that reads the length outside
+  the statements of part L4. -/
+  run : Ty → Bool := fun _ => false
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed
@@ -94,6 +127,11 @@ theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (
     tc.declaredNodrop t = true → tc.drop t = false := by
   unfold TypeCells.declaredNodrop TypeCells.drop
   cases tc.dropStatus t <;> decide
+
+/-- Whether part `i` of a storage of type `t` holds the boundaries of a run of
+segments [OP-13], which a map's storage never has. -/
+def TypeCells.boundsPart {Ty : Type} (tc : TypeCells Ty) (t : Ty) (i : Nat) : Bool :=
+  tc.segmented t && !tc.keyed t && i == Layout.bounds
 
 /-- The element total of a run of segments: its `cap` word, part 1, which
 counts the elements of its run apart from the segment count its `len` holds
@@ -123,6 +161,12 @@ reader's input. A value without that part already exposes no slots. -/
 def segmentMetadata (v : Owned) : Owned :=
   (v.setAt [Layout.slots] none).getD v
 
+/-- The numbers parts of integer words hold. -/
+def wordsOf : Parts → Option (List Nat)
+  | .nil => some []
+  | .full (.int _ _ z) rest => (wordsOf rest).map (z.toNat :: ·)
+  | _ => none
+
 /-- Read the boundaries only when they account for the whole element run. -/
 def checkedExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) :
     Option (Nat × Nat) := do
@@ -140,10 +184,10 @@ variable {Ty : Type}
 struct's fields, every variant's payload fields, a storage shape's element
 type or a map's entry type. A handle's type selects none: the step to the object's state reaches a
 root of its own [EXEC-2], so no handle owns the value its object holds. A
-reference variable holds no storage, so no type here is a reference's. The
-owned parts of a type are it and, at any depth, these. -/
+captured Entries view owns none of the map slots its offsets reach.
+The owned parts of a type are it and, at any depth, these. -/
 def ownedPartTypes (tc : TypeCells Ty) (t : Ty) : List Ty :=
-  if tc.handle t then []
+  if tc.handle t || (tc.entryView t).isSome then []
   else tc.fields t ++ (tc.variants t).flatten ++ (tc.elem t).toList
 
 -- spec OWN-15 f4e549bd2ffe55c5

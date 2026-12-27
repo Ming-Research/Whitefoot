@@ -170,7 +170,7 @@ theorem hit_eq {p : Modules.Program} (hs : SourceFormat p) (f : FileId) : hit p 
 theorem own_records (p : Modules.Program) (m : ModId) :
     (ownProgram p m).records = (p.recordsOf m).filterMap fun f => (hit p f).map (f, ·) := by
   simp only [ownProgram, ofView, ownView_of, ownOf, ScopeView.of, List.filterMap_map, List.map_map,
-    Function.comp_def, hit, List.filterMap_nil, List.append_nil]
+    Function.comp_def, erased_projection, hit, List.filterMap_nil, List.append_nil]
 
 /-- The restricted program stores the own records, then the interface
 record of each request, each the first hit of the source program erased. -/
@@ -181,7 +181,7 @@ theorem records_read (p : Modules.Program) (m : ModId) :
   rw [requested]
   unfold read
   simp only [ofView, readView, ownView_of, ownOf, ScopeView.of, List.filterMap_map, List.map_map,
-    Function.comp_def, hit]
+    Function.comp_def, erased_projection, hit]
 
 theorem entries_hit (p : Modules.Program) (m : ModId) :
     ∀ e ∈ (read p m).program.records, hit p e.1 = some e.2 := by
@@ -667,7 +667,7 @@ theorem alias_module {p : Modules.Program} {m n : ModId} {f : FileId} {a : Modul
   exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨a, ha, by simp only [hh, Option.map_some]⟩)
 
 theorem ref_module {p : Modules.Program} {m n : ModId} {f : FileId} {q : Modules.Path}
-    (hq : q ∈ (p.view f).references)
+    (hq : q ∈ (p.view f).references m)
     (hx : Modules.prefixModule p m f q.root q.comps.dropLast = .module n) : n ∈ recordModules p m f := by
   unfold Modules.recordModules
   exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨q, hq, by simp only [hx]⟩)
@@ -679,9 +679,9 @@ private theorem single_none {q : Modules.Path} (hr : q.root ≠ .here) : q.singl
   | _ => rfl
 
 /-- A covered qualified use with a module domain writes its path. -/
-theorem covered_ref {f : FileId} {r : RecordView} {u : NameUse}
+theorem covered_ref {m : ModId} {f : FileId} {r : RecordView} {u : NameUse}
     (hu : SourceRecord.roleCovered f r u = true) (hr : u.path.root ≠ .here)
-    (hq : u.domain.qualifiedDomains u.admits ≠ []) : u.path ∈ r.references := by
+    (hq : u.domain.qualifiedDomains u.admits ≠ []) : u.path ∈ r.references m := by
   obtain ⟨dom, rest, he⟩ : ∃ dom rest, u.domain.qualifiedDomains u.admits = dom :: rest := by
     cases h : u.domain.qualifiedDomains u.admits with
     | nil => exact absurd h hq
@@ -1032,41 +1032,48 @@ theorem supply {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (hm : m �
       exact req_bundle hs hb (bundle_named hmain he hf (ref_module (covered_ref hu hr hq) hx) hmay hne)
         (deps_reach p (dep_of hmay hne)) (beq_eq_false_iff_ne.mp hne)
 
-/-! ## Where a covered lookup finds a declaration -/
+/-! ## Where a lookup of a listed path finds a declaration -/
 
-/-- In a record of the bundle's own module, a covered lookup finds a
-declaration of the bound unit: the record's alias or written path names
-its module. -/
-theorem bundle_found {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
+/-- A covered lookup that succeeds is of a path written alone or of one the
+record lists. -/
+theorem covered_listed {m : ModId} {sc : NameScope} {f : FileId} {r : RecordView} {u : NameUse} {b : Found}
+    (hcov : SourceRecord.roleCovered f r u = true) (hl : lookup sc u = .ok b) :
+    u.path.root = .here ∨ u.path ∈ r.references m := by
+  by_cases hroot : u.path.root = .here
+  · exact .inl hroot
+  · refine .inr (covered_ref hcov hroot fun hnil => ?_)
+    rw [vacuous _ u hroot hnil] at hl
+    cases hl
+
+/-- In a record of the bundle's own module, a lookup of a path that is written
+alone or that the record lists finds a declaration of the bound unit: the
+record's alias or written path names its module. -/
+theorem bundle_found_ref {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
     {v : BoundUnit} (hu : boundUnit p = .ok v) (hm : m ∈ v.modules) {f : FileId}
     (hf : f ∈ p.recordsOf m) {d : DeclView} {u : NameUse}
-    (hcov : SourceRecord.roleCovered f (p.view f) u = true) {k : ModId} {name : String}
+    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references m) {k : ModId} {name : String}
     {d' : DeclView} {c : DeclClass}
     (hl : lookup (NameScope.of pr l3 p m f d) u = .ok (.target (.decl (.decl k name) d') c)) :
     k ∈ v.modules := by
   have hr := lookupExtendsResolve (NameScope.of pr l3 p m f d) u _ _ hl
   split at hr
   · obtain ⟨md, _, hp⟩ := hr
-    have hq : u.path.root = .here ∨ u.path ∈ (p.view f).references := by
-      by_cases hroot : u.path.root = .here
-      · exact .inl hroot
-      · refine .inr (covered_ref hcov hroot fun hnil => ?_)
-        rw [vacuous _ u hroot hnil] at hl
-        cases hl
     exact Modules.path_selected hu hm hf hq hp
   · rcases hr with ⟨md, _, hn⟩ | ⟨_, e⟩
     · exact Modules.name_selected hu hm hf hn
     · cases e
 
-/-- A covered lookup in a retained scope finds a declaration of the module
-or of a request. Its module is the scope's module or one the scope's
-module may name, so the closure facts above place it. -/
-theorem found_reached {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
-    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m) :
-    ∀ n f d, retained p m n f d → ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
-      ∀ k name d' c, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) →
-      k = m ∨ k ∈ (read p m).interfaces := by
-  intro n f d hret u hcov k name d' c hl
+/-- A lookup of such a path in a retained scope finds a declaration of the
+module or of a request, in whatever role it is made. Its module is the scope's
+module or one the scope's module may name, so the closure facts above place
+it. -/
+theorem found_reached_ref {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m)
+    {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {u : NameUse}
+    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references n) {k : ModId} {name : String}
+    {d' : DeclView} {c : DeclClass}
+    (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c)) :
+    k = m ∨ k ∈ (read p m).interfaces := by
   have hmay : p.mayName n k = true := WrittenCycles.lookup_decl lookupExtendsResolve hl
   by_cases hk : k = n
   · rcases hret with ⟨he, _⟩ | ⟨hn, _⟩
@@ -1074,17 +1081,26 @@ theorem found_reached {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program
     · exact .inr (hk ▸ hn)
   · have hd : k ∈ p.deps n := dep_of hmay (beq_eq_false_iff_ne.mpr hk)
     rcases hret with ⟨he, hfd⟩ | ⟨hn, _⟩
-    · rw [he] at hd hk hl
+    · rw [he] at hd hk hl hq
       right
       cases hb : p.isBundleModule m
       · exact req_plain hb (deps_reach p hd) hk
       · obtain ⟨v, hu, hv⟩ := unit_ok hm
         obtain ⟨_, _, _, hunit⟩ := bundle_of hm hb
         have hkv : k ∈ v.modules :=
-          bundle_found hu (by rw [← hv]; exact hm) (mem_moduleDecls hfd).1 hcov hl
+          bundle_found_ref hu (by rw [← hv]; exact hm) (mem_moduleDecls hfd).1 hq hl
         rw [← hv, hunit] at hkv
         exact req_bundle hs hb ((List.mem_cons.mp hkv).resolve_left hk) (deps_reach p hd) hk
     · exact sp.near n hn k hd
+
+/-- A covered lookup in a retained scope finds a declaration of the module
+or of a request. -/
+theorem found_reached {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m) :
+    ∀ n f d, retained p m n f d → ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
+      ∀ k name d' c, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) →
+      k = m ∨ k ∈ (read p m).interfaces :=
+  fun _ _ _ hret _ hcov _ _ _ _ hl => found_reached_ref hs hm sp hret (covered_listed hcov hl) hl
 
 /-! ## The declarations a retained scope finds -/
 
@@ -1232,7 +1248,7 @@ does. -/
 theorem path_reached {pr : Modules.Params} {p : Modules.Program}
     (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m)
     {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {md : Modules.Domain}
-    {q : Modules.Path} (hq : q.root = .here ∨ q ∈ (p.view f).references) {k : ModId} {name : String}
+    {q : Modules.Path} (hq : q.root = .here ∨ q ∈ (p.view f).references n) {k : ModId} {name : String}
     {a : DeclView} (hp : Modules.resolvePath pr p n f md q = some (.decl (.decl k name) a)) :
     k = m ∨ k ∈ (read p m).interfaces := by
   obtain ⟨k', e, loc⟩ := Resolution.path_located hp
@@ -1244,7 +1260,7 @@ theorem path_reached {pr : Modules.Params} {p : Modules.Program}
     · exact .inr hn
   · have hd := dep_of hmay (beq_eq_false_iff_ne.mpr hk)
     rcases hret with ⟨he, hfd⟩ | ⟨hn, _⟩
-    · rw [he] at hd hk hp
+    · rw [he] at hd hk hp hq
       right
       cases hb : p.isBundleModule m
       · exact req_plain hb (deps_reach p hd) hk
@@ -1303,7 +1319,7 @@ theorem group_kept {pr : Modules.Params} {p : Modules.Program}
   refine ⟨(retained_path_reads hs sp hret).resolvePathEq (group_reads hs sp hret cov) pr .typeName,
     fun r i hp => located_kept hs sp hret (Resolution.path_located hp) fun k name e => ?_⟩
   subst e
-  have hq : path.root = .here ∨ path ∈ (p.view f).references := by
+  have hq : path.root = .here ∨ path ∈ (p.view f).references n := by
     by_cases hr : path.root = .here
     · exact .inl hr
     · exact .inr (covered_ref cov hr (group_qualified path none default))
@@ -1311,9 +1327,8 @@ theorem group_kept {pr : Modules.Params} {p : Modules.Program}
 
 /-! ## The lookups -/
 
-theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u : BoundUnit}
-    (hc : Checked pr l3 p u) {m : ModId} (hm : m ∈ p.unitModules) : Lookups pr l3 p m := by
-  have hs := hc.source
+theorem lookups_of {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) : Lookups pr l3 p m := by
   have sp := supply hs hm
   have g := readData p m
   have ownV : ∀ f ∈ p.recordsOf m, (read p m).program.view f = p.view f :=
@@ -1349,6 +1364,10 @@ theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u :
       exact ⟨g.mayNameEq n, fun a ha => r.aliasTargetEq ha, iface_source g hbn (foreign n hn) hmd,
         fun hk => iface_scope pr l3 g hbn (foreign n hn) hmd hk,
         lookupAgree pr l3 d r fun _ _ _ _ x _ hmay hne => sp.deps n hn x (dep_of hmay hne)⟩
+
+theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u : BoundUnit}
+    (hc : Checked pr l3 p u) {m : ModId} (hm : m ∈ p.unitModules) : Lookups pr l3 p m :=
+  lookups_of hc.source hm
 
 end Kernel.L3.ModuleInput
 

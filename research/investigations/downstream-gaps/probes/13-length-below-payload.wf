@@ -1,0 +1,25 @@
+enum Item {
+  Marker();
+  Element(name: u64, parts: Box<Slots<u64>>);
+}
+
+fn probe(items: &[Item], at: u64, k: u64) -> r: u64 reads(items) contract {
+  requires at < items^.len;
+} {
+  match &items^[at] {
+    Marker() => {
+      return 0_u64;
+    }
+    Element(name: n, parts: p) => {
+      if k < p^.inner.len {
+        let v = p^.inner[k];
+        return v;
+      }
+      return 1_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

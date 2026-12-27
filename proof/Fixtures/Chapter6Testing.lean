@@ -3,11 +3,11 @@ import Whitefoot.TypeProof.Expansion
 import Whitefoot.TypeProof.FullArguments
 
 /-!
-# Tests of chapter 6's model against the draft specification
+# Tests of chapter 6's model against the specification
 
 The program probes use the record view and `runProbe`, part L13's check
 with chapter 6's judgments. Their expected verdicts come from the rules
-of `spec/next/kernel-spec.md`. The argument laws also exercise individual
+of `spec/kernel-spec.md`. The argument laws also exercise individual
 readers on hand-built records in the domain of the Lean statements.
 -/
 
@@ -43,11 +43,12 @@ def accepted (p : Program) : Bool := runProbe p == .accept
 
 /-! ## CONST-1: a const argument's value
 
-CONST-1 (spec/next/kernel-spec.md:1065-1082): a name in a const argument is an
+CONST-1 (spec/kernel-spec.md:1067-1086): a name in a const argument is an
 in-scope const generic, an interface's const binder or a top-level named
-const; the argument is evaluated at instantiation exactly over `u64` under
-`const-reject`, and its value must lie in its parameter's type P. A named
-const's own value is fixed by CONST-2 (line 1094): a const of a type whose
+const; the argument is evaluated exactly over `u64` under `const-reject`,
+each judgment at the place condition 4 gives it, and its value must lie in
+its parameter's type P. A named const's own value is fixed by CONST-2 (line
+1096): a const of a type whose
 Parts cell is `none` takes a literal or an IDENT naming a const of that exact
 type. -/
 
@@ -135,7 +136,7 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
 -- self-cycle of Reset<u8> unless the field's layout stops at Box.
 private def resetProgram (boxed : Bool) : Program :=
   let inner := tyN "Reset" [tyP "u8"]
-  withMain [.decl { kind := .struct, name := "Reset", generic := true,
+  withMain [.decl { kind := .struct, name := "Reset",
                     header := { generics := [{ name := "T" }] }, site := cat 10 20,
                     fields := [{ name := "next", ty := if boxed then tyN "Box" [inner] else inner,
                                  site := cat 21 40 }] }]
@@ -199,10 +200,10 @@ def destructured (bx byName : String) : Program :=
        stmt (.letDestr (here "Pair") [] [("x", bx), ("y", byName)] false (place "p" (cat 840 841)) true)
          (cat 830 842)]]
 
--- A destructuring's field binder whose spelling is its paired field's is not
--- fresh: condition 2 [TYPE-6 line 1044]; fresh binders are admitted.
+-- A destructuring's binder is a local binding: it may have its paired field's
+-- name, and two of one name in one list are a redeclaration, condition 4.
 #guard accepted (destructured "a" "b")
-#guard rejectsBy (destructured "x" "b") "TYPE-6"
+#guard accepted (destructured "x" "b")
 #guard rejectsBy (destructured "a" "a") "TYPE-6"
 
 /-- `fn give() -> r: u64 pure`, whose body is `body` and then `return x;`. -/
@@ -216,6 +217,19 @@ def giveReturning (x : String) (body : List StmtW) (clauses : List Clause := [])
 -- body binding may take its spelling [TYPE-6 lines 1005, 1016; TYPE-5 line 947].
 #guard rejectsBy (giveReturning "r" []) "TYPE-5"
 #guard accepted (giveReturning "r" [stmt (.letE "r" (.atom (lit "1" "u64" (cat 110 115)))) (cat 105 116)])
+-- A result binder is one scope with its function's parameters, so one of a
+-- parameter's spelling is a redeclaration, condition 4, and it may not shadow
+-- a declaration of the module it competes with, condition 5 [TYPE-6 line 1035].
+def giveResult (name param const : String) : Program :=
+  constructed [.decl (constItem const (tyP "u64") [.num 1 "u64"] (cat 50 60)),
+    .decl (fnView "give"
+      { params := [{ name := param, ty := tyP "u64" }], results := [{ name := name, ty := tyP "u64" }],
+        row := [.lit "pure"] }
+      [stmt (.ret [.atom (rd param (cat 130 131))]) (cat 125 132)] (cat 100 101)),
+    mainWith []]
+#guard accepted (giveResult "r" "p" "c")
+#guard rejectsBy (giveResult "r" "r" "c") "TYPE-6"
+#guard rejectsBy (giveResult "r" "p" "r") "TYPE-6"
 -- A contract definition is never visible in the body [TYPE-6 line 1006].
 #guard rejectsBy (giveReturning "lim" [] [.define "lim" [.lit "10_u64"]]) "TYPE-5"
 
@@ -311,11 +325,11 @@ is rejected at the call or type that supplies it. -/
 -- written dependency on A intact. A literal capacity closes the argument.
 private def threeNominals (capacity : CTerm) : Program :=
   withMain
-    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 30,
+    [.decl { kind := .struct, name := "A", site := cat 10 30,
              header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
              fields := [{ name := "b", site := cat 31 52,
                           ty := tyN "B" [tyN "Array" [tyP "u8", cTerm capacity]] }] },
-     .decl { kind := .struct, name := "B", generic := true, site := cat 60 74,
+     .decl { kind := .struct, name := "B", site := cat 60 74,
              header := { generics := [{ name := "T" }] },
              fields := [{ name := "c", ty := tyN "C", site := cat 75 81 }] },
      structOf "C" [("a", tyN "Box" [tyN "A" [cTerm (.num 2)]])] 90]
@@ -337,7 +351,7 @@ private def threeNominals (capacity : CTerm) : Program :=
 -- [FN-6 lines 1192-1196].
 def nested (inner : TyW) : Program :=
   withMain
-    [.decl { kind := .struct, name := "P", generic := true, header := { generics := [{ name := "T" }] },
+    [.decl { kind := .struct, name := "P", header := { generics := [{ name := "T" }] },
              site := cat 10 15,
              fields := [{ name := "item", ty := tyN "T", site := cat 16 20 },
                         { name := "rest", ty := tyN "Option" [tyN "Box" [tyN "P" [inner]]], site := cat 21 40 }] }]
@@ -436,10 +450,10 @@ private def constLayout (inner : TyW) : Program :=
   let n : Generic := { name := "n", kind := "const", ty := tyP "u64" }
   let arg := cTerm (.name "n")
   withMain
-    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 34,
+    [.decl { kind := .struct, name := "A", site := cat 10 34,
              header := { generics := [n] },
              fields := [{ name := "b", ty := tyN "B" [arg, tyN "A" [inner]], site := cat 35 48 }] },
-     .decl { kind := .struct, name := "B", generic := true, site := cat 50 77,
+     .decl { kind := .struct, name := "B", site := cat 50 77,
              header := { generics := [n, { name := "T" }] },
              fields := [{ name := "a", ty := tyN "A" [arg], site := cat 78 86 }] }]
 
@@ -448,8 +462,8 @@ private def constLayout (inner : TyW) : Program :=
 #guard
   let p := constLayout (cTerm (.name "n"))
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
-  let a := Ty.named (.program bundleModule "A") [] [.param 0]
-  let b := Ty.named (.program bundleModule "B") [a] [.param 0]
+  let a := Ty.named (.program bundleModule "A") [] [.param 0] []
+  let b := Ty.named (.program bundleModule "B") [a] [.param 0] []
   layoutCycles inv a 2 [] a == [[(b, some "b"), (a, some "a")]] &&
     L3.LayoutSearch.search inv .belowRoot a ==
       .blocked ⟨a, 0, ⟨b, .ty a, [.program bundleModule "B"]⟩⟩
@@ -510,7 +524,7 @@ def typed (body : List StmtW) : Program :=
     [structOf "Pair" [("x", tyP "u64"), ("y", tyP "u64")] 10,
      .decl (fnView "one" { results := [{ name := "r", ty := tyP "u64" }], row := [.lit "pure"] }
        [stmt (.ret [.atom (lit "1" "u64" (cat 105 110))]) (cat 102 111)] (cat 100 101)),
-     .decl { kind := .struct, name := "Wrap", generic := true, header := { generics := [{ name := "T" }] },
+     .decl { kind := .struct, name := "Wrap", header := { generics := [{ name := "T" }] },
              site := cat 200 205, fields := [{ name := "v", ty := tyN "T", site := cat 206 210 }] },
      unitGeneric "take" [] 300 [] [{ name := "x", ty := tyP "u64" }],
      mainWith body]
@@ -560,6 +574,8 @@ def sharedArms (w argTy : String) : Program :=
 #guard rejectsBy (sharedArms "w" "u8") "TYPE-5"
 #guard accepted (sharedArms "v" "u16")
 #guard rejectsBy (sharedArms "v" "u8") "TYPE-5"
+-- One that has its own field's name is not fresh: condition 2.
+#guard rejectsBy (sharedArms "b" "u16") "TYPE-6"
 
 /-! ## The view typing fills
 
@@ -579,27 +595,26 @@ def u64Ref : TyRef := Kernel.Ty.toTyRef 0 Kernel.Ty.u64
 
 -- The parameter's `u64` is among `keep`'s types whether or not its body has a
 -- statement.
-#guard (derivedDecl (keep [stmt (.ret [.atom (lit "unit" "" (cat 110 114))]) (cat 105 115)]) constructedFile
+#guard (derivedDecl (keep [stmt (.ret [.atom (lit "unit" "" (cat 110 114))]) (cat 105 115)]) bundleModule constructedFile
   "keep").any (·.types.contains u64Ref)
-#guard (derivedDecl (keep []) constructedFile "keep").any (·.types.contains u64Ref)
+#guard (derivedDecl (keep []) bundleModule constructedFile "keep").any (·.types.contains u64Ref)
 
 /-- `fn f() -> r: unit pure` with no statement, and a call written into its
-view. This is the one view of the fixtures that writes `calls`: it checks
-that typing replaces what a view holds with the calls the body writes. -/
+view. Typing replaces this prefilled result with the calls the body writes. -/
 def leftoverCall : Program :=
   constructed [.decl { kind := .func, name := "f", body := true, site := cat 100 101,
                        header := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] },
-                       calls := [{ callee := .op .other [], site := cat 102 103 }] },
+                       typing := [(bundleModule, { calls := [{ callee := .op .other [], site := cat 102 103 }] })] },
                mainWith []]
 
 -- A body with no statement writes no call.
-#guard (derivedDecl leftoverCall constructedFile "f").any (·.calls.isEmpty)
+#guard (derivedDecl leftoverCall bundleModule constructedFile "f").any (·.calls.isEmpty)
 
 -- `one();` evaluates and releases a `u64`, as `let y = one();` binds one.
 #guard (derivedDecl (typed [stmt (.letE "y" (.call (callW (here "one") (cat 805 810)))) (cat 800 811)])
-  constructedFile "main").any (·.types.contains u64Ref)
+  bundleModule constructedFile "main").any (·.types.contains u64Ref)
 #guard (derivedDecl (typed [stmt (.call (callW (here "one") (cat 805 810))) (cat 800 811)])
-  constructedFile "main").any (·.types.contains u64Ref)
+  bundleModule constructedFile "main").any (·.types.contains u64Ref)
 
 /-! ## TYPE-5: binders declared below the body's own block
 
@@ -809,8 +824,8 @@ def splitRead : Program :=
   | some (.ok (.local l)) => l.point == some 0
   | _ => false
 
--- Check the inventory alone. A field binder and an ordinary local in
--- distinct child blocks need a live competitor for conditions 2 and 5.
+-- Check the inventory alone. A destructuring's binder and an ordinary local in
+-- distinct child blocks need a live competitor for condition 5.
 -- A second declaration in the parent needs none for condition 4.
 def nestedNames (a : Nat) : List StmtW :=
   [ifTrue a 1 2,
@@ -825,7 +840,7 @@ def splitConflicts (body : List StmtW) :=
 
 #guard splitConflicts (splitValue (nestedNames 822) []) == []
 #guard splitConflicts (splitValue [] (nestedNames 857)) ==
-  [(cat 866 869, "TYPE-6", ["condition 2", "x"]), (cat 870 876, "TYPE-6", ["condition 5", "x"])]
+  [(cat 866 869, "TYPE-6", ["condition 5", "x"]), (cat 870 876, "TYPE-6", ["condition 5", "x"])]
 #guard splitConflicts (splitValue
   [stmt (.letE "x" (.atom (lit "1" "u8" (cat 843 847)))) (cat 842 848)] []) ==
     [(cat 842 848, "TYPE-6", ["condition 4", "x"])]
@@ -945,7 +960,7 @@ def memberCall (member : String) : Program :=
 
 /-! ## CONST-2: IDENT values, their lookup and other modules' interfaces
 
-CONST-2 (spec/next/kernel-spec.md:1094): a const of a type whose Parts cell
+CONST-2 (spec/kernel-spec.md:1094): a const of a type whose Parts cell
 is `none` takes a literal or an IDENT naming a const of that exact type; an
 IDENT whose lookup finds no visible const fails at the use with the lookup
 payload, in the resolution stage, and every other condition in the semantic
@@ -1039,7 +1054,7 @@ def throughTwo (xTy tTy : String) : Program :=
 
 /-! ## CONST-1: a named const read at its value, round 2
 
-CONST-1 (spec/next/kernel-spec.md:1074-1084): a term below zero leaves u64's
+CONST-1 (spec/kernel-spec.md:1074-1084): a term below zero leaves u64's
 range (condition 4); the rejection's payload is the condition, the
 spelling, and for a value the value and the range it leaves. CONST-2 (line
 1096): a const on a dependency cycle defines no value and is refused. -/
@@ -1071,7 +1086,7 @@ spelling, and for a value the value and the range it leaves. CONST-2 (line
 
 /-! ## FN-3 conditions 7 and 8, and TYPE-8 at type arguments
 
-FN-3 (spec/next/kernel-spec.md:1129) says an interface's header holds no group
+FN-3 (spec/kernel-spec.md:1129) says an interface's header holds no group
 and no function parameter, which condition 8 (line 1150) rejects, and that the
 dependency graph of the bindings is acyclic (line 1138), condition 7 (line
 1149); a binding's name in any written argument list expands to its list
@@ -1312,7 +1327,7 @@ def cond8 (p : Program) : List Kernel.Staged :=
   let p := withMain [.decl (ifaceView "J" [] (cat 10 24)), .decl i]
   cond8 p == [(Stage.semantic, Kernel.condRej "FN-3" 8 (cat 45 67) ["I", "g"]),
               (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 84 95) ["I", "J"])] &&
-    i.pathSites == [(here "J", cat 94 95)]
+    i.pathSites bundleModule == [(here "J", cat 94 95)]
 
 -- A header containing only type and const parameters is admitted.
 #guard runProbe (withMain [.decl (ifaceView "I" [] (cat 30 68)
@@ -1440,7 +1455,7 @@ private def unpackPacket : DeclView :=
 private def packetProgram : Program := withMain [packet, .decl unpackPacket]
 
 #guard accepted packetProgram
-#guard boundX packetProgram unpackPacket 0 == some (.named (.prelude "Array") [Kernel.Ty.u8] [.lit 2])
+#guard boundX packetProgram unpackPacket 0 == some (.named (.prelude "Array") [Kernel.Ty.u8] [.lit 2] [])
 
 -- OWN-13 line 1277 requires the same struct. TYPE-7 lines 931–932
 -- distinguish a missing referent step from a run used as a whole value.
@@ -1494,13 +1509,13 @@ private def parcelReader (localName : String) : Program :=
      (rootIface, rootInterface rootIface)]
 
 #guard accepted (parcelReader "Parcel")
-#guard boundX (parcelReader "Parcel") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [])
-#guard boundX (parcelReader "Other") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [])
+#guard boundX (parcelReader "Parcel") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [] [])
+#guard boundX (parcelReader "Other") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [] [])
 
 -- CONST-1 line 1083 compares the const term's declared type with the receiver.
 #guard
   let sc := Kernel.NameScope.of fixtureParams l3Fixture (parcelReader "Parcel") rootMod rootMain readItem
-  Kernel.ctermTy sc (some 0) ⟨rootMain, 82, 86⟩ (.name "item") == some (.named (.program dataMod "Parcel") [] [])
+  Kernel.ctermTy sc (some 0) ⟨rootMain, 82, 86⟩ (.name "item") == some (.named (.program dataMod "Parcel") [] [] [])
 
 -- FN-1 line 1657 and TYPE-6 line 1000. The prelude function's T is its
 -- own formal even when the calling module has a struct named T.
@@ -1512,9 +1527,9 @@ private def boxIn (name : String) : Program :=
   constructed [structOf name [("a", tyP "u8")] 10, .decl boxMain]
 
 #guard accepted (boxIn "S")
-#guard boundX (boxIn "S") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [])
+#guard boundX (boxIn "S") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [] [])
 #guard accepted (boxIn "T")
-#guard boundX (boxIn "T") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [])
+#guard boundX (boxIn "T") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [] [])
 
 -- [FN-4] checks a prelude actual against its own signature [PRE-1]:
 -- box_new<u8> refines `fn(value: u8) -> Box<u8>` as a raw function argument
@@ -1539,7 +1554,7 @@ private def boxEntry (name : String) : Program :=
 #guard accepted (boxEntry "S")
 #guard accepted (boxEntry "T")
 
--- [FN-4] condition 1 (spec/next/kernel-spec.md:1157,1165): exact types agree
+-- [FN-4] condition 1 (spec/kernel-spec.md:1157,1165): exact types agree
 -- in order. box_new<u8> is `fn(value: u8) -> Box<u8>`, so a formal differing
 -- only in its result or only in its parameter is refused at the first
 -- differing ordinal, whichever struct the calling module declares.
@@ -1621,7 +1636,7 @@ private def unpackMixed : DeclView :=
 private def mixedProgram : Program := withMain [mixed, .decl unpackMixed]
 
 #guard accepted mixedProgram
-#guard boundName mixedProgram unpackMixed "x" 0 == some (.named (.prelude "Array") [.int 16 false] [.lit 3])
+#guard boundName mixedProgram unpackMixed "x" 0 == some (.named (.prelude "Array") [.int 16 false] [.lit 3] [])
 #guard boundName mixedProgram unpackMixed "y" 0 == some (.int 16 false)
 
 -- TYPE-5 line 939 for a field whose declared type is itself generic, and
@@ -1640,7 +1655,7 @@ private def unpackInner : DeclView :=
 
 #guard accepted (withMain [pairOfT, wrapOfT, .decl unpackWrap])
 #guard boundX (withMain [pairOfT, wrapOfT, .decl unpackWrap]) unpackWrap 0 ==
-  some (.named (.program rootMod "Pair") [Kernel.Ty.u8] [])
+  some (.named (.program rootMod "Pair") [Kernel.Ty.u8] [] [])
 #guard accepted (withMain [pairOfT, wrapOfT, .decl unpackInner])
 #guard boundX (withMain [pairOfT, wrapOfT, .decl unpackInner]) unpackInner 0 == some (.int 16 false)
 
@@ -1654,15 +1669,15 @@ private def slotsMain : DeclView :=
 private def slotsIn (names : List String) : Program :=
   constructed ((Modules.indexed names).map (fun (i, n) => structOf n [("a", tyP "u8")] (10 + 20 * i)) ++ [.decl slotsMain])
 
-#guard boundX (slotsIn []) slotsMain 0 == some (.named (.prelude "Slots") [Kernel.Ty.u8] [.lit 4])
-#guard boundX (slotsIn ["T", "N"]) slotsMain 0 == some (.named (.prelude "Slots") [Kernel.Ty.u8] [.lit 4])
+#guard boundX (slotsIn []) slotsMain 0 == some (.named (.prelude "Slots") [Kernel.Ty.u8] [.lit 4] [])
+#guard boundX (slotsIn ["T", "N"]) slotsMain 0 == some (.named (.prelude "Slots") [Kernel.Ty.u8] [.lit 4] [])
 #guard runProbe (slotsIn ["T", "N"]) == runProbe (slotsIn ["S", "M"])
 
 /-! ## Nested function actuals (#1281)
 
 An entry's execution closure holds every instance its checked body reaches,
 each the concrete instance the call selects; an instance's body calls the
-function-kind actuals it names (MOD-17, spec/next/kernel-spec.md:651-652),
+function-kind actuals it names (MOD-17, spec/kernel-spec.md:651-652),
 and a function actual is itself an instance with its own type, const and
 function arguments (FN-2). So a function reached only as a function actual's
 own function argument is in the closure, and under a `no_heap` entry its
@@ -1787,7 +1802,7 @@ def keyedOnce (p : Program) (n : String) (xs : List Kernel.L3.Argument) : Bool :
 
 /-! ### Nesting at depth, by position, through bindings and on cycles
 
-MOD-17 (spec/next/kernel-spec.md:651-652) calls each function-kind actual an
+MOD-17 (spec/kernel-spec.md:651-652) calls each function-kind actual an
 instance names, and FN-2 makes a function actual a full instance at every
 depth; the closure holds only what a body reaches, so a function actual that
 is never called is not in it. FN-3 (lines 1133, 1137) expands a binding's
@@ -2114,7 +2129,7 @@ private def closingWork (top : String) (wrap : Bool) : Option Nat := do
 private def memberProgram (top : String) (left : String := "C") (right : String := "C")
     (twice : Bool := false) : Program :=
   let holder : DeclView := {
-    kind := .struct, name := "Holder", generic := true
+    kind := .struct, name := "Holder"
     header := { generics := [iGroup] }, site := mainAt 300 306
     fields := [{ name := "value", ty := tyP "u8", site := mainAt 307 312 }] }
   let x : Modules.Param := { name := "x", kind := "&", ty := tyN "Holder" [tyN top] }
@@ -2351,7 +2366,7 @@ private def indirectArray (length : CTerm) (runSecond : Bool) : Program :=
 -- and FN-6 (line 1205) select that type inside the field.
 private def recursiveField : Program :=
   let p : DeclView :=
-    { kind := .struct, name := "P", generic := true, site := cat 7 8
+    { kind := .struct, name := "P", site := cat 7 8
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "item", ty := tyN "T", site := cat 14 22 },
         { name := "rest", ty := tyN "Box" [tyN "P" [tyN "Option" [tyN "T"]]], site := cat 23 47 }]
@@ -2398,7 +2413,7 @@ private def recursiveField : Program :=
 #eval show IO Unit from do
   let action : Generic := { kind := "fn", name := "action", fnSig := some (i32Member "action" default).sig }
   let holder : DeclView :=
-    { kind := .struct, name := "Holder", generic := true, site := cat 10 16
+    { kind := .struct, name := "Holder", site := cat 10 16
       header := { generics := [action] } }
   let ty := tyN "Box" [tyN "Holder" [[.fnArg (here "work") 0]]]
   let host : DeclView :=
@@ -2423,7 +2438,7 @@ private def fieldOccurrences (both : Bool) : Program :=
   let spans := [cat 29 (stop - 1), cat 33 (stop - 2), cat 40 52, cat 42 51, cat 49 50] ++
     (if both then [cat 54 66, cat 56 65, cat 63 64] else [cat 54 58, cat 56 57])
   let p : DeclView :=
-    { kind := .struct, name := "P", generic := true, site := cat 7 8
+    { kind := .struct, name := "P", site := cat 7 8
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "item", ty := t, site := cat 14 22 },
         { name := "rest", ty := tyN "Box" [tyN "Result" [growing, other]], site := cat 23 stop }]
@@ -2464,13 +2479,13 @@ private def fn6Sites (p : Program) (src dst : String) : List Site × List (Site 
 private def mutualFields : Program :=
   let t := tyN "T"
   let a : DeclView :=
-    { kind := .struct, name := "A", generic := true, site := cat 7 8
+    { kind := .struct, name := "A", site := cat 7 8
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "b", ty := tyN "Box" [tyN "B" [t]], site := cat 14 28 }]
       argumentSites := [((0, 0), { argument := cat 17 26 }), ((0, 1), { argument := cat 21 25 }),
         ((0, 2), { argument := cat 23 24 })] }
   let b : DeclView :=
-    { kind := .struct, name := "B", generic := true, site := cat 40 41
+    { kind := .struct, name := "B", site := cat 40 41
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "a", ty := tyN "Box" [tyN "A" [tyN "Option" [t]]], site := cat 47 70 }]
       argumentSites := [((0, 0), { argument := cat 50 69 }), ((0, 1), { argument := cat 54 68 }),
@@ -2487,7 +2502,7 @@ private def mutualFields : Program :=
 -- A variant's payload field supplies the argument as a struct field does.
 private def recursiveVariant : Program :=
   let e : DeclView :=
-    { kind := .enum, name := "E", generic := true, variants := ["Leaf", "Node"], site := cat 5 6
+    { kind := .enum, name := "E", variants := ["Leaf", "Node"], site := cat 5 6
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "next", variant := some "Node", site := cat 23 41
                    ty := tyN "Box" [tyN "E" [tyN "Option" [tyN "T"]]] }]
@@ -2508,10 +2523,10 @@ private def recursiveVariant : Program :=
 private def callTypeArgument : Program :=
   let action : Generic := { kind := "fn", name := "action", fnSig := some (i32Member "action" default).sig }
   let holder : DeclView :=
-    { kind := .struct, name := "Holder", generic := true, site := cat 10 16
+    { kind := .struct, name := "Holder", site := cat 10 16
       header := { generics := [action] } }
   let s : DeclView :=
-    { kind := .struct, name := "S", generic := true, site := cat 40 41
+    { kind := .struct, name := "S", site := cat 40 41
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "h", ty := tyN "Holder" [.fnArg (here "f") 1 :: tyN "T"], site := cat 47 67 }]
       argumentSites := [((0, 0), { argument := cat 50 66 }), ((0, 2), { argument := cat 64 65 })] }
@@ -2561,22 +2576,22 @@ open Kernel.L3 in
 #guard
   let inv := Inventory.of [("Cap", { cparams := 1 })]
   let id := Kernel.DeclId.program bundleModule "Cap"
-  match instantiationFaults inv [] default (.named id [] []) with
+  match instantiationFaults inv [] default (.named id [] [] []) with
   | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
   | _ => false
 #guard
   let inv := Inventory.of [("Cap", { cparams := 1 })]
   let id := Kernel.DeclId.program bundleModule "Cap"
-  (instantiationFaults inv [] default (.named id [] [.lit 1])).isEmpty &&
-    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [])).isEmpty &&
-    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [.lit 1])).isEmpty
+  (instantiationFaults inv [] default (.named id [] [.lit 1] [])).isEmpty &&
+    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [] [])).isEmpty &&
+    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [.lit 1] [])).isEmpty
 
 -- TYPE-12 gives Slots and Ring the same two forms. Neither accepts
 -- a second capacity or an omitted element type [FN-2 condition 1].
 #guard ["Slots", "Ring"].all fun name =>
-  let check := fun ts cs => instantiationFaults (Inventory.of []) [] default (.named (.prelude name) ts cs)
-  (check [.unit] []).isEmpty && (check [.unit] [.lit 0]).isEmpty &&
-    [check [] [], check [.unit] [.lit 0, .lit 1]].all fun rs =>
+  let check := fun ts cs fs => instantiationFaults (Inventory.of []) [] default (.named (.prelude name) ts cs fs)
+  (check [.unit] [] []).isEmpty && (check [.unit] [.lit 0] []).isEmpty &&
+    [check [] [] [], check [.unit] [.lit 0, .lit 1] []].all fun rs =>
       match rs with
       | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
       | _ => false
@@ -2650,8 +2665,8 @@ private def arrayArgs (xs : List Kernel.L3.Argument) : List Kernel.L3.Argument :
     Kernel.L3.closedArgs xs && Kernel.L3.closedArgs ys
 #guard !Kernel.L3.sameKinds (arrayArgs [.unit, .constant (.lit 1)]) (arrayArgs [.constant (.lit 1), .unit])
 
--- Follow a callback through a second nominal, skipping any function
--- positions inside the nominal. Different declarations and the two
+-- Follow a callback through a second nominal. A function position inside
+-- the nominal is compared as the others are [FN-2]. Different declarations and the two
 -- capacity forms can already be distinguished by the type projection.
 open Kernel.L3 in
 #guard
@@ -2661,11 +2676,11 @@ open Kernel.L3 in
   !sameKinds [outer left] [outer right] &&
     sameKinds [left] (arrayArgs [.unit]) &&
     sameKinds [left] [.nominal (.program rootMod "S") [.constant (.lit 1), .unit]] &&
-    sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
+    !sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
       [.nominal (.program rootMod "S") [.function (fnOf "g") [.unit], .unit]]
 
--- The two written lengths differ. After nominal function erasure
--- the two retained positions still need FN-2's order comparison.
+-- A nominal's function argument is part of the key [FN-2], so lists of
+-- two lengths have two keys and need no comparison of their kinds.
 open Kernel.L3 in
 #guard
   let wrap := fun xs => [fnArgument "g" [.nominal (.program rootMod "S") xs]]
@@ -2673,7 +2688,7 @@ open Kernel.L3 in
   let ys := wrap [.constant (.lit 0), .unit]
   let zs := wrap [.unit, .constant (.lit 0)]
   let key := fun args => encoding.pack ⟨fnOf "f", args⟩
-  key xs == key ys && key xs == key zs && sameKinds xs zs && !sameKinds xs ys
+  key xs != key ys && key xs != key zs && sameKinds xs zs && sameKinds xs ys && !sameKinds ys zs
 
 -- The expansion law quantifies over arbitrary scopes, including one
 -- reading a different interface record from the module's inventory.
@@ -2718,7 +2733,7 @@ private def repeatedTypeItems := [tyN "Result" [tyN "B", tyN "C"]]
   | _ => false
 #guard
   match expandArgs repeatedTypeScope none default repeatedTypeItems with
-  | (some [.ty (.named (.prelude "Result") [.unit, .int 8 false] [])], []) => true
+  | (some [.ty (.named (.prelude "Result") [.unit, .int 8 false] [] [])], []) => true
   | _ => false
 
 -- FN-3 admits an empty binding but forbids publishing a group with
@@ -2734,7 +2749,7 @@ private def emptyBindingPair : NameScope × DeclView × DeclView :=
 -- A cached empty application cannot validate the other declaration.
 #guard
   let (sc, good, bad) := emptyBindingPair
-  let read := bindingItems 2 sc (.decl bundleModule "B")
+  let read := bindingShapes 2 sc (.decl bundleModule "B")
   match (read good).run [], (read bad).run [] with
   | .ok ([], memo), .error none =>
     match (read bad).run memo with
@@ -2783,7 +2798,7 @@ private def sharedFileScope (entries : Bool) : NameScope :=
 #guard
   let sc := sharedFileScope false
   match groupTarget sc none default (here "A") with
-  | some (.binding r b) => ((bindingItems 8 sc r b).run []).toOption.isSome
+  | some (.binding r b) => ((bindingShapes 8 sc r b).run []).toOption.isSome
   | _ => false
 -- A completed value is available even when the remaining depth
 -- would be insufficient to compute it from scratch.
@@ -2791,8 +2806,8 @@ private def sharedFileScope (entries : Bool) : NameScope :=
   let sc := sharedFileScope false
   match groupTarget sc none default (here "A") with
   | some (.binding r b) =>
-    let shallow := bindingItems 1 sc r b
-    match (bindingItems 8 sc r b).run [], shallow.run [] with
+    let shallow := bindingShapes 1 sc r b
+    match (bindingShapes 8 sc r b).run [], shallow.run [] with
     | .ok ([.ty .unit], memo), .error none =>
       match shallow.run memo with
       | .ok ([.ty .unit], _) => true
@@ -2902,19 +2917,18 @@ private def aRun : Modules.Path := ⟨.here, ["A", "run"]⟩
   edges.head?.any (·.dst == .prel "swap")
 
 -- FN-4 reads A while expanding the list, or A.run while resolving a raw
--- function. Give the fixture's swap the member signature for this comparison.
--- The last actual in either list disagrees with fn work() -> unit.
+-- function. The last actual in each list (box_new or the selected swap)
+-- has parameters and disagrees with fn work() -> unit.
 private def deepRefinement (group : Bool) : Bool :=
   let sc := sharedFileScope true
-  let l3 := { sc.l3 with prelSig := fun n => if n == "swap" then some u8Sig else sc.l3.prelSig n }
   let work : Generic := { name := "work", kind := "fn", fnSig := some unitSig }
   let gs := if group then [u8Formal "first", work] else [work]
-  let receiver := NameScope.of sc.pr l3 sc.p sc.m sc.f (unitDecl "f" gs 100)
+  let receiver := NameScope.of sc.pr sc.l3 sc.p sc.m sc.f (unitDecl "f" gs 100)
   let site := cat 30 40
   let args : List (TyW × Site) := if group then
       [(tyN "A", cat 20 21), (.fnArg (here "box_new") 1 :: tyP "u8", site)]
     else [([.fnArg aRun 0], site)]
-  match refineArguments { sc with l3 } receiver none args with
+  match refineArguments sc receiver none args with
   | [(.semantic, r)] => r.rule == "FN-4" && r.payload.head? == some "condition 1" && r.site == site
   | _ => false
 

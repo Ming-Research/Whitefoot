@@ -14,12 +14,10 @@ literal its value (`floatLiteralValue?`). Nothing here calls a host's
 floating point, so the model's results are its own, and the scripts of
 `Fixtures/FloatVectors.lean` compare them with Lean's native operations.
 
-Where the specification gives a NaN's bits (the canonical quiet NaN, and the
-rows that change or keep an operand's bits) the model gives them. Where it
-does not, an operation produces `FRes.nan`, and the parameter `NanRule` picks
-its bits; `OpStatements.lean` states that the choice changes nothing else.
-The readings this file takes where the specification gives no value are
-listed with `canonicalNaN`, `frem` and `froundTo`.
+Each format has one NaN [OP-17]: `canonicalNaN` is the encoding a value holds
+it in, `isFloatValue` says which encodings are values, and `floatOfBits` gives
+the value any encoding encodes. An operation whose IEEE 754 result is a NaN
+gives `FRes.nan`, which is that one NaN.
 -/
 
 namespace Kernel
@@ -59,12 +57,23 @@ def infBits (f : FloatFmt) (neg : Bool) : Nat :=
 /-- The zero with a sign. -/
 def zeroBits (f : FloatFmt) (neg : Bool) : Nat := if neg then signBit f else 0
 
-/-- The canonical quiet NaN, whose bits the specification does not write out
-(an observation of this work): this model reads it as the NaN with its sign
-clear, its quiet bit set and every other fraction bit clear, `0x7FC00000` and
-`0x7FF8000000000000`, the bits the compiler gives a NaN in a conversion. -/
+/-- The bits of the format's NaN, the NaN with its sign clear, its quiet bit
+set and every other fraction bit clear: `0x7FC00000` and
+`0x7FF8000000000000`. -/
 def canonicalNaN (f : FloatFmt) : Nat :=
   (2 ^ f.ebits - 1) * 2 ^ f.mbits + 2 ^ (f.mbits - 1)
+
+-- spec OP-17 95aa0cbb9fde70b5
+/-- Whether an encoding is one a value of the format is held in: a finite
+value's, an infinity's, or the one NaN's. -/
+def isFloatValue (f : FloatFmt) (b : Nat) : Bool :=
+  decide (b < 2 ^ f.width) && (!isNaNBits f b || b == canonicalNaN f)
+
+-- spec OP-17 95aa0cbb9fde70b5
+/-- The value a format's bits encode: every encoding of a NaN encodes the one
+NaN, and every other encoding its own value. -/
+def floatOfBits (f : FloatFmt) (b : Nat) : Nat :=
+  if isNaNBits f b then canonicalNaN f else b
 
 /-- floor(log2(n / d)) for n, d > 0. -/
 def flog2 (n d : Nat) : Int :=
@@ -140,12 +149,17 @@ def sqrtBits (f : FloatFmt) (m : Nat) (e : Int) : Nat :=
   let R := isqrt y
   if R * R == y then roundBits f false R 1 t else roundBits f false (2 * R + 1) 2 t
 
-/-- What a float operation gives: an encoding, or a NaN whose bits the
-specification does not state. -/
+/-- What a float operation gives: the encoding of a value that is not a NaN,
+or the NaN. -/
 inductive FRes where
   | bits (b : Nat)
   | nan
   deriving DecidableEq, Repr
+
+/-- The encoding an operation's result is held in. -/
+def FRes.toBits (f : FloatFmt) : FRes → Nat
+  | .bits b => b
+  | .nan => canonicalNaN f
 
 /-- The exact sum (-1)^s m 2^e + (-1)^t m' 2^e', rounded once; an exact zero
 sum is -0 only when both addends are -0, as rounding to nearest gives. -/
@@ -243,11 +257,9 @@ inductive Toward where
   | floor | ceil | trunc | even
   deriving DecidableEq, Repr
 
-/-- a rounded to an integral value of its format. The table gives no value
-at a NaN or an infinity, nor the sign of a zero result (an observation of
-this work): this model reads them as IEEE 754-2019 roundToIntegral (5.9)
-does, a NaN giving a NaN whose bits the rule picks, an infinity and a zero
-giving themselves, and a zero result keeping a's sign. -/
+/-- a rounded to an integral value of its format, as IEEE 754-2019
+roundToIntegral (5.9): NaN for NaN, an infinity for itself, and a zero result
+with a's sign. -/
 def froundTo (d : Toward) (f : FloatFmt) (a : Nat) : FRes :=
   match decode f a with
   | .nan => .nan
@@ -266,11 +278,9 @@ def froundTo (d : Toward) (f : FloatFmt) (a : Nat) : FRes :=
         | .even => if 2 * r > den then q + 1 else if 2 * r == den then q + q % 2 else q
       if mag == 0 then .bits (zeroBits f s) else .bits (roundBits f s mag 1 0)
 
-/-- a - b * t exactly, t being a / b truncated toward zero, with a's sign.
-The table gives no value where a is infinite, b is zero or an operand is a
-NaN, though its Domain is always (an observation of this work): this model
-reads those points as ISO C's `fmod` does (Annex F.10.7.1), a finite a with an
-infinite b giving a, and the others a NaN whose bits the rule picks. -/
+/-- NaN where a or b is NaN, a is infinite or b is zero; a where a is finite
+and b infinite; otherwise a - b * t exactly, t being a / b truncated toward
+zero, with a's sign, a zero result's included. -/
 def frem (f : FloatFmt) (a b : Nat) : FRes :=
   match decode f a, decode f b with
   | .nan, _ | _, .nan => .nan
@@ -283,16 +293,20 @@ def frem (f : FloatFmt) (a b : Nat) : FRes :=
       let r := (m * 2 ^ (e - lo).toNat) % (m' * 2 ^ (e' - lo).toNat)
       if r == 0 then .bits (zeroBits f s) else .bits (roundBits f s r 1 lo)
 
-/-- a with its sign bit flipped. -/
+/-- a with its sign bit flipped, and NaN for NaN. -/
 def fnegBits (f : FloatFmt) (a : Nat) : Nat :=
-  if a / signBit f % 2 == 1 then a - signBit f else a + signBit f
+  if isNaNBits f a then canonicalNaN f
+  else if a / signBit f % 2 == 1 then a - signBit f else a + signBit f
 
-/-- a with its sign bit cleared. -/
-def fabsBits (f : FloatFmt) (a : Nat) : Nat := a % signBit f
+/-- a with its sign bit cleared, and NaN for NaN. -/
+def fabsBits (f : FloatFmt) (a : Nat) : Nat :=
+  if isNaNBits f a then canonicalNaN f else a % signBit f
 
-/-- a's magnitude with b's sign bit. -/
+/-- a's magnitude with b's sign, a NaN b counting as positive, and NaN when a
+is NaN. -/
 def fcopysignBits (f : FloatFmt) (a b : Nat) : Nat :=
-  a % signBit f + (b / signBit f % 2) * signBit f
+  if isNaNBits f a then canonicalNaN f
+  else a % signBit f + (if isNaNBits f b then 0 else b / signBit f % 2) * signBit f
 
 /-- The ordered comparisons: false when either operand is a NaN. -/
 def fcmp (ok : Ordering → Bool) (f : FloatFmt) (a b : Nat) : Bool :=
@@ -333,7 +347,7 @@ def intToFloatBits (f : FloatFmt) (z : Int) : Nat :=
   if z == 0 then zeroBits f false else roundBits f (decide (z < 0)) z.natAbs 1 0
 
 /-- A float of one format converted to another: its value rounded once, its
-zero sign and an infinity's sign kept, the canonical quiet NaN for a NaN. From
+zero sign and an infinity's sign kept, NaN for NaN. From
 `f32` to `f64` the rounding is exact. -/
 def floatToFloatBits (src dst : FloatFmt) (b : Nat) : Nat :=
   match decode src b with
@@ -434,26 +448,5 @@ def IsRounding (f : FloatFmt) (neg : Bool) (n d : Nat) (e : Int) (b : Nat) : Pro
     (∀ c' : Candidate, c'.Valid f → (SignedRatio.dist v (c.value f)).le (SignedRatio.dist v (c'.value f))) ∧
     (∀ c' : Candidate, c'.Valid f → (SignedRatio.dist v (c'.value f)).same (SignedRatio.dist v (c.value f)) →
       ¬ (c'.value f).same (c.value f) → c.even = true)
-
-/-- The rule that picks the bits of a NaN the specification leaves unstated:
-a parameter, so that every statement holds whichever bits a target gives. It
-sees the operation's format and operand encodings, and whatever it picks
-counts only if it is a NaN of the format, the canonical quiet NaN standing in
-otherwise. -/
-structure NanRule where
-  pick : FloatFmt → List Nat → Nat
-
-/-- The NaN a rule gives. -/
-def NanRule.produce (n : NanRule) (f : FloatFmt) (ops : List Nat) : Nat :=
-  let b := n.pick f ops % 2 ^ f.width
-  if isNaNBits f b then b else canonicalNaN f
-
-/-- The rule that gives the canonical quiet NaN. -/
-def NanRule.canonical : NanRule := ⟨fun f _ => canonicalNaN f⟩
-
-/-- The encoding an operation's result has under a rule. -/
-def FRes.toBits (n : NanRule) (f : FloatFmt) (ops : List Nat) : FRes → Nat
-  | .bits b => b
-  | .nan => n.produce f ops
 
 end Kernel

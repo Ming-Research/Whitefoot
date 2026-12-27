@@ -56,7 +56,7 @@ theorem allAgree_of_valuedAt_kept {R : Realized C P Ty} {m m' : Machine P} {s : 
     obtain ⟨⟨fn, j, b, a, hn, hb, ha, hf⟩, hsus⟩ := hag
     refine ⟨?_, ?_⟩
     · exact frameAgreesAt_of_valued hreach.1 hreach.2.2.1 hstep hst0 hfr0 hst' hfr' rfl hn hb ha hf
-    · exact (suspendedAgree_after hreach.1 hreach.2.2.1 hstep hst0 hfr0 hst' hfr' (f' :: rest) []).mp hsus
+    · exact (suspendedAgree_after hreach.1 hreach.2.2.1 hstep hst0 hfr0 hst' hfr' (f' :: rest) st'.awaited).mp hsus
 
 end
 
@@ -88,9 +88,9 @@ theorem owedEndOfLifeAgrees : OwedEndOfLifeAgrees := by
   obtain ⟨a, hma, hst''⟩ :=
     ConsumeKeeps.strand?_replace hX hext.strands (by rw [hm'] at hst'; exact hst')
   by_cases hts : t = s
-  · rw [if_pos hts] at hst''
+  · rw [ite_eq_left hts] at hst''
     exact ⟨st, by rw [hts]; exact hst, by rw [hst'']⟩
-  · rw [if_neg hts] at hst''
+  · rw [ite_eq_right hts] at hst''
     exact ⟨a, hma, by rw [hst'']⟩
 
 end Kernel

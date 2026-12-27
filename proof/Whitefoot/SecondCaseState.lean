@@ -1,7 +1,6 @@
 import Whitefoot.SecondCase
 import Whitefoot.FirstCaseState
-import Whitefoot.IntervalTheory
-import Whitefoot.RelRead
+import Whitefoot.StateReading
 
 /-!
 # The second whole program's symbolic code
@@ -30,7 +29,8 @@ with its rule, owner and the points it is used at:
   parameter's whole referent [EFF-1];
 * the operation table's rows (L5): `secondCaseParams.operation`'s values,
   the comparison and truth rows by their names, and the exact `+`;
-* the one derivation (L9, #1205): the stand-in of `IntervalTheory.lean`.
+* the one derivation (L9): `ObligationProblem.derives`, whose
+  theory step and least bound the setting takes.
 -/
 
 namespace Kernel
@@ -42,8 +42,32 @@ def arrayTy (t : Ty) (n : Nat) : Ty := Ty.prelude "Array" [t] [.lit n]
 
 /-- The element type and the length of an `Array` at a literal length. -/
 def arrayOf? : MT → Option (Ty × Nat)
-  | .owned (.named (.prelude "Array") [t] [.lit n]) => some (t, n)
+  | .owned (.named (.prelude "Array") [t] [.lit n] _) => some (t, n)
   | _ => none
+
+/-- The element type of the plain sequence a range's private projection is. -/
+def runOf? : MT → Option Ty
+  | .owned (.run _ e) => some e
+  | _ => none
+
+/-- The element type of a type a subscript or a range selects elements of. -/
+def elementOf? (t : MT) : Option Ty :=
+  match runOf? t with
+  | some e => some e
+  | none => (arrayOf? t).map Prod.fst
+
+/-- How many elements a value of a type with elements has: an array its
+type's length, a plain sequence its parts. -/
+def lengthOf? (t : MT) (w : Owned) : Option Nat :=
+  match runOf? t with
+  | some _ => w.partCount
+  | none => (arrayOf? t).map Prod.snd
+
+/-- Whether a type is the integer type of a width and signedness. -/
+def MT.isInt (t : MT) (bits : Nat) (signed : Bool) : Bool :=
+  match t with
+  | .owned (.int b s) => b == bits && s == signed
+  | _ => false
 
 /-- Whether each part is present and a value of the element type. -/
 def partsTyped (t : Ty) : List (Option Owned) → Bool
@@ -61,12 +85,13 @@ def secondCaseTyped (v : Owned) (t : MT) : Bool :=
 
 /-- What the relation language reads of the program's types: the first
 case's, with an array's element type, slot map and `len` measure
-[TYPE-12]. -/
+[TYPE-12], and those of the plain sequence a range's projection is. -/
 def secondCaseRelSetting : RelSetting where
   Ty := MT
-  sameTy := MT.agrees
+  sameTy := MT.same
   named s := (intSuffixes.find? (·.1 == s)).map fun (_, bits, signed) => MT.owned (.int bits signed)
   int b s := MT.owned (.int b s)
+  float w := some (MT.owned (.float w))
   isInteger t :=
     match t with
     | .owned (.int ..) => true
@@ -79,11 +104,11 @@ def secondCaseRelSetting : RelSetting where
     match t with
     | .owned (.int ..) => true
     | .owned t => t == Ty.bool
-    | .ref _ => false
+    | .ref _ | .unread _ => false
   variants t :=
     match t with
-    | .owned t => if t == Ty.bool then some ["False", "True"] else none
-    | .ref _ => none
+    | .owned t => if t == Ty.bool then (Inventory.of []).variantNames Ty.bool else none
+    | .ref _ | .unread _ => none
   field _ _ := none
   payloadField _ _ _ := none
   accessible _ _ := true
@@ -91,19 +116,16 @@ def secondCaseRelSetting : RelSetting where
     match t with
     | .ref (.one t) => some (MT.owned t)
     | _ => none
-  element t := (arrayOf? t).map fun (e, _) => MT.owned e
-  slot t w z :=
-    match arrayOf? t, w.arraySlots with
-    | some (_, n), some ps =>
-      if decide (0 ≤ z) && decide (z < (n : Int)) && ps.length == n then some z.toNat else none
-    | _, _ => none
-  hasMeasure t m := (arrayOf? t).isSome && m == "len"
-  measure t m _ :=
-    match arrayOf? t with
-    | some (_, n) => if m == "len" then some (n : Int) else none
-    | none => none
-  History := Unit
-  refValid _ _ := true
+  element t :=
+    match runOf? t with
+    | some e => some (MT.owned e)
+    | none => (arrayOf? t).map fun (e, _) => MT.owned e
+  slotsPath t := if (runOf? t).isSome then [] else [Layout.slots]
+  slot t w z := (lengthOf? t w).bind fun n => if 0 ≤ z ∧ z.toNat < n then some z.toNat else none
+  hasMeasure t m := ((runOf? t).isSome || (arrayOf? t).isSome) && m == "len"
+  measure t m w := if m == "len" then (lengthOf? t w).map Int.ofNat else none
+  History := ValidityDigest
+  refValid := ValidityDigest.valid
   rowType r targs tys :=
     match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
     | some ts, some us => (opRowType (Inventory.of []) [] r ts us).map MT.owned
@@ -115,7 +137,7 @@ def secondCaseRelSetting : RelSetting where
   rowQuery := opRowQuery
   rowValue r targs tys vs :=
     match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
-    | some ts, some us => opRowValue NanRule.canonical r ts us vs
+    | some ts, some us => opRowValue r ts us vs
     | _, _ => none
   constant _ := none
   Carried := Unit
@@ -128,11 +150,17 @@ def secondCaseWhole : RowRegion := { path := [] }
 def secondCaseStateSetting : StateSetting :=
   { toRelSetting := secondCaseRelSetting
     truth := MT.owned Ty.bool
+    rangeBinding := ValidityDigest.range
+    projectionTy := fun t =>
+      match arrayOf? t with
+      | some (e, _) => .owned (.run false e)
+      | none => t
     typed := secondCaseTyped
-    range := mtRange
+    range := MT.range
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := fun r ws =>
       let (row, targs) := rowKeyParts r
       (secondCaseParams.operation row targs ws).toOption
@@ -145,13 +173,15 @@ def secondCaseStateSetting : StateSetting :=
     rowWrites := fun fn => if fn == "fill" then [("values", secondCaseWhole)] else []
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
-    theoryContra := IntervalTheory.contra secondCaseRelSetting
-    theorySup := IntervalTheory.sup secondCaseRelSetting }
+    theoryContra := ObligationProblem.contra secondCaseRelSetting
+    theorySup := ObligationProblem.sup secondCaseRelSetting
+    -- No type of the program has a field, a payload field or a `Box`'s content.
+    partSteps := fun _ => []
+    partDepth := 0 }
 
-/-- The derivation of the program's states: the stand-in of
-`IntervalTheory.lean`, until the one derivation replaces it (#1205). -/
+/-- The one derivation, of the program's states. -/
 def secondCaseDerives : State secondCaseStateSetting → Obligation → Bool :=
-  IntervalTheory.derives secondCaseStateSetting
+  ObligationProblem.derives
 
 /-! ## Typing -/
 
@@ -166,7 +196,7 @@ def secondCaseTyOf (src : Source) (ts : List String) : Option Ty :=
     | _, _ => none
   | [n] =>
     match src.aliases.lookup n with
-    | some p => if p.length > 1 then some (.named (.host ("::".intercalate p)) [] []) else none
+    | some p => if p.length > 1 then some (.named (.host ("::".intercalate p)) [] [] []) else none
     | none => firstCaseTyOf [n]
   | ts => firstCaseTyOf ts
 
@@ -201,19 +231,12 @@ def secondCaseResult (src : Source) (name : String) : Option (String × Ty) :=
       | .leaf x :: rest => (secondCaseTypeAmong src rest).map (x.text, ·)
       | _ => none).head?
 
-/-- Read a single-result function's contract [REL-3]. Only an absent
-block supplies an empty contract. Failure to read any written clause
-reaches both the entry and the call, and prevents acceptance. -/
-def secondCaseContractOf (decl : Tree) : Option Contract := do
-  let f := readFn decl
-  let [result] := f.results | none
-  match decl.kids.find? (·.prod == "contract_block") with
-  | some n => return (← RelRead.contractBlock n).contract f.params result
-  | none => return { params := f.params, result, requires := [], ensures := [] }
-
-/-- The contract of the function named at an entry or a call [REL-6]. -/
+/-- The contract of the function named at an entry or a call [REL-6], each
+measure it names read as one. -/
 def secondCaseContract (src : Source) (name : String) : Option Contract :=
-  (secondCaseDecl src name).bind secondCaseContractOf
+  (secondCaseDecl src name).bind fun d => (writtenContract d).map
+    (Contract.measures secondCaseRelSetting ((secondCaseParamTys src name).map fun (x, ty, _) => (x, ty))
+      ((secondCaseResult src name).map fun (_, t) => MT.owned t))
 
 /-- The functions a call of the program may name, each by the name its
 callee resolves to: the source's functions with their contracts, and
@@ -232,8 +255,8 @@ def secondCaseDeclared (src : Source) (name : String) : Option (DeclaredFn secon
              ctx := { params, results := [(r, MT.owned t)] } }
 
 /-- The type of a place, given the bindings in scope by source name: its
-base binding's, each referent step selecting the referent and each
-subscript of an array its element. -/
+base binding's, each referent step selecting the referent, each subscript of
+an array or of a run its element, and each range a run of them [REF-4]. -/
 def secondCasePlaceTy (env : List (String × MT)) (p : Tree) : Option MT :=
   match p.kids with
   | .node "pbase" [.leaf x] :: steps =>
@@ -242,15 +265,20 @@ def secondCasePlaceTy (env : List (String × MT)) (p : Tree) : Option MT :=
         if isReferentStep s then
           match t with
           | .ref (.one u) => some (MT.owned u)
+          | .ref (.run paged e) => some (MT.owned (.run paged e))
           | _ => none
         else
-          match s.kids, arrayOf? t with
-          | .leaf _ :: a :: _, some (e, _) => if a.prod == "atom" then some (MT.owned e) else none
+          match s.kids, elementOf? t with
+          | .leaf _ :: a :: more, some e =>
+            if a.prod != "atom" then none
+            else if hasNode more "range_tail" then some (MT.owned (.run false e))
+            else some (MT.owned e)
           | _, _ => none) (List.lookup x.text env)
   | _ => none
 
 /-- The type of an atom, given the bindings in scope by source name: a
-literal's, a borrow's reference to its place's type, a place's. -/
+literal's, a borrow's reference to its place's type or to the run it names, a
+place's. -/
 def secondCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
   match a.kids with
   | [.leaf t] =>
@@ -260,8 +288,8 @@ def secondCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
   | [.node "borrow_expr" [_, p]] =>
     (secondCasePlaceTy env p).bind fun t =>
       match t with
-      | .owned t => some (MT.ref (.one t))
-      | .ref _ => none
+      | .owned t => some (MT.ref (RefKind.ofReferent t))
+      | .ref _ | .unread _ => none
   | [.leaf _, p] => secondCasePlaceTy env p
   | [p] => secondCasePlaceTy env p
   | _ => none
@@ -318,7 +346,7 @@ def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
           match secondCaseAtomTy env lo with
           | some t =>
             (bindsIn s 0).map (fun x => (binderName x (pos ++ [0]), t)) ++
-              [(binderName "%lower" pos, t), (binderName "%upper" pos, t)] ++ acc
+              [(hiddenName "lower" pos, t), (hiddenName "upper" pos, t)] ++ acc
           | none => acc
         | _ => acc
       else acc
@@ -328,6 +356,24 @@ def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
 def secondCaseExprTy (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
   let tys := secondCaseBindings src f
   secondCaseExprTyIn src ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
+
+/-- Whether `array_filled`'s row has a result at every value of its operand's
+type: its type arguments read, and the operand is of the element type. -/
+def arrayFilledReads (st : State secondCaseStateSetting) (targs args : List String) : Bool :=
+  match targs, args, args.head?.bind fun x => st.tyOf (st.canon x) with
+  | [t, n], [_], some ty =>
+    match (intSuffixes.find? (·.1 == t)).map (·.2), (arrayCount n).val with
+    | some (b, s), some _ => ty.isInt b s
+    | _, _ => false
+  | _, _, _ => false
+
+/-- What the operation table says of a row's act: `array_filled` has a result
+at every value of its element type, and every other row is an occurrence of
+the table. -/
+def secondCaseRowReading (st : State secondCaseStateSetting) (r : String) (args : List String) : Option RowReading :=
+  if (rowKeyParts r).1 == "array_filled" then
+    if arrayFilledReads st (rowKeyParts r).2 args then some .always else none
+  else (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 /-- What the symbolic code of the program, or of a variant of its source,
 reads of typing and of its declarations. -/
@@ -342,6 +388,8 @@ def secondCaseStateParams (src : Source) : SourceStateParams secondCaseStateSett
   stateOf := fun _ => none
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  separation _ _ := none
+  rowReading := secondCaseRowReading
 
 /-- Part L8's symbolic code of a source under the rows' parameters: the
 program's, or a variant's the fixtures and statements compare it with. -/

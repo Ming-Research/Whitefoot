@@ -3,9 +3,10 @@ import Whitefoot.OwnProofs.RowComparison
 /-!
 # Separation at an end take's window
 
-The static survival check compares the holder with the filled part. The
-walks here stop at the window, so they also protect a surviving range's
-base when its selection is empty.
+A reference survives where the window cannot be a proper prefix of it, or
+where it is apart from the filled part. In the second case the walks here
+stop at the window, so they also protect a surviving range's base when its
+selection is empty.
 -/
 
 namespace Kernel.RowPop
@@ -26,7 +27,7 @@ private theorem singleton_encloses (p : Place) :
   intro w hw
   have eq : w = p := by simpa [Sel.places] using hw
   subst w
-  exact ⟨p, ov_mem_one.mpr rfl, ov_covers_refl _⟩
+  exact .of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)
 
 private theorem measure_separates {pr : Query Ty → Bool} {tc : TypeCells Ty}
     {p : RPlace Ty} {ss : List (StepR Ty)} {same : Bool}
@@ -51,7 +52,7 @@ private theorem measure_separates {pr : Query Ty → Bool} {tc : TypeCells Ty}
       have hi : i < Layout.slots := by
         by_cases h : i < Layout.slots
         · exact h
-        · simp [StepR.isSlot, h] at separated
+        · simp [StepR.clearOf, StepR.isSlot, h] at separated
       exact ⟨i, rest, rfl, hi⟩
 
 private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
@@ -69,7 +70,7 @@ private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
   · obtain ⟨u, hu⟩ := present holds
     rw [hu] at holds
     rw [hu, atWindow] at beside
-    exact noProper (beside_under (swap (beside_of_walk beside)) (singleton_encloses q) holds)
+    exact noProper (beside_under (apart_of_walk beside).swap (singleton_encloses q) holds)
   · have sub : as.drop bs.length ⊆ as := by
       intro a ha
       simpa only [List.take_append_drop] using List.mem_append_right (as.take bs.length) ha
@@ -120,12 +121,12 @@ private theorem known_noProper (f : Facts c.tc c.proves val entry now act)
       exact noProper (swap (f.disjoint hx hw.cut sep'))
     · have apart : c.proves (.apart p (w.extend [.part t .filled])) = true := by
         cases h : c.proves (.apart p (w.extend [.part t .filled])) <;> simp [structural, h] at sep ⊢
-      exact noProper (swap (comp.1 _ _ y (.one q) apart (hx.comparedAt roots) (appended_cut hw roots)))
+      exact noProper (comp.1 _ _ y (.one q) apart (hx.comparedAt roots) (appended_cut hw roots)).swap.beside
 
 private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
-    {a b : RPlace Ty} {id : Nat × String} {ss ts : List (StepR Ty)}
-    (hh : (.cover a id ss : Loc Ty).selectsUnder c.tc val now act G y)
-    (hw : (.cover b id ts : Loc Ty).selectsUnder c.tc val now act G (.one q))
+    {a b : RPlace Ty} {id : Nat × String} {ss ts : List (StepR Ty)} {crossed crossed' : Bool}
+    (hh : (.cover a id ss crossed : Loc Ty).selectsUnder c.tc val now act G y)
+    (hw : (.cover b id ts crossed' : Loc Ty).selectsUnder c.tc val now act G (.one q))
     (parts : PartFree ss) (sep : judgeSteps c.tc c.proves a ss (ts ++ [.part t .filled]) true = .disjoint)
     (clear : ∀ i < Layout.slots, ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by
@@ -140,12 +141,12 @@ private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
   have startOK : SibsO (some start) ∧ NodupO (some start) := by
     cases start with
     | one => exact ⟨trivial, trivial⟩
-    | elems base slots => exact ov_range_ok (r := base.root) wf
+    | elems base slots => exact ov_range_ok (r := base.root) (keys := []) wf
   have py := Sel.matchesCapture_prefix captured
   have enclosed : Encloses (some u) y.places y.base? := by
     refine ⟨?_, ?_⟩
     · intro v hv
-      exact ⟨v, py.places_subset hv, ov_covers_refl _⟩
+      exact .of_mem (py.places_subset hv) (ov_covers_refl _)
     · intro base hbase
       have hb' : u.base? = some base := py.base_eq.symm.trans hbase
       cases u with
@@ -164,23 +165,22 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
     (hh : holder.selectsUnder c.tc val now act G y)
     (knownParts : PartFree holder.known.steps)
     (suffixParts : SuffixPartFree holder)
-    (survives : atOrAbove holder window = true ∨
+    (survives : mayProperPrefixAt c window holder = false ∨
       overlapsLoc c.tc c.proves holder (window.extend [.part t .filled]) = false)
     (clear : ∀ i < Layout.slots, ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by
-  rcases survives with aboveWindow | sep
-  · obtain ⟨sibs, depth⟩ := RowComparison.above f.ranges hw hh aboveWindow
-    exact noProper_depth trivial sibs depth
+  rcases survives with notBelow | sep
+  · exact (comp.2 _ _ _ _ _ hw hh).1 notBelow
   have unchanged (h : overlapsLoc c.tc c.proves holder window = false) : NoProper (.one q) y :=
-    noProper (swap ((comp.2.1 _ _ _ _ _ hh hw).2.2 h))
+    noProper (swap ((comp.2 _ _ _ _ _ hh hw).2.2 h))
   cases holder with
   | path p =>
     cases window with
     | path w =>
       exact known_noProper (t := t) (p := p) f comp roots (selected hh).cut (selected hw) knownParts
         (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep) clear
-    | cover w id ts => exact unchanged (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep)
-  | cover p id ss =>
+    | cover w id ts _ => exact unchanged (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep)
+  | cover p id ss _ =>
     cases window with
     | path w =>
       have cut : separatedBefore c.tc c.proves p (w.extend [.part t .filled]) = true := by
@@ -203,7 +203,7 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
         have parts := knownParts.subset (show (p.take (w.steps.length + 1)).steps ⊆ p.steps from
           (show p.steps.take (w.steps.length + 1) <+: p.steps from ⟨_, List.take_append_drop _ _⟩).subset)
         exact known_noProper (t := t) f comp roots ((selected hh).shorten _) (selected hw) parts sep' clear
-    | cover w id' ts =>
+    | cover w id' ts _ =>
       by_cases h : id = id'
       · subst id'
         exact suffix_noProper (t := t) f hh hw suffixParts (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep) clear

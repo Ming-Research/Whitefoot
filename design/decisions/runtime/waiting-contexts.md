@@ -27,7 +27,7 @@ A waiting host operation lowers to a start into the running context's one comple
 - rejected: an agent proposed a completion record in the frame of every waiting function that calls the host; the owner rejected it, because a context has at most one host operation pending at a time, so one record per context serves every call it makes.
 
 ### decision parked-frames-skip-the-ring
-A suspended frame registers its context on its pending record without entering the ring, and the driver reaps the ring when no context is ready and after every 64 resumptions.
+A suspended frame registers its context on its pending record without entering the ring, and the driver reaps the ring when no context is ready, after every 64 resumptions and when a run yields.
 - rejected: an agent proposed a ring entry per wait and a scan of parked contexts per wake; the owner rejected it, because they held the compiled server to 0.64 and 0.59 of the hand-written one, and removing both raised it to 0.94 and 1.12 (data: `research/investigations/io-model/WAITS.md`).
 
 ### decision socket-receive-goes-to-the-ring
@@ -56,13 +56,17 @@ A shared object is one pool block, a header and then the state; a statement coun
 - rejected: an agent proposed refusing a block that touches its target's handle place; the owner rejected it, because a block may need to move or release the handle it reached the object through.
 
 ### decision held-object-spins-then-parks
-A statement that finds its object held spins for a bounded time and parks; an unlock wakes the first parked statement to retry, and after two vain wakes hands it the object.
+A statement that holds nothing and finds an ordinary object held spins for a bounded time and parks; an unlock wakes the first parked one to retry, and after two vain wakes hands it the object.
 - rejected: an agent proposed a first-come queue that hands the object to its head; the owner rejected it, because the object stays held until a driver resumes that context, and 97 percent of pipelined acquires parked, against 0.6 with retries (data: `research/investigations/io-model/SHARED.md`).
 - rejected: an agent proposed retrying after a wake with no bound; the owner rejected it, because a woken statement could miss the object at every retry, while [WAIT-2] promises that a statement whose guard stays true takes effect.
 - rejected: an agent proposed bounding how long a statement has waited instead of how often it was woken; the owner rejected it, because a count of vain wakes gives the promise on every schedule, while a time bound adds a threshold that depends on the host's speed.
 
-### decision unparkable-statement-queues-a-claim
-A statement that cannot park, since it holds a map's entries or an earlier object, queues a claim at its first miss, and while a claim waits the object is taken only through claims.
+### decision a-waiting-statement-keeps-its-holds-and-parks
+A statement that waits for a later object keeps what it holds, queues a claim at its first miss, parks after a bounded spin and is handed the object in its turn; a waiting claim refuses newcomers.
+- replaced: Keeping the thread and spinning was on main; the overseer changed it for the owner, because a block that never ends then used up the threads of every other context (data: `research/investigations/driver-handoff/DESIGN.md`).
+- replaced: Borrowing a hold that an unlock had handed to a parked statement was on main; the overseer changed it for the owner, because it existed only since a waiting statement kept its driver, which the parked statement could need to run.
+- rejected: an agent proposed giving back what can be given back and starting again; the overseer rejected it for the owner, because it needs two mechanisms, since a block that has run in part cannot restart, and the lost place needs another guarantee.
+- rejected: an agent proposed more spare threads per driver; the overseer rejected it for the owner, because the number of waiting statements has no bound, so the threads still run out, and those that wait keep spinning.
 - rejected: an agent proposed queuing a claim only after several misses; the owner rejected it, because a claim from the first confirmed miss leaves no interval in which a host that preempts the statement lets any number of newcomers pass it.
 - rejected: an agent proposed a ticket for every acquisition, parked or not, taken in order; the owner rejected it, because strict turns cut firn's engine to 1/7.5 to 1/47 of its throughput in the guarded-wait experiment (data: `research/investigations/shared-take-fairness/DESIGN.md`).
 - rejected: an agent proposed one arbiter over parked statements, claims and guard reservations; the owner rejected it, because it would replace the guard reservation's arbitration, measured and approved on its own, while claims beside it need one added rule.
@@ -71,11 +75,6 @@ A statement that cannot park, since it holds a map's entries or an earlier objec
 An unlock that frees the object grants the oldest claim after the first parked statement has had its wake or hand-off, so claims and parked hand-offs take turns.
 - rejected: an agent proposed serving claims before every parked statement; the owner rejected it, because a stream of claims could then starve the parked queue.
 - rejected: an agent proposed serving the parked queue first; the owner rejected it, because a stream of due hand-offs could then starve the claims.
-
-### decision only-the-oldest-claim-borrows
-While claims wait, only the oldest may borrow a hold an unlock handed to a parked statement that has not yet resumed, and it gives the hold back when it ends.
-- rejected: an agent proposed claims that wait for the parked statement; the owner rejected it, because the parked statement may wait on the very driver a claim's owner keeps, so the claim would stop that driver for good.
-- rejected: an agent proposed letting any claim borrow such a hold; the owner rejected it, because a later claim or a newcomer that borrowed would overtake the oldest.
 
 ### decision false-guard-parks-with-a-watch
 A statement whose guard reads false parks with a watch on each unit its guard read, and a write wakes or notifies those watches when it ends; a woken statement evaluates its guard again.

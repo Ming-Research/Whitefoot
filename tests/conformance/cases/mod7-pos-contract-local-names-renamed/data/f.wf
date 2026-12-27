@@ -1,0 +1,37 @@
+fn ordered(n: &[u8]) -> r: unit pure contract {
+  requires forall sorted(a in 0_u64..n^.len, b in 0_u64..a): n^[b] <= n^[a];
+} {
+  return unit;
+}
+
+fn zeroed(n: &[u8], m: u64) -> r: u64 pure contract {
+  requires forall zero(x in 0_u64..n^.len): n^[x] == 0_u8;
+  ensures forall kept(y in 0_u64..n^.len): n^[y] == 0_u8;
+} {
+  return m;
+}
+
+fn below(n: &[u8]) -> r: Option<u64> pure contract {
+  ensures when Some(value: w): forall under(j in 0_u64..w): j < w;
+} {
+  return Some<u64>(value: 0_u64);
+}
+
+fn bounded(n: &[u8]) -> r: unit pure contract {
+  define end = n^.len;
+  requires forall zero(x in 0_u64..end): n^[x] == 0_u8;
+} {
+  return unit;
+}
+
+fn field(s: Pair) -> r: unit pure contract {
+  requires s.a < 10_u64;
+} {
+  return unit;
+}
+
+fn chosen<fn pick(x: u64) -> picked: Option<u64> pure contract {
+  ensures when Some(value: w): w <= x;
+}>(x: u64) -> r: unit pure {
+  return unit;
+}

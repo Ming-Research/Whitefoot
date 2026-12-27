@@ -71,7 +71,8 @@ inductive TokRel (res₁ : Modules.Path → String) (g₁ : List String) (res₂
       TokRel res₁ g₁ res₂ g₂ (.name p k) (.name q k)
   | const {a b : ConstW} : StokRel res₁ g₁ res₂ g₂ (termStok g₁ a.left) (termStok g₂ b.left) →
       OpRel res₁ g₁ res₂ g₂ a.op b.op → TokRel res₁ g₁ res₂ g₂ (.const a) (.const b)
-  | fnArg {p q : Modules.Path} {k a : Nat} : res₁ p = res₂ q →
+  | fnArg {p q : Modules.Path} {k a : Nat} :
+      StokRel res₁ g₁ res₂ g₂ (Modules.callableTok g₁ p) (Modules.callableTok g₂ q) →
       TokRel res₁ g₁ res₂ g₂ (.fnArg p k a) (.fnArg q k a)
   | run : TokRel res₁ g₁ res₂ g₂ .run .run
   | nameConst {p : Modules.Path} {s : String} :
@@ -92,6 +93,17 @@ theorem nameTok_binder {g : List String} {q : Modules.Path} {k : Nat} {x : Strin
       cases h
       simp only [Bool.and_eq_true] at c
       simpa using c.2
+    · cases h
+  · cases h
+
+theorem callableTok_binder {g : List String} {q : Modules.Path} {x : String}
+    (h : Modules.callableTok g q = .binder x) : x ∈ g := by
+  unfold Modules.callableTok at h
+  split at h
+  · split at h
+    · rename_i c
+      cases h
+      simpa using c
     · cases h
   · cases h
 
@@ -117,14 +129,14 @@ theorem nameTok_nonlit (g : List String) (q : Modules.Path) (k : Nat) :
   · split at h <;> cases h
   · cases h
 
-theorem ntok_binder {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = []) {b : String}
+theorem ntok_binder {res : Modules.Path → String} {ns : Modules.Names} {b : String}
     (h : b ∈ ns.gens) : Modules.ntok res ns (.binder b) = .bound (Modules.indexOf b ns.gens) := by
-  simp [Modules.ntok, Modules.ntok0, hat, h]
+  simp [Modules.ntok, h]
 
 /-- Equal normal forms come from related tokens, where every binder is one
 of the generic binders. -/
 theorem stokRel_of_ntok {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ : Modules.Names}
-    (h₁ : ns₁.atoms = []) (h₂ : ns₂.atoms = []) {a b : STok} (wa : ∀ x, a = .binder x → x ∈ ns₁.gens)
+    {a b : STok} (wa : ∀ x, a = .binder x → x ∈ ns₁.gens)
     (wb : ∀ x, b = .binder x → x ∈ ns₂.gens) (e : Modules.ntok res₁ ns₁ a = Modules.ntok res₂ ns₂ b) :
     StokRel res₁ ns₁.gens res₂ ns₂.gens a b := by
   cases a with
@@ -138,7 +150,7 @@ theorem stokRel_of_ntok {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ :
       rw [ntok_lit, ntok_path] at e
       cases e
     | binder y =>
-      rw [ntok_lit, ntok_binder h₂ (wb y rfl)] at e
+      rw [ntok_lit, ntok_binder (wb y rfl)] at e
       cases e
   | path p =>
     cases b with
@@ -149,10 +161,10 @@ theorem stokRel_of_ntok {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ :
       rw [ntok_path, ntok_path] at e
       exact .path (NTok.ident.inj e)
     | binder y =>
-      rw [ntok_path, ntok_binder h₂ (wb y rfl)] at e
+      rw [ntok_path, ntok_binder (wb y rfl)] at e
       cases e
   | binder x =>
-    rw [ntok_binder h₁ (wa x rfl)] at e
+    rw [ntok_binder (wa x rfl)] at e
     cases b with
     | lit t =>
       rw [ntok_lit] at e
@@ -161,7 +173,7 @@ theorem stokRel_of_ntok {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ :
       rw [ntok_path] at e
       cases e
     | binder y =>
-      rw [ntok_binder h₂ (wb y rfl)] at e
+      rw [ntok_binder (wb y rfl)] at e
       exact .binder (wa x rfl) (wb y rfl) (NTok.bound.inj e)
 
 /-- The literal that carries a type name's or function's argument count. -/
@@ -203,8 +215,8 @@ theorem tails_inj {a k b j : Nat} (h : qualifierTail a ++ countTail k = qualifie
     a = b ∧ k = j := by
   unfold qualifierTail countTail at h
   by_cases ha : a = 0 <;> by_cases hk : k = 0 <;> by_cases hb : b = 0 <;> by_cases hj : j = 0 <;>
-    simp only [ha, hk, hb, hj, if_true, if_false, List.nil_append, List.cons_append, List.cons.injEq,
-      reduceCtorEq, and_true, and_false, true_and] at h
+    simp only [ha, hk, hb, hj, ite_true, ite_false, List.nil_append, List.cons_append, List.cons.injEq,
+      reduceCtorEq, and_true, and_false] at h
   all_goals first
     | contradiction
     | exact ⟨ha.trans hb.symm, hk.trans hj.symm⟩
@@ -239,7 +251,7 @@ def imgHead (res : Modules.Path → String) (ns : Modules.Names) : WTok → NTok
 def imgTail (res : Modules.Path → String) (ns : Modules.Names) : WTok → List NTok
   | .name _ k => countTail k
   | .const c => (constTail ns.gens c).map (Modules.ntok res ns)
-  | .fnArg q k a => .ident (res q) :: (qualifierTail a ++ countTail k)
+  | .fnArg q k a => Modules.ntok res ns (Modules.callableTok ns.gens q) :: (qualifierTail a ++ countTail k)
   | _ => []
 
 theorem tokImg_parts (res : Modules.Path → String) (ns : Modules.Names) (t : WTok) :
@@ -292,21 +304,21 @@ section Heads
 
 variable {res : Modules.Path → String} {ns : Modules.Names}
 
-theorem nameImg_nonlit (hat : ns.atoms = []) (q : Modules.Path) (k : Nat) (s : String) :
+theorem nameImg_nonlit (q : Modules.Path) (k : Nat) (s : String) :
     Modules.ntok res ns (Modules.nameTok ns.gens q k) ≠ .lit s :=
-  ntok_nonlit hat _ (nameTok_nonlit ns.gens q k) s
+  ntok_nonlit _ (nameTok_nonlit ns.gens q k) s
 
-theorem termImg_ne_prim (hat : ns.atoms = []) (t : CTerm) {kw : String} (h : (primTy kw).isSome = true) :
+theorem termImg_ne_prim (t : CTerm) {kw : String} (h : (primTy kw).isSome = true) :
     Modules.ntok res ns (termStok ns.gens t) ≠ .lit kw := by
   cases t with
   | num n => exact fun e => prim_ne_numeral h n e.symm
-  | name s => exact ntok_nonlit hat _ (termStok_nonlit ns.gens s) _
+  | name s => exact ntok_nonlit _ (termStok_nonlit ns.gens s) _
 
-theorem termImg_ne_run (hat : ns.atoms = []) (t : CTerm) :
+theorem termImg_ne_run (t : CTerm) :
     Modules.ntok res ns (termStok ns.gens t) ≠ .lit "[]" := by
   cases t with
   | num n => exact numeral_ne_run n
-  | name s => exact ntok_nonlit hat _ (termStok_nonlit ns.gens s) _
+  | name s => exact ntok_nonlit _ (termStok_nonlit ns.gens s) _
 
 end Heads
 
@@ -321,7 +333,7 @@ theorem op_split {o₁ o₂ m₁ m₂ : String} (h₁ : o₁.length = 1) (h₂ :
 
 /-- Two source tokens with one image are related. -/
 theorem tokRel_of_images {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ : Modules.Names}
-    (h₁ : ns₁.atoms = []) (h₂ : ns₂.atoms = []) {a b : WTok} (sa : SourceToken a) (sb : SourceToken b)
+    {a b : WTok} (sa : SourceToken a) (sb : SourceToken b)
     (e : tokImg res₁ ns₁ a = tokImg res₂ ns₂ b) : TokRel res₁ ns₁.gens res₂ ns₂.gens a b := by
   rw [tokImg_parts, tokImg_parts] at e
   obtain ⟨hh, ht⟩ := List.cons.inj e
@@ -332,17 +344,17 @@ theorem tokRel_of_images {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ 
       have same : kw = kw' := NTok.lit.inj hh
       subst same
       exact .prim kw
-    | name q k => exact absurd hh.symm (nameImg_nonlit h₂ q k kw)
-    | const c => exact absurd hh.symm (termImg_ne_prim h₂ c.left sa)
+    | name q k => exact absurd hh.symm (nameImg_nonlit q k kw)
+    | const c => exact absurd hh.symm (termImg_ne_prim c.left sa)
     | fnArg q k a => exact absurd hh (prim_ne_fn sa)
     | run => exact absurd hh (prim_ne_run sa)
   | name p j =>
     cases b with
-    | prim kw => exact absurd hh (nameImg_nonlit h₁ p j kw)
+    | prim kw => exact absurd hh (nameImg_nonlit p j kw)
     | name q k =>
       have same : j = k := countTail_inj ht
       subst same
-      exact .name (stokRel_of_ntok h₁ h₂ (fun _ => nameTok_binder) (fun _ => nameTok_binder) hh)
+      exact .name (stokRel_of_ntok (fun _ => nameTok_binder) (fun _ => nameTok_binder) hh)
     | const c =>
       obtain ⟨l, op⟩ := c
       cases op with
@@ -350,17 +362,17 @@ theorem tokRel_of_images {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ 
         have zero : j = 0 := countTail_nil ht
         subst zero
         cases l with
-        | num n => exact absurd hh (nameImg_nonlit h₁ p 0 (toString n))
+        | num n => exact absurd hh (nameImg_nonlit p 0 (toString n))
         | name s =>
-          exact .nameConst (stokRel_of_ntok h₁ h₂ (fun _ => nameTok_binder) (fun _ => termStok_binder) hh)
+          exact .nameConst (stokRel_of_ntok (fun _ => nameTok_binder) (fun _ => termStok_binder) hh)
       | some x =>
         obtain ⟨o, mode, r⟩ := x
         exact (countTail_short ht).elim
-    | fnArg q k a => exact absurd hh (nameImg_nonlit h₁ p j "fn")
-    | run => exact absurd hh (nameImg_nonlit h₁ p j "[]")
+    | fnArg q k a => exact absurd hh (nameImg_nonlit p j "fn")
+    | run => exact absurd hh (nameImg_nonlit p j "[]")
   | const c =>
     cases b with
-    | prim kw => exact absurd hh (termImg_ne_prim h₁ c.left sb)
+    | prim kw => exact absurd hh (termImg_ne_prim c.left sb)
     | name q k =>
       obtain ⟨l, op⟩ := c
       cases op with
@@ -368,14 +380,14 @@ theorem tokRel_of_images {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ 
         have zero : k = 0 := countTail_nil ht.symm
         subst zero
         cases l with
-        | num n => exact absurd hh.symm (nameImg_nonlit h₂ q 0 (toString n))
+        | num n => exact absurd hh.symm (nameImg_nonlit q 0 (toString n))
         | name s =>
-          exact .constName (stokRel_of_ntok h₁ h₂ (fun _ => termStok_binder) (fun _ => nameTok_binder) hh)
+          exact .constName (stokRel_of_ntok (fun _ => termStok_binder) (fun _ => nameTok_binder) hh)
       | some x =>
         obtain ⟨o, mode, r⟩ := x
         exact (countTail_short ht.symm).elim
     | const c' =>
-      have left := stokRel_of_ntok h₁ h₂ (fun _ => termStok_binder) (fun _ => termStok_binder) hh
+      have left := stokRel_of_ntok (fun _ => termStok_binder) (fun _ => termStok_binder) hh
       obtain ⟨l, op⟩ := c
       obtain ⟨l', op'⟩ := c'
       cases op with
@@ -395,27 +407,27 @@ theorem tokRel_of_images {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ 
           obtain ⟨eo, em⟩ := op_split (sa.op rfl).1 (sb.op rfl).1 (NTok.lit.inj ho)
           subst eo
           subst em
-          exact .const left (.some (stokRel_of_ntok h₁ h₂ (fun _ => termStok_binder)
+          exact .const left (.some (stokRel_of_ntok (fun _ => termStok_binder)
             (fun _ => termStok_binder) (List.cons.inj hr).1))
-    | fnArg q k a => exact absurd hh (termImg_ne_fn h₁ c.left)
-    | run => exact absurd hh (termImg_ne_run h₁ c.left)
+    | fnArg q k a => exact absurd hh (termImg_ne_fn c.left)
+    | run => exact absurd hh (termImg_ne_run c.left)
   | fnArg p j a =>
     cases b with
     | prim kw => exact absurd hh.symm (prim_ne_fn sb)
-    | name q k => exact absurd hh.symm (nameImg_nonlit h₂ q k "fn")
-    | const c => exact absurd hh.symm (termImg_ne_fn h₂ c.left)
+    | name q k => exact absurd hh.symm (nameImg_nonlit q k "fn")
+    | const c => exact absurd hh.symm (termImg_ne_fn c.left)
     | fnArg q k b =>
       obtain ⟨hi, tails⟩ := List.cons.inj ht
       obtain ⟨ea, ek⟩ := tails_inj tails
       subst ea
       subst ek
-      exact .fnArg (NTok.ident.inj hi)
+      exact .fnArg (stokRel_of_ntok (fun _ => callableTok_binder) (fun _ => callableTok_binder) hi)
     | run => exact absurd hh (by decide : NTok.lit "fn" ≠ NTok.lit "[]")
   | run =>
     cases b with
     | prim kw => exact absurd hh.symm (prim_ne_run sb)
-    | name q k => exact absurd hh.symm (nameImg_nonlit h₂ q k "[]")
-    | const c => exact absurd hh.symm (termImg_ne_run h₂ c.left)
+    | name q k => exact absurd hh.symm (nameImg_nonlit q k "[]")
+    | const c => exact absurd hh.symm (termImg_ne_run c.left)
     | fnArg q k a => exact absurd hh (by decide : NTok.lit "[]" ≠ NTok.lit "fn")
     | run => exact .run
 
@@ -502,13 +514,13 @@ end Pointwise
 
 /-- Two written types with one normalized stream are related token by token. -/
 theorem tokRel_of_toks {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ : Modules.Names}
-    (h₁ : ns₁.atoms = []) (h₂ : ns₂.atoms = []) {w₁ w₂ : TyW} (s₁ : ∀ t ∈ w₁, SourceToken t)
+    {w₁ w₂ : TyW} (s₁ : ∀ t ∈ w₁, SourceToken t)
     (s₂ : ∀ t ∈ w₂, SourceToken t)
     (e : (w₁.toks ns₁.gens).map (Modules.ntok res₁ ns₁) = (w₂.toks ns₂.gens).map (Modules.ntok res₂ ns₂)) :
     Pointwise (TokRel res₁ ns₁.gens res₂ ns₂.gens) w₁ w₂ := by
   rw [toks_map, toks_map] at e
-  exact (decode_images h₁ h₂ w₁ w₂ (fun t m => (s₁ t m).valid) (fun t m => (s₂ t m).valid) e).imp_mem
-    fun a ha b hb same => tokRel_of_images h₁ h₂ (s₁ a ha) (s₂ b hb) same
+  exact (decode_images w₁ w₂ (fun t m => (s₁ t m).valid) (fun t m => (s₂ t m).valid) e).imp_mem
+    fun a ha b hb same => tokRel_of_images (s₁ a ha) (s₂ b hb) same
 
 /-! ## Taking items from related streams -/
 
@@ -581,16 +593,14 @@ theorem takeItems_rel_length {R : WTok → WTok → Prop} (count : ∀ a b, R a 
 
 /-! ## The types MOD-15 compares -/
 
-/-- The binders `normalize` reads a written type with: a function parameter
-is masked at its position. -/
+/-- The binders `normalize` reads a signature with. -/
 def typeGens (s : Sig) : List String :=
   s.generics.flatMap fun g =>
-    if g.kind == "interface" then g.binders else if g.kind == "fn" then [""] else [g.name]
+    if g.kind == "interface" then g.binders else if g.kind == "fn" then [Modules.functionBinder g.name] else [g.name]
 
 /-- The names `normalize` reads a written type with. -/
 def typeStreamNames (s : Sig) : Modules.Names :=
-  { Modules.contractNames (Modules.genericBinders s.generics) ((s.params ++ s.results).map (·.name)) s.clauses with
-    gens := typeGens s, atoms := [] }
+  { gens := typeGens s, named := [], locals := [] }
 
 /-- A written type's normalized stream in the signature `s`. -/
 def typeStream (res : Modules.Path → String) (s : Sig) (w : TyW) : List NTok :=
@@ -600,7 +610,7 @@ def typeStream (res : Modules.Path → String) (s : Sig) (w : TyW) : List NTok :
 def normalGeneric (res : Modules.Path → String) (s : Sig) (g : Generic) : Modules.NGeneric :=
   let ty (ts : List STok) := ts.map (Modules.ntok res (typeStreamNames s))
   { kind := g.kind, bounds := g.ntoks (typeGens s) ty,
-    sig := g.nsig res (Modules.genericBinders s.generics) (typeGens s) ty }
+    sig := g.nsig res (typeGens s) ty }
 
 theorem normalize_params (res : Modules.Path → String) (s : Sig) :
     (Modules.normalize res s).params =
@@ -636,7 +646,7 @@ theorem rootRel_of_stream {w₁ w₂ : TyW} (t₁ : ∀ t ∈ w₁, SourceToken 
     (e : typeStream res₁ s₁ w₁ = typeStream res₂ s₂ w₂) (x y : Modules.Site) :
     RootRel res₁ s₁ res₂ s₂ (none, w₁, x) (none, w₂, y) :=
   ⟨rfl, rfl, t₁, t₂,
-    tokRel_of_toks (ns₁ := typeStreamNames s₁) (ns₂ := typeStreamNames s₂) rfl rfl t₁ t₂ e⟩
+    tokRel_of_toks (ns₁ := typeStreamNames s₁) (ns₂ := typeStreamNames s₂) t₁ t₂ e⟩
 
 /-- The roots of a parameter list and a result list. -/
 def paramRoots (site : Modules.Site) (ps : List Param) : List ConstRoot := ps.map fun p => (none, p.ty, site)

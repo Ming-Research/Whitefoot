@@ -17,13 +17,13 @@ among the record's aliases, the module's inventory and the prelude; a
 qualified path goes to L13's `resolvePath`. A missing or inaccessible
 target is L13's, an accessible target of the wrong class the role's.
 The key that orders events is
-DIAG-4's (part L14), for which `Select` stands.
+DIAG-4's, which changes no verdict and for which `Select` stands.
 
-What other parts give and the view does not hold enters as `L3Params`: the
-operation table's names (OP-17, part L5), the prelude's declarations beyond
-the names part L13 holds (PRE-1), the prelude's function signatures, the
-operation rows' results (OP-7, part L5) and the effect-row subset judgment
-(EFF-2, part L6).
+The PRE-1 records supply the constructors, built-in bounds and callable
+signatures for every module. `L3Params` supplies the operation names and
+heap classifications (part L5) and the effect-row subset judgment (EFF-2,
+part L6). Typing takes an operation's result from the operation table
+(`opRowType`).
 -/
 
 namespace Kernel
@@ -188,26 +188,26 @@ structure L3Params where
   /-- The distinct dotless identifier spellings of the operation table's
   families, in the order of their first occurrence (OP-17, part L5). -/
   opNames : List String
-  /-- The prelude's declarations beyond those part L13's `Params.prel`
-  names: its constructors and built-in bounds, each with its class (PRE-1). -/
-  prelExtra : List (String × DeclClass) := []
-  /-- A prelude function's signature (PRE-1). -/
-  prelSig : String → Option Sig := fun _ => none
-  /-- The result type of the operation row that an operation's spelling, its
-  written type arguments and its operands' types select (OP-7, OP-17, part
-  L5). -/
-  opResult : String → List Ty → List Ty → Option Ty := fun _ _ _ => none
   /-- The kind of the operation a prelude callable's spelling names, when it
   is a construction record [OP-13] or a row that grows a window [OP-10]
   (part L5): its calls are operations to part L13's heap judgment. -/
   opKind : String → Option Modules.OpKind := fun _ => none
-  /-- Whether a prelude callable's spelling names the exchange, whose type
-  parameter is compiler-owned: its reference operands supply it and no call
-  writes it (OP-10, OP-11, part L5). -/
-  exchange : String → Bool := fun _ => false
   /-- Whether an actual's declared effect row is a subset of a formal's,
   after normalization (EFF-1, EFF-2, part L6). -/
   rowSubset : List STok → List STok → Bool := fun a b => a.all b.contains
+
+-- spec PRE-1 731706c22876c655
+-- spec PRE-1 12ac40598d6944af
+/-- Prelude entries whose class is finer than a module path's domain. -/
+def L3Params.prelExtra (_ : L3Params) : List (String × DeclClass) :=
+  (Prelude.nominals.flatMap fun (n, d) =>
+    if d.isOpaque then [(n, DeclClass.structCtor)]
+    else d.variants.map fun v => (v.name, DeclClass.enumVariant)) ++
+  Prelude.bounds.map fun n => (n, .builtinBound)
+
+def L3Params.prelSig (_ : L3Params) := Prelude.signature
+
+def L3Params.exchange (_ : L3Params) (n : String) := n == "swap"
 
 -- spec TYPE-6 63628149027eac10
 /-- A reserved spelling's class and ordinal [OP-7]: an operation name's
@@ -399,7 +399,7 @@ def localSort : Modules.LocalSort → DeclSort
   | .label => .label
 
 -- spec TYPE-6 2f3a20a34c97cd47
--- spec TYPE-6 5dec13dfc54bfa4b
+-- spec TYPE-6 52d881413ea6fc1a
 /-- A local name as TYPE-6's declaration, in the scope and region its sort
 gives. In a header: its generic list, a group introduction's binders taking
 the class of the parameter each is written for; the parameters of each
@@ -429,7 +429,7 @@ def Modules.LocalName.decl (l : Modules.LocalName) : LocalDecl :=
 /-- An unqualified prelude variant needs its declaring enum to form
 the constructor identity. Lookup and callee resolution use the same row. -/
 def Prelude.variantOwner (n : String) : Option (DeclId × Decl) :=
-  Prelude.decls.find? fun x => x.2.variants.any fun v => v.name == n
+  (Prelude.constructor? n).map fun c => (.prelude c.owner, c.decl)
 
 def DeclClass.hasVariantOwner (c : DeclClass) (n : String) : Bool :=
   match c with
@@ -512,10 +512,11 @@ def preludeConflicts (pr : Modules.Params) (l3 : L3Params) (name : String) (cs :
   (cs.flatMap fun c => (ps.filter fun q => competes c q false).map fun q => (q, s!"prelude::{name}")).mergeSort
     fun a b => decide (a.1.domain.rank ≤ b.1.domain.rank)
 
--- spec TYPE-6 e13f0cf968d3443b
-/-- Condition 2: a field binder that is not fresh: its spelling is its
+-- spec TYPE-6 5b096756c6e2fb38
+/-- Condition 2: an arm's field binder that is not fresh: its spelling is its
 paired field's, an earlier binder's of its list, or that of a competing
-lexical declaration live where its arm or statement begins. -/
+lexical declaration live where its arm begins. A struct destructuring's
+binder is a local binding, which conditions 4 and 5 judge. -/
 def cond2 (live : List (DeclClass × String)) (l : LocalDecl) : Option Rejection :=
   match l.field with
   | none => none
@@ -573,10 +574,10 @@ def DeclSort.text : DeclSort → String
 
 -- spec TYPE-6 b4453b9f9f8325f6
 -- spec TYPE-6 2f3a20a34c97cd47
--- spec TYPE-6 5dec13dfc54bfa4b
+-- spec TYPE-6 52d881413ea6fc1a
 /-- The first of conditions 1 to 5 a local declaration meets, the
 declarations before it in its owner given. A result binder is a result
-reservation that conditions 1 and 4 judge. -/
+reservation that conditions 1, 4 and 5 judge. -/
 def localCondition (pr : Modules.Params) (l3 : L3Params) (stmts : List StmtW) (inv : List DeclView)
     (all : List LocalDecl) (k : Nat) (l : LocalDecl) : Option Rejection :=
   let earlier := all.take k
@@ -589,7 +590,12 @@ def localCondition (pr : Modules.Params) (l3 : L3Params) (stmts : List StmtW) (i
     | some r => some r
     | none =>
       if l.sort == .result then
-        (redeclaredLocal earlier l).map fun x => type6Rej 4 l.site ([l.name] ++ conflictText x.cls x.name)
+        match redeclaredLocal earlier l with
+        | some x => some (type6Rej 4 l.site ([l.name] ++ conflictText x.cls x.name))
+        | none =>
+          match live with
+          | (c, o) :: _ => some (type6Rej 5 l.site ([l.name] ++ conflictText c o))
+          | [] => none
       else
         match preludeConflicts pr l3 l.name [l.cls] with
         | (c, o) :: _ => some (type6Rej 3 l.site ([l.name] ++ conflictText c o))
@@ -682,7 +688,7 @@ directly contains its carrier; one class; its role ordinal, its place among
 its owner's roles ordered by their carriers' coordinates and, at one
 coordinate, by class; and its subtoken ordinal, zero for a complete carrier
 and from one for the suffix that names T in a generic numeric literal,
-whose coordinate is the suffix's bytes. Its key is DIAG-4's (part L14),
+whose coordinate is the suffix's bytes. Its key is DIAG-4's event key,
 read from these; part L2's derivation gives the owner and the coordinate,
 which the view carries as the site of what a role is written in. -/
 structure RoleEvent where

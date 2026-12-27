@@ -96,7 +96,7 @@ theorem advanceAt
       (t.completed = true → ReplayReturned b z q current rest w' ∧
         ∀ a : ActId, z <+: a.1 → a ∈ u'.store.acts → a = (z, 0)))
     (counts : ∀ o, w'.counts o = if z.isPrefixOf o then u'.counts o else q.counts o)
-    (storage : ReplayStorage b z v q current u' w') :
+    (storage : ReplayStorage c env b z v q current u' w') :
     ReplayAt c env b z varied v q current rest u' w' :=
   ⟨ReplayControl.snoc pos.begun trivial step,
     ReplayControl.remaining_next pos.remaining step given.input.complete, child, counts, pos.entry,
@@ -407,7 +407,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
   have inside₁ := ReplayPlaces.insideAt look₁ framesEq hfr top.1
   have pre : z.isPrefixOf f.origin = true := List.isPrefixOf_iff_prefix.mpr top.1
   have sameCount : w₁.counts f.origin = u.counts f.origin := by
-    rw [pos₁.counts, if_pos pre]
+    rw [pos₁.counts, ite_eq_left pre]
   -- The two rows.
   obtain ⟨store, evs, ctl, m₂, e, row, ctlStep, rfl⟩ := ReplaySteps.rowNext step look hp modeT hfr
   obtain ⟨w', stepW, sameCtl, storage'⟩ := access kept C P Q c env J V den T m y k st b ids n start after
@@ -641,8 +641,8 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       show m₂'.counts o = if z.isPrefixOf o then m₂.counts o else q.counts o
       rw [countsW o, countsU o]
       by_cases ho : o = f.origin
-      · rw [if_pos ho, if_pos ho, ho, if_pos pre]
-      · rw [if_neg ho, if_neg ho, ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
+      · rw [ite_eq_left ho, ite_eq_left ho, ho, ite_eq_left pre]
+      · rw [ite_eq_right ho, ite_eq_right ho, ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
         exact pos₁.counts o
 
 end

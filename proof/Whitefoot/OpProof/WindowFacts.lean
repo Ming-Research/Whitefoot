@@ -1,4 +1,5 @@
 import Whitefoot.OpProof.Common
+import Whitefoot.Sparse
 
 /-!
 # The proofs of part L5: the facts of the window rows
@@ -207,16 +208,25 @@ theorem setAt_one_agg {hp : Bool} {tg : Nat} {ps : Parts} {i : Nat} {x : Option 
   obtain ⟨ps', hs, he⟩ := map_some h
   exact ⟨ps', hs, he.symm⟩
 
+/-- A write of one part leaves its content there and every other part as it was. -/
 theorem setAt_one {w w' : Owned} {i : Nat} {x : Option Owned} (h : w.setAt [i] x = some w') :
-    ∃ hp tg ps ps', w = .agg hp tg ps ∧ ps.set? i x = some ps' ∧ w' = .agg hp tg ps' := by
+    w'.at? [i] = x ∧ ∀ j, j ≠ i → w'.at? [j] = w.at? [j] := by
   cases w
   case agg hp tg ps =>
-    obtain ⟨ps', hs, he⟩ := setAt_one_agg h
-    exact ⟨hp, tg, ps, ps', rfl, hs, he⟩
-  all_goals
-    first
-    | (simp [Owned.setAt] at h; done)
-    | (unfold Owned.setAt at h; simp at h)
+    obtain ⟨ps', hs, rfl⟩ := setAt_one_agg h
+    constructor
+    · rw [Owned.at?, get?_set?_self ps i x ps' hs]
+      cases x <;> rfl
+    · intro j ne
+      simp only [Owned.at?, get?_set?_ne ps i x ps' j hs ne]
+  case keyed s =>
+    obtain ⟨s', rfl, same⟩ := Sparse.set_spec (s := s) (i := i) (w := x) h
+    constructor
+    · rw [Owned.at?, same, ite_eq_left rfl]
+      cases x <;> rfl
+    · intro j ne
+      simp only [Owned.at?, same, ite_eq_right ne]
+  all_goals simp [Owned.setAt] at h
 
 theorem at?_one_of {hp : Bool} {tg : Nat} {ps : Parts} {i : Nat} {x : Owned}
     (h : ps.get? i = some (some x)) : (Owned.agg hp tg ps).at? [i] = some x := by
@@ -305,7 +315,7 @@ theorem count_rot {c h n : Nat} (hh : h < c) (hn : n ≤ c) :
 /-- What `WindowLayout.view` gives once it has read the length `n`, the
 capacity `c`, the head `h` and the slots `ss`. -/
 def viewCore (n c h : Nat) (ss : List (Option Owned)) : Option View :=
-  if decide (n ≤ c) && ss.length == c && (c == 0 || decide (h < c)) then
+  if decide (n ≤ c) && ss.length == c && (h == 0 || decide (h < c)) then
     if ((List.range n).filterMap fun k => (ss[(h + k) % (max c 1)]?).join).length == n &&
         ((List.range c).filter fun j => (ss[j]?).join.isSome).length == n then
       some ⟨(List.range n).filterMap fun k => (ss[(h + k) % (max c 1)]?).join, c, h⟩
@@ -342,7 +352,7 @@ theorem view_split (L : WindowLayout) (w : Owned) :
     | some x => cases x <;> first | rfl | (dsimp only; rfl)
 
 theorem viewCore_wf {n c h : Nat} {ss : List (Option Owned)} {v : View} (hv : viewCore n c h ss = some v) :
-    v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) ∧ v.head = h := by
+    v.len ≤ v.cap ∧ (v.head = 0 ∨ v.head < v.cap) ∧ v.head = h := by
   unfold viewCore at hv
   split at hv
   next hc =>
@@ -358,9 +368,9 @@ theorem viewCore_wf {n c h : Nat} {ss : List (Option Owned)} {v : View} (hv : vi
   next => simp at hv
 
 /-- A window a layout reads has its length at most its capacity, its head
-below a positive capacity, and its head 0 where the layout has none. -/
+zero or below the capacity, and its head 0 where the layout has none. -/
 theorem view_wf {L : WindowLayout} {w : Owned} {v : View} (h : L.view w = some v) :
-    v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) ∧ (L.head = none → v.head = 0) := by
+    v.len ≤ v.cap ∧ (v.head = 0 ∨ v.head < v.cap) ∧ (L.head = none → v.head = 0) := by
   rw [view_split] at h
   obtain ⟨n, _, h⟩ := bind_some h
   obtain ⟨c, _, h⟩ := bind_some h
@@ -380,9 +390,9 @@ theorem slots_get {v : View} {j : Nat} (hh : v.head < v.cap) (hj : j < v.cap) :
   have hhm : v.head % v.cap = v.head := Nat.mod_eq_of_lt hh
   simp [View.slots, hmax, hhm, hj]
 
-/-- A window whose length is at most its capacity and whose head is below a
-positive capacity is read back from its measures and its slots. -/
-theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.cap = 0 ∨ v.head < v.cap) :
+/-- A window whose length is at most its capacity and whose head is zero or
+below the capacity is read back from its measures and its slots. -/
+theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.head = 0 ∨ v.head < v.cap) :
     viewCore v.len v.cap v.head v.slots = some v := by
   have hle' : v.elems.length ≤ v.cap := hle
   have hlen : v.slots.length = v.cap := by simp [View.slots]
@@ -416,7 +426,7 @@ theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.cap = 0 ∨ 
       rw [e]
       exact count_rot hh hle'
   have hc1 : (decide (v.len ≤ v.cap) && v.slots.length == v.cap &&
-      (v.cap == 0 || decide (v.head < v.cap))) = true := by
+      (v.head == 0 || decide (v.head < v.cap))) = true := by
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.or_eq_true]
     exact ⟨⟨hle, hlen⟩, hcap⟩
   have hc2 : (((List.range v.len).filterMap fun k => (v.slots[(v.head + k) % (max v.cap 1)]?).join).length ==
@@ -497,34 +507,24 @@ theorem machine_store {ring : Bool} {w w' : Owned} {v : View}
         | exact ⟨heap, tag, ps, rfl, h4''⟩
         | exact ⟨heap, tag, ps, hs, h4''⟩
       all_goals simp [hs] at h4''
-  obtain ⟨hp, tg, ps0, ps1, rfl, hs1, rfl⟩ := setAt_one h1'
-  obtain ⟨ps2, hs2, rfl⟩ := setAt_one_agg h2'
+  obtain ⟨a1, _⟩ := setAt_one h1'
+  obtain ⟨a2, b2⟩ := setAt_one h2'
+  obtain ⟨heap, tag, _, _, h5⟩ := h4'
+  obtain ⟨a4, b4⟩ := setAt_one h5
   cases ring with
   | true =>
-    have h3' : (Owned.agg hp tg ps2).setAt [2] (some (u64V v.head)) = some w3 := h3
-    obtain ⟨ps3, hs3, rfl⟩ := setAt_one_agg h3'
-    obtain ⟨heap, tag, _, _, h5⟩ := h4'
-    obtain ⟨ps4, hs4, rfl⟩ := setAt_one_agg h5
-    refine ⟨at?_one_of ?_, at?_one_of ?_, fun _ => at?_one_of ?_, heap, tag, at?_one_of ?_⟩
-    · rw [get?_set?_ne ps3 3 _ ps4 0 hs4 (by decide), get?_set?_ne ps2 2 _ ps3 0 hs3 (by decide),
-        get?_set?_ne ps1 1 _ ps2 0 hs2 (by decide)]
-      exact get?_set?_self ps0 0 _ ps1 hs1
-    · rw [get?_set?_ne ps3 3 _ ps4 1 hs4 (by decide), get?_set?_ne ps2 2 _ ps3 1 hs3 (by decide)]
-      exact get?_set?_self ps1 1 _ ps2 hs2
-    · rw [get?_set?_ne ps3 3 _ ps4 2 hs4 (by decide)]
-      exact get?_set?_self ps2 2 _ ps3 hs3
-    · exact get?_set?_self ps3 3 _ ps4 hs4
+    have h3' : w2.setAt [2] (some (u64V v.head)) = some w3 := h3
+    obtain ⟨a3, b3⟩ := setAt_one h3'
+    refine ⟨?_, ?_, fun _ => ?_, heap, tag, a4⟩
+    · rw [b4 0 (by decide), b3 0 (by decide), b2 0 (by decide), a1]
+    · rw [b4 1 (by decide), b3 1 (by decide), a2]
+    · rw [b4 2 (by decide), a3]
   | false =>
-    have h3' : some (Owned.agg hp tg ps2) = some w3 := h3
+    have h3' : some w2 = some w3 := h3
     obtain rfl := Option.some.inj h3'
-    obtain ⟨heap, tag, _, _, h5⟩ := h4'
-    obtain ⟨ps4, hs4, rfl⟩ := setAt_one_agg h5
-    refine ⟨at?_one_of ?_, at?_one_of ?_, fun hr => absurd hr (by decide), heap, tag, at?_one_of ?_⟩
-    · rw [get?_set?_ne ps2 3 _ ps4 0 hs4 (by decide), get?_set?_ne ps1 1 _ ps2 0 hs2 (by decide)]
-      exact get?_set?_self ps0 0 _ ps1 hs1
-    · rw [get?_set?_ne ps2 3 _ ps4 1 hs4 (by decide)]
-      exact get?_set?_self ps1 1 _ ps2 hs2
-    · exact get?_set?_self ps2 3 _ ps4 hs4
+    refine ⟨?_, ?_, fun hr => absurd hr (by decide), heap, tag, a4⟩
+    · rw [b4 0 (by decide), b2 0 (by decide), a1]
+    · rw [b4 1 (by decide), a2]
 
 end WinFacts
 
@@ -572,36 +572,17 @@ namespace WinFacts
 
 section Meaning
 
-variable {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : Layouts}
-
-theorem readAt_name_of {env : FactEnv} {x : String} {w : Owned} {t : Ty}
-    (hx : List.lookup x env = some (w, t)) (b : Bool) :
-    readAt (factSetting inv ctx n lay) (factFrame inv ctx n lay env) b (.name x) =
-      some (.held (.binding ([], 0) x) (.owned w), t, false) := by
-  have hl := factFrame_lookup (inv := inv) (ctx := ctx) (n := n) (lay := lay) x env
-  rw [hx] at hl
-  have hb : List.lookup x (factFrame inv ctx n lay env).bound = none := by
-    first | rfl | simp [factFrame_bound]
-  have hl' : (factFrame inv ctx n lay env).lookup x =
-      some ({ name := x, root := .binding ([], 0) x, held := .owned w, ty := t } :
-        RootEntry (factSetting inv ctx n lay)) := hl
-  -- The two sides agree up to the setting's type of types, which `rfl`
-  -- unfolds.
-  first
-  | (simp only [readAt, hb, hl']; done)
-  | (simp only [readAt, hb, hl']; rfl)
-  | (simp [readAt, hb, hl']; done)
-  | (rw [readAt]; simp [hb, hl']; rfl)
+variable {inv : Inventory} {ctx : List Bound} {lay : Layouts}
 
 /-- A measure of a named window is the one its layout reads. -/
 theorem evalVal_tM {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L : WindowLayout} {z : Int}
     (hx : List.lookup x env = some (w, t)) (hL : lay t = some L) (hm : L.measure w m = some z) :
-    evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (tM x m) = some (.int z) := by
-  have hr := readAt_name_of (inv := inv) (ctx := ctx) (n := n) (lay := lay) hx false
-  have hc : Cursor.measure (factSetting inv ctx n lay) (.held (.binding ([], 0) x) (.owned w)) t m =
+    evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) (tM x m) = some (.int z) := by
+  have hr := readAt_name_of (inv := inv) (ctx := ctx) (lay := lay) hx false
+  have hc : Cursor.measure (factSetting inv ctx lay) (.held (.binding ([], 0) x) (.owned w)) t m =
       some z := by
-    show (lay t).bind (fun L => L.measure w m) = some z
-    rw [hL]
+    show measureValue lay t m w = some z
+    rw [measureValue, hL]
     exact hm
   simp only [tM, evalVal, hr, hc]
   all_goals rfl
@@ -609,45 +590,45 @@ theorem evalVal_tM {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L : Wind
 /-- A measure the layout reads no value of has none. -/
 theorem evalVal_tM_none {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L : WindowLayout}
     (hx : List.lookup x env = some (w, t)) (hL : lay t = some L) (hm : L.measure w m = none) :
-    evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (tM x m) = none := by
-  have hr := readAt_name_of (inv := inv) (ctx := ctx) (n := n) (lay := lay) hx false
-  have hc : Cursor.measure (factSetting inv ctx n lay) (.held (.binding ([], 0) x) (.owned w)) t m =
+    evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) (tM x m) = none := by
+  have hr := readAt_name_of (inv := inv) (ctx := ctx) (lay := lay) hx false
+  have hc : Cursor.measure (factSetting inv ctx lay) (.held (.binding ([], 0) x) (.owned w)) t m =
       none := by
-    show (lay t).bind (fun L => L.measure w m) = none
-    rw [hL]
+    show measureValue lay t m w = none
+    rw [measureValue, hL]
     exact hm
   simp only [tM, evalVal, hr, hc]
   all_goals rfl
 
 theorem evalVal_add_of {env : FactEnv} {a b : Term} {x y : Int}
-    (ha : evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) a = some (.int x))
-    (hb : evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) b = some (.int y)) :
-    evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (.add a b) = some (.int (x + y)) := by
+    (ha : evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) a = some (.int x))
+    (hb : evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) b = some (.int y)) :
+    evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) (.add a b) = some (.int (x + y)) := by
   simp [evalVal, ha, hb, Val.asInt]
 
 theorem evalVal_sub_of {env : FactEnv} {a b : Term} {x y : Int}
-    (ha : evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) a = some (.int x))
-    (hb : evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) b = some (.int y)) :
-    evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (.sub a b) = some (.int (x - y)) := by
+    (ha : evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) a = some (.int x))
+    (hb : evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) b = some (.int y)) :
+    evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) (.sub a b) = some (.int (x - y)) := by
   simp [evalVal, ha, hb, Val.asInt]
 
 theorem evalVal_tK {env : FactEnv} (z : Int) :
-    evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (tK z) = some (.int z) := by
+    evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) (tK z) = some (.int z) := by
   first
   | rfl
   | simp [tK, evalVal]
 
 theorem relHolds_eq_vals {env : FactEnv} {a b : Term} {x y : Int}
-    (ha : evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) a = some (.int x))
-    (hb : evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) b = some (.int y))
-    (hxy : x = y) : relHolds inv ctx n lay env (rEq a b) := by
+    (ha : evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) a = some (.int x))
+    (hb : evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) b = some (.int y))
+    (hxy : x = y) : relHolds inv ctx lay env (rEq a b) := by
   unfold relHolds rEq
   simp [evalRel, ha, hb, Cmp.eval, hxy]
 
 theorem relHolds_le_vals {env : FactEnv} {a b : Term} {x y : Int}
-    (ha : evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) a = some (.int x))
-    (hb : evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) b = some (.int y))
-    (hxy : x ≤ y) : relHolds inv ctx n lay env (rLe a b) := by
+    (ha : evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) a = some (.int x))
+    (hb : evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) b = some (.int y))
+    (hxy : x ≤ y) : relHolds inv ctx lay env (rLe a b) := by
   unfold relHolds rLe
   simp [evalRel, ha, hb, Cmp.eval, hxy]
 
@@ -755,7 +736,7 @@ it is well formed. -/
 theorem stored_view {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     {t : Ty} {L : WindowLayout} {w w' : Owned} {v v' : View}
     (hL : lay t = some L) (hv : L.view w = some v) (hle : v'.len ≤ v'.cap)
-    (hcap : v'.cap = 0 ∨ v'.head < v'.cap) (hhead : isRingTy t = false → v'.head = 0)
+    (hcap : v'.head = 0 ∨ v'.head < v'.cap) (hhead : isRingTy t = false → v'.head = 0)
     (hs : L.store w v' = some w') : L.view w' = some v' := by
   refine hrb t L w w' v v' hL hv hle hcap (fun hn => hhead ?_) hs
   have h1 := hh t L hL
@@ -1222,7 +1203,7 @@ theorem clear_eval {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResult}
 
 section Rows
 
-variable {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : Layouts}
+variable {inv : Inventory} {ctx : List Bound} {lay : Layouts}
 
 /-- A window's capacity, and a ring's head, unchanged. -/
 theorem kept_holds {env : FactEnv} {x x' : String} {w w' : Owned} {t : Ty} {L : WindowLayout}
@@ -1230,9 +1211,9 @@ theorem kept_holds {env : FactEnv} {x x' : String} {w w' : Owned} {t : Ty} {L : 
     (hx : List.lookup x env = some (w, t)) (hx' : List.lookup x' env = some (w', t))
     (hL : lay t = some L) (hv : L.view w = some v) (hv' : L.view w' = some v')
     (hcap : v'.cap = v.cap) (hhead : ring = true → L.head.isSome = true ∧ v'.head = v.head) :
-    ∀ r ∈ keptFacts ring [(x, x')], relHolds inv ctx n lay env r := by
+    ∀ r ∈ keptFacts ring [(x, x')], relHolds inv ctx lay env r := by
   intro r hr
-  have hc : relHolds inv ctx n lay env (rEq (tM x' "cap") (tM x "cap")) :=
+  have hc : relHolds inv ctx lay env (rEq (tM x' "cap") (tM x "cap")) :=
     relHolds_eq_vals (evalVal_tM hx' hL (measure_cap hv')) (evalVal_tM hx hL (measure_cap hv))
       (by rw [hcap])
   cases ring with
@@ -1260,7 +1241,7 @@ variable {inv : Inventory} {lay : Layouts} {tys : List Ty} {vs : List Owned} {re
 theorem placeBack_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winPlaceBack.admits tys).isSome = true) (hev : winPlaceBack.eval lay tys vs = some res) :
     ∀ r ∈ winPlaceBack.facts tys,
-      relHolds inv [] NanRule.canonical lay (winEnv winPlaceBack tys vs res) r := by
+      relHolds inv [] lay (winEnv winPlaceBack tys vs res) r := by
   obtain ⟨t, e, s, rfl, hs⟩ := placeBack_admits hadm
   obtain ⟨w, x, L, v, w', rfl, hv, hlt, hst, hres⟩ := placeBack_eval hev
   obtain ⟨hL, hview⟩ := viewOf_some hv
@@ -1296,7 +1277,7 @@ theorem placeBack_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Read
 theorem takeBack_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winTakeBack.admits tys).isSome = true) (hev : winTakeBack.eval lay tys vs = some res) :
     ∀ r ∈ winTakeBack.facts tys,
-      relHolds inv [] NanRule.canonical lay (winEnv winTakeBack tys vs res) r := by
+      relHolds inv [] lay (winEnv winTakeBack tys vs res) r := by
   obtain ⟨t, s, rfl, hs⟩ := takeBack_admits hadm
   obtain ⟨w, L, v, x, w', rfl, hv, hx, hst, hres⟩ := takeBack_eval hev
   obtain ⟨hL, hview⟩ := viewOf_some hv
@@ -1333,7 +1314,7 @@ theorem takeBack_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
 theorem insertAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winInsertAt.admits tys).isSome = true) (hev : winInsertAt.eval lay tys vs = some res) :
     ∀ r ∈ winInsertAt.facts tys,
-      relHolds inv [] NanRule.canonical lay (winEnv winInsertAt tys vs res) r := by
+      relHolds inv [] lay (winEnv winInsertAt tys vs res) r := by
   obtain ⟨t, u, e, s, rfl, hs⟩ := insertAt_admits hadm
   obtain ⟨w, i, x, L, v, k, w', rfl, hv, _, hk, hlt, hst, hres⟩ := insertAt_eval hev
   obtain ⟨hL, hview⟩ := viewOf_some hv
@@ -1375,7 +1356,7 @@ theorem insertAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
 theorem removeAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winRemoveAt.admits tys).isSome = true) (hev : winRemoveAt.eval lay tys vs = some res) :
     ∀ r ∈ winRemoveAt.facts tys,
-      relHolds inv [] NanRule.canonical lay (winEnv winRemoveAt tys vs res) r := by
+      relHolds inv [] lay (winEnv winRemoveAt tys vs res) r := by
   obtain ⟨t, u, s, rfl, hs⟩ := removeAt_admits hadm
   obtain ⟨w, i, L, v, k, x, w', rfl, hv, _, hx, hst, hres⟩ := removeAt_eval hev
   obtain ⟨hL, hview⟩ := viewOf_some hv
@@ -1415,7 +1396,7 @@ theorem removeAt_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Reads
 theorem append_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winAppend.admits tys).isSome = true) (hev : winAppend.eval lay tys vs = some res) :
     ∀ r ∈ winAppend.facts tys,
-      relHolds inv [] NanRule.canonical lay (winEnv winAppend tys vs res) r := by
+      relHolds inv [] lay (winEnv winAppend tys vs res) r := by
   obtain ⟨td, ts, sd, ss, rfl, hsd, hss⟩ := append_admits hadm
   obtain ⟨d, s, Ld, vd, Ls, vsrc, d', s', rfl, hvd, hvs, hc, hd, hs, hres⟩ := append_eval hev
   obtain ⟨hLd, hviewd⟩ := viewOf_some hvd
@@ -1476,7 +1457,7 @@ theorem append_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBa
 theorem splitOff_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winSplitOff.admits tys).isSome = true) (hev : winSplitOff.eval lay tys vs = some res) :
     ∀ r ∈ winSplitOff.facts tys,
-      relHolds inv [] NanRule.canonical lay (winEnv winSplitOff tys vs res) r := by
+      relHolds inv [] lay (winEnv winSplitOff tys vs res) r := by
   obtain ⟨ts, td, ss, sd, rfl, hss, hsd⟩ := splitOff_admits hadm
   obtain ⟨s, i, d, Ls, vsrc, k, Ld, vd, s', d', rfl, hvs, hk, hvd, hk1, hk2, hs, hd, hres⟩ :=
     splitOff_eval hev
@@ -1564,7 +1545,7 @@ theorem grow_facts {row : WindowRow} (he : row.eval = winGrow.eval) (hf : row.fa
     (hb : row.boxed = true) (hn : row.op.names = ["w", "c"])
     (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hev : row.eval lay tys vs = some res) :
-    ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r := by
+    ∀ r ∈ row.facts tys, relHolds inv [] lay (winEnv row tys vs res) r := by
   rw [he] at hev
   obtain ⟨t, u, b, c, k, rfl, rfl, hk, hg⟩ := grow_eval hev
   obtain ⟨inner, w, L, v, w', hbx, hub, hv, hck, hst, hres⟩ := growTo_some hg
@@ -1574,7 +1555,7 @@ theorem grow_facts {row : WindowRow} (he : row.eval = winGrow.eval) (hf : row.fa
   have hc : c = u64V k := u64Of?_some hk
   subst hc
   have hview' : L.view w' = some { elems := v.elems, cap := k, head := 0 } :=
-    stored_view hh hrb hL hview (by show v.elems.length ≤ k; omega) (by show k = 0 ∨ 0 < k; omega)
+    stored_view hh hrb hL hview (by show v.elems.length ≤ k; omega) (Or.inl rfl)
       (fun _ => rfl) hst
   have henv := env_grow row t u b (u64V k) w w' inner res hb hn hbx hub rfl hres
   have lw : List.lookup "w" (winEnv row [t, u] [b, u64V k] res) = some (w, inner) := by
@@ -1605,7 +1586,7 @@ theorem grow_facts {row : WindowRow} (he : row.eval = winGrow.eval) (hf : row.fa
 theorem placeFront_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winPlaceFront.admits tys).isSome = true) (hev : winPlaceFront.eval lay tys vs = some res) :
     ∀ r ∈ winPlaceFront.facts tys,
-      relHolds inv [] NanRule.canonical lay (winEnv winPlaceFront tys vs res) r := by
+      relHolds inv [] lay (winEnv winPlaceFront tys vs res) r := by
   obtain ⟨t, e, s, rfl, hs, hring⟩ := placeFront_admits hadm
   obtain ⟨w, x, L, v, w', rfl, hv, hlt, hst, hres⟩ := placeFront_eval hev
   obtain ⟨hL, hview⟩ := viewOf_some hv
@@ -1666,7 +1647,7 @@ theorem placeFront_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Rea
 theorem takeFront_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winTakeFront.admits tys).isSome = true) (hev : winTakeFront.eval lay tys vs = some res) :
     ∀ r ∈ winTakeFront.facts tys,
-      relHolds inv [] NanRule.canonical lay (winEnv winTakeFront tys vs res) r := by
+      relHolds inv [] lay (winEnv winTakeFront tys vs res) r := by
   obtain ⟨t, s, rfl, hs, hring⟩ := takeFront_admits hadm
   obtain ⟨w, L, v, x, w', rfl, hv, hx, hst, hres⟩ := takeFront_eval hev
   obtain ⟨hL, hview⟩ := viewOf_some hv
@@ -1725,7 +1706,7 @@ theorem takeFront_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.Read
 theorem clear_facts (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     (hadm : (winClear.admits tys).isSome = true) (hev : winClear.eval lay tys vs = some res) :
     ∀ r ∈ winClear.facts tys,
-      relHolds inv [] NanRule.canonical lay (winEnv winClear tys vs res) r := by
+      relHolds inv [] lay (winEnv winClear tys vs res) r := by
   obtain ⟨t, s, rfl, hs⟩ := clear_admits hadm
   obtain ⟨w, L, v, w', rfl, hv, hst, hres⟩ := clear_eval hev
   obtain ⟨hL, hview⟩ := viewOf_some hv

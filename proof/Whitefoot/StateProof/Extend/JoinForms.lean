@@ -70,6 +70,7 @@ theorem lin_stable {τ : RelSetting} : ∀ (t : Term) (l : Lin), Term.lin τ t =
     rcases Bounds.lin_mul h with ⟨c, x, _, hx, rfl⟩ | ⟨c, x, _, hx, rfl⟩
     · exact scale_stable (lin_stable b x hx hs.2)
     · exact scale_stable (lin_stable a x hx hs.1)
+  | .flt .., l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
   | .name _, l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
   | .entry _, l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
   | .field .., l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
@@ -79,35 +80,34 @@ theorem lin_stable {τ : RelSetting} : ∀ (t : Term) (l : Lin), Term.lin τ t =
   | .measure .., l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
   | .row .., l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
 
+theorem cmpBounds_stable {τ : RelSetting} {op : Cmp} {a b : Term} {l : Lin} (h : l ∈ op.asBounds τ a b)
+    (hsa : a.stable = true) (hsb : b.stable = true) : ∀ p ∈ l.terms, p.1.stable = true := by
+  simp only [Cmp.asBounds] at h
+  cases ha : Term.lin τ a with
+  | none => rw [ha] at h; cases h
+  | some x =>
+    cases hb : Term.lin τ b with
+    | none => rw [ha, hb] at h; cases h
+    | some y =>
+      rw [ha, hb] at h
+      have hd : ∀ p ∈ (x.plus (Lin.scale (-1) y)).terms, p.1.stable = true :=
+        plus_stable (Bounds.lin_shape a x ha).1 (lin_stable a x ha hsa) (scale_stable (lin_stable b y hb hsb))
+      have hn : ∀ p ∈ (Lin.scale (-1) (x.plus (Lin.scale (-1) y))).terms, p.1.stable = true := scale_stable hd
+      cases op with
+      | ne => cases h
+      | eq =>
+        rcases List.mem_cons.1 h with e | h
+        · rw [e]; exact hd
+        · rw [List.mem_singleton.1 h]; exact hn
+      | lt => rw [List.mem_singleton.1 h]; exact hd
+      | le => rw [List.mem_singleton.1 h]; exact hd
+      | gt => rw [List.mem_singleton.1 h]; exact hn
+      | ge => rw [List.mem_singleton.1 h]; exact hn
+
 theorem asBounds_stable {τ : RelSetting} {r : Rel} {l : Lin} (h : l ∈ r.asBounds τ) (hs : r.stable = true) :
     ∀ p ∈ l.terms, p.1.stable = true := by
-  cases r with
-  | cmp op a b =>
-    have hs' : (a.stable && b.stable) = true := hs
-    rw [Bool.and_eq_true] at hs'
-    simp only [Rel.asBounds] at h
-    cases ha : Term.lin τ a with
-    | none => rw [ha] at h; cases h
-    | some x =>
-      cases hb : Term.lin τ b with
-      | none => rw [ha, hb] at h; cases h
-      | some y =>
-        rw [ha, hb] at h
-        have hd : ∀ p ∈ (x.plus (Lin.scale (-1) y)).terms, p.1.stable = true :=
-          plus_stable (Bounds.lin_shape a x ha).1 (lin_stable a x ha hs'.1)
-            (scale_stable (lin_stable b y hb hs'.2))
-        have hn : ∀ p ∈ (Lin.scale (-1) (x.plus (Lin.scale (-1) y))).terms, p.1.stable = true := scale_stable hd
-        cases op with
-        | ne => cases h
-        | eq =>
-          rcases List.mem_cons.1 h with e | h
-          · rw [e]; exact hd
-          · rw [List.mem_singleton.1 h]; exact hn
-        | lt => rw [List.mem_singleton.1 h]; exact hd
-        | le => rw [List.mem_singleton.1 h]; exact hd
-        | gt => rw [List.mem_singleton.1 h]; exact hn
-        | ge => rw [List.mem_singleton.1 h]; exact hn
-  | _ => cases h
+  obtain ⟨op, a, b, hl, _, hab, _⟩ := Bounds.boundsWhere_from r true l h
+  exact cmpBounds_stable hl (hab hs).1 (hab hs).2
 
 theorem toTerm_stable {l : Lin} (h : ∀ p ∈ l.terms, p.1.stable = true) : l.toTerm.stable = true := by
   have go : ∀ (L : List (Term × Int)) (acc : Term), acc.stable = true → (∀ p ∈ L, p.1.stable = true) →
@@ -212,25 +212,27 @@ structure FormsOver (T fork : State σ) (rem : List (Nat × State σ)) (bs : Lis
 
 theorem raw_ok {T : State σ} {bs : List Bounded} (hv : ∀ b ∈ bs, T.isVal b.v = true) {r : Rel} (hr : RelOk T r)
     {sources : List Rel} {barred : List String} {f : Form}
-    (hf : f ∈ (r.asBounds σ.toRelSetting).filterMap fun l =>
+    (hf : f ∈ (r.asBounds σ.toRelSetting).flatMap fun l =>
       let named := bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)
       let hits := named.filter (·.2.2 != 0)
-      if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) ||
-          barred.any (fun x => l.coeffOf x != 0) then none
-      else some ({ F := Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
-                   state := true, const := -l.k, sources } : Form)) : LinOk T f.F := by
-  obtain ⟨l, hl, he⟩ := List.mem_filterMap.1 hf
+      if hits.any (fun (_, _, c) => c != 1 && c != -1) || barred.any (fun x => l.coeffOf x != 0) then []
+      else (stateChoices hits).map fun choice =>
+        ({ F := Lin.rename (choice.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
+           state := true, const := -l.k, sources } : Form)) : LinOk T f.F := by
+  obtain ⟨l, hl, he⟩ := List.mem_flatMap.1 hf
   dsimp only at he
   split at he
   · cases he
   · have hlo := asBounds_ok hr hl
-    rw [← Option.some.inj he]
+    obtain ⟨hs, hc, he⟩ := List.mem_map.1 he
+    have hsub : ∀ q ∈ hs, q ∈ Bounds.hitsOf bs l := (Bounds.choice_mem hc).2
+    rw [← he]
     intro p hp
-    have hp' : p ∈ l.terms.map fun p => (Lin.renameAtom (Bounds.renOf bs l) p.1, p.2) := hp
+    have hp' : p ∈ l.terms.map fun p => (Lin.renameAtom (Bounds.renOf hs) p.1, p.2) := hp
     obtain ⟨q, hq, e⟩ := List.mem_map.1 hp'
     rw [← e]
-    show TermOk T (Lin.renameAtom (Bounds.renOf bs l) q.1)
-    rcases Bounds.ren_atom bs l q.1 with ⟨_, _, b, hb, _, h3, _⟩ | h3
+    show TermOk T (Lin.renameAtom (Bounds.renOf hs) q.1)
+    rcases Bounds.ren_atom hsub q.1 with ⟨_, _, b, hb, _, h3, _⟩ | h3
     · rw [h3]
       exact termOk_name (hv b hb)
     · rw [h3]

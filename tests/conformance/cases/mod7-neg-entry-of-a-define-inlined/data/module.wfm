@@ -1,0 +1,4 @@
+public fn kept(n: &[u8]) -> r: unit writes(n) contract {
+  define t = n;
+  ensures entry(t)^.len == n^.len;
+} doc "Carries a contract.";

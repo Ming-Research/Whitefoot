@@ -1,0 +1,11 @@
+struct P<T: drop> {
+  x: T;
+}
+
+struct S {
+  p: P<S>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

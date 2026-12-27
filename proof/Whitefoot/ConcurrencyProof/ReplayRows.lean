@@ -16,9 +16,10 @@ The store lemmas below give the relation's steps:
 
 * `projectPut`: a write below a copy and the same write below its target
   keep the target holding what the copy holds (`PlaceProjects`).
-* `agreesPut`, `agreesWritten`: the same write at the same place keeps two
-  stores agreeing where they did, and makes them agree under it.
-* `apartAgrees`: a write keeps every place it does not overlap.
+* `agreesWritten`: the same write at the same place makes two stores agree
+  under it. That it keeps them agreeing where they did, and that a write
+  keeps every place it does not overlap, are `StorePut.agreesPut` and
+  `StorePut.apartAgrees`.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay.
@@ -27,8 +28,9 @@ machinery over part L1's machine for part L12's replay.
 namespace Kernel
 namespace ReplayRows
 
-open ChildWrites (accesses_append accesses_single accesses_ofWrite)
-open StorePut (get?_append below_of)
+open ChildEvents (accesses_append)
+open ChildWrites (accesses_single accesses_ofWrite)
+open StorePut (get?_append below_of apartAgrees)
 
 variable {P : Type}
 
@@ -120,18 +122,6 @@ theorem projectKeep {a b a' b' : Store} {T C : Place} (proj : PlaceProjects b T 
 
 /-! ## A write apart from a place -/
 
-theorem not_covers_of_overlaps {x p : Place} (h : x.overlaps p = false) :
-    x.covers p = false ∧ p.covers x = false := by
-  unfold Place.overlaps at h
-  exact ⟨(Bool.or_eq_false_iff.mp h).1, (Bool.or_eq_false_iff.mp h).2⟩
-
-/-- A write keeps the whole subtree of a place it does not overlap. -/
-theorem apartAgrees {s s' : Store} {x p : Place} {h : Option Held} (put : s.put x h = some s')
-    (apart : x.overlaps p = false) : PlaceAgrees s s' p := by
-  refine ⟨(PlaceFrame.put_exists put (by simp [(not_covers_of_overlaps apart).1])).symm, ?_⟩
-  intro q hq
-  exact (FrameStep.get?_put_apart put (ov_apart_of_covers apart (ov_covers_refl x) hq)).symm
-
 /-- A write keeps the top of a copy or target it does not overlap. -/
 theorem apartTop {s s' : Store} {x p : Place} {h : Option Held} (put : s.put x h = some s')
     (apart : x.overlaps p = false) : s'.placeExists p = s.placeExists p ∧ s'.get? p = s.get? p := by
@@ -139,15 +129,6 @@ theorem apartTop {s s' : Store} {x p : Place} {h : Option Held} (put : s.put x h
   exact ⟨ex.symm, (get p (ov_covers_refl p)).symm⟩
 
 /-! ## The same write on both sides -/
-
-theorem agreesPut {a b a' b' : Store} {x p : Place} {h : Option Held} (same : PlaceAgrees a b p)
-    (left : a.put x h = some a') (right : b.put x h = some b')
-    (la : a.placeExists x = true) (lb : b.placeExists x = true) : PlaceAgrees a' b' p := by
-  refine ⟨?_, fun q hq => StorePut.pairedPut left right (same.2 q hq)⟩
-  apply Bool.eq_iff_iff.mpr
-  constructor
-  · exact StorePut.pairedExists left right lb (fun e => same.1 ▸ e)
-  · exact StorePut.pairedExists right left la (fun e => same.1.symm ▸ e)
 
 /-- After the same write at the same place, two stores agree under it. -/
 theorem agreesWritten {a b a' b' : Store} {x p : Place} {h : Option Held}

@@ -1,5 +1,5 @@
 import Whitefoot.Modules.Selection
-import Whitefoot.Declarations
+import Whitefoot.TypeShapes
 
 /-! # Binding identities shared by argument expansion and const tracing
 

@@ -3,12 +3,10 @@ import Whitefoot.TypeProof.Domains
 /-!
 # The statements of part L3
 
-The consequences chapter 6 of the draft states, and the agreement of each
+The consequences chapter 6 of the specification states, and the agreement of each
 computed property with its definition, each written as a closed `Prop`. Both
 bundle and multi-module inventories have fixed prelude and host declarations.
-`theorems.txt` lists
-each with its part and whether it is proved; `lake exe theorems` checks the
-list against this library.
+`lake exe theorems` says which are proved.
 -/
 
 namespace Kernel
@@ -32,8 +30,8 @@ def EveryTypeOneRow : Prop :=
 /-- TYPE-12, line 6: a type that is not a type parameter takes the same row
 at any arguments, so each instance reads its cells at its own arguments. -/
 def CellsCommuteWithSubstitution : Prop :=
-  ∀ (inv : Inventory) (t : Ty) (σ : List Ty) (ρ : List CArg),
-    (∀ k, t ≠ .param k) → rowOf inv (t.subst σ ρ) = rowOf inv t
+  ∀ (inv : Inventory) (t : Ty) (σ : List Ty) (ρ : List CArg) (φ : List FnTy),
+    (∀ k, t ≠ .param k) → rowOf inv (t.subst σ ρ φ) = rowOf inv t
 
 /-- OWN-1, as the columns Copy and Drop give it: a copy type has drop. -/
 def CopyImpliesDrop : Prop :=
@@ -57,10 +55,10 @@ parameter takes in the declaration's fields: where the generic form reaches
 its parameter `k` at a place, the instance reaches its `k`-th argument at that
 place. -/
 def PlacementHoldsInInstances : Prop :=
-  ∀ (inv : Inventory) (d : DeclId) (σ : List Ty) (cs : List CArg) (s s' : ValuePlace) (k : Nat),
-    L3.Declarations inv → L3.Applied inv (.named d σ cs) → k < σ.length →
-    PlaceReach inv (.named d ((List.range σ.length).map Ty.param) cs) s (.param k) s' →
-    PlaceReach inv (.named d σ cs) s (σ.getD k .unit) s'
+  ∀ (inv : Inventory) (d : DeclId) (σ : List Ty) (cs : List CArg) (fs : List FnTy) (s s' : ValuePlace) (k : Nat),
+    L3.Declarations inv → L3.Applied inv (.named d σ cs fs) → k < σ.length →
+    PlaceReach inv (.named d ((List.range σ.length).map Ty.param) cs fs) s (.param k) s' →
+    PlaceReach inv (.named d σ cs fs) s (σ.getD k .unit) s'
 
 /-- OP-9, lines 5 to 8: every ceiling pair has an alignment of at least one
 and a size that is a multiple of it. -/
@@ -136,8 +134,8 @@ def ReleasePartsDecides : Prop :=
   ∀ inv : Inventory, L3.Regular inv →
     (∀ ctx nc t, L3.ArgumentType inv ctx nc t →
       (decideReleaseWorks inv ctx t = true ↔ ReleaseWorks inv ctx t)) ∧
-    ∀ t σ ρ,
-      let u := Ty.subst σ ρ t
+    ∀ t σ ρ φ,
+      let u := Ty.subst σ ρ φ t
       (rowOf inv u).parts = .elementsOwned →
       holdingStepTys inv u = (if zeroCapacity u then [] else ownedStepTys inv u) ∧
       ∀ e ∈ ownedStepTys inv u, e ∈ dropStepTys inv u
@@ -159,7 +157,7 @@ def PlacementDecides : Prop :=
 question's type, at the place it would take there, and its Placement cell
 refuses that place. -/
 def PlaceFaultReached : Prop :=
-  ∀ (inv : Inventory) (t u : Ty) (s s' : ValuePlace), L3.Declarations inv → L3.Applied inv t → (placeSumAt inv t s).refused = some (u, s') →
+  ∀ (inv : Inventory) (t u : Ty) (s s' : ValuePlace), L3.Declarations inv → L3.Applied inv t → misplacedAt inv t s = some (u, s') →
       PlaceReach inv t s u s' ∧ (rowOf inv u).placement.admits s' = false
 
 /-- The computed ceiling pair decides `HasLayout`: `layoutOf` gives a type's

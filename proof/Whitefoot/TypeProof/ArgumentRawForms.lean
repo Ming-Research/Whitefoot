@@ -17,7 +17,7 @@ variable {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
 theorem RunPath.position (path : RunPath sc pt w) :
     ∃ (pre : TyW) (q : Modules.Path) (k : Nat) (ts after : TyW) (b : Bool) (t : Ty),
       w = pre ++ (.name q k :: ts) ++ after ∧
-      ∀ site, elabTy sc pt site (.name q k :: ts) = .ok (.run b t) := by
+      ∀ site, shapeTy sc pt site (.name q k :: ts) = .ok (.run b t) := by
   induction path with
   | @here q k rest b t ok => exact ⟨[], q, k, rest, [], b, t, by simp, ok⟩
   | @child q ws item _ mem _ ih =>
@@ -110,7 +110,7 @@ private def outside (sc : NameScope) (rows : List (Point × Site × Modules.Path
   rows.flatMap fun (pt, site, _, k, a, rest) =>
     ((((fnArgumentItems k a rest).map fun (_, items, _) => items).getD []).map
       fun w => (pt, w, site)).flatMap fun (pt, w, site) =>
-        match elabTy sc pt site w with
+        match formTy sc pt site w with
         | .ok t =>
           (type8Faults (Inventory.ofProgram sc.pr sc.l3 sc.p) (some "type argument") site t).map
             fun r => (Modules.Stage.semantic, r)
@@ -125,7 +125,8 @@ private theorem outside_placed {rows}
   simp only [cut, Option.map_some, Option.getD_some] at all
   have here := List.flatMap_eq_nil_iff.mp all (pt, .name p n :: ts, s)
     (List.mem_map.mpr ⟨_, arg, rfl⟩)
-  simp only [read, List.map_eq_nil_iff] at here
+  refine noPlaceForms_written read fun u form => ?_
+  simp only [form, List.map_eq_nil_iff] at here
   exact TypingState.placed_of_type8 here
 
 theorem Clean.raw_placements (clean : Clean sc) : RawPlacements sc := by

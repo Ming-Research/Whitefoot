@@ -1,4 +1,5 @@
 import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.Growing
 
 /-!
 # The exit's view describes the frame of the return (#903)
@@ -11,7 +12,8 @@ file shows that a state covering the arrival at the exit gives a view that
 describes the frame of the return (`exitView_modelsUnder`) under the
 valuation that gives the view's own roots no place (`viewValuation`), and
 that the view on a route describes the frame of the return with the route's
-field binders bound to the payload's fields (`onRoute_models`).
+field binders bound to the payload's fields (`onRoute_models`). Both
+valuations keep what the exit's state gives (`KeepsExit`).
 
 The view adds a node, roots and names to the covering state and keeps its
 facts. Its nodes are named apart from the state's, its roots apart from the
@@ -31,24 +33,6 @@ open StateProof
 variable {σ : StateSetting}
 
 /-! ## Names the views make -/
-
-/-- A fresh name begins with the name it was asked for. -/
-theorem go_prefix (U : List String) : ∀ (n : Nat) (x : String),
-    ∃ s, (freshName.go U n x).toList = x.toList ++ s
-  | 0, x => ⟨[], by rw [List.append_nil]; first | rfl | simp [freshName.go]⟩
-  | n + 1, x => by
-    rw [RelSubst.go_succ]
-    split
-    · obtain ⟨s, hs⟩ := go_prefix U n (x ++ "'")
-      have hq : "'".toList = ['\''] := by decide
-      refine ⟨'\'' :: s, ?_⟩
-      rw [hs, String.toList_append, hq, List.append_assoc] <;> rfl
-    · exact ⟨[], (List.append_nil _).symm⟩
-
-theorem unused_prefix (st : State σ) (base : String) (extra : List String) :
-    ∃ s, (st.unused base extra).toList = base.toList ++ s := by
-  unfold State.unused freshName
-  exact go_prefix _ _ base
 
 /-- A name `State.unused` gives is none of the names it is chosen apart
 from. -/
@@ -72,7 +56,7 @@ theorem exitName_append {s : String} (h : ExitName s) (t : String) : ExitName (s
 theorem exitName_unused (st : State σ) {base : String} (h : ExitName base) (extra : List String) :
     ExitName (st.unused base extra) := by
   obtain ⟨u, hu⟩ := h
-  obtain ⟨s, hs⟩ := unused_prefix st base extra
+  obtain ⟨s, hs⟩ := unused_begins st base extra
   exact ⟨u ++ s, by rw [hs, hu] <;> rfl⟩
 
 theorem exitName_resultVersion : ExitName "exit result version" :=
@@ -136,59 +120,11 @@ theorem find?_append_none {α : Type} (N l : List α) (p : α → Bool) (h : ∀
     simp only [List.cons_append, List.find?_cons, hb]
     exact ih (fun m hm => h m (List.mem_cons_of_mem _ hm))
 
-theorem noRepeat_cons_of {x : String} {xs : List String} (hx : x ∉ xs) (h : noRepeat xs = true) :
-    noRepeat (x :: xs) = true := by
-  have hc : xs.contains x = false := by
-    cases hc : xs.contains x
-    · rfl
-    · exact absurd (List.contains_iff_mem.1 hc) hx
-  show (!xs.contains x && noRepeat xs) = true
-  rw [hc, h]
-  rfl
-
-/-- Two members of a list with distinct names are one where they have one
-name. -/
-theorem eq_of_name {α : Type} (name : α → String) {l : List α} (hn : (l.map name).Nodup)
-    {a b : α} (ha : a ∈ l) (hb : b ∈ l) (he : name a = name b) : a = b := by
-  induction l with
-  | nil => cases ha
-  | cons c l ih =>
-    rw [List.map_cons, List.nodup_cons] at hn
-    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
-    · rw [ha, hb]
-    · rw [ha] at he
-      exact absurd (List.mem_map.2 ⟨b, hb, he.symm⟩) hn.1
-    · rw [hb] at he
-      exact absurd (List.mem_map.2 ⟨a, ha, he⟩) hn.1
-    · exact ih hn.2 ha hb
-
 theorem has_false {st : State σ} {y : String} (h : y ∉ st.nodes.map (·.name)) : st.has y = false := by
   cases hh : st.has y
   · rfl
   · obtain ⟨n, hn, hne⟩ := node_of_has hh
     exact absurd (List.mem_map.2 ⟨n, hn, hne⟩) h
-
-theorem has_of_isVer {st : State σ} {x : String} (h : st.isVer x = true) : st.has x = true := by
-  unfold State.isVer at h
-  unfold State.has
-  cases hn : st.node? x with
-  | none => rw [hn] at h; simp at h
-  | some n => rfl
-
-theorem has_of_mem {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has n.name = true := by
-  show (st.nodes.find? (·.name == n.name)).isSome = true
-  exact List.find?_isSome.2 ⟨n, hn, by simp⟩
-
-/-- A name no node of a state has has no content. -/
-theorem content_none {st : State σ} {v : SValuation} {y : String} (h : st.has y = false) :
-    contentIn (evalAll σ v st) y = none := by
-  cases hc : contentIn (evalAll σ v st) y with
-  | none => rfl
-  | some hd =>
-    obtain ⟨n, hn, hne⟩ := node_of_content hc
-    have h2 := has_of_mem hn
-    rw [hne, h] at h2
-    cases h2
 
 /-! ## The valuation of a view -/
 
@@ -202,9 +138,12 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
   cases kind with
   | val sv =>
     cases sv with
+    | refRead reads selection =>
+      exact refRead_place (v := v) (v' := viewValuation st T v) rfl nm ty reads selection memo tyOf fun r hr src hs =>
+        hP src.root (List.mem_flatMap.2 ⟨r, hr, by simp [hs]⟩)
     | slot ver src path =>
       have h := hP src.root (by simp [SNode.placeRoots])
-      simp only [nodeContent, h] <;> rfl
+      simp only [nodeContent, RangeSource.read, h] <;> rfl
     | projection ver src =>
       have h := hP src.root (by simp [SNode.placeRoots])
       simp only [nodeContent, h] <;> rfl
@@ -214,19 +153,43 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
       cases hfind : ts.find? (RefTarget.selected v memo) with
       | none => simp only [nodeContent, hf, hfind]
       | some t =>
-        have h := hP t.root (by
-          simp only [SNode.placeRoots]
-          exact List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hfind, rfl⟩)
-        simp only [nodeContent, hf, hfind, h] <;> rfl
+        have h := given_congr (σ := σ) (v := viewValuation st T v) (v' := v) (memo := memo) (memo' := memo)
+          (tyOf := tyOf) (tyOf' := tyOf) (name := nm) t (hP t.root (by
+            simp only [SNode.placeRoots]
+            exact List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hfind, rfl⟩)) rfl (fun _ _ => rfl) (fun _ _ => rfl)
+        simp only [nodeContent, hf, hfind, h]
+    | summary ts =>
+      have hf : ts.find? (RefTarget.selected (viewValuation st T v) memo) =
+          ts.find? (RefTarget.selected v memo) := rfl
+      have ha : activeChoice (viewValuation st T v) memo ts = activeChoice v memo ts := rfl
+      cases hfind : ts.find? (RefTarget.selected v memo) with
+      | none => simp only [nodeContent, hf, hfind] <;> rfl
+      | some t =>
+        have h := given_congr (σ := σ) (v := viewValuation st T v) (v' := v) (memo := memo) (memo' := memo)
+          (tyOf := tyOf) (tyOf' := tyOf) (name := nm) t (hP t.root (by
+            simp only [SNode.placeRoots]
+            exact List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hfind, rfl⟩)) rfl (fun _ _ => rfl) (fun _ _ => rfl)
+        simp only [nodeContent, hf, hfind, ha, h] <;> rfl
+    | handed call =>
+      have h := tableGives_congr (σ := σ) (v := viewValuation st T v) (v' := v) (memo := memo) (memo' := memo)
+        (tyOf := tyOf) (tyOf' := tyOf) call (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => hP t.src.root (List.mem_map.2 ⟨t, ht, rfl⟩))
+      simp only [nodeContent, h] <;> rfl
     | _ => rfl
   | ver vr =>
     cases vr with
     | slots old src path w =>
       have h := hP src.root (by simp [SNode.placeRoots])
       simp only [nodeContent, h] <;> rfl
-    | region old src row =>
+    | region old before src row =>
       have h := hP src.root (by simp [SNode.placeRoots])
       simp only [nodeContent, h] <;> rfl
+    | stored old call k t =>
+      have h := tablePuts_congr (σ := σ) (v := viewValuation st T v) (v' := v) (memo := memo) (memo' := memo)
+        (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => hP t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
+        (fun _ _ => rfl) rfl (hP t.src.root List.mem_cons_self)
+      simp only [nodeContent, h]
     | _ => rfl
 
 theorem evalNode_view (st T : State σ) (v : SValuation) (memo : List (String × Option Held))
@@ -309,7 +272,7 @@ theorem view_old (v : SValuation) (hN : T.nodes = N ++ st.nodes)
       unfold State.has
       rw [hnode]
       exact hs
-    rw [content_none hT, content_none hs]
+    rw [contentIn_of_not_has hT, contentIn_of_not_has hs]
   · obtain ⟨n, hn, hne⟩ := node_of_has hs
     rw [← hne]
     exact hc n hn
@@ -460,15 +423,15 @@ theorem tyOf_of_node? {y : String} (h : T.node? y = st.node? y) : T.tyOf y = st.
   rw [h]
 
 /-- A root of the view with a place under its valuation is a root of the
-state, and agrees with the stores as it did. -/
+state, and agrees with the stores as it did, where the view leaves it a formal
+referent's root or not one as the state has it. -/
 theorem roots_view {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = true) (hcv : CoversUnder σ st a v)
     (Old : String → Prop)
     (hold : ∀ y, Old y → contentIn (evalAll σ (viewValuation st T v) T) y = contentIn (evalAll σ v st) y ∧
       T.node? y = st.node? y)
     (hent : ∀ y, Old (entryVerName y)) (hst : ∀ y, st.has y = true → Old y)
-    (hk : T.known = st.known)
     (hroots : ∀ rr ∈ T.roots, rr ∈ st.roots ∨ st.rootVer rr.1 = none)
-    (hnames : ∀ p ∈ T.names, st.rootVer p.2 = none) :
+    (hformal : ∀ R, (st.rootVer R).isSome = true → T.formal? R = st.formal? R) :
     ∀ rr ∈ T.roots, ∀ p, (viewValuation st T v).place rr.1 = some p →
       RootAgreement T (evalAll σ (viewValuation st T v) T) a.entry a.store rr.1 rr.2 p := by
   intro rr hrr p hp
@@ -488,12 +451,7 @@ theorem roots_view {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = tru
   obtain ⟨p', hpa, hra⟩ := hrs rr hmem
   rw [← hplace, hp'] at hpa
   cases hpa
-  -- the root is no name's of the view
-  have hform : T.formal? rr.1 = st.formal? rr.1 := by
-    refine formal?_view hw hk (fun q hq he => ?_)
-    have h0 := hnames q hq
-    rw [he] at h0
-    exact hsome h0
+  have hform : T.formal? rr.1 = st.formal? rr.1 := hformal rr.1 hsv
   have hverOld : Old rr.2 := hst _ (has_of_isVer (roots_isVer hw rr hmem))
   obtain ⟨hcv2, hnv2⟩ := hold rr.2 hverOld
   unfold RootAgreement at hra ⊢
@@ -774,16 +732,6 @@ theorem shape_base (hl : StateLaws σ) {st S : State σ} {sig : EntrySig σ} {x 
 
 /-! ## The frame of a route's fields -/
 
-theorem guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option Unit) = some u) : p := by
-  by_cases hp : p
-  · exact hp
-  · unfold guard at h
-    rw [ite_eq_right hp] at h
-    first
-      | exact Option.noConfusion h
-      | cases h
-      | simp at h
-
 theorem mapM_mem {α β : Type} (F : α → Option β) : ∀ (l : List α) (out : List β), l.mapM F = some out →
     (∀ a ∈ l, ∃ b ∈ out, F a = some b) ∧ (∀ b ∈ out, ∃ a ∈ l, F a = some b)
   | [], out, h => by
@@ -834,7 +782,7 @@ theorem payloadFrame_spec {f g : RelFrame σ.toRelSetting} {res : String} {rt : 
   unfold payloadFrame at h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨e, he, fields, hm, u, hg, hfin⟩ := h
-  have hnd : (fields.map (·.name)).Nodup := of_decide_eq_true (guard_some hg)
+  have hnd : (fields.map (·.name)).Nodup := of_decide_eq_true (of_guard_some hg)
   simp only [Option.pure_def, Option.some.injEq] at hfin
   obtain ⟨h1, h2⟩ := mapM_mem _ rt.binds fields hm
   refine ⟨e, fields, he, hnd, hfin.symm, fun b hb => ?_, fun fe hfe => ?_⟩
@@ -845,7 +793,7 @@ theorem payloadFrame_spec {f g : RelFrame σ.toRelSetting} {res : String} {rt : 
     simp only [Option.pure_def, Option.some.injEq] at hfe'
     have hk : k = false := stepPayload_flag hs
     subst hk
-    have hgd' := guard_some hgd
+    have hgd' := of_guard_some hgd
     simp only [Bool.and_eq_true] at hgd'
     subst hfe'
     exact ⟨rfl, rfl, c, w, hs, hw, rfl, hgd'.1.1, hgd'.1.2, hgd'.2⟩
@@ -856,7 +804,7 @@ theorem payloadFrame_spec {f g : RelFrame σ.toRelSetting} {res : String} {rt : 
     simp only [Option.pure_def, Option.some.injEq] at hfe'
     have hk : k = false := stepPayload_flag hs
     subst hk
-    have hgd' := guard_some hgd
+    have hgd' := of_guard_some hgd
     simp only [Bool.and_eq_true] at hgd'
     subst hfe'
     exact ⟨rfl, rfl, c, w, hs, hw, rfl, hgd'.1.1, hgd'.1.2, hgd'.2⟩
@@ -916,50 +864,6 @@ theorem walk_payload {idx : String → Option Int} {w w' : Owned} {ty t : σ.Ty}
   simp [walkPath, hv, hpf, hix, htag, hat]
 
 /-! ## What a view adds to the exit's state -/
-
-/-- A clause of a type's facts names the value alone. -/
-theorem typeFacts_names {nm : String} {ty : σ.Ty} {s : Stated} (hs : s ∈ typeFacts σ nm ty) :
-    ∀ y ∈ s.names, y = nm := by
-  have hfold : ∀ (ws : List String) (r : Rel), (∀ t ∈ r.reads, t = .name nm) →
-      ∀ t ∈ (ws.foldl (fun r w => Rel.truth2 .bor r (.isV (.name nm) false w)) r).reads, t = .name nm := by
-    intro ws
-    induction ws with
-    | nil => exact fun _ h => h
-    | cons w ws ih =>
-      intro r h
-      refine ih _ (fun t ht => ?_)
-      have ht' : t ∈ r.reads ∨ t = .name nm := by
-        simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht
-      exact ht'.elim (h t) id
-  have key : ∃ r, s = .rel r ∧ ∀ t ∈ r.reads, t = .name nm := by
-    unfold typeFacts at hs
-    cases hr : σ.range ty with
-    | some p =>
-      obtain ⟨lo, hi⟩ := p
-      rw [hr] at hs
-      simp at hs
-      rcases hs with hs | hs <;> subst hs <;>
-        exact ⟨_, rfl, fun t ht => by
-          simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht⟩
-    | none =>
-      rw [hr] at hs
-      cases hv : σ.variants ty with
-      | none => rw [hv] at hs; simp at hs
-      | some vs =>
-        rw [hv] at hs
-        cases vs with
-        | nil => simp at hs
-        | cons v vs =>
-          simp at hs
-          subst hs
-          exact ⟨_, rfl, hfold vs _ (fun t ht => by
-            simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht)⟩
-  obtain ⟨r, rfl, hr⟩ := key
-  intro y hy
-  have hy' : y ∈ (r.reads.filterMap Term.root?).eraseDups := hy
-  obtain ⟨t, ht, hty⟩ := List.mem_filterMap.1 (List.mem_eraseDups.1 hy')
-  rw [hr t ht] at hty
-  exact (Option.some.inj hty).symm
 
 /-- A type fact of the value of a field binder. -/
 def FieldFact (W variant : String) (s : State σ) (fact : Fact) : Prop :=
@@ -1223,7 +1127,11 @@ theorem view_modelsUnder (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ}
         simp only [Prod.mk.injEq] at hee
         exact ⟨e, List.mem_append_right _ (List.mem_cons_of_mem _ he), hee.1.trans hpy⟩
   · have hrts := roots_view (T := T) hw hcov (fun y => y ∉ N.map (·.name)) (by rw [hM]; exact hold) hent hstOld
-      hT.known (fun rr hrr => (hT.roots rr hrr).imp id (·.1)) hT.nameRoots
+      (fun rr hrr => (hT.roots rr hrr).imp id (·.1)) (fun R hR => formal?_view hw hT.known fun q hq he => by
+        have h0 := hT.nameRoots q hq
+        rw [he] at h0
+        rw [h0] at hR
+        cases hR)
     rw [hM] at hrts
     exact hrts
   · intro fact hf hcond
@@ -1284,28 +1192,6 @@ theorem exitView_modelsUnder (hl : StateLaws σ) {sig : EntrySig σ} {st : State
 
 /-! ## The view on a route describes the frame of its fields -/
 
-theorem addFact_names (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
-    (st.addFact id c s src).names = st.names := by
-  unfold State.addFact
-  split <;> rfl
-
-theorem addFact_known (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
-    (st.addFact id c s src).known = st.known := by
-  unfold State.addFact
-  split <;> rfl
-
-theorem addFact_mem {st : State σ} {id : String} {c : Cond} {s : Stated} {src : FactSource} {fact : Fact}
-    (h : fact ∈ (st.addFact id c s src).facts) :
-    fact ∈ st.facts ∨ (fact.cond = c ∧ fact.route = none ∧ fact.source = src ∧ fact.stated = s) := by
-  unfold State.addFact at h
-  split at h
-  · exact Or.inl h
-  · rcases List.mem_append.1 h with h | h
-    · exact Or.inl h
-    · rw [List.mem_singleton] at h
-      subst h
-      exact Or.inr ⟨rfl, rfl, rfl, rfl⟩
-
 /-- A part of a state that adding a fact or a node keeps, entering a value
 keeps. -/
 theorem addValue_part {β : Type} (Q : State σ → β)
@@ -1320,16 +1206,6 @@ theorem addValue_part {β : Type} (Q : State σ → β)
     obtain ⟨s, i⟩ := a
     exact hF _ _ _ _ _
 
-theorem foldl_facts_mem {α : Type} {g : State σ → α → State σ} (Q : Fact → α → Prop)
-    (hg : ∀ st a fact, fact ∈ (g st a).facts → fact ∈ st.facts ∨ Q fact a) :
-    ∀ (l : List α) (st : State σ) (fact : Fact), fact ∈ (l.foldl g st).facts → fact ∈ st.facts ∨ ∃ a ∈ l, Q fact a
-  | [], _, _, h => Or.inl h
-  | a :: l, st, fact, h => by
-    rw [List.foldl_cons] at h
-    rcases foldl_facts_mem Q hg l (g st a) fact h with h | ⟨b, hb, hq⟩
-    · exact (hg st a fact h).imp id (fun hq => ⟨a, List.mem_cons_self, hq⟩)
-    · exact Or.inr ⟨b, List.mem_cons_of_mem _ hb, hq⟩
-
 /-- Entering a value adds the facts of its type. -/
 theorem addValue_mem {st : State σ} {name : String} {v : SVal} {ty : σ.Ty} {fact : Fact}
     (h : fact ∈ (st.addValue name v ty).facts) :
@@ -1338,9 +1214,10 @@ theorem addValue_mem {st : State σ} {name : String} {v : SVal} {ty : σ.Ty} {fa
   split at h
   · exact Or.inl h
   · rcases foldl_facts_mem (fun fact (a : Stated × Nat) => fact.cond = [] ∧ fact.route = none ∧ fact.stated = a.1)
-      (fun st' a fact hf => by
+      _ _ (fun st' a _ fact hf => by
         obtain ⟨s, i⟩ := a
-        exact (addFact_mem hf).imp id (fun h => ⟨h.1, h.2.1, h.2.2.2⟩)) _ _ _ h with h | ⟨⟨s, i⟩, hm, h1, h2, h3⟩
+        exact (addFact_mem st' _ _ _ _ none hf).imp id (fun h => by subst h; exact ⟨rfl, rfl, rfl⟩)) _ _ h
+      with h | ⟨⟨s, i⟩, hm, h1, h2, h3⟩
     · rw [addNode_facts] at h
       exact Or.inl h
     · refine Or.inr ⟨h1, h2, ?_⟩
@@ -1350,7 +1227,8 @@ theorem addValue_mem {st : State σ} {name : String} {v : SVal} {ty : σ.Ty} {fa
 /-- The read of a payload field of a version, where no node reads that field
 of it, is a value of the field's type. -/
 theorem readVer_payload {s : State σ} {nm W variant fl : String} {ty t : σ.Ty} {i : Nat}
-    (hty : s.tyOf W = some ty) (hpf : σ.payloadField ty variant fl = some (i, t))
+    (hty : s.tyOf W = some ty) {y nw : String} {tw : σ.Ty} (hW : s.node? W = some ⟨nw, .ver (.value y), tw⟩)
+    (hpf : σ.payloadField ty variant fl = some (i, t))
     (hno : ∀ n ∈ s.nodes, n.kind ≠ .val (.read W [.payload variant fl])) :
     s.readVer nm W [.payload variant fl] = s.addValue nm (.read W [.payload variant fl]) t := by
   have hc : SPath.canonical [SStep.payload variant fl] s.canon = [SStep.payload variant fl] := rfl
@@ -1359,8 +1237,10 @@ theorem readVer_payload {s : State σ} {nm W variant fl : String} {ty t : σ.Ty}
     show (σ.payloadField ty variant fl).bind (fun p => pathTy σ p.2 []) = some t
     rw [hpf]
     rfl
-  unfold State.readVer
+  rw [Growing.readVer_eq]
   simp only [hc, hp]
+  rw [Growing.olderRead_stop hW (fun _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)]
+  unfold State.olderAt
   split
   · rename_i y heq
     exfalso
@@ -1413,7 +1293,8 @@ theorem nodeRoots_mono {s t : State σ} (h : ∀ n ∈ s.nodes, n ∈ t.nodes) {
 /-- What one field binder's step adds: the read of the field, a value version
 of it, and a root of the binder's own at that version. -/
 theorem routeStep_spec {site W variant : String} (hsite : ExitName site) {s : State σ} {b : FieldBind}
-    {ty t : σ.Ty} {i : Nat} (hty : s.tyOf W = some ty) (hpf : σ.payloadField ty variant b.field = some (i, t))
+    {ty t : σ.Ty} {i : Nat} (hty : s.tyOf W = some ty) {y nw : String} {tw : σ.Ty}
+    (hW : s.node? W = some ⟨nw, .ver (.value y), tw⟩) (hpf : σ.payloadField ty variant b.field = some (i, t))
     (hno : ∀ n ∈ s.nodes, n.kind ≠ .val (.read W [.payload variant b.field])) :
     ∃ nm ver R, ExitName nm ∧ ExitName ver ∧ nm ∉ s.nodes.map (·.name) ∧
       ver ∉ nm :: s.nodes.map (·.name) ∧ s.rootVer R = none ∧ R ∉ s.nodeRoots ∧
@@ -1466,7 +1347,7 @@ theorem routeStep_spec {site W variant : String} (hsite : ExitName site) {s : St
       (s2.unused s!"{site} root {b.bound}" s2.nodeRoots) nm
       (s2.unused s!"{site} version {b.bound}" [s2.unused s!"{site} root {b.bound}" s2.nodeRoots]) := by
     simp only [routeStep]
-    rw [hnm, readVer_payload hty hpf hno, hs2]
+    rw [hnm, readVer_payload hty hW hpf hno, hs2]
   generalize hR : s2.unused s!"{site} root {b.bound}" s2.nodeRoots = R at hx3 hfR hfr hstep0
   obtain ⟨_, hf3, _⟩ := unused_fresh s2 s!"{site} version {b.bound}" [R]
   generalize hV : s2.unused s!"{site} version {b.bound}" [R] = ver at hx3 hf3 hstep0
@@ -1539,8 +1420,10 @@ theorem ViewInv.addCall {st V s : State σ} {x W variant : String} {ty : σ.Ty} 
   have hr := addFact_roots s id [] (.rel (.isV (.name x) false variant)) .call
   have hm := addFact_names s id [] (.rel (.isV (.name x) false variant)) .call
   have hrv := addFact_rootVer s id [] (.rel (.isV (.name x) false variant)) .call
-  have hmem := fun (fact : Fact) => addFact_mem (st := s) (id := id) (c := [])
-    (s := .rel (.isV (.name x) false variant)) (src := .call) (fact := fact)
+  have hmem : ∀ fact ∈ (s.addFact id [] (.rel (.isV (.name x) false variant)) .call).facts, fact ∈ s.facts ∨
+      (fact.cond = [] ∧ fact.route = none ∧ fact.source = .call ∧
+        fact.stated = .rel (.isV (.name x) false variant)) := fun fact hf =>
+    (addFact_mem s id [] _ .call none hf).imp (fun h => h) (fun h => by subst h; exact ⟨rfl, rfl, rfl, rfl⟩)
   have ha := addFact_aliases s id [] (.rel (.isV (.name x) false variant)) .call
   have hj := addFact_joins s id [] (.rel (.isV (.name x) false variant)) .call
   have hk := addFact_known s id [] (.rel (.isV (.name x) false variant)) .call
@@ -1615,7 +1498,7 @@ theorem ViewInv.step {st V s : State σ} {site x W variant : String} {ty t : σ.
     have hbf : b.field = b'.field := (SStep.payload.inj (List.cons.inj hq).1).2
     exact hf (List.mem_map.2 ⟨b', hb', hbf.symm⟩)
   obtain ⟨nm, ver, R, hxn, hxv, hnm, hver, hsR, hRn, hn, hm, hrne, hrs, hrr, ha, hj, hk, hfacts⟩ :=
-    routeStep_spec (b := b) hsite hty hpf hno
+    routeStep_spec (b := b) hsite hty (node?_of_mem h.nr h.whole) hpf hno
   generalize routeStep site W variant s b = s' at hn hm hrne hrs hrr ha hj hk hfacts ⊢
   have hsub : ∀ n ∈ s.nodes, n ∈ s'.nodes := by
     intro n hn'
@@ -1803,8 +1686,29 @@ theorem route_distinct {τ : RelSetting} {ctx : PlaceCtx τ} {rt : Route} (h : r
   exact ⟨(nodup_of_eraseDups _ _ (Nat.le_refl _)).2 (key.1.trans (List.length_map ..).symm),
     (nodup_of_eraseDups _ _ (Nat.le_refl _)).2 key.2⟩
 
+/-- A valuation of a state a view grows from another keeps the join choices,
+the places of the other's roots and the contents of its nodes. -/
+def KeepsExit (st T : State σ) (v w : SValuation) : Prop :=
+  w.took = v.took ∧ (∀ x, (st.rootVer x).isSome = true → w.place x = v.place x) ∧
+    ∀ n ∈ st.nodes, contentIn (evalAll σ w T) n.name = contentIn (evalAll σ v st) n.name
+
+theorem view_keepsExit {st V T : State σ} {x W variant : String} {ty : σ.Ty} {P : Prop} {done : List FieldBind}
+    {N : List (SNode σ)} (hw : st.WellFormed = true) (hT : ViewInv st V x W variant ty P done T N) (v : SValuation) :
+    KeepsExit st T v (viewValuation st T v) := by
+  obtain ⟨hnr, hro, _⟩ := wf_parts hw
+  refine ⟨rfl, fun y hy => view_place fun ⟨_, h2⟩ => ?_, view_contents v hT.nodes hnr hro hT.nr hT.ro ?_⟩
+  · rw [Option.isNone_iff_eq_none.1 h2] at hy
+    cases hy
+  · intro R h1 h2
+    obtain ⟨ver, hv⟩ := Option.isSome_iff_exists.1 h1
+    rcases hT.roots (R, ver) (mem_of_lookup _ hv) with hm | ⟨_, hn⟩
+    · have h3 : (st.rootVer R).isSome = true := lookup_isSome_of_mem hm
+      rw [Option.isNone_iff_eq_none.1 h2] at h3
+      cases h3
+    · exact hn
+
 /-- The view of an exit on a route the returned value holds describes the
-frame of the route's fields. -/
+frame of the route's fields, under a valuation that keeps the exit's. -/
 theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {r : String}
     {a : ArrivalAt σ} {v : SValuation} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} {rt : Route} {g : RelFrame σ.toRelSetting} {site : String}
@@ -1817,7 +1721,8 @@ theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
       (.isV (.name sig.contract.result) false rt.variant) = some true)
     (hg : payloadFrame σ (returnFrame σ params result a.entry a.store a.history) sig.contract.result rt = some g)
     (hsite : ExitName site) :
-    Models σ ((exitView sig st r).onRoute r rt.variant rt.binds site) g := by
+    ∃ w, KeepsExit st ((exitView sig st r).onRoute r rt.variant rt.binds site) v w ∧
+      ModelsUnder σ ((exitView sig st r).onRoute r rt.variant rt.binds site) g w := by
   obtain ⟨V0, R0, hs⟩ := exitView_shape sig st r hret.2.2.2.2.2.1 hnd
   generalize exitView sig st r = V at hs ⊢
   obtain ⟨e, fields, he, _, rfl, hall, hfields⟩ := payloadFrame_spec hg
@@ -1873,7 +1778,7 @@ theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
         (fun b' _ => ⟨(fun h => by cases h), (fun h => by cases h)⟩) hpf
       exact ⟨_, done, N, hN, fun b' => (hmem b').trans ⟨fun h => h.elim id (fun h => by cases h), Or.inl⟩⟩
   obtain ⟨W, done, N, hN, hdone⟩ := hfin
-  exact ⟨_, view_modelsUnder hl hw hrv hcov hkept hret hs hN (fun _ => hisv)
+  exact ⟨_, view_keepsExit hw hN v, view_modelsUnder hl hw hrv hcov hkept hret hs hN (fun _ => hisv)
     (fun b hb => hall b ((hdone b).1 hb))
     (fun fe hfe => by
       obtain ⟨b, hb, h2⟩ := hfields fe hfe

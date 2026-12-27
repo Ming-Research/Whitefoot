@@ -1,0 +1,4 @@
+public fn below<T: Int, U: Int>(x: u64) -> r: unit pure contract {
+  define low = 0_T;
+  requires low <= low;
+} doc "Carries a contract.";

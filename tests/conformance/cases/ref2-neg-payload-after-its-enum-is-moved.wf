@@ -1,0 +1,23 @@
+nocopy struct Inner {
+  x: u64;
+  y: u64;
+}
+
+fn probe(start: Option<Inner>) -> result: u64 pure {
+  doc "REF-2: The enum is moved, and the reference names a place in its payload.";
+  let w = move start;
+  match &w {
+    Some(value: kept) => {
+      let r = &kept^.x;
+      let gone = move w;
+      return r^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

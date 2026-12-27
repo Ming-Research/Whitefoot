@@ -28,7 +28,7 @@ private theorem module_report {pr : Params} {l3 : L3Params} {p : Program} {m : M
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(sc, d, typeDeclState sc inv), ?_, ?_⟩))))
   · exact List.mem_map.mpr ⟨(sc, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩
-  · refine List.mem_append_left _ (List.mem_append.mpr ?_)
+  · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append.mpr ?_))
     rcases h with name | slot
     · exact .inl (List.mem_append_right _ name)
     · exact .inr slot
@@ -328,12 +328,6 @@ private theorem lookup_site (sc : NameScope) (u : NameUse) (s : Site) :
     lookup sc { u with site := s } = lookup sc u := by
   rfl
 
-theorem group_site (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path) :
-    groupTarget sc pt s q = groupTarget sc pt default q := by
-  unfold groupTarget
-  rw [show lookup sc (groupUse q pt s) = lookup sc (groupUse q pt default) from
-    lookup_site sc (groupUse q pt default) s]
-
 private theorem term_facts {sc : NameScope} {pt : Point} {s : Site} {t : Modules.CTerm} {a : CArg}
     (h : elabCTerm sc pt s t = .ok a) :
     (∀ s', elabCTerm sc pt s' t = .ok a) ∧
@@ -390,10 +384,6 @@ private theorem const_facts {sc : NameScope} {pt : Point} {s : Site} {c : Module
         simp only [CArg.closed, Bool.and_eq_true] at closed
         simp [fixedL closed.1, fixedR closed.2]
 
-theorem elabConst_at_site {sc : NameScope} {pt : Point} {s : Site} {c : Modules.ConstW} {a : CArg}
-    (h : elabConst sc pt s c = .ok a) (t : Site) : elabConst sc pt t c = .ok a :=
-  (const_facts h).1 t
-
 -- Condition 3 reports just the first mismatch, in operand order.
 private theorem first_mapped {α β γ : Type} {xs : List α} {f : α → Option β}
     (report : β → γ) {answer : Option β} (hm : xs.findSome? f = answer)
@@ -408,6 +398,34 @@ private theorem first_mapped {α β γ : Type} {xs : List α} {f : α → Option
       Option.map_none, Option.map_some]
     · exact ih
     · rfl
+
+/-- The checker's fault of a term is its value outside `u64`. -/
+private theorem ctermFault_outside (a : ConstSlot) (t : Modules.CTerm) :
+    ctermFault a.source a.point a.sites.argument t = (outsideTerm a t).map (.outside · Ty.u64) := by
+  unfold ctermFault outsideTerm
+  cases ctermInt a.source a.point a.sites.argument t with
+  | none => rfl
+  | some v =>
+    simp only [Option.bind_some, inU64, Bool.and_eq_true, decide_eq_true_eq]
+    by_cases fits : 0 ≤ v ∧ v < 2 ^ 64
+    · simp only [ite_eq_left fits]
+      rfl
+    · simp only [ite_eq_right fits]
+      rfl
+
+private theorem constTermFault_first (a : ConstSlot) :
+    constTermFault a.source a.point a.sites.argument a.value =
+      ((a.value.left :: (a.value.op.map (·.2.2)).toList).findSome? (outsideTerm a)).map fun v =>
+        condRej "CONST-1" 4 a.sites.argument [a.value.spelling, toString v, Ty.u64.text] := by
+  unfold constTermFault
+  generalize a.value.left :: (a.value.op.map (·.2.2)).toList = terms
+  induction terms with
+  | nil => rfl
+  | cons t rest ih =>
+    simp only [List.findSome?_cons, ctermFault_outside]
+    cases outsideTerm a t with
+    | none => exact ih
+    | some v => rfl
 
 private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
     (incl : ∀ bad ∈ a.faults, bad ∈ errors) (recv : a.receiver = some ty) :
@@ -428,11 +446,14 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
       rw [first_mapped report hm] at incl
       · first
         | exact incl _ List.mem_cons_self
-        | intro arg fault elaborated closed failed
-          have fixed := (const_facts elaborated).2 closed
-          apply incl
-          simp only [fixed, Bool.false_eq_true, ↓reduceIte, elaborated]
-          simp [const4Fault, failed]
+        | refine ⟨fun arg fault elaborated closed failed => ?_, fun v symbolic outside => ?_⟩
+          · have fixed := (const_facts elaborated).2 closed
+            apply incl
+            simp only [fixed, Bool.false_eq_true, ↓reduceIte, elaborated]
+            simp [const4Fault, failed]
+          · apply incl
+            simp only [symbolic, ↓reduceIte, constTermFault_first, outside]
+            simp
       intro t
       cases t with
       | num _ => rfl
@@ -446,7 +467,7 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
 
 private def key (a : ConstSlot) := (a.root, a.head, a.position)
 
-private theorem indices_unique {α : Type} (xs : List α) :
+theorem indices_unique {α : Type} (xs : List α) :
     ((indexed xs).map Prod.fst).Nodup := by
   have proj : ∀ (ns : List Nat) (ys : List α), ns.length = ys.length →
       (ns.zip ys).map Prod.fst = ns := by
@@ -714,7 +735,7 @@ private theorem application_mem (app : ConstApplication sc root head pt s dom q 
       · simp [slotsAt, take, paramsAt, noGroup, show (Modules.Domain.typeName == .typeName) = true from rfl]
 
 -- A slot's root and head fix the entire application, including its domain.
-private theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
+theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
     {q' : Modules.Path} {items' : List TyW}
     (app : ConstApplication sc root head pt s dom q items)
     (other : ConstApplication sc root head pt' s' dom' q' items') :
@@ -925,43 +946,6 @@ section Expansion
 variable {sc : NameScope} {pt : Point} {s : Site} {items : List TyW}
   {it : TyW} {xs : List Argument}
 
--- A binding's expansion uses its argument span. SuppliesConst.binding
--- follows the same list at the declaration span, including earlier
--- siblings read by SuppliesConst.later.
-theorem elabTy_at_site {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
-    elabTy sc pt t it = .ok ty := by
-  have same := PartTypes.type_site lookupByRoleOnly sc pt s t it
-  rw [ok] at same
-  cases h : elabTy sc pt t it <;> rw [h] at same <;> cases same
-  rfl
-
-theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
-    Expands sc pt t items xs := by
-  induction e with
-  | nil => exact .nil _ _ _
-  | append _ _ _ _ _ _ _ _ _ ih more => exact .append _ _ _ _ _ _ _ ih more
-  | const _ _ _ _ _ ok => exact .const _ _ _ _ _ (elabConst_at_site ok t)
-  | atom sc pt s w ty a plain read ne part =>
-    refine .atom _ _ _ _ _ _ ?_ (elabTy_at_site read t) ne part
-    intro q k ts head
-    rw [group_site, ← group_site sc pt s]
-    exact plain q k ts head
-  | nominal sc pt s q n rest _ _ _ _ _ plain take read _ ih =>
-    rw [group_site] at plain
-    exact .nominal _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (elabTy_at_site read t) ih
-  | formal _ _ _ _ _ _ _ _ take found => exact .formal _ _ _ _ _ _ _ _ take found
-  | function _ _ _ _ _ _ _ _ _ _ found ref valid take _ ih =>
-    exact .function _ _ _ _ _ _ _ _ _ _ found ref valid take ih
-  | boundMember _ _ _ _ _ _ _ _ _ _ found src _ selected kind ih =>
-    exact .boundMember _ _ _ _ _ _ _ _ _ _ found src ih selected kind
-  | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds members entries _ _ =>
-    rw [group_site] at group
-    exact .binding _ _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group)
-      scope target dst nested kinds members entries
-  | group _ _ _ _ _ _ _ _ _ _ _ group take found =>
-    rw [group_site] at group
-    exact .group _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group) take found
-
 private theorem split_expansion (e : Expands sc pt s (it :: items) xs) :
     ∃ ys zs, Expands sc pt s [it] ys ∧ Expands sc pt s items zs ∧ xs = ys ++ zs := by
   cases items with
@@ -977,14 +961,14 @@ private def Ordinary (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
 
 -- The atom rule reads a type. Even a successful const elaboration
 -- produces a const argument in the list, never a type.
-private theorem atom_not_const {ty : Ty} (read : elabTy sc pt s it = .ok ty) :
+private theorem atom_not_const {ty : Ty} (read : shapeTy sc pt s it = .ok ty) :
     ∀ c, it ≠ [WTok.const c] := by
   rintro c rfl
-  have arg : elabArgs sc pt s false 1 [.const c] = .ok ([.ty ty], []) := by
-    unfold elabTy at read
+  have arg : shapeArgs sc pt s false 1 [.const c] = .ok ([.ty ty], []) := by
+    unfold shapeTy at read
     split at read <;> cases read
     assumption
-  simp only [elabArgs, List.length_cons, elabItems] at arg
+  simp only [shapeArgs, List.length_cons, shapeItems] at arg
   split at arg <;> cases arg
 
 -- Strip any trailing uses of append with an empty list. Retain just
@@ -1027,7 +1011,7 @@ private theorem single_of (e : Expands sc pt s items xs) :
       exact plain q k ts head
     · rintro c rfl
       cases part
-  | nominal sc pt s q n rest _ _ _ _ _ plain _ _ _ _ =>
+  | nominal sc pt s q n rest _ _ _ _ _ _ plain _ _ _ _ =>
     rintro _ ⟨⟩
     rw [group_site] at plain
     refine .other ?_ (by intro _ h; cases h) (by intro _ h; cases h)
@@ -1102,8 +1086,7 @@ private theorem interface_width (dst : NameScope) (d : DeclView)
   have len := congrArg List.length kinds
   simp only [interfacePositions, List.length_map] at len
   have filled : none ∉ interfacePositions d := by rw [← kinds]; simp
-  unfold expandParams
-  rw [flat_width]
+  rw [expandParams, List.length_map, paramHeads, flat_width]
   · simp [indexed, len]
   · rintro ⟨j, g⟩ mem
     have hg : g ∈ d.header.generics := List.mem_iff_getElem?.mpr ⟨j, indexed_iff.mp mem⟩
@@ -1610,7 +1593,7 @@ private theorem binding_trace {src : NameScope} {target : Modules.Path} {args : 
       | some (.direct k c) => some (src, k, c)
       | some (.binding _ next k) => bindingConstFrom n (FullArguments.key src :: seen) next k
       | _ => none := by
-    rw [bindingConstFrom, if_neg fresh, written]
+    rw [bindingConstFrom, ite_eq_right fresh, written]
     rfl
   generalize (constSteps src none 1 args)[j]? = next at step ⊢
   constructor
@@ -1738,10 +1721,10 @@ private theorem filter_shorter {ds : List FullArguments.Key} {k : FullArguments.
   | cons x xs ih =>
     by_cases h : x = k
     · subst h
-      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp [List.filter_cons]
+      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp
       rw [drop, List.length_cons]
       exact Nat.lt_succ_of_le (List.length_filter_le _ _)
-    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [List.filter_cons, h]
+    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [h]
       rcases List.mem_cons.mp mem with e | t
       · exact (h e.symm).elim
       · rw [keep, List.length_cons, List.length_cons]

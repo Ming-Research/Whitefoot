@@ -1,18 +1,19 @@
 import Whitefoot.StateProof.Extend.ValuesFor
+import Whitefoot.StateProof.Header.Observed
 
 /-!
 # Piece 8 of part L8's proofs: a loop's header (#901)
 
 This file holds lemmas of the header's overlay, by which a header version
-takes the places a loop writes from the header's own value [STATE-5]: an
+takes the places a loop changes from the header's own value [STATE-5]: an
 overlay of a content on itself gives it back, and a pattern naming the whole
 root gives the own value. It then proves that a loop's header covers every
 iteration (`headerCoversEveryIteration_of`) from the statements of its parts:
 the header extends the entering state (`HeaderExtends`), its versions agree
 with the arrival (`HeaderIterationsKept`), so do its summaries
 (`HeaderSummariesAgree`), and its counted binder and its invariants keep it
-covering (`HeaderBinderCovered`, `HeaderInvariantsCovered`).
-`HeaderCoversEveryIteration` stays open until each of them is proved;
+covering (`HeaderBinderCovered`, proved in `Header/Binder.lean`, and
+`HeaderInvariantsCovered`, proved in `Header/Invariants.lean`).
 `research/investigations/spec-redesign/LEAN-L8.md`, "Piece 8 split (item
 901)", gives each part its file and what it can read.
 -/
@@ -25,9 +26,9 @@ variable {σ : StateSetting}
 /-! ## A header version over the content it overlays
 
 A header version's content is the entering content with the places the loop
-may write taken from the header's own value [STATE-5]. Where the own value is
+may change taken from the header's own value [STATE-5]. Where the own value is
 the entering content itself, the overlay gives that content back: the base
-case of a written root. -/
+case of a changed root. -/
 
 /-- Setting a part to what it holds leaves the parts as they are. -/
 theorem set?_get? : ∀ (ps : Parts) (i : Nat) (x : Option Owned),
@@ -73,88 +74,81 @@ theorem setAt_vacant_self (o : Owned) (i : Nat) (h : o.at? [i] = none) :
       cases c with
       | none => simp [Owned.setAt, set?_get? ps i none hg]
       | some w => simp [Owned.at?, hg] at h
+  case keyed s =>
+    have vacant : s.get i = none := by
+      cases hg : s.get i with
+      | none => rfl
+      | some w => simp [Owned.at?, hg] at h
+    show (s.set? i none).getD (.keyed s) = .keyed s
+    rw [← vacant, Sparse.set_get]
+    rfl
   all_goals simp [Owned.setAt]
 
-theorem overlayWith_self (k : Owned → Owned → Owned) (hk : ∀ a, k a a = a) :
-    ∀ ps : Parts, Parts.overlayWith k ps ps = ps
-  | .nil => rfl
-  | .vacant r => by simp [Parts.overlayWith, overlayWith_self k hk r]
-  | .full a r => by simp [Parts.overlayWith, hk, overlayWith_self k hk r]
+/-- Setting a part to what a value holds there leaves the value. -/
+theorem setAt_same : ∀ (rest : Path) (i : Nat) (w z : Owned),
+    w.setAt (i :: rest) (w.at? (i :: rest)) = some z → z = w
+  | [], i, w, z, h => by
+    cases ha : w.at? [i] with
+    | none =>
+      have h1 := setAt_vacant_self w i ha
+      rw [ha] at h
+      rw [h] at h1
+      exact h1
+    | some a =>
+      rw [ha, Owned.setAt_of_at? [] w i a ha] at h
+      exact (Option.some.inj h).symm
+  | k :: ks, i, w, z, h => by
+    cases ha : w.at? (i :: k :: ks) with
+    | some a =>
+      rw [ha, Owned.setAt_of_at? (k :: ks) w i a ha] at h
+      exact (Option.some.inj h).symm
+    | none =>
+      obtain ⟨c, c', hc, hset, hz⟩ := setAt_cons h
+      have e : w.at? (i :: k :: ks) = c.at? (k :: ks) := by
+        simp only [at_cons w i (k :: ks), hc, Option.bind_some]
+      rw [e] at hset
+      rw [setAt_same ks k c c' hset, Owned.setAt_of_at? [] w i c hc] at hz
+      exact (Option.some.inj hz).symm
 
-theorem overlayPart_self (o : Owned) (i : Nat) (k : Owned → Owned → Owned)
-    (hk : ∀ a, k a a = a) : overlayPart o o i k = o := by
-  unfold overlayPart
-  cases ha : o.at? [i] with
-  | none => exact setAt_vacant_self o i ha
-  | some a =>
-    dsimp only
-    rw [hk, Owned.setAt_of_at? [] o i a ha]
-    rfl
-
-theorem overlayAt_self : ∀ (pat : SPath) (projected : Bool) (o : Owned) (ty : σ.Ty),
-    overlayAt σ projected o o ty pat = o
-  | [], _, _, _ => by simp [overlayAt]
-  | .field f :: rest, _, o, ty => by
-    rw [overlayAt]
-    cases hf : σ.field ty f with
-    | none => rfl
-    | some p =>
-      obtain ⟨i, ty'⟩ := p
-      exact overlayPart_self o i (fun a b => overlayAt σ false a b ty' rest)
-        (fun a => overlayAt_self rest false a ty')
-  | .payload vn f :: rest, _, o, ty => by
-    rw [overlayAt]
-    cases hf : σ.payloadField ty vn f with
-    | none => rfl
-    | some p =>
-      obtain ⟨i, ty'⟩ := p
-      exact overlayPart_self o i (fun a b => overlayAt σ false a b ty' rest)
-        (fun a => overlayAt_self rest false a ty')
-  | .index x :: rest, projected, o, ty => by
-    rw [overlayAt]
-    dsimp only
-    generalize hpre : (if projected = true then [] else σ.slotsPath ty) = pre
-    cases he : σ.element ty with
-    | none => rfl
-    | some ty' =>
-      cases hp : o.at? pre with
+/-- A content that takes its own part stays as it is. -/
+theorem takeFrom_self (o : Owned) (q : Path) : takeFrom o o q = o := by
+  cases q with
+  | nil => simp [takeFrom, Owned.takePart, Owned.at?]
+  | cons i rest =>
+    have h : (o.setAt (i :: rest) (o.at? (i :: rest))).getD o = o := by
+      cases h : o.setAt (i :: rest) (o.at? (i :: rest)) with
       | none => rfl
-      | some c =>
-        cases c
-        case agg hb tg ps =>
-          dsimp only
-          rw [overlayWith_self (fun a b => overlayAt σ false a b ty' rest)
-            (fun a => overlayAt_self rest false a ty') ps]
-          split
-          · rename_i hempty
-            have hnil : pre = [] := List.isEmpty_iff.mp hempty
-            subst hnil
-            simp only [Owned.at?, Option.some.injEq] at hp
-            exact hp.symm
-          · rename_i hne
-            have hq : pre ≠ [] := by
-              intro hnil
-              subst hnil
-              exact hne rfl
-            obtain ⟨j, tail, hcons⟩ := List.exists_cons_of_ne_nil hq
-            subst hcons
-            rw [Owned.setAt_of_at? tail o j _ hp]
-            rfl
-        all_goals rfl
+      | some z => exact setAt_same rest i o z h
+    unfold takeFrom
+    split
+    · exact h
+    · rfl
+
+/-- No sequence of a content is longer than itself. -/
+theorem roomFrom_self (o : Owned) (q : Path) : roomFrom o o q = o := by
+  unfold roomFrom
+  cases o.at? q with
+  | none => rfl
+  | some c => cases c <;> first | rfl | exact ite_eq_right fun h => Nat.lt_irrefl _ h.2.2
+
+theorem foldl_id {α β : Type} (f : β → α → β) (b : β) (h : ∀ a, f b a = b) : ∀ l : List α, l.foldl f b = b
+  | [] => rfl
+  | a :: l => by rw [List.foldl_cons, h a, foldl_id f b h l]
+
+theorem overlayPlace_self (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) :
+    overlayPlace σ projected o o ty c = o := by
+  unfold overlayPlace
+  rw [foldl_id (roomFrom o) o (roomFrom_self o), foldl_id (takeFrom o) o (takeFrom_self o)]
 
 /-- The overlay of a content on itself is that content. -/
-theorem headerOverlay_self (projected : Bool) (o : Owned) (ty : σ.Ty) (pats : List SPath) :
-    headerOverlay σ projected o o ty pats = o := by
-  unfold headerOverlay
-  induction pats with
-  | nil => rfl
-  | cons p ps ih =>
-    simp only [List.foldl_cons, overlayAt_self, ih]
+theorem headerOverlay_self (projected : Bool) (o : Owned) (ty : σ.Ty) (pats : List ChangedPlace) :
+    headerOverlay σ projected o o ty pats = o :=
+  foldl_id (fun acc c => overlayPlace σ projected acc o ty c) o (overlayPlace_self projected o ty) pats
 
 /-- A pattern naming the whole root makes the overlay the later content: a
 loop that writes the root whole may give it any content. -/
-theorem headerOverlay_of_nil_mem (projected : Bool) (o x : Owned) (ty : σ.Ty) (pats : List SPath)
-    (hmem : [] ∈ pats) : headerOverlay σ projected o x ty pats = x := by
+theorem headerOverlay_of_nil_mem (projected : Bool) (o x : Owned) (ty : σ.Ty) (pats : List ChangedPlace)
+    (hmem : { path := [] } ∈ pats) : headerOverlay σ projected o x ty pats = x := by
   unfold headerOverlay
   induction pats generalizing o with
   | nil => cases hmem
@@ -162,12 +156,13 @@ theorem headerOverlay_of_nil_mem (projected : Bool) (o x : Owned) (ty : σ.Ty) (
     rw [List.foldl_cons]
     rcases List.mem_cons.mp hmem with hp | hp
     · subst hp
-      have h0 : overlayAt σ projected o x ty [] = x := by simp [overlayAt]
+      have h0 : overlayPlace σ projected o x ty { path := [] } = x := by
+        simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
+          ChangedPlace.roomsFrom, wildParts, takeFrom, Owned.takePart, Owned.at?]
+      show List.foldl _ (overlayPlace σ projected o x ty { path := [] }) ps = x
       rw [h0]
-      have hself := headerOverlay_self (σ := σ) projected x ty ps
-      unfold headerOverlay at hself
-      exact hself
-    · exact ih (overlayAt σ projected o x ty p) hp
+      exact headerOverlay_self (σ := σ) projected x ty ps
+    · exact ih (overlayPlace σ projected o x ty p) hp
 
 /-! ## What the header keeps of the entering state
 
@@ -176,6 +171,37 @@ The header records no join and carries no form of its own. -/
 section Keeps
 
 open Extend
+
+/-- What a node, a value and a new version of a root the loop writes or
+summarizes keep of a state, the header's versions and summaries keep. -/
+theorem headerSummaries_inv (P : State σ → Prop) {entering : State σ} {h : HeaderInfo}
+    (hnode : ∀ st name k ty, P st → P (st.addNode name k ty))
+    (hvalue : ∀ st name sv ty, P st → P (st.addValue name sv ty))
+    (hroot : ∀ st r ver, r ∈ h.overlayRoots ∨ h.summaries.any (·.1 == r) = true → P st → P (st.setRoot r ver))
+    (h0 : P entering) : P (headerSummaries entering h) := by
+  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : String → σ.Ty) (st : State σ), P st →
+      P (l.foldl (fun s key => s.addNode key k (ty key)) st) := fun l k ty st h1 =>
+    foldl_inv P l (fun s key _ hs => hnode s key k (ty key) hs) st h1
+  have hbases : P (headerBases entering h) := by
+    unfold headerBases
+    dsimp only
+    refine hnodes _ _ _ _ (foldl_inv P _ ?_ _ h0)
+    intro st r hr hst
+    split
+    · split
+      · exact hroot _ _ _ (Or.inl hr) (hnode _ _ _ _ hst)
+      · exact hst
+    · exact hst
+  unfold headerSummaries
+  dsimp only
+  refine foldl_inv P _ ?_ _ hbases
+  intro st x hx hst
+  obtain ⟨r, ts⟩ := x
+  dsimp only
+  split
+  · exact hroot _ _ _ (Or.inr (List.any_eq_true.2 ⟨(r, ts), hx, beq_self_eq_true r⟩))
+      (hnode _ _ _ _ (hvalue _ _ _ _ (hnodes _ _ _ _ hst)))
+  · exact hst
 
 /-- A part of a state that a node, a fact and a root's version leave as it is,
 the header's versions and summaries leave as it is. -/
@@ -193,38 +219,8 @@ theorem headerSummaries_keeps {β : Type} (P : State σ → β)
       intro st' a
       obtain ⟨s, i⟩ := a
       exact hfact _ _ _ _ _
-  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : σ.Ty) (st : State σ),
-      P (l.foldl (fun s key => s.addNode key k ty) st) = P st :=
-    fun l k ty st => foldl_preserves P (fun s key => hnode s key k ty) l st
-  have hbases : P (headerBases entering h) = P entering := by
-    unfold headerBases
-    dsimp only
-    refine (foldl_preserves P ?_ _ _).trans ((hnodes _ _ _ _).trans (foldl_preserves P ?_ _ _))
-    · intro st x
-      obtain ⟨r, ts⟩ := x
-      dsimp only
-      generalize h.selectorNames entering r ts = q
-      obtain ⟨positions, parents⟩ := q
-      dsimp only
-      split
-      · exact hnodes _ _ _ _
-      · exact (hnodes _ _ _ _).trans (hnodes _ _ _ _)
-    · intro st r
-      split
-      · split
-        · rw [hroot, hnode]
-        · rfl
-      · rfl
-  unfold headerSummaries
-  dsimp only
-  refine (foldl_preserves P ?_ _ _).trans hbases
-  intro st x
-  obtain ⟨r, ts⟩ := x
-  dsimp only
-  split
-  · rw [hroot, hnode, hvalue]
-    exact hnodes _ _ _ _
-  · rfl
+  exact headerSummaries_inv (fun s => P s = P entering) (fun st name k ty h1 => (hnode st name k ty).trans h1)
+    (fun st name v ty h1 => (hvalue st name v ty).trans h1) (fun st r ver _ h1 => (hroot st r ver).trans h1) rfl
 
 theorem headerSummaries_joins (entering : State σ) (h : HeaderInfo) :
     (headerSummaries entering h).joins = entering.joins :=
@@ -327,12 +323,16 @@ theorem headerArrival_first {entering : State σ} {h : HeaderInfo} {nexts : List
       KeepsInputs entering v0 v ∧ a.place = a0.place ∧ a.entry = a0.entry ∧
       ConstantsKept σ.toRelSetting a0.store a.store ∧ TookKept entering a0 a := by
   induction ha with
-  | base a v hc hf _ _ _ _ =>
+  | base a v hc hf _ _ _ _ _ _ =>
     exact ⟨a, v, hc, hf, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ => rfl, fun _ _ => rfl⟩
-  | next previous prev a st u v _ _ _ hk hun _ _ ht _ _ ih =>
+  | next previous prev a st u v _ _ _ hk hun _ _ ht _ _ _ _ ih =>
     obtain ⟨a0, v0, h1, h2, h3, h4, h5, h6, h7⟩ := ih
     exact ⟨a0, v0, h1, h2, fun n hn => (h3 n hn).trans (hk n hn), hun.1.trans h4, hun.2.1.trans h5,
       constantsKept_trans h6 hun.2.2.1, fun j hj => (ht j hj).trans (h7 j hj)⟩
+
+theorem headerArrival_folds {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
+    {a : ArrivalAt σ} {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) : StoresFold a := by
+  cases ha <;> assumption
 
 theorem headerArrival_covers {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
     {a : ArrivalAt σ} {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) :
@@ -423,32 +423,17 @@ theorem summaryAgreement_of_values {entering : State σ} {h : HeaderInfo} {w w' 
     (ht : w'.took = w.took) (hp : w'.place = w.place) (hk : KeepsHeaderValues σ entering h w w')
     (hin : ∀ r ts, (r, ts) ∈ h.summaries → (headerSummaries entering h).has (h.summaryName r) = true) :
     summaryAgreement σ entering h w' a = summaryAgreement σ entering h w a := by
-  obtain ⟨he, hs, ho⟩ := hk
+  obtain ⟨_, hs, ho⟩ := hk
   have hh : w'.holds = w.holds := by
     funext c
     exact holds_of_took c fun t _ => by rw [ht]
   have hsel : RefTarget.selected w' = RefTarget.selected w := by
     funext memo t
     simp only [RefTarget.selected, hh]
-  have hgroups : ∀ ts memo, entering.summaryGroups ts (some (w', memo)) =
-      entering.summaryGroups ts (some (w, memo)) := by
-    intro ts memo
-    simp only [State.summaryGroups, Option.all, hh, hsel]
-  have henabled : ∀ r ts key, h.enabled entering w' r ts key = h.enabled entering w r ts key := by
-    intro r ts key
-    simp only [HeaderInfo.enabled, State.summaryTargets, he, hgroups]
-  have hplace : ∀ root path, placeAtPath σ (headerSummaries entering h) w' root path =
-      placeAtPath σ (headerSummaries entering h) w root path := by
-    intro root path
-    simp only [placeAtPath, rangeAddress, hp, hs]
   have htarget : ∀ s t g ty, targetAt σ (headerSummaries entering h) w' s t g ty =
       targetAt σ (headerSummaries entering h) w s t g ty := by
     intro s t g ty
     simp only [targetAt, hp, hs]
-  have hrange : ∀ t saved, summaryRange σ (headerSummaries entering h) w' a t saved =
-      summaryRange σ (headerSummaries entering h) w a t saved := by
-    intro t saved
-    simp only [summaryRange, hplace, hp, hs]
   unfold summaryAgreement
   dsimp only
   apply listAll_congr
@@ -458,14 +443,17 @@ theorem summaryAgreement_of_values {entering : State σ} {h : HeaderInfo} {w w' 
   have hnode : ∀ memo tyOf t ty, nodeContent σ w' memo tyOf ⟨h.summaryName r, .val (.ref [t]), ty⟩ =
       nodeContent σ w memo tyOf ⟨h.summaryName r, .val (.ref [t]), ty⟩ := by
     intro memo tyOf t ty
-    simp only [nodeContent, hsel, hown, hp]
-  simp only [hs, hsel, henabled, htarget, hrange, hnode]
+    have hg : ∀ t' : RefTarget, t'.given σ w' memo tyOf (h.summaryName r) =
+        t'.given σ w memo tyOf (h.summaryName r) := fun t' =>
+      given_congr t' (by rw [hp]) hown (fun _ _ => rfl) (fun _ _ => rfl)
+    simp only [nodeContent, hsel, hg]
+  simp only [hs, hsel, htarget, hnode]
 
 /-- A valuation that keeps the header's versions and summaries keeps what the
 summaries deliver. -/
 theorem summaryFrom_of_values {entering input : State σ} {h : HeaderInfo} {v w w' : SValuation} {a : ArrivalAt σ}
     (ht : w'.took = w.took) (hp : w'.place = w.place) (hk : KeepsHeaderValues σ entering h w w')
-    (hin : ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryName r :: h.summaryInputNames entering r ts,
+    (hin : ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryName r :: h.choiceNames r ts,
       (headerSummaries entering h).has key = true)
     (hf : SummaryFrom σ entering input h v w a) : SummaryFrom σ entering input h v w' a := by
   refine ⟨?_, fun r ts hm key hkey => ?_⟩
@@ -473,6 +461,121 @@ theorem summaryFrom_of_values {entering input : State σ} {h : HeaderInfo} {v w 
     rw [summaryAgreement_of_values a ht hp hk fun r ts hm => hin r ts hm _ List.mem_cons_self]
     exact hf.1
   · exact (hk.2.2 key (hin r ts hm key (List.mem_cons_of_mem _ hkey))).trans (hf.2 r ts hm key hkey)
+
+/-! ## The names of the overlaid roots' versions -/
+
+/-- The step of `headerBases` that gives a written root its version. -/
+def versionStep (st0 : State σ) (h : HeaderInfo) (st : State σ) (r : String) : State σ :=
+  match st.rootVer r with
+  | some ev =>
+    match st.tyOf ev with
+    | some ty =>
+      let hv := h.name ++ " " ++ r
+      let pats := (h.writes.filter (·.1 == r)).map (·.2)
+      (st.addNode hv (.ver (.header ev pats (st0.projectionOf r).isSome)) ty).setRoot r hv
+    | none => st
+  | none => st
+
+theorem versionStep_keeps (st0 : State σ) (h : HeaderInfo) (st : State σ) (r y : String) (hy : st.has y = true) :
+    (versionStep st0 h st r).has y = true := by
+  unfold versionStep
+  split
+  · split
+    · exact (Extend.addNode_kept st _ _ _).has hy
+    · exact hy
+  · exact hy
+
+/-- A root of a list, each of whose version is a node, has the header's
+version once the versions are given. -/
+theorem versionSteps_have (st0 : State σ) (h : HeaderInfo) : ∀ (l : List String) (st : State σ),
+    (∀ r ver, st.rootVer r = some ver → st.has ver = true) → ∀ r ∈ l, (st.rootVer r).isSome = true →
+      (l.foldl (versionStep st0 h) st).has (h.name ++ " " ++ r) = true
+  | [], _, _, _, hr, _ => nomatch hr
+  | x :: l, st, hst, r, hr, hs => by
+    have keep : ∀ (l : List String) (s : State σ) (y : String), s.has y = true →
+        (l.foldl (versionStep st0 h) s).has y = true := fun l s y hy =>
+      Extend.foldl_inv (fun s : State σ => s.has y = true) l (fun s r _ hs => versionStep_keeps st0 h s r y hs) s hy
+    rw [List.foldl_cons]
+    cases hx : st.rootVer x with
+    | none =>
+      have he : versionStep st0 h st x = st := by
+        unfold versionStep
+        rw [hx]
+      rw [he]
+      rcases List.mem_cons.1 hr with hr | hr
+      · rw [hr, hx] at hs
+        cases hs
+      · exact versionSteps_have st0 h l st hst r hr hs
+    | some ev =>
+      obtain ⟨ty, hty⟩ := tyOf_of_has (hst x ev hx)
+      have he : versionStep st0 h st x =
+          (st.addNode (h.name ++ " " ++ x) (.ver (.header ev ((h.writes.filter (·.1 == x)).map (·.2))
+            (st0.projectionOf x).isSome)) ty).setRoot x (h.name ++ " " ++ x) := by
+        unfold versionStep
+        rw [hx]
+        dsimp only
+        rw [hty]
+      have hnew : (versionStep st0 h st x).has (h.name ++ " " ++ x) = true := by
+        rw [he]
+        exact Extend.addNode_has st _ _ ty
+      by_cases hrx : r = x
+      · rw [hrx]
+        exact keep l _ _ hnew
+      · have hr' := (List.mem_cons.1 hr).resolve_left hrx
+        have hver : ∀ y, y ≠ x → (versionStep st0 h st x).rootVer y = st.rootVer y := by
+          intro y hy
+          rw [he, setRoot_rootVer_ne _ _ hy, addNode_rootVer]
+        refine versionSteps_have st0 h l _ (fun y ver hy => ?_) r hr' (by rw [hver r hrx]; exact hs)
+        by_cases hyx : y = x
+        · rw [hyx, he, setRoot_rootVer_self] at hy
+          rw [← Option.some.inj hy]
+          exact hnew
+        · rw [hver y hyx] at hy
+          exact versionStep_keeps st0 h st x ver (hst y ver hy)
+
+/-- Each version the header gives an input of the arrival's store is a node of
+its versions and summaries. -/
+theorem rootValues_has {entering : State σ} {h : HeaderInfo} {a : ArrivalAt σ} (hw : entering.WellFormed = true) :
+    ∀ x ∈ h.rootValues entering a, (headerSummaries entering h).has x.1 = true := by
+  intro x hx
+  unfold HeaderInfo.rootValues at hx
+  obtain ⟨r, hr, he⟩ := List.mem_filterMap.1 hx
+  replace he : (if (entering.rootVer r).isNone then none else
+    some (h.name ++ " " ++ r, rootContent entering a r)) = some x := he
+  split at he
+  · cases he
+  · rename_i hn
+    have hs : (entering.rootVer r).isSome = true := by
+      cases hv : entering.rootVer r with
+      | none => rw [hv] at hn; exact absurd rfl hn
+      | some _ => rfl
+    have h1 := versionSteps_have entering h h.overlayRoots entering
+      (fun r ver hv => has_of_isVer ((Extend.wellFormed_iff.1 hw).rootsVer (r, ver) (mem_of_lookup _ hv))) r hr hs
+    rw [← Option.some.inj he]
+    have keepNode : ∀ (s : State σ) (key : String) (k : NodeKind) (ty : σ.Ty),
+        s.has (h.name ++ " " ++ r) = true → (s.addNode key k ty).has (h.name ++ " " ++ r) = true :=
+      fun s key k ty hs => (Extend.addNode_kept s key k ty).has hs
+    have keepNodes : ∀ (l : List String) (k : NodeKind) (ty : String → σ.Ty) (s : State σ),
+        s.has (h.name ++ " " ++ r) = true →
+          (l.foldl (fun s key => s.addNode key k (ty key)) s).has (h.name ++ " " ++ r) = true := fun l k ty s hs =>
+      Extend.foldl_inv (fun s : State σ => s.has (h.name ++ " " ++ r) = true) l
+        (fun s key _ hs => keepNode s key k (ty key) hs) s hs
+    have hbases : (headerBases entering h).has (h.name ++ " " ++ r) = true := by
+      unfold headerBases
+      dsimp only
+      exact keepNodes _ _ _ _ h1
+    unfold headerSummaries
+    dsimp only
+    refine Extend.foldl_inv (fun s : State σ => s.has (h.name ++ " " ++ r) = true) _ ?_ _ hbases
+    intro s y _ hs
+    obtain ⟨q, ts⟩ := y
+    dsimp only
+    split
+    · refine keepNode _ _ _ _ ?_
+      obtain ⟨n, hn, hne⟩ := node_of_has (keepNodes (h.choiceNames q ts) (.val .own) _ s hs)
+      rw [← hne]
+      exact has_of_mem ((addValue_keeps _ _ _ _).1 n hn)
+    · exact hs
 
 /-! ## The composition -/
 
@@ -483,12 +586,12 @@ theorem headerSummaries_covered (hextends : HeaderExtends) (hkept : HeaderIterat
     (hsummaries : HeaderSummariesAgree) {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)}
     {input : State σ} {a : ArrivalAt σ} {v : SValuation} (ha : ArrivesAtHeader σ entering h nexts input a v) :
     ∃ w, CoversUnder σ (headerSummaries entering h) a w ∧ KeepsInputs entering v w ∧
-      SummaryFrom σ entering input h v w a := by
+      SummaryFrom σ entering input h v w a ∧ ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2 := by
   obtain ⟨_, w, hinputs, hfrom, hroots, hnew⟩ := hsummaries σ entering h nexts input a v ha
   obtain ⟨hl, hw, _, hf, harr⟩ := id ha
   obtain ⟨hx, hw', _⟩ := hextends σ (fun _ _ => false) hl entering h nexts hw hf
   obtain ⟨a0, v0, hc0, _, hk0, _, hentry, hconst, htook⟩ := headerArrival_first harr
-  obtain ⟨hkeeps, hwt, hwp, _⟩ := id hinputs
+  obtain ⟨hkeeps, hwt, hwp, howns⟩ := id hinputs
   have hnamed : ∀ j, entering.namesJoin j = true → w.took j = v0.took j := by
     intro j hj
     rw [hwt, htook j hj, hc0.1]
@@ -499,7 +602,7 @@ theorem headerSummaries_covered (hextends : HeaderExtends) (hkept : HeaderIterat
       exact hc
     · rw [hentry]
       exact fun _ _ _ _ => rfl
-  refine ⟨w, ⟨hwt, hwp, ?_, ?_, ?_⟩, hkeeps, hfrom⟩
+  refine ⟨w, ⟨hwt, hwp, ?_, ?_, ?_⟩, hkeeps, hfrom, howns⟩
   · intro e he hc
     rw [headerSummaries_joins] at he
     obtain ⟨hj, hjs⟩ := namesJoin_of_join he
@@ -519,23 +622,25 @@ theorem headerSummaries_covered (hextends : HeaderExtends) (hkept : HeaderIterat
 theorem headerCoversEveryIteration_of (hextends : HeaderExtends) (hkept : HeaderIterationsKept)
     (hsummaries : HeaderSummariesAgree) (hbinder : HeaderBinderCovered) (hinvariants : HeaderInvariantsCovered) :
     HeaderCoversEveryIteration := by
-  intro σ derives entering h formed nexts a hd hl hw hnexts hf hapart hrejection input v out hout harr havail
+  intro σ derives entering h nexts a hd hl hw hnexts hf hapart hrejection input v out hout harr havail
   have ha : ArrivesAtHeader σ entering h nexts input a v := ⟨hl, hw, hnexts, hf, harr⟩
   obtain ⟨_, hws, _, hwv, hx, hwh⟩ := hextends σ derives hl entering h nexts hw hf
   have hin := (hsummaries σ entering h nexts input a v ha).1
-  obtain ⟨w1, hc1, hk1, hs1⟩ := headerSummaries_covered hextends hkept hsummaries ha
+  obtain ⟨w1, hc1, hk1, hs1, ho1⟩ := headerSummaries_covered hextends hkept hsummaries ha
   obtain ⟨w2, hc2, hv2⟩ := hbinder σ derives entering h nexts input a v w1 hd ha hk1 hc1
   have hk2 : KeepsInputs entering v w2 := fun n hn => by
     rw [hv2.1]
     exact hk1 n hn
   have hs2 := summaryFrom_of_values (hc2.1.trans hc1.1.symm) (hc2.2.1.trans hc1.2.1.symm) hv2 hin hs1
-  obtain ⟨w3, hc3, hv3⟩ := hinvariants σ derives entering h formed nexts input a v w2 out hd ha hapart hrejection
-    havail ⟨v, hout, headerArrival_covers harr, hk2, hs2⟩ hc2
+  have ho2 : ∀ x ∈ h.rootValues entering a, w2.own x.1 = x.2 := fun x hx =>
+    (hv2.2.2 x.1 (rootValues_has hw x hx)).trans (ho1 x hx)
+  obtain ⟨w3, hc3, hv3⟩ := hinvariants σ derives entering h nexts input a v w2 out hd ha hapart hrejection
+    havail ⟨v, hout, headerArrival_covers harr, hk2, hs2, ho2⟩ hc2
   have hk3 : KeepsInputs entering v w3 := fun n hn => by
     rw [hv3.1]
     exact hk2 n hn
   have hs3 := summaryFrom_of_values (hc3.1.trans hc2.1.symm) (hc3.2.1.trans hc2.2.1.symm) hv3 hin hs2
-  refine ⟨w3, hc3, hk3, hs3, ?_⟩
+  refine ⟨w3, hc3, hk3, hs3, fun x hx => (hv3.2.2 x.1 (rootValues_has hw x hx)).trans (ho2 x hx), ?_⟩
   obtain ⟨a0, v0, _, hcarried, hk0, _, hentry, hconst, _⟩ := headerArrival_first harr
   refine carriedHold_of_agreement hw hwh hx.1.1 ?_ (fun n hn => (hk0 n hn).trans (hk3 n hn)) ?_ hconst hcarried
   · rw [header_carried hl derives entering h (Extend.wellFormed_iff.1 hws) (Extend.wellFormed_iff.1 hwv)]

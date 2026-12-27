@@ -152,7 +152,7 @@ fn census(
     };
     let frontiers = RecursiveFrontiers::new(program, &frontier_clones);
     let owner_scopes = storage_alias::OwnerScopePlan::new(program);
-    let cleanup = cleanup::CleanupPlan::new(program)?;
+    let cleanup = cleanup::CleanupPlan::new(program, target)?;
     // A function with a dispatch loop belongs to no recursive group, so its
     // planning emitter needs none (compiler/recursive-environment).
     let environments = call_entries::EnvironmentPlan::default();
@@ -218,6 +218,8 @@ fn runtime_nominals(program: &IrProgram) -> Result<HashSet<IrNominalId>, Backend
             pending.push(IrType::Nominal(nominal.id()));
         }
     }
+    // A constant's initializer is data: it writes no dispatch address.
+    pending.extend(program.constants().iter().map(crate::IrGlobalConstant::ty));
     for function in program.functions() {
         // Linked ordinary and waiting functions include the completion bridge,
         // I/O, process and stop-signal APIs. Waiting bodies also place their

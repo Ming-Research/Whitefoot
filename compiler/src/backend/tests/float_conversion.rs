@@ -533,18 +533,11 @@ fn main() -> status: std::process::ExitStatus pure {
         ] {
             assert!(!body.contains(residual), "unexpected {residual} in {body}");
         }
-        if symbol == "exact_narrow_float" {
-            assert!(
-                body.contains("fcmp uno"),
-                "cross-format NaNs are canonicalized"
-            );
-            assert!(
-                !body.contains("fpext"),
-                "an exact proof needs no round trip"
-            );
-        } else {
-            assert!(!body.contains("fcmp "), "{body}");
-        }
+        assert!(!body.contains("fcmp "), "{body}");
+        assert!(
+            symbol != "exact_narrow_float" || !body.contains("fpext"),
+            "an exact proof needs no round trip"
+        );
     }
     let identity = super::parallel::function_body(&llvm, "@wf_same_float");
     assert!(identity.contains("select i1 true, double"), "{identity}");
@@ -706,7 +699,7 @@ const fn converts_totally(source: NumericType, destination: NumericType) -> bool
     }
 }
 
-/// [OP-6] `cvt.nearest` against the test-owned integer rounding oracle for
+/// [OP-17] `cvt.nearest` against the test-owned integer rounding oracle for
 /// all 20 float-destination pairs, including ties, overflow, subnormal and
 /// underflow ties, NaN and signed zero.
 #[test]
@@ -736,7 +729,7 @@ fn every_rounding_conversion_matches_the_integer_rounding_oracle() {
     assert!(output.stderr.is_empty());
 }
 
-/// [OP-8] Rounding needs no domain proof and lowers to the exact conversion's
+/// [OP-17] Rounding needs no domain proof and lowers to the exact conversion's
 /// direct instruction: no validity query, round trip, Result or assumption.
 #[test]
 fn rounding_conversion_lowers_to_the_direct_instruction() {
@@ -765,11 +758,11 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let llvm = compile(source);
-    for (symbol, instruction, canonicalizes) in [
-        ("narrow", " = fptrunc double ", true),
-        ("widen", " = fpext float ", true),
-        ("unsigned_wide", " = uitofp i64 ", false),
-        ("signed_single", " = sitofp i64 ", false),
+    for (symbol, instruction) in [
+        ("narrow", " = fptrunc double "),
+        ("widen", " = fpext float "),
+        ("unsigned_wide", " = uitofp i64 "),
+        ("signed_single", " = sitofp i64 "),
     ] {
         let body = super::parallel::function_body(&llvm, &format!("@wf_{symbol}"));
         assert!(body.contains(instruction), "{body}");
@@ -783,7 +776,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ] {
             assert!(!body.contains(residual), "unexpected {residual} in {body}");
         }
-        assert_eq!(body.contains("fcmp uno"), canonicalizes, "{body}");
+        assert!(!body.contains("fcmp "), "{body}");
     }
     let identity = super::parallel::function_body(&llvm, "@wf_same");
     assert!(identity.contains("select i1 true, float"), "{identity}");

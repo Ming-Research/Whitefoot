@@ -1,0 +1,32 @@
+fn same(k: u64, done: u64) -> result: u64 pure contract {
+  requires k <= done;
+  ensures result == k;
+  ensures result <= done;
+} {
+  return k;
+}
+
+fn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {
+  requires count <= order^.len;
+} {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let low = same(k: k, done: done);
+    invariant near: k <= done;
+    let at = order^[k];
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

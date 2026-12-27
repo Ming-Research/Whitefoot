@@ -1,43 +1,45 @@
 mod acceptance;
+mod analysis_inputs;
 mod behavior;
+#[cfg(test)]
+pub(crate) use behavior::counted as instance_work;
+mod boundary_names;
 mod cleanup;
+mod contract_formation;
 mod contract_reads;
+mod contradictory_contracts;
 mod control;
 mod decision_cell;
-mod draft_acceptance;
+mod carried_limit;
+mod verdict;
 mod effect_repairs;
 mod effect_set;
+mod effect_suggestions;
 mod ensures;
 pub(in crate::semantic::check) mod expressions;
 pub(in crate::semantic) mod floats;
 mod frozen;
 mod generics;
 mod goal_instances;
-mod held;
 mod index_write_repairs;
 mod inventory;
+mod judgment;
 mod linearity;
 mod lock_ledger_sources;
 mod match_diagnostics;
 mod nominal_instances;
 mod nominals;
 mod obligations;
-#[cfg(test)]
-mod permission_shadow;
-mod property_shadow;
-pub(crate) mod publication;
-mod range_clauses;
-mod range_type_invariants;
-mod relation_shadow;
+mod property_view;
+mod relation_formation;
 mod receipts;
 mod references;
 pub(in crate::semantic) mod repairs;
-mod requires;
-mod schedule;
+mod separations;
 mod spawn;
-mod summary_repairs;
 mod support;
 mod tail_calls;
+mod taken_names;
 mod text_literals;
 mod type_invariants;
 mod type_regions;
@@ -45,17 +47,27 @@ mod types;
 mod wait_report_sources;
 mod write_admission;
 
-/// What the draft's acceptance did with each function, for a test.
+/// The bindings, judged, for a test.
 #[cfg(test)]
-pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
+pub(crate) use behavior::supplied::judged as judged_bindings;
+/// What the specification's acceptance did with each function, for a test.
+#[cfg(test)]
+pub(crate) use verdict::log as decisions;
+#[cfg(test)]
+pub(crate) use contradictory_contracts::questions as contract_questions;
 
+#[cfg(test)]
+pub(crate) use generics::take_expansion_work;
+#[cfg(test)]
+pub(crate) use relation_formation::take_reads_met;
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
 #[cfg(test)]
 pub(super) use nominal_instances::judged as object_judgments;
+pub(in crate::semantic) use expressions::calls::named_float_operation;
 pub(crate) use receipts::ProofReceipts;
 pub(crate) use repairs::{
-    executable_caller_repair, executable_runner_repair, header_invariant_scope_repair,
+    executable_caller_repair, executable_runner_repair,
     postcondition_selector_repair,
 };
 
@@ -65,31 +77,28 @@ use crate::syntax::NodeId;
 use crate::{
     DeclarationId, DeclarationRole, NodePath, Production, ResolvedSyntaxUnit,
     SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation, SemanticOutcome,
-    SemanticRule,
+    SemanticRule, VerdictScope,
 };
 
-use super::entailment::{EntailmentCallee, collect_statement_calls, finalize_function_entailment};
-use super::goal::{
-    CheckedCallRequirement, CheckedRequirement, ConcreteGoal, GoalDatum, GoalExpression,
-    GoalOperation, GoalProjection,
-};
+use super::calls::{EntailmentCallee, collect_statement_calls};
+use super::goal::{CheckedCallRequirement, CheckedRequirement};
 use super::model::{
     BindingId, CheckedConst, CheckedConstant, CheckedConstantId, CheckedElement, CheckedExpression,
-    CheckedFunction, CheckedGenericRequirement, CheckedMode, CheckedNominal, CheckedNominalKind,
-    CheckedNumericType, CheckedParameter, CheckedProgramData, CheckedSetTarget, CheckedShared,
+    CheckedFunction, CheckedMode, CheckedNominal, CheckedNominalKind,
+    CheckedParameter, CheckedProgramData, CheckedSetTarget,
     CheckedStatement, CheckedType, CheckedValue, DerivedConst, DerivedConstId, FunctionId,
-    NominalId, ValueInitializerKind, evaluate_const_operation,
+    NominalId, evaluate_const_operation,
 };
-use super::permission::{PermissionSignature, analyze_permission, plan_permission_separations};
-use super::permission_ledger::{LedgerSource, prepare_storage_ledger, render_ledger};
-use super::places::ResolvedPlace;
+use super::overlap::storage::{CalleeBoundary, LedgerSource};
+use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
 use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
 use super::{CheckStop, CheckedProgram};
 use control::{ControlCounters, ControlScope};
-use effect_set::{EffectPath, EffectSet};
+use effect_set::{EffectGraph, EffectRow, EffectSet};
 use generics::{GenericParameter, GenericSubstitution};
 use inventory::InventoryView;
+use judgment::{Concrete, Judged};
 use references::{ReferenceInfo, ReferenceSelection};
 
 /// The syntax tree, as the permission ledger's citations reach it.
@@ -133,8 +142,10 @@ struct ResultSignature {
 struct CheckContext<'scope> {
     writing_module: Option<crate::ModuleId>,
     template_spelling_authority: bool,
-    active_postcondition: Option<PostconditionCheckContext>,
-    active_result_datums: &'scope [(String, u32, CheckedType)],
+    /// The resolver's record of the postcondition being formed, whose own
+    /// uses resolve through it.
+    active_postcondition: Option<usize>,
+    active_result_datums: &'scope [ensures::ResultDatum],
     pending_reads: Option<&'scope spawn::PendingReads>,
 }
 
@@ -158,7 +169,7 @@ struct FunctionSignature {
     parameters: Vec<ParameterSignature>,
     /// The callable result [FN-1]: the written result of a single-result
     /// declaration, and the compiler-owned result-list value of a declaration
-    /// that writes an ordered result list [GRAM-2, CALL-4].
+    /// that writes an ordered result list [GRAM-2, REL-3].
     result_mode: CheckedMode,
     result: CheckedType,
     /// Every declared result ordinal in written order. A single-result
@@ -169,25 +180,17 @@ struct FunctionSignature {
     /// the written result itself.
     result_list: Option<NominalId>,
     effects_node: NodeId,
-    declared_effects: EffectSet,
+    declared_effects: EffectRow,
     /// Proof-only reads compared with other arguments at calls [EFF-5].
     /// Kept outside the row, reference invalidation and fact-kill inputs.
     contract_reads: Option<Vec<contract_reads::ContractReadPath>>,
     /// [WAIT-1] whether the declaration writes `waits`: a waiting function,
     /// whose calls are admitted only in the body of another waiting function.
     waits: bool,
-    /// Normalized reference parameter ordinals of the ordinary held contract.
-    held_parameters: Vec<usize>,
     /// A callable hypothesis used only while checking generic source spelling.
     /// Concrete calls always select a verified source function instead.
     formal_parameter: Option<generics::GenericParameterKey>,
     substitution: GenericSubstitution,
-}
-
-#[derive(Clone, Copy)]
-struct PostconditionCheckContext {
-    record: usize,
-    result_type: CheckedType,
 }
 
 /// One fully checked concrete function awaiting program-level entailment.
@@ -303,7 +306,7 @@ struct LocalBinding {
     /// was the loan apparatus's way of stating what [REF-2] now states
     /// directly as a validity fact.
     reference: Option<ReferenceInfo>,
-    /// [REF-2, ENT-3.S15] the match refinement occurrences rooted at this
+    /// [REF-2, STATE-2] the match refinement occurrences rooted at this
     /// binding. The occurrence identity is immutable even when a
     /// reference binding is rebound; only its flow-sensitive validity meets
     /// at joins.
@@ -316,7 +319,10 @@ struct LocalBinding {
     /// passed on every path to here. An index names a row's index parameter
     /// only while it does, since a row evaluates that parameter once at the
     /// call. A write of the binding ends it, and a join or loop header holds
-    /// it only when every incoming edge does.
+    /// it only when every incoming edge does. For a reference parameter it is
+    /// the referent that is as the call passed it: a write anywhere in the
+    /// referent ends it, and so does every loop header, without a restart
+    /// that would ask whether the loop writes there.
     call_value: bool,
 }
 
@@ -325,17 +331,65 @@ struct RefinementWitness {
     origin: NodePath,
     /// The selected target, distinct from the possible storage supports.
     selection: ReferenceSelection,
-    place: ResolvedPlace,
+    /// Every place the refined scrutinee may be.
+    places: Places,
     variant: u32,
     valid: bool,
+    /// Whether every binding or place an index of `places` reads still holds
+    /// the value that index read, so an index that reads the same source now
+    /// selects the same element [REF-1].
+    offsets_current: bool,
 }
 
 impl RefinementWitness {
+    /// What holds on both of two edges.
+    fn meet(&mut self, other: Option<&Self>) {
+        self.valid &= other.is_some_and(|other| other.valid);
+        self.offsets_current &= other.is_some_and(|other| other.offsets_current);
+    }
+
     fn same_occurrence(&self, other: &Self) -> bool {
         self.origin == other.origin
             && self.selection == other.selection
-            && self.place == other.place
+            && self.places == other.places
             && self.variant == other.variant
+    }
+}
+
+impl TypeContext<'_> {
+    fn parameter_local(
+        &self,
+        parameter: &ParameterSignature,
+        binding: BindingId,
+    ) -> Result<LocalBinding, CheckStop> {
+        Ok(LocalBinding {
+            binding,
+            declaration: parameter.declaration,
+            mode: parameter.mode,
+            ty: parameter.ty,
+            live: true,
+            loop_depth: 0,
+            compiler_updated: false,
+            read_only_state: false,
+            // [REF-1] a reference parameter arrives naming the caller's path
+            // by substitution [EFF-5]; inside this body the parameter name is
+            // that path, so its set anchors at itself and every resolution
+            // through it terminates there.
+            reference: parameter.mode.is_reference().then(|| {
+                ReferenceInfo::formed(
+                    if parameter.mode.is_range() {
+                        references::ReferenceKind::Range
+                    } else {
+                        references::ReferenceKind::Single
+                    },
+                    self.places.one(&ResolvedPlace::binding(binding)),
+                    None,
+                )
+            }),
+            refinement_witnesses: Vec::new(),
+            handle_watch: None,
+            call_value: true,
+        })
     }
 }
 
@@ -353,11 +407,11 @@ impl LocalBinding {
         }
         self.call_value &= other.call_value;
         for witness in &mut self.refinement_witnesses {
-            witness.valid &= other
+            let candidate = other
                 .refinement_witnesses
                 .iter()
-                .find(|candidate| witness.same_occurrence(candidate))
-                .is_some_and(|candidate| candidate.valid);
+                .find(|candidate| witness.same_occurrence(candidate));
+            witness.meet(candidate);
         }
         for witness in &other.refinement_witnesses {
             if !self
@@ -436,19 +490,42 @@ struct TypedExpression {
 
 #[derive(Clone)]
 struct PlaceAccess {
-    place: ResolvedPlace,
-    /// This place is the storage selected by the enclosing place expression,
-    /// rather than storage read while evaluating one of its offsets or other
-    /// operands. Effects retain both; borrowed-match path recovery needs only
-    /// the selected members [REF-1, OWN-13].
-    selected: bool,
+    place: Places,
+    role: AccessRole,
+}
+
+/// What an expression does with a place it accesses. Effects retain every
+/// role; borrowed-match path recovery needs only the selected members
+/// [REF-1, OWN-13].
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum AccessRole {
+    /// The storage the enclosing place expression selects.
+    Selected,
+    /// Storage read while evaluating one of its offsets or other operands.
+    Operand,
+    /// The bytes the key of a map subscript names, which evaluating the
+    /// subscript reads [OP-4, SHARE-2].
+    KeyBytes,
 }
 
 impl PlaceAccess {
     fn operand(mut self) -> Self {
-        self.selected = false;
+        if self.role == AccessRole::Selected {
+            self.role = AccessRole::Operand;
+        }
         self
     }
+}
+
+/// The places an expression with `accesses` selects, without those its
+/// offsets and other operands read.
+fn selected_places(accesses: &[PlaceAccess]) -> Places {
+    Places::join(
+        accesses
+            .iter()
+            .filter(|access| access.role == AccessRole::Selected)
+            .map(|access| access.place.clone()),
+    )
 }
 
 impl TypedExpression {
@@ -466,7 +543,7 @@ impl TypedExpression {
     fn owned_with_access(
         expression: CheckedExpression,
         effects: EffectSet,
-        place: ResolvedPlace,
+        place: Places,
     ) -> Self {
         Self {
             expression,
@@ -476,7 +553,7 @@ impl TypedExpression {
             effects,
             accesses: vec![PlaceAccess {
                 place,
-                selected: true,
+                role: AccessRole::Selected,
             }],
         }
     }
@@ -517,11 +594,10 @@ struct DeclarationInventory<'unit> {
 /// extend this context directly; checking phases select ordered views of it.
 struct TypeContext<'unit> {
     declarations: &'unit DeclarationInventory<'unit>,
+    /// Whose verdict this check is, which its replays keep [FN-12].
+    verdict_scope: VerdictScope,
     /// Exact source text for diagnostic-only captured-value occurrences.
     source_spellings: HashMap<NodeId, String>,
-    postcondition_clauses:
-        HashMap<(FunctionId, crate::NodePath), super::postcondition::PostconditionClause>,
-    postcondition_sources: HashMap<crate::NodePath, super::postcondition::PostconditionSource>,
     view: InventoryView,
     nominals: Vec<CheckedNominal>,
     /// Counts the changes to `nominals`: an instance appended or completed.
@@ -546,7 +622,7 @@ struct TypeContext<'unit> {
     source_nominal_instances: Vec<Option<(usize, GenericSubstitution)>>,
     box_nominals: HashMap<CheckedType, NominalId>,
     /// The compiler-owned result-list nominal of a `fn_decl` that declares an
-    /// ordered result list [GRAM-2, CALL-4], keyed by the ordered result
+    /// ordered result list [GRAM-2, REL-3], keyed by the ordered result
     /// binder spellings and types. Two declarations whose result lists agree
     /// share one nominal; the value a multi-result callable hands back is one
     /// value of it, and a destructuring binder list is its projection.
@@ -574,32 +650,43 @@ struct TypeContext<'unit> {
     /// evaluates entries away, so no id reaches lowering.
     derived_consts: Vec<DerivedConst>,
     captured_places: super::places::CapturedPlaceTable,
+    /// [REF-1] the graph of every set of places a reference, an access or a
+    /// write names.
+    places: std::sync::Arc<PlaceSets>,
     behavior: behavior::BehaviorInventory,
-    /// [TYPE-11] each struct's formed type invariants, in declaration order.
+    /// [REL-3] each struct's formed type invariants, in declaration order.
     type_invariants: HashMap<NominalId, Vec<type_invariants::TypeInvariantTemplate>>,
-    range_type_invariants: HashMap<NominalId, Vec<super::range_facts::CheckedRangeClause>>,
     /// [EFF-2] the paths each checked body writes, by function. A row may
     /// declare a wider path than any of these; a repair that offers to
     /// narrow a row reads them to know what the narrowed row still covers
     /// [DIAG-1]. A body-less row has none and is not offered narrowing.
     exhibited_writes: HashMap<FunctionId, Vec<super::model::CheckedStatePath>>,
-    /// [EFF-2] the row each checked body exhibits, rendered as a writer
-    /// declares it, which such a repair offers word for word.
-    exhibited_rows: HashMap<FunctionId, String>,
+    /// [EFF-2] what each checked body exhibits, which such a repair offers as
+    /// the row a writer declares, and the function whose parameters root it.
+    exhibited_rows: HashMap<FunctionId, (EffectSet, FunctionId)>,
+    /// [EFF-2] the graph of the paths every body's effects name.
+    effect_graph: EffectGraph,
     /// Diagnostic replay is entered only after an ordinary EFF-2 rejection.
     effect_repairs: effect_repairs::RepairMode,
-    /// The relations the new formation formed for each function's contract,
-    /// where it forms them: under the draft's rules, or while a test records
-    /// (`relation_shadow`). The new checker's sources read them.
+    /// The relations the formation formed for each function's contract, where it forms them:,
+    /// or while a test records (`relation_formation`). The checker's sources read them.
     contracts: std::sync::Mutex<super::kernel::sources::contracts::ContractTable>,
-    /// Under the draft's rules, what the new checker gave of each function
-    /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
-    draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
-    /// Under the draft's rules, each goal the new checker proved only because
-    /// the state at its point is contradictory [STATE-1], described, in the
-    /// functions it decided, for a test that shows a repair is not dead code.
+    /// The names a restated contract may not take, once a rejection asked.
+    taken_names: std::sync::OnceLock<taken_names::TakenNames>,
+    /// What the checker gave of each function it judged, each instance by itself.
+    judged_runs: HashMap<FunctionId, super::analysis_form::JudgedRun>,
+    /// What the checker's judgment of each contract with a postcondition gave [CALL-6].
+    contract_runs: HashMap<FunctionId, Result<super::kernel::sources::contradiction::Judged, super::analysis_form::FormStop>>,
+    /// The interface members' contracts not judged yet [CALL-6].
+    member_contracts: Vec<contradictory_contracts::MemberContract>,
+    /// Where the unit keeps contracts, the contract of each formal at each function supplied for
+    /// it. It is formed, and the function judged to meet it [FN-4, REL-6], once, whatever the
+    /// number of calls.
+    bound_contracts: HashMap<behavior::supplied::Bound, super::model::CheckedCallContract>,
+    /// Each goal the checker proved only because the state at its point is contradictory [STATE-1],
+    /// described, in the functions it decided, for a test that shows a repair is not dead code.
     #[cfg(test)]
-    draft_contradictions: std::sync::Mutex<Vec<(FunctionId, String)>>,
+    contradictions: std::sync::Mutex<Vec<(FunctionId, String)>>,
 }
 
 /// Scratch of one structural body attempt. Only finite loop summaries survive
@@ -607,7 +694,7 @@ struct TypeContext<'unit> {
 #[derive(Default)]
 struct BodyChecker {
     /// Explanation only: an uncovered call write uses a rewritten row index.
-    rewritten_index_repair: Option<String>,
+    rewritten_index_calls: Vec<index_write_repairs::RewrittenIndexCall>,
     /// Allocated and populated only by an EFF-2 rejection replay.
     repair_calls: Option<Vec<effect_repairs::EffectCall>>,
     /// [LIV-2] the target places of the `set` commit whose right-hand side is
@@ -615,10 +702,12 @@ struct BodyChecker {
     /// Empty everywhere else: `check_commit` installs it around exactly that
     /// one expression and removes it before any rejection leaves.
     commit_read_outs: Vec<control::CommitReadOut>,
-    /// [EFF-5] the pairwise comparisons of the function being checked that
-    /// syntax could not settle, handed to the entailment fragment with the
-    /// finished body.
-    call_separations: Vec<super::model::CheckedCallSeparation>,
+    /// [DIAG-4] the consumption [OWN-1] or ended use [REF-2] of a bare
+    /// reference variable the statement being checked met, which it rejects.
+    refused_references: control::RefusedReferences,
+    /// [EFF-5, REF-2, SHARE-2] the comparisons of the function being checked that syntax could not
+    /// settle, handed to the derivation with the finished body.
+    open_pairs: Vec<separations::OpenPairs>,
     /// [WAIT-1, WAIT-3] the waiting calls and spawns of the function being
     /// checked, published with its finished body.
     waiting: super::model::CheckedWaiting,
@@ -641,7 +730,7 @@ struct BodyChecker {
     /// summary path does.
     loop_superseded_bindings:
         HashMap<super::model::CheckedLoopId, HashSet<super::places::CapturedTerm>>,
-    /// [ENT-3.S15, ENT-5] enclosing match occurrences whose variant fact
+    /// [STATE-2, STATE-3] enclosing match occurrences whose variant fact
     /// does not survive every executable backedge of this loop. Each newly
     /// recorded occurrence restarts the existing structural walk; header
     /// formation applies the kills before checking any iteration's body.
@@ -653,36 +742,48 @@ struct BodyChecker {
     call_value_captures: HashSet<super::places::CaptureId>,
     /// Resolved origins established by this structural function attempt.
     /// Every retry starts fresh; only its complete final walk is published.
-    reference_origins: Vec<Vec<ResolvedPlace>>,
+    reference_origins: Vec<Places>,
+    /// [`CheckedFunction::entry_reference_statements`], from every visit of
+    /// each statement in this attempt.
+    entry_reference_statements: std::collections::BTreeSet<NodePath>,
+    /// [SHARE-2] the key sets each holder depends on, gathered with its
+    /// origins.
+    reference_key_sets: Vec<Places>,
     /// [SHARE-2] how many atomic statements enclose the construct being
     /// checked: inside one, a waiting call or another atomic statement is
     /// refused.
     atomic_depth: u32,
-    /// Current atomic target origins and protection obligations before framing.
-    held_atomic_roots: Vec<BindingId>,
-    held_calls: Vec<(NodeId, Vec<ResolvedPlace>)>,
-    held_writes: Vec<(NodeId, ResolvedPlace)>,
-    checked_held_calls: Vec<super::model::CheckedHeldCall>,
-    held_atomic_node: Option<crate::NodePath>,
-    held_guard: bool,
+    /// Every place a write, a move or a call inside an atomic statement being
+    /// checked writes, with where it does.
+    atomic_writes: Vec<(NodeId, Places)>,
     table_set_borrow: Option<NodeId>,
-    /// [RANGE-1] the range clauses of the function being checked, published
-    /// with its finished body. Every retry starts empty.
+    /// What the function's loop headers state without obligation records,
+    /// published with its finished body. Every retry starts empty.
     range_facts: super::range_facts::CheckedRangeFacts,
-    /// [RANGE-1, RANGE-4] the range facts that state nothing at this
-    /// concrete instance, which a certificate's `use` of them skips.
-    unformed_range_facts: HashSet<DeclarationId>,
-    /// [ENT-2, REF-1] the declarations some `set` of the function being
+    /// The local invariants that state nothing at this concrete instance
+    /// [REL-3].
+    inactive_invariants: HashSet<DeclarationId>,
+    /// [STATE-1, REF-1] the declarations some `set` of the function being
     /// checked names as its bare target; such a reference variable is never
     /// exact.
     rebound_declarations: HashSet<DeclarationId>,
-    /// [ENT-2] the rebound reference parameters and `atomic` binders, whose
+    /// [STATE-1] the rebound reference parameters and `atomic` binders, whose
     /// own binding roots the path they name; no exact path starts at one.
     rebound_anchors: HashSet<BindingId>,
-    /// [ENT-2] each range alias, `let q = r;` with neither variable rebound,
+    /// [STATE-1] each range alias, `let q = r;` with neither variable rebound,
     /// to the variable its places are identified through: the source's own
     /// entry when the source is itself a range alias, else the source.
     range_alias_sources: HashMap<BindingId, BindingId>,
+}
+
+impl BodyChecker {
+    /// Keeps what a statement of an atomic block writes at `node`, before
+    /// the block's effects are framed out of the function's [SHARE-2].
+    fn note_atomic_write(&mut self, node: NodeId, places: &Places) {
+        if self.atomic_depth > 0 {
+            self.atomic_writes.push((node, places.clone()));
+        }
+    }
 }
 
 /// Program-wide judgments and reuse records, published after checking succeeds.
@@ -691,43 +792,26 @@ struct AnalysisState {
     /// [ERR-2] rejected structural scratch, stopped before proof consumers.
     match_diagnostics: match_diagnostics::MatchDiagnostics,
     /// [DIAG-1, FN-10] retain tail-condition failures until ordinary call
-    /// checking, including FN-8 proofs, can establish a prior same-node rule.
+    /// checking, including REL-3 proofs, can establish a prior same-node rule.
     musttail_rejections: Vec<SemanticIssue>,
-    /// Successful declaration-only FN-4 queries. A complete member check
-    /// stages its batch before publishing here, and the whole checker remains
-    /// failure-atomic with the prospective checked program [DIAG-2].
-    contract_queries: Vec<super::model::CheckedContractQuery>,
     /// [EFF-2] the body-syntactic contribution of each generic template's
     /// written body, recorded by its symbolic validation instance and reused
     /// by every concrete instance of the same declaration; see
     /// [`AnalysisState::written_body_effects`].
     written_body_effect_rows: HashMap<DeclarationId, EffectSet>,
-    generic_requirements: Vec<CheckedGenericRequirement>,
     symbolic_functions: Vec<CheckedFunctionInventory>,
     schema_written_instances: Vec<FunctionId>,
     postcondition_selectors: Vec<CheckedPostconditionSelector>,
     postcondition_unavailable_declarations: Vec<DeclarationId>,
-    /// Per concrete function: whether its analysis stands on a receipt
-    /// rather than a fresh run [FN-9].
-    reused_analyses: Vec<bool>,
-    /// Per symbolic instance: whether it took the summary of a renamed
-    /// instance's analysis rather than analyzing its body [FN-2]. Such a
-    /// summary is already settled and is not finalized again.
-    renamed_summaries: Vec<bool>,
     /// During symbolic validation only: each generic declaration's canonical
     /// symbolic instance with its renaming class, and the const parameters'
     /// written types the class reads [FN-2].
     symbolic_canonical: HashMap<DeclarationId, (FunctionId, generics::RenamingClass)>,
     symbolic_const_types: HashMap<DeclarationId, super::model::IntegerType>,
     symbolic_type_bounds: HashMap<DeclarationId, generics::GenericBound>,
-    /// During symbolic validation only: the positions, among its postcondition
-    /// selectors, of the clauses each checked canonical instance admits as
-    /// schema summaries. An instance taking that instance's outcomes admits
-    /// the same positions, so the two postcondition lists align.
-    symbolic_admitted: HashMap<FunctionId, Vec<usize>>,
-    /// The receipt key of each function analyzed afresh, recorded once its
-    /// analysis is accepted.
-    receipt_keys: Vec<(usize, Vec<u8>)>,
+    /// During symbolic validation only: each canonical instance already
+    /// checked.
+    symbolic_checked: HashSet<FunctionId>,
 }
 
 struct Checker<'check, 'unit> {
@@ -742,9 +826,10 @@ struct Checker<'check, 'unit> {
 ///
 /// Unsupported language families remain explicit compiler capability results;
 /// only a proved numbered-rule violation becomes [`SemanticOutcome::SourceIssue`].
+/// `scope` says whose verdict the check is.
 #[must_use]
-pub fn check_semantics(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
-    check_semantics_with(resolved, true, None)
+pub fn check_semantics(resolved: &ResolvedSyntaxUnit, scope: VerdictScope) -> SemanticOutcome {
+    check_semantics_with(resolved, scope, true, None)
 }
 
 /// [`check_semantics`] with proof receipts [MOD-8]: a function whose
@@ -759,9 +844,10 @@ pub fn check_semantics(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
 #[must_use]
 pub(crate) fn check_semantics_with_receipts(
     resolved: &ResolvedSyntaxUnit,
+    scope: VerdictScope,
     receipts: &dyn receipts::ProofReceipts,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, true, Some(receipts))
+    check_semantics_with(resolved, scope, true, Some(receipts))
 }
 
 /// [`check_semantics`] with entailment rejection disabled, so unit tests can
@@ -772,7 +858,7 @@ pub(crate) fn check_semantics_with_receipts(
 #[cfg(test)]
 #[must_use]
 pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
-    check_semantics_with(resolved, false, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, false, None)
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -782,7 +868,7 @@ pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOut
 pub(crate) fn check_semantics_arithmetic_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, true, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -792,16 +878,18 @@ pub(crate) fn check_semantics_arithmetic_obligations(
 pub(crate) fn check_semantics_division_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, true, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
 }
 
 fn check_semantics_with(
     resolved: &ResolvedSyntaxUnit,
+    scope: VerdictScope,
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
 ) -> SemanticOutcome {
     let result = check_semantics_attempt(
         resolved,
+        scope,
         reject_entailment,
         receipts,
         effect_repairs::RepairMode::Ordinary,
@@ -822,6 +910,7 @@ fn check_semantics_with(
             // In that case keep the established rejection, without an unvalidated row.
             match check_semantics_attempt(
                 resolved,
+                scope,
                 reject_entailment,
                 None,
                 effect_repairs::RepairMode::Capture(HashMap::new()),
@@ -867,13 +956,14 @@ fn check_semantics_with(
 /// proposed component rows before any call is checked.
 fn check_semantics_attempt(
     resolved: &ResolvedSyntaxUnit,
+    scope: VerdictScope,
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
 ) -> Result<CheckedProgramData, CheckStop> {
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
-        let mut types = TypeContext::new(&declarations);
+        let mut types = TypeContext::new(&declarations, scope);
         types.effect_repairs = repair_mode;
         if !resolved.postconditions().is_empty() {
             let mut body = BodyChecker::default();
@@ -888,6 +978,7 @@ fn check_semantics_attempt(
             let items = checker.types.declarations.item_declarations()?;
             checker.preflight_postcondition_selectors(&CheckContext::default(), &items)?;
         }
+        declarations.check_result_names()?;
         types.select_view(InventoryView::default());
         types.constants.clear();
         types.checked_constants.clear();
@@ -907,7 +998,6 @@ fn check_semantics_attempt(
         let result = checker.analysis.finish_musttail_checks(result);
         // A test's recording of type properties reads what this attempt
         // formed, on a stop as on success.
-        types.record_property_types();
         result
     })
 }
@@ -968,16 +1058,6 @@ impl<'unit> DeclarationInventory<'unit> {
             .source_bundle()
             .file(record.origin().coordinate().source())
             .is_some_and(|file| file.prelude().is_some()))
-    }
-    /// The rules the unit is judged under: the active specification's, or
-    /// the draft's shared-state and relation-formation rules beside them
-    /// [`crate::RuleSet`].
-    pub(in crate::semantic::check) fn rule_set(&self) -> crate::RuleSet {
-        self.resolved
-            .syntax()
-            .classified_bundle()
-            .source_bundle()
-            .rule_set()
     }
     /// The symbol base of one source function [MOD-3]: its plain name in the
     /// root module, its module path joined by `.` before the name in every
@@ -1272,13 +1352,15 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         let items = self.types.declarations.item_declarations()?;
         self.types.collect_behavior_groups(check_context, &items)?;
         self.types
-            .reject_instantiation_cycles(check_context, &items)?;
+            .reject_unbounded_expansion(check_context, &items)?;
         self.types.declare_nominals(check_context, &items)?;
         self.collect_constants(check_context, &items)?;
         self.complete_nominals(check_context)?;
         self.collect_deferred_nominal_constants(check_context, &items)?;
         self.collect_function_signatures(check_context, &items)?;
         self.collect_type_invariants(check_context)?;
+        self.form_generic_invariants(check_context)?;
+        self.types.judge_member_contracts()?;
         self.judge_constant_invariants(&items)?;
         self.admit_postcondition_selectors(check_context)?;
         self.collect_contract_reads(check_context)?;
@@ -1323,10 +1405,10 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.check_behavior_bindings(check_context)?;
 
         // Phase B reads only the completed inventory. Kill-relevant [EFF-2]
-        // projections are indexed by dense function identity [ENT-5]; later
+        // projections are indexed by dense function identity [STATE-3]; later
         // program-level goal summaries extend this same complete context.
-        let callees = self.types.entailment_callees(&function_inventory)?;
-        self.install_call_requirements(check_context, &mut function_inventory)?;
+        let callees = self.types.entailment_callees()?;
+        self.install_call_requirements(&mut function_inventory)?;
         self.types
             .form_obligation_records(&mut function_inventory)?;
         let permission_signatures = self
@@ -1334,9 +1416,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .signatures
             .iter()
             .map(|signature| {
-                Ok(PermissionSignature {
+                Ok(CalleeBoundary {
                     name: signature.name.clone(),
-                    decision_cell: self.types.decision_cell_boundary(signature.id)?,
                     parameter_declarations: signature
                         .parameters
                         .iter()
@@ -1354,141 +1435,27 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                             self.types.may_release_storage(parameter.ty, parameter.mode)
                         })
                         .collect::<Result<Vec<_>, CheckStop>>()?,
-                    reads: signature.declared_effects.reads.clone(),
                     writes: signature.declared_effects.writes.clone(),
                 })
             })
             .collect::<Result<Vec<_>, CheckStop>>()?;
-        for checked in &mut function_inventory {
-            if !ordinary[checked.function.id.0 as usize] {
-                continue;
-            }
-            checked.function.permission_separation_queries =
-                plan_permission_separations(&checked.function, &permission_signatures);
-        }
-        let optimistic_batch = function_inventory.iter().any(|checked| {
-            ordinary[checked.function.id.0 as usize]
-                && (!checked.function.postconditions.is_empty()
-                    || !checked.function.range_facts.postconditions.is_empty()
-                    || Checker::statements_contain_value_if(
-                        checked.function.body.as_deref().unwrap_or_default(),
-                    ))
-        });
-
-        let postcondition_schedule = self.analyze_function_inventory(
-            &mut function_inventory,
-            &callees,
-            optimistic_batch,
-            Some(&ordinary),
-            true,
-            None,
+        self.form_generic_invariants(check_context)?;
+        let Judged {
+            functions,
+            #[cfg(test)]
+            permission,
+            overlap,
+            permission_ledger,
+        } = self.judge_concrete(
+            function_inventory,
+            Concrete {
+                callees: &callees,
+                ordinary: &ordinary,
+                boundaries: &permission_signatures,
+                executable: &executable_functions,
+                deferred: generic_range_stop,
+            },
         )?;
-        let (mut functions, binding_names): (Vec<_>, Vec<_>) = function_inventory
-            .into_iter()
-            .map(|checked| (checked.function, checked.binding_names))
-            .unzip();
-        for function in &mut functions {
-            function.body_disposition = function.entailment.body_disposition;
-        }
-        let baseline_functions = functions.iter().collect::<Vec<_>>();
-        let ranges = super::range_judgment::judge_program(
-            &baseline_functions,
-            &self.types.nominals,
-            &self.types.elements,
-            &ordinary,
-            &self.types.checked_constants,
-            super::range_judgment::JudgmentScope::Concrete,
-            self.types.declarations.resolved,
-        );
-        #[cfg(test)]
-        self.record_apart_verdicts(&functions, &ranges);
-        if self.reject_entailment {
-            let mut rejections = Vec::new();
-            let mut rejected = vec![false; baseline_functions.len()];
-            for (index, function) in baseline_functions.iter().enumerate() {
-                if !ordinary[index] {
-                    continue;
-                }
-                // A receipt stands for an accepted analysis of exactly these
-                // inputs [MOD-8].
-                if self.analysis.analysis_reused(index) {
-                    continue;
-                }
-                match self
-                    .types
-                    .entailment_rejection_after_range(
-                        function,
-                        &ranges[index].discharged,
-                        &ranges[index].inconclusive,
-                    )
-                    .map_err(|stop| {
-                        self.explain_summary_stop(
-                            stop,
-                            function,
-                            &baseline_functions,
-                            &callees,
-                            &binding_names[index],
-                        )
-                    })
-                    .map_err(|stop| self.types.attribute_to_request(function.id, stop))
-                {
-                    Ok(()) => {}
-                    Err(CheckStop::Issue(issue)) => {
-                        rejected[index] = true;
-                        let path = Checker::source_issue_path(&issue)?.clone();
-                        rejections.push((
-                            path,
-                            self.types.concrete_instance_rank(function)?,
-                            issue.rule.definition_rank(),
-                            issue,
-                        ));
-                    }
-                    Err(stop) => return Err(stop),
-                }
-            }
-            // An accepted component's fresh analyses are kept even when
-            // another component fails this check [MOD-8].
-            for (index, judged) in ranges.iter().enumerate() {
-                rejected[index] |= !judged.issues.is_empty();
-            }
-            self.record_receipts(&baseline_functions, &rejected, &postcondition_schedule);
-            rejections.sort_by(|left, right| {
-                left.0
-                    .components()
-                    .cmp(right.0.components())
-                    .then(left.1.cmp(&right.1))
-                    .then(left.2.cmp(&right.2))
-            });
-            if let Some((_, _, _, issue)) = rejections.into_iter().next() {
-                return Err(CheckStop::Issue(issue));
-            }
-        }
-        if let Some(stop) = generic_range_stop {
-            return Err(stop);
-        }
-        if self.reject_entailment
-            && let Some(issue) = ranges.iter().flat_map(|range| &range.issues).find(|issue| {
-                matches!(
-                    issue,
-                    super::range_judgment::RangeIssue::Unsupported { .. }
-                        | super::range_judgment::RangeIssue::Undischarged {
-                            capacity: Some(_),
-                            ..
-                        }
-                )
-            })
-        {
-            return Err(self.range_issue(issue));
-        }
-        drop(baseline_functions);
-        if optimistic_batch {
-            for (index, function) in functions.iter_mut().enumerate() {
-                // A receipt's analysis retains no derivation to prune.
-                if ordinary[index] && !self.analysis.analysis_reused(index) {
-                    finalize_function_entailment(&mut function.entailment);
-                }
-            }
-        }
 
         let executable_nominals = self.types.view.nominals.clone();
         let derived_consts = self.types.derived_consts.clone();
@@ -1499,54 +1466,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 }
             }
         }
-        // Permission is a read-only legality table over the completed checked
-        // program. The affine-map rule consumes a successful OP-4 disposition
-        // and exact value image retained on that program; no permission rule
-        // repeats a local invariant or changes source acceptance.
-        // [RANGE-3, RANGE-5] range facts are judged over the completed
-        // program: every callee's range clauses are formed, and each deferred
-        // ordinary record has been proved at its own site. A certificate that holds is
-        // retained for the counted permission judgment below.
-        for id in &executable_functions {
-            if let Some(issue) = ranges[id.0 as usize].issues.first() {
-                return Err(self.range_issue(issue));
-            }
-        }
-        for (function, judged) in functions.iter_mut().zip(ranges) {
-            function.range_facts.certified = judged.certified;
-        }
-        let mut permission = analyze_permission(&functions, &permission_signatures, &ordinary);
-        #[cfg(test)]
-        self.record_permission_verdicts(&functions, &permission);
-        prepare_storage_ledger(
-            &mut permission,
-            &PermissionLedgerSource {
-                tree: &self.types.declarations.tree,
-            },
-        )?;
-        // The ledger is rendered here because only the checker still holds the
-        // syntax tree the citations name. It is pure presentation over the
-        // table above and reaches no decision.
-        let permission_ledger = if permission
-            .functions
-            .iter()
-            .any(|permissions| !permissions.pairs.is_empty() || !permissions.loops.is_empty())
-        {
-            let ordered = super::permission::PermissionMetadata {
-                functions: executable_functions
-                    .iter()
-                    .map(|id| permission.functions[id.0 as usize].clone())
-                    .collect(),
-            };
-            render_ledger(
-                &ordered,
-                &PermissionLedgerSource {
-                    tree: &self.types.declarations.tree,
-                },
-            )?
-        } else {
-            Vec::new()
-        };
 
         let lock_ledger_sources = self
             .types
@@ -1594,18 +1513,19 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             derived_consts,
             functions,
             executable_functions,
-            contract_queries: self.analysis.contract_queries.clone(),
-            postcondition_schedule,
-            generic_requirements: self.analysis.generic_requirements.clone(),
+            #[cfg(test)]
             permission,
+            #[cfg(test)]
+            boundaries: permission_signatures,
+            overlap,
             permission_ledger,
             lock_ledger_sources,
             target_ledger_sources: self.types.declarations.target_ledger_sources.borrow().clone(),
             wait_report_sources,
             #[cfg(test)]
-            draft_contradictions: self
+            contradictions: self
                 .types
-                .draft_contradictions
+                .contradictions
                 .lock()
                 .map(|mut found| std::mem::take(&mut *found))
                 .unwrap_or_default(),
@@ -1688,7 +1608,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 continue;
             }
             // A nominal-typed const [CONST-2 candidate] is conservatively
-            // unavailable to the FN-9 selector preflight for now; ordinary
+            // unavailable to the REL-3 selector preflight for now; ordinary
             // checking collects it through the deferred second pass.
             if self
                 .types
@@ -1835,11 +1755,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             repair_calls: self.types.effect_repairs.is_capture().then(Vec::new),
             ..BodyChecker::default()
         };
-        let queries = self.analysis.contract_queries.len();
         let tail_rejections = self.analysis.musttail_rejections.len();
         let match_rejections = self.analysis.match_diagnostics.len();
         loop {
-            self.analysis.contract_queries.truncate(queries);
             // Only the settled body may contribute FN-10 refusals. Keep the
             // position checks and earlier functions outside this attempt.
             self.analysis.musttail_rejections.truncate(tail_rejections);
@@ -1902,7 +1820,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .get(&signature.declaration)
             .filter(|(canonical, class)| {
                 *canonical != signature.id
-                    && self.analysis.symbolic_admitted.contains_key(canonical)
+                    && self.analysis.symbolic_checked.contains(canonical)
                     && generics::symbolic_renaming_class(
                         signature,
                         &self.analysis.symbolic_const_types,
@@ -1919,7 +1837,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             check_context,
             function: signature,
         })?;
-        self.types.declarations.check_entry_formers(signature)?;
         let mut bindings = HashMap::new();
         let mut parameters = Vec::with_capacity(signature.parameters.len());
         let mut next_binding = 0_u32;
@@ -1934,10 +1851,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             next_binding = next_binding
                 .checked_add(1)
                 .ok_or(SemanticCompilerFailure::CounterOverflow)?;
-            let local = Checker::parameter_local(parameter, binding)?;
+            let local = self.types.parameter_local(parameter, binding)?;
             if let Some(reference) = &local.reference {
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
             }
             bindings.insert(parameter.declaration, local);
             parameters.push(CheckedParameter {
@@ -1977,78 +1893,26 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // judgment below reaches once an operand fixes W. Every other generic
         // row, prelude or source, keeps its symbolic judgment.
         let unsupplied_window_row = self.types.has_unsupplied_window_type_parameter(signature)?;
-        let (mut requirements, mut requirement_places) = if let Some(node) = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(signature.node, Production::ContractBlock)?
-            .filter(|_| !unsupplied_window_row)
-        {
-            let mut requires_bindings = parameter_bindings.clone();
-            let checked = self.check_requires(
-                FunctionContext {
-                    check_context,
-                    function: signature,
-                },
-                node,
-                &mut requires_bindings,
-                &mut counters,
-            )?;
-            self.body.range_facts.requirements = checked.range;
-            (checked.requirements, checked.places)
-        } else {
-            (Vec::new(), Vec::new())
+        let context = FunctionContext {
+            check_context,
+            function: signature,
         };
-        for requirement in self.implicit_type_invariant_requirements(signature)? {
-            requirements.push(requirement);
-            requirement_places.push(Vec::new());
+        let mut requirements = Vec::new();
+        let mut postcondition_selectors = Vec::new();
+        if !unsupplied_window_row {
+            if let Some(block) = self
+                .types
+                .declarations
+                .tree
+                .first_child_with(signature.node, Production::ContractBlock)?
+            {
+                requirements = self.form_requirements(context, block, &parameter_bindings)?;
+            }
+            let selectors = self.postcondition_selectors_for_signature(signature)?;
+            postcondition_selectors = self.form_postconditions(context, selectors, &parameter_bindings)?;
         }
+        requirements.extend(self.implicit_type_invariant_requirements(signature)?);
         let routed_requirements = self.routed_type_invariant_requirements(signature)?;
-
-        let mut postcondition_selectors = if unsupplied_window_row {
-            Vec::new()
-        } else {
-            self.postcondition_selectors_for_signature(signature)?
-        };
-        // [RANGE-1, FN-9] a range postcondition is formed as a range clause
-        // and judged by the range judgment, not as a relation.
-        self.body.range_facts.postconditions = self.check_range_postconditions(
-            FunctionContext {
-                check_context,
-                function: signature,
-            },
-            &postcondition_selectors,
-            &parameter_bindings,
-        )?;
-        self.append_range_type_invariant_contracts(signature, &parameters)?;
-        postcondition_selectors = self
-            .types
-            .declarations
-            .relation_postcondition_selectors(postcondition_selectors)?;
-        let mut postcondition_relations = Vec::with_capacity(postcondition_selectors.len());
-        let mut postcondition_places = Vec::with_capacity(postcondition_selectors.len());
-        for selector in &postcondition_selectors {
-            let mut postcondition_bindings = parameter_bindings.clone();
-            let (relation, places) = self.check_postcondition_clause(
-                FunctionContext {
-                    check_context,
-                    function: signature,
-                },
-                selector,
-                &mut postcondition_bindings,
-                &mut counters,
-            )?;
-            postcondition_relations.push(relation);
-            postcondition_places.push(places);
-        }
-        self.types
-            .declarations
-            .check_published_relation_consistency(
-                signature,
-                &postcondition_selectors,
-                &postcondition_relations,
-            )?;
-
         bindings = parameter_bindings;
         let statements = if summary_source.is_some() {
             Vec::new()
@@ -2063,7 +1927,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         let pending_reads = self
             .types
             .declarations
-            .plan_joins(&statements, &mut self.body.waiting.context_awaits)?;
+            .plan_joins(&statements, &mut self.body.waiting)?;
         let check_context = &CheckContext {
             pending_reads: (!pending_reads.is_empty()).then_some(&pending_reads),
             ..*check_context
@@ -2096,7 +1960,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             || self.types.declarations.tree.is_body_less(signature.node)?;
         if declaration_only {
             checked.can_continue = false;
-            checked.effects = signature.declared_effects.clone();
+            checked.effects = self.types.effect_graph.of_row(&signature.declared_effects);
         }
         // [PRE-1] the build supplies release's ordinary `return unit`
         // definition. Derive its leaving-edge releases here, exactly as for
@@ -2123,7 +1987,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         }
         if checked.can_continue {
             return Err(CheckStop::source_issue(SemanticIssue {
-                rule: SemanticRule::Fn1,
+                rule: SemanticRule::Fn11,
                 location: SemanticLocation::SourceNode(
                     self.types.declarations.tree.path(signature.node)?.clone(),
                     self.types
@@ -2133,6 +1997,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 ),
                 kind: SemanticIssueKind::FunctionFallthrough,
                 request: None,
+                further: Vec::new(),
+                unformed: None,
             }));
         }
         let exhibited = self
@@ -2141,7 +2007,12 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         if !declaration_only {
             self.types
                 .exhibited_writes
-                .insert(signature.id, exhibited.writes.clone());
+                .insert(
+                    signature.id,
+                    self.types
+                        .effect_graph
+                        .list(&exhibited.writes, Listing::WrittenPaths),
+                );
             if let effect_repairs::RepairMode::Capture(bodies) = &mut self.types.effect_repairs {
                 bodies.insert(
                     signature.id,
@@ -2151,15 +2022,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     },
                 );
             }
-            // This optional diagnostic cache supplies KillingCall companions.
-            // Rendering cannot turn an accepted body into a compiler failure;
-            // EFF-2 mismatch reporting below renders its required payload strictly.
-            if let Ok(row) = self
-                .types
-                .render_effect_row(&Checker::suggested_effect_row(&exhibited), signature)
-            {
-                self.types.exhibited_rows.insert(signature.id, row);
-            }
+            self.types
+                .exhibited_rows
+                .insert(signature.id, (exhibited.clone(), signature.id));
         } else if let Some(source) = summary_source {
             // The renamed body writes what the canonical body writes: both
             // root their paths at the declaration's own parameters.
@@ -2186,9 +2051,16 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // Each category is judged by [EFF-2]'s own two-way covering relation
         // rather than by set equality.
         if self.types.effect_repairs.checks_row(signature.declaration)
-            && !Checker::effect_row_matches(&signature.declared_effects, &exhibited)
+            && !self
+                .types
+                .effect_graph
+                .matches(&signature.declared_effects, &exhibited)
         {
-            let suggested = Checker::suggested_effect_row(&exhibited);
+            let suggested = self
+                .types
+                .effect_graph
+                .suggestion(&exhibited, Some(&signature.declared_effects))
+                .row;
             let (missing, extra) = self.types.effect_row_difference(
                 &exhibited,
                 &suggested,
@@ -2203,9 +2075,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     .requires_recursive_row_repair(signature)
                     .unwrap_or(true);
             let (expected_row, mechanical_fix) = if let Some(repair) =
-                &self.body.rewritten_index_repair
-            {
-                (None, Some(repair.clone()))
+                self.rewritten_call_repair(FunctionContext {
+                    check_context,
+                    function: signature,
+                }) {
+                (None, Some(repair))
             } else if recursive {
                 (None, None)
             } else {
@@ -2227,89 +2101,21 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 },
             );
         }
-        // [TYPE-11, FN-2] generated promises follow the written clauses in
-        // both concrete and symbolic instances. A known invariant struct
-        // supplies its ordinary integer relations even while another type
-        // remains symbolic. Schema admission and renamed-instance reuse
-        // must retain those clauses with the written ones, so FN-4's actual
-        // premises have the FN-9 summaries a bound call requires.
-        for (invariant, subject, selector) in
-            self.type_invariant_postcondition_selectors(signature)?
+        // [REL-3, FN-2] a parameter's and a result's type invariants follow the
+        // written postconditions, at concrete and symbolic instances alike.
+        let mut postconditions = postcondition_selectors
+            .into_iter()
+            .map(|selector| CheckedPostcondition { selector, exit_parameter: None })
+            .collect::<Vec<_>>();
+        postconditions.extend(self.type_invariant_postconditions(signature)?);
+        if self
+            .analysis
+            .symbolic_canonical
+            .get(&signature.declaration)
+            .is_some_and(|(canonical, _)| *canonical == signature.id)
         {
-            postcondition_selectors.push(selector);
-            postcondition_relations.push(type_invariants::substitute_relation(
-                &invariant.relation,
-                subject,
-            ));
-            postcondition_places.push(Vec::new());
+            self.analysis.symbolic_checked.insert(signature.id);
         }
-        let postconditions = if signature.substitution.is_concrete(&self.types.elements) {
-            postcondition_selectors
-                .into_iter()
-                .zip(postcondition_relations)
-                .zip(postcondition_places)
-                .map(|((selector, relation), places)| {
-                    let mut postcondition = self.types.build_checked_postcondition(
-                        FunctionContext {
-                            check_context,
-                            function: signature,
-                        },
-                        &parameters,
-                        selector,
-                        relation,
-                        &checked.statements,
-                    )?;
-                    postcondition.places = places;
-                    Ok::<_, CheckStop>(postcondition)
-                })
-                .collect::<Result<Vec<_>, _>>()?
-        } else {
-            let source_admitted = summary_source
-                .and_then(|source| self.analysis.symbolic_admitted.get(&source))
-                .cloned();
-            let mut admitted = Vec::new();
-            let mut postconditions = Vec::new();
-            for (position, ((selector, relation), places)) in postcondition_selectors
-                .into_iter()
-                .zip(postcondition_relations)
-                .zip(postcondition_places)
-                .enumerate()
-            {
-                if source_admitted
-                    .as_ref()
-                    .is_some_and(|positions| !positions.contains(&position))
-                {
-                    continue;
-                }
-                if let Some(postcondition) = self.types.build_checked_schema_postcondition(
-                    FunctionContext {
-                        check_context,
-                        function: signature,
-                    },
-                    &parameters,
-                    selector,
-                    relation,
-                    &checked.statements,
-                )? {
-                    admitted.push(position);
-                    postconditions.push(CheckedPostcondition {
-                        places,
-                        ..postcondition
-                    });
-                }
-            }
-            if self
-                .analysis
-                .symbolic_canonical
-                .get(&signature.declaration)
-                .is_some_and(|(canonical, _)| *canonical == signature.id)
-            {
-                self.analysis
-                    .symbolic_admitted
-                    .insert(signature.id, admitted);
-            }
-            postconditions
-        };
         let prelude_element = if signature.name == "paged_page_len"
             && self
                 .types
@@ -2330,6 +2136,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         } else {
             None
         };
+        let open = std::mem::take(&mut self.body.open_pairs);
+        let (separations, mut questions) = self.separations(&open)?;
+        questions.sort_by_key(|question| question.site.components().to_vec());
         let function = CheckedFunction {
             prelude_element,
             formal_hypothesis: signature.formal_parameter.is_some(),
@@ -2350,6 +2159,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             parameters,
             result_mode: signature.result_mode,
             result: signature.result,
+            result_nodes: signature
+                .results
+                .iter()
+                .map(|result| Ok(self.types.declarations.tree.path(result.rtype)?.clone()))
+                .collect::<Result<_, CheckStop>>()?,
             declared_state_writes: signature.declared_effects.writes.clone(),
             declared_state_reads: signature.declared_effects.reads.clone(),
             // [EFF-3] the boundary's allocation fact is what the body
@@ -2359,27 +2173,24 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             // its own allocation here.
             allocates: exhibited.allocates,
             requirements,
-            held_parameters: signature.checked_held_parameters()?,
-            held_calls: std::mem::take(&mut self.body.checked_held_calls),
-            requirement_places,
             routed_requirements,
             postconditions,
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
+            place_sets: std::sync::Arc::clone(&self.types.places),
+            entry_reference_statements: std::mem::take(&mut self.body.entry_reference_statements)
+                .into_iter()
+                .collect(),
+            reference_key_sets: std::mem::take(&mut self.body.reference_key_sets),
             body_disposition: super::model::CheckedBodyDisposition::Inhabited,
-            call_separations: {
-                let mut separations = std::mem::take(&mut self.body.call_separations);
-                separations.sort_by_key(|separation| separation.site.components().to_vec());
-                separations
-            },
-            permission_separation_queries: Vec::new(),
+            call_separations: questions,
+            separations,
             waiting: super::model::CheckedWaiting {
                 waits: signature.waits,
                 ..std::mem::take(&mut self.body.waiting)
             },
             obligations: Vec::new(),
-            entailment: super::entailment::FunctionEntailment::default(),
         };
         Ok(CheckedFunctionInventory {
             function,
@@ -2387,70 +2198,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         })
     }
 
-    fn statements_contain_value_if(statements: &[CheckedStatement]) -> bool {
-        statements.iter().any(|statement| match statement {
-            CheckedStatement::ValueMatchLet { kind, arms, .. } => {
-                *kind == ValueInitializerKind::ValueIf
-                    || arms
-                        .iter()
-                        .any(|arm| Checker::statements_contain_value_if(&arm.body))
-            }
-            CheckedStatement::Match { arms, .. } => arms
-                .iter()
-                .any(|arm| Checker::statements_contain_value_if(&arm.body)),
-            CheckedStatement::Loop { body, .. }
-            | CheckedStatement::CountedRange { body, .. }
-            | CheckedStatement::Atomic { body, .. } => Checker::statements_contain_value_if(body),
-            CheckedStatement::Let { .. }
-            | CheckedStatement::DestructuringLet { .. }
-            | CheckedStatement::PropagateLet { .. }
-            | CheckedStatement::Set { .. }
-            | CheckedStatement::Evaluate { .. }
-            | CheckedStatement::DropExpression { .. }
-            | CheckedStatement::Proof(_)
-            | CheckedStatement::Return { .. }
-            | CheckedStatement::Give { .. }
-            | CheckedStatement::Break { .. }
-            | CheckedStatement::Continue { .. } => false,
-        })
-    }
-
-    fn parameter_local(
-        parameter: &ParameterSignature,
-        binding: BindingId,
-    ) -> Result<LocalBinding, CheckStop> {
-        Ok(LocalBinding {
-            binding,
-            declaration: parameter.declaration,
-            mode: parameter.mode,
-            ty: parameter.ty,
-            live: true,
-            loop_depth: 0,
-            compiler_updated: false,
-            read_only_state: false,
-            // [REF-1] a reference parameter arrives naming the caller's path
-            // by substitution [EFF-5]; inside this body the parameter name is
-            // that path, so its set anchors at itself and every resolution
-            // through it terminates there.
-            reference: parameter.mode.is_reference().then(|| {
-                ReferenceInfo::formed(
-                    if parameter.mode.is_range() {
-                        references::ReferenceKind::Range
-                    } else {
-                        references::ReferenceKind::Single
-                    },
-                    ResolvedPlace::binding(binding),
-                )
-            }),
-            refinement_witnesses: Vec::new(),
-            handle_watch: None,
-            call_value: true,
-        })
-    }
-
     fn install_call_requirements(
         &mut self,
-        check_context: &CheckContext<'_>,
         functions: &mut [CheckedFunctionInventory],
     ) -> Result<(), CheckStop> {
         let requirements = functions
@@ -2467,7 +2216,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 continue;
             }
             if let Some(body) = &mut checked.function.body {
-                self.install_statement_call_requirements(check_context, body, &requirements)?;
+                self.install_statement_call_requirements(body, &requirements)?;
             }
         }
         Ok(())
@@ -2475,7 +2224,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
 
     fn install_statement_call_requirements(
         &mut self,
-        check_context: &CheckContext<'_>,
         statements: &mut [CheckedStatement],
         requirements: &[CalleeRequirements],
     ) -> Result<(), CheckStop> {
@@ -2487,38 +2235,26 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 | CheckedStatement::DropExpression { value, .. }
                 | CheckedStatement::Return { value, .. }
                 | CheckedStatement::Give { value, .. } => {
-                    self.install_expression_call_requirements(check_context, value, requirements)?;
+                    self.install_expression_call_requirements(value, requirements)?;
                 }
                 CheckedStatement::PropagateLet { scrutinee, .. } => {
-                    self.install_expression_call_requirements(
-                        check_context,
-                        scrutinee,
-                        requirements,
-                    )?;
+                    self.install_expression_call_requirements(scrutinee, requirements)?;
                 }
                 CheckedStatement::Set { target, value, .. } => {
                     match target {
                         CheckedSetTarget::Place(_) => {}
                         CheckedSetTarget::RangeIndex(target) => {
                             for offset in target.offsets_mut() {
-                                self.install_expression_call_requirements(
-                                    check_context,
-                                    offset,
-                                    requirements,
-                                )?;
+                                self.install_expression_call_requirements(offset, requirements)?;
                             }
                         }
                         CheckedSetTarget::Storage(target) => {
                             for offset in target.offsets_mut() {
-                                self.install_expression_call_requirements(
-                                    check_context,
-                                    offset,
-                                    requirements,
-                                )?;
+                                self.install_expression_call_requirements(offset, requirements)?;
                             }
                         }
                     }
-                    self.install_expression_call_requirements(check_context, value, requirements)?;
+                    self.install_expression_call_requirements(value, requirements)?;
                 }
                 CheckedStatement::Match {
                     scrutinee, arms, ..
@@ -2526,28 +2262,20 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 | CheckedStatement::ValueMatchLet {
                     scrutinee, arms, ..
                 } => {
-                    self.install_expression_call_requirements(
-                        check_context,
-                        scrutinee,
-                        requirements,
-                    )?;
+                    self.install_expression_call_requirements(scrutinee, requirements)?;
                     for arm in arms {
-                        self.install_statement_call_requirements(
-                            check_context,
-                            &mut arm.body,
-                            requirements,
-                        )?;
+                        self.install_statement_call_requirements(&mut arm.body, requirements)?;
                     }
                 }
                 CheckedStatement::Loop { body, .. } => {
-                    self.install_statement_call_requirements(check_context, body, requirements)?;
+                    self.install_statement_call_requirements(body, requirements)?;
                 }
                 CheckedStatement::CountedRange {
                     lower, upper, body, ..
                 } => {
-                    self.install_expression_call_requirements(check_context, lower, requirements)?;
-                    self.install_expression_call_requirements(check_context, upper, requirements)?;
-                    self.install_statement_call_requirements(check_context, body, requirements)?;
+                    self.install_expression_call_requirements(lower, requirements)?;
+                    self.install_expression_call_requirements(upper, requirements)?;
+                    self.install_statement_call_requirements(body, requirements)?;
                 }
                 CheckedStatement::Atomic {
                     targets,
@@ -2555,24 +2283,13 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     body,
                     ..
                 } => {
-                    for key in targets
-                        .iter_mut()
-                        .flat_map(crate::semantic::CheckedTarget::expressions_mut)
-                    {
-                        self.install_expression_call_requirements(
-                            check_context,
-                            key,
-                            requirements,
-                        )?;
+                    for key in targets.iter_mut().map(|target| target.handle.as_mut()) {
+                        self.install_expression_call_requirements(key, requirements)?;
                     }
                     if let Some(guard) = guard {
-                        self.install_expression_call_requirements(
-                            check_context,
-                            guard,
-                            requirements,
-                        )?;
+                        self.install_expression_call_requirements(guard, requirements)?;
                     }
-                    self.install_statement_call_requirements(check_context, body, requirements)?;
+                    self.install_statement_call_requirements(body, requirements)?;
                 }
                 CheckedStatement::Proof(_) => {}
                 CheckedStatement::Break { .. } | CheckedStatement::Continue { .. } => {}
@@ -2583,7 +2300,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
 
     fn install_expression_call_requirements(
         &mut self,
-        check_context: &CheckContext<'_>,
         expression: &mut CheckedExpression,
         requirements: &[CalleeRequirements],
     ) -> Result<(), CheckStop> {
@@ -2592,19 +2308,13 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 function,
                 formal_effects,
                 arguments,
-                goal_arguments,
-                goal_regions,
                 formal_contract,
                 requirements: call_requirements,
                 routed_requirements: call_routed_requirements,
                 ..
             } => {
                 for argument in arguments.iter_mut() {
-                    self.install_expression_call_requirements(
-                        check_context,
-                        argument,
-                        requirements,
-                    )?;
+                    self.install_expression_call_requirements(argument, requirements)?;
                 }
                 let signature = self
                     .types
@@ -2618,7 +2328,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 let (callee_requirements, callee_routed) = requirements
                     .get(function.0 as usize)
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                // [TYPE-11] the routed requirements are the selected actual's
+                // [REL-3] the routed requirements are the selected actual's
                 // own: a formal's parameter types equal its actual's, so the
                 // two carry the same ones.
                 call_routed_requirements.clone_from(callee_routed);
@@ -2628,20 +2338,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 };
                 *call_requirements = boundary
                     .iter()
-                    .map(|boundary| {
-                        Ok(CheckedCallRequirement {
-                            requires_clause: boundary.clause.clone(),
-                            subject: boundary.subject,
-                            goal: ConcreteGoal::new(self.instantiate_goal_expression(
-                                check_context,
-                                &boundary.template.root,
-                                &signature,
-                                goal_regions,
-                                goal_arguments,
-                            )?),
-                        })
+                    .map(|boundary| CheckedCallRequirement {
+                        requires_clause: boundary.clause.clone(),
+                        subject: boundary.subject,
                     })
-                    .collect::<Result<Vec<_>, CheckStop>>()?;
+                    .collect();
             }
             CheckedExpression::IntegerOperation { arguments, .. }
             | CheckedExpression::FloatOperation { arguments, .. }
@@ -2654,42 +2355,38 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 fields: arguments, ..
             } => {
                 for argument in arguments {
-                    self.install_expression_call_requirements(
-                        check_context,
-                        argument,
-                        requirements,
-                    )?;
+                    self.install_expression_call_requirements(argument, requirements)?;
                 }
             }
             CheckedExpression::NumericConversion { value, .. }
             | CheckedExpression::Reinterpret { value, .. }
             | CheckedExpression::BoxDeref { value, .. }
             | CheckedExpression::ProjectValue { value, .. } => {
-                self.install_expression_call_requirements(check_context, value, requirements)?;
+                self.install_expression_call_requirements(value, requirements)?;
             }
             CheckedExpression::BoxTake { .. } => {}
             CheckedExpression::ReadStorage { root, .. } => {
                 for offset in root.offsets_mut() {
-                    self.install_expression_call_requirements(check_context, offset, requirements)?;
+                    self.install_expression_call_requirements(offset, requirements)?;
                 }
             }
             CheckedExpression::ArrayIndex { offset, .. }
             | CheckedExpression::BufferIndex { offset, .. } => {
-                self.install_expression_call_requirements(check_context, offset, requirements)?;
+                self.install_expression_call_requirements(offset, requirements)?;
             }
             CheckedExpression::RangeElementMeasure { place, .. }
             | CheckedExpression::RangeIndex { place, .. }
             | CheckedExpression::BorrowRangeIndex { place, .. } => {
                 for offset in place.offsets_mut() {
-                    self.install_expression_call_requirements(check_context, offset, requirements)?;
+                    self.install_expression_call_requirements(offset, requirements)?;
                 }
             }
             CheckedExpression::BorrowSegment { root, segment, .. } => {
                 for offset in root.offsets_mut() {
-                    self.install_expression_call_requirements(check_context, offset, requirements)?;
+                    self.install_expression_call_requirements(offset, requirements)?;
                 }
                 if let Some(offset) = segment.offset_mut() {
-                    self.install_expression_call_requirements(check_context, offset, requirements)?;
+                    self.install_expression_call_requirements(offset, requirements)?;
                 }
             }
             // [REF-4] both endpoints are ordinary operands evaluated at the
@@ -2700,41 +2397,27 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 match source {
                     super::model::CheckedRangeSource::Storage(root) => {
                         for offset in root.offsets_mut() {
-                            self.install_expression_call_requirements(
-                                check_context,
-                                offset,
-                                requirements,
-                            )?;
+                            self.install_expression_call_requirements(offset, requirements)?;
                         }
                     }
                     super::model::CheckedRangeSource::Element(place) => {
                         for offset in place.offsets_mut() {
-                            self.install_expression_call_requirements(
-                                check_context,
-                                offset,
-                                requirements,
-                            )?;
+                            self.install_expression_call_requirements(offset, requirements)?;
                         }
                     }
                     super::model::CheckedRangeSource::Range(_) => {}
                 }
-                self.install_expression_call_requirements(check_context, start, requirements)?;
-                self.install_expression_call_requirements(check_context, end, requirements)?;
+                self.install_expression_call_requirements(start, requirements)?;
+                self.install_expression_call_requirements(end, requirements)?;
             }
             CheckedExpression::RangeMeasure { root, .. } => {
                 if let Some(formation) = root.formation.as_deref_mut() {
-                    self.install_expression_call_requirements(
-                        check_context,
-                        formation,
-                        requirements,
-                    )?;
+                    self.install_expression_call_requirements(formation, requirements)?;
                 }
             }
             CheckedExpression::Constant(_)
             | CheckedExpression::NamedConstant { .. }
             | CheckedExpression::Binding { .. }
-            | CheckedExpression::ArrayMeasure { .. }
-            | CheckedExpression::BufferMeasure { .. }
             | CheckedExpression::ContainerMeasure { .. }
             | CheckedExpression::BorrowAddressed { .. }
             | CheckedExpression::DerefAddressed { .. }
@@ -2863,6 +2546,16 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     })
                     .collect::<Result<Vec<_>, _>>()?,
             },
+            CheckedValue::Enum { ty, variant, fields } => CheckedValue::Enum {
+                ty: self.instantiate_goal_type(check_context, *ty, signature, regions)?,
+                variant: *variant,
+                fields: fields
+                    .iter()
+                    .map(|field| {
+                        self.instantiate_goal_value(check_context, field, signature, regions)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+            },
         })
     }
 
@@ -2957,10 +2650,7 @@ impl<'unit> TypeContext<'unit> {
     /// source-schema entailment. Function identity must be a true vector
     /// index; silently skipping a malformed identity would make masks observe
     /// a different program from the baseline.
-    fn entailment_callees(
-        &self,
-        functions: &[CheckedFunctionInventory],
-    ) -> Result<Vec<EntailmentCallee>, CheckStop> {
+    fn entailment_callees(&self) -> Result<Vec<EntailmentCallee>, CheckStop> {
         let mut callees = Vec::with_capacity(self.signatures.len());
         for (index, signature) in self.signatures.iter().enumerate() {
             if signature.id.0 as usize != index {
@@ -2977,10 +2667,6 @@ impl<'unit> TypeContext<'unit> {
                 || self.declarations.tree.is_prelude_node(signature.node),
             )?
             .with_reads(&signature.declared_effects.reads));
-        }
-        for (callee, checked) in callees.iter_mut().zip(functions) {
-            callee.range_boundary = checked.function.range_facts.has_boundary();
-            callee.range_requirements = !checked.function.range_facts.requirements.is_empty();
         }
         Ok(callees)
     }
@@ -3152,22 +2838,28 @@ impl<'unit> TypeContext<'unit> {
     /// told their row was wrong and left to derive both sides by hand. Both
     /// are in hand here, and so is the exact difference.
     ///
-    /// Each entry names exactly one path, every `reads` entry precedes every
-    /// `writes` entry [EFF-1], so the rendered row is one a declaration can
-    /// carry as written.
+    /// Each entry names exactly one path, and every `reads` entry precedes every `writes` entry.
+    /// Within a category the entries follow the order of the parameters at their roots, and those
+    /// of one parameter the byte order of their paths. The specification's rules refuse a row in
+    /// another order [EFF-1] and the active ones admit any order within a category, so a
+    /// declaration can carry the rendered row as written under both.
     fn render_effect_row(
         &self,
-        effects: &EffectSet,
+        effects: &EffectRow,
         signature: &FunctionSignature,
     ) -> Result<String, CheckStop> {
         let mut entries = Vec::with_capacity(effects.reads.len() + effects.writes.len());
         for (category, paths) in [("reads", &effects.reads), ("writes", &effects.writes)] {
+            let mut placed = Vec::with_capacity(paths.len());
             for path in paths {
-                entries.push(format!(
-                    "{category}({})",
-                    self.render_effect_path(path, signature)?
-                ));
+                let parameter = signature
+                    .parameters
+                    .iter()
+                    .position(|parameter| parameter.declaration == path.root);
+                placed.push((parameter, self.render_effect_path(path, signature)?));
             }
+            placed.sort();
+            entries.extend(placed.into_iter().map(|(_, path)| format!("{category}({path})")));
         }
         // [EFF-1] the row has two categories. Allocation carries no effect
         // entry [STOR-8], so an allocating boundary still writes `pure` where
@@ -3177,6 +2869,20 @@ impl<'unit> TypeContext<'unit> {
         } else {
             entries.join(", ")
         })
+    }
+    /// [EFF-2] the row the body of `function` exhibits, as a writer declares
+    /// it: the companion of a [DIAG-1] repair, so a row that cannot be
+    /// rendered is none and never a compiler failure, and so is one that
+    /// names several of the body's paths by one entry: it is wider than what
+    /// the body does.
+    pub(super) fn exhibited_row(&self, function: FunctionId) -> Option<String> {
+        let (exhibited, rooted) = self.exhibited_rows.get(&function)?;
+        let signature = self.signatures.get(rooted.0 as usize)?;
+        let suggestion = self.effect_graph.suggestion(exhibited, None);
+        if suggestion.folded {
+            return None;
+        }
+        self.render_effect_row(&suggestion.row, signature).ok()
     }
     /// The declared row's two [EFF-2] failures, each named by the entry the
     /// writer adds or deletes.
@@ -3188,78 +2894,30 @@ impl<'unit> TypeContext<'unit> {
     fn effect_row_difference(
         &self,
         exhibited: &EffectSet,
-        suggested: &EffectSet,
-        declared: &EffectSet,
+        suggested: &EffectRow,
+        declared: &EffectRow,
         signature: &FunctionSignature,
     ) -> Result<(Vec<String>, Vec<String>), CheckStop> {
-        let mut missing = Vec::new();
+        let graph = &self.effect_graph;
+        let render = |write: bool, entry: &super::model::CheckedStatePath| {
+            let category = if write { "writes" } else { "reads" };
+            self.render_effect_path(entry, signature)
+                .map(|path| format!("{category}({path})"))
+        };
+        let missing = graph
+            .missing(exhibited, suggested, declared)
+            .iter()
+            .map(|(write, entry)| render(*write, entry))
+            .collect::<Result<_, _>>()?;
         let mut extra = Vec::new();
-        let uncovered_reads = exhibited.reads.iter().filter(|path| {
-            !declared
-                .reads
-                .iter()
-                .chain(&declared.writes)
-                .any(|entry| Checker::effect_path_covers(entry, path))
-        });
-        let uncovered_writes = exhibited.writes.iter().filter(|path| {
-            !declared
-                .writes
-                .iter()
-                .any(|entry| Checker::effect_path_covers(entry, path))
-        });
-        for (write, path) in uncovered_reads
-            .map(|path| (false, path))
-            .chain(uncovered_writes.map(|path| (true, path)))
-        {
-            let covering = suggested
-                .writes
-                .iter()
-                .find(|entry| Checker::effect_path_covers(entry, path))
-                .map(|entry| ("writes", entry))
-                .or_else(|| {
-                    (!write)
-                        .then(|| {
-                            suggested
-                                .reads
-                                .iter()
-                                .find(|entry| Checker::effect_path_covers(entry, path))
-                                .map(|entry| ("reads", entry))
-                        })
-                        .flatten()
-                })
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            let entry = format!(
-                "{}({})",
-                covering.0,
-                self.render_effect_path(covering.1, signature)?
-            );
-            if !missing.contains(&entry) {
-                missing.push(entry);
-            }
-        }
         for entry in &declared.reads {
-            if !exhibited
-                .reads
-                .iter()
-                .chain(&exhibited.writes)
-                .any(|path| Checker::effect_path_covers(entry, path))
-            {
-                extra.push(format!(
-                    "reads({})",
-                    self.render_effect_path(entry, signature)?
-                ));
+            if !graph.exhibits(entry, &exhibited.reads) && !graph.exhibits(entry, &exhibited.writes) {
+                extra.push(render(false, entry)?);
             }
         }
         for entry in &declared.writes {
-            if !exhibited
-                .writes
-                .iter()
-                .any(|path| Checker::effect_path_covers(entry, path))
-            {
-                extra.push(format!(
-                    "writes({})",
-                    self.render_effect_path(entry, signature)?
-                ));
+            if !graph.exhibits(entry, &exhibited.writes) {
+                extra.push(render(true, entry)?);
             }
         }
         Ok((missing, extra))
@@ -3360,7 +3018,7 @@ impl<'unit> TypeContext<'unit> {
         // the declaring module.
         if !public && self.declarations.in_published_header(node)? {
             return self.declarations.issue_node(
-                SemanticRule::Mod6,
+                SemanticRule::Mod14,
                 node,
                 SemanticIssueKind::InaccessibleField {
                     field: name.to_owned(),
@@ -3567,38 +3225,11 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(false)
     }
-    /// Keeps what the new checker gave of `function`, or that it gave
-    /// nothing, as for a function settled from a receipt.
-    fn keep_draft_run(&mut self, function: FunctionId, run: Option<super::analysis_form::DraftRun>) {
-        match run {
-            Some(run) => {
-                self.draft_runs.insert(function, std::sync::Arc::new(run));
-            }
-            None => {
-                self.draft_runs.remove(&function);
-            }
-        }
-    }
-
-    /// Gives `copy`, whose analysis is `source`'s, what the new checker gave
-    /// of `source`.
-    fn copy_draft_run(&mut self, copy: FunctionId, source: FunctionId) {
-        match self.draft_runs.get(&source).cloned() {
-            Some(run) => {
-                self.draft_runs.insert(copy, run);
-            }
-            None => {
-                self.draft_runs.remove(&copy);
-            }
-        }
-    }
-
-    fn new(declarations: &'unit DeclarationInventory<'unit>) -> Self {
+    fn new(declarations: &'unit DeclarationInventory<'unit>, verdict_scope: VerdictScope) -> Self {
         Self {
             declarations,
+            verdict_scope,
             source_spellings: HashMap::new(),
-            postcondition_clauses: HashMap::new(),
-            postcondition_sources: HashMap::new(),
             view: InventoryView::default(),
             nominal_templates: Default::default(),
             prelude_nominals: Default::default(),
@@ -3623,16 +3254,21 @@ impl<'unit> TypeContext<'unit> {
             checked_constants: Default::default(),
             derived_consts: Default::default(),
             captured_places: Default::default(),
+            places: Default::default(),
             behavior: Default::default(),
             type_invariants: Default::default(),
-            range_type_invariants: Default::default(),
             exhibited_writes: Default::default(),
             exhibited_rows: Default::default(),
+            effect_graph: Default::default(),
             effect_repairs: effect_repairs::RepairMode::Ordinary,
             contracts: Default::default(),
-            draft_runs: Default::default(),
+            taken_names: Default::default(),
+            judged_runs: Default::default(),
+            contract_runs: Default::default(),
+            member_contracts: Vec::new(),
+            bound_contracts: Default::default(),
             #[cfg(test)]
-            draft_contradictions: Default::default(),
+            contradictions: Default::default(),
             functions_by_declaration: Default::default(),
             nominals_by_declaration: Default::default(),
             signatures: Default::default(),
@@ -3641,7 +3277,7 @@ impl<'unit> TypeContext<'unit> {
 }
 
 /// One callee's requirement templates: its written and type-invariant
-/// requirements, and its routed type-invariant requirements [FN-8, TYPE-11].
+/// requirements, and its routed type-invariant requirements [REL-3].
 type CalleeRequirements = (
     Vec<CheckedRequirement>,
     Vec<super::postcondition::CheckedRoutedRequirement>,

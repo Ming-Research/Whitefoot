@@ -1,3 +1,4 @@
+import Lean
 import Fixtures.BoundContextSchedules
 
 /-!
@@ -13,13 +14,14 @@ order open (`Env.unordered`):
 * `starved`, whose schedule gives `[0]` only the turn at which it begins its
   statement. In every round `[0]`'s statement can take effect until the root
   takes the object and cannot from then until the root's statement ends, so
-  the execution is `Fair`; every strand keeps reaching a legal wait
-  (`ReachesWaits`); and `[0]`'s statement never takes effect, so the
-  execution is not `StarvationFree`
+  the execution is `Fair`; no context computes for ever and every block ends,
+  so WAIT-2's premises hold at one driver (`BoundedComputing`, `BlocksEnd`);
+  and `[0]`'s statement never takes effect, so the execution is not
+  `StarvationFree`
   (`contention_fair_not_starvationFree`).
 * `served`, whose schedule gives `[0]` its turns from its statement's
   beginning to its completion and the root every other turn. It is `Fair`,
-  every strand keeps reaching a legal wait, and it is `StarvationFree`
+  meets the same premises, and is `StarvationFree`
   (`contention_served_fair_starvationFree`).
 
 So on one program `Fair` admits both schedules, and `StarvationFree` excludes
@@ -35,10 +37,17 @@ once for every value of those counters by Lean's kernel (`kernel_rfl`), and
 induction on the rounds carries them to every turn (`round_machines`,
 `of_rounds`).
 
-Neither execution ends. A last section shows on a script whose root returns
+Neither execution ends. A further section shows on a script whose root returns
 at once that `ReachesWaits` counts an execution's end as reached
 (`returned_reachesWaits`), the root's strand being left neither completed nor
 at a wait.
+
+The last two sections show what WAIT-2's premise counts. A context that
+computes for ever without waiting leaves the premise true at one driver and
+false at none, and no execution with such a context meets the stronger
+`ReachesWaits` (`computing_bounded_by_one_driver`). A context at the join of
+an overlapped member counts as computing, and one at the join of a context
+does not (`member_join_computes`, `context_join_waits`).
 -/
 
 namespace Probe.Starvation
@@ -166,6 +175,9 @@ def atNoStatement (st : Strand Pt) : Bool :=
   | .atomic .. => false
   | _ => true
 
+/-- Whether a strand holds no object. -/
+def holdsNothing (st : Strand Pt) : Bool := st.holding.isEmpty
+
 /-- Whether a strand waits on no host outcome. -/
 def notOnHost (st : Strand Pt) : Bool :=
   match st.mode with
@@ -205,8 +217,11 @@ kernel_rfl starvedAt2 : ∀ a b c : Nat,
   ((bump a b c R2).strand? [0]).map (·.mode) = some (Mode.atomic theObject (unguarded theObject) [] (1, 1))
 
 -- At the second machine of a round of `starved` both strands are at a
--- statement.
-kernel_rfl starvedWait1 : ∀ a b c : Nat, (bump a b c R1).strands.all Strand.doneOrWaiting = true
+-- statement, and neither holds an object.
+kernel_rfl starvedWait1 : ∀ a b c : Nat,
+  (bump a b c R1).strands.all (bump a b c R1).doneOrWaiting = true
+
+kernel_rfl starvedFree1 : ∀ a b c : Nat, (bump a b c R1).strands.all holdsNothing = true
 
 -- At the third, the root holds the object, so `[0]` cannot step, and no
 -- other strand exists.
@@ -237,8 +252,12 @@ kernel_rfl servedIds0 : ∀ a b c : Nat, (bump a b c S0).strands.all knownId = t
 -- Nor at the first machine of a round of `served`.
 kernel_rfl servedNoHost0 : ∀ a b c : Nat, (bump a b c S0).strands.all notOnHost = true
 
--- At the second, the root is at its statement and `[0]` has completed.
-kernel_rfl servedWait1 : ∀ a b c : Nat, (bump a b c S1).strands.all Strand.doneOrWaiting = true
+-- At the second, the root is at its statement and `[0]` has completed, and
+-- neither holds an object.
+kernel_rfl servedWait1 : ∀ a b c : Nat,
+  (bump a b c S1).strands.all (bump a b c S1).doneOrWaiting = true
+
+kernel_rfl servedFree1 : ∀ a b c : Nat, (bump a b c S1).strands.all holdsNothing = true
 
 -- At the third, no strand is at a statement.
 kernel_rfl servedNone2 : ∀ a b c : Nat, (bump a b c S2).strands.all atNoStatement = true
@@ -404,10 +423,17 @@ theorem starved_fair : Fair code env starved starvingTurns := by
 
 /-- At the second machine of each round both strands are at a statement. -/
 theorem starved_reachesWaits : ReachesWaits env starved := by
-  intro n s _ _
+  intro n s _ _ _
+  refine ⟨7 + 3 * n + 1, by omega, Or.inr (Or.inr fun st' hst' => ?_)⟩
+  rw [(starvedRounds n).2.1] at hst' ⊢
+  exact holds_of_strand (starvedWait1 _ _ _) hst'
+
+/-- Nor does either hold an object there. -/
+theorem starved_blocksEnd : BlocksEnd env starved := by
+  intro n s _ _ _
   refine ⟨7 + 3 * n + 1, by omega, Or.inr (Or.inr fun st' hst' => ?_)⟩
   rw [(starvedRounds n).2.1] at hst'
-  exact holds_of_strand (starvedWait1 _ _ _) hst'
+  exact List.isEmpty_iff.mp (holds_of_strand (starvedFree1 _ _ _) hst')
 
 theorem starvedAt : ∀ k, 7 ≤ k → AtStatement (starved k) [0] theObject (unguarded theObject) (1, 1) :=
   of_rounds starvedRounds (fun m => AtStatement m [0] theObject (unguarded theObject) (1, 1))
@@ -421,13 +447,13 @@ theorem starvedEnded : ∀ k, 7 ≤ k → (starved k).ended = none :=
     (fun a b c => ended_none_of_stepBy (starvedStep1 a b c))
     (fun a b c => ended_none_of_stepBy (starvedStep2 a b c))
 
-/-- The premise holds and the guard is true at every turn, yet from turn 7
+/-- The premises hold and the guard is true at every turn, yet from turn 7
 on `[0]` is at its statement at every turn, and the execution neither ends
 nor meets exhaustion. -/
-theorem starved_not_starvationFree : ¬ StarvationFree env starved := by
+theorem starved_not_starvationFree : ¬ StarvationFree 1 env starved := by
   intro hsf
   obtain ⟨k, hk, hend | hexh | hnot⟩ :=
-    hsf starved_reachesWaits 7 [0] theObject (unguarded theObject) (1, 1)
+    hsf (boundedComputing_of_reachesWaits starved_reachesWaits 1) starved_blocksEnd 7 [0] theObject (unguarded theObject) (1, 1)
       (starvedAt 7 (Nat.le_refl 7)) ⟨0, fun k _ => guardTrue (starved k)⟩
   · rw [starvedEnded k (by omega)] at hend
     simp at hend
@@ -464,15 +490,22 @@ theorem served_fair : Fair code env served servingTurns := by
 /-- At the second machine of each round the root is at its statement and
 `[0]` has completed. -/
 theorem served_reachesWaits : ReachesWaits env served := by
-  intro n s _ _
+  intro n s _ _ _
+  refine ⟨12 + 3 * n + 1, by omega, Or.inr (Or.inr fun st' hst' => ?_)⟩
+  rw [(servedRounds n).2.1] at hst' ⊢
+  exact holds_of_strand (servedWait1 _ _ _) hst'
+
+/-- Nor does either hold an object there. -/
+theorem served_blocksEnd : BlocksEnd env served := by
+  intro n s _ _ _
   refine ⟨12 + 3 * n + 1, by omega, Or.inr (Or.inr fun st' hst' => ?_)⟩
   rw [(servedRounds n).2.1] at hst'
-  exact holds_of_strand (servedWait1 _ _ _) hst'
+  exact List.isEmpty_iff.mp (holds_of_strand (servedFree1 _ _ _) hst')
 
 /-- At the third machine of each round no strand is at a statement, so each
 statement begun before it is no longer the one its strand is at. -/
-theorem served_starvationFree : StarvationFree env served := by
-  intro _ n s o h next _ _
+theorem served_starvationFree : StarvationFree 1 env served := by
+  intro _ _ n s o h next _ _
   refine ⟨12 + 3 * n + 1 + 1, by omega, Or.inr (Or.inr ?_)⟩
   rw [(servedRounds n).2.2]
   exact not_atStatement (servedNone2 _ _ _)
@@ -480,25 +513,28 @@ theorem served_starvationFree : StarvationFree env served := by
 /-! ## The two theorems -/
 
 /-- An unbounded execution of the contention script, from its start, is
-`Fair`, every strand in it keeps reaching a legal wait, and it is not
+`Fair`, meets WAIT-2's premises at one driver, and is not
 `StarvationFree`: `[0]`'s begun statement, which has no guard, never takes
 effect. -/
 theorem contention_fair_not_starvationFree :
     ∃ (ms : Nat → Machine Pt) (sched : Nat → StepSource),
       ms 0 = Machine.start (contention false) (record := false) ∧
       Fair (contention false) ({} : Env).unordered ms sched ∧
-      ReachesWaits ({} : Env).unordered ms ∧ ¬ StarvationFree ({} : Env).unordered ms :=
-  ⟨starved, starvingTurns, rfl, starved_fair, starved_reachesWaits, starved_not_starvationFree⟩
+      BoundedComputing 1 ({} : Env).unordered ms ∧ BlocksEnd ({} : Env).unordered ms ∧
+      ¬ StarvationFree 1 ({} : Env).unordered ms :=
+  ⟨starved, starvingTurns, rfl, starved_fair, boundedComputing_of_reachesWaits starved_reachesWaits 1,
+    starved_blocksEnd, starved_not_starvationFree⟩
 
 /-- Another unbounded execution of the same script, from the same start, is
-`Fair`, every strand in it keeps reaching a legal wait, and it is
-`StarvationFree`. -/
+`Fair`, meets the same premises, and is `StarvationFree`. -/
 theorem contention_served_fair_starvationFree :
     ∃ (ms : Nat → Machine Pt) (sched : Nat → StepSource),
       ms 0 = Machine.start (contention false) (record := false) ∧
       Fair (contention false) ({} : Env).unordered ms sched ∧
-      ReachesWaits ({} : Env).unordered ms ∧ StarvationFree ({} : Env).unordered ms :=
-  ⟨served, servingTurns, rfl, served_fair, served_reachesWaits, served_starvationFree⟩
+      BoundedComputing 1 ({} : Env).unordered ms ∧ BlocksEnd ({} : Env).unordered ms ∧
+      StarvationFree 1 ({} : Env).unordered ms :=
+  ⟨served, servingTurns, rfl, served_fair, boundedComputing_of_reachesWaits served_reachesWaits 1,
+    served_blocksEnd, served_starvationFree⟩
 
 /-! ## An execution that ends
 
@@ -520,17 +556,153 @@ theorem returned_ended : returned.ended.isSome = true := by
 
 /-- The root's strand is there, and it has neither completed nor reached a
 wait. -/
-theorem returned_root_runs : (returned.strand? []).map Strand.doneOrWaiting = some false := by
+theorem returned_root_runs : (returned.strand? []).map returned.doneOrWaiting = some false := by
   decide +kernel
 
-/-- The execution that stays at the ended machine meets WAIT-2's premise,
-through its end. -/
+/-- In the execution that stays at the ended machine no context computes for
+ever, through its end. -/
 theorem returned_reachesWaits : ReachesWaits env (fun _ : Nat => returned) := by
-  intro n _ _ _
+  intro n _ _ _ _
   exact ⟨n, Nat.le_refl n, Or.inl returned_ended⟩
 
-#standard_axioms_only Probe.Starvation.contention_fair_not_starvationFree
-  Probe.Starvation.contention_served_fair_starvationFree Probe.Starvation.returned_root_runs
-  Probe.Starvation.returned_reachesWaits
+/-! ## A context that computes for ever
+
+The case WAIT-2's driver count is for: the root goes round without waiting.
+Its machines are alike but for the root's count of steps. -/
+
+/-- A script whose root goes back to its first point for ever. -/
+def loops : Script := ⟨[[fun _ => .finish (.goto (0, 0))]]⟩
+
+def L0 : Machine Pt := Machine.start loops (record := false)
+
+/-- The execution that gives the root every turn. -/
+def computing : Nat → Machine Pt := execution loops env (fun _ => .strand []) L0
+
+kernel_rfl loopStart : bump 0 0 0 L0 = L0
+
+kernel_rfl loopStep : ∀ b : Nat, stepBy loops env (bump 0 b 0 L0) [] = some (bump 0 (b + 1) 0 L0)
+
+kernel_rfl loopEnded : ∀ b : Nat, (bump 0 b 0 L0).ended = none
+
+kernel_rfl loopIds : ∀ b : Nat, (bump 0 b 0 L0).strands.all (fun st => decide (st.id = [])) = true
+
+-- The root is a context, and neither completed nor at a wait.
+kernel_rfl loopRoot : ∀ b : Nat,
+  ((bump 0 b 0 L0).strand? []).map (fun st => (st.member, (bump 0 b 0 L0).doneOrWaiting st)) =
+    some (false, false)
+
+theorem computing_at (n : Nat) : computing n = bump 0 n 0 L0 := by
+  induction n with
+  | zero => exact loopStart.symm
+  | succ n ih =>
+    have e := execution_succ loops env (fun _ => .strand []) L0 n
+    change computing (n + 1) = (stepBy loops env (computing n) []).getD (computing n) at e
+    rw [e, ih, loopStep, Option.getD_some]
+
+/-- From every turn on the root computes for ever. -/
+theorem computing_from (n : Nat) : ComputesFrom env computing n [] := by
+  have root : ∀ k, ∃ st, (computing k).strand? [] = some st ∧ st.member = false ∧
+      (computing k).doneOrWaiting st = false := by
+    intro k
+    rw [computing_at]
+    have h := loopRoot k
+    cases hs : (bump 0 k 0 L0).strand? [] with
+    | none => rw [hs] at h; simp at h
+    | some st =>
+      rw [hs] at h
+      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      exact ⟨st, rfl, h.1, h.2⟩
+  obtain ⟨st, hs, hm, _⟩ := root n
+  refine ⟨⟨st, hs, hm⟩, fun k _ hset => ?_⟩
+  rcases hset with hend | hexh | hall
+  · rw [computing_at, loopEnded] at hend
+    simp at hend
+  · rw [exhausted_env] at hexh
+    simp at hexh
+  · obtain ⟨st', hs', _, hr⟩ := root k
+    rw [hall st' hs'] at hr
+    simp at hr
+
+/-- The root is the only context, so at most one computes for ever. -/
+theorem computing_bounded : BoundedComputing 1 env computing := by
+  intro n cs hnodup hcs
+  have isRoot : ∀ s ∈ cs, s = [] := by
+    intro s hs
+    obtain ⟨⟨st, hst, _⟩, _⟩ := hcs s hs
+    rw [computing_at] at hst
+    have hf : (bump 0 n 0 L0).strands.find? (·.id == s) = some st := hst
+    have hid : st.id = s := by simpa using List.find?_some hf
+    have hroot := holds_of_strand (loopIds n) hst
+    exact hid.symm.trans (of_decide_eq_true hroot)
+  match cs, hnodup, isRoot with
+  | [], _, _ => exact Nat.zero_le _
+  | [_], _, _ => exact Nat.le_refl _
+  | a :: b :: rest, hnodup, isRoot =>
+    have ha : a = [] := isRoot a (by simp)
+    have hb : b = [] := isRoot b (by simp)
+    rw [ha, hb] at hnodup
+    simp at hnodup
+
+/-- One context that computes for ever meets WAIT-2's premise at one driver
+and not at none, so the driver count is what bounds it; and it fails the
+stronger condition that every context keeps reaching a wait. -/
+theorem computing_bounded_by_one_driver :
+    BoundedComputing 1 env computing ∧ ¬ BoundedComputing 0 env computing ∧
+      ¬ ReachesWaits env computing := by
+  refine ⟨computing_bounded, fun h => ?_, fun h => ?_⟩
+  · have hle := h 0 [[]] (by simp) (by
+      intro s hs
+      rw [List.mem_singleton.mp hs]
+      exact computing_from 0)
+    simp at hle
+  · obtain ⟨⟨st, hs, hm⟩, hnever⟩ := computing_from 0
+    obtain ⟨k, hk, hset⟩ := h 0 [] st hs hm
+    exact hnever k hk hset
+
+/-! ## The join of an overlapped member
+
+A context whose member computes for ever stays at the join of the member's
+run, and its driver with it. -/
+
+/-- Every order open and every overlap site's permission taken. -/
+def overlapping : Env := { env with overlap := fun _ _ => true }
+
+/-- A script whose root overlaps one member, which goes round for ever. -/
+def overlapsLoop : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), [])] [] (0, 1)), fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun _ => .finish (.goto (1, 0)) ]]⟩
+
+/-- A script whose root starts one context, which goes round for ever, and
+joins it. -/
+def startsLoop : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)), fun _ => .finish (.join (0, 2)),
+    fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun _ => .finish (.goto (1, 0)) ]]⟩
+
+/-- The root at the join of its member. -/
+def atMemberJoin : Machine Pt :=
+  stepOrStay overlapsLoop overlapping [] (Machine.start overlapsLoop (record := false))
+
+/-- The root at the join of its context. -/
+def atContextJoin : Machine Pt :=
+  stepOrStay startsLoop env [] (stepOrStay startsLoop env [] (Machine.start startsLoop (record := false)))
+
+/-- The strands a strand joins. -/
+def joined (st : Strand Pt) : List StrandId :=
+  match st.mode with
+  | .joining ids _ _ => ids
+  | _ => []
+
+/-- At the join of a member the root counts as computing. -/
+theorem member_join_computes :
+    (atMemberJoin.strand? []).map (fun st => (joined st, atMemberJoin.doneOrWaiting st)) =
+      some ([[0]], false) := by
+  decide +kernel
+
+/-- At the join of a context the root is at a legal wait. -/
+theorem context_join_waits :
+    (atContextJoin.strand? []).map (fun st => (joined st, atContextJoin.doneOrWaiting st)) =
+      some ([[0]], true) := by
+  decide +kernel
 
 end Probe.Starvation

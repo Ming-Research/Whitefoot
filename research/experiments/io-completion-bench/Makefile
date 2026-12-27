@@ -597,8 +597,8 @@ linux-net:
 
 # The core-count sweep of research/investigations/echo-scaling: the servers
 # pinned to 1, 2, 4 and 8 CPUs against one fixed client, and the summary's
-# verdict on each doubling. Linux only; it measures, so it runs where the
-# investigation says (the io-bench workflow's scale_echo job).
+# verdict on each doubling. Linux only; it measures, so it runs by hand on the
+# host the investigation says.
 net-scale-check:
 	sh echo-scale-summary-check.sh
 	sh placement-check.sh

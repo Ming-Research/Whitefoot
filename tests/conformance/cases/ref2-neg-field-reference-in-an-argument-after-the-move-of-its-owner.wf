@@ -1,0 +1,23 @@
+nocopy struct Own {
+  n: u64;
+  bytes: Array<u8, 2>;
+  keys: KeySet;
+  cell: Box<u64>;
+}
+
+fn drain(old: Own, seen: &u64) -> result: u64 pure {
+  return old.n;
+}
+
+fn probe(start: Own, other: Own) -> result: u64 pure {
+  doc "REF-2, GRAM-13: The first argument moves w, and the next one uses a field reference through a reference into w.";
+  let w = move start;
+  let o = move other;
+  let p = &w;
+  let got = drain(old: move w, seen: &p^.n);
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

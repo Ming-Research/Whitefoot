@@ -39,7 +39,7 @@ declared by one of its modules, a module of a package its graphs bind, a
 standard library module it selects, or the prelude. -/
 def resolvePath (pr : Params) (p : Program) (m : ModId) (f : FileId) (dom : Domain) (q : Path) :
     Option Target :=
-  if q.root == .here then resolveName pr p m f dom (q.comps.getLast?.getD "")
+  if q.root == .here then q.single?.bind (resolveName pr p m f dom)
   else
     match prefixModule p m f q.root q.comps.dropLast with
     | .module n =>
@@ -140,14 +140,14 @@ def mod5 (p : Program) (m : ModId) : List Rejection :=
       match aliasTarget p m f a with
       | .notNameable n => some (rej "MOD-5" a.site [a.path.text, s!"the module may not name {n.text}"])
       | _ => none) ++
-    (p.view f).uses.filterMap (mod5Use p m f)
+    ((p.view f).usesIn m).filterMap (mod5Use p m f)
 
 -- spec MOD-10 fbcc7851d6e72968
 /-- Every `std` prefix in a standard library record. -/
 def mod10StdPrefix (p : Program) (m : ModId) : List Rejection :=
   if m.pkg != p.stdRoot then []
   else (p.recordsOf m).flatMap fun f =>
-    let occurrences := (p.view f).pathSites.filter (·.1.root == .std)
+    let occurrences := ((p.view f).pathSites m).filter (·.1.root == .std)
     (dedup occurrences).map fun (q, s) =>
       rej "MOD-10" s [q.text, "a std prefix in a standard library record"]
 
@@ -259,8 +259,7 @@ inductive CalleeTarget where
 
 /-- A callee's declared parameters, names and kinds in order, as its
 declaration states them: another module's function by its interface
-declaration [MOD-3]. A prelude function's are PRE-1's, which part L13 has
-not modeled yet, and a formal's are its `fn_sig`'s, typing's (part L6). -/
+declaration [MOD-3]. A prelude function's are PRE-1's, and a formal's are its `fn_sig`'s, typing's (part L6). -/
 abbrev DeclaredParams := List (String × String)
 
 /-- The callee a path written in record `r` of module `m` resolves to, with
@@ -276,7 +275,8 @@ def resolveCallee (pr : Params) (p : Program) (m : ModId) (r : FileId) (site : S
   | none =>
     match resolvePath pr p m r .callable path with
     | some (.decl id d) => .ok (some (.fn id, d.header.params.map fun x => (x.name, x.kind)))
-    | some (.prelude name _) => .ok (some (.prelude name, []))
+    | some (.prelude name _) =>
+      .ok ((Prelude.signature name).map fun s => (.prelude name, s.params.map fun x => (x.name, x.kind)))
     | _ => .ok none
 
 /-- The callee half of part L2's `Context` (#490) for a call a body writes:

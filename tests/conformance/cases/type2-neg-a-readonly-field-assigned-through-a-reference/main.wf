@@ -1,0 +1,12 @@
+alias Item = pkg::items::Item;
+alias Status = pkg::items::Status;
+
+fn probe(item: &Item) -> result: unit writes(item) {
+  let size = &item^.size;
+  set size^ = 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

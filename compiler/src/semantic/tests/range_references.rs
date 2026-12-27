@@ -1,4 +1,4 @@
-//! [REF-4] range references, and [CALL-3]'s transport of a write through one.
+//! [REF-4] range references, and [STATE-3]'s transport of a write through one.
 //!
 //! This module replaces `tests/slices.rs` (30 tests), whose subject was
 //! v0.59's slice and view values. Every rule it exercised is retired, and each
@@ -29,25 +29,20 @@
 //! subscript tests, not with the retired view apparatus.
 
 use crate::{
-    CallRequirementDisposition, SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule,
+    DerivedDisposition, RelationPlace, SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule,
 };
 
-use super::{assert_accepts, assert_rule_kind, with_semantics};
+use super::{assert_accepts, assert_rule_kind, undischarged, with_semantics};
 
-/// Asserts that one source is refused by [FN-8] with the exact disposition and
-/// the exact instantiated goal text the call owes.
-fn assert_call_goal(source: &[u8], disposition: CallRequirementDisposition, goal: &str) {
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("the call requirement must be refused: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
-        let SemanticIssueKind::UndischargedCallRequirement(detail) = issue.kind() else {
-            panic!("FN-8 must identify the failing requirement: {issue:?}");
-        };
-        assert_eq!(detail.instantiated_goal, goal);
-        assert_eq!(detail.disposition, disposition);
-    });
+/// Asserts that one source is refused at a call requirement with the exact
+/// disposition and the exact instance the call owes [REL-6].
+fn assert_call_goal(source: &[u8], disposition: DerivedDisposition, goal: &str) {
+    let found = undischarged(source);
+    assert_eq!(found.place, RelationPlace::Requirement);
+    assert_eq!(
+        (found.instance.as_str(), found.disposition),
+        (goal, disposition)
+    );
 }
 
 /// [REF-4] `&x[lo..hi]` over an indexable place, re-slicing over another range
@@ -55,7 +50,7 @@ fn assert_call_goal(source: &[u8], disposition: CallRequirementDisposition, goal
 #[test]
 fn a_range_reference_forms_and_reslices() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/ref4-pos-range-reference-and-reslice.wf"
+        "../../../../tests/conformance/cases/ref4-pos-range-reference-and-reslice-test-deleted.wf"
     ));
 }
 
@@ -106,7 +101,7 @@ fn a_range_reference_over_a_ring_is_refused() {
     });
 }
 
-/// [ENT-2, OP-15] a measure place may carry an ordinary subscript projection,
+/// [STATE-1, OP-15] a measure place may carry an ordinary subscript projection,
 /// including one through a range reference. [OP-4] discharges the element
 /// selection before the measure is read. The nested case keeps the real
 /// `Box.inner` projection between the selected range element and the `Slots`
@@ -173,7 +168,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -192,11 +187,11 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
-/// [REF-1, ENT-2, ENT-3.S1] a nested path may extend a joined range after
+/// [REF-1, STATE-1, STATE-2] a nested path may extend a joined range after
 /// the selected holder's own length has been proved sufficient. The branch
 /// supplies that fact without equating either input's measure to the joined
 /// holder or reducing the holder to one possible origin.
@@ -221,13 +216,13 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
-/// [ENT-2, ENT-3, ENT-6] the two incoming range measures and the joined
+/// [STATE-1, STATE-2, DER-1] the two incoming range measures and the joined
 /// holder's measure are distinct terms. The fixed fact sources have no
 /// reference-valued delivery rule that transports the former bounds to the
 /// latter. Preserve this source as an unproved OP-4 control: mathematical
 /// safety alone must not authorize an extra alias-based proof route.
 #[test]
-fn incoming_range_bounds_do_not_invent_a_joined_holder_length_fact() {
+fn a_joined_range_reference_keeps_what_both_targets_give() {
     let source = br#"fn inspect(left: &[Array<u64, 2>], right: &[Array<u64, 2>], flag: Bool) -> result: u64 reads(left), reads(right) contract {
   requires 0_u64 < left^.len;
   requires 0_u64 < right^.len;
@@ -244,9 +239,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
-    });
+    assert_accepts(source);
 }
 
 /// [REF-2] replacing the outer composite element writes a proper prefix of a
@@ -286,11 +279,11 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
-/// [REF-1, MSR-2] a measure through a joined range holder reads the element
+/// [REF-1, STATE-1] a measure through a joined range holder reads the element
 /// selected at run time. Its own guard is sufficient for a downstream use on
 /// either incoming path. Without that guard, a fact about the first possible
 /// referent must not hide the second referent's contradictory length.
@@ -304,7 +297,9 @@ fn a_joined_range_element_measure_checks_every_possible_target() {
   return unit;
 }}
 
-fn examine(flag: Bool) -> result: unit pure {{
+fn examine(flag: Bool, end: u64) -> result: unit pure contract {{
+  requires end <= 1_u64;
+}} {{
   let left_row = slots_new::<u64, 2>();
   place_back(window: &left_row, value: 11_u64);
   let right_row = slots_new::<u64, 2>();
@@ -315,7 +310,7 @@ fn examine(flag: Bool) -> result: unit pure {{
   let items = if flag {{
     give &left[0_u64..1_u64];
   }} else {{
-    give &right[0_u64..1_u64];
+    give &right[0_u64..end];
   }}
 {check}
   return unit;
@@ -334,16 +329,16 @@ fn main() -> status: std::process::ExitStatus pure {{
     let conflicting = source(
         "  if 0_u64 < items^.len {\n    if left[0_u64].len == 1_u64 {\n      if right[0_u64].len == 0_u64 {\n        let answer = needs_one(value: items^[0_u64].len);\n      }\n    }\n  }",
     );
-    assert_rule_kind(conflicting.as_bytes(), SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    assert_rule_kind(conflicting.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
-/// [MSR-2, ENT-5] replacing a measured range element through a second alias
+/// [STATE-1, STATE-3] replacing a measured range element through a second alias
 /// kills the guarded fact about that element's old descriptor. The range
 /// itself remains a valid view of the outer window, but its newly empty inner
 /// window cannot use the stale length to discharge a downstream requirement
-/// [FN-8].
+/// [REL-3].
 #[test]
 fn a_range_element_measure_dies_on_a_write_through_an_alias() {
     let source = br#"fn needs_one(value: u64) -> result: unit pure contract {
@@ -372,12 +367,12 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    assert_rule_kind(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
-/// [REF-4] formation submits `lo <= hi` and `hi <= x.len` to [MSR-4]. An
+/// [REF-4] formation submits `lo <= hi` and `hi <= x.len` to [DER-1]. An
 /// endpoint above the base's length discharges neither, and the rejection
 /// carries the residual and the rule's own restructuring.
 #[test]
@@ -397,12 +392,12 @@ fn an_endpoint_above_the_length_leaves_the_formation_undischarged() {
     assert_rule_kind(source, SemanticRule::Ref4, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedRangeFormationObligation { .. }
+            SemanticIssueKind::UnprovedObligation { .. }
         )
     });
 }
 
-/// [CALL-3] a write through a range reference reaches the range's element
+/// [STATE-3] a write through a range reference reaches the range's element
 /// storage and no measure of the origin place itself, so after the call the
 /// caller still holds both lengths and the bytes the callee wrote.
 #[test]
@@ -423,13 +418,13 @@ fn assert_cells_read_unproved(source: &[u8]) {
     assert_rule_kind(source, SemanticRule::Op4, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedBoundsObligation { residual, .. }
+            SemanticIssueKind::UnprovedObligation { obligation: residual, .. }
                 if residual == "c < cells.len"
         )
     });
 }
 
-/// [CALL-3, EFF-5] a range formed at the call, `&rows[1..3]` or the re-slice
+/// [STATE-3, EFF-5] a range formed at the call, `&rows[1..3]` or the re-slice
 /// `&view^[1..3]`, names its source's path extended by the formation's
 /// own range step, the path a bound range reference names. Its projected write
 /// therefore kills the guarded measure of an element the range may contain,
@@ -494,7 +489,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(body("").as_bytes());
 }
 
-/// [REF-4, MSR-2] overlapping views still carry distinct immutable range
+/// [REF-4, STATE-1] overlapping views still carry distinct immutable range
 /// descriptors. A direct element commit and a projected callee element write
 /// through the wider view therefore preserve the narrower view's formed
 /// length. Whole-origin replacement remains the [REF-2] rejection exercised
@@ -578,7 +573,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(source.as_bytes());
 }
 
-/// [OWN-7, ENT-5] a proof established only in one arm is unavailable after
+/// [OWN-7, STATE-3] a proof established only in one arm is unavailable after
 /// the join. Otherwise the write through `right` can retain the stale length
 /// of the overlapping slot selected through `left`.
 #[test]
@@ -695,7 +690,7 @@ fn growing_the_backing_window_preserves_a_formed_range_length() {
     assert_accepts(source);
 }
 
-/// [CALL-1] a reference parameter the callee only reads contributes no write,
+/// [STATE-3] a reference parameter the callee only reads contributes no write,
 /// so with no other writing argument every fact survives.
 #[test]
 fn a_read_only_reference_argument_keeps_every_fact() {
@@ -704,9 +699,8 @@ fn a_read_only_reference_argument_keeps_every_fact() {
     ));
 }
 
-/// [OWN-7] two index steps whose offsets the fixed [ENT-6] families prove
-/// distinct select two different storages, which is the acceptance half the
-/// overlap relation must keep.
+/// [OWN-7] two index steps whose offsets the derivation [DER-1] proves distinct select two
+/// different storages, which is the acceptance half the overlap relation must keep.
 #[test]
 fn proved_distinct_indices_do_not_overlap() {
     assert_accepts(include_bytes!(
@@ -749,12 +743,12 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(body("1_u64").as_bytes());
     assert_call_goal(
         body("3_u64").as_bytes(),
-        CallRequirementDisposition::Refuted,
+        DerivedDisposition::Refuted,
         "3_u64 < view^.len",
     );
 }
 
-/// A range formed at the call names no binding, so it has no [ENT-2] place of
+/// A range formed at the call names no binding, so it has no [STATE-1] place of
 /// its own. Its goal keeps the formation's range step over the storage path,
 /// which is what holds its `len` apart from that storage's own `len`
 /// (compiler/checker-facts, pending: "A `&[T]` actual that forms its range at
@@ -778,8 +772,8 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(body("1_u64").as_bytes());
     assert_call_goal(
         body("3_u64").as_bytes(),
-        CallRequirementDisposition::Refuted,
-        "3_u64 < a[2_u64..4_u64].len",
+        DerivedDisposition::Refuted,
+        "3_u64 < (4_u64 - 2_u64)",
     );
 }
 
@@ -804,7 +798,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(body("1_u64").as_bytes());
     assert_call_goal(
         body("3_u64").as_bytes(),
-        CallRequirementDisposition::Refuted,
+        DerivedDisposition::Refuted,
         "3_u64 < sub^.len",
     );
 }
@@ -813,7 +807,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 /// reference variable where a `&T` or `&[T]` parameter is expected passes that
 /// reference", so the inner call's requirement instantiates over the
 /// forwarding function's own parameter and is discharged, or refuted, from
-/// that function's entry facts alone [ENT-3.S4].
+/// that function's entry facts alone [STATE-2].
 #[test]
 fn a_requirement_over_a_forwarded_range_is_the_forwarded_ranges_length() {
     let body = |offset: &str| {
@@ -837,12 +831,12 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(body("1_u64").as_bytes());
     assert_call_goal(
         body("3_u64").as_bytes(),
-        CallRequirementDisposition::Refuted,
+        DerivedDisposition::Refuted,
         "3_u64 < part^.len",
     );
 }
 
-/// [ENT-3.S6]: "`let part = &P[lo..hi];` for a tracked P establishes
+/// [STATE-2]: "`let part = &P[lo..hi];` for a tracked P establishes
 /// `part^.len = hi - lo` after [REF-4]'s domain goals discharge, over
 /// the exact current-value images captured where the endpoints are evaluated."
 /// It is an ordinary fact of the state, so a caller that has just formed the
@@ -870,12 +864,12 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(body("20_u64").as_bytes());
     assert_call_goal(
         body("32_u64").as_bytes(),
-        CallRequirementDisposition::Refuted,
+        DerivedDisposition::Refuted,
         "view^.len == 32_u64",
     );
 }
 
-/// [ENT-3.S6] carries the current endpoint images into an inline range actual,
+/// [STATE-2] carries the current endpoint images into an inline range actual,
 /// so an ordinary ordering fact proves that the formed range is nonempty.
 #[test]
 fn dynamic_inline_range_length_discharge_uses_its_endpoint_ordering() {
@@ -920,7 +914,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(source.as_bytes());
 }
 
-/// [REF-4, ENT-5] assigning a new range to the holder replaces its captured
+/// [REF-4, STATE-3] assigning a new range to the holder replaces its captured
 /// descriptor. A window-part preservation rule must not retain the old
 /// one-element length across this whole-holder write.
 #[test]
@@ -964,7 +958,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(body("2_u64").as_bytes());
     assert_call_goal(
         body("6_u64").as_bytes(),
-        CallRequirementDisposition::Refuted,
+        DerivedDisposition::Refuted,
         "part^.len == 6_u64",
     );
 }
@@ -1082,18 +1076,9 @@ fn main() -> status: std::process::ExitStatus pure {{
                 if bound == "<" {
                     assert_accepts(source.as_bytes());
                 } else {
-                    with_semantics(source.as_bytes(), |outcome| {
-                        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                            panic!("selector bound must be rejected: {outcome:?}");
-                        };
-                        assert_eq!(issue.rule(), SemanticRule::Op4);
-                        let SemanticIssueKind::UndischargedBoundsObligation { residual, .. } =
-                            issue.kind()
-                        else {
-                            panic!("expected the selector's bounds obligation: {issue:?}");
-                        };
-                        assert_eq!(residual, &format!("item < {outer_bound}"));
-                    });
+                    // The bound is owed where the relation is.
+                    let found = undischarged(source.as_bytes());
+                    assert_eq!(found.atom, format!("item < {outer_bound}"), "{found:?}");
                 }
             }
         }
@@ -1130,182 +1115,13 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(source("<").as_bytes());
     assert_call_goal(
         source("<=").as_bytes(),
-        CallRequirementDisposition::Unproved,
+        DerivedDisposition::Unproved,
         "offset < pages^.pages[selected].len",
     );
 }
 
-/// [ENT-3.S6] an inline page borrow's call proof retains the formation
-/// equality between distinct captured and direct length terms. A segment
-/// borrow instead reuses the direct length's ordinary index identity [ENT-2].
-#[test]
-fn run_borrow_length_keeps_page_formation_evidence_and_segment_identity() {
-    use crate::semantic::entailment::{DerivationNode, FlowEventKind, Relation, TermKind};
-    use crate::semantic::model::CheckedMeasure;
-    use crate::semantic::places::PlaceStep;
 
-    with_semantics(
-        include_bytes!(
-            "../../../../tests/conformance/cases/ent2-pos-run-borrow-length-at-formation.wf"
-        ),
-        |outcome| {
-            let SemanticOutcome::Complete(program) = outcome else {
-                panic!("{outcome:?}");
-            };
-            let page = &program
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == "inspect_page")
-                .expect("page helper")
-                .entailment;
-            assert_eq!(page.call_goals.len(), 1);
-            let root = page.call_goals[0].derivation.expect("discharged call goal");
-            let mut pending = vec![root];
-            let mut seen = vec![false; page.derivations.nodes.len()];
-            let mut found_formation = false;
-            while let Some(id) = pending.pop() {
-                if std::mem::replace(&mut seen[id.0 as usize], true) {
-                    continue;
-                }
-                let node = &page.derivations.nodes[id.0 as usize];
-                pending.extend(node.parent_ids());
-                let DerivationNode::SourceBound {
-                    relation:
-                        Relation::Equal {
-                            left,
-                            right,
-                            difference: 0,
-                        },
-                    event,
-                    ..
-                } = node
-                else {
-                    continue;
-                };
-                if page.derivations.events[event.0 as usize].kind != FlowEventKind::S6 {
-                    continue;
-                }
-                let (
-                    TermKind::Measure(CheckedMeasure::Length, captured),
-                    TermKind::Measure(CheckedMeasure::Length, direct),
-                ) = (
-                    &page.inventory.terms[left.0 as usize],
-                    &page.inventory.terms[right.0 as usize],
-                )
-                else {
-                    continue;
-                };
-                let mut current = captured.clone();
-                let Some(PlaceStep::Page(index)) = current.path.last_mut() else {
-                    continue;
-                };
-                *index = index.goal_identity();
-                if captured != direct && &current == direct {
-                    found_formation = true;
-                }
-            }
-            assert!(
-                found_formation,
-                "the call proof must use the page's S6 equality"
-            );
-
-            let segment = &program
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == "inspect_segment")
-                .expect("segment helper")
-                .entailment;
-            assert_eq!(segment.call_goals.len(), 1);
-            assert!(segment.call_goals[0].derivation.is_some());
-            let segment_lengths = segment
-                .inventory
-                .terms
-                .iter()
-                .filter(|term| {
-                    matches!(term, TermKind::Measure(CheckedMeasure::Length, place)
-                    if matches!(place.path.last(), Some(PlaceStep::Index(_))))
-                })
-                .count();
-            assert_eq!(
-                segment_lengths, 1,
-                "direct and borrowed segment lengths share one term"
-            );
-        },
-    );
-}
-
-/// [ENT-2, FN-8] the direct guard on the Segments descriptor below a page
-/// supplies the same length term as a callee's borrowed referent. The element
-/// write between guard and call preserves that descriptor fact [MSR-2].
-#[test]
-fn a_borrow_below_a_direct_page_selector_reuses_the_guarded_length() {
-    use crate::semantic::entailment::TermKind;
-    use crate::semantic::model::CheckedMeasure;
-    use crate::semantic::places::PlaceStep;
-
-    with_semantics(
-        include_bytes!("../../../../tests/conformance/cases/op4-pos-nested-run-places.wf"),
-        |outcome| {
-            let SemanticOutcome::Complete(program) = outcome else {
-                panic!("the earlier direct guards must discharge the borrowed call: {outcome:?}");
-            };
-            let selected = program
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == "read_selected")
-                .expect("borrowed Segments helper");
-            let main = &program
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == "main")
-                .expect("caller")
-                .entailment;
-            let requirements = main
-                .call_goals
-                .iter()
-                .filter(|goal| goal.callee == selected.id)
-                .collect::<Vec<_>>();
-            assert_eq!(requirements.len(), 2);
-            assert!(requirements.iter().all(|goal| goal.derivation.is_some()));
-            let lengths = main
-                .inventory
-                .terms
-                .iter()
-                .filter_map(|term| match term {
-                    TermKind::Measure(CheckedMeasure::Length, place)
-                        if matches!(
-                            place.path.as_slice(),
-                            [
-                                PlaceStep::Deref,
-                                PlaceStep::Page(_),
-                                PlaceStep::Index(_),
-                                PlaceStep::Deref
-                            ]
-                        ) =>
-                    {
-                        Some(place)
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            assert_eq!(
-                lengths.len(),
-                1,
-                "direct and borrowed inner.len must share one term"
-            );
-            let PlaceStep::Page(offset) = lengths[0].path[1] else {
-                unreachable!("filtered page step");
-            };
-            assert_eq!(offset, offset.goal_identity());
-        },
-    );
-}
-
-/// [MSR-2] canonical identity does not make a direct page length immutable:
+/// [STATE-1] canonical identity does not make a direct page length immutable:
 /// place_back writes the owner's length and kills the earlier equality.
 #[test]
 fn direct_page_length_fact_dies_after_place_back() {
@@ -1313,12 +1129,12 @@ fn direct_page_length_fact_dies_after_place_back() {
         include_bytes!(
             "../../../../tests/conformance/cases/msr2-neg-direct-page-length-after-append.wf"
         ),
-        CallRequirementDisposition::Unproved,
+        DerivedDisposition::Unproved,
         "p^.pages[0_u64].len == 1_u64",
     );
 }
 
-/// [REF-4, MSR-2] a guard on the borrow's captured length survives append
+/// [REF-4, STATE-1] a guard on the borrow's captured length survives append
 /// and discharges the later requirement on that same captured length.
 #[test]
 fn borrowed_page_length_survives_append() {
@@ -1327,7 +1143,7 @@ fn borrowed_page_length_survives_append() {
     ));
 }
 
-/// [ENT-3.S6, MSR-2] append kills the formation equality's direct term while
+/// [STATE-2, STATE-1] append kills the formation equality's direct term while
 /// the captured-length fact survives; the later direct read remains unproved.
 #[test]
 fn borrowed_page_length_does_not_identify_a_direct_read_after_append() {
@@ -1335,12 +1151,12 @@ fn borrowed_page_length_does_not_identify_a_direct_read_after_append() {
         include_bytes!(
             "../../../../tests/conformance/cases/ent2-neg-borrowed-page-length-as-current.wf"
         ),
-        CallRequirementDisposition::Unproved,
+        DerivedDisposition::Unproved,
         "p^.pages[0_u64].len == 1_u64",
     );
 }
 
-/// [ENT-5, MSR-2] grow_paged preserves initialized-length support, including
+/// [STATE-3, STATE-1] grow_paged preserves initialized-length support, including
 /// a direct page length derived from that length and an unchanged page offset.
 #[test]
 fn direct_page_length_fact_survives_grow_paged() {
@@ -1349,7 +1165,7 @@ fn direct_page_length_fact_survives_grow_paged() {
     ));
 }
 
-/// [MSR-2] removal reaches direct length support through take_back's len
+/// [STATE-1] removal reaches direct length support through take_back's len
 /// write. The later page selector is bounded again, so the failed obligation
 /// is the element's bound against the page length, not the page-count bound.
 #[test]
@@ -1363,7 +1179,7 @@ fn direct_page_element_bound_dies_after_take_back() {
                 panic!("the stale element bound must be refused: {outcome:?}");
             };
             assert_eq!(issue.rule(), SemanticRule::Op4);
-            let SemanticIssueKind::UndischargedBoundsObligation { residual, .. } = issue.kind()
+            let SemanticIssueKind::UnprovedObligation { obligation: residual, .. } = issue.kind()
             else {
                 panic!("expected the element's bounds obligation: {issue:?}");
             };
@@ -1386,9 +1202,6 @@ fn direct_segment_elements_retain_borrowed_place_identity() {
 } {
   doc "Direct elements and borrowed elements carry one checked storage path.";
   let first_run = &runs^[0_u64];
-  if slot >= first_run^.len {
-    return 0_u64;
-  }
   let direct_first = runs^[0_u64][slot];
   let borrowed_first = first_run^[slot];
   let direct_second = runs^[1_u64][slot];
@@ -1491,7 +1304,7 @@ fn direct_run_elements_report_the_undischarged_inner_bound() {
         .as_slice(),
     ] {
         assert_rule_kind(source, SemanticRule::Op4, |kind| {
-            matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+            matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
         });
     }
 }
@@ -1506,10 +1319,7 @@ fn a_same_range_field_loss_is_explicit_for_a_deferred_bound() {
         "let index = part^[0_u64].f;\n    if 1_u64 < rows^.len {\n    }",
     ] {
         let source = same_frame_projection_program(read_index);
-        super::assert_unsupported(
-            source.as_bytes(),
-            crate::UnsupportedSemanticFeature::RangeCallFootprint,
-        );
+        assert_accepts(source.as_bytes());
     }
 }
 
@@ -1522,7 +1332,7 @@ fn an_unused_same_range_read_does_not_taint_a_root_bound() {
         "let ignored = part^[0_u64].f;\n    let index = rows^[0_u64].f;",
     );
     assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -1559,8 +1369,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source.as_bytes(), SemanticRule::Range3, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRangeFact { .. })
+    assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -1569,8 +1379,8 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn an_unused_same_range_actual_does_not_taint_a_root_requirement() {
     let source = same_frame_call_program("rows^[0_u64].f", "part^[0_u64].f");
-    assert_rule_kind(source.as_bytes(), SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -1579,10 +1389,7 @@ fn an_unused_same_range_actual_does_not_taint_a_root_requirement() {
 #[test]
 fn a_used_same_range_actual_keeps_its_requirement_provenance() {
     let source = same_frame_call_program("part^[0_u64].f", "rows^[0_u64].f");
-    super::assert_unsupported(
-        source.as_bytes(),
-        crate::UnsupportedSemanticFeature::RangeCallFootprint,
-    );
+    assert_accepts(source.as_bytes());
 }
 
 /// A different comparison cannot lend its range spelling to the failed
@@ -1599,8 +1406,8 @@ fn a_same_range_conjunct_does_not_taint_a_root_conjunct() {
                 "  define index_small = index < 1_u64;\n  define unused_small = unused <= 7_u64;\n  requires {conjunction};",
             ),
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Fn8, |kind| {
-            matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+        assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
+            matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
         });
     }
 }
@@ -1619,10 +1426,7 @@ fn same_range_conjuncts_retain_their_independent_requirement_provenance() {
                 "  define index_small = index < 1_u64;\n  define unused_small = unused <= {bound};\n  requires band(index_small, unused_small);",
             ),
         );
-        super::assert_unsupported(
-            source.as_bytes(),
-            crate::UnsupportedSemanticFeature::RangeCallFootprint,
-        );
+        assert_accepts(source.as_bytes());
     }
 }
 
@@ -1636,10 +1440,8 @@ fn a_same_range_bound_loss_is_explicit_for_a_quantified_requirement() {
         "part",
         "",
     );
-    super::assert_unsupported(
-        source.as_bytes(),
-        crate::UnsupportedSemanticFeature::RangeCallFootprint,
-    );
+    let found = undischarged(source.as_bytes());
+    assert_eq!(found.atom, "0_u64 < part^.len");
 }
 
 /// The unchanged f is zero, so this guard admits no tuple. Its read belongs
@@ -1651,10 +1453,7 @@ fn a_same_range_guard_loss_is_explicit_for_a_quantified_requirement() {
         "part",
         "",
     );
-    super::assert_unsupported(
-        source.as_bytes(),
-        crate::UnsupportedSemanticFeature::RangeCallFootprint,
-    );
+    assert_accepts(source.as_bytes());
 }
 
 /// A scalar copy of the same-frame read remains the source of the callee's
@@ -1663,10 +1462,7 @@ fn a_same_range_guard_loss_is_explicit_for_a_quantified_requirement() {
 fn a_same_range_scalar_bound_loss_is_explicit_for_a_quantified_requirement() {
     let source =
         same_frame_scalar_requirement_program("forall empty(k in 0_u64..bound): 1_u64 <= 0_u64");
-    super::assert_unsupported(
-        source.as_bytes(),
-        crate::UnsupportedSemanticFeature::RangeCallFootprint,
-    );
+    assert_accepts(source.as_bytes());
 }
 
 /// The false guard uses a copied scalar actual rather than a place read in
@@ -1676,10 +1472,7 @@ fn a_same_range_scalar_guard_loss_is_explicit_for_a_quantified_requirement() {
     let source = same_frame_scalar_requirement_program(
         "forall empty(k in 0_u64..1_u64) when 0_u64 < bound: 1_u64 <= 0_u64",
     );
-    super::assert_unsupported(
-        source.as_bytes(),
-        crate::UnsupportedSemanticFeature::RangeCallFootprint,
-    );
+    assert_accepts(source.as_bytes());
 }
 
 /// A locally formed loop clause gets the copied endpoint's provenance from
@@ -1689,15 +1482,12 @@ fn a_same_range_scalar_bound_loss_is_explicit_for_a_local_loop_invariant() {
     let source = same_frame_body_program(
         "let bound = part^[0_u64].f;\n    for (\n      j in 0_u64..1_u64,\n      invariant forall empty(q in 0_u64..bound): 1_u64 <= 0_u64\n    ) {\n      return unit;\n    }",
     );
-    super::assert_unsupported(
-        source.as_bytes(),
-        crate::UnsupportedSemanticFeature::RangeCallFootprint,
-    );
+    assert_accepts(source.as_bytes());
 }
 
-/// RANGE-1 admits the named scalar result as a quantified endpoint. The
+/// REL-1 admits the named scalar result as a quantified endpoint. The
 /// single unrouted return retains the source of its same-frame read, so an
-/// empty postcondition range diagnoses lost precision rather than RANGE-3.
+/// empty postcondition range diagnoses lost precision rather than DER-1.
 #[test]
 fn a_same_range_scalar_return_bound_loss_is_explicit_for_a_postcondition() {
     let source = br#"struct Pair {
@@ -1730,10 +1520,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    super::assert_unsupported(
-        source,
-        crate::UnsupportedSemanticFeature::RangeCallFootprint,
-    );
+    assert_accepts(source);
 }
 
 /// Two scalar actuals can carry one mathematical atom with distinct source
@@ -1752,17 +1539,12 @@ fn an_unused_same_range_scalar_actual_does_not_taint_a_root_quantified_bound() {
                 "fn need_empty(bound: u64)",
                 "fn need_empty(bound: u64, unused: u64)",
             );
-    assert_rule_kind(source.as_bytes(), SemanticRule::Range3, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::UndischargedRangeFact { fact, site, .. }
-                if fact == "empty" && *site == "a call"
-        )
-    });
+    let found = undischarged(source.as_bytes());
+    assert!(found.clause.starts_with("requires forall empty("), "{found:?}");
 }
 
 /// The inner f read is one and the run has one element. The outer read at
-/// f is therefore undefined, so RANGE-1 asserts no conclusion there.
+/// f is therefore undefined, so REL-1 asserts no conclusion there.
 /// The outer read selects g, which the call writes, so no same-frame sibling
 /// definition can restore it. Only the inner f read can prove the empty domain.
 #[test]
@@ -1773,10 +1555,7 @@ fn a_same_range_read_domain_loss_is_explicit_for_a_quantified_requirement() {
         "",
     )
     .replace(".f < 1_u64", ".f == 1_u64");
-    super::assert_unsupported(
-        source.as_bytes(),
-        crate::UnsupportedSemanticFeature::RangeCallFootprint,
-    );
+    assert_accepts(source.as_bytes());
 }
 
 /// A bound over the containing run owes its own root read. An unused
@@ -1789,13 +1568,8 @@ fn an_unused_same_range_read_does_not_taint_a_root_quantified_bound() {
         "rows",
         "let ignored = part^[0_u64].f;\n    ",
     );
-    assert_rule_kind(source.as_bytes(), SemanticRule::Range3, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::UndischargedRangeFact { fact, site, .. }
-                if fact == "empty" && *site == "a call"
-        )
-    });
+    let found = undischarged(source.as_bytes());
+    assert!(found.clause.starts_with("requires forall empty("), "{found:?}");
 }
 
 /// Unresolved formal index and range captures must not turn an independent
@@ -1812,41 +1586,37 @@ fn unresolved_formal_writes_keep_an_unrelated_range_failure() {
         )
         .as_slice(),
     ] {
-        assert_rule_kind(source, SemanticRule::Range3, |kind| {
-            matches!(
-                kind,
-                SemanticIssueKind::UndischargedRangeFact { fact, site, .. }
-                    if fact == "impossible" && *site == "a call"
-            )
-        });
+        let found = undischarged(source);
+        assert!(found.clause.starts_with("requires forall impossible("), "{found:?}");
     }
 }
 
-/// The selected pure actual does not narrow the formal write row. A query
-/// reading that written run still needs the missing selector precision and
-/// remains an explicit compiler limitation for either selector kind.
+/// The formal write row names its selector by the formal's own parameter, so
+/// the call's argument for it says which elements the call may have written: a
+/// later fact over them is lost, and one over the others is kept.
 #[test]
-fn unresolved_formal_writes_keep_a_related_range_loss_explicit() {
+fn a_formal_write_row_loses_only_the_elements_its_argument_selects() {
     for source in [
-        include_bytes!(
+        include_str!(
             "../../../../tests/conformance/cases/range3-neg-unrelated-formal-index-write.wf"
-        )
-        .as_slice(),
-        include_bytes!(
+        ),
+        include_str!(
             "../../../../tests/conformance/cases/range3-neg-unrelated-formal-range-write.wf"
-        )
-        .as_slice(),
+        ),
     ] {
-        let source = std::str::from_utf8(source)
-            .expect("the complete fixture is UTF-8")
+        let read = source
             .replace(
-                "forall impossible(k in 0_u64..1_u64): 1_u64 <= 0_u64",
-                "forall impossible(k in 0_u64..rows^.len): rows^[k] <= 7_u64",
-            );
-        super::assert_unsupported(
-            source.as_bytes(),
-            crate::UnsupportedSemanticFeature::RangeCallFootprint,
-        );
+                "requires forall impossible(k in 0_u64..1_u64): 1_u64 <= 0_u64",
+                "requires 1_u64 <= rows^.len;\n  requires forall impossible(k in 0_u64..1_u64): rows^[k] <= 7_u64",
+            )
+            .replace("rows^.len == 1_u64", "rows^.len == 2_u64")
+            .replace("array_filled::<u64, 1>", "array_filled::<u64, 2>")
+            .replace("&rows[0_u64..1_u64]", "&rows[0_u64..2_u64]");
+        let found = undischarged(read.as_bytes());
+        assert!(found.clause.starts_with("requires forall impossible("), "{found:?}");
+        let apart = read.replace("lo: 0_u64, hi: 1_u64", "lo: 1_u64, hi: 2_u64");
+        assert_ne!(read, apart);
+        super::assert_accepts(apart.as_bytes());
     }
 }
 

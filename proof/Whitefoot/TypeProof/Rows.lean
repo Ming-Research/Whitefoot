@@ -60,32 +60,32 @@ theorem everyTypeOneRow : EveryTypeOneRow := by
     split <;> simp_all
 
 theorem cellsCommuteWithSubstitution : CellsCommuteWithSubstitution := by
-  intro inv t σ ρ ht
+  intro inv t σ ρ φ ht
   cases t with
   | param k => exact (ht k rfl).elim
-  | named id ts cs => simp only [Ty.subst, rowOf, L3.namedRow_map]
+  | named id ts cs fs => simp only [Ty.subst, rowOf, L3.namedRow_map]
   | run b e => cases b <;> rfl
   | _ => rfl
 
 /-! ## Copy, Drop and equality -/
 
 /-- Only Shared can make Drop follow an extra edge to the state. -/
-private theorem nominal_cells (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) :
-    let r := rowOf inv (.named id ts cs)
-    r.copy = .byParts ∧ (r.eq = .byParts ∨ r.eq = .no) ∧
-      (r.drop = .byParts ∨ id = .prelude "Shared") := by
+private theorem nominal_cells (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+    let r := rowOf inv (.named id ts cs fs)
+    (r.copy = .byParts ∨ (r.copy = .no ∧ r.eq = .no ∧ id = .prelude "Array")) ∧
+      (r.eq = .byParts ∨ r.eq = .no) ∧ (r.drop = .byParts ∨ id = .prelude "Shared") := by
   simp only [rowOf]
   split
   · rename_i r hr
     unfold namedRow at hr
     split at hr <;> try split at hr
-    all_goals cases hr <;> refine ⟨rfl, by decide, ?_⟩
+    all_goals cases hr <;> refine ⟨by first | exact .inl rfl | exact .inr ⟨rfl, rfl, rfl⟩, by decide, ?_⟩
     all_goals first | exact Or.inl rfl | exact Or.inr rfl
   · split
     · unfold classRow
       repeat' split
-      all_goals exact ⟨rfl, .inl rfl, .inl rfl⟩
-    · exact ⟨rfl, .inl rfl, .inl rfl⟩
+      all_goals exact ⟨.inl rfl, .inl rfl, .inl rfl⟩
+    · exact ⟨.inl rfl, .inl rfl, .inl rfl⟩
 
 private theorem local_capabilities (inv : Inventory) (ctx : List Bound) (t : Ty)
     (program : L3.ProgramInventory inv) :
@@ -110,12 +110,14 @@ private theorem local_capabilities (inv : Inventory) (ctx : List Bound) (t : Ty)
         (b.grantsCopy = true → b.grantsDrop = true) := by cases b <;> decide
     have h := grants (boundOf ctx k)
     exact ⟨h.1, fun cp => ⟨h.2 cp, rfl⟩⟩
-  | named id ts cs =>
-    obtain ⟨copy, eq, drop⟩ := nominal_cells inv id ts cs
+  | named id ts cs fs =>
+    obtain ⟨copy | ⟨copy, noEq, _⟩, eq, drop⟩ := nominal_cells inv id ts cs fs
+    rotate_left
+    · exact ⟨fun h => by simp [eqLocal, noEq] at h, fun h => by simp [copyLocal, copy] at h⟩
     constructor
     · rcases eq with eq | eq <;> simp [eqLocal, copyLocal, copy, eq]
     · intro cp
-      have plain : inv.modifierOf (.named id ts cs) = .none := by
+      have plain : inv.modifierOf (.named id ts cs fs) = .none := by
         simpa [copyLocal, copy] using cp
       rcases drop with drop | rfl
       · simp [dropLocal, stateStepTys, drop, plain]
@@ -143,7 +145,8 @@ theorem modifierRemovesCapability : ModifierRemovesCapability := by
   let t := ownInstance (.program m n) d
   have cells := nominal_cells inv (.program m n)
     ((List.range d.tparams.length).map Ty.param) ((List.range d.cparams).map CArg.param)
-  have copy : (rowOf inv t).copy = .byParts := cells.1
+    ((List.range d.fparams).map FnTy.param)
+  have copy : (rowOf inv t).copy = .byParts := cells.1.resolve_right (by intro h; cases h.2.2)
   have drop : (rowOf inv t).drop = .byParts := cells.2.2.resolve_right (by intro h; cases h)
   have modifier : inv.modifierOf t = d.modifier := by
     simp [Inventory.modifierOf, t, ownInstance, Inventory.declOf, found]

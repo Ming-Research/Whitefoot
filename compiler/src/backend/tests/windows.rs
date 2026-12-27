@@ -574,14 +574,16 @@ fn main() -> status: std::process::ExitStatus pure {
     }
     // The union is 520 bytes (tag, padding, 64 u64s). Its active window
     // occupies [16, 280): retain both the prefix and all inactive suffix.
-    assert_eq!(
-        zero_stores("choice"),
-        [
-            "store [16 x i8] zeroinitializer",
-            "store [240 x i8] zeroinitializer"
-        ]
-    );
+    assert_eq!(zero_stores("choice"), ["store [16 x i8] zeroinitializer"]);
     let choice = emitted_body(&module, "choice");
+    // The other interval is past the largest value stored in one instruction,
+    // so it is filled by address.
+    assert!(
+        choice
+            .lines()
+            .any(|line| line.contains("@llvm.memset.p0.i64(") && line.contains("i8 0, i64 240,")),
+        "{choice}"
+    );
     for offset in [0, 280] {
         assert!(
             choice.lines().any(
@@ -591,10 +593,19 @@ fn main() -> status: std::process::ExitStatus pure {
             "{choice}"
         );
     }
-    for name in ["empty_product", "other", "plain"] {
-        let stores = zero_stores(name);
-        assert_eq!(stores.len(), 1, "{name}: {stores:?}");
-        assert!(stores[0].starts_with("store %wf.t."), "{name}: {stores:?}");
+    let stores = zero_stores("plain");
+    assert_eq!(stores.len(), 1, "plain: {stores:?}");
+    assert!(stores[0].starts_with("store %wf.t."), "plain: {stores:?}");
+    // These two clear a whole value past the largest stored in one
+    // instruction, so it is filled by address.
+    for name in ["empty_product", "other"] {
+        assert!(zero_stores(name).is_empty(), "{name}");
+        let body = emitted_body(&module, name);
+        let fills = body
+            .lines()
+            .filter(|line| line.contains("@llvm.memset.p0.i64(") && line.contains("%wf.t."))
+            .count();
+        assert_eq!(fills, 1, "{name}: {body}");
     }
     let output = compile_and_run(&module);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
@@ -1003,13 +1014,13 @@ fn main() -> status: std::process::ExitStatus pure {
     let llvm = compile(source);
     let weigh = emitted_function(&llvm, "weigh");
 
-    // INV-1 and OP-2 discharge before lowering. The loop therefore contains
+    // REL-3 and OP-17 discharge before lowering. The loop therefore contains
     // one plain integer addition and no runtime representation of `per_byte`.
     //
     // The addition is spelled `add nuw i32`. [DIAG-2]: "every fact the checker
     // has proved may be supplied to the backend, as target attributes,
     // instruction flags, metadata, or assumptions: ... and a discharged
-    // integer-domain obligation [OP-2], the last being what licenses a
+    // integer-domain obligation [OP-17], the last being what licenses a
     // no-wrap flag on an exact operation", bounded by the same sentence's
     // "only a fact the checker has actually discharged may be supplied, never
     // one a writer states". Both directions are read: `+` here carries the
@@ -1047,7 +1058,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// writer could have written.
 #[test]
 fn a_runtime_capacity_window_crosses_functions_updates_and_frees_once() {
-    // STOR-1 stores the length and elements in one allocation. The largest
+    // TYPE-12 stores the length and elements in one allocation. The largest
     // u16 count is (i64::MAX - 8) / 2, including the Array header.
     let source = br#"fn bounded_count(n: u64) -> result: u64 pure contract {
   ensures result <= 4611686018427387899_u64;
@@ -1212,7 +1223,7 @@ fn an_array_count_whose_size_wraps_is_heap_exhaustion() {
 fn an_out_of_bounds_run_set_is_an_op4_compile_rejection() {
     // `box_array_filled`'s published count fixes the run's length [OP-13], so
     // 2 < 2 is underivable and the program rejects at compile time with the
-    // residual over the [OP-15] measure read [OP-4, ENT-6].
+    // residual over the [OP-15] measure read [OP-4, DER-1].
     let source = br#"fn replacement() -> result: u8 pure {
   return 9_u8;
 }
@@ -1266,7 +1277,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn range_references_cross_helpers_without_transferring_ownership() {
     let llvm = compile(include_bytes!(
-        "../../../../tests/conformance/cases/x-buffer-borrowed-columns-run.wf"
+        "../../../../tests/conformance/cases/x-buffer-borrowed-columns-run-test-undecided.wf"
     ));
     let fill = emitted_function(&llvm, "fill");
     let fold = emitted_function(&llvm, "fold");
@@ -1329,7 +1340,7 @@ fn a_reference_parameter_updates_caller_storage_through_one_address_path() {
   count: u64;
 }
 
-fn update(pool: &Pool) -> result: unit writes(pool.left), writes(pool.count) {
+fn update(pool: &Pool) -> result: unit writes(pool.count), writes(pool.left) {
   let spare = pool^.left.inner.len;
   let ok = 1_u64 < spare;
   if ok {
@@ -1339,7 +1350,7 @@ fn update(pool: &Pool) -> result: unit writes(pool.left), writes(pool.count) {
   return unit;
 }
 
-fn observe(pool: &Pool) -> result: u64 reads(pool.left), reads(pool.count) {
+fn observe(pool: &Pool) -> result: u64 reads(pool.count), reads(pool.left) {
   let spare = pool^.left.inner.len;
   let ok = 1_u64 < spare;
   let count = pool^.count;
@@ -1488,11 +1499,11 @@ fn a_referenced_pool_tree_preserves_range_reference_and_result_abi() {
 /// two summaries. `summarize` is a const generic over its chunk length
 /// [TYPE-9, FN-2], so the two chunk lengths reach the backend as two
 /// monomorphized instances, each taking its own frame-resident
-/// `Slots<u8, n>` by value [STOR-1], and the whole program allocates nothing.
+/// `Slots<u8, n>` by value [TYPE-12], and the whole program allocates nothing.
 /// The assertions are those facts.
 ///
 /// Re-derived from the ported lowering: a `Slots<T, N>` stores its `len` with
-/// the block and a `head` belongs to `Ring` alone [STOR-1, WIN-1], so the
+/// the block and a `head` belongs to `Ring` alone [TYPE-12, WIN-1], so the
 /// constant-capacity block is the header-first `{ i64 len, [N x T] slots }`
 /// rather than v0.59's three-word `FixedVector`. The reference parameter is
 /// passed as one pointer with the callee-visible `dereferenceable` the block's
@@ -1500,7 +1511,7 @@ fn a_referenced_pool_tree_preserves_range_reference_and_result_abi() {
 #[test]
 fn chunk_summary_instances_preserve_window_abi_and_avoid_allocation() {
     let llvm = compile(include_bytes!(
-        "../../../../tests/conformance/cases/x-wc-chunk-summary-run.wf"
+        "../../../../tests/conformance/cases/x-wc-chunk-summary-run-in-order.wf"
     ));
     let summaries = llvm
         .lines()
@@ -1557,9 +1568,8 @@ fn chunk_summary_instances_preserve_window_abi_and_avoid_allocation() {
     // Each of `combine`'s three reference parameters is one pointer and
     // nothing else: [REF-1] makes a reference "a local name for a path" and
     // [REF-3] keeps it from escaping, so there is nothing beside the address
-    // to carry. The emitted head also carries the attribute set the pending
-    // amendment compiler/backend-facts fixes -- "`noalias`, `captures(none)`,
-    // `nonnull` and `dereferenceable` on every reference parameter" -- so the
+    // to carry. The emitted head also carries the attributes that decision
+    // reference-attributes-follow-each-operation-contract gives, so the
     // parameter's *type* is read past its attributes rather than by matching
     // a bare `ptr %v`.
     let signature = combine
@@ -1636,7 +1646,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // target forms the complete element address once after the RHS, and the
     // store uses that address without rereading its parent [SET-1].
     //
-    // STOR-1 places the descriptor in the one heap object. Capture therefore
+    // TYPE-12 places the descriptor in the one heap object. Capture therefore
     // loads the Box pointer from its field slot, then forms an address into
     // that object; it no longer loads a by-value {pointer, length} descriptor.
     let columns = format!("getelementptr inbounds {},", super::nominal_type("Columns"));
@@ -1903,7 +1913,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(output.stderr.is_empty());
 }
 
-/// [REF-1, PRE-1, MSR-2] a measure borrow reaches its real descriptor word,
+/// [REF-1, PRE-1, STATE-1] a measure borrow reaches its real descriptor word,
 /// including the distinct Ring-head position. Derived observations never
 /// reach this projection. Type-constant fields use immutable target storage,
 /// checked separately below. The length of entries is their key set's own
@@ -2020,7 +2030,7 @@ fn measure_references_project_actual_descriptor_words() {
 
 /// [REF-1, TYPE-9] a runtime Array reference addresses its Box's header,
 /// matching the address supplied by its caller. It must never promote a
-/// value copy of the unsized block into a local address [STOR-1].
+/// value copy of the unsized block into a local address [TYPE-12].
 #[test]
 fn runtime_array_reference_parameters_keep_descriptor_addresses() {
     let source = super::system::corpus_source("ref1-pos-runtime-array-and-capacity-references");
@@ -2249,7 +2259,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-/// [REF-1, MSR-1, STOR-7] equal type-constant fields share readonly target
+/// [REF-1, MSR-1, EXEC-1] equal type-constant fields share readonly target
 /// storage even when their source owners and selected fields differ.
 #[test]
 fn type_constant_measure_references_share_readonly_globals() {
@@ -2465,7 +2475,7 @@ fn constant_measure_pointers_survive_parallel_and_waiting_consumers() {
 /// length test and one zero store: no element walk, element access, call,
 /// copy or allocation, so its work is independent of `len` and `cap` in every
 /// admitted shape. The store sits behind the `len == 0` branch, so the shared
-/// empty header [STOR-1] is never written.
+/// empty header [TYPE-12] is never written.
 #[test]
 fn clear_of_empty_release_elements_stores_only_the_length() {
     for (construct, window) in [

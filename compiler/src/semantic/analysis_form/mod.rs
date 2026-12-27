@@ -15,12 +15,15 @@ mod expressions;
 mod joins;
 mod proof;
 mod roots;
+pub(crate) mod self_call;
 mod statements;
 
 use std::collections::HashMap;
 
+pub(crate) use joins::remove_parameters_of_one_definition;
+
 use super::SemanticCompilerFailure;
-use super::entailment::EntailmentCallee;
+use super::calls::EntailmentCallee;
 use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType, DerivedConst};
 use crate::NodePath;
 use crate::ir::{
@@ -33,20 +36,17 @@ use crate::ir::{
 pub(crate) struct AnalysisInputs<'a> {
     /// Each function's parameter modes and declared writes, by function id.
     pub(crate) callees: &'a [EntailmentCallee],
-    /// The relations the new formation formed for each function's contract,
-    /// which the new checker's sources read.
+    /// The relations the formation formed for each function's contract, which the checker's
+    /// sources read.
     pub(crate) contracts: &'a super::kernel::sources::contracts::ContractTable,
-    /// The rules the unit is judged under: under the draft's, the new
-    /// checker judges each function's records [`crate::RuleSet::Draft`].
-    pub(crate) rule_set: crate::RuleSet,
     /// The program's named constants, by constant id.
     pub(crate) constants: &'a [CheckedConstant],
     /// The resolved state of the standard cancellation source, for the
     /// restoration experiment.
     #[cfg(test)]
     pub(crate) cancel_state: Option<CheckedType>,
-    /// The program's nominal declarations, by nominal id, and element types,
-    /// by element id, which the new checker's state walks its paths through.
+    /// The program's nominal declarations, by nominal id, and element types, by element id, which
+    /// the checker's state walks its paths through.
     pub(crate) nominals: &'a [CheckedNominal],
     pub(crate) elements: &'a [CheckedType],
     /// The const expressions over const generics, by their id.
@@ -54,9 +54,29 @@ pub(crate) struct AnalysisInputs<'a> {
     pub(crate) names: SourceNames<'a>,
 }
 
-/// The source text the new checker's obligation keys and payloads name a
-/// node, a function or a module by [DIAG-1, DIAG-2], and which functions'
-/// definitions the build supplies [SCOPE-3] and which
+/// The names a contract restated into a function may not take, by the
+/// resolver's records.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Taken {
+    /// The `define`s and `const` generics of its declarations: its definition
+    /// and, where an interface declares it too, that one.
+    pub(crate) values: Vec<String>,
+    /// Their range clauses' names and its body's invariant names [REL-3].
+    pub(crate) invariants: Vec<String>,
+    /// The values declared at the top of its module that it sees [TYPE-6]:
+    /// the module's named constants, and its files' aliases of constants and
+    /// modules.
+    pub(crate) module_values: Vec<String>,
+    /// The names its results and routes give a value, which no definition of
+    /// its contract may take [REL-3].
+    pub(crate) result_names: Vec<String>,
+    /// The variables its contract's range clauses bind, which no definition
+    /// restated before them may take [TYPE-6].
+    pub(crate) clause_variables: Vec<String>,
+}
+
+/// The source text the checker's obligation keys and payloads name a node, a function or a module
+/// by [DIAG-1, DIAG-2], and which functions' definitions the build supplies [SCOPE-3] and which
 /// instances have their written bodies judged at another.
 #[derive(Clone, Copy)]
 pub(crate) struct SourceNames<'a> {
@@ -64,6 +84,9 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) node: &'a (dyn Fn(&NodePath) -> Option<String> + Sync),
     #[cfg(test)]
     pub(crate) location: &'a (dyn Fn(&NodePath) -> Option<(String, u64)> + Sync),
+    /// What a contract restated into a function instance may not take, asked
+    /// only where a repair offers one.
+    pub(crate) taken: &'a (dyn Fn(super::model::FunctionId) -> Taken + Sync),
     /// A function instance's name.
     pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
     /// A module's source, as its package and path name it.
@@ -73,52 +96,127 @@ pub(crate) struct SourceNames<'a> {
     /// Whether the judgments a rule makes of the written body are made at
     /// another instance of a function's declaration and not at it [FN-2].
     pub(crate) judged_at_template: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
+    /// The name each type and const generic of the unit is declared with.
+    pub(crate) generics: &'a GenericNames,
 }
 
-/// What the new checker gave of one function under the draft's rules: its
-/// fact sources judged by the one derivation, or the state failure that
-/// stopped them.
-pub(crate) type DraftRun = Result<super::kernel::sources::Sources, super::kernel::state::StateFailure>;
+/// Type and const generics' names, by declaration.
+pub(crate) type GenericNames = std::sync::Arc<std::collections::HashMap<crate::DeclarationId, String>>;
 
-/// Builds `function`'s analysis phase and, in a build with debug assertions,
-/// checks it against the phase's invariants; under the draft's rules the new
-/// checker judges its records over it, and where a compiler test records,
-/// its state is formed and kept for the overlap permission. The form is
-/// dropped here.
+/// What the checker gave of one function: its fact sources judged by the one derivation, or what
+/// stopped them.
+#[derive(Clone, Debug)]
+pub(crate) struct JudgedRun {
+    pub(crate) sources: Result<super::kernel::sources::Sources, FormStop>,
+    /// The verdict of each separation certificate, by its loop [PAR-3].
+    pub(crate) certificates: std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart>,
+}
+
+/// The verdict of each separation certificate of `function`, by its loop; a
+/// function without one is not walked for it.
+fn certificates(
+    function: &CheckedFunction,
+    form: &IrFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart> {
+    if function.range_facts.loops.values().all(|counted| counted.apart.is_none()) {
+        return std::collections::BTreeMap::new();
+    }
+    super::kernel::permission::layers::certificates(super::kernel::permission::Read {
+        function,
+        form,
+        contracts: inputs.contracts,
+        names: &super::kernel::sources::Names::of(function, form, inputs),
+        callees: inputs.callees,
+        types: super::kernel::state::Types {
+            nominals: inputs.nominals,
+            elements: inputs.elements,
+            derived_consts: inputs.derived_consts,
+            constants: inputs.constants,
+        },
+    })
+}
+
+/// Why the checker formed no fact sources of a function.
+#[derive(Clone, Debug)]
+pub(crate) enum FormStop {
+    /// Its state did not form.
+    State(SemanticCompilerFailure),
+    /// A type at one of its positions carries an invariant on more paths than
+    /// the limit allows, which rejects the function [INV-2].
+    OverLimit(Box<super::kernel::invariant::positions::OverLimit>),
+}
+
+impl From<SemanticCompilerFailure> for FormStop {
+    fn from(failure: SemanticCompilerFailure) -> Self {
+        Self::State(failure)
+    }
+}
+
+/// [INV-2] whether the type at each position of `function`, whose analysis
+/// phase is `form`, is within the limit on carried invariants: the state of a
+/// function with a type over it does not form.
+fn within_limit(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Result<(), FormStop> {
+    match super::kernel::invariant::positions::over_limit(function, form, inputs) {
+        Some(over) => Err(FormStop::OverLimit(Box::new(over))),
+        None => Ok(()),
+    }
+}
+
+/// Builds the analysis phase of `function`, which has a body, and, in a
+/// build with debug assertions, checks it against the phase's invariants.
+/// Where a compiler test records, its state is formed and kept for the
+/// overlap permission.
 pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
-) -> Result<Option<DraftRun>, SemanticCompilerFailure> {
-    if function.body.is_none() {
-        return Ok(None);
-    }
+) -> Result<IrFunction, SemanticCompilerFailure> {
     let form = build(function, inputs)?;
-    if cfg!(debug_assertions) {
-        crate::ir::validate::validate_function(&form).map_err(|violation| {
-            SemanticCompilerFailure::AnalysisForm {
-                function: function.id.0,
-                violation,
-            }
-        })?;
-    }
+    validated(function, &form)?;
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
     #[cfg(test)]
     super::kernel::permission::recording::observe(function, &form, inputs);
-    Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
-        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY)
-            .map(|(sources, _)| sources)
-    }))
+    Ok(form)
 }
 
-/// Whether the draft check asks, of each goal the new checker proves,
-/// whether its state is contradictory: only a test build keeps the report
-/// of goals that succeed only there, which the pinned repairs are checked
-/// against.
+/// What the checker gives of `function`, which has a body, over its analysis phase, which is
+/// dropped here.
+pub(crate) fn judge_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<JudgedRun, SemanticCompilerFailure> {
+    let form = check_form(function, inputs)?;
+    if let Err(over) = within_limit(function, &form, inputs) {
+        return Ok(JudgedRun {
+            sources: Err(over),
+            certificates: std::collections::BTreeMap::new(),
+        });
+    }
+    let judged =
+        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, VACUITY);
+    Ok(JudgedRun {
+        sources: judged.map(|(sources, _)| sources).map_err(|why| FormStop::State(SemanticCompilerFailure::state(function.id, why))),
+        certificates: certificates(function, &form, inputs),
+    })
+}
+
+/// In a build with debug assertions, checks `form`, the analysis phase of
+/// `function`, against the phase's invariants.
+fn validated(function: &CheckedFunction, form: &IrFunction) -> Result<(), SemanticCompilerFailure> {
+    if !cfg!(debug_assertions) {
+        return Ok(());
+    }
+    crate::ir::validate::validate_function(form).map_err(|violation| SemanticCompilerFailure::AnalysisForm {
+        function: function.id.0,
+        violation,
+    })
+}
+
+/// Whether the specification check asks, of each goal the checker proves, whether its state is
+/// contradictory: only a test build keeps the report of goals that succeed only there, which the
+/// pinned repairs are checked against.
 #[cfg(test)]
-const DRAFT_VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Asked;
+const VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Asked;
 #[cfg(not(test))]
-const DRAFT_VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Unasked;
+const VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Unasked;
 
 /// The program tables a build reads, made once from a checked program for
 /// the rewrites that take each function's analysis phase to the run phase.
@@ -158,9 +256,8 @@ impl<'a> ProgramAnalysis<'a> {
         }
     }
 
-    /// Builds `function`'s analysis phase, as the checker built it before
-    /// its proof analysis. The build names no source text, no supplied
-    /// definition, no contract and no rule set: only the new checker's keys,
+    /// Builds `function`'s analysis phase, as the checker built it before its proof analysis. The
+    /// build names no source text, no supplied definition and no contract: only the checker's keys,
     /// payloads, recorded states and judgments read them, so none is given.
     pub(crate) fn build(&self, function: &CheckedFunction) -> Result<IrFunction, SemanticCompilerFailure> {
         build(
@@ -168,7 +265,6 @@ impl<'a> ProgramAnalysis<'a> {
             &AnalysisInputs {
                 callees: &self.callees,
                 contracts: &super::kernel::sources::contracts::ContractTable::default(),
-                rule_set: crate::RuleSet::Active,
                 constants: self.constants,
                 #[cfg(test)]
                 cancel_state: None,
@@ -179,10 +275,12 @@ impl<'a> ProgramAnalysis<'a> {
                     node: &|_: &NodePath| -> Option<String> { None },
                     #[cfg(test)]
                     location: &|_: &NodePath| None,
+                    taken: &|_: super::model::FunctionId| Taken::default(),
                     function: &|_: super::model::FunctionId| -> Option<String> { None },
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,
                     judged_at_template: &|_: super::model::FunctionId| false,
+                    generics: &GenericNames::default(),
                 },
             },
         )
@@ -199,23 +297,6 @@ pub(crate) fn build(
     };
     let body = function.body.as_deref().ok_or(failure)?;
     let mut builder = Builder::new(function, inputs, failure);
-    builder.entry()?;
-    builder.statements(body)?;
-    builder.finish()
-}
-
-/// The prototype's private analysis retains the locked object as storage
-/// independently of the local reference. It is never used for acceptance
-/// or passed to lowering.
-#[cfg(test)]
-pub(crate) fn build_for_wait_restoration(
-    function: &CheckedFunction,
-    inputs: &AnalysisInputs<'_>,
-) -> Result<IrFunction, SemanticCompilerFailure> {
-    let failure = SemanticCompilerFailure::AnalysisFormBuild { function: function.id.0 };
-    let body = function.body.as_deref().ok_or(failure)?;
-    let mut builder = Builder::new(function, inputs, failure);
-    builder.retain_atomic_state = true;
     builder.entry()?;
     builder.statements(body)?;
     builder.finish()
@@ -274,6 +355,9 @@ struct Builder<'a> {
     initializers: Vec<Vec<Edge>>,
     /// Obligation records not yet placed, by site.
     sites: HashMap<&'a NodePath, Vec<u32>>,
+    /// The judgments of places not yet placed, by site: those answered
+    /// before their call or write, and those answered after their call.
+    separations: [HashMap<&'a NodePath, Vec<u32>>; 2],
     /// The postcondition records, owed at every return.
     postconditions: Vec<u32>,
     /// Where in the entry block records with no body site are placed.
@@ -283,8 +367,6 @@ struct Builder<'a> {
     /// reference variable and united at joins [REF-1]. A path with none here
     /// names any of its variable's origins.
     targets: HashMap<IrValueId, Vec<IrRootId>>,
-    #[cfg(test)]
-    retain_atomic_state: bool,
 }
 
 impl<'a> Builder<'a> {
@@ -311,11 +393,10 @@ impl<'a> Builder<'a> {
             loops: Vec::new(),
             initializers: Vec::new(),
             sites,
+            separations: proof::separation_sites(function),
             postconditions,
             entry_records: 0,
             targets: HashMap::new(),
-            #[cfg(test)]
-            retain_atomic_state: false,
         }
     }
 
@@ -431,7 +512,7 @@ impl<'a> Builder<'a> {
     }
 
     /// The entry block: every incoming root's content, the requirements
-    /// holding at entry, and the point where records with no body site go.
+    /// holding at entry, each after the records of its own reads, and the point where records with no body site go.
     fn entry(&mut self) -> Result<(), SemanticCompilerFailure> {
         let entry = self.new_block()?;
         self.current = Some(entry);
@@ -502,6 +583,7 @@ impl<'a> Builder<'a> {
             whole_read_reference_parameters: Vec::new(),
             whole_write_reference_parameters: Vec::new(),
             box_keeping_reference_parameters: Vec::new(),
+            unnamed_reference_parameters: Vec::new(),
             source_signature: None,
             source_calls: Vec::new(),
             lock_ledger: Vec::new(),
@@ -524,6 +606,9 @@ impl<'a> Builder<'a> {
                 node,
                 IrAnalysisInstruction::Proof(crate::IrProof::Postcondition { record, value }),
             );
+        }
+        if let Some(block) = self.current {
+            self.tables.returns.insert(block.0, node);
         }
         self.terminate(IrTerminator::Return {
             value,

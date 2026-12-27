@@ -23,17 +23,21 @@ use super::super::super::model::{
     IntegerType, NominalId,
 };
 use super::super::super::places::{
-    CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, WindowPart,
+    CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places, ResolvedPlace, WindowPart,
 };
-use super::super::references::{OWN1_ROOTED_CONSUME, ReferenceSelection, WIN3_NO_TAKE};
+use super::super::references::{
+    OWN1_ROOTED_CONSUME, ReferenceSelection, SelectedType, WIN3_NO_TAKE,
+};
+use super::super::separations::BindingNames;
+use crate::semantic::kernel::sources::separations::OpenPlace;
 use super::super::write_admission::WriteAdmission;
 
-use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
+use super::super::{AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
 use super::{PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
 struct CheckerPlaceNames<'a, 'unit> {
     types: &'a TypeContext<'unit>,
-    bindings: &'a HashMap<DeclarationId, LocalBinding>,
+    bindings: &'a dyn BindingNames,
 }
 
 impl crate::semantic::place_render::PlaceNames for CheckerPlaceNames<'_, '_> {
@@ -271,7 +275,7 @@ impl<'unit> Checker<'_, 'unit> {
         let copy = place.measure.is_some() || self.types.is_copy_type(check_context, place.ty)?;
         if copy && options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.misspelled_use_rule(node, options.consumes)?,
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -287,7 +291,8 @@ impl<'unit> Checker<'_, 'unit> {
                 )?,
             );
         }
-        for member in &place.resolved.members {
+        let mut read_only = None;
+        for (at, member) in place.resolved.members.covering_in_order() {
             // [DIAG-1] a move through `^` is OWN-1's and an element take
             // WIN-3's; SHARE-1 owns the remaining explicit non-copy consumes.
             if options.explicit_move
@@ -296,27 +301,40 @@ impl<'unit> Checker<'_, 'unit> {
                 && !self.place_has_element_step(node)?
                 && self
                     .types
-                    .frozen_member_on_resolved_path(check_context, member, bindings)?
+                    .frozen_member_on_resolved_path(check_context, &member, bindings)?
                     .is_some()
             {
                 return self.frozen_consume_issue(node);
             }
-            if options.explicit_move {
-                self.types
-                    .reject_shared_read_write(node, member, bindings)?;
+            if options.explicit_move
+                && let Err(stop) = self.types.reject_shared_read_write(node, &member, bindings)
+            {
+                read_only = Some((at, stop));
+                break;
             }
-            self.check_commit_place_live(member, use_node, false)?;
         }
+        // A rejection is of the first place either judgment refuses, by the
+        // read-only state where both refuse it.
+        if let Some((at, stop)) = read_only
+            && self
+                .first_spent(&place.resolved.members)
+                .is_none_or(|spent| at <= spent)
+        {
+            return Err(stop);
+        }
+        self.check_commit_read(&place.resolved.members, use_node)?;
         // [OP-15, MSR-1] a measure is a read-only `own u64` member of the
         // measured place: it reads that place's descriptor storage and
         // nothing below it, so it is neither a copy nor an affine use of the
         // value itself.
         if let Some(measure) = place.measure {
             let mut effects = EffectSet::NONE;
-            for member in &place.resolved.members {
-                for path in self.effect_paths_for_descriptor(use_node, member, bindings, measure)? {
-                    effects.add_read(path);
-                }
+            for path in self.effect_paths_for_descriptor(
+                &place.resolved.members,
+                bindings,
+                measure,
+            ) {
+                effects.add_read(path);
             }
             let (binding, path, proof_base) = self
                 .types
@@ -345,15 +363,10 @@ impl<'unit> Checker<'_, 'unit> {
                     reference: None,
                     reference_value: false,
                     effects,
-                    accesses: place
-                        .resolved
-                        .members
-                        .into_iter()
-                        .map(|place| PlaceAccess {
-                            place,
-                            selected: true,
-                        })
-                        .collect(),
+                    accesses: vec![PlaceAccess {
+                        place: place.resolved.members,
+                        role: AccessRole::Selected,
+                    }],
                 });
             }
             return Ok(TypedExpression {
@@ -370,16 +383,15 @@ impl<'unit> Checker<'_, 'unit> {
                 reference: None,
                 reference_value: false,
                 effects,
-                accesses: place
-                    .resolved
-                    .members
-                    .into_iter()
-                    .map(|place| PlaceAccess {
-                        place,
-                        selected: true,
-                    })
-                    .collect(),
+                accesses: vec![PlaceAccess {
+                    place: place.resolved.members,
+                    role: AccessRole::Selected,
+                }],
             });
+        }
+        if copy {
+            self.body
+                .note_commit_copy(use_node, &place.resolved.identity);
         }
         let read_out = !copy
             && options.explicit_move
@@ -452,7 +464,7 @@ impl<'unit> Checker<'_, 'unit> {
                 || !self.types.declarations.tree.place_has_dereference(node)?
             {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Own1,
+                    self.misspelled_use_rule(node, options.consumes)?,
                     use_node,
                     self.ownership_issue(
                         check_context,
@@ -475,10 +487,8 @@ impl<'unit> Checker<'_, 'unit> {
             }
         }
         let mut effects = EffectSet::NONE;
-        for member in &place.resolved.members {
-            for path in self.effect_paths_for_place(use_node, member, bindings)? {
-                effects.add_read(path);
-            }
+        for path in self.effect_paths_for_place(&place.resolved.members, bindings) {
+            effects.add_read(path);
         }
         let expression = if read_out {
             let (binding, path, proof_base) = self
@@ -503,15 +513,10 @@ impl<'unit> Checker<'_, 'unit> {
             reference: None,
             reference_value: false,
             effects,
-            accesses: place
-                .resolved
-                .members
-                .into_iter()
-                .map(|place| PlaceAccess {
-                    place,
-                    selected: true,
-                })
-                .collect(),
+            accesses: vec![PlaceAccess {
+                place: place.resolved.members,
+                role: AccessRole::Selected,
+            }],
         })
     }
 
@@ -539,95 +544,6 @@ impl<'unit> Checker<'_, 'unit> {
         )
     }
 
-    /// [INV-1, ENT-6] the read one written affine factor denotes when it is a
-    /// tracked field place: its base names a live binding, followed by `^`
-    /// exactly when that binding is a `&T` reference and then by one or more
-    /// field selections, and its proof path is that root with field
-    /// selections alone, ending at an integer field. `None` for every other
-    /// place, which the caller judges by its own rows.
-    pub(in crate::semantic::check) fn tracked_field_factor(
-        &mut self,
-        check_context: &CheckContext<'_>,
-        node: NodeId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        root_role: LexicalUseRole,
-    ) -> Result<Option<(DeclarationId, CheckedExpression)>, CheckStop> {
-        use crate::syntax::views::PlaceSuffix;
-        let suffixes = self
-            .types
-            .declarations
-            .tree
-            .children_with(node, Production::Psuffix)?;
-        let Some(&first) = suffixes.first() else {
-            return Ok(None);
-        };
-        let dereferenced = matches!(
-            self.types.declarations.tree.place_suffix(first)?,
-            PlaceSuffix::Dereference
-        );
-        let fields = if dereferenced {
-            &suffixes[1..]
-        } else {
-            suffixes.as_slice()
-        };
-        if fields.is_empty() {
-            return Ok(None);
-        }
-        for suffix in fields {
-            if !matches!(
-                self.types.declarations.tree.place_suffix(*suffix)?,
-                PlaceSuffix::Member(_)
-            ) {
-                return Ok(None);
-            }
-        }
-        let pbase = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(node, Production::Pbase)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        if !self.types.declarations.tree.children(pbase)?.is_empty() {
-            return Ok(None);
-        }
-        let usage = self
-            .types
-            .declarations
-            .use_at(check_context, pbase, root_role)?;
-        let ResolvedTarget::Source {
-            declaration,
-            class: DeclarationClass::Value,
-        } = usage.target()
-        else {
-            return Ok(None);
-        };
-        // The written `^` follows the root exactly when the root is a `&T`
-        // reference; any other spelling is no tracked field place, and the
-        // caller's own rows judge it.
-        let Some(root) = bindings.get(&declaration) else {
-            return Ok(None);
-        };
-        if !root.live || dereferenced != (root.mode == CheckedMode::Reference) {
-            return Ok(None);
-        }
-        let place =
-            self.elaborate_place_prefix(check_context, node, node, &suffixes, bindings, root_role)?;
-        let identity = &place.resolved.identity;
-        if !matches!(place.ty, CheckedType::Integer(_))
-            || place.measure.is_some()
-            || place.range_referent
-            || !matches!(identity.root, PlaceRoot::Binding(_))
-            || identity.path.is_empty()
-            || !identity
-                .path
-                .iter()
-                .all(|step| matches!(step, PlaceStep::Field(_)))
-        {
-            return Ok(None);
-        }
-        Ok(Some((declaration, place.expression)))
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn elaborate_place_prefix(
         &mut self,
@@ -644,16 +560,7 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Pbase)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        // [MSR-3] projects an entry former through the same typed suffix
-        // walk as a bare parameter. Its contract admission is checked by
-        // check_entry_formers; it introduces no executable place form.
-        let projected_entry = check_context.active_postcondition.is_some()
-            && self
-                .types
-                .declarations
-                .tree
-                .has_fixed(pbase, crate::FixedTerminal::Entry)?;
-        if !self.types.declarations.tree.children(pbase)?.is_empty() && !projected_entry {
+        if !self.types.declarations.tree.children(pbase)?.is_empty() {
             return self
                 .types
                 .declarations
@@ -674,15 +581,7 @@ impl<'unit> Checker<'_, 'unit> {
             .get(&declaration)
             .cloned()
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        if !local.live {
-            return self.types.declarations.issue_node(
-                SemanticRule::Own1,
-                node,
-                SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: "introduce a new `let` binding before reuse",
-                },
-            );
-        }
+        self.types.declarations.require_live(&local, node)?;
         let place = self.local_place(carrier, &local)?;
         self.elaborate_place_members(check_context, carrier, suffixes, place, bindings)
     }
@@ -702,7 +601,10 @@ impl<'unit> Checker<'_, 'unit> {
                 ty: local.ty,
                 consume_root: false,
             },
-            resolved: ResolvedPlaceSet::one(ResolvedPlace::binding(local.binding)),
+            resolved: ResolvedPlaceSet::one(
+                &self.types.places,
+                ResolvedPlace::binding(local.binding),
+            ),
             nodrop_owner: None,
             measure: None,
             range_referent: false,
@@ -972,14 +874,14 @@ impl<'unit> Checker<'_, 'unit> {
     pub(in crate::semantic::check) fn payload_selection_identity(
         &self,
         expression: &CheckedExpression,
-        places: &[ResolvedPlace],
+        places: &Places,
         node: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<ReferenceSelection, CheckStop> {
         // A singleton already carries its exact selected-target identity,
         // including any loop descendant token and captured selectors.
-        if let [place] = places {
-            return Ok(ReferenceSelection::Exact(place.clone()));
+        if let Some(place) = places.single() {
+            return Ok(ReferenceSelection::Exact(place));
         }
         let written = if let CheckedExpression::RangeIndex { place, .. } = expression {
             ResolvedPlace {
@@ -1024,7 +926,7 @@ impl<'unit> Checker<'_, 'unit> {
         Err(SemanticCompilerFailure::InvalidResolution.into())
     }
 
-    /// [REF-1, ENT-3.S15] a new payload selection needs a current arm
+    /// [REF-1, STATE-2] a new payload selection needs a current arm
     /// witness for every possible enum the written prefix can name.
     pub(in crate::semantic::check) fn require_payload_variant(
         &self,
@@ -1032,30 +934,27 @@ impl<'unit> Checker<'_, 'unit> {
         variant: u32,
         expression: &CheckedExpression,
         written: &ResolvedPlace,
-        places: &[ResolvedPlace],
+        places: &Places,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
         let selection = self.payload_selection_identity(expression, places, suffix, bindings)?;
-        let witnesses = bindings
+        // One selection keeps the places it was formed with [REF-1]: an alias
+        // copies them, a write only supersedes their selectors, and a join of
+        // two states of it unites equal sets. So they are the witness's own
+        // unless a position is unknown.
+        let established = bindings
             .values()
             .flat_map(|local| &local.refinement_witnesses)
-            .collect::<Vec<_>>();
-        let established = witnesses.iter().any(|witness| {
-            witness.valid
-                && witness.variant == variant
-                && witness.selection.same_target(&selection)
-                && places.iter().all(|place| {
-                    witnesses.iter().any(|support| {
-                        support.valid
-                            && support.origin == witness.origin
-                            && support.variant == variant
-                            && support.selection == witness.selection
-                            && support.place.root == place.root
-                            && support.place.contains(place)
-                            && place.contains(&support.place)
-                    })
-                })
-        });
+            .any(|witness| {
+                witness.valid
+                    && witness.variant == variant
+                    && witness
+                        .selection
+                        .same_target_while(&selection, witness.offsets_current)
+                    && witness
+                        .places
+                        .provably_same_while(places, witness.offsets_current)
+            });
         if !established {
             return self.types.declarations.issue_node(
                 SemanticRule::Ref1,
@@ -1121,10 +1020,9 @@ impl<'unit> Checker<'_, 'unit> {
         // when two different reference holders name it. A true union has no
         // selected member until run time, so its exact identity remains the
         // holder and no overlapping candidate is chosen on its behalf.
-        let identity = match named.as_slice() {
-            [unique] => unique.clone(),
-            _ => ResolvedPlace::binding(binding),
-        };
+        let identity = named
+            .single()
+            .unwrap_or_else(|| ResolvedPlace::binding(binding));
         // The referent is read through the reference; the reference itself
         // stays a distinct expression so lowering never has to guess whether
         // a reference binding is passed on or read through [TYPE-7].
@@ -1149,62 +1047,6 @@ impl<'unit> Checker<'_, 'unit> {
 }
 
 impl<'unit> TypeContext<'unit> {
-    /// [TYPE-7] type range-referent steps before the narrower expression
-    /// shapes of contracts and proofs can attribute their use to another rule.
-    pub(in crate::semantic::check) fn check_range_referent_places(
-        &self,
-        check_context: &CheckContext<'_>,
-        expression: NodeId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
-        for place in self
-            .declarations
-            .tree
-            .descendants_with(expression, Production::Place)?
-        {
-            let suffixes = self
-                .declarations
-                .tree
-                .children_with(place, Production::Psuffix)?;
-            let Some(0) = self.declarations.tree.reference_step(&suffixes)? else {
-                continue;
-            };
-            // [REF-3] result selectors cannot denote references.
-            if self
-                .declarations
-                .postcondition_selector_spelling(check_context, place)?
-                .is_some()
-            {
-                continue;
-            }
-            let base = self
-                .declarations
-                .tree
-                .first_child_with(place, Production::Pbase)?
-                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            let usage = self.declarations.resolved_use_at_roles(
-                check_context,
-                base,
-                &[
-                    LexicalUseRole::PlaceBase,
-                    LexicalUseRole::InvariantValue,
-                    LexicalUseRole::ProofValue,
-                ],
-            )?;
-            if let ResolvedTarget::Source {
-                declaration,
-                class: DeclarationClass::Value,
-            } = usage.target()
-                && bindings
-                    .get(&declaration)
-                    .is_some_and(|local| local.mode.is_range())
-            {
-                self.declarations.check_range_referent(suffixes[0])?;
-            }
-        }
-        Ok(())
-    }
-
     /// Resolve the type transition without choosing a diagnostic. A write
     /// judges readonly members before ordinary member validity; other uses
     /// judge validity first. Both consume this same type-directed selection.
@@ -1490,87 +1332,96 @@ impl<'unit> TypeContext<'unit> {
             .transpose()
             .map(Option::flatten)
     }
-    /// The selected type of a resolved target. A descendant summary keeps
-    /// its referent type even though its containing anchor has another type.
-    pub(in crate::semantic::check) fn resolved_place_type(
+    /// What a place that is all of `root` selects; `None` out of its scope.
+    pub(in crate::semantic::check) fn selected_at_root(
         &self,
-        path: &ResolvedPlace,
+        root: PlaceRoot,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<Option<CheckedType>, CheckStop> {
-        let mut range = false;
-        let mut ty = match path.root {
-            PlaceRoot::Binding(binding) => {
-                let Some(local) = bindings.values().find(|local| local.binding == binding) else {
+    ) -> Result<Option<SelectedType>, CheckStop> {
+        Ok(match root {
+            PlaceRoot::Binding(binding) => bindings
+                .values()
+                .find(|local| local.binding == binding)
+                .map(|local| SelectedType {
+                    ty: local.ty,
+                    range: local.mode.is_range(),
+                }),
+            PlaceRoot::Constant(id) => Some(SelectedType {
+                ty: self.constant(id)?.declared_type,
+                range: false,
+            }),
+        })
+    }
+    /// What one step below `above` selects; `None` for a measure or a part of
+    /// a window, which is no value of its own, and where the step has no type
+    /// here. A descendant summary keeps its referent type even though its
+    /// containing anchor has another type.
+    pub(in crate::semantic::check) fn selected_below(
+        &self,
+        above: SelectedType,
+        step: PlaceStep,
+    ) -> Result<Option<SelectedType>, CheckStop> {
+        let SelectedType { ty, range } = above;
+        let selected = |ty| Ok(Some(SelectedType { ty, range }));
+        match step {
+            PlaceStep::Descendant(target) => Ok(Some(SelectedType {
+                ty: target.ty,
+                range: target.range,
+            })),
+            PlaceStep::Field(index) => {
+                let CheckedType::Nominal(id) = ty else {
                     return Ok(None);
                 };
-                range = local.mode.is_range();
-                local.ty
-            }
-            PlaceRoot::Constant(id) => self.constant(id)?.declared_type,
-        };
-        for step in &path.path {
-            ty = match *step {
-                PlaceStep::Descendant(target) => {
-                    range = target.range;
-                    target.ty
-                }
-                PlaceStep::Field(index) => {
-                    let CheckedType::Nominal(id) = ty else {
-                        return Ok(None);
-                    };
-                    let CheckedNominalKind::Struct { fields } = &self.nominal(id)?.kind else {
-                        return Ok(None);
-                    };
+                let CheckedNominalKind::Struct { fields } = &self.nominal(id)?.kind else {
+                    return Ok(None);
+                };
+                selected(
                     fields
                         .get(index as usize)
                         .ok_or(SemanticCompilerFailure::InvalidResolution)?
-                        .ty
-                }
-                PlaceStep::Deref => {
-                    let Some(referent) = self.box_content(ty)? else {
-                        return Ok(None);
-                    };
-                    referent
-                }
-                PlaceStep::Payload { variant, field } => {
-                    let CheckedType::Nominal(id) = ty else {
-                        return Ok(None);
-                    };
-                    let CheckedNominalKind::Enum { variants } = &self.nominal(id)?.kind else {
-                        return Ok(None);
-                    };
+                        .ty,
+                )
+            }
+            PlaceStep::Deref => match self.box_content(ty)? {
+                Some(referent) => selected(referent),
+                None => Ok(None),
+            },
+            PlaceStep::Payload { variant, field } => {
+                let CheckedType::Nominal(id) = ty else {
+                    return Ok(None);
+                };
+                let CheckedNominalKind::Enum { variants } = &self.nominal(id)?.kind else {
+                    return Ok(None);
+                };
+                selected(
                     variants
                         .get(variant as usize)
                         .and_then(|variant| variant.fields.get(field as usize))
                         .ok_or(SemanticCompilerFailure::InvalidResolution)?
-                        .ty
-                }
-                PlaceStep::Index(_) | PlaceStep::Range(_) | PlaceStep::Page(_) => {
-                    // [TYPE-9] a segment and the run of every element are
-                    // runs of T, as a range step's referent is.
-                    let (element, run) = if range {
-                        (ty, false)
-                    } else {
-                        match ty {
-                            CheckedType::Array { element, .. }
-                            | CheckedType::Window { element, .. } => {
-                                (self.element_type(element)?, false)
-                            }
-                            CheckedType::Buffer { element } => (self.element_type(element)?, false),
-                            CheckedType::Segments { element } => {
-                                (self.element_type(element)?, true)
-                            }
-                            _ => return Ok(None),
-                        }
-                    };
-                    range = run || matches!(step, PlaceStep::Range(_) | PlaceStep::Page(_));
-                    element
-                }
-                PlaceStep::Measure(_) => CheckedType::Integer(IntegerType::U64),
-                PlaceStep::Part(_) => return Ok(None),
-            };
+                        .ty,
+                )
+            }
+            PlaceStep::Index(_) | PlaceStep::Range(_) | PlaceStep::Page(_) => {
+                // [TYPE-9] a segment and the run of every element are
+                // runs of T, as a range step's referent is.
+                let (element, run) = if range {
+                    (ty, false)
+                } else {
+                    match ty {
+                        CheckedType::Array { element, .. }
+                        | CheckedType::Window { element, .. }
+                        | CheckedType::Buffer { element } => (self.element_type(element)?, false),
+                        CheckedType::Segments { element } => (self.element_type(element)?, true),
+                        _ => return Ok(None),
+                    }
+                };
+                Ok(Some(SelectedType {
+                    ty: element,
+                    range: run || matches!(step, PlaceStep::Range(_) | PlaceStep::Page(_)),
+                }))
+            }
+            PlaceStep::Entries(_) | PlaceStep::Measure(_) | PlaceStep::Part(_) => Ok(None),
         }
-        Ok((!range).then_some(ty))
     }
     /// [TYPE-9] runtime-capacity content cannot leave the Box that owns its
     /// allocation. Keep this selected-type judgment before any owned-take
@@ -1658,7 +1509,7 @@ impl<'unit> TypeContext<'unit> {
                     // enum still cannot be abandoned by this consume.
                     if let Some(obligation) = self.linear_release_obligation(check_context, ty)? {
                         return self.declarations.issue_node(
-                            SemanticRule::Prov6,
+                            SemanticRule::Prov7,
                             place_node,
                             SemanticIssueKind::LinearValuePartiallyConsumed {
                                 obligation,
@@ -1689,7 +1540,7 @@ impl<'unit> TypeContext<'unit> {
         // reference into the cell names storage this move has carried away.
         self.invalidate_references(
             bindings,
-            &ResolvedPlace::binding(local.binding),
+            &self.places.one(&ResolvedPlace::binding(local.binding)),
             &super::super::references::InvalidationEvent::PrefixMoved,
         )?;
         bindings
@@ -1709,8 +1560,8 @@ impl<'unit> TypeContext<'unit> {
             reference_value: false,
             effects: EffectSet::NONE,
             accesses: vec![PlaceAccess {
-                place: ResolvedPlace::binding(local.binding),
-                selected: true,
+                place: self.places.one(&ResolvedPlace::binding(local.binding)),
+                role: AccessRole::Selected,
             }],
         })
     }
@@ -1880,19 +1731,18 @@ impl<'unit> TypeContext<'unit> {
     /// aliases, reborrows and reference-root projections [REF-1]. Walking
     /// that path, rather than the immediate argument syntax, therefore keeps
     /// the readonly provenance that the reference spelling itself no longer
-    /// exposes. The result admits each of those paths.
+    /// exposes. The result admits all of those paths.
     pub(in crate::semantic::check) fn check_written_reference_argument(
         &self,
         check_context: &CheckContext<'_>,
         atom: NodeId,
         argument: &TypedExpression,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<Vec<WriteAdmission>, CheckStop> {
+    ) -> Result<Option<WriteAdmission>, CheckStop> {
         let Some(reference) = &argument.reference else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
-        let mut admissions = Vec::with_capacity(reference.paths.len());
-        for path in &reference.paths {
+        for path in reference.paths.covering() {
             let immutable = match path.root {
                 PlaceRoot::Constant(id) => {
                     Some((SemanticRule::Const2, self.constant(id)?.name.clone()))
@@ -1918,9 +1768,10 @@ impl<'unit> TypeContext<'unit> {
                     },
                 );
             }
-            admissions.push(self.admit_write(check_context, atom, path, bindings)?);
+            self.admit_place_write(check_context, atom, &path, bindings)?;
         }
-        Ok(admissions)
+        self.admit_write(check_context, atom, &reference.paths, bindings)
+            .map(Some)
     }
     /// [TYPE-2, REF-1] the first readonly declaration member crossed by one resolved origin
     /// path. Every reference alias retains this path, while its referent type
@@ -1943,16 +1794,8 @@ impl<'unit> TypeContext<'unit> {
         self.readonly_path_member(check_context, path, bindings, true)
     }
 
-    /// [SHARE-2] whether a table subscript selects `Entries<V>`, a run of
-    /// entries, given the step that follows it: a `KeySet` offset selects the
-    /// run and the next step subscripts it, while a key offset selects the
-    /// one `Option` entry and the next step is its payload. The step after
-    /// the subscript is the only place a resolved path records which.
-    fn table_selects_entries(next: Option<&PlaceStep>) -> bool {
-        matches!(next, Some(PlaceStep::Index(_)))
-    }
     /// [SHARE-2] the `Option` entry type of a table's subscript.
-    fn table_entry_of(&self, ty: Option<CheckedType>) -> Result<Option<CheckedType>, CheckStop> {
+    pub(in crate::semantic::check) fn table_entry_of(&self, ty: Option<CheckedType>) -> Result<Option<CheckedType>, CheckStop> {
         let Some(CheckedType::Nominal(nominal)) = ty else {
             return Ok(None);
         };
@@ -1965,21 +1808,24 @@ impl<'unit> TypeContext<'unit> {
         })
     }
     /// [SHARE-2, REF-1] indexed atomic roots already carry the selected
-    /// Option/Entries type. Their original self-rooted index is an identity
+    /// Option/Entries type. Their original self-rooted selector is an identity
     /// prefix, not a second element selection: the number of leading steps
     /// of `path` that select nothing below the root's own type.
-    fn atomic_index_prefix(
+    pub(in crate::semantic::check) fn atomic_index_prefix(
         &self,
-        local: &LocalBinding,
+        declaration: DeclarationId,
         path: &ResolvedPlace,
     ) -> Result<usize, CheckStop> {
         let record = self
             .declarations
             .resolved
-            .declaration(local.declaration)
+            .declaration(declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         if record.role() != crate::DeclarationRole::AtomicBinder
-            || !matches!(path.path.first(), Some(PlaceStep::Index(_)))
+            || !matches!(
+                path.path.first(),
+                Some(PlaceStep::Index(_) | PlaceStep::Entries(_))
+            )
         {
             return Ok(0);
         }
@@ -1992,7 +1838,7 @@ impl<'unit> TypeContext<'unit> {
             .declarations
             .declarations_at(node, crate::DeclarationRole::AtomicBinder)?
             .iter()
-            .position(|candidate| candidate.id() == local.declaration)
+            .position(|candidate| candidate.id() == declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         let targets = self
             .declarations
@@ -2025,9 +1871,6 @@ impl<'unit> TypeContext<'unit> {
         enum PathType {
             Value(CheckedType),
             Range(CheckedType),
-            // [SHARE-2, REF-1] a map selector names either its Option entry
-            // or Entries; the next resolved step determines the projection.
-            MapSelection(CheckedType),
         }
 
         let mut prefix = 0;
@@ -2039,7 +1882,7 @@ impl<'unit> TypeContext<'unit> {
                     // header validity equation. It has no live type here.
                     return Ok(None);
                 };
-                prefix = self.atomic_index_prefix(local, path)?;
+                prefix = self.atomic_index_prefix(local.declaration, path)?;
                 if local.mode.is_range() {
                     PathType::Range(local.ty)
                 } else {
@@ -2051,27 +1894,6 @@ impl<'unit> TypeContext<'unit> {
             }
         };
         for step in &path.path[prefix..] {
-            if let PathType::MapSelection(entry) = ty {
-                ty = match step {
-                    PlaceStep::Payload { .. } | PlaceStep::Index(_) => {
-                        if Self::table_selects_entries(Some(step)) {
-                            PathType::Range(entry)
-                        } else {
-                            PathType::Value(entry)
-                        }
-                    }
-                    // Entries.len is readonly; a checked Option entry cannot
-                    // have a measure selection [SHARE-2, OP-15].
-                    PlaceStep::Measure(_) | PlaceStep::Descendant(_) => ty,
-                    PlaceStep::Field(_)
-                    | PlaceStep::Deref
-                    | PlaceStep::Range(_)
-                    | PlaceStep::Page(_)
-                    | PlaceStep::Part(_) => {
-                        return Err(SemanticCompilerFailure::InvalidResolution.into());
-                    }
-                };
-            }
             match *step {
                 PlaceStep::Descendant(target) => {
                     if target.frozen_content {
@@ -2139,6 +1961,16 @@ impl<'unit> TypeContext<'unit> {
                     }
                     ty = PathType::Value(field.ty);
                 }
+                // [SHARE-2] a key set selects a run of the map's entries.
+                PlaceStep::Entries(_) => {
+                    let PathType::Value(selected) = ty else {
+                        return Err(SemanticCompilerFailure::InvalidResolution.into());
+                    };
+                    ty = PathType::Range(
+                        self.table_entry_of(Some(selected))?
+                            .ok_or(SemanticCompilerFailure::InvalidResolution)?,
+                    );
+                }
                 PlaceStep::Index(_)
                 | PlaceStep::Range(_)
                 | PlaceStep::Page(_)
@@ -2148,9 +1980,6 @@ impl<'unit> TypeContext<'unit> {
                     // map-entry projection; a new checked shape needs a case.
                     let (element, run) = match ty {
                         PathType::Range(element) => (element, false),
-                        PathType::MapSelection(_) => {
-                            return Err(SemanticCompilerFailure::InvalidResolution.into());
-                        }
                         PathType::Value(current) => match current {
                             CheckedType::Array { element, .. }
                             | CheckedType::Window { element, .. }
@@ -2166,7 +1995,7 @@ impl<'unit> TypeContext<'unit> {
                                     shape: crate::semantic::CheckedShared::Map { entry },
                                     ..
                                 } if matches!(step, PlaceStep::Index(_)) => {
-                                    ty = PathType::MapSelection(*entry);
+                                    ty = PathType::Value(*entry);
                                     continue;
                                 }
                                 CheckedNominalKind::Struct { .. }
@@ -2232,30 +2061,15 @@ impl<'unit> TypeContext<'unit> {
     pub(in crate::semantic::check) fn render_resolved_place(
         &self,
         place: &ResolvedPlace,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
+        bindings: &dyn BindingNames,
     ) -> Result<String, CheckStop> {
-        let mut range = false;
-        let mut prefix = 0;
-        let (rendered, ty) = match place.root {
-            PlaceRoot::Binding(binding) => {
-                match bindings.values().find(|local| local.binding == binding) {
-                    Some(local) => {
-                        let name = self.declarations.declaration_spelling(local.declaration)?;
-                        prefix = self.atomic_index_prefix(local, place)?;
-                        range = local.mode.is_range();
-                        if local.mode.is_reference() {
-                            (format!("{name}^"), Some(local.ty))
-                        } else {
-                            (name, Some(local.ty))
-                        }
-                    }
-                    None => (described("a binding with no source spelling"), None),
-                }
-            }
-            PlaceRoot::Constant(constant) => {
-                let constant = self.constant(constant)?;
-                (constant.name.clone(), Some(constant.declared_type))
-            }
+        let (rendered, ty, range) = self.render_root(place.root, bindings)?;
+        let prefix = match place.root {
+            PlaceRoot::Binding(binding) => match bindings.named(binding) {
+                Some(local) => self.atomic_index_prefix(local.declaration, place)?,
+                None => 0,
+            },
+            PlaceRoot::Constant(_) => 0,
         };
         crate::semantic::place_render::render_place_projections(
             &CheckerPlaceNames { types: self, bindings },
@@ -2295,7 +2109,7 @@ impl<'unit> TypeContext<'unit> {
                 return Ok(());
             }
             if self.declarations.tree.subscript_offset(suffix)?.is_some() {
-                // [MSR-2] a write at an element position reaches that
+                // [STATE-1] a write at an element position reaches that
                 // element's own storage; the offset carries no member name.
                 ty = match ty {
                     CheckedType::Array { element, .. } | CheckedType::Window { element, .. } => {
@@ -2365,13 +2179,61 @@ impl<'unit> TypeContext<'unit> {
 }
 
 impl<'unit> TypeContext<'unit> {
+    /// The text of a place's root, with its type and whether it is a run;
+    /// no type for a binding `bindings` does not name.
+    fn render_root(
+        &self,
+        root: PlaceRoot,
+        bindings: &dyn BindingNames,
+    ) -> Result<(String, Option<CheckedType>, bool), CheckStop> {
+        Ok(match root {
+            PlaceRoot::Binding(binding) => match bindings.named(binding) {
+                Some(local) => {
+                    let mut name = self.declarations.declaration_spelling(local.declaration)?;
+                    if local.mode.is_reference() {
+                        name.push('^');
+                    }
+                    (name, Some(local.ty), local.mode.is_range())
+                }
+                None => (described("a binding with no source spelling"), None, false),
+            },
+            PlaceRoot::Constant(constant) => {
+                let constant = self.constant(constant)?;
+                (constant.name.clone(), Some(constant.declared_type), false)
+            }
+        })
+    }
+
+    /// The text of a place the checker left open.
+    pub(in crate::semantic::check) fn render_open_place(
+        &self,
+        place: &OpenPlace,
+        bindings: &dyn BindingNames,
+    ) -> Result<String, CheckStop> {
+        let (rendered, ty, range) = self.render_root(place.root, bindings)?;
+        crate::semantic::place_render::render_place_projections(
+            &CheckerPlaceNames { types: self, bindings },
+            rendered,
+            ty,
+            range,
+            0,
+            // Without the root's type no step has a name.
+            place
+                .steps
+                .iter()
+                .filter(|_| ty.is_some())
+                .cloned()
+                .map(crate::semantic::place_render::PlaceProjection::Selected),
+        )
+    }
+
     /// The value one index step or range endpoint captured, as the source
     /// names it [REF-1]: an [OP-4] offset is a `u64`, so a literal carries
     /// that suffix [FORM-5].
     fn render_captured_offset(
         &self,
         offset: CapturedValue,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
+        bindings: &dyn BindingNames,
     ) -> Result<String, CheckStop> {
         Ok(match offset.term {
             CapturedTerm::Literal(value) => format!("{value}_u64"),
@@ -2379,7 +2241,7 @@ impl<'unit> TypeContext<'unit> {
                 self.declarations.declaration_spelling(declaration)?
             }
             CapturedTerm::Binding(binding) => {
-                match bindings.values().find(|local| local.binding == binding) {
+                match bindings.named(binding) {
                     Some(local) => self.declarations.declaration_spelling(local.declaration)?,
                     None => described("a binding with no source spelling"),
                 }
@@ -2388,7 +2250,7 @@ impl<'unit> TypeContext<'unit> {
             // index read, and no source spelling names that one, so the
             // value is described.
             CapturedTerm::Superseded(binding) => {
-                match bindings.values().find(|local| local.binding == binding) {
+                match bindings.named(binding) {
                     Some(local) => described(&format!(
                         "the value of {} before it was rewritten",
                         self.declarations.declaration_spelling(local.declaration)?
@@ -2441,12 +2303,11 @@ impl<'unit> DeclarationInventory<'unit> {
                 _ => {}
             }
         }
+        let mechanical_fix = super::super::repairs::RUN_READ_WHOLE.to_owned();
         self.issue_node(
             SemanticRule::Type7,
             place,
-            SemanticIssueKind::RangeReferentUse {
-                mechanical_fix: "write `let q = r;` to alias the reference, `&r^[i]` to borrow one element, or `&r^[a..b]` to borrow a subrange",
-            },
+            SemanticIssueKind::RangeReferentUse { mechanical_fix },
         )
     }
 

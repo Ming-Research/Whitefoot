@@ -14,8 +14,7 @@
 # command-line program's tests and every integration target, among them the
 # conformance adapter. The gate runs no corpus on Windows (the conformance
 # adapter is POSIX-only), whose evidence is the cases the Windows I/O host
-# check runs; the filter below is that check's (io-hosts.yml, "Construct and
-# run shared Windows program cases").
+# check runs. This recipe reads the selection from that workflow.
 #
 # Usage: run-gate-tests.sh MODE PACKAGE CHECKOUT LOGS
 #   MODE      linux, macos or windows
@@ -61,9 +60,8 @@ selectors=(--lib --bins --test '*')
 filters=()
 if [ "$mode" = windows ]; then
   selectors=(--test corpus)
-  filters=(programs::windows:: programs::network:: programs::file_replacement::
-    programs::stop_signals:: programs::driver_count:: programs::host_paths::
-    programs::wfgrep_hosts:: conformance::file_replacement:: native_windows::)
+  filter_lines=$("$py" -I "$helpers/corpus-windows.py" filters)
+  mapfile -t filters <<< "$filter_lines"
 fi
 cargo test --manifest-path "$checkout/compiler/Cargo.toml" --profile gate --locked --no-run \
   --message-format=json "${selectors[@]}" > "$logs/test-build.json"
@@ -154,16 +152,34 @@ if [ "$mode" = linux ]; then
   printf 'kernel.core_pattern=%s\n' "$(cat /proc/sys/kernel/core_pattern)" | tee "$logs/core-pattern.txt"
 fi
 export WHITEFOOT_TEST_COMPILER="$package/bin/whitefootc$exe"
+
+# Libtest exits successfully even when a filter matches no tests. Use the
+# installed candidate's listing to check that every eligible test ran.
+check_windows_corpus_coverage() {
+  local binary=$1 log=$2 listing="$logs/windows-corpus-list.txt"
+  "$binary" --list --format terse "${filters[@]}" > "$listing" || return
+  "$py" -I "$helpers/corpus-windows.py" check "$listing" "$log"
+}
+
 : > "$logs/summary.txt"
 failed=0
 cd "$checkout/compiler"
 for name in "${names[@]}"; do
   arguments=()
-  case "$name" in corpus-*) arguments=(${filters[@]+"${filters[@]}"}) ;; esac
+  if [[ "$mode" = windows && "$name" = corpus-* ]]; then
+    arguments=(--format pretty "${filters[@]}")
+  fi
   status=0
   ${wrapper[@]+"${wrapper[@]}"} "$package/bin/$name" ${arguments[@]+"${arguments[@]}"} \
     > "$logs/$name.log" 2>&1 || status=$?
-  tail -n 30 "$logs/$name.log"
+  if [[ "$mode" = windows && "$name" = corpus-* && "$status" -eq 0 ]]; then
+    check_windows_corpus_coverage "$package/bin/$name" "$logs/$name.log" || status=$?
+  fi
+  if [ "$mode" = windows ]; then
+    cat "$logs/$name.log"
+  else
+    tail -n 30 "$logs/$name.log"
+  fi
   result=$(grep -E '^test result:' "$logs/$name.log" | tail -n 1 || true)
   printf '%s: exit %s; %s\n' "$name" "$status" "${result:-no test result line}" | tee -a "$logs/summary.txt"
   if [ "$status" -ne 0 ]; then failed=1; fi

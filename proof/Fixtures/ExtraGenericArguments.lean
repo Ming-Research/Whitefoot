@@ -91,7 +91,7 @@ private def forwardedMember (asEntry : Bool) (args : List TyW) (mismatch : Bool 
 
 private def typedCalls (p : Program) (owner target : String) : List Callee :=
   let p := p.typed fixtureParams l3Fixture
-  let calls := ((p.view constructedFile).decls.find? (·.name == owner)).map DeclView.calls
+  let calls := ((p.view constructedFile).decls.find? (·.name == owner)).map (fun d => (d.typingIn Kernel.bundleModule).calls)
   (calls.getD []).filterMap fun c =>
     match c.callee with
     | .func q _ _ => if q == here target then some c.callee else none

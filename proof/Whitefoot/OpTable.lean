@@ -61,9 +61,9 @@ have, applied with no test of its domain, so that outside the Domain there is
 no value and a step that applies it is not defined (`tableOperation`, which
 part L2's rows end in `outside` there): no runtime test, trap or fallback is
 added. -/
-def Op.apply (n : NanRule) (o : Op) (targs : List Ty) (vs : List Owned) : Option Owned :=
+def Op.apply (o : Op) (targs : List Ty) (vs : List Owned) : Option Owned :=
   match o.rows.find? (fun row => (row.decode o targs vs).isSome) with
-  | some row => row.eval n o targs vs
+  | some row => row.eval o targs vs
   | none => none
 
 /-- Whether the Domain of a family's row holds at operand values: the row whose
@@ -94,19 +94,19 @@ def domainFailureText (spelling : String) : String :=
   s!"the domain of {spelling}'s row does not hold at its operands"
 
 /-- The operation table as the construct table's operation parameter (part
-L2's `Params.operation`): the value row a spelling names, applied at the type
+L2's `RowParams.operation`): the value row a spelling names, applied at the type
 arguments a call writes to the operand values. It gives no value, and says
 why, for a spelling that names no value row, a written type argument that is
 no numeric type, operands no row of the family takes, or operands outside the
 row's Domain, where the step that applies it is not defined. -/
-def tableOperation (n : NanRule) (spelling : String) (targs : List String) (vs : List Owned) :
+def tableOperation (spelling : String) (targs : List String) (vs : List Owned) :
     Except String Owned :=
   match OpFamily.ofSpelling? spelling with
   | some (.op o) =>
     match targs.mapM numTyNamed? with
     | none => .error s!"a type argument of {spelling} that is no numeric type"
     | some ts =>
-      match o.apply n ts vs, o.domainAt ts vs with
+      match o.apply ts vs, o.domainAt ts vs with
       | some v, _ => .ok v
       | none, some false => .error (domainFailureText spelling)
       | none, _ => .error s!"no row of {spelling} takes these operands"
@@ -161,12 +161,12 @@ def opRowQuery (r : String) : Bool :=
 
 /-- `RelSetting.rowValue`: a row's Result value at its type arguments, its
 operand types and its operand values, where its Domain admits them. -/
-def opRowValue (n : NanRule) (r : String) (targs tys : List Ty) (vs : List Val) : Option Val :=
+def opRowValue (r : String) (targs tys : List Ty) (vs : List Val) : Option Val :=
   match OpFamily.ofSpelling? r with
   | some (.op o) =>
     if tys.length == vs.length then
       match (tys.zip vs).mapM fun (t, v) => valAt t v with
-      | some os => (o.apply n targs os).map Val.ofOwned
+      | some os => (o.apply targs os).map Val.ofOwned
       | none => none
     else none
   | _ => none
@@ -184,7 +184,7 @@ def Family.ofRow (inv : Inventory) (o : Op) (t : Ty) : Option Family :=
   | some (row, rt) =>
     if rt == t then
       (row.identity o t).map fun e =>
-        Family.op e fun x y => (row.eval NanRule.canonical o [] [x, y]).getD x
+        Family.op e fun x y => (row.eval o [] [x, y]).getD x
     else none
   | none => none
 

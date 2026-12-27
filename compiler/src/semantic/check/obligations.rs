@@ -8,45 +8,28 @@
 //! and of its reachability, which is what makes a judgment the engine skips a
 //! rejection instead of an acceptance.
 
-use super::super::entailment::ObligationFamily;
-use super::super::goal::CheckedCallRequirement;
+use super::super::obligations::ObligationFamily;
 use super::super::model::{
-    CheckedAffineExpressionKind, CheckedAffineRelation, CheckedContainerRoot,
+    CheckedContainerRoot,
     CheckedConversionMode, CheckedExpression, CheckedFunction, CheckedLoopId, CheckedLoopInvariant,
-    CheckedPlaceStep, CheckedProofUseSource, CheckedRangeElementPlace, CheckedRangeSource,
-    CheckedSeparationOccasion, CheckedSetTarget, CheckedStatement, FunctionId,
+    CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeSource,
+    CheckedSeparationOccasion, CheckedSetTarget, CheckedStatement,
 };
 use super::super::obligations::{ObligationRecord, ObligationSubject};
 use super::{CheckStop, CheckedFunctionInventory};
 use crate::semantic::check::TypeContext;
-use crate::{NodePath, SemanticCompilerFailure, SemanticRule};
+use crate::{NodePath, SemanticRule};
 
 /// Forms the record of every mandatory obligation `function` carries, in the
 /// order its requirements, body and submitted separations admit them.
-///
-/// `empties_run` says whether a callee is the one row whose requirement
-/// [OP-14] reports under its own rule; every other callee's requirement is
-/// an [FN-8] obligation.
-fn obligation_records(
-    function: &CheckedFunction,
-    empties_run: &dyn Fn(FunctionId) -> bool,
-) -> Vec<ObligationRecord> {
+fn obligation_records(function: &CheckedFunction) -> Vec<ObligationRecord> {
     let mut records = Records {
         list: Vec::new(),
-        empties_run,
-        function: function.id,
         loops: Vec::new(),
         gives: 0,
         atomic: None,
         branches: Vec::new(),
     };
-    // [ENT-2, FN-8] the places a requirement forms owe their subscripts'
-    // obligations at body entry.
-    for places in &function.requirement_places {
-        for place in places {
-            records.expression(place);
-        }
-    }
     if let Some(body) = &function.body {
         records.statements(body);
     }
@@ -56,24 +39,18 @@ fn obligation_records(
         let query = u32::try_from(query).expect("separation queries exceed u32");
         let (rule, site, family) = match (&separation.reference_use, &separation.occasion) {
             (Some(use_site), _) => (
-                SemanticRule::Ref2,
+                if use_site.value {
+                    SemanticRule::Own17
+                } else {
+                    SemanticRule::Ref2
+                },
                 use_site.site.clone(),
                 ObligationFamily::ReferencePreservation(query),
-            ),
-            (None, _) if separation.held_use.is_some() => (
-                SemanticRule::Hold1,
-                separation.held_use.as_ref().expect("held diagnostic site").site.clone(),
-                ObligationFamily::CallSeparation(query),
             ),
             (None, CheckedSeparationOccasion::Exchange) => (
                 SemanticRule::Op11,
                 separation.site.clone(),
                 ObligationFamily::ExchangeSeparation(query),
-            ),
-            (None, CheckedSeparationOccasion::AtomicTargets(target)) => (
-                SemanticRule::Share2,
-                target.clone(),
-                ObligationFamily::AtomicTargetSeparation(query),
             ),
             (None, CheckedSeparationOccasion::WindowBound) => {
                 unreachable!("window bounds always belong to a reference use")
@@ -93,22 +70,13 @@ fn obligation_records(
             },
         );
     }
-    // [FN-9] a declared relation is proved at the exits of a body; a
+    // [REL-6] a declared relation is proved at the exits of a body; a
     // compiler-owned [PRE-1] signature has none, its contract being a
     // declaration premise.
     if function.body.is_some() {
-        // [ENT-2, FN-9] the places a postcondition forms owe their
-        // subscripts' obligations at every return that selects it.
-        for postcondition in &function.postconditions {
-            for _ in &postcondition.selected_returns {
-                for place in &postcondition.places {
-                    records.expression(&place.expression);
-                }
-            }
-        }
         for (ordinal, postcondition) in function.postconditions.iter().enumerate() {
             records.push(
-                SemanticRule::Fn9,
+                SemanticRule::Rel6,
                 postcondition.selector.selector.clone(),
                 ObligationSubject::Postcondition {
                     relation_ordinal: u32::try_from(ordinal)
@@ -120,41 +88,28 @@ fn obligation_records(
     records.list
 }
 
-/// [ENT-2, FN-8] whether some place a requirement of `function` forms at
-/// body entry owes an obligation at `site`.
-pub(super) fn requirement_forms_site(function: &CheckedFunction, site: &NodePath) -> bool {
-    let mut records = Records {
-        list: Vec::new(),
-        empties_run: &|_| false,
-        function: function.id,
-        loops: Vec::new(),
-        gives: 0,
-        atomic: None,
-        branches: Vec::new(),
-    };
-    for place in function.requirement_places.iter().flatten() {
-        records.expression(place);
-    }
-    records.list.iter().any(|record| record.site == *site)
-}
-
-struct Records<'rows> {
+struct Records {
     list: Vec<ObligationRecord>,
-    empties_run: &'rows dyn Fn(FunctionId) -> bool,
-    /// The function whose records these are: a construction's type
-    /// invariant [TYPE-11] is judged as a requirement it owes itself.
-    function: FunctionId,
     /// The loops around the statement being walked, innermost last.
     loops: Vec<CheckedLoopId>,
     /// How many value initializers [GIVE-1] are around it.
     gives: usize,
-    /// [TYPE-11] the atomic block around it: its invariants, and the loop
-    /// and value-initializer depths where it began.
-    atomic: Option<(Vec<CheckedCallRequirement>, usize, usize)>,
+    /// [REL-3] the atomic block around it.
+    atomic: Option<AtomicBlock>,
     branches: Vec<String>,
 }
 
-impl Records<'_> {
+/// [REL-3] an atomic block being walked: its statement, its state's
+/// invariants, each with the place of its target among the statement's, and
+/// the loop and value-initializer depths where it began.
+struct AtomicBlock {
+    statement: NodePath,
+    invariants: Vec<(u32, NodePath)>,
+    loops: usize,
+    gives: usize,
+}
+
+impl Records {
     fn push(&mut self, rule: SemanticRule, site: NodePath, subject: ObligationSubject) {
         self.list.push(ObligationRecord {
             rule,
@@ -190,21 +145,22 @@ impl Records<'_> {
         );
     }
 
-    /// [TYPE-11] the atomic block's invariants, owed at `site`, an edge
+    /// [REL-3] the atomic block's invariants, owed at `site`, an edge
     /// that leaves the block.
     fn atomic_exit(&mut self, site: &NodePath) {
-        let Some((invariants, ..)) = &self.atomic else {
+        let Some(atomic) = &self.atomic else {
             return;
         };
-        let records = invariants
+        let records = atomic
+            .invariants
             .iter()
-            .map(|invariant| ObligationRecord {
-                rule: SemanticRule::Type11,
+            .map(|(target, type_invariant)| ObligationRecord {
+                rule: SemanticRule::Rel6,
                 site: site.clone(),
-                subject: ObligationSubject::CallRequirement {
-                    callee: self.function,
-                    requires_clause: invariant.requires_clause.clone(),
-                    subject: invariant.subject,
+                subject: ObligationSubject::AtomicExit {
+                    statement: atomic.statement.clone(),
+                    target: *target,
+                    type_invariant: type_invariant.clone(),
                 },
             })
             .collect::<Vec<_>>();
@@ -236,7 +192,7 @@ impl Records<'_> {
                 if self
                     .atomic
                     .as_ref()
-                    .is_some_and(|(_, _, gives)| self.gives <= *gives)
+                    .is_some_and(|atomic| self.gives <= atomic.gives)
                 {
                     self.atomic_exit(node_path);
                 }
@@ -257,23 +213,9 @@ impl Records<'_> {
                 }
                 self.expression(value);
             }
-            // [INV-1, PRF-1] a local invariant with a written `use` block is
-            // a certificate; without one, AUTO proves its target.
             CheckedStatement::Proof(proof) => {
-                self.affine_relation(&proof.target);
-                for written_use in &proof.uses {
-                    match &written_use.source {
-                        CheckedProofUseSource::Relation(relation) => self.affine_relation(relation),
-                        CheckedProofUseSource::Named(_) | CheckedProofUseSource::Range(_) => {}
-                    }
-                }
-                let rule = if proof.uses.is_empty() {
-                    SemanticRule::Inv1
-                } else {
-                    SemanticRule::Prf1
-                };
                 self.push(
-                    rule,
+                    SemanticRule::Rel6,
                     proof.node_path.clone(),
                     ObligationSubject::SourceProof,
                 );
@@ -336,14 +278,14 @@ impl Records<'_> {
                 self.statements(body);
                 self.loops.pop();
             }
-            // [TYPE-11] a break of a loop around an atomic block leaves it.
+            // [REL-3] a break of a loop around an atomic block leaves it.
             CheckedStatement::Break {
                 node_path, target, ..
             }
             | CheckedStatement::Continue {
                 node_path, target, ..
             } => {
-                if let Some((_, loops, _)) = &self.atomic
+                if let Some(AtomicBlock { loops, .. }) = &self.atomic
                     && self
                         .loops
                         .iter()
@@ -361,22 +303,26 @@ impl Records<'_> {
                 continues,
                 ..
             } => {
-                let invariants = targets
-                    .iter()
-                    .flat_map(|t| t.invariants.iter().cloned())
-                    .collect::<Vec<_>>();
-                for key in targets
-                    .iter()
-                    .flat_map(crate::semantic::CheckedTarget::expressions)
-                {
+                for key in targets.iter().map(|target| target.handle.as_ref()) {
                     self.expression(key);
                 }
                 if let Some(guard) = guard {
                     self.expression(guard);
                 }
-                let enclosing =
-                    self.atomic
-                        .replace((invariants.clone(), self.loops.len(), self.gives));
+                let enclosing = self.atomic.replace(AtomicBlock {
+                    statement: node_path.clone(),
+                    invariants: (0..)
+                        .zip(targets)
+                        .flat_map(|(place, target)| {
+                            target
+                                .invariants
+                                .iter()
+                                .map(move |invariant| (place, invariant.requires_clause.clone()))
+                        })
+                        .collect(),
+                    loops: self.loops.len(),
+                    gives: self.gives,
+                });
                 self.statements(body);
                 if *continues {
                     self.atomic_exit(node_path);
@@ -395,33 +341,13 @@ impl Records<'_> {
     ) {
         let inputs = induction_inputs(loop_id, site, body, &self.branches);
         for invariant in invariants {
-            self.affine_relation(&invariant.relation);
             self.push(
-                SemanticRule::Inv1,
-                invariant.relation.node_path.clone(),
+                SemanticRule::Rel6,
+                invariant.node.clone(),
                 ObligationSubject::LoopInvariant {
                     inputs: inputs.clone(),
                 },
             );
-        }
-    }
-
-    /// [INV-1, MSR-1] an invariant evaluates nothing, but a measure it names
-    /// is a place whose subscripts owe [OP-4] where the invariant stands.
-    fn affine_relation(&mut self, relation: &CheckedAffineRelation) {
-        for side in [&relation.left, &relation.right] {
-            for expression in side.postorder() {
-                match &expression.kind {
-                    CheckedAffineExpressionKind::Measure(measure)
-                    | CheckedAffineExpressionKind::Field(measure) => self.expression(measure),
-                    CheckedAffineExpressionKind::Constant { .. }
-                    | CheckedAffineExpressionKind::Local { .. }
-                    | CheckedAffineExpressionKind::ConstGeneric { .. }
-                    | CheckedAffineExpressionKind::Add(..)
-                    | CheckedAffineExpressionKind::Subtract(..)
-                    | CheckedAffineExpressionKind::MultiplyByConstant { .. } => {}
-                }
-            }
         }
     }
 
@@ -438,30 +364,27 @@ impl Records<'_> {
                 for argument in arguments {
                     self.expression(argument);
                 }
-                let rule = if (self.empties_run)(*function) {
-                    SemanticRule::Op14
-                } else {
-                    SemanticRule::Fn8
-                };
                 for requirement in requirements {
                     self.push(
-                        rule,
+                        SemanticRule::Rel6,
                         call.clone(),
                         ObligationSubject::CallRequirement {
                             callee: *function,
                             requires_clause: requirement.requires_clause.clone(),
                             subject: requirement.subject,
+                            route: None,
                         },
                     );
                 }
                 for requirement in routed_requirements {
                     self.push(
-                        rule,
+                        SemanticRule::Rel6,
                         call.clone(),
                         ObligationSubject::CallRequirement {
                             callee: *function,
                             requires_clause: requirement.clause.clone(),
                             subject: Some(requirement.subject),
+                            route: Some(requirement.route),
                         },
                     );
                 }
@@ -477,7 +400,7 @@ impl Records<'_> {
                 }
                 if operation.is_exact() {
                     self.source(
-                        SemanticRule::Op2,
+                        SemanticRule::Op17,
                         carrier,
                         ObligationFamily::IntegerDomain,
                         0,
@@ -493,7 +416,7 @@ impl Records<'_> {
                 self.expression(value);
                 if *mode == CheckedConversionMode::Exact {
                     self.source(
-                        SemanticRule::Op6,
+                        SemanticRule::Op17,
                         carrier,
                         ObligationFamily::ConversionDomain,
                         0,
@@ -582,7 +505,7 @@ impl Records<'_> {
                     self.expression(argument);
                 }
             }
-            // [TYPE-11] a construction owes its struct's type invariants
+            // [REL-3] a construction owes its struct's type invariants
             // after its operands, as a call owes its requirements.
             CheckedExpression::ConstructStruct {
                 carrier,
@@ -595,12 +518,10 @@ impl Records<'_> {
                 }
                 for invariant in invariants {
                     self.push(
-                        SemanticRule::Type11,
+                        SemanticRule::Rel6,
                         carrier.clone(),
-                        ObligationSubject::CallRequirement {
-                            callee: self.function,
-                            requires_clause: invariant.requires_clause.clone(),
-                            subject: invariant.subject,
+                        ObligationSubject::Construction {
+                            type_invariant: invariant.requires_clause.clone(),
                         },
                     );
                 }
@@ -621,8 +542,6 @@ impl Records<'_> {
             CheckedExpression::Constant(_)
             | CheckedExpression::NamedConstant { .. }
             | CheckedExpression::Binding { .. }
-            | CheckedExpression::ArrayMeasure { .. }
-            | CheckedExpression::BufferMeasure { .. }
             | CheckedExpression::DerefAddressed { .. }
             | CheckedExpression::Project { .. } => {}
         }
@@ -682,35 +601,13 @@ impl<'unit> TypeContext<'unit> {
         &self,
         functions: &mut [CheckedFunctionInventory],
     ) -> Result<(), CheckStop> {
-        let empties_run = self.release_rows()?;
         for checked in functions {
             if !self.view.contains_function(checked.function.id) {
                 continue;
             }
-            checked.function.obligations = obligation_records(&checked.function, &empties_run);
+            checked.function.obligations = obligation_records(&checked.function);
         }
         Ok(())
-    }
-    /// Forms the records of one function checked on its own, such as a
-    /// formal's hypothetical body entry [ENT-2, FN-8].
-    pub(super) fn form_function_obligation_records(
-        &self,
-        function: &mut CheckedFunction,
-    ) -> Result<(), CheckStop> {
-        let empties_run = self.release_rows()?;
-        function.obligations = obligation_records(function, &empties_run);
-        Ok(())
-    }
-    /// Whether each signature built so far is the [OP-14] row.
-    fn release_rows(&self) -> Result<impl Fn(FunctionId) -> bool, CheckStop> {
-        let rows = (0..self.signatures.len())
-            .map(|index| {
-                let index = u32::try_from(index)
-                    .map_err(|_| CheckStop::from(SemanticCompilerFailure::CounterOverflow))?;
-                self.empties_run(FunctionId(index))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(move |function: FunctionId| rows.get(function.0 as usize).copied().unwrap_or(false))
     }
 }
 
@@ -723,8 +620,8 @@ fn induction_inputs(
     site: &NodePath,
     body: &[CheckedStatement],
     branches: &[String],
-) -> Vec<super::super::entailment::LoopInductionInput> {
-    use super::super::entailment::{LoopInductionInput, LoopInductionRoute};
+) -> Vec<super::super::obligations::LoopInductionInput> {
+    use super::super::obligations::{LoopInductionInput, LoopInductionRoute};
     fn walk(
         statements: &[CheckedStatement],
         fallback: &NodePath,

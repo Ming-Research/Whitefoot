@@ -18,7 +18,7 @@ namespace Strands
 variable {Ty : Type} [DecidableEq Ty] {P : Type}
 
 /-- Point `n` is a node of function `fn` that an edge of `node` reaches. -/
-def EdgeTo (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty) (n : P) : Prop :=
+def EdgeTo (nodeOf : NodeMap P Ty) (fn : Nat) (node : Node Ty) (n : P) : Prop :=
   ∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true
 
 /-- The last event of a node neither begins nor ends an atomic statement. -/
@@ -26,11 +26,13 @@ def LastPlain (node : Node Ty) : Prop :=
   (∀ x h g, node.evs.getLast? ≠ some (Ev.atomicBegin x h g)) ∧
     ∀ x, node.evs.getLast? ≠ some (Ev.atomicEnd x)
 
+omit [DecidableEq Ty] in
 theorem LastPlain.of_eq {node : Node Ty} {e : Option (Ev Ty)} (hl : node.evs.getLast? = e)
     (hb : ∀ x h g, e ≠ some (Ev.atomicBegin x h g)) (he : ∀ x, e ≠ some (Ev.atomicEnd x)) :
     LastPlain node :=
   ⟨fun x h g h' => hb x h g (hl ▸ h'), fun x h' => he x (hl ▸ h')⟩
 
+omit [DecidableEq Ty] in
 theorem LastPlain.of_goesOn {node : Node Ty}
     (h : (node.evs.getLast?.all Ev.goesOn) = true) : LastPlain node := by
   refine ⟨fun x hh g h' => ?_, fun x h' => ?_⟩
@@ -47,7 +49,7 @@ def entersFn (f : Nat) : Ev Ty → Prop
   | _ => False
 
 /-- What a control `controlMatches` admits says of the edge it takes. -/
-def ControlEdge (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty) : Control P → Prop
+def ControlEdge (nodeOf : NodeMap P Ty) (fn : Nat) (node : Node Ty) : Control P → Prop
   | .goto n => LastPlain node ∧
     ((∃ f k, node.evs.getLast? = some (Ev.transfer f k) ∧ nodeOf n = some (fn, 0)) ∨
       EdgeTo nodeOf fn node n)
@@ -65,27 +67,43 @@ def ControlEdge (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty)
   | .share _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .atomicBegin _ _ n => EdgeTo nodeOf fn node n ∧ ∃ x h gd, node.evs.getLast? = some (Ev.atomicBegin x h gd)
   | .atomicEnd n => EdgeTo nodeOf fn node n ∧ ∃ x, node.evs.getLast? = some (Ev.atomicEnd x)
+  | .input _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
+  | .host _ _ _ _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
+  | .endExecution .. => LastPlain node
   | _ => False
 
-theorem edgeTo_of_next {nodeOf : P → Option (Nat × Nat)} {fn : Nat} {node : Node Ty} {n : P}
+omit [DecidableEq Ty] in
+theorem edgeTo_of_next {nodeOf : NodeMap P Ty} {fn : Nat} {node : Node Ty} {n : P}
     {f' k : Nat} (hn : nodeOf n = some (f', k)) (h1 : f' = fn)
     (h2 : (node.succ.contains k || node.back == some k) = true) :
     EdgeTo nodeOf fn node n := by
   subst h1
   exact ⟨k, hn, h2⟩
 
-theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hnd : cx.body.nodes[cx.node]? = some node)
     (typed : ∀ f k, node.evs.getLast? = some (.transfer f k) → f = fn)
     (h : controlMatches cx fn prog nodeOf val st0 node.evs store act ctl = true) :
     ControlEdge nodeOf fn node ctl := by
+  have h0 := h
   unfold controlMatches at h
   generalize nodeReleases cx st0 node.evs = r at h
   obtain ⟨rels, ends⟩ := r
   simp only [hnd, Option.map_some, Option.getD_some] at h
   cases ctl
+  case input dest n =>
+    obtain ⟨_, _, hl, _, next⟩ := controlMatches_input h0
+    exact ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'), next.at_node hnd⟩
+  case host name args waits dest writes n =>
+    obtain ⟨next, last⟩ := controlMatches_host h0
+    refine ⟨?_, next.at_node hnd⟩
+    rcases last with ⟨_, _, _, _, hl, _⟩ | ⟨_, _, _, _, hl, _⟩
+    all_goals exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
+  case endExecution name args status dest =>
+    obtain ⟨_, _, _, _, hl, _⟩ := controlMatches_end h0
+    exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
   case goto n =>
     show LastPlain node ∧
       ((∃ f k, node.evs.getLast? = some (Ev.transfer f k) ∧ nodeOf n = some (fn, 0)) ∨

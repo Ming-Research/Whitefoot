@@ -119,6 +119,9 @@ fn every_generated_definition_carries_the_stack_probe() {
     assert_stack_probes(&mixed_module(true));
 }
 
+/// Every definition names group #0, and the group carries exactly the probing
+/// method, LLVM's inline hint and `uwtable`.
+///
 /// Called also by retained loop and pair fixtures, which actually emit chunks,
 /// thunks and sequential clones in addition to the mixed fixture's drop glue.
 pub(super) fn assert_stack_probes(module: &str) {
@@ -150,8 +153,8 @@ pub(super) fn assert_stack_probes(module: &str) {
     let attributes =
         target.stack_probe_attributes(crate::toolchain::facts().darwin_stack_probe_helper);
     assert!(
-        module.contains(&format!("attributes #0 = {{ {attributes} uwtable }}")),
-        "the group must name the resolved consumer's probing method:\n{module}"
+        module.contains(&format!("attributes #0 = {{ {attributes} inlinehint uwtable }}")),
+        "the group must carry the resolved consumer's probing method and the inline hint:\n{module}"
     );
 }
 
@@ -336,7 +339,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// One [OP-13] cell construction is one interposed allocation, for every one
 /// of the four forms. [TYPE-9] fixes it in the language: a `Box`'s one field
 /// `inner` is its content, "stored in exactly one heap object the `Box` value
-/// owns [STOR-1]", and [STOR-1] repeats that a `Box<T>` is "one
+/// owns [TYPE-12]", and [TYPE-12] repeats that a `Box<T>` is "one
 /// compiler-derived allocation released by one compiler-derived free at owner
 /// scope exit [STOR-3]" while a runtime-capacity shape "exists only as `Box`
 /// content [TYPE-9] and is heap-owned with that `Box`" -- one owner, one
@@ -895,7 +898,7 @@ fn target_qualified_buffers_keep_only_the_heap_refusal_path() {
 /// `box.new.oom.`, the one block of `box_array_filled` takes
 /// `buffer.fill.oom.`, and `box_slots_new` and `box_ring_new` share
 /// `window.block.oom.`, because a window's block is header-first and one
-/// address computation serves both [STOR-1, WIN-1]. Each construction takes
+/// address computation serves both [TYPE-12, WIN-1]. Each construction takes
 /// exactly one block: [TYPE-9] stores a `Box`'s content "in exactly one heap
 /// object the `Box` value owns".
 #[test]
@@ -973,7 +976,7 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
 /// for more than the target serves. 1000 elements allocate once and run.
 ///
 /// `grow` computes its size at its own emitted site, so it is observed the
-/// same way: capacity zero allocates nothing (STOR-1), `grow` to 1000
+/// same way: capacity zero allocates nothing (TYPE-12), `grow` to 1000
 /// takes the first block, and a refused count ends before any allocation.
 /// A servable count whose allocator refuses ends in the same record without
 /// releasing the shared static header.
@@ -1014,7 +1017,7 @@ fn an_allocation_size_the_target_cannot_serve_is_heap_exhaustion_before_the_allo
             "grow",
             "let values = box_slots_new::<u16>(capacity: 0_u64);\n  grow(cell: &values, capacity: n);",
             16_u64,
-            // STOR-1: the capacity-zero window now allocates nothing.
+            // TYPE-12: the capacity-zero window now allocates nothing.
             "A1;F1;",
             "",
         ),
@@ -1043,11 +1046,11 @@ fn an_allocation_size_the_target_cannot_serve_is_heap_exhaustion_before_the_allo
             .replace("@wf__heap_take(", "@wf_test_allocate(")
             .replace("@wf__heap_give(", "@wf_test_release(")
             // The observer recognizes retake of the shared empty header;
-            // STOR-1 makes it A(new) only, with no old allocation to release.
+            // TYPE-12 makes it A(new) only, with no old allocation to release.
             .replace("@wf__heap_retake(", "@wf_test_reallocate(");
         let observer = format!(
             "{}\n__attribute__((constructor)) static void unbuffer(void) {{ setvbuf(stdout, NULL, _IONBF, 0); }}\n",
-            // STOR-1 removes the initial capacity-zero allocation in grow.
+            // TYPE-12 removes the initial capacity-zero allocation in grow.
             super::owned_places::allocation_observer_by_process(if shape == "grow" {
                 1
             } else {
@@ -1078,7 +1081,7 @@ fn an_allocation_size_the_target_cannot_serve_is_heap_exhaustion_before_the_allo
             }
         }
         if shape == "grow" {
-            // STOR-1: capacity zero allocates nothing, so the observer
+            // TYPE-12: capacity zero allocates nothing, so the observer
             // refuses allocation id 1 at grow and never frees the static header.
             let output = Command::new(&executable)
                 .env("WF_TEST_REFUSE_ALLOCATION", "1")
@@ -1354,9 +1357,10 @@ fn ablate_probe(module: &str, signature: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    // The control differs from group 0 only in its probe, so it keeps
-    // `uwtable`: without it the unwind directives would differ too.
-    ablated.push_str("\nattributes #1 = { \"no-stack-arg-probe\" uwtable }\n");
+    // The control differs from group 0 only in its probe, so it keeps the
+    // inline hint and `uwtable`: without it the unwind directives would
+    // differ too.
+    ablated.push_str("\nattributes #1 = { \"no-stack-arg-probe\" inlinehint uwtable }\n");
     ablated
 }
 
@@ -1878,7 +1882,7 @@ fn definition_body<'a>(module: &'a str, signature: &str) -> &'a str {
 ///
 /// The run action walks the live elements but frees no separate backing:
 /// [TYPE-9] places a runtime-capacity `Slots` only inside its `Box`, and
-/// [STOR-1] gives that pair exactly one heap object. The enclosing owner action
+/// [TYPE-12] gives that pair exactly one heap object. The enclosing owner action
 /// therefore calls the run action and then frees the cell [STOR-3].
 ///
 /// The order is pinned where it is chosen because nothing downstream can see
@@ -1965,7 +1969,7 @@ fn a_buffer_in_a_cleanup_cycle_is_walked_in_the_order_the_rule_fixes() {
 /// walk still descends left before right.
 ///
 /// Each `box_slots_new` is one interposed allocation: [TYPE-9] makes the
-/// runtime-capacity shape the content of its `Box`, and [STOR-1] stores the
+/// runtime-capacity shape the content of its `Box`, and [TYPE-12] stores the
 /// pair in exactly one heap object. The nested and wide fixtures each create
 /// one root cell and four child cells.
 #[test]

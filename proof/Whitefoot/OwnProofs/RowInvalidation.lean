@@ -4,7 +4,9 @@ import Whitefoot.OwnProofs.RowShares
 # Part L4, block D, part 5b. The invalidation judgment is sound
 
 An access after the last binding of a reference that the analysis keeps
-valid keeps every selection of that reference (`RowInvalidationSound`). The
+valid keeps every selection of that reference (`RowInvalidationSound`): its
+targets, range base and the words its path reads (`RowAccess.KeepsPath`). The
+key sets the selection depends on are `RowSelectorsApart`'s (`RowKeySets`). The
 node induction (`RowShares`) carries a witness of the reference to the access
 under the frame's map of target identities; the statement asks the same of
 any selection, whose location may be another of the reference's possible
@@ -29,6 +31,8 @@ location.
 
 namespace Kernel.RowInvalidation
 
+variable {kw : ReadWidths}
+
 open RowShares
 
 section
@@ -39,7 +43,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- Every record of the row belongs to one of its accesses. -/
 theorem record_access (d : RowRun C P Ty) {ev : RowEvent} (mem : ev ∈ d.events) :
     ∃ y : RowAccess d, ev ∈ y.added := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun _ es => ∀ ev ∈ es, ∃ y : RowAccess d, ev ∈ y.added) (by simp) ?_ ev mem
   intro row s prior a added next t path step rest ih ev hm
@@ -106,17 +110,43 @@ theorem begin_binder_named {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h
     rw [← eq]
     exact ⟨ts, base, by rw [(RowAccess.same_records x v same).2]; exact inV⟩
 
+/-- What a reference that survives an atomic begin's binder write unbound by
+it selects is no object's state: the reference was valid when the row
+started, and a begin has no other statement's state to use
+(`atomicSources`). -/
+theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+    {n : String} {q : RPlace Ty} {g : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n q g])
+    (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
+    (read : x.access.kind ≠ .read) {held : Held} {ts : List Place}
+    (root : x.before.root? (.binding d.f.act h.name) = some held) (places : held.targets = some ts) :
+    ∀ z, (z ∈ ts ∨ held.basePlace = some z) → ∀ o, z.root ≠ .state o := by
+  have named := begin_binder_named only survives free
+  obtain ⟨pre', s', prior', cut, member', valid, tail, htail, _⟩ := survives
+  have memberIn : h ∈ d.input.holders := by
+    have out : d.output = (d.captures d.node.evs).input :=
+      ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
+    have mem : h ∈ d.output.holders := by
+      rw [out, ← (begin_boundary only cut htail).1]
+      exact member'
+    rw [d.output_after, only] at mem
+    exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
+      (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
+  intro z hz o
+  have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
+  exact atomicSources_holder ((d.toRowRun.asWhole begins).outside_state d.reached).1 begins memberIn
+    valid (((begin_write d only x read).2 _).symm.trans root) (by rw [places]; exact hz) o
+
 /-! ## The accesses of an event that binds references -/
 
 /-- The write of a whole binding, the access an event that binds references
 makes for each name it binds. -/
-def bindWrite (y : String) : SAccess Ty := ⟨.write, [bindingLoc y], false, none⟩
+def bindWrite (y : String) : SAccess Ty := ⟨.write, [bindingLoc y], false, none, none⟩
 
 /-- An event that binds references reads, then writes the binding of each
 name it binds, in order. -/
 theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : e.boundRefs ≠ [])
-    (nonempty : evAccesses c st k e ≠ []) :
-    ∃ lead, evAccesses c st k e = lead ++ e.boundRefs.map bindWrite ∧ ∀ y ∈ lead, y.kind = .read := by
+    (nonempty : evAccesses kw c st k e ≠ []) :
+    ∃ lead, evAccesses kw c st k e = lead ++ e.boundRefs.map bindWrite ∧ ∀ y ∈ lead, y.kind = .read := by
   cases e with
   | formRef r q => exact ⟨_, rfl, RowEditEvents.allRead_resolveAccesses c st q⟩
   | formRange r b lo hi =>
@@ -124,19 +154,29 @@ theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : 
     | none => exact (nonempty (by simp [evAccesses, ht])).elim
     | some t =>
       exact ⟨_, by simp [evAccesses, ht, Ev.boundRefs, bindWrite],
-        RowEditEvents.allRead_resolveAccesses c st (b.extend [.range t lo hi])⟩
+        RowEditEvents.allRead_resolveAccesses (kw := kw) c st (b.extend [.range t lo hi])⟩
   | selectRef q v bs =>
     exact ⟨_, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindWrite],
-      RowEditEvents.allRead_resolveAccesses c st q⟩
+      RowEditEvents.allRead_resolveAccesses (kw := kw) c st q⟩
+  | formEntries r m keys i =>
+    refine ⟨resolveAccesses kw c st m ++ resolveAccesses kw c st keys ++
+        [⟨.read, resolve st keys, false, some keys, none⟩],
+      by simp [evAccesses, Ev.boundRefs, bindWrite], ?_⟩
+    intro y hy
+    simp only [List.mem_append, List.mem_singleton] at hy
+    rcases hy with (hy | hy) | rfl
+    · exact RowEditEvents.allRead_resolveAccesses c st m y hy
+    · exact RowEditEvents.allRead_resolveAccesses c st keys y hy
+    · rfl
   | _ => exact (bound rfl).elim
 
 /-- A non-read access of an event that binds references writes the binding
 of the name at its offset among the event's last accesses. -/
 theorem bound_write_at (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : e.boundRefs ≠ [])
-    {left right : List (SAccess Ty)} {sa : SAccess Ty} (inside : evAccesses c st k e = left ++ sa :: right)
+    {left right : List (SAccess Ty)} {sa : SAccess Ty} (inside : evAccesses kw c st k e = left ++ sa :: right)
     (nonread : sa.kind ≠ .read) :
     ∃ i y0, e.boundRefs[i]? = some y0 ∧ sa = bindWrite y0 ∧
-      left.length + e.boundRefs.length = (evAccesses c st k e).length + i := by
+      left.length + e.boundRefs.length = (evAccesses kw c st k e).length + i := by
   obtain ⟨lead, shape, reads⟩ := bound_lead c st k e bound (by rw [inside]; simp)
   have get : (lead ++ e.boundRefs.map bindWrite)[left.length]? = some sa := by
     rw [← shape, inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
@@ -156,8 +196,8 @@ theorem bound_write_at (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (boun
 
 /-- A read keeps every selection. -/
 theorem keeps_of_read {d : RowRun C P Ty} {x : RowAccess d} (read : x.access.kind = .read)
-    (h : Holder Ty) (w : RowSelection Ty) : x.Keeps h w := by
-  simp [RowAccess.Keeps, keepsAccess, keepsTests, invEvOf, wordsKept, slotWordsKept, read]
+    (h : Holder Ty) (w : RowSelection Ty) : x.KeepsPath h w := by
+  simp [RowAccess.KeepsPath, keepsPathTests, invEvOf, wordsKept, slotWordsKept, read]
 
 /-- A write of a whole binding of the running activation that has no root
 type keeps a selection whose known path takes no referent step, where the
@@ -172,14 +212,14 @@ theorem keeps_binding_write {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {
     (untyped : d.R.rootTy d.st.frames x.before (.binding d.f.act y0) = none)
     (named : y0 ≠ h.name) (entries : ∀ z, y0 ≠ entryName z)
     (states : ∀ z, w.loc.root = .state z → y0 ≠ z) :
-    x.Keeps h w := by
+    x.KeepsPath h w := by
   obtain ⟨typedT, typedB⟩ := RowEditAccess.targets_typed (h := h) known.2.1 known.2.2.2.2.1
   have apart := RowEditAccess.untyped_root_apart (w := w) (a := x.access.place)
     (tc := d.R.tc) (s := x.before) (rt := d.R.rootTy d.st.frames x.before)
     (by rw [place]; exact untyped) typedT typedB
   have proper : ∀ q ∈ w.targets, machineRel.properPrefix x.access.place q = false :=
     fun q hq => (apart.1 q hq).1
-  have tests : keepsTests d.strand (d.m.originOf d.strand) x.access w = true := by
+  have tests : keepsPathTests d.strand (d.m.originOf d.strand) x.access w = true := by
     cases hk : x.access.kind with
     | read => exact RowEditAccess.keeps_read hk _ _ _
     | write => exact RowEditAccess.keeps_write (.inl hk) w _ _ proper apart.2
@@ -207,8 +247,7 @@ theorem keeps_binding_write {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {
       | constant z => exact trivial
   have words := (RowEdit.rowEditKnown (RowEditAccess.lawful d) wf x.advance hd binds tests known
     (Or.inr (Or.inl whole))).1
-  simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]
-  exact ⟨⟨tests, words⟩, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper apart.2⟩
+  exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper apart.2⟩
 
 /-- An access of an event that writes no reference keeps every selection of a
 reference that survives it: the event carries the reference
@@ -221,7 +260,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
     (read : x.access.kind ≠ .read) {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
     (atEvent : x.atEvent pre e sa) (facts : x.factsAt sa) (nonread : sa.kind ≠ .read)
     (writes : refWrites e = []) :
-    x.Keeps h w := by
+    x.KeepsPath h w := by
   have known := RowEdit.selected_known selected
   have hd : .deref ∉ w.loc.known.steps := by
     obtain ⟨_, _, _, cut, hm, _⟩ := survives
@@ -241,7 +280,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
     by_cases nowhere : sa.place = none
     · exact .inr nowhere
     · exact absurd ⟨p, dest, he, nonread, nowhere⟩ pop
-  have le : left.length ≤ (evAccesses d.context (d.captures pre).input pre.length e).length := by
+  have le : left.length ≤ (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by
     rw [inside, List.length_append, List.length_cons]
     omega
   have snap : d.snapshot ((d.captures pre).accesses + left.length) = some x.before := by
@@ -250,12 +289,12 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
   have carried : ∀ h, Passes d pre e left.length h → ∃ w, WitnessIn d G x.before h w :=
     walk (begin_obligations d G) events boundary atBoundary left.length le x.before snap
   obtain ⟨w', hw'⟩ := carried h (passes_of_carried events hc _)
-  have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by rw [inside]; simp
+  have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by rw [inside]; simp
   exact RowEditAccess.Case.keeps_selected (d := d)
     ⟨pre, e, s, prior, G, x, sa, h, w', boundary, (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary,
       atEvent, facts, popOnly, compare_at d facts, select_at events inside count read popOnly carried,
       (fun n q g he => by rw [he] at writes; simp [refWrites] at writes), shared, hc.1,
-      RowEditAccess.answers_of_survives events mem popOnly hc.2.2.1 hc.2.1, (fun _ _ _ => hc.2.2.1),
+      RowEditAccess.answers_of_survives events mem popOnly hc.2.2.1 hc.2.1,
       hc.2.1, (fun m => hc.2.2.2 (List.mem_append_left _ m)), hw'⟩
     read known hd
 
@@ -270,9 +309,9 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
     (selected : RowSelected d.toRowRun h x.before x.prior w) (read : x.access.kind ≠ .read)
     {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (atEvent : x.atEvent pre e sa) (facts : x.factsAt sa)
     (nonread : sa.kind ≠ .read) (writes : refWrites e ≠ []) :
-    x.Keeps h w := by
+    x.KeepsPath h w := by
   have known := RowEdit.selected_known selected
-  obtain ⟨pre', s', prior', cut, member', valid, tail, htail, _⟩ := id survives
+  obtain ⟨_, _, _, cut, member', _⟩ := id survives
   have hd : .deref ∉ w.loc.known.steps :=
     (RowEdit.witness_resolved (d := d.toRowRun) cut.1 member' selected.member).1
   have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
@@ -287,23 +326,11 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
   · obtain ⟨n, q, g, rfl⟩ := opens
     obtain ⟨rfl, rfl, only⟩ := begin_alone (d := d.toRowRun) events
     have named := begin_binder_named only survives free
-    have memberIn : h ∈ d.input.holders := by
-      have out : d.output = (d.captures d.node.evs).input :=
-        ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
-      have mem : h ∈ d.output.holders := by
-        rw [out, ← (begin_boundary only cut htail).1]
-        exact member'
-      rw [d.output_after, only] at mem
-      exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
-        (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
-    obtain ⟨place, roots⟩ := begin_write d only x read
+    have place := (begin_write d only x read).1
     have binders := binder_mem (d := d.toRowRun) only
     obtain ⟨t, hdecl⟩ := RowEditEvents.atomic_ref d.toRowRun binders
-    have outside : ∀ z, (z ∈ w.targets ∨ w.held.base = some z) → ∀ o, z.root ≠ .state o := by
-      intro z hz o
-      exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) memberIn
-        valid ((roots _).symm.trans known.1) (by rw [known.2.1]; exact hz) o
-    obtain ⟨z0, hz0⟩ : ∃ z, z ∈ w.targets ∨ w.held.base = some z := by
+    have outside := begin_not_state only survives free read known.1 known.2.1
+    obtain ⟨z0, hz0⟩ : ∃ z, z ∈ w.targets ∨ w.held.basePlace = some z := by
       have places := known.2.1
       cases hh : w.held with
       | owned v => rw [hh] at places; cases places
@@ -358,7 +385,7 @@ end
 /-! ## The statement -/
 
 /-- Part 5b: if the analysis keeps a reference valid, an access after its
-last binding keeps every selection of it (`RowAccess.Keeps`). -/
+last binding keeps every selection of it (`RowAccess.KeepsPath`). -/
 theorem rowInvalidationSound : RowInvalidationSound := by
   intro C P Ty _ _ d x h w _ survives free selected
   by_cases read : x.access.kind = .read

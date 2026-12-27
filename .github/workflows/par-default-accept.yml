@@ -1,13 +1,11 @@
-# Runs the stage-3 acceptance measurement for default --par demand splitting,
-# whose matrix, rules and order Whitefoot#468's investigation record
+# Runs the smoke check of the stage-3 acceptance tools for default --par demand
+# splitting, whose matrix, rules and order Whitefoot#468's investigation record
 # registers. Dispatched by hand against the branch under test; the workflow
 # file and its tools (research/experiments/par-default) are the ones on that
-# ref, and the results and run ids are copied into the investigation's record
-# because job logs and artifacts expire.
+# ref. The formal acceptance, with its sizing and its verdict, is registered
+# again, on a machine that exists, by the work that takes up demand splitting.
 #
-#   gh workflow run par-default-accept.yml --ref <branch> -f mode=smoke
-#   gh workflow run par-default-accept.yml --ref <branch> -f mode=pilot
-#   gh workflow run par-default-accept.yml --ref <branch> -f mode=main -f blocks=<even n from the pilot>
+#   gh workflow run par-default-accept.yml --ref <branch>
 #
 # One job builds current main's compiler (base, default the merge base of
 # origin/main and the dispatched head) and the candidate compiler, then
@@ -19,16 +17,13 @@
 # runtime), demand (candidate --par), twin (a byte copy of demand) and three
 # shifted-seq layout controls at one worker.
 #
-# smoke runs on a GitHub-hosted runner: same-source and flag checks, twin
-# bytes, layout shifts, every oracle at every width, the machine-code
-# identity (research/experiments/par-default/identity.py; only the runner,
-# sources and manifest it reads are frozen), the reducer's and the identity
-# checker's self-tests and unit tests, and two unpinned rounds at reduced
-# repetitions. It decides nothing. pilot (six rounds; decides only the
-# decisive round count) and main (`blocks` rounds plus one rerun of each
-# exceeding cell; carries the registered verdict) run only on the 14900K
-# runner and refuse any other host. A verdict is data: the job fails only on
-# a construction, identity or oracle failure or malformed evidence.
+# It runs on a GitHub-hosted runner: same-source and flag checks, twin bytes,
+# layout shifts, every oracle at every width, the machine-code identity
+# (research/experiments/par-default/identity.py; only the runner, sources and
+# manifest it reads are frozen), the reducer's and the identity checker's
+# self-tests and unit tests, and two unpinned rounds at reduced repetitions. It
+# decides nothing: the job fails only on a construction, identity or oracle
+# failure or malformed evidence.
 #
 # The heavy steps run under .github/run-check.pl, which holds the host-wide
 # lock. The par-default labels have no row in .github/time-budgets.txt, so
@@ -36,25 +31,13 @@
 # gate group runs these tools or their self-tests.
 #
 # research-boundary: manual-only
-# Explicitly requested measurement; no push or pull-request trigger. Pilot and
-# main take the whole 14900K and need the owner's nod: the step that times holds
-# the machine's other jobs off while it runs (the gate of the wf-agents engine).
-# They are no measurement of wf-agents.toml: their rounds, their verdict and
-# their controls are this acceptance's own.
+# Explicitly requested check; no push or pull-request trigger. It is no
+# measurement of wf-agents.toml.
 name: par-default-accept
 
 on:
   workflow_dispatch:
     inputs:
-      mode:
-        description: smoke checks wiring, oracles and identity on a hosted runner (no verdict); pilot sizes and main measures, both on the 14900K
-        type: choice
-        options: [smoke, pilot, main]
-        default: smoke
-      blocks:
-        description: Rounds of the main run, an even count in 6..30 frozen from the pilot's summary (ignored by smoke, which runs 2, and pilot, which runs 6)
-        type: string
-        default: ""
       base:
         description: Full commit of current main's compiler; empty uses the merge base of origin/main and the dispatched head
         type: string
@@ -75,36 +58,18 @@ env:
   # The retention tag that keeps the prototype commit reachable; its name must
   # not start with `wf-`, the prefix compiler-release-cleanup.yml removes.
   FROZEN_TAG: par-demand-prototype
-  MODE: ${{ inputs.mode }}
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: 0
 
 jobs:
   accept:
-    name: accept (${{ inputs.mode }})
-    runs-on: ${{ inputs.mode == 'smoke' && 'ubuntu-24.04' || fromJSON('["self-hosted", "14900k"]') }}
+    name: smoke
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Refuse a host or round count the registration does not allow
-        env:
-          BLOCKS: ${{ inputs.blocks }}
-        run: |
-          set -euo pipefail
-          case "$MODE" in
-            smoke) rounds=2 ;;
-            pilot) rounds=6 ;;
-            main)
-              [[ "$BLOCKS" =~ ^[0-9]+$ ]] && (( BLOCKS >= 6 && BLOCKS <= 30 && BLOCKS % 2 == 0 )) || {
-                echo "main needs blocks: an even count in 6..30 frozen from the pilot" >&2; exit 1; }
-              rounds=$BLOCKS ;;
-          esac
-          if [ "$MODE" != smoke ]; then
-            grep -q 'i9-14900K' /proc/cpuinfo || { echo "pilot and main run only on the i9-14900K" >&2; exit 1; }
-          fi
-          echo "ROUNDS=$rounds" >> "$GITHUB_ENV"
       - name: Check the host tools
         run: |
           set -euo pipefail
@@ -112,7 +77,7 @@ jobs:
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
-          for tool in /usr/bin/clang cargo make python3 git perl nm objdump taskset lscpu tar; do
+          for tool in /usr/bin/clang cargo make python3 git perl nm objdump lscpu tar; do
             command -v "$tool"
           done
           lscpu
@@ -122,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
-          base=${BASE_INPUT:-$(git merge-base origin/main HEAD)}
+          base=${BASE_INPUT:-$(sh .github/merge-base.sh)}
           [[ "$base" =~ ^[0-9a-f]{40}$ ]] || { echo "base must be a full commit" >&2; exit 1; }
           git merge-base --is-ancestor "$base" origin/main || { echo "base is not on main" >&2; exit 1; }
           # The commit id is stated once, in accept.py; the tag only keeps it
@@ -147,9 +112,9 @@ jobs:
           test -n "$candidate_flags"
           test "$candidate_flags" = "$base_flags"
           {
-            printf 'candidate=%s\nbase=%s\nfrozen_runner=%s\nmode=%s rounds=%s\n' "$(git rev-parse HEAD)" "$base" "$FROZEN" "$MODE" "$ROUNDS"
+            printf 'candidate=%s\nbase=%s\nfrozen_runner=%s\n' "$(git rev-parse HEAD)" "$base" "$FROZEN"
             printf 'native_optimization_flags=%s\n' "$candidate_flags"
-            rustc -vV; cargo --version; /usr/bin/clang --version; objdump --version; uname -a; lscpu
+            rustc -vV; cargo --version; /usr/bin/clang --version; objdump --version; uname -srm; lscpu
             find research/experiments/par-demand -type f -exec sha256sum {} + | sort -k2
           } > "$RUNNER_TEMP/host.txt"
           { echo "BASE=$base"; echo "BASE_TREE=$base_tree"; echo "CANDIDATE=$(git rev-parse HEAD)"; } >> "$GITHUB_ENV"
@@ -209,16 +174,9 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT: "9000"
         run: |
           set -euo pipefail
-          if [ "$MODE" != smoke ]; then
-            # The gate is held to the end of this step.
-            gate="$HOME/.wf-agents-runner/measure-gate.sh"
-            [ -f "$gate" ] || { echo "::error::the machine has no measurement gate: the wf-agents engine's docs/installing.md, 'The gate on a machine that measurements run on', says how to install it"; exit 1; }
-            source "$gate"
-            wait_for_a_quiet_machine
-          fi
           perl .github/run-check.pl par-default/measure \
             python3 -B research/experiments/par-default/accept.py run --build "$RUNNER_TEMP/s3" \
-              --mode "$MODE" --rounds "$ROUNDS" --candidate-revision "$CANDIDATE" --base-revision "$BASE"
+              --candidate-revision "$CANDIDATE" --base-revision "$BASE"
           { echo '```'; cat "$RUNNER_TEMP/s3/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Retain the evidence, including a failed construction
         if: always()
@@ -227,10 +185,10 @@ jobs:
           if [ -d "$RUNNER_TEMP/s3" ]; then
             tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/s3-images.tar.gz" s3
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: par-default-accept-${{ inputs.mode }}
+          name: par-default-accept-smoke
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/s3/measurements.tsv

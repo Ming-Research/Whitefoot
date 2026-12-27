@@ -1,5 +1,5 @@
-//! [STATE-2] the fact sources (C4): each source's facts, written here from
-//! the draft's rules, and the answers the walk gives the checker's records.
+//! [STATE-2] the fact sources (C4): each source's facts, written here from the specification's
+//! rules, and the answers the walk gives the checker's records.
 //!
 //! A step test applies one row of OP-17's table to values of a state; a
 //! program test checks a fixture with the ordinary checker, keeps the
@@ -18,7 +18,7 @@ use super::operations::{
     integer_row, reinterpret_facts, relation, sum,
 };
 use super::payloads::Disposition;
-use super::{Claim, ExitAnswer, Goal, Slot, Sources, Unsupported};
+use super::{Claim, ExitAnswer, Goal, Slot, Sources};
 use crate::SemanticOutcome;
 use crate::diagnostic_repairs::{described, sources as words};
 use crate::ir::{
@@ -26,6 +26,7 @@ use crate::ir::{
     IrRootKey, IrTerminator, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::relation::{Atom, DomainAtom, Linear, Relation, SelectedRow, Written};
 use crate::semantic::kernel::state::facts::{Fact, FamilySum, Selected};
@@ -36,12 +37,20 @@ use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, IntegerType
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod binders;
 mod clauses;
+mod constants;
 mod edges;
+mod exits;
 mod invariants;
 mod one;
+mod ranges;
+mod reads;
+mod separations;
+mod shared;
 mod soundness;
 mod spawn;
+mod truths;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -99,7 +108,7 @@ type Residual = Box<dyn FnMut(&Goal) -> Option<Vec<Relation<ValueId>>>>;
 /// A derivation whose intervals, outcomes, residuals and contradictions a
 /// test writes, keeping each goal it judged: `contradictory` answers both
 /// questions of contradiction, and `no_split`, where it is given, the
-/// theory step's with no split alone.
+/// theory step's alone, no case tried.
 struct Scripted {
     outcome: Box<dyn FnMut(&Goal) -> Outcome>,
     residual: Residual,
@@ -150,7 +159,7 @@ impl Derivation for Scripted {
         Ok(Some(judged))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         _: &mut State<'_>,
         _: Point,
@@ -211,7 +220,7 @@ impl Derivation for Narrowing {
         Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         _: &mut State<'_>,
         _: Point,
@@ -259,7 +268,7 @@ impl Derivation for Reading {
         Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         state: &mut State<'_>,
         point: Point,
@@ -366,11 +375,11 @@ fn entry_of(kept: &KeptForm, state: &mut State<'_>, name: &str) -> ValueId {
 
 /// `left written right + constant`, as a fact.
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Fact {
-    Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)).expect("the relation fits"))
+    Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
 }
 
 fn atom(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Relation<ValueId> {
-    relation(&sum(left, 0), written, &sum(right, constant)).expect("the relation fits")
+    relation(&sum(left, 0), written, &sum(right, constant))
 }
 
 fn when(guards: Vec<Relation<ValueId>>, conclusions: Vec<Relation<ValueId>>) -> Fact {
@@ -705,7 +714,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
 
 /// [OP-17] a fact whose computation does not fit i128 is not published, and
 /// a row publishes nothing at a point whose facts the theory step finds
-/// contradictory with no split, and publishes where only the whole state is
+/// contradictory with no case tried, and publishes where only the whole state is
 /// contradictory [STATE-1]; a branch's facts, which are no row's, are
 /// published on its edges at a point contradictory either way [STATE-2].
 #[test]
@@ -853,11 +862,10 @@ fn a_constant_operand_is_one_valued_interval() {
     });
 }
 
-/// [MSR-1] a constant array's `len` is its length where it is read. A
-/// window's length at most its capacity is no fact of the read: the
-/// derivation gives it at every read of a length, a contract's included
-/// (`a_length_has_a_capacity_beside_it_only_in_a_window`), so the source
-/// states it once.
+/// [MSR-1, STATE-2] where it is read, a constant array's `len` is its length
+/// and a window's is at most its capacity. Each is a fact of the measure's
+/// cell and no other fact names the length, so it gives a join no state form
+/// [STATE-4].
 #[test]
 fn measure_reads_state_their_cells() {
     let items = "fn sized(a: Array<u64, 4>) -> r: u64 pure {\n  let n = a.len;\n  return n;\n}\n\nfn filled(row: &Slots<u64, 4>) -> r: u64 reads(row) {\n  let n = row^.len;\n  return n;\n}\n";
@@ -866,7 +874,7 @@ fn measure_reads_state_their_cells() {
         let form = kept(&forms, name);
         let mut state = form.state().expect("the state forms");
         form.sources(&mut state, &mut proved()).expect("the sources form");
-        let (at, result) = instructions(&form.form)
+        let (at, result, place) = instructions(&form.form)
             .into_iter()
             .find_map(|(at, instruction)| match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
@@ -875,23 +883,24 @@ fn measure_reads_state_their_cells() {
                         Some(crate::ir::IrStep::Measure(CheckedMeasure::Length))
                     ) =>
                 {
-                    Some((at, *result))
+                    Some((at, *result, *place))
                 }
                 _ => None,
             })
             .expect("a measure read");
         let n = state.class(result).expect("a class");
         let facts = state.facts(next(at)).expect("facts");
-        let mentions = facts.iter().any(|fact| match fact {
-            Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
-                compare.terms().contains(&(n, 1))
+        let relation = match expect {
+            Some(length) => atom(&[(n, 1)], Written::Equal, &[], length),
+            None => {
+                let keep = form.form.analysis.places[place.index()].steps.len() - 1;
+                let capacity = state.place_measure(at, place, keep, CheckedMeasure::Capacity);
+                let capacity = capacity.expect("the capacity forms").expect("a capacity");
+                atom(&[(n, 1)], Written::LessEqual, &[(capacity, 1)], 0)
             }
-            _ => false,
-        });
-        match expect {
-            Some(length) => assert!(facts.contains(&holds(&[(n, 1)], Written::Equal, &[], length)), "{name}: {facts:?}"),
-            None => assert!(!mentions, "{name}: no fact of the read names its length: {facts:?}"),
-        }
+        };
+        let naming = facts.iter().filter(|fact| fact.values().contains(&n)).collect::<Vec<_>>();
+        assert_eq!(naming, [&Fact::Measured { relation }], "{name}: {facts:?}");
     }
 }
 
@@ -1247,7 +1256,7 @@ fn a_calls_postconditions_hold_on_its_new_versions() {
     });
 }
 
-/// [CALL-4, CALL-6, REL-6] a function that writes a result list names its
+/// [REL-3, CALL-6, REL-6] a function that writes a result list names its
 /// result at ordinal k as field k of the value it returns: each clause is
 /// owed of that field at the exits, a routed one of its variant field where
 /// that result holds the variant, and after a call each holds of the call's
@@ -1335,7 +1344,7 @@ fn an_exchange_exit_goal_names_the_value_the_entry_fact_bounds() {
         let Slot::Exits(exits) = &sources.answers[record] else {
             panic!("exits: {:?}", sources.answers[record]);
         };
-        let [ExitAnswer::Judged { point: exit, answer }] = exits.as_slice() else {
+        let [ExitAnswer::Judged { point: exit, answer, .. }] = exits.as_slice() else {
             panic!("one judged exit: {exits:?}");
         };
         let Claim::Relation(goal) = &answer.goal.claim else {
@@ -1460,6 +1469,21 @@ fn postcondition_records_are_answered_at_each_exit() {
     assert_eq!(sources.unselected, vec![u32::try_from(record).expect("a record number")]);
 }
 
+/// [REF-4, DIAG-1] Reporting an open bound on a captured length must
+/// not look for a length on the element type of the range.
+#[test]
+fn an_open_bound_can_name_the_length_of_a_range_of_structs() {
+    let items = "fn index(a: Array<Inner, 4>, b: Array<u64, 4>) -> r: u64 pure {
+  let part = &a[0_u64..2_u64];
+  return b[part^.len];
+}
+";
+    with_sources_of(items, "index", &mut open(), |form, _, sources| {
+        let bound = answer_of(form, sources, RecordKind::Bounds);
+        assert!(matches!(bound.outcome, Outcome::Open { .. }), "{bound:?}");
+    });
+}
+
 /// [OP-4, REF-4] a subscript's bounds record and a range formation's two
 /// records are answered over the place's values.
 #[test]
@@ -1507,7 +1531,7 @@ fn bounds_and_range_formation_records_are_answered() {
 /// subscript's `OP-4` at its site, a call requirement's callee and clause,
 /// a postcondition's block and ordinal, shared by its exits.
 #[test]
-fn keys_follow_the_draft_key() {
+fn keys_follow_the_goal_s_key() {
     let items = format!(
         "{NEED}\nfn index(a: Array<u64, 4>, i: u64) -> r: u64 pure contract {{\n  requires i < 4_u64;\n}} {{\n  let x = a[i];\n  return x;\n}}\n\n{EXITS}"
     );
@@ -1524,7 +1548,11 @@ fn keys_follow_the_draft_key() {
                     assert_eq!((key.role.as_str(), key.n), ("OP-4", u32::from(*conjunct)));
                     assert_eq!(key.node, path_text(&record.site));
                 }
-                ObligationSubject::CallRequirement { requires_clause, .. } => {
+                ObligationSubject::CallRequirement {
+                    requires_clause,
+                    subject: None,
+                    ..
+                } => {
                     assert_eq!(key.role, format!("requires:need:{}", path_text(requires_clause)));
                     assert_eq!((key.node.as_str(), key.n), (path_text(&record.site).as_str(), 0));
                 }
@@ -1537,12 +1565,7 @@ fn keys_follow_the_draft_key() {
             }
         }
         for (position, key) in sources.keys.iter().enumerate() {
-            for (other, record) in sources.keys.iter().zip(&form.function.obligations).skip(position + 1) {
-                assert!(
-                    key != other || form.function.obligations[position] == *record,
-                    "two obligations share {key:?}"
-                );
-            }
+            assert!(!sources.keys[position + 1..].contains(key), "two obligations share {key:?}");
         }
     }
 }
@@ -1589,7 +1612,7 @@ fn payloads_spell_values_as_written() {
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);
                     assert!(payload.repairs.contains(&words::add_requirement("a +defined b")), "{:?}", payload.repairs);
-                    assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b")), "{:?}", payload.repairs);
+                    assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b", "a +defined b")), "{:?}", payload.repairs);
                 }
             }
             for text in std::iter::once(&payload.obligation).chain(&payload.repairs) {
@@ -1630,9 +1653,10 @@ fn payloads_spell_values_as_written() {
         let context = super::Context {
             function: &form.function,
             contracts: &form.contracts,
-            constants: &form.constants,
             names: &form.names,
+            taken: None,
             vacuity: super::Vacuity::Unasked,
+            alone: None,
         };
         let text = super::spelling(&mut state, &mut proved(), &context, at, value).expect("a spelling");
         assert_eq!(text, spelled, "{name}");
@@ -1682,22 +1706,20 @@ fn payloads_spell_values_as_written() {
         },
         operands: vec![
             Linear {
-                terms: vec![(s, -1)],
-                constant: 0,
+                terms: vec![(s, Num::from(-1_i128))],
+                constant: Num::ZERO,
             },
-            Linear {
-                terms: vec![(x, 1)],
-                constant: 0,
-            },
+            Linear::term(x),
         ],
         positive: true,
     }));
     let context = super::Context {
         function: &form.function,
         contracts: &form.contracts,
-        constants: &form.constants,
         names: &form.names,
+        taken: None,
         vacuity: super::Vacuity::Unasked,
+        alone: None,
     };
     for (relation, spelled) in [
         (atom(&[(s, 2)], Written::LessEqual, &[(x, 1)], 0), "2_u64 * (x + 1_u64) <= x"),
@@ -1776,17 +1798,14 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
     assert!(!holds_somehow(&facts, &narrowed), "no hull over the tested point's intervals: {facts:?}");
 }
 
-/// [CALL-6] a call through a function-kind formal, whose contract the
-/// contract table does not hold, is listed among the facts not formed.
+/// [FN-5] a call through a function-kind formal is judged by the formal's
+/// contract, whose relations the contract table holds apart from the
+/// supplied function's.
 #[test]
-fn a_formals_call_lists_its_contract_as_not_formed() {
+fn a_formals_call_is_judged_by_the_formals_contract() {
     let items = "interface Make {\n  fn make(value: u64) -> result: u64 pure contract {\n    ensures result == value;\n  };\n}\n\nfn same(value: u64) -> result: u64 pure contract {\n  ensures result == value;\n} {\n  return value;\n}\n\nbinding Same : Make {\n  make = same;\n}\n\nfn relay<interface Make>(value: u64) -> result: u64 pure {\n  let made = Make::make(value: value);\n  return made;\n}\n\nfn use_relay() -> result: u64 pure {\n  return relay::<Same>(value: 1_u64);\n}\n";
     with_sources_of(items, "relay", &mut proved(), |_, _, sources| {
-        assert!(
-            sources.unformed.contains(&Unsupported::FormalContract),
-            "the formal's contract is listed: {:?}",
-            sources.unformed
-        );
+        assert!(sources.unformed.is_empty(), "the formal's contract is formed: {:?}", sources.unformed);
     });
 }
 
@@ -1907,21 +1926,10 @@ fn row_values_named_by_facts_are_the_programs_values() {
     });
 }
 
-/// [STATE-2] a record no instruction of the body guards, as a subscript read
-/// inside a local invariant, is listed as an unsupported stop, never passed
-/// over; and a const generic is a value [MSR-6], so a postcondition owed at
-/// the exits and a call requirement owed once that read one are answered.
+/// [MSR-6] a const generic is a value, so a postcondition owed at the exits
+/// and a call requirement owed once that read one are answered.
 #[test]
-fn a_record_no_instruction_guards_is_listed_as_unsupported() {
-    let items = "fn probe(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {\n  requires index <= 3_u64;\n} {\n  invariant same: rows^[index].len == rows^[index].len;\n  return index;\n}\n";
-    with_sources_of(items, "probe", &mut proved(), |_, _, sources| {
-        assert_eq!(
-            sources.unanswered.iter().map(|(_, why)| why).collect::<Vec<_>>(),
-            [&Unsupported::NoInstruction, &Unsupported::NoInstruction],
-            "the invariant's two subscripts: {:?}",
-            sources.unanswered
-        );
-    });
+fn a_record_that_reads_a_const_generic_is_answered() {
     let items = "fn under<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  return n;\n}\n\nfn over<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  return i;\n}\n\nfn caller<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  let got = over::<n>(i: i);\n  return got;\n}\n";
     let forms = forms_of(items, &["under", "caller"]);
     for (name, kind) in [("under", RecordKind::Postcondition), ("caller", RecordKind::CallRequirement)] {
@@ -1940,7 +1948,7 @@ fn a_record_no_instruction_guards_is_listed_as_unsupported() {
             Slot::Exits(exits) => exits
                 .iter()
                 .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
-            Slot::Inputs(_) | Slot::Unanswered | Slot::Other => false,
+            Slot::Inputs(_) | Slot::Unowed | Slot::Unanswered | Slot::Condition(_) => false,
         };
         assert!(proved, "{name}: {:?}", sources.answers[record]);
     }

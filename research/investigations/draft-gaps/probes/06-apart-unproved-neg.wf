@@ -1,0 +1,18 @@
+fn probe(out: &[u64], at: &[u64]) -> result: unit reads(at), writes(out) {
+  let n = at^.len;
+  for (
+    k in 0_u64..n,
+    apart(i, j) {
+    }
+  ) {
+    let slot = at^[k];
+    if slot < out^.len {
+      set out^[slot] = k;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

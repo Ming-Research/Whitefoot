@@ -30,11 +30,11 @@ inductive WinShape where
 /-- The shape of a window type: `Slots<T, n>`, `Slots<T>`, `Ring<T, n>`,
 `Ring<T>` or `Paged<T>`. -/
 def shapeOf : Ty → Option WinShape
-  | .named (.prelude "Slots") [_] [_] => some .slotsConst
-  | .named (.prelude "Slots") [_] [] => some .slots
-  | .named (.prelude "Ring") [_] [_] => some .ringConst
-  | .named (.prelude "Ring") [_] [] => some .ring
-  | .named (.prelude "Paged") [_] [] => some .paged
+  | .named (.prelude "Slots") [_] [_] _ => some .slotsConst
+  | .named (.prelude "Slots") [_] [] _ => some .slots
+  | .named (.prelude "Ring") [_] [_] _ => some .ringConst
+  | .named (.prelude "Ring") [_] [] _ => some .ring
+  | .named (.prelude "Paged") [_] [] _ => some .paged
   | _ => none
 
 /-- Whether a shape is a ring, whose head the rows keep or move. -/
@@ -44,12 +44,12 @@ def WinShape.isRing : WinShape → Bool
 
 /-- A window type's element type. -/
 def winElem : Ty → Option Ty
-  | .named _ (e :: _) _ => some e
+  | .named _ (e :: _) _ _ => some e
   | _ => none
 
 /-- The content type of a `Box<X>`. -/
 def boxContent : Ty → Option Ty
-  | .named (.prelude "Box") [x] [] => some x
+  | .named (.prelude "Box") [x] [] _ => some x
   | _ => none
 
 /-- A cell's content, `Box`'s one part. -/
@@ -71,13 +71,17 @@ structure WinResult where
   allocates : List Nat := []
 
 -- spec OP-17 f301ab36dc6c541e
+-- spec OP-17 8747302e03387aa7
 /-- A data row of the operation table called through its record. `shapes` are
 the shapes its Operand types cell admits at the window parameter, and `boxed`
 says that the operand is a cell whose content is the window, as growth's box
 is. A window marked left is read before the step and holds the row's content
 after it, a window marked consumed is consumed by the step (`consumes`); w,
 dst and src are the windows' contents before the step and w', dst' and src'
-after it, the names the Result facts' relations give them. -/
+after it, the names the Result facts' relations give them. `domain` and
+`domRel` state the condition the row is defined under, which is its record's
+requirements [PRE-1]: the call owes those, as every call owes its callee's
+(part L7's `owedAtCall`, REL-6), and nothing further for the row. -/
 structure WindowRow where
   op : WinOp
   shapes : List WinShape
@@ -502,11 +506,12 @@ def winClear : WindowRow where
     | _, _ => none
   facts tys := [rEq (tM "w'" "len") (tK 0)] ++ keptFacts (firstIsRing tys) [("w", "w'")]
 
-/-- The shapes `free_empty` admits beyond OP-10's window parameter: a cell
-holding a runtime-capacity window or paged storage. -/
+/-- The arguments `free_empty` admits: a window of const capacity, or a cell
+holding a runtime-capacity window or paged storage. A bare `Slots<T>` or
+`Ring<T>` stands only as a cell's content [TYPE-9], so it is no argument. -/
 def freeEmptyAdmits (t : Ty) : Bool :=
   match shapeOf t with
-  | some s => [WinShape.slotsConst, .slots, .ringConst, .ring].contains s
+  | some s => [WinShape.slotsConst, .ringConst].contains s
   | none =>
     match boxContent t with
     | some c => [some WinShape.slots, some .ring, some .paged].contains (shapeOf c)
@@ -522,7 +527,7 @@ def freeEmptyView (lay : Layouts) (t : Ty) (w : Owned) : Option View :=
     | some c, some x => (viewOf lay c x).map (·.2)
     | _, _ => none
 
--- spec TABLE.operation f3e9a5c1e883d010
+-- spec TABLE.operation 262767e39e38666d
 /-- `free_empty`: defined when len(w) == 0, w being a box's content; the
 window consumed and its storage released [STOR-3], a box's cell with it. -/
 def winFreeEmpty : WindowRow where
@@ -560,21 +565,25 @@ def intoWindowAt (q t : Place) : Bool :=
 
 -- spec OP-10 4e95274eb5f1b262
 -- spec OP-10 727a37d388482cd7
--- spec OP-10 f0efeeb8cae78850
+-- spec OP-10 a7dbd24cf201b6ba
+-- spec OP-10 8f9f266313f1bfd6
 /-- Whether applying a row ends every reference into the window it leaves at
 position `k` of its windows (`WinResult.windows`), whatever bound the
 reference was formed under: a row at the front, which shifts every logical
 index; clearing, after which no placement makes such a reference valid again;
-an end take and a removal at an index, `split_off`'s source among them; and
-`append`'s source, which gives up its whole run. An end placement, `append`'s
-and `split_off`'s destinations and an insertion keep every reference whose
-bound held, since none lowers the length: an element reference whose index is
-below the length stays below it, and a range whose end is at most the length
-stays within it. Growth ends references by its whole-cell write [REF-2], and
-`free_empty` consumes its window, which REF-2's consumption reads. -/
+an end take and a removal at an index; and `append`'s source, which gives up
+its whole run. An end placement, `append`'s and `split_off`'s destinations and
+an insertion keep every reference whose bound held, since none lowers the
+length: an element reference whose index is below the length stays below it,
+and a range whose end is at most the length stays within it. A split's source
+keeps the references whose bound the state after it proves, its result fact
+`len = i` included, which is judged where the row is applied (`callKeeps`). Growth ends references by its whole-cell write [REF-2], and
+`free_empty` consumes its window, which REF-2's consumption reads. This is the
+row applied itself: what the call of a function whose row may remove elements
+ends is `callStep`'s. -/
 def WinOp.endsRefs : WinOp → Nat → Bool
   | .takeBack, 0 | .removeAt, 0 | .clear, 0 | .placeFront, 0 | .takeFront, 0 => true
-  | .append, 1 | .splitOff, 0 => true
+  | .append, 1 => true
   | _, _ => false
 
 /-- The window-selection invalidation of applying row `o` to the windows at

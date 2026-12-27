@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use super::super::model::{BindingId, CheckedFunction, CheckedSetTarget, CheckedStatement, CheckedType};
+use super::super::places::{PlaceStep, Places};
 use super::super::{CheckedPlaceRoot, CheckedResolvedPlace, SemanticCompilerFailure};
 use super::Builder;
 use crate::ir::{IrNodeId, IrPlace, IrPlaceId, IrRoot, IrRootId, IrRootKey, IrStep, IrValueId};
@@ -88,7 +89,7 @@ pub(super) fn binding_types(function: &CheckedFunction) -> Vec<Option<CheckedTyp
                 }
                 CheckedStatement::Atomic { targets, body, .. } => {
                     for target in targets {
-                        record(target.binding, target.referent);
+                        record(target.binding, target.state);
                     }
                     pending.push(body);
                 }
@@ -222,15 +223,55 @@ impl Builder<'_> {
     /// Every root a reference variable may name in the function.
     pub(super) fn holder_roots(&mut self, binding: BindingId) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
         let function = self.function;
-        let mut roots = Vec::new();
-        for place in function
-            .reference_origins
-            .get(binding.0 as usize)
-            .map_or(&[][..], Vec::as_slice)
-        {
-            self.resolved_roots(place, &mut roots)?;
+        match function.reference_origins.get(binding.0 as usize) {
+            Some(places) => self.set_roots(places),
+            None => Ok(Vec::new()),
         }
-        Ok(roots)
+    }
+
+    /// The roots of the state an atomic target's binding is given the path to:
+    /// its own, and those of the statement's other targets that may name the
+    /// same object [SHARE-2].
+    pub(super) fn held_roots(&mut self, target: BindingId) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
+        let function = self.function;
+        let own = function
+            .reference_origins
+            .get(target.0 as usize)
+            .into_iter()
+            .flat_map(Places::covering)
+            .find(|place| place.root == CheckedPlaceRoot::Binding(target))
+            .ok_or(self.failure)?;
+        self.exact_roots([&own])
+    }
+
+    /// The roots the places of one set may reach.
+    pub(super) fn set_roots(&mut self, places: &Places) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
+        places
+            .reached_roots()
+            .into_iter()
+            .map(|root| self.root(IrRootKey::Storage(root)))
+            .collect()
+    }
+
+    /// The places `steps` below `root` a write here may reach: below every
+    /// place a reference variable names anywhere in the function [REF-1], or
+    /// below the root itself.
+    pub(super) fn reached(&self, root: CheckedPlaceRoot, steps: impl IntoIterator<Item = PlaceStep>) -> Places {
+        let origins = match root {
+            CheckedPlaceRoot::Binding(binding) => self.function.reference_origins.get(binding.0 as usize),
+            CheckedPlaceRoot::Constant(_) => None,
+        };
+        match origins.filter(|origins| !origins.is_empty()) {
+            Some(origins) => origins.below(steps),
+            None => {
+                let whole = CheckedResolvedPlace {
+                    root,
+                    path: Vec::new(),
+                    atomic_aliases: Vec::new(),
+                };
+                self.function.place_sets.one(&whole).below(steps)
+            }
+        }
     }
 
     /// The roots of the given exact paths.

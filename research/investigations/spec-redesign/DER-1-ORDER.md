@@ -16,6 +16,14 @@ statements of the theory step it takes as premises (step 4 of the sketch
 below) are item 841's. It is a design record of a draft rule, and it is
 deleted with `spec/next/` at the switch (C13).
 
+Item 1749 replaced the step's splits by trials of a fixed depth. The near
+values, the pairs of reads fixed at the root and the five problems stay as
+this note gives them, and the five problems still have one outcome under
+every strategy tried. The splits of a branch, its leaves and the sketch of a
+proof that walks them ("What a proof of `DerChoiceFree` needs") are
+superseded: [LEAN-L9.md](LEAN-L9.md) gives the proof of the present rule,
+under which `DerInertLiterals` is no longer needed.
+
 ## The question, the comparison and what would reject it
 
 DER-1 step 4 ends: "A set stays contradictory when literals are added to it,
@@ -275,8 +283,8 @@ split and what is probed").
 
 So the first lapse is in DER-1 step 4's wording, "an open item", and in the
 model that follows it, the second in the model's reading of "named", which
-LEAN-L9.md's "Three readings" records, and the third in the model's
-`probeOne`; neither the measured rule nor the compiler has them.
+LEAN-L9.md's bullet "Near", under "Three sentences of DER-1", records as it
+now stands, and the third in the model's `probeOne`; neither the measured rule nor the compiler has them.
 
 Two differences between the model's choices and the compiler's were read on
 the way and are no cause of an order dependence; neither was run:
@@ -404,9 +412,9 @@ Within the first column, two smaller choices:
   fixtures.
 - **Values compared as atoms (mode 6), not by the solutions (mode 7).** The
   model's comparison by the solutions was the remedy for `nearOrder` under
-  near by open items (LEAN-L9.md, "Three readings"); with every definition
-  counted, `nearOrder` is proved in every order under mode 6, and the two
-  agree on the family and the fixtures. Compared as atoms, nearness asks no
+  near by open items (LEAN-L9.md, "Three sentences of DER-1", the bullet
+  "Near"); with every definition counted, `nearOrder` is proved in every
+  order under mode 6, and the two agree on the family and the fixtures. Compared as atoms, nearness asks no
   solution, which removes the second cause instead of guarding against it,
   and it is what the compiler does. What it gives up: a join whose inputs'
   facts name only a read that the theory step makes one value with a read a
@@ -442,8 +450,7 @@ Item 840 proved it in Lean: `derChoiceFree_of` in
 `proof/Whitefoot/DerivationProof/Choice.lean` derives `DerChoiceFree` from the
 three statements of step 4 below, which item 841 proved on main, and does not
 use `Problem.WellFormed`. Item 797 composed it with the three statements
-(`derChoiceFree` in `DerivationProof/Compose.lean`), and its row of the
-theorem table is `proved`. The steps below are the route the
+(`derChoiceFree` in `DerivationProof/Compose.lean`), and it is proved. The steps below are the route the
 proof took; where it differs from the sketch first written here, the step
 says so. Write `L*` for the literals of a set `L` with literals added that
 `L`'s solutions already decide (below).
@@ -525,14 +532,20 @@ says so. Write `L*` for the literals of a set `L` with literals added that
      `ls'`. This is what `isOpen`, `pairDiffs` and `heldApart` read.
    - *A literal the solutions already decide changes nothing.* Where `ls`
      has solutions, adding equalities zero at every solution, disequalities
-     not zero at every solution, and bounds the solutions fix at or below
-     zero or write as they write a bound of `ls`, all over atoms of `ls` and
-     the reads, leaves solutions, fixes no more, and makes the set
+     not zero at every solution and held apart by `ls`, and bounds the
+     solutions fix at or below zero or write as they write a bound of `ls`,
+     all over atoms of `ls` and the reads, leaves solutions, fixes no more, and makes the set
      contradictory only if `ls` was. It rests on the solving reaching the
      greatest set of solutions closed under its links (item 798's comparison
      of two runs) and on the tightened rows of two parameterizations of one
      set of solutions having the same rational solutions (item 800's row
-     transfer).
+     transfer). A disequality that is not held apart may change the verdict,
+     since it makes a bound strict where the bound ends at the value it
+     excludes: `x <= 1` and `x >= 1` with `x != 1`. The walk adds only
+     disequalities held apart. One held apart by a disequality of `ls` is that
+     disequality up to sign, and one held apart by a bound `e <= 0` excludes
+     the value `e == 1`, which that bound's own row is already below, so
+     neither makes a row fail that `ls` does not (`inert_row`).
 
 ## What this does not show
 

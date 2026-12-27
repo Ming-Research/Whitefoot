@@ -81,13 +81,13 @@ pub(crate) fn header(state: &mut State<'_>, derivation: &mut dyn Derivation, blo
         index: read + 1,
     };
     let mut facts = Vec::new();
-    facts.extend(relation(&sum(&[(lower, 1)], 0), Written::LessEqual, &sum(&[(binder, 1)], 0)).map(Fact::Relation));
-    if let Some(ordered) = relation(&sum(&[(lower, 1)], 0), Written::LessEqual, &sum(&[(upper, 1)], 0))
-        && derivation
-            .judge(state, entry, &Goal::relation(ordered))?
-            .is_some_and(|judged| judged.outcome == Outcome::Proved)
+    facts.push(Fact::Relation(relation(&sum(&[(lower, 1)], 0), Written::LessEqual, &sum(&[(binder, 1)], 0))));
+    let ordered = relation(&sum(&[(lower, 1)], 0), Written::LessEqual, &sum(&[(upper, 1)], 0));
+    if derivation
+        .judge(state, entry, &Goal::relation(ordered))?
+        .is_some_and(|judged| judged.outcome == Outcome::Proved)
     {
-        facts.extend(relation(&sum(&[(binder, 1)], 0), Written::LessEqual, &sum(&[(upper, 1)], 0)).map(Fact::Relation));
+        facts.push(Fact::Relation(relation(&sum(&[(binder, 1)], 0), Written::LessEqual, &sum(&[(upper, 1)], 0))));
     }
     Walk::publish(state, at, facts);
     Ok(())

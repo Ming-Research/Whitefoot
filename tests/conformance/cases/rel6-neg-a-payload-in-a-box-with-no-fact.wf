@@ -1,0 +1,41 @@
+enum Instr {
+  Jump(t: u64);
+  Halt();
+}
+
+enum Cell {
+  Held(i: Box<Instr>);
+  Empty();
+}
+
+fn need_below(value: u64, bound: u64) -> result: unit pure contract {
+  requires value < bound;
+} {
+  return unit;
+}
+
+fn follow(code: &Box<Slots<Cell>>, pc: u64) -> r: u64 reads(code) contract {
+  requires pc < code^.inner.len;
+} {
+  let n = code^.inner.len;
+  match &code^.inner[pc] {
+    Held(i: kept) => {
+      match kept^.inner {
+        Jump(t: jump_to) => {
+          need_below(value: jump_to^, bound: n);
+          return jump_to^;
+        }
+        Halt() => {
+          return pc;
+        }
+      }
+    }
+    Empty() => {
+      return pc;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

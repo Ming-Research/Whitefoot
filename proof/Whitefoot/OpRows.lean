@@ -22,13 +22,6 @@ namespace Kernel
 
 /-! ## The shape of a row -/
 
-/-- How a row's Result value reads the rule that picks the bits of a NaN the
-table does not state: a row whose every result the table states takes no
-rule (`fixed`), and only a row that produces such a NaN takes one. -/
-inductive ValueFn (In : Type) where
-  | fixed (f : Op → In → Owned)
-  | nanRule (f : NanRule → Op → In → Owned)
-
 /-- How an occurrence derives a row's Domain cell over its operands [OP-17]:
 the Domain is always; it is a relation over the operands; it is no relation
 and is derived from the operand intervals, as `*`'s four corner products
@@ -59,18 +52,12 @@ structure ScalarRow where
   domain : Op → In → Bool
   always : Op → List Ty → Bool
   route : Op → FactCtx → DomRoute
-  value : ValueFn In
+  value : Op → In → Owned
   facts : Op → FactCtx → List ResultFact
   pred : Op → Option Op
   identity : Op → Ty → Option Owned
 
 namespace ScalarRow
-
-/-- The Result value at decoded operands, under a NaN rule. -/
-def valueAt (row : ScalarRow) (n : NanRule) (o : Op) (d : row.In) : Owned :=
-  match row.value with
-  | .fixed f => f o d
-  | .nanRule f => f n o d
 
 -- spec OP-17 2167da9d16d51ae4
 -- spec OP-17 7888e5e360eb9b81
@@ -81,22 +68,16 @@ outside its Domain. The value is a function of the operands, so a row applied
 to operand values gives one value [EXEC-1], whether or not the program
 applies it there, and a row is pure: it reads its operand values and gives
 its result. A row whose Domain is always is total over its operands. -/
-def eval (row : ScalarRow) (n : NanRule) (o : Op) (targs : List Ty) (vs : List Owned) :
+def eval (row : ScalarRow) (o : Op) (targs : List Ty) (vs : List Owned) :
     Option Owned :=
   match row.decode o targs vs with
-  | some d => if row.domain o d then some (row.valueAt n o d) else none
+  | some d => if row.domain o d then some (row.value o d) else none
   | none => none
 
 /-- Whether the Domain holds at operand values of the Operand types; `none`
 for values the row does not take. -/
 def domainAt (row : ScalarRow) (o : Op) (targs : List Ty) (vs : List Owned) : Option Bool :=
   (row.decode o targs vs).map (row.domain o)
-
-/-- Whether the row's Result value reads the NaN rule. -/
-def readsNanRule (row : ScalarRow) : Bool :=
-  match row.value with
-  | .fixed _ => false
-  | .nanRule _ => true
 
 end ScalarRow
 
@@ -206,6 +187,47 @@ def FactCtx.intTy? (c : FactCtx) : Option IntTy :=
     | some (.int i) => some i
     | _ => none
   | [] => none
+
+/-! ## Operands of one value -/
+
+/-- The operands of types `tys`, the first of them operand `i`, when each is an
+integer whose interval is one value; none otherwise. -/
+def FactCtx.singlesFrom (c : FactCtx) : Nat → List Ty → Option (List Owned)
+  | _, [] => some []
+  | i, .int b s :: tys =>
+    match c.constInt? i, c.singlesFrom (i + 1) tys with
+    | some z, some vs => some (.int b s z :: vs)
+    | _, _ => none
+  | _, _ :: _ => none
+
+/-- r is the integer z, for an integer value z; nothing for another value. -/
+def valueFacts : Owned → List ResultFact
+  | .int b s z =>
+    match IntTy.ofShape? b s with
+    | some t => if t.mem z then itvFacts t z z else []
+    | none => []
+  | _ => []
+
+/-- The facts that a row's value is `v`: of an integer, and on the edge that
+selects `Ok` of the integer payload of a checked row's value. -/
+def resultFacts : Owned → List ResultFact
+  | .agg false 0 (.full z .nil) => (valueFacts z).map ResultFact.onOk
+  | v => valueFacts v
+
+-- spec OP-17 c4dc1cc8b54b74a0
+/-- Where every operand's interval is one value, a row's integer result has
+the row's value at those values, whatever its facts cell says; a row with no
+value there publishes nothing, and neither does a float, which has no
+interval. -/
+def ScalarRow.singleFacts (row : ScalarRow) (o : Op) (c : FactCtx) : List ResultFact :=
+  match c.singlesFrom 0 c.tys with
+  | some vs => ((row.eval o c.targs vs).map resultFacts).getD []
+  | none => []
+
+/-- The Result facts a row publishes at a step: those of its facts cell, and
+its value at operands of one value. -/
+def ScalarRow.stepFacts (row : ScalarRow) (o : Op) (c : FactCtx) : List ResultFact :=
+  row.facts o c ++ row.singleFacts o c
 
 /-- No accumulation identity. -/
 def noIdentity (_o : Op) (_t : Ty) : Option Owned := none
@@ -332,7 +354,7 @@ def rowAdd : ScalarRow where
     match c.intTy? with
     | some t => .rel (rangeRel t (.add (tOpd 0) (tOpd 1)))
     | none => .atomOnly
-  value := .fixed fun o d => d.1.val (exactValue o d.2.1 d.2.2)
+  value := fun o d => d.1.val (exactValue o d.2.1 d.2.2)
   facts _ _ := [.plain (rEq tR (.add (tOpd 0) (tOpd 1)))]
   pred _ := some .addDefined
   identity := noIdentity
@@ -351,7 +373,7 @@ def rowSub : ScalarRow where
     match c.intTy? with
     | some t => .rel (rangeRel t (.sub (tOpd 0) (tOpd 1)))
     | none => .atomOnly
-  value := .fixed fun o d => d.1.val (exactValue o d.2.1 d.2.2)
+  value := fun o d => d.1.val (exactValue o d.2.1 d.2.2)
   facts _ _ := [.plain (rEq tR (.sub (tOpd 0) (tOpd 1)))]
   pred _ := some .subDefined
   identity := noIdentity
@@ -360,18 +382,27 @@ def rowSub : ScalarRow where
 def mulHull (c : FactCtx) : Option Itv := hull2 (· * ·) [iv c 0] [iv c 1]
 
 /-- The facts of `*`: the corner hull of a * b; when an operand is the
-constant c and x is the other, r == c * x. -/
+constant c, or its value is, at a symbolic instance, a const generic or a const
+expression c that names one, and x is the other, r == c * x. -/
 def mulFacts (c : FactCtx) : List ResultFact :=
   atIntTy c (fun t => hullFacts t (mulHull c)) ++
     (match c.constInt? 0, c.constInt? 1 with
      | some k, _ => [.whenC true (.plain (rEq tR (.mul (tK k) (tOpd 1))))]
      | none, some k => [.whenC true (.plain (rEq tR (.mul (tK k) (tOpd 0))))]
-     | none, none => [])
+     | none, none =>
+       if c.byGeneric then [.whenC true (.plain (rEq tR (.mul (tOpd 0) (tOpd 1))))] else [])
 
--- spec TABLE.operation 93d3e3c7795dd266
+/-- Where neither operand of `*` is constant: derived when the four products
+of the operands' interval endpoints lie in [m, M], and, where the value of one
+is, at a symbolic instance, a const generic or a const expression that names
+one, otherwise the relation over their product. -/
+def mulProducts (c : FactCtx) (t : IntTy) : DomRoute :=
+  if c.byGeneric && !hullWithin t (mulHull c) then .rel (rangeRel t (.mul (tOpd 0) (tOpd 1)))
+  else .corners (hullWithin t (mulHull c))
+
+-- spec TABLE.operation d953f1bd98da9e54
 /-- `*`: defined when m <= a * b <= M, a relation when an operand is constant,
-and otherwise derived when the four products of the operands' interval
-endpoints lie in [m, M]. -/
+and otherwise what `mulProducts` says. -/
 def rowMul : ScalarRow where
   ops := [.mul]
   admits := admitsInt2 id
@@ -384,9 +415,9 @@ def rowMul : ScalarRow where
     match c.intTy?, c.constInt? 0, c.constInt? 1 with
     | some t, some k, _ => .rel (rangeRel t (.mul (tK k) (tOpd 1)))
     | some t, none, some k => .rel (rangeRel t (.mul (tK k) (tOpd 0)))
-    | some t, none, none => .corners (hullWithin t (mulHull c))
+    | some t, none, none => mulProducts c t
     | none, _, _ => .atomOnly
-  value := .fixed fun o d => d.1.val (exactValue o d.2.1 d.2.2)
+  value := fun o d => d.1.val (exactValue o d.2.1 d.2.2)
   facts _ c := mulFacts c
   pred _ := some .mulDefined
   identity := noIdentity
@@ -433,7 +464,7 @@ def rowDiv : ScalarRow where
     match c.intTy? with
     | some t => .rel (divRel t)
     | none => .atomOnly
-  value := .fixed fun o d => d.1.val (exactValue o d.2.1 d.2.2)
+  value := fun o d => d.1.val (exactValue o d.2.1 d.2.2)
   facts _ c := divFacts c
   pred _ := some .divDefined
   identity := noIdentity
@@ -472,7 +503,7 @@ def rowRem : ScalarRow where
     match c.intTy? with
     | some t => .rel (divRel t)
     | none => .atomOnly
-  value := .fixed fun o d => d.1.val (exactValue o d.2.1 d.2.2)
+  value := fun o d => d.1.val (exactValue o d.2.1 d.2.2)
   facts _ c := remFacts c
   pred _ := some .remDefined
   identity := noIdentity
@@ -491,7 +522,7 @@ def rowIneg : ScalarRow where
     match c.intTy? with
     | some t => .rel (.cmp .ne (tOpd 0) (tK t.lo))
     | none => .atomOnly
-  value := .fixed fun o d => d.1.val (unaryValue o d.2)
+  value := fun o d => d.1.val (unaryValue o d.2)
   facts _ _ := [.plain (rEq tR (.sub (tK 0) (tOpd 0)))]
   pred _ := some .inegDefined
   identity := noIdentity
@@ -513,7 +544,7 @@ def rowIabs : ScalarRow where
     match c.intTy? with
     | some t => .rel (.cmp .ne (tOpd 0) (tK t.lo))
     | none => .atomOnly
-  value := .fixed fun o d => d.1.val (unaryValue o d.2)
+  value := fun o d => d.1.val (unaryValue o d.2)
   facts _ c := atIntTy c (fun t => hullFacts t (absHull c)) ++ [.plain (rLe (tOpd 0) tR)]
   pred _ := some .iabsDefined
   identity := noIdentity
@@ -542,7 +573,7 @@ def rowIshl : ScalarRow where
     match c.intTy? with
     | some t => .rel (rLe (tOpd 1) (tK ((t.bits : Int) - 1)))
     | none => .atomOnly
-  value := .fixed fun _ d => d.1.val (ishlValue d.1 d.2.1 d.2.2)
+  value := fun _ d => d.1.val (ishlValue d.1 d.2.1 d.2.2)
   facts _ c := shlFacts c
   pred _ := some .ishlDefined
   identity := noIdentity
@@ -586,7 +617,7 @@ def rowIshr : ScalarRow where
     match c.intTy? with
     | some t => .rel (rLe (tOpd 1) (tK ((t.bits : Int) - 1)))
     | none => .atomOnly
-  value := .fixed fun _ d => d.1.val (ishrValue d.2.1 d.2.2)
+  value := fun _ d => d.1.val (ishrValue d.2.1 d.2.2)
   facts _ c := shrFacts c
   pred _ := some .ishrDefined
   identity := noIdentity
@@ -602,7 +633,7 @@ def int2Total (o : Op) (v : IntTy → Int → Int → Int) (fs : FactCtx → Lis
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => d.1.val (v d.1 d.2.1 d.2.2)
+  value := fun _ d => d.1.val (v d.1 d.2.1 d.2.2)
   facts _ c := fs c
   pred := noPred
   identity _ ty :=
@@ -657,7 +688,7 @@ def signed1Total (o : Op) (v : IntTy → Int → Int) (fs : FactCtx → List Res
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => d.1.val (v d.1 d.2)
+  value := fun _ d => d.1.val (v d.1 d.2)
   facts _ c := fs c
   pred := noPred
   identity := noIdentity
@@ -688,7 +719,7 @@ def shiftTotal (o : Op) (v : IntTy → Int → Nat → Int) (fs : FactCtx → Li
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => d.1.val (v d.1 d.2.1 d.2.2)
+  value := fun _ d => d.1.val (v d.1 d.2.1 d.2.2)
   facts _ c := fs c
   pred := noPred
   identity := noIdentity
@@ -730,7 +761,7 @@ def rowDefined2 : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun o d => Owned.bool (exactDomain o.exactOf d.1 d.2.1 d.2.2)
+  value := fun o d => Owned.bool (exactDomain o.exactOf d.1 d.2.1 d.2.2)
   facts := noFacts
   pred := noPred
   identity := noIdentity
@@ -746,7 +777,7 @@ def rowDefined1 : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => Owned.bool (unaryDomain d.1 d.2)
+  value := fun _ d => Owned.bool (unaryDomain d.1 d.2)
   facts := noFacts
   pred := noPred
   identity := noIdentity
@@ -762,7 +793,7 @@ def rowDefinedShift : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => Owned.bool (decide (d.2.2 + 1 ≤ d.1.bits))
+  value := fun _ d => Owned.bool (decide (d.2.2 + 1 ≤ d.1.bits))
   facts := noFacts
   pred := noPred
   identity := noIdentity
@@ -811,7 +842,7 @@ def rowChecked3 : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun o d =>
+  value := fun o d =>
     if exactDomain o.exactOf d.1 d.2.1 d.2.2 then okValue (d.1.val (exactValue o.exactOf d.2.1 d.2.2))
     else errValue (tagValue 0)
   facts o c := checkedFacts o c
@@ -831,7 +862,7 @@ def rowCheckedDiv : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun o d =>
+  value := fun o d =>
     if d.2.2 == 0 then errValue (tagValue 0)
     else if !exactDomain o.exactOf d.1 d.2.1 d.2.2 then errValue (tagValue 1)
     else okValue (d.1.val (exactValue o.exactOf d.2.1 d.2.2))
@@ -851,7 +882,7 @@ def rowChecked1 : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun o d =>
+  value := fun o d =>
     if unaryDomain d.1 d.2 then okValue (d.1.val (unaryValue o.exactOf d.2)) else errValue (tagValue 0)
   facts o c := checkedFacts o c
   pred := noPred
@@ -977,7 +1008,7 @@ def int1Total (o : Op) (res : Ty → Ty) (v : IntTy → Int → Owned) (fs : Fac
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => v d.1 d.2
+  value := fun _ d => v d.1 d.2
   facts _ c := fs c
   pred := noPred
   identity := noIdentity
@@ -1003,7 +1034,7 @@ def rowIrot : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun o d =>
+  value := fun o d =>
     match o with
     | .irotr => d.1.val (rotlValue d.1 d.2.1 ((d.1.bits - d.2.2 % d.1.bits) % d.1.bits))
     | _ => d.1.val (rotlValue d.1 d.2.1 d.2.2)
@@ -1066,7 +1097,7 @@ def rowIbswap : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun _ d => d.1.val (ofTwos d.1 (bswapK (d.1.bits / 8) (twos d.1 d.2)))
+  value := fun _ d => d.1.val (ofTwos d.1 (bswapK (d.1.bits / 8) (twos d.1 d.2)))
   facts := noFacts
   pred := noPred
   identity := noIdentity
@@ -1083,7 +1114,7 @@ def rowOrder : ScalarRow where
   domain _ _ := true
   always _ _ := true
   route _ _ := .always
-  value := .fixed fun o d =>
+  value := fun o d =>
     Owned.bool (match o with
       | .lt => decide (d.2.1 < d.2.2)
       | .le => decide (d.2.1 ≤ d.2.2)

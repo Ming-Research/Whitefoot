@@ -1,0 +1,13 @@
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let ready = shared_new::<u8>(value: 0_u8);
+  atomic work = &ready, state = &stop {
+    if bnot(state^.fired) {
+      set work^ = 1_u8;
+      std::time::cancel_fire(source: &source);
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}

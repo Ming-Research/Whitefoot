@@ -16,7 +16,7 @@ use super::{Groups, RewriteFailure, order, validated};
 use crate::ir::{IrIndexedFamilyKind, IrIndexedProjection, IrIndexedReduction, IrIndexedRoot};
 use crate::lowering::builder::{
     LoweringContext, chunk_symbol, frame_decline_detail, frame_estimate, identity,
-    lower_scalar_constant, operation, prune_capture_parameters, split_detail, split_line, splitter,
+    keep_captures, lower_scalar_constant, operation, split_detail, split_line, splitter, used_captures,
 };
 use crate::lowering::lower_type;
 use crate::semantic::{CheckedFunction, IndexedFamilyKind, LoopActualization};
@@ -218,20 +218,22 @@ pub(crate) fn complete<'c>(
             .iter()
             .map(|capture| reconstruction_count(capture.source))
             .sum();
+        // The splitter reads what the indexed families give, whether or not
+        // the chunk does.
+        let retained = chunk
+            .parameters
+            .get(3..)
+            .ok_or(RewriteFailure::malformed())?
+            .iter()
+            .zip(&signature.captures)
+            .filter_map(|((value, _), capture)| {
+                matches!(capture.source, CaptureSource::Built(_)).then_some(*value)
+            })
+            .collect::<Vec<_>>();
+        let used = used_captures(&mut chunk, reconstructions, &retained).map_err(RewriteFailure::Lowering)?;
         let needed = if wide {
-            // The splitter reads what the indexed families give, whether or
-            // not the chunk does.
-            let retained = chunk
-                .parameters
-                .get(3..)
-                .ok_or(RewriteFailure::malformed())?
-                .iter()
-                .zip(&signature.captures)
-                .filter_map(|((value, _), capture)| {
-                    matches!(capture.source, CaptureSource::Built(_)).then_some(*value)
-                })
-                .collect::<Vec<_>>();
-            prune_capture_parameters(&mut chunk, reconstructions, &retained).map_err(RewriteFailure::Lowering)?
+            keep_captures(&mut chunk, &used).map_err(RewriteFailure::Lowering)?;
+            used.clone()
         } else {
             vec![true; signature.captures.len()]
         };
@@ -244,8 +246,13 @@ pub(crate) fn complete<'c>(
         let captures = signature
             .captures
             .iter()
-            .zip(needed)
+            .zip(&needed)
             .filter_map(|(capture, needed)| needed.then_some(*capture))
+            .collect::<Vec<_>>();
+        let used = used
+            .into_iter()
+            .zip(needed)
+            .filter_map(|(used, needed)| needed.then_some(used))
             .collect::<Vec<_>>();
         let capture_types = captures.iter().map(|capture| capture.ty).collect::<Vec<_>>();
         let bytes = estimate(&mut capture_types.iter().copied())?;
@@ -295,7 +302,18 @@ pub(crate) fn complete<'c>(
         // the split.
         let mut out = Vec::new();
         let mut values = Vec::with_capacity(captures.len());
-        for capture in &captures {
+        for (capture, used) in captures.iter().zip(used) {
+            // A reference the chunk never uses, or a `Box` it is formed from,
+            // is not read to pass it.
+            let reference = matches!(
+                (capture.source, capture.ty),
+                (CaptureSource::BoxSlot { .. } | CaptureSource::Payload { .. }, _)
+                    | (_, IrType::Address(_) | IrType::Range { .. } | IrType::Run { .. } | IrType::EntriesReference { .. })
+            );
+            if !used && reference {
+                values.push(define(function, &mut out, capture.ty, IrOperation::UnusedReference)?);
+                continue;
+            }
             values.push(match capture.source {
                 CaptureSource::Direct(value) => value,
                 CaptureSource::BoxSlot { address, referent } => define(

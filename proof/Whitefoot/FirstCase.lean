@@ -1,12 +1,17 @@
 import Whitefoot.SyntaxProof.WorkedData
 import Whitefoot.OpTable
+import Whitefoot.Prelude.Boundary
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.Concurrency
 import Whitefoot.StateCode
+import Whitefoot.Release
 
 /-!
 # The first concurrent case: its statement
+
+Part L14 covers chapter 1's safety statement, stated first of this one
+program.
 
 The program `tests/programs/bound_context_block_end.wf` starts a context that
 waits at an atomic statement's guard until its starter sets the shared cell,
@@ -78,8 +83,12 @@ def refusedCaseLines : List String := [
   "}"
 ]
 
-/-- The bytes of a program's lines: each line followed by its LF. -/
-def linesBytes (lines : List String) : Bytes := bytesOf (String.join (lines.map (· ++ "\n")))
+/-- The bytes of a program's lines: each line followed by its LF (byte 10).
+The bytes are taken line by line: the kernel, which checks a byte literal
+against this, would otherwise join every line into one string and decode it,
+which takes gigabytes of memory
+(`research/investigations/test-economy/proof-memory.md`). -/
+def linesBytes (lines : List String) : Bytes := lines.flatMap (fun l => bytesOf l ++ [10])
 
 /-- The items of the derivation tree the model's judgment gives a program's
 bytes, evaluated only natively, to compute the literals below. -/
@@ -106,21 +115,6 @@ def refusedCaseItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBy
 /-- The refused case's derivation tree. -/
 def refusedCaseTree : Tree := .node "program" (CTree.toTreeList refusedCaseItems)
 
-mutual
-/-- Whether two derivation trees are one: the same productions, and tokens
-of the same shape, bytes and span. -/
-def Tree.same : Tree → Tree → Bool
-  | .leaf a, .leaf b => a.shape == b.shape && a.text == b.text && a.start == b.start && a.stop == b.stop
-  | .node p ks, .node q ls => p == q && Tree.sameList ks ls
-  | _, _ => false
-
-/-- `Tree.same` of two lists of trees, tree by tree. -/
-def Tree.sameList : List Tree → List Tree → Bool
-  | [], [] => true
-  | a :: as, b :: bs => Tree.same a b && Tree.sameList as bs
-  | _, _ => false
-end
-
 /-- The first case as the views and the rows read it. -/
 def firstCaseSource : Source := readSource firstCaseTree
 
@@ -130,41 +124,104 @@ def refusedCaseSource : Source := readSource refusedCaseTree
 /-- The value of `std::process::ExitStatus` reporting a code. -/
 def exitStatusValue (c : Int) : Owned := .agg false 0 (.full (.int 8 false c) .nil)
 
+/-- The cells chapter 7 reads of the types of the first case and of the
+programs beside it, by the types' spellings, standing for chapter 6's (L3,
+#762) [TYPE-12, OWN-15]: the integers and `unit` are copy primitives, the exit
+status is a copy struct of a `u8`, and a `Shared` handle has no copy, its
+release is an action of its own and its state is of the type it names. -/
+def firstCaseCells : TypeCells String where
+  copy t := t == "u64" || t == "u8" || t == "unit" || t == "std::process::ExitStatus"
+  dropStatus _ := .allowed
+  fields t := if t == "std::process::ExitStatus" then ["u8"] else []
+  variants _ := []
+  elem _ := none
+  window _ := false
+  subscript _ := { injective := true, reads := false, slot := fun _ _ i => i }
+  rangeKind _ := none
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle t := t == "Shared<u64>" || t == "Shared<u8>"
+  primitive t := t == "u64" || t == "u8" || t == "unit"
+  scalar t v :=
+    (t == "u64" && v.isInt 64 false) || (t == "u8" && v.isInt 8 false) || (t == "unit" && v.isUnit)
+  releaseAction t := t == "Shared<u64>" || t == "Shared<u8>"
+  word := "u64"
+  state t := if t == "Shared<u64>" then some "u64" else if t == "Shared<u8>" then some "u8" else none
+
+/-- The derived release's walk of a `u64`, which is the walk of every type of
+`firstCaseCells` without owned parts (`firstCaseWalk_of`). -/
+def firstCaseWalk : Owned → List ObjId := releaseWalk firstCaseCells "u64"
+
+theorem firstCaseWalk_of {t : String} (h : t ≠ "std::process::ExitStatus") :
+    releaseWalk firstCaseCells t = firstCaseWalk := by
+  have fields : firstCaseCells.fields t = [] := by simp [firstCaseCells, h]
+  funext v
+  cases v with
+  | agg a tag ps =>
+    show walkParts (walkF firstCaseCells (Owned.agg a tag ps).size) (firstCaseCells.fields t) ps =
+      walkParts (walkF firstCaseCells (Owned.agg a tag ps).size) (firstCaseCells.fields "u64") ps
+    rw [fields]
+    rfl
+  | _ => rfl
+
+/-- The walk of the release of a call's result by the spelling of its type, for
+the types of `firstCaseCells` without owned parts; none for any other type. -/
+def firstCaseResultWalk (t : String) : Option (Owned → List ObjId) :=
+  if firstCaseCells.primitive t || firstCaseCells.handle t then some (releaseWalk firstCaseCells t) else none
+
+/-- Whether a declared result's type has copy, for the types of
+`firstCaseCells`; none for any other type. -/
+def firstCaseCopies (g : SourceFn) (i : Nat) : Option Bool :=
+  (g.resultTypes[i]?).bind fun t =>
+    if firstCaseCells.copy t then some true else if firstCaseCells.handle t then some false else none
+
+/-- The bindings of the first case that are live on an edge that leaves their
+scope, each with its function and type: every own binding but `handle`, which
+the start consumes. Each `value` is a reference and has no release. -/
+def firstCaseLive : List ((String × String) × String) :=
+  [(("wait_until_set", "cell"), "Shared<u64>"), (("main", binderName "cell" [0]), "Shared<u64>"),
+   (("main", hiddenName "lower" [1]), "u64"), (("main", hiddenName "upper" [1]), "u64"),
+   (("main", binderName "index" [1, 0]), "u64"), (("main", binderName "pending" [1, 0, 1]), "unit")]
+
+/-- The releases an edge owes by a list of the bindings live on it [STOR-3]. -/
+def releasesOf (live : List ((String × String) × String)) (pt : SourcePt) (act : ActId) (gone : List String) :
+    List (Place × (Owned → List ObjId)) :=
+  gone.filterMap fun b => (live.find? (·.1 == (pt.fn, b))).map fun e =>
+    (Place.binding act b, releaseWalk firstCaseCells e.2)
+
 /-- The parameters the rows of the first case run with, each standing in for
 the part that will give it. -/
-def firstCaseParams : Params where
-  -- Part L5's operation table (`tableOperation`, the canonical NaN rule),
+def firstCaseParams : RowParams where
+  -- Part L5's operation table (`tableOperation`),
   -- and the row of the host function `std::process::exit_status`, which
   -- appendix B declares [HOST-1]: an exit status reporting its `u8` code.
   operation := fun row targs xs =>
     match row, targs, xs with
     | "std::process::exit_status", [], [.int 8 false c] => .ok (exitStatusValue c)
-    | _, _, _ => tableOperation NanRule.canonical row targs xs
-  -- Part L13's resolution (#766): a function of the source by its name;
-  -- the prelude's `shared_new`, which creates a shared object holding its
-  -- argument, whose release ends the handles its state holds (`Owned.handles`),
-  -- and `shared_share`, a further handle to the object its argument's referent
-  -- names [EXEC-2]; and `std::process::exit_status`. No other name resolves.
+    | _, _, _ => tableOperation row targs xs
+  -- PRE-1 gives the object operation. For this program the only created
+  -- state is a u64, whose derived walk its creation gives.
   callee := fun src path =>
     match path with
     | [n] =>
       if (src.fn? n).isSome then .function n
-      else if n == "shared_new" then .object (.create .shared Owned.handles)
-      else if n == "shared_share" then .object .share
+      else if let some op := Prelude.objectOp n firstCaseWalk then .object op
       else .unresolved s!"the callee {n} is outside the first case's resolution"
     | ["std", "process", "exit_status"] => .operation "std::process::exit_status"
     | p => .unresolved s!"the callee {"::".intercalate p} is outside the first case's resolution"
   -- Part L4's releases [STOR-3] (`releaseParam`,
-  -- `Interface/Constructs.lean`), on the two edges of the first case that
-  -- release a value: the return of `wait_until_set` releases its parameter
-  -- `cell`, and the return of `main` releases `cell`, both handles of
-  -- `Shared<u64>`, whose walk is `Owned.handles`. No other edge releases a
-  -- value: `handle` is moved into the started call, `pending` holds `unit`,
-  -- each `value` a reference, and the loop's binder and endpoints `u64`s.
-  release := fun pt act gone =>
-    (gone.filter fun b =>
-      (pt.fn == "wait_until_set" && b == "cell") || (pt.fn == "main" && b == binderName "cell" [0])).map
-      fun b => (Place.binding act b, Owned.handles)
+  -- `Interface/Constructs.lean`): each own binding live on the edge takes
+  -- its release, also where the release does no work.
+  release := releasesOf firstCaseLive
+  -- Part L4's liveness [WIN-4]: every assignment of the first case, the
+  -- counted binder's update among them, is over a `u64` its target holds.
+  displaced := fun _ _ _ => some (.held firstCaseWalk)
+  -- Part L3's properties, and part L4's releases of a call statement's
+  -- results, by the results' declared types.
+  copyResult := firstCaseCopies
+  discarded := fun _ g => g.resultTypes.mapM firstCaseResultWalk
+  handleWalk := firstCaseWalk
   -- Part L4's path steps: the first case selects no field.
   step := fun _ _ => none
   -- Part L6's `propagate` [ERR-3]: the first case propagates nothing.
@@ -191,13 +248,15 @@ def firstCaseTypes : TypeTable where
 
 /-- What the views of the first case read of typing, parts L3 and L4 (#762):
 its type table; `u64` as the one type argument it writes; a `Shared` handle
-at both atomic statements; a guard that reaches the `u64` state; and a
-result type with the drop property, `unit`. -/
+at both atomic statements; a guard that reaches the `u64` state; no function
+whose declared boundary reaches a one-word cell; and a result type with the drop property, `unit`. -/
 def firstCaseTyping : SourceTyping where
   table := firstCaseTypes
   typeOf := fun t => if t == "u64" then 0 else 2
-  handle := fun _ _ => .shared
+  handle := fun _ _ _ => .shared
+  settles := fun _ _ _ => false
   guardReaches := fun fn _ => if fn == "wait_until_set" then [0] else []
+  reachesCell := fun _ => false
   resultDrops := fun _ => true
 
 /-- The first case's code: the construct table's rows over its source, each
@@ -232,7 +291,7 @@ def eventsInOrder (t : List Event) : List (Event → Bool) → Bool
 effect. -/
 def isAtomicEffectOf (s : StrandId) (e : Event) : Bool :=
   e.strand == s && (match e.kind with
-    | .atomicEffect _ => true
+    | .atomicEffect _ _ => true
     | _ => false)
 
 /-- The events of an execution of the first case in their order: the start
@@ -407,7 +466,7 @@ def guardValue {P : Type} (m : Machine P) (s : StrandId) : Option Bool :=
   | some st =>
     match st.mode with
     | .atomic o h seen _ =>
-      match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+      match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
       | .ok (b, _) => some b
       | .error _ => none
     | _ => none

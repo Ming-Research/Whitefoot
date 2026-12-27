@@ -6,12 +6,14 @@
 # the base's, so its compiler is the base's and its ratio to the base is this run's noise.
 #
 # The pieces are scenarios: `cold-build`, `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`,
-# `edit-doc-body` and `edit-function-body`; a request that names none gets `cold-check`, on the CPUs 0 to 3. The first
-# slice of a request is six rounds of every scenario on three sides, so each scenario named adds 18 runs of the compiler
-# to it, and a request whose slices together pass the declaration's `too_long`, 55 minutes, is cancelled and leaves no
-# reading: on the NUC the job of a first slice of `cold-check` took 15 minutes with the compilers kept and 18 with both
-# built, one of `edit-function-body` 34 with both compilers and the kept builds built, and the other scenarios have not
-# been timed, so name them one to a request (`research/experiments/measure-firn-first-run/`). A run is one such
+# `edit-doc-body` and `edit-function-body`; a request that names none gets `cold-check`, on the CPUs 0 to 3. A request is
+# first judged after six rounds of every scenario it names on three sides, so each scenario named adds 18 runs of the
+# compiler. The rounds run in slices of at most 2 (`slice_rounds` of the declaration), each a job that ends within an
+# hour, and a request gives a result only once those six have run within the declaration's `too_long`, 3 hours: by
+# estimate every scenario but `cold-build` fits one request, and all seven do not. As one job, the six rounds took on the
+# NUC, in minutes: of `cold-check` 15 with the compilers kept and 18 with both built, of `cold-build` 37 with the
+# compilers kept, of `edit-function-body` 34 with both compilers and the kept builds built and 28 with them kept; the
+# other scenarios have not been timed (`research/experiments/measure-firn-first-run/`). A run is one such
 # compiler process held to the CPUs 0 to 3, or to the
 # CPU $MEASURE_CORE where the request says `cpus=1`; its metrics are `wall`, the seconds from just before the compiler
 # starts until its wait returns, and `front_end`, `split`, `clang` and `link`, the seconds `--report` gives (0 for

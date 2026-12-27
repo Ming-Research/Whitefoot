@@ -1,0 +1,12 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn wrong() -> result: i32 pure {
+  doc "Returns a value of another type.";
+  return 1_u8;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "The program reads the package's interface and has an error of its own.";
+  return exit_status(code: 0_u8);
+}

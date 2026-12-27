@@ -1,5 +1,5 @@
 import Fixtures.OwnershipCounterexamples
-import Fixtures.OwnershipAtomicRealizesWalk
+import Fixtures.OwnershipAtomicRealizes
 import Fixtures.OwnershipAtomicTesting
 
 /-! # A parameter and a second atomic binding of the same state
@@ -23,7 +23,7 @@ def stateOverField (n : Nat) (asWindow : Bool) : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (storage n 1 0 [some (u 7)]))) "WindowRecord"] [1],
         nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.ref (via "v" [.field Layout.slots, .field 0]), .own (mv (B "h"))] [] none false] [3],
+        nd [.call 1 [.ref (via "v" [.field Layout.slots, .field 0]), .own (mv (B "h"))] [] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -47,10 +47,11 @@ private def casesAtBegin : List Lowered :=
     (staticPremises cells L.pr L.prog, premisesMissed L, noReboundHolders cells L.pr L.prog,
       L.insAgree, rootFaults cells L))
   (List.replicate 3 (true, [], true, true, []))
--- The creation type check at a begin also refuses the two window views.
--- The source check alone refuses the view at the created type.
+-- The run's report also names the creation type at the two window views. The
+-- walk judges that at its ends, and stops before them at the source check,
+-- which alone refuses the view at the created type.
 #eval expectEq "state over field, realization excludes only the second begin" (casesAtBegin.map fun L =>
-    (walk L ({} : Env).unordered (realizedTest L) (fun _ _ => ()) (fun _ _ => true) 8 () (Machine.start L),
+    (walk L ({} : Env).unordered (realizedTest L) (createdAlong L) typedEnd 8 (createdStart L) (Machine.start L),
       (checkRun L).of "realizes"))
   (let found := "function 1 node 0: atomic sources"
    let typed := "function 1 node 0: creation type"
@@ -81,7 +82,7 @@ selection lies outside the window, as `finalFit` does, and the parameter's
 entry target, the field at slot zero's offsets of the record at the row's
 start, which the begin's window view of length zero leaves outside its window:
 `EntryOccupancyKept` and the entry clause of `RowBoundarySelected` both report
-it. The realization check excludes this begin, so the step meets no
+it. `atomicSources` excludes this begin, so the step meets no
 statement's premises. -/
 #eval expectEq "state over field, selection and fit" (casesAtBegin.map atSecondBegin)
   [some (some "Slots<u64>", true, true,
@@ -107,7 +108,7 @@ def stateOverSlot : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
         nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.ref (via "v"), .ref slot] [slot] none false] [3],
+        nd [.call 1 [.ref (via "v"), .ref slot] [slot] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -153,7 +154,7 @@ def stateBegin (ring : Bool) : Lowered :=
 
 /-- As in `stateBegin`, but first open the object at its original type
 and close that statement, including the scope of its binding. -/
-private def stateReopen (ring : Bool) : Lowered :=
+def stateReopen (ring : Bool) : Lowered :=
   let b := (stateBegin ring).prog.getD 0 {}
   { prog := [{ b with
       locals := ("earlier", "u64", .ref) :: b.locals
@@ -194,7 +195,7 @@ private def conflicts (l : Lowered) : List Pt :=
     let (c, a, node) ← nodeAt? cells l.prog l.pr f.point.1 f.point.2
     let .ok s _ _ := execRow st.reach (l.rowAt f.point f.act) m.store [] | none
     guard (!atomicSources c m.store s f.act a node
-      (callersOutsideState (nodeAt? cells l.prog l.pr) some (st.frames.drop 1) m.store))
+      (callersOutsideState (nodeAt? cells l.prog l.pr) { node := some } (st.frames.drop 1) m.store))
     return f.point
 
 private def nested : List Lowered :=
@@ -211,10 +212,10 @@ private def beginChecks (l : Lowered) : Option (Bool × Bool × Bool × List Boo
   guard (c.body.inRow "p" && q.root == .state o)
   let val := valOf [] f.act
   let before := rowStoreBefore l m st f
-  return (stepActs c 1 l.prog some st.frames val m.store f.act before a node s evs ctl,
+  return (stepActs c 1 l.prog { node := some } st.frames val m.store f.act before a node s evs ctl,
     stepLeaves c l.prog val m.store f.act before a node s evs ctl,
     rowSources c l.prog val m.store (frameTypes l st.frames) f.act before ⟨a, 0, 0, []⟩ node.evs,
-    [node.noLocalState c a, c.body.stateApart f.act m.store o, c.body.stateApart f.act s o])
+    [!node.beginsAtomic, c.body.stateApart f.act m.store o, c.body.stateApart f.act s o])
 
 #eval expectEq "same and different views, original clauses and first source conflict"
   (nested.map fun l => (beginChecks l, conflicts l))
@@ -228,7 +229,7 @@ private def beginChecks (l : Lowered) : Option (Bool × Bool × Bool × List Boo
    ["function 1 node 0: atomic sources", "function 1 node 0: creation type"],
    ["function 1 node 0: atomic sources"]]
 
-/-- Unit inputs to the whole realization check. Replace the begin with
+/-- Unit inputs to the whole check of a row passed (`rowPassesAt`). Replace the begin with
 a parameter read, varying only which store contains the local binding.
 The read makes no edits, so each access sees its input store. -/
 private def readAtBoundary : Option (List Bool) := do
@@ -240,7 +241,7 @@ private def readAtBoundary : Option (List Bool) := do
   let row := evsRow l c c.body 1 f.act read [] [] 0 a read.evs
   let .ok _ evs ctl := execRow st.reach row m.store [] | none
   let check := fun entry after =>
-    stepRealizesAt (some (c, a, read)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 1 entry f.act
+    rowPassesAt (some (c, a, read)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog { node := some } 1 entry f.act
       (fun _ => some entry) st.frames (.ok after evs ctl)
   return [check m.store m.store, check s m.store, check m.store s, check s s]
 
@@ -273,7 +274,9 @@ private def readAtBoundary : Option (List Bool) := do
 #guard missesOnly (stateReopen true) ["callsTyped"] && untypedEvents (stateReopen true) == [(0, 5, 0)]
 
 /-- Unit inputs only. Keep the reached stores and vary just the named
-roots or the node. These are not additional claims of reachability. -/
+roots or the node. These are not additional claims of reachability. A read
+rooted at the function's own statement passes: what the check compares is the
+binding, which here names nothing, so the read reaches no state. -/
 private def isolate : Option (List Bool) := do
   let l := stateOverField 0 true
   let (m, f, .ok s _ (.atomicBegin o _ _)) ← stepAt l (1, 0) | none
@@ -285,10 +288,11 @@ private def isolate : Option (List Bool) := do
   let here := Root.binding f.act "w"
   let q : Place := ⟨.state o, []⟩
   let other : Place := ⟨.state (o.1, o.2 + 1), []⟩
-  let e := m.store.setRoot incoming (some (.range q []))
+  let e := m.store.setRoot incoming (some (.range q.run []))
   let u := m.store.setRoot here (some (.ref other))
   let v := m.store.setRoot (.binding (f.act.1, f.act.2 + 1) "w") (some (.ref q))
   let noRow := { c with body := { c.body with row := [] } }
+  let noParams := { c with body := { c.body with params := [], row := [] } }
   let noHolders := { a with holders := [] }
   return [
     both s m.store, both m.store s, both s s, both e (s.setRoot incoming none),
@@ -298,11 +302,13 @@ private def isolate : Option (List Bool) := do
     atomicSources noRow m.store s f.act a node true,
     atomicSources c m.store m.store f.act noHolders node true,
     atomicSources noRow m.store s f.act noHolders node true,
-    both (m.store.setRoot incoming none) s]
+    both (m.store.setRoot incoming none) s,
+    atomicSources noParams s s f.act a read true,
+    atomicSources noParams m.store s f.act noHolders node true]
 
 #eval expectEq "independent clauses, input selection, object and activation"
-  isolate (some [false, false, false, false, true, true, true, true,
-    false, false, false, true, true])
+  isolate (some [false, false, false, false, true, true, true, false,
+    true, false, false, false, true, true, true])
 
 /-- Unit inputs for the quantifiers in the state-origin rule. The two
 parameters and the two statement bindings are independent lists. A mixed
@@ -323,12 +329,12 @@ private def rangeOrigins : List Bool :=
   let other : Place := ⟨.state ([2], 0), []⟩
   let ranges := fun (p r : Held) => ({ roots := [
     (.binding act (entryName "p"), p), (.binding act (entryName "r"), r)] } : Store)
-  let saved := ranges (.range first []) (.range base [base.below [0], last.below [1]])
-  let empty := ranges (.range base []) (.range base [])
+  let saved := ranges (.range first.run []) (.range base.run [base.below [0], last.below [1]])
+  let empty := ranges (.range base.run []) (.range base.run [])
   let bind := fun (s : Store) (x : String) (q : Place) =>
     s.setRoot (.binding act x) (some (.ref q))
   let check := fun (s : Store) (res : RowResult Pt) =>
-    stepRealizesAt (some (c, {}, node)) (fun _ _ => none) (valOf [] act) [body] some 0 s act (fun _ => some s) [] res
+    rowPassesAt (some (c, {}, node)) (fun _ _ => none) (valOf [] act) [body] { node := some } 0 s act (fun _ => some s) [] res
   let finish := fun (s : Store) => RowResult.ok s [] (.goto (0, 1))
   let after := bind empty "x" other
   [check saved (finish after),
@@ -343,7 +349,9 @@ private def rangeOrigins : List Bool :=
 /-- At a begin with no row entries, only valid holders matter. Keep an
 invalid holder first and vary the validity of a second, empty range.
 The first two take the frames below to hold no state. The whole relation
-reads them, and the caller's open statement refuses this begin. -/
+reads them, and the caller's open statement refuses this begin. The first two
+also drop what the parameter was passed, which names the state and refuses
+the begin by itself. -/
 private def holderOrigins : Option (List Bool) := do
   let l := stateOverField 0 true
   let (m, f, res) ← stepAt l (1, 0)
@@ -351,15 +359,16 @@ private def holderOrigins : Option (List Bool) := do
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let ctx := { c with body := { c.body with row := [] } }
-  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨.state o, []⟩ []))
+  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨⟨.state o, []⟩, false⟩ []))
+  let unpassed := entry.setRoot (.binding f.act (entryName "p")) none
   let input := fun (invalid : Option String) =>
     { a with holders := [{ name := "p", targets := [], invalid := some "ended" },
       { name := "r", targets := [], invalid := invalid }] }
   let check := fun (invalid : Option String) =>
-    atomicSources ctx entry s f.act (input invalid) node true
+    atomicSources ctx unpassed s f.act (input invalid) node true
   return [check (some "ended"), check none,
-    stepRealizesAt (some (ctx, input (some "ended"), node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act)
-      l.prog some 1 entry f.act (rowStoreBefore l m st f) st.frames res]
+    rowPassesAt (some (ctx, input (some "ended"), node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act)
+      l.prog { node := some } 1 entry f.act (rowStoreBefore l m st f) st.frames res]
 
 #eval expectEq "invalid state holder followed by an invalid or valid empty state range"
   holderOrigins (some [true, false, false])
@@ -367,7 +376,7 @@ private def holderOrigins : Option (List Bool) := do
 end CompareOrigins
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
     (h : Holder Ty) (w : RowSelection Ty) (mem : h ∈ d.output.holders) (valid : h.invalid = none)
     (sel : RowSelected d.toRowRun h d.store d.events w)
     (fit : fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true)
@@ -400,7 +409,7 @@ end
 
 The same nesting as `shadowStateType`, with the reference into the state
 held by a frame that waits below the one that begins: a helper's entry,
-or the first statement's own binding. The draft excludes the second
+or the first statement's own binding. The specification excludes the second
 begin: an atomic statement counts as a waiting call, and the first
 statement's block reaches it [SHARE-2, WAIT-1]. A statement that has
 ended before the call is no such nesting. -/
@@ -416,7 +425,7 @@ def deeperShadow (mismatch : Bool) : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
         nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
+        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -425,7 +434,7 @@ def deeperShadow (mismatch : Bool) : Lowered :=
       row := [rowReads "p"],
       nodes := [
         nd [.read (via "p")] [1],
-        nd [.call 2 [.own (mv (B "cell"))] [] none false] [2],
+        nd [.call 2 [.own (mv (B "cell"))] [] [] false] [2],
         nd [.scopeExit [["cell", "p"]]] [3],
         nd [retUnit] []] },
     { params := [("cell", handle, .own)],
@@ -443,7 +452,7 @@ reference into the state. -/
 def handleOnlyShadow (mismatch : Bool) : Lowered :=
   let l := deeperShadow mismatch
   let caller := l.prog.getD 0 {}
-  let caller := { caller with nodes := caller.nodes.set 2 (nd [.call 2 [.own (mv (B "h"))] [] none false] [3]) }
+  let caller := { caller with nodes := caller.nodes.set 2 (nd [.call 2 [.own (mv (B "h"))] [] [] false] [3]) }
   { l with prog := l.prog.set 0 caller }
 
 /-- At function 2's begin: the type of what binding `x` of the frame at
@@ -460,11 +469,11 @@ private def waitingAtBegin (l : Lowered) (k : Nat) (x : String) :
 
 #eval expectEq "second begin below a held state, program premises"
   ([deeperShadow false, deeperShadow true, handleOnlyShadow false, handleOnlyShadow true].map fun l =>
-    (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l, entryTakesNothing l.prog))
+    (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l, entryHasNoParameter l.prog))
   (List.replicate 4 ([], [], true, [], true))
 
 -- The waiting frame's entry type, or that of its statement binding,
--- changes only with the different declaration. Realization must exclude
+-- changes only with the different declaration. `atomicSources` must exclude
 -- the nested begin in all four, as it does one call higher (`shadowStateType`).
 #eval expectEq "second begin below a held state, waiting type and realization"
   ([false, true].flatMap fun mismatch =>
@@ -486,7 +495,7 @@ def statementsInTurn : Lowered :=
       nd [.atomicBegin "v" (B "h") []] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
-      nd [.call 2 [.own (mv (B "h"))] [] none false] [5],
+      nd [.call 2 [.own (mv (B "h"))] [] [] false] [5],
       nd [.scopeExit [["h"]]] [6],
       nd [retStatus 0] []] }
   { l with prog := l.prog.set 0 first }
@@ -506,10 +515,11 @@ def statementsInTurn : Lowered :=
 `RowFormedPlacesPresent` asks, of each access that writes the record of a
 reference variable its node binds, that the places the record selects exist
 in the store before the access and, outside the activation, fit the
-variable's declared shape. These runs are the one access: a local window `v`
-of which `r` takes the second slot, with its slots whole and with an earlier
-write having left it one; and a reference `r` to an object's state, which
-holds a number or an empty record. The place a window's slot names is not
+variable's declared shape, and that the key sets the reference depends on
+lie outside `r`'s own binding. These runs are the one access: a local window
+`v` of which `r` takes the second slot, with its slots whole, with an earlier
+write having left it one, and with a key set named at `r`'s binding; and a
+reference `r` to an object's state, which holds a number or an empty record. The place a window's slot names is not
 read from its descriptor, so only the count of the slots' parts says whether
 it exists (`Sel.lenShaped` checks `len ≤ cap`, `Store.placeExists` the
 parts). -/
@@ -524,20 +534,23 @@ private def cutWindow (slots : List (Option Owned)) : Store :=
   ({ acts := [formedAct] } : Store).setRoot (.binding formedAct "v")
     (some (.owned (storage 2 4 0 slots)))
 
-/-- The findings at the access that writes `r`'s record, selecting `target`,
-in the store `before`, where the node binds the variables `bound`. -/
-private def formedFound (before : Store) (target : Place) (bound : List String := ["r"]) : List Finding :=
+/-- The findings at the access that writes `r`'s record, selecting `target`
+with the key sets `keys`, in the store `before`, where the node binds the
+variables `bound`. -/
+private def formedFound (before : Store) (target : Place) (bound : List String := ["r"])
+    (keys : List Place := []) : List Finding :=
   formedPlacesFindings cells formedBody formedAct bound (fun _ => []) "run"
     [{ before, prior := [], access := ⟨.write, Place.binding formedAct "r", false, false⟩,
-       added := [.refBind (.binding formedAct "r") [target] none], after := before }]
+       added := [.refBind (.binding formedAct "r") [target] ⟨none, keys⟩], after := before }]
 
 private def secondSlot : Place := ⟨.binding formedAct "v", [Layout.slots, 1]⟩
 
 #eval expectEq "a selection formed over a window cut short" (
   [formedFound (cutWindow [some (u 1), some (u 2)]) secondSlot,
    formedFound (cutWindow [some (u 1)]) secondSlot,
-   formedFound (cutWindow [some (u 1)]) secondSlot []])
-  [[], [("RowFormedPlacesPresent", "run: r")], []]
+   formedFound (cutWindow [some (u 1)]) secondSlot [],
+   formedFound (cutWindow [some (u 1), some (u 2)]) secondSlot (keys := [Place.binding formedAct "r"])])
+  [[], [("RowFormedPlacesPresent", "run: r")], [], [("RowFormedPlacesPresent", "run: r")]]
 
 /-- The window's store and an object's state holding `v`. -/
 private def withState (v : Owned) : Store :=
@@ -593,7 +606,7 @@ private def formedHole : Lowered :=
     { locals := [("a", "Array<u64>", .own)],
       nodes := [
         nd [.init "a" (.leaf (lit (storage 1 1 0 [none])))] [1],
-        nd [.call 1 [.ref (at_ "a" [.index "Array<u64>" 0])] [] none false] [2],
+        nd [.call 1 [.ref (at_ "a" [.index "Array<u64>" 0])] [] [] false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "u64", .ref)], row := [rowReads "p"],
@@ -666,7 +679,7 @@ first step at point `pt` (`boundaryFindings`). -/
 private def boundaryAt (L : Lowered) (pt : Pt) : Option (List Finding) := do
   let (m, f, _) ← stepAt L pt
   let (st, _) ← rootFrame m
-  return boundaryFindings cells L m st f
+  return boundaryFindings cells L [] m st f
 
 /-- `g(&v, &v[1])`, `g`'s effect row `row`, the call recording the written
 paths `ws`; `g` takes `p`'s last element. -/
@@ -675,7 +688,7 @@ def popBeside (row : List RowEntry) (ws : List (RPlace T) := [B "v"]) : Lowered 
       locals := [("v", "Slots<u64>", .own)],
       nodes := [
         nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.index "Slots<u64>" 1])] ws none false] [2],
+        nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.index "Slots<u64>" 1])] ws [] false] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Slots<u64>", .ref), ("r", "u64", .ref)], locals := [("y", "u64", .own)],
@@ -708,7 +721,7 @@ private def entryInnerAround : Option (List Bool × List Bool) := do
   let (m, f, .ok s _ _) ← stepAt popBesideUnreached (1, 0) | none
   let (st, _) ← rootFrame m
   let b ← popBesideUnreached.prog[1]?
-  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog (fun p => some p) st.frames x
+  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog { node := fun p => some p } st.frames x
   let all := b.params.map (·.1)
   let reached := all.filter b.inRow
   return ([m.store, s].map fun x => entryInnerIn b f.act 0 m.store x (rt x) all,
@@ -727,7 +740,7 @@ private def entrySlotAround : Option (List Bool × List Bool) := do
   let (m, f, .ok s _ _) ← stepAt popBesideUnreached (1, 0) | none
   let (st, _) ← rootFrame m
   let b ← popBesideUnreached.prog[1]?
-  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog (fun p => some p) st.frames x
+  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog { node := fun p => some p } st.frames x
   let entered := rowEntryTargets m.store b f.act 0
   let slot : Place := (Place.binding (st.frames.getLastD f).act "v").below [Layout.slots, 1]
   let judged := fun (under : Bool) (x : Store) =>
@@ -793,7 +806,7 @@ def popBesideNested : Lowered :=
         nd [.init "v" (.leaf (lit (strct
           [storage 2 2 0 [some (u 1), some (u 2)], storage 2 2 0 [some (u 3), some (u 4)]])))] [1],
         nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.field 1, .index "Ring<u64>" 0])]
-          [at_ "v" [.field 0]] none false] [2],
+          [at_ "v" [.field 0]] [] false] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "RingPair", .ref), ("r", "u64", .ref)], locals := [("y", "u64", .own)],
@@ -809,7 +822,7 @@ private def nestedTarget : Option Bool := do
   let (m, f, _) ← stepAt popBesideNested (1, 0)
   let (st, _) ← rootFrame m
   let b ← popBesideNested.prog[1]?
-  let rt := stackRootTy popBesideNested.prog (fun p => some p) st.frames m.store
+  let rt := stackRootTy popBesideNested.prog { node := fun p => some p } st.frames m.store
   let v := Place.binding (st.frames.getLastD f).act "v"
   let slot := v.below [1, Layout.slots, 0]
   let entered := rowEntryTargets m.store b f.act 0
@@ -1054,8 +1067,8 @@ def formedInUpdateTarget (emptied : Bool) : Lowered :=
         nd [.formRef "r" (at_ "x" [.field 0]), .update (B "x") 1 [] []] [2],
         nd [.scopeExit [["x", "r"]]] [3],
         nd [retStatus 0] []] },
-    { params := [("v", "Outer", .own)], result := some "Outer",
-      nodes := [nd [.ret (some (.leaf (mv (B "v")))) none] []] }],
+    { params := [("v", "Outer", .own)], results := ["Outer"],
+      nodes := [nd [.ret [.leaf (mv (B "v"))] none] []] }],
     patch := if emptied then [((0, 0), patchRow (fun p h =>
       match p.root, p.path, h with
       | .binding _ "x", [], .owned _ => .owned (strct [])
@@ -1084,5 +1097,261 @@ private def liveOnEntry (L : Lowered) (pt : Pt) : Option (Bool × Bool) := do
   (some [("BoundaryShaped", "function 0 node 1: boundary 0"), ("BoundaryShaped", "function 0 node 1: boundary 1")],
     some (false, true),
     some ([("r", false, true)], [("RowFormedPlacesPresent", "function 0 node 1: r")]))
+
+/-! ### What an exchange, an end take and a destructuring write (#1637)
+
+`writesMatchSources` compares every value a step writes with what its event
+gives it (`evWrites`). An exchange, an end take and a destructuring write
+values they read. In each program below the typed node is patched so that its
+code writes a value of another shape, which a later assignment of the node
+replaces: no check of what the step leaves reads it, and the boundary between
+the two events is not shaped (`BoundaryShaped`). The unpatched twins realize
+their nodes. -/
+
+/-- `x` and `y` exchanged, `r = &x.0`, then `x = Outer(Inner(5), 6)`; the
+code writes `x` a record of no parts at the exchange. -/
+def exchangeByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Outer", .own), ("y", "Outer", .own), ("r", "Inner", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [strct [u 1], u 2]))),
+            .init "y" (.leaf (lit (strct [strct [u 3], u 4])))] [1],
+        nd [.swap (B "x") (B "y"), .formRef "r" (at_ "x" [.field 0]),
+            .assign (B "x") (.leaf (lit (strct [strct [u 5], u 6]))), .scopeExit []] [2],
+        nd [.scopeExit [["x", "y", "r"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "x", [], .owned w => if w == strct [strct [u 3], u 4] then .owned (strct []) else h
+      | _, _, _ => h) id)] else [] }
+
+/-- `y` takes `v`'s last element, then `y = 5`; the code writes `y` a record
+of no parts at the take. -/
+def takeByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("v", "Slots<u64>", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.pop (B "v") "y", .assign (B "y") (.leaf (lit (u 5))), .scopeExit []] [2],
+        nd [.scopeExit [["v", "y"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "y", [], .owned w => if w == u 2 then .owned (strct []) else h
+      | _, _, _ => h) id)] else [] }
+
+/-- `t` destructured into `a` and `b`, then `a = Inner(5)`; the code writes `a` a
+record of no parts at the destructuring. -/
+def destructureByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("t", "Outer", .own), ("a", "Inner", .own), ("b", "u64", .own)],
+      nodes := [
+        nd [.init "t" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.destructure (mv (B "t")) [("a", 0), ("b", 1)] [], .assign (B "a") (.leaf (lit (strct [u 5]))), .scopeExit []] [2],
+        nd [.scopeExit [["t", "a", "b"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "a", [], .owned w => if w == strct [u 1] then .owned (strct []) else h
+      | _, _, _ => h) id)] else [] }
+
+#eval expectEq "values an exchange, a take and a destructuring write: premises, first unrealized step, exit, findings"
+  ([exchangeByCode, takeByCode, destructureByCode].flatMap fun L => [false, true].map fun k =>
+    let r := checkRun (L k)
+    (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
+  ((List.replicate 3 [(true, none, some 0, []),
+    (true, some "function 0 node 1: what it writes", some 0, [])]).flatten)
+
+/-- `takeByCode`'s program with the take's code leaving the length `2`. -/
+def takeKeepsLength : Lowered :=
+  { takeByCode false with
+    patch := [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "v", [0], .owned w => if w == u 1 then .owned (u 2) else h
+      | _, _, _ => h) id)] }
+
+#eval expectEq "a take whose code leaves the length as it was: premises, first unrealized step"
+  (premisesHold takeKeepsLength, firstUnrealized takeKeepsLength)
+  (true, some "function 0 node 1: what it writes")
+
+/-! ### What a node writes into its temporaries (#1637)
+
+An assignment keeps the value it displaces in a temporary, a consuming arm or
+destructuring each field `..` covers, a self-tail call each argument, and the
+self transfer moves each argument from its temporary into the parameter. The
+control releases the first two, and the next activation owns the last. Each
+program below is patched so that its code writes another value of the same
+type there. -/
+
+/-- The box `v` replaced by the box of 9 where the code writes it at `name`. -/
+private def otherBoxAt (name : String) (v : Owned) : Row Pt → Row Pt :=
+  patchRow (fun p h =>
+    match p.root, p.path, h with
+    | .binding _ x, [], .owned w => if x == name && w == v then .owned (boxed (u 9)) else h
+    | _, _, _ => h) id
+
+/-- `x = box(2)` over the live box of 1. -/
+def displacedByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.assign (B "x") (.leaf (lit (boxed (u 2)))), .scopeExit []] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), otherBoxAt (tempName "old" 0) (boxed (u 1)))] else [] }
+
+/-- `let Holder { .. } = move h`, whose one field is a box. -/
+def coveredByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("h", "Holder", .own)],
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.destructure (mv (B "h")) [] [0], .scopeExit []] [2],
+        nd [.scopeExit [["h"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), otherBoxAt (coverName 0 0) (boxed (u 1)))] else [] }
+
+/-- `releasingTransfer`, whose self-tail call passes the box of 3. -/
+def preparedByCode (patched : Bool) : Lowered :=
+  { releasingTransfer with
+    patch := if patched then [((1, 2), otherBoxAt (tempName "arg" 1) (boxed (u 3)))] else [] }
+
+/-- `releasingTransfer`, whose transfer moves the box of 3 into `left`. -/
+def transferredByCode (patched : Bool) : Lowered :=
+  { releasingTransfer with
+    patch := if patched then [((1, 3), otherBoxAt "left" (boxed (u 3)))] else [] }
+
+/-- An owned selection of variant `variant` of an `Either` that holds `v`,
+its arm covering the field with `..`, or binding it as `w` where `bound`. -/
+def selectedByCode (variant : Nat) (v : Owned) (bound : Bool := false) : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own), ("w", if variant == 0 then "Slots<u8>" else "u64", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit v))] [1],
+        nd [.select (mv (B "e")) variant (if bound then [("w", 0)] else []) (if bound then [] else [0]),
+            .scopeExit []] [2],
+        nd [.scopeExit [if bound then ["e", "w"] else ["e"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- The arm that binds the word 7, its code writing 8 into the binder. -/
+def binderByCode : Lowered :=
+  { selectedByCode 1 eitherWord true with
+    patch := [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "w", [], .owned w => if w == u 7 then .owned (u 8) else h
+      | _, _, _ => h) id)] }
+
+#eval expectEq "values a node writes into its temporaries: premises, first unrealized step, exit, findings"
+  ([displacedByCode, coveredByCode, preparedByCode, transferredByCode].flatMap fun L => [false, true].map fun k =>
+    let r := checkRun (L k)
+    (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
+  [(true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
+   (true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
+   (true, none, some 0, []), (true, some "function 1 node 2: what it writes", some 0, []),
+   (true, none, some 0, []), (true, some "function 1 node 3: what it writes", some 0, [])]
+
+-- An arm that binds nothing writes the part it covers, which no check of
+-- what the step leaves reads, so only the operand's tag tells the variant.
+#eval expectEq "an owned selection of the variant the value holds, and of another: premises, first unrealized step"
+  ([(0, eitherWindow), (1, eitherWord), (0, eitherWord), (1, eitherWindow)].flatMap fun (k, v) =>
+    [false, true].map fun bound => (premisesHold (selectedByCode k v bound), firstUnrealized (selectedByCode k v bound)))
+  (List.replicate 4 (true, none) ++ List.replicate 4 (true, some "function 0 node 1: what it writes"))
+
+#eval expectEq "an arm whose code writes another word into its binder: premises, first unrealized step"
+  (premisesHold binderByCode, firstUnrealized binderByCode) (true, some "function 0 node 1: what it writes")
+
+/-! ### The type of what a read finds (#1637)
+
+A place that names a range is typed at the range's own type, and the elements
+it selects are not of that type. A step that read one of them for the range
+would give its destination a value of another shape. Here the destination
+leaves scope in the same step, so no check of what the step leaves reads it,
+and only the type of the address read refuses the step (`RowEdit.editTyped`). -/
+
+/-- `r = &w[0..1]`, then `x` takes a bare use of what `r` names, or of its
+first element, and leaves scope in the same node. -/
+def rangeRead (element : Bool) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("r", "Range<u64>", .ref),
+        ("x", if element then "u64" else "Range<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.formRange "r" (B "w") 0 1] [2],
+        nd [.init "x" (.leaf (bare (via "r" (if element then [.index "Range<u64>" 0] else [])))),
+            .scopeExit [["x"]]] [3],
+        nd [.scopeExit [["w", "r"]]] [4],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 1), (0, .leLen 1 (B "w")), (0, .ltLen 0 (via "r"))]
+    -- The lowering has no code for one value read from a whole range.
+    patch := if element then [] else [((0, 2), fun _ =>
+      .read (Place.binding oneAct "r") fun h =>
+        match h with
+        | .range _ (q :: _) => .read q fun v =>
+          .write (Place.binding oneAct "x") v (.finish (.scopeExit ["x"]
+            [(Place.binding oneAct "x", releaseWalk cells "Range<u64>")] (0, 3)))
+        | _ => .outside "an empty range")] }
+
+/-- Whether that step's accesses are at the written places' addresses and
+types (`accessesHeld`), are its node's (`accessesMatch`), and its control is
+its node's (`controlMatches`). -/
+def rangeReadActs (element : Bool) : Option (Bool × Bool × Bool) := do
+  let l := rangeRead element
+  let (m, f, res) ← stepAt l (0, 2)
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 2
+  let .ok s rows ctl := res | none
+  let val := valOf [] f.act
+  let before := stepStoreBefore l m
+  let ss := nodeAccesses (keyWidths val) c a node.evs
+  return (accessesHeld c val m.store before (stackRootTy l.prog { node := some } st.frames) f.act rows ss,
+    accessesMatch cells val m.store before f.act ctl.pendingDest (RowEvent.accesses rows) ss,
+    controlMatches c 0 l.prog { node := some } val a node.evs s f.act ctl)
+
+#eval expectEq "a bare use of a range's element, and of the range: addresses, accesses, control"
+  ([true, false].map rangeReadActs) [some (true, true, true), some (false, true, true)]
+
+-- The event types a use of the whole range; its step does not realize it.
+#eval expectEq "a bare use of a range's element, and of the range: premises, first unrealized step, exit, findings"
+  ([true, false].map fun k =>
+    let r := checkRun (rangeRead k)
+    (premisesHold (rangeRead k), firstUnrealized (rangeRead k), r.exit, r.rowStatements))
+  [(true, none, some 0, []), (true, some "function 0 node 2", some 0, [])]
+
+/-- `v = [1, 2]`, then an assignment to its last element, as the slot at
+offset 1 or as the window's part. -/
+def assignLast (part : Bool) : Lowered :=
+  { prog := [{
+      locals := [("v", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.assign (at_ "v" [if part then .part "Slots<u64>" .last else .index "Slots<u64>" 1]) (.leaf (lit (u 5)))] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(1, .ltLen 1 (B "v"))] }
+
+-- A window's part is no program's to write [TYPE-10].
+#eval expectEq "an assignment to an element, and to the window part that is the same slot: events not typed"
+  ([false, true].map fun k => untypedEvents (assignLast k)) [[], [(0, 1, 0)]]
+
+/-- The fixtures' cells with a descriptor word whose type is not primitive. -/
+def recordWordCells : TypeCells T := { cells with word := "Outer" }
+
+-- The integer a read of `len` finds would not be of the read's type.
+example : ¬ LawfulCells recordWordCells := fun h => absurd h.word_primitive (by decide)
+
+/-- The fixtures' cells with every offset of a window at its first slot, and
+with a window whose `cap` slots all hold an element whatever its `len`. -/
+def oneSlotCells : TypeCells T := { cells with subscript := fun _ => ⟨false, false, fun _ _ _ => 0⟩ }
+
+def fullWindowCells : TypeCells T := { cells with segmented := fun t => t == "Slots<u64>" }
+
+-- Taking the last element would leave an offset below `len` without a value,
+-- or a slot past `len` that must hold one.
+example : ¬ LawfulCells oneSlotCells := fun h =>
+  absurd (h.window_slots "Slots<u64>" (by decide)).1 (by decide)
+
+example : ¬ LawfulCells fullWindowCells := fun h =>
+  absurd (h.window_slots "Slots<u64>" (by decide)).2 (by decide)
 
 end OwnCounter

@@ -89,12 +89,17 @@ fn main() -> status: std::process::ExitStatus pure {
   let b = &cells[1_u64..2_u64];
   let go = True();
   both(a: a, b: b, go: go);
-  if cells[0_u64] == 7_u64 {
+  let cell_probe = opaque_u64(value: cells[0_u64]);
+  if cell_probe == 7_u64 {
     if cells[1_u64] == 7_u64 {
       return std::process::exit_status(code: 0_u8);
     }
   }
   return std::process::exit_status(code: 1_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
 
@@ -106,7 +111,7 @@ fn conditional_call_is_published_and_preserves_both_outcomes() {
         } else {
             CONDITIONAL_CALL_PAIR
                 .replace("let go = True()", "let go = False()")
-                .replace("cells[0_u64] == 7_u64", "cells[0_u64] == 0_u64")
+                .replace("cell_probe == 7_u64", "cell_probe == 0_u64")
         };
         let module = emit_with_overlap(source.as_bytes());
         let both = function_body(&module, "@wf_both");
@@ -188,8 +193,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let ledger = super::compile_permission_ledger(source);
     assert!(
-        ledger.iter().any(|line| line.starts_with("PAR permitted")
-            && line.contains("pair(a conditional call, fill)")),
+        ledger.iter().any(|line| line.starts_with("PAR-1 `if go { fill(v: state); }`")
+            && line.ends_with(": granted")),
         "the pair inside the atomic body is permitted, so only the atomic exclusion keeps the branch: {ledger:?}"
     );
     let ordinary = emit(source);
@@ -286,47 +291,51 @@ fn main() -> status: std::process::ExitStatus pure {
     std::fs::remove_dir_all(directory).expect("remove copy-argument executable");
 }
 
+/// An `if` is handed out only where it is one call whose arguments its arm only
+/// forwards and whose result needs no release. Any other keeps its branch in
+/// place, though it may overlap the statement after it; the one whose
+/// condition reads what that statement writes may not.
 #[test]
-fn conditional_call_refusals_keep_the_branch_and_name_the_reason() {
+fn a_conditional_that_is_no_one_plain_call_keeps_its_branch() {
     let cases = [
         (
             "indexed argument",
             "fn sink(x: u64) -> result: unit pure {\n  return unit;\n}\n\n",
             "  let n = a^.len;\n  if n > 0_u64 {\n    sink(x: a^[0_u64]);\n  }",
-            Some("a match statement"),
+            true,
         ),
         (
             "two statements",
             "",
             "  if go {\n    fill(v: a);\n    fill(v: a);\n  }",
-            None,
+            true,
         ),
         (
             "both arms act",
             "",
             "  if go {\n    fill(v: a);\n  } else {\n    fill(v: a);\n  }",
-            None,
+            true,
         ),
         (
             "else if",
             "",
             "  let n = a^.len;\n  if go {\n    fill(v: a);\n  } else if n > 0_u64 {\n    fill(v: a);\n  }",
-            None,
+            true,
         ),
         (
             "condition conflict",
             "",
             "  let n = b^.len;\n  if n > 0_u64 {\n    if b^[0_u64] == 0_u64 {\n      fill(v: a);\n    }\n    fill(v: b);\n  }",
-            Some("a conditional call"),
+            false,
         ),
         (
             "discard requires release",
             "fn fresh() -> result: Box<u64> pure {\n  let cell = box_new::<u64>(value: 1_u64);\n  return move cell;\n}\n\n",
             "  if go {\n    fresh();\n  }",
-            Some("a match statement"),
+            true,
         ),
     ];
-    for (name, prelude, replacement, label) in cases {
+    for (name, prelude, replacement, granted) in cases {
         let source = format!(
             "{prelude}{}",
             CONDITIONAL_CALL_PAIR.replace("  if go {\n    fill(v: a);\n  }", replacement)
@@ -343,27 +352,11 @@ fn conditional_call_refusals_keep_the_branch_and_name_the_reason() {
         )
         .unwrap_or_else(|error| panic!("{name}: {error:?}"));
         assert!(!module.into_string().contains("_par_cond_"), "{name}");
-        if let Some(label) = label {
-            let denial = ledger
-                .iter()
-                .find(|line| {
-                    line.starts_with("PAR denied") && line.contains(&format!("pair({label}, fill)"))
-                })
-                .unwrap_or_else(|| panic!("{name}: {ledger:?}"));
-            if name == "condition conflict" {
-                assert!(
-                    denial.contains("condition 1: the operand read of s1 overlaps the write of s2"),
-                    "{denial}"
-                );
-            }
-        } else {
-            assert!(
-                !ledger
-                    .iter()
-                    .any(|line| line.contains("pair(a match statement, fill)")),
-                "{name}: {ledger:?}"
-            );
-        }
+        let judged = ledger
+            .iter()
+            .find(|line| line.starts_with("PAR-1 `if ") && line.contains(" then `fill(v: b);`"))
+            .unwrap_or_else(|| panic!("{name}: {ledger:?}"));
+        assert_eq!(judged.ends_with(": granted"), granted, "{name}: {judged}");
     }
 }
 
@@ -1653,7 +1646,8 @@ fn a_denied_pair_emits_exactly_the_sequential_calls() {
 
 /// A non-call in a permitted run stays in the instruction stream: it neither
 /// ends the call group nor delays a trailing call's join. The dependent form
-/// is the control: its binding write denies the run before lowering sees it.
+/// is the control: its binding write keeps the last call out of the run before
+/// lowering sees it.
 #[test]
 fn noncall_members_preserve_call_windows_and_dependency_boundaries() {
     let source = br#"fn heavy(n: u64, seed: u64) -> result: u64 pure {
@@ -1703,16 +1697,10 @@ fn pair_trailing(n: u64, x: u64, y: u64, m: u64) -> result: u64 pure {
     .expect("non-call group members compile");
     let module = module.into_string();
     assert!(
-        ledger
-            .iter()
-            .any(|line| line.contains("run(heavy, a let statement, heavy)  3 members")),
-        "{ledger:?}"
-    );
-    assert!(
-        ledger.iter().any(|line| line.starts_with("PAR denied")
-            && line.contains("pair(a let statement, heavy)")
-            && line.contains("the write of s1 overlaps the operand read of s2")),
-        "the checker must deny k/b before lowering: {ledger:?}"
+        ledger.iter().any(|line| line.starts_with("PAR-1 `let k = m +wrap 1_u64;`")
+            && line.contains(" and the read `k` ")
+            && line.ends_with(" meet")),
+        "the checker refuses the pair of k and b before lowering: {ledger:?}"
     );
     for name in ["pair_adjacent", "pair_split", "pair_trailing"] {
         let body = function_body(&module, &format!("@wf_{name}"));
@@ -1760,6 +1748,83 @@ fn pair_trailing(n: u64, x: u64, y: u64, m: u64) -> result: u64 pure {
     assert!(first < addition && addition < second, "{dependent}");
 }
 
+/// [PAR-1, SHARE-2] a call that uses an entries reference is not handed out
+/// beside a call that writes its key set, and is beside one that writes
+/// another set.
+#[test]
+fn a_call_is_not_handed_out_beside_a_write_of_its_key_set() {
+    let source = br#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+fn weigh(entries: &Entries<u8>, rounds: u64) -> result: u64 reads(entries) {
+  let left = rounds;
+  let sum = 0_u64;
+  loop {
+    if left == 0_u64 {
+      break;
+    }
+    set left = left - 1_u64;
+    if 0_u64 < entries^.len {
+      match entries^[0_u64] {
+        Some(value: byte) => {
+          let wide = cvt::<u8, u64>(byte^);
+          set sum = sum +wrap wide;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return sum;
+}
+
+fn fill(keys: &KeySet, rounds: u64) -> result: unit writes(keys) {
+  for (round in 0_u64..rounds) {
+    key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  }
+  return unit;
+}
+
+fn same(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = weigh(entries: entries, rounds: 1000000_u64);
+  fill(keys: keys, rounds: 1000000_u64);
+  return count;
+}
+
+fn apart_sets(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  let count = weigh(entries: entries, rounds: 1000000_u64);
+  fill(keys: other, rounds: 1000000_u64);
+  return count;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let keys = key_set_new(capacity: 1_u64);
+  let other = key_set_new(capacity: 1_u64);
+  let sum = 0_u64;
+  atomic t = &store {
+    let first = apart_sets(m: t, keys: &keys, other: &other);
+    let second = same(m: t, keys: &keys);
+    set sum = first +wrap second;
+  }
+  if sum == 0_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+"#;
+    let module = emit_with_overlap(source);
+    let hand_outs = |name| {
+        function_body(&module, name)
+            .matches("call void @wf__par_publish(")
+            .count()
+    };
+    assert_eq!(hand_outs("@wf_same"), 0);
+    assert_eq!(hand_outs("@wf_apart_sets"), 1);
+}
+
 /// [SHARE-2, PAR-1] two calls that each read through their own entries
 /// reference overlap, and the one handed out reads the entries its argument
 /// names, whichever thread runs it.
@@ -1799,7 +1864,8 @@ fn both(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: u
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
   let other = key_set_new(capacity: 1_u64);
@@ -3146,7 +3212,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert!(
         wide_ledger
             .iter()
-            .any(|line| line.contains("PAR permitted") && line.contains("pair(fill, fill)")),
+            .any(|line| line.starts_with("PAR-1 `let left = fill(") && line.ends_with(": granted")),
         "the pair stays permitted: {wide_ledger:?}"
     );
     assert_eq!(
@@ -3712,18 +3778,16 @@ fn layout_folds_preserve_permissions_and_each_execute_a_worker() {
         !measure.contains("wf__par_"),
         "a callee in no permitted pair must name no part of the runtime:\n{measure}"
     );
-    assert!(
-        ledger.contains("pair(layout, layout)  eligible"),
-        "the table-bounded fold's child pair must be reported eligible:\n{ledger}"
-    );
-    assert!(
-        ledger.contains("pair(layout_banded, layout_banded)  eligible"),
-        "the caller-bounded fold's child pair must be reported eligible too:\n{ledger}"
-    );
-    assert!(
-        !ledger.contains("not-actualizable"),
-        "no verdict may be withheld after all source bounds are proved:\n{ledger}"
-    );
+    for name in ["layout", "layout_banded"] {
+        let first = format!("PAR-1 `let a = {name}(");
+        let second = format!(" then `let b = {name}(");
+        assert!(
+            ledger
+                .lines()
+                .any(|line| line.starts_with(&first) && line.contains(&second) && line.ends_with(": granted")),
+            "the two child calls of {name} may overlap:\n{ledger}"
+        );
+    }
 
     let (observed, host) = crate::native_test_support::observe_layout(&llvm);
     let directory = test_directory();

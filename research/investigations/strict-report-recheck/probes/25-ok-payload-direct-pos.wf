@@ -1,0 +1,10 @@
+fn count(source: &Slots<u64, 8>) -> result: Result<u64, unit> reads(source) contract {
+  ensures when Ok(value: got): got == source^.len;
+} {
+  let n = source^.len;
+  return Ok<u64, unit>(value: source^.len);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

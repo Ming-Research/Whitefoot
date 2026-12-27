@@ -47,8 +47,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use whitefoot::{
-    BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilerLimits,
-    DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, LlvmModule,
+    BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind,
+    CompilerLimits, DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, LlvmModule,
     ModuleEntry, ModuleProgramFailure, OverlapLowering, SourceInput, check,
     check_module_program_with_cache, check_ordered_receipt_batch, check_receipt_batch, compile,
     compile_with_overlap, discover_module_sources, entry_verdict, form_module_program_graph,
@@ -66,7 +66,6 @@ use super::corpus::{
 };
 use super::json;
 
-mod ledger;
 mod uncalled_readers;
 
 static NEXT_INVOCATION: AtomicU64 = AtomicU64::new(0);
@@ -284,7 +283,10 @@ fn reach_generated(case: &Case) -> Reached {
                     return Reached::stopped(&failure);
                 }
                 let outside = NOTHING_TO_BUILD.contains(&case.id.as_str());
-                if generation.built == 0 && generation.failures.is_empty() && !outside {
+                if generation.built == 0
+                    && generation.failures.is_empty()
+                    && !outside
+                {
                     generation
                         .failures
                         .push("no module: the program has no entry to build".to_owned());
@@ -553,6 +555,21 @@ fn executable_cases_with_unit_and_exit_status_keep_running() {
     }
 }
 
+/// A run case is held to the exit status its target names.
+#[test]
+fn a_map_program_with_another_exit_status_misses_its_target() {
+    let mut case = corpus::load()
+        .into_iter()
+        .find(|case| case.id == "share-pos-map-as-the-state-one-object")
+        .expect("the manifest has the case");
+    assert_eq!(case.expect, Expectation::Run(6));
+    let reached = reach(&case).verdict;
+    assert_eq!(outcome(&case, &reached), Outcome::Pass, "{reached:?}");
+    case.expect = Expectation::Run(5);
+    assert_eq!(outcome(&case, &reached), Outcome::Fail, "{reached:?}");
+    assert_eq!(reached, Verdict::Run(6));
+}
+
 /// One case's outcome, named as `runner.py` names it.
 ///
 /// x1 retires the readiness axis with the manifest statuses that carried it:
@@ -576,6 +593,18 @@ fn outcome(case: &Case, reached: &Verdict) -> Outcome {
         Outcome::Pass
     } else {
         Outcome::Fail
+    }
+}
+
+/// The threads a walk judges its cases on: one per processor. A sanitized
+/// case can also use threads inside its `--par` executable, so a sanitized
+/// walk takes half as many.
+fn case_workers() -> usize {
+    let processors = std::thread::available_parallelism().map_or(1, usize::from);
+    if sanitizer().is_some() {
+        processors.div_ceil(2)
+    } else {
+        processors
     }
 }
 
@@ -613,7 +642,7 @@ fn run_cases<T: Sync, R: Send + Sync>(
 }
 
 #[test]
-fn sanitizer_case_workers_overlap_and_return_results_in_selection_order() {
+fn case_workers_overlap_and_return_results_in_selection_order() {
     use std::sync::{Mutex, mpsc};
     use std::time::Duration;
 
@@ -681,13 +710,12 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
             .iter()
             .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id))),
     );
-    let mut checked = (named.is_none() && sanitizer().is_some()).then(|| {
-        // The cases can also use threads inside their --par executables.
-        let workers = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .div_ceil(2);
-        run_cases(&walked, workers, |case| reach(case)).into_iter()
-    });
+    // Cases asked for by name are reached one at a time, so that each one's
+    // lines and seconds are its own; a walk reaches its cases together first
+    // and reports them in manifest order.
+    let mut checked = named
+        .is_none()
+        .then(|| run_cases(&walked, case_workers(), |case| reach(case)).into_iter());
     for case in walked {
         if named.is_some() {
             println!("case conformance/{} started", case.id);
@@ -747,7 +775,7 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
             };
             println!(
                 "{}",
-                corpus::result_line(&format!("conformance/{}", case.id), word, Some(took))
+                corpus::result_line(&format!("conformance/{}", case.id), word, took)
             );
         }
     }

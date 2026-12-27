@@ -1,0 +1,3 @@
+public fn ordered(n: &[u8]) -> r: unit pure contract {
+  requires forall sorted(i in 0_u64..n^.len, j in 0_u64..i): n^[j] <= n^[i];
+} doc "Carries a contract.";

@@ -172,7 +172,7 @@ private theorem value_shape {vs : List CVTok} {n : Nat} {args : List TyW}
       · cases t <;> simp only [values, Bool.and_eq_true] at h
         all_goals first | exact ih h later | exact ih h.2 later | split at h <;> first | contradiction | exact ih h later
 
-private theorem call_token {c : CallW} (hc : c ∈ d.initializerCalls) :
+theorem call_token {c : CallW} (hc : c ∈ d.initializerCalls) :
     ∃ fields, CVTok.construct c.callee c.bare c.member fields ∈ d.cvalue := by
   obtain ⟨⟨_, a, xs, v⟩, mem, rfl⟩ := List.mem_map.mp hc
   obtain ⟨t, ht, eq⟩ := List.mem_filterMap.mp (List.of_mem_zip mem).2
@@ -607,7 +607,8 @@ theorem path_located {r : DeclRef} {dom : Domain}
     (h : Modules.resolvePath pr p m f dom q = some (.decl r d)) : Located p m f r d := by
   unfold Modules.resolvePath at h
   split at h
-  · exact name_located h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact name_located h
   · split at h <;> try contradiction
     rename_i dest destEq
     split at h <;> try contradiction
@@ -648,7 +649,7 @@ theorem resolved_scope {r : DeclRef} {a : DeclView}
     simp [yes] at no
   | some k => exact ⟨_,rfl,rfl⟩
 
-private theorem declared_scope {r : DeclRef} {a : DeclView}
+theorem declared_scope {r : DeclRef} {a : DeclView}
     (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
     (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
     ∃ dst, scopeOf (NameScope.of pr l3 p m f d) r a = some dst := by
@@ -867,7 +868,7 @@ theorem initializers (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
   change c ∈ d.initializerCalls at hc
   let sc := NameScope.of pr l3 p m f d
   let cx := TCtx.of sc (Inventory.ofProgram pr l3 p)
-  obtain ⟨id, v, _, found, _, _, _⟩ := initializer_value (c := c) checks once mem fmt (call_token hc)
+  obtain ⟨id, v, _, _, found, _, _, _⟩ := initializer_value (c := c) checks once mem fmt (call_token hc)
   have spelling : isTypeSpelling (c.callee.comps.getLast?.getD "") = true :=
     (Bool.and_eq_true_iff.mp (call_shape fmt hc).1).2
   refine ⟨id, v, ?_⟩

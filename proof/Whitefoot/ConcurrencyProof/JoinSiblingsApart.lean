@@ -16,9 +16,11 @@ A sibling `z'` run alone from the actual launch makes events whose places
 `z`'s inputs must avoid. An event is either an access of the run (not an
 object's cleanup), which `ChildSources` places, or an object's cleanup,
 which releases only state the starter does not hold, or a change of
-activation, which is below `z'`. Two accesses that both lie outside their
-own storage are covered by the views of the two members, whose places
-`SeparationSound` keeps apart where the pair judgment permits the site.
+activation, which is below `z'`. Two external accesses with a common root
+and at least one write are covered by the views of the two members, whose places
+`SeparationSound` keeps apart where the pair judgment permits the site; a
+word one member reads to find a place is apart from what the other writes
+(`PositionReadsApart`).
 Only the one pair of accumulating accesses of one cell is left to the cell
 itself; `ChildSources.cells` keeps `z`'s accesses outside its own storage
 off the cells.
@@ -75,31 +77,33 @@ theorem release_root {u : Machine P} {i : Nat} {e : Event} {d : Access}
 
 /-- The member's obligations are proved when its site's view is unbarred. -/
 theorem provedAt {b : MemberSite P} {z : StrandId} {k : MemberKey}
-    (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m) (starts : b.Starts z k) :
+    (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (launch : b.Occurs c env m) (starts : b.Starts z k) :
     J.obligations ((V k.origin k.site).member k.index) = .proved := by
-  have unbarred := MemberSite.unbarred launch facts.faithful.sites facts.permitted starts.2.2.2.1
+  have unbarred := MemberSite.unbarred launch sites permitted starts.2.2.2.1
   rw [starts.2.1, starts.1]
   cases h : J.obligations ((V b.frame.origin (b.before.counts b.frame.origin).sites).member
       k.index) <;> first | rfl | simp [Member.barred, h] at unbarred
 
 /-- What the launch row and the site's view give of a direct child's key:
 the pair judgment permits the site's members, its cells are those the row
-lists, and a view access of a cell denotes the cell itself. -/
+lists, and a view access of a cell denotes places the cell stands for. -/
 theorem siteFacts {b : MemberSite P} {z : StrandId} {k : MemberKey}
-    (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m) (left : b.Starts z k) :
+    (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (launch : b.Occurs c env m) (left : b.Starts z k) :
     (V k.origin k.site).fitsLaunch true b.entries.length = true ∧
     (V k.origin k.site).permits J = true ∧
     (∀ i, ((V k.origin k.site).acc J i).isSome = decide (i < b.cells.length)) ∧
     ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl → ∀ (j : Nat) (u : FootAccess Q),
       u ∈ ((V k.origin k.site).member j).accesses → u.use.cell? = some i →
-      ∃ q, u.place = some q ∧ ∀ x, den k.origin k.site j q x → x = cl.cell := by
+      ∃ q, u.place = some q ∧ cl.NamedBy (den k.origin k.site) j q := by
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, taken, step, rest⟩ := launch
-  have valid := facts.faithful.sites.1 b.before b.starter b.frame fs b.store evs b.entries
+  have valid := sites.1 b.before b.starter b.frame fs b.store evs b.entries
     b.cells b.next ⟨path, .step _ _ _ (.strand _) step rest⟩ (List.mem_of_find?_eq_some present)
     mode pending frames row
   have fits := valid.1
   rw [taken] at fits
-  have ok := facts.permitted _ _ taken
+  have ok := permitted _ _ taken
   rw [left.2.1, left.1]
   exact ⟨fits, ok, valid.2.1, fun i cl look j u mem use => (valid.2.2 i cl look).2 j u mem use⟩
 
@@ -112,7 +116,8 @@ theorem childCover {b : MemberSite P} {z : StrandId} {k : MemberKey} {u : Machin
     {i : Nat} {e : Event} {a : Access} (record : u.trace[i]? = some e) (origin : z <+: e.origin)
     (kind : e.kind = .access a) (rel : u.objectReleaseAt i = false) :
     EnclosingCover V den u z a := by
-  have sound := facts.obligations z k b.start birth (provedAt facts launch starts) u run
+  have sound := facts.obligations z k b.start birth
+    (provedAt facts.faithful.sites facts.permitted launch starts) u run
   exact sound.2.2.2 i e a record origin kind rel
 
 /-- An access of a direct child's solo run, made by the child, is covered
@@ -131,58 +136,112 @@ theorem coverAt {b : MemberSite P} {z : StrandId} {k : MemberKey} {u : Machine P
   have cover := childCover facts launch starts birth run record origin kind rel
   exact cover z k (members _ born) starts.2.2.1 ⟨[], List.append_nil z⟩
 
-/-- Two accesses of two different direct children, the second a write, are
-apart: the places of their members' views are apart where the site's pair
-judgment permits it, and the one pair of accumulating accesses of a cell
-lies under the cell, which the first access avoids where it is outside its
-member's own storage. -/
-theorem pairApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' : Machine P}
-    {a d : Access} (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m)
+/-- Two accesses of two different direct children, one of them a write, are
+apart where they are no pair of accumulating accesses of one cell: the views
+of the two members cover them, and the places of those views are apart where
+the site's pair judgment permits it. One of them may be covered as a read of
+a word that says where a place of its view is; the other is then the write,
+and `word_of_pair` separates the two. Of the first access, the last premise is
+asked only outside its member's own storage. -/
+theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' : Machine P}
+    {a d : Access} (separation : SeparationSound J V den) (positions : PositionReadsApart J V den)
+    (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (launch : b.Occurs c env m)
     (left : b.Starts z k) (right : b.Starts w l) (ne : k.index ≠ l.index)
     (memberR : (w, l) ∈ n.members) (memberL : (z, k) ∈ n'.members)
     (covA : AccessCovered V den n z k a) (covD : AccessCovered V den n' w l d)
-    (writing : d.writes = true)
-    (noCell : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true) :
+    (writing : a.writes = true ∨ d.writes = true)
+    (noPair : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells,
+      ¬ (cl.places.covers a.place = true ∧ cl.places.covers d.place = true)) :
     d.place.overlaps a.place = false := by
   by_cases root : d.place.root = a.place.root
   case neg => exact ov_overlaps_of_root root
   have notRight := Ordinary.notOtherRoot left right ne covA memberR
   have notLeft := Ordinary.notOtherRoot right left ne.symm covD memberL
   rw [root] at notLeft
-  obtain ⟨_, u1, hu1, un, _, uc⟩ := covA.resolve_left notLeft
   rw [← root] at notRight
-  obtain ⟨_, v1, hv1, vn, vw, vc⟩ := covD.resolve_left notRight
-  obtain ⟨fits, ok, accSome, cellsDen⟩ := siteFacts facts launch left
-  obtain ⟨sep, valid, pairs⟩ := Ordinary.permittedPairs _ fits ok left.2.2.2.1 right.2.2.2.1 ne
+  have writable : a.place.root.immutableB = false := by
+    rcases writing with wa | wd
+    · exact covA.notImmutable notLeft wa
+    · rw [← root]
+      exact covD.notImmutable notRight wd
+  obtain ⟨u1, hu1, un, uw, uc⟩ := covA.listed notLeft writable
+  obtain ⟨v1, hv1, vn, vw, vc⟩ := covD.listed notRight (by rw [root]; exact writable)
+  obtain ⟨fits, ok, accSome, cellsDen⟩ := siteFacts sites permitted launch left
+  obtain ⟨sep, valid, pairs, backs⟩ := Ordinary.permittedPairs _ fits ok left.2.2.2.1 right.2.2.2.1 ne
   obtain ⟨origin, index⟩ := Ordinary.sameView left right
   rw [origin, index] at hv1 vc
   have pair := pairs u1 hu1 v1 hv1
-  by_cases both : accumulatingPair ((V k.origin k.site).acc J) u1.use v1.use = true
-  · exfalso
-    unfold accumulatingPair at both
-    split at both <;> try contradiction
-    rename_i i j hi hj
-    have cell : ((V k.origin k.site).acc J i).isSome = true := (Bool.and_eq_true_iff.mp both).2
-    have hd : i < b.cells.length := of_decide_eq_true ((accSome i).symm.trans cell)
-    have look := List.getElem?_eq_getElem hd
-    obtain ⟨q, hq, chosen⟩ := cellsDen i _ look k.index u1 hu1 hi
-    rcases uc with unknown | ⟨q', x, hq', hx, cover⟩
-    · simp [hq] at unknown
-    · cases Option.some.inj (hq'.symm.trans hq)
-      rw [chosen x hx] at cover
-      exact noCell notLeft _ (List.getElem_mem hd) cover
-  have ordinary : accumulatingPair ((V k.origin k.site).acc J) u1.use v1.use = false := by
-    simpa using both
-  have hw := vw writing
-  rcases uc with ua | ⟨q, x, ua, hx, ca⟩ <;>
-    rcases vc with vb | ⟨r, t, vb, ht, cd⟩ <;>
-    simp [pairOk, un, vn, hw, ordinary, ua, vb] at pair
-  have apart := facts.separation _ _ _ _ _ _ _ _ ne hx ht (by
-    rcases valid with rfl | ⟨loop, base, rels, view, proof, rfl⟩
-    · exact .inl pair
-    · exact .inr ⟨loop, base, rels, view, proof, pair⟩)
-  have h := ov_apart_of_covers apart ca cd
-  simpa only [Place.overlaps, Bool.or_comm] using h
+  have back := backs u1 hu1 v1 hv1
+  have hw : (u1.use.writes || v1.use.writes) = true :=
+    Bool.or_eq_true_iff.mpr (writing.imp uw vw)
+  have shared := Ordinary.sharedCell accSome (fun i cl look => cellsDen i cl look k.index u1 hu1)
+    (fun i cl look => cellsDen i cl look l.index v1 hv1)
+  obtain ⟨⟨q, hq⟩, r, hr⟩ := Ordinary.placesNamed un vn hw shared pair
+  suffices h : a.place.overlaps d.place = false by
+    simpa only [Place.overlaps, Bool.or_comm] using h
+  rcases uc with unknown | ⟨q', x, hq', hx, ca⟩ | ⟨ra, q', w', hq', hx, ca, stands⟩
+  · simp [hq] at unknown
+  · cases Option.some.inj (hq'.symm.trans hq)
+    rcases vc with unknown | ⟨r', t, hr', ht, cd⟩ | ⟨rd, r', w', hr', ht, cd, stands⟩
+    · simp [hr] at unknown
+    · cases Option.some.inj (hr'.symm.trans hr)
+      cases both : accumulatingPair ((V k.origin k.site).acc J) u1.use v1.use with
+      | true =>
+        obtain ⟨cl, mem, _, _, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
+        cases Option.some.inj (e.symm.trans hq)
+        cases Option.some.inj (e'.symm.trans hr)
+        obtain ⟨_, partA⟩ := chosenA.parts x hx
+        obtain ⟨_, partD⟩ := chosenD.parts t ht
+        exact (noPair notLeft cl mem ⟨(CellPlaces.covers_iff _ _).mpr ⟨x, _, partA, ca⟩,
+          (CellPlaces.covers_iff _ _).mpr ⟨t, _, partD, cd⟩⟩).elim
+      | false =>
+        have proved : sep q r = .proved := by
+          simpa [pairOk, un, vn, hw, both, hq, hr] using pair
+        exact ov_apart_of_covers (apart_of_proved separation valid ne hx ht proved
+          (proved_of_pairOk un vn hw both hq hr back)) ca cd
+    · -- The second reads a word; the first writes.
+      cases Option.some.inj (hr'.symm.trans hr)
+      have wa : a.writes = true := writing.resolve_right (by simp [rd])
+      have h := word_of_pair positions valid ne.symm hu1 vn un hr hq (uw wa) ht hx (fun both => by
+        rw [accumulatingPair_comm] at both
+        obtain ⟨_, _, _, use, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
+        cases Option.some.inj (e.symm.trans hq)
+        cases Option.some.inj (e'.symm.trans hr)
+        obtain ⟨t, there, found⟩ := stands.resolve_left use
+        obtain ⟨_, part⟩ := chosenA.parts x hx
+        exact chosenD.words t _ there found _ _ part) back pair
+      have h := ov_apart_of_covers h cd ca
+      simpa only [Place.overlaps, Bool.or_comm] using h
+  · -- The first reads a word; the second writes.
+    cases Option.some.inj (hq'.symm.trans hq)
+    have wd : d.writes = true := writing.resolve_left (by simp [ra])
+    rcases vc with unknown | ⟨r', t, hr', ht, cd⟩ | ⟨rd, _⟩
+    · simp [hr] at unknown
+    · cases Option.some.inj (hr'.symm.trans hr)
+      have h := word_of_pair positions valid ne hv1 un vn hq hr (vw wd) hx ht (fun both => by
+        obtain ⟨_, _, use, _, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
+        cases Option.some.inj (e.symm.trans hq)
+        cases Option.some.inj (e'.symm.trans hr)
+        obtain ⟨x, there, found⟩ := stands.resolve_left use
+        obtain ⟨_, part⟩ := chosenD.parts t ht
+        exact chosenA.words x _ there found _ _ part) pair back
+      exact ov_apart_of_covers h ca cd
+    · rw [wd] at rd
+      cases rd
+
+/-- `viewsApart` for a write of the second member, where the first access
+avoids the cells outside its member's own storage. -/
+theorem pairApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' : Machine P}
+    {a d : Access} (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m)
+    (left : b.Starts z k) (right : b.Starts w l) (ne : k.index ≠ l.index)
+    (memberR : (w, l) ∈ n.members) (memberL : (z, k) ∈ n'.members)
+    (covA : AccessCovered V den n z k a) (covD : AccessCovered V den n' w l d)
+    (writing : d.writes = true)
+    (noCell : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells, cl.places.covers a.place ≠ true) :
+    d.place.overlaps a.place = false :=
+  viewsApart facts.separation facts.faithful.positions facts.faithful.sites facts.permitted launch left
+    right ne memberR memberL covA covD (.inr writing) fun own cl mem both => noCell own cl mem both.1
 
 /-- Every change of an activation outside a child's subtree is kept along
 the child's run alone from the launch. -/
@@ -240,7 +299,8 @@ theorem memberJoinSiblingsApart : MemberJoinSiblingsApart := by
   have reach : Reaches c env (Machine.start c) b.start := by
     obtain ⟨before, _, _, _, _, _, _, taken, _⟩ := launch
     exact before.tail (s := .strand b.starter.id) taken
-  have sound1 := facts.obligations z' key1 b.start pos1.birth (provedAt facts launch starts1)
+  have sound1 := facts.obligations z' key1 b.start pos1.birth
+    (provedAt facts.faithful.sites facts.permitted launch starts1)
   have acts' := actsAlong launch starts1
     (fun w path => ObjectPlaces.originAlong reach path.reaches z')
     (fun w path => (sound1 w path).2.1) b.start u' pos'.alone (.refl _)

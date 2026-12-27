@@ -1,4 +1,6 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.MemberRows
+import Whitefoot.ConcurrencyProof.MemberPending
 
 /-! # Transfer of ordinary steps and cleanup (#1033)
 
@@ -14,5 +16,10 @@ theorem memberStepTransfers_of (rows : MemberRowTransfers) (pending : MemberPend
   cases h : st.pending with
   | nil => exact rows C P Q c env J V den T m facts y k st h
   | cons p ps => exact pending C P Q c env J V den T m facts y k st (by simp [h])
+
+/-- An ordinary step or a cleanup step of a member is defined in the actual run
+and advances its position. -/
+theorem memberStepTransfers : MemberStepTransfers :=
+  memberStepTransfers_of memberRowTransfers memberPendingTransfers
 
 end Kernel

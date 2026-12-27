@@ -1,16 +1,14 @@
-//! What the corpus test reads of the derivation over one function's state,
-//! beside the active checker: the bounds every join records, whether each
-//! block's entry state is contradictory, the interval of each integer
-//! operand of each operation row at its instruction [OP-18]. Each is
-//! computed twice, the second time on a state formed again. The fact
-//! sources judge the obligations, local invariants and certificates
+//! What the corpus test reads of the derivation over one function's state: the bounds every join
+//! records, whether each block's entry state is contradictory, the interval of each integer operand
+//! of each operation row at its instruction [OP-18]. Each is computed twice, the second time on a
+//! state formed again. The fact sources judge the obligations, local invariants and certificates
 //! included, twice on their own states (`state::recording::judge_twice`).
 
 use super::super::state::facts::Fact;
 use super::super::state::{Point, State, StateFailure, Types};
 use super::{Interval, contradictory, interval};
 use crate::ir::{IrBlockId, IrFunction, IrInstruction};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedType};
 
 /// What the derivation found over one function.
@@ -59,8 +57,17 @@ fn summarize(
         if state.arm_sources(block).len() >= 2 {
             summary.joins += 1;
         }
-        let facts = state.facts(entry)?;
-        summary.bounds += facts.iter().filter(|fact| matches!(fact, Fact::Bound { .. })).count();
+        let facts = state.facts_at(entry)?;
+        summary.bounds += facts
+            .iter()
+            .filter(|fact| {
+                let body = match fact {
+                    Fact::When { fact, .. } => fact.as_ref(),
+                    other => other,
+                };
+                matches!(body, Fact::Bound { .. })
+            })
+            .count();
         if contradictory(&mut state, entry)?.0 {
             summary.contradictory += 1;
             continue;

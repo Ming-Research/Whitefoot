@@ -1,21 +1,22 @@
-import Overlay
+import Cases
 import Whitefoot.Delivery
 import Whitefoot.Example
+import Whitefoot.Prelude.Cancellation
+import Whitefoot.Prelude.Records
 
 /-!
 `lake exe syntax`, run from this directory, checks the model of the
-lexical structure and the grammar of `spec/next/` (part L2) three ways.
+lexical structure and the grammar of `spec/` (part L2) three ways.
 
-1. It reads the `wf-ebnf` fences of `../spec/next/kernel-spec.md` and
+1. It reads the `wf-ebnf` fences of `../spec/kernel-spec.md` and
    compares each production, in document order, with the grammar data of
    `Whitefoot/Grammar.lean`: its name, its owning rule and the structure of
-   its right-hand side. It compares the worked example's fence in
-   `../spec/next/kernel-appendix.md` with `Whitefoot/Example.lean` too.
+   its right-hand side. It compares the worked example and PRE-1 in
+   `../spec/kernel-appendix.md` with the library's literals, including
+   the ordered declaration records and their parsed contract trees.
 2. It checks that the grammar data is strong LL(2) (`strongLL2`), and prints
    each decision whose arms share a `SELECT_2` row.
-3. It judges every conformance case of the overlay, which `Overlay.load`
-   has `.github/check-spec-next.py --overlay` write from the manifest and the
-   draft's verdict ledger and reads, by the syntactic stages,
+3. It judges every conformance case of the manifest by the syntactic stages,
    and compares the result with the case's expected verdict. An accept or run case, and a reject case
    whose rule a later stage judges, passes every syntactic stage. A reject
    case whose rule is a lexical or grammar rule fails, in some segment or
@@ -23,12 +24,7 @@ lexical structure and the grammar of `spec/next/` (part L2) three ways.
    lexical formation, terminal membership, the value of a literal,
    derivation or the canonical rendering. Which rule a class's failure cites,
    and which of several defects comes first, attribute a rejection and are
-   not compared. A case `Whitefoot/waiting.txt` lists is compared with the
-   rule that file gives it, the one the draft's text cites, which the
-   ledger does not hold while the draft front end does not reach it; a
-   listed case whose overlay already cites that rule is a difference, so a
-   line leaves the list when its entry enters the ledger or its case
-   changes.
+   not compared.
 
 It exits 1 on any difference, and prints the cases it leaves uncompared.
 -/
@@ -303,7 +299,7 @@ def judgeCase (records : List (String × RecordKind × Bytes)) : CaseJudgment :=
 def unitClasses (fs : List SyntaxFailure) : List SyntaxClass := (fs.map (·.cls)).eraseDups
 
 /-- The comparison of one case: a difference, or none. -/
-def compareCase (expect : String) (rejections : List (List String)) (j : CaseJudgment) : Option String :=
+def compareCase (expect : String) (rejections : List String) (j : CaseJudgment) : Option String :=
   let units := j.units
   let model : List CaseOutcome :=
     if units.isEmpty then [.later] else (units.flatMap fun (_, fs) => unitClasses fs).eraseDups.map .fails
@@ -314,18 +310,70 @@ def compareCase (expect : String) (rejections : List (List String)) (j : CaseJud
   if expect == "accept" || expect == "run" then
     if units.isEmpty && j.give.isEmpty then none else some s!"expected {expect}, the model {shown}"
   else
-    let allowed := rejections.map fun rs => (rs.flatMap ruleOutcomes).eraseDups
+    let allowed := rejections.map fun r => (ruleOutcomes r).eraseDups
     let eachMet := allowed.all fun a => a.any model.contains
     let eachUnit := units.all fun (_, fs) =>
       (unitClasses fs).any fun c => allowed.any fun a => a.contains (.fails c)
-    let giveOnly := !rejections.isEmpty && rejections.all (· == ["GIVE-1"])
+    let giveOnly := !rejections.isEmpty && rejections.all (· == "GIVE-1")
     if eachMet && eachUnit && (!giveOnly || !j.give.isEmpty) then none
     else some s!"expected a rejection by {rejections}, the model {shown}"
+
+/-- Compare names, fields, types, readonly marks, variants and payloads in
+declaration order. The theorem check also compares all generic bounds. -/
+private def nominalMatches (item : Tree) (expected : String × Decl) : Bool := Id.run do
+  let (name, d) := expected
+  let [node] := item.kids | return false
+  let expectedProd := if d.isOpaque then "struct_decl" else "enum_decl"
+  if node.prod != expectedProd then return false
+  let names := node.kids.filterMap fun
+    | .leaf t => if t.shape == .upper then some t.text else none
+    | _ => none
+  if names != [name] then return false
+  let gs := (Prelude.children node "generics").flatMap (Prelude.children · "gparam")
+  let ts := gs.filterMap fun g =>
+    (g.tokens.head?.filter (·.shape == .upper)).map (·.text)
+  let field := fun (f : Field) =>
+    (if f.readonly then ["readonly"] else []) ++ [f.name, ":",
+      match f.ty with
+      | .int 64 false => "u64"
+      | .param i => ts[i]?.getD "?"
+      | _ => "?"]
+  let fs := (Prelude.children node "field").map fun f => f.tokens.map (·.text)
+  let vs := (Prelude.children node "variant").map fun v => v.tokens.map (·.text)
+  let variants := d.variants.map fun v =>
+    [v.name, "("] ++ (List.intercalate [","] (v.fields.map field)) ++ [")", ";"]
+  return fs == d.fields.map (fun f => field f ++ [";"]) && vs == variants
+
+private def preludeMatches (lines : List String) : Bool := Id.run do
+  if lines.countP (·.startsWith "[PRE-1]") != 1 || lines.countP (·.startsWith "## B.") != 1 then
+    return false
+  let pre := (lines.dropWhile (!·.startsWith "[PRE-1]")).takeWhile (!·.startsWith "## B.")
+  let [_, structs, _, enums, _, functions, _] :=
+    ("\n".intercalate pre).splitOn "```" | return false
+  if functions != "\n" ++ "\n".intercalate Prelude.functionLines ++ "\n" then return false
+  let some t := Prelude.parseFence [structs, enums] | return false
+  if t.kids.length != Prelude.nominals.length then return false
+  if !(t.kids.zip Prelude.nominals).all (fun (n, d) => nominalMatches n d) then return false
+  let some parsed := Prelude.readFunctions Prelude.functionLines | return false
+  return parsed.length == Prelude.functions.length &&
+    (parsed.zip Prelude.functions).all fun (x, y) =>
+      x.name == y.name && x.header == y.header && x.rangeNames == y.rangeNames &&
+        Tree.sameList x.contract.toList y.contract.toList
+
+/-- Whether the cancellation functions' lines in the model
+(`Prelude/Cancellation.lean`) are appendix B's: the three structs lie in the
+record of `std::time`, and the bodies are the module's one other fence. -/
+private def cancellationMatches (lines : List String) : Bool := Id.run do
+  let marker := "`std::time`, the record `time/module.wfm`:"
+  let section_ := ((lines.dropWhile (· != marker)).drop 1).takeWhile fun l => !(l.startsWith "`std::")
+  let [_, record, _, bodies, _] := ("\n".intercalate section_).splitOn "```" | return false
+  return bodies == "\n" ++ "\n".intercalate Prelude.cancellationLines ++ "\n" &&
+    (record.splitOn ("\n".intercalate Prelude.cancellationTypeLines)).length == 2
 
 def main : IO UInt32 := do
   let mut problems : Array String := #[]
   -- 1. The fences.
-  let doc ← IO.FS.readFile "../spec/next/kernel-spec.md"
+  let doc ← IO.FS.readFile "../spec/kernel-spec.md"
   match fenceProductions doc with
   | .error e => problems := problems.push s!"fences: the EBNF reader fails: {e}"
   | .ok ps =>
@@ -333,11 +381,15 @@ def main : IO UInt32 := do
     for d in diffs do problems := problems.push s!"fences: {d}"
     IO.println s!"syntax: {ps.length} productions in the fences, {grammar.length} in the data, {diffs.length} differences"
   -- The worked example: the lines of `Example.lean` are the appendix's fence.
-  let appendix := (← IO.FS.readFile "../spec/next/kernel-appendix.md").splitOn "\n"
+  let appendix := (← IO.FS.readFile "../spec/kernel-appendix.md").splitOn "\n"
   let fence := ((appendix.dropWhile (!·.startsWith "[EX-1]")).dropWhile (· != "```")).drop 1
     |>.takeWhile (· != "```")
   if fence != workedExampleLines then
     problems := problems.push "EX-1: the lines of Whitefoot/Example.lean are not the appendix's fence"
+  if !preludeMatches appendix then
+    problems := problems.push "PRE-1: the appendix and the modeled declarations differ"
+  if !cancellationMatches appendix then
+    problems := problems.push "PRE-2: the appendix and the modeled bodies of the cancellation functions differ"
   -- 2. Strong LL(2).
   IO.println s!"syntax: {ntNames.length} nonterminals, {bnf.length} lowered rules, {grammarTerms.length} terminal predicates"
   if first2?.isNone then problems := problems.push "grammar: FIRST_2 does not settle"
@@ -350,17 +402,8 @@ def main : IO UInt32 := do
         if !ntNames.contains m then problems := problems.push s!"grammar: {r.lhs} refers to {m}, which no production defines"
   IO.println s!"syntax: strongLL2 = {strongLL2}"
   -- 3. The cases.
-  -- The cases whose draft verdict waits for the draft front end.
-  let mut waiting : List (String × String) := []
-  for line in (← IO.FS.readFile "Whitefoot/waiting.txt").splitOn "\n" do
-    let ws := (line.splitOn " ").filter (· != "")
-    if ws.isEmpty || (ws.headD "").startsWith "#" then continue
-    match ws with
-    | [id, rule] => waiting := waiting ++ [(id, rule)]
-    | _ => problems := problems.push s!"waiting: not `CASE RULE`: {line}"
-  let mut waitingSeen : List String := []
-  match ← Overlay.load with
-  | .error why => problems := problems.push s!"overlay: {why}"
+  match ← Conformance.load with
+  | .error why => problems := problems.push s!"cases: {why}"
   | .ok cases =>
     let mut compared := 0
     let mut uncompared : Array String := #[]
@@ -369,25 +412,19 @@ def main : IO UInt32 := do
     for c in cases do
       let id := c.id
       let source := c.source
-      let mut expect := c.kind
-      let mut rejections := c.rejections
-      if let some rule := List.lookup id waiting then
-        waitingSeen := id :: waitingSeen
-        if rejections.any (·.contains rule) then
-          problems := problems.push s!"waiting: the overlay of {id} already cites {rule}; remove its line"
-        expect := "reject"
-        rejections := [[rule]]
+      let expect := c.kind
+      let rejections := c.rejections
       let records ← caseRecords source
       let judged := judgeCase records
       compared := compared + 1
-      if rejections.any (fun rs => rs.any contextRules.contains) && judged.units.isEmpty then
+      if rejections.any contextRules.contains && judged.units.isEmpty then
         uncompared := uncompared.push id
       let difference := compareCase expect rejections judged
       match difference with
       | some d => differences := differences.push s!"{id}: {d}"
       | none => pure ()
       let k := if expect == "reject" then
-          (if rejections.all (fun rs => (rs.flatMap ruleOutcomes).contains .later) then "reject-later" else "reject-syntax")
+          (if rejections.all (fun r => (ruleOutcomes r).contains .later) then "reject-later" else "reject-syntax")
         else expect
       let (seen, differs) := (byKind.find? (·.1 == k)).map (·.2) |>.getD (0, 0)
       let differs' := if difference.isSome then differs + 1 else differs
@@ -399,9 +436,6 @@ def main : IO UInt32 := do
     IO.println (s!"syntax: {compared} cases judged, {differences.size} differ; {uncompared.size} cases pass the " ++
       s!"syntactic stages and wait for the context of parts L3 and L13 for {", ".intercalate contextRules}")
     for d in differences do problems := problems.push s!"case {d}"
-    for (id, _) in waiting do
-      if !waitingSeen.contains id then problems := problems.push s!"waiting: {id} is no case of the overlay"
-    IO.println s!"syntax: {waitingSeen.length} cases compared with the rule the draft's text cites (Whitefoot/waiting.txt)"
   if problems.isEmpty then
     IO.println "syntax: no differences"
     return 0

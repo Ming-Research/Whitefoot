@@ -14,6 +14,8 @@ namespace Kernel
 namespace StateProof
 namespace Bounds
 
+open JoinStages (versionsOf placesOf mem_joinInputs mem_joinRemaining mem_unionNodes unionNodes_name joinBounds_nodes)
+
 variable {σ : StateSetting}
 
 /-! ## The formals a root's projection reads -/
@@ -96,7 +98,7 @@ theorem fork_value {j : String} {fork : State σ} {inputs : List (State σ)} (F 
   have hold : readsOlder fork.nodes = true := by
     rw [hn]
     exact readsOlder_drop _ _ (wf_parts hw).2.1
-  obtain ⟨r, _ | ⟨p, m⟩⟩ := k
+  obtain ⟨r, _ | _ | ⟨p, m⟩⟩ := k
   · obtain ⟨u, _, hu⟩ := Option.bind_eq_some_iff.1 h
     rcases valueOf_cases hu with ⟨y, t, hm, e⟩ | ⟨t, hm⟩
     · obtain ⟨n, hnm, hny⟩ := readsOlder_mem fork.nodes hold _ hm y List.mem_cons_self
@@ -113,6 +115,9 @@ theorem fork_value {j : String} {fork : State σ} {inputs : List (State σ)} (F 
       exact hk.1
     · exact isVal_of_node (wf_parts hw).1 (hsub _ hm) rfl
   · obtain ⟨u, _, hu⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨y, t, hm, _⟩ := extentOf_node hu
+    exact isVal_of_node (wf_parts hw).1 (hsub _ hm) rfl
+  · obtain ⟨u, _, hu⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨y, t, hm, _⟩ := measureAt_node hu
     exact isVal_of_node (wf_parts hw).1 (hsub _ hm) rfl
 
@@ -121,35 +126,36 @@ theorem fork_value {j : String} {fork : State σ} {inputs : List (State σ)} (F 
 /-- What the bounds take of a join, for an input it keeps. -/
 structure JoinPlaces (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
     (v : SValuation) (T : State σ) (bs : List Bounded) (barred : List String) : Prop where
-  eq : join σ j fork inputs = joinBounds σ j fork (remOf σ inputs) bs barred T
+  eq : joinWhole σ j fork inputs = joinBounds σ j fork (joinRemaining σ inputs) bs barred T
   apart : bs.Pairwise fun a b => a.v ≠ b.v
   facts : ∀ x ∈ T.facts, x.source = .join → ∃ s ∈ inputs, ∃ y ∈ s.facts, y.id = x.id
   carried : ∀ c ∈ T.carried, ∃ d ∈ st.carried, d.rel = c.rel
-  joined : ∀ b ∈ bs, (join σ j fork inputs).has b.v = true ∧ st.has b.v = false
-  ends : ∀ b ∈ bs, ∃ e, b.ends.lookup i = some e ∧ st.readPlain e = true ∧ Same v st (join σ j fork inputs) e b.v
+  joined : ∀ b ∈ bs, (joinWhole σ j fork inputs).has b.v = true ∧ st.has b.v = false
+  ends : ∀ b ∈ bs, ∃ e, b.ends.lookup i = some e ∧ st.readPlain e = true ∧ Same v st (joinWhole σ j fork inputs) e b.v
   x0 : ∀ b ∈ bs, ∀ x, b.x0 = some x → st.isVal x = true
 
 theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (F : Formed j fork inputs) (hin : ∀ s ∈ inputs, s.WellFormed = true)
-    (hJ : (join σ j fork inputs).WellFormed = true)
-    (hkeep : ∀ i s, (i, s) ∈ remOf σ inputs → ∀ n ∈ s.nodes, n ∈ (join σ j fork inputs).nodes)
-    {i : Nat} {st : State σ} (hst : (i, st) ∈ remOf σ inputs) {v : SValuation} (htook : v.took j = some i) :
-    ∃ T bs barred, JoinPlaces j fork inputs i st v T bs barred := by
-  have hinp : ∀ {i : Nat} {s : State σ}, (i, s) ∈ remOf σ inputs → s ∈ inputs :=
-    fun h => List.mem_of_getElem? (remOf_mem h).1
+    (hJ : (joinWhole σ j fork inputs).WellFormed = true)
+    (hkeep : ∀ i s, (i, s) ∈ joinRemaining σ inputs → ∀ n ∈ s.nodes, n ∈ (joinWhole σ j fork inputs).nodes)
+    {i : Nat} {st : State σ} (hst : (i, st) ∈ joinRemaining σ inputs) {v : SValuation}
+    (htook : v.took j = some i) : ∃ T bs barred, JoinPlaces j fork inputs i st v T bs barred := by
+  have hinp : ∀ {i : Nat} {s : State σ}, (i, s) ∈ joinRemaining σ inputs → s ∈ inputs :=
+    fun h => List.mem_of_getElem? (mem_joinRemaining.1 h).1
   obtain ⟨⟨i0, first⟩, rest, hrem⟩ := List.exists_cons_of_ne_nil (List.ne_nil_of_mem hst)
-  have hne : (remOf σ inputs).isEmpty = false := by rw [hrem]; rfl
-  have hlive : liveOf σ inputs = remOf σ inputs := by
-    unfold liveOf
+  have hne : (joinRemaining σ inputs).isEmpty = false := by rw [hrem]; rfl
+  have hlive : liveInputs σ inputs = joinRemaining σ inputs := by
+    unfold liveInputs
     rw [hne]
     rfl
-  have hfirst : (i0, first) ∈ remOf σ inputs := by rw [hrem]; exact List.mem_cons_self
+  have hfirst : (i0, first) ∈ joinRemaining σ inputs := by rw [hrem]; exact List.mem_cons_self
   have hff := hinp hfirst
   have heq := join_eq (j := j) (fork := fork) (hlive.trans hrem) hne
-  generalize hP : placed σ j fork inputs first = P at heq
-  obtain ⟨T1, hT1⟩ : ∃ T1, versioned σ j fork inputs first = T1 := ⟨_, rfl⟩
-  obtain ⟨B, hB⟩ : ∃ B, baseOf σ j fork inputs first (liveOf σ inputs) = B := ⟨_, rfl⟩
-  obtain ⟨R, hR⟩ : ∃ R, joinedOf first (liveOf σ inputs) = R := ⟨_, rfl⟩
+  generalize hP : placesOf j fork inputs first = P at heq
+  obtain ⟨T1, hT1⟩ : ∃ T1, versionsOf j fork inputs first = T1 := ⟨_, rfl⟩
+  obtain ⟨B, hB⟩ : ∃ B,
+      joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) first = B := ⟨_, rfl⟩
+  obtain ⟨R, hR⟩ : ∃ R, joinedRoots (liveInputs σ inputs) first = R := ⟨_, rfl⟩
   have hRsub : ∀ x ∈ R, x ∈ first.roots := by
     intro x hx
     rw [← hR] at hx
@@ -160,7 +166,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
       (F.roots first hff)
   -- Each such root has a version in the first input, a node of one type.
   have hty : ∀ x ∈ R, ∃ ty, ∃ n ∈ first.nodes, n.name = x.2 ∧ n.ty = ty ∧
-      ∀ i s, (i, s) ∈ remOf σ inputs → ∀ u, s.rootVer x.1 = some u → s.tyOf u = some ty := by
+      ∀ i s, (i, s) ∈ joinRemaining σ inputs → ∀ u, s.rootVer x.1 = some u → s.tyOf u = some ty := by
     intro x hx
     have hxr := hRsub x hx
     obtain ⟨ty, h1, _⟩ := F.types first hff first hff x hxr x.2
@@ -178,7 +184,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
   have hBfresh : ∀ n ∈ B.nodes, n.name.startsWith (j ++ " ") = false := by
     intro n hn
     rw [hBnodes] at hn
-    rcases union_mem fork inputs fork.nodes hn with h | ⟨s, hs, h⟩
+    rcases mem_unionNodes hn with h | ⟨s, hs, h⟩
     · rw [F.forkNodes first hff] at h
       exact F.fresh first hff n (List.mem_of_mem_drop h)
     · exact F.fresh s hs n h
@@ -189,29 +195,30 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
         exact F.fresh first hff n hn)
       { nodes := fun _ h => h, new := fun _ h => Or.inl h, aliases := rfl, names := rfl, known := rfl,
         facts := rfl, carried := rfl, tys := fun _ _ => rfl, made := fun _ h => by cases h }
-    have e : R.foldl (vstep j inputs) B = T1 := by rw [← hT1, ← hB, ← hR]; rfl
+    have e : R.foldl (joinVersion j inputs) B = T1 := by rw [← hT1, ← hB, ← hR]; rfl
     rw [e] at h
     simpa using h
-  have hPeq : R.foldl (pstep j fork (remOf σ inputs)) (T1, [], []) = P := by rw [← hP, ← hT1, ← hR]; rfl
+  have hPeq : (declaredOrder first R).foldl (joinPlace j fork (joinRemaining σ inputs)) (T1, [], []) = P := by
+    rw [← hP, ← hT1, ← hR]; rfl
   have G : Grown T1 P.1 := by
     rw [← hPeq]
-    exact grown_acc (grown_pstep j fork (remOf σ inputs)) R (T1, [], [])
-  have hPJ : ∀ n ∈ P.1.nodes, n ∈ (join σ j fork inputs).nodes := by
+    exact grown_placed (grown_joinPlace j fork (joinRemaining σ inputs)) (declaredOrder first R) (T1, [], [])
+  have hPJ : ∀ n ∈ P.1.nodes, n ∈ (joinWhole σ j fork inputs).nodes := by
     intro n hn
     rw [heq, joinBounds_nodes]
     exact hn
-  have LP : Below P.1 (join σ j fork inputs) := ⟨hPJ, fun a ha => by
+  have LP : Below P.1 (joinWhole σ j fork inputs) := ⟨hPJ, fun a ha => by
     rw [heq, joinBounds_aliases]
     exact ha⟩
   have LT := G.below LP
-  have LB : Below B (join σ j fork inputs) :=
+  have LB : Below B (joinWhole σ j fork inputs) :=
     ⟨fun n hn => LT.nodes n (V.nodes n hn), fun a ha => LT.aliases a (by rw [V.aliases]; exact ha)⟩
   have hBty : ∀ x ∈ R, ∃ ty, B.tyOf x.2 = some ty ∧
-      ∀ i s, (i, s) ∈ remOf σ inputs → ∀ u, s.rootVer x.1 = some u → s.tyOf u = some ty := by
+      ∀ i s, (i, s) ∈ joinRemaining σ inputs → ∀ u, s.rootVer x.1 = some u → s.tyOf u = some ty := by
     intro x hx
     obtain ⟨ty, n, hn, hnn, hnt, hall⟩ := hty x hx
     refine ⟨ty, ?_, hall⟩
-    obtain ⟨m, hm, hmn⟩ := union_has hn inputs fork.nodes hff
+    obtain ⟨m, hm, hmn⟩ := unionNodes_name (fork := fork) hff hn
     have hmB : m ∈ B.nodes := by rw [hBnodes]; exact hm
     have e := node_unique hJ (LB.nodes m hmB) (hkeep i0 first hfirst n hn) hmn
     subst e
@@ -226,9 +233,9 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     obtain ⟨_, n, hn, hnn, _⟩ := hty x hx
     rw [← hnn]
     exact F.fresh first hff n hn
-  have A : Around j fork (remOf σ inputs) R T1 (join σ j fork inputs) :=
+  have A : Around j fork (joinRemaining σ inputs) R T1 (joinWhole σ j fork inputs) :=
     { wf := hJ
-      unique := fun _ _ _ h h' => remOf_unique h h'
+      unique := fun _ _ _ h h' => joinRemaining_unique h h'
       nonempty := List.ne_nil_of_mem hst
       kept := hkeep
       made := fun x hx => by
@@ -246,22 +253,30 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
         | some u =>
           obtain ⟨h1, h2⟩ := F.projected s (hinp hs) (r', u) (mem_of_lookup _ hu) hp
           cases kk with
-          | none => simp only [valueAt, hu, Option.bind_some]; exact h1
-          | some pm =>
-            obtain ⟨p, m⟩ := pm
+          | value => simp only [valueAt, hu, Option.bind_some]; exact h1
+          | length =>
+            simp only [valueAt, hu, Option.bind_some]
+            cases hm : s.extentOf? u with
+            | none => rfl
+            | some e =>
+              obtain ⟨y, _, _, hy, _⟩ := extentOf_node hm
+              rw [h1] at hy
+              cases hy
+          | measure p m =>
             simp only [valueAt, hu, Option.bind_some]
             cases hm : s.measureAt? u p m with
             | none => rfl
             | some e => exact absurd h2 (measuresOf_of_at hm)
       inputs := fun i s hs => hin s (hinp hs) }
-  obtain ⟨D, hrec⟩ := places_fold A laws R (T1, [], []) (fun _ => False) hRnodup (fun _ h => h)
+  obtain ⟨D, hrec⟩ := places_fold A laws (declaredOrder first R) (T1, [], []) (fun _ => False)
+    (JoinStages.declaredOrder_nodup hRnodup) (fun _ h => JoinStages.mem_declaredOrder.1 h)
     (fun _ _ _ _ h => h) (Grown.refl T1) ⟨(fun _ h => by cases h), List.Pairwise.nil⟩ (by rw [hPeq]; exact LP)
   rw [hPeq] at hrec
   have hw := hin st (hinp hst)
   have hsub := hkeep i st hst
   -- A node of the join that reads a joined version is no node of an input.
   have hnew : ∀ {r y : String} {p : SPath} {t : σ.Ty},
-      (⟨y, .val (.read (j ++ " " ++ r) p), t⟩ : SNode σ) ∈ (join σ j fork inputs).nodes → st.has y = false := by
+      (⟨y, .val (.read (j ++ " " ++ r) p), t⟩ : SNode σ) ∈ (joinWhole σ j fork inputs).nodes → st.has y = false := by
     intro r y p t hn
     cases hh : st.has y
     · rfl
@@ -273,17 +288,33 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
       have h := F.fresh st (hinp hst) m hm
       rw [hmn, jv_starts] at h
       cases h
+  -- Nor is one that reads such a node.
+  have hbelow : ∀ {r y x : String} {p : SPath} {t t' : σ.Ty} {sv : SVal},
+      (⟨y, .val (.read (j ++ " " ++ r) p), t⟩ : SNode σ) ∈ (joinWhole σ j fork inputs).nodes →
+      (⟨x, .val sv, t'⟩ : SNode σ) ∈ (joinWhole σ j fork inputs).nodes →
+      y ∈ (⟨x, .val sv, t'⟩ : SNode σ).reads → st.has x = false := by
+    intro r y x p t t' sv h1 h2 hy
+    cases hh : st.has x
+    · rfl
+    · exfalso
+      obtain ⟨n, hns, hny⟩ := node_of_has hh
+      have e := node_unique hJ (hsub n hns) h2 hny
+      subst e
+      obtain ⟨k, hk, hky⟩ := readsOlder_mem st.nodes (wf_parts hw).2.1 _ hns y hy
+      have h := hnew h1
+      rw [← hky, has_of_mem hk] at h
+      cases h
   -- The content and the type of a joined version at an arrival of the input.
   have hver : ∀ {r ver u : String}, (r, ver) ∈ R → st.rootVer r = some u → ∃ ty, st.tyOf u = some ty ∧
-      (join σ j fork inputs).tyOf (j ++ " " ++ r) = some ty ∧
-      contentIn (evalAll σ v st) u = contentIn (evalAll σ v (join σ j fork inputs)) (j ++ " " ++ r) := by
+      (joinWhole σ j fork inputs).tyOf (j ++ " " ++ r) = some ty ∧
+      contentIn (evalAll σ v st) u = contentIn (evalAll σ v (joinWhole σ j fork inputs)) (j ++ " " ++ r) := by
     intro r ver u hr hu
     obtain ⟨ty, h1, h2⟩ := hBty (r, ver) hr
     obtain ⟨_, h4⟩ := V.made (r, ver) hr ty h1
     have hjn := LT.nodes _ h4
     have hut := h2 i st hst u hu
     refine ⟨ty, hut, tyOf_of_mem (wf_parts hJ).1 hjn, ?_⟩
-    have hc := content_node v hJ hjn
+    have hc := Growing.node_content hJ v hjn
     rw [joined_content _ v _ _ _ htook (ver := u)] at hc
     · have hun : ∃ n ∈ st.nodes, n.name = u := by
         unfold State.tyOf at hut
@@ -294,7 +325,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
       have hs := content_sub v hw hJ hsub n hn
       rw [hnu] at hs
       exact hs.symm.trans hc.symm
-    · rw [List.getElem?_map, (remOf_mem hst).1, Option.map_some]
+    · rw [List.getElem?_map, (mem_joinRemaining.1 hst).1, Option.map_some]
       dsimp only
       rw [hu]
       rfl
@@ -311,7 +342,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
   · intro c hc
     rw [G.carried, V.carried, ← hB] at hc
     obtain ⟨h1, h2⟩ := List.mem_filter.1 hc
-    have h3 := List.all_eq_true.1 h2 (i, st) (mem_allOf (remOf_mem hst).1)
+    have h3 := List.all_eq_true.1 h2 (i, st) (mem_joinInputs.2 (mem_joinRemaining.1 hst).1)
     dsimp only at h3
     cases hf : st.carried.find? (·.id == c.id) with
     | none =>
@@ -322,23 +353,15 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     obtain ⟨⟨r, k⟩, _, hp⟩ := hrec.each b hb
     have hj := hp.joined.grow hPJ
     cases k with
-    | none =>
+    | value =>
       obtain ⟨t, h⟩ := hj
       exact ⟨has_of_mem h, hnew h⟩
-    | some pm =>
-      obtain ⟨p, m⟩ := pm
+    | length =>
       obtain ⟨y, t, h1, h2⟩ := hj
-      refine ⟨has_of_mem h2, ?_⟩
-      cases hh : st.has b.v
-      · rfl
-      · exfalso
-        obtain ⟨n, hns, hny⟩ := node_of_has hh
-        have e := node_unique hJ (hsub n hns) h2 hny
-        subst e
-        obtain ⟨k, hk, hky⟩ := readsOlder_mem st.nodes (wf_parts hw).2.1 _ hns y List.mem_cons_self
-        have h := hnew h1
-        rw [← hky, has_of_mem hk] at h
-        cases h
+      exact ⟨has_of_mem h2, hbelow h1 h2 List.mem_cons_self⟩
+    | measure p m =>
+      obtain ⟨y, t, h1, h2⟩ := hj
+      exact ⟨has_of_mem h2, hbelow h1 h2 List.mem_cons_self⟩
   · intro b hb
     obtain ⟨⟨r, k⟩, _, hp⟩ := hrec.each b hb
     have hj := hp.joined.grow hPJ
@@ -346,13 +369,21 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     obtain ⟨e, he, hre, hle⟩ := hp.ends i st hst
     refine ⟨e, hle, hre, ?_⟩
     cases k with
-    | none =>
+    | value =>
       obtain ⟨t, h⟩ := hj
       obtain ⟨u, hu, hv⟩ := Option.bind_eq_some_iff.1 he
       obtain ⟨ty, h1, h2, h3⟩ := hver hr hu
       exact same_read laws v hw hJ (Or.inl ⟨rfl, hv⟩) (Or.inr ⟨t, h⟩) h1 h2 h3 fun z hz => by cases hz
-    | some pm =>
-      obtain ⟨p, m⟩ := pm
+    | length =>
+      obtain ⟨y, t, h1, h2⟩ := hj
+      obtain ⟨u, hu, hv⟩ := Option.bind_eq_some_iff.1 he
+      obtain ⟨ty, k1, k2, k3⟩ := hver hr hu
+      obtain ⟨y', t', hn, hy, ht⟩ := extentOf_node hv
+      have ht := laws.same_ty _ _ ht
+      subst ht
+      exact same_extent v hw hJ (same_read laws v hw hJ (Or.inl ⟨rfl, hy⟩) (Or.inr ⟨t, h1⟩) k1 k2 k3
+        fun z hz => by cases hz) hn h2
+    | measure p m =>
       obtain ⟨y, t, h1, h2⟩ := hj
       obtain ⟨u, hu, hv⟩ := Option.bind_eq_some_iff.1 he
       obtain ⟨ty, k1, k2, k3⟩ := hver hr hu

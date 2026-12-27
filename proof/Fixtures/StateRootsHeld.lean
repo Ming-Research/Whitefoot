@@ -110,7 +110,7 @@ def passState (viaHolder : Bool) : Lowered := { prog := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
       nd [.formRef "r" (via "v")] [3],
-      nd [.call 1 [.ref (via (if viaHolder then "r" else "v"))] [] none false] [4],
+      nd [.call 1 [.ref (via (if viaHolder then "r" else "v"))] [] [] false] [4],
       nd [.atomicEnd "v"] [5],
       nd [.scopeExit [["v"]]] [6],
       nd [.scopeExit [["r", "h"]]] [7],
@@ -142,21 +142,21 @@ def selfPass : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.own (lit (bool true)), .ref (via "v")] [] (some "total") false] [3],
+      nd [.call 1 [.own (lit (bool true)), .ref (via "v")] [] ["total"] false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h", "total"]]] [6],
       nd [retStatus 0] []] },
   { params := [("more", "bool", .own), ("p", "u64", .ref)],
-    locals := [("seen", "u64", .own)], result := some "u64", row := [rowReads "p"],
+    locals := [("seen", "u64", .own)], results := ["u64"], row := [rowReads "p"],
     nodes := [
       nd [.branch (B "more")] [1, 3],
-      nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [] none true,
+      nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [] [] true,
         .scopeExit [["more", "p"]]] [2],
       nd [.transfer 1 2] [],
       nd [.init "seen" (.leaf (bare (via "p")))] [4],
       nd [.scopeExit [["more", "p"]]] [5],
-      nd [.ret (some (.leaf (bare (B "seen")))) none] []] }] }
+      nd [.ret [.leaf (bare (B "seen"))] none] []] }] }
 
 #guard statics cells selfPass && realized cells selfPass
 #guard heldEverywhere cells selfPass
@@ -233,9 +233,10 @@ are checked here on every interleaving, with a reading of the states a callee's
 entry records select against its caller's (`chainEverywhere`) and a callee that
 starts a strand and waits at a join (`joinInCallee`). -/
 
-/-- The objects whose state a selection uses, its range base included. -/
-def statesOf (ts : List Place) (base : Option Place) : List ObjId :=
-  (ts.map (·.root) ++ base.toList.map (·.root)).filterMap fun
+/-- The objects whose state a reference uses: its targets, its range base
+and the key sets it depends on (`ExitFacts.UsesState`). -/
+def statesOf (ts : List Place) (support : RefSupport) : List ObjId :=
+  (ts.map (·.root) ++ support.places.map (·.root)).filterMap fun
     | .state o => some o
     | _ => none
 
@@ -244,7 +245,7 @@ def bindingStates (store : Store) (act : ActId) (x : String) : List ObjId :=
   match store.root? (.binding act x) with
   | some held =>
     match held.targets with
-    | some ts => statesOf ts held.base
+    | some ts => statesOf ts held.support
     | none => []
   | none => []
 
@@ -306,7 +307,8 @@ def trackedB (b : Body T) (a : AState T) (j : Nat) (store : Store) (trace : Hist
     (bindingStates store f.act h.name).all fun o =>
       entry.contains o ||
         match binder o with
-        | some x => holding.contains o && h.targets.any (·.root == .state x)
+        | some x => holding.contains o &&
+            (h.targets.any (·.root == .state x) || h.dependencies.any (·.selector.root == .state x))
         | none => false) &&
   (List.range b.params.length).all (fun i =>
     (bindingStates store f.act (tempName "arg" i)).all fun o =>
@@ -460,7 +462,7 @@ def joinInCallee (one : Bool) : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.ref (via "v")] [] none false] [3],
+      nd [.call 1 [.ref (via "v")] [] [] false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h"]]] [6],
@@ -493,7 +495,7 @@ reads what the entry records of the programs above cannot. -/
 /-- The objects whose state the frame names: its entry records' and its saved
 destinations'. -/
 def namedStates (trace : History) (b : Body T) (f : Frame Pt) : List ObjId :=
-  entryStates trace f.act b ++ statesOf f.dests none
+  entryStates trace f.act b ++ statesOf f.dests ⟨none, []⟩
 
 /-- Whether a statement is open at the frame's point. -/
 def openedB (L : Lowered) (f : Frame Pt) : Bool :=
@@ -528,8 +530,8 @@ def updateState : Lowered := { prog := [
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h"]]] [6],
       nd [retStatus 0] []] },
-  { params := [("old", "Inner", .own)], result := some "Inner",
-    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+  { params := [("old", "Inner", .own)], results := ["Inner"],
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 #guard statics cells updateState && realized cells updateState
 #guard heldEverywhere cells updateState
@@ -554,7 +556,7 @@ def calleeHeld (L : Lowered) (holding : Strand Pt → List ObjId) : Bool :=
 -- has no entry record.
 #guard atCallee updateState fun m st f _ =>
   (match st.holding with
-   | [o] => statesOf f.dests none == [o]
+   | [o] => statesOf f.dests ⟨none, []⟩ == [o]
    | _ => false) &&
   (updateState.prog[1]?).any fun b => (entryStates m.trace f.act b).isEmpty
 -- That destination needs the holding: read at the callee's frame alone.

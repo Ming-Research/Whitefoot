@@ -31,6 +31,12 @@ partial def renderOwned : Owned → String
   | .unit => "()"
   | .handle (s, n) => s!"h{s}.{n}"
   | .agg h t ps => s!"[{if h then "heap " else ""}{t}|{renderParts ps}]"
+  | .keyed entries => "keys[" ++ renderEntries entries ++ "]"
+
+partial def renderEntries : Sparse → String
+  | .nil (.map numbers) => if numbers then "numbers" else ""
+  | .nil (.filled w) => "else " ++ renderParts w.parts
+  | .cell gap ps rest => s!"{gap}({renderParts ps})" ++ renderEntries rest
 
 /-- An aggregate's parts written out. -/
 partial def renderParts : Parts → String
@@ -42,8 +48,8 @@ end
 /-- What a root holds, written out. -/
 def renderHeld : Held → String
   | .owned x => renderOwned x
-  | .ref p => s!"ref {reprStr p}"
-  | .range b es => s!"range {reprStr b} {reprStr es}"
+  | .ref p _ => s!"ref {reprStr p}"
+  | .range b es _ => s!"range {reprStr b} {reprStr es}"
 
 /-- A host execution event's kind, written out as the history shows it
 (`EvKind.observed`). -/
@@ -144,18 +150,45 @@ def pathJudges (separated : List (Path' × Path') := []) (identities : List Stri
     (unproved : Member Path' → Bool := fun _ => false) : Judges Path' :=
   let sep : Path' → Path' → Derived := fun p q =>
     if separated.contains (p, q) then .proved
-    else if p.isPrefixOf q || q.isPrefixOf p then .notProved else .proved
-  { separate := sep, obligations := fun m => if unproved m then .notProved else .proved,
+    else if p.isPrefixOf q || q.isPrefixOf p then .unproved else .proved
+  { separate := sep, obligations := fun m => if unproved m then .unproved else .proved,
     separateWith := fun _ => sep, steps := fun _ => holdingSteps,
     basis := fun p q => !(p.isPrefixOf q || q.isPrefixOf p),
     identity := fun _ row => identities.contains row,
-    body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [] }
+    body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [],
+    holdsHandle := fun _ => false }
 
 /-- A write of a path. -/
 def wr (p : Path') : FootAccess Path' := { use := .write, place := some p }
 
 /-- A read of a path. -/
 def rd (p : Path') : FootAccess Path' := { use := .read, place := some p }
+
+/-! ### What a callee's body leaves a cell (PAR-4) -/
+
+/-- Judges whose callee `mark` writes one mark, reads the old value and reads
+a measure, which `reached` says its writes may change, and whose `forward`
+passes the referent on to `mark`. -/
+def markingJudges (reached : Bool) (second : String := "k") : Judges Path' :=
+  { (pathJudges) with
+    body := fun
+      | "mark" => [.measureRead reached, .oldRead true, .mark "k" true]
+      | "forward" => [.call "mark"]
+      | "both" => [.mark second true, .call "mark"]
+      | _ => [.other],
+    callees := ["mark", "forward", "both"] }
+
+/-- An iteration that passes the one cell to `callee`. -/
+def callsOn (callee : String) : Member Path' :=
+  { accesses := [{ use := .cellRead 0 true, place := some ["C"] }, { use := .callWrite 0 callee, place := some ["C"] }] }
+
+#guard (markingJudges false).loopPermits (callsOn "mark")
+#guard (markingJudges false).loopPermits (callsOn "forward")
+#guard (markingJudges false).loopPermits (callsOn "both")
+-- A write that may change the measure read, and two marks of one cell.
+#guard !(markingJudges true).loopPermits (callsOn "mark")
+#guard !(markingJudges true).loopPermits (callsOn "forward")
+#guard !(markingJudges false "j").loopPermits (callsOn "both")
 
 /-- Two `u8` codes as an aggregate of two parts. -/
 def pair (p q : Int) : Owned := Owned.agg false 0 (.full (u8 p) (.full (u8 q) .nil))
@@ -174,7 +207,7 @@ def exitTens (a : ActId) : Row Pt :=
 def writeThrough (a : ActId) (x : Held) (next : Pt) : Row Pt :=
   .read (v a "r") fun r =>
     match r with
-    | .ref p => .write p x (.finish (.goto next))
+    | .ref p _ => .write p x (.finish (.goto next))
     | _ => .outside "not a reference"
 
 /-! ## The instances -/
@@ -205,7 +238,7 @@ def readRead : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "x") fun x =>
       match x with
-      | .ref p => .read p fun y => writeThrough a y (1, 1)
+      | .ref p _ => .read p fun y => writeThrough a y (1, 1)
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -238,7 +271,7 @@ names. -/
 def inputThrough (a : ActId) (next : Pt) : Row Pt :=
   .read (v a "r") fun r =>
     match r with
-    | .ref p => .finish (.input p next)
+    | .ref p _ => .finish (.input p next)
     | _ => .outside "not a reference"
 
 /-- Two members each take an input value, keyed by the member's origin, into
@@ -276,7 +309,7 @@ def memberCreate : Script := ⟨[
       | _, _ => .outside "not a handle" ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.create .frozen Owned.handles (u8 7) p (1, 1))
+      | .ref p _ => .finish (.create .frozen Owned.handles (u8 7) p (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -322,7 +355,7 @@ def innerOnly : Env := { overlap := fun o _ => !o.isEmpty, inputs := { inputValu
 def accumulateX (a : ActId) (next : Pt) : Row Pt :=
   .read (v a "x") fun x => .read (v a "c") fun r =>
     match x, r with
-    | .owned d, .ref p => .read p fun old =>
+    | .owned d, .ref p _ => .read p fun old =>
       match old with
       | .owned w => .write p (.owned (tens w d)) (.finish (.goto next))
       | _ => .outside "not a cell"
@@ -340,7 +373,7 @@ def nestedAccumulationWith (initial : Int) (family : Family) (body : ActId → P
       | _ => statusOwned 0)]) ],
   [ fun a => .read (v a "c") fun c =>
       match c with
-      | .ref p => .finish (.overlap [((2, 0), [("c", c), ("x", .owned (u8 1))]),
+      | .ref p _ => .finish (.overlap [((2, 0), [("c", c), ("x", .owned (u8 1))]),
                                      ((2, 0), [("c", c), ("x", .owned (u8 2))])]
           [{ cell := p, family }] (1, 1))
       | _ => .outside "not a reference",
@@ -502,7 +535,7 @@ def writeCombined (op : Owned → Owned → Owned) (p : Place) (d : Owned) (next
 def accumulateBy (op : Owned → Owned → Owned) (a : ActId) (next : Pt) : Row Pt :=
   .read (v a "x") fun x => .read (v a "c") fun c =>
     match x, c with
-    | .owned d, .ref p => .read p (writeCombined op p d (.goto next))
+    | .owned d, .ref p _ => .read p (writeCombined op p d (.goto next))
     | _, _ => .outside "not a reference"
 
 /-- Two members accumulate 3 and 4 into `C` at a site whose code lists the
@@ -547,7 +580,7 @@ def waitingMember : Script := ⟨[
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.host "read" [] true p [] (2, 1))
+      | .ref p _ => .finish (.host "read" [] true p [] (2, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -563,6 +596,37 @@ def outcomeOne : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 1) } 
 #guard (finals waitingMember { outcomeOne with overlap := fun _ _ => true }).map (·.ended) == [none]
 #guard (pathJudges).runPermits [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
 #guard !(pathJudges).runPermits [{ accesses := [wr ["A", "0"]], mayWait := true }, { accesses := [wr ["A", "1"]] }]
+
+/-- Judges under which the paths below `H` hold a shared handle, and a place
+that is not resolved may. -/
+def handleJudges : Judges Path' :=
+  { pathJudges with holdsHandle := fun p => p.all fun q => q.head? == some "H" }
+
+/-- The write of a binding its member defines. -/
+def defining (p : Path') : FootAccess Path' := { wr p with defines := true }
+
+-- A member that writes or consumes an outside place that holds a shared
+-- handle has no permission, whatever its sibling does and in a loop whose
+-- iterations are apart too [PAR-1, PAR-2].
+#guard !(handleJudges).runPermits [{ accesses := [wr ["H", "0"]] }, { accesses := [] }]
+#guard !(handleJudges).runPermits [{ accesses := [] }, { accesses := [{ use := .consume, place := some ["H"] }] }]
+#guard !(handleJudges).loopPermits { accesses := [wr ["H", "0"]] }
+
+-- A write or consumption whose place is not resolved may be of such a place,
+-- and has no pair with a sibling that accesses nothing; a read ends no handle.
+#guard !(handleJudges).runPermits [{ accesses := [] }, { accesses := [{ use := .consume, place := none }] }]
+#guard !(handleJudges).runPermits [{ accesses := [{ use := .write, place := none }] }, { accesses := [] }]
+#guard (handleJudges).runPermits [{ accesses := [] }, { accesses := [{ use := .read, place := none }] }]
+
+-- What a member reads, or creates and ends itself, leaves it its permission.
+#guard (handleJudges).runPermits [{ accesses := [rd ["H"]] }, { accesses := [rd ["H"], wr ["A"]] }]
+#guard (handleJudges).loopPermits { accesses := [{ wr ["H", "0"] with own := true }] }
+
+-- A member that defines a binding holding a handle keeps its permission
+-- beside a member that leaves the binding alone, and the write still meets a
+-- member that reads it.
+#guard (handleJudges).runPermits [{ accesses := [defining ["H", "0"]] }, { accesses := [defining ["H", "1"]] }]
+#guard !(handleJudges).runPermits [{ accesses := [defining ["H", "0"]] }, { accesses := [rd ["H", "0"]] }]
 
 /-- Two members put 3 and 4 into `C`, which starts at `start`, each by
 `body`, at a site that lists `C` as a cell of `addCodes`. -/
@@ -581,7 +645,7 @@ def putInto (start : Int) (body : ActId → Pt → Row Pt) : Script := ⟨[
 def overwrite (a : ActId) (next : Pt) : Row Pt :=
   .read (v a "x") fun x => .read (v a "c") fun c =>
     match c with
-    | .ref p => .write p x (.finish (.goto next))
+    | .ref p _ => .write p x (.finish (.goto next))
     | _ => .outside "not a reference"
 
 -- Accumulating, the members leave `C` as `addCodes` with one contribution, 7,
@@ -606,7 +670,7 @@ def twoHosts : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.host "write" [] false p [] (1, 1))
+      | .ref p _ => .finish (.host "write" [] false p [] (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -690,7 +754,7 @@ def hostAccumulate : Script := ⟨[
     fun a => exitWith (v a "C") ],
   [ fun a => .read (v a "x") fun x => .read (v a "c") fun c => .read (v a "r") fun r =>
       match x, c, r with
-      | .owned d, .ref cp, .ref rp => .read cp (writeCombined addCodes cp d (.host "write" [] false rp [] (1, 1)))
+      | .owned d, .ref cp _, .ref rp _ => .read cp (writeCombined addCodes cp d (.host "write" [] false rp [] (1, 1)))
       | _, _, _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -750,12 +814,12 @@ def sharedHosts : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "s") fun s => .read (v a "r") fun r =>
       match s, r with
-      | .ref sp, .ref p => .write sp (.owned (u8 1)) (.finish (.host "write" [] false p [] (1, 1)))
+      | .ref sp _, .ref p _ => .write sp (.owned (u8 1)) (.finish (.host "write" [] false p [] (1, 1)))
       | _, _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "s") fun s => .read (v a "r") fun r =>
       match s, r with
-      | .ref sp, .ref p => .read sp fun _ => .finish (.host "write" [] false p [] (2, 1))
+      | .ref sp _, .ref p _ => .read sp fun _ => .finish (.host "write" [] false p [] (2, 1))
       | _, _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩

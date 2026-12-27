@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.RelProofs
+import Whitefoot.Sparse
 
 /-! # Frozen accesses at a member position
 
@@ -23,12 +24,17 @@ private theorem part_handles {ps : Parts} {i : Nat} {v : Owned} {o : ObjId}
     | vacant r => exact ih (ps := r) get
     | full w r => exact List.mem_append_right _ (ih (ps := r) get)
 
-private theorem path_handles {v h : Owned} {l : Path} {o : ObjId}
+/-- A handle inside a part of a value is one of the value's. -/
+theorem path_handles {v h : Owned} {l : Path} {o : ObjId}
     (get : v.at? l = some h) (has : o ∈ h.handles) : o ∈ v.handles := by
   induction l generalizing v with
   | nil => simp [Owned.at?] at get; exact get.symm ▸ has
   | cons i l ih =>
     cases v <;> simp only [Owned.at?] at get <;> try contradiction
+    case keyed s =>
+      split at get <;> try contradiction
+      rename_i a ha
+      exact Sparse.get_mem s i ha (ih get)
     split at get <;> try contradiction
     rename_i a ha
     exact part_handles ha (ih get)

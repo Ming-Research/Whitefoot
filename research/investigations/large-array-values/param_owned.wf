@@ -1,0 +1,23 @@
+struct S {
+  c: Box<u64>;
+  pad: Array<u64, @N@>;
+}
+
+fn make(value: u64) -> result: S pure {
+  let leaf = box_new::<u64>(value: value);
+  let pad = array_filled::<u64, @N@>(value: value);
+  return S(c: move leaf, pad: pad);
+}
+
+fn take(s: S) -> result: u64 pure {
+  return s.pad[5_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let s = make(value: 1_u64);
+  let seen = take(s: move s);
+  if seen == 0_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

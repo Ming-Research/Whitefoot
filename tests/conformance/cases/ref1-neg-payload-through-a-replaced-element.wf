@@ -1,0 +1,23 @@
+enum Maybe {
+  Held(value: u64);
+  Empty();
+}
+
+fn probe(values: &Slots<Maybe, 8>, at: u64, other: u64) -> result: u64 writes(values) contract {
+  requires at < values^.len;
+  requires other < values^.len;
+} {
+  match &values^[at] {
+    Held(..) => {
+      set values^[other] = Maybe::Empty();
+      return values^[at].Held.value;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

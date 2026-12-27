@@ -19,7 +19,7 @@ pub(crate) mod number;
 pub(crate) mod validate;
 
 pub(crate) use analysis::{
-    IrAnalysisArgument, IrAnalysisCall, IrAtomicGroup, IrAtomicStep, IrAnalysisInstruction, IrAnalysisTables, IrCheckedType,
+    IrAnalysisArgument, IrAnalysisCall, IrAtomicGroup, IrAtomicStep, IrAtomicUnit, IrAnalysisInstruction, IrAnalysisTables, IrCheckedType,
     IrIndexedRun, IrNewContent, IrNodeId, IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace,
     IrPlaceId, IrProbeNeedle, IrProof, IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId,
     IrRootKey, IrStep, IrTableTake,
@@ -485,6 +485,30 @@ pub enum IrRecordKind {
     TableEntry,
     TableHold,
     Watch,
+    /// The list of maps a statement clears.
+    Cleared,
+}
+
+/// What an exclusive write of a map's entry tells the runtime of the
+/// references into the map, so that it can remove the entries earlier writes
+/// left `None` once no reference names them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IrOwnAccess {
+    /// A named reference takes the entry's address and may outlive the
+    /// statement.
+    pub(crate) keep: bool,
+    /// No reference the running statement took for itself alone is still in
+    /// use.
+    pub(crate) passed: bool,
+    /// No named reference to an entry of the map may still be used.
+    pub(crate) unkept: bool,
+}
+
+impl IrOwnAccess {
+    /// The runtime's word for it (`concurrent_map.h`, `WF_CMAP_OWN_*`).
+    pub(crate) const fn bits(self) -> u32 {
+        self.keep as u32 | (self.passed as u32) << 1 | (self.unkept as u32) << 2
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -622,9 +646,9 @@ pub enum IrConversionMode {
     Checked,
     Defined,
     Wrap,
-    /// Total rounding into a float destination [OP-6]. It shares the exact
+    /// Total rounding into a float destination [OP-17]. It shares the exact
     /// conversion's instruction sequence, which rounds to nearest, ties to
-    /// even, in the default floating-point environment [OP-8].
+    /// even, in the default floating-point environment [OP-17].
     Nearest,
 }
 
@@ -671,6 +695,9 @@ pub enum IrGlobalValue {
     /// One struct-typed rodata constant [CONST-2 candidate]: complete field
     /// values in declared order.
     Struct(Vec<IrGlobalValue>),
+    /// One enum-typed constant [CONST-2]: the tag of its variant and that
+    /// variant's complete payload in declared order.
+    Enum { tag: u32, fields: Vec<IrGlobalValue> },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -784,7 +811,7 @@ pub enum IrMeasure {
 
 impl IrMeasure {
     /// A declared [PRE-1, MSR-1] measure fixed by the source type.
-    /// Its readonly reference may share immutable target storage [STOR-7].
+    /// Its readonly reference may share immutable target storage [EXEC-1].
     pub(crate) const fn type_constant(self, ty: IrType) -> Option<u64> {
         match (self, ty) {
             (Self::Length, IrType::Array { length, .. }) => Some(length),
@@ -799,7 +826,7 @@ impl IrMeasure {
         }
     }
 
-    /// The actual descriptor word of a declared [PRE-1, MSR-2] measure.
+    /// The actual descriptor word of a declared [PRE-1, STATE-1] measure.
     /// Type-constant fields use immutable target storage instead, and
     /// [MSR-1] derived observations never name addressable descriptor storage.
     pub(crate) const fn descriptor_field(self, ty: IrType) -> Option<u32> {
@@ -856,7 +883,7 @@ impl IrBoundary {
 pub enum IrPlaceStep {
     /// A field of directly stored nominal content.
     Field { nominal: IrNominalId, field: u32 },
-    /// A declared readonly [PRE-1, MSR-2] field, using immutable target
+    /// A declared readonly [PRE-1, STATE-1] field, using immutable target
     /// storage when its value is fixed by the source type.
     Measure { measure: IrMeasure },
     /// The allocation payload reached through a stored Box owner slot.
@@ -1175,7 +1202,7 @@ pub enum IrOperation {
     /// pages are kept, and nothing is allocated. An element type whose release
     /// action is empty visits no element, so the operation is the boundary
     /// store alone; an already empty window, the shared empty header among
-    /// them [STOR-1], is not written at all.
+    /// them [TYPE-12], is not written at all.
     RunClear {
         run: IrValueId,
     },
@@ -1233,8 +1260,13 @@ pub enum IrOperation {
     /// A Paged window instead produces a Run's directory, zero origin and
     /// initialized length; slicing changes its origin and count without
     /// assuming that its elements occupy one contiguous allocation.
+    ///
+    /// `measured` says whether the descriptor states the window's length. A
+    /// subrange takes its length from its own endpoints, so the descriptor it
+    /// is cut from is formed without reading the window's, and states zero.
     SliceFromRun {
         run: IrValueId,
+        measured: bool,
     },
     /// A statically proved relative subrange of an existing descriptor.
     SliceRange {
@@ -1338,19 +1370,14 @@ pub enum IrOperation {
     SharedFree {
         object: IrValueId,
     },
-    /// Native snapshot signal preparation before any atomic acquisition.
-    /// Erased when the composition uses no snapshot export.
-    SnapshotAtomicBegin,
-    /// Activates prepared captures after all atomic targets are released.
-    SnapshotAtomicEnd,
     /// [SHARE-2, SHARE-3] waits until this context holds the object alone.
     /// Defines `Unit`.
     SharedAcquire {
         object: IrValueId,
     },
-    /// [SHARE-2, SHARE-3] for a statement already holding an entry of one of
-    /// its state's tables: waits, without suspending, until this context
-    /// holds the object alone, since the entry's holder keeps its driver.
+    /// [SHARE-2, SHARE-3] for a statement already holding a map's entries or
+    /// an earlier object: waits until this context holds the object alone,
+    /// keeping what the statement holds and its place among those that wait.
     /// Defines `Unit`.
     SharedTake {
         object: IrValueId,
@@ -1371,17 +1398,11 @@ pub enum IrOperation {
         object: IrValueId,
         wrote: bool,
     },
-    /// [SHARE-1] a new shared map object of `nominal`, whose entries are
-    /// `Option<V>`, sized for `capacity` keys and holding none. Defines its
-    /// owned `Shared<ConcurrentHashMap<V>>` handle.
-    ConcurrentHashMapNew {
-        nominal: IrNominalId,
-        capacity: IrValueId,
-    },
     /// Fills target `index` of a type group's record: its object, its
-    /// table hold when it is a map, and, for an ordinary object, whether the
-    /// statement's block or guard may write it, so that the group's release
-    /// gives it up as written only then [SHARE-3]. Defines `Unit`.
+    /// table hold when it is a map, and whether the statement's block or
+    /// guard may write that object or map, so that the group's release gives
+    /// it up as written, waking its guards, only then [SHARE-3]. Defines
+    /// `Unit`.
     AtomicGroupTarget {
         record: IrRecord,
         index: u32,
@@ -1398,7 +1419,7 @@ pub enum IrOperation {
     /// [SHARE-2, SHARE-3] takes every target of the statement's first type
     /// group: waits, as `SharedAcquire` does, until this context holds the
     /// group's first object, suspending with nothing held, and then takes
-    /// the others. Defines `Unit`.
+    /// the others, as `AtomicGroupTake` does. Defines `Unit`.
     AtomicGroupAcquire {
         record: IrRecord,
     },
@@ -1441,17 +1462,12 @@ pub enum IrOperation {
         limit: IrValueId,
         set: IrValueId,
     },
-    /// [SHARE-1] makes every entry of the table `table` `None`; the values
-    /// they held are released once the statement holding the table gives
-    /// its hold up. Defines `Unit`.
-    ConcurrentHashMapClear {
-        table: IrValueId,
-    },
     /// [SHARE-3] locks the entry under the bytes the range `key` names in the
     /// table `table`, creating it holding `None` when absent only if `inserts`, and keeps the
     /// lock in `record`; with `read`, beside the other statements that only
-    /// read it. Defines `Unit`; [`Self::TableEntrySlot`] reads the entry's
-    /// address.
+    /// read it. Waits as [`Self::SharedTake`] does; `first` says that the
+    /// statement holds nothing yet. Defines `Unit`;
+    /// [`Self::TableEntrySlot`] reads the entry's address.
     TableLockEntry {
         record: IrRecord,
         table: IrValueId,
@@ -1459,6 +1475,7 @@ pub enum IrOperation {
         read: bool,
         inserts: bool,
         stable_absence: bool,
+        first: bool,
     },
     /// The address of the entry the lock in `record` holds, an `Option<V>` of
     /// the table nominal `nominal`. Defines that address.
@@ -1468,11 +1485,70 @@ pub enum IrOperation {
     },
     /// [SHARE-3] ends the lock in `record`: the entry is kept when it holds
     /// `Some` and removed when it holds `None`, or left as it was after a
-    /// read. Defines `Unit`.
+    /// read. It wakes the guards on the map only when `wrote`: the statement
+    /// may have written the entry. Defines `Unit`.
     TableUnlockEntry {
         nominal: IrNominalId,
         record: IrRecord,
         read: bool,
+        wrote: bool,
+    },
+    /// [SHARE-1] a new map of the map nominal `nominal` as an ordinary value,
+    /// whose entries are `Option<V>`, sized for `capacity` keys and holding
+    /// none. Defines the map.
+    MapNew {
+        nominal: IrNominalId,
+        capacity: IrValueId,
+    },
+    /// The address of the entry under `key` in the map `table`, which no
+    /// other context reaches while the statement runs, created holding `None`
+    /// when absent; nothing is recorded for a later release.
+    MapOwnEntry {
+        nominal: IrNominalId,
+        table: IrValueId,
+        key: IrValueId,
+        access: IrOwnAccess,
+    },
+    /// The entries the key set `set` addresses names in the map `table`,
+    /// each created as [`Self::MapOwnEntry`] creates one. Defines an
+    /// [`IrType::EntriesReference`].
+    MapOwnEntries {
+        table: IrValueId,
+        set: IrValueId,
+        element: IrElement,
+        access: IrOwnAccess,
+    },
+    /// Removes the entries exclusive writes left `None` in the map `table`,
+    /// before statements may lock its entries. Defines `Unit`.
+    MapSettle {
+        table: IrValueId,
+    },
+    /// Moves the entries of the map `table` into a new map, which it
+    /// defines; `table` keeps its identity and holds none.
+    MapTakeContents {
+        table: IrValueId,
+    },
+    /// [SHARE-1] makes every entry of the map `table` `None`; the values are
+    /// released at once, or, inside a statement between its
+    /// [`Self::StatementBegin`] and [`Self::StatementEnd`], when it ends.
+    /// Defines `Unit`.
+    MapClear {
+        table: IrValueId,
+    },
+    /// The list of maps a statement clears, kept in `record`, is empty: the
+    /// statement holds nothing yet. Defines `Unit`.
+    StatementOpen {
+        record: IrRecord,
+    },
+    /// The statement holds a unit of its object: its clears are listed in
+    /// `record` from here on. Defines `Unit`.
+    StatementBegin {
+        record: IrRecord,
+    },
+    /// The statement holds nothing: the values its clears took are released.
+    /// Defines `Unit`.
+    StatementEnd {
+        record: IrRecord,
     },
     /// Select an entry under a whole hold, materializing only for a write.
     TableHeldEntry {
@@ -1489,14 +1565,6 @@ pub enum IrOperation {
         table: IrValueId,
         set: IrValueId,
         write: bool,
-        element: IrElement,
-    },
-    /// The entries a statement's header takes under the key set `set`
-    /// addresses, whose keys are the only ones its hold `hold` is given: its
-    /// first key is at position 0. Defines an [`IrType::EntriesReference`].
-    EntriesOfHold {
-        hold: IrRecord,
-        set: IrValueId,
         element: IrElement,
     },
     /// [OP-4] the address of entry `offset`, below their count, of
@@ -1519,40 +1587,26 @@ pub enum IrOperation {
         record: IrRecord,
         table: IrValueId,
     },
-    /// Adds the key the range `key` names to a hold. Defines its position in
-    /// the hold, a `u64`.
-    TableHoldKey {
-        record: IrRecord,
-        key: IrValueId,
-    },
-    /// Adds every key of the key set `set` addresses to a hold, in the set's
-    /// order. Defines the position of the set's first key, a `u64`; key i is
-    /// at that position plus i.
-    TableHoldKeys {
-        record: IrRecord,
-        set: IrValueId,
-    },
     /// Makes a hold's take hold the table whole. Defines `Unit`.
     TableHoldWhole {
         record: IrRecord,
     },
     /// [SHARE-3] takes a hold: the entries of its keys, locked in the order
-    /// of their bytes without repeats, or the table whole. Defines `Unit`.
+    /// of their bytes without repeats, or the table whole. Waits as
+    /// [`Self::SharedTake`] does; `first` says that the statement holds
+    /// nothing yet. Defines `Unit`.
     TableHoldTake {
         record: IrRecord,
-    },
-    /// The address of the entry added at `position` to the taken hold
-    /// `record`, an `Option<V>` of the table nominal `nominal`.
-    TableHoldSlot {
-        nominal: IrNominalId,
-        record: IrRecord,
-        position: IrValueId,
+        first: bool,
     },
     /// [SHARE-3] gives up a hold, each entry kept when it holds `Some` and
-    /// removed when it holds `None`. Defines `Unit`.
+    /// removed when it holds `None`. It wakes the guards on the map exactly
+    /// when `wrote`: the statement may have written the map, below an entry
+    /// included, of which the runtime learns nothing. Defines `Unit`.
     TableHoldRelease {
         nominal: IrNominalId,
         record: IrRecord,
+        wrote: bool,
     },
     /// [SHARE-1] an empty key set with room for `capacity` keys. Defines the
     /// set.
@@ -1652,6 +1706,12 @@ pub enum IrOperation {
         value: IrValueId,
         referent: IrAddressed,
     },
+    /// A reference nothing reads or writes through: an address, a range, a run
+    /// or an entries reference that names no storage, formed without reading
+    /// any. A call passes it for a parameter its callee's declared effects do
+    /// not name, and a loop split for a capture its chunk does not use. Its
+    /// pointer is nonnull, as a reference parameter's is.
+    UnusedReference,
     /// Address of immutable program-lifetime storage. It never owns a frame
     /// slot or participates in local destination reuse.
     ConstantAddress {
@@ -1770,13 +1830,10 @@ impl IrOperation {
             | Self::SharedRetain { .. }
             | Self::SharedCountOut { .. }
             | Self::SharedFree { .. }
-            | Self::SnapshotAtomicBegin
-            | Self::SnapshotAtomicEnd
             | Self::SharedAcquire { .. }
             | Self::SharedTake { .. }
             | Self::SharedWatch { .. }
             | Self::SharedUnlock { .. }
-            | Self::ConcurrentHashMapNew { .. }
             | Self::AtomicGroupTarget { .. }
             | Self::AtomicGroupTake { .. }
             | Self::AtomicGroupAcquire { .. }
@@ -1786,22 +1843,26 @@ impl IrOperation {
             | Self::ConcurrentHashMapSwap { .. }
             | Self::ConcurrentHashMapScan { .. }
             | Self::ConcurrentHashMapScanWithin { .. }
-            | Self::ConcurrentHashMapClear { .. }
             | Self::TableLockEntry { .. }
             | Self::TableEntrySlot { .. }
             | Self::TableUnlockEntry { .. }
+            | Self::MapNew { .. }
+            | Self::MapOwnEntry { .. }
+            | Self::MapOwnEntries { .. }
+            | Self::MapSettle { .. }
+            | Self::MapTakeContents { .. }
+            | Self::MapClear { .. }
+            | Self::StatementOpen { .. }
+            | Self::StatementBegin { .. }
+            | Self::StatementEnd { .. }
             | Self::TableHeldEntry { .. }
             | Self::TableHeldEntries { .. }
-            | Self::EntriesOfHold { .. }
             | Self::EntriesSlot { .. }
             | Self::EntriesCount { .. }
             | Self::EntriesSet { .. }
             | Self::TableHoldBegin { .. }
-            | Self::TableHoldKey { .. }
-            | Self::TableHoldKeys { .. }
             | Self::TableHoldWhole { .. }
             | Self::TableHoldTake { .. }
-            | Self::TableHoldSlot { .. }
             | Self::TableHoldRelease { .. }
             | Self::KeySetNew { .. }
             | Self::KeySetInsert { .. }
@@ -1819,6 +1880,7 @@ impl IrOperation {
             | Self::InsertStruct { .. }
             | Self::ProjectVariant { .. }
             | Self::AddressOf { .. }
+            | Self::UnusedReference
             | Self::ConstantAddress { .. }
             | Self::ProjectAddress { .. }
             | Self::Load { .. }
@@ -2329,6 +2391,11 @@ pub struct IrFunction {
     /// checked effects, so a call cannot replace the box the formal reaches.
     /// A formal with no declared write qualifies too.
     pub(crate) box_keeping_reference_parameters: Vec<IrValueId>,
+    /// Original reference formals, ranges and runs included, that no entry of
+    /// the declared effects names, copied from checked effects. The body
+    /// reads and writes nothing through one [EFF-2], so a caller may pass
+    /// [`IrOperation::UnusedReference`] for it.
+    pub(crate) unnamed_reference_parameters: Vec<IrValueId>,
     /// Checked source modes, or `None` for a compiler-synthesized function.
     /// Internal transfer contracts must not be invented from representation.
     pub(crate) source_signature: Option<IrSourceSignature>,
@@ -2455,6 +2522,8 @@ pub struct IrProgram {
     pub(crate) actualization: Vec<String>,
     pub(crate) sequential_compute_refusal: bool,
     pub(crate) recursion_budget: Option<RecursionBudget>,
+    /// Whether the program holds a map.
+    pub(crate) map_values: bool,
     /// Construction work is not recoverable from final IR after a refusal.
     #[cfg(test)]
     pub(crate) loop_candidate_constructions: usize,
@@ -2466,6 +2535,11 @@ impl IrProgram {
     /// emitted machine code; never an acceptance bound.
     pub(crate) const fn recursion_budget(&self) -> Option<RecursionBudget> {
         self.recursion_budget
+    }
+
+    /// Whether the program holds a map.
+    pub(crate) const fn map_values(&self) -> bool {
+        self.map_values
     }
 
     /// Opt-in machine-code selection after a refused compute acquisition.

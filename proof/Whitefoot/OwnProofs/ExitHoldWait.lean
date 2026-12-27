@@ -27,38 +27,47 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 /-! ## The step of a strand at an atomic statement -/
 
 /-- A step of a strand waiting at an atomic statement reads a word or tries the guard
-again, the strand keeping its frames, queue and what it holds, or takes effect. -/
+again, the strand keeping its frames, queue and what it holds, or takes effect, the guard
+having read every word and no other strand holding the object: the strand is then
+read-only as the header is. -/
 theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : Strand P}
     {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {g : Frame P}
     {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
     (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
-    (h : stepStrand c env m s = .next m₂ e) :
+    (alone : hd.held o = [o]) (h : stepStrand c env m s = .next m₂ e) :
     ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.id = st.id ∧ st'.pending = st.pending ∧
-      ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
-        (st'.holding = [o] ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest)) := by
+      ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next ∧
+          st'.readOnly = st.readOnly) ∨
+        (st'.holding = [o] ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest ∧
+          hd.words[seen.length]? = none ∧
+          m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false ∧
+          st'.readOnly = hd.readOnly)) := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
-  simp only [atomicStep] at h
+  simp only [atomicStep, alone, List.any_cons, List.any_nil, Bool.or_false] at h
   split at h
   · split at h
     · cases h
-      exact Strands.pick (Machine.emit_strands _ _ _) ⟨rfl, hp.symm, .inl ⟨rfl, rfl, _, rfl⟩⟩
+      exact Strands.pick (Machine.emit_strands _ _ _) ⟨rfl, hp.symm, .inl ⟨rfl, rfl, _, rfl, rfl⟩⟩
     · cases h
-  · split at h
+  · rename_i words
+    split at h
     · cases h
-    · split at h
+    · rename_i free
+      split at h
       · cases h
       · cases h
-        refine Strands.pick (Machine.emit_strands _ _ _) ⟨?_, ?_, .inr ⟨?_, ?_, ?_⟩⟩ <;>
+        refine Strands.pick (Machine.emit_strands _ _ _)
+          ⟨?_, ?_, .inr ⟨?_, ?_, ?_, words, Bool.eq_false_iff.mpr free, ?_⟩⟩ <;>
           simp [Strand.goto, hfr, hp]
       · split at h
         · cases h
-          exact Strands.pick rfl ⟨rfl, hp.symm, .inl ⟨rfl, rfl, _, rfl⟩⟩
+          exact Strands.pick rfl ⟨rfl, hp.symm, .inl ⟨rfl, rfl, _, rfl, rfl⟩⟩
         · cases h
 
 /-- The statement a strand waits for takes effect: the frame moves to the node where the
 statement is open, the object is held, and the statement's binding references it. -/
-theorem atomic_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
+theorem atomic_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
     {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {g : Frame P}
     {rest : List (Frame P)} {m₂ : Machine P} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
@@ -69,8 +78,9 @@ theorem atomic_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {st
   have hstore : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store :=
     fun a x _ => RootKept.Same.of_eq hstore
-  obtain ⟨st', hstr, hid, hpend, hcase⟩ := atomic_out hend hs hc hx hp hm hfr h
-  rcases hcase with ⟨hhold, hfr', seen', hmd⟩ | ⟨hhold, hmd, hfr'⟩
+  obtain ⟨st', hstr, hid, hpend, hcase⟩ :=
+    atomic_out hend hs hc hx hp hm hfr ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) h
+  rcases hcase with ⟨hhold, hfr', seen', hmd, _⟩ | ⟨hhold, hmd, hfr', _⟩
   · refine keep_inv hinv hmem hstr hid hfr' hhold ?_ ?_ (fun it hit => Or.inl (by rw [← hpend]; exact hit)) same
     · intro o' hd' seen'' next' h'
       rw [hmd] at h'
@@ -146,7 +156,8 @@ theorem joining_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : 
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .joining ids [] next)
     (hfr : st.frames = g :: rest) (h : stepStrand c env m s = .next m₂ e) :
     ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.id = st.id ∧ st'.pending = [] ∧
-      st'.holding = st.holding ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest := by
+      st'.holding = st.holding ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest ∧
+      st'.readOnly = st.readOnly := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · cases h
@@ -156,7 +167,7 @@ theorem joining_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : 
     · rename_i m₄ h₄
       cases h
       exact Strands.pick (by simp only [Machine.dropActivations, Machine.emit_strands, joinResults_strands _ _ _ h₄,
-        reduceCells_strands _ _ _ _ h₃]) (by simp [Strand.goto, hfr, hp])
+        reduceCells_strands _ _ _ _ h₃]) (by simp [Strand.goto, hfr])
     · cases h
   · cases h
 
@@ -174,21 +185,19 @@ theorem joining_done {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st :
       | (simp only [hw] at h; done)
       | (simp only [hw] at h; cases h)
 
-/-- The results a join writes leave a root that holds a reference where it is, when no
-joined strand's result goes to the root. -/
-theorem joinPhase_same {s : StrandId} {sr : StrandReach} {r : Root} {q : Place}
+/-- The results a join writes leave a root the place of each of them spares. -/
+theorem joinPhase_same {s : StrandId} {sr : StrandReach} {r : Root}
     {ids : List StrandId} {m3 m4 : Machine P} (hj : joinResults m3 s sr ids = .ok m4)
-    (hr : m3.store.root? r = some (.ref q))
-    (hne : ∀ i ∈ ids, ∀ x ∈ m3.strands, x.id = i → ∀ d, x.resultTo = some d → d.path = [] →
-      d.root ≠ r)
+    (hsp : ∀ i ∈ ids, ∀ x ∈ m3.strands, x.id = i → ∀ d, x.resultTo = some d →
+      StoreSame.Spares m3.store r d)
     (hsr : sr.redirect = []) : RootKept.Same r m3.store m4.store := by
-  refine StoreSame.joinResults_same ids m3 m4 hj hr ?_
-  intro i hi x hx hxi d hd hp
+  refine StoreSame.joinResults_same ids m3 m4 hj ?_
+  intro i hi x hx hxi d hd
   have e : d.redirectBy sr.redirect = d := by
     rw [hsr]
     first | rfl | simp [Place.redirectBy]
-  rw [e] at hp ⊢
-  exact hne i hi x hx hxi d hd hp
+  rw [e]
+  exact hsp i hi x hx hxi d hd
 
 /-- Ending activations after the event that records them keeps a root no ended activation
 names. -/
@@ -199,15 +208,15 @@ theorem tail_same {r : Root} {m4 : Machine P} {s : StrandId} {acts : List ActId}
   rw [Machine.emit_store] at h
   exact h
 
-/-- The step of a strand at a join keeps a root that holds a reference, when no joined
-strand's result goes to it and no joined strand's first activation owns it. -/
+/-- The step of a strand at a join keeps a root the place of each result spares, when no
+joined strand's first activation owns it. -/
 theorem joining_same {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : Strand P}
-    {e : List Effect} {ids : List StrandId} {next : P} {r : Root} {q : Place}
+    {e : List Effect} {ids : List StrandId} {next : P} {r : Root}
     (hend : m.ended = none) (hs : m.strand? s = some st) (hc : st.completed = false)
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .joining ids [] next)
-    (hred : st.redirect = []) (hr : m.store.root? r = some (.ref q))
-    (hne : ∀ i ∈ ids, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d → d.path = [] →
-      d.root ≠ r)
+    (hred : st.redirect = [])
+    (hsp : ∀ i ∈ ids, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
+      StoreSame.Spares m.store r d)
     (hact : ∀ i ∈ ids, ∀ y, r ≠ Root.binding (i, 0) y)
     (h : stepStrand c env m s = .next m₂ e) : RootKept.Same r m.store m₂.store := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
@@ -218,11 +227,12 @@ theorem joining_same {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st :
     split at h
     · rename_i m₄ h₄
       cases h
-      simp only [reduceCells] at h₃
+      simp only [reduceCells_nil] at h₃
       cases h₃
-      have s1 := joinPhase_same h₄ (by simpa only [Machine.emit_store] using hr)
-        (fun i hi x hx' hxi d hd hdp =>
-          hne i hi x (by simpa only [Machine.emit_strands] using hx') hxi d hd hdp)
+      have s1 := joinPhase_same (r := r) h₄
+        (fun i hi x hx' hxi d hd => by
+          rw [Machine.emit_store]
+          exact hsp i hi x (by simpa only [Machine.emit_strands] using hx') hxi d hd)
         (reach_redirect_nil _ hred)
       rw [Machine.emit_store] at s1
       refine s1.trans ?_
@@ -235,7 +245,7 @@ theorem joining_same {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st :
 
 /-- The result of a joined strand goes to an own-mode binding of the joining frame, which
 no atomic statement binds. -/
-theorem result_ne (reach : R.Reached m) {st : Strand P} (hmem : st ∈ m.strands) {g : Frame P}
+theorem result_ne {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} (hmem : st ∈ m.strands) {g : Frame P}
     (hg : g ∈ st.frames) {i : StrandId} {y : Strand P}
     (hchild : ChildOf R.tc R.prog R.nodeOf m.strands g i) (hy : strandAt m.strands i = some y)
     {name : String} (hres : y.resultTo = some (Place.binding g.act name)) {a : ActId} {x : String}
@@ -262,7 +272,7 @@ theorem result_ne (reach : R.Reached m) {st : Strand P} (hmem : st ∈ m.strands
   cases e4
 
 /-- The step of a strand at a join keeps the invariant. -/
-theorem joining_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
+theorem joining_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
     {e : List Effect} {ids : List StrandId} {next : P} {g : Frame P} {rest : List (Frame P)}
     {m₂ : Machine P} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
@@ -274,7 +284,7 @@ theorem joining_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
   have hsh := (reached_inv1 reach.1 reach.2.2.1).1
   have nd := hsh.1
   have hred : st.redirect = [] := (hsh.2.2 st hmem).redirect
-  obtain ⟨st', hstr, hid, hpend, hhold, hmd, hfr'⟩ := joining_out hend hs hc hx hp hm hfr h
+  obtain ⟨st', hstr, hid, hpend, hhold, hmd, hfr', _⟩ := joining_out hend hs hc hx hp hm hfr h
   have hw := joining_done hend hs hc hx hp hm h
   have hdone : ∀ i ∈ ids, ∀ y, m.strand? i = some y → y.completed = true := by
     intro i hi y hy
@@ -287,9 +297,9 @@ theorem joining_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
     · rfl
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
     intro a x hpr
-    obtain ⟨o, ho⟩ := pr_ref hinv hpr
-    refine joining_same hend hs hc hx hp hm hred ho ?_ ?_ h
-    · intro i hi x' hx' hxi d hd hdp hroot
+    refine joining_same hend hs hc hx hp hm hred ?_ ?_ h
+    · intro i hi x' hx' hxi d hd
+      refine .other fun hroot => ?_
       have hsa : strandAt m.strands i = some x' := by
         rw [← hxi]
         exact strand?_of_nodup nd hx'
@@ -311,7 +321,7 @@ theorem joining_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
     · intro i hi y heq
       obtain ⟨e1, _⟩ := Root.binding.inj heq
       obtain ⟨y0, hy0, g0, hg0, hga, _⟩ := hpr
-      have own := (reached_inv1 reach.1 reach.2.2.1).2.2 y0 hy0 g0 hg0
+      have own := (reached_inv1 reach.1 reach.2.2.1).2 y0 hy0 g0 hg0
       have hid0 : y0.id = i := by rw [← own.1, hga, e1]
       have hsy : m.strand? i = some y0 := by
         rw [← hid0]

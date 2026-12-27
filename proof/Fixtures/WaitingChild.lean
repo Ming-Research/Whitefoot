@@ -15,6 +15,9 @@ and the test fails:
 - the same events with the store left as it was, as if the write had gone to
   another object's state: the guard stays false, so the walk's guard clause
   and `metStep` are false.
+
+The check of the relay case's distinct machines level by level is false on
+the relay program that writes 0, and with one level too few.
 -/
 
 namespace Probe.WaitingChild
@@ -78,13 +81,51 @@ def keepsState (m m' : Machine SourcePt) : Machine SourcePt := { m' with store :
 
 /-! ## The relay case
 
-The kernel does not walk the relay case's interleavings: the walk passes
-104 628 machines, past the bound the research record set before measuring
-(`research/investigations/places-and-progress/FIRST-CASE.md`). The walk runs
-here natively; `relayWaitingChildKept_of_walk` (`WaitingChildKept.lean`)
-proves the statement from it. -/
+The kernel checks the relay case's distinct machines level by level
+(`relay_levels`, `RelayLevels.lean`). The guards here run the same check
+natively on what it must refuse. -/
 
-#guard relayWalkB
+/-- The entries kept at each level from `ls`. -/
+def levelSizes (c : SourceCodeK) : Nat → List (LevelEntry SourcePt) → List Nat
+  | 0, _ | _, [] => []
+  | n + 1, ls =>
+    ls.length :: levelSizes c n (levelAfter c ({} : Env).unordered
+      (Machine.fixUp (atomicHeaderAt c.params c.source) firstCaseWalk) Machine.sameKeyB ls)
+
+-- Each of the 1081 distinct machines is kept once, in 56 levels. A change of
+-- the machine that keeps some twice shows here before it costs the kernel.
+#guard (levelSizes relayCode 100 (startLevel relayCode)).sum == 1081
+#guard (levelSizes relayCode 100 (startLevel relayCode)).length == relayLevelCount
+
+/-- The check of a code with the relay case's parameters, level by level. -/
+def relayLevelsB (c : SourceCodeK) (node : Machine SourcePt → Bool) (n : Nat) : Bool :=
+  levels c ({} : Env).unordered node (Machine.fixUp (atomicHeaderAt c.params c.source) firstCaseWalk)
+    Machine.sameKeyB n (startLevel c)
+
+-- One level too few leaves machines untested, so the check is false.
+#guard !relayLevelsB relayCode relayNode (relayLevelCount - 1)
+
+/-- The relay program whose root context writes 0, the value the state holds,
+where the relay case writes 7. -/
+def relayZeroCode : SourceCodeK :=
+  { source := readSource (.node "program" (judgedItems (linesBytes
+      (relayLines.map fun l => if l == "    set value^ = 7_u8;" then "    set value^ = 0_u8;" else l))))
+    params := relayParams }
+
+-- Its write leaves the started context's guard false, so the check is false.
+-- Without `childKeptAt` in the test the check is true, so the write is what
+-- it refuses: the program is read, and its levels end.
+#guard !(relayLevelsB relayZeroCode (fun m => envFree relayZeroCode m && childKeptAt relayZeroCode m) 100)
+#guard relayLevelsB relayZeroCode (envFree relayZeroCode) 100
+
+-- What the check refuses is that write: on the relay case's schedule it writes
+-- the state while the started context waits, touches none of that context's
+-- bindings, and leaves the guard false.
+#guard match stepsAlong relayZeroCode firstCaseEnv relayMetSchedule (Machine.start relayZeroCode) with
+  | some m => (stepBy relayZeroCode firstCaseEnv m []).any fun m' =>
+      writesStateB (stepEvents m m') firstCaseObject && bindingsApart m m' (childFrames m) &&
+        guardValue m' [0] == some false && !childKeptStep m m' (childFrames m) firstCaseObject
+  | none => false
 
 -- The met step: the started context has `consume`'s frame above `relay`'s,
 -- its running activation holds handles of the two objects, and the step

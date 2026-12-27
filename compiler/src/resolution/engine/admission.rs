@@ -35,9 +35,10 @@ pub(super) fn check_clause_blocks(
             });
         if !has_clause {
             candidates.push(ResolutionIssue {
-                rule: ResolutionRule::Fn8,
+                rule: ResolutionRule::Rel5,
                 origin: node_origin(topology, scopes, id)?,
                 kind: ResolutionIssueKind::ContractShape(ContractShapeIssue::MissingClause),
+                unformed: Some(crate::semantic::Unformed { place: None, condition: 6 }),
             });
         }
     }
@@ -52,17 +53,17 @@ pub(super) fn check_clause_blocks(
 ///
 /// The parser is table-driven and has no compilation-unit position rule, so
 /// the grammar admits a `heap_decl` at every item position and this whole-unit
-/// judgment is made here. [DIAG-1] states that [FN-8]'s contract-presence
+/// judgment is made here. [DIAG-1] states that [REL-3]'s contract-presence
 /// judgment runs first after canonical FORM-2 and fixes nothing else about
 /// this one, so it runs immediately after that and before inventory.
 pub(super) fn check_heap_declaration(
     topology: &FinalizedTopology,
     scopes: &ScopeBuild,
-    module_program: bool,
+    bundle: &crate::SourceBundle,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     // [MOD-9] a module program admits no `heap_decl` at any position; that
     // judgment is the module-form check's.
-    if module_program {
+    if bundle.is_module_program() {
         return Ok(None);
     }
     let items = topology
@@ -82,11 +83,12 @@ pub(super) fn check_heap_declaration(
             continue;
         }
         return Ok(Some(ResolutionIssue {
-            rule: ResolutionRule::Gram2,
+            rule: ResolutionRule::Prog4,
             origin,
             kind: ResolutionIssueKind::MisplacedHeapDeclaration {
                 admitted: admitted.clone(),
             },
+            unformed: None,
         }));
     }
     Ok(None)
@@ -187,6 +189,7 @@ pub(super) fn check_module_forms(
             rule,
             origin: node_origin(topology, scopes, node)?,
             kind,
+            unformed: None,
         }))
     };
     let items = topology
@@ -213,7 +216,7 @@ pub(super) fn check_module_forms(
             if header_closed.contains(&source) {
                 return issue(
                     alias,
-                    ResolutionRule::Mod4,
+                    ResolutionRule::Mod12,
                     ResolutionIssueKind::MisplacedAlias,
                 );
             }
@@ -229,7 +232,7 @@ pub(super) fn check_module_forms(
         {
             return issue(
                 heap,
-                ResolutionRule::Mod9,
+                ResolutionRule::Prog4,
                 ResolutionIssueKind::ModuleProgramHeapDeclaration,
             );
         }
@@ -466,11 +469,12 @@ pub(super) fn check_public_closure<'a>(
             .is_some_and(|scope| scope == record.scope());
         if module_level && !record.is_public() {
             issues.push(ResolutionIssue {
-                rule: ResolutionRule::Mod6,
+                rule: ResolutionRule::Mod14,
                 origin: usage.origin().clone(),
                 kind: ResolutionIssueKind::PrivateInPublicSignature {
                     spelling: usage.spelling().to_owned(),
                 },
+                unformed: None,
             });
         }
     }

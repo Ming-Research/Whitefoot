@@ -11,9 +11,10 @@ reference, `left` with 3 and `right` with 5, then exits with status 0 when
 they sum to 8. The judgment of [PAR-1], read from its tree
 (`SourceSites.lean`), permits the two calls to overlap. This file states, of
 that one program: that its bytes derive one tree and the model's judgments
-accept it; that the sites the judgment derives are exactly the run of its
-two calls, and that two controls, the same program with both calls writing
-`left` and with the later call's value argument reading `right`, have none;
+accept it; that the sites the judgment derives are exactly the run of its two
+`let` statements and that of its two calls, and that two controls, the same
+program with both calls writing `left` and with the later call's value
+argument reading `right`, have no site of the calls;
 that the views of that site are separated and its every choice permitted;
 and, of every execution of its code with that site, under every
 environment, whether the environment takes the site or not: that no strand
@@ -36,11 +37,10 @@ site after the later call's write and before the earlier call's. The
 statement of the external history speaks of every execution, the terminated
 ones included.
 
-The choice these statements speak of is the one at the site of the two
-calls. PAR-1 also permits the program's two `let` statements to overlap each
-other, and its second `let` statement to overlap the first call. The
-source-site judgment here selects only call statements, so those overlaps
-are outside these statements.
+The choice these statements speak of is the one at the site of the two calls:
+the case's code (`overlapCaseCode`) has that site alone. The two `let`
+statements are a site too (`overlapCaseLets`), whose overlap is outside these
+statements.
 
 Every statement here is proved. `OverlapCaseProof/Parses.lean` proves the
 case's parse and acceptance, its site, its permission and both controls'
@@ -135,9 +135,11 @@ def sameBindingSource : Source := readSource (.node "program" (CTree.toTreeList 
 def operandReadSource : Source := readSource (.node "program" (CTree.toTreeList operandReadItems))
 
 /-- The parameters the rows and the judgment of the case read: the first
-concurrent case's, each standing in for the part that will give it. The case
-releases no value: its bindings hold `u64`s and `unit`. -/
-def overlapCaseParams : Params := firstCaseParams
+concurrent case's, each standing in for the part that will give it. Every
+binding of the case holds a `u64` or `unit`, whose release has no other effect
+[EXEC-6], so an edge lists none: with them listed the walks of the choice that
+takes the site pass 40 328 machines. -/
+def overlapCaseParams : RowParams := { firstCaseParams with release := fun _ _ _ => [] }
 
 /-- The case's code with no site: the construct table's rows over its
 source, its statements executed in order. -/
@@ -145,7 +147,7 @@ def overlapCasePlainCode : SourceCodeK := { source := overlapCaseSource, params 
 
 /-- The site the judgment derives for the case: the run of its two calls,
 the statements at index 2 and 3 of `main`'s body. -/
-def overlapCaseSites : List Site := [{ fn := "main", first := [2], count := 2 }]
+def overlapCaseSites : List SourceSite := [{ fn := "main", first := [2], count := 2 }]
 
 /-- The case's code with its site. -/
 def overlapCaseCode : SiteCode := ⟨overlapCasePlainCode, overlapCaseSites⟩
@@ -173,31 +175,35 @@ def OverlapCaseAccepted : Prop :=
   OverlapCaseParses ∧ giveFailures overlapCaseTree = [] ∧
     sourceRejections overlapCaseParams overlapCaseSource firstCaseTyping = []
 
-/-- The sites the judgment of [PAR-1] derives for the case, among the runs
-of adjacent call statements of each block, are exactly the run of its two
-calls: so the case's code with its sites is `siteCodeOf` of its code with
-none. -/
+/-- The run of the case's two `let` statements, a site too: neither reads what
+the other declares [PAR-1]. The case's code (`overlapCaseCode`) leaves it out,
+so that the case speaks of its calls alone. -/
+def overlapCaseLets : SourceSite := { fn := "main", first := [0], count := 2 }
+
+/-- The sites the judgment of [PAR-1] derives for the case are exactly the run
+of its two `let` statements and that of its two calls, which is the case's. -/
 def OverlapCaseSites : Prop :=
-  sitesOf overlapCaseParams overlapCaseSource = overlapCaseSites
+  sitesOf overlapCaseParams overlapCaseSource = overlapCaseLets :: overlapCaseSites
 
-/-- The judgment of [PAR-1] permits the run of the case's two calls: each is
-a call statement, and the judgment permits the run of their views, each
-reading what its statement reads and writes, its arguments' evaluations and
-its callee's effect row at its actuals included. -/
+/-- The judgment of [PAR-1] permits the run of the case's two calls: it
+permits the run of their views, each reading what its statement reads and
+writes, its arguments' evaluations and its callee's effect row at its actuals
+included. -/
 def OverlapCasePermitted : Prop :=
-  ∃ ms, Site.members overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 } = some ms ∧
-    (SiteView.run (ms.map (·.1))).permits (judgesOf ms) = true
+  ∃ ms, SourceSite.members overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 } = some ms ∧
+    (SiteView.run (ms.map (·.1))).permits (judgesOf overlapCaseParams overlapCaseSource ms) = true
 
-/-- The judgment derives no site for the first control, whose calls write
-one binding [PAR-1]. -/
+/-- The judgment derives only the run of the `let` statements for the first
+control, whose calls write one binding [PAR-1]. -/
 def OverlapCaseSameBindingRefused : Prop :=
-  sitesOf overlapCaseParams sameBindingSource = []
+  sitesOf overlapCaseParams sameBindingSource = [overlapCaseLets]
 
-/-- The judgment derives no site for the second control, whose later call's
-value argument reads the binding the earlier call writes: the evaluation of
-a statement's arguments is part of that statement [PAR-1]. -/
+/-- The judgment derives only the run of the `let` statements for the second
+control, whose later call's value argument reads the binding the earlier call
+writes: the evaluation of a statement's arguments is part of that statement
+[PAR-1]. -/
 def OverlapCaseOperandReadRefused : Prop :=
-  sitesOf overlapCaseParams operandReadSource = []
+  sitesOf overlapCaseParams operandReadSource = [overlapCaseLets]
 
 /-- The judgment's separations of the case's site hold of the places its
 views stand for (`SeparationSound`), the premise of part L12's statements

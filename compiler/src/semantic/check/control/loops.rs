@@ -3,6 +3,7 @@ use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use crate::semantic::check::{BodyChecker, DeclarationInventory};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::semantic::tree::ConditionalAlternative;
 use crate::syntax::NodeId;
@@ -12,17 +13,17 @@ use crate::{
 };
 
 use super::super::super::model::{
-    BindingId, CheckedExpression, CheckedLoopId, CheckedLoopInvariant, CheckedMode,
-    CheckedStatement, CheckedType, IntegerType, SubscriptedTerm,
+    BindingId, CheckedLoopId, CheckedLoopInvariant, CheckedMode,
+    CheckedStatement, CheckedType, IntegerType,
 };
-use super::super::super::places::CaptureId;
+use super::super::super::places::{CaptureId, PlaceStep};
 use super::super::references::{
     InvalidationEvent, LoopReferenceToken, ReferenceValidity, RequiredReferent,
 };
-use super::super::super::kernel::relation::recording::Site;
-use super::super::relation_shadow::{RelationSite, recorded, recorded_optional};
+use super::super::super::kernel::relation::Site;
+use super::super::relation_formation::{Relation, RelationSite};
+use super::super::separations::Preservation;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
-use super::proofs::AffineProofOwner;
 use super::{ControlCounters, ControlScope, StatementResult};
 
 #[derive(Clone)]
@@ -99,7 +100,7 @@ struct LoopReferenceEquation {
     token: LoopReferenceToken,
     entry_validity: ReferenceValidity,
     entry_dependencies: Vec<LoopReferenceToken>,
-    entry_preservations: Vec<super::super::super::model::CheckedCallSeparation>,
+    entry_preservations: Vec<Rc<Preservation>>,
 }
 
 /// The header [`Checker::enter_loop_reference_header`] forms: its reference
@@ -116,7 +117,7 @@ struct LoopReferenceHeader {
 struct LoopReferenceResolution {
     invalid: Option<InvalidationEvent>,
     dependencies: Vec<LoopReferenceToken>,
-    preservations: Vec<super::super::super::model::CheckedCallSeparation>,
+    preservations: Vec<Rc<Preservation>>,
 }
 
 impl<'unit> Checker<'_, 'unit> {
@@ -142,11 +143,11 @@ impl<'unit> Checker<'_, 'unit> {
         if let Some(killed) = self.body.loop_invalidated_refinements.get(&id) {
             for local in bindings.values_mut() {
                 for witness in &mut local.refinement_witnesses {
-                    if killed
+                    if let Some(recorded) = killed
                         .iter()
-                        .any(|recorded| recorded.same_occurrence(witness))
+                        .find(|recorded| recorded.same_occurrence(witness))
                     {
-                        witness.valid = false;
+                        witness.meet(Some(recorded));
                     }
                 }
             }
@@ -188,9 +189,9 @@ impl<'unit> Checker<'_, 'unit> {
                     .get_mut(&declaration)
                     .and_then(|local| local.reference.as_mut())
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                reference.paths.clone_from(&described);
+                reference.paths = described;
                 reference.anchors = anchors;
-                self.body.record_reference_origins(token.owner, &described);
+                self.body.record_reference(token.owner, reference);
             }
         }
         // [REF-1] a write the backedge carries reaches this header again, so
@@ -205,22 +206,30 @@ impl<'unit> Checker<'_, 'unit> {
             .get(&id)
             .cloned()
             .unwrap_or_default();
+        let terms = superseded
+            .iter()
+            .map(|term| (None, *term))
+            .collect::<Vec<_>>();
         let mut spelled = HashSet::new();
         for reference in bindings
             .values_mut()
             .filter_map(|local| local.reference.as_mut())
         {
-            for path in &mut reference.paths {
-                for binding in &superseded {
-                    path.supersede_term(*binding);
-                }
-                spelled.extend(path.spelled_indices());
+            for places in [&mut reference.paths, &mut reference.anchors] {
+                *places = places.superseding(&terms);
+                spelled.extend(
+                    places
+                        .steps()
+                        .into_iter()
+                        .filter_map(PlaceStep::spelled_index),
+                );
             }
         }
         for local in bindings.values_mut() {
             if superseded.contains(&crate::semantic::places::CapturedTerm::Binding(
                 local.binding,
-            )) {
+            )) || local.mode.is_reference()
+            {
                 local.call_value = false;
             }
         }
@@ -476,85 +485,46 @@ impl<'unit> Checker<'_, 'unit> {
         )
     }
 
-    /// [RANGE-1] a header invariant written as a range clause is a range
-    /// fact of its loop; every other one is an [INV-1] relation.
-    fn split_range_invariants(
-        &mut self,
-        context: FunctionContext<'_, '_>,
-        nodes: Vec<NodeId>,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<
-        (
-            Vec<NodeId>,
-            Vec<crate::semantic::range_facts::CheckedRangeClause>,
-        ),
-        CheckStop,
-    > {
-        let mut affine = Vec::with_capacity(nodes.len());
-        let mut ranges = Vec::new();
-        for invariant in nodes {
-            match self
-                .types
-                .declarations
-                .tree
-                .first_child_with(invariant, Production::RangeClause)?
-            {
-                Some(clause) => {
-                    let shadow = self.shadow_relation(
-                        RelationSite {
-                            site: Site::HeaderInvariant,
-                            check_context: context.check_context,
-                            function: Some(context.function),
-                            bindings: Some(bindings),
-                            iterations: None,
-                            binder: None,
-                        },
-                        clause,
-                    );
-                    let formed = self.check_range_clause(context, clause, bindings);
-                    ranges.extend(recorded_optional(shadow, formed)?);
-                }
-                None => affine.push(invariant),
-            }
-        }
-        Ok((affine, ranges))
-    }
-
+    /// Forms each header invariant in `nodes` [REL-3]: those whose reads
+    /// have obligation records, and the nodes of the others, each in source
+    /// order.
     fn form_loop_invariants(
         &mut self,
         context: FunctionContext<'_, '_>,
         nodes: Vec<NodeId>,
         loop_id: CheckedLoopId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-        allowed_values: &HashSet<DeclarationId>,
-        loop_depth: usize,
-    ) -> Result<Vec<CheckedLoopInvariant>, CheckStop> {
-        let mut names = HashSet::new();
+    ) -> Result<(Vec<CheckedLoopInvariant>, Vec<crate::NodePath>), CheckStop> {
+        let site = RelationSite {
+            site: Site::HeaderInvariant,
+            check_context: context.check_context,
+            function: Some(context.function),
+            bindings: Some(bindings),
+            iterations: None,
+            binder: None,
+        };
         let mut invariants = Vec::with_capacity(nodes.len());
+        let mut unrecorded = Vec::new();
         for node in nodes {
-            let shadow = self.shadow_relation(
-                RelationSite {
-                    site: Site::HeaderInvariant,
-                    check_context: context.check_context,
-                    function: Some(context.function),
-                    bindings: Some(bindings),
-                    iterations: None,
-                    binder: None,
-                },
-                node,
-            );
-            let formed = self.check_loop_invariant(
-                context,
-                node,
-                loop_id,
-                bindings,
-                allowed_values,
-                loop_depth,
-                &mut names,
-            );
-            invariants.push(recorded(shadow, formed)?);
+            let tree = &self.types.declarations.tree;
+            let range = tree.first_child_with(node, Production::RangeClause)?;
+            let formed_at = range.unwrap_or(node);
+            let path = tree.path(formed_at)?.clone();
+            match self.form_relation(site, formed_at, None)? {
+                Relation::Stated { recorded: true } => {
+                    let declaration = self.types.declarations.declaration_at(node, DeclarationRole::Invariant)?;
+                    invariants.push(CheckedLoopInvariant {
+                        loop_id,
+                        declaration: declaration.id(),
+                        name: declaration.spelling().to_owned(),
+                        node: path,
+                    });
+                }
+                Relation::Stated { recorded: false } => unrecorded.push(path),
+                Relation::Inactive => {}
+            }
         }
-        Ok(invariants)
+        Ok((invariants, unrecorded))
     }
 
     pub(super) fn check_counted_range(
@@ -669,55 +639,19 @@ impl<'unit> Checker<'_, 'unit> {
             preserved: preserved.clone(),
         });
 
-        let allowed_invariant_values = header_keys.iter().copied().collect::<HashSet<_>>();
-        let (affine_nodes, range_invariants) =
-            self.split_range_invariants(context, invariant_nodes, &body_bindings)?;
-        let invariants = self.form_loop_invariants(
-            context,
-            affine_nodes,
-            id,
-            &body_bindings,
-            &allowed_invariant_values,
-            scope.loops.len(),
-        )?;
-        // [RANGE-4] the certificate may use this function's range
-        // requirements and the range invariants of every loop enclosing this
-        // one; this loop's own hold at its headers, not where it begins.
-        let apart = match self
+        let (invariants, unrecorded) =
+            self.form_loop_invariants(context, invariant_nodes, id, &body_bindings)?;
+        let apart = self
             .types
             .declarations
             .tree
-            .first_child_with(node, Production::ApartClause)?
-        {
-            Some(apart) => {
-                let mut facts = std::collections::HashMap::new();
-                for clause in &self.body.range_facts.requirements {
-                    facts.insert(clause.declaration, clause.binders.len());
-                }
-                for outer in scope.loops {
-                    if let Some(entry) = self.body.range_facts.loops.get(&outer.id) {
-                        for clause in &entry.invariants {
-                            facts.insert(clause.declaration, clause.binders.len());
-                        }
-                    }
-                }
-                // Every step is kept before the active checker judges any,
-                // since it stops at the first that fails.
-                if self.keeps_contracts() || crate::semantic::kernel::certificate::recording::active() {
-                    self.shadow_apart_certificate(context, apart, &body_bindings);
-                }
-                Some(self.check_apart_clause(context, apart, &body_bindings, &facts)?)
-            }
-            None => None,
-        };
-        if !range_invariants.is_empty() || apart.is_some() {
-            self.body.range_facts.loops.insert(
-                id,
-                crate::semantic::range_facts::CheckedRangeLoop {
-                    invariants: range_invariants,
-                    apart,
-                },
-            );
+            .first_child_with(node, Production::ApartClause)?;
+        let apart = apart
+            .map(|apart| self.form_apart_certificate(context, apart, &body_bindings))
+            .transpose()?;
+        let stated = crate::semantic::range_facts::CheckedRangeLoop { invariants: unrecorded, apart };
+        if stated.states_something() {
+            self.body.range_facts.loops.insert(id, stated);
         }
         let mut checked = self.check_block(
             context,
@@ -880,52 +814,8 @@ impl<'unit> Checker<'_, 'unit> {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn check_loop_invariant(
-        &mut self,
-        context: FunctionContext<'_, '_>,
-        node: NodeId,
-        loop_id: CheckedLoopId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        allowed_values: &HashSet<DeclarationId>,
-        loop_depth: usize,
-        names: &mut HashSet<String>,
-    ) -> Result<CheckedLoopInvariant, CheckStop> {
-        let declaration = self
-            .types
-            .declarations
-            .declaration_at(node, DeclarationRole::Invariant)?;
-        let identifiers = self.types.declarations.tree.direct_identifiers(node)?;
-        let [name_token] = identifiers.as_slice() else {
-            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
-        };
-        let name = std::str::from_utf8(self.types.declarations.tree.token_bytes(*name_token)?)
-            .map_err(|_| SemanticCompilerFailure::InvalidSourceEncoding)?
-            .to_owned();
-        if !names.insert(name.clone()) {
-            return self.types.declarations.invalid_invariant(
-                node,
-                "a loop contains two invariants with the same name",
-                "give every invariant in this loop a distinct name",
-            );
-        }
-        let relation = self.check_ordered_affine_relation(
-            context,
-            node,
-            bindings,
-            allowed_values,
-            loop_depth,
-            AffineProofOwner::InvariantTarget,
-        )?;
-
-        Ok(CheckedLoopInvariant {
-            loop_id,
-            declaration: declaration.id(),
-            name,
-            relation,
-        })
-    }
-
+    /// The declaration and the name of the header invariant at `node`, which
+    /// no other of its loop in `names` has.
     fn check_counted_endpoint(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -941,23 +831,19 @@ impl<'unit> Checker<'_, 'unit> {
             bindings,
             required,
         )? {
-            return self.types.declarations.issue_node(
-                SemanticRule::Type7,
-                node,
-                SemanticIssueKind::MissingDereference {
-                    mechanical_fix: "write `holder^`".to_owned(),
-                },
-            );
+            return self.reject_implicit_read(check_context, node, node, required);
         }
         // TYPE-7 precedes the endpoint's TYPE-5 exact-value judgment. Use the
         // referent-inspection path so a reference holder reaches that
         // exclusive judgment. Owned operands retain OWN-1's spelling rule.
         let endpoint = self.check_inspected_atom(context, node, bindings, loop_depth)?;
-        if self.types.reads_implicitly_through_holder(
-            endpoint.reference_value,
-            endpoint.expression.ty(),
-            RequiredReferent::Exact(required),
-        )? {
+        if !self.types.declarations.is_no_implicit_read(&endpoint)
+            && self.types.reads_implicitly_through_holder(
+                endpoint.reference_value,
+                endpoint.expression.ty(),
+                RequiredReferent::Exact(required),
+            )?
+        {
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
                 node,
@@ -975,18 +861,6 @@ impl<'unit> Checker<'_, 'unit> {
                     self.types
                         .checked_value_name(endpoint.mode, endpoint.expression.ty())?,
                 ),
-            );
-        }
-        if !self
-            .types
-            .counted_endpoint_is_term_or_constant(node, &endpoint.expression)?
-        {
-            return self.types.declarations.issue_node(
-                SemanticRule::Ent2,
-                node,
-                SemanticIssueKind::InvalidCountedEndpoint {
-                    mechanical_fix: "bind the computed u64 value with one preceding ordinary let and use that term as the endpoint",
-                },
             );
         }
         Ok(endpoint)
@@ -1045,25 +919,11 @@ impl<'unit> Checker<'_, 'unit> {
             &mut header_bindings,
         )?;
         let mut body_bindings = header_bindings.clone();
-        let allowed_invariant_values = base_keys.iter().copied().collect::<HashSet<_>>();
-        let (affine_nodes, range_invariants) =
-            self.split_range_invariants(context, invariant_nodes, &body_bindings)?;
-        let invariants = self.form_loop_invariants(
-            context,
-            affine_nodes,
-            id,
-            &body_bindings,
-            &allowed_invariant_values,
-            scope.loops.len(),
-        )?;
-        if !range_invariants.is_empty() {
-            self.body.range_facts.loops.insert(
-                id,
-                crate::semantic::range_facts::CheckedRangeLoop {
-                    invariants: range_invariants,
-                    apart: None,
-                },
-            );
+        let (invariants, unrecorded) =
+            self.form_loop_invariants(context, invariant_nodes, id, &body_bindings)?;
+        if !unrecorded.is_empty() {
+            let stated = crate::semantic::range_facts::CheckedRangeLoop { invariants: unrecorded, apart: None };
+            self.body.range_facts.loops.insert(id, stated);
         }
         let mut checked = self.check_block(
             context,
@@ -1245,7 +1105,7 @@ impl LoopTransferState {
 }
 
 impl BodyChecker {
-    /// [ENT-3.S15] header truth is the intersection of the preheader and
+    /// [STATE-2] header truth is the intersection of the preheader and
     /// every executable normal or continue backedge, including a continue
     /// transferred through a nested loop. Only loss of an enclosing match
     /// occurrence changes this finite summary; an inner rematch is distinct.
@@ -1259,27 +1119,29 @@ impl BodyChecker {
         let mut changed = false;
         for (declaration, local) in header {
             for witness in &local.refinement_witnesses {
-                if !witness.valid
-                    || killed
-                        .iter()
-                        .any(|recorded| recorded.same_occurrence(witness))
-                {
+                if !witness.valid {
                     continue;
                 }
-                let survives = backedges.iter().all(|edge| {
-                    edge.get(declaration).is_some_and(|local| {
+                let mut survives = witness.clone();
+                for edge in backedges {
+                    survives.meet(edge.get(declaration).and_then(|local| {
                         local
                             .refinement_witnesses
                             .iter()
-                            .any(|candidate| candidate.same_occurrence(witness) && candidate.valid)
-                    })
-                });
-                if !survives {
-                    let mut invalidated = witness.clone();
-                    invalidated.valid = false;
-                    killed.push(invalidated);
-                    changed = true;
+                            .find(|candidate| candidate.same_occurrence(witness))
+                    }));
                 }
+                if survives == *witness {
+                    continue;
+                }
+                match killed
+                    .iter_mut()
+                    .find(|recorded| recorded.same_occurrence(witness))
+                {
+                    Some(recorded) => recorded.meet(Some(&survives)),
+                    None => killed.push(survives),
+                }
+                changed = true;
             }
         }
         if changed {
@@ -1319,8 +1181,8 @@ impl BodyChecker {
             let Some(reference) = local.reference.as_ref() else {
                 continue;
             };
-            for path in &reference.paths {
-                for (capture, binding) in path.superseded_indices() {
+            for places in [&reference.paths, &reference.anchors] {
+                for (capture, binding) in places.superseded_captures() {
                     if spelled.contains(&(capture, binding)) {
                         grown |= recorded.insert(binding);
                     }
@@ -1604,88 +1466,9 @@ impl<'unit> DeclarationInventory<'unit> {
         }
         Ok(())
     }
-    pub(super) fn invalid_invariant<ResultValue>(
-        &self,
-        node: NodeId,
-        reason: &'static str,
-        mechanical_fix: &'static str,
-    ) -> Result<ResultValue, CheckStop> {
-        self.issue_node(
-            SemanticRule::Inv1,
-            node,
-            SemanticIssueKind::InvalidInvariant {
-                reason,
-                mechanical_fix,
-            },
-        )
-    }
-    fn counted_endpoint_place_is_term(&self, place: NodeId) -> Result<bool, CheckStop> {
-        for suffix in self.tree.children_with(place, Production::Psuffix)? {
-            if self.tree.subscript_offset(suffix)?.is_some() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
 }
 
 impl<'unit> TypeContext<'unit> {
-    /// After TYPE-5, the only atom shapes still capable of producing `own
-    /// u64` are a literal or a place. ENT-2 admits the literal, a measure
-    /// [MSR-1] or other readonly field whose subscripts, if any, all carry an
-    /// offset that is itself a tracked place or a constant, and a tracked
-    /// place with field or reference suffixes but no subscript.
-    fn counted_endpoint_is_term_or_constant(
-        &self,
-        node: NodeId,
-        endpoint: &CheckedExpression,
-    ) -> Result<bool, CheckStop> {
-        let term = match endpoint {
-            CheckedExpression::ArrayMeasure { .. } | CheckedExpression::RangeMeasure { .. } => {
-                Some(SubscriptedTerm::Represented)
-            }
-            CheckedExpression::BufferMeasure { root, .. } => root.subscripted_term(),
-            CheckedExpression::ContainerMeasure { root, .. } => root.subscripted_term(),
-            CheckedExpression::RangeElementMeasure { place, .. } => place.subscripted_term(),
-            CheckedExpression::ReadStorage { root, .. } => root.readonly_field_term(&self.nominals),
-            CheckedExpression::RangeIndex { place, .. } => {
-                place.readonly_field_term(&self.nominals)
-            }
-            _ => None,
-        };
-        match term {
-            Some(SubscriptedTerm::Represented) => return Ok(true),
-            // A tracked-place offset with projections is admitted by ENT-2
-            // but names no captured value in this compiler: the place is not
-            // rejected, it is not represented [DIAG-1].
-            Some(SubscriptedTerm::Unrepresented) => {
-                return self
-                    .declarations
-                    .unsupported(UnsupportedSemanticFeature::CompositeValues, node);
-            }
-            // A measure over a place with any other offset is no term.
-            None if matches!(
-                endpoint,
-                CheckedExpression::BufferMeasure { .. }
-                    | CheckedExpression::ContainerMeasure { .. }
-                    | CheckedExpression::RangeElementMeasure { .. }
-            ) =>
-            {
-                return Ok(false);
-            }
-            None => {}
-        }
-        let Some(place) = self
-            .declarations
-            .tree
-            .first_child_with(node, Production::Place)?
-        else {
-            // TYPE-5 has already excluded a borrow expression, so the
-            // remaining non-place atom is an integer literal constant.
-            return Ok(true);
-        };
-        self.declarations.counted_endpoint_place_is_term(place)
-    }
     /// TYPE-7 is definitionally earlier than both OWN-1's holder spelling and
     /// OWN-11's outer-affine move check. Inspect a live direct holder before
     /// those generic place checks so an endpoint that plainly needs `^`
@@ -1733,7 +1516,7 @@ impl<'unit> TypeContext<'unit> {
         let Some(local) = bindings.get(&declaration) else {
             return Ok(false);
         };
-        if !local.live {
+        if !local.live || self.declarations.names_run(local.mode) {
             return Ok(false);
         }
         self.reads_implicitly_through_holder(

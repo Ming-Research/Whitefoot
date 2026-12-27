@@ -321,17 +321,21 @@ beginning an atomic statement, a waiting host call or a join counts
 even if the operation completes immediately. Apply the argument to
 each permitted overlap member as its own strand, with its caller's
 join as a wait. After resumption, the same argument applies from the
-next point. This gives the local execution premise of WAIT-2. Its
+next point. This gives more than WAIT-2's first premise of progress, which
+lets as many contexts as drivers compute without a wait. A block
+contains no wait, so the argument also takes a strand out of each block it
+enters, which is WAIT-2's second premise. Its
 scheduling guarantee then gives the next step to a ready strand, one
 with a produced host outcome, or one whose join target has completed.
 It also gives eventual effect to a begun unguarded statement or one
 whose guard stays true. A schedule that stutters forever while a
 strand is ready shows why the scheduling guarantee is needed. The main
-Lean model separates `ReachesWaits`, `Fair` and `StarvationFree` in
+Lean model separates `ReachesWaits`, the premise `BoundedComputing` that
+it implies at every driver count, `Fair` and `StarvationFree` in
 [Interpreter.lean](../../../proof/Whitefoot/Interpreter.lean).
 The local termination argument does not establish unconditional fairness
 or prove that a runtime discharges it. A group which waits forever for
-false guards can still satisfy the local premise.
+false guards can still satisfy that premise.
 
 **D.** Consider an infinite sequence of a strand's own steps with no
 legal wait. Assume it takes only finitely many unmeasured loop backedges

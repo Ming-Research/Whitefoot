@@ -26,99 +26,7 @@ namespace StateProof
 
 variable {σ : StateSetting}
 
-/-! ## States with the same nodes -/
-
-/-- Two states with the same nodes have the same contents under a
-valuation: a node's content reads only the nodes and their types. -/
-theorem evalAll_of_nodes (v : SValuation) {st st' : State σ} (h : st.nodes = st'.nodes) :
-    evalAll σ v st = evalAll σ v st' := by
-  have ht : st.tyOf = st'.tyOf := by
-    funext x
-    unfold State.tyOf State.node?
-    rw [h]
-  unfold evalAll
-  rw [h, ht]
-
-/-- Two states with the same nodes have the same frame of values. -/
-theorem frameOf_of_nodes (v : SValuation) {st st' : State σ} (h : st.nodes = st'.nodes)
-    (entry now : Store) (history : σ.History) :
-    frameOf σ st (evalAll σ v st) entry now history = frameOf σ st' (evalAll σ v st') entry now history := by
-  unfold frameOf
-  rw [evalAll_of_nodes v h, h]
-
-/-! ## Adding a fact -/
-
-theorem addFact_nodes_eq (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
-    (route : Option (String × String)) : (st.addFact id c s src route).nodes = st.nodes := by
-  unfold State.addFact
-  split <;> rfl
-
-theorem addRead_nodes_eq (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
-    (route : Option (String × String)) : (st.addRead id c s src route).nodes = st.nodes := by
-  unfold State.addRead
-  split
-  · exact addFact_nodes_eq st id c s src route
-  · rfl
-
-theorem addMapped_nodes_eq (st : State σ) (id : String) (s : Stated) (m : ReadMap) (src : FactSource)
-    (route : Option (String × String)) : (st.addMapped id s m src route).nodes = st.nodes := by
-  unfold State.addMapped
-  cases s.checkedValues σ m (route.toList.map Prod.fst) with
-  | none => rfl
-  | some body => exact addRead_nodes_eq st id [] body src route
-
-theorem coversUnder_addFact {st : State σ} {a : ArrivalAt σ} {v : SValuation}
-    {id : String} {c : Cond} {s : Stated} {src : FactSource} {route : Option (String × String)}
-    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v id c s src route) :
-    CoversUnder σ (st.addFact id c s src route) a v := by
-  unfold State.addFact
-  split
-  · exact hc
-  · obtain ⟨ht, hp, hch, hr, hf⟩ := hc
-    refine ⟨ht, hp, hch, hr, ?_⟩
-    intro fact hm ha
-    rcases List.mem_append.1 hm with hm | hm
-    · exact hf fact hm ha
-    · rw [List.mem_singleton] at hm
-      subst hm
-      exact hnew ha
-
-theorem coversUnder_addRead {st : State σ} {a : ArrivalAt σ} {v : SValuation}
-    {id : String} {c : Cond} {s : Stated} {src : FactSource} {route : Option (String × String)}
-    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v id c s src route) :
-    CoversUnder σ (st.addRead id c s src route) a v := by
-  unfold State.addRead
-  split
-  · exact coversUnder_addFact hc hnew
-  · exact hc
-
-/-- A mapped clause added as a fact keeps a covered arrival covered where
-the clause over the state's values holds whenever its route test does. -/
-theorem coversUnder_addMapped {st : State σ} {a : ArrivalAt σ} {v : SValuation}
-    {id : String} {s : Stated} {m : ReadMap} {src : FactSource} {route : Option (String × String)}
-    (hc : CoversUnder σ st a v)
-    (hnew : ∀ body, s.checkedValues σ m (route.toList.map Prod.fst) = some body →
-      NewFactHolds σ st a v id [] body src route) :
-    CoversUnder σ (st.addMapped id s m src route) a v := by
-  unfold State.addMapped
-  cases hb : s.checkedValues σ m (route.toList.map Prod.fst) with
-  | none => exact hc
-  | some body => exact coversUnder_addRead hc (hnew body hb)
-
-/-- A fold that keeps a state's nodes and keeps a covered arrival covered,
-at each step of its list from a state with the first state's nodes, keeps
-it covered. -/
-theorem coversUnder_foldl {α : Type} {a : ArrivalAt σ} {v : SValuation} (st0 : State σ)
-    (g : State σ → α → State σ) :
-    ∀ (l : List α), (∀ s x, x ∈ l → s.nodes = st0.nodes ∧ CoversUnder σ s a v →
-      (g s x).nodes = st0.nodes ∧ CoversUnder σ (g s x) a v) →
-    ∀ (s : State σ), s.nodes = st0.nodes ∧ CoversUnder σ s a v →
-      (l.foldl g s).nodes = st0.nodes ∧ CoversUnder σ (l.foldl g s) a v
-  | [], _, _, h => h
-  | x :: l, hg, s, h => by
-    rw [List.foldl_cons]
-    exact coversUnder_foldl st0 g l (fun s y hy => hg s y (List.mem_cons_of_mem _ hy)) (g s x)
-      (hg s x List.mem_cons_self h)
+/-! ## The facts of a continuation -/
 
 /-- What a route selects of a frame, as `Fact.Selected` reads a fact's
 route: everything where there is none, and where there is one the frames
@@ -206,7 +114,7 @@ theorem isV_name_same {τ : RelSetting} {f g : RelFrame τ} {x y : String} {e e'
     simp only [readAt, hfb, List.lookup, hf]
   have hrg : readAt τ g false (.name y) = some (.held e'.root e'.held, e'.ty, false) := by
     simp only [readAt, hgb, List.lookup, hg]
-  rw [RelSubst.evalRel_isV, RelSubst.evalRel_isV, hrf, hrg]
+  rw [RelSubst.evalRel_isV f (.name x) neg vr rfl, RelSubst.evalRel_isV g (.name y) neg vr rfl, hrf, hrg]
   show RelSubst.isVOf τ neg vr (.held e.root e.held, e.ty, false) =
     RelSubst.isVOf τ neg vr (.held e'.root e'.held, e'.ty, false)
   unfold RelSubst.isVOf
@@ -264,11 +172,33 @@ theorem mapSource_of_mem_carriedPosts {info : CallInfo σ} (hf : info.clausesFor
         exact ⟨(σ.carriedClause c).1, ty, (σ.carriedClause c).2, .deref (.name x),
           Option.isNone_iff_eq_none.mp hform, Or.inr ⟨x, rty, rfl, hp, ht⟩, rfl⟩
 
+/-- The values a table row gives keep the nodes of the call's writes. -/
+theorem callValued_nodes (st : State σ) (info : CallInfo σ) :
+    ∀ n ∈ (callWritten σ st info).nodes, n ∈ (callValued σ st info).nodes := by
+  unfold callValued
+  split
+  · have fold : ∀ (l : List (Nat × TableTarget)) (c : TableCall) (t : State σ),
+        ∀ n ∈ t.nodes, n ∈ (l.foldl (storedStep info.site c) t).nodes := by
+      intro l c
+      induction l with
+      | nil => exact fun _ _ hn => hn
+      | cons x l ih =>
+        intro t n hn
+        refine ih _ n ?_
+        unfold storedStep
+        split
+        · split
+          · exact addNode_keeps _ _ _ _ n hn
+          · exact hn
+        · exact hn
+    exact fold _ _ _
+  · exact fun _ h => h
+
 theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
     (hreads : CallReadMapAgrees) : CallContinuationCovered := by
   intro σ st info a a' v params result hl hwf hf hc hret hargs hres hpost hinv
-  obtain ⟨w, hcw, hkw, hnw⟩ := hwrites σ st info a a' v params result hl hwf hf hc hret
-  obtain ⟨w', hc', hk', hcontent, ⟨er, her, herh, hert⟩, hag⟩ :=
+  obtain ⟨w, hcw, hkw, hiw, hnw⟩ := hwrites σ st info a a' v params result hl hwf hf hc hret
+  obtain ⟨w', hc', hk', hcontent, how, ⟨er, her, herh, hert⟩, hag⟩ :=
     hreads σ st info a a' v w params result hl hwf hf hc hret hargs hres hcw hkw hnw
   have hrn : result.name = info.contract.result := hres.1
   have hfl : (returnFrame σ params result a.store a'.store a'.history).lookup info.contract.result =
@@ -277,7 +207,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
     exact returnFrame_lookup_result σ params result a.store a'.store a'.history
   have hformed : info.clausesFormed = true := by
     simp only [CallInfo.formedIn, Bool.and_eq_true] at hf
-    exact hf.2
+    exact hf.2.1
   have hclauses := hformed
   simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at hformed
   have hP : ∀ e ∈ info.contract.ensures, ∀ body,
@@ -322,7 +252,8 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
       (hag _ (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s, none)) hs))
         (fun _ hv => by cases hv) _ body hb)).1 (hinv s hs)
   obtain ⟨hcont, hcov⟩ := coversUnder_callContinuation hc' hP hI
-  refine ⟨w', hcov, fun n hn => (hkw n hn).trans (hk' n hn), ?_⟩
+  refine ⟨w', hcov, fun n hn => (hkw n hn).trans (hk' n hn), ?_, fun n hn hnew old before src row hk =>
+    (how n (callValued_nodes st info n hn)).trans (hiw n hn hnew old before src row hk)⟩
   rw [evalAll_of_nodes w' hcont]
   exact hcontent
 

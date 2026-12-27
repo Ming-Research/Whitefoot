@@ -1,0 +1,19 @@
+const winner_words: u64 = 97_u64;
+
+fn probe(count: u64) -> r: unit pure contract {
+  requires count <= 4294967296_u64;
+} {
+  let total = winner_words * count;
+  for (i in 0_u64..count) {
+    let start = winner_words * i;
+    let end = start + winner_words;
+    invariant within: end <= total {
+      use winner_words times (i + 1_u64 <= count);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

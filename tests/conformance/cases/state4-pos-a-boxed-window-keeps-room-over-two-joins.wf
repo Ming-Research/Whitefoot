@@ -1,0 +1,33 @@
+fn make(capacity: u64) -> result: Box<Slots<u8>> pure contract {
+  requires capacity >= 1_u64;
+  requires capacity <= 64_u64;
+  ensures result.inner.len < result.inner.cap;
+} {
+  let built = box_slots_new::<u8>(capacity: capacity);
+  return move built;
+}
+
+fn probe(flag: Bool, other: Bool) -> result: Box<Slots<u8>> pure contract {
+  ensures result.inner.len < result.inner.cap;
+} {
+  let selected = if other {
+    let inner = if flag {
+      give make(capacity: 8_u64);
+    } else {
+      give make(capacity: 16_u64);
+    }
+    give move inner;
+  } else {
+    let inner = if flag {
+      give make(capacity: 24_u64);
+    } else {
+      give make(capacity: 32_u64);
+    }
+    give move inner;
+  }
+  return move selected;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

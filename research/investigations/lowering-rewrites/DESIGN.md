@@ -642,7 +642,8 @@ fonts and the page oracle. It has no edits, so a request for it names
 `cold-check`, `cold-build` or `none`.
 
 Fit, against decision firn-too-long-is-one-and-a-half-times-the-longest-requested-slice
-(a first slice may take at most 2,200 s): the temporary workflow on
+(a first slice may take at most 2,200 s;
+since replaced by decision firn-build-runs-in-slices-within-three-hours): the temporary workflow on
 c56472100 (run 48525653558, job 149079570960, a hosted four-CPU runner)
 built the gate compiler in 117 s, built `layout_oracle` from nothing in 64 s
 and checked it from nothing in 25 s, so 18 builds and both compilers come to

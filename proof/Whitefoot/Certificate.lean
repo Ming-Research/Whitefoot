@@ -5,9 +5,10 @@ import Std.Data.HashMap
 # Certificates (PRF-1)
 
 A certificate is a list of steps written after a local invariant or in a
-separation certificate. Each step is derived in the entering state without
+separation certificate. Each step is judged in the entering state without
 the other steps, and each step's relation is then added to the problem of
-the certificate's target. `checkCertificate` judges the steps in PRF-1's
+the certificate's target. A named step whose fact the state holds without a
+condition is not derived. `checkCertificate` judges the steps in PRF-1's
 order of failures and gives their relations; whether the target is derived
 with them is the owing place's, and `rejectCertificate` gives the one
 rejection of an obligation that carries a certificate, at a local invariant
@@ -34,7 +35,7 @@ def CmpForm.cmp : CmpForm → Cmp
   | .eq => .eq
   | .ne => .ne
 
--- spec DER-1 e3fdffabe5db6fec
+-- spec DER-1 507ca9ce0085d0d5
 /-- DER-1's writing of a comparison over the integers, on part L7's terms:
 `a < b` as `a - b + 1 <= 0`, `a <= b` as `a - b <= 0`, `a > b` as
 `b - a + 1 <= 0`, `a >= b` as `b - a <= 0`, `a == b` as `a - b == 0` and
@@ -59,6 +60,7 @@ mutual
 and its parts, a name quoted. -/
 def Term.key : Term → String
   | .lit b s z => s!"(lit {b} {s} {z})"
+  | .flt b p => s!"(flt {b} {p})"
   | .name x => s!"(name {x.quote})"
   | .entry t => s!"(entry {Term.key t})"
   | .field t f => s!"(field {Term.key t} {f.quote})"
@@ -87,13 +89,17 @@ def TruthRow.tag : TruthRow → String
 
 /-- A relation as text, with each comparison as DER-1 writes it and each term
 in the form formation gives it (`Term.norm`): two relations have one key
-exactly when they are written identically once so written. -/
+exactly when they are written identically once so written, an equality and a
+disequality being keyed by the lesser text of their expression and of that
+with the sides swapped, its negation [PRF-1]. -/
 def Rel.writtenKey : Rel → String
   | .truth1 r a => s!"(truth1 {r.tag} {Rel.writtenKey a})"
   | .truth2 r a b => s!"(truth2 {r.tag} {Rel.writtenKey a} {Rel.writtenKey b})"
   | .cmp op a b =>
     let w := Cmp.written op a b
-    s!"(cmp {w.2.cmp.tag} {w.1.norm.key})"
+    let key := w.1.norm.key
+    let swapped := (Cmp.written op b a).1.norm.key
+    s!"(cmp {w.2.cmp.tag} {if w.2 != .le && swapped < key then swapped else key})"
   | .defined q a b => s!"(defined {q.quote} {a.norm.key} {b.norm.key})"
   | .isV t neg v => s!"(is {t.norm.key} {neg} {v.quote})"
   | .paired a b => s!"(paired {a.norm.key} {b.norm.key})"
@@ -219,7 +225,7 @@ def Disposition.tag : Disposition → String
 -- spec PRF-1 38142ad43ba2bef6
 -- spec PRF-2 5882e69a8c0a21b8
 /-- A rejection's payload as text, for a rule whose payload is text (part
-L12's `Rejection`): the step or the certificate, the condition it fails with
+L12's `PermissionRejection`): the step or the certificate, the condition it fails with
 what that names, and for a derivation its goal, disposition and residual,
 and the repair that deletes the steps. -/
 def PrfRejection.describe (r : PrfRejection) : String :=
@@ -249,7 +255,7 @@ def firstOfEarliestStage {α : Type} (stage : α → Modules.Stage) : List α �
     | some b => if (stage b).index < (stage a).index then some b else some a
     | none => some a
 
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 911a16600f63205f
 -- spec PRF-1 ae736e85554c87af
 /-- The type of a multiplicity's name, looked up in the resolution stage: a
 live binding at the invariant, a live parameter or another, or a named const
@@ -267,18 +273,20 @@ def integerSides (sc : Scope σ) (a b : Term) : Bool :=
 
 /-- A step once formed: its index, what it derives (its comparison or its
 instance), that relation as DER-1 writes it, which the test for a repeated
-step compares, and for a scaled step its multiplicity and DER-1's writing of
-its comparison. -/
+step compares, for a scaled step its multiplicity and DER-1's writing of its
+comparison, and for a named step the fact its name is found as and the
+written values. -/
 structure FormedStep where
   index : Nat
   derived : Stated
   key : String
   scaled : Option (String × Term × CmpForm) := none
+  named : Option (NamedFact × List Term) := none
 
 /-- A step formed, stating a relation. -/
-def FormedStep.of (i : Nat) (s : Stated) (scaled : Option (String × Term × CmpForm) := none) :
-    FormedStep :=
-  { index := i, derived := s, key := s.writtenKey, scaled }
+def FormedStep.of (i : Nat) (s : Stated) (scaled : Option (String × Term × CmpForm) := none)
+    (named : Option (NamedFact × List Term) := none) : FormedStep :=
+  { index := i, derived := s, key := s.writtenKey, scaled, named }
 
 /-- Formation failures of a scaled step in source order. Resolution
 precedes the check that the multiplicity has been delivered. -/
@@ -295,9 +303,18 @@ def certScaledFails (sc : Scope σ) (i : Nat) (m : String) (op : Cmp) (a b : Ter
     | none =>
       if op == Cmp.ne || !integerSides sc a b then [PrfRejection.atStep i (.scaledComparison op)] else [])
 
+/-- The formation failure of a named step whose name was found and which
+writes as many values as its instance takes: the first value written for a
+bound variable that is no integer. A bound variable is an integer [REL-3],
+and the first value of a fact found by type stands for its binder. -/
+def boundValueFailure (sc : Scope σ) (name : String) (args : List Term) : Option Failure :=
+  let values := if (lexicalLookup sc name).isSome then args else args.drop 1
+  if values.all fun t => (typeOf σ (sc.ctx.rootTy .localInvariant []) t).any σ.isInteger then none
+  else some (fail .localInvariant 1 "a value written for a bound variable that is no integer")
+
 -- spec PRF-1 5dd46bff47c13006
--- spec PRF-1 cdb18b89d119050d
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 722ce8c0897c8b2b
+-- spec PRF-1 911a16600f63205f
 -- spec PRF-1 ae736e85554c87af
 /-- A step's formation, as a local invariant's relation forms [REL-5], and
 its multiplicity. A comparison forms as that comparison. A scaled step's
@@ -309,7 +326,7 @@ failure of an earlier stage comes first [DIAG-4], and within one stage they
 come in source order, as PRF-1 orders formation and multiplicity: the
 multiplicity, written first, before its comparison. A named step forms each
 written value, and then its name is found and its instance stated by PRF-2's
-lookups (`lookupNamed`). A formation failure keeps REL-5's stage. -/
+lookups (`lookupNamed`), whose values for bound variables are integers. A formation failure keeps REL-5's stage. -/
 def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Except PrfRejection FormedStep
   | .cmp op a b =>
     match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
@@ -327,17 +344,24 @@ def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Exc
     | none =>
       match lookupNamed C sc name args with
       | .error nf => .error { rule := "PRF-2", node := .step i, condition := .named nf, stage := nf.stage }
-      | .ok s => .ok (.of i s)
+      | .ok s =>
+        match boundValueFailure sc name args with
+        | some e => .error (.atStep i (.formation e) e.stage)
+        | none => .ok (.of i s.stated (named := some (s.fact, args)))
 
 -- spec PRF-1 ae736e85554c87af
-/-- Each step formed. The failure reported is the first, in source order, of
+-- spec PRF-1 ff4e81a734c899b8
+-- spec PRF-2 05252b2edca34bc6
+/-- Each step formed, but for one that is inactive at the current instance
+(`Scope.inactive`), which states nothing and fails nothing: it is not formed,
+so no later judgment reads it. The failure reported is the first, in source order, of
 the earliest stage among the steps' failures, since a rejection of an
 earlier stage outranks every rejection of a later one [DIAG-4]: a
 multiplicity's lookup, judged in the resolution stage, comes before an
 earlier step's failure in the semantic stage. -/
 def formSteps (C : CertSetting σ D) (sc : Scope σ) (steps : List ProofUse) :
     Except PrfRejection (List FormedStep) :=
-  let results := steps.zipIdx.map fun (u, i) => formStep C sc i u
+  let results := (steps.zipIdx.filter fun (u, _) => !sc.inactive u).map fun (u, i) => formStep C sc i u
   let failures := results.filterMap fun
     | .error e => some e
     | .ok _ => none
@@ -347,7 +371,7 @@ def formSteps (C : CertSetting σ D) (sc : Scope σ) (steps : List ProofUse) :
     | .ok s => some s
     | .error _ => none)
 
--- spec PRF-1 d19ad4ecc0bce3b5
+-- spec PRF-1 1a0eae339473aedc
 /-- The first step that states a comparison or instance an earlier step
 states, once each is written as DER-1 writes it, whatever their
 multiplicities: the earlier step's index and its own. Each step's written
@@ -361,10 +385,11 @@ def repeatedStep (formed : List FormedStep) : Option (Nat × Nat) :=
       | none => go (seen.insert s.key s.index) rest
   go {} formed
 
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 911a16600f63205f
 /-- The result an application of the exact multiplication row folds a product
 of `n` with a value `w` to: one the state holds on every path to the step,
-with its domain derived, whose operands are one with `n` and `w`, in either
+with its domain derived, or one of the loop's body at the iteration `w` names
+(`CertSetting.products`), whose operands are one with `n` and `w`, in either
 order. -/
 def foldValue (C : CertSetting σ D) (st : D.State) (m : String) (w : Term) : Option Term :=
   (C.products st).findSome? fun (x, y, r) =>
@@ -379,7 +404,7 @@ def foldOrFail (C : CertSetting σ D) (st : D.State) (m : String) (w : Term) : E
   | some r => .ok r
   | none => .error w
 
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 911a16600f63205f
 /-- `n * e` with `n` distributed over `e`'s sums, differences and constant
 factors: a constant `c` of `e` gives `c * n`, and each value `w` of `e` the
 result its product with `n` folds to (`foldValue`). The error is the first
@@ -408,7 +433,7 @@ def scaleTerm (C : CertSetting σ D) (st : D.State) (m : String) : Term → Exce
     else foldOrFail C st m (.mul a b)
   | t => if (t.foldConst σ).isSome then .ok (.mul t (.name m)) else foldOrFail C st m t
 
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 911a16600f63205f
 /-- What a scaled step states before its products fold: `n * e <= 0` or
 `n * e == 0`, for its comparison written as `e <= 0` or `e == 0`. A `!=`,
 which DER-1 writes as a disequality, states nothing scaled: formation
@@ -420,7 +445,7 @@ def scaledRel (m : String) (op : Cmp) (a b : Term) : Option Rel :=
   | (_, .ne) => none
 
 -- spec PRF-1 5dd46bff47c13006
--- spec PRF-1 716bbbdba59ddb7a
+-- spec PRF-1 911a16600f63205f
 /-- What a comparison step or a scaled step states, with no product folded:
 a comparison is itself. A named step's relation is its instance, which
 PRF-2's lookups give (`lookupNamed`). -/
@@ -429,27 +454,56 @@ def ProofUse.unfolded : ProofUse → Option Stated
   | .named .. => none
   | .scaled m op a b => (scaledRel m op a b).map Stated.rel
 
--- spec PRF-1 8787fe5131e3d6b9
--- spec PRF-1 716bbbdba59ddb7a
-/-- Each step derived in the entering state on its own, as an obligation with
-no certificate, and its products folded, in source order: a scaled step is
-derived as its comparison, and its relation is then `n * e` with each product
-folded, against `0`. The result is each step's relation. -/
+/-- The definedness of the reads a named step's written values depend on
+[REL-4], in written order. -/
+def FormedStep.valueReads (s : FormedStep) : List Obligation :=
+  match s.named with
+  | none => []
+  | some (_, vals) =>
+    ((vals.flatMap Term.reads).filter Term.hasStep).map (Obligation.defined .localInvariant 0)
+
+-- spec PRF-1 722ce8c0897c8b2b
+-- spec PRF-2 7a225d41d4a70cf3
+/-- The instance a named step's fact has where the entering state holds that
+fact without a condition. -/
+def FormedStep.heldInstance (C : CertSetting σ D) (st : D.State) (s : FormedStep) : Option Stated :=
+  match s.named with
+  | none => none
+  | some (fact, vals) => C.held st fact vals
+
+/-- A step's rejection for an obligation the state does not derive. -/
+def PrfRejection.notDerivedAt (C : CertSetting σ D) (st : D.State) (i : Nat) (o : Obligation) :
+    PrfRejection :=
+  { rule := "PRF-1", node := .step i, condition := .notDerived, goal := some o,
+    disposition := some (C.outcome st o).1, residual := some (C.outcome st o).2 }
+
+-- spec PRF-1 70a4956c8c68dbc7
+-- spec PRF-1 911a16600f63205f
+/-- Each step judged in the entering state on its own, in source order. A named
+step owes the definedness of its written values' reads, and where the state
+holds its fact without a condition its relation is the instance the state
+holds (`FormedStep.heldInstance`), which is not derived. Every other step is
+derived as an obligation with no certificate, and its products are folded: a
+scaled step is derived as its comparison, and its relation is then `n * e`
+with each product folded, against `0`. The result is each step's relation. -/
 def deriveSteps (C : CertSetting σ D) (st : D.State) (formed : List FormedStep) :
     Except PrfRejection (List Stated) :=
   formed.mapM fun s =>
-    let o := Obligation.holds .localInvariant 0 s.derived none
-    if !D.derives st o then
-      let out := C.outcome st o
-      .error { rule := "PRF-1", node := .step s.index, condition := .notDerived, goal := some o,
-               disposition := some out.1, residual := some out.2 }
-    else
-      match s.scaled with
-      | none => .ok s.derived
-      | some (m, e, k) =>
-        match scaleTerm C st m e with
-        | .ok e' => .ok (.rel (.cmp k.cmp e' (.lit 64 true 0)))
-        | .error w => .error (.atStep s.index (.noFold w))
+    match s.valueReads.find? (fun o => !D.derives st o) with
+    | some o => .error (.notDerivedAt C st s.index o)
+    | none =>
+      match s.heldInstance C st with
+      | some held => .ok held
+      | none =>
+        let o := Obligation.holds .localInvariant 0 s.derived none
+        if !D.derives st o then .error (.notDerivedAt C st s.index o)
+        else
+          match s.scaled with
+          | none => .ok s.derived
+          | some (m, e, k) =>
+            match scaleTerm C st m e with
+            | .ok e' => .ok (.rel (.cmp k.cmp e' (.lit 64 true 0)))
+            | .error w => .error (.atStep s.index (.noFold w))
 
 /-- The most steps a certificate holds. -/
 def maxSteps : Nat := 4096
@@ -460,39 +514,52 @@ order, and each step's derivation and its products' fold. A local
 invariant's is `StepJudge.at` its place, setting and state; a separation
 certificate's is the same at its loop's place and at the loop's state after
 its endpoints are evaluated [PAR-2], which part L12's judges give each
-certified loop. -/
+certified loop. `written` says whether the certificate is judged as its body
+is written, and not at a concrete instance of a generic body. -/
 structure StepJudge where
   form : List ProofUse → Except PrfRejection (List FormedStep)
   derive : List FormedStep → Except PrfRejection (List Stated)
+  written : Bool := true
 
 /-- The judgment of steps at a place, a setting and a state. -/
 def StepJudge.at (C : CertSetting σ D) (sc : Scope σ) (st : D.State) : StepJudge where
   form := formSteps C sc
   derive := deriveSteps C st
+  written := sc.concrete.isNone
 
--- spec PRF-1 8787fe5131e3d6b9
--- spec PRF-1 d19ad4ecc0bce3b5
--- spec PRF-1 eb45e7f310fa3a37
+-- spec PRF-1 1a0eae339473aedc
+-- spec FN-2 07534810e7f6d4a9
+/-- The repeated step a certificate rejects for, which is judged of the
+written body and not again at a concrete instance. -/
+def StepJudge.repeated (S : StepJudge) (formed : List FormedStep) : Option (Nat × Nat) :=
+  if S.written then repeatedStep formed else none
+
+-- spec PRF-1 70a4956c8c68dbc7
+-- spec PRF-1 1a0eae339473aedc
+-- spec PRF-1 941dff16565563be
 -- spec PRF-1 465c4b7ef7a18625
+-- spec FN-2 07534810e7f6d4a9
 /-- The judgment of a certificate's steps, in PRF-1's order: each step's
 formation and multiplicity, in source order, a named step's lookups among
 them; the certificate's redundancy, when it has steps and its basis decides
 its target (`basisDecides`), with the disposition redundant and a repair that
 deletes the steps; its count of steps, then a repeated step; then each step's
-derivation and its products' fold, in source order. It gives each step's
-relation, which the target's problem then holds. -/
+derivation and its products' fold, in source order. Redundancy and a repeated
+step are judged of the written body alone, since both are properties of what
+is written. It gives each step's relation, which the target's problem then
+holds. -/
 def judgeProofSteps (S : StepJudge) (basisDecides : Bool) (steps : List ProofUse) :
     Except PrfRejection (List Stated) :=
   match S.form steps with
   | .error e => .error e
   | .ok formed =>
-    if !steps.isEmpty && basisDecides then
+    if S.written && (!steps.isEmpty && basisDecides) then
       .error { rule := "PRF-1", node := .certificate, condition := .redundant,
                disposition := some .redundant, deletesSteps := true }
     else if steps.length > maxSteps then
       .error (.atStep maxSteps (.overCount steps.length))
     else
-      match repeatedStep formed with
+      match S.repeated formed with
       | some (i, j) => .error (.atStep j (.repeated i))
       | none => S.derive formed
 

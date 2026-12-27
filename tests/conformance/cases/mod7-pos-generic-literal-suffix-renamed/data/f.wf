@@ -1,0 +1,5 @@
+fn positive<U: Int>(x: U) -> r: unit pure contract {
+  requires x > 0_U;
+} {
+  return unit;
+}

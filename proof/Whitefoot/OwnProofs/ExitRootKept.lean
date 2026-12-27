@@ -64,6 +64,11 @@ theorem dropActivation_same (s : Store) (act : ActId) {r : Root} (hr : ∀ y, r 
     first | exact bne_iff_ne.mpr hne | simpa using hne
   | _ => rfl
 
+/-- Ending an activation keeps the range references well formed. -/
+theorem dropActivation_ranges {s : Store} (act : ActId) (wf : rangesWellFormed s = true) :
+    rangesWellFormed (s.dropActivation act) = true :=
+  List.all_eq_true.mpr fun z hz => List.all_eq_true.mp wf z (List.mem_filter.mp hz).1
+
 /-- Each step of a fold that keeps the root keeps it. -/
 theorem foldl_same {β : Type} {r : Root} (f : Store → β → Store) (hf : ∀ s b, Same r s (f s b)) :
     ∀ (l : List β) (s : Store), Same r s (l.foldl f s)

@@ -48,6 +48,7 @@ theorem ownedTy_known {m : MT} {t : Ty} (h : KnownMT key m) (e : m.ownedTy? = so
     cases e
     exact h
   | ref k => cases e
+  | unread _ => cases e
 
 theorem ownedType_known {m : Option MT} (h : WhenSome (KnownMT key) m) :
     ∀ t ∈ ownedTypeOf m, Known key t := by
@@ -61,6 +62,7 @@ theorem ownedType_known {m : Option MT} (h : WhenSome (KnownMT key) m) :
       subst ht
       exact h
     | ref k => simp [ownedTypeOf] at ht
+    | unread _ => simp [ownedTypeOf] at ht
 
 theorem ownedResults_known {rs : Option (List MT)} (h : WhenSome (Results key) rs) :
     ∀ t ∈ ownedResultTypes rs, Known key t := by
@@ -75,6 +77,7 @@ theorem hasKnown {m : MT} (h : KnownMT key m) : Scope.Has (Known key) m := by
   cases m with
   | owned t => exact h
   | ref k => cases k <;> exact h
+  | unread _ => trivial
 
 theorem whenHas {m : Option MT} (h : WhenSome (KnownMT key) m) :
     WhenSome (Scope.Has (Known key)) m := by
@@ -119,7 +122,7 @@ theorem resultTemplates_eq (R : Reads key a cx.sc ia cx.inv) {callee : Option Ca
         (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
       simp only [resultTemplates, lift_sc, R.pr, R.l3]
       exact results_eq fun x hx => S.sig x (List.mem_append_right _ hx)
-    | prelude n => simp only [resultTemplates, lift_sc, R.pr, R.l3]
+    | prelude n => rfl
     | member r iface name =>
       have M : MemberReads key a cx.sc r iface := ok
       simp only [resultTemplates, lift_sc]
@@ -151,10 +154,10 @@ theorem resultTemplates_known (R : Reads key a cx.sc ia cx.inv) {callee : Option
         (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
       exact results_known S.known
     | prelude n =>
-      simp only [resultTemplates]
-      cases hs : cx.sc.l3.prelSig n with
+      simp only [resultTemplates, Prelude.signature]
+      cases hf : Prelude.function? n with
       | none => exact fun _ h => nomatch h
-      | some sig => exact results_known (R.preludeKnown n sig hs)
+      | some f => exact results_known (R.preludeKnown n f hf)
     | member r iface name =>
       have M : MemberReads key a cx.sc r iface := ok
       simp only [resultTemplates]
@@ -187,8 +190,7 @@ theorem bindingTemplates_known (A : Agree key ia cx.inv) (kind : StmtKind) {resu
           · cases e
           · cases e
           · rename_i hf
-            cases e
-            exact fieldOf_known A hk hf
+            exact ownedTy_known (fieldMode_known (fieldOf_known A hk hf)) e
       · cases ht
   · obtain rfl := List.mem_singleton.mp ht
     exact (known_named.mp (hr _ List.mem_cons_self)).2 _ List.mem_cons_self
@@ -202,7 +204,7 @@ def supplySite (inv : Inventory) (args : List (Ty × Site)) (site : Site) (place
     (part : Option Ty) : Option Site := do
   let .value u := placed | none
   let part ← part
-  let s ← supplyingArgument inv args part u .binding
+  let s ← supplyingArgument inv (placeSummaries inv) args part u .binding
   guard (s != site)
   return s
 
@@ -255,16 +257,19 @@ theorem callBindings_eq (R : Reads key a cx.sc ia cx.inv) (Q : PlaceReads key a 
 theorem bindingSites_eq (R : Reads key a cx.sc ia cx.inv) (Q : PlaceReads key a cx.sc)
     {i : Nat} {s : StmtW} (hs : (i, s) ∈ indexed cx.sc.d.stmts) {qs : List LocatedQuestion}
     (hq : ∀ x ∈ qs, ∀ u, x.1.placed = .value u → Known key u) :
-    bindingSites (lift a ia cx) i s.kind id qs = bindingSites cx i s.kind id qs := by
+    bindingSites (lift a ia cx) (placeSummaries (lift a ia cx).inv) i s.kind id qs =
+      bindingSites cx (placeSummaries cx.inv) i s.kind id qs := by
   have tail : ∀ (kind : StmtKind) (c : CallW),
-      (∀ y : TCtx, bindingSites y i kind id qs =
+      (∀ y : TCtx, bindingSites y (placeSummaries y.inv) i kind id qs =
         if qs.isEmpty || y.sc.d.argumentSites.isEmpty then qs else callBindings y i kind c qs) →
       ExprW.call c ∈ s.exprs →
-      bindingSites (lift a ia cx) i kind id qs = bindingSites cx i kind id qs := by
+      bindingSites (lift a ia cx) (placeSummaries (lift a ia cx).inv) i kind id qs =
+        bindingSites cx (placeSummaries cx.inv) i kind id qs := by
     intro kind c form hc
     rw [form, form, callBindings_eq R Q (written_call hs hc) kind hq, lift_sc, R.d]
-  have plain : ∀ (kind : StmtKind), (∀ y : TCtx, bindingSites y i kind id qs = qs) →
-      bindingSites (lift a ia cx) i kind id qs = bindingSites cx i kind id qs := by
+  have plain : ∀ (kind : StmtKind), (∀ y : TCtx, bindingSites y (placeSummaries y.inv) i kind id qs = qs) →
+      bindingSites (lift a ia cx) (placeSummaries (lift a ia cx).inv) i kind id qs =
+        bindingSites cx (placeSummaries cx.inv) i kind id qs := by
     intro kind form
     rw [form, form]
   cases hk : s.kind with
@@ -296,12 +301,6 @@ def operandPlaces (y : TCtx) (i : Nat) (dest : ValuePlace) (x : AtomW) : List Lo
   | .move p => ts.map fun t => (moveQuestion (id t) dest, p.site)
   | _ => ts.flatMap fun t => partQuestions y.inv (id t) fun _ _ _ => (.type, x.site)
 
-/-- The type an exchange's first reference operand supplies. -/
-def exchangeOperand (y : TCtx) (i : Nat) (c : CallW) : Option Ty :=
-  c.args.findSome? fun (_, x) => match (Id.run ((atomTy y (some i) x).run {})).1 with
-    | some (.ref (.one t)) => some t
-    | _ => none
-
 /-- The questions of the values a call takes and gives. -/
 def callPlaces (y : TCtx) (i : Nat) (c : CallW) : List LocatedQuestion :=
   let callee := (Id.run ((resolveCallee y (some i) c).run {})).1
@@ -312,7 +311,7 @@ def callPlaces (y : TCtx) (i : Nat) (c : CallW) : List LocatedQuestion :=
   let exchange : List LocatedQuestion :=
     match callee with
     | some (.prelude n) =>
-      if !y.sc.l3.exchange n || (y.sc.l3.prelSig n).isSome then [] else
+      if !y.sc.l3.exchange n then [] else
       (exchangeOperand y i c).toList.map fun t =>
         (⟨.value (id t), .exchangeOperand, .call⟩, c.site)
     | _ => []
@@ -321,7 +320,7 @@ def callPlaces (y : TCtx) (i : Nat) (c : CallW) : List LocatedQuestion :=
   let args := callTypeSites y i c id
   exchange ++ (ExprW.call c).atoms.flatMap (operandPlaces y i dest) ++
     (indexed ts).flatMap fun (k, t) =>
-      partQuestions y.inv (id t) (resultSite y.inv c.site args templates[k]?)
+      partQuestions y.inv (id t) (resultSite y.inv (placeSummaries y.inv) c.site args templates[k]?)
 
 /-- The questions of the values an expression evaluates. -/
 def exprPlaces (y : TCtx) (i : Nat) (dest : ValuePlace) : ExprW → List LocatedQuestion
@@ -413,11 +412,12 @@ theorem exprPlaces_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.
 
 theorem intermediateQuestions_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     (Q : PlaceReads key a cx.sc) {i : Nat} {s : StmtW} (hs : (i, s) ∈ indexed cx.sc.d.stmts) :
-    intermediateQuestions (lift a ia cx) i s id = intermediateQuestions cx i s id := by
+    intermediateQuestions (lift a ia cx) (placeSummaries (lift a ia cx).inv) i s id =
+      intermediateQuestions cx (placeSummaries cx.inv) i s id := by
   have same : s.exprs.flatMap (exprPlaces (lift a ia cx) i (moveDestination s.kind)) =
       s.exprs.flatMap (exprPlaces cx i (moveDestination s.kind)) :=
     flatMap_congr' fun e he => exprPlaces_eq R L Q hs he _
-  have form : ∀ y : TCtx, intermediateQuestions y i s id = match s.kind with
+  have form : ∀ y : TCtx, intermediateQuestions y (placeSummaries y.inv) i s id = match s.kind with
       | .letDestr _ _ _ _ p true => operandPlaces y i .binding (.move p)
       | _ => s.exprs.flatMap (exprPlaces y i (moveDestination s.kind)) := by
     intro y
@@ -499,6 +499,7 @@ theorem boundPlaces_known (L : KnownLocals key cx.locals) {i : Nat} {kind : Stmt
       cases m with
       | owned t => exact askAt_known (t := t) kn x hx u eq
       | ref k => cases hx
+      | unread _ => cases hx
   intro x hx u eq
   unfold boundPlaces at hx
   split at hx
@@ -540,8 +541,8 @@ def rawPlaces (sc : NameScope) (pt : Point) : List (Option Nat × LocatedQuestio
 theorem questions_form (y : TCtx) :
     type9Questions y.sc y = headerQuestions (headerPlaces y) (rawPlaces y.sc none) [] ++
       (indexed y.sc.d.stmts).flatMap fun (i, s) =>
-        inSourceOrder (bindingSites y i s.kind id (boundPlaces y i s.kind) ++
-          (rawPlaces y.sc (some i)).map Prod.snd ++ intermediateQuestions y i s id) :=
+        inSourceOrder (bindingSites y (placeSummaries y.inv) i s.kind id (boundPlaces y i s.kind) ++
+          (rawPlaces y.sc (some i)).map Prod.snd ++ intermediateQuestions y (placeSummaries y.inv) i s id) :=
   rfl
 
 /-- The restricted context asks the questions the original one asks. -/

@@ -199,7 +199,7 @@ private theorem choose (unit : Modules.boundUnit p = .ok u) (home : m ∈ u.modu
 
 /-- The lexical domain also contains named constants. The callable
 role filters those out, including for qualified paths. -/
-private theorem function_kind {sc : NameScope} {u : NameUse} {r d cls}
+theorem function_kind {sc : NameScope} {u : NameUse} {r d cls}
     (dom : u.domain = .lexical) (admits : u.admits = [.function, .fnParam])
     (get : lookup sc u = .ok (.target (.decl r d) cls)) : d.kind = .func := by
   have facts : cls ∈ kindClasses d.kind ∧ u.admits.contains cls = true := by
@@ -305,26 +305,48 @@ theorem callableHeaders (unit : Selection.InUnit u sc) : CallableHeaders sc := b
     obtain ⟨n, f, _, source, hdr⟩ := sourceHeader unit path lookupOk
     cases Option.some.inj (hdr.symm.trans expected)
     simp only [callableParams, functionParams, lookupOk, scopeOf, source, Option.map_some,
-      Option.getD_some] <;> rfl
+      Option.getD_some] <;> exact (header_eq _).symm
   next name dom cls lookupOk =>
     cases get
     change some (DeclRef.prel name) = some r at ref
     cases ref
-    cases exchange : sc.l3.exchange name with
-    | true =>
-      simp only [functionHeader, exchange, ↓reduceIte, Option.some.injEq] at expected
-      rw [← expected, callableParams, exchange] <;> rfl
-    | false =>
-      cases sig : sc.l3.prelSig name <;>
-        simp only [functionHeader, exchange, Bool.false_eq_true, ↓reduceIte, sig,
-          Option.map_none, Option.map_some] at expected
-      · contradiction
-      · cases expected
-        simp only [callableParams, exchange, Bool.false_eq_true, ↓reduceIte, functionParams,
-          lookupOk, sig, Option.map_some, Option.getD_some]
+    cases sig : sc.l3.prelSig name <;>
+      simp only [functionHeader, sig, Option.map_none, Option.map_some] at expected
+    · contradiction
+    · cases expected
+      simp only [callableParams, functionParams, lookupOk, sig, Option.map_some, Option.getD_some]
   · split at get <;> cases get
     cases ref
   · contradiction
   · contradiction
+
+theorem pureResult (x : Option CalleeIs) :
+    (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
+
+/-- A call's prelude callee is the target of the lookup of its name. -/
+theorem prelude_callee {cx : TCtx} {pt : Point} {k : Modules.CallW} {n : String}
+    (h : (Id.run ((resolveCallee cx pt k).run {})).1 = some (.prelude n)) :
+    ∃ dm cl, lookup cx.sc (fnArgUse k.callee pt k.site) = .ok (.target (.prelude n dm) cl) := by
+  simp only [resolveCallee] at h
+  split at h
+  · cases hl : lookup cx.sc (typeCalleeUse k.callee pt k.member k.site) with
+    | error miss =>
+      simp only [typeCallee, hl] at h
+      split at h <;> change none = some (CalleeIs.prelude n) at h <;> cases h
+    | ok x =>
+      simp only [typeCallee, hl, pureResult] at h
+      repeat' split at h
+      all_goals cases h
+  · split at h
+    · split at h <;> simp only [pureResult] at h <;> cases h
+    · split at h <;> simp only [pureResult] at h <;> cases h
+    next n' dm cl hl =>
+      simp only [pureResult] at h
+      cases h
+      exact ⟨dm, cl, hl⟩
+    · simp only [pureResult] at h; cases h
+    · split at h
+      · simp only [pureResult] at h; cases h
+      · split at h <;> change none = some (CalleeIs.prelude n) at h <;> cases h
 
 end Kernel.L3.ApplicationReports

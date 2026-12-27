@@ -44,10 +44,12 @@ private theorem ascii_cons (b : Nat) (bs : Bytes) :
   rw [ascii_append]
   simp
 
-private theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
+/-- A word token starts with a byte of its case. -/
+theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
     (h : formAt pos (b :: rest) = .token sh n) :
     (sh = .upper → isUpperByte b = true ∧ ∃ k, n = k + 1) ∧
-      (sh = .lower → isLowerByte b = true ∧ ∃ k, n = k + 1) := by
+      (sh = .lower → isLowerByte b = true ∧ n = spanWhile isLowerCont rest + 1) ∧
+      (sh = .opname → isLowerByte b = true ∧ ∃ k, n = k + 1) := by
   simp only [formAt] at h
   cases len : utf8Length (b :: rest) with
   | none => rw [len] at h; cases h
@@ -72,13 +74,13 @@ private theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
     by_cases c6 : isLowerByte b = true
     · rw [ite_eq_left c6] at h
       cases mode : modeSuffix ((b :: rest).drop (spanWhile isLowerCont rest + 1)) with
-      | some j => rw [mode] at h; cases h; exact ⟨nofun, nofun⟩
-      | none => rw [mode] at h; cases h; exact ⟨nofun, fun _ => ⟨c6, _, rfl⟩⟩
+      | some j => rw [mode] at h; cases h; exact ⟨nofun, nofun, fun _ => ⟨c6, _, Nat.add_right_comm _ 1 j⟩⟩
+      | none => rw [mode] at h; cases h; exact ⟨nofun, fun _ => ⟨c6, rfl⟩, nofun⟩
     rw [ite_eq_right c6] at h
     by_cases c7 : isUpperByte b = true
     · rw [ite_eq_left c7] at h
       cases h
-      exact ⟨fun _ => ⟨c7, _, rfl⟩, nofun⟩
+      exact ⟨fun _ => ⟨c7, _, rfl⟩, nofun, nofun⟩
     rw [ite_eq_right c7] at h
     by_cases c8 : (b == 0x40) = true
     · rw [ite_eq_left c8] at h
@@ -87,19 +89,19 @@ private theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
       | cons x xs =>
         dsimp only at h
         by_cases y : isLowerByte x = true
-        · rw [ite_eq_left y] at h; cases h; exact ⟨nofun, nofun⟩
+        · rw [ite_eq_left y] at h; cases h; exact ⟨nofun, nofun, nofun⟩
         · rw [ite_eq_right y] at h; cases h
     rw [ite_eq_right c8] at h
     by_cases c9 : isDigitByte b = true
-    · rw [ite_eq_left c9] at h; cases h; exact ⟨nofun, nofun⟩
+    · rw [ite_eq_left c9] at h; cases h; exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c9] at h
     by_cases c10 : (b == 0x2D && (rest.head?.map isDigitByte |>.getD false)) = true
     · rw [ite_eq_left c10] at h
-      cases rest <;> cases h <;> exact ⟨nofun, nofun⟩
+      cases rest <;> cases h <;> exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c10] at h
     by_cases c11 : (b == 0x2B || b == 0x2A || b == 0x2F || b == 0x25 ||
         (b == 0x2D && rest.head? != some 0x3E)) = true
-    · rw [ite_eq_left c11] at h; cases h; exact ⟨nofun, nofun⟩
+    · rw [ite_eq_left c11] at h; cases h; exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c11] at h
     by_cases c12 : (b == 0x27 || b == 0x22) = true
     · rw [ite_eq_left c12] at h
@@ -109,23 +111,37 @@ private theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
         rw [quoted] at h
         dsimp only at h
         by_cases y : (b == 0x27) = true
-        · rw [ite_eq_left y] at h; cases h; exact ⟨nofun, nofun⟩
-        · rw [ite_eq_right y] at h; cases h; exact ⟨nofun, nofun⟩
+        · rw [ite_eq_left y] at h; cases h; exact ⟨nofun, nofun, nofun⟩
+        · rw [ite_eq_right y] at h; cases h; exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c12] at h
     by_cases c13 : compoundPunct.contains (asciiText ((b :: rest).take 2)) = true
-    · rw [ite_eq_left c13] at h; cases h; exact ⟨nofun, nofun⟩
+    · rw [ite_eq_left c13] at h; cases h; exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c13] at h
     by_cases c14 : (b == 0x21) = true
     · rw [ite_eq_left c14] at h; cases h
     rw [ite_eq_right c14] at h
     by_cases c15 : singlePunct.contains (asciiText [b]) = true
-    · rw [ite_eq_left c15] at h; cases h; exact ⟨nofun, nofun⟩
+    · rw [ite_eq_left c15] at h; cases h; exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c15] at h
     cases h
 
+private theorem span_all (p : Nat → Bool) : ∀ bs : Bytes, ∀ x ∈ bs.take (spanWhile p bs), p x = true
+  | [], x, h => by simp at h
+  | b :: bs, x, h => by
+    unfold spanWhile at h
+    by_cases hb : p b = true
+    · rw [ite_eq_left hb, List.take_succ_cons] at h
+      rcases List.mem_cons.mp h with rfl | h
+      · exact hb
+      · exact span_all p bs x h
+    · rw [ite_eq_right hb] at h
+      simp at h
+
 private theorem word_start : ∀ (fuel pos : Nat) (bs : Bytes) (ts : List Tok), formTokens fuel pos bs = .ok ts →
-    ∀ t ∈ ts, ∀ _ : t.shape = .upper ∨ t.shape = .lower, ∃ b rest, t.text = asciiText (b :: rest) ∧
-      (t.shape = .upper → isUpperByte b = true) ∧ (t.shape = .lower → isLowerByte b = true)
+    ∀ t ∈ ts, ∀ _ : t.shape = .upper ∨ t.shape = .lower ∨ t.shape = .opname, ∃ b rest, t.text = asciiText (b :: rest) ∧
+      (t.shape = .upper → isUpperByte b = true) ∧
+      (t.shape = .lower → isLowerByte b = true ∧ ∀ x ∈ rest, isLowerCont x = true) ∧
+      (t.shape = .opname → isLowerByte b = true)
   | _, _, [], ts, h => by
     intro t ht
     simp only [formTokens] at h
@@ -148,11 +164,16 @@ private theorem word_start : ∀ (fuel pos : Nat) (bs : Bytes) (ts : List Tok), 
         rcases List.mem_cons.mp ht with rfl | later
         · have word := form_word form
           have pos' : ∃ k, n = k + 1 := by
-            rcases sh with e | e
+            rcases sh with e | e | e
             · exact (word.1 e).2
-            · exact (word.2 e).2
+            · exact ⟨_, (word.2.1 e).2⟩
+            · exact (word.2.2 e).2
           obtain ⟨k, rfl⟩ := pos'
-          exact ⟨b, bs.take k, by simp [List.take_succ_cons], fun e => (word.1 e).1, fun e => (word.2 e).1⟩
+          refine ⟨b, bs.take k, by simp [List.take_succ_cons], fun e => (word.1 e).1,
+            fun e => ⟨(word.2.1 e).1, ?_⟩, fun e => (word.2.2 e).1⟩
+          have : k = spanWhile isLowerCont bs := Nat.succ.inj (word.2.1 e).2
+          rw [this]
+          exact span_all _ bs
         · exact word_start fuel _ _ rest hr t later sh
       · cases h
 
@@ -164,8 +185,10 @@ private theorem lower_char : ∀ b, b < 128 → isLowerByte b = true → Char.of
 
 private theorem token_word {roles : List Terminal} {n : String} (h : SourceRecord.token roles n = true) :
     ∃ t : Tok, t.text = n ∧ roles.any (satisfies t) = true ∧
-      (t.shape = .upper ∨ t.shape = .lower → ∃ b rest, n = asciiText (b :: rest) ∧
-        (t.shape = .upper → isUpperByte b = true) ∧ (t.shape = .lower → isLowerByte b = true)) := by
+      (t.shape = .upper ∨ t.shape = .lower ∨ t.shape = .opname → ∃ b rest, n = asciiText (b :: rest) ∧
+        (t.shape = .upper → isUpperByte b = true) ∧
+        (t.shape = .lower → isLowerByte b = true ∧ ∀ x ∈ rest, isLowerCont x = true) ∧
+        (t.shape = .opname → isLowerByte b = true)) := by
   unfold SourceRecord.token at h
   split at h
   · rename_i t form
@@ -196,17 +219,147 @@ theorem ident_start {n : String} (h : SourceRecord.token [.ident] n = true) :
   have sh : t.shape = .lower := by
     simp [satisfies] at role
     exact role.1
-  obtain ⟨b, rest, text, _, low⟩ := start (.inr sh)
-  have hb := low sh
+  obtain ⟨b, rest, text, _, low, _⟩ := start (.inr (.inl sh))
+  have hb := (low sh).1
   have lt : b < 128 := by
     simp only [isLowerByte, Bool.and_eq_true, decide_eq_true_eq] at hb
     omega
   exact ⟨_, _, by rw [text, ascii_cons], lower_char b lt hb⟩
 
-theorem ident_ne_empty {n : String} (h : SourceRecord.token [.ident] n = true) : n ≠ "" := by
-  rintro rfl
-  obtain ⟨c, cs, e, _⟩ := ident_start h
-  simp at e
+private theorem cont_char : ∀ b, b < 128 → isLowerCont b = true → Char.ofNat b ≠ ':' := by
+  decide +kernel
+
+private theorem letter_char : ∀ b, b < 128 → (isUpperByte b || isLowerByte b) = true → Char.ofNat b ≠ '@' := by
+  decide +kernel
+
+/-- A written name starts with a letter. -/
+theorem name_start {n : String} (h : SourceRecord.token [.ident, .typeid, .opname] n = true) :
+    n.toList.head? ≠ some '@' := by
+  obtain ⟨t, _, role, start⟩ := token_word h
+  have sh : t.shape = .upper ∨ t.shape = .lower ∨ t.shape = .opname := by
+    simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, satisfies, Bool.and_eq_true,
+      beq_iff_eq] at role
+    rcases role with e | e | e
+    · exact .inr (.inl e.1)
+    · exact .inl e
+    · exact .inr (.inr e)
+  obtain ⟨b, rest, text, up, low, op⟩ := start sh
+  have hb : (isUpperByte b || isLowerByte b) = true := by
+    rcases sh with e | e | e
+    · rw [up e]; rfl
+    · rw [(low e).1, Bool.or_true]
+    · rw [op e, Bool.or_true]
+  have lt : b < 128 := by
+    simp only [isUpperByte, isLowerByte, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hb
+    omega
+  rw [text, ascii_cons]
+  intro e
+  exact letter_char b lt hb (Option.some.inj e)
+
+/-- An IDENT has no colon. -/
+theorem ident_colon {n : String} (h : SourceRecord.token [.ident] n = true) : ':' ∉ n.toList := by
+  obtain ⟨t, _, role, start⟩ := token_word h
+  have sh : t.shape = .lower := by
+    simp [satisfies] at role
+    exact role.1
+  obtain ⟨b, rest, text, _, low, _⟩ := start (.inr (.inl sh))
+  obtain ⟨hb, hr⟩ := low sh
+  have no : ∀ x, isLowerCont x = true → Char.ofNat x ≠ ':' := by
+    intro x hx
+    refine cont_char x ?_ hx
+    simp only [isLowerCont, isLowerByte, isDigitByte, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+      beq_iff_eq] at hx
+    omega
+  rw [text, ascii_cons]
+  intro m
+  rcases List.mem_cons.mp m with e | m
+  · exact no b (by simp [isLowerCont, hb]) e.symm
+  · obtain ⟨x, hx, e⟩ := List.mem_map.mp m
+    exact no x (hr x hx) e
+
+private theorem low_kind : ∀ b, b < 128 → isLowerByte b = true → (Char.ofNat b).isUpper = false := by
+  decide +kernel
+
+/-- A name token that starts with an uppercase letter is a TYPEID. -/
+theorem typeid_of {n : String} (h : SourceRecord.token [.ident, .typeid, .opname] n = true)
+    (up : Modules.isTypeId n = true) : SourceRecord.token [.typeid] n = true := by
+  unfold SourceRecord.token at h ⊢
+  split at h
+  · rename_i u form
+    obtain ⟨text, role⟩ := Bool.and_eq_true_iff.mp h
+    have shu : u.shape = .upper := by
+      have low : ∀ {b rest}, u.text = asciiText (b :: rest) → isLowerByte b = true → False := by
+        intro b rest text' hb
+        have lt : b < 128 := by
+          simp only [isLowerByte, Bool.and_eq_true, decide_eq_true_eq] at hb
+          omega
+        rw [← eq_of_beq text] at up
+        simp [Modules.isTypeId, text', ascii_cons, low_kind b lt hb] at up
+      simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, satisfies, Bool.and_eq_true, beq_iff_eq] at role
+      have first := word_start _ _ _ _ form u (List.mem_singleton.mpr rfl)
+      rcases role with role | role | role
+      · obtain ⟨b, rest, text', _, l, _⟩ := first (.inr (.inl role.1))
+        exact (low text' (l role.1).1).elim
+      · exact role
+      · obtain ⟨b, rest, text', _, _, l⟩ := first (.inr (.inr role))
+        exact (low text' (l role)).elim
+    simp [text, satisfies, shu]
+  · cases h
+
+/-- A spelling that is no `functionBinder`. -/
+def Unmarked (n : String) : Prop := n.toList.head? ≠ some '#'
+
+theorem functionBinder_start (n : String) : (Modules.functionBinder n).toList.head? = some '#' := by
+  unfold Modules.functionBinder
+  rw [String.toList_append]
+  rfl
+
+theorem functionBinder_inj {n n' : String} (h : Modules.functionBinder n = Modules.functionBinder n') : n = n' :=
+  (String.append_right_inj "#").mp h
+
+theorem ident_unmarked {n : String} (h : SourceRecord.token [.ident] n = true) : Unmarked n := by
+  obtain ⟨c, cs, e, ne⟩ := ident_start h
+  unfold Unmarked
+  rw [e]
+  exact fun x => ne (Option.some.inj x)
+
+theorem upper_unmarked {n : String} (h : Modules.isTypeId n = true) : Unmarked n := by
+  intro e
+  unfold Modules.isTypeId at h
+  rw [e] at h
+  exact absurd h (by decide)
+
+private theorem name_unmarked {n : String} (h : SourceRecord.token [.typeid, .ident] n = true) : Unmarked n := by
+  have parts : SourceRecord.token [.typeid] n = true ∨ SourceRecord.token [.ident] n = true := by
+    unfold SourceRecord.token at h ⊢
+    split at h
+    · rename_i t form
+      obtain ⟨text, role⟩ := Bool.and_eq_true_iff.mp h
+      simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true] at role
+      simp only [text, List.any_cons, List.any_nil, Bool.or_false, Bool.true_and]
+      exact role
+    · cases h
+  rcases parts with t | t
+  · exact upper_unmarked (typeid_kind t)
+  · exact ident_unmarked t
+
+private theorem primitiveTable_unmarked :
+    primitiveTable.all (fun x => x.1.toList.head? != some '#') = true := by decide +kernel
+
+private theorem concrete_unmarked {n : String} (h : concreteArg n = true) : Unmarked n := by
+  intro e
+  unfold concreteArg at h
+  rcases Bool.or_eq_true_iff.mp h with digits | prim
+  · have all := List.all_eq_true.mp (Bool.and_eq_true_iff.mp digits).1 '#' (List.mem_of_mem_head? e)
+    exact absurd all (by decide)
+  · unfold primTy at prim
+    cases hf : primitiveTable.find? (·.1 == n) with
+    | none => simp [hf] at prim
+    | some x =>
+      have hk : x.1 = n := by simpa using List.find?_some hf
+      have plain := List.all_eq_true.mp primitiveTable_unmarked x (List.mem_of_find?_eq_some hf)
+      rw [hk, e] at plain
+      exact absurd plain (by decide)
 
 /-! ## The identities of two sorts of target differ -/
 
@@ -257,10 +410,10 @@ theorem lower_key {m k k' : ModId} {nm nm' id : String}
 /-! ## The names of a generic list -/
 
 /-- One generic's names, each a type binder (`some true`), a const binder
-(`some false`) or a masked function parameter (`none`). -/
+(`some false`) or a function parameter's `functionBinder` (`none`). -/
 def headerTag (g : Generic) : List (String × Option Bool) :=
   if g.kind == "interface" then g.binders.map fun b => (b, some (Modules.isTypeId b))
-  else if g.kind == "fn" then [("", none)]
+  else if g.kind == "fn" then [(Modules.functionBinder g.name, none)]
   else if g.kind == "const" then [(g.name, some false)]
   else [(g.name, some true)]
 
@@ -283,8 +436,7 @@ theorem generic_token {g : Generic} (h : SourceRecord.genericParam g = true) :
     (g.kind = "" ∧ SourceRecord.token [.typeid] g.name = true) ∨
       (g.kind = "const" ∧ SourceRecord.token [.ident] g.name = true) ∨
       (g.kind = "fn" ∧ SourceRecord.token [.ident] g.name = true) ∨
-      (g.kind = "interface" ∧ ∀ b ∈ g.binders, b ≠ "") := by
-  have empty : (SourceRecord.token [.typeid, .ident] "" || concreteArg "") = false := by decide +kernel
+      (g.kind = "interface" ∧ ∀ b ∈ g.binders, Unmarked b) := by
   unfold SourceRecord.genericParam at h
   split at h
   · simp only [Bool.and_eq_true] at h
@@ -295,16 +447,15 @@ theorem generic_token {g : Generic} (h : SourceRecord.genericParam g = true) :
     exact .inr (.inr (.inl ⟨by assumption, h.1⟩))
   · simp only [Bool.and_eq_true, and_assoc] at h
     refine .inr (.inr (.inr ⟨by assumption, ?_⟩))
-    intro b hb e
-    subst e
-    have ok := List.all_eq_true.mp h.2.2 "" (by simp_all)
-    rw [empty] at ok
-    cases ok
+    intro b hb
+    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp h.2.2.1 b (by simp_all)) with t | t
+    · exact name_unmarked t
+    · exact concrete_unmarked t
   · cases h
 
 /-- A type binder's spelling is a TYPEID and a const binder's is none. -/
 theorem tag_kind {g : Generic} (h : SourceRecord.genericParam g = true) :
-    ∀ e ∈ headerTag g, (e.2 = none → e.1 = "") ∧ ∀ v, e.2 = some v → Modules.isTypeId e.1 = v := by
+    ∀ e ∈ headerTag g, (e.2 = none → e.1.toList.head? = some '#') ∧ ∀ v, e.2 = some v → Modules.isTypeId e.1 = v := by
   intro e he
   unfold headerTag at he
   rcases generic_token h with ⟨k, t⟩ | ⟨k, t⟩ | ⟨k, t⟩ | ⟨k, _⟩
@@ -316,14 +467,14 @@ theorem tag_kind {g : Generic} (h : SourceRecord.genericParam g = true) :
     exact ⟨fun x => (by cases x), fun v x => (by cases x; exact ForwardedTokens.ident_kind t)⟩
   · simp [k] at he
     subst he
-    exact ⟨fun _ => rfl, fun v x => by cases x⟩
+    exact ⟨fun _ => functionBinder_start _, fun v x => by cases x⟩
   · simp only [k, beq_self_eq_true, ↓reduceIte] at he
     obtain ⟨b, _, rfl⟩ := List.mem_map.mp he
     exact ⟨fun x => (by cases x), fun v x => Option.some.inj x⟩
 
 theorem tags_kind {d : DeclView} (shape : SourceRecord.shape d = true) (func : d.kind = .func) :
     ∀ e ∈ headerTags d.header.generics,
-      (e.2 = none → e.1 = "") ∧ ∀ v, e.2 = some v → Modules.isTypeId e.1 = v := by
+      (e.2 = none → e.1.toList.head? = some '#') ∧ ∀ v, e.2 = some v → Modules.isTypeId e.1 = v := by
   intro e he
   obtain ⟨g, hg, h⟩ := List.mem_flatMap.mp he
   exact tag_kind (generic_shape shape func hg) e h
@@ -579,17 +730,18 @@ theorem Side.once (S : Side pr l3 p m f d) : Modules.InventoryOnce p m :=
   inventoryConditionsGiveOnce pr l3 p m S.inventory
 
 theorem Side.tags (S : Side pr l3 p m f d) : ∀ e ∈ headerTags d.header.generics,
-    (e.2 = none → e.1 = "") ∧ ∀ v, e.2 = some v → Modules.isTypeId e.1 = v :=
+    (e.2 = none → e.1.toList.head? = some '#') ∧ ∀ v, e.2 = some v → Modules.isTypeId e.1 = v :=
   tags_kind S.shape S.func
 
 /-- Conditions 3 and 5 of TYPE-6 on a declaration's local name: no prelude
 name and no declaration of the module competes with it. -/
-theorem Side.free (S : Side pr l3 p m f d) {l : LocalDecl} (mem : l ∈ localsOf d) (sort : l.sort ≠ .result) :
+theorem local_free (inventory : type6Inventory pr l3 p m = []) (listed : (f, d) ∈ moduleDecls p m)
+    {l : LocalDecl} (mem : l ∈ localsOf d) (sort : l.sort ≠ .result) :
     preludeConflicts pr l3 l.name [l.cls] = [] ∧
       ∀ e ∈ (Modules.inventory p m).map (·.2), e.name = l.name →
         ∀ c ∈ kindClasses e.kind, competes c l.cls false = false := by
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp mem
-  have ok := local_faults_nil S.inventory S.listed
+  have ok := local_faults_nil inventory listed
   have cond : localCondition pr l3 d.stmts ((Modules.inventory p m).map (·.2)) (localsOf d) k l = none := by
     have := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).2 (k, l) (indexed_iff.mpr hk)
     simpa using this
@@ -639,7 +791,8 @@ theorem Side.binder_inventory (S : Side pr l3 p m f d) {n : String} (hn : n ∈ 
   intro dom
   obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape S.func).mp hn)
   obtain ⟨g, inv⟩ := visible_inventory S.record vis
-  have none := (S.free hl b.sort).2 e (List.mem_map.mpr ⟨_, inv, rfl⟩) (name.trans b.name.symm)
+  have none := (local_free S.inventory S.listed hl b.sort).2 e (List.mem_map.mpr ⟨_, inv, rfl⟩)
+    (name.trans b.name.symm)
   rw [b.cls] at none
   revert none dom
   cases e.kind <;> decide
@@ -649,7 +802,7 @@ theorem Side.binder_prelude (S : Side pr l3 p m f d) {n : String} (hn : n ∈ ty
     DeclClass.nominalType ∉ prelClasses pr l3 n := by
   intro mem
   obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape S.func).mp hn)
-  have none := preludeConflicts_nil (S.free hl b.sort).1 l.cls List.mem_cons_self .nominalType
+  have none := preludeConflicts_nil (local_free S.inventory S.listed hl b.sort).1 l.cls List.mem_cons_self .nominalType
     (by rw [b.name]; exact mem)
   rw [b.cls] at none
   exact absurd none (by decide)
@@ -750,9 +903,6 @@ theorem single_eq {q : Modules.Path} {n : String} (h : q.single? = some n) : q =
   change comps = [n] at hc
   rw [hr, hc]
 
-theorem root_here {r : Modules.Root} (h : (r == .here) = true) : r = .here := by
-  cases r <;> first | rfl | contradiction
-
 theorem path_here (dom : Modules.Domain) (n : String) :
     Modules.resolvePath pr p m f dom ⟨.here, [n]⟩ = Modules.resolveName pr p m f dom n := rfl
 
@@ -827,11 +977,11 @@ theorem resolveName_prelude {dom dm : Modules.Domain} {n nm : String}
 
 theorem resolvePath_prelude {dom dm : Modules.Domain} {q : Modules.Path} {nm : String}
     (h : Modules.resolvePath pr p m f dom q = some (.prelude nm dm)) :
-    q.root = .here ∧ Modules.resolveName pr p m f dom (q.comps.getLast?.getD "") = some (.prelude nm dm) := by
+    ∃ n, q = ⟨.here, [n]⟩ ∧ Modules.resolveName pr p m f dom n = some (.prelude nm dm) := by
   unfold Modules.resolvePath at h
   split at h
-  · rename_i r
-    exact ⟨root_here r, h⟩
+  · obtain ⟨n, single, h⟩ := Option.bind_eq_some_iff.mp h
+    exact ⟨n, single_eq single, h⟩
   · split at h
     · split at h
       · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp h
@@ -1026,7 +1176,8 @@ theorem Side.lower_identity (S : Side pr l3 p m f d) {q : Modules.Path} {k : Mod
     unfold Modules.resolvePath at h ⊢
     by_cases hr : (q.root == .here) = true
     · simp only [hr, ↓reduceIte] at h ⊢
-      generalize q.comps.getLast?.getD "" = name at h ⊢
+      obtain ⟨name, single, _⟩ := Option.bind_eq_some_iff.mp h
+      simp only [single, Option.bind_some] at h ⊢
       unfold Modules.resolveName at h ⊢
       cases ha : (p.view f).aliases.find? (·.name == name) with
       | some a =>
@@ -1131,8 +1282,6 @@ end Resolution
 
 theorem typeStreamNames_gens (s : Modules.Sig) : (typeStreamNames s).gens = typeGens s := rfl
 
-theorem typeStreamNames_atoms (s : Modules.Sig) : (typeStreamNames s).atoms = [] := rfl
-
 /-- A type name or a group's name whose lookup finds something at `pt`. -/
 def TypeRead (sc : NameScope) (pt : Point) (q : Modules.Path) : Prop :=
   SourceRecord.typePath q = true ∧
@@ -1178,7 +1327,7 @@ inductive ConstImage (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (f 
       ConstImage pr l3 p m f d pt n (.ident id)
 
 theorem Side.name_tag (S : Side pr l3 p m f d) {n : String} (h : n ∈ typeGens d.header)
-    (ne : n ≠ "") : (n, some (Modules.isTypeId n)) ∈ headerTags d.header.generics := by
+    (ne : Unmarked n) : (n, some (Modules.isTypeId n)) ∈ headerTags d.header.generics := by
   rw [typeGens_tags] at h
   obtain ⟨⟨a, v⟩, he, rfl⟩ := List.mem_map.mp h
   have t := S.tags _ he
@@ -1190,20 +1339,19 @@ theorem Side.name_tag (S : Side pr l3 p m f d) {n : String} (h : n ∈ typeGens 
     rw [this]
     exact he
 
-/-- A type or const binder is a spelling GRAM-2 admits, so not empty. -/
+/-- A type or const binder is a spelling GRAM-2 admits, so no
+`functionBinder`. -/
 theorem Side.tag_ne (S : Side pr l3 p m f d) {n : String} {v : Bool}
-    (h : (n, some v) ∈ headerTags d.header.generics) : n ≠ "" := by
+    (h : (n, some v) ∈ headerTags d.header.generics) : Unmarked n := by
   obtain ⟨g, hg, h⟩ := List.mem_flatMap.mp h
   unfold headerTag at h
   rcases generic_token (generic_shape S.shape S.func hg) with ⟨k, t⟩ | ⟨k, t⟩ | ⟨k, t⟩ | ⟨k, t⟩
   · simp [k] at h
     rw [h.1]
-    intro e
-    rw [e] at t
-    exact absurd (typeid_kind t) (by decide)
+    exact upper_unmarked (typeid_kind t)
   · simp [k] at h
     rw [h.1]
-    exact ident_ne_empty t
+    exact ident_unmarked t
   · simp [k] at h
   · simp only [k, beq_self_eq_true, ↓reduceIte] at h
     obtain ⟨b, hb, e⟩ := List.mem_map.mp h
@@ -1217,13 +1365,9 @@ theorem tag_name {s : Modules.Sig} {n : String} {v : Option Bool} (h : (n, v) �
   rw [typeGens_tags]
   exact List.mem_map.mpr ⟨_, h, rfl⟩
 
-theorem upper_ne_empty {n : String} (h : Modules.isTypeId n = true) : n ≠ "" := by
-  rintro rfl
-  exact absurd h (by decide)
-
 /-- The first position of a name holds a tag of the name's own class. -/
 theorem Side.name_at (S : Side pr l3 p m f d) {n : String} (h : n ∈ typeGens d.header)
-    (ne : n ≠ "") : (headerTags d.header.generics)[Modules.indexOf n (typeGens d.header)]? =
+    (ne : Unmarked n) : (headerTags d.header.generics)[Modules.indexOf n (typeGens d.header)]? =
       some (n, some (Modules.isTypeId n)) := by
   have h' := h
   rw [typeGens_tags] at h'
@@ -1293,21 +1437,12 @@ theorem Side.typeRead (S : Side pr l3 p m f d) {pt : Point} {q : Modules.Path}
       exact .inl ⟨n, nm, e, res', hit⟩
     | prelude nm dm =>
       right
-      obtain ⟨root, name⟩ := resolvePath_prelude res'
-      obtain ⟨rfl, rfl, _⟩ := resolveName_prelude name
-      have shape := (Bool.and_eq_true_iff.mp h.1).1
-      have single : ∃ x, q.single? = some x := by
-        unfold SourceRecord.pathShape at shape
-        rw [root] at shape
-        cases hq : q.single? with
-        | none => simp [hq] at shape
-        | some x => exact ⟨x, rfl⟩
-      obtain ⟨x, hx⟩ := single
-      have hq := single_eq hx
-      subst hq
+      obtain ⟨x, hq, name⟩ := resolvePath_prelude res'
+      obtain ⟨same, rfl, _⟩ := resolveName_prelude name
+      rw [← same] at hq
       have nominalType := prelClasses_nominal (pr := pr) (l3 := l3) cls nominal
       subst nominalType
-      exact ⟨x, rfl, res', cls⟩
+      exact ⟨nm, hq, res', cls⟩
 
 theorem Side.typeImage (S : Side pr l3 p m f d) {pt : Point}
     {q : Modules.Path} (h : TypeRead (NameScope.of pr l3 p m f d) pt q) (k : Nat) :
@@ -1321,7 +1456,7 @@ theorem Side.typeImage (S : Side pr l3 p m f d) {pt : Point}
         simp [Modules.nameTok, Modules.Path.single?, mem]
       have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (.binder n) =
           .bound (Modules.indexOf n (typeGens d.header)) := by
-        simp [Modules.ntok, Modules.ntok0, typeStreamNames_atoms, typeStreamNames_gens, mem]
+        simp [Modules.ntok, typeStreamNames_gens, mem]
       rw [tok, img]
       exact .binder n rfl hn rfl
     | succ k =>
@@ -1341,7 +1476,7 @@ theorem Side.typeImage (S : Side pr l3 p m f d) {pt : Point}
           exact this
         have out : n ∉ typeGens d.header := by
           intro mem
-          have tag := S.name_tag mem (upper_ne_empty up)
+          have tag := S.name_tag mem (upper_unmarked up)
           rw [up] at tag
           exact free n hq ((typeBinders_tag S.shape S.func).mpr tag)
         simp [out]
@@ -1358,7 +1493,7 @@ theorem Side.constImage (S : Side pr l3 p m f d) {pt : Point}
       (Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (termStok (typeGens d.header) (.name n))) := by
   obtain ⟨tokn, s, x, get⟩ := h
   have low := ForwardedTokens.ident_kind tokn
-  have ne := ident_ne_empty tokn
+  have ne := ident_unmarked tokn
   have get' : ∀ s', lookup (NameScope.of pr l3 p m f d) (constNameUse n pt s') = .ok x := fun _ => get
   have admits : ∀ c ∈ (constNameUse n pt s).admits, c = .namedConst ∨ c = .constGeneric := by
     simp [constNameUse]
@@ -1389,7 +1524,7 @@ theorem Side.constImage (S : Side pr l3 p m f d) {pt : Point}
     have inNames : n' ∈ typeGens d.header := tag_name tag
     have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (termStok (typeGens d.header) (.name n')) =
         .bound (Modules.indexOf n' (typeGens d.header)) := by
-      simp [termStok, Modules.ntok, Modules.ntok0, typeStreamNames_atoms, typeStreamNames_gens, inNames]
+      simp [termStok, Modules.ntok, typeStreamNames_gens, inNames]
     rw [img]
     exact .binder (constBinders_tag.mpr tag) (fun s' => ⟨l, get' s'⟩)
   | target t c =>
@@ -1451,8 +1586,8 @@ def TagsAgree (d₁ d₂ : DeclView) : Prop :=
   (headerTags d₁.header.generics).map Prod.snd = (headerTags d₂.header.generics).map Prod.snd
 
 theorem tag_kinds {n₁ n₂ : String} (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f₂ d₂)
-    (tags : TagsAgree d₁ d₂) (h₁ : n₁ ∈ typeGens d₁.header) (e₁ : n₁ ≠ "")
-    (h₂ : n₂ ∈ typeGens d₂.header) (e₂ : n₂ ≠ "")
+    (tags : TagsAgree d₁ d₂) (h₁ : n₁ ∈ typeGens d₁.header) (e₁ : Unmarked n₁)
+    (h₂ : n₂ ∈ typeGens d₂.header) (e₂ : Unmarked n₂)
     (same : Modules.indexOf n₁ (typeGens d₁.header) =
       Modules.indexOf n₂ (typeGens d₂.header)) :
     Modules.isTypeId n₁ = Modules.isTypeId n₂ := by
@@ -1488,8 +1623,8 @@ theorem terms_apart (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f�
     generalize idx : Modules.indexOf x (typeGens d₁.header) = i at b
     cases b with
     | binder mem _ =>
-      have := tag_kinds S₁ S₂ tags (tag_name tag) (upper_ne_empty up)
-        (tag_name (constBinders_tag.mp mem)) (ident_ne_empty co.1) idx
+      have := tag_kinds S₁ S₂ tags (tag_name tag) (upper_unmarked up)
+        (tag_name (constBinders_tag.mp mem)) (ident_unmarked co.1) idx
       rw [up, low] at this
       cases this
   | applied x s hq hx _ hs =>
@@ -1612,7 +1747,7 @@ theorem ntok_of_stokRel {res₁ res₂ : Modules.Path → String} {s₁ s₂ : M
   cases h with
   | lit s => rfl
   | binder ha hb e =>
-    rw [ntok_binder (typeStreamNames_atoms s₁) ha, ntok_binder (typeStreamNames_atoms s₂) hb]
+    rw [ntok_binder ha, ntok_binder hb]
     exact congrArg NTok.bound e
   | path e => exact congrArg NTok.ident e
 
@@ -2149,12 +2284,11 @@ theorem Side.prelude_identity (S : Side pr l3 p m f d) {q : Modules.Path} {nm : 
     (h : Modules.resolvePath pr p m f dom q = some (.prelude nm dm)) (cls : .function ∈ prelClasses pr l3 nm) :
     Modules.identity pr p m f q = "prelude::" ++ nm ∨
       (Modules.identity pr p m f q = Modules.declarationKey m nm ∧ Modules.isTypeId nm = true) := by
-  obtain ⟨root, name⟩ := resolvePath_prelude h
+  obtain ⟨n, hq, name⟩ := resolvePath_prelude h
   obtain ⟨last, -, free, -, -⟩ := resolveName_prelude name
   have at' (dom : Modules.Domain) : Modules.resolvePath pr p m f dom q = Modules.resolveName pr p m f dom nm := by
-    unfold Modules.resolvePath
-    rw [root, ← last]
-    all_goals rfl
+    rw [hq, ← last]
+    exact path_here dom nm
   rw [← last] at free
   have callable : Modules.resolveName pr p m f .callable nm = some (.prelude nm .callable) := by
     unfold Modules.resolveName
@@ -2233,6 +2367,66 @@ theorem Side.fnImage (S : Side pr l3 p m f d) {pt : Point} {q : Modules.Path}
     have fn := (prelClasses_lexical cls' lex).1
     subst fn
     exact .prel nm _ dm get' cls' (S.prelude_identity res' cls')
+
+/-- A header's function parameter is a callable local of its declaration,
+visible at every point of it. -/
+theorem local_of_function {d : DeclView} {g : Generic} (hg : g ∈ d.header.generics) (k : g.kind = "fn") :
+    ∃ l ∈ localsOf d, l.name = g.name ∧ l.cls = .fnParam ∧ ∀ stmts pt, l.region.covers stmts pt = true := by
+  have mem : headerLocal d.site g.name .callable .fnParam ∈ headerLocals d.site g := by
+    simp [headerLocals, k]
+  obtain ⟨rest, all⟩ := localDecls_prefix d
+  refine ⟨Modules.LocalName.decl (headerLocal d.site g.name .callable .fnParam), ?_, rfl, rfl, ?_⟩
+  · unfold localsOf
+    rw [all]
+    exact List.mem_map.mpr ⟨_, List.mem_append_left _ (List.mem_flatMap.mpr ⟨g, hg, mem⟩), rfl⟩
+  · intro stmts pt
+    cases pt <;> rfl
+
+/-- A function argument that finds an ordinary function names no function
+parameter of the header, which would compete with it. -/
+theorem Side.callable_path (S : Side pr l3 p m f d) {pt : Point} {q : Modules.Path}
+    (h : FnRead (NameScope.of pr l3 p m f d) pt q) :
+    Modules.callableTok (typeGens d.header) q = .path q := by
+  unfold Modules.callableTok
+  cases hs : q.single? with
+  | none => rfl
+  | some n =>
+    have out : Modules.functionBinder n ∉ typeGens d.header := by
+      intro mem
+      rw [typeGens_tags] at mem
+      obtain ⟨⟨a, v⟩, he, e⟩ := List.mem_map.mp mem
+      dsimp only at e
+      subst e
+      cases v with
+      | some v => exact S.tag_ne he (functionBinder_start n)
+      | none =>
+        obtain ⟨g, hg, tag⟩ := List.mem_flatMap.mp he
+        have parts : g.kind = "fn" ∧ g.name = n := by
+          unfold headerTag at tag
+          split at tag
+          · obtain ⟨_, _, e⟩ := List.mem_map.mp tag
+            cases congrArg Prod.snd e
+          · split at tag
+            · rename_i fn
+              have e := congrArg Prod.fst (List.mem_singleton.mp tag)
+              exact ⟨eq_of_beq fn, (functionBinder_inj e).symm⟩
+            · split at tag <;> cases congrArg Prod.snd (List.mem_singleton.mp tag)
+        obtain ⟨l, hl, name, cls, covers⟩ := local_of_function hg parts.1
+        obtain ⟨s, t, c, get⟩ := h
+        have cand : Found.local l ∈ (NameScope.of pr l3 p m f d).candidates (fnArgUse q pt s) := by
+          have single : (fnArgUse q pt s).path.single? = some n := hs
+          unfold NameScope.candidates
+          simp only [single]
+          refine List.mem_filter.mpr ⟨List.mem_append_left _ (List.mem_map.mpr ⟨l, List.mem_filter.mpr
+            ⟨hl, ?_⟩, rfl⟩), ?_⟩
+          · rw [name, parts.2, cls, covers]
+            simp [DeclClass.domain, fnArgUse]
+          · show (fnArgUse q pt s).admits.contains l.cls = true
+            rw [cls]
+            rfl
+        rw [PartTypes.single_nonlabel (u := fnArgUse q pt s) (n := n) (by rfl) hs get] at cand
+        cases List.mem_singleton.mp cand
+    simp [out]
 
 /-- Two function arguments that find one function. -/
 inductive SameFunction (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (f₁ : FileId) (d₁ : DeclView)

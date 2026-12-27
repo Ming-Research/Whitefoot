@@ -21,7 +21,7 @@ def LayoutTrace (inv : Inventory) (start : Ty) : List LayoutStep → Ty → Prop
 
 def cycleNames (steps : List LayoutStep) : List String :=
   steps.filterMap fun s => match s.owner with
-    | .named id _ _ => some id.text
+    | .named id _ _ _ => some id.text
     | _ => none
 
 namespace LayoutSearch
@@ -34,7 +34,7 @@ variable {inv : Inventory} {id x y : DeclId} {d : Decl} {f : Field}
 In particular a parameter exit adds no new edge to the graph. -/
 def targets (f : Field) : List DeclId :=
   f.ty.withArgs.filterMap fun
-    | .named i _ _ => some i
+    | .named i _ _ _ => some i
     | _ => none
 
 def dependencies (inv : Inventory) (x : DeclId) : List DeclId :=
@@ -126,9 +126,14 @@ def constOK : CArg → Bool
   | .param _ => true
   | c => c.closed
 
+def fnOK : FnTy → Bool
+  | .param _ => true
+  | f => f.closed
+
 inductive BadArg where
   | ty (arg : Ty)
   | const (arg : CArg)
+  | fn (arg : FnTy)
   deriving Repr, BEq
 
 structure Block where
@@ -137,13 +142,14 @@ structure Block where
   back : List DeclId
   deriving Repr, BEq
 
-def badArgs (ts : List Ty) (cs : List CArg) : List BadArg :=
-  (ts.filter (!typeOK ·)).map BadArg.ty ++ (cs.filter (!constOK ·)).map BadArg.const
+def badArgs (ts : List Ty) (cs : List CArg) (fs : List FnTy) : List BadArg :=
+  (ts.filter (!typeOK ·)).map BadArg.ty ++ (cs.filter (!constOK ·)).map BadArg.const ++
+    (fs.filter (!fnOK ·)).map BadArg.fn
 
 def exclusions (inv : Inventory) (id : DeclId) : Ty → List Block
-  | .named x ts cs =>
-    (badArgs ts cs).filterMap fun a =>
-      (route inv x id).map fun path => ⟨.named x ts cs, a, path⟩
+  | .named x ts cs fs =>
+    (badArgs ts cs fs).filterMap fun a =>
+      (route inv x id).map fun path => ⟨.named x ts cs fs, a, path⟩
   | _ => []
 
 /-- This guard is solely for finiteness on raw records. FN-6 checks
@@ -151,30 +157,36 @@ parameter ordinals, kinds and the written program. -/
 def fieldBlock (inv : Inventory) (id : DeclId) (f : Field) : Option Block :=
   (f.ty.withArgs.flatMap (exclusions inv id)).head?
 
-private theorem cycle_args {ts : List Ty} {cs : List CArg}
-    (keep : fieldBlock inv id f = none) (mem : Ty.named x ts cs ∈ f.ty.withArgs)
+private theorem cycle_args {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (keep : fieldBlock inv id f = none) (mem : Ty.named x ts cs fs ∈ f.ty.withArgs)
     (back : Walk (Arc inv) x id) :
-    (∀ a ∈ ts, typeOK a = true) ∧ (∀ c ∈ cs, constOK c = true) := by
+    (∀ a ∈ ts, typeOK a = true) ∧ (∀ c ∈ cs, constOK c = true) ∧ (∀ g ∈ fs, fnOK g = true) := by
   obtain ⟨path, h⟩ := route_exists back
   have empty : f.ty.withArgs.flatMap (exclusions inv id) = [] := by
     simpa [fieldBlock] using keep
-  have no (a : BadArg) (ha : a ∈ badArgs ts cs) : False := by
-    have hm : Block.mk (.named x ts cs) a path ∈ f.ty.withArgs.flatMap (exclusions inv id) :=
+  have no (a : BadArg) (ha : a ∈ badArgs ts cs fs) : False := by
+    have hm : Block.mk (.named x ts cs fs) a path ∈ f.ty.withArgs.flatMap (exclusions inv id) :=
       List.mem_flatMap.mpr ⟨_, mem, List.mem_filterMap.mpr ⟨a, ha, by rw [h]; rfl⟩⟩
     rw [empty] at hm
     cases hm
-  constructor
+  refine ⟨?_, ?_, ?_⟩
   · intro a ha
     cases e : typeOK a with
     | true => rfl
     | false =>
-      exact (no (.ty a) (List.mem_append_left _
-        (List.mem_map.mpr ⟨a, List.mem_filter.mpr ⟨ha, by simp [e]⟩, rfl⟩))).elim
+      exact (no (.ty a) (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_map.mpr ⟨a, List.mem_filter.mpr ⟨ha, by simp [e]⟩, rfl⟩)))).elim
   · intro a ha
     cases e : constOK a with
     | true => rfl
     | false =>
-      exact (no (.const a) (List.mem_append_right _
+      exact (no (.const a) (List.mem_append_left _ (List.mem_append_right _
+        (List.mem_map.mpr ⟨a, List.mem_filter.mpr ⟨ha, by simp [e]⟩, rfl⟩)))).elim
+  · intro a ha
+    cases e : fnOK a with
+    | true => rfl
+    | false =>
+      exact (no (.fn a) (List.mem_append_right _
         (List.mem_map.mpr ⟨a, List.mem_filter.mpr ⟨ha, by simp [e]⟩, rfl⟩))).elim
 
 /-! ## Finite cover of all retained nominal instances
@@ -184,101 +196,102 @@ its own identity. Along an arc back into the same component an argument
 is copied or comes from a closed substitution. On an increasing arc
 one further layer of substitutions is available. -/
 
-private theorem closed_subst (σ : List Ty) (ρ : List CArg) (t : Ty) (h : t.closed = true) :
-    t.subst σ ρ = t.subst [] [] := by
-  induction t using tyInduction with
-  | int | float | unit => rfl
-  | param => simp [Ty.closed, Ty.withArgs] at h
-  | run b t ih =>
-    simp only [Ty.closed, Ty.withArgs, List.all_cons, Bool.true_and] at h
-    rw [Ty.subst, Ty.subst, ih h]
-  | named i ts cs ih =>
-    simp only [Ty.closed, Ty.withArgs, withArgsList_eq, List.all_cons, Bool.and_eq_true,
-      List.all_eq_true, List.mem_flatMap] at h
-    rw [Ty.subst, Ty.subst, substList_eq_map, substList_eq_map]
-    congr 1
-    · apply List.map_congr_left
-      intro a ha
-      exact ih a ha (List.all_eq_true.mpr fun z hz => h.2 z ⟨a, ha, hz⟩)
-    · exact List.map_congr_left fun c hc => const_closed ρ c (h.1 c hc)
-
-abbrev Values := List Ty × List CArg
+structure Values where
+  tys : List Ty
+  consts : List CArg
+  fns : List FnTy
 
 def templates (inv : Inventory) (start : Ty) :=
   start.withArgs ++ (inv.decls.flatMap fun row => row.2.allFields.flatMap fun field => field.ty.withArgs)
 
 def typeArgs : Ty → List Ty
-  | .named _ ts _ => ts
+  | .named _ ts _ _ => ts
   | _ => []
 
 def constArgs : Ty → List CArg
-  | .named _ _ cs => cs
+  | .named _ _ cs _ => cs
+  | _ => []
+
+def fnArgs : Ty → List FnTy
+  | .named _ _ _ fs => fs
   | _ => []
 
 def actuals (roots : List Ty) : Values :=
-  (roots.flatMap typeArgs, roots.flatMap constArgs)
+  ⟨roots.flatMap typeArgs, roots.flatMap constArgs, roots.flatMap fnArgs⟩
 
-def images (v : Values) (σ : List Ty) (ρ : List CArg) : Values :=
-  (v.1.map (Ty.subst σ ρ), v.2.map (CArg.subst ρ))
+def images (v : Values) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : Values :=
+  ⟨v.tys.map (Ty.subst σ ρ φ), v.consts.map (CArg.subst ρ), v.fns.map (FnTy.subst σ ρ φ)⟩
 
 def vectors (roots : List Ty) (v : Values) : List Ty :=
   roots.flatMap fun
-    | .named i ts cs => (listsUpTo v.1 ts.length).flatMap fun xs =>
-        (listsUpTo v.2 cs.length).map fun ys => Ty.named i xs ys
+    | .named i ts cs fs => (listsUpTo v.tys ts.length).flatMap fun xs =>
+        (listsUpTo v.consts cs.length).flatMap fun ys =>
+          (listsUpTo v.fns fs.length).map fun zs => Ty.named i xs ys zs
     | _ => []
 
 def extend (roots : List Ty) (v : Values) : Values :=
-  let next := (vectors roots v).map fun t => images (actuals roots) (typeArgs t) (constArgs t)
-  (v.1 ++ next.flatMap Prod.fst, v.2 ++ next.flatMap Prod.snd)
+  let next := (vectors roots v).map fun t =>
+    images (actuals roots) (typeArgs t) (constArgs t) (fnArgs t)
+  ⟨v.tys ++ next.flatMap Values.tys, v.consts ++ next.flatMap Values.consts,
+    v.fns ++ next.flatMap Values.fns⟩
 
 def levelAt (roots : List Ty) : Nat → Values
   | 0 =>
     let v := actuals roots
-    let closed := images v [] []
-    (v.1 ++ closed.1, v.2 ++ closed.2)
+    let closed := images v [] [] []
+    ⟨v.tys ++ closed.tys, v.consts ++ closed.consts, v.fns ++ closed.fns⟩
   | k + 1 => extend roots (levelAt roots k)
 
-def Fits (v : Values) (ts : List Ty) (cs : List CArg) : Prop :=
-  (∀ a ∈ ts, a ∈ v.1) ∧ (∀ c ∈ cs, c ∈ v.2)
+def Fits (v : Values) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : Prop :=
+  (∀ a ∈ ts, a ∈ v.tys) ∧ (∀ c ∈ cs, c ∈ v.consts) ∧ (∀ g ∈ fs, g ∈ v.fns)
 
-def Shape (roots : List Ty) (i : DeclId) (ts : List Ty) (cs : List CArg) : Prop :=
-  ∃ us ds, Ty.named i us ds ∈ roots ∧ ts.length = us.length ∧ cs.length = ds.length
+def Shape (roots : List Ty) (i : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : Prop :=
+  ∃ us ds gs, Ty.named i us ds gs ∈ roots ∧ ts.length = us.length ∧ cs.length = ds.length ∧
+    fs.length = gs.length
 
-variable {roots : List Ty} {ts σ : List Ty} {cs ρ : List CArg} {k j : Nat} {start t : Ty}
+variable {roots : List Ty} {ts σ : List Ty} {cs ρ : List CArg} {fs φ : List FnTy} {k j : Nat}
+  {start t : Ty}
 
-theorem fits_mono (h : Fits (levelAt roots k) ts cs) (le : k ≤ j) :
-    Fits (levelAt roots j) ts cs := by
+theorem fits_mono (h : Fits (levelAt roots k) ts cs fs) (le : k ≤ j) :
+    Fits (levelAt roots j) ts cs fs := by
   induction le with
   | refl => exact h
   | step _ ih =>
     rw [levelAt]
     exact ⟨fun a ha => List.mem_append_left _ (ih.1 a ha),
-      fun c hc => List.mem_append_left _ (ih.2 c hc)⟩
+      fun c hc => List.mem_append_left _ (ih.2.1 c hc),
+      fun g hg => List.mem_append_left _ (ih.2.2 g hg)⟩
 
-theorem vector_mem {v : Values} (shape : Shape roots id ts cs) (fits : Fits v ts cs) :
-    Ty.named id ts cs ∈ vectors roots v := by
-  obtain ⟨us, ds, hm, ht, hc⟩ := shape
+theorem vector_mem {v : Values} (shape : Shape roots id ts cs fs) (fits : Fits v ts cs fs) :
+    Ty.named id ts cs fs ∈ vectors roots v := by
+  obtain ⟨us, ds, gs, hm, ht, hc, hf⟩ := shape
   exact List.mem_flatMap.mpr ⟨_, hm, List.mem_flatMap.mpr ⟨ts, mem_listsUpTo (Nat.le_of_eq ht) fits.1,
-    List.mem_map.mpr ⟨cs, mem_listsUpTo (Nat.le_of_eq hc) fits.2, rfl⟩⟩⟩
+    List.mem_flatMap.mpr ⟨cs, mem_listsUpTo (Nat.le_of_eq hc) fits.2.1,
+      List.mem_map.mpr ⟨fs, mem_listsUpTo (Nat.le_of_eq hf) fits.2.2, rfl⟩⟩⟩⟩
 
-private theorem base_args (hm : Ty.named id ts cs ∈ roots) : Fits (actuals roots) ts cs :=
-  ⟨fun _ h => List.mem_flatMap.mpr ⟨_, hm, h⟩, fun _ h => List.mem_flatMap.mpr ⟨_, hm, h⟩⟩
+private theorem base_args (hm : Ty.named id ts cs fs ∈ roots) : Fits (actuals roots) ts cs fs :=
+  ⟨fun _ h => List.mem_flatMap.mpr ⟨_, hm, h⟩, fun _ h => List.mem_flatMap.mpr ⟨_, hm, h⟩,
+    fun _ h => List.mem_flatMap.mpr ⟨_, hm, h⟩⟩
 
-private theorem next_args (hm : Ty.named x ts cs ∈ roots)
-    (v : Ty.named id σ ρ ∈ vectors roots (levelAt roots k)) :
-    Fits (levelAt roots (k+1)) (ts.map (Ty.subst σ ρ)) (cs.map (CArg.subst ρ)) := by
-  have mem : images (actuals roots) σ ρ ∈ (vectors roots (levelAt roots k)).map
-      (fun t => images (actuals roots) (typeArgs t) (constArgs t)) :=
+private theorem next_args (hm : Ty.named x ts cs fs ∈ roots)
+    (v : Ty.named id σ ρ φ ∈ vectors roots (levelAt roots k)) :
+    Fits (levelAt roots (k+1)) (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ))
+      (fs.map (FnTy.subst σ ρ φ)) := by
+  have mem : images (actuals roots) σ ρ φ ∈ (vectors roots (levelAt roots k)).map
+      (fun t => images (actuals roots) (typeArgs t) (constArgs t) (fnArgs t)) :=
     List.mem_map.mpr ⟨_, v, rfl⟩
   have args := base_args hm
   rw [levelAt]
-  constructor
+  refine ⟨?_, ?_, ?_⟩
   · intro a ha
     obtain ⟨u, hu, rfl⟩ := List.mem_map.mp ha
     exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, mem, List.mem_map.mpr ⟨u, args.1 _ hu, rfl⟩⟩)
   · intro c hc
     obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hc
-    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, mem, List.mem_map.mpr ⟨b, args.2 _ hb, rfl⟩⟩)
+    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, mem, List.mem_map.mpr ⟨b, args.2.1 _ hb, rfl⟩⟩)
+  · intro g hg
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hg
+    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, mem, List.mem_map.mpr ⟨b, args.2.2 _ hb, rfl⟩⟩)
 
 private theorem getD_mem {α : Type} (xs : List α) (i : Nat) (a : α) :
     xs.getD i a ∈ xs ∨ xs.getD i a = a := by
@@ -287,14 +300,16 @@ private theorem getD_mem {α : Type} (xs : List α) (i : Nat) (a : α) :
   | none => exact Or.inr rfl
   | some x => exact Or.inl (List.mem_of_getElem? e)
 
-private theorem same_args (hm : Ty.named x ts cs ∈ roots)
-    (fits : Fits (levelAt roots k) σ ρ)
-    (ok : (∀ a ∈ ts, typeOK a = true) ∧ (∀ c ∈ cs, constOK c = true)) :
-    Fits (levelAt roots k) (ts.map (Ty.subst σ ρ)) (cs.map (CArg.subst ρ)) := by
+private theorem same_args (hm : Ty.named x ts cs fs ∈ roots)
+    (fits : Fits (levelAt roots k) σ ρ φ)
+    (ok : (∀ a ∈ ts, typeOK a = true) ∧ (∀ c ∈ cs, constOK c = true) ∧ (∀ g ∈ fs, fnOK g = true)) :
+    Fits (levelAt roots k) (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ))
+      (fs.map (FnTy.subst σ ρ φ)) := by
   have args := base_args hm
-  have base := fits_mono (roots := roots) (k := 0) (j := k) (ts := (levelAt roots 0).1)
-    (cs := (levelAt roots 0).2) ⟨fun _ h => h, fun _ h => h⟩ (Nat.zero_le k)
-  constructor
+  have base := fits_mono (roots := roots) (k := 0) (j := k) (ts := (levelAt roots 0).tys)
+    (cs := (levelAt roots 0).consts) (fs := (levelAt roots 0).fns)
+    ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩ (Nat.zero_le k)
+  refine ⟨?_, ?_, ?_⟩
   · intro a ha
     obtain ⟨u, hu, rfl⟩ := List.mem_map.mp ha
     have hu' := args.1 u hu
@@ -307,50 +322,65 @@ private theorem same_args (hm : Ty.named x ts cs ∈ roots)
       · rw [hv]
         exact base.1 _ (List.mem_append_left _ hu')
     · have closed : u.closed = true := by cases u <;> first | exact good | simp at hp
-      rw [closed_subst σ ρ u closed]
+      rw [(closed_substs σ ρ φ).1 u closed]
       exact base.1 _ (List.mem_append_right _ (List.mem_map.mpr ⟨_, hu', rfl⟩))
   · intro c hc
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
-    have ha' := args.2 a ha
-    have good := ok.2 a ha
+    have ha' := args.2.1 a ha
+    have good := ok.2.1 a ha
     by_cases hp : ∃ n, a = .param n
     · obtain ⟨n, rfl⟩ := hp
       rw [CArg.subst]
       rcases getD_mem ρ n (.param n) with hv | hv
-      · exact fits.2 _ hv
+      · exact fits.2.1 _ hv
       · rw [hv]
-        exact base.2 _ (List.mem_append_left _ ha')
+        exact base.2.1 _ (List.mem_append_left _ ha')
     · have closed : a.closed = true := by cases a <;> first | exact good | simp at hp
       rw [const_closed ρ a closed]
-      exact base.2 _ (List.mem_append_right _ (List.mem_map.mpr ⟨_, ha', rfl⟩))
+      exact base.2.1 _ (List.mem_append_right _ (List.mem_map.mpr ⟨_, ha', rfl⟩))
+  · intro g hg
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hg
+    have ha' := args.2.2 a ha
+    have good := ok.2.2 a ha
+    by_cases hp : ∃ n, a = .param n
+    · obtain ⟨n, rfl⟩ := hp
+      rw [FnTy.subst]
+      rcases getD_mem φ n (.param n) with hv | hv
+      · exact fits.2.2 _ hv
+      · rw [hv]
+        exact base.2.2 _ (List.mem_append_left _ ha')
+    · have closed : a.closed = true := by cases a <;> first | exact good | simp at hp
+      rw [(closed_substs σ ρ φ).2 a closed]
+      exact base.2.2 _ (List.mem_append_right _ (List.mem_map.mpr ⟨_, ha', rfl⟩))
 
 noncomputable def height (inv : Inventory) (id : DeclId) :=
   rank (Arc inv) (inv.decls.map Prod.fst) id
 
 def Bounded (inv : Inventory) (start t : Ty) : Prop :=
-  ∀ i us ds, Ty.named i us ds ∈ t.withArgs →
-    Shape (templates inv start) i us ds ∧
-    Fits (levelAt (templates inv start) (height inv i)) us ds
+  ∀ i us ds gs, Ty.named i us ds gs ∈ t.withArgs →
+    Shape (templates inv start) i us ds gs ∧
+    Fits (levelAt (templates inv start) (height inv i)) us ds gs
 
 theorem initial (inv : Inventory) (start : Ty) : Bounded inv start start := by
-  intro i us ds hm
-  have src : Ty.named i us ds ∈ templates inv start := List.mem_append_left _ hm
+  intro i us ds gs hm
+  have src : Ty.named i us ds gs ∈ templates inv start := List.mem_append_left _ hm
   have args := base_args src
-  refine ⟨⟨_, _, src, rfl, rfl⟩, fits_mono (k := 0) ?_ (Nat.zero_le _)⟩
+  refine ⟨⟨_, _, _, src, rfl, rfl, rfl⟩, fits_mono (k := 0) ?_ (Nat.zero_le _)⟩
   rw [levelAt]
   exact ⟨fun _ h => List.mem_append_left _ (args.1 _ h),
-    fun _ h => List.mem_append_left _ (args.2 _ h)⟩
+    fun _ h => List.mem_append_left _ (args.2.1 _ h),
+    fun _ h => List.mem_append_left _ (args.2.2 _ h)⟩
 
-theorem below (h : Bounded inv start (.named id ts cs)) (ht : t ∈ ts) :
+theorem below (h : Bounded inv start (.named id ts cs fs)) (ht : t ∈ ts) :
     Bounded inv start t := by
-  intro i us ds hm
+  intro i us ds gs hm
   apply h
   rw [Ty.withArgs, withArgsList_eq]
   exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨t, ht, hm⟩)
 
-private theorem substituted (h : Bounded inv start (.named id σ ρ)) (get : inv.find? id = some d)
+private theorem substituted (h : Bounded inv start (.named id σ ρ φ)) (get : inv.find? id = some d)
     (hf : f ∈ d.allFields) (keep : fieldBlock inv id f = none)
-    (sub : ∀ u ∈ t.withArgs, u ∈ f.ty.withArgs) : Bounded inv start (t.subst σ ρ) := by
+    (sub : ∀ u ∈ t.withArgs, u ∈ f.ty.withArgs) : Bounded inv start (t.subst σ ρ φ) := by
   induction t using tyInduction with
   | int | float | unit => simp [Bounded, Ty.subst, Ty.withArgs]
   | param n =>
@@ -361,9 +391,9 @@ private theorem substituted (h : Bounded inv start (.named id σ ρ)) (get : inv
   | run b t ih =>
     have g := ih (fun u hu => sub u (List.mem_cons_of_mem _ hu))
     simpa [Bounded, Ty.withArgs, Ty.subst] using g
-  | named x ts cs ih =>
+  | named x ts cs fs ih =>
     have all := sub _ List.mem_cons_self
-    have src : Ty.named x ts cs ∈ templates inv start :=
+    have src : Ty.named x ts cs fs ∈ templates inv start :=
       List.mem_append_right _ (List.mem_flatMap.mpr
         ⟨_, find_mem get, List.mem_flatMap.mpr ⟨_, hf, all⟩⟩)
     have edge : Arc inv id x := by
@@ -371,13 +401,13 @@ private theorem substituted (h : Bounded inv start (.named id σ ρ)) (get : inv
       rw [get]
       exact List.mem_flatMap.mpr ⟨_, hf, List.mem_filterMap.mpr ⟨_, all, rfl⟩⟩
     have path : Walk (Arc inv) id x := .next _ _ _ edge (.refl _)
-    have owner := h id σ ρ List.mem_cons_self
-    rw [Ty.subst, substList_eq_map]
-    intro i us ds hu
+    have owner := h id σ ρ φ List.mem_cons_self
+    rw [Ty.subst, substList_eq_map, fnSubstList_eq_map]
+    intro i us ds gs hu
     rw [Ty.withArgs, withArgsList_eq] at hu
     rcases List.mem_cons.mp hu with he | rest
     · cases he
-      refine ⟨⟨_, _, src, List.length_map _, List.length_map _⟩, ?_⟩
+      refine ⟨⟨_, _, _, src, List.length_map _, List.length_map _, List.length_map _⟩, ?_⟩
       by_cases back : Walk (Arc inv) x id
       · have ranks : height inv id = height inv x := rank_eq _ path back
         rw [← ranks]
@@ -387,7 +417,7 @@ private theorem substituted (h : Bounded inv start (.named id σ ρ)) (get : inv
         exact fits_mono (next_args src (vector_mem owner.1 owner.2)) inc
     · obtain ⟨a, ha, hu⟩ := List.mem_flatMap.mp rest
       obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
-      apply ih b hb _ i us ds hu
+      apply ih b hb _ i us ds gs hu
       intro u hmem
       apply sub
       rw [Ty.withArgs, withArgsList_eq]
@@ -398,8 +428,9 @@ def cover (inv : Inventory) (start : Ty) :=
   let roots := templates inv start
   vectors roots (levelAt roots (inv.decls.map Prod.fst).length)
 
-theorem covered (h : Bounded inv start (.named id ts cs)) : Ty.named id ts cs ∈ cover inv start :=
-  let b := h id ts cs List.mem_cons_self
+theorem covered (h : Bounded inv start (.named id ts cs fs)) :
+    Ty.named id ts cs fs ∈ cover inv start :=
+  let b := h id ts cs fs List.mem_cons_self
   vector_mem b.1 (fits_mono b.2 (rank_le _ _ _))
 
 /-! ## Ordered successors -/
@@ -413,18 +444,18 @@ structure Obstruction where
 abbrev Edges := List (Except Obstruction LayoutStep)
 
 def fieldEdge (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg)
-    (f : Field) (i : Nat) : Except Obstruction LayoutStep :=
+    (fs : List FnTy) (f : Field) (i : Nat) : Except Obstruction LayoutStep :=
   match fieldBlock inv id f with
-  | some reason => .error ⟨.named id ts cs, i, reason⟩
-  | none => .ok ⟨.named id ts cs, i, f.ty.subst ts cs⟩
+  | some reason => .error ⟨.named id ts cs fs, i, reason⟩
+  | none => .ok ⟨.named id ts cs fs, i, f.ty.subst ts cs fs⟩
 
 def edges (inv : Inventory) : Ty → Edges
-  | t@(.named id ts cs) =>
+  | t@(.named id ts cs fs) =>
     match (rowOf inv t).layout with
     | .fieldsInSequence | .tagThenPayloads =>
       match inv.find? id with
       | none => []
-      | some d => d.allFields.zipIdx.map fun (f, i) => fieldEdge inv id ts cs f i
+      | some d => d.allFields.zipIdx.map fun (f, i) => fieldEdge inv id ts cs fs f i
     | .elementsRepeated | .elementsRepeatedThenWord | .elementsRepeatedThenTwoWords =>
       (ts.take 1).map fun u => .ok ⟨t, 0, u⟩
     | _ => []
@@ -433,16 +464,16 @@ def edges (inv : Inventory) : Ty → Edges
 theorem bounded_child {e : LayoutStep} (h : Bounded inv start t) (hm : .ok e ∈ edges inv t) :
     Bounded inv start e.child := by
   cases t <;> try cases hm
-  case named i us ds =>
+  case named i us ds gs =>
     rw [edges] at hm
     have fields {decl : Decl} (get : inv.find? i = some decl)
-        (mem : Except.ok e ∈ decl.allFields.zipIdx.map (fun (f, j) => fieldEdge inv i us ds f j)) :
+        (mem : Except.ok e ∈ decl.allFields.zipIdx.map (fun (f, j) => fieldEdge inv i us ds gs f j)) :
         Bounded inv start e.child := by
       obtain ⟨⟨a, j⟩, ha, eq⟩ := List.mem_map.mp mem
       have af : a ∈ decl.allFields := by
         have m := List.mem_map_of_mem (f := Prod.fst) ha
         simpa using m
-      change fieldEdge inv i us ds a j = .ok e at eq
+      change fieldEdge inv i us ds gs a j = .ok e at eq
       unfold fieldEdge at eq
       split at eq
       · contradiction
@@ -450,12 +481,12 @@ theorem bounded_child {e : LayoutStep} (h : Bounded inv start t) (hm : .ok e ∈
         cases eq
         exact substituted h get af keep (fun _ hu => hu)
     have elem (mem : Except.ok e ∈ (us.take 1).map
-        (fun u => (Except.ok (ε := Obstruction) (LayoutStep.mk (.named i us ds) 0 u)))) :
+        (fun u => (Except.ok (ε := Obstruction) (LayoutStep.mk (.named i us ds gs) 0 u)))) :
         Bounded inv start e.child := by
       obtain ⟨a, ha, eq⟩ := List.mem_map.mp mem
       cases eq
       exact below h (List.mem_of_mem_take ha)
-    generalize layout : (rowOf inv (.named i us ds)).layout = cell at hm
+    generalize layout : (rowOf inv (.named i us ds gs)).layout = cell at hm
     cases cell <;> first | exact elem hm | exact False.elim (List.not_mem_nil hm) |
       (cases get : inv.find? i <;> rw [get] at hm <;>
         first | exact fields get hm | exact False.elim (List.not_mem_nil hm))

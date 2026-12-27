@@ -257,7 +257,7 @@ impl FunctionEmitter<'_, '_> {
         self.emit_group_join(result, &bound_group(start))?;
         let slot = self.entry_slot(super::FunctionSlot::ContextResult(start))?;
         let (destination, reads_back) = self.waiting_destination(result, ordinary.result())?;
-        // A memory-only result (compiler/payload-enum-layout) moves by
+        // A memory-only result (`memory_only`) moves by
         // copy_storage; it returns through a destination, so it is never read
         // back as a value.
         if self.is_memory_only(ty)? {
@@ -270,7 +270,7 @@ impl FunctionEmitter<'_, '_> {
         // destination: a waiting call's result then lives only in the place
         // its binding takes over, but an await's result keeps a slot of its
         // own, which the definition's save stores the value into.
-        let emitted = self.output.type_name(self.program, ty)?;
+        let emitted = self.first_class_type_name(ty)?;
         let value = self.value_name(result);
         writeln!(
             self.output,

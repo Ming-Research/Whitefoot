@@ -37,7 +37,7 @@ inductive Op where
   | cvt | cvtChecked | cvtDefined | cvtWrap | cvtNearest
   deriving DecidableEq, Repr
 
--- spec OP-10 60a42952cc6d0426
+-- spec OP-10 67f35452d02f0f37
 /-- The window rows, each called through its record [PRE-1]. Writing one
 element is no window row: it is the ordinary assignment [SET-1], so no
 constructor here writes an element in place. -/
@@ -151,14 +151,6 @@ def spelling (o : Op) : String :=
   match o.mode with
   | none => o.base
   | some m => if o.symbolic then o.base ++ m.text else o.base ++ "." ++ m.text
-
-/-- The families that produce a NaN whose bits the table does not state, so
-that the `NanRule` picks them: the strict arithmetic, `fmin` and `fmax`,
-`frem` and the four integral roundings. -/
-def nanRow : Op → Bool
-  | .fadd | .fsub | .fmul | .fdiv | .fsqrt | .ffma | .fmin | .fmax | .frem
-  | .ffloor | .fceil | .ftrunc | .froundeven => true
-  | _ => false
 
 end Op
 

@@ -1,5 +1,6 @@
 import Whitefoot.OpTable
 import Whitefoot.Judgments
+import Whitefoot.Prelude.Maps
 
 /-!
 # What a result fact means (OP-17)
@@ -17,14 +18,25 @@ namespace Kernel
 def primNamed (x : String) : Option Ty :=
   (NumTy.all.map NumTy.ty).find? fun t => tyName t == x
 
+/-- The opaque type with a retained-storage measure [TYPE-12]. -/
+def keySetTy : Ty := Ty.prelude "KeySet"
+
+/-- A measure has the same value in an expression and in a contract.
+The two measures of a key set have no corresponding window layout. -/
+def measureValue (lay : Layouts) (t : Ty) (m : String) (w : Owned) : Option Int :=
+  match lay t with
+  | some L => L.measure w m
+  | none => if Ty.beq t keySetTy then Prelude.KeySet.measure w m else none
+
 /-- The setting a row's facts are read in: L3's types, the operation table's
-rows at a NaN rule, and the window measures the layout parameter gives. It
+rows, and the measures of windows and key sets. It
 has no references, no named consts and no invariants, which no fact reads. -/
-def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layouts) : RelSetting where
+def factSetting (inv : Inventory) (ctx : List Bound) (lay : Layouts) : RelSetting where
   Ty := Ty
   sameTy := Ty.beq
   named := primNamed
   int := Ty.int
+  float w := some (.float w)
   isInteger t :=
     match t with
     | .int .. => true
@@ -34,7 +46,7 @@ def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layout
     | .int _ false => true
     | _ => false
   isEquality := decideEq inv ctx
-  variants t := (inv.declOf t).map fun d => d.variants.map (·.name)
+  variants := inv.variantNames
   field _ _ := none
   payloadField _ _ _ := none
   accessible _ _ := true
@@ -44,14 +56,14 @@ def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layout
   hasMeasure t m :=
     match lay t with
     | some L => m == "len" || m == "cap" || (m == "head" && L.head.isSome)
-    | none => false
-  measure t m w := (lay t).bind fun L => L.measure w m
+    | none => Ty.beq t keySetTy && (m == "len" || m == "bytes")
+  measure := measureValue lay
   History := Unit
   refValid _ _ := true
   rowType := opRowType inv ctx
   rowTotal := opRowTotal ctx
   rowQuery := opRowQuery
-  rowValue := opRowValue n
+  rowValue := opRowValue
   constant _ := none
   Carried := Unit
   carries _ := []
@@ -60,8 +72,8 @@ def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layout
 abbrev FactEnv := List (String × Owned × Ty)
 
 /-- The frame of an environment: each name a root holding its value. -/
-def factFrame (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layouts) (env : FactEnv) :
-    RelFrame (factSetting inv ctx n lay) :=
+def factFrame (inv : Inventory) (ctx : List Bound) (lay : Layouts) (env : FactEnv) :
+    RelFrame (factSetting inv ctx lay) :=
   { entry := {}, now := {}, history := (),
     roots := env.map fun (x, v, t) => { name := x, root := .binding ([], 0) x, held := .owned v, ty := t } }
 
@@ -69,14 +81,14 @@ def factFrame (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layouts)
 def okEnv (env : FactEnv) (z : Owned) : FactEnv :=
   let t : Ty :=
     match List.lookup "r" env with
-    | some (_, .named _ (ok :: _) _) => ok
+    | some (_, .named _ (ok :: _) _ _) => ok
     | _ => .unit
   ("r", z, t) :: env.filter (·.1 != "r")
 
 /-- Whether a relation holds in an environment. -/
-def relHolds (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layouts) (env : FactEnv) (r : Rel) :
+def relHolds (inv : Inventory) (ctx : List Bound) (lay : Layouts) (env : FactEnv) (r : Rel) :
     Prop :=
-  evalRel (factSetting inv ctx n lay) (factFrame inv ctx n lay env) r = some true
+  evalRel (factSetting inv ctx lay) (factFrame inv ctx lay env) r = some true
 
 -- spec OP-17 c0e14bbdf09be2bc
 -- spec OP-17 960567f852ff252e
@@ -91,14 +103,14 @@ holds, the derivation judging G wherever it reads the clause; a family holds
 at every j, the derivation instantiating it at each j a literal of its
 problem compares the fact's value with [DER-1]. A fact on the edge that
 selects `Ok` holds of its payload. -/
-def ResultFact.Holds (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layouts) :
+def ResultFact.Holds (inv : Inventory) (ctx : List Bound) (lay : Layouts) :
     ResultFact → FactEnv → Prop
-  | .plain r, env => relHolds inv ctx n lay env r
-  | .whenC c f, env => c = true → ResultFact.Holds inv ctx n lay f env
-  | .whenG g f, env => relHolds inv ctx n lay env g → ResultFact.Holds inv ctx n lay f env
-  | .family f, env => ∀ j, ResultFact.Holds inv ctx n lay (f j) env
+  | .plain r, env => relHolds inv ctx lay env r
+  | .whenC c f, env => c = true → ResultFact.Holds inv ctx lay f env
+  | .whenG g f, env => relHolds inv ctx lay env g → ResultFact.Holds inv ctx lay f env
+  | .family f, env => ∀ j, ResultFact.Holds inv ctx lay (f j) env
   | .onOk f, env =>
-    ∀ z, (List.lookup "r" env).map (·.1) = some (okValue z) → ResultFact.Holds inv ctx n lay f (okEnv env z)
+    ∀ z, (List.lookup "r" env).map (·.1) = some (okValue z) → ResultFact.Holds inv ctx lay f (okEnv env z)
 
 /-- The environment of an application of a value row: each operand named a,
 b and c in order, with its value and type, and r its result. -/

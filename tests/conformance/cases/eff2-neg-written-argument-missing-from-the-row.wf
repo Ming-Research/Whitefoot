@@ -1,0 +1,21 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn copy_to(p: &Pair, q: &u64) -> result: unit reads(p.left), writes(q) {
+  set q^ = p^.left;
+  return unit;
+}
+
+fn outer(p: &Pair, q: &u64) -> result: unit reads(p.left) {
+  copy_to(p: p, q: q);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = Pair(left: 5_u64, right: 9_u64);
+  let other = 7_u64;
+  outer(p: &w, q: &other);
+  return std::process::exit_status(code: 0_u8);
+}

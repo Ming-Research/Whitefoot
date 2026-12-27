@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.ApplicationDirect
 import Whitefoot.TypeProof.ArgumentKinds
 
 /-! # Parameters in the arguments a declaration writes
@@ -50,7 +51,7 @@ theorem types_count (sc : NameScope) : (header sc).count .ty = (boundsOf sc sc.d
   PartTypes.header_types sc
 
 theorem fn_count (sc : NameScope) : (header sc).count .fn = (fnBinders sc).length := by
-  unfold header fnBinders
+  rw [header_eq, fnBinders_eq]
   generalize expandParams sc sc.d.header.generics = ps
   induction ps with
   | nil => rfl
@@ -163,19 +164,19 @@ theorem elabConst_scoped {sc : NameScope} (ls : sc.locals = localsOf sc.d) {pt :
 /-! ## Type and function parameters -/
 
 /-- A type reads as a parameter only through its head name's local. -/
-theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat}
-    (read : elabTy sc pt s w = .ok (.param j)) :
+theorem shapeTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat}
+    (read : shapeTy sc pt s w = .ok (.param j)) :
     ∃ q k rest l, w = .name q k :: rest ∧ lookup sc (typeNameUse q pt s) = .ok (.local l) ∧
       j = typeParamIndex sc.d l.name := by
   cases w with
   | nil =>
     have h := Scope.oneType read
-    simp [elabArgs, elabItems] at h
+    simp [shapeArgs, shapeItems] at h
     cases h
   | cons tok rest =>
     cases tok with
     | name q k =>
-      obtain ⟨found, args, get, eq⟩ := elabTy_name read
+      obtain ⟨found, args, get, eq⟩ := shapeTy_name read
       cases found with
       | «local» l =>
         have same : Ty.param j = Ty.param (typeParamIndex sc.d l.name) := eq
@@ -187,11 +188,11 @@ theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat
         split at eq <;> simp_all
     | const c =>
       have h := Scope.oneType read
-      simp only [elabArgs, List.length_cons, elabItems] at h
+      simp only [shapeArgs, List.length_cons, shapeItems] at h
       split at h <;> cases h
     | fnArg q k =>
       have h := Scope.oneType read
-      simp only [elabArgs, List.length_cons, elabItems] at h
+      simp only [shapeArgs, List.length_cons, shapeItems] at h
       split at h <;> cases h
     | run =>
       obtain ⟨u, eq, _⟩ := Scope.contiguous read
@@ -201,10 +202,10 @@ theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat
       have h := Scope.oneType read
       cases hp : primTy kw with
       | none =>
-        simp [elabArgs, elabItems, hp] at h
+        simp [shapeArgs, shapeItems, hp] at h
         cases h
       | some t =>
-        simp [elabArgs, elabItems, hp] at h
+        simp [shapeArgs, shapeItems, hp] at h
         unfold primTy at hp
         obtain ⟨x, _, hx⟩ := Option.bind_eq_some_iff.mp hp
         split at hx <;> cases hx <;> cases h
@@ -292,7 +293,7 @@ theorem expansion_params {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW
       cases sub
       have eq : t = .param j := (Option.some.inj part).symm
       subst eq
-      obtain ⟨q, k, rest, l, _, get, rfl⟩ := elabTy_param read
+      obtain ⟨q, k, rest, l, _, get, rfl⟩ := shapeTy_param read
       obtain ⟨n, _, name, cls, binder, _, _, other⟩ :=
         Scope.localName lookupUnique ls (by intro h; cases h) get
       change l.cls ∈ [DeclClass.genericType, .nominalType] at cls
@@ -301,14 +302,14 @@ theorem expansion_params {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW
       apply ordinal_of_lt
       rw [types_count]
       exact Scope.typeIndex (sc := sc) (name.symm ▸ mem)
-    | nominal d ys => exact (named d _ _ (Option.some.inj part).symm).elim
+    | nominal d ys => exact (named d _ _ _ (Option.some.inj part).symm).elim
     | fnParam => cases part
     | constant => cases part
     | function => cases part
     | int => cases sub; rfl
     | float => cases sub; rfl
     | unit => cases sub; rfl
-  | nominal sc pt s q n rest items d ts cs args _ _ _ _ ih =>
+  | nominal sc pt s q n rest items d ts cs fs args _ _ _ _ ih =>
     intro ls headers x hx y sub
     rw [List.mem_singleton.mp hx] at sub
     cases sub with
@@ -547,8 +548,8 @@ theorem directKinds_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass 
   apply Classical.byContradiction
   intro wrong
   obtain ⟨i, c, written, _, target⟩ := call
-  obtain ⟨exchanges, extra, mismatch⟩ := direct i c written
-  rw [clean] at exchanges extra mismatch
+  obtain ⟨_, extra, mismatch⟩ := direct i c written
+  rw [clean] at extra mismatch
   have kept := target
   simp only [TargetOf] at target
   split at target
@@ -571,6 +572,7 @@ theorem directKinds_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass 
       rw [none] at read
       cases read
       apply wrong
+      rw [header_eq]
       show [] = (expandParams _ d.header.generics).map kindOf
       rw [empty]
       rfl
@@ -578,22 +580,33 @@ theorem directKinds_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass 
   next name found =>
     obtain ⟨_, args, read, eq⟩ := target
     cases eq
-    cases exchange : sc.l3.exchange name with
+    cases implicit : Prelude.implicitHeader name with
     | true =>
-      have empty : ks = [] := by
-        simpa only [directHeader, exchange, ↓reduceIte, Option.some.injEq] using
-          (show some ks = directHeader sc (.prel name) from expected.symm)
-      have supplied : c.targs ≠ [] := by
-        intro no
-        rw [no] at read
-        cases read
-        exact wrong empty.symm
-      exact List.not_mem_nil (exchanges name (by simp only [found]) exchange supplied)
+      obtain ⟨f, record, generic⟩ := ApplicationReports.implicitFunction implicit
+      have spec : sc.l3.prelSig name = some f.header := by
+        show (Prelude.function? name).map (·.header) = some f.header
+        rw [record]
+        rfl
+      have bad := mismatch _ _ _ kept expected wrong (by
+        simp only [found, spec, Option.map_some]
+        split
+        · simp
+        · simpa using generic)
+      simp only [implicit, ↓reduceIte] at bad
+      obtain ⟨_, mem, _⟩ := bad
+      exact List.not_mem_nil mem
     | false =>
+      have exchange : sc.l3.exchange name = false := by
+        cases e : sc.l3.exchange name with
+        | false => rfl
+        | true =>
+          have h := ApplicationReports.implicit_of_exchange e
+          rw [implicit] at h
+          contradiction
       by_cases open_ : (sc.l3.prelSig name).map (·.generics) = some []
       · obtain ⟨sig, spec, gen⟩ := Option.map_eq_some_iff.mp open_
         have hk : ks = [] := by
-          simp only [directHeader, functionHeader, exchange, Bool.false_eq_true, ↓reduceIte, spec,
+          simp only [directHeader, functionHeader, implicit, Bool.false_eq_true, ↓reduceIte, spec,
             Option.map_some, Option.some.injEq] at expected
           rw [← expected, gen]
           rfl
@@ -607,7 +620,7 @@ theorem directKinds_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass 
         exact wrong hk.symm
       · have bad := mismatch _ _ _ kept expected wrong
           (by simp only [found, exchange, Bool.false_eq_true, ↓reduceIte]; exact open_)
-        simp only [exchange, Bool.false_eq_true, ↓reduceIte] at bad
+        simp only [implicit, Bool.false_eq_true, ↓reduceIte] at bad
         exact not_cites bad
   · exact target.elim
 

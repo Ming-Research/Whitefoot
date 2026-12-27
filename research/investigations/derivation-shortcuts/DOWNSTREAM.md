@@ -3,10 +3,10 @@
 Measured on 2026-12-21 on GitHub-hosted runners. The questions, the rejection
 criteria (the closure's fixed before any run) and the method are in the
 [README](README.md), section "The shortcut on the downstream programs (item
-#790)". The instrument is the ignored test
-`driver::tests::shortcut_study::shortcut_study_over_downstream` and the manual
-workflow `.github/workflows/downstream-compare.yml`, which runs it on one
-program.
+#790)". The instrument at the commits below was the ignored test
+`driver::tests::shortcut_study::shortcut_study_over_downstream`, run by
+`.github/workflows/tmp-shortcut-{firn,halo,snowghost}.yml`. The later manual
+workflow `.github/workflows/downstream-compare.yml` is at `2137ff44ed`.
 
 Two runs of the study's three programs are cited. Run B is complete and gives
 every answer; run A gives a second measurement of the seconds.
@@ -213,8 +213,9 @@ are under 1%.
 - The derivation is judged in a test under the active rules, on the fact
   sources of each function the active checker builds an analysis for, because
   the draft front end rejects the pinned Firn at SHARE-2 before the derivation
-  runs. The new checker has no command-line path, so the time that switching
-  the checker over would add to a build is estimated, not measured.
+  runs. The new checker has no command-line path, so the seconds here are an
+  estimate of what switching the checker over would add to a build; the
+  switch (#480) measures them again on the command line's path.
 - One core, so the derivation's `in_parallel` ran no worker; a build with
   `--par` shortens both settings' wall time alike.
 - The phase timers run in three extra rounds of the test build and the

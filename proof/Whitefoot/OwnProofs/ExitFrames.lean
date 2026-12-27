@@ -25,14 +25,14 @@ def Frames (R : Realized C P Ty) (u : Store) (s : StrandId) (fs : List (Frame P)
   ∀ g ∈ fs, g.act.1 = s ∧ g.origin = s ∧ RootAligned R u g
 
 /-- A strand whose row has run is tracked at the point where it goes on:
-its frames while it runs, and the resumed frames while it waits at a join or
+its frames while it runs or waits on the host, and the resumed frames while it waits at a join or
 an atomic statement, without queued work. -/
 def Ready (R : Realized C P Ty) (u : Store) (st : Strand P) : Prop :=
   match st.mode with
   | .run => Frames R u st.id st.frames
   | .joining _ _ p | .atomic _ _ _ p =>
     st.pending = [] ∧ Frames R u st.id (FrameSteps.resume p st.frames)
-  | .host .. => False
+  | .host .. => st.pending = [] ∧ Frames R u st.id st.frames
 
 /-- What a row leaves, read as the induction over a run reads it. -/
 private theorem lands {t : History} {h : List ObjId} {callers : List (Frame P)} {ctl : Control P}
@@ -44,21 +44,35 @@ private theorem lands {t : History} {h : List ObjId} {callers : List (Frame P)} 
 variable [Code C P]
 
 /-- Root tracking as a fact of the induction over a run. -/
-def rootTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
+def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tracking R K where
   At u _ _ g _ := RootAligned R u g
   Wait _ _ _ _ _ := True
   Closed _ := True
-  keep hk k := fun fn j b a pt hb ha => (k fn j b a pt hb ha).keep (hk _ List.mem_cons_self).1
+  keep hk _ k := fun fn j b a pt hb ha => (k fn j b a pt hb ha).keep (hk _ List.mem_cons_self).1
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
-  initial _ := by
-    intro fn j b a pt hb ha g hg valid name p
-    obtain ⟨held, ts, get, ht, _⟩ := p
-    obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
-    cases ht
+  initial reach := by
+    have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
+    have entry : Entry R (Code.entry R.code) (Code.entryStart (P := P) R.code).args :=
+      ⟨0, point, StartState.names reach.1⟩
+    rw [StartState.store_eq R.code]
+    refine Entry.aligned (f := { point := Code.entry R.code, act := (Code.entryStart (P := P) R.code).act, origin := [] })
+      entry reach ?_
+    rintro ⟨x, v⟩ arg ts ht
+    have away : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places →
+        outsideAct (Code.entryStart (P := P) R.code).act q = true := by
+      intro q hq
+      have apart := StartState.outside R.code arg (q := q)
+        (by show q ∈ v.targets.getD [] ∨ _; rw [show v.targets = some ts from ht]; exact hq)
+      cases root : q.root with
+      | binding a y =>
+        have ne : a ≠ (Code.entryStart (P := P) R.code).act := fun eq => apart y (by rw [root, eq])
+        simp [outsideAct, root, ne]
+      | _ => simp [outsideAct, root]
+    exact ⟨List.all_eq_true.mpr fun q hq => away q (.inl hq), List.all_eq_true.mpr fun q hq => away q (.inr hq)⟩
   landing reach run _ res _ input := lands (row_landing reach run res input).1
   call reach run _ res input _ hN _ := by
     rw [hN]
@@ -69,8 +83,8 @@ def rootTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
     obtain ⟨land, passed⟩ := row_landing reach run res input
     exact Entry.aligned land.2 reach (fun z hz ts ht => by rw [passed z hz] at ht; cases ht)
 
-private theorem frames_of {fs : List (Frame P)} {s : StrandId} {t : History} {h : List ObjId}
-    (k : FrameSteps.Stack (rootTracking R) u t h s fs) : Frames R u s fs := by
+private theorem frames_of {K : Machine P → Prop} {fs : List (Frame P)} {s : StrandId} {t : History} {h : List ObjId}
+    (k : FrameSteps.Stack (rootTracking (K := K) R) u t h s fs) : Frames R u s fs := by
   induction fs with
   | nil => intro _ hg; cases hg
   | cons g rest ih =>
@@ -80,7 +94,8 @@ private theorem frames_of {fs : List (Frame P)} {s : StrandId} {t : History} {h 
     · exact k.1
     · exact ih k.2 x hx
 
-private theorem ready_of {t : History} (k : FrameSteps.Ready (rootTracking R) u t st) : Ready R u st := by
+private theorem ready_of {K : Machine P → Prop} {t : History}
+    (k : FrameSteps.Ready (rootTracking (K := K) R) u t st) : Ready R u st := by
   unfold FrameSteps.Ready at k
   unfold Ready
   cases mode : st.mode with
@@ -93,15 +108,17 @@ private theorem ready_of {t : History} (k : FrameSteps.Ready (rootTracking R) u 
   | atomic o hd seen p =>
     simp only [mode] at k ⊢
     exact ⟨k.1, frames_of k.2.1⟩
-  | host => simp only [mode] at k
+  | host k' dest writes p produced =>
+    simp only [mode] at k ⊢
+    exact ⟨k.1, frames_of k.2⟩
 
-private theorem ready_at (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
-    FrameSteps.Ready (rootTracking R) m.store m.trace st :=
+private theorem ready_at {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
+    FrameSteps.Ready (rootTracking (K := K) R) m.store m.trace st :=
   FrameSteps.ready (rootTracking R) reach live mem
 
 /-- At every machine that has run, a strand that goes on is tracked at the
 point where it goes on, for every root its valid references select. -/
-theorem rootAligned_ready (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+theorem rootAligned_ready {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     Ready R m.store st :=
   ready_of (ready_at reach live mem)
 
@@ -113,13 +130,13 @@ theorem rootAligned_pending (reach : R.Reached m) (live : m.ended = none)
 
 /-- The roots the analysis keeps for the references a row leaves, of every
 kind. -/
-theorem rootTracked_row (d : RowRun C P Ty) : RootTracks d.store d.f.act d.output := by
+theorem rootTracked_row (d : RowWhole C P Ty) : RootTracks d.store d.f.act d.output := by
   obtain ⟨_, live, found, _, mode, callers, frames⟩ := d.running
   have ready := ready_at d.reached live (List.mem_of_find?_eq_some found)
   have frame := frames_of (ready.running mode) d.f (by rw [frames]; exact List.mem_cons_self)
   exact run_tracks d (frame.2.2 d.fn d.j d.b d.input d.point d.body d.state)
 
-theorem tracked_row (d : RowRun C P Ty) : Tracks d.store d.f.act d.output :=
+theorem tracked_row (d : RowWhole C P Ty) : Tracks d.store d.f.act d.output :=
   (rootTracked_row d).tracks
 
 theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
@@ -128,7 +145,7 @@ theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
 
 /-- Every frame of a strand of a machine a realized run reaches is an
 activation of that strand. -/
-theorem frame_ids (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+theorem frame_ids {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, g.act.1 = st.id :=
   (ready_at reach live mem).ids
 

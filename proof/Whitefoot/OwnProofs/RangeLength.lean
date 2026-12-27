@@ -49,7 +49,8 @@ private theorem last_reference [DecidableEq Ty] {evs : List (Ev Ty)} {e : Ev Ty}
   obtain ⟨xs, rfl⟩ := List.getLast?_eq_some_iff.mp he
   let pre := capturesThrough c v act before a xs
   let targets := (((evStep c pre.input e).1.holders.find? (·.name == r)).map (·.targets)).getD []
-  let cap : RefCapture Ty := ⟨r, targets, captureSelection c v act pre (before pre.accesses) e r⟩
+  let cap : RefCapture Ty := ⟨r, targets, captureSelection c v act pre (before pre.accesses) e r,
+    captureSelectors c v act pre (before pre.accesses) e r⟩
   have eq : nodeCaptures c v act before a (xs ++ [e]) = pre.rev.reverse ++ [cap] := by
     simp [nodeCaptures, cap, targets, pre, capturesThrough, List.foldl_append, captureEvent, hr]
   rw [eq] at held
@@ -65,8 +66,8 @@ private theorem last_reference [DecidableEq Ty] {evs : List (Ev Ty)} {e : Ev Ty}
   rw [show (xs ++ [e]).dropLast = xs by simp]
   exact ⟨h, p, _, _, hout, hp, hb, hr', hs⟩
 
-private theorem held_elems {h : Held} {q : Place} {es : List Place}
-    (hs : h.selects (.elems q es) = true) : h = .range q es := by
+private theorem held_elems {h : Held} {q : RunBase} {es : List Place}
+    (hs : h.selects (.elems q es) = true) : h = .range q es h.selectors := by
   cases h <;> simp [Held.selects] at hs
   obtain ⟨rfl, rfl⟩ := hs
   rfl
@@ -84,7 +85,7 @@ private theorem range_length {refs : List (String × Option Sel)} {p : RPlace Ty
     {lo hi : Sym} {h : Held} {sel : Sel}
     (he : resolveFormation c v st act refs (p.extend [.range t lo hi]) = some sel)
     (hs : h.selects sel = true) :
-    ∃ q es, h = .range q es ∧ es.length = v hi - v lo := by
+    ∃ q es, h = .range q es h.selectors ∧ es.length = v hi - v lo := by
   rw [formation_extend c v st act refs p (.range t lo hi) (by simp)] at he
   cases hc : resolveFormation c v st act refs p with
   | none => simp [hc] at he
@@ -106,8 +107,10 @@ private theorem range_length {refs : List (String × Option Sel)} {p : RPlace Ty
       | elems q es =>
         have hb : v hi ≤ es.length := by
           simpa [Sel.stepBound, Sel.len?] using (Bool.and_eq_true_iff.mp ok).1
-        simp only [selStep, Option.some.injEq] at he
-        subst sel
+        simp only [selStep] at he
+        split at he
+        · cases he
+        cases he
         refine ⟨_, _, held_elems hs, ?_⟩
         rw [List.length_take, List.length_drop]
         omega
@@ -119,7 +122,7 @@ private theorem page_length {refs : List (String × Option Sel)} {p : RPlace Ty}
     {k : Sym} {h : Held} {sel : Sel}
     (he : resolveFormation c v st act refs (p.extend [.page t k]) = some sel)
     (hs : h.selects sel = true) :
-    ∃ q es n, h = .range q es ∧ resolveFormation c v st act refs p = some (.one q) ∧
+    ∃ q es n, h = .range q es h.selectors ∧ resolveFormation c v st act refs p = some (.one q) ∧
       wordAt st q Layout.len = some n ∧
       es.length = min ((v k + 1) * c.tc.pageSize t) n - v k * c.tc.pageSize t := by
   rw [formation_extend c v st act refs p (.page t k) (by simp)] at he
@@ -141,6 +144,62 @@ private theorem page_length {refs : List (String × Option Sel)} {p : RPlace Ty}
         simp only [selStep, hd, Option.map_some, Option.some.injEq] at he
         subst sel
         exact ⟨_, _, n, held_elems hs, rfl, (ov_desc_words hd).1, by simp [slotPlaces, offsets]⟩
+
+/-- Slots selected up to an earlier offset start those up to a later one. -/
+private theorem slotPlaces_prefix (sub : Subscript) (q : Place) (head cap lo : Nat) {hi hi' : Nat} (h : hi ≤ hi') :
+    slotPlaces sub q head cap (offsets lo hi) <+: slotPlaces sub q head cap (offsets lo hi') := by
+  obtain ⟨d, hd⟩ := Nat.le.dest (show hi - lo ≤ hi' - lo by omega)
+  unfold slotPlaces offsets
+  rw [← hd, List.range_add, List.map_append, List.map_append]
+  exact List.prefix_append _ _
+
+/-- The question that keeps a page reference after a call (`Query.pageFilled`)
+is enough. Let `held` hold the nonempty extent that page `k` had in `st`, and
+let the question hold in a later store `st'` whose storage has the same `head`
+and `cap`. Then `k` is still below the page count, and the captured elements
+start the page selected there [REF-4, OP-10]. -/
+theorem page_stays_filled [DecidableEq Ty] {tc : TypeCells Ty} {st' : Store} {t : Ty} {k : Sym}
+    {held b : RPlace Ty} {q : Place} {es : List Place} {n n' head cap : Nat}
+    (captured : selStep tc v st (.one q) (.page t k) = some (.elems q.run es)) (ne : es ≠ [])
+    (before : descriptor st q = some (n, head, cap)) (after : descriptor st' q = some (n', head, cap))
+    (window : concretize tc v st' act b = some (.one q))
+    (holds : concretize tc v st' act held = some (.elems q.run es))
+    (filled : (Query.pageFilled t k (.whole held) b).holds tc v st' act = true) :
+    Sel.pageBound tc st' t (v k) (.one q) = true ∧
+      ∃ now, selStep tc v st' (.one q) (.page t k) = some (.elems q.run now) ∧ es <+: now := by
+  simp only [selStep, before, Option.map_some, Option.some.injEq, Sel.elems.injEq, true_and] at captured
+  have next : (v k + 1) * tc.pageSize t = v k * tc.pageSize t + tc.pageSize t := Nat.succ_mul _ _
+  have len : es.length = min ((v k + 1) * tc.pageSize t) n - v k * tc.pageSize t := by
+    simp [← captured, slotPlaces, offsets]
+  have pos : 0 < es.length := List.length_pos_iff.mpr ne
+  have page : es.isPrefixOf (slotPlaces (tc.subscript t) q head cap
+      (offsets (v k * tc.pageSize t) (v k * tc.pageSize t + tc.pageSize t))) = true := by
+    rw [List.isPrefixOf_iff_prefix, ← captured]
+    exact slotPlaces_prefix _ _ _ _ _ (by omega)
+  have nonempty : es.isEmpty = false := by simpa using ne
+  have reach : v k * tc.pageSize t + es.length ≤ n' := by
+    simpa [Query.holds, window, holds, after, page, nonempty, Place.run] using filled
+  constructor
+  · have size : 0 < tc.pageSize t := by omega
+    have count : v k < pageCount (tc.pageSize t) n' := by
+      unfold pageCount
+      apply (Nat.le_div_iff_mul_le size).mpr
+      change (v k + 1) * tc.pageSize t ≤ n' + tc.pageSize t - 1
+      omega
+    simp [Sel.pageBound, (ov_desc_words after).1, size, count]
+  · refine ⟨slotPlaces (tc.subscript t) q head cap
+      (offsets (v k * tc.pageSize t) (min ((v k + 1) * tc.pageSize t) n')),
+      by simp only [selStep, after, Option.map_some], ?_⟩
+    have short : es = slotPlaces (tc.subscript t) q head cap
+        (offsets (v k * tc.pageSize t) (v k * tc.pageSize t + es.length)) := by
+      have stop : offsets (v k * tc.pageSize t) (min ((v k + 1) * tc.pageSize t) n) =
+          offsets (v k * tc.pageSize t) (v k * tc.pageSize t + es.length) := by
+        unfold offsets
+        rw [len, Nat.add_sub_cancel_left]
+      rw [← stop]
+      exact captured.symm
+    rw [short]
+    exact slotPlaces_prefix _ _ _ _ _ (by omega)
 
 end
 
@@ -170,13 +229,13 @@ theorem rangeLenIsDifference : RangeLenIsDifference := by
       simp [Ev.formedPlace, ht] at hp
       subst base
       obtain ⟨q, es, hh, hlen⟩ := range_length he hs
-      exact ⟨q, es, by rw [hout, hh], hlen⟩
+      exact ⟨q, es, h.selectors, hout.trans (congrArg some hh), hlen⟩
   · intro r p t k hlast
     obtain ⟨h, base, now, sel, hout, hp, hbefore, he, hs⟩ := last_reference held hlast (r := r) rfl
     simp [Ev.formedPlace] at hp
     subst base
     obtain ⟨q, es, n, hh, hbase, hlen, hext⟩ := page_length he hs
-    refine ⟨q, es, n, by rw [hout, hh], ?_, hext⟩
+    refine ⟨q, es, n, h.selectors, hout.trans (congrArg some hh), ?_, hext⟩
     rw [Realized.stateAt_of (R := R) hb ha]
     simp [pageBaseLen, ctxAt, hbefore, hbase, hlen]
 

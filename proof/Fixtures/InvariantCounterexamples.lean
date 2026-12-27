@@ -9,8 +9,9 @@ tuple of its subscripts exactly when it holds at the tuples the walk
 only into a value, while part L4's range reference reads its referent's
 elements through a cursor that holds no value (`Cursor.through`), which a
 subscript selects in [REF-4]. The walk then visited no element of a range
-referent, so it held over `r^` whatever the elements were, though REL-3's
-type invariant row owes the invariants a parameter's referent's type carries.
+referent, so it held over `r^` whatever the elements were. A parameter
+`&[T]` is this instance: the run it names carries each element's invariants
+[INV-2].
 
 The setting below is that instance: a type `arr` whose one owned step is a
 subscript to `elem`, `elem` declaring `never(e): 1 < 0`, which no value
@@ -91,7 +92,7 @@ def store : Store := { roots := [(.binding act0 "a", .owned (.int 64 false 7))] 
 /-- A frame whose root `r` holds a range reference to the elements `es`. -/
 def frameOf (es : List Place) : RelFrame setting :=
   { entry := store, now := store, history := (),
-    roots := [{ name := "r", root := .binding act0 "r", held := .range elemPlace es, ty := T.arr }] }
+    roots := [{ name := "r", root := .binding act0 "r", held := .range elemPlace.run es, ty := T.arr }] }
 
 def t : Term := .deref (.name "r")
 

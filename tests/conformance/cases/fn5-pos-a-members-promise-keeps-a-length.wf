@@ -1,0 +1,37 @@
+interface Fill {
+  fn fill(slots: &[u64], from: &[u64]) -> result: unit reads(from), writes(slots) contract {
+    requires slots^.len == from^.len;
+    ensures slots^.len == entry(slots)^.len;
+  };
+}
+
+fn first(slots: &[u64], from: &[u64]) -> result: unit reads(from), writes(slots) contract {
+  requires slots^.len == from^.len;
+} {
+  if 0_u64 < slots^.len {
+    set slots^[0_u64] = from^[0_u64];
+  }
+  return unit;
+}
+
+binding First : Fill {
+  fill = first;
+}
+
+fn relay<interface Fill>(slots: &[u64], from: &[u64]) -> result: unit reads(from), writes(slots) contract {
+  requires slots^.len == from^.len;
+  ensures slots^.len == entry(slots)^.len;
+} {
+  Fill::fill(slots: slots, from: from);
+  return unit;
+}
+
+fn use_relay(slots: &[u64], from: &[u64]) -> result: unit reads(from), writes(slots) contract {
+  requires slots^.len == from^.len;
+} {
+  return relay::<First>(slots: slots, from: from);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -79,7 +79,7 @@ theorem argument_of_type (ok : typeTokens w = true) : arguments 1 w = true := by
 
 theorem signature_shape {ps rs : List Param} {p : Param}
     (ok : signature ps rs = true) (mem : p ∈ ps ++ rs) : TypeRowShape p.ty := by
-  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2
   rcases List.mem_append.mp mem with hp | hr
   · have good := List.all_eq_true.mp pars p hp
     unfold parameter at good

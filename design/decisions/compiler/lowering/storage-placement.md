@@ -1,6 +1,6 @@
 # Storage placement
 
-Where the lowering places values in memory: which results reuse argument storage, how frame roots are allocated, when a by-value input is read in place, and how small values are moved.
+Where the lowering places values in memory: which results reuse argument storage, how frame roots are allocated, when a by-value input is read in place, and how small and large values are moved.
 
 ### decision a-call-result-may-reuse-a-copied-argument-no-longer-read
 A call's only consumed or copied owned argument of a type may share storage with a same-typed result, or one consuming field of a struct result, when liveness and interference checks allow.
@@ -23,7 +23,7 @@ A definition reads an immutable by-value aggregate parameter through its caller'
 - replaced: Excluding every definition whose result uses a destination was on main; the owner changed it, because Halo's `table_get` kept a 16-byte key copy that reading before the result write removes (data: `research/investigations/in-place-parameters/DESIGN.md`).
 
 ### decision unobserved-join-parameters-are-removed-before-storage-planning
-Before storage planning, internal block parameters that nothing reads, directly or through forwarding, are removed with their incoming arguments.
+Before storage planning, internal block parameters that nothing reads, directly, through forwarding or through a reference formed from them, are removed with their incoming arguments.
 - rejected: an agent proposed weakening interference between live parameters; the owner rejected it, because a continuing match carries every binding, and only an unobserved duplicate destination stands in the way of result-slot coalescing.
 
 ### decision a-by-value-snapshot-is-read-through-its-source
@@ -41,3 +41,7 @@ An immutable indirect own parameter of an ordinary looping callee counts as a re
 Stored structs and enums of at most 128 bytes and 16 layout granules are moved field by field from every source, with every source granule read before any destination store.
 - rejected: an agent proposed granule moves only for values the same function stored field by field; the owner rejected it, because Halo then reloaded separately stored caller fields with wide loads, concat 1.174 and string-key 1.300 (data: `research/investigations/in-place-parameters/DESIGN.md`).
 - rejected: an agent proposed a Whitefoot always-inline policy bounded by IR units to offset the moves' inline cost; the owner rejected it, because it marked 44% of Halo's functions, grew its text by 25.7%, and still missed the function it targeted.
+
+### decision large-stored-values-are-never-one-llvm-value
+A stored value over 128 bytes, or holding a union enum inline, is never one LLVM load or store; over 128 bytes it is cleared by memset, not by one zeroinitializer.
+- rejected: an agent proposed fixing only the two forms the reported program reached; the architect rejected it for the owner, because the other whole-value forms would remain and another spelling could make clang's time grow with an array's length again.

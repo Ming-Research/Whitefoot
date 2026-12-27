@@ -1,0 +1,54 @@
+base	1	driver: index=0 borrow_attempts=107506 borrows=66958 borrowed_sleeps=4 borrowed_terminals=1 stolen_contexts=2482 reassignments=0 ingress_commits=0 reserve_misses=0
+base	1	driver: index=1 borrow_attempts=105720 borrows=67035 borrowed_sleeps=4 borrowed_terminals=12 stolen_contexts=2485 reassignments=0 ingress_commits=0 reserve_misses=0
+base	1	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+base	2	driver: index=0 borrow_attempts=107040 borrows=65504 borrowed_sleeps=6 borrowed_terminals=30 stolen_contexts=2692 reassignments=0 ingress_commits=0 reserve_misses=0
+base	2	driver: index=1 borrow_attempts=105959 borrows=63680 borrowed_sleeps=6 borrowed_terminals=10 stolen_contexts=2691 reassignments=0 ingress_commits=0 reserve_misses=0
+base	2	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+base	3	driver: index=0 borrow_attempts=109551 borrows=67926 borrowed_sleeps=5 borrowed_terminals=7 stolen_contexts=2530 reassignments=0 ingress_commits=0 reserve_misses=0
+base	3	driver: index=1 borrow_attempts=107188 borrows=67694 borrowed_sleeps=5 borrowed_terminals=16 stolen_contexts=2537 reassignments=0 ingress_commits=0 reserve_misses=0
+base	3	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+base	4	driver: index=0 borrow_attempts=109250 borrows=65672 borrowed_sleeps=4 borrowed_terminals=19 stolen_contexts=2480 reassignments=0 ingress_commits=0 reserve_misses=0
+base	4	driver: index=1 borrow_attempts=107433 borrows=64021 borrowed_sleeps=4 borrowed_terminals=1 stolen_contexts=2478 reassignments=0 ingress_commits=0 reserve_misses=0
+base	4	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+base	5	driver: index=0 borrow_attempts=103938 borrows=64388 borrowed_sleeps=5 borrowed_terminals=18 stolen_contexts=2428 reassignments=0 ingress_commits=0 reserve_misses=0
+base	5	driver: index=1 borrow_attempts=103712 borrows=63352 borrowed_sleeps=6 borrowed_terminals=11 stolen_contexts=2420 reassignments=0 ingress_commits=0 reserve_misses=0
+base	5	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+base	6	driver: index=0 borrow_attempts=102163 borrows=63198 borrowed_sleeps=5 borrowed_terminals=11 stolen_contexts=2641 reassignments=0 ingress_commits=0 reserve_misses=0
+base	6	driver: index=1 borrow_attempts=100556 borrows=62805 borrowed_sleeps=6 borrowed_terminals=32 stolen_contexts=2758 reassignments=0 ingress_commits=0 reserve_misses=0
+base	6	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+candidate	1	driver: index=0 borrow_attempts=109693 borrows=69871 borrowed_sleeps=6 borrowed_terminals=15 stolen_contexts=2558 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	1	driver: index=1 borrow_attempts=109062 borrows=68072 borrowed_sleeps=5 borrowed_terminals=7 stolen_contexts=2566 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	1	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+candidate	2	driver: index=0 borrow_attempts=107774 borrows=67170 borrowed_sleeps=4 borrowed_terminals=14 stolen_contexts=2619 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	2	driver: index=1 borrow_attempts=106224 borrows=64685 borrowed_sleeps=5 borrowed_terminals=3 stolen_contexts=2615 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	2	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+candidate	3	driver: index=0 borrow_attempts=105450 borrows=65402 borrowed_sleeps=5 borrowed_terminals=7 stolen_contexts=2692 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	3	driver: index=1 borrow_attempts=103890 borrows=64054 borrowed_sleeps=5 borrowed_terminals=8 stolen_contexts=2691 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	3	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+candidate	4	driver: index=0 borrow_attempts=105082 borrows=69451 borrowed_sleeps=5 borrowed_terminals=11 stolen_contexts=2394 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	4	driver: index=1 borrow_attempts=105663 borrows=65339 borrowed_sleeps=4 borrowed_terminals=18 stolen_contexts=2398 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	4	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+candidate	5	driver: index=0 borrow_attempts=109377 borrows=68175 borrowed_sleeps=4 borrowed_terminals=10 stolen_contexts=2570 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	5	driver: index=1 borrow_attempts=106542 borrows=67427 borrowed_sleeps=4 borrowed_terminals=3 stolen_contexts=2563 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	5	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+candidate	6	driver: index=0 borrow_attempts=105666 borrows=65321 borrowed_sleeps=4 borrowed_terminals=24 stolen_contexts=2494 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	6	driver: index=1 borrow_attempts=103387 borrows=62867 borrowed_sleeps=4 borrowed_terminals=1 stolen_contexts=2481 reassignments=0 ingress_commits=0 reserve_misses=0 yield_requests=0
+candidate	6	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+twin	1	driver: index=0 borrow_attempts=104865 borrows=65407 borrowed_sleeps=4 borrowed_terminals=1 stolen_contexts=2529 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	1	driver: index=1 borrow_attempts=103021 borrows=65543 borrowed_sleeps=4 borrowed_terminals=5 stolen_contexts=2565 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	1	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+twin	2	driver: index=0 borrow_attempts=105916 borrows=66216 borrowed_sleeps=6 borrowed_terminals=17 stolen_contexts=2448 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	2	driver: index=1 borrow_attempts=104421 borrows=66169 borrowed_sleeps=6 borrowed_terminals=8 stolen_contexts=2442 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	2	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+twin	3	driver: index=0 borrow_attempts=106401 borrows=65781 borrowed_sleeps=5 borrowed_terminals=5 stolen_contexts=2717 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	3	driver: index=1 borrow_attempts=104829 borrows=65641 borrowed_sleeps=4 borrowed_terminals=21 stolen_contexts=2742 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	3	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+twin	4	driver: index=0 borrow_attempts=105881 borrows=65889 borrowed_sleeps=6 borrowed_terminals=6 stolen_contexts=2715 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	4	driver: index=1 borrow_attempts=105379 borrows=66462 borrowed_sleeps=7 borrowed_terminals=24 stolen_contexts=2844 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	4	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+twin	5	driver: index=0 borrow_attempts=107095 borrows=67819 borrowed_sleeps=3 borrowed_terminals=15 stolen_contexts=2359 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	5	driver: index=1 borrow_attempts=106117 borrows=66190 borrowed_sleeps=4 borrowed_terminals=2 stolen_contexts=2339 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	5	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64
+twin	6	driver: index=0 borrow_attempts=105288 borrows=68257 borrowed_sleeps=4 borrowed_terminals=24 stolen_contexts=2518 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	6	driver: index=1 borrow_attempts=106208 borrows=66251 borrowed_sleeps=3 borrowed_terminals=24 stolen_contexts=2485 reassignments=0 ingress_commits=0 reserve_misses=0
+twin	6	compute: threads=2 workers_started=0 steals=0 slots_per_lane=64

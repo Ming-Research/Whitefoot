@@ -12,7 +12,7 @@
 //! Building the body at the instance rather than expanding it at each call is
 //! what keeps the window operations one implementation: the checker has
 //! already discharged every bound and every window contract at the call
-//! [OP-4, FN-8], so the body performs no check of its own and needs nothing
+//! [OP-4, REL-3], so the body performs no check of its own and needs nothing
 //! from the call site but its arguments.
 
 use crate::{IrAddressed, IrBoundary, IrWindowShape};
@@ -77,7 +77,7 @@ impl IrBuilder<'_> {
             "shared_share" | "shared_read" | "shared_read_share" | "frozen_share" => {
                 self.row_shared_share()
             }
-            "shared_map_new" => self.row_shared_map_new(),
+            "map_new" => self.row_map_new(),
             "map_count" => self.row_map_count(),
             "map_scan" => self.row_map_scan(),
             "map_scan_within" => self.row_map_scan_within(),
@@ -184,6 +184,7 @@ impl IrBuilder<'_> {
             IrOperation::SharedState { nominal, object },
         )?;
         self.store_addressed(state, value, referent)?;
+        self.settle_field_maps(state, referent)?;
         self.return_value(object)
     }
 
@@ -277,18 +278,15 @@ impl IrBuilder<'_> {
         self.return_value(verdict)
     }
 
-    /// `shared_map_new<V>(capacity: u64) -> Shared<ConcurrentHashMap<V>>`: a table holding
-    /// no entry, sized for `capacity` keys [SHARE-1].
-    fn row_shared_map_new(&mut self) -> Result<(), LoweringFailure> {
+    /// `map_new<V>(capacity: u64) -> ConcurrentHashMap<V>`: a map holding no
+    /// entry, sized for `capacity` keys, as an ordinary value [SHARE-1].
+    fn row_map_new(&mut self) -> Result<(), LoweringFailure> {
         let [capacity] = self.row_parameters()?;
         let IrType::Nominal(nominal) = self.result else {
             return Err(LoweringFailure::InvalidCheckedProgram);
         };
-        let table = self.define(
-            self.result,
-            IrOperation::ConcurrentHashMapNew { nominal, capacity },
-        )?;
-        self.return_value(table)
+        let map = self.define(self.result, IrOperation::MapNew { nominal, capacity })?;
+        self.return_value(map)
     }
 
     /// `map_count<V>(map: &ConcurrentHashMap<V>) -> u64`: how many entries
@@ -360,7 +358,7 @@ impl IrBuilder<'_> {
     fn row_map_clear(&mut self) -> Result<(), LoweringFailure> {
         let [map] = self.row_parameters()?;
         let table = self.row_table(map)?;
-        self.define(IrType::Unit, IrOperation::ConcurrentHashMapClear { table })?;
+        self.define(IrType::Unit, IrOperation::MapClear { table })?;
         self.return_unit()
     }
 
@@ -801,7 +799,10 @@ impl IrBuilder<'_> {
     ///
     /// Both values are read before either is written, so the one call
     /// [OP-11] admits whose two arguments name the same place leaves that
-    /// place holding what it held.
+    /// place holding what it held. A map stays where it is and its entries
+    /// are exchanged instead, since a statement on another unit of a shared
+    /// state reads a map's address without a lock
+    /// (compiler/waiting-contexts/state-locks).
     fn row_swap(&mut self) -> Result<(), LoweringFailure> {
         let [first, second] = self.row_parameters()?;
         let (IrType::Address(referent), IrType::Address(other)) =
@@ -812,36 +813,7 @@ impl IrBuilder<'_> {
         if referent != other {
             return Err(LoweringFailure::InvalidCheckedProgram);
         }
-        let held_first = self.define(
-            referent.ty(),
-            IrOperation::Load {
-                address: first,
-                referent,
-            },
-        )?;
-        let held_second = self.define(
-            referent.ty(),
-            IrOperation::Load {
-                address: second,
-                referent,
-            },
-        )?;
-        // [SHARE-1] a table stays where it is and its entries are exchanged
-        // instead, since a statement on another unit of a shared state reads
-        // a table's address without a lock
-        // (compiler/waiting-contexts/state-locks).
-        if self.table_nominal(referent.ty()).is_some() {
-            self.define(
-                IrType::Unit,
-                IrOperation::ConcurrentHashMapSwap {
-                    first: held_first,
-                    second: held_second,
-                },
-            )?;
-        } else {
-            self.store_addressed(first, held_second, referent)?;
-            self.store_addressed(second, held_first, referent)?;
-        }
+        self.exchange(first, second, referent)?;
         self.return_unit()
     }
 
@@ -872,7 +844,7 @@ impl IrBuilder<'_> {
                     },
                 )?;
             }
-            // A constant-capacity window is frame-resident [STOR-1] and
+            // A constant-capacity window is frame-resident [TYPE-12] and
             // reclaims no storage of its own.
             IrType::Window {
                 capacity: Some(_), ..

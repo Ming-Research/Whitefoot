@@ -1,28 +1,26 @@
 /* Tests the shared-object runtime's waits (bridge.c) with contexts whose
  * frames are written here, in place of emitted coroutines, on one driver,
- * and two threads that stand for statements holding a keyed table's entries
- * on other drivers. The test steps them through each hand-off in a fixed
+ * and a thread that stands for statements on other drivers, which takes the
+ * object only when it finds it free. The test steps them through each hand-off in a fixed
  * order, so every cycle reaches the moments it checks whatever the host's
  * speed, load or lock fairness:
  *
  * - thread H holds the object until context P has parked behind it, then
  *   unlocks it and takes it again while context T keeps the driver, so P is
  *   woken in vain, until an unlock hands P the object;
- * - T, on P's own driver, then takes the object as a statement holding a
- *   table's entries does while P waits in that driver's queue, and must
- *   borrow P's hold rather than wait for P;
- * - thread B borrows the hold next and keeps it until P has resumed and
- *   claimed it, and gives it back only once H asks for the object, so a
- *   borrow that ignored the claim would take the object before P;
+ * - T, on P's own driver, then takes the object as a statement holding an
+ *   earlier target does while P waits in that driver's queue, and must park
+ *   rather than wait for P on the driver P needs;
+ * - H asks for the object once more, and must find it only after P's
+ *   statement and then T's: P's unlock grants T's claim, which no newcomer
+ *   overtakes;
  * - every statement counts its turn on a clock under the object.
  *
  * An unlock hands P's statement the object after exactly WF_SHARED_HANDOFF
- * unlocks have woken it in vain. A statement of P is handed the object at
- * most once, so no borrower takes its turn away, and once P has resumed
- * holding a handed object, at most the one borrower under way takes the
- * object before P does [WAIT-2]. The counter under the object equals the
- * statements run. Every wait here yields its processor now and then, so the
- * test also runs on one.
+ * unlocks have woken it in vain, at most once a statement, and no statement
+ * runs between that unlock and P's turn [WAIT-2]. The counter under the
+ * object equals the statements run. Every wait here yields its processor
+ * now and then, so the test also runs on one.
  *
  * Then guards that read a keyed table (keyed_table.c): context W's
  * statement holds a second object and then entry "k" of a table, and its
@@ -48,7 +46,10 @@
  * object for another statement and for the reserved context's exit.
  * A supplied clock also checks young and exactly-at-threshold wakes,
  * age retained over retries, and age reset for the next statement. No wall
- * clock selects any of these interleavings.
+ * clock selects any of these interleavings: the handoff monitor's clock is
+ * supplied too and moves only while a context passes its driver to another
+ * (pass_driver), so a run the host holds up is not asked to yield, and an
+ * acquire that suspends elsewhere has parked behind the object.
  *
  * Then three watchers register wake tests over a two-word state: the
  * oldest that the first word is 2, the other two equal copies of a test that
@@ -70,9 +71,9 @@
  * Then a statement's first type group asks for an object an aged watch's
  * notification reserves: it parks holding none of its members until that
  * watch's attempt has completed. A group's release gives up a member no
- * target may write without entering the wake. Last, the rescan above, when
- * the notification's owner holds the object as a borrower of a hold an
- * unlock handed a parked context.
+ * target may write without entering the wake. Last, statements that hold
+ * other objects and wait for one more keep them while they are parked, and
+ * are granted it in the order they asked, before every newcomer.
  *
  * Prints the first failure and exits 1, or exits 0.
  */
@@ -102,9 +103,9 @@
  * the count bridge.c's WF_SHARED_HANDOFF sets. */
 enum { HANDED_ENOUGH = 50, LIMIT_SECONDS = 30, STALL_SECONDS = 10, VAIN_WAKES = 2 };
 
-/* The step of a hand-off cycle, which says what T and B do next. */
-enum { CYCLE_HOLD, CYCLE_T_BORROWS, CYCLE_B_BORROWS, CYCLE_RESUME };
-static const char *const cycle_steps[] = {"H holds", "T borrows", "B borrows", "P resumes"};
+/* The step of a hand-off cycle, which says what T does next. */
+enum { CYCLE_HOLD, CYCLE_T_ASKS, CYCLE_RESUME };
+static const char *const cycle_steps[] = {"H holds", "T asks", "P resumes"};
 
 /* A frame: the step its resumption runs, which returns when the frame
  * suspends or is done. */
@@ -122,8 +123,9 @@ int wf__coro_done(void *frame) { return ((test_frame *)frame)->done; }
 
 static void *object;
 static _Atomic uint64_t clock_turns, taken;
-static _Atomic int stop, phase, gate, gate_seen, h_holds, h_asking;
-static _Atomic uint64_t handed, woken, lent, handed_total, resumes, p_suspends, p_ended;
+static _Atomic int stop, phase, gate, gate_seen, h_holds;
+static _Atomic uint64_t t_ended;
+static _Atomic uint64_t handed, woken, handed_total, resumes, p_suspends, p_ended;
 static _Atomic int resumed;
 static uint64_t resumed_at, worst_after_resume, worst_handed, p_statements;
 static struct timespec started;
@@ -133,6 +135,21 @@ static struct timespec started;
 enum { TURN_AGE_NS = 1000000 };
 static _Atomic uint64_t guard_now = 1;
 uint64_t wf__guard_clock_ns(void) { return atomic_load(&guard_now); }
+
+/* The clock the runtime's monitor measures runs by. One pass moves it by a
+ * hundredth of the monitor's millisecond, so a run is asked to yield only
+ * after about a hundred passes, and is never handed to a spare: it suspends
+ * at the first pass after the request. */
+enum { PASS_NS = 10000 };
+static _Atomic uint64_t monitor_now = 1;
+uint64_t wf__monitor_clock_ns(void) { return atomic_load(&monitor_now); }
+
+/* Passes the driver to another of its contexts: answers 1 once the monitor
+ * has asked this run to yield and the frame must suspend. */
+static int pass_driver(test_frame *f) {
+    atomic_fetch_add(&monitor_now, PASS_NS);
+    return wf__context_pass(f);
+}
 
 static void fail(const char *what, unsigned long long a, unsigned long long b) {
     printf("shared-object-test: %s (%llu, %llu)\n", what, a, b);
@@ -148,8 +165,6 @@ void wf__shared_seen(unsigned moment) {
         atomic_fetch_add(&handed_total, 1);
     } else if (moment == WF_SHARED_WOKEN) {
         atomic_fetch_add(&woken, 1);
-    } else if (moment == WF_SHARED_LENT) {
-        atomic_fetch_add(&lent, 1);
     } else if (moment == WF_SHARED_RESUMED) {
         resumed_at = atomic_load(&clock_turns);
         atomic_store(&resumed, 1);
@@ -180,6 +195,43 @@ static void relax(unsigned *spins) {
         sched_yield();
 }
 
+/* The take of a plain thread, which no scheduler could suspend: it looks
+ * until it finds the object free. */
+static void thread_take(void *shared) {
+    unsigned spins = 0;
+    while (!wf__shared_try_take(shared, 1))
+        relax(&spins);
+}
+
+/* The take of a statement that holds an earlier target, of an object that
+ * nothing keeps from it. */
+static void free_take(void *shared, test_frame *f) {
+    if (wf__shared_take(shared, 1, f))
+        fail("a statement waited for an object no statement held (statements)", f->statements, 0);
+}
+
+/* The lock of an entry nothing keeps from its statement. */
+static uint64_t *free_entry(void *table, const char *key, void *entry, test_frame *f) {
+    memset(entry, 0, WF_TABLE_ENTRY_SIZE);
+    uint64_t *slot = wf__table_lock_entry(table, (const unsigned char *)key, strlen(key), 0,
+                                          (struct wf_table_entry *)entry, f);
+    if (slot == NULL)
+        fail("a statement waited for an entry no statement held (key)", (unsigned char)key[0], 0);
+    return slot;
+}
+
+/* A context that waits for another context of its own driver passes until
+ * the runtime's monitor asks its run to yield, which it does once the passes
+ * have moved its clock a millisecond (pass_driver) while another context is
+ * ready there or waits for the host. Such a wait fails the test once
+ * STALL_SECONDS have passed since its phase began. */
+static struct timespec phase_started;
+static void phase_clock_begin(void) { clock_gettime(CLOCK_MONOTONIC, &phase_started); }
+static void pass_bound(const char *what, unsigned long long a, unsigned long long b) {
+    if (seconds_since(&phase_started) >= STALL_SECONDS)
+        fail(what, a, b);
+}
+
 /* P stops only between statements, so that a statement that never ends
  * fails the test rather than ending it, and fails as soon as one statement
  * has been handed the object twice or overtaken after it resumed. It begins
@@ -197,7 +249,7 @@ static void p_step(test_frame *f) {
             }
             if (atomic_load(&phase) != CYCLE_HOLD || !atomic_load(&h_holds)) {
                 relax(&spins);
-                if (wf__context_pass(f))
+                if (pass_driver(f))
                     return;
                 continue;
             }
@@ -217,8 +269,8 @@ static void p_step(test_frame *f) {
             worst_handed = atomic_load(&handed);
         if (atomic_load(&resumed) && now - resumed_at > worst_after_resume)
             worst_after_resume = now - resumed_at;
-        if (worst_after_resume > 1)
-            fail("a statement resumed holding the object was overtaken (overtaken, bound)", worst_after_resume, 1);
+        if (worst_after_resume > 0)
+            fail("a statement resumed holding the object was overtaken (overtaken, bound)", worst_after_resume, 0);
         turn(100);
         atomic_fetch_add(&p_ended, 1);
         wf__shared_unlock(object, 1);
@@ -227,21 +279,24 @@ static void p_step(test_frame *f) {
     }
 }
 
-/* Takes the object as a statement holding a table's entries, which must
- * borrow the hold an unlock handed P. */
-static void borrow(const char *who) {
-    uint64_t before = atomic_load(&lent);
-    wf__shared_take(object, 1);
-    if (atomic_load(&lent) == before)
-        fail(who, atomic_load(&handed_total), atomic_load(&lent));
-}
-
 /* T keeps the driver, without passing it to P, while H unlocks and takes
- * the object again, which H does only once T has seen the gate closed, and
- * while B has yet to borrow; it borrows once a cycle when H has handed P the
- * object, and passes the driver otherwise. */
+ * the object again, which H does only once T has seen the gate closed. Once
+ * a cycle, when H has handed P the object, it asks for it as a statement
+ * that holds an earlier target, parks, and is granted it after P's
+ * statement; it passes the driver otherwise. */
 static void t_step(test_frame *f) {
     unsigned spins = 0;
+    if (f->begun) {
+        if (wf__shared_take(object, 1, f))
+            fail("a granted statement waited for the object again (handed)", atomic_load(&handed_total), 0);
+        if (atomic_load(&p_ended) == f->statements)
+            fail("a claim was granted before the hand-off it waited behind ended (ended)", f->statements, 0);
+        turn(100);
+        atomic_fetch_add(&t_ended, 1);
+        atomic_fetch_add(&taken, 1);
+        wf__shared_unlock(object, 1);
+        f->begun = 0;
+    }
     while (!atomic_load(&stop)) {
         if (atomic_load(&gate)) {
             atomic_store(&gate_seen, 1);
@@ -251,15 +306,17 @@ static void t_step(test_frame *f) {
             continue;
         }
         int now = atomic_load(&phase);
-        if (now == CYCLE_T_BORROWS) {
-            borrow("T took the object handed to P without borrowing it (handed, lent)");
-            turn(100);
-            wf__shared_unlock(object, 1);
-            atomic_fetch_add(&taken, 1);
-            atomic_store(&phase, CYCLE_B_BORROWS);
-        } else if (now == CYCLE_B_BORROWS || (now == CYCLE_HOLD && !atomic_load(&h_holds))) {
+        if (now == CYCLE_T_ASKS) {
+            f->begun = 1;
+            f->statements = atomic_load(&p_ended);
+            if (!wf__shared_take(object, 1, f))
+                fail("T took the object an unlock had handed to P (handed)", atomic_load(&handed_total), 0);
+            atomic_store(&phase, CYCLE_RESUME);
+            return;
+        }
+        if (now == CYCLE_HOLD && !atomic_load(&h_holds)) {
             relax(&spins);
-        } else if (wf__context_pass(f)) {
+        } else if (pass_driver(f)) {
             return;
         }
     }
@@ -268,15 +325,15 @@ static void t_step(test_frame *f) {
 
 /* H's hold that P parks behind, counted as a statement when it ends. */
 static void h_take(void) {
-    wf__shared_take(object, 1);
+    thread_take(object);
     turn(0);
     atomic_store(&h_holds, 1);
 }
 
 static void h_unlock(void) {
     atomic_store(&h_holds, 0);
-    wf__shared_unlock(object, 1);
     atomic_fetch_add(&taken, 1);
+    wf__shared_unlock(object, 1);
 }
 
 static void *h_thread(void *arg) {
@@ -293,6 +350,7 @@ static void *h_thread(void *arg) {
             relax(&spins);
         }
         uint64_t before = atomic_load(&handed_total);
+        uint64_t t_before = atomic_load(&t_ended);
         atomic_store(&gate, 1);
         while (!atomic_load(&gate_seen))
             relax(&spins);
@@ -305,54 +363,19 @@ static void *h_thread(void *arg) {
             atomic_store(&gate, 0);
             continue;
         }
-        uint64_t resumed_before = atomic_load(&resumes);
-        atomic_store(&phase, CYCLE_T_BORROWS);
+        atomic_store(&phase, CYCLE_T_ASKS);
         atomic_store(&gate, 0);
-        while (atomic_load(&resumes) == resumed_before) {
-            if (atomic_load(&stop))
-                return NULL;
-            relax(&spins);
-        }
-        /* P has claimed the hold B borrows: one statement asking for the
-         * object now, which takes it only after P's statement. */
-        uint64_t ended = atomic_load(&p_ended);
-        atomic_store(&h_asking, 1);
-        wf__shared_take(object, 1);
-        atomic_store(&h_asking, 0);
-        if (atomic_load(&p_ended) == ended)
-            fail("a statement resumed holding the object was overtaken (overtaken, bound)", 2, 1);
+        /* One statement asking for the object from now on, which finds it
+         * free only after P's statement and T's. */
+        thread_take(object);
+        if (atomic_load(&t_ended) == t_before)
+            fail("a newcomer overtook a waiting claim (claims ended)", t_before, 0);
         turn(100);
-        wf__shared_unlock(object, 1);
         atomic_fetch_add(&taken, 1);
+        wf__shared_unlock(object, 1);
         seen = atomic_load(&p_suspends);
         h_take();
         atomic_store(&phase, CYCLE_HOLD);
-    }
-}
-
-static void *b_thread(void *arg) {
-    (void)arg;
-    unsigned spins = 0;
-    for (;;) {
-        while (atomic_load(&phase) != CYCLE_B_BORROWS) {
-            if (atomic_load(&stop))
-                return NULL;
-            relax(&spins);
-        }
-        uint64_t resumed_before = atomic_load(&resumes);
-        borrow("B took the object handed to P without borrowing it (handed, lent)");
-        atomic_store(&phase, CYCLE_RESUME);
-        while (atomic_load(&resumes) == resumed_before || !atomic_load(&h_asking)) {
-            if (atomic_load(&stop))
-                fail("the test stopped while a borrow was under way (handed, resumes)", atomic_load(&handed_total),
-                     atomic_load(&resumes));
-            relax(&spins);
-        }
-        for (int i = 0; i < 64; i++)
-            relax(&spins);
-        turn(100);
-        wf__shared_unlock(object, 1);
-        atomic_fetch_add(&taken, 1);
     }
 }
 
@@ -392,7 +415,7 @@ static void launch(test_frame *root, void (*step)(test_frame *)) {
     wf__context_launch(root->group, argument, start);
 }
 
-static pthread_t threads[3];
+static pthread_t threads[2];
 
 /* The guard phase. W evaluates its guard at most this often. */
 enum { GUARD_EVALUATIONS = 8 };
@@ -429,8 +452,7 @@ static uint64_t *state_of(void *shared) { return (uint64_t *)((char *)shared + W
  * value, or None for zero. */
 static void put_entry(const char *key, uint64_t value) {
     _Alignas(8) unsigned char entry[WF_TABLE_ENTRY_SIZE];
-    uint64_t *slot = wf__table_lock_entry(guard_table, (const unsigned char *)key, strlen(key), 0,
-                                          (struct wf_table_entry *)entry);
+    uint64_t *slot = free_entry(guard_table, key, entry, NULL);
     slot[0] = value != 0;
     slot[1] = value;
     wf__table_unlock_entry((struct wf_table_entry *)entry, value != 0);
@@ -439,7 +461,7 @@ static void put_entry(const char *key, uint64_t value) {
 /* One statement of a plain thread that writes the guarded object. */
 static void *write_object(void *arg) {
     (void)arg;
-    wf__shared_take(guard_object, 1);
+    thread_take(guard_object);
     *state_of(guard_object) += 1;
     wf__shared_unlock(guard_object, 1);
     return NULL;
@@ -464,7 +486,7 @@ static void w_step(test_frame *frame) {
     for (;;) {
         if (wf__shared_acquire(guard_object, 1, frame))
             return;
-        uint64_t *slot = wf__table_lock_entry(guard_table, (const unsigned char *)"k", 1, 0, entry);
+        uint64_t *slot = free_entry(guard_table, "k", entry, frame);
         if (++w_evaluations > GUARD_EVALUATIONS)
             fail("a guard was evaluated more often than writes woke it (evaluations, bound)", w_evaluations,
                  GUARD_EVALUATIONS);
@@ -505,7 +527,7 @@ static void x_step(test_frame *frame) {
                 fail("a guard's context never parked again after a write (parks, writes)", w_parks,
                      (unsigned long long)frame->begun);
             relax(&spins);
-            if (wf__context_pass(frame))
+            if (pass_driver(frame))
                 return;
             continue;
         }
@@ -574,23 +596,23 @@ static void guard_phase_end(void) {
 }
 
 static void object_phase_end(void) {
-    for (unsigned i = 0; i < 3; i++)
+    for (unsigned i = 0; i < 2; i++)
         pthread_join(threads[i], NULL);
     uint64_t statements = p_statements + atomic_load(&taken);
     if (getenv("SHARED_OBJECT_TEST_VERBOSE"))
-        printf("P %llu statements, others %llu, handed %llu, lent %llu, %.2f s\n", (unsigned long long)p_statements,
+        printf("P %llu statements, others %llu, handed %llu, claims %llu, %.2f s\n", (unsigned long long)p_statements,
                (unsigned long long)atomic_load(&taken), (unsigned long long)atomic_load(&handed_total),
-               (unsigned long long)atomic_load(&lent), seconds_since(&started));
+               (unsigned long long)atomic_load(&t_ended), seconds_since(&started));
     if (*counter() != statements)
         fail("a statement's turn under the object was lost (counted, statements)", *counter(), statements);
     if (atomic_load(&handed_total) < HANDED_ENOUGH)
         fail("too few statements were handed the object (handed, wanted)", atomic_load(&handed_total), HANDED_ENOUGH);
-    if (atomic_load(&lent) < 2 * HANDED_ENOUGH)
-        fail("too few handed holds were borrowed (lent, wanted)", atomic_load(&lent), 2 * HANDED_ENOUGH);
+    if (atomic_load(&t_ended) + 1 < HANDED_ENOUGH)
+        fail("too few claims were granted (granted, wanted)", atomic_load(&t_ended), HANDED_ENOUGH - 1);
     if (worst_handed > 1)
         fail("a statement was handed the object more than once (times, bound)", worst_handed, 1);
-    if (worst_after_resume > 1)
-        fail("a statement resumed holding the object was overtaken (overtaken, bound)", worst_after_resume, 1);
+    if (worst_after_resume > 0)
+        fail("a statement resumed holding the object was overtaken (overtaken, bound)", worst_after_resume, 0);
     if (wf__shared_release(object))
         wf__shared_free(object);
 }
@@ -616,11 +638,11 @@ static void turn_w_step(test_frame *f) {
         atomic_store(&guard_now, (uint64_t)f->begun);
     }
     if (turn_case == TURN_TABLE) {
-        uint64_t *slot = wf__table_lock_entry(turn_table, (const unsigned char *)"k", 1, 0, entry);
+        uint64_t *slot = free_entry(turn_table, "k", entry, f);
         present = slot[0] != 0;
         /* The object's wake must preserve this mixed watch's reservation
          * through take and until release, even if the table was written next. */
-        wf__shared_take(turn_object, 1);
+        free_take(turn_object, f);
     } else if (wf__shared_acquire(turn_object, 1, f)) {
         return;
     }
@@ -695,9 +717,8 @@ static void turn_r_step(test_frame *f) {
             turn_exempt += 1;
         } else if (turn_case == TURN_TABLE) {
             _Alignas(8) unsigned char entry[WF_TABLE_ENTRY_SIZE];
-            uint64_t *slot = wf__table_lock_entry(turn_table, (const unsigned char *)"k", 1, 0,
-                                                  (struct wf_table_entry *)entry);
-            wf__shared_take(turn_object, 1);
+            uint64_t *slot = free_entry(turn_table, "k", entry, f);
+            free_take(turn_object, f);
             wf__shared_unlock(turn_object, 1);
             slot[0] = 1;
             slot[1] = 7;
@@ -706,8 +727,8 @@ static void turn_r_step(test_frame *f) {
         }
 
         f->begun = 1;
-        /* Less than 64 immediate waits since resume: a return of 1 here
-         * is an object-queue park, not the periodic cooperative yield. */
+        /* The monitor's clock stands still here, so no yield is asked for: a
+         * return of 1 is an object-queue park. */
         if (!wf__shared_acquire(turn_object, 1, f))
             fail("R overtook a woken guard instead of parking (attempts, watchers)", turn_attempts, turn_waiters);
         turn_r_parked = 1;
@@ -830,7 +851,7 @@ static void age_r_step(test_frame *f) {
         return;
     }
     /* Only now let the queued W retry; no host time selects this order. */
-    while (!wf__context_pass(f)) {
+    while (!pass_driver(f)) {
     }
 }
 
@@ -860,7 +881,7 @@ static void cancel_w_step(test_frame *f) {
         return;
     /* Holding the earlier cancellation unit must not create a cycle with
      * the reserved ordinary unit. This is the emitted mixed-target path. */
-    wf__shared_take(cancel_object, 1u);
+    free_take(cancel_object, f);
     if (*(unsigned char *)((char *)cancel_state + WF_SHARED_STATE_OFFSET)) {
         if (!cancel_r_parked)
             fail("a cancelled reservation ran before the newcomer was refused (parked)", cancel_r_parked, 1);
@@ -953,7 +974,7 @@ static void *cross_write_thread(void *ignored) {
     (void)ignored;
     unsigned spins = 0u;
     while (!atomic_load(&cross_released)) relax(&spins);
-    wf__shared_take(cross_b, 1u);
+    thread_take(cross_b);
     *state_of(cross_b) = 2u;
     uint64_t before = atomic_load(&watch_ready);
     wf__shared_unlock(cross_b, 1u);
@@ -970,7 +991,7 @@ static void cross_w_step(test_frame *f) {
         if (wf__shared_acquire(cross_a, 1u, f)) return;
         /* The real lowering takes same-type targets in identity order;
          * this fixture orders the two objects by identity at setup. */
-        wf__shared_take(cross_b, 1u);
+        free_take(cross_b, f);
         if (*state_of(cross_b) == 2u) {
             wf__shared_unlock(cross_b, 1u);
             wf__shared_unlock(cross_a, 1u);
@@ -1068,7 +1089,7 @@ static void cross_fresh_step(test_frame *f) {
  * with the tests word0 == 2, word0 == 1 and an equal copy of word0 == 1;
  * watcher 3's guard also needs word1 == 5. R writes at time 10, below the
  * threshold, or past it in the aged case. */
-enum { WAKE_WATCHERS = 3, WAKE_PASSES = 1000 };
+enum { WAKE_WATCHERS = 3 };
 static void *wake_object;
 static wf_wake_test wake_two, wake_one, wake_one_copy;
 static int wake_aged;
@@ -1164,9 +1185,8 @@ static void wake_r_step(test_frame *f) {
                 return;
         } else {
             while (wake_done != 1u || wake_parks != WAKE_WATCHERS + 1u) {
-                if (++f->statements > WAKE_PASSES)
-                    fail("the young notification stalled (done, parks)", wake_done, wake_parks);
-                if (wf__context_pass(f))
+                pass_bound("the young notification stalled (done, parks)", wake_done, wake_parks);
+                if (pass_driver(f))
                     return;
             }
             if (wf__shared_acquire(wake_object, 1u, f))
@@ -1192,6 +1212,7 @@ static void wake_r_step(test_frame *f) {
 }
 
 static void wake_phase_begin(test_frame *root, int aged) {
+    phase_clock_begin();
     atomic_store(&guard_now, 1u);
     wake_aged = aged;
     wake_registered = wake_parks = wake_done = 0u;
@@ -1287,9 +1308,8 @@ static void callback_r_step(test_frame *f) {
         f->begun = 1;
     }
     while (callback_done != 1u) {
-        if (++f->statements > WAKE_PASSES)
-            fail("true callback waiter did not finish (done, parks)", callback_done, callback_parks);
-        if (wf__context_pass(f)) return;
+        pass_bound("true callback waiter did not finish (done, parks)", callback_done, callback_parks);
+        if (pass_driver(f)) return;
     }
     if (callback_order[0] != 2u || callback_evaluations[1] != 1u || callback_parks != 2u)
         fail("false callback waiter resumed or reparks after unrelated readiness (first, older evaluations)",
@@ -1306,6 +1326,7 @@ static void callback_r_step(test_frame *f) {
 }
 
 static void callback_phase_begin(test_frame *root) {
+    phase_clock_begin();
     atomic_store(&guard_now, 1u);
     callback_registered = callback_parks = callback_done = 0u;
     memset(callback_evaluations, 0, sizeof(callback_evaluations));
@@ -1347,19 +1368,12 @@ static void callback_phase_end(void) {
  *
  * No write follows the owner's release in either case, so a watch the rescan
  * misses is never woken and R's wait for it fails. */
-enum { RESCAN_PASSES = 64 * 32 };
 static void *rescan_object;
 static wf_wake_test rescan_x_first, rescan_x_second, rescan_y;
 static int rescan_late, rescan_first_written;
 static unsigned rescan_ids, rescan_done;
 static unsigned rescan_evaluations[3], rescan_parks[3], rescan_order[2];
 static uint64_t rescan_ready;
-
-static void rescan_wait_bound(test_frame *f, const char *what, unsigned long long a,
-                              unsigned long long b) {
-    if (++f->statements > RESCAN_PASSES)
-        fail(what, a, b);
-}
 
 static void rescan_w_step(test_frame *f) {
     if (!f->begun) {
@@ -1370,9 +1384,9 @@ static void rescan_w_step(test_frame *f) {
     unsigned id = (unsigned)f->begun;
     /* The late watcher's statement begins only after R's first write. */
     while (rescan_late && id == 2u && !rescan_first_written) {
-        rescan_wait_bound(f, "the late watcher never saw the first write (parks, late)", rescan_parks[1],
-                          (unsigned long long)rescan_late);
-        if (wf__context_pass(f))
+        pass_bound("the late watcher never saw the first write (parks, late)", rescan_parks[1],
+                   (unsigned long long)rescan_late);
+        if (pass_driver(f))
             return;
     }
     if (wf__shared_acquire(rescan_object, 1u, f))
@@ -1398,9 +1412,9 @@ static void rescan_w_step(test_frame *f) {
  * and before watcher 1, the notification's owner, retries. */
 static void rescan_z_step(test_frame *f) {
     while (rescan_parks[2] == 0u) {
-        rescan_wait_bound(f, "the late watcher never registered (parks, evaluations)", rescan_parks[2],
-                          rescan_evaluations[2]);
-        if (wf__context_pass(f))
+        pass_bound("the late watcher never registered (parks, evaluations)", rescan_parks[2],
+                   rescan_evaluations[2]);
+        if (pass_driver(f))
             return;
     }
     if (rescan_evaluations[1] != 1u)
@@ -1442,9 +1456,9 @@ static void rescan_r_step(test_frame *f) {
         /* Watcher 1's false retry re-registers it behind the cursor and
          * passes the notification to watcher 2, which has not retried. */
         while (rescan_parks[1] != 2u) {
-            rescan_wait_bound(f, "the oldest watch's false retry did not re-register (parks, evaluations)",
-                              rescan_parks[1], rescan_evaluations[1]);
-            if (wf__context_pass(f))
+            pass_bound("the oldest watch's false retry did not re-register (parks, evaluations)",
+                       rescan_parks[1], rescan_evaluations[1]);
+            if (pass_driver(f))
                 return;
         }
         if (rescan_evaluations[2] != 1u || atomic_load(&watch_ready) - rescan_ready != 2u)
@@ -1461,18 +1475,18 @@ static void rescan_r_step(test_frame *f) {
         f->begun = 2;
     }
     while (rescan_done != 2u) {
-        rescan_wait_bound(f,
-                          rescan_late
-                              ? "a watch registered past the write's cutoff, whose test a later write made true, was never woken (done, its evaluations)"
-                              : "an older watch behind the sweep cursor, whose test a later write made true, was never woken (done, its evaluations)",
-                          rescan_done, rescan_evaluations[rescan_late ? 2 : 1]);
-        if (wf__context_pass(f))
+        pass_bound(rescan_late
+                       ? "a watch registered past the write's cutoff, whose test a later write made true, was never woken (done, its evaluations)"
+                       : "an older watch behind the sweep cursor, whose test a later write made true, was never woken (done, its evaluations)",
+                   rescan_done, rescan_evaluations[rescan_late ? 2 : 1]);
+        if (pass_driver(f))
             return;
     }
     f->done = 1;
 }
 
 static void rescan_phase_begin(test_frame *root, int late) {
+    phase_clock_begin();
     atomic_store(&guard_now, 1u);
     rescan_late = late;
     rescan_first_written = 0;
@@ -1518,9 +1532,9 @@ static void rescan_phase_end(void) {
  * back; once W's attempt has completed, R's resumed acquire takes both. A
  * group take that ignores the reservation, as one that took every member as
  * an earlier object's holder did, takes X at once. */
-/* A group record's target (bridge.h): its object, its table hold, and
- * whether the statement may write the object. */
-typedef struct group_target { void *object; void *hold; uint32_t wrote; } group_target;
+/* A group record's target (bridge.h): its object, its table hold, whether
+ * the statement may write the object, and how far its take has come. */
+typedef struct group_target { void *object; void *hold; uint32_t wrote, step; } group_target;
 static void *group_x, *group_y;
 static wf_wake_test group_test;
 static group_target group_record[2];
@@ -1560,8 +1574,8 @@ static void group_r_step(test_frame *f) {
         wf__shared_unlock(group_x, 1u);
         f->begun = 1;
     }
-    group_record[0] = (group_target){group_y, NULL, 1u};
-    group_record[1] = (group_target){group_x, NULL, 0u};
+    group_record[0] = (group_target){group_y, NULL, 1u, 0u};
+    group_record[1] = (group_target){group_x, NULL, 0u, 0u};
     if (wf__atomic_group_acquire(group_record, 2u, f)) {
         group_r_parks += 1u;
         if (group_w_done)
@@ -1635,8 +1649,8 @@ static void release_r_step(test_frame *f) {
         if (release_w_evaluations != 1u)
             fail("the release case's watch had not parked before R ran (evaluations, expected)",
                  release_w_evaluations, 1);
-        record[0] = (group_target){release_y, NULL, 0u};
-        record[1] = (group_target){release_x, NULL, 0u};
+        record[0] = (group_target){release_y, NULL, 0u, 0u};
+        record[1] = (group_target){release_x, NULL, 0u, 0u};
         if (wf__atomic_group_acquire(record, 2u, f))
             fail("an uncontended group parked (written, evaluations)", 0, release_w_evaluations);
         uint64_t written = atomic_load(&watch_written), ready = atomic_load(&watch_ready);
@@ -1644,8 +1658,8 @@ static void release_r_step(test_frame *f) {
         if (atomic_load(&watch_written) != written || atomic_load(&watch_ready) != ready)
             fail("a group release marked unwritten entered the wake (woken, writes seen)",
                  atomic_load(&watch_ready) - ready, atomic_load(&watch_written) - written);
-        record[0] = (group_target){release_y, NULL, 0u};
-        record[1] = (group_target){release_x, NULL, 1u};
+        record[0] = (group_target){release_y, NULL, 0u, 0u};
+        record[1] = (group_target){release_x, NULL, 1u, 0u};
         if (wf__atomic_group_acquire(record, 2u, f))
             fail("an uncontended group parked (written, evaluations)", 1, release_w_evaluations);
         state_of(release_x)[1] = 5u;
@@ -1657,16 +1671,16 @@ static void release_r_step(test_frame *f) {
         f->begun = 1;
     }
     while (!release_w_done) {
-        if (++f->statements > RESCAN_PASSES)
-            fail("the release case's watch never completed (evaluations, done)", release_w_evaluations,
-                 release_w_done);
-        if (wf__context_pass(f))
+        pass_bound("the release case's watch never completed (evaluations, done)", release_w_evaluations,
+                   release_w_done);
+        if (pass_driver(f))
             return;
     }
     f->done = 1;
 }
 
 static void release_phase_begin(test_frame *root) {
+    phase_clock_begin();
     atomic_store(&guard_now, 1u);
     release_w_evaluations = release_w_done = 0u;
     wake_equal(&release_test, 1u);
@@ -1692,359 +1706,111 @@ static void release_phase_end(void) {
         wf__shared_free(release_y);
 }
 
-/* The rescan of a borrowed hold's release (bridge.c's give-back path):
- * watchers A (time 1, guard word0 == 1 and word1 == 5) and O (time 2, a
- * statement holding an earlier object E, guard word0 == 1) both test
- * word0 == 1. R writes word0 = 1, which notifies A; A's false retry passes
- * the notification to O. Before O retries, thread H holds X while P parks
- * behind it and wakes P in vain twice, P's driver held by a context while H
- * unlocks and takes X again; P parks a third time. O's retry takes E and,
- * while it keeps the driver, H writes word1 = 5 and unlocks, which hands X
- * to P and, O owning the notification, marks O's rescan for A, an older
- * watch whose test holds. O then borrows the hold handed to P, as a
- * statement holding earlier locks does, reads its guard true and gives the
- * hold back without writing: the give-back's rescan alone wakes A. */
-static void *borrowed_x, *borrowed_e;
-static wf_wake_test borrowed_a_test, borrowed_o_test;
-static pthread_t borrowed_holder;
-static _Atomic int borrowed_gate, borrowed_gate_seen, borrowed_h_holds, borrowed_handoff_ready, borrowed_go,
-    borrowed_h_done;
-static _Atomic uint64_t borrowed_p_suspends;
-static unsigned borrowed_ids, borrowed_a_parks, borrowed_a_done, borrowed_o_done, borrowed_p_done;
-static struct timespec borrowed_started;
+/* Statements that wait for a later object keep what they hold. R holds X
+ * and passes its driver. P parks for X holding nothing; then each of
+ * CLAIMANTS contexts takes an object of its own, asks for X and parks. While
+ * they are parked their objects stay held. R unlocks X and asks for it again
+ * at once: X is granted to the claimants in the order they asked, before R
+ * and before P, which every unlock wakes first: it finds claims waiting and
+ * parks again, until its vain wakes hand it the object after the last claim.
+ * X's holder is a context, as in every program: were it a thread the runtime
+ * does not know, the runtime could find every context parked behind it and
+ * report a deadlock. */
+enum { CLAIMANTS = VAIN_WAKES };
+static void *claims_x, *claims_held[CLAIMANTS];
+static unsigned claims_ids, claims_parked, claims_ended, claims_p_parked, claims_p_done, claims_r_done;
 
-static void borrowed_bound(const char *what, unsigned long long a, unsigned long long b) {
-    if (seconds_since(&borrowed_started) >= STALL_SECONDS)
-        fail(what, a, b);
-}
-
-/* One look at the gate from the driver: while H holds it open, the running
- * context keeps the driver so that P cannot run; otherwise it passes. */
-static int borrowed_pass(test_frame *f) {
-    unsigned spins = 0u;
-    if (atomic_load(&borrowed_gate)) {
-        atomic_store(&borrowed_gate_seen, 1);
-        while (atomic_load(&borrowed_gate))
-            relax(&spins);
-        atomic_store(&borrowed_gate_seen, 0);
-        return 0;
-    }
-    return wf__context_pass(f);
-}
-
-static void *borrowed_h_thread(void *arg) {
-    (void)arg;
-    unsigned spins = 0u;
-    wf__shared_take(borrowed_x, 1u);
-    atomic_store(&borrowed_h_holds, 1);
-    for (uint64_t wake = 1u; wake <= VAIN_WAKES; ++wake) {
-        while (atomic_load(&borrowed_p_suspends) != wake) {
-            borrowed_bound("P did not park behind H (suspends, wake)", atomic_load(&borrowed_p_suspends), wake);
-            relax(&spins);
-        }
-        atomic_store(&borrowed_gate, 1);
-        while (!atomic_load(&borrowed_gate_seen))
-            relax(&spins);
-        wf__shared_unlock_unwritten(borrowed_x, 1u);
-        wf__shared_take(borrowed_x, 1u);
-        atomic_store(&borrowed_gate, 0);
-    }
-    while (atomic_load(&borrowed_p_suspends) != VAIN_WAKES + 1u) {
-        borrowed_bound("P did not park a third time (suspends, expected)", atomic_load(&borrowed_p_suspends),
-                       VAIN_WAKES + 1u);
-        relax(&spins);
-    }
-    atomic_store(&borrowed_handoff_ready, 1);
-    while (!atomic_load(&borrowed_go)) {
-        borrowed_bound("O's retry never asked for the hand-off (ready, go)", 1, 0);
-        relax(&spins);
-    }
-    state_of(borrowed_x)[1] = 5u;
-    wf__shared_unlock(borrowed_x, 1u);
-    atomic_store(&borrowed_h_done, 1);
-    return NULL;
-}
-
-static void borrowed_a_step(test_frame *f) {
-    if (!f->begun) {
-        f->begun = (int)++borrowed_ids;
-        atomic_store(&guard_now, 1u);
-    }
-    if (wf__shared_acquire(borrowed_x, 1u, f))
-        return;
-    uint64_t *state = state_of(borrowed_x);
-    if (state[0] == 1u && state[1] == 5u) {
-        borrowed_a_done = 1u;
-        wf__shared_unlock_unwritten(borrowed_x, 1u);
-        f->done = 1;
+static void claims_p_step(test_frame *f) {
+    if (wf__shared_acquire(claims_x, 1u, f)) {
+        claims_p_parked = 1u;
         return;
     }
-    borrowed_a_parks += 1u;
-    if (!wf__shared_watch(borrowed_x, 1u, f, &borrowed_a_test, "waits for a native shared-object guard"))
-        fail("A's park answered at once (parks, expected)", borrowed_a_parks, 0);
-}
-
-static void borrowed_o_step(test_frame *f) {
-    guard_frame *g = (guard_frame *)f;
-    if (!f->begun) {
-        f->begun = (int)++borrowed_ids;
-        atomic_store(&guard_now, 2u);
-    }
-    if (f->statements != 0u) {
-        /* The notified retry waits, holding nothing, until P waits with
-         * two vain wakes behind H. */
-        while (!atomic_load(&borrowed_handoff_ready)) {
-            borrowed_bound("the hand-off to P was never set up (P's suspends, A's parks)",
-                           atomic_load(&borrowed_p_suspends), borrowed_a_parks);
-            if (borrowed_pass(f))
-                return;
-        }
-    }
-    if (wf__shared_acquire(borrowed_e, 1u, f))
-        return;
-    if (f->statements != 0u) {
-        unsigned spins = 0u;
-        atomic_store(&borrowed_go, 1);
-        while (!atomic_load(&borrowed_h_done))
-            relax(&spins);
-        uint64_t lent_before = atomic_load(&lent);
-        wf__shared_take(borrowed_x, 1u);
-        if (atomic_load(&lent) - lent_before != 1u)
-            fail("O's retry did not borrow the hold handed to P (lent, expected)", atomic_load(&lent) - lent_before, 1);
-        if (state_of(borrowed_x)[0] != 1u)
-            fail("O's guard read false on its notified retry (word0, expected)", state_of(borrowed_x)[0], 1);
-        uint64_t ready = atomic_load(&watch_ready);
-        wf__shared_unlock_unwritten(borrowed_x, 1u);
-        if (atomic_load(&watch_ready) - ready != 1u || borrowed_a_done)
-            fail("a borrowed hold's release did not sweep again for an older watch a write during its notification made true (woken, expected)",
-                 atomic_load(&watch_ready) - ready, 1);
-        wf__shared_unlock_unwritten(borrowed_e, 1u);
-        borrowed_o_done = 1u;
-        f->done = 1;
-        return;
-    }
-    wf__shared_take(borrowed_x, 1u);
-    if (state_of(borrowed_x)[0] == 1u)
-        fail("O's first guard read true (word0, expected)", state_of(borrowed_x)[0], 0);
-    f->statements = 1u;
-    wf__watch_begin(g->watch);
-    wf__watch_object(g->watch, borrowed_x, &borrowed_o_test);
-    wf__shared_unlock_unwritten(borrowed_x, 1u);
-    wf__shared_unlock_unwritten(borrowed_e, 1u);
-    if (!wf__watch_park(g->watch, f, "waits for a native shared-object guard"))
-        fail("O's first park answered at once (A's parks, expected)", borrowed_a_parks, 1);
-}
-
-/* P asks for X once H holds it; each park it reports is a real one, made
- * on a fresh resumption, before its pass count can hand the driver on. */
-static void borrowed_p_step(test_frame *f) {
-    unsigned looks = 0u;
-    if (!f->begun) {
-        while (!atomic_load(&borrowed_h_holds) || looks >= 32u) {
-            borrowed_bound("H never held X for P (A's parks, looks)", borrowed_a_parks, looks);
-            looks += 1u;
-            if (borrowed_pass(f))
-                return;
-        }
-        f->begun = 1;
-    }
-    if (wf__shared_acquire(borrowed_x, 1u, f)) {
-        atomic_fetch_add(&borrowed_p_suspends, 1);
-        return;
-    }
-    if (!borrowed_o_done)
-        fail("P took X before O's borrowed retry ended (suspends, O done)", atomic_load(&borrowed_p_suspends),
-             borrowed_o_done);
-    borrowed_p_done = 1u;
-    wf__shared_unlock_unwritten(borrowed_x, 1u);
+    if (claims_ended != CLAIMANTS)
+        fail("a woken statement overtook a waiting claim (claims ended, expected)", claims_ended, CLAIMANTS);
+    claims_p_done = 1u;
+    wf__shared_unlock_unwritten(claims_x, 1u);
     f->done = 1;
 }
 
-static void borrowed_r_step(test_frame *f) {
+static void claims_c_step(test_frame *f) {
+    if (!f->begun) {
+        f->statements = claims_ids++;
+        f->begun = 1;
+        if (wf__shared_acquire(claims_held[f->statements], 1u, f))
+            fail("an uncontended object suspended its statement (claimant)", f->statements, 0);
+        if (!wf__shared_take(claims_x, 1u, f))
+            fail("a statement took an object another held (claimant)", f->statements, 0);
+        claims_parked += 1u;
+        return;
+    }
+    if (wf__shared_take(claims_x, 1u, f))
+        fail("a granted statement waited for the object again (claimant)", f->statements, 0);
+    unsigned ended = claims_ended++;
+    if (ended != f->statements)
+        fail("claims were granted out of the order they were made in (claimant, turn)", f->statements, ended);
+    wf__shared_unlock_unwritten(claims_x, 1u);
+    wf__shared_unlock_unwritten(claims_held[f->statements], 1u);
+    f->done = 1;
+}
+
+/* Launches P and then the claimants, each of which parks before the next
+ * runs; begun is 1 while R holds X and 2 while it asks for it again. */
+static void claims_r_step(test_frame *f) {
+    unsigned spins = 0u;
     if (f->begun == 0) {
-        if (borrowed_a_parks != 1u)
-            fail("A had not parked before R ran (parks, expected)", borrowed_a_parks, 1);
-        atomic_store(&guard_now, 10u);
-        if (wf__shared_acquire(borrowed_x, 1u, f))
-            fail("an uncontended statement suspended (borrowed, parks)", 0, borrowed_a_parks);
-        state_of(borrowed_x)[0] = 1u;
-        wf__shared_unlock(borrowed_x, 1u);
+        if (wf__shared_acquire(claims_x, 1u, f))
+            fail("an uncontended object suspended its statement (claims)", 0, 0);
+        launch(f, claims_p_step);
+        for (unsigned i = 0; i < CLAIMANTS; i++)
+            launch(f, claims_c_step);
         f->begun = 1;
     }
-    if (f->begun == 1) {
-        /* A's false retry passes the notification to O. */
-        while (borrowed_a_parks != 2u) {
-            borrowed_bound("A's false retry did not re-register (parks, expected)", borrowed_a_parks, 2);
-            if (borrowed_pass(f))
-                return;
+    while (!claims_r_done) {
+        if (f->begun == 1 && claims_parked == CLAIMANTS) {
+            for (unsigned i = 0; i < CLAIMANTS; i++)
+                if (wf__shared_try_take(claims_held[i], 1u))
+                    fail("a parked statement gave up an object it held (claimant)", i, 0);
+            wf__shared_unlock_unwritten(claims_x, 1u);
+            f->begun = 2;
         }
-        pthread_create(&borrowed_holder, NULL, borrowed_h_thread, NULL);
-        f->begun = 2;
-    }
-    while (!borrowed_a_done || !borrowed_o_done || !borrowed_p_done) {
-        borrowed_bound("the borrowed rescan case did not finish (A done, O done)", borrowed_a_done,
-                       borrowed_o_done);
-        if (borrowed_pass(f))
+        if (f->begun == 2 && wf__shared_try_take(claims_x, 1u)) {
+            if (claims_ended != CLAIMANTS)
+                fail("a newcomer overtook a waiting claim (claims ended, expected)", claims_ended, CLAIMANTS);
+            wf__shared_unlock_unwritten(claims_x, 1u);
+            claims_r_done = 1u;
+            break;
+        }
+        pass_bound("the claimants did not all park, or their claims did not all end (parked, ended)", claims_parked,
+                   claims_ended);
+        relax(&spins);
+        if (pass_driver(f))
             return;
     }
+    if (wf__context_join_wait(f->group, f, "waits to join a native test context"))
+        return;
     f->done = 1;
 }
 
-static void borrowed_phase_begin(test_frame *root) {
-    clock_gettime(CLOCK_MONOTONIC, &borrowed_started);
+static void claims_phase_begin(test_frame *root) {
+    phase_clock_begin();
     atomic_store(&guard_now, 1u);
+    /* The unlock wakes P, once and in vain. */
     atomic_store(&woken, 0);
-    atomic_store(&borrowed_gate, 0);
-    atomic_store(&borrowed_gate_seen, 0);
-    atomic_store(&borrowed_h_holds, 0);
-    atomic_store(&borrowed_handoff_ready, 0);
-    atomic_store(&borrowed_go, 0);
-    atomic_store(&borrowed_h_done, 0);
-    atomic_store(&borrowed_p_suspends, 0);
-    borrowed_ids = borrowed_a_parks = borrowed_a_done = borrowed_o_done = borrowed_p_done = 0u;
-    wake_equal(&borrowed_a_test, 1u);
-    wake_equal(&borrowed_o_test, 1u);
-    borrowed_e = wf__shared_new(sizeof(uint64_t));
-    borrowed_x = wf__shared_new(2u * sizeof(uint64_t));
-    state_of(borrowed_e)[0] = 0u;
-    state_of(borrowed_x)[0] = state_of(borrowed_x)[1] = 0u;
-    launch_guard(root, borrowed_a_step);
-    launch_guard(root, borrowed_o_step);
-    launch(root, borrowed_p_step);
-    launch(root, borrowed_r_step);
+    claims_ids = claims_parked = claims_ended = claims_p_parked = claims_p_done = claims_r_done = 0u;
+    claims_x = wf__shared_new(sizeof(uint64_t));
+    for (unsigned i = 0; i < CLAIMANTS; i++)
+        claims_held[i] = wf__shared_new(sizeof(uint64_t));
+    launch(root, claims_r_step);
 }
 
-static void borrowed_phase_end(void) {
-    pthread_join(borrowed_holder, NULL);
-    if (!borrowed_a_done || !borrowed_o_done || !borrowed_p_done || borrowed_a_parks != 2u
-        || atomic_load(&borrowed_p_suspends) != VAIN_WAKES + 1u)
-        fail("the borrowed rescan case did not finish as expected (A's parks, P's suspends)", borrowed_a_parks,
-             atomic_load(&borrowed_p_suspends));
-    if (wf__shared_release(borrowed_x))
-        wf__shared_free(borrowed_x);
-    if (wf__shared_release(borrowed_e))
-        wf__shared_free(borrowed_e);
-}
-
-/* The write of a borrowed hold (bridge.c's give-back path): watcher A waits
- * for word0 == 1, which only the borrower writes. Thread H holds X while P
- * parks behind it and wakes P in vain twice, then, with P's driver held by a
- * context, H unlocks, which hands X to P, borrows that hold as a statement
- * holding earlier locks does, writes word0 = 1 and gives the hold back. That
- * give-back alone wakes A: neither P nor H writes X anywhere else. It uses
- * the gate and the suspension count of the borrowed rescan case. */
-static unsigned written_a_parks, written_a_done, written_p_done;
-
-static void *written_h_thread(void *arg) {
-    (void)arg;
-    unsigned spins = 0u;
-    wf__shared_take(borrowed_x, 1u);
-    atomic_store(&borrowed_h_holds, 1);
-    for (uint64_t wake = 1u; wake <= VAIN_WAKES + 1u; ++wake) {
-        while (atomic_load(&borrowed_p_suspends) != wake) {
-            borrowed_bound("P did not park behind H (suspends, wake)", atomic_load(&borrowed_p_suspends), wake);
-            relax(&spins);
-        }
-        atomic_store(&borrowed_gate, 1);
-        while (!atomic_load(&borrowed_gate_seen))
-            relax(&spins);
-        wf__shared_unlock_unwritten(borrowed_x, 1u);
-        uint64_t lent_before = atomic_load(&lent);
-        wf__shared_take(borrowed_x, 1u);
-        if (wake <= VAIN_WAKES) {
-            atomic_store(&borrowed_gate, 0);
-            continue;
-        }
-        if (atomic_load(&lent) - lent_before != 1u)
-            fail("H did not borrow the hold handed to P (lent, expected)", atomic_load(&lent) - lent_before, 1);
-        state_of(borrowed_x)[0] = 1u;
-        uint64_t ready = atomic_load(&watch_ready);
-        wf__shared_unlock(borrowed_x, 1u);
-        if (atomic_load(&watch_ready) - ready != 1u)
-            fail("a borrowed hold's release after a write did not wake the watcher of that write (woken, expected)",
-                 atomic_load(&watch_ready) - ready, 1);
-        atomic_store(&borrowed_gate, 0);
-    }
-    return NULL;
-}
-
-static void written_a_step(test_frame *f) {
-    if (wf__shared_acquire(borrowed_x, 1u, f))
-        return;
-    if (state_of(borrowed_x)[0] == 1u) {
-        written_a_done = 1u;
-        wf__shared_unlock_unwritten(borrowed_x, 1u);
-        f->done = 1;
-        return;
-    }
-    written_a_parks += 1u;
-    if (!wf__shared_watch(borrowed_x, 1u, f, &borrowed_a_test, "waits for a native shared-object guard"))
-        fail("A's park answered at once (parks, expected)", written_a_parks, 0);
-}
-
-/* P asks for X once H holds it, and counts each real park. */
-static void written_p_step(test_frame *f) {
-    unsigned looks = 0u;
-    if (!f->begun) {
-        while (!atomic_load(&borrowed_h_holds) || looks >= 32u) {
-            borrowed_bound("H never held X for P (A's parks, looks)", written_a_parks, looks);
-            looks += 1u;
-            if (borrowed_pass(f))
-                return;
-        }
-        f->begun = 1;
-    }
-    if (wf__shared_acquire(borrowed_x, 1u, f)) {
-        atomic_fetch_add(&borrowed_p_suspends, 1);
-        return;
-    }
-    if (state_of(borrowed_x)[0] != 1u)
-        fail("P took X before the borrower's write (word0, expected)", state_of(borrowed_x)[0], 1);
-    written_p_done = 1u;
-    wf__shared_unlock_unwritten(borrowed_x, 1u);
-    f->done = 1;
-}
-
-static void written_r_step(test_frame *f) {
-    if (!f->begun) {
-        if (written_a_parks != 1u)
-            fail("A had not parked before R ran (parks, expected)", written_a_parks, 1);
-        pthread_create(&borrowed_holder, NULL, written_h_thread, NULL);
-        f->begun = 1;
-    }
-    while (!written_a_done || !written_p_done) {
-        borrowed_bound("the written borrow case did not finish (A done, P done)", written_a_done, written_p_done);
-        if (borrowed_pass(f))
-            return;
-    }
-    f->done = 1;
-}
-
-static void written_phase_begin(test_frame *root) {
-    clock_gettime(CLOCK_MONOTONIC, &borrowed_started);
-    atomic_store(&guard_now, 1u);
-    atomic_store(&woken, 0);
-    atomic_store(&borrowed_gate, 0);
-    atomic_store(&borrowed_gate_seen, 0);
-    atomic_store(&borrowed_h_holds, 0);
-    atomic_store(&borrowed_p_suspends, 0);
-    written_a_parks = written_a_done = written_p_done = 0u;
-    wake_equal(&borrowed_a_test, 1u);
-    borrowed_x = wf__shared_new(sizeof(uint64_t));
-    state_of(borrowed_x)[0] = 0u;
-    launch(root, written_a_step);
-    launch(root, written_p_step);
-    launch(root, written_r_step);
-}
-
-static void written_phase_end(void) {
-    pthread_join(borrowed_holder, NULL);
-    if (!written_a_done || !written_p_done || written_a_parks != 1u
-        || atomic_load(&borrowed_p_suspends) != VAIN_WAKES + 1u)
-        fail("the written borrow case did not finish as expected (A's parks, P's suspends)", written_a_parks,
-             atomic_load(&borrowed_p_suspends));
-    if (wf__shared_release(borrowed_x))
-        wf__shared_free(borrowed_x);
+static void claims_phase_end(void) {
+    if (!claims_p_done || !claims_p_parked || !claims_r_done || claims_ended != CLAIMANTS)
+        fail("the claims case did not finish as expected (P done, claims ended)", claims_p_done, claims_ended);
+    if (wf__shared_release(claims_x))
+        wf__shared_free(claims_x);
+    for (unsigned i = 0; i < CLAIMANTS; i++)
+        if (wf__shared_release(claims_held[i]))
+            wf__shared_free(claims_held[i]);
 }
 
 /* The object phase's contexts and threads, then the guard and turn phases, each
@@ -2067,10 +1833,9 @@ static void root_step(test_frame *f) {
          * catches a statement's first type group taking an object a live
          * reservation keeps;
          * group-release catches a group release that gives up a member no
-         * target may write as written; rescan-borrowed catches a borrowed
-         * hold's release that drops the rescan a write during its
-         * notification marked; written-borrowed catches a borrowed hold's
-         * release that wakes no watcher of what the borrower wrote. */
+         * target may write as written; claims catches a statement that
+         * loses its place, or what it holds, while it waits for a later
+         * object. */
         if (selected_case != NULL) {
             if (!strcmp(selected_case, "handoff") || !strcmp(selected_case, "newcomer")) {
                 root_phase = 3;
@@ -2100,12 +1865,9 @@ static void root_step(test_frame *f) {
             } else if (!strcmp(selected_case, "group-release")) {
                 root_phase = 14;
                 release_phase_begin(f);
-            } else if (!strcmp(selected_case, "rescan-borrowed")) {
+            } else if (!strcmp(selected_case, "claims")) {
                 root_phase = 15;
-                borrowed_phase_begin(f);
-            } else if (!strcmp(selected_case, "written-borrowed")) {
-                root_phase = 17;
-                written_phase_begin(f);
+                claims_phase_begin(f);
             } else {
                 fail("unknown SHARED_OBJECT_TEST_CASE", 0, 0);
             }
@@ -2114,8 +1876,7 @@ static void root_step(test_frame *f) {
             object = wf__shared_new(sizeof(uint64_t));
             *counter() = 0;
             pthread_create(&threads[0], NULL, h_thread, NULL);
-            pthread_create(&threads[1], NULL, b_thread, NULL);
-            pthread_create(&threads[2], NULL, watchdog, NULL);
+            pthread_create(&threads[1], NULL, watchdog, NULL);
             launch(f, t_step);
             launch(f, p_step);
         }
@@ -2234,11 +1995,11 @@ static void root_step(test_frame *f) {
             return;
         }
         root_phase = 15;
-        borrowed_phase_begin(f);
+        claims_phase_begin(f);
         if (wf__context_join_wait(f->group, f, "waits to join a native test context")) return;
     }
     if (root_phase == 15) {
-        borrowed_phase_end();
+        claims_phase_end();
         if (selected_case != NULL) {
             f->done = 1;
             return;
@@ -2249,16 +2010,6 @@ static void root_step(test_frame *f) {
     }
     if (root_phase == 16) {
         callback_phase_end();
-        if (selected_case != NULL) {
-            f->done = 1;
-            return;
-        }
-        root_phase = 17;
-        written_phase_begin(f);
-        if (wf__context_join_wait(f->group, f, "waits to join a native test context")) return;
-    }
-    if (root_phase == 17) {
-        written_phase_end();
         f->done = 1;
         return;
     }

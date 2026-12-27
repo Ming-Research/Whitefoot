@@ -6,29 +6,29 @@
 //! capability, never as a source-language rejection.
 
 mod analysis_form;
+mod calls;
 mod cell_content;
 mod check;
 mod constant_conversion;
-mod entailment;
 mod entry;
+mod explanations;
 mod goal;
 pub(crate) mod kernel;
-mod loop_permission;
 pub(crate) mod model;
 mod obligations;
-pub(crate) mod permission;
-mod permission_ledger;
+pub(crate) mod overlap;
+mod place_graph;
 mod place_render;
 mod places;
 #[cfg(test)]
-pub(crate) use places::UnprovedSeparations;
+pub(crate) use places::sets::counted;
 pub(crate) use places::{
-    PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
+    Places as CheckedPlaces, PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
     ResolvedPlace as CheckedResolvedPlace,
 };
 mod postcondition;
 mod range_facts;
-mod range_judgment;
+mod storage_depth;
 mod tree;
 
 #[cfg(test)]
@@ -42,35 +42,29 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
-pub(crate) use check::{DraftKept, draft_decisions};
+pub(crate) use check::{
+    contract_questions, decisions, judged_bindings, take_expansion_work, take_reads_met,
+};
+#[cfg(test)]
+pub(crate) use kernel::sources::own::withheld;
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
-    executable_runner_repair, header_invariant_scope_repair,
+    executable_runner_repair,
 };
 pub(crate) use entry::{EntryRejection, EntryRequest};
 
 /// Each checked function's analysis phase, built again for the rewrites
 /// that take it to the run phase.
-pub(crate) use analysis_form::ProgramAnalysis;
+pub(crate) use analysis_form::{ProgramAnalysis, remove_parameters_of_one_definition};
 
-/// What the analysis phase's build reads beside its function, which a
-/// compiler test that visits each built function receives.
-#[cfg(test)]
-pub(crate) use analysis_form::AnalysisInputs;
-
-/// The permission table the overlap lowering reads. It is the same table the
-/// ledger renders; nothing derives a second judgment from it.
-pub(crate) use permission::FunctionPermissions;
-
-/// One counted loop's [PAR-2] verdict and, where the loop is permitted and
-/// eligible, the two identities actualizing it needs. Lowering reads these; it
-/// never derives a verdict of its own from them.
-pub(crate) use loop_permission::{
-    IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, LoopPermission,
+/// The table the overlap lowering reads.
+pub(crate) use overlap::{
+    ConditionalCall, FunctionOverlap, IndexedCall, IndexedFamilyKind, IndexedReduction,
+    LoopActualization, LoopCombine, LoopOverlap, ProgramOverlap, Site, Split, conditional_call,
 };
 
 pub(crate) use model::{
-    BindingId, CheckedArrayRoot, CheckedBodyDisposition, CheckedBooleanOperation, CheckedConst,
+    BindingId, CheckedArrayRoot, CheckedBodyDisposition, CheckedBooleanOperation,
     CheckedContainerRoot, CheckedConversionMode, CheckedEffectStep, CheckedElement,
     CheckedEnumType, CheckedExpression, CheckedFloatOperation, CheckedFunction,
     CheckedIntegerOperation, CheckedLoopId, CheckedMatchArm, CheckedMatchSelection,
@@ -78,7 +72,7 @@ pub(crate) use model::{
     CheckedParameter, CheckedPlaceStep, CheckedProgramData, CheckedProjectedDrop,
     CheckedRangeElementPlace, CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex,
     CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget, CheckedShared,
-    CheckedStatement, CheckedTarget, CheckedTargetDomainObligation, CheckedTargetKind,
+    CheckedStateParts, CheckedStatement, CheckedTarget, CheckedTargetDomainObligation,
     CheckedType, CheckedValue, FunctionId, FunctionMentions, MeasureCell, MeasuredKind,
     NominalId, WindowShape,
 };
@@ -96,18 +90,12 @@ pub enum SemanticRule {
     Give1,
     /// Exact declared-order construction fields.
     Gram8,
-    /// Exact declared-order match binders.
-    Gram10,
-    /// Exact declared-order named user-call arguments.
-    Gram11,
     /// Integer-match arm forms and values.
     Gram12,
     /// Composite-type formation and element eligibility.
     Type2,
     /// Cross-module access to a declaration's field [MOD-5].
     Mod5,
-    /// A public signature naming an unpublished field [MOD-6].
-    Mod6,
     /// Spawns: their position and their callee's conditions.
     Wait3,
     /// Frozen objects: a type argument's parts and consuming uses of a path
@@ -116,11 +104,6 @@ pub enum SemanticRule {
     /// Atomic statements: the target's type, and a guard or block free of
     /// waiting calls, nested atomic statements and guard writes.
     Share2,
-    /// Typed snapshot resource-free owned closure.
-    Snap1,
-    /// Type invariants: their formation over a struct's own fields and the
-    /// publicity of that struct's fields [TYPE-11].
-    Type11,
     /// Exact mode/type agreement.
     Type5,
     /// Constructor/variant owner agreement.
@@ -175,20 +158,10 @@ pub enum SemanticRule {
     /// move out of a window slot or array element, and an assignment over a
     /// linear owned place.
     Win3,
-    /// The one heap: total allocation, and the no-heap declaration's refusal
-    /// of `Box`, the runtime-capacity shapes, and the allocating rows.
-    Stor8,
-    /// Operation-table row selection.
-    Op1,
-    /// Exact integer arithmetic semantics and the constant-operand-class
-    /// overflow-obligation discharge.
-    Op2,
     /// Subscript base class, bounds-obligation discharge, and offset typing.
     Op4,
     /// Exact `own Bool` explicit-check condition.
     Op5,
-    /// Exact conversion-pair result classification.
-    Op6,
     /// The window operations: the admitted argument set of the
     /// compiler-owned window parameter, and which boundary each operation
     /// moves.
@@ -213,19 +186,10 @@ pub enum SemanticRule {
     Fn5,
     /// Structural finiteness of function and nominal instantiation cycles.
     Fn6,
-    /// Finite atomic function requirement goal.
-    Fn8,
-    /// Ordinary coherent held-reference origin and stability contract.
-    Hold1,
-    /// Verified narrow normal-return relation.
-    Fn9,
     /// Guaranteed direct self-tail call and activation replacement.
     Fn10,
     /// A waiting call outside the body of a waiting function.
     Wait1,
-    /// Contract vocabulary, the result ordinal, the routes, and where the
-    /// relations land.
-    Call4,
     /// Effect-row canonicality.
     Eff1,
     /// Exact exhibited-versus-declared effect row.
@@ -239,44 +203,54 @@ pub enum SemanticRule {
     Err2,
     /// Exact Result propagation and same-error forwarding.
     Err3,
-    /// Counted endpoint admission to the closed term-or-constant vocabulary.
-    Ent2,
     /// Borrowing a measure without a field declaration.
     Msr1,
-    /// One denotation per operand position, keyed on the parameter's mode.
-    Msr3,
     /// Publication: where a declared relation is instantiated, where it is
     /// established, and that a published relation set is consistent.
     Call6,
-    /// Proof-only loop invariant formation.
-    Inv1,
     /// Finite source-written affine proof formation and checking.
     Prf1,
-    /// Range clause formation [RANGE-1].
-    Range1,
-    /// A range fact owed and not established, at a call, a loop entry, a
-    /// back edge or an exit, or a range postcondition no exit selects
-    /// [RANGE-3].
-    Range3,
-    /// A `use` step that instantiates no range fact [RANGE-4].
-    Range4,
-    /// A counted loop's cross-iteration certificate [RANGE-5].
-    Range5,
-    /// A relation the draft's rules do not form [REL-5]; cited only under
-    /// the draft's rules [`crate::RuleSet::Draft`].
+    /// A relation the specification's rules do not form [REL-5].
     Rel5,
-    /// A relation instance owed at a site and not derived [REL-6]; cited
-    /// only under the draft's rules [`crate::RuleSet::Draft`].
+    /// A relation instance owed at a site and not derived [REL-6].
     Rel6,
-    /// An operation whose domain the new checker does not derive [OP-17];
-    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// An operation whose domain the checker does not derive [OP-17]; cited only.
     Op17,
+    /// More argument lists at a declaration than the open applications on
+    /// the way allow [FN-12].
+    Fn12,
+    /// A type that carries a declared invariant on more paths than its limit
+    /// allows [INV-2].
+    Inv2,
+    /// The spelling of an owned use: `move` exactly where the type lacks copy [OWN-16].
+    Own16,
+    /// Use of a dead binding, or a write below one [OWN-17].
+    Own17,
+    /// Resolution of an operation spelling to a family and a row, by the specification's [OP-7];
+    /// the active OP-7 is another rule, a naming convention that rejects nothing.
+    Op7,
+    /// A certificate that separates two iterations of a loop [PAR-3].
+    Par3,
+    /// A certificate step that instances a range fact [PRF-2].
+    Prf2,
+    /// The parts a consumption leaves behind [PROV-7].
+    Prov7,
+    /// The old value an assignment over a live place disposes of [WIN-4].
+    Win4,
+    /// Reachable statements, and a body that ends in a return [FN-11].
+    Fn11,
+    /// One mode and type of every delivery of an initializer [GIVE-2].
+    Give2,
+    /// The arms of an integer match as one set [GRAM-14].
+    Gram14,
+    /// What a public signature may name [MOD-14].
+    Mod14,
+    /// The types and operations a heap declaration withdraws [PROG-5].
+    Prog5,
 }
 
 impl SemanticRule {
-    /// Returns the exact numbered rule spelling from the active kernel
-    /// specification, or, for a rule only the draft's rules cite, from the
-    /// draft in `spec/next/`.
+    /// Returns the exact numbered rule spelling from the specification.
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
@@ -285,18 +259,14 @@ impl SemanticRule {
             Self::Gram6 => "GRAM-6",
             Self::Give1 => "GIVE-1",
             Self::Gram8 => "GRAM-8",
-            Self::Gram10 => "GRAM-10",
-            Self::Gram11 => "GRAM-11",
             Self::Gram12 => "GRAM-12",
             Self::Type2 => "TYPE-2",
             Self::Mod5 => "MOD-5",
-            Self::Mod6 => "MOD-6",
             Self::Type5 => "TYPE-5",
             Self::Type6 => "TYPE-6",
             Self::Type8 => "TYPE-8",
             Self::Type9 => "TYPE-9",
             Self::Type10 => "TYPE-10",
-            Self::Type11 => "TYPE-11",
             Self::Type7 => "TYPE-7",
             Self::Set1 => "SET-1",
             Self::Const1 => "CONST-1",
@@ -310,12 +280,8 @@ impl SemanticRule {
             Self::Liv1 => "LIV-1",
             Self::Prov6 => "PROV-6",
             Self::Win3 => "WIN-3",
-            Self::Stor8 => "STOR-8",
-            Self::Op1 => "OP-1",
-            Self::Op2 => "OP-2",
             Self::Op4 => "OP-4",
             Self::Op5 => "OP-5",
-            Self::Op6 => "OP-6",
             Self::Op10 => "OP-10",
             Self::Op11 => "OP-11",
             Self::Op12 => "OP-12",
@@ -326,144 +292,135 @@ impl SemanticRule {
             Self::Fn4 => "FN-4",
             Self::Fn5 => "FN-5",
             Self::Fn6 => "FN-6",
-            Self::Fn8 => "FN-8",
-            Self::Hold1 => "HOLD-1",
-            Self::Fn9 => "FN-9",
             Self::Fn10 => "FN-10",
             Self::Wait1 => "WAIT-1",
             Self::Wait3 => "WAIT-3",
             Self::Share1 => "SHARE-1",
             Self::Share2 => "SHARE-2",
-            Self::Snap1 => "SNAP-1",
-            Self::Call4 => "CALL-4",
             Self::Eff1 => "EFF-1",
             Self::Eff2 => "EFF-2",
             Self::Eff5 => "EFF-5",
             Self::Err2 => "ERR-2",
             Self::Err3 => "ERR-3",
-            Self::Ent2 => "ENT-2",
             Self::Msr1 => "MSR-1",
-            Self::Msr3 => "MSR-3",
             Self::Call6 => "CALL-6",
-            Self::Inv1 => "INV-1",
             Self::Prf1 => "PRF-1",
-            Self::Range1 => "RANGE-1",
-            Self::Range3 => "RANGE-3",
-            Self::Range4 => "RANGE-4",
-            Self::Range5 => "RANGE-5",
             Self::Rel5 => "REL-5",
             Self::Rel6 => "REL-6",
             Self::Op17 => "OP-17",
+            Self::Fn12 => "FN-12",
+            Self::Inv2 => "INV-2",
+            Self::Own16 => "OWN-16",
+            Self::Own17 => "OWN-17",
+            Self::Op7 => "OP-7",
+            Self::Par3 => "PAR-3",
+            Self::Prf2 => "PRF-2",
+            Self::Prov7 => "PROV-7",
+            Self::Win4 => "WIN-4",
+            Self::Fn11 => "FN-11",
+            Self::Give2 => "GIVE-2",
+            Self::Gram14 => "GRAM-14",
+            Self::Mod14 => "MOD-14",
+            Self::Prog5 => "PROG-5",
         }
     }
 
-    /// The rules only the draft's rules cite: rules of the draft in
-    /// `spec/next/` and of no active specification, outside the active
-    /// definition order.
-    #[cfg(test)]
-    pub(crate) const DRAFT_ONLY: [Self; 3] = [Self::Op17, Self::Rel5, Self::Rel6];
-
-    /// The first rule in the active specification's definition order.
+    /// The first rule in the specification's definition order.
     #[cfg(test)]
     pub(crate) const FIRST: Self = Self::Form5;
 
-    /// The rule defined immediately after this one, or `None` for the last.
+    /// The rule defined immediately after this one among the citable rules,
+    /// or `None` for the last.
     ///
     /// This is the enumeration of the semantic rules, and it exists so that a
     /// checked set over them cannot silently omit one. The match is exhaustive,
     /// so a new variant does not compile until it is given a position here and
-    /// a rank in [`Self::definition_rank`] — two matches that
-    /// `definition_rank_matches_the_active_specification` then checks against
-    /// each other, since walking this chain must yield the ranks 0, 1, 2, … in
-    /// order. `SemanticRule::Gram6` was omitted from that check's
-    /// hand-maintained list until 2026-08-08, which is the omission this makes
-    /// impossible rather than merely unlikely.
+    /// a rank in [`Self::definition_rank`]: two matches that
+    /// `definition_rank_matches_the_specification` then checks against
+    /// each other, since walking this chain must yield the ranks 0, 1, 2, ... in
+    /// order.
     #[cfg(test)]
     pub(crate) const fn next_in_definition_order(self) -> Option<Self> {
         Some(match self {
             Self::Form5 => Self::Form7,
             Self::Form7 => Self::Gram6,
             Self::Gram6 => Self::Give1,
-            Self::Give1 => Self::Gram8,
-            Self::Gram8 => Self::Gram10,
-            Self::Gram10 => Self::Gram11,
-            Self::Gram11 => Self::Gram12,
-            Self::Gram12 => Self::Type2,
-            Self::Type2 => Self::Type11,
-            Self::Type11 => Self::Type5,
-            Self::Type5 => Self::Type6,
-            Self::Type6 => Self::Type8,
+            Self::Give1 => Self::Give2,
+            Self::Give2 => Self::Gram8,
+            Self::Gram8 => Self::Gram12,
+            Self::Gram12 => Self::Gram14,
+            Self::Gram14 => Self::Prog5,
+            Self::Prog5 => Self::Mod5,
+            Self::Mod5 => Self::Mod14,
+            Self::Mod14 => Self::Type2,
+            Self::Type2 => Self::Type8,
             Self::Type8 => Self::Type9,
-            Self::Type9 => Self::Type10,
+            Self::Type9 => Self::Msr1,
+            Self::Msr1 => Self::Type10,
             Self::Type10 => Self::Type7,
-            Self::Type7 => Self::Set1,
-            Self::Set1 => Self::Const1,
+            Self::Type7 => Self::Type5,
+            Self::Type5 => Self::Set1,
+            Self::Set1 => Self::Type6,
+            Self::Type6 => Self::Const1,
             Self::Const1 => Self::Const2,
-            Self::Const2 => Self::Own1,
-            Self::Own1 => Self::Ref1,
-            Self::Ref1 => Self::Ref2,
-            Self::Ref2 => Self::Ref3,
-            Self::Ref3 => Self::Ref4,
-            Self::Ref4 => Self::Own11,
-            Self::Own11 => Self::Liv1,
-            Self::Liv1 => Self::Prov6,
-            Self::Prov6 => Self::Win3,
-            Self::Win3 => Self::Stor8,
-            Self::Stor8 => Self::Op1,
-            Self::Op1 => Self::Op2,
-            Self::Op2 => Self::Op4,
-            Self::Op4 => Self::Op5,
-            Self::Op5 => Self::Op6,
-            Self::Op6 => Self::Op10,
-            Self::Op10 => Self::Op11,
-            Self::Op11 => Self::Op12,
-            Self::Op12 => Self::Op14,
-            Self::Op14 => Self::Fn1,
-            Self::Fn1 => Self::Fn2,
+            Self::Const2 => Self::Fn2,
             Self::Fn2 => Self::Fn3,
             Self::Fn3 => Self::Fn4,
             Self::Fn4 => Self::Fn5,
             Self::Fn5 => Self::Fn6,
-            Self::Fn6 => Self::Fn8,
-            Self::Fn8 => Self::Hold1,
-            Self::Hold1 => Self::Fn9,
-            Self::Fn9 => Self::Call4,
-            Self::Call4 => Self::Fn10,
+            Self::Fn6 => Self::Fn12,
+            Self::Fn12 => Self::Own1,
+            Self::Own1 => Self::Own16,
+            Self::Own16 => Self::Own17,
+            Self::Own17 => Self::Own11,
+            Self::Own11 => Self::Liv1,
+            Self::Liv1 => Self::Prov6,
+            Self::Prov6 => Self::Prov7,
+            Self::Prov7 => Self::Win3,
+            Self::Win3 => Self::Win4,
+            Self::Win4 => Self::Ref1,
+            Self::Ref1 => Self::Ref2,
+            Self::Ref2 => Self::Ref3,
+            Self::Ref3 => Self::Ref4,
+            Self::Ref4 => Self::Op17,
+            Self::Op17 => Self::Op7,
+            Self::Op7 => Self::Op4,
+            Self::Op4 => Self::Op5,
+            Self::Op5 => Self::Op10,
+            Self::Op10 => Self::Op11,
+            Self::Op11 => Self::Op12,
+            Self::Op12 => Self::Op14,
+            Self::Op14 => Self::Fn1,
+            Self::Fn1 => Self::Fn11,
+            Self::Fn11 => Self::Fn10,
             Self::Fn10 => Self::Wait1,
             Self::Wait1 => Self::Eff1,
             Self::Eff1 => Self::Eff2,
             Self::Eff2 => Self::Eff5,
             Self::Eff5 => Self::Err2,
             Self::Err2 => Self::Err3,
-            Self::Err3 => Self::Mod5,
-            Self::Mod5 => Self::Mod6,
-            Self::Mod6 => Self::Wait3,
+            Self::Err3 => Self::Rel5,
+            Self::Rel5 => Self::Rel6,
+            Self::Rel6 => Self::Call6,
+            Self::Call6 => Self::Prf1,
+            Self::Prf1 => Self::Prf2,
+            Self::Prf2 => Self::Inv2,
+            Self::Inv2 => Self::Par3,
+            Self::Par3 => Self::Wait3,
             Self::Wait3 => Self::Share1,
             Self::Share1 => Self::Share2,
-            Self::Share2 => Self::Snap1,
-            Self::Snap1 => Self::Ent2,
-            Self::Ent2 => Self::Msr1,
-            Self::Msr1 => Self::Msr3,
-            Self::Msr3 => Self::Call6,
-            Self::Call6 => Self::Inv1,
-            Self::Inv1 => Self::Prf1,
-            Self::Prf1 => Self::Range1,
-            Self::Range1 => Self::Range3,
-            Self::Range3 => Self::Range4,
-            Self::Range4 => Self::Range5,
-            // The draft-only rules follow no active rule.
-            Self::Range5 | Self::Rel5 | Self::Rel6 | Self::Op17 => return None,
+            Self::Share2 => return None,
         })
     }
 
     /// [DIAG-1] same-node citation rank: this rule's definition position in
-    /// the active kernel specification. Simultaneously established
+    /// the kernel specification. Simultaneously established
     /// post-resolution rejections whose offending premise is the same use of
     /// the same canonical node are one rejection event citing the established
     /// rule whose rank is least, so a site with a known simultaneity asks its
     /// judgments in ascending rank order. The order is machine-checked
-    /// against the active specification text by
-    /// `definition_rank_matches_the_active_specification`.
+    /// against the specification text by
+    /// `definition_rank_matches_the_specification`.
     #[must_use]
     pub const fn definition_rank(self) -> usize {
         match self {
@@ -471,79 +428,70 @@ impl SemanticRule {
             Self::Form7 => 1,
             Self::Gram6 => 2,
             Self::Give1 => 3,
-            Self::Gram8 => 4,
-            Self::Gram10 => 5,
-            Self::Gram11 => 6,
-            Self::Gram12 => 7,
-            Self::Type2 => 8,
-            Self::Type11 => 9,
-            Self::Type5 => 10,
-            Self::Type6 => 11,
+            Self::Give2 => 4,
+            Self::Gram8 => 5,
+            Self::Gram12 => 6,
+            Self::Gram14 => 7,
+            Self::Prog5 => 8,
+            Self::Mod5 => 9,
+            Self::Mod14 => 10,
+            Self::Type2 => 11,
             Self::Type8 => 12,
             Self::Type9 => 13,
-            Self::Type10 => 14,
-            Self::Type7 => 15,
-            Self::Set1 => 16,
-            Self::Const1 => 17,
-            Self::Const2 => 18,
-            Self::Own1 => 19,
-            Self::Ref1 => 20,
-            Self::Ref2 => 21,
-            Self::Ref3 => 22,
-            Self::Ref4 => 23,
-            Self::Own11 => 24,
-            Self::Liv1 => 25,
-            Self::Prov6 => 26,
-            Self::Win3 => 27,
-            Self::Stor8 => 28,
-            Self::Op1 => 29,
-            Self::Op2 => 30,
-            Self::Op4 => 31,
-            Self::Op5 => 32,
-            Self::Op6 => 33,
-            Self::Op10 => 34,
-            Self::Op11 => 35,
-            Self::Op12 => 36,
-            Self::Op14 => 37,
-            Self::Fn1 => 38,
-            Self::Fn2 => 39,
-            Self::Fn3 => 40,
-            Self::Fn4 => 41,
-            Self::Fn5 => 42,
-            Self::Fn6 => 43,
-            Self::Fn8 => 44,
-            Self::Hold1 => 45,
-            Self::Fn9 => 46,
-            Self::Call4 => 47,
-            Self::Fn10 => 48,
-            Self::Wait1 => 49,
-            Self::Eff1 => 50,
-            Self::Eff2 => 51,
-            Self::Eff5 => 52,
-            Self::Err2 => 53,
-            Self::Err3 => 54,
-            Self::Mod5 => 55,
-            Self::Mod6 => 56,
-            Self::Wait3 => 57,
-            Self::Share1 => 58,
-            Self::Share2 => 59,
-            Self::Snap1 => 60,
-            Self::Ent2 => 61,
-            Self::Msr1 => 62,
-            Self::Msr3 => 63,
-            Self::Call6 => 64,
-            Self::Inv1 => 65,
-            Self::Prf1 => 66,
-            Self::Range1 => 67,
-            Self::Range3 => 68,
-            Self::Range4 => 69,
-            Self::Range5 => 70,
-            // After every active rule, in the draft's order: a draft-only
-            // rule is cited only where the draft's rules replace an active
-            // outcome, never beside an active rule at one node.
-            Self::Op17 => 71,
-            Self::Rel5 => 72,
-            Self::Rel6 => 73,
+            Self::Msr1 => 14,
+            Self::Type10 => 15,
+            Self::Type7 => 16,
+            Self::Type5 => 17,
+            Self::Set1 => 18,
+            Self::Type6 => 19,
+            Self::Const1 => 20,
+            Self::Const2 => 21,
+            Self::Fn2 => 22,
+            Self::Fn3 => 23,
+            Self::Fn4 => 24,
+            Self::Fn5 => 25,
+            Self::Fn6 => 26,
+            Self::Fn12 => 27,
+            Self::Own1 => 28,
+            Self::Own16 => 29,
+            Self::Own17 => 30,
+            Self::Own11 => 31,
+            Self::Liv1 => 32,
+            Self::Prov6 => 33,
+            Self::Prov7 => 34,
+            Self::Win3 => 35,
+            Self::Win4 => 36,
+            Self::Ref1 => 37,
+            Self::Ref2 => 38,
+            Self::Ref3 => 39,
+            Self::Ref4 => 40,
+            Self::Op17 => 41,
+            Self::Op7 => 42,
+            Self::Op4 => 43,
+            Self::Op5 => 44,
+            Self::Op10 => 45,
+            Self::Op11 => 46,
+            Self::Op12 => 47,
+            Self::Op14 => 48,
+            Self::Fn1 => 49,
+            Self::Fn11 => 50,
+            Self::Fn10 => 51,
+            Self::Wait1 => 52,
+            Self::Eff1 => 53,
+            Self::Eff2 => 54,
+            Self::Eff5 => 55,
+            Self::Err2 => 56,
+            Self::Err3 => 57,
+            Self::Rel5 => 58,
+            Self::Rel6 => 59,
+            Self::Call6 => 60,
+            Self::Prf1 => 61,
+            Self::Prf2 => 62,
+            Self::Inv2 => 63,
+            Self::Par3 => 64,
+            Self::Wait3 => 65,
+            Self::Share1 => 66,
+            Self::Share2 => 67,
         }
     }
 }
@@ -552,7 +500,7 @@ impl SemanticRule {
 /// payload names.
 ///
 /// A payload that names another node, such as the callee requirement an
-/// [FN-8] rejection failed, carries it in this form rather than as a bare
+/// [REL-6] rejection failed, carries it in this form rather than as a bare
 /// path, so the node reaches a reader as a source position: the checker holds
 /// the tree that resolves the path, and the driver that renders the rejection
 /// does not.
@@ -590,68 +538,58 @@ pub struct NonExhaustiveMatchSite {
     pub missing_variants: Vec<String>,
 }
 
-/// One non-discharged static source obligation disposition [ENT-6].
+/// Whose verdict a check of a unit is [MOD-8].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StaticObligationDisposition {
-    /// The closed state derives the canonical goal or normalization false.
-    Refuted,
-    /// The closed state derives neither a successful nor a refuting route.
-    Unproved,
+pub enum VerdictScope {
+    /// A source bundle's, which is its root module's [PROG-2].
+    Bundle,
+    /// One module's, on its own records and the interfaces it reads.
+    Module(crate::ModuleId),
+    /// A program entry's composition, after every selected module's verdict.
+    Composition,
 }
 
-/// Which INV-1 induction obligation a source loop invariant failed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LoopInvariantProofObligation {
-    /// The invariant did not follow from the loop preheader facts at the first
-    /// loop header.
-    Base,
-    /// Some reachable normal body fallthrough did not preserve the invariant
-    /// at the next loop header. A counted loop includes its hidden unit binder
-    /// update in this transition.
-    Backedge,
+impl VerdictScope {
+    /// The module whose verdict it is; none for a composition, which has every
+    /// selected module's.
+    pub(crate) const fn module(self) -> Option<crate::ModuleId> {
+        match self {
+            Self::Bundle => Some(crate::ModuleId::BUNDLE_ROOT),
+            Self::Module(module) => Some(module),
+            Self::Composition => None,
+        }
+    }
+
+    /// Whether the checked unit is lowered: a module's own check is not.
+    pub(crate) const fn lowers(self) -> bool {
+        match self {
+            Self::Bundle | Self::Composition => true,
+            Self::Module(_) => false,
+        }
+    }
 }
 
-/// The first failed part of one erased local invariant certificate.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SourceProofObligation {
-    /// Zero-based `use` occurrence in source order.
-    Premise(u32),
-    /// The written weighted sum plus the fixed direct residual rule did not
-    /// establish the invariant target.
-    Combination,
-    /// AUTO already established the target, so the entire written `use` block
-    /// is forbidden redundant proof text in this specification version.
-    RedundantUseBlock,
-    /// Two normalized `use` relations are identical; one explicitly scaled
-    /// use must express their combined contribution.
-    RepeatedUse { first: u32, repeated: u32 },
-    /// The source list exceeds the fixed structural use capacity.
-    UseCapacity { maximum: u32, actual: u32 },
-    /// A written proof-domain factor or source-order accumulated certificate
-    /// exceeded the admitted i128 arithmetic.
-    CertificateArithmeticOverflow,
-    /// The accumulated certificate exceeded a fixed affine shape capacity.
-    CertificateFormationCapacity,
-    /// A nonpositive factor reached the certificate core. Canonical source
-    /// checking normally rejects this before entailment.
-    InvalidUseFactor { use_index: u32 },
-    /// A term multiplicity left the certificate sum with a product of two
-    /// values that no admitted exact multiplication in scope equals, so the
-    /// sum never reduced to an affine inequality.
-    NonlinearCertificateSum,
+/// One open application on the way to a declaration that too many argument
+/// lists reach [FN-12].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExpansionApplication {
+    /// Its number in the rejection, from 1, which the routes name.
+    pub number: u32,
+    /// The declaration that writes it.
+    pub writer: String,
+    /// The declaration it applies.
+    pub target: String,
+    /// A place that writes it.
+    pub at: SemanticLocation,
 }
 
-/// One non-discharged [FN-8] ordinary-call goal disposition.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CallRequirementDisposition {
-    /// The entering state derives the goal's exact negative sign.
-    Refuted,
-    /// The entering state derives neither exact sign.
-    Unproved,
-}
+/// Argument lists that arrive at one declaration, each as the numbers of the
+/// applications that lead to it, in order [FN-12].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExpansionRoutes(pub Vec<Vec<u32>>);
 
 /// What the one derivation found of a goal it does not derive [DER-1,
-/// DER-2], under the draft's rules [`crate::RuleSet::Draft`].
+/// DER-2].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DerivedDisposition {
     /// The state with the goal is contradictory.
@@ -666,23 +604,6 @@ pub enum DerivedDisposition {
     /// The rejected form adds no fact the state does not already give
     /// [DER-3], and the repair deletes it.
     Redundant,
-}
-
-/// The deterministic [FN-8] ordinary-call rejection payload.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct UndischargedCallRequirementDetail {
-    /// The resolved concrete, possibly generic, callee instance.
-    pub concrete_callee: String,
-    /// The callee requirement occurrence's `requires_clause` node and its
-    /// complete source extent.
-    pub requires_clause: SemanticLocation,
-    /// Stable structural rendering of the complete instantiated typed goal.
-    pub instantiated_goal: String,
-    /// The exact non-discharged disposition.
-    pub disposition: CallRequirementDisposition,
-    /// The repair [DIAG-1], selected by the disposition and by what the
-    /// goal's terms are.
-    pub mechanical_fix: String,
 }
 
 /// How a written form fails a condition of [REL-5].
@@ -701,35 +622,6 @@ pub enum RelationPlace {
     LoopHeaderInvariant,
     /// A local `invariant` statement.
     LocalInvariant,
-}
-
-/// One non-discharged [FN-9] relation disposition.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PostconditionProofDisposition {
-    Refuted,
-    Unproved,
-}
-
-/// The deterministic [FN-9] selected-return rejection payload.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct UndischargedPostconditionDetail {
-    /// The concrete, possibly generic, function instance.
-    pub concrete_function: String,
-    /// The unique postcondition occurrence's block node and its complete
-    /// source extent.
-    pub postcondition: SemanticLocation,
-    /// The fixed relation occurrence ordinal (zero in this version).
-    pub conjunct: u32,
-    /// Exact admitted selector identity and its complete source extent.
-    pub selector: SemanticLocation,
-    /// The instantiated normalized relation at the selected exit.
-    pub relation: String,
-    /// The expanded written clause with the selected return substituted.
-    pub clause: String,
-    /// The exact non-discharged disposition.
-    pub disposition: PostconditionProofDisposition,
-    /// The repair [DIAG-1], selected by the disposition.
-    pub mechanical_fix: String,
 }
 
 /// Structured reason for one semantic rejection.
@@ -850,6 +742,14 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
+    /// [FN-4] a supplied function whose contract reads a place that neither
+    /// the formal's row nor its contract names.
+    UnnamedSuppliedRead {
+        /// The place, as the supplied function's clause spells it.
+        place: String,
+        /// The repair [DIAG-1].
+        mechanical_fix: &'static str,
+    },
     /// [FN-3] an interface application in an argument list whose written
     /// arguments are not, in order, the binders one in-scope introduction of
     /// that interface declares: a literal, a primitive or other concrete
@@ -941,6 +841,15 @@ pub enum SemanticIssueKind {
         /// The exact placement-restricted type.
         spelling: String,
         /// Exact restructuring required by TYPE-9.
+        mechanical_fix: String,
+    },
+    /// [TYPE-2] a nominal type is among its own owned parts other than through a `Box`, so its
+    /// layout would be read from itself. Printed only .
+    NominalContainsItself {
+        /// The nominal types on the cycle in order, beginning at the one that
+        /// declares the reported field.
+        cycle: Vec<String>,
+        /// Exact restructuring required by TYPE-2.
         mechanical_fix: String,
     },
     /// [OP-11] `swap` was written over a copy place. `swap` exists because no
@@ -1109,6 +1018,14 @@ pub enum SemanticIssueKind {
         /// Exact restructuring required by REF-4.
         mechanical_fix: &'static str,
     },
+    /// [REF-4] a relation writes a range step over a base whose type gives no
+    /// range kind.
+    RangeStepOverNoRun {
+        /// The base's type.
+        base: String,
+        /// Exact restructuring required by REF-4.
+        mechanical_fix: &'static str,
+    },
     /// [WIN-3] a move out of a window slot or an array element.
     MoveOutOfSlot {
         /// Exact restructuring required by WIN-3.
@@ -1121,8 +1038,9 @@ pub enum SemanticIssueKind {
     },
     /// [TYPE-7] a range referent was used without an admitted projection.
     RangeReferentUse {
-        /// [DIAG-1] alias the reference, borrow an element or borrow a subrange.
-        mechanical_fix: &'static str,
+        /// [DIAG-1] alias the reference, borrow an element or borrow a
+        /// subrange; in a relation, read an element or the length.
+        mechanical_fix: String,
     },
     /// [OWN-11] a loop body left a binding declared outside it in a
     /// different live-or-dead status than the entering edge did, so one
@@ -1147,8 +1065,6 @@ pub enum SemanticIssueKind {
         /// The first non-equality part, in declaration order, and its repair.
         mechanical_fix: String,
     },
-    /// A contract predicate is not exactly `own Bool`.
-    InvalidPredicateCondition,
     /// [OP-5] the fixed automatic derivation decides an `if` or `value_if`
     /// condition: every fact the selected branch would establish is already
     /// derivable, so the test and its dead branch are a redundant source form.
@@ -1157,10 +1073,16 @@ pub enum SemanticIssueKind {
         residual: String,
         /// The truth the condition is decided to have.
         decided: String,
+        /// Whether deleting the test alone repairs it, `redundant`, or not, `decided` [DIAG-1],
+        /// which only the specification's rules tell apart.
+        disposition: Option<&'static str>,
         /// The source facts of the proofs that decided it.
         facts: Vec<String>,
         /// The repair [DIAG-1]: delete the test and its dead branch.
         mechanical_fix: String,
+        /// The decided tests to list through the first deletion in this body
+        /// [DIAG-3]. Only the first test determines the diagnostic above.
+        repairs: Vec<kernel::redundancy::Repair<NodePath>>,
     },
     /// A conditional was written in a form GRAM-6 does not admit for its
     /// class: a Bool-scrutinee `match`, an empty `else`, or an `else` block
@@ -1168,52 +1090,6 @@ pub enum SemanticIssueKind {
     InvalidConditionalForm {
         /// Exact mechanical repair selected by GRAM-6.
         mechanical_fix: &'static str,
-    },
-    /// A subscript's bounds obligation is not derivable from the closed fact
-    /// state at its node [OP-4, ENT-6].
-    UndischargedBoundsObligation {
-        /// The exact ENT-6 residual rendering: offset atom, ` < `, base
-        /// place, `.len`.
-        residual: String,
-        /// The exact non-discharged disposition [MSR-4].
-        disposition: StaticObligationDisposition,
-        /// The repair [DIAG-1], selected by the disposition and by what the
-        /// residual's terms are.
-        mechanical_fix: String,
-    },
-    /// A release selected the empty-run graph but the current facts do not
-    /// prove that the run has no initialized elements [PROV-6, ENT-6].
-    UndischargedEmptyRunRelease {
-        /// The exact remaining relation, `len_of(P) <= 0_u64`.
-        residual: String,
-        /// The exact non-discharged disposition [OP-14].
-        disposition: StaticObligationDisposition,
-        /// The repair [DIAG-1], selected by the disposition.
-        mechanical_fix: String,
-    },
-    /// One proof-required exact integer operation's canonical `.defined`
-    /// goal is not derivable from the closed fact state [OP-2, ENT-6].
-    UndischargedIntegerDomainObligation {
-        /// The exact canonical `.defined` predicate for this occurrence.
-        residual: String,
-        /// The exact non-discharged disposition.
-        disposition: StaticObligationDisposition,
-        /// The repair [DIAG-1], selected by the disposition and by what the
-        /// goal's terms are.
-        mechanical_fix: String,
-    },
-    /// One exact numeric conversion lacks its OP-6 domain proof.
-    UndischargedConversionDomainObligation {
-        residual: String,
-        disposition: StaticObligationDisposition,
-        mechanical_fix: String,
-    },
-    /// One range-reference formation conjunct — `lo <= hi` or `hi <= x.len`
-    /// — lacks a [REF-4] proof.
-    UndischargedRangeFormationObligation {
-        residual: String,
-        disposition: StaticObligationDisposition,
-        mechanical_fix: String,
     },
     /// Two compared positions have no source proof of the separation their
     /// family needs [OWN-7, WIN-2]: two index or range steps, an index
@@ -1232,6 +1108,15 @@ pub enum SemanticIssueKind {
         second: String,
         mechanical_fix: &'static str,
     },
+    /// The callee's contract reads a place below one reference parameter of
+    /// the enclosing function, and the call writes through another, but the
+    /// enclosing function's row and contract do not name the read place, so
+    /// its callers never compare the two [EFF-5].
+    UnpassedContractRead {
+        unnamed: String,
+        written: String,
+        mechanical_fix: &'static str,
+    },
     /// The row of the callee of an [OP-12] atomic in-place update reaches a
     /// prefix of the updated place: it writes it, moves out of it, or frees
     /// it, any of which would make the old value's transfer and the result's
@@ -1241,15 +1126,6 @@ pub enum SemanticIssueKind {
         target: String,
         /// The substituted row path that reaches a prefix of it.
         effect: String,
-        mechanical_fix: &'static str,
-    },
-    /// The complete instantiated requirement at an ordinary call is refuted
-    /// or unproved in the caller's pre-transfer state [FN-8].
-    UndischargedCallRequirement(Box<UndischargedCallRequirementDetail>),
-    /// A counted endpoint produced `own u64` but was not itself one preceding
-    /// ENT-2 term or constant.
-    InvalidCountedEndpoint {
-        /// The exact restructuring required by ENT-2.
         mechanical_fix: &'static str,
     },
     /// An unlabeled continue has no enclosing structural loop target [TYPE-6].
@@ -1262,64 +1138,24 @@ pub enum SemanticIssueKind {
         /// The source-level repair for the missing target.
         mechanical_fix: &'static str,
     },
-    /// A range clause, a `use` step or a cross-iteration certificate outside
-    /// its formation rule [RANGE-1, RANGE-4, RANGE-5].
-    InvalidRangeClause {
-        reason: &'static str,
-        mechanical_fix: &'static str,
-    },
-    /// A range fact owed where it is not established [RANGE-3].
-    UndischargedRangeFact {
-        /// The owed fact's name.
-        fact: String,
-        /// Where it is owed: a call, a loop entry or back edge, a return or
-        /// a propagated error exit.
-        site: &'static str,
-        /// The first instance case the fixed derivation did not establish.
-        missing: String,
-        mechanical_fix: &'static str,
-    },
     /// Two iterations of a counted loop whose certificate does not separate
-    /// a pair of their accesses [RANGE-5].
+    /// a pair of their accesses [PAR-3].
     UndischargedApart {
         /// The first access pair left overlapping.
         pair: String,
-        mechanical_fix: &'static str,
+        /// What the specification's one derivation found of the pair [PAR-3].
+        disposition: Option<DerivedDisposition>,
+        /// The specification's rules give one only where the pair is refuted.
+        mechanical_fix: Option<String>,
     },
-    /// A proof reads the binding before its own join [WAIT-3].
-    PendingSpawnResult {
-        binding: String,
-        /// In the draft, cite the statement introducing this binding too.
-        declared_at: Option<SemanticLocation>,
-        join: SemanticLocation,
-        mechanical_fix: &'static str,
-    },
-    /// A header or local invariant violates INV-1 name or target formation.
-    InvalidInvariant {
-        reason: &'static str,
-        mechanical_fix: &'static str,
-    },
-    /// A struct's type invariant outside [TYPE-11]'s admission.
+    /// A struct's type invariant outside [REL-3]'s admission.
     InvalidTypeInvariant {
         /// Which admission condition failed.
         reason: &'static str,
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
-    /// A construction whose field operands do not establish one of its
-    /// struct's type invariants [TYPE-11].
-    UndischargedTypeInvariant {
-        /// The `type_invariant` the construction owes.
-        type_invariant: SemanticLocation,
-        /// The invariant over the operands, in the constructing body's terms.
-        instantiated_goal: String,
-        /// Whether the operands refute it or leave it unproved.
-        disposition: CallRequirementDisposition,
-        /// The repair [DIAG-1].
-        mechanical_fix: String,
-    },
-    /// A relation the draft's rules do not form [REL-5], cited only under
-    /// those rules [`crate::RuleSet::Draft`].
+    /// A relation the specification's rules do not form [REL-5].
     RelationNotFormed {
         /// The place the relation is written in [REL-3].
         place: RelationPlace,
@@ -1333,23 +1169,44 @@ pub enum SemanticIssueKind {
         binding: Option<String>,
         declared_at: Option<SemanticLocation>,
         join: Option<SemanticLocation>,
+        /// The repair [DIAG-5]; none for an invariant of too many nodes
+        /// ([`RelationRefusal::TooManyNodes`]) that is a truth combination
+        /// other than a conjunction.
+        mechanical_fix: Option<String>,
+    },
+    /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a range formation's conjunct
+    /// [REF-4] the checker does not derive.
+    UnprovedObligation {
+        /// The obligation, spelled.
+        obligation: String,
+        /// What the derivation found.
+        disposition: DerivedDisposition,
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },
-    /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
-    /// range formation's conjunct [REF-4] the new checker does not derive, or
-    /// a local invariant's certificate it rejects [PRF-1, PRF-2], cited only under the draft's rules [`crate::RuleSet::Draft`].
-    UnprovedObligation {
-        /// The obligation, spelled; a certificate's payload [PRF-1, PRF-2].
-        obligation: String,
-        /// What the derivation found; none where a certificate fails a
-        /// condition that derives nothing, such as its count of steps.
+    /// The certificate of a local invariant or of a counted loop's separation the checker rejects
+    /// at its steps or as a whole [PRF-1, PRF-2].
+    RejectedCertificate {
+        /// The step as written; none for the certificate as a whole and for a
+        /// step's name [PRF-2].
+        step: Option<String>,
+        /// The condition that fails.
+        condition: String,
+        /// The result a step reads before its join, its declaration and the
+        /// join, as written [REL-3].
+        binding: Option<String>,
+        declared_at: Option<String>,
+        join: Option<String>,
+        /// The goal of the derivation the condition asks for, and what is
+        /// left of it; none where the condition derives nothing.
+        goal: Option<String>,
+        residual: Option<String>,
+        /// What that derivation found.
         disposition: Option<DerivedDisposition>,
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },
-    /// A relation instance owed at a site and not derived [REL-6], cited
-    /// only under the draft's rules [`crate::RuleSet::Draft`].
+    /// A relation instance owed at a site and not derived [REL-6].
     UndischargedRelation {
         /// The place the relation is written in [REL-3].
         place: RelationPlace,
@@ -1365,55 +1222,32 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },
+    /// A type at a position that owes or gives its invariants [REL-3] carries
+    /// a declared invariant on more paths than its limit allows [INV-2].
+    CarriedInvariantOverLimit {
+        /// The type at the position.
+        carrying: String,
+        /// The type that declares the invariant, as the instance it is.
+        declaring: String,
+        /// The declared invariant.
+        type_invariant: SemanticLocation,
+        /// The first path the carrying type has the invariant on, from a value
+        /// of that type to the declaring type's.
+        path: String,
+        /// The distinct steps on a way from the one type to the other.
+        steps: u64,
+        /// The most paths allowed, which the invariant is on more than.
+        allowed_paths: u64,
+        /// The repair [DIAG-5].
+        mechanical_fix: String,
+    },
     /// A `public` field without `readonly` in a struct that declares a type
-    /// invariant, which code outside the module could write [TYPE-11].
+    /// invariant, which code outside the module could write [REL-3].
     TypeInvariantWritableField {
         /// The field's spelling.
         field: String,
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
-    },
-    /// A well-formed source loop invariant failed one of INV-1's two mandatory
-    /// induction judgments in the source fact context.
-    UndischargedLoopInvariant {
-        /// Source spelling of the invariant name.
-        name: String,
-        /// The failed induction obligation, selected in proof order.
-        obligation: LoopInvariantProofObligation,
-        /// Source route and line of the failing incoming edge.
-        incoming_edge: String,
-        /// The exact source-language relation the failed incoming edge had to
-        /// establish. A counted-loop backedge renders the hidden next binder
-        /// as `i + 1_u64`; no checker-private term identity is exposed.
-        required_relation: String,
-        /// The failed judgment's disposition [MSR-4].
-        disposition: StaticObligationDisposition,
-        /// The repair [DIAG-1], selected by the obligation and disposition.
-        mechanical_fix: String,
-    },
-    /// A well-formed blockless local invariant target is not established by
-    /// the specification-defined AUTO family in its entering context.
-    UndischargedLocalInvariant {
-        /// Source spelling of the invariant name.
-        name: String,
-        /// The target's disposition [MSR-4].
-        disposition: StaticObligationDisposition,
-        /// The repair [DIAG-1], selected by the disposition.
-        mechanical_fix: String,
-    },
-    /// A `proof_use` relation or certificate factor violates the closed
-    /// PRF-1 source form.
-    InvalidSourceProof {
-        reason: &'static str,
-        mechanical_fix: &'static str,
-    },
-    /// A well-formed local invariant failed in the source fact context.
-    /// Written uses are independent entering-context premises; their explicit
-    /// weighted sum may establish a target weakened by the fixed direct rule.
-    UndischargedSourceProof {
-        name: String,
-        obligation: SourceProofObligation,
-        mechanical_fix: String,
     },
     /// A return expression disagrees with the written function result.
     ReturnMismatch,
@@ -1441,12 +1275,6 @@ pub enum SemanticIssueKind {
         mechanical_fix: &'static str,
     },
     TableEntriesNotBorrowed {
-        mechanical_fix: &'static str,
-    },
-    AtomicKeyNotBytes {
-        /// The key's value.
-        found: String,
-        /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
     /// An entry binding whose index atom reads through the statement's
@@ -1516,22 +1344,30 @@ pub enum SemanticIssueKind {
         /// Required FN-6 restructuring.
         mechanical_fix: &'static str,
     },
+    /// From the rejected declaration, more argument lists arrive at `declaration` than 16 for each
+    /// open application on the way [FN-12].
+    ExpansionBeyondLimit {
+        /// The declaration the argument lists arrive at.
+        declaration: String,
+        /// The number of argument lists it may have.
+        allowance: u64,
+        /// Every open application on the way, in source order.
+        applications: Vec<ExpansionApplication>,
+        /// One argument list more than the allowance.
+        routes: ExpansionRoutes,
+        /// How to bring the lists within the limit.
+        mechanical_fix: &'static str,
+    },
     /// A statement follows a structurally terminating statement.
     UnreachableStatement,
     /// The function body can reach its closing brace.
     FunctionFallthrough,
-    /// A requirement entry uses a construct outside the admitted FN-8 goal subset.
-    InvalidRequires,
-    /// Structural callable requirement failed with ordinary repair guidance.
-    InvalidHeldContract { reason: String, mechanical_fix: String },
-    /// A selected snapshot input closure contains a resource vertex.
-    SnapshotResource { owned_path: String, mechanical_fix: &'static str },
-    /// An ensures selector does not match the concrete result class FN-9 admits.
+    /// An ensures selector does not match the concrete result class REL-3 admits.
     InvalidPostconditionSelector {
         /// The admitted result data and routes, and how to remove this clause.
         mechanical_fix: &'static str,
     },
-    /// [CALL-4] a route omits its ordinal binder where two or more declared
+    /// [REL-3] a route omits its ordinal binder where two or more declared
     /// result ordinals could carry it.
     AmbiguousResultRoute {
         /// The repair [DIAG-1], naming the results that could carry the
@@ -1557,10 +1393,6 @@ pub enum SemanticIssueKind {
         /// The admitted selector candidate's exact origin.
         selector: crate::SourceOrigin,
     },
-    /// An ensures entry uses a construct outside FN-9's proof-only ANF subset.
-    InvalidPostconditionClause,
-    /// The alpha-expanded final condition is not one output-bearing L0 relation.
-    InvalidPostconditionRelation,
     /// [MSR-3] entry is proof-only and directly names an exclusive formal.
     InvalidEntryFormer {
         /// The restructuring this occurrence needs.
@@ -1570,25 +1402,22 @@ pub enum SemanticIssueKind {
     /// their establishment point, so every goal a caller submits would
     /// discharge from that contradiction alone.
     ContradictoryPublishedRelations {
-        /// The two clause relations whose conjunction is unsatisfiable, as
-        /// rendered from the declared templates.
+        /// The clauses whose conjunction is unsatisfiable, as written.
         relations: Vec<String>,
+        /// The result's variant the clauses are contradictory in, where the checker judged the
+        /// contract and a clause is routed.
+        route: Option<String>,
         /// The restructuring this contract needs.
         mechanical_fix: &'static str,
     },
-    /// A selected Result exit is not a direct canonical `Ok(value: atom)` or `Err(error: atom)`.
-    InvalidPostconditionReturn,
-    /// One concrete postcondition has no selected normal exit [FN-9,
-    /// RANGE-3].
+    /// One concrete postcondition has no selected normal exit [REL-3,
+    /// DER-1].
     NoSelectedNormalExit {
-        /// The exact fixed residual FN-9 requires, which RANGE-3 shares.
+        /// The residual.
         residual: &'static str,
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
-    /// A selected normal return's complete instantiated FN-9 relation is
-    /// refuted or unproved after entry-image stability and ordinary kills.
-    UndischargedPostcondition(Box<UndischargedPostconditionDetail>),
     /// Named user-call arguments differ from the parameter list.
     InvalidNamedArguments {
         /// Callee spelling at the call site.
@@ -1736,7 +1565,7 @@ impl SemanticIssueKind {
         }
     }
 
-    /// [FN-9] preserves the selector refusal while explaining its admitted
+    /// [REL-3] preserves the selector refusal while explaining its admitted
     /// forms. Wording belongs to the shared repair module.
     pub(crate) const fn invalid_postcondition_selector() -> Self {
         Self::InvalidPostconditionSelector {
@@ -1762,6 +1591,32 @@ impl SemanticIssueKind {
     }
 }
 
+/// What the specification's [REL-5] rejection says of a relation that is not formed: its place and
+/// the condition it fails. The form is the source the rejection is located at.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Unformed {
+    /// The relation's place; none for a contract block that holds no relation.
+    pub place: Option<RelationPlace>,
+    /// The ordinal of [REL-5]'s condition.
+    pub condition: u32,
+}
+
+impl Unformed {
+    /// The place of a relation whose node, or a node containing it, has this
+    /// production [REL-3]: a definition reads the roots a requirement reads.
+    pub(crate) const fn place(production: crate::Production) -> Option<RelationPlace> {
+        use crate::Production;
+        Some(match production {
+            Production::RequiresClause | Production::ContractDefine => RelationPlace::Requirement,
+            Production::EnsuresClause => RelationPlace::Postcondition,
+            Production::HeaderInvariant => RelationPlace::LoopHeaderInvariant,
+            Production::InvariantStmt => RelationPlace::LocalInvariant,
+            Production::TypeInvariant | Production::StructDecl => RelationPlace::TypeInvariant,
+            _ => return None,
+        })
+    }
+}
+
 /// One deterministic post-resolution source-language rejection.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SemanticIssue {
@@ -1773,9 +1628,24 @@ pub struct SemanticIssue {
     /// template's source, which owns the failure, and this names the
     /// requester [FN-2, MOD-8].
     pub(crate) request: Option<crate::SyntaxCoordinate>,
+    /// The rejection of each other function the same judgment rejects, in the
+    /// order they are reported in. A check reports the first alone; the request
+    /// that deletes redundant source reads every one [DIAG-3].
+    pub(crate) further: Vec<SemanticIssue>,
+    /// What [REL-5] says of the relation beside the kind, where the specification cites it for a
+    /// kind that does not say so itself.
+    pub(crate) unformed: Option<Unformed>,
 }
 
 impl SemanticIssue {
+    /// The first of `issues`, holding the others.
+    pub(crate) fn first_of(issues: impl IntoIterator<Item = Box<Self>>) -> Option<Box<Self>> {
+        let mut issues = issues.into_iter();
+        let mut first = issues.next()?;
+        first.further = issues.map(|issue| *issue).collect();
+        Some(first)
+    }
+
     /// Returns the exact numbered rule established by this rejection.
     #[must_use]
     pub const fn rule_id(&self) -> &'static str {
@@ -1820,32 +1690,40 @@ pub enum UnsupportedSemanticFeature {
     ReferenceFormation,
     /// Composite types or values outside the implemented nominal-data family.
     CompositeValues,
-    /// A recursive nominal layout whose finite representation is not selected.
-    RecursiveNominalLayout,
     /// An ownership-state join not yet covered by the selected finite rule.
     OwnershipJoin,
-    /// An OP-1 family outside the implemented scalar and nominal-tag families.
+    /// A relation or a route the formation has no form of.
+    RelationForm,
+    /// An OP-17 family outside the implemented scalar and nominal-tag families.
     OperationFamily,
-    /// A range derivation whose exact arithmetic [RANGE-3] leaves the
-    /// checker's 128-bit integers. It names no rule: the specified
-    /// arithmetic has no bound, so reaching here is a checker gap.
-    RangeArithmetic,
-    /// A selected ordinary goal whose site the range walk cannot represent or
-    /// reach. Goals outside RANGE-2's range-term shape keep their ordinary verdict.
-    RangeOrdinaryGoal,
-    /// A live operation in the range walk has no operand intervals from the
-    /// preceding ordinary judgment [RANGE-2, ENT-3.S7].
-    RangeOperationIntervals,
-    /// A range judgment that left a fact unproved after a loop header forgot
-    /// everything, because the loop nest was deeper, or the header's
-    /// written set took more walks to settle, than the checker follows;
-    /// RANGE-2 forgets only what the body can write.
-    RangeLoopNesting,
     /// A call's retained formal row has an unresolved index capture, or a
-    /// query needs a reference frame the range walk cannot version precisely.
+    /// query needs a reference frame the range walk cannot version precisely,
+    /// or a contract names a position whose value at the call this checker
+    /// cannot compare with the one a call inside the body reads.
     RangeCallFootprint,
     /// A page's length in a postcondition has no return-site measure term yet.
     PageLengthPostcondition,
+    /// Whether the requirements of a contract are contradictory without its
+    /// postconditions [CALL-6]: the clauses the checker reads are contradictory
+    /// together, and there is a requirement it does not read.
+    ContractConsistency,
+    /// A place a call or a reference's preservation compares that the checker's state cannot name
+    /// [EFF-5, OP-11, REF-2]. The rules give every such place, so reaching here is a checker gap.
+    UnresolvedPlace,
+    /// A type invariant a function owes [REL-3, INV-2] that the checker has no form of yet.
+    UnjudgedTypeInvariant,
+    /// A contract clause, a definition or an invariant the checker has no form of yet, which the
+    /// function that states it or rests on it owes.
+    UnjudgedClause,
+    /// What an operation, a range formation or two places owe that the checker cannot judge yet
+    /// [OP-4, OP-17, REF-4, EFF-5].
+    UnjudgedObligation,
+    /// A loop's separation certificate [PAR-3] that the checker neither holds nor rejects: a fact
+    /// or a form of it is one the checker cannot judge yet.
+    UnjudgedSeparationCertificate,
+    /// A function supplied for a formal whose contract, or the formal's, has a clause the checker
+    /// cannot form or judge [FN-4, REL-6].
+    UnjudgedBinding,
 }
 
 /// Exact source node at which an unimplemented compiler family was required.
@@ -1897,6 +1775,22 @@ pub enum SemanticCompilerFailure {
         /// The function instance's dense identity.
         function: u32,
     },
+    /// The checker's state of a function did not form: a defect of the analysis phase or of the
+    /// state, never a source verdict.
+    StateFormation {
+        /// The function instance's dense identity.
+        function: u32,
+        /// Why, in the state's words.
+        reason: &'static str,
+    },
+}
+
+impl SemanticCompilerFailure {
+    /// The failure of `function`'s state for `why`. It ends the check, so its
+    /// words are kept for the rest of the process.
+    pub(crate) fn state(function: model::FunctionId, why: kernel::state::StateFailure) -> Self {
+        Self::StateFormation { function: function.0, reason: why.0.leak() }
+    }
 }
 
 /// Whole-unit semantic success and its only lowering authority.
@@ -1910,7 +1804,7 @@ pub struct CheckedProgram {
 }
 
 impl CheckedProgram {
-    /// [ENT-4] every judgment in the named functions that succeeded only
+    /// [STATE-1] every judgment in the named functions that succeeded only
     /// because the state it was asked in is contradictory, so that a test can
     /// show a repaired program succeeds where its construct runs [DIAG-1].
     #[cfg(test)]
@@ -1921,41 +1815,15 @@ impl CheckedProgram {
             .executable_functions()
             .filter(|function| functions.contains(&function.name))
         {
-            let summary = &function.entailment;
-            if matches!(
-                summary.body_disposition,
-                CheckedBodyDisposition::Uninhabited { .. }
-            ) {
+            if matches!(function.body_disposition, CheckedBodyDisposition::Uninhabited) {
                 found.push(format!("the body of `{}`", function.name));
             }
-            for obligation in &summary.obligations {
-                if obligation.discharged && obligation.contradictory {
-                    found.push(format!(
-                        "a {:?} obligation in `{}`",
-                        obligation.family, function.name
-                    ));
-                }
-            }
-            for call in &summary.call_goals {
-                if call.disposition == entailment::CallGoalDisposition::Discharged
-                    && call
-                        .evidence
-                        .contains(&entailment::CallGoalEvidence::AllDerivable)
-                {
-                    found.push(format!(
-                        "the call requirement `{}` in `{}`",
-                        call.rendered_goal, function.name
-                    ));
-                }
-            }
         }
-        // Under the draft's rules, the goals the new checker proved only in a
-        // contradictory state, in the functions it decided.
-        for (id, goal) in &self.data.draft_contradictions {
+        for (id, goal) in &self.data.contradictions {
             if let Some(function) = self.data.functions.iter().find(|function| function.id == *id)
                 && functions.contains(&function.name)
             {
-                found.push(format!("{goal} in `{}`, by the new checker", function.name));
+                found.push(format!("{goal} in `{}`", function.name));
             }
         }
         found
@@ -1998,7 +1866,7 @@ pub enum SemanticOutcome {
         /// Deterministically selected semantic issue.
         issue: SemanticIssue,
     },
-    /// A delayed ensures-entry resolver issue selected only after FN-9 selector admission.
+    /// A delayed ensures-entry resolver issue selected only after REL-3 selector admission.
     ResolutionIssue {
         /// The original resolution issue, unchanged in rule, location, and payload.
         issue: ResolutionIssue,
@@ -2023,7 +1891,7 @@ enum CheckStop {
     /// A finite loop-header path summary grew. Retry the ordinary typed
     /// walk; no partial checked body or obligations are published.
     ReferenceSummaryChanged,
-    /// A throwaway FN-9 selector dependency whose ordinary source premise did
+    /// A throwaway REL-3 selector dependency whose ordinary source premise did
     /// not succeed. It must be consumed inside preflight and never becomes a
     /// source or compiler diagnostic of its own.
     PostconditionPrerequisiteUnavailable,

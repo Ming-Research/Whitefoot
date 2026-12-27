@@ -35,8 +35,8 @@ def ParameterHeadExpansions : Prop :=
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       let sc := NameScope.of pr l3 p m f d
       ∀ root head pt s q items, L3.ConstApplication sc root head pt s .typeName q items →
-        (∃ t a, elabTy sc pt s (.name q items.length :: items.flatten) = .ok t ∧
-          (∀ id ts cs, t ≠ .named id ts cs) ∧ L3.typePart a = some t) →
+        (∃ t a, shapeTy sc pt s (.name q items.length :: items.flatten) = .ok t ∧
+          (∀ id ts cs fs, t ≠ .named id ts cs fs) ∧ L3.typePart a = some t) →
         ∃ xs, L3.Expands sc pt s items xs
 
 /-- Expand the complete actual list at the selected head. -/

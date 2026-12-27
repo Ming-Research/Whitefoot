@@ -12,13 +12,12 @@ problem's size puts it over a ceiling; and the basis decides only what the
 derivation proves. Six more statements are the joints between the pieces
 the proofs are split into: the solving with reads made one value is exact
 (`DerSolveExact`), steps 1 and 2 lose no model (`DerElaborationSound`),
-step 4 closes no branch a model makes true (`DerDecisionSound`), and the
-theory step over sets of literals: its verdict depends on the set and grows
-with it (`DerTheorySetMonotone`), what its solutions fix is kept as literals
-are added (`DerSolvedSetMonotone`), and a literal its solutions already decide
-changes nothing (`DerInertLiterals`).
-`theorems.txt` lists each with whether it is proved, and
-`research/investigations/spec-redesign/LEAN-L9.md` which item proves it.
+step 4 refutes no problem a model makes true (`DerDecisionSound`), what it
+refutes it refutes at a higher level and with more literals
+(`DerTrialMonotone`), and the theory step over sets of literals: its verdict
+depends on the set and grows with it (`DerTheorySetMonotone`), and what its
+solutions fix is kept as literals are added (`DerSolvedSetMonotone`).
+`research/investigations/spec-redesign/LEAN-L9.md` says which item proves each.
 -/
 
 namespace Kernel
@@ -57,7 +56,7 @@ def DerSolveEqsExact : Prop :=
 `e <= 0` contradictory exactly when they have no rational solution, a
 rational point being integers over a positive common denominator. The rows
 are normal (`Affine.Normal`), as every row the theory step hands it is,
-written over the parameters and tightened: elimination reads a row's
+written over the parameters, tightened and made strict: elimination reads a row's
 coefficient of an atom as its one term for that atom. -/
 def DerFMDecidesRational : Prop :=
   ∀ (ch : TheoryChoice) (rows : List Affine), (∀ r ∈ rows, r.Normal) →
@@ -104,14 +103,13 @@ of a set: where every literal of `ls` is one of `ls'`, in any order and
 with any repeats, `ls` contradictory under one choice of the theory step
 makes `ls'` contradictory under any other. `DerContradictionMonotone` adds
 literals only at the end of one list, and `DerTheoryChoiceFree` keeps one
-list, while two orders of splits and probes gather one set of literals in two
-orders. -/
+list, while two orders of settling gather one set of literals in two orders. -/
 def DerTheorySetMonotone : Prop :=
   ∀ (ch ch' : TheoryChoice) (reads : List Read) (ls ls' : List Lit),
     (∀ l ∈ ls, l ∈ ls') → theory ch reads ls = true → theory ch' reads ls' = true
 
-/-- DER-1 step 3's solutions, which step 4's open items read ("not fixed by
-the solutions", "agree at every solution"), as literals are added: where
+/-- DER-1 step 3's solutions, which step 4's pairs of reads read ("agree at
+every solution"), as literals are added: where
 every literal of `ls` is one of `ls'`, equalities with no integer solution
 keep none, and an expression over the atoms of `ls` and the reads that is
 zero, or a constant, at every solution of `ls` is so, with the same
@@ -126,34 +124,14 @@ def DerSolvedSetMonotone : Prop :=
         ((sol.apply e).isConst = true →
           (sol'.apply e).isConst = true ∧ (sol'.apply e).const = (sol.apply e).const)
 
-/-- A literal the solutions `sol` of the literals `ls` already decide: an
-equality zero at every solution, a disequality not zero at every solution,
-or a bound whose expression the solutions fix at or below zero or write as
-they write a bound of `ls`. Its type is not `Prop`, so it is no statement. -/
-def Der.Inert (sol : Sol) (ls : List Lit) : Lit → Prop
-  | .eq e => sol.apply e = 0
-  | .ne e => sol.apply e ≠ 0
-  | .le f => ((sol.apply f).isConst = true ∧ (sol.apply f).const ≤ 0) ∨
-      ∃ e, Lit.le e ∈ ls ∧ sol.apply f = sol.apply e
-  | _ => False
+/-- DER-1 step 4: a set refuted at a level is refuted at every higher one and
+with every literal added, whatever the strategies, so trying more, or knowing
+more, refutes no less. -/
+def DerTrialMonotone : Prop :=
+  ∀ (e : Elab) (s s' : Strategy) (n m : Nat) (ls ls' : List Lit), n ≤ m → (∀ l ∈ ls, l ∈ ls') →
+    (e.ctx s).refutes n ls = true → (e.ctx s').refutes m ls' = true
 
-/-- DER-1 step 4, an item a branch decides without a split, whose case is a
-literal one order adds and another does not: literals `ms` over the atoms of
-`ls` and the reads that the solutions of `ls` already decide (`Der.Inert`)
-leave the equalities a solution that fixes nothing more, and make the set
-contradictory only where `ls` is, under any two choices of the theory
-step. -/
-def DerInertLiterals : Prop :=
-  ∀ (ch ch' : TheoryChoice) (reads : List Read) (ls ms : List Lit) (sol : Sol),
-    solve ch reads ls = some sol → (∀ m ∈ ms, Inert sol ls m) →
-    (∀ a ∈ litAtoms ms, a ∈ litAtoms ls ++ readAtoms reads) →
-    (∃ sol', solve ch' reads (ls ++ ms) = some sol' ∧
-      ∀ e : Affine, (∀ a ∈ e.atoms, a ∈ litAtoms ls ++ readAtoms reads) →
-        (sol'.apply e = 0 → sol.apply e = 0) ∧
-        ((sol'.apply e).isConst = true → (sol.apply e).isConst = true)) ∧
-    (theory ch' reads (ls ++ ms) = true → theory ch reads ls = true)
-
-/-- DER-1 step 4: the order of splits and probes, and the theory step's
+/-- DER-1 step 4: the order of settling and of trials, and the theory step's
 choices, do not change the outcome of a well-formed problem. -/
 def DerChoiceFree : Prop :=
   ∀ (s s' : Strategy) (p : Problem), p.WellFormed → derive s p = derive s' p
@@ -173,10 +151,10 @@ def DerElaborationSound : Prop :=
     ∃ I' : Interp, (elaborate p u).st.Holds I' ∧ (∀ a, a < p.next → I'.val a = I.val a) ∧
       I'.dom = I.dom ∧ I'.mem = I.mem
 
-/-- DER-1 step 4: where the theory step is sound, a completed problem every
-branch of which the decision closes has no valuation that makes it true. -/
+/-- DER-1 step 4: where the theory step is sound, a completed problem the
+decision refutes has no valuation that makes it true. -/
 def DerDecisionSound : Prop :=
-  DerTheorySound → ∀ (s : Strategy) (e : Elab) (I : Interp), e.st.Holds I → e.allClosed s = true → False
+  DerTheorySound → ∀ (s : Strategy) (e : Elab) (I : Interp), e.st.Holds I → e.refuted s = true → False
 
 /-- DER-1, the outcome: a state contradictory to the derivation has no
 valuation that makes it true, so it has no arrival [STATE-1]. -/

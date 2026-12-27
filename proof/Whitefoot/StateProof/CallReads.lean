@@ -5,7 +5,8 @@ import Std.Data.String.ToNat
 # Piece 9b of part L8's proofs: the reads of a call's continuation (#1681)
 
 `callReadMapAgrees_of` proves `CallReadMapAgrees` from piece 3's
-`TransfersExtend`, the premise of an implication. It reads the lemmas of
+`TransfersExtend` and from `TableReads`, which `tableReads`
+(`StateProof/Extend/Call.lean`) proves, the premises of an implication. It reads the lemmas of
 `StateProof/Basics.lean`, `StateProof/Growing.lean` and
 `StateProof/Selections.lean` directly.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
@@ -87,10 +88,7 @@ theorem prefixed_ne_entry {site y : String} (hm : State.madeByTransfer (site ++ 
 
 theorem unused_prefixed (t : State σ) {site base : String} (h : Prefixed site base) (extra : List String) :
     Prefixed site (t.unused base extra) := by
-  obtain ⟨s, hs⟩ := go_prefix (extra ++ t.nodes.map (·.name) ++ t.aliases.map (·.1) ++
-    t.roots.map (·.1) ++ t.facts.map (·.id)) ((extra ++ t.nodes.map (·.name) ++ t.aliases.map (·.1) ++
-    t.roots.map (·.1) ++ t.facts.map (·.id)).length + 1) base
-  have h1 : (t.unused base extra).toList = base.toList ++ s := hs
+  obtain ⟨s, h1⟩ := unused_begins t base extra
   unfold Prefixed at h ⊢
   rw [h1]
   exact h.trans (List.prefix_append _ _)
@@ -331,7 +329,7 @@ theorem foldl_indexed {α β : Type} (P : Nat → β → Prop) (g : β → α ×
 
 theorem writeThrough_wrote {site : String} {i : Nat} {st t : State σ} (h : Wrote site i 0 st t)
     (hst : ∀ n ∈ st.nodes, ¬ Prefixed site n.name) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) {ver : String} (hv : ver = site ++ " write " ++ toString i) (region : Option RowRegion) :
+    (w : WriteKind) {ver : String} (hv : ver = site ++ " write " ++ toString i) (region : Option (RowRegion × List (String × String))) :
     Wrote site (i + 1) 0 st (t.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine Wrote.mono (foldl_indexed (fun j t => Wrote site i j st t) _ ?_ targets 0 t h)
@@ -352,10 +350,124 @@ theorem callWritten_wrote {st : State σ} (hw : st.WellFormed = true) (info : Ca
     (hst : ∀ n ∈ st.nodes, ¬ Prefixed info.site n.name) :
     ∃ N, Wrote info.site N 0 st (callWritten σ st info) := by
   unfold callWritten
+  dsimp only
   refine ⟨_, foldl_indexed (fun i t => Wrote info.site i 0 st t) _ ?_ _ 0 st (Wrote.refl hw)⟩
   intro i t x h
   obtain ⟨r, row⟩ := x
   exact writeThrough_wrote h hst r _ _ _ rfl _
+
+/-! ### The values a table row gives -/
+
+/-- What the writes of a call, and the values a table row gives, leave of the
+state `st`: they add versions named from the call's site, and give roots
+versions of the types the roots had. -/
+structure Versions (site : String) (st t : State σ) : Prop where
+  nodes : ∃ new, t.nodes = new ++ st.nodes ∧ ∀ n ∈ new, Prefixed site n.name
+  names : t.names = st.names
+  aliases : t.aliases = st.aliases
+  facts : t.facts = st.facts
+  joins : t.joins = st.joins
+  known : t.known = st.known
+  carried : t.carried = st.carried
+  version : ∀ rv ∈ t.roots, t.has rv.2 = true
+  types : ∀ r, (t.rootVer r).bind t.tyOf = (st.rootVer r).bind st.tyOf
+
+theorem Wrote.versions {site : String} {i j : Nat} {st t : State σ} (h : Wrote site i j st t) : Versions site st t := by
+  obtain ⟨new, he, hn⟩ := h.nodes
+  exact ⟨⟨new, he, fun n hm => (hn n hm).prefixed⟩, h.names, h.aliases, h.facts, h.joins, h.known, h.carried,
+    h.version, h.types⟩
+
+/-- A root given a new version of its old one's type. -/
+theorem Versions.step {site : String} {st t : State σ} (h : Versions site st t) {ver root old : String} {ty : σ.Ty}
+    (hv : t.has ver = false) (hp : Prefixed site ver) (hr : t.rootVer root = some old) (hty : t.tyOf old = some ty)
+    (u : Ver) : Versions site st ((t.addNode ver (.ver u) ty).setRoot root ver) := by
+  have e1 := addNode_nodes t ver (.ver u) ty hv
+  have hself := addNode_node?_self t ver (.ver u) ty hv
+  have hnode : ∀ y, t.has y = true → (t.addNode ver (.ver u) ty).node? y = t.node? y := by
+    intro y hy
+    refine addNode_node?_ne _ _ _ _ fun he => ?_
+    rw [he, hv] at hy
+    cases hy
+  have r1 := addNode_rest t ver (.ver u) ty
+  have ro := addNode_roots t ver (.ver u) ty
+  have al := addNode_aliases t ver (.ver u) ty
+  have fa := addNode_facts t ver (.ver u) ty
+  have jo := addNode_joins t ver (.ver u) ty
+  obtain ⟨na, kn, ca⟩ := r1
+  generalize t.addNode ver (.ver u) ty = T at e1 hself hnode ro al fa jo na kn ca ⊢
+  have hhas : ∀ y, t.has y = true → T.has y = true := by
+    intro y hy
+    unfold State.has at hy ⊢
+    rw [hnode y hy]
+    exact hy
+  obtain ⟨new, he, hnew⟩ := h.nodes
+  rw [he] at e1
+  refine ⟨⟨⟨ver, .ver u, ty⟩ :: new, e1, ?_⟩, na.trans h.names, al.trans h.aliases, fa.trans h.facts, jo.trans h.joins,
+    kn.trans h.known, ca.trans h.carried, ?_, ?_⟩
+  · intro n hn
+    rcases List.mem_cons.1 hn with rfl | hn
+    · exact hp
+    · exact hnew n hn
+  · intro rv hrv
+    have hrv' : rv ∈ (root, ver) :: T.roots.filter (·.1 != root) := hrv
+    rcases List.mem_cons.1 hrv' with rfl | hrv'
+    · exact has_of_node? hself
+    · have h3 := (List.mem_filter.1 hrv').1
+      rw [ro] at h3
+      exact hhas _ (h.version rv h3)
+  · intro r
+    by_cases hrr : r = root
+    · rw [hrr, setRoot_rootVer_self, ← h.types root, hr]
+      show T.tyOf ver = t.tyOf old
+      rw [hty]
+      unfold State.tyOf
+      rw [hself]
+      rfl
+    · have hro : T.rootVer r = t.rootVer r := by
+        unfold State.rootVer
+        rw [ro]
+      rw [setRoot_rootVer_ne _ _ hrr, hro, ← h.types r]
+      cases hq : t.rootVer r with
+      | none => rfl
+      | some y =>
+        show T.tyOf y = t.tyOf y
+        unfold State.tyOf
+        rw [hnode y (h.version _ (mem_of_lookup _ hq))]
+
+theorem rowName_prefixed (site : String) (k : Nat) : Prefixed site s!"{site} row {k}" := by
+  have h1 : " row ".toList = " ".toList ++ "row ".toList := by decide
+  have h2 : Prefixed site (site ++ " row ") :=
+    ⟨"row ".toList, by simp only [String.toList_append, h1, List.append_assoc]⟩
+  exact prefixed_more h2 (toString k)
+
+theorem storedStep_versions {site site' : String} {c : TableCall} {st t : State σ} (hs : site' = site)
+    (h : Versions site st t) (x : Nat × TableTarget) : Versions site st (storedStep site' c t x) := by
+  subst hs
+  unfold storedStep
+  split
+  · next old hr =>
+    split
+    · next ty hty =>
+      exact h.step (unused_apart t _ []).2.1 (unused_prefixed t (rowName_prefixed site' x.1) []) hr hty _
+    · exact h
+  · exact h
+
+/-- **The state after a call's writes and the values a table row gives** keeps
+the nodes, the names and the facts of the state before it, and each root's
+type. -/
+theorem callValued_versions {st : State σ} (hw : st.WellFormed = true) (info : CallInfo σ)
+    (hst : ∀ n ∈ st.nodes, ¬ Prefixed info.site n.name) : Versions info.site st (callValued σ st info) := by
+  obtain ⟨N, h⟩ := callWritten_wrote hw info hst
+  unfold callValued
+  split
+  · have fold : ∀ (l : List (Nat × TableTarget)) (c : TableCall) (t : State σ), Versions info.site st t →
+        Versions info.site st (l.foldl (storedStep info.site c) t) := by
+      intro l c
+      induction l with
+      | nil => exact fun _ ht => ht
+      | cons x l ih => exact fun t ht => ih _ (storedStep_versions rfl ht x)
+    exact fold _ _ _ h.versions
+  · exact h.versions
 
 /-! ## Well-formed states -/
 
@@ -414,23 +526,11 @@ theorem reads_wf (ht : TransfersExtend) (hl : StateLaws σ) {st : State σ} {inf
   rw [he] at hc
   exact wf_fewer hc hF
 
-theorem readsOlder_suffix : ∀ (new : List (SNode σ)) {ns : List (SNode σ)}, readsOlder (new ++ ns) = true →
-    readsOlder ns = true
-  | [], _, h => h
-  | _ :: new, _, h => readsOlder_suffix new (readsOlder_cons h).2
-
-theorem has_of_tyOf {t : State σ} {y : String} {ty : σ.Ty} (h : t.tyOf y = some ty) : t.has y = true := by
-  unfold State.tyOf at h
-  unfold State.has
-  cases hn : t.node? y with
-  | none => rw [hn] at h; cases h
-  | some _ => rfl
-
 /-- The state after the writes is well formed, since it lies between two
 well-formed states: its values, facts and names are those of the state
 before, and its versions those of a state it grew into. -/
-theorem wf_written {st b s : State σ} {site : String} {N : Nat} (hw : st.WellFormed = true)
-    (hs : s.WellFormed = true) (hg : Grow b s) (hW : Wrote site N 0 st b) : b.WellFormed = true := by
+theorem wf_written {st b s : State σ} {site : String} (hw : st.WellFormed = true)
+    (hs : s.WellFormed = true) (hg : Grow b s) (hW : Versions site st b) : b.WellFormed = true := by
   have hsub : ∀ n ∈ st.nodes, n ∈ b.nodes := by
     obtain ⟨new, he, _⟩ := hW.nodes
     intro n hn
@@ -529,12 +629,25 @@ theorem wf_written {st b s : State σ} {site : String} {N : Nat} (hw : st.WellFo
       | val x =>
         cases x with
         | row r args =>
-          have hq' : args.all s.isVal = true := hq
-          show args.all b.isVal = true
+          have hq' : (args.all s.isVal && s.truthOperands r args) = true := hq
+          show (args.all b.isVal && b.truthOperands r args) = true
+          rw [Bool.and_eq_true] at hq' ⊢
+          refine ⟨List.all_eq_true.2 fun y hy => ?_, ?_⟩
+          · rw [← hval' y (hr y hy)]
+            exact List.all_eq_true.1 hq'.1 y hy
+          · have ht := hq'.2
+            unfold State.truthOperands at ht ⊢
+            rw [Bool.or_eq_true] at ht ⊢
+            refine ht.imp_right fun ha => List.all_eq_true.2 fun y hy => ?_
+            rw [← hty' y (hr y hy)]
+            exact List.all_eq_true.1 ha y hy
+        | construct tag fields =>
+          have hq' : (fields.all fun f => s.isVal f.2) = true := hq
+          show (fields.all fun f => b.isVal f.2) = true
           rw [List.all_eq_true] at hq' ⊢
-          intro y hy
-          rw [← hval' y (hr y hy)]
-          exact hq' y hy
+          intro f hf
+          rw [← hval' f.2 (hr f.2 (List.mem_map.2 ⟨f, hf, rfl⟩))]
+          exact hq' f hf
         | read ver path =>
           have hb : b.has ver = true := hr ver List.mem_cons_self
           have hq' : (s.isVer ver && ((s.tyOf ver).bind fun ty => pathTy σ ty path).any
@@ -542,10 +655,10 @@ theorem wf_written {st b s : State σ} {site : String} {N : Nat} (hw : st.WellFo
           rw [hver' ver hb, hty' ver hb] at hq'
           exact hq'
         | refRead reads sel =>
-          have hq' : (reads.all fun r => s.isVer r.version &&
-            ((s.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy t)) = true := hq
-          show (reads.all fun r => b.isVer r.version &&
-            ((b.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy t)) = true
+          have hq' : (reads.all fun r => s.isVer r.version && (r.source.isSome ||
+            ((s.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy t))) = true := hq
+          show (reads.all fun r => b.isVer r.version && (r.source.isSome ||
+            ((b.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy t))) = true
           rw [List.all_eq_true] at hq' ⊢
           intro r hrm
           have hb : b.has r.version = true :=
@@ -621,46 +734,6 @@ theorem rootAgreement_memo {st : State σ} (hw : st.WellFormed = true) {memo mem
     rw [← h ver, ← h (entryVerName root)]
     exact ha
 
-/-- The capture a range formal's root is read through has a reference type to
-the root's own type. -/
-theorem formal_base (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
-    {memo : List (String × Option Held)} {entry now : Store} {root ver c : String} {p : Place} {baseTy : σ.Ty}
-    (ha : RootAgreement st memo entry now root ver p) (hc : st.projectionOf root = some c)
-    (hty : st.tyOf ver = some baseTy) :
-    st.has c = true ∧ (st.tyOf c).bind σ.referent = some baseTy := by
-  obtain ⟨d, hd, _, rfl⟩ := projection_formal hc
-  have hk := known_of_formal hd
-  refine ⟨has_of_isVal (wf_known hw _ hk).2, ?_⟩
-  have h1 : (((st.tyOf d.capture).bind σ.referent).any fun ty =>
-      (st.tyOf (entryVerName root)).any (σ.sameTy ty)) = true := by
-    have hb := hw
-    unfold State.WellFormed at hb
-    simp only [Bool.and_eq_true, List.all_eq_true] at hb
-    have h := hb.2.2.2.2 _ hk
-    first
-      | exact h.2
-      | exact (Bool.and_eq_true_iff.1 h).2
-  unfold RootAgreement at ha
-  rw [hd] at ha
-  dsimp only at ha
-  unfold formalAgreement at ha
-  dsimp only at ha
-  split at ha
-  · next hh ty cur _ he hcur =>
-    simp only [Bool.and_eq_true] at ha
-    have hsame := ha.1.1.1.1.1.1.2
-    have hct : ty = cur := hl.same_ty _ _ hsame
-    rw [hty] at hcur
-    cases hcur
-    subst hct
-    cases hr : (st.tyOf d.capture).bind σ.referent with
-    | none => rw [hr] at h1; cases h1
-    | some ty2 =>
-      rw [hr, he] at h1
-      have h2 : σ.sameTy ty2 ty = true := h1
-      rw [hl.same_ty _ _ h2]
-  · cases ha
-
 /-! ## What a call is given -/
 
 /-- `CallInfo.argumentsFormed`, taken apart. -/
@@ -681,7 +754,7 @@ theorem formed_of {info : CallInfo σ} {st : State σ} (h : info.formedIn st = t
   rw [Bool.and_eq_true] at h
   have h := h.1
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩, h11⟩, h12⟩, h13⟩, _⟩, h15⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, _⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩, h11⟩, h12⟩, h13⟩, _⟩, h15⟩ := h
   refine ⟨beq_iff_eq.1 h1, of_decide_eq_true h3, beq_iff_eq.1 h4, ?_, ?_, ?_, h12, not_prefixed h13, ?_⟩
   · intro hm
     rw [List.contains_iff_mem.2 hm] at h5
@@ -762,16 +835,6 @@ theorem lookup_named {τ : RelSetting} : ∀ {l : List (RootEntry τ)}, (l.map (
       rw [List.find?_cons, hne]
       exact lookup_named hd.2 h
 
-theorem named_of_readsVal {st : State σ} {y : String} (h : st.readsVal y = true) :
-    st.has y = true ∨ (st.aliases.lookup y).isSome = true := by
-  have h1 := has_of_isVal (show st.isVal (st.canon y) = true from h)
-  unfold State.canon at h1
-  cases hl : st.aliases.lookup y with
-  | none =>
-    rw [hl] at h1
-    exact Or.inl h1
-  | some z => exact Or.inr rfl
-
 /-- What a parameter of the return's frame is: the value or the reference the
 call passes for it. -/
 structure Passed (st : State σ) (info : CallInfo σ) (v : SValuation) (e : RootEntry σ.toRelSetting) (x : String) :
@@ -785,7 +848,7 @@ structure Passed (st : State σ) (info : CallInfo σ) (v : SValuation) (e : Root
 theorem passed_of {st : State σ} {info : CallInfo σ} {v : SValuation} {params : List (RootEntry σ.toRelSetting)}
     (Fm : Formed info st) (ha : ReturnArgs σ st info v params) {e : RootEntry σ.toRelSetting} (he : e ∈ params) :
     ∃ x, Passed st info v e x ∧ (∀ r, (e.name, r) ∈ info.refs → r = x ∧
-      ((∃ q, e.held = .ref q) ∨ ∃ b es, e.held = .range b es)) := by
+      ((∃ q ks, e.held = .ref q ks) ∨ ∃ b es ks, e.held = .range b es ks)) := by
   have hp : (e.name, e.ty) ∈ info.ctx.params := by
     rw [← ha.1]
     exact List.mem_map.2 ⟨e, he, rfl⟩
@@ -826,21 +889,6 @@ theorem passed_of {st : State σ} {info : CallInfo σ} {v : SValuation} {params 
 
 /-! ## The reads a call's clauses request -/
 
-/-- The requested reads of one referent in one store. -/
-def reqs (R : List ReadUse) (p : String) (a : Bool) : List ReadUse :=
-  R.filter fun u => u.root == p && u.selection == some a
-
-theorem requested_eq {m : ReadMap} {R : List ReadUse} (h : m.requests = some R) (p : String) (a : Bool) :
-    m.requested p a = some (reqs R p a) := by
-  unfold ReadMap.requested
-  rw [h]
-  rfl
-
-theorem mem_reqs {R : List ReadUse} {p : String} {a : Bool} {u : ReadUse} :
-    u ∈ reqs R p a ↔ u ∈ R ∧ u.root = p ∧ u.selection = some a := by
-  unfold reqs
-  rw [List.mem_filter, Bool.and_eq_true, beq_iff_eq, beq_iff_eq]
-
 /-- What the return's frame and the state before the call say of a reference
 the clauses read the referent of: the capture it holds, `h`, its referent's
 type, and for each store the clauses read it in, the contents there and the
@@ -851,35 +899,54 @@ structure RefFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSettin
   val : st.readsVal r = true
   held : contentIn (evalAll σ v st) (st.canon r) = some h
   type : (st.tyOf (st.canon r)).bind σ.referent = some target
-  shape : (∃ q, h = .ref q) ∨ ∃ b es, h = .range b es
-  range : ∀ b es, h = .range b es → (σ.element target).isSome = true ∧
+  shape : (∃ q ks, h = .ref q ks) ∨ ∃ b es ks, h = .range b es ks
+  range : ∀ b es ks, h = .range b es ks → (σ.element target).isSome = true ∧
     inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
   leg : ∀ a, reqs R p a = [] ∨ ∃ W, captureContents (S a) h = some W ∧
     (∀ n, (⟨n, p, a⟩ : ReadInput).content σ f = some (.owned W)) ∧
-    (∀ q, h = .ref q → typedHeld σ (.owned W) target = true) ∧
+    (∀ q ks, h = .ref q ks → typedHeld σ (.owned W) target = true) ∧
     (st.readsTarget r = true → SelectedSource σ st v (S a) r h target)
   some : ∃ a, reqs R p a ≠ []
 
-/-- What `ReadUse.available` says of the read of a referent. -/
-theorem available_selection {f : RelFrame σ.toRelSetting} {u : ReadUse} {a : Bool} (hs : u.selection = some a)
-    (h : u.available σ f) :
-    ∃ e ty w, f.lookup u.root = some e ∧ σ.refValid f.history e.root = true ∧
-      σ.referent e.ty = some ty ∧ captureContents (if a then f.entry else f.now) e.held = some w ∧
-      (match e.held with
-       | .ref _ => typedHeld σ (.owned w) ty = true
-       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
-          (∀ p ∈ es, ((if a then f.entry else f.now).get? p).isSome =
-            (ownedAt (if a then f.entry else f.now) p).isSome) ∧ (σ.element ty).isSome = true ∧
-          inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
-       | _ => False) ∧
-      underBinders σ.toRelSetting (fun env =>
-        (observePath σ (fun _ => none) (u.term.observation fun t =>
-          ((evalInt σ.toRelSetting env t).map ObservationStep.index).getD .missing) [] ty (some w)
-          (match e.held with | .range .. => true | _ => false)).all
-            (fun p => p.support || p.typed) = true) f u.scope := by
-  unfold ReadUse.available at h
-  rw [hs] at h
-  exact h
+/-- The paths of a name are those of the value it stands for. -/
+theorem targetsOf_canon {st : State σ} {r : String} (h : st.canon (st.canon r) = st.canon r) (n : Nat) :
+    st.targetsOf n (st.canon r) = st.targetsOf n r := by
+  unfold State.targetsOf
+  cases n with
+  | zero => rfl
+  | succ n =>
+    unfold State.targetsVia
+    rw [h]
+
+/-- What is said of a passed name is said of the value it stands for. -/
+theorem RefFacts.canon {st : State σ} (hw : st.WellFormed = true) {v : SValuation} {f : RelFrame σ.toRelSetting}
+    {S : Bool → Store} {R : List ReadUse} {p r : String} {h : Held} {target : σ.Ty}
+    (F : RefFacts st v f S R p r h target) : RefFacts st v f S R p (st.canon r) h target := by
+  have hv : st.isVal (st.canon r) = true := F.val
+  have hc : st.canon (st.canon r) = st.canon r := by
+    obtain ⟨n, hn, he⟩ := node_of_has (has_of_isVal hv)
+    rw [← he]
+    exact wf_canon hw n hn
+  have ht := targetsOf_canon hc st.nodes.length
+  have hread : st.readsTarget (st.canon r) = st.readsTarget r := by
+    unfold State.readsTarget State.singleTarget State.hasAlternatives
+    rw [ht]
+  refine ⟨F.entry, ?_, ?_, ?_, F.shape, F.range, fun a => ?_, F.some⟩
+  · show st.isVal (st.canon (st.canon r)) = true
+    rw [hc]
+    exact hv
+  · rw [hc]
+    exact F.held
+  · rw [hc]
+    exact F.type
+  · rcases F.leg a with h0 | ⟨W, h1, h2, h3, h4⟩
+    · exact Or.inl h0
+    · refine Or.inr ⟨W, h1, h2, h3, fun hr => ?_⟩
+      rw [hread] at hr
+      have h5 := h4 hr
+      unfold SelectedSource at h5 ⊢
+      rw [ht]
+      exact h5
 
 theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {before after : Store}
@@ -916,7 +983,7 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
     have hmem' : (e.name, r) ∈ info.refs := by rw [hname]; exact hmem
     obtain ⟨rfl, hshape⟩ := hx r hmem'
     refine ⟨e.held, ty, ⟨e, he, rfl, hty⟩, P.val, P.held, by rw [P.type]; exact hty, hshape, ?_, ?_, ⟨a, hne⟩⟩
-    · intro b es hb
+    · intro b es ks hb
       rw [hb] at hmatch
       exact ⟨hmatch.2.2.2.1, hmatch.2.2.2.2⟩
     · intro a'
@@ -938,7 +1005,7 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
           rw [he]
           simp only [Option.bind_eq_bind, Option.bind_some, hv', hty, hw', guard]
           rfl
-        · intro q hq
+        · intro q ks hq
           rw [hq] at hmatch'
           exact hmatch'
         · intro hread
@@ -953,127 +1020,7 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
     | nil => rfl
     | cons x l => exact absurd ⟨a, by rw [hq]; exact List.cons_ne_nil _ _⟩ hex
 
-/-! ## The states around the reads -/
-
-/-- How the state before the call `st`, the state after its writes `b` and the
-state of the continuation's reads `s` stand under the valuation `w` of the
-last: the nodes of `st` hold what they held under `v`, and each root's
-version in `st` and in `b` agrees with the store before the call, `S true`,
-and after it, `S false`. -/
-structure Around (st b s : State σ) (v w : SValuation) (entry : Store) (S : Bool → Store) : Prop where
-  wf : st.WellFormed = true
-  wf' : s.WellFormed = true
-  grow : Grow b s
-  sub : ∀ n ∈ st.nodes, n ∈ b.nodes
-  length : st.nodes.length ≤ b.nodes.length
-  aliases : b.aliases = st.aliases
-  names : s.names = st.names
-  known : s.known = st.known
-  content : ∀ y, st.has y = true → contentIn (evalAll σ w s) y = contentIn (evalAll σ v st) y
-  took : w.took = v.took
-  place : w.place = v.place
-  types : ∀ r, (b.rootVer r).bind b.tyOf = (st.rootVer r).bind st.tyOf
-  before : ∀ r ver, st.rootVer r = some ver → ∃ p, v.place r = some p ∧
-    VersionOf s (evalAll σ w s) entry (S true) r ver p false
-  after : ∀ r ver, b.rootVer r = some ver → ∃ p, v.place r = some p ∧
-    VersionOf s (evalAll σ w s) entry (S false) r ver p false
-  base : ∀ r ver baseTy c, st.rootVer r = some ver → st.tyOf ver = some baseTy → st.projectionOf r = some c →
-    st.has c = true ∧ (st.tyOf c).bind σ.referent = some baseTy
-
-section Around
-
-variable {st b s : State σ} {v w : SValuation} {entry : Store} {S : Bool → Store}
-
-theorem Around.has (C : Around st b s v w entry S) {t : State σ} (hg : Grow b t) {y : String}
-    (hy : st.has y = true) : t.has y = true := hg.has (has_of_sub C.sub hy)
-
-theorem Around.node (C : Around st b s v w entry S) {t : State σ} (hg : Grow b t) (hs : Grow t s) {y : String}
-    (hy : st.has y = true) : t.node? y = st.node? y := by
-  rw [← hs.node? C.wf' (C.has hg hy)]
-  exact node?_cases C.wf C.wf' (fun n hn => C.grow.mem n (C.sub n hn)) (Or.inl hy)
-
-theorem Around.tyOf (C : Around st b s v w entry S) {t : State σ} (hg : Grow b t) (hs : Grow t s) {y : String}
-    (hy : st.has y = true) : t.tyOf y = st.tyOf y := by
-  unfold State.tyOf
-  rw [C.node hg hs hy]
-
-theorem Around.canon (C : Around st b s v w entry S) {t : State σ} (hg : Grow b t) {y : String}
-    (hy : st.has y = true ∨ (st.aliases.lookup y).isSome = true) : t.canon y = st.canon y := by
-  rw [hg.canon, canon_of_aliases C.aliases]
-  rcases hy with hy | hy
-  · exact Or.inl (has_of_sub C.sub hy)
-  · rw [C.aliases]
-    exact Or.inr hy
-
-theorem Around.projectionOf (C : Around st b s v w entry S) (r : String) :
-    s.projectionOf r = st.projectionOf r := by
-  unfold State.projectionOf State.formal?
-  rw [C.known, C.names]
-
-theorem Around.targets (C : Around st b s v w entry S) {t : State σ} (hg : Grow b t) (hs : Grow t s) {r : String}
-    (hr : st.readsVal r = true) : t.targetsOf t.nodes.length r = st.targetsOf st.nodes.length r := by
-  refine targets_grow C.wf (fun y hy => C.node hg hs hy) (fun y hy => ?_) ?_ (has_of_isVal hr)
-    (C.canon hg (named_of_readsVal hr))
-  · obtain ⟨n, hn, rfl⟩ := node_of_has hy
-    rw [C.canon hg (Or.inl hy)]
-    exact wf_canon C.wf n hn
-  · obtain ⟨new, he⟩ := hg.nodes
-    rw [he, List.length_append]
-    exact Nat.le_trans C.length (Nat.le_add_left _ _)
-
-theorem Around.path_has (C : Around st b s v w entry S) {r : String} {tg : RefTarget}
-    (hm : tg ∈ st.targetsOf st.nodes.length r) :
-    ∀ y ∈ tg.path.subscripts ++ choiceReads tg.choice, st.has y = true := by
-  obtain ⟨k, hk, hy⟩ := targets_node (t := st) (holds := fun _ => true) st.nodes.length r tg hm
-  intro y h
-  obtain ⟨m, hm, rfl⟩ := readsOlder_mem _ (wf_parts C.wf).2.1 k hk y (hy y h)
-  exact has_of_mem hm
-
-theorem Around.selected (C : Around st b s v w entry S) {r : String} {tg : RefTarget}
-    (hm : tg ∈ st.targetsOf st.nodes.length r) :
-    tg.selected w (evalAll σ w s) = tg.selected v (evalAll σ v st) := by
-  unfold RefTarget.selected SValuation.holds
-  rw [C.took, choiceHolds_congr tg.choice fun x hx =>
-    C.content x (C.path_has hm x (List.mem_append_right _ hx))]
-
-/-- The path a reference takes in the state before the call names, in the
-state of the reads, the places its capture holds. -/
-theorem Around.source (C : Around st b s v w entry S) {r : String} {tg : RefTarget} {T : Store} {h : Held}
-    {target : σ.Ty} (hm : tg ∈ st.targetsOf st.nodes.length r) (ha : targetAt σ st v T tg h target = true) :
-    ∃ p ver baseTy, v.place tg.root = some p ∧ st.rootVer tg.root = some ver ∧ st.tyOf ver = some baseTy ∧
-      SourceAt (evalAll σ w s) T (s.projectionOf tg.root) p baseTy target tg h := by
-  obtain ⟨p, ver, baseTy, h1, h2, _, h3, h4⟩ := sourceAt_of_targetAt (v' := w) (memo := evalAll σ w s) ha
-    (fun y hy => by
-      unfold contentIndex contentValue
-      rw [C.content y (C.path_has hm y (List.mem_append_left _ hy))])
-    (fun c hc => by
-      obtain ⟨d, hd, _, rfl⟩ := projection_formal hc
-      exact (C.content _ (has_of_isVal (wf_known C.wf _ (known_of_formal hd)).2)).symm)
-    C.place
-  rw [C.place] at h1
-  exact ⟨p, ver, baseTy, h1, h2, h3, by rw [C.projectionOf]; exact h4⟩
-
-end Around
-
-theorem kind_of_source {memo : List (String × Option Held)} {T : Store} {proj : Option String} {p : Place}
-    {baseTy target : σ.Ty} {tg : RefTarget} {h : Held} (hs : SourceAt memo T proj p baseTy target tg h) :
-    tg.capture ≠ .plain ↔ ∃ b es, h = .range b es := by
-  cases h with
-  | owned _ => cases hs
-  | ref q =>
-    obtain ⟨h1, _⟩ := hs
-    refine ⟨fun hc => absurd h1 hc, ?_⟩
-    rintro ⟨_, _, he⟩
-    cases he
-  | range b es =>
-    obtain ⟨h1, _⟩ := hs
-    exact ⟨fun _ => ⟨b, es, rfl⟩, fun _ => h1⟩
-
 /-! ## One reference -/
-
-/-- The contents a leg of a capture reads. -/
-def readW (S : Bool → Store) (h : Held) (a : Bool) : Owned :=
-  (captureContents (S a) h).getD (.int 8 false 0)
 
 /-- The name a leg of a call's read is made under. -/
 theorem callKey {site : String} (hm : State.madeByTransfer (site ++ " ") = false) {name : String}
@@ -1082,14 +1029,25 @@ theorem callKey {site : String} (hm : State.madeByTransfer (site ++ " ") = false
   show NameFree t (t.unused name) from
     fun _ => ⟨(unused_apart t name []).2.2, prefixed_ne_entry hm (unused_prefixed t hp [])⟩
 
-theorem single_eq {st : State σ} {r : String} {tg : RefTarget} (h : st.singleTarget r = some tg) :
-    st.targetsOf st.nodes.length r = [tg] := by
-  unfold State.singleTarget at h
-  split at h
-  · next t he =>
-    cases h
-    exact he
-  · cases h
+/-- What a leg's version holds, and its type. -/
+theorem call_version {st b s : State σ} {v w : SValuation} {entry : Store} {S : Bool → Store}
+    (C : Around st b s v w entry S) {root ver0 ver : String} {pl : Place} {baseTy : σ.Ty} {a : Bool}
+    (hp : v.place root = some pl) (hr0 : st.rootVer root = some ver0) (hb0 : st.tyOf ver0 = some baseTy)
+    (hver : (if a then st.rootVer root else b.rootVer root) = some ver) :
+    VersionOf s (evalAll σ w s) entry (S a) root ver pl false ∧ s.tyOf ver = some baseTy := by
+  cases a with
+  | true =>
+    have hv : ver0 = ver := Option.some.inj (hr0.symm.trans hver)
+    subst hv
+    have hV := C.before _ _ hr0 _ hp
+    exact ⟨hV, (C.tyOf C.grow (Grow.refl s) (has_of_tyOf hb0)).trans hb0⟩
+  | false =>
+    have hv : b.rootVer root = some ver := hver
+    have hV := C.after _ _ hv _ hp
+    have hty := C.types root
+    rw [hv, hr0] at hty
+    have hty' : b.tyOf ver = some baseTy := (show b.tyOf ver = st.tyOf ver0 from hty).trans hb0
+    exact ⟨hV, (C.grow.tyOf C.wf' (has_of_tyOf hty')).trans hty'⟩
 
 theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Bool → Store}
     (C : Around st b s v w entry S) {f : RelFrame σ.toRelSetting} {R : List ReadUse} {p r : String} {h : Held}
@@ -1125,24 +1083,7 @@ theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Boo
     subst htg
     obtain ⟨pl, ver0, baseTy, hp, hr0, hb0, hSA⟩ := C.source hmem' hta
     have hbt' := hbt.trans h1
-    have hversion : VersionOf s (evalAll σ w s) entry (S a) tg'.root ver pl false ∧ s.tyOf ver = some baseTy := by
-      cases a with
-      | true =>
-        have hv : ver0 = ver := Option.some.inj (hr0.symm.trans hver)
-        subst hv
-        obtain ⟨p', hp', hV⟩ := C.before _ _ hr0
-        rw [hp] at hp'
-        cases hp'
-        exact ⟨hV, (C.tyOf C.grow (Grow.refl s) (has_of_tyOf hb0)).trans hb0⟩
-      | false =>
-        have hv : b.rootVer tg'.root = some ver := hver
-        obtain ⟨p', hp', hV⟩ := C.after _ _ hv
-        rw [hp] at hp'
-        cases hp'
-        have hty := C.types tg'.root
-        rw [hv, hr0] at hty
-        have hty' : b.tyOf ver = some baseTy := (show b.tyOf ver = st.tyOf ver0 from hty).trans hb0
-        exact ⟨hV, (C.grow.tyOf C.wf' (has_of_tyOf hty')).trans hty'⟩
+    have hversion := call_version C hp hr0 hb0 hver
     refine ⟨Or.inl ⟨(unused_apart t' name []).2.1, (unused_apart t' name []).2.2,
       fun x => prefixed_ne_entry hm (unused_prefixed t' hname []) x⟩, ⟨?_⟩⟩
     exact
@@ -1155,10 +1096,15 @@ theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Boo
         capture := by
           rw [C.canon hbt' (named_of_readsVal F.val), C.content _ (has_of_isVal F.val)]
           exact F.held
+        refTy := by
+          rw [C.canon hbt' (named_of_readsVal F.val), C.tyOf C.grow (Grow.refl s) (has_of_isVal F.val)]
+          exact F.type
         content := hW
         source := hSA
         typed := htyped
         reads := fun y hy => C.has hbt' (C.path_has hmem' y (List.mem_append_left _ hy))
+        taken := fun y hy => C.has hbt' (C.path_has hmem' y
+          (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hy))))
         base := fun c hc => by
           rw [C.projectionOf] at hc
           obtain ⟨h3, h4⟩ := C.base _ _ _ _ hr0 hb0 hc
@@ -1166,38 +1112,8 @@ theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Boo
         entered := fun h => by cases h
         own := fun h => by cases h }
 
-/-- What the map gives a reference whose capture is `h`: each leg's value
-holds what the capture selects in that leg's store, and the length is the
-capture's. -/
-def Mapped (s : State σ) (w : SValuation) (S : Bool → Store) (m : ReadMap) (p : String) (h : Held)
-    (target : σ.Ty) : Prop :=
-  ∃ range : Bool, (range = true ↔ ∃ b es, h = .range b es) ∧
-    LegHolds s w m p target range false (readW S h false) (fun _ => False) (m.deref p) ∧
-    LegHolds s w m p target range true (readW S h true) (fun _ => False) (m.entryDeref p) ∧
-    LengthHolds s w m p h
-
-theorem legHolds_requests {s : State σ} {w : SValuation} {m m' : ReadMap} (h : m'.requests = m.requests)
-    {p : String} {target : σ.Ty} {range a : Bool} {W : Owned} {P : Owned → Prop} {o : Option String}
-    (hh : LegHolds s w m p target range a W P o) : LegHolds s w m' p target range a W P o := by
-  unfold LegHolds LengthOnly ReadMap.requested at hh ⊢
-  rw [h]
-  exact hh
-
-theorem Mapped.later {s : State σ} {w : SValuation} {S : Bool → Store} {m m' : ReadMap} {p : String} {h : Held}
-    {target : σ.Ty} (hh : Mapped s w S m p h target) (h1 : m'.requests = m.requests)
-    (h2 : m'.deref p = m.deref p) (h3 : m'.entryDeref p = m.entryDeref p) (h4 : m'.length p = m.length p) :
-    Mapped s w S m' p h target := by
-  obtain ⟨range, hr, hc, hi, hl⟩ := hh
-  refine ⟨range, hr, ?_, ?_, ?_⟩
-  · rw [h2]
-    exact legHolds_requests h1 hc
-  · rw [h3]
-    exact legHolds_requests h1 hi
-  · unfold LengthHolds at hl ⊢
-    rw [h2, h3, h4]
-    exact hl
-
-/-- One reference's step of `callReadMap`. -/
+/-- One reference's step of `callReadMap`, given the value the passed name
+stands for (`callRefs`). -/
 def refStep (st : State σ) (info : CallInfo σ) (acc : State σ × ReadMap) (pr : String × String) :
     State σ × ReadMap :=
   let (p, r) := pr
@@ -1214,6 +1130,11 @@ def refStep (st : State σ) (info : CallInfo σ) (acc : State σ × ReadMap) (pr
 def callNames (st : State σ) (info : CallInfo σ) : List (String × String) :=
   (info.contract.result, info.result) :: (info.values ++ info.refs).map fun (p, v) => (p, st.canon v)
 
+/-- The passed references, each as the value its name stands for before the
+call. -/
+def callRefs (st : State σ) (info : CallInfo σ) : List (String × String) :=
+  info.refs.map fun pr => (pr.1, st.canon pr.2)
+
 /-- The map the reads of the referents start from. -/
 def startMap (st : State σ) (info : CallInfo σ) : ReadMap :=
   { name := fun y => (callNames st info).lookup y,
@@ -1221,13 +1142,15 @@ def startMap (st : State σ) (info : CallInfo σ) : ReadMap :=
     shadowed := fun y => info.contract.params.contains y || info.contract.result == y }
 
 theorem callReadMap_eq {st : State σ} {info : CallInfo σ}
-    (h : ((callWritten σ st info).addValue info.result .own info.resultTy).canon = st.canon) :
-    callReadMap σ st info = info.refs.foldl (refStep st info)
-      ((callWritten σ st info).addValue info.result .own info.resultTy, startMap st info) := by
-  have he : startMap ((callWritten σ st info).addValue info.result .own info.resultTy) info = startMap st info := by
+    (h : ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy).canon = st.canon) :
+    callReadMap σ st info = (callRefs st info).foldl (refStep st info)
+      ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy, startMap st info) := by
+  have he : startMap ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy) info = startMap st info := by
     unfold startMap callNames
     rw [h]
   rw [← he]
+  unfold callRefs
+  rw [List.foldl_map]
   rfl
 
 theorem entryName_prefixed (site p : String) : Prefixed site s!"{site} {p}^ at entry" :=
@@ -1303,24 +1226,6 @@ theorem refStep_asked (st : State σ) (info : CallInfo σ) (t : State σ) {m : R
   dsimp only
   rw [ite_eq_right hc]
 
-/-- The paths of a reference the reads treat as alternatives are all of one
-kind. -/
-theorem alternatives_same {st : State σ} {r : String} (h : st.hasAlternatives r = true) :
-    ∀ x ∈ st.targetsOf st.nodes.length r, ∀ y ∈ st.targetsOf st.nodes.length r,
-      (x.capture == .plain) = (y.capture == .plain) := by
-  unfold State.hasAlternatives at h
-  split at h
-  · next t u ts he =>
-    rw [he]
-    have hall : ∀ x ∈ t :: u :: ts, (x.capture == .plain) = (t.capture == .plain) := by
-      intro x hx
-      have h1 := List.all_eq_true.1 h x hx
-      rw [Bool.and_eq_true] at h1
-      exact beq_iff_eq.1 h1.2
-    intro x hx y hy
-    rw [hall x hx, hall y hy]
-  · cases h
-
 /-- **One reference.** Where the clauses read a reference's referent, the step
 adds facts of the types of values with contents, and maps each leg to what
 the reference selects in that leg's store. -/
@@ -1332,7 +1237,7 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
     (hg : Grow (refStep st info (t, m) (p, r)).1 s)
     (hown : ∀ i ∈ (refStep st info (t, m) (p, r)).2.inputs, w.own i.name = i.content σ f) :
     (∀ fact ∈ (refStep st info (t, m) (p, r)).1.facts, fact ∈ t.facts ∨ TypeFactHolds s w fact) ∧
-      Mapped s w S (refStep st info (t, m) (p, r)).2 p h target := by
+      Mapped s w S (refStep st info (t, m) (p, r)).2 p h target (fun _ _ => False) := by
   have hmg := (refStep_grow st info hm t m p r).2.1
   have hts : Grow t s := (refStep_grow st info hm t m p r).1.trans hg
   have hnamed := named_of_readsVal F.val
@@ -1398,7 +1303,7 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
       rw [hbt.kept.roots]
       exact hver
     have hkind := kind_of_source hSA
-    obtain ⟨h1, h2, h3, h4⟩ := mapSelections_value hl C.wf' (W := readW S h) (P := fun _ => False) (store := entry)
+    obtain ⟨h1, h2, h3, h4⟩ := mapSelections_value hl C.wf' (W := readW S h) (P := fun _ _ => False) (store := entry)
       hr ht (fun t' _ => callKey hm (exitName_prefixed info.site p) t' ver tg'.path)
       (fun t' _ e he => by
         obtain ⟨ov, _, rfl⟩ := Option.map_eq_some_iff.1 he
@@ -1407,8 +1312,8 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
       (fun e he => by
         obtain ⟨ov, hov, rfl⟩ := Option.map_eq_some_iff.1 he
         exact call_leg C F hm hbt hreq hst (a := true) hov (entryName_prefixed info.site p))
-      ((C.selected hmem).trans hselv) hcap href hkind (fun b es he => (F.range b es he).2)
-    exact ⟨h1, tg'.capture != .plain, bne_iff_ne.trans hkind, legHolds_requests hmg.requests h2,
+      ((C.selected hmem).trans hselv) hcap href hkind (fun b es ks he => (F.range b es ks he).2)
+    exact ⟨h1, tg'.capture.isRun, hkind, legHolds_requests hmg.requests h2,
       legHolds_requests hmg.requests h3, h4⟩
   | none =>
     rw [hst] at hg hown hmg
@@ -1422,20 +1327,36 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
       rw [hsame] at hal
       unfold State.readsTarget
       rw [hal, Bool.or_true]
-    obtain ⟨h1, range, h2, h3, h4, h5⟩ := mapAlternatives_value hl C.wf' (W := readW S h) (P := fun _ => False)
+    obtain ⟨h1, range, h2, h3, h4, h5⟩ := mapAlternatives_value hl C.wf' (W := readW S h) (P := fun _ _ => False)
       ht hg hown
       (fun a => by
-        rcases F.leg a with h0 | ⟨W, hW, hin, htyped, _⟩
+        rcases F.leg a with h0 | ⟨W, hW, hin, htyped, hsel⟩
         · exact Or.inl (by rw [requested_eq hreq, h0])
         · have hWW : readW S h a = W := by
             unfold readW
             rw [hW]
             rfl
           rw [hWW]
-          refine Or.inr ⟨hin, fun hnr => ?_⟩
-          rcases F.shape with ⟨q, hq⟩ | ⟨b', es, hq⟩
-          · exact inTypeRange_of_typedHeld (htyped q hq)
-          · exact absurd hq (hnr b' es))
+          refine Or.inr ⟨hin, fun hnr => ?_, fun hal u hu hs lv hlv hplain hproj hvr => ?_⟩
+          · rcases F.shape with ⟨q, ks, hq⟩ | ⟨b', es, ks, hq⟩
+            · exact inTypeRange_of_typedHeld (htyped q ks hq)
+            · exact absurd hq (hnr b' es ks)
+          · obtain ⟨tg, hf, hta⟩ := hsel (hread hal)
+            rw [htargets] at hu
+            have hu' : u ∈ (st.targetsOf st.nodes.length r).filter (RefTarget.selected v (evalAll σ v st)) :=
+              List.mem_filter.2 ⟨hu, (C.selected hu).symm.trans hs⟩
+            rw [hf] at hu'
+            cases List.mem_singleton.1 hu'
+            obtain ⟨pl, ver0, baseTy, hp, hr0, hb0, hSA⟩ := C.source hu hta
+            have hversion := call_version C hp hr0 hb0 (a := a) (ver := lv) (by
+              cases a with
+              | true => exact hlv
+              | false =>
+                have h1 : t.rootVer u.root = some lv := hlv
+                unfold State.rootVer at h1 ⊢
+                rw [hbt.kept.roots] at h1
+                exact h1)
+            exact C.target_read hbt hts hu hversion.1 hversion.2 hSA hW hplain hproj hvr)
       (fun hal => by
         obtain ⟨T, tg, hf, hmem, _, _⟩ := hsource (hread hal)
         rw [htargets, activeChoice_congr (v' := v) (memo' := evalAll σ v st) _ fun x hx => C.selected hx]
@@ -1448,8 +1369,8 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
         obtain ⟨_, _, _, _, _, _, hSA⟩ := C.source hmem hta
         rw [hsame] at hal
         rw [htargets, List.all_eq_true]
-        refine Iff.trans ⟨fun hall => bne_iff_ne.1 (hall tg hmem), fun hc x hx => ?_⟩ (kind_of_source hSA)
-        rw [bne_iff_ne, ← beq_eq_false_iff_ne, alternatives_same hal x hx tg hmem, beq_eq_false_iff_ne]
+        refine Iff.trans ⟨fun hall => hall tg hmem, fun hc x hx => ?_⟩ (kind_of_source hSA)
+        rw [alternatives_same hal x hx tg hmem]
         exact hc)
       F.range hnone
     exact ⟨h1, range, h2, legHolds_requests hmg.requests h3, legHolds_requests hmg.requests h4, h5⟩
@@ -1496,7 +1417,7 @@ theorem refs_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation} {e
       (∀ i ∈ (l.foldl (refStep st info) (t, m)).2.inputs, w.own i.name = i.content σ f) →
       (∀ fact ∈ (l.foldl (refStep st info) (t, m)).1.facts, fact ∈ t.facts ∨ TypeFactHolds s w fact) ∧
         ∀ p r, (p, r) ∈ l → (∀ a, reqs R p a = []) ∨ ∃ h target, RefFacts st v f S R p r h target ∧
-          Mapped s w S (l.foldl (refStep st info) (t, m)).2 p h target
+          Mapped s w S (l.foldl (refStep st info) (t, m)).2 p h target (fun _ _ => False)
   | [], _, _, _, _, _, _, _, _, _ => ⟨fun _ h => Or.inl h, fun _ _ h => nomatch h⟩
   | (p, r) :: l, t, m, hd, hfacts, hbt, hreq, hnone, hg, hown => by
     rw [List.map_cons, List.nodup_cons] at hd
@@ -1522,7 +1443,7 @@ theorem refs_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation} {e
       hg hown
     have hhead : (∀ fact ∈ t'.facts, fact ∈ t.facts ∨ TypeFactHolds s w fact) ∧
         ((∀ a, reqs R p a = []) ∨ ∃ h target, RefFacts st v f S R p r h target ∧
-          Mapped s w S (l.foldl (refStep st info) (t', m')).2 p h target) := by
+          Mapped s w S (l.foldl (refStep st info) (t', m')).2 p h target (fun _ _ => False)) := by
       rcases hfacts p r List.mem_cons_self with h | ⟨h, target, F⟩
       · have he : t' = t := congrArg Prod.fst (hidle h)
         exact ⟨fun fact hf => Or.inl (by rw [← he]; exact hf), Or.inl h⟩
@@ -1539,199 +1460,6 @@ theorem refs_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation} {e
       · exact j2 p' r' h
 
 /-! ## The reads agree -/
-
-theorem underBinders_mono {τ : RelSetting} {P Q : RelFrame τ → Prop} (h : ∀ f, P f → Q f) :
-    ∀ (bs : List Binder) (f : RelFrame τ), underBinders τ P f bs → underBinders τ Q f bs
-  | [], f, hp => h f hp
-  | _ :: bs, _, hp => fun lo hi h1 h2 z h3 h4 => underBinders_mono h bs _ (hp lo hi h1 h2 z h3 h4)
-
-/-- The frame of a state's values binds a value with a content to it. -/
-theorem value_lookup {s : State σ} (hs : s.WellFormed = true) {w : SValuation} {n : SNode σ} (hn : n ∈ s.nodes)
-    {sv : SVal} (hk : n.kind = .val sv) {h : Held} (hc : contentIn (evalAll σ w s) n.name = some h)
-    (entry now : Store) (history : σ.History) :
-    ∃ e, (frameOf σ s (evalAll σ w s) entry now history).lookup n.name = some e ∧ e.held = h ∧ e.ty = n.ty := by
-  refine ⟨{ name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty }, ?_, rfl, rfl⟩
-  rw [frame_lookup _ _ _ _ (wf_parts hs).1, node?_of_mem (wf_parts hs).1 hn]
-  show frameEntry σ (evalAll σ w s) n = _
-  unfold frameEntry frameHeld
-  rw [hk, hc]
-  rfl
-
-theorem holds1_lookup {s : State σ} (hs : s.WellFormed = true) {w : SValuation} {y : String} {W : Owned}
-    {ty : σ.Ty} (h : Holds1 s w y W ty) (entry now : Store) (history : σ.History) :
-    ∃ e, (frameOf σ s (evalAll σ w s) entry now history).lookup y = some e ∧ e.held = .owned W ∧ e.ty = ty := by
-  obtain ⟨⟨n, hn, rfl, rfl, sv, hk⟩, hc⟩ := h
-  exact value_lookup hs hn hk hc entry now history
-
-theorem ownedAt_get {T : Store} {q : Place} {W : Owned} (h : ownedAt T q = some W) :
-    T.get? q = some (.owned W) := by
-  unfold ownedAt at h
-  split at h
-  · next w hw =>
-    cases h
-    exact hw
-  · cases h
-
-theorem measureLen (t : Term) :
-    (∃ b, t = .measure (.deref b) "len") ∨ ∀ b, t ≠ .measure (.deref b) "len" := by
-  by_cases h : ∃ b, t = .measure (.deref b) "len"
-  · exact Or.inl h
-  · exact Or.inr fun b hb => h ⟨b, hb⟩
-
-/-- What a mapped selection reads: the leg's value, or the length. -/
-theorem mapped_selection {u : ReadUse} {m : ReadMap} {a : Bool} {y : String} (hs : u.selection = some a)
-    (h : u.mapped m = some y) :
-    ∃ y0, (if a then m.entryDeref u.root else m.deref u.root) = some y0 ∧
-      ((m.length u.root = none ∧ y = y0) ∨ ∃ z, m.length u.root = some z ∧
-        ((y = z ∧ ∃ b, u.term = .measure (.deref b) "len") ∨
-          (y = y0 ∧ u.term.belowSlot = true ∧ ∀ b, u.term ≠ .measure (.deref b) "len"))) := by
-  unfold ReadUse.mapped at h
-  rw [hs] at h
-  have h' : (guard (m.requests.all fun us => us.any (ReadUse.same u)) : Option Unit).bind (fun _ =>
-      (if a then m.entryDeref u.root else m.deref u.root).bind fun y =>
-        match m.length u.root, u.term with
-        | none, _ => some y
-        | some n, .measure (.deref _) "len" => some n
-        | some _, t => if t.belowSlot then some y else none) = some y := by
-    cases a <;> exact h
-  obtain ⟨_, _, h'⟩ := Option.bind_eq_some_iff.1 h'
-  obtain ⟨y0, h0, h1⟩ := Option.bind_eq_some_iff.1 h'
-  refine ⟨y0, h0, ?_⟩
-  cases hz : m.length u.root with
-  | none =>
-    rw [hz] at h1
-    left
-    exact ⟨rfl, by simpa using h1.symm⟩
-  | some z =>
-    rw [hz] at h1
-    right
-    refine ⟨z, rfl, ?_⟩
-    rcases measureLen u.term with ⟨b, hb⟩ | hb
-    · rw [hb] at h1
-      exact Or.inl ⟨by simpa using h1.symm, b, hb⟩
-    · right
-      have h2 : (if u.term.belowSlot = true then some y0 else none) = some y := by
-        generalize u.term = t at h1 hb ⊢
-        split at h1
-        · next he => cases he
-        · next b _ => exact absurd rfl (hb b)
-        · exact h1
-      cases hq : u.term.belowSlot with
-      | false =>
-        rw [hq] at h2
-        cases h2
-      | true =>
-        rw [hq] at h2
-        exact ⟨(Option.some.inj h2).symm, rfl, hb⟩
-
-/-- **A referent read agrees**: its value in the state of the reads holds what
-the return's frame reads through the reference. -/
-theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuation} {S : Bool → Store}
-    {f : RelFrame σ.toRelSetting} {m : ReadMap} {R : List ReadUse} (hreq : m.requests = some R)
-    {u : ReadUse} (hu : u ∈ R) {a : Bool} (hsel : u.selection = some a) {y : String} (hy : u.mapped m = some y)
-    {h : Held} {W : Owned} {target : σ.Ty} (hW : captureContents (S a) h = some W)
-    (hmatch : match (generalizing := false) h with
-       | .ref _ => typedHeld σ (.owned W) target = true
-       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
-          (∀ p ∈ es, ((S a).get? p).isSome = (ownedAt (S a) p).isSome) ∧ (σ.element target).isSome = true ∧
-          inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
-       | _ => False)
-    (hbind : underBinders σ.toRelSetting (fun env =>
-        (observePath σ (fun _ => none) (u.term.observation fun t =>
-          ((evalInt σ.toRelSetting env t).map ObservationStep.index).getD .missing) [] target (some W)
-          (match (generalizing := false) h with | .range .. => true | _ => false)).all
-            (fun p => p.support || p.typed) = true) f u.scope)
-    (M : Mapped s w S m u.root h target) (entry now : Store) (history : σ.History) :
-    ∃ e, (frameOf σ s (evalAll σ w s) entry now history).lookup y = some e ∧
-      u.selectionAgrees σ m f (S a) target h e := by
-  obtain ⟨range, hr, hc, hi, hlen⟩ := M
-  obtain ⟨y0, h0, hcase⟩ := mapped_selection hsel hy
-  have hWW : readW S h a = W := by
-    unfold readW
-    rw [hW]
-    rfl
-  have hleg : (range = true ∧ LengthOnly m u.root a) ∨
-      Holds1 s w y0 W (if range then σ.projectionTy target else target) := by
-    have hq : (range = true ∧ LengthOnly m u.root a) ∨ ∃ W', (W' = readW S h a ∨ False) ∧
-        Holds1 s w y0 W' (if range then σ.projectionTy target else target) := by
-      cases a with
-      | true => exact hi y0 h0
-      | false => exact hc y0 h0
-    rcases hq with hq | ⟨W', h1 | h1, h2⟩
-    · exact Or.inl hq
-    · rw [h1, hWW] at h2
-      exact Or.inr h2
-    · cases h1
-  cases h with
-  | owned _ => cases hmatch
-  | ref q =>
-    have hno : range = false := by
-      cases range with
-      | false => rfl
-      | true =>
-        obtain ⟨_, _, he⟩ := hr.1 rfl
-        cases he
-    have hlen' : m.length u.root = none := hlen
-    have hyy : y = y0 := by
-      rcases hcase with ⟨_, h1⟩ | ⟨z, h1, _⟩
-      · exact h1
-      · rw [hlen'] at h1
-        cases h1
-    subst hyy
-    rw [hno] at hleg
-    rcases hleg with ⟨h1, _⟩ | H
-    · cases h1
-    · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs H entry now history
-      refine ⟨e, h1, hlen', h3, W, W, ownedAt_get hW, h2, ?_⟩
-      exact underBinders_mono (fun env h => ⟨h, rfl⟩) _ _ hbind
-  | range b es =>
-    have hyes : range = true := hr.2 ⟨b, es, rfl⟩
-    obtain ⟨hnd, _, hplaces, hel, _⟩ := hmatch
-    have hsome : (m.deref u.root).isSome = true ∨ (m.entryDeref u.root).isSome = true := by
-      cases a with
-      | true =>
-        right
-        have h1 : m.entryDeref u.root = some y0 := h0
-        rw [h1]
-        rfl
-      | false =>
-        left
-        have h1 : m.deref u.root = some y0 := h0
-        rw [h1]
-        rfl
-    obtain ⟨z, hz, Hz⟩ := (show ((m.deref u.root).isSome = true ∨ (m.entryDeref u.root).isSome = true) →
-      ∃ z, m.length u.root = some z ∧
-        Holds1 s w z (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) from hlen) hsome
-    have hzs : (m.length u.root).isSome = true := by
-      rw [hz]
-      rfl
-    rcases hcase with ⟨h1, _⟩ | ⟨z', h1, hcase⟩
-    · rw [hz] at h1
-      cases h1
-    · rw [hz] at h1
-      cases h1
-      rcases hcase with ⟨rfl, bb, hb⟩ | ⟨rfl, hbelow, hb⟩
-      · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs Hz entry now history
-        refine ⟨e, h1, hnd, hplaces, hel, hzs, ?_⟩
-        rw [hb]
-        exact ⟨h3, h2⟩
-      · rw [hyes] at hleg
-        rcases hleg with ⟨_, us, hus, hall⟩ | H
-        · rw [requested_eq hreq] at hus
-          cases hus
-          obtain ⟨bb, h1⟩ := hall u (mem_reqs.2 ⟨hu, rfl, hsel⟩)
-          exact absurd h1 (hb bb)
-        · cases hW
-          obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs H entry now history
-          refine ⟨e, h1, hnd, hplaces, hel, hzs, ?_⟩
-          have hB : u.term.belowSlot = true ∧ e.ty = σ.projectionTy target ∧
-              ∃ ps : Parts, e.held = .owned (.agg false 0 ps) ∧ ps.length = es.length ∧
-                u.sameObservation σ target f (projectRange (S a) es) (.agg false 0 ps) true :=
-            ⟨hbelow, h3, projectSlots (S a) es, h2, projectRange_count (S a) es,
-              underBinders_mono (fun env h => ⟨h, rfl⟩) _ _ hbind⟩
-          split
-          · next bb ht => exact absurd ht (hb bb)
-          · exact hB
 
 theorem lookup_map_snd (g : String → String) (y : String) : ∀ (l : List (String × String)),
     (l.map fun (p, v) => (p, g v)).lookup y = (l.lookup y).map g
@@ -1864,117 +1592,155 @@ theorem name_agrees {st b s : State σ} {v w : SValuation} {ent : Store} {S : Bo
       rw [← show e.name = u.root from hen]
       exact lookup_named (l := result :: params) hnd (List.mem_cons_of_mem _ he)
 
-/-- What `Stated.checkedValues` asks of each read of a clause it rewrites. -/
-theorem checked_reads {m : ReadMap} {c body : Stated} {avoid : List String}
-    (h : c.checkedValues σ m avoid = some body) : ∀ u ∈ c.readUses, (u.mapped m).isSome = true ∨
-      u.selection = none ∧ m.shadowed u.root = false ∧ (σ.constant u.root).isSome = true := by
-  unfold Stated.checkedValues at h
-  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨_, _, _, h2, _⟩ := h
-  have hg : (c.readUses.all fun u => (u.mapped m).isSome ||
-      (u.selection.isNone && !m.shadowed u.root && (σ.constant u.root).isSome)) = true := by
-    cases hq : (c.readUses.all fun u => (u.mapped m).isSome ||
-      (u.selection.isNone && !m.shadowed u.root && (σ.constant u.root).isSome)) with
-    | true => rfl
-    | false =>
-      rw [hq] at h2
-      simp [guard] at h2
-  intro u hu
-  have h3 := List.all_eq_true.1 hg u hu
-  rw [Bool.or_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h3
-  rcases h3 with h3 | ⟨⟨h3, h4⟩, h5⟩
-  · exact Or.inl h3
-  · refine Or.inr ⟨Option.isNone_iff_eq_none.1 h3, ?_, h5⟩
-    cases hq : m.shadowed u.root with
-    | false => rfl
-    | true => rw [hq] at h4; cases h4
-
 /-! ## The statement -/
 
-theorem supply_took (v : SValuation) (batch : List (String × Option Held)) : (v.supply batch).took = v.took := rfl
+/-- What a table row's call reads names nodes of the state before the call. -/
+def TableReads : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ), st.WellFormed = true → info.formedIn st = true →
+    ∀ op, ∀ y ∈ (tableCall st info op).reads, st.has y = true
 
-theorem supply_place (v : SValuation) (batch : List (String × Option Held)) : (v.supply batch).place = v.place :=
-  rfl
+/-- What the state gives a call's result, where the versions' operands and
+the store's are what `CallReturned` says of them: the value the call
+returned. -/
+theorem result_content {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {v w : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {W : Owned}
+    (hheld : result.held = .owned W) {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty}
+    (hg : ∀ op, σ.rowOp info.callee = some op → (tableCall st info op).gives σ w memo tyOf =
+      (tableCall st info op).gives σ v (evalAll σ v st) st.tyOf)
+    (hran : rowExecuted σ info.callee params result a.store a'.store = true)
+    (hrow : rowAgrees σ st info v a a' params = true) (hown : w.own info.result = some result.held) :
+    nodeContent σ w memo tyOf ⟨info.result, .val (callResult σ st info), info.resultTy⟩ = some (.owned W) := by
+  unfold callResult
+  cases ho : σ.rowOp info.callee with
+  | none =>
+    show w.own info.result = _
+    rw [hown, hheld]
+  | some op =>
+    show (match (tableCall st info op).gives σ w memo tyOf with
+      | some (_, r) => some (Held.owned r)
+      | none => w.own info.result) = _
+    rw [hg op ho]
+    cases hgv : (tableCall st info op).gives σ v (evalAll σ v st) st.tyOf with
+    | none =>
+      show w.own info.result = _
+      rw [hown, hheld]
+    | some g =>
+      obtain ⟨ws', r'⟩ := g
+      show some (Held.owned r') = _
+      unfold rowAgrees at hrow
+      rw [ho, Option.all_some] at hrow
+      dsimp only at hrow
+      rw [hgv, Option.all_some] at hrow
+      dsimp only at hrow
+      unfold rowExecuted at hran
+      rw [ho, Option.all_some] at hran
+      cases hs : storeGives σ op a.store params with
+      | none =>
+        rw [hs] at hrow
+        cases hrow
+      | some g' =>
+        obtain ⟨ws, r⟩ := g'
+        rw [hs] at hrow hran
+        have h1 := (Bool.and_eq_true_iff.1 (show (decide (r' = r) && _) = true from hrow)).1
+        have h2 := (Bool.and_eq_true_iff.1 (show (decide (ownedOf (some result.held) = some r) && _) = true from hran)).1
+        have h1 := of_decide_eq_true h1
+        have h2 := of_decide_eq_true h2
+        rw [hheld] at h2
+        have h3 : W = r := Option.some.inj h2
+        rw [h1, h3]
 
 /-- **The reads of a call's continuation agree with the frame of its return**
 (`CallReadMapAgrees`), where the transfers keep states well formed. -/
-theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
+theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallReadMapAgrees := by
   intro σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep _
   have Fm := formed_of hf
-  obtain ⟨hsame, _, _, _, hsrc, _, hconst⟩ := hret
+  obtain ⟨hsame, _, _, _, _, _, hsrc, _, hconst, hran, hrow'⟩ := hret
   obtain ⟨hentry, hplace, htook, _⟩ := hsame
   have hs := reads_wf htr hl hw hf
-  obtain ⟨N, hW⟩ := callWritten_wrote hw info Fm.nodes
-  have hsub : ∀ n ∈ st.nodes, n ∈ (callWritten σ st info).nodes := by
+  have hW := callValued_versions hw info Fm.nodes
+  have hsub : ∀ n ∈ st.nodes, n ∈ (callValued σ st info).nodes := by
     obtain ⟨new, he, _⟩ := hW.nodes
     intro n hn
     rw [he]
     exact List.mem_append_right _ hn
-  have hlength : st.nodes.length ≤ (callWritten σ st info).nodes.length := by
+  have hlength : st.nodes.length ≤ (callValued σ st info).nodes.length := by
     obtain ⟨new, he, _⟩ := hW.nodes
     rw [he, List.length_append]
     exact Nat.le_add_left _ _
   obtain ⟨hr1, hr2, hr3, _⟩ := fresh_parts Fm.fresh
-  have hrb : (callWritten σ st info).has info.result = false := by
-    cases hq : (callWritten σ st info).has info.result with
+  have hrb : (callValued σ st info).has info.result = false := by
+    cases hq : (callValued σ st info).has info.result with
     | false => rfl
     | true =>
       obtain ⟨n, hn, he⟩ := node_of_has hq
       obtain ⟨new, hnew, hnamed⟩ := hW.nodes
       rw [hnew] at hn
       rcases List.mem_append.1 hn with hn | hn
-      · exact absurd (he ▸ (hnamed n hn).prefixed) Fm.own
+      · exact absurd (he ▸ (hnamed n hn)) Fm.own
       · have h1 := has_of_mem hn
         rw [he, hr1] at h1
         cases h1
-  have hfree : NameFree (callWritten σ st info) info.result := by
+  have hfree : NameFree (callValued σ st info) info.result := by
     intro _
     refine ⟨?_, ne_entry_of_made hr3⟩
     rw [hW.aliases]
     exact lookup_none_of_isNone hr2
-  have hg0 : Grow (callWritten σ st info) ((callWritten σ st info).addValue info.result .own info.resultTy) :=
+  have hg0 : Grow (callValued σ st info) ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy) :=
     grow_addValue hfree _ _
-  have hentryB : ∀ x, (callWritten σ st info).has (entryVerName x) = true → st.has (entryVerName x) = true := by
+  have hentryB : ∀ x, (callValued σ st info).has (entryVerName x) = true → st.has (entryVerName x) = true := by
     intro x hx
     obtain ⟨n, hn, he⟩ := node_of_has hx
     obtain ⟨new, hnew, hnamed⟩ := hW.nodes
     rw [hnew] at hn
     rcases List.mem_append.1 hn with hn | hn
-    · exact absurd he (prefixed_ne_entry Fm.site (hnamed n hn).prefixed x)
+    · exact absurd he (prefixed_ne_entry Fm.site (hnamed n hn) x)
     · rw [← he]
       exact has_of_mem hn
-  have hfacts := fun p r h => refFacts_of (p := p) (r := r) Fm hargs hres.1 hsrc h
-  have hnodup : (info.refs.map (·.1)).Nodup := nodup_right Fm.keys
+  have hfacts : ∀ p r, (p, r) ∈ callRefs st info →
+      (∀ a, reqs (info.returnClauses.flatMap fun p => p.1.readUses) p a = []) ∨ ∃ h target,
+        RefFacts st v (returnFrame σ params result a.store a'.store a'.history)
+          (fun b => if b then a.store else a'.store)
+          (info.returnClauses.flatMap fun p => p.1.readUses) p r h target := by
+    intro p r hm
+    obtain ⟨⟨q, x⟩, hx, he⟩ := List.mem_map.1 hm
+    cases he
+    rcases refFacts_of Fm hargs hres.1 hsrc hx with h | ⟨h, target, F⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨h, target, F.canon hw⟩
+  have hnodup : ((callRefs st info).map (·.1)).Nodup := by
+    unfold callRefs
+    rw [List.map_map]
+    exact nodup_right Fm.keys
   dsimp only
-  have hcanon0 : ((callWritten σ st info).addValue info.result .own info.resultTy).canon = st.canon :=
+  have hcanon0 : ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy).canon = st.canon :=
     funext fun y => (addValue_canon _ _ _ _ y).trans (canon_of_aliases hW.aliases y)
   rw [callReadMap_eq hcanon0] at hs ⊢
-  obtain ⟨k1, k2, k3, k4, _, _, k7⟩ := refs_grow st info Fm.site info.refs
-    ((callWritten σ st info).addValue info.result .own info.resultTy) (startMap st info)
+  obtain ⟨k1, k2, k3, k4, _, _, k7⟩ := refs_grow st info Fm.site (callRefs st info)
+    ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy) (startMap st info)
   have hvalue := fun (w' : SValuation) (S : Bool → Store)
-      (C : Around st (callWritten σ st info)
-        (info.refs.foldl (refStep st info)
-          ((callWritten σ st info).addValue info.result .own info.resultTy, startMap st info)).1 v w' a'.entry S)
+      (C : Around st (callValued σ st info)
+        ((callRefs st info).foldl (refStep st info)
+          ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy, startMap st info)).1 v w' a'.entry S)
       (f : RelFrame σ.toRelSetting) (R : List ReadUse) hR hF hO =>
-    refs_value (f := f) (R := R) hl C Fm.site info.refs
-      ((callWritten σ st info).addValue info.result .own info.resultTy) (startMap st info) hnodup hF hg0 hR
+    refs_value (f := f) (R := R) hl C Fm.site (callRefs st info)
+      ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy) (startMap st info) hnodup hF hg0 hR
       (fun _ _ _ => ⟨rfl, rfl, rfl⟩) (Grow.refl _) hO
   have hin := k7 _ (Grow.refl _) (InputsOf.nil _ _)
-  have hr0 : ((callWritten σ st info).addValue info.result .own info.resultTy).has info.result = true := by
-    refine has_of_mem (n := ⟨info.result, .val .own, info.resultTy⟩) ?_
+  have hr0 : ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy).has info.result = true := by
+    refine has_of_mem (n := ⟨info.result, .val (callResult σ st info), info.resultTy⟩) ?_
     rw [addValue_new_nodes _ _ _ _ hrb]
     exact List.mem_cons_self
-  have hrn : (⟨info.result, .val .own, info.resultTy⟩ : SNode σ) ∈
-      ((callWritten σ st info).addValue info.result .own info.resultTy).nodes := by
+  have hrn : (⟨info.result, .val (callResult σ st info), info.resultTy⟩ : SNode σ) ∈
+      ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy).nodes := by
     rw [addValue_new_nodes _ _ _ _ hrb]
     exact List.mem_cons_self
-  generalize info.refs.foldl (refStep st info)
-    ((callWritten σ st info).addValue info.result .own info.resultTy, startMap st info) = sm
+  generalize (callRefs st info).foldl (refStep st info)
+    ((callValued σ st info).addValue info.result (callResult σ st info) info.resultTy, startMap st info) = sm
     at hs k1 k2 k3 k4 hvalue hin ⊢
   obtain ⟨s, m⟩ := sm
   dsimp only at hs k1 k2 k3 k4 hvalue hin ⊢
-  have hg : Grow (callWritten σ st info) s := hg0.trans k1
-  have hwb : (callWritten σ st info).WellFormed = true := wf_written hw hs hg hW
+  have hg : Grow (callValued σ st info) s := hg0.trans k1
+  have hwb : (callValued σ st info).WellFormed = true := wf_written hw hs hg hW
   -- The valuation: the result, and each input the reads add.
   obtain ⟨hrname, hrty, W, hheld, hWt⟩ := hres
   let f := returnFrame σ params result a.store a'.store a'.history
@@ -1983,7 +1749,7 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
     intro y hy
     show List.lookup y ((info.result, some result.held) :: m.batch σ f) = _
     rw [List.lookup_cons, beq_eq_false_iff_ne.2 hy]
-  have hfresh : ∀ n ∈ (callWritten σ st info).nodes, batch.lookup n.name = none := by
+  have hfresh : ∀ n ∈ (callValued σ st info).nodes, batch.lookup n.name = none := by
     intro n hn
     have hh := has_of_mem hn
     rw [hbatch _ (fun he => by rw [he, hrb] at hh; cases hh)]
@@ -2026,34 +1792,39 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
       RootAgreement st (evalAll σ v st) a.entry a.store r ver p := by
     intro r ver hr
     exact hc.2.2.2.1 (r, ver) (mem_of_lookup _ hr)
-  have C : Around st (callWritten σ st info) s v (w.supply batch) a'.entry
+  have C : Around st (callValued σ st info) s v (w.supply batch) a'.entry
       (fun b => if b then a.store else a'.store) := by
     refine ⟨hw, hs, hg, hsub, hlength, hW.aliases, hg.kept.names.trans hW.names, hg.kept.known.trans hW.known,
       hcon, htk, hpl, hW.types, ?_, ?_, ?_⟩
-    · intro r ver hr
+    · intro r ver hr p' hp'
       obtain ⟨p, hp, hagree⟩ := hbefore r ver hr
-      refine ⟨p, by rw [hc.2.1]; exact hp, versionOf_of_agreement hl ?_⟩
+      rw [hc.2.1, hp] at hp'
+      cases hp'
+      refine versionOf_of_agreement hl ?_
       rw [hentry]
-      exact rootAgreement_grow (w.supply batch) hw hs hsubS (hg.kept.known.trans hW.known)
-        (hg.kept.names.trans hW.names) (fun x hx => hentryB x (hg.kept.entry x hx)) (mem_of_lookup _ hr)
+      exact rootAgreement_grow (w.supply batch) hw hs hsubS (fun x hx => hentryB x (hg.kept.entry x hx))
+        (formal?_of_eq (hg.kept.known.trans hW.known) (hg.kept.names.trans hW.names) r) (mem_of_lookup _ hr)
         (rootAgreement_memo hw hst (mem_of_lookup _ hr) hagree)
-    · intro r ver hr
+    · intro r ver hr p' hp'
       have hr' : s.rootVer r = some ver := by
         unfold State.rootVer at hr ⊢
         rw [hg.kept.roots]
         exact hr
       obtain ⟨p, hp, hagree⟩ := hroots (r, ver) (mem_of_lookup _ hr')
-      refine ⟨p, ?_, versionOf_of_agreement hl hagree⟩
-      rw [hc.2.1, ← hplace]
-      exact hp
+      rw [hc.2.1, ← hplace] at hp'
+      have hpp : p = p' := Option.some.inj (hp.symm.trans hp')
+      subst hpp
+      exact versionOf_of_agreement hl hagree
     · intro r ver baseTy c hr hty hproj
       obtain ⟨p, _, hagree⟩ := hbefore r ver hr
       exact formal_base hl hw hagree hproj hty
   -- The result's value.
   have hresult : Holds1 s (w.supply batch) info.result W info.resultTy := by
     refine holds1_of_node hs (k1.mem _ hrn) rfl ?_ (inTypeRange_of_typed hl hWt)
-    show (w.supply batch).own info.result = _
-    rw [hrown, hheld]
+    refine result_content hheld (fun op _ => ?_) hran hrow' hrown
+    have hr := hrow σ st info hw hf op
+    exact tableGives_congr _ (fun y hy => hcon y (hr y hy)) (fun y hy => tyOf_cases hw hs hsubS (Or.inl (hr y hy)))
+      (fun t _ => by unfold SValuation.holds; rw [htk]) (fun t _ => by rw [hpl])
   obtain ⟨hnew, hmapped⟩ := hvalue (w.supply batch) _ C f
     (info.returnClauses.flatMap fun p => p.1.readUses) rfl hfacts hown
   -- The state of the reads covers the arrival.
@@ -2067,10 +1838,13 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
       · exact Or.inl h
       · exact Or.inr (htrue h)
     · exact Or.inr (htrue h)
-  refine ⟨w.supply batch, hcover, fun n hn => ?_, ?_, ?_, ?_⟩
+  refine ⟨w.supply batch, hcover, fun n hn => ?_, ?_, fun n hn => ?_, ?_, ?_⟩
   · rw [hevalSt]
   · rw [hheld]
     exact hresult.content
+  · show (batch.lookup n.name).getD (w.own n.name) = w.own n.name
+    rw [hfresh n hn]
+    rfl
   · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs hresult a'.entry a'.store a'.history
     exact ⟨e, h1, h2.trans hheld.symm, h3.trans hrty.symm⟩
   · intro c hcm _ avoid body hbody
@@ -2113,7 +1887,7 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
             rw [hname] at h2
             exact ⟨r, mem_of_lookup _ h2⟩
       obtain ⟨r, hrm⟩ := hkey
-      rcases hmapped u.root r hrm with h | ⟨h, target, F, M⟩
+      rcases hmapped u.root (st.canon r) (List.mem_map.2 ⟨(u.root, r), hrm, rfl⟩) with h | ⟨h, target, F, M⟩
       · have h1 := mem_reqs.2 ⟨huR, rfl, hsel⟩
         rw [h at0] at h1
         cases h1
@@ -2126,7 +1900,7 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
         have hW1 : captureContents ((fun b : Bool => if b then a.store else a'.store) at0) e.held = some W0 := by
           cases at0 <;> exact hW0
         obtain ⟨e', h4, h5⟩ := selection_agrees (S := fun b : Bool => if b then a.store else a'.store) (target := ty) hs k3 huR
-          hsel hy hW1 hmatch hbind M a'.entry a'.store a'.history
+          hsel hy hW1 hmatch hbind M (fun _ h => nomatch h) a'.entry a'.store a'.history
         unfold ReadUse.Agrees
         rw [hsel, hy]
         refine ⟨e, ty, e', he, hvalid, hty, h4, ?_⟩
@@ -2134,9 +1908,10 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
 
 end CallReads
 
-/-- **Piece 9b**: `CallReadMapAgrees` from piece 3's `TransfersExtend`. -/
-theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees :=
-  CallReads.callReadMapAgrees_of htr
+/-- **Piece 9b**: `CallReadMapAgrees` from piece 3's `TransfersExtend` and
+what a table row's call reads. -/
+theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : CallReads.TableReads) : CallReadMapAgrees :=
+  CallReads.callReadMapAgrees_of htr hrow
 
 end StateProof
 end Kernel

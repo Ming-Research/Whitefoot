@@ -5,8 +5,8 @@
 # this script with ROUNDS 0 and times each image itself). The layout reading
 # (ROUNDS 0, then the `counters` mode, no seconds) is dispatched by
 # .github/workflows/compute-bench.yml with `experiment: placement`; the rounds
-# below and the `sample` mode, which needs their timings, run from a temporary
-# workflow on a work branch. Explicit research only: no gate runs it.
+# below and the `sample` mode, which needs their timings, are started by hand on
+# a Linux host, with no workflow. Explicit research only: no gate runs it.
 #
 # usage: placement.sh TREE WFC WORK ROUNDS [CPUS]
 #        placement.sh sample WORK [CPUS]

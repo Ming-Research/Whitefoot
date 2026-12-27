@@ -1,12 +1,14 @@
 //! Statements: each checked statement is one region of the statement tree,
 //! built into the current block and the blocks it opens.
 
-use super::super::SemanticCompilerFailure;
+use super::super::places::{PlaceStep, Places};
+use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::super::model::{
     BindingId, CheckedDrop, CheckedEnumType, CheckedExpression, CheckedLoopId,
     CheckedLoopInvariant, CheckedMatchArm, CheckedMatchSelection, CheckedMatchType, CheckedMode,
     CheckedSetTarget, CheckedStatement, CheckedTarget, CheckedType,
 };
+use super::roots::Parts;
 use super::{Builder, LoopFrame};
 use crate::ir::{
     IrAnalysisInstruction, IrEnumType, IrIntegerMatchTarget, IrMatchTarget, IrNewContent,
@@ -37,8 +39,10 @@ struct Branch<'s> {
 }
 
 /// A result to define at the join chosen for this lexical block [WAIT-3].
-struct Delivery {
+struct Delivery<'s> {
     start: IrValueId,
+    /// The call the context runs.
+    call: &'s NodePath,
     binding: BindingId,
     ty: CheckedType,
     node: IrNodeId,
@@ -47,7 +51,7 @@ struct Delivery {
 
 impl Builder<'_> {
     pub(super) fn statements(&mut self, statements: &[CheckedStatement]) -> Built<()> {
-        let mut due = std::collections::BTreeMap::<usize, Vec<Delivery>>::new();
+        let mut due = std::collections::BTreeMap::<usize, Vec<Delivery<'_>>>::new();
         for (index, statement) in statements.iter().enumerate() {
             if self.current.is_none() {
                 return Ok(());
@@ -72,6 +76,9 @@ impl Builder<'_> {
             let outer = self.enter(IrRegionKind::Statement, Some(node_path))?;
             let node = self.node(node_path)?;
             let carrier = self.expression_node(value, node)?;
+            let CheckedExpression::UserCall { call: site, .. } = value else {
+                return Err(self.failure);
+            };
             let call = self.call_parts(value, carrier)?;
             let start = self.value(CheckedType::Unit)?;
             self.emit(carrier, IrAnalysisInstruction::ContextStart {
@@ -85,11 +92,14 @@ impl Builder<'_> {
                 let plan = waiting.context_awaits.iter().find(|plan| plan.statement == *node_path).ok_or(self.failure)?;
                 due.entry(plan.proof_index(index, statements)).or_default().push(Delivery {
                     start,
+                    call: site,
                     binding,
                     ty: value.ty(),
                     node,
                     region: self.region,
                 });
+            } else {
+                self.separate_after(site)?;
             }
             self.leave(outer)?;
         }
@@ -99,11 +109,12 @@ impl Builder<'_> {
         Ok(())
     }
 
-    fn deliver(&mut self, deliveries: Vec<Delivery>) -> Built<()> {
-        for Delivery { start, binding, ty, node, region } in deliveries {
+    fn deliver(&mut self, deliveries: Vec<Delivery<'_>>) -> Built<()> {
+        for Delivery { start, call, binding, ty, node, region } in deliveries {
             let outer = std::mem::replace(&mut self.region, region);
             let result = self.value(ty)?;
             self.emit(node, IrAnalysisInstruction::ContextAwait { result, start, statement: node });
+            self.separate_after(call)?;
             self.bind(binding, result, node)?;
             self.region = outer;
         }
@@ -200,6 +211,17 @@ impl Builder<'_> {
                     releases_displaced_storage: *releases_displaced_storage,
                     atomic_read_out: *atomic_read_out,
                 };
+                // [SET-1] the place the statement writes, as its target names it.
+                let written_places = match target {
+                    CheckedSetTarget::Place(place) => self.reached(
+                        CheckedPlaceRoot::Binding(place.binding),
+                        place.fields.iter().copied().map(PlaceStep::Field),
+                    ),
+                    CheckedSetTarget::RangeIndex(element) => {
+                        self.reached(CheckedPlaceRoot::Binding(element.root.binding), element.place_path())
+                    }
+                    CheckedSetTarget::Storage(root) => self.reached(root.root, root.place_path()),
+                };
                 match target {
                     CheckedSetTarget::Place(place)
                         if place.mode.is_reference() && place.fields.is_empty() =>
@@ -213,20 +235,23 @@ impl Builder<'_> {
                             .steps
                             .extend(place.fields.iter().map(|field| IrStep::Field(*field)));
                         self.offer(node_path)?;
+                        self.separate_before(node_path)?;
                         let place = self.place(parts)?;
-                        self.write(place, value, node, commit)?;
+                        self.write(place, value, node, commit, written_places)?;
                     }
                     CheckedSetTarget::RangeIndex(element) => {
                         let parts = self.range_element_parts(element, node)?;
                         self.offer(node_path)?;
+                        self.separate_before(node_path)?;
                         let place = self.place(parts)?;
-                        self.write(place, value, node, commit)?;
+                        self.write(place, value, node, commit, written_places)?;
                     }
                     CheckedSetTarget::Storage(root) => {
                         let parts = self.container_parts(root, node)?;
                         self.offer(node_path)?;
+                        self.separate_before(node_path)?;
                         let place = self.place(parts)?;
-                        self.write(place, value, node, commit)?;
+                        self.write(place, value, node, commit, written_places)?;
                     }
                 }
                 self.leave(outer)
@@ -426,6 +451,7 @@ impl Builder<'_> {
                     declares: true,
                     ..Commit::default()
                 },
+                Places::default(),
             )
         }
     }
@@ -452,7 +478,16 @@ impl Builder<'_> {
     }
 
     /// A commit into a place, giving every root it may reach a new content.
-    fn write(&mut self, place: IrPlaceId, value: IrValueId, node: IrNodeId, commit: Commit) -> Built<()> {
+    /// `written_places` are what a `set` writes; a binding's own
+    /// initialization and a counted loop's update name none.
+    fn write(
+        &mut self,
+        place: IrPlaceId,
+        value: IrValueId,
+        node: IrNodeId,
+        commit: Commit,
+        written_places: Places,
+    ) -> Built<()> {
         let roots = self.tables.places[place.index()].possible_roots.clone();
         let mut new_contents = Vec::with_capacity(roots.len());
         for root in roots {
@@ -470,6 +505,7 @@ impl Builder<'_> {
                 displaces_live_value: commit.displaces_live_value,
                 releases_displaced_storage: commit.releases_displaced_storage,
                 atomic_read_out: commit.atomic_read_out,
+                written_places,
             },
         );
         for write in new_contents {
@@ -573,13 +609,14 @@ impl Builder<'_> {
             .iter()
             .flat_map(|arm| &arm.binders)
             .any(|binder| binder.mode != CheckedMode::Own);
-        let place = if borrowed {
-            self.expression_parts(branch.scrutinee, node)?
-        } else {
-            None
+        // A match on a reference reads its referent's tag, and one whose
+        // binders borrow its scrutinee starts their paths at the
+        // scrutinee's place: each reads the scrutinee in place.
+        let place = match self.scrutinee_referent(branch.scrutinee, node)? {
+            Some(parts) => Some(parts),
+            None if borrowed => self.expression_parts(branch.scrutinee, node)?,
+            None => None,
         };
-        // A match whose binders borrow its scrutinee reads the scrutinee in
-        // place, where the binders' paths start.
         let scrutinee = match &place {
             Some(parts) => {
                 let ty = branch.scrutinee.ty();
@@ -671,7 +708,9 @@ impl Builder<'_> {
                             variant: tag,
                             field: binder.field,
                         });
-                        let path = self.borrow(parts, binder.ty, binder_node, true, mode, None, Vec::new())?;
+                        // The dispatch read the whole scrutinee.
+                        let path =
+                            self.borrow(parts, binder.ty, binder_node, true, mode, false, None, Places::default())?;
                         self.bind(binder.binding, path, binder_node)?;
                     }
                     _ => {
@@ -715,7 +754,7 @@ impl Builder<'_> {
     /// The invariants a loop owes at its header.
     fn loop_invariants(&mut self, loop_id: CheckedLoopId, invariants: &[CheckedLoopInvariant]) -> Built<()> {
         for (ordinal, invariant) in invariants.iter().enumerate() {
-            let site = &invariant.relation.node_path;
+            let site = &invariant.node;
             let node = self.node(site)?;
             self.offer(site)?;
             let ordinal = u32::try_from(ordinal).map_err(|_| self.failure)?;
@@ -855,7 +894,7 @@ impl Builder<'_> {
                 },
             );
             let place = self.place(binder_place)?;
-            self.write(place, next, node, Commit::default())?;
+            self.write(place, next, node, Commit::default(), Places::default())?;
             self.backedge(header, &carried)?;
         }
         let mut edges = vec![super::Edge {
@@ -877,7 +916,10 @@ impl Builder<'_> {
     }
 
     /// An atomic statement: each target's state held, the guard awaited,
-    /// then the body [SHARE-2, SHARE-3].
+    /// then the body [SHARE-2, SHARE-3]. A target's state is storage of its
+    /// own, as a reference parameter's referent is, and its binding a
+    /// reference to the whole of it: the hold gives that storage its content,
+    /// and the binding takes the path that names it.
     fn atomic(
         &mut self,
         node_path: &NodePath,
@@ -891,22 +933,8 @@ impl Builder<'_> {
         for (ordinal, target) in targets.iter().enumerate() {
             let target_node = self.node(&target.node_path)?;
             let handle = self.expression(&target.handle, target_node)?;
-            let key = match &target.kind {
-                super::super::model::CheckedTargetKind::MapEntry(key)
-                | super::super::model::CheckedTargetKind::MapSet(key) => {
-                    Some(self.expression(key, target_node)?)
-                }
-                super::super::model::CheckedTargetKind::Object
-                | super::super::model::CheckedTargetKind::MapWhole => None,
-            };
             self.offer(&target.node_path)?;
-            let root = self.binding_root(target.binding)?;
-            #[cfg(test)]
-            let root = if self.retain_atomic_state {
-                self.root(IrRootKey::Storage(super::super::CheckedPlaceRoot::Binding(target.binding)))?
-            } else {
-                root
-            };
+            let root = self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(target.binding)))?;
             self.introduce(root, target_node);
             let new_content = self.content_value(root)?;
             self.emit(
@@ -914,26 +942,29 @@ impl Builder<'_> {
                 IrAnalysisInstruction::Hold {
                     root,
                     handle,
-                    key,
                     new_content,
                     target: u32::try_from(ordinal).map_err(|_| self.failure)?,
                     kept_by_place: target.kept_by_place,
                 },
             );
             self.set_content(root, new_content);
-            #[cfg(test)]
-            if self.retain_atomic_state && self.is_holder(target.binding) {
-                let state = self.borrow(
-                    super::roots::Parts { base: root, steps: Vec::new(), possible: vec![root] },
-                    target.referent,
-                    target_node,
-                    false,
-                    super::super::CheckedMode::Reference,
-                    None,
-                    Vec::new(),
-                )?;
-                self.rebind(target.binding, state, target_node, true)?;
-            }
+            let state = self.borrow(
+                Parts {
+                    base: root,
+                    steps: Vec::new(),
+                    possible: vec![root],
+                },
+                target.state,
+                target_node,
+                false,
+                CheckedMode::Reference,
+                false,
+                None,
+                Places::default(),
+            )?;
+            let reached = self.held_roots(target.binding)?;
+            self.targets.insert(state, reached);
+            self.rebind(target.binding, state, target_node, true)?;
         }
         if let Some(guard) = guard {
             let guard = self.expression(guard, node)?;

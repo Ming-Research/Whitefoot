@@ -1,0 +1,19 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn refill(keys: &KeySet) -> result: Option<u8> writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return None<u8>();
+}
+
+fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit writes(m), writes(keys) {
+  let entries = &m^[keys^];
+  if 0_u64 < entries^.len {
+    let slot = &entries^[0_u64];
+    set slot^ = refill(keys: keys);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

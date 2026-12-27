@@ -1,0 +1,125 @@
+const handler_map_key: Array<u8, 1> =[97_u8];
+
+enum HandlerMapInner {
+  First(value: u64);
+  Second(value: u64);
+  Third(value: u64);
+}
+
+enum HandlerMapOuter {
+  Left(inner: HandlerMapInner);
+  Right(inner: HandlerMapInner);
+}
+
+enum HandlerIndependent {
+  First(value: u64);
+  Second(value: u64);
+  Third(value: u64);
+}
+
+fn handler_map_run(value: &Option<HandlerMapInner>, count: u64) -> result: u64 reads(value) {
+  let remaining = count;
+  loop {
+    match value^ {
+      Some(value: payload) => {
+        if remaining > 0_u64 {
+          set remaining = remaining -wrap 1_u64;
+          continue;
+        }
+        match payload^ {
+          First(value: number) => {
+            return number^;
+          }
+          Second(value: number) => {
+            return number^;
+          }
+          Third(value: number) => {
+            return number^;
+          }
+        }
+      }
+      None() => {
+        break;
+      }
+    }
+  }
+  return 11_u64;
+}
+
+fn handler_outer_run(value: &HandlerMapOuter, count: u64) -> result: u64 reads(value) {
+  let remaining = count;
+  loop {
+    match value^ {
+      Left(inner: payload) => {
+        if remaining > 0_u64 {
+          set remaining = remaining -wrap 1_u64;
+          continue;
+        }
+        return 13_u64;
+      }
+      Right(inner: payload) => {
+        break;
+      }
+    }
+  }
+  return 17_u64;
+}
+
+fn handler_independent_run(value: &HandlerIndependent, count: u64) -> result: u64 reads(value) {
+  let remaining = count;
+  loop {
+    match value^ {
+      First(value: number) => {
+        if remaining > 0_u64 {
+          set remaining = remaining -wrap 1_u64;
+          continue;
+        }
+        return number^;
+      }
+      Second(value: number) => {
+        return number^;
+      }
+      Third(value: number) => {
+        break;
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<HandlerMapInner>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<HandlerMapInner>>(value: move store_map);
+  let absent = 0_u64;
+  let fresh = 0_u64;
+  let present = 0_u64;
+  let key = &handler_map_key[0_u64..1_u64];
+  atomic t = &store {
+    set absent = handler_map_run(value: &t^[key], count: 2_u64);
+  }
+  atomic t = &store {
+    set fresh = handler_map_run(value: &t^[key], count: 2_u64);
+    let content = HandlerMapInner::Second(value: 7_u64);
+    set t^[key] = Some<HandlerMapInner>(value: content);
+  }
+  atomic t = &store {
+    set present = handler_map_run(value: &t^[key], count: 2_u64);
+  }
+  let unrelated = HandlerIndependent::First(value: 19_u64);
+  let control = handler_independent_run(value: &unrelated, count: 2_u64);
+  let content = HandlerMapInner::Third(value: 23_u64);
+  let outer = HandlerMapOuter::Left(inner: content);
+  let enclosed = handler_outer_run(value: &outer, count: 2_u64);
+  if absent == 11_u64 {
+    if fresh == 11_u64 {
+      if present == 7_u64 {
+        if control == 19_u64 {
+          if enclosed == 13_u64 {
+            return std::process::exit_status(code: 0_u8);
+          }
+        }
+      }
+    }
+  }
+  return std::process::exit_status(code: 1_u8);
+}

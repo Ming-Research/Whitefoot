@@ -15,28 +15,22 @@ namespace DeliveryProof
 
 /-! ## Sizes -/
 
-mutual
 /-- The nodes and leaves of a tree. -/
-def size : Tree → Nat
-  | .leaf _ => 1
-  | .node _ kids => sizeL kids + 1
+abbrev size : Tree → Nat := Tree.size
 
 /-- The nodes and leaves of a list of trees. -/
-def sizeL : List Tree → Nat
-  | [] => 0
-  | k :: ks => size k + sizeL ks
-end
+abbrev sizeL : List Tree → Nat := Tree.sizeList
 
 theorem size_pos (t : Tree) : 0 < size t := by
-  cases t <;> simp [size]
+  cases t with
+  | leaf _ => exact Nat.zero_lt_one
+  | node _ _ => exact Nat.succ_pos _
 
-theorem size_node (p : String) (kids : List Tree) : size (.node p kids) = sizeL kids + 1 := by
-  simp [size]
+theorem size_node (p : String) (kids : List Tree) : size (.node p kids) = sizeL kids + 1 := rfl
 
-theorem sizeL_nil : sizeL [] = 0 := by simp [sizeL]
+theorem sizeL_nil : sizeL [] = 0 := rfl
 
-theorem sizeL_cons (k : Tree) (ks : List Tree) : sizeL (k :: ks) = size k + sizeL ks := by
-  simp [sizeL]
+theorem sizeL_cons (k : Tree) (ks : List Tree) : sizeL (k :: ks) = size k + sizeL ks := rfl
 
 theorem sizeL_append (a b : List Tree) : sizeL (a ++ b) = sizeL a + sizeL b := by
   induction a with

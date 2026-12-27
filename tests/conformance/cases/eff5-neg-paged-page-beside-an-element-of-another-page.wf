@@ -1,0 +1,18 @@
+fn observe_and_write(page: &[u64], item: &u64) -> result: unit reads(page), writes(item) {
+  if page^.len > 0_u64 {
+    set item^ = page^[0_u64];
+  }
+  return unit;
+}
+
+fn probe(p: &Paged<u64>) -> result: unit writes(p) contract {
+  requires 2_u64 <= p^.pages.len;
+  requires 513_u64 <= p^.len;
+} {
+  observe_and_write(page: &p^.pages[0_u64], item: &p^[512_u64]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

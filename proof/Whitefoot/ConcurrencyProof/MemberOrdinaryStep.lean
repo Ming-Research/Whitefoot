@@ -73,7 +73,6 @@ theorem Index.replace (idx : Index v) (ha : a ∈ v.strands) (id : b.id = a.id)
 
 structure Current (m u : Machine P) (a : Strand P) : Prop where
   state : State m u
-  counted : HandlesCountedIn u
   mem : a ∈ u.strands
   active : a.completed = false
   ready : ∀ d ∈ u.strands, d.completed = false → ¬ Parent m d a
@@ -87,9 +86,8 @@ structure Stage (m u : Machine P) (a : Strand P) (v : Machine P) : Prop where
   refs : Refs m v.store
   keep : ∀ d ∈ u.strands, d ∈ v.strands
   members : ∀ p ∈ u.members, p ∈ v.members
-  log : Emits (u.originOf a.id) (Issued m u a) u.trace v.trace
+  log : Emits a.id (u.originOf a.id) (Allowed m u a) u.trace v.trace
   zero : ∀ o, Zero u o → Zero v o
-  live : ∀ o, Live u o → ¬ Zero u o → Live v o
   acts : ∀ act, ¬ (act ∈ u.store.acts ↔ act ∈ v.store.acts) → Changes u (u.originOf a.id) act
 
 /-- A new strand belongs to the new join if it is a member. The
@@ -112,13 +110,7 @@ structure Resume (m u : Machine P) (a : Strand P) (v : Machine P) (b : Strand P)
   frames : ∀ f ∈ b.frames, Known v f.origin
   ok : StrandOK m b
   pending : ∀ p ∈ b.pending, Owed m v b p
-  live : ∀ o, o ∈ b.holding ∨ b.mode.begun o = true → Live v o
   exclusive : ∀ d ∈ u.strands, ∀ o, o ∈ b.holding → o ∈ d.holding → b.id = d.id
-
-theorem Current.holder (cur : Current m u a) (stage : Stage m u a v)
-    {d : Strand P} (mem : d ∈ u.strands) {o : ObjId}
-    (held : o ∈ d.holding ∨ d.mode.begun o = true) : Live v o :=
-  stage.live o (cur.state.live _ mem _ held) (cur.state.positive cur.counted mem held)
 
 private theorem Current.parent (cur : Current m u a) (stage : Stage m u a v)
     (resume : Resume m u a v b) (mem : d ∈ u.strands) (active : d.completed = false)
@@ -174,7 +166,7 @@ theorem Current.finish (cur : Current m u a) (stage : Stage m u a v)
     (resume : Resume m u a v b) (added : Added m u v b) : Move m u (v.setStrand b) a.id := by
   have present := stage.keep _ cur.mem
   have idx := stage.index.replace present resume.id resume.member resume.frames
-  refine ⟨⟨idx, stage.refs, ?_, ?_, cur.parents stage resume added, ?_, ?_,
+  refine ⟨⟨idx, stage.refs, ?_, ?_, cur.parents stage resume added, ?_,
     cur.exclusive resume added⟩, stage.members, ?_,
     ⟨a, cur.state.index.lookup _ cur.mem, cur.active, stage.log⟩, stage.acts⟩
   · intro d hd
@@ -196,12 +188,6 @@ theorem Current.finish (cur : Current m u a) (stage : Stage m u a v)
     rcases added d mem with old | fresh
     · exact cur.state.within _ old plain
     · exact fresh.within plain
-  · intro d hd o held
-    rcases replacement hd with rfl | ⟨mem, _⟩
-    · exact resume.live o held
-    rcases added d mem with old | fresh
-    · exact cur.holder stage old held
-    · simp [fresh.holding, fresh.mode, Mode.begun] at held
   · rintro x ⟨d, found, plain⟩
     have mem := List.mem_of_find?_eq_some found
     rw [← idOf found]
@@ -247,7 +233,7 @@ theorem Built.counts {new : Option ObjId} (h : Built m u a v new) (x : StrandId)
     v.counts x = u.counts x := by simp only [Machine.counts, h.origins]
 
 theorem Built.stage (h : Built m u a v) (idx : Index u) : Stage m u a v := by
-  refine ⟨idx.data h.strands h.members ?_ ?_, h.refs, ?_, ?_, h.log, h.zero, h.live, ?_⟩
+  refine ⟨idx.data h.strands h.members ?_ ?_, h.refs, ?_, ?_, h.log, h.zero, ?_⟩
   · intro y
     rw [h.counts]
     exact Nat.le_refl _
@@ -264,7 +250,7 @@ theorem Built.stage (h : Built m u a v) (idx : Index u) : Stage m u a v := by
 theorem Built.created {o : StrandId} (h : Built m u a v (some (o, (u.counts o).creations)))
     (idx : Index u) :
     Stage m u a (v.setCounts o { u.counts o with creations := (u.counts o).creations + 1 }) := by
-  refine ⟨idx.data h.strands h.members ?_ ?_, h.refs, ?_, ?_, h.log, h.zero, h.live, ?_⟩
+  refine ⟨idx.data h.strands h.members ?_ ?_, h.refs, ?_, ?_, h.log, h.zero, ?_⟩
   · intro y
     rw [setCountsAt, h.counts]
     split
@@ -295,7 +281,7 @@ theorem Stage.counts (stage : Stage m u a v) (o : StrandId) (c : Counts)
     (creates : c.creations = (v.counts o).creations) :
     Stage m u a (v.setCounts o c) := by
   refine ⟨stage.index.data rfl rfl ?_ ?_, stage.refs, stage.keep, stage.members,
-    stage.log, stage.zero, stage.live, stage.acts⟩
+    stage.log, stage.zero, stage.acts⟩
   · intro y
     rw [setCountsAt]
     split
@@ -315,14 +301,14 @@ theorem Stage.store (stage : Stage m u a v) {s : Store} (refs : Refs m s)
     (acts : ∀ act, ¬ (act ∈ v.store.acts ↔ act ∈ s.acts) → Changes u (u.originOf a.id) act) :
     Stage m u a { v with store := s } := by
   refine ⟨stage.index.data rfl rfl (fun _ => Nat.le_refl _) stage.index.objects, refs,
-    stage.keep, stage.members, stage.log, stage.zero, stage.live, ?_⟩
+    stage.keep, stage.members, stage.log, stage.zero, ?_⟩
   intro act change
   by_cases old : act ∈ u.store.acts ↔ act ∈ v.store.acts
   · exact acts act (fun h => change (old.trans h))
   · exact stage.acts act old
 
 theorem Stage.emit (stage : Stage m u a v) (cur : Current m u a) (ks : List EvKind)
-    (ok : ∀ k ∈ ks, Checks (Issued m u a) k) : Stage m u a (v.emit a.id ks) := by
+    (ok : ∀ k ∈ ks, Checks (Allowed m u a) k) : Stage m u a (v.emit a.id ks) := by
   have log := Emits.emit v a.id ks ok
   have same : v.originOf a.id = u.originOf a.id := by
     rw [Machine.originOf, Machine.originOf, stage.index.lookup _ (stage.keep a cur.mem),
@@ -332,14 +318,14 @@ theorem Stage.emit (stage : Stage m u a v) (cur : Current m u a) (ks : List EvKi
   unfold Machine.emit at events ⊢
   by_cases recd : v.record = true <;> simp only [recd, ↓reduceIte] at events ⊢ <;>
     exact ⟨stage.index.data rfl rfl (fun _ => Nat.le_refl _) stage.index.objects,
-      stage.refs, stage.keep, stage.members, events, stage.zero, stage.live, stage.acts⟩
+      stage.refs, stage.keep, stage.members, events, stage.zero, stage.acts⟩
 
 theorem Move.commit (h : Move m u v x) (eff : List Effect) : Move m u (Kernel.commit v eff) x := by
   have state := h.state
   exact ⟨⟨state.index.data rfl rfl (fun _ => Nat.le_refl _) state.index.objects,
     state.refs, state.strands,
     fun d hd p hp => (state.pending d hd p hp).move (fun _ z => z) rfl rfl rfl,
-    state.parent, state.within, state.live, state.exclusive⟩,
+    state.parent, state.within, state.exclusive⟩,
     h.members, h.contexts, h.trace, h.acts⟩
 
 end Kernel.Ordinary

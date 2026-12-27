@@ -21,7 +21,7 @@ theorem staged_mem (hd : (f, d) ∈ moduleDecls p m) {bad : Staged}
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(scope, d, typeDeclState scope inv), ?_, ?_⟩))))
   · exact List.mem_map.mpr ⟨(scope, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩
-  · exact List.mem_append_left _ (List.mem_append_left _ h)
+  · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ h))
 
 /-- The filter only drops a resolution candidate with a matching
 CONST-1 payload. Keep the precise occurrence in that case. -/
@@ -130,8 +130,9 @@ private theorem name_fault_rule {pt s q qs qualifier miss bad}
        exact miss_not_const failed (nameRule _))
 
 private theorem additional_mem {bad : Staged}
-    (h : bad ∈ sc.d.entries.flatMap (entryArgumentFaults sc) ∨
-      bad ∈ bindingFaults sc sc.d ∨ bad ∈ entryFaults sc sc.d ∨ bad ∈ rawArgsOf sc sc.d ∨
+    (h : bad ∈ sc.d.entries.flatMap (entryArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) ∨
+      bad ∈ bindingFaults sc sc.d ∨ bad ∈ entryFaults sc sc.d ∨
+      bad ∈ rawArgsOf sc (Inventory.ofProgram sc.pr sc.l3 sc.p) sc.d ∨
       bad ∈ initializerArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
     (keep : bad.2.rule ≠ "CONST-1") : bad ∈ argumentFaults sc := by
   unfold argumentFaults argumentReports
@@ -144,14 +145,15 @@ private theorem additional_mem {bad : Staged}
 
 private theorem raw_mem {ordinal pt s q k a rest bad}
     (token : (rawTokens sc.d)[ordinal]? = some (pt, s, q, k, a, rest))
-    (h : bad ∈ rawArgFaults sc pt s q k a rest (sc.d.rawQualifierSites.lookup ordinal))
+    (h : bad ∈ rawArgFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) pt s q k a rest
+      (sc.d.rawQualifierSites.lookup ordinal))
     (keep : bad.2.rule ≠ "CONST-1") : bad ∈ argumentFaults sc := by
   refine additional_mem (.inr (.inr (.inr (.inl ?_)))) keep
   exact List.mem_append_left _ (List.mem_flatMap.mpr
     ⟨(ordinal, pt, s, q, k, a, rest), indexed_iff.mpr token, List.mem_append_left _ h⟩)
 
 private theorem entry_mem {e bad} (he : e ∈ sc.d.entries)
-    (h : bad ∈ entryArgumentFaults sc e) (keep : bad.2.rule ≠ "CONST-1") :
+    (h : bad ∈ entryArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) e) (keep : bad.2.rule ≠ "CONST-1") :
     bad ∈ argumentFaults sc :=
   additional_mem (.inl (List.mem_flatMap.mpr ⟨e, he, h⟩)) keep
 
@@ -193,9 +195,9 @@ theorem construction_mismatch (encoding : ArgumentEncoding) {pt : Point}
     {c : Modules.CallW} {id : DeclId} {xs : List Argument} {ks : List Kind}
     (read : Expands sc pt c.site c.bare xs)
     (expected : nominalHeader sc id = some ks) (wrong : xs.map Argument.kind ≠ ks) :
-    ∃ args hdr payload, expandArgs sc pt c.site c.bare = (some args, []) ∧
+    ∃ actual hdr payload, argumentKinds sc pt c.site c.bare = some actual ∧
       constructionHeader sc id = some hdr ∧
-      constructionFault c id hdr args = some (condRej "TYPE-5" 6 c.site payload) := by
+      constructionFault c id hdr actual = some (condRej "TYPE-5" 6 c.site payload) := by
   obtain ⟨_, law⟩ := encoding
   obtain ⟨args, actual, kinds⟩ := law.expandedKinds read
   unfold nominalHeader at expected
@@ -203,11 +205,10 @@ theorem construction_mismatch (encoding : ArgumentEncoding) {pt : Point}
   have mismatch : (hdr.kinds == args.map XArg.kindOf) = false := by
     rw [kinds]
     exact Bool.eq_false_iff.mpr (fun eq => wrong (beq_iff_eq.mp eq).symm)
-  refine ⟨args, hdr, ?_⟩
+  refine ⟨args.map XArg.kindOf, hdr, ?_⟩
   unfold constructionFault
-  dsimp only
   rw [mismatch]
-  split <;> exact ⟨_, actual, found, rfl⟩
+  split <;> exact ⟨_, Scope.argumentKinds_of (congrArg Prod.fst actual), found, rfl⟩
 
 theorem initializer_refusal (sc : NameScope) (encoding : ArgumentEncoding) :
     InitializerRefusal sc (argumentFaults sc) := by
@@ -226,7 +227,7 @@ theorem initializer_refusal (sc : NameScope) (encoding : ArgumentEncoding) :
     subst found
     exact reported
   · rintro id xs ks ⟨⟨v, resolved⟩, read⟩ expected wrong
-    obtain ⟨args, hdr, payload, actual, found, fault⟩ :=
+    obtain ⟨_, hdr, payload, actual, found, fault⟩ :=
       construction_mismatch encoding read expected wrong
     refine ⟨payload, additional_mem (.inr (.inr (.inr (.inr ?_))))
       (by decide : "TYPE-5" ≠ "CONST-1")⟩
@@ -238,16 +239,36 @@ theorem initializer_refusal (sc : NameScope) (encoding : ArgumentEncoding) :
     change callee = some (.construct id v) at resolved
     subst callee
     simp only [actual, found, fault]
-    exact List.mem_cons_self ..
+    exact List.mem_append_left _ (List.mem_cons_self ..)
+
+/-- A constructor in an initializer whose written variant no source enum
+declares has a report. -/
+theorem initializer_variant {c : Modules.CallW} {id : DeclId} {v : Option String} {r : Modules.Rejection}
+    (member : c ∈ sc.d.initializerCalls)
+    (resolved : (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) none c).run {})).1 =
+      some (.construct id v))
+    (fault : variantFault (Inventory.ofProgram sc.pr sc.l3 sc.p) c id = some r) (keep : r.rule ≠ "CONST-1") :
+    (Modules.Stage.semantic, r) ∈ argumentFaults sc := by
+  refine additional_mem (.inr (.inr (.inr (.inr ?_)))) keep
+  unfold initializerArgumentFaults
+  refine List.mem_flatMap.mpr ⟨c, member, ?_⟩
+  generalize Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+    none c).run {}) = pair at resolved ⊢
+  obtain ⟨callee, st⟩ := pair
+  change callee = some (.construct id v) at resolved
+  subst callee
+  refine List.mem_append_right _ ?_
+  rw [fault]
+  exact List.mem_cons_self ..
 
 /-! ## Ordinary function arguments and binding entries -/
 
--- A direct exchange obtains its parameter from its operands. As a
--- function argument, it receives one written type parameter.
+-- A direct exchange or window operation obtains its parameters from its
+-- operands. As a function argument, a prelude function receives the
+-- written parameters of its PRE-1 signature, as a source function does.
 def callableParams (sc : NameScope) (q : Modules.Path) (pt : Point) (s : Site) :
     FnArgTarget → List XParam
-  | .prelude n => if sc.l3.exchange n then [.ty "T" .none] else functionParams sc (fnArgUse q pt s)
-  | .source .. => functionParams sc (fnArgUse q pt s)
+  | .prelude _ | .source .. => functionParams sc (fnArgUse q pt s)
   | _ => []
 
 def CallableHeaders (sc : NameScope) : Prop :=
@@ -258,11 +279,11 @@ def CallableHeaders (sc : NameScope) : Prop :=
 theorem mismatch {pt s items xs ks ps} (encoding : ArgumentEncoding)
     (read : Expands sc pt s items xs) (expected : List.map kindOf ps = ks)
     (wrong : xs.map Argument.kind ≠ ks) :
-    ∃ args, expandArgs sc pt s items = (some args, []) ∧ kindsAgree ps args = false := by
+    ∃ actual, argumentKinds sc pt s items = some actual ∧ (ps.map kindOf == actual) = false := by
   obtain ⟨_, law⟩ := encoding
   obtain ⟨args, actual, kinds⟩ := law.expandedKinds read
-  refine ⟨args, actual, ?_⟩
-  rw [kindsAgree, kinds, expected]
+  refine ⟨args.map XArg.kindOf, Scope.argumentKinds_of (congrArg Prod.fst actual), ?_⟩
+  rw [kinds, expected]
   exact Bool.eq_false_iff.mpr fun eq => wrong (beq_iff_eq.mp eq).symm
 
 theorem binding_refusal (encoding : ArgumentEncoding) (locals : sc.locals = localsOf sc.d) :
@@ -273,9 +294,9 @@ theorem binding_refusal (encoding : ArgumentEncoding) (locals : sc.locals = loca
     obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp scope
     rfl
   let ps := expandParams dst i.header.generics
-  have expected : ps.map kindOf = header dst := by rw [header, decl]
-  obtain ⟨args, actual, different⟩ := mismatch encoding read expected wrong
-  refine ⟨[q.text, s!"{ps.map XParam.kind}", s!"{args.map XArg.kind}"],
+  have expected : ps.map kindOf = header dst := by rw [header_eq, decl]
+  obtain ⟨as, actual, different⟩ := mismatch encoding read expected wrong
+  refine ⟨[q.text, s!"{ps.map XParam.kind}", s!"{as.map Kind.text}"],
     additional_mem (.inr (.inl ?_)) (by decide : "FN-3" ≠ "CONST-1")⟩
   simp only [bindingFaults, written, found, scope, Option.map_some, Option.getD_some, actual,
     ps, different, Bool.not_false, ↓reduceIte]
@@ -300,10 +321,10 @@ theorem binding_entries_of (encoding : ArgumentEncoding) (headers : CallableHead
       · intro takes r xs ks ref read expected wrong
         have path : e.fn ∈ sc.d.paths :=
           Selection.written_stream he _ List.mem_cons_self _ List.mem_cons_self
-        obtain ⟨args, actual, different⟩ :=
+        obtain ⟨as, actual, different⟩ :=
           mismatch encoding read (headers _ path _ _ _ _ _ _ selected ref expected) wrong
         let ps := callableParams sc e.fn none e.site target
-        refine ⟨[e.fn.text, s!"{ps.map XParam.kind}", s!"{args.map XArg.kind}"],
+        refine ⟨[e.fn.text, s!"{ps.map XParam.kind}", s!"{as.map Kind.text}"],
           entry_mem he ?_ (by decide : "FN-2" ≠ "CONST-1")⟩
         simp only [entryArgumentFaults, selected, extraFnArgs, takes, Bool.not_true,
           Bool.false_and, Bool.false_eq_true, ↓reduceIte, actual]
@@ -318,7 +339,8 @@ theorem raw_checks_of (encoding : ArgumentEncoding) (headers : CallableHeaders s
   dsimp only [RawChecks]
   rintro pt s qs q qualifier items ⟨ordinal, k, a, rest, tail, token, rfl, parsed⟩
   have lift : (∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈
-      rawArgFaults sc pt s q k a rest (sc.d.rawQualifierSites.lookup ordinal)) →
+      rawArgFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) pt s q k a rest
+        (sc.d.rawQualifierSites.lookup ordinal)) →
       ∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈
         argumentFaults sc := by
     rintro ⟨payload, h⟩
@@ -347,7 +369,7 @@ theorem raw_checks_of (encoding : ArgumentEncoding) (headers : CallableHeaders s
     · rintro takes ⟨r, xs, ks, ref, read, expected, wrong⟩
       obtain ⟨_, _, _, hw, hit⟩ := Resolution.raw_origin (List.mem_of_getElem? token)
       have path : q ∈ sc.d.paths := Selection.written_raw hw _ hit _ List.mem_cons_self
-      obtain ⟨args, actual, different⟩ :=
+      obtain ⟨as, actual, different⟩ :=
         mismatch encoding read (headers _ path _ _ _ _ _ _ selected ref expected) wrong
       apply lift
       simp only [rawArgFaults, parsed, Option.getD_some, selected, extraFnArgs, takes,
@@ -358,9 +380,9 @@ theorem raw_checks_of (encoding : ArgumentEncoding) (headers : CallableHeaders s
         unfold callableParams at different
         simp only [different, Bool.not_false, ↓reduceIte]
         split <;> exact ⟨_, List.mem_cons_self ..⟩
-      | prelude n =>
-        cases exchange : sc.l3.exchange n <;>
-          simp only [callableParams, exchange, Bool.false_eq_true, ↓reduceIte] at different ⊢ <;>
-          rw [different] <;> split <;> exact ⟨_, List.mem_cons_self ..⟩
+      | prelude =>
+        simp only [callableParams] at different
+        simp only [different, Bool.not_false, ↓reduceIte]
+        split <;> exact ⟨_, List.mem_cons_self ..⟩
 
 end Kernel.L3.ApplicationReports

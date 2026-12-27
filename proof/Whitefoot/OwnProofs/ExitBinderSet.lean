@@ -19,6 +19,8 @@ only event that writes it whole is the begin of its statement.
 -/
 
 namespace Kernel
+
+variable {kw : ReadWidths}
 namespace BinderSet
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
@@ -36,11 +38,13 @@ def BR (R : Realized C P Ty) (m : Machine P) (r : Root) : Prop :=
 
 /-- The stack gives the root of an atomic statement's binding no type, whichever
 strand's frames it searches. -/
-theorem rootTy_none (reach : R.Reached m) {r : Root} (hr : BR R m r) {st : Strand P}
+theorem rootTy_none {K : Machine P → Prop} (reach : R.ReachedWith K m) {r : Root} (hr : BR R m r) {st : Strand P}
     (hst : st ∈ m.strands) (s' : Store) : R.rootTy st.frames s' r = none := by
   obtain ⟨g, b, x, ⟨y, hy, hg, fn, j, hpt, hb, hx⟩, rfl⟩ := hr
   cases hf : st.frames.find? (·.act == g.act) with
-  | none => simp [Realized.rootTy, stackRootTy, hf]
+  | none =>
+    simp only [Realized.rootTy, stackRootTy, hf]
+    exact StackOrder.callerTy_none reach hy hg x
   | some h =>
     have hmem := List.mem_of_find?_eq_some hf
     have hact : h.act = g.act := by simpa using List.find?_some hf
@@ -51,6 +55,7 @@ theorem rootTy_none (reach : R.Reached m) {r : Root} (hr : BR R m r) {st : Stran
 
 /-! ## The binders of a body and its labels -/
 
+omit [DecidableEq Ty] in
 theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String),
     es.foldlM (fun o e => Ev.openAfter o e) o = some (some x) →
     o = some x ∨ ∃ e ∈ es, ∃ h g, e = Ev.atomicBegin x h g
@@ -94,6 +99,7 @@ theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String)
             exact Or.inl (e1.symm.trans h1)
       · exact Or.inr ⟨e', List.mem_cons_of_mem _ he', hh⟩
 
+omit [DecidableEq Ty] in
 /-- A node whose label names an open statement names a binder of the body. -/
 theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x : String,
     (b.opensOnEntry[j]?).bind id = some (some x) → x ∈ b.atomicBinders := by
@@ -136,6 +142,7 @@ theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x
 
 /-! ## What the accesses of a transfer name -/
 
+omit [DecidableEq Ty] in
 theorem accessesMatch_mem {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dests : List Place} {as : List Access} :
     ∀ {ss : List (SAccess Ty)} {before : Nat → Option Store},
@@ -156,8 +163,8 @@ theorem accessesMatch_mem {tc : TypeCells Ty} {val : Valuation} {entry : Store} 
         exact ⟨sa, List.mem_cons_of_mem _ hsa, now, hm⟩
 
 theorem mem_nodeAccessesFrom (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (k : Nat) (st : AState Ty)
-    (sa : SAccess Ty), sa ∈ nodeAccessesFrom c k st evs →
-    ∃ e ∈ evs, ∃ k' st', sa ∈ evAccesses c st' k' e
+    (sa : SAccess Ty), sa ∈ nodeAccessesFrom kw c k st evs →
+    ∃ e ∈ evs, ∃ k' st', sa ∈ evAccesses kw c st' k' e
   | [], k, st, sa, h => by simp [nodeAccessesFrom] at h
   | e :: es, k, st, sa, h => by
     simp only [nodeAccessesFrom, List.mem_append] at h
@@ -168,7 +175,7 @@ theorem mem_nodeAccessesFrom (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (k : Nat) (
 
 /-- Every static access of a self transfer names whole bindings. -/
 theorem transfer_place (c : Ctx Ty) (st : AState Ty) (k fn n : Nat) :
-    ∀ sa ∈ evAccesses c st k (Ev.transfer fn n), sa.place = none := by
+    ∀ sa ∈ evAccesses kw c st k (Ev.transfer fn n), sa.place = none := by
   intro sa hsa
   simp only [evAccesses, List.mem_flatMap, List.mem_range] at hsa
   obtain ⟨i, _, hsa⟩ := hsa
@@ -177,6 +184,7 @@ theorem transfer_place (c : Ctx Ty) (st : AState Ty) (k fn n : Nat) :
   · split at hsa <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hsa <;>
       first | (subst hsa; rfl) | (rcases hsa with rfl | rfl <;> rfl)
 
+omit [DecidableEq Ty] in
 /-- A machine access that writes or consumes and matches a static access that
 names a whole binding is at that binding of the activation. -/
 theorem whole_of_match {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
@@ -194,16 +202,16 @@ theorem whole_of_match {c : Ctx Ty} {val : Valuation} {entry now : Store} {act :
 
 /-! ## A row keeps the roots of the atomic statements' bindings -/
 
-/-- A row at a self transfer keeps a root that is a binder of the running
-body where it is the running activation's. -/
-theorem transfer_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
-    {node : Node Ty} {r : Root}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+/-- A row at a self transfer writes and consumes only whole bindings of the
+running activation, and leaves no place for a control to write. -/
+theorem transfer_whole {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
+    {node : Node Ty}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (tr : node.transfers = true)
-    (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders) :
-    RootKept.Same r m.store u := by
+    (hn : b.nodes[j]? = some node) (tr : node.transfers = true) :
+    (∀ a ∈ RowEvent.accesses es, a.kind ≠ .read → ∃ y, a.place = Place.binding f.act y ∧
+      WholeNames.Ev.WholeName b (Ev.transfer fn b.params.length) y) ∧ ctl.pendingDest = [] := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
   have pair := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
   obtain ⟨h1, h2⟩ := pair
@@ -221,24 +229,55 @@ theorem transfer_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   have hcb : c.body = b := by
     subst hc
     rfl
-  have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
   have one := SelfTransfer.singleton reach.1.2.2.2.1 body hn formed tr
   simp only [stepActs, Bool.and_eq_true] at acts
   have hm := acts.1.2
+  constructor
+  · intro a ha nr
+    obtain ⟨sa, hsa, now, hmatch⟩ := accessesMatch_mem hm a ha
+    obtain ⟨e, he, k', st', hse⟩ := mem_nodeAccessesFrom c node.evs 0 a0 sa hsa
+    rw [one] at he
+    have e_eq : e = Ev.transfer fn b.params.length := List.mem_singleton.mp he
+    subst e_eq
+    have place := transfer_place c st' k' fn b.params.length sa hse
+    have whole := WholeNames.allWhole_event c st' k' (Ev.transfer fn b.params.length) sa hse
+    obtain ⟨y, hy, hname⟩ := whole_of_match whole place hmatch nr
+    rw [hcb] at hname
+    exact ⟨y, hy, hname⟩
+  · have cm := acts.2
+    rw [one] at cm
+    unfold controlMatches at cm
+    generalize nodeReleases c a0 [Ev.transfer fn b.params.length] = rel at cm
+    obtain ⟨_, _⟩ := rel
+    cases ctl with
+    | create kind w v d n => cases kind <;> simp at cm
+    | call => simp at cm
+    | share => simp at cm
+    | joinOne => simp at cm
+    | input => simp at cm
+    | host => simp at cm
+    | endExecution => simp at cm
+    | _ => rfl
+
+/-- A row at a self transfer keeps a root that is a binder of the running
+body where it is the running activation's. -/
+theorem transfer_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
+    {node : Node Ty} {r : Root}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok u es ctl)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (hn : b.nodes[j]? = some node) (tr : node.transfers = true)
+    (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders) :
+    RootKept.Same r m.store u := by
+  have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
+  have exec := res
+  unfold Realized.result at exec
   refine RootKept.execRow_same _ _ exec r ?_
   intro a ha nr
-  obtain ⟨sa, hsa, now, hmatch⟩ := accessesMatch_mem hm a ha
-  obtain ⟨e, he, k', st', hse⟩ := mem_nodeAccessesFrom c node.evs 0 a0 sa hsa
-  rw [one] at he
-  have e_eq : e = Ev.transfer fn b.params.length := List.mem_singleton.mp he
-  subst e_eq
-  have place := transfer_place c st' k' fn b.params.length sa hse
-  have whole := WholeNames.allWhole_event c st' k' (Ev.transfer fn b.params.length) sa hse
-  obtain ⟨y, hy, hname⟩ := whole_of_match whole place hmatch nr
+  obtain ⟨y, hy, hname⟩ := (transfer_whole reach run res point body hn tr).1 a ha nr
   intro hroot
   have heq : r = Root.binding f.act y := hroot.symm.trans (congrArg Place.root hy)
   have hyb := hbin y heq
-  rw [hcb] at hname
   rcases hname with hv | hr | ⟨hh, gg, hbeg⟩ | hmach | ⟨f0, n0, i, t, md, _, hp⟩
   · simp [Ev.valueWrites] at hv
   · simp [Ev.boundRefs] at hr
@@ -252,7 +291,7 @@ the stack gives no type, where no event of the node begins the statement when
 the root is the running activation's. -/
 theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {r : Root}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node)
@@ -284,9 +323,9 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowRun C P Ty :=
+    let d : RowWhole C P Ty := StepRow.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
-        store := u, events := es, ctl, reached := reach, running := run, point, body
+        store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     refine RowRoots.root_same d r ?_ hnone

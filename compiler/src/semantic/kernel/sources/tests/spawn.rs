@@ -4,7 +4,8 @@
 use super::{Atom, CheckedType, Claim, Derivation, Disposition, Goal, Judged, Outcome, Point, RecordKind};
 use super::{Relation, State, ValueId, Written, answer_of, forms_from_source, kept, sum};
 use crate::ir::{IrConstant, IrInstruction, IrOperation};
-use crate::semantic::kernel::derive::{self, Shortcuts, number::Num};
+use crate::semantic::kernel::derive::{self, Shortcuts};
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::sources::Answer;
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::StateFailure;
@@ -38,19 +39,19 @@ impl Derivation for Relations {
         {
             assert!(atom.positive && atom.row.family == "/defined");
             assert!(matches!(atom.row.types.as_slice(), [CheckedType::Integer(ty)] if !ty.signed()));
-            let cell = super::relation(&atom.operands[1].sum(), Written::NotEqual, &sum(&[], 0)).unwrap();
+            let cell = super::relation(&atom.operands[1].sum(), Written::NotEqual, &sum(&[], 0));
             judgment = derive::judge_with(state, point, &goal.assuming, &cell, Shortcuts::On)?;
             return Ok(Some(Judged::whole(judgment.outcome, goal)));
         }
         Ok(Some(Judged {
             outcome: judgment.outcome,
             residual: judgment.residual,
-            endpoint: None,
+            endpoint: None, conclusion: None,
         }))
     }
 
-    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
-        Ok(derive::contradictory_with_no_split(state, point)?.0)
+    fn contradictory_with_no_case(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        Ok(derive::contradictory_with_no_case(state, point)?.0)
     }
 
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
@@ -346,12 +347,13 @@ fn the_join_delivers_range_roots_and_routed_facts() {
             }
         }
         if name == "start" {
-            let needed = sources.draft_only.iter().find(|item|
-                item.kind == super::super::obligations::DraftKind::RangeRequirement).expect("range goal");
+            let needed = sources.own_goals().find(|item|
+                item.kind == super::super::obligations::OwnKind::RangeRequirement).expect("range goal");
             let Claim::Clause { roots, .. } = &needed.answer.goal.claim else { panic!("a range requirement") };
             let (_, _, expected) = roots.iter().find(|(root, _, _)|
                 matches!(root, crate::semantic::kernel::relation::Root::Parameter(1))).unwrap();
-            assert_eq!(*expected == starts[0].1, case == "pos-range-elements-launch-copy", "{case}");
+            let expected = state.read_root(*expected, &[], &[]).unwrap();
+            assert_eq!(expected == Some(starts[0].1), case == "pos-range-elements-launch-copy", "{case}");
         }
         assert_eq!(delivered.len(), if case == "pos-two-range-headers-at-join" { 2 } else { 1 }, "{case}");
     }

@@ -56,10 +56,11 @@ def stateHeld (objects : List ObjId) : Root → Prop
   | .state o => o ∈ objects
   | _ => True
 
-/-- Include the captured base of a range even when it has no elements. -/
+/-- Include the captured base of a range even when it has no elements, and
+the key sets the reference depends on. -/
 def selectionHeld (store : Store) (objects : List ObjId) (act : ActId) (x : String) : Prop :=
   ∀ held ts, store.root? (.binding act x) = some held → held.targets = some ts →
-    rootsOf ts held.base (stateHeld objects)
+    rootsOf ts held.support (stateHeld objects)
 
 /-- The selections read by frame agreement at a node. Entry copies are
 read for parameters reached by the row. A prepared argument can be present
@@ -78,9 +79,9 @@ the object, but the strand acquires it only on taking effect. After the
 end, the binding may remain in the store until its scope exits [SHARE-2].
 Only the open statement owns the holding, exclusive across strands. -/
 def AtomicStackHolds : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P),
-    R.Reached m → m.ended = none → m.strand? s = some st →
+    R.ReachedWith K m → m.ended = none → m.strand? s = some st →
     ExitFacts.stackHolding R m.store st.frames st.holding ∧
     (∀ o h seen next, st.mode = .atomic o h seen next → st.holding = []) ∧
     ∀ t other, t ≠ s → m.strand? t = some other → ∀ o ∈ st.holding, o ∉ other.holding
@@ -89,22 +90,30 @@ def AtomicStackHolds : Prop :=
 its valid references, entry and argument selections and saved destinations
 (including the return of an in-place update). -/
 def StateRootsHeld : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P),
-    R.Reached m → m.ended = none → m.strand? s = some st →
+    R.ReachedWith K m → m.ended = none → m.strand? s = some st →
     ∀ f ∈ st.frames,
       (∀ d ∈ f.dests, ExitFacts.stateHeld st.holding d.root) ∧
       ExitFacts.atFrame R f (ExitFacts.frameStatesHeld m.store st.holding f.act)
+
+/-- The place the outcome of a host call goes to is in no state but one the
+strand that waits for it holds [HOST-2, SHARE-2]. -/
+def AwaitedStatesHeld : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (m : Machine P) (s : StrandId) (st : Strand P),
+    R.Reached m → m.ended = none → m.strand? s = some st →
+    ∀ d ∈ st.awaited, ExitFacts.stateHeld st.holding d.root
 
 /-- The acting row and scope end preserve the running and waiting frames
 of every other strand, with the releases it actually owes. -/
 def OtherExitStacksAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
-    (es : List Root) (rs : List (Place × (Owned → List ObjId))) (n : P),
+    (es : List String) (rs : List (Place × (Owned → List ObjId))) (n : P),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.scopeExit es rs n) →
     m'.ended = none → ∀ t other, t ≠ s → m'.strand? t = some other →
-      R.StackAgrees m' (pendingPlaces other.pending) other.frames
+      R.StackAgrees m' other.awaited (pendingPlaces other.pending) other.frames
 
 end Kernel

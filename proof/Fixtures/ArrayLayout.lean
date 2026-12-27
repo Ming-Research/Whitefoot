@@ -131,7 +131,8 @@ def atWrite (z : Int) : List String :=
      .declare "a" "a" "data" "v", .lit "i" (u64V 1) (Whitefoot.Ty.int .u64),
      .lit "new" (u64V 8) (Whitefoot.Ty.int .u64), .write "a" [.index "i"] (.value "new") "v1",
      .read "x" "a" [.index "i"]]
-  let st := st.addFact "written" [] (.rel (.cmp .eq (.name "x") (.lit 64 false z))) .branch
+  -- The read is one value with the one written there, by whose name the state holds it.
+  let st := st.addFact "written" [] (.rel (.cmp .eq (.name (st.canon "x")) (.lit 64 false z))) .branch
   let a := { arrival with store := afterWrite.machine.store, entry := (Machine.start OwnFixture.contentWrite.low).store }
   (checkCovers sourceStateSetting st a witness (fun _ => "")).problems
 
@@ -145,7 +146,7 @@ def atWrite (z : Int) : List String :=
   let old := OwnFixture.full [RelProbe.pairV 1 2 3, RelProbe.pairV 4 5 6]
   let fresh := OwnFixture.full [RelProbe.pairV 7 8 9, RelProbe.pairV 10 11 12]
   let expected := OwnFixture.full [RelProbe.pairV 1 8 3, RelProbe.pairV 4 11 6]
-  (overlay StateProbe.stSetting old fresh (RelProbe.T.arr .pair) [.index "i", .field "hi"]).same expected
+  (headerOverlay StateProbe.stSetting false old fresh (RelProbe.T.arr .pair) [{ path := [.index "i", .field "hi"] }]).same expected
 
 -- The same referent type enters the loop as a plain reference or a
 -- captured range. In the latter case the capture reverses the two slots.
@@ -153,10 +154,10 @@ def headerFields (ranged : Bool) : Bool := Id.run do
   let fs := StateProbe.sig [("p", RelProbe.T.ref (.arr .pair), true)]
   let entering := entryRoots StateProbe.stSetting { fs with
     ranges := if ranged then [("p", .contiguous)] else [] }
-  let loop : HeaderInfo := { name := "L", writes := [("p^", [.index "i", .field "hi"])] }
+  let loop : HeaderInfo := { name := "L", writes := [("p^", { path := [.index "i", .field "hi"] })] }
   let st := headerValues StateProbe.stSetting StateProbe.derives entering loop
   let held : Held := if ranged then
-      .range base [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
+      .range base.run [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
     else .ref base
   let capture := fun a b =>
     captureContents (store.setRoot base.root (some (.owned (OwnFixture.full [a, b])))) held
@@ -217,12 +218,13 @@ def selectionReads (ring : Bool) : Option (List Path) := do
 
 -- A caller with no subscript cell cannot choose a slot for this ring.
 -- The two slots hold distinct values so a direct read is observable.
-def missingCell : Params where
+def missingCell : RowParams where
   operation := Fixture.operation
   callee := Fixture.callee
   release := fun _ _ _ => []
   step := fun _ _ => none
   outcome := Fixture.outcome
+  copyResult := Fixture.copyResult
 
 #eval show IO Unit from do
   let src := "fn pick(a: Ring<u64, 2>) -> result: u64 pure {\n  let x = a[0_u64];\n  return x;\n}\n"
@@ -263,7 +265,7 @@ def table (last : Int) : Owned :=
 
 -- The first subscript uses the captured place. The second starts from
 -- that place and selects a machine slot [REF-4, OP-4].
-def capture := Held.range base [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
+def capture := Held.range base.run [base.below [Layout.slots, 1], base.below [Layout.slots, 0]]
 
 def atByte (last : Int) : Store :=
   (({} : Store).beginActivation act).setRoot base.root (some (.owned (table last)))
@@ -300,12 +302,12 @@ def projection (a b : Owned) : Owned := .agg false 0 (.full a (.full b .nil))
 
 #guard
   let src : RangeSource := ⟨"p^", "q", some "p"⟩
-  let sub := Held.range base [base.below [Layout.slots, 0]]
+  let sub := Held.range base.run [base.below [Layout.slots, 0]]
   let row : RowRegion := { path := [.index "i", .index "j"] }
   let old := projection (bytes 195 169) (bytes 11 12)
   let post := projection (bytes 50 51) (bytes 52 53)
   let result := src.applyRegion StateProbe.stSetting row [("i", some 0), ("j", some 1)]
-    (some base) (some capture) (some sub) (some (RelProbe.T.ref matrixTy)) (some old) (some (.owned post))
+    (some base) (some capture) (some sub) (some (RelProbe.T.ref matrixTy)) (some old) (some old) (some (.owned post))
   sameHeld result (some (.owned (projection (bytes 195 169) (bytes 11 53))))
 
 -- STATE-5 ranges over both indices. Only the outer selection uses the
@@ -316,7 +318,7 @@ def pairRow (a b : Int) : Owned :=
 #guard
   let fs := StateProbe.sig [("p", RelProbe.T.ref (.arr (.arr .pair)), true)]
   let entering := entryRoots StateProbe.stSetting { fs with ranges := [("p", .contiguous)] }
-  let h : HeaderInfo := { name := "L", writes := [("p^", [.index "i", .index "j", .field "hi"])] }
+  let h : HeaderInfo := { name := "L", writes := [("p^", { path := [.index "i", .index "j", .field "hi"] })] }
   let st := headerValues StateProbe.stSetting StateProbe.derives entering h
   let old := projection (pairRow 10 11) (pairRow 20 21)
   let fresh := projection (pairRow 30 31) (pairRow 40 41)

@@ -36,7 +36,7 @@ checks every conformance case that writes `requires`, `ensures` or
 `invariant`, at every instance the active checker reaches, and fails when
 
 - the active checker forms a relation that the new formation refuses or stops
-  at, other than the three compiler limits it names (below); or
+  at, other than the two compiler limits it names (below); or
 - a relation forms otherwise under another site's environment, up to the
   versions of its reads, other than a refusal for a name or version that
   environment does not bind.
@@ -135,8 +135,16 @@ type7-neg-range-referent-range-move.wf	Requires range clause	old Refused("TYPE-7
 
 ### Active checker formed, new formation stopped at a compiler limit: 3
 
-These are the three stops the test expects by case, spelling and limit; one
-more or one fewer fails it.
+These are the three stops the test expected at that commit by case, spelling
+and limit; one more or one fewer fails it. Since #1653 removed the `i128`
+limit, the first forms its relation and the test expects the other two.
+The third and the second form too since a range clause's conclusion of more
+parts than a problem holds atoms is cut to one more than that, and an
+instance of it is judged over the ceiling [DER-2]: the comparison over every
+conformance case at 2148876e0 (run 51883175084) lists neither, and one case
+that stops at a limit, `range1-pos-aggregate-symbolic-array`, whose symbolic
+instance compares arrays of a length only its caller fixes and which the
+active checker does not form either.
 
 ```
 ent4-pos-offset-mathematical-minimum.wf	Requires	old Formed	new unsupported BeyondI128	x != offset_limit_low * offset_limit_high + offset_limit_low * offset_limit_high + offset_limit_low + offset_limit_low
@@ -144,8 +152,15 @@ range3-neg-aggregate-atom-ceiling.wf	Requires range clause	old Formed	new unsupp
 range3-pos-vacuous-aggregate-expansion.wf	Requires range clause	old Formed	new unsupported EqualityParts	forall same(k in 0_u64..0_u64): targets^[k] == value
 ```
 
-The first folds to `x + 2^127 != 0`, whose constant lies outside `i128`; how a
-value beyond `i128` is judged waits for #463. The other two compare values of
+No limit is left since item 1955: an array of more than 512 parts, or of a
+length its instance does not fix, is one part of an equality, an equality of
+more parts than a problem holds atoms is over the ceiling where it is read, a
+product by a const generic is one value for its factors, and a range
+conclusion states that two values with payloads differ
+(`../formal-contracts/README.md`).
+
+The first folds to `x + 2^127 != 0`, whose constant lies outside `i128`. The
+other two compare values of
 `Array<u32, 1000000000>` and of `Array<u8, 4097>`, which expand into more than
 4,096 parts; the second is accepted today because its range is empty.
 
@@ -176,8 +191,8 @@ them the formation still runs only while a test records.
 
 ### What each refusal is
 
-Each of the 32 `Failure::refused` sites of `compiler/src/semantic/kernel/relation/form.rs`
-returns one of twelve reasons (`Refusal`), and every reason cites [REL-5]
+Each of the 34 `Failure::refused` sites of `compiler/src/semantic/kernel/relation/form.rs`
+returns one of thirteen reasons (`Refusal`), and every reason cites [REL-5]
 with the condition below, read against `spec/next/kernel-spec.md`. The three
 reasons of 2026-12-06 split: `NonAffine` is `Product`, `Unbound` is
 `UnboundRoot` or `NoTwoVersions`, and each `NoSiteAdmits` site was read
@@ -196,9 +211,10 @@ are REL-5's own conditions.
 | Reason | Sites | REL-5 condition | The form | Rules before REL-5 that reject it |
 | --- | --- | --- | --- | --- |
 | `Product` | 1 | 1 | a product of two factors neither of which is a constant expression, a const generic counting as a constant [REL-2] | none |
-| `NotAValue` | 6 | 1 | a call, a constructor, a borrow, a `move`, a literal of no number type, a truth value as an operand, or a row whose domain does not hold for every operand (note 9) | TYPE-5 condition 4 (an expression of another type than its position fixes); TYPE-7 condition 2 (a borrow or use of a complete run) |
+| `NotAValue` | 7 | 1 | a call, a constructor, a borrow, a `move`, a literal of no number type, a truth value as an operand, or a row whose domain does not hold for every operand (note 9) | TYPE-5 condition 4 (an expression of another type than its position fixes); TYPE-7 condition 2 (a borrow or use of a complete run) |
 | `NotAnInteger` | 2 | 1 | a non-integer operand of `+`, `-`, `*`, a range endpoint or an ordering | TYPE-5 condition 4 |
 | `NotARelation` | 1 | 1 | a clause whose value states no atom | none: the draft's OP-5 judges branch conditions, and REL-2 states no rejection |
+| `BareTruth` | 1 | 1 | a truth value written alone as a relation, under the draft's rules only: it states no atom, and `is` states one [REL-1]. The refusal prints the reason `BareTruth` and no repair until the switch; its draft pair pins that absence, with an accepted program that is a control and no repair | none |
 | `NoSuchStep` | 8 | 1 | a step the selected value does not have, a range step among them | TYPE-5 condition 3 (a field or measure its base's type lacks); TYPE-7 condition 3 (a referent step after no reference); REF-4 (a range step over a base with no range kind); OP-4 (a subscript of a base whose cell admits none) |
 | `UnboundRoot` | 1 | 1 | a root the place's REL-3 row does not admit | TYPE-5 condition 2 (a place base whose lookup fails, which admits a result binder only where REL-3 does) |
 | `NoTwoVersions` | 6 | 2 | an entry former or `unchanged` over a read with one version [MSR-3]; an entry former is refused at the former itself | none |
@@ -209,7 +225,7 @@ are REL-5's own conditions.
 | `ConflictingVariants` | 1 | 5 | a conclusion requiring two variants at one key, or one its guards exclude (new) | none |
 
 A reference not followed by `^`, or a run or a window's pages read whole,
-was the thirteenth reason, `Unselected`. TYPE-7's conditions 1 and 2 reject
+was once a reason too, `Unselected`. TYPE-7's conditions 1 and 2 reject
 every such form at the complete place, the node the formation refused, so
 the formation now stops there with `FormationFailure::Preceded` naming
 TYPE-7 and prints nothing of its own; its pair and repair are gone.
@@ -234,17 +250,20 @@ printing at every instance stopped the prelude's `array_filled`, whose
 `share2-pos-binding-named-only-in-inactive-*-one-object` cases (fast runs
 47925865369 and 47930431663). A type invariant of a type with type
 parameters is still judged at every instance, where REL-3 makes a refused
-concrete instance inactive too; the formation does not yet tell its
-instances apart, and the ledger test meets no such case. Where a concrete instance is judged
+concrete instance inactive too; the formation does not tell its
+instances apart, and no program reaches it: a generic struct with an invariant
+is refused at TYPE-11 before its invariants are formed
+(`collect_type_invariants`). Where a concrete instance is judged
 before its template's symbolic instance and the active checker refuses it
 there, the unit stops at the active rule before the draft's rules reach
 the symbolic instance: `probe::<Bool>` over a three-binder clause stops at
 RANGE-1 (fast run 47931881463), whose rule map rows include REL-5.
 
-An equality over an array whose length is a symbolic const stops at the
-limit `EqualityParts`: OP-16 makes such an array of an equality element an
-equality type, but no finite list gives its parts
-(`range1-pos-aggregate-symbolic-array`, `fill::<Row<n>>`).
+An equality over an array whose length is a symbolic const stopped at the
+limit `EqualityParts` until item 1955: OP-16 makes such an array of an
+equality element an equality type, but no finite list gives its parts
+(`range1-pos-aggregate-symbolic-array`, `fill::<Row<n>>`). It is now one part,
+its two values read whole [REL-1].
 
 Whether a value equality's type is an equality type is read from the
 draft's type property table (`Resolver::equality`), and only where the table
@@ -263,16 +282,16 @@ now no equality type and fails condition 2 (site test
 A product whose constant factor is a const generic the instance does not
 fix, `n * x` at a generic function's symbolic instance, is a product
 REL-2 admits [MSR-6], but no integer coefficient of an affine sum states
-`n`. It stops at the limit `SymbolicFactor`, so the active outcome stands,
-and at an instance that fixes `n` it forms scaled by that value (site test
-`a_product_with_a_const_generic_factor_forms_or_stops_at_a_limit`). It was
+`n`. It stopped at the limit `SymbolicFactor` until item 1955. It is now one
+term, the same in every order of its factors, and at an instance that fixes
+`n` it forms scaled by that value (site test
+`a_product_with_a_const_generic_factor_forms_at_each_instance`). It was
 refused as `Product` and printed REL-5 condition 1; the test
 `draft_rules_admit_a_product_with_a_const_generic_factor` fails on any
 REL-5 for `n * x` or `n * n`.
 
-A disequality of two non-integer values in a range clause forms where the
-values have no payload part, as the complement of their equality, and stops
-at the limit `RangePayloadDisequality` where they have one (note 6).
+A disequality of two non-integer values in a range clause forms as the
+complement of their equality, payload parts included (note 6).
 
 Left to other stages, which the active checker judges today and the rule map
 maps: condition 1's field accessibility [MOD-5], the lookup of an
@@ -336,13 +355,13 @@ gives:
 | Cases | Target | Where the line is |
 | --- | --- | --- |
 | `range1-neg-unchanged-loop-invariant`, `-requirement`, `-type-invariant`, `-result-rooted`, `-readonly-parameter` | REL-5, condition 2 | ledger |
-| `msr3-neg-entry-bare-type-invariant`, `-ordinary-type-invariant`, `-range-type-invariant` | REL-5, condition 2, at the entry former | `research/investigations/spec-redesign/T1-TARGETS.md`, section 4: the active checker's MSR-3 judgment of a type invariant stops the unit before the formation forms it |
+| `msr3-neg-entry-bare-type-invariant`, `-ordinary-type-invariant`, `-range-type-invariant` | REL-5, condition 2, at the entry former | `tests/conformance/next/ready/t1.jsonl`: the active checker's MSR-3 judgment of a type invariant stops the unit before the formation forms it |
 | `range1-neg-variant-integer-operand`, `range1-neg-variant-undeclared` | REL-5, condition 2 | ledger |
 | `range2-neg-bool-guard-undefined-payload` | REL-5, condition 5 | ledger |
 | `ent3-neg-integer-earlier-arm-equality`, `ent3-neg-integer-value-fact-in-else`, `range3-neg-integer-selection-after-write`, `range3-neg-variant-wrong-variant` | REL-6 (the active checker cites INV-1, whose rows include REL-6) | ledger |
-| the 14 `range3-neg-*` of DER-1 and the two `share1-neg-frozen-range-*` | REL-6 | `research/investigations/spec-redesign/T8-LEDGER-PENDING.md` and `T7-TARGETS.md`: the active derivation cites RANGE-3, whose one row maps it to DER-1 |
-| `range1-neg-unchanged-guard`, `-ordinary-relation`, `-whole-window` | REL-6 | `T8-LEDGER-PENDING.md`: REL-5 forms them, the instance is not derived, and the active checker's RANGE-1 still stops them |
-| `range1-neg-unchanged-entry-rooted`, `-measure` | accept | `T8-LEDGER-PENDING.md`: REL-5 forms them and the instance is derived |
+| the 14 `range3-neg-*` of DER-1 and the two `share1-neg-frozen-range-*` | REL-6, but accept for `range3-neg-unchanged-copied-window`, whose copy gives each element its content back [MSR-3] | ledger since item 1664, but for `range3-neg-helper-length-only` and `share1-neg-frozen-range-type-invariant`, which owe a type invariant with a range clause (item 1103): `tests/conformance/next/ready/t8.jsonl` and `t7.jsonl` |
+| `range1-neg-unchanged-guard`, `-ordinary-relation`, `-whole-window` | REL-6 | `tests/conformance/next/ready/t8.jsonl`: REL-5 forms them, the instance is not derived, and the active checker's RANGE-1 still stops them |
+| `range1-neg-unchanged-entry-rooted`, `-measure` | accept | `tests/conformance/next/ready/t8.jsonl`: REL-5 forms them and the instance is derived |
 
 Printing REL-5 under the draft's rules met one more target whose rule judges
 no requirement: `op5-neg-unused-formal-formation-3` (`t5.jsonl`) writes
@@ -394,8 +413,8 @@ None of these commits but `4b711f185` is on the branch.
 Each note is an observation of what the formation does; whether the language
 keeps it is the chapter's decision.
 
-1. REL-1 says "Rejection: none"; REL-5 states the rejection, and each reason
-   of the formation now cites it with its condition (section "Rejections
+1. REL-1 rejects only a relation its grammar does not derive [GRAM-1]; REL-5
+   states the rejection of a derived one, and each reason of the formation cites it with its condition (section "Rejections
    under the draft's rules").
 2. Every comparison is built by one constructor that merges terms, divides by
    the coefficients' greatest common divisor (rounding a bound toward the
@@ -422,16 +441,16 @@ keeps it is the chapter's decision.
    the equality has (OP-16 makes `!=` the exact Boolean complement of `==`).
    A requirement forms it today, an enum's, a Bool's and a struct's alike
    (site test `a_non_integer_disequality_the_active_checker_forms_is_formed`),
-   so every site forms it. In a range clause's guard or conclusion it is
-   formed where the values have no payload part, a Bool's included, which
+   so every site forms it, a range clause's guard or conclusion included, a
+   Bool's there too, which
    RANGE-1 refuses today (`range1-neg-equality-bool-disequality`, site test
-   `a_range_disequality_of_two_bools_is_formed`). Where they have one it
-   stops at the limit `RangePayloadDisequality`: each conclusion holds where
-   its own reads are defined, so the payload reads under a negated equality
-   would narrow where it is claimed, and over `Option<u32>` it would not hold
-   where one side is `None` and the other `Some` (site test
-   `a_range_disequality_of_payload_values_stops_at_a_limit`). [REL-1] admits
-   the form, so it is no rejection.
+   `a_range_disequality_of_two_bools_is_formed`). Values with payload parts
+   stopped at the limit `RangePayloadDisequality` until item 1955: each
+   conclusion holds where its own reads are defined, so the payload reads under
+   a negated equality would narrow where it is claimed. Each payload part now
+   carries its variant's condition inside the relation, which holds where one
+   side is `None` and the other `Some` too (site test
+   `a_range_disequality_of_payload_values_is_one_relation`).
 7. A plain relation forms `==` of two non-integer values as the conjunction of
    their parts, each payload part required only where both sides hold its
    variant. No conformance relation depends on it. A Bool formed as a
@@ -456,8 +475,8 @@ keeps it is the chapter's decision.
    where RANGE-1 refuses any call in a range term today. No conformance case
    writes one; `range1-neg-call-in-term` calls a function, which is no
    relation term.
-10. A final coefficient or constant beyond `i128` stops as a compiler limit
-    and waits for #463.
+10. A final coefficient or constant is held exactly at any size:
+    `ent4-pos-offset-mathematical-minimum` folds to `x + 2^127 != 0`.
 11. A value equality of more than 4,096 parts could stay one unexpanded
     conclusion that C3 expands per instance under RANGE-3's ceiling; REL-1
     would then need a value-equality form. A third bound variable per array

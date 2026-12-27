@@ -1,0 +1,209 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct State {
+  turns: ConcurrentHashMap<u64>;
+  more: ConcurrentHashMap<u64>;
+  nested: ConcurrentHashMap<ConcurrentHashMap<u64>>;
+}
+
+fn holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) {
+  match slot^ {
+    Some(value: found) => {
+      return found^ == value;
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn map_holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(map), reads(key) {
+  doc "Looks the entry up itself, so a guard that calls it selects no entry in its own statement.";
+  return holds(slot: &map^[key], value: value);
+}
+
+fn nested_holds(outer: &ConcurrentHashMap<ConcurrentHashMap<u64>>, key: &[u8], value: u64) -> result: Bool reads(outer), reads(key) {
+  match &outer^[key] {
+    Some(value: inner) => {
+      return holds(slot: &inner^[key], value: value);
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn raise(map: &ConcurrentHashMap<u64>, key: &[u8]) -> result: unit reads(key), writes(map) {
+  doc "Adds one to the value under the key, which writes no entry itself.";
+  match map^[key] {
+    Some(value: v) => {
+      set v^ = v^ +wrap 1_u64;
+    }
+    None() => {
+    }
+  }
+  return unit;
+}
+
+fn by_two_keys(state: Shared<State>, first: u64) -> result: unit pure waits {
+  doc "Two keys reach the map, so the statement holds it whole.";
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic s = &state when map_holds(map: &s^.turns, key: a, value: turn) {
+      match s^.turns[a] {
+        Some(value: v) => {
+          set v^ = v^ +wrap 1_u64;
+        }
+        None() => {
+        }
+      }
+      match s^.turns[b] {
+        Some(value: v) => {
+          set v^ = v^ +wrap 1_u64;
+        }
+        None() => {
+        }
+      }
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn by_a_callee(state: Shared<State>, first: u64) -> result: unit pure waits {
+  doc "A function is given the map, so the statement holds it whole.";
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic s = &state when map_holds(map: &s^.turns, key: a, value: turn) {
+      raise(map: &s^.turns, key: a);
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn by_two_maps(state: Shared<State>, first: u64, second: Bool) -> result: unit pure waits {
+  doc "The statement holds two maps whole and writes below an entry of each, and its guard reads one of them.";
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    if second {
+      atomic s = &state when map_holds(map: &s^.more, key: a, value: turn) {
+        raise(map: &s^.turns, key: a);
+        raise(map: &s^.more, key: a);
+      }
+    } else {
+      atomic s = &state when map_holds(map: &s^.turns, key: a, value: turn) {
+        raise(map: &s^.turns, key: a);
+        raise(map: &s^.more, key: a);
+      }
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn in_an_entry(state: Shared<State>, first: u64) -> result: unit pure waits {
+  doc "The guard's function is given the outer map, so the statement holds that one whole and replaces an entry of the map in its entry.";
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic s = &state when nested_holds(outer: &s^.nested, key: a, value: turn) {
+      match &s^.nested[a] {
+        Some(value: inner) => {
+          let next = turn +wrap 1_u64;
+          set inner^[a] = Some<u64>(value: next);
+        }
+        None() => {
+        }
+      }
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn two_keys(state: &Shared<State>) -> result: unit reads(state) waits {
+  let even = shared_share::<State>(shared: state);
+  let odd = shared_share::<State>(shared: state);
+  spawn by_two_keys(state: move even, first: 0_u64);
+  spawn by_two_keys(state: move odd, first: 1_u64);
+  return unit;
+}
+
+fn callee(state: &Shared<State>) -> result: unit reads(state) waits {
+  let even = shared_share::<State>(shared: state);
+  let odd = shared_share::<State>(shared: state);
+  spawn by_a_callee(state: move even, first: 200_u64);
+  spawn by_a_callee(state: move odd, first: 201_u64);
+  return unit;
+}
+
+fn two_maps(state: &Shared<State>) -> result: unit reads(state) waits {
+  let even = shared_share::<State>(shared: state);
+  let odd = shared_share::<State>(shared: state);
+  let yes = True();
+  let no = False();
+  spawn by_two_maps(state: move even, first: 400_u64, second: no);
+  spawn by_two_maps(state: move odd, first: 401_u64, second: yes);
+  return unit;
+}
+
+fn entry_map(state: &Shared<State>) -> result: unit reads(state) waits {
+  let even = shared_share::<State>(shared: state);
+  let odd = shared_share::<State>(shared: state);
+  spawn in_an_entry(state: move even, first: 0_u64);
+  spawn in_an_entry(state: move odd, first: 1_u64);
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "Two contexts take turns by a value in a map: each waits until it is even or odd, then adds one while it holds the map whole, so every turn needs the wake of the turn before. The value is written below an entry's payload under two keys, by a function and in two maps held at once, and in a map that lies in an entry. A turn that wakes no guard leaves both contexts waiting. The status names the first wrong count.";
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let turns = map_new::<u64>(capacity: 2_u64);
+  set turns[a] = Some<u64>(value: 0_u64);
+  set turns[b] = Some<u64>(value: 0_u64);
+  let more = map_new::<u64>(capacity: 1_u64);
+  set more[a] = Some<u64>(value: 400_u64);
+  let inner = map_new::<u64>(capacity: 1_u64);
+  set inner[a] = Some<u64>(value: 0_u64);
+  let nested = map_new::<ConcurrentHashMap<u64>>(capacity: 1_u64);
+  set nested[a] = Some<ConcurrentHashMap<u64>>(value: move inner);
+  let start = State(turns: move turns, more: move more, nested: move nested);
+  let state = shared_new::<State>(value: move start);
+  two_keys(state: &state);
+  callee(state: &state);
+  two_maps(state: &state);
+  entry_map(state: &state);
+  let yes = True();
+  let first = False();
+  let second = False();
+  let third = False();
+  let fourth = False();
+  atomic s = &state {
+    set first = holds(slot: &s^.turns[a], value: 600_u64);
+    set second = holds(slot: &s^.turns[b], value: 200_u64);
+    set fourth = holds(slot: &s^.more[a], value: 600_u64);
+    set third = nested_holds(outer: &s^.nested, key: a, value: 200_u64);
+  }
+  if first != yes {
+    return exit_status(code: 1_u8);
+  }
+  if second != yes {
+    return exit_status(code: 2_u8);
+  }
+  if third != yes {
+    return exit_status(code: 3_u8);
+  }
+  if fourth != yes {
+    return exit_status(code: 4_u8);
+  }
+  return exit_status(code: 0_u8);
+}

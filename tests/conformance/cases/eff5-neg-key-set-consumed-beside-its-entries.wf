@@ -1,0 +1,15 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn take(entries: &Entries<u8>, keys: KeySet) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>) -> result: u64 reads(m) {
+  let keys = key_set_new(capacity: 1_u64);
+  let entries = &m^[keys];
+  return take(entries: entries, keys: move keys);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

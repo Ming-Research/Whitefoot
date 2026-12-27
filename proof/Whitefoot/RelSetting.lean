@@ -7,10 +7,10 @@ The relation language of chapter 10 reads values and places as the machine of
 chapter 2 holds them: `Owned`, `Held`, `Place` and `Store`. Everything else it
 reads is stated by other chapters, and `RelSetting` collects it. Each field
 names the rule that states it and the part of the model that defines it.
-Until a setting is built from those parts' definitions, every statement of
-part L7 quantifies over all settings, and a fixture gives a setting of its
-own. Part L3 is built: `research/investigations/spec-redesign/LEAN-L7.md`
-names the definition of L3 that each field it fills takes.
+Every statement of part L7 quantifies over all settings. A program's is
+`ChapterInput.relSetting` (`ChapterSetting.lean`), built from those parts'
+definitions; `research/investigations/spec-redesign/LEAN-L8/1880.md` says
+where each field comes from. A fixture may give a setting of its own.
 
 What chapter 9 gives a place (its parameters and their modes, the rows that
 write a referent, the instance after substitution and a formal's binding) is
@@ -52,6 +52,9 @@ structure RelSetting where
   /-- The integer type of a width and a signedness, the type of a typed
   integer literal (L3). -/
   int : Nat → Bool → Ty
+  /-- The float type of a format's width, the type of a float literal, where
+  the setting has float types (L3). -/
+  float : Nat → Option Ty := fun _ => none
   /-- Whether a type is an integer type (L3). -/
   isInteger : Ty → Bool
   /-- Whether a type is an unsigned integer type, which a certificate's
@@ -116,8 +119,8 @@ structure RelSetting where
   type of one of its owned parts declares, lifted to the path that reaches
   that part (L11). -/
   Carried : Type
-  /-- The invariants a type carries, in the carried set's order: by path, a
-  shorter path first, then in the declaring type's order [INV-2] (L11). -/
+  /-- The invariants a type carries, in the carried set's order [INV-2]
+  (L11). -/
   carries : Ty → List Carried
 
 /-- The nonempty machine path to a physical slot of this type. -/

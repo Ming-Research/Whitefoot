@@ -69,11 +69,12 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
   {y : StrandId} {k : MemberKey} {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- The machine invariants of part #1119 along every prefix of the run. -/
-private theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.ended = none) :
+theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.ended = none) :
     Lineage.Preserves c env m := by
   apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
   intro u v t turn mode pending run
-  exact turn.row facts (Lineage.controls c env openEnd) mode pending run
+  exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
+    (Lineage.controls c env openEnd) mode pending run
 
 /-- An entry's strand of the launch is new at it: no member of the machine
 before the launch has that strand, whatever its key. The strand names the
@@ -123,20 +124,19 @@ keeps every access of the child's run off the targets. -/
 theorem targets (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
     {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
     (position : MemberPosition c env m z key child b.start u) :
-    ∀ a, ChildAccess b u a → ∀ cl ∈ b.cells,
+    ∀ a, ChildAccess b u a → ∀ cl : CellPart, cl.In b.cells →
       a.place.overlaps (b.starter.reached cl.cell) = false := by
   rintro a ⟨i, e, hi, he, ha, _⟩ cl hcl
   obtain ⟨_, copyStart, each⟩ :=
     (ctx.facts.sites b ctx.ready.wait.launch).2 z key (born position) (newKey ctx hz)
   obtain ⟨_, v, _, _, _, _, _, _, _, cover, _⟩ :=
     each b.start.store b.start.store copyStart copyStart u position.alone
-  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hcl
   have mem : e ∈ u.trace.toList.drop b.start.trace.size := by
     refine List.mem_iff_getElem?.mpr ⟨i - b.start.trace.size, ?_⟩
     rw [List.getElem?_drop, show b.start.trace.size + (i - b.start.trace.size) = i by omega,
       Array.getElem?_toList]
     exact he
-  have copy := cover e mem a ha j cl hj
+  have copy := (cover e mem a ha).1 cl hcl
   have h1 : (!a.place.overlaps (cl.cell.redirectBy b.starter.reach.redirect)) = true :=
     (Bool.and_eq_true_iff.mp copy).1
   simp only [Bool.not_eq_true'] at h1
@@ -154,7 +154,8 @@ theorem events (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
     ∃ es, u.trace.toList = b.start.trace.toList ++ es ∧
       ∀ e ∈ es, e.strand = z ∧ z <+: e.origin := by
   have sound := ctx.facts.obligations _ _ _ position.birth
-    (JoinSiblingsApart.provedAt ctx.facts ctx.ready.wait.launch (starts ctx hz position))
+    (JoinSiblingsApart.provedAt ctx.facts.faithful.sites ctx.facts.permitted ctx.ready.wait.launch
+      (starts ctx hz position))
   have reach := reachesStart ctx.ready.wait.launch
   exact PlaceSource.soloEvents ctx.ready.wait.launch (starts ctx hz position)
     (fun w path => ObjectPlaces.originAlong reach path.reaches z)
@@ -225,9 +226,9 @@ theorem walkOf (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
     {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
     (position : MemberPosition c env m z key child b.start u) :
     ∃ ch : Strand P, ch.reach.holding = b.starter.reach.holding ∧
-      (∃ A : List (Place × Place), ch.reach.redirect = A ++ b.starter.reach.redirect ∧
+      (∃ A : List (CellPlaces × Place), ch.reach.redirect = A ++ b.starter.reach.redirect ∧
         (∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i) ∧
-        ∀ cl ∈ b.cells, ∃ i, (cl.cell, copyPlace (z, 0) i) ∈ A) ∧
+        ∀ cl ∈ b.cells, ∃ i, (cl.places, copyPlace (z, 0) i) ∈ A) ∧
       Ordinary.CopyNames ch.reach ∧
       ChildWalk.Walk z ch.reach b.start b.start.trace.size u := by
   have live : m.ended = none := ctx.ready.live
@@ -267,12 +268,13 @@ theorem walkOf (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
   have redirect : ch.reach.redirect = A ++ b.starter.reach.redirect := by
     simp [Strand.reach, chHolding, chRedirect]
   have names : Ordinary.CopyNames ch.reach := fun e mem => ((st0.strands ch chMem).copies e mem).2
+  have held := HeldLive.All.passed ctx.facts.faithful.counted ⟨pre, suffix⟩
   have walk := ChildWalk.runWalk (r := ch.reach) ctx.facts ctx.ready.wait.launch launch live states
     (fun t found => by
       rw [hch] at found
       cases found
       exact ⟨rfl, chMember, chPending⟩)
-    (ChildWalk.liveAt st0 chMem chDone) position.alone
+    held (ChildWalk.liveAt st0 held chMem chDone) position.alone
   exact ⟨ch, holding, ⟨A, redirect, copies, keys⟩, names, walk⟩
 
 /-- `ChildSources.own`: an access at a place the child's redirects give is
@@ -344,17 +346,17 @@ theorem cells (ctx : JoinOrderInputs c env J V den T m y k st b ids n start afte
     {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
     (position : MemberPosition c env m z key child b.start u) :
     ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root → ¬ OwnRoot z a.place.root →
-      ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true := by
+      ∀ cl ∈ b.cells, cl.places.covers a.place ≠ true := by
   rintro a ⟨i, e, hi, he, ha, rel⟩ _ notOwn cl hcl
   obtain ⟨ch, _, ⟨A, redirect, _, keys⟩, names, walk⟩ := walkOf ctx hz position
   rcases ChildWalk.access walk hi he ha rel with ⟨⟨q, place⟩, _⟩ | ⟨kind, o, place, mine, _⟩
   · obtain ⟨j, key⟩ := keys cl hcl
-    have mem : (cl.cell, copyPlace (z, 0) j) ∈ ch.reach.redirect := by
+    have mem : (cl.places, copyPlace (z, 0) j) ∈ ch.reach.redirect := by
       rw [redirect]
       exact List.mem_append_left _ key
     rw [place]
     exact Ordinary.redirectedAway mem
-      (Ordinary.originalCell ctx.facts ctx.ready.wait.launch cl hcl) names
+      (Ordinary.originalCell ctx.facts.faithful.names ctx.ready.wait.launch cl hcl) names
   · exact (notOwn (by rw [place]; exact ChildWalk.ownCreated kind mine)).elim
 
 end ChildRun

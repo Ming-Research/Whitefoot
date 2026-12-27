@@ -21,20 +21,21 @@ mod chunks;
 mod contexts;
 mod guards;
 mod probe;
-#[cfg(test)]
+mod units;
 mod wait_sites;
 
 pub(crate) use callback::Callback;
 pub(crate) use chunks::{Outlined, OutlinedFamily, retarget};
 #[cfg(test)]
-pub(crate) use wait_sites::{WaitSite, WaitSiteKind, wait_sites};
+pub(crate) use wait_sites::WaitSite;
+pub(crate) use wait_sites::{WaitSiteKind, wait_sites};
 
 use std::collections::HashMap;
 
 use super::{RewriteFailure, expect_phase};
 use crate::lowering::builder::{AtomicLedger, LoweringContext};
 use crate::semantic::{
-    CheckedFunction, CheckedLoopId, CheckedStatement, CheckedType, FunctionPermissions,
+    CheckedFunction, CheckedLoopId, CheckedStatement, CheckedType, FunctionOverlap,
 };
 use crate::ir::IrCheckedType;
 use crate::{
@@ -116,6 +117,12 @@ pub(crate) struct Layout {
     /// Each borrow of the entries a key set names in a map an atomic
     /// statement holds whole, by the key set's value.
     pub(crate) held_entries: HashMap<IrValueId, HeldEntries>,
+    /// The offset of each subscript that names the entry an atomic
+    /// statement holds alone, with the map's lock.
+    pub(crate) entry_keys: HashMap<IrValueId, crate::IrAtomicUnit>,
+    /// The borrows of entries of maps their atomic statements only read,
+    /// which write nothing though the checked tree permits it.
+    pub(crate) read_borrows: std::collections::HashSet<IrValueId>,
     /// The blocks the expansions added, which, unlike a join, are entered
     /// with no parameter for each binding in scope.
     pub(crate) added: std::collections::HashSet<IrBlockId>,
@@ -236,7 +243,7 @@ pub(crate) fn expand(
     storages: &super::Storages,
     context: &LoweringContext<'_>,
     overlap: OverlapLowering,
-    permissions: Option<&FunctionPermissions>,
+    permissions: Option<&FunctionOverlap>,
 ) -> Result<Layout, RewriteFailure> {
     expect_phase(function, IrPhase::Attached)?;
     let tail_entry = if checked
@@ -252,14 +259,18 @@ pub(crate) fn expand(
     let regions = Regions::of(function)?;
     let statements = statements(checked);
     let awaited = contexts::contexts(function, checked, &regions, &statements)?;
+    // What a split loop writes is read from its instructions, before any step
+    // replaces one.
+    let (candidates, declined) = chunks::candidates(function, checked, overlap, permissions, storages.slots())?;
     let guards = guards::guards(function, &regions, &statements, overlap, permissions)?;
-    let (candidates, declined) = chunks::candidates(function, overlap, permissions, storages.slots())?;
     let split = candidates.iter().map(|candidate| candidate.region).collect::<Vec<_>>();
     let mut placement = Placement::default();
     let atomic::Atomics {
         ledgers,
         callbacks,
         held_entries,
+        entry_keys,
+        read_borrows,
         exits,
     } = atomic::atomics(function, context, &regions, &statements, &mut placement, &split)?;
     probe::probes(function, storages.slots(), &statements, &mut placement)?;
@@ -282,6 +293,8 @@ pub(crate) fn expand(
             tail_entry,
             awaited,
             held_entries,
+            entry_keys,
+            read_borrows,
             added,
             exits,
             declined: Vec::new(),

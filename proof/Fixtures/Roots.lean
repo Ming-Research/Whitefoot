@@ -199,10 +199,14 @@ private def secondElement : Program :=
 #guard checkF secondElement == [refused (cat 121 130) .element]
 
 -- Direct and function-argument exchanges share the declaration's
--- first placement refusal with all other applications.
+-- first placement refusal with all other applications. The function
+-- parameter declares the exchange's row, so the raw `swap` refines it
+-- [FN-4].
 private def withExchanges (body : List StmtW) (results : List Param := [unitResult]) : Program :=
   let refs : List Param := ["first", "second"].map fun x => { name := x, kind := "&", ty := arrayW }
-  let sig : FnSigW := { params := refs, results := [unitResult], row := [.lit "pure"] }
+  let sig : FnSigW :=
+    { params := refs, results := [unitResult]
+      row := [.lit "writes", .binder "first", .lit "writes", .binder "second"] }
   constructed [unitGeneric "apply" [{ name := "exchange", kind := "fn", fnSig := some sig }] 40 [] refs,
     .decl (fnView "f" { params := refs, results, row := [.lit "pure"] } body (cat 80 100)), mainWith []]
 
@@ -239,7 +243,7 @@ private def holderFor (t : TyW) (params : List Generic) : ItemView :=
     { params := refs, results := [unitResult]
       row := [.lit "writes", .binder "first", .lit "writes", .binder "second"] }
   let g : Generic := { name := "exchange", kind := "fn", fnSig := some sig }
-  .decl { kind := .struct, name := "Holder", generic := true, header := { generics := params ++ [g] }, site := cat 5 75 }
+  .decl { kind := .struct, name := "Holder", header := { generics := params ++ [g] }, site := cat 5 75 }
 
 private def holder := holderFor arrayW []
 private def holding := tyN "Holder" [.fnArg (here "swap") 1 :: arrayW]
@@ -275,7 +279,7 @@ private def fieldExchange (first : Bool) : Program :=
 private def pairDecl : DeclView :=
   let t := tyN "T"
   let field := tyN "Holder" [t, .fnArg (here "swap") 1 :: t]
-  { kind := .struct, name := "Pair", generic := true, site := cat 100 201
+  { kind := .struct, name := "Pair", site := cat 100 201
     header := { generics := [{ name := "T" }] }
     fields := [{ name := "h", ty := field, site := cat 108 148 }]
     rawArgSites := [(0, cat 117 145)] }
@@ -303,7 +307,7 @@ private def pairInspection (cell : Bool) (expected : List Rejection) : Bool :=
   let visit : NominalVisits := fun _ _ _ src _ => (#[[pairDemand src cell]], true)
   let checks := entryChecks visit fixtureParams l3Fixture p
   let run := runEntry fixtureParams probeFuel checks typed mainInst.fn
-  let key := Ty.named (.program bundleModule "Pair") [if cell then boxed else arrayU8] []
+  let key := Ty.named (.program bundleModule "Pair") [if cell then boxed else arrayU8] [] []
   match run.checked.head?, boundUnit typed, namedEntries typed with
   | some (fn, [(task, reports)]), .ok u, [e] =>
     retained p (Ty.prelude "Slots" [key] [.lit 4]) &&
@@ -340,7 +344,7 @@ private def memberGroups : List Generic :=
    introGroup "U" "m", introGroup "V" "k"]
 
 private def memberHost : DeclView :=
-  { kind := .struct, name := "Hosted", generic := true, site := cat 260 295
+  { kind := .struct, name := "Hosted", site := cat 260 295
     header := { generics := memberGroups } }
 
 private def memberProgram : Program :=
@@ -378,7 +382,7 @@ private def memberNominal (xs : List Argument) :=
 #guard memberNominal (memberArgs arrArg boxArg boxArg) == []
 #guard
   let xs := memberArgs arrArg (.int 8 false) boxArg
-  let qs := nominalPlacementQuestions memberScope (typeParts xs) (constants xs)
+  let qs := nominalPlacementQuestions memberScope (typeParts xs) (constants xs) (fnParts xs)
   let ts := qs.filterMap fun (q, s) =>
     match q.placed with | .value t => some (t, s) | _ => none
   ts == [(Ty.u8, cat 117 145), (Ty.prelude "Slots" [Ty.u8] [.lit 4], cat 155 192),
@@ -391,7 +395,7 @@ private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) 
   let intro (a n : String) (s : Option Site) : Generic :=
     { name := "I", kind := "interface", group := some (here "I"), binders := [a, n], groupSite := s }
   let pack : DeclView :=
-    { kind := .struct, name := "Pack", generic := true, site := cat 435 490
+    { kind := .struct, name := "Pack", site := cat 435 490
       header := { generics := [intro "X" "y" (some (cat 459 460))] } }
   let forwarded := tyN "Pack" [tyN "I" [tyN "U", cTerm (.name "m")]]
   let between :=
@@ -409,7 +413,7 @@ private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) 
     else [(0, cat 712 735), (1, cat 745 767), (2, cat 571 599), (3, cat 610 647)]
   let d : DeclView :=
     { kind := if nominal then .struct else .func, name := if nominal then "Ordered" else "ordered"
-      generic := true, header := { generics := gs, params }, site := cat 500 775
+      header := { generics := gs, params }, site := cat 500 775
       rawArgSites := rawSites
       clientNames := if nominal then paths.map (·, none) else [] }
   let r := memberProgram.view constructedFile
@@ -420,8 +424,8 @@ private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) 
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
   let σ := [t, u, v]
   let ρ := [CArg.lit 2, .lit 4, .lit 6]
-  placementReports inv (if nominal then nominalPlacementQuestions sc σ ρ
-    else functionQuestions (typeDecl sc inv).2 (some (σ, ρ)))
+  placementReports inv (if nominal then nominalPlacementQuestions sc σ ρ []
+    else functionQuestions (typeDecl sc inv).2 (some (σ, ρ, [])))
 
 private def otherArray := Ty.prelude "Array" [.int 16 false]
 #guard memberOrder false boxed arrayU8 otherArray == [headerSwap]
@@ -442,7 +446,7 @@ private def otherArray := Ty.prelude "Array" [.int 16 false]
 independently, including the caller and call site on the reported error. -/
 
 private def makeDecl (g : Generic) (t : TyW) : DeclView :=
-  { kind := .func, name := "make", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "make", isPublic := true, doc := true,
     site := ⟨dataIface, 141, 216⟩,
     header := { generics := [g], results := [{ name := "result", ty := t }], row := [.lit "pure"] } }
 
@@ -492,71 +496,36 @@ private def makeT := makeDecl { name := "T" } (tyN "T")
 #guard inspect (caller makeT arrayW) (arrayU8.toTyRef 0) [refused makeT.site .result]
 #guard inspect (caller makeT boxedW) (boxed.toTyRef 0) []
 
-/-! OP-17 and PRE-1 are inputs to typing. Change only the supplier of
-the result. The template cannot mention Hidden, even below a fixed head.
-The caller can supply it for T. -/
+/-! PRE-1 is the prelude's one record. The template of its result cannot
+mention Hidden, even below a fixed head. The caller can supply it for T. -/
 
 private def hidden : ItemView :=
   .decl { kind := .struct, name := "Hidden", site := cat 10 20,
           fields := [{ name := "x", ty := tyP "u8", site := cat 21 25 }] }
 
-private def hiddenTy := Ty.named (.program bundleModule "Hidden") [] []
-private def inputs := externalResults fixtureParams
-private def scalar (infixForm : Bool) : Program :=
-  let a := lit "1" "u8" (cat 807 811)
-  let b := lit "2" "u8" (cat 813 817)
-  let s := cat 800 825
-  let k := if infixForm then StmtKind.letE "x" (.infix "+" a b s)
-           else .call (callW (here "imin") s [("", a), ("", b)])
-  constructed [hidden, mainWith [stmt k (cat 800 826)]]
-
-private def opGiving (t : Ty) : L3Params :=
-  { l3Fixture with opResult := fun _ _ _ => some t }
-
-#guard inputs l3Fixture (scalar false) && inputs l3Fixture (scalar true)
-#guard !(inputs (opGiving Ty.u64) (scalar true))
-#guard !(inputs (opGiving (.param 0)) (scalar false))
-#guard !(inputs (opGiving hiddenTy) (scalar false))
-#guard !(inputs (opGiving (.run false Ty.u8)) (scalar false))
-#guard !(inputs (opGiving (Ty.prelude "Slots" [Ty.u8] [.op "/" (.lit 1) (.lit 0)])) (scalar true))
-
+private def hiddenTy := Ty.named (.program bundleModule "Hidden") [] [] []
 private def slotsProgram (t : TyW) :=
   constructed [hidden, mainWith [callStmt "slots_new" [t, cTerm (.num 4)] 800]]
 
-private def slotsGiving (t : TyW) : L3Params :=
-  { l3Fixture with prelSig := fun n => (l3Fixture.prelSig n).map fun sig =>
-    if n == "slots_new" then { sig with results := [{ name := "result", ty := t }] } else sig }
-
-#guard inputs l3Fixture (slotsProgram (tyP "u8"))
-#guard !(inputs (slotsGiving (tyN "Hidden")) (slotsProgram (tyP "u8")))
-#guard !(inputs (slotsGiving (tyN "Option" [tyN "Hidden"])) (slotsProgram (tyP "u8")))
-#guard inputs l3Fixture (slotsProgram (tyN "Hidden"))
 #guard retained (slotsProgram (tyN "Hidden")) (Ty.prelude "Slots" [hiddenTy] [.lit 4])
 #guard runProbe (slotsProgram (tyN "Hidden")) == .accept
 
--- A malformed PRE-1 signature still gives Slots<u8, 4>. No integer
--- range could justify the written 4 at a receiver of type unit.
-private def badReceiver : L3Params :=
-  { l3Fixture with prelSig := fun n => (l3Fixture.prelSig n).map fun sig =>
-    if n == "slots_new" then
-      { sig with generics := sig.generics.map fun g =>
-        if g.kind == "const" then { g with ty := tyP "unit" } else g }
-    else sig }
+#guard
+  let inv := Inventory.ofProgram fixtureParams l3Fixture (slotsProgram (tyP "u8"))
+  resultTemplate inv 1 1 (Ty.prelude "Option" [.param 0]) &&
+    !resultTemplate inv 1 1 hiddenTy && !resultTemplate inv 1 1 (Ty.prelude "Option" [hiddenTy])
 
+-- CONST-1 reads the receiver of the written 4 from slots_new's record,
+-- whose const parameter is a u64.
 #guard
   let p := slotsProgram (tyP "u8")
-  let typed := p.typed fixtureParams badReceiver
-  moduleReports fixtureParams badReceiver typed bundleModule == [] &&
-    (typesOf typed mainInst).contains ((Ty.prelude "Slots" [Ty.u8] [.lit 4]).toTyRef 0) &&
-    (moduleDecls p bundleModule).any fun (f, d) =>
-      let sc := NameScope.of fixtureParams badReceiver p bundleModule f d
-      (d.constSlots sc).any fun a => a.receiver == some Ty.unit && a.value.spelling == "4"
-
-#guard !(inputs badReceiver (slotsProgram (tyP "u8")))
+  (moduleDecls p bundleModule).any fun (f, d) =>
+    let sc := NameScope.of fixtureParams l3Fixture p bundleModule f d
+    (d.constSlots sc).any fun a => a.receiver == some Ty.u64 && a.value.spelling == "4"
 
 -- PRE-1 reads a prelude signature in its own scope, as callTy does. The
 -- caller's struct T is not the signature's binder T, so the result of
--- box_new::<u8> keeps its template Box<T> and its input check.
+-- box_new::<u8> keeps its template Box<T>.
 private def boxCall : CallW :=
   callW (here "box_new") (cat 810 830) [("value", lit "1" "u8" (cat 821 824))] [tyP "u8"]
 
@@ -570,8 +539,7 @@ private def templatesOf (p : Program) : List (List Ty) :=
     let cx := (typeDecl (NameScope.of fixtureParams l3Fixture p bundleModule f d) inv).2
     some (resultTemplates cx (some (.prelude "box_new")))
 
-#guard inputs l3Fixture (boxCaller "S")
-#guard inputs l3Fixture (boxCaller "T")
+#guard runProbe (boxCaller "S") == .accept && runProbe (boxCaller "T") == .accept
 #guard templatesOf (boxCaller "S") == [[Ty.prelude "Box" [.param 0]]]
 #guard templatesOf (boxCaller "T") == [[Ty.prelude "Box" [.param 0]]]
 

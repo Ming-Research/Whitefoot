@@ -19,7 +19,7 @@ variable {Ty : Type} {n j : Nat} {a : AState Ty} {xs ys : List (Holder Ty)}
 
 def Below (n : Nat) : Loc Ty → Prop
   | .path _ => True
-  | .cover _ t _ => t.1 < n
+  | .cover _ t _ _ => t.1 < n
 
 def HoldersBelow (n : Nat) (xs : List (Holder Ty)) : Prop :=
   ∀ x ∈ xs, ∀ l ∈ x.targets, Below n l
@@ -40,8 +40,8 @@ theorem IdsBelow.exit (ha : IdsBelow n a) (ns : List String) : IdsBelow n (a.exi
   fun x hx => ha x (List.mem_filter.mp hx).1
 
 theorem IdsBelow.bindRef (ha : IdsBelow n a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, Below n l) (subjects : RefSubjects Ty := {}) {capturedRange : Bool} :
-    IdsBelow n (a.bindRef x ls subjects capturedRange) := by
+    (hl : ∀ l ∈ ls, Below n l) (subjects : RefSubjects Ty := {}) {capturedRange : Bool} {deps : List (SelectionDep Ty)} :
+    IdsBelow n (a.bindRef x ls subjects capturedRange deps) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact ha g (List.mem_filter.mp hm).1
@@ -123,7 +123,7 @@ theorem IdsBelow.window (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty
   exact fold_inv (IdsBelow n) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem IdsBelow.call (ha : IdsBelow n a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
-    (d : Option String) : IdsBelow n (callStep c a args ws d).1 := by
+    (d : List String) : IdsBelow n (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : IdsBelow n z.1 := by
@@ -137,11 +137,9 @@ theorem IdsBelow.call (ha : IdsBelow n a) (c : Ctx Ty) (args : List (Arg Ty)) (w
   | mk s rs =>
     have hw : IdsBelow n (ws.foldl (writeEffect c) s) :=
       fold_inv (IdsBelow n) (show IdsBelow n s from hz) (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv (IdsBelow n) hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply IdsBelow.bind
-      apply IdsBelow.write
-      exact fold_inv (IdsBelow n) hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv (IdsBelow n) (fold_inv (IdsBelow n) hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem IdsBelow.pop (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     IdsBelow n (popStep c a p x).1 := by
@@ -164,7 +162,7 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     IdsBelow n (evStep c a e).1 := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x _ _ =>
     show IdsBelow n (a.bindRef x [.path ⟨.state x, []⟩])
     exact ha.bindRef x (by simp [Below])
@@ -175,7 +173,7 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
@@ -184,6 +182,15 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
   | read | test | storeRef | branch | transfer | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p
+  | formEntries x p _ _ =>
+    simp only [evStep]
+    split
+    · unfold AState.bindEntries
+      apply ha.bindRef
+      intro l hl
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
+      exact (ha.resolve p u hu).extend _
+    all_goals exact ha
   | formRange x p lo hi =>
     simp only [evStep, formRange]
     split
@@ -205,7 +212,7 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     apply fold_inv (IdsBelow n) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | scopeExit => exact (ha.invalidate _ _ _).exit _
 
@@ -246,7 +253,7 @@ holder's own selection. For a variable the loop may rebind, every cover
 is of this head, so any location selected on arrival can witness sharing. -/
 def OwnAt (j : Nat) (rb : List String) (name : String) : Loc Ty → Prop
   | .path _ => True
-  | .cover _ t suf => t.1 ≤ j ∧ (t.1 = j → t.2 = name ∧ suf = []) ∧ (name ∈ rb → t.1 = j)
+  | .cover _ t suf _ => t.1 ≤ j ∧ (t.1 = j → t.2 = name ∧ suf = []) ∧ (name ∈ rb → t.1 = j)
 
 def TargetsAt (j : Nat) (rb : List String) (name : String) (ls : List (Loc Ty)) : Prop :=
   ∀ l ∈ ls, OwnAt j rb name l
@@ -290,6 +297,7 @@ theorem TargetsAt.add {ls : List (Loc Ty)} (h : TargetsAt j rb name ls) (l : Loc
   · exact h
   let same := ls.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ (j, name) []
+    (l.throughMeasure || same.any Loc.throughMeasure)
   change TargetsAt j rb name (if same.isEmpty then ls ++ [l.asOwn (j, name)] else
     if same == [cov] then ls else ls.filter (·.root != l.root) ++ [cov])
   split
@@ -305,6 +313,21 @@ theorem TargetsAt.add {ls : List (Loc Ty)} (h : TargetsAt j rb name ls) (l : Loc
     · exact h u (List.mem_filter.mp hm).1
     · rw [List.mem_singleton.mp hm]
       exact ⟨Nat.le_refl _, fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
+
+theorem OnEntry.entering (h : OnEntry j rb xs) (names : List String) :
+    OnEntry j rb (xs.map (Holder.joinEntering j names)) := by
+  intro x hx
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+  rw [Holder.joinEntering_name]
+  exact joinEntering_inv (I := TargetsAt j rb y.name) j names y (h y hy)
+    (by simp [TargetsAt]) (fun _ hs l _ => hs.add l)
+
+theorem OnEntry.keys (h : OnEntry j rb xs) (names : List String) :
+    OnEntry j rb (xs.map (Holder.joinKeySets j names)) := by
+  intro x hx
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+  rw [Holder.joinKeySets_name, Holder.joinKeySets_targets]
+  exact h y hy
 
 theorem enter (h : OnEntry j rb xs) (live : List String) (summary : List (Holder Ty)) :
     OnEntry j rb (enterHolders j live xs summary) := by
@@ -326,14 +349,14 @@ theorem input_ids (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder T
   unfold passInput
   split
   · have seed : HoldersBelow c.node (entryState c.body).holders := entry c.body c.node
-    exact enter (seed.atHeader _) _ summary
+    exact (enter ((seed.atHeader _).entering _) _ summary).keys _
   · have hj : HoldersBelow c.node (joinEdges (ps.map (·.holders))) := by
       apply joined
       intro hs hm
       obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hm
       exact h s hs
     split
-    · exact enter (hj.atHeader _) _ summary
+    · exact (enter ((hj.atHeader _).entering _) _ summary).keys _
     · rename_i hh
       have hrb : reboundAt c.body c.node = [] := by
         unfold reboundAt
@@ -404,18 +427,18 @@ theorem analysis_output {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {b 
 end TargetIdentities
 
 theorem targetIdentitiesOwn : TargetIdentitiesOwn := by
-  intro C P Ty code dec R fn j a _ _ hs x hx p t suf hl
+  intro C P Ty code dec R fn j a _ _ hs x hx p t suf crossed hl
   cases hb : R.prog[fn]? with
   | none => simp [Realized.stateAt, Realized.outAt, Realized.analysis, hb] at hs
   | some b =>
     by_cases hi : R.stateAt fn j = some a
     · have h := (TargetIdentities.analysis_input (Realized.ins_of_stateAt hb hi)).2
-      have own := h x hx (.cover p t suf) hl
+      have own := h x hx (.cover p t suf crossed) hl
       exact ⟨own.1, fun _ => own.2.1⟩
     · have ho := hs.resolve_left hi
       simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
       have h := TargetIdentities.analysis_output ho
-      exact ⟨Nat.le_of_lt_succ (h x hx (.cover p t suf) hl), fun e => (hi e).elim⟩
+      exact ⟨Nat.le_of_lt_succ (h x hx (.cover p t suf crossed) hl), fun e => (hi e).elim⟩
 
 namespace TargetIdentities
 
@@ -524,12 +547,12 @@ theorem known_header (k : Nat) (g : String) (l : Loc Ty) :
 
 open Joins in
 theorem stable_known (tc : TypeCells Ty) (val : Valuation) (store : Store) (rt : Root → Option Ty)
-    (act : ActId) (ts : List Place) (base : Option Place) :
+    (act : ActId) (ts : List Place) (base : Option RunBase) :
     Stable (fun l => Joins.Resolved l ∧
       (locHolds tc val store act l ts base && l.knownTyped tc val store rt act) = true) := by
-  intro t l p h hr hp
+  intro t l p _ h hr hp hm
   obtain ⟨hh, ht⟩ := Bool.and_eq_true_iff.mp h.2
-  obtain ⟨hd, hs⟩ := stable_holds tc val store act ts base (t := t) (l := l) (p := p) ⟨h.1, hh⟩ hr hp
+  obtain ⟨hd, hs⟩ := stable_holds tc val store act ts base (t := t) (l := l) (p := p) ⟨h.1, hh⟩ hr hp hm
   refine ⟨hd, Bool.and_eq_true_iff.mpr ⟨hs, ?_⟩⟩
   obtain ⟨tail, eq⟩ := hp
   unfold Loc.knownTyped at ht
@@ -541,7 +564,7 @@ by shortening at this node owes nothing to the old map. -/
 def ReadsAway (k : Nat) (tc : TypeCells Ty) (val : Valuation) (store : Store) (rt : Root → Option Ty) (G : TargetMap)
     (held : Held) : Loc Ty → Prop
   | .path _ => True
-  | .cover p t suf => t.1 ≠ k → Loc.typedBelow tc val store rt G held (.cover p t suf) = true
+  | .cover p t suf crossed => t.1 ≠ k → Loc.typedBelow tc val store rt G held (.cover p t suf crossed) = true
 
 theorem readsAway {l : Loc Ty} (h : l.typedBelow tc val store rt G held = true) :
     ReadsAway k tc val store rt G held l := by
@@ -553,7 +576,7 @@ theorem ReadsAway.carried {l : Loc Ty} (h : ReadsAway k tc val store rt G held l
     (he : ∀ i ∈ l.syms, val' i = val i) : ReadsAway k tc val' store rt G held l := by
   cases l with
   | path => trivial
-  | cover p t suf =>
+  | cover p t suf _ =>
     intro hn
     have old := h hn
     have hs : ∀ i ∈ suf.flatMap StepR.syms, val' i = val i :=
@@ -578,7 +601,7 @@ theorem reads_renewed {name : String} {rb : List String} {l : Loc Ty} {ts : List
     l.typedBelow tc val store rt (renew k store act G) held = true := by
   cases l with
   | path => rfl
-  | cover p t suf =>
+  | cover p t suf _ =>
     by_cases he : t.1 = k
     · obtain ⟨hn, hs⟩ := own.2.1 he
       subst suf
@@ -597,44 +620,65 @@ namespace Joins
 
 open TargetIdentities
 
+/-- One holder of a state whose targets are shared has its targets shared. -/
+theorem shares_holder {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {store : Store}
+    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {G : TargetMap} {a : AState Ty}
+    (hs : targetsShared tc val store rt b act G a = true) {y : Holder Ty} (hy : y ∈ a.holders) :
+    targetsShared tc val store rt b act G { holders := [y] } = true := by
+  unfold targetsShared at hs ⊢
+  apply List.all_eq_true.mpr
+  intro x hx
+  rw [List.mem_singleton.mp hx]
+  exact List.all_eq_true.mp hs y hy
+
 /-- For a variable the loop may rebind, the header valuation witnesses
 a qualified path and all its covers read from the renewed map. For
 every other variable, retain the particular witness that read below the
-old map and transport both its anchor and its suffix. -/
+old map and transport both its anchor and its suffix. Only the holders that
+stay valid need their targets shared before. -/
 theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' : Valuation}
     {store : Store} {act : ActId} {G : TargetMap} {k : Nat} {o a : AState Ty} {allow : SRoot → Prop}
-    {rb : List String} {b : Body Ty} {trace : History} {rootTy : Root → Option Ty}
-    {holes releasing : List Place}
+    {rb : List String} {b : Body Ty} {rootTy : Root → Option Ty}
     (tr : Transfer k (o.atHeader k rb) a) (hg : Good allow o) (hi : OnEntry k rb a.holders)
-    (hc : CapturesCarried tc rb a val val' store act)
-    (hf : frameAgrees tc val store trace rootTy b act holes releasing o = true)
+    (hc : CapturesCarried tc rb a val val' store act) (hwf : rangesWellFormed store = true)
     (layouts : HeaderLayouts tc rb a val' store rootTy act)
-    (hs : targetsShared tc val store rootTy b act G o = true) :
+    (hs : ∀ y ∈ o.holders, y.invalid = none → (∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
+      targetsShared tc val store rootTy b act G { holders := [y] } = true) :
     targetsShared tc val' store rootTy b act (renew k store act G) a = true := by
-  have ha := tr.agrees hg hc hf
-  have hwf : rangesWellFormed store = true := by
-    simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hf
-    exact hf.1.2.2.2
   unfold targetsShared at hs ⊢
   apply List.all_eq_true.mpr
   intro x hx
   cases hv : x.invalid with
   | some _ => simp
   | none =>
-    obtain ⟨held, ts, he, hts, _⟩ := holder_of_frameAgrees ha hx hv
-    simp only [Option.isSome_none, Bool.false_or, he, hts]
     obtain ⟨y', hy', hn, hvy, ht⟩ := tr.refs x hx hv
     have mem : y' ∈ o.holders.map (Holder.atHeader k rb) := hy'
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
     rw [Holder.atHeader_name] at hn
     rw [Holder.atHeader_invalid] at hvy
-    have hr := List.all_eq_true.mp hs y hy
+    have hr := List.all_eq_true.mp (hs y hy hvy ⟨x, hx, hv, hn.symm⟩) y (List.mem_singleton_self y)
+    obtain ⟨held, ts, he, hts⟩ : ∃ held ts, store.root? (.binding act x.name) = some held ∧
+        held.targets = some ts := by
+      simp only [hvy, hn, Option.isSome_none, Bool.false_or] at hr
+      cases he : store.root? (.binding act x.name) with
+      | none => simp [he] at hr
+      | some held =>
+        cases hts : held.targets with
+        | none => simp [he, hts] at hr
+        | some ts => exact ⟨held, ts, rfl, hts⟩
+    simp only [Option.isSome_none, Bool.false_or, he, hts]
     simp only [hvy, hn, Option.isSome_none, Bool.false_or, he, hts] at hr
     obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
     obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
     obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw
     have hd := (hg.holders.paths y hy l hl).known
-    refine Bool.and_eq_true_iff.mpr ⟨qualified, List.any_eq_true.mpr ?_⟩
+    have mark : y.targets.any (Loc.mayWord b) = true → x.targets.any (Loc.mayWord b) = true := by
+      rw [← marks_atHeader k rb]
+      intro m
+      obtain ⟨u, hu, m⟩ := List.any_eq_true.mp m
+      obtain ⟨z, hz, m⟩ := ht.1 (stable_mayWord b) ⟨u, hu, m⟩
+      exact List.any_eq_true.mpr ⟨z, hz, m⟩
+    refine Bool.and_eq_true_iff.mpr ⟨qualified_moved hn mark qualified, List.any_eq_true.mpr ?_⟩
     by_cases hm : x.name ∈ rb
     · have hmy : rb.contains y.name = true := by rw [hn]; exact List.contains_iff_mem.mpr hm
       have conv : l.atHeader k y.name ∈ (y.atHeader k rb).targets := by
@@ -647,7 +691,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         unfold v
         rw [locHolds_atHeader, known_header]
         exact hh
-      obtain ⟨u, hu, _, sel⟩ := ht (stable_known tc v store rootTy act ts held.base (t := (k, x.name)))
+      obtain ⟨u, hu, _, sel⟩ := ht.1 (stable_known tc v store rootTy act ts held.base (t := (k, x.name)))
         ⟨l.atHeader k y.name, conv, resolved_atHeader hd, kept⟩
       have located := layouts x hx hv hm ⟨v, by
         simp only [holderLocated, he, hts]
@@ -665,12 +709,12 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         (Resolved u ∧ (locHolds tc val store act u ts held.base &&
           u.knownTyped tc val store rootTy act) = true) ∧ ReadsAway k tc val store rootTy G held u
       have keep : StableAt (k, x.name) Q := by
-        intro u p hu root pre
-        exact ⟨stable_known tc val store rootTy act ts held.base (t := (k, x.name)) hu.1 root pre,
+        intro u p _ hu root pre hm
+        exact ⟨stable_known tc val store rootTy act ts held.base (t := (k, x.name)) hu.1 root pre hm,
           fun hne => (hne rfl).elim⟩
-      obtain ⟨u, hu, ⟨_, hh'⟩, hb'⟩ := ht keep
+      obtain ⟨u, hu, ⟨_, hh'⟩, hb'⟩ := ht.1 keep
         ⟨l, hl, ⟨hd, hh⟩, readsAway hb⟩
-      have hval := (hc x hx hv).2 hm u hu
+      have hval := ((hc x hx hv).2 hm).1 u hu
       have syms : ∀ i ∈ u.known.steps.flatMap StepR.syms, val' i = val i :=
         fun i h => hval i (Loc.mem_syms_of_known h)
       refine ⟨u, hu, Bool.and_eq_true_iff.mpr
@@ -679,38 +723,82 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
       rw [locHolds_congr u ts held.base syms, bases_congr _ _ syms]
       exact hh'
 
+/-- A frame that stays at its node, with the valuation a step carries it to,
+reads below its target identities under the map renewed there. -/
+theorem shares_stay {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' : Valuation}
+    {store : Store} {act : ActId} {G : TargetMap} {k : Nat} {a : AState Ty} {rb : List String}
+    {b : Body Ty} {rootTy : Root → Option Ty} (hi : OnEntry k rb a.holders)
+    (hc : CapturesCarried tc rb a val val' store act) (hwf : rangesWellFormed store = true)
+    (layouts : HeaderLayouts tc rb a val' store rootTy act)
+    (hs : targetsShared tc val store rootTy b act G a = true) :
+    targetsShared tc val' store rootTy b act (renew k store act G) a = true := by
+  unfold targetsShared at hs ⊢
+  apply List.all_eq_true.mpr
+  intro x hx
+  have hr := List.all_eq_true.mp hs x hx
+  cases hv : x.invalid with
+  | some _ => simp
+  | none =>
+    simp only [hv, Option.isSome_none, Bool.false_or] at hr
+    cases he : store.root? (.binding act x.name) with
+    | none => simp [he] at hr
+    | some held =>
+      cases hts : held.targets with
+      | none => simp [he, hts] at hr
+      | some ts =>
+        simp only [he, hts] at hr
+        simp only [Option.isSome_none, Bool.false_or, hts]
+        obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
+        obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
+        obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw
+        refine Bool.and_eq_true_iff.mpr ⟨qualified, List.any_eq_true.mpr ?_⟩
+        by_cases hm : x.name ∈ rb
+        · have located := layouts x hx hv hm ⟨val, by
+            simp only [holderLocated, he, hts]
+            exact List.any_eq_true.mpr ⟨l, hl, hh⟩⟩
+          simp only [holderLocated, he, hts] at located
+          obtain ⟨z, hz, valid⟩ := List.any_eq_true.mp located
+          have own := hi x hx z hz
+          exact ⟨z, hz, Bool.and_eq_true_iff.mpr ⟨valid, reads_renewed he hts hwf own (own.rebound hm)⟩⟩
+        · have hval := ((hc x hx hv).2 hm).1 l hl
+          have syms : ∀ i ∈ l.known.steps.flatMap StepR.syms, val' i = val i :=
+            fun i h => hval i (Loc.mem_syms_of_known h)
+          refine ⟨l, hl, Bool.and_eq_true_iff.mpr
+            ⟨?_, reads_renewed he hts hwf (hi x hx l hl) ((readsAway hb).carried hval)⟩⟩
+          unfold Loc.knownTyped at hh ⊢
+          rw [locHolds_congr l ts held.base syms, bases_congr _ _ syms]
+          exact hh
+
 end Joins
 
-theorem edgeKeepsSharing : EdgeKeepsSharing := by
-  intro C P Ty code dec R fn j k b node o a val val' store trace rootTy act holes releasing G
-    hc hf hb hn he ho ha hcarry hagree layouts hs
+/-- An edge keeps the shared targets where the store's ranges are well formed,
+from those of the holders that stay valid across it. -/
+theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {fn j k : Nat} {b : Body Ty} {node : Node Ty} {o a : AState Ty} {val val' : Valuation} {store : Store}
+    {rootTy : Root → Option Ty} {act : ActId} {G : TargetMap}
+    (hc : accepted R.tc R.pr R.prog = true) (hf : programFormed R.tc R.pr R.prog = true)
+    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (he : k ∈ node.succ ∨ node.back = some k)
+    (ho : R.outAt fn j = some o) (ha : R.stateAt fn k = some a)
+    (hcarry : CapturesCarried R.tc (reboundAt b k) a val val' store act)
+    (hwf : rangesWellFormed store = true)
+    (layouts : HeaderLayouts R.tc (reboundAt b k) a val' store rootTy act)
+    (hs : ∀ y ∈ o.holders, y.invalid = none → (∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
+      targetsShared R.tc val store rootTy b act G { holders := [y] } = true) :
+    targetsShared R.tc val' store rootTy b act (TargetIdentities.renew k store act G) a = true := by
   obtain ⟨ex, hp⟩ := Joins.final_pass hc hf hb
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
   simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
   have hin := Realized.ins_of_stateAt hb ha
   have tr := Joins.edge_transfer hp hf hb hn he ho hin
-  exact ⟨_, tr.shares (hp.outGood hj ho) (TargetIdentities.analysis_input hin).2 hcarry hagree layouts hs⟩
+  exact tr.shares (hp.outGood hj ho) (TargetIdentities.analysis_input hin).2 hcarry hwf layouts hs
 
-theorem startShares : StartShares := by
-  intro C P Ty code dec R hr running s strand hst g hg
-  let f : Frame P := { point := Code.entry R.code, act := ([], 0), origin := [] }
-  let st : Strand P := { id := [], frames := [f] }
-  have hm : strand ∈ [st] := List.mem_of_find?_eq_some (show [st].find? (·.id == s) = _ from hst)
-  have heq := List.mem_singleton.mp hm
-  subst strand
-  have hfg : g = f := List.mem_singleton.mp hg
-  subst g
-  have agree := (startAgrees C P Ty R hr).2 running s st hst
-  have hat : R.FrameAgreesAt (Machine.start R.code) [f] f [] (pendingPlaces st.pending) := agree.1
-  obtain ⟨fn, j, b, a, hpoint, hb, ha, _⟩ := hat
-  have he : R.nodeOf (Code.entry R.code) = some (0, 0) := hr.2.2.2.2.2.2.2.2.2.2.1
-  change R.nodeOf (Code.entry R.code) = _ at hpoint
-  rw [he] at hpoint
-  cases hpoint
-  have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.2.1
-  have hem : b.params = [] := by simpa [entryTakesNothing, hb] using hp
-  have hn := (TargetIdentities.analysis_input (Realized.ins_of_stateAt hb ha)).1
-  have hin := Realized.stateAt_of (R := R) hb (Joins.entry_empty R.tc (R.pr 0) b hem hn)
-  exact ⟨0, 0, b, {}, fun _ => none, he, hb, hin, rfl⟩
+theorem edgeKeepsSharing : EdgeKeepsSharing := by
+  intro C P Ty code dec R fn j k b node o a val val' store trace rootTy act holes releasing G
+    hc hf hb hn he ho ha hcarry hagree layouts hs
+  have hwf : rangesWellFormed store = true := by
+    simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hagree
+    exact hagree.1.2.2.2
+  exact ⟨_, TargetIdentities.edge_shares hc hf hb hn he ho ha hcarry hwf layouts
+    fun _ hy _ _ => Joins.shares_holder hs hy⟩
 
 end Kernel

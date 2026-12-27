@@ -1,4 +1,4 @@
-import Whitefoot.Rows
+import Whitefoot.OperandMoves
 import Whitefoot.OpTable
 import Whitefoot.ReadyArrivals
 import Whitefoot.RootPlaces
@@ -9,46 +9,12 @@ import Whitefoot.RootPlaces
 The expression statement of the model covers any continuation of the
 construct row. The two machine statements specialize it to an assignment
 and to strands that use the store directly. This makes the read the one
-that gives a state root its value [GRAM-13, TYPE-7, STATE-1].
+that gives a state root its value [GRAM-13, TYPE-7, STATE-1]; a
+Domain failure reads that root (`OpProof/DomainFailure.lean`), with the
+division examples in `FirstCaseProof/DivisorRead.lean`.
 -/
 
 namespace Kernel
-
-mutual
-/-- No consumption by this atom or by the offsets it evaluates. The fuel
-counts down as in `withAtom`. Running out of fuel stops before a move. -/
-def atomKeepsStore : Nat → Tree → Bool
-  | 0, _ => true
-  | fuel + 1, a =>
-    match a.kids with
-    | [.leaf _] => true
-    | [.leaf _, _] => false
-    | [.node "borrow_expr" [_, p]] => placeKeepsStore fuel p
-    | [p] => placeKeepsStore fuel p
-    | _ => true
-
-/-- Selecting a place evaluates the offsets along its path. -/
-def placeKeepsStore : Nat → Tree → Bool
-  | 0, _ => true
-  | fuel + 1, p => stepsKeepStore fuel p.kids.tail
-
-/-- A plain reference takes one step. A range reference takes the referent
-step and the following subscript together, at the same depth [REF-4]. -/
-def stepsKeepStore : Nat → List Tree → Bool
-  | 0, _ | _ + 1, [] => true
-  | fuel + 1, s :: rest =>
-    stepsKeepStore fuel rest &&
-      match s.kids with
-      | [.leaf _] =>
-        match rest with
-        | [] => true
-        | s' :: more =>
-          match s'.kids with
-          | .leaf _ :: a :: _ => atomKeepsStore fuel a && stepsKeepStore fuel more
-          | _ => true
-      | .leaf _ :: a :: _ => atomKeepsStore fuel a
-      | _ => true
-end
 
 /-- The binding a single referent step reads, resolved in the row's scope. -/
 def referentAtom? (scope : List (String × String)) (b : Tree) : Option String :=
@@ -61,7 +27,7 @@ def referentAtom? (scope : List (String × String)) (b : Tree) : Option String :
 
 /-- The operation and binding of `set … = a op x^` at the statement's
 initial phase, where evaluating `a` keeps the store. -/
-def referentOperandSite? (_prm : Params) (src : Source) (info : PosLookup) (pt : SourcePt) :
+def referentOperandSite? (_prm : RowParams) (src : Source) (info : PosLookup) (pt : SourcePt) :
     Option (String × String) :=
   match src.fn? pt.fn with
   | none => none
@@ -104,16 +70,16 @@ and the store in which the binding and then the place it names are
 read through the executing strand's copies. The resulting owned value is
 the second operand, whether the operation fails or gives a value to `k`. -/
 def InfixReadsReferent : Prop :=
-  ∀ {P : Type} (prm : Params) (src : Source) (act : ActId) scope fuel (e a op b : Tree)
+  ∀ {P : Type} (prm : RowParams) (src : Source) (act : ActId) scope fuel (e a op b : Tree)
     (k : Held → Row P) (R : StrandReach) (s : Store) acc r,
     e.kids = [a, .node "infix_tail" [op, b]] → referentAtom? scope b = some r →
     let res := execRow R (withExpr prm src act scope fuel e k) s acc
     OtherStuck res ∨
-      ∃ (va : Owned) (s' : Store) (es : List RowEvent) (q : Place) (vb : Owned),
+      ∃ (va : Owned) (s' : Store) (es : List RowEvent) (q : Place) (ks : List Place) (vb : Owned),
         execRow R (withAtom prm src act scope fuel a finishAtom) s acc =
           .ok s' es (.goto (.owned va)) ∧
         (atomKeepsStore fuel a = true → s' = s) ∧
-        s'.get? ((Place.binding act r).redirectBy R.redirect) = some (.ref q) ∧
+        s'.get? ((Place.binding act r).redirectBy R.redirect) = some (.ref q ks) ∧
         s'.get? (q.redirectBy R.redirect) = some (.owned vb) ∧
         let result := prm.operation (String.join (op.tokens.map (·.text))) [] [va, vb]
         (∃ why, result = .error why ∧ res = .stuck why) ∨
@@ -122,8 +88,8 @@ def InfixReadsReferent : Prop :=
 /-- A Domain stop identifies both operands at the assignment. The first
 is the result of its source atom, the second the initial referent root. -/
 def StepStuckAtDomain : Prop :=
-  ∀ (c : SourceCodeK) (n : NanRule) sp r (env : Env) (m : Machine SourcePt) s f st,
-    (∀ vs, c.params.operation sp [] vs = tableOperation n sp [] vs) →
+  ∀ (c : SourceCodeK) sp r (env : Env) (m : Machine SourcePt) s f st,
+    (∀ vs, c.params.operation sp [] vs = tableOperation sp [] vs) →
     Ready m s f → m.strand? s = some st → st.redirect = [] →
     referentOperandSite? c.params c.source posInfo f.point = some (sp, r) →
     stepStrand c env m s = .stop (.stuck (domainFailureText sp)) →
@@ -131,13 +97,13 @@ def StepStuckAtDomain : Prop :=
       firstOperandAt c f st.reach m.store = some (.ok m.store es (.goto (.owned va))) ∧
       rootHeld m.store f.act (referentName r) = some (.owned vb) ∧
       OpFamily.ofSpelling? sp = some (.op o) ∧ [].mapM numTyNamed? = some ts ∧
-      o.apply n ts [va, vb] = none ∧ o.domainAt ts [va, vb] = some false
+      o.apply ts [va, vb] = none ∧ o.domainAt ts [va, vb] = some false
 
 /-- For unsigned division only zero can give this stop. Signed division
 also excludes the least value divided by -1 [OP-17]. -/
 def DivisionStuckOnlyAtZero : Prop :=
-  ∀ (c : SourceCodeK) (n : NanRule) r (env : Env) (m : Machine SourcePt) s f st,
-    (∀ vs, c.params.operation "/" [] vs = tableOperation n "/" [] vs) →
+  ∀ (c : SourceCodeK) r (env : Env) (m : Machine SourcePt) s f st,
+    (∀ vs, c.params.operation "/" [] vs = tableOperation "/" [] vs) →
     Ready m s f → m.strand? s = some st → st.redirect = [] →
     referentOperandSite? c.params c.source posInfo f.point = some ("/", r) →
     stepStrand c env m s = .stop (.stuck (domainFailureText "/")) →

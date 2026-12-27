@@ -1,0 +1,35 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn leaf<L: drop>() -> result: u8 pure {
+  return 0_u8;
+}
+
+fn many<T: drop>() -> result: u8 pure {
+  let part0 = leaf::<Array<T, 1>>();
+  let part1 = leaf::<Array<T, 2>>();
+  let part2 = leaf::<Array<T, 3>>();
+  let part3 = leaf::<Array<T, 4>>();
+  let part4 = leaf::<Array<T, 5>>();
+  let part5 = leaf::<Array<T, 6>>();
+  let part6 = leaf::<Array<T, 7>>();
+  let part7 = leaf::<Array<T, 8>>();
+  let part8 = leaf::<Array<T, 9>>();
+  let part9 = leaf::<Array<T, 10>>();
+  let part10 = leaf::<Array<T, 11>>();
+  let part11 = leaf::<Array<T, 12>>();
+  let part12 = leaf::<Array<T, 13>>();
+  let part13 = leaf::<Array<T, 14>>();
+  let part14 = leaf::<Array<T, 15>>();
+  let part15 = leaf::<Array<T, 16>>();
+  let part16 = leaf::<Array<T, 17>>();
+  let part17 = leaf::<Array<T, 18>>();
+  let part18 = leaf::<Array<T, 19>>();
+  let part19 = leaf::<Array<T, 20>>();
+  return 0_u8;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "One declaration applies another at twenty different types of its parameter.";
+  return exit_status(code: 0_u8);
+}

@@ -1,6 +1,8 @@
 import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.RowOwners
+import Whitefoot.OwnProofs.RowShares
+import Whitefoot.OwnProofs.RowTailSelections
 
 /-!
 # Part L4, block D, part 4d (#1574): reference parameters stay apart after a row
@@ -47,7 +49,7 @@ private theorem rowApartFrom_of_sel {a b : Option Held} (h : a.bind Held.sel? = 
     (w : Place) (path : RowPath) : rowApartFrom w a path = rowApartFrom w b path := by
   obtain ⟨name, steps⟩ := path
   rcases a with _ | (_ | qa | ⟨ba, ea⟩) <;> rcases b with _ | (_ | qb | ⟨bb, eb⟩) <;>
-    cases steps <;> simp_all [rowApartFrom, Held.sel?]
+    cases steps <;> simp_all [rowApartFrom, heldRowPlaces, Held.sel?]
 
 omit [DecidableEq Ty] in
 /-- With distinct parameter names, the first parameter of a name is the one. -/
@@ -70,7 +72,7 @@ private theorem param_index {ps : List (String × Ty × BindMode)}
 
 /-- Each row entry names a reference parameter, the first parameter of
 its name [EFF-1, TYPE-6]. -/
-private theorem entry_param (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) :
+private theorem entry_param (d : RowDone C P Ty) {e : RowEntry} (he : e ∈ d.b.row) :
     ∃ i t, d.b.params.findIdx? (·.1 == e.path.param) = some i ∧
       d.b.params[i]? = some (e.path.param, t, .ref) := by
   have rows : rowsOnRefParams d.R.prog = true :=
@@ -87,7 +89,7 @@ private theorem entry_param (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d
   obtain ⟨i, hi, hg⟩ := param_index (List.nodup_append.mp hd).1 hm
   exact ⟨i, u, hi, hg⟩
 
-private theorem entry_param_at (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) {i : Nat}
+private theorem entry_param_at (d : RowDone C P Ty) {e : RowEntry} (he : e ∈ d.b.row) {i : Nat}
     (hi : d.b.params.findIdx? (·.1 == e.path.param) = some i) :
     ∃ t, d.b.params[i]? = some (e.path.param, t, .ref) := by
   obtain ⟨k, t, hk, ht⟩ := entry_param d he
@@ -150,7 +152,7 @@ private theorem tail_event {e : Ev Ty} (h : Ev.isTailCall e = true) :
 
 /-- With no self-tail call in the node, no argument temporary holds a
 target, so its pair selects nothing. -/
-private theorem temps_unprepared (d : RowContext C P Ty)
+private theorem temps_unprepared (d : RowDone C P Ty)
     (empty : noPreparedRefs d.store d.f.act = true) (e e' : RowPath) (i j : Nat) :
     pairApart d.store d.f.act e e' (tempName "arg" i) (tempName "arg" j) = true := by
   have none : (d.store.root? (.binding d.f.act (tempName "arg" i))).bind Held.sel? = none := by
@@ -170,8 +172,8 @@ private theorem temps_unprepared (d : RowContext C P Ty)
 /-- At a self-tail call, the temporaries hold the selections made at the
 boundary before the call, which the call's comparison keeps apart. -/
 private theorem temps_at_tail (tails : RowTailSelections) (boundaries : RowBoundaryWitnesses)
-    (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    (d : RowDone C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+    {writes : List (RPlace Ty)} {dest : List String}
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post)
     {e e' : RowEntry} (he : e ∈ d.b.row) (hw : e.cat = .writes) (he' : e' ∈ d.b.row)
     (hn : e'.path.param ≠ e.path.param) {i j : Nat}
@@ -230,7 +232,7 @@ private theorem temps_at_tail (tails : RowTailSelections) (boundaries : RowBound
     simp [overlapsLoc] at judged
     exact judged
   have apart := RowComparison.heldApart (c := d.context) (e := e.path) (e' := e'.path) facts roots
-    (fun p q answer => d.grounded p q answer) lx ry dx dy sx sy hjudge
+    (fun p q answer => d.grounded p q answer) (StatesApart.at_boundary d.toRowContext cut) lx ry dx dy sx sy hjudge
   unfold pairApart
   rw [hv, hv']
   exact apart
@@ -238,8 +240,8 @@ private theorem temps_at_tail (tails : RowTailSelections) (boundaries : RowBound
 /-- Part 4d, #1574. After a row, different reference parameters' entries
 stay apart where one writes, the entry copies as on entry and the
 temporaries a self-tail call prepares as the call compared them [EFF-5,
-FN-10]. The statement of #1572 and the boundary witnesses of the sharing
-induction remain premises. -/
+FN-10], from the statement of #1572 and the boundary witnesses of the
+sharing induction. -/
 theorem rowEntriesApart_of (tails : RowTailSelections) (boundaries : RowBoundaryWitnesses) :
     RowEntriesApart := by
   intro C P Ty _ _ d
@@ -269,7 +271,8 @@ theorem rowEntriesApart_of (tails : RowTailSelections) (boundaries : RowBoundary
       exact temps_at_tail tails boundaries d events he hw he' hn hi hj
     · exact temps_unprepared d empty e.path e'.path i j
 
-example : RowTailSelections → RowBoundaryWitnesses → RowEntriesApart := rowEntriesApart_of
+/-- Part 4d (#1574): `RowEntriesApart`. -/
+theorem rowEntriesApart : RowEntriesApart := rowEntriesApart_of rowTailSelections RowShares.rowBoundaryWitnesses
 
 end
 

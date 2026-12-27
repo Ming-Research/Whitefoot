@@ -36,8 +36,9 @@
 //! does select the aliasing facts its emitted signature carries
 //! (compiler/backend-facts): a reference parameter's pointer, and a range
 //! reference's element pointer, is `noalias`, `nonnull` and non-capturing,
-//! and a reference's is also `dereferenceable`, because [REF-1] through
-//! [REF-4] and [EFF-5] already proved each of those, and `swap` [OP-11] is
+//! and a reference's is also `dereferenceable` where the declared effects name
+//! the parameter, because [REF-1] through [REF-4], [EFF-2] and [EFF-5] already
+//! proved each of those, and `swap` [OP-11] is
 //! the one row whose two arguments may name the same place. The emitter reads
 //! the source signature, not this representation table, to decide that.
 

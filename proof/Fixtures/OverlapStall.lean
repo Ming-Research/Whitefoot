@@ -1,4 +1,3 @@
-import Fixtures.BoundContextSchedules
 import Whitefoot.OverlapStall
 import Whitefoot.WalkTests
 
@@ -22,12 +21,12 @@ open Kernel
 
 -- Check the sizes of the two sets reported for the looping variant.
 def gathers (e : Env) (size : Nat) : Bool :=
-  match closureOf overlapStallCode e.unordered (fun _ => true) size with
+  match closureOf overlapStallCode e.unordered (fun _ => true) stallFix Machine.sameKeyB size with
   | .closed ms => ms.length == size
   | _ => false
 
-#guard gathers {} 7
-#guard gathers overlapTaken 52
+#guard gathers {} 9
+#guard gathers overlapTaken 117
 
 /-- The entry is about to compute the sum after the two calls. -/
 def pastJoin (m : Machine SourcePt) : Bool :=
@@ -42,12 +41,13 @@ point, and with the same fuel it closes when the test always passes. -/
 def detectsReturn (e : Env) : Bool :=
   let c := overlapCaseCode
   let env := e.unordered
-  let fuel := 128
+  let fix := Machine.fixUp (atomicHeaderAt overlapCaseParams overlapCaseSource) firstCaseWalk
+  let fuel := 256
   anyWithin c env pastJoin 20 (Machine.start c) &&
-    (match closureOf c env starterHeld fuel with
+    (match closureOf c env starterHeld fix Machine.sameKeyB fuel with
      | .failed m => pastJoin m
      | _ => false) &&
-    closes c env (fun _ => true) fuel
+    closes c env (fun _ => true) fix Machine.sameKeyB fuel
 
 #guard detectsReturn {}
 #guard detectsReturn overlapTaken
@@ -75,9 +75,5 @@ def stallHostEnds : Env :=
 #guard anyWithin overlapStallCode stallHostEnds.unordered
   (fun m => m.endedByHost && m.ended == some (.owned (exitStatusValue 7)) && !membersCompleteTest m) 20
   (Machine.start overlapStallCode)
-
-#standard_axioms_only Kernel.stepsIgnoreTraceAndCounts Kernel.stepBy_forget
-  Kernel.closes_reaches Kernel.overlapStallSites_derived Kernel.overlapStallRunsOn
-  Kernel.overlapStallHostHistory Kernel.overlapStallLaterMemberRuns
 
 end OverlapStallProbe

@@ -18,20 +18,16 @@ namespace Bounds
 
 variable {σ : StateSetting}
 
-theorem content_node (v : SValuation) {st : State σ} (hw : st.WellFormed = true) {n : SNode σ}
-    (hn : n ∈ st.nodes) :
-    contentIn (evalAll σ v st) n.name = evalNode σ v (evalAll σ v st) st.tyOf n := by
-  rw [evalAll_eq]
-  exact fold_content v st.tyOf st.nodes (wf_parts hw).1 (wf_parts hw).2.1 n hn
-
 theorem kind_clause {st : State σ} (hw : st.WellFormed = true) {n : SNode σ} (hn : n ∈ st.nodes) :
     (match n.kind with
-      | .val (.row _ args) => args.all st.isVal
+      | .val (.row r args) => args.all st.isVal && st.truthOperands r args
+      | .val (.construct _ fields) => fields.all fun f => st.isVal f.2
       | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
       | .val (.read ver path) =>
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
       | .val (.refRead reads _) => reads.all fun r =>
-        st.isVer r.version && ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty)
+        st.isVer r.version && (r.source.isSome ||
+          ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty))
       | _ => true) = true := by
   have h := wf_kinds hw
   unfold State.nodeKinds at h
@@ -66,10 +62,6 @@ theorem node_eta {n : SNode σ} {y : String} {k : NodeKind} (h1 : n.name = y) (h
   subst h1
   subst h2
   rfl
-
-theorem node?_mem {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) :
-    n ∈ st.nodes ∧ n.name = x :=
-  ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
 /-- The value a whole-root version holds is its written value or a read. -/
 theorem valueOf_cases {st : State σ} {ver y : String} (h : st.valueOf ver = some y) :
@@ -110,7 +102,7 @@ theorem reads_value (laws : StateLaws σ) (v : SValuation) {st : State σ} (hw :
       ∃ n ∈ st.nodes, n.name = y ∧ (∃ sv, n.kind = .val sv) ∧ pathTy σ ty q = some n.ty ∧
         contentIn (evalAll σ v st) y =
           Option.filter (fun w => inTypeRange σ w n.ty) (readContent σ (evalAll σ v st) st.tyOf ver q) :=
-    fun hn => ⟨_, hn, rfl, ⟨_, rfl⟩, read_ty laws hw hn hty, content_node v hw hn⟩
+    fun hn => ⟨_, hn, rfl, ⟨_, rfl⟩, read_ty laws hw hn hty, Growing.node_content hw v hn⟩
   rcases h with ⟨rfl, h⟩ | ⟨t, hn⟩
   · rcases valueOf_cases h with ⟨x, t, hm, hy⟩ | ⟨t, hn⟩
     · have hk := kind_clause hw hm
@@ -119,7 +111,7 @@ theorem reads_value (laws : StateLaws σ) (v : SValuation) {st : State σ} (hw :
       obtain ⟨n, hn, hnx, sv, hsv⟩ := isVal_mem hk.1
       have hyx : y = x := by
         rw [hy, ← hnx]
-        exact canon_wf hw (has_of_mem hn)
+        exact Growing.canon_of_has hw (has_of_mem hn)
       have ht : n.ty = t := by
         have h2 := hk.2
         rw [← hnx, tyOf_of_mem (wf_parts hw).1 hn] at h2
@@ -129,8 +121,8 @@ theorem reads_value (laws : StateLaws σ) (v : SValuation) {st : State σ} (hw :
         rw [show (⟨ver, .ver (.value x), t⟩ : SNode σ).name = ver from rfl, hty] at h3
         exact (Option.some.inj h3).symm
       refine ⟨n, hn, hnx.trans hyx.symm, ⟨sv, hsv⟩, by rw [ht, htt]; rfl, ?_⟩
-      have hc : contentIn (evalAll σ v st) ver = contentIn (evalAll σ v st) x := content_node v hw hm
-      have hx := content_node v hw hn
+      have hc : contentIn (evalAll σ v st) ver = contentIn (evalAll σ v st) x := Growing.node_content hw v hm
+      have hx := Growing.node_content hw v hn
       rw [evalNode_val hsv, hnx] at hx
       show _ = Option.filter _ (contentIn (evalAll σ v st) ver)
       rw [hc, hyx, hx, filter_idem]
@@ -187,8 +179,8 @@ theorem same_measure (v : SValuation) {st J : State σ} (hw : st.WellFormed = tr
     (hx : (⟨x, .val (.measure y' m), t⟩ : SNode σ) ∈ J.nodes) : Same v st J e x := by
   obtain ⟨n, hn, k, hk, hne, hke, _, _, ht, hc⟩ := h
   refine ⟨_, he, _, hx, rfl, rfl, ⟨_, rfl⟩, ⟨_, rfl⟩, rfl, ?_⟩
-  have h1 := content_node v hw he
-  have h2 := content_node v hJ hx
+  have h1 := Growing.node_content hw v he
+  have h2 := Growing.node_content hJ v hx
   rw [evalNode_val rfl] at h1 h2
   dsimp only at h1 h2
   rw [h1, h2]
@@ -200,6 +192,22 @@ theorem same_measure (v : SValuation) {st J : State σ} (hw : st.WellFormed = tr
   unfold nodeContent
   dsimp only
   rw [hv, hty]
+
+/-- The lengths of two references with one content have one content. -/
+theorem same_extent (v : SValuation) {st J : State σ} (hw : st.WellFormed = true)
+    (hJ : J.WellFormed = true) {y y' e x : String} {t : σ.Ty} (h : Same v st J y y')
+    (he : (⟨e, .val (.extent y), t⟩ : SNode σ) ∈ st.nodes)
+    (hx : (⟨x, .val (.extent y'), t⟩ : SNode σ) ∈ J.nodes) : Same v st J e x := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, hc⟩ := h
+  refine ⟨_, he, _, hx, rfl, rfl, ⟨_, rfl⟩, ⟨_, rfl⟩, rfl, ?_⟩
+  have h1 := Growing.node_content hw v he
+  have h2 := Growing.node_content hJ v hx
+  rw [evalNode_val rfl] at h1 h2
+  dsimp only at h1 h2
+  rw [h1, h2]
+  unfold nodeContent
+  dsimp only
+  rw [hc]
 
 /-- A name's value in a frame with no bound variables that has it. -/
 theorem evalVal_name {τ : RelSetting} {f : RelFrame τ} {x : String} {en : RootEntry τ} (hb : f.bound = [])
@@ -231,11 +239,11 @@ theorem same_eval (v : SValuation) {st J : State σ} (hw : st.WellFormed = true)
   obtain ⟨em, hem, hemh⟩ := frame_entry v hJ entry now history hm hsv' (hc.symm.trans hcw)
   rw [evalVal_name rfl hem, hemh]
   unfold State.termOf
-  rw [canon_wf hw (has_of_mem hn), node?_of_mem (wf_parts hw).1 hn]
+  rw [Growing.canon_of_has hw (has_of_mem hn), node?_of_mem (wf_parts hw).1 hn]
   split
   · rename_i a b s z t hnk
     have hnk' : n = ⟨a, .val (.lit (.int b s z)), t⟩ := Option.some.inj hnk
-    have h1 := content_node v hw hn
+    have h1 := Growing.node_content hw v hn
     rw [hcw, evalNode_val (by rw [hnk'])] at h1
     have h2 : nodeContent σ v (evalAll σ v st) st.tyOf n = some (.owned (.int b s z)) := by
       rw [hnk']
@@ -283,6 +291,24 @@ theorem measureAt_node {st : State σ} {ver e m : String} {p : SPath} (h : st.me
         subst hq
         exact Or.inr ⟨t', h3⟩
       · cases h2
+  · cases hk
+
+/-- What a state names as the length of the run a version's reference refers to
+is the length of the version's whole value. -/
+theorem extentOf_node {st : State σ} {ver e : String} (h : st.extentOf? ver = some e) :
+    ∃ y t, (⟨e, .val (.extent y), t⟩ : SNode σ) ∈ st.nodes ∧ st.valueOf ver = some y ∧
+      σ.sameTy t (σ.int 64 false) = true := by
+  unfold State.extentOf? at h
+  rw [Option.map_eq_some_iff] at h
+  obtain ⟨⟨a, k, t⟩, hf, hy⟩ := h
+  have hm := List.mem_of_find?_eq_some hf
+  have hk := List.find?_some hf
+  dsimp only at hk hy
+  subst hy
+  split at hk
+  · rename_i y
+    rw [Bool.and_eq_true] at hk
+    exact ⟨y, t, hm, by simpa using hk.1, hk.2⟩
   · cases hk
 
 /-- What a listed measure of a version is a measure of. -/

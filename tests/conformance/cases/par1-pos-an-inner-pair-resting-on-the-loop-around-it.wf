@@ -1,0 +1,36 @@
+fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
+  let n = part^.len;
+  for (i in 0_u64..n) {
+    set part^[i] = value;
+  }
+  return unit;
+}
+
+fn nested(count: u64, a: u64, b: u64) -> result: u64 pure contract {
+  requires a <= 16_u64;
+  requires b <= 15_u64;
+  requires count <= 1000_u64;
+  requires a <= b + 1_u64;
+} {
+  for (
+    p in 0_u64..count,
+    invariant near: p + a <= b + 1_u64
+  ) {
+    let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+    if p >= 1_u64 {
+      stamp(part: &own.inner[0_u64..a], value: 1_u64);
+      stamp(part: &own.inner[b..16_u64], value: 2_u64);
+    }
+    let reached = p + a;
+    if reached > b {
+      loop @spin {
+        let idle = 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

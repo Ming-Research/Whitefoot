@@ -1,0 +1,16 @@
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn look(part: &[Sealed]) -> result: unit pure {
+  return unit;
+}
+
+fn pass() -> result: unit pure {
+  let seed = Sealed(value: 3_u64);
+  let w = array_filled::<Sealed, 2>(value: seed);
+  set w[1_u64].value = 31_u64;
+  look(part: &w[0_u64..2_u64]);
+  return unit;
+}

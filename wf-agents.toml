@@ -30,7 +30,7 @@ research = "research/"
 # tool follow with the name of this setting. Only the compiler's Rust tests
 # have names. The measurements ([ci.measure.<name>] below) are named to
 # `run_tests` by their own names, and have no test names.
-test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`, and one entry of the verdict ledger as `ledger/` and its id in `tests/conformance/next/ledger/`, such as `ledger/blk0-pos-a-routed-row-publishes-its-payload-on-the-some-arm`; a test that walks the whole corpus or the whole ledger, or takes more than 10 s on its own, is not named in a fast request: the fast check refuses it and, where it has a part, says which `conformance/<id>` or `ledger/<id>` to name for the part changed, and the full check before a merge runs the test whole (the tests refused are listed in `.github/fast-whole-walks.txt`); the C runtime's tests, the static checks and the Lean models' proofs have no names and run as the checks `runtime`, `static` and `proof`; the check `proof` runs the Lean stages of `proof/` on the commit of its request and, where one fails, lists each Lean error with its file, line and column"
+test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`; a test that walks the whole corpus, or takes more than 10 s on its own, is not named in a fast request: the fast check refuses it and, where it has a part, says which `conformance/<id>` to name for the part changed, and the full check before a merge runs the test whole (the tests refused are listed in `.github/fast-whole-walks.txt`); the C runtime's tests, the static checks and the Lean model's proofs have no names and run as the checks `runtime`, `static` and `proof`; the check `proof` runs the Lean stages of `proof/` on the commit of its request and, where one fails, lists each Lean error with its file, line and column"
 
 # Where the tests are, as git pathspecs: the files a line that changes only
 # the tests may change. They are the compiler's Rust test modules (each
@@ -53,6 +53,7 @@ paths = [
   ":(glob)compiler/tests/**",
   ":(glob)tests/conformance/cases/**",
   "tests/conformance/manifest.jsonl",
+  "tests/conformance/annotations.jsonl",
   "tests/conformance/test_runner.py",
   ":(glob)tests/codegen/**",
   ":(glob)tests/programs/**",
@@ -63,9 +64,11 @@ paths = [
   ":(glob).github/test-*.sh",
 ]
 # The data the tests expect: the verdict each conformance case requires, which
-# changes only with the specification (AGENTS.md, "Specification and test
-# integrity").
-expected = ["tests/conformance/manifest.jsonl"]
+# changes only with the specification (AGENTS.md, "Specification and test integrity").
+expected = [
+  "tests/conformance/manifest.jsonl",
+  "tests/conformance/annotations.jsonl",
+]
 
 # The batch manifest input for the workflows in [ci.fast] and [ci.full].
 # The engine checks a lot's last commit before merging its works together.
@@ -79,7 +82,7 @@ lot_input = "batch_manifest"
 # `test-results`.
 [ci.fast]
 # Builds the compiler's test binaries and runs only the tests it is given by
-# name; runs the gate's groups `static` and `runtime` and the Lean models'
+# name; runs the gate's groups `static` and `runtime` and the Lean model's
 # check `proof` only when they are named as checks. A check is a job of
 # fast.yml by the check's name.
 workflow = "fast.yml"
@@ -96,8 +99,11 @@ test_stop_input = ""
 budget_input = "budget_seconds"
 # A run not complete by then is cancelled, and said as what it found. The
 # workflow's job that builds and runs the tests stops at 20 minutes
-# (`tests_job_minutes` in fast.yml), including the build.
-too_long = "25m"
+# (`tests_job_minutes` in fast.yml), including the build. The check `proof` runs
+# up to four jobs one after another, of at most 10, 60, 90 and 5 minutes: the
+# choice of the start, the parts of a divided Lean build, the job that judges it
+# and the results. `proof-room.sh` counts the jobs of runs over the same time.
+too_long = "170m"
 
 [ci.full]
 # Every check a merge needs (AGENTS.md, "Branch and main boundary" and
@@ -107,7 +113,8 @@ too_long = "25m"
 # concurrent map's sanitizers each check only where the change touches their
 # paths; and design readiness checks the change log of the specification. The
 # engine starts them together on the commit to merge and can repeat a run when
-# needed.
+# needed. `ahead` names those the engine may also start early, on the next
+# queued lot's commit; such a run is never a pass.
 workflows = [
   "gate.yml",
   "io-hosts.yml",
@@ -116,6 +123,25 @@ workflows = [
   "map-sanitizers.yml",
   "design-readiness.yml",
 ]
+ahead = ["proof.yml"]
+# While a work waits, the engine runs each `precheck` workflow on it before its
+# turn, on a throw-away commit that never merges and on main's ref. A precheck's
+# pass is not the merge check: the work's turn still runs every workflow above.
+# Each `precheck` name must also be in `workflows`. An early run (`ahead`) is
+# written into the first work of the next lot that has no precheck running, and
+# is not written while every work of that lot has one.
+precheck = ["proof.yml"]
+# The input in which the engine tells each full workflow the kind of its run:
+# `check` (the merge check, a run on main's head or a step of the search for a
+# failed lot), `precheck` or `ahead`. Every workflow above declares it, with
+# `check` as its default; proof.yml tells a precheck by it.
+kind_input = "kind"
+# At most this many works are checked before their turn at once. A run that
+# replaces one whose base has moved is not counted: the replaced run is
+# cancelled as its round stops, and GitHub ends it after the engine's cancel
+# request, so for a while more than this many may run. A check before its turn
+# keeps no Lean build or module timings (proof.yml).
+precheck_most = 8
 # The fast workflow runs this check beside the workflows above, on the same
 # commit; where it fails, the engine cancels those still running and runs it
 # again on the commit and on main's head to judge the work by it. Only
@@ -128,9 +154,11 @@ runners = ["github"]
 # As for the fast workflow: libtest cannot stop one test, and the results carry
 # each test's seconds.
 test_stop_input = ""
-# How long one of the workflows may take, its wait for a runner included. Its
-# longest job, on Windows or under a sanitizer, may take 30 minutes.
-too_long = "1h"
+# How long one of the workflows may take, its wait for a runner included. The
+# longest, proof.yml, runs four jobs one after another, of at most 10, 60,
+# 90 and 5 minutes: the choice, the parts of a divided Lean build, the job that
+# judges it and the results.
+too_long = "170m"
 # After a lot's check passes, the engine publishes a check run named
 # `wf-agents check` on the lot's last commit. On a push to main, Gate, I/O hosts
 # and sanitizers reuse the results when `.github/lot-check.py` verifies the
@@ -138,8 +166,9 @@ too_long = "1h"
 # filter. Set this to false to recognize engine merges by shape (see `lot_most`).
 publish_runs = true
 
-# The workflow the engine starts once a week: the gate, the I/O hosts and the
-# sanitizers on main's head (`.github/workflows/weekly.yml`), which checks what
+# The workflow the engine starts once a week: the gate, the I/O hosts, the
+# sanitizers and the runtime's model check, which no merge runs, on main's head
+# (`.github/workflows/weekly.yml`). The first three check what
 # the push to main of an engine merge no longer does, because the engine
 # checked that commit by hand before it merged it: the gate's groups and the
 # I/O hosts and the sanitizers where the merged change touched no path they
@@ -164,9 +193,9 @@ start_every = { "weekly.yml" = "7d" }
 # is told apart or found within its resolution, or `too_long` is used. A
 # measurement runs the whole machine alone: the engine empties it, so the
 # scripts pin what they time themselves, one core by `MEASURE_CORE` or the
-# CPUs `cores` counts. The workflow, the declaration and the scripts are read
+# CPUs `cores` counts. The workflow, the declaration and the harness are read
 # from main, so a change to one of them is first measured by a request after it
-# merges.
+# merges; the script `measure/<name>` is the measured commit's own.
 # A request may set `publish_details` to `yes` to download the research files
 # selected by the measurement script as a separate artifact for each slice.
 #
@@ -184,10 +213,10 @@ start_every = { "weekly.yml" = "7d" }
 # `$HOME/.cache/whitefoot-measure` by `.github/measure-build-cache.sh`, so only
 # the first slice that needs a commit pays for building it.
 #
-# The timing workflows that are none of these stay as the owner starts them
-# (`par-suite` and the competitor comparison of `io-bench` and `scale-echo`, on
-# the whole 14900K), and the scoreboard of `compute-bench` runs on hosted
-# machines.
+# The manual timing workflows that are none of these run on hosted machines:
+# the scoreboard of `compute-bench`, and `par-suite`, which is a trend there and
+# gives no verdict. The competitor comparison and the echo sweep have scripts
+# and no workflow. Nothing is timed on the 14900K.
 
 [ci.measure.compute-regression]
 about = """whether a change makes one of the five compute kernels (`tests/programs/compute`) slower or faster: the piece `KERNEL-wWIDTH`, a kernel's image at 1, 2 and (on four CPUs) 4 workers, each side built from its own commit with its own compiler (`measure/compute-regression`); `arguments`: `kernels=a,b`, and `control=slow`, the known-slowdown control, whose candidate repeats real work in each call and so must read slower than the base"""
@@ -290,7 +319,7 @@ file = "measurement.csv"
 metrics = { wall = "s" }
 
 [ci.measure.compare-firn]
-about = """requests per second and server CPU microseconds per request of the Firn server, `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names, built by each side's compiler, against redis-benchmark: the piece `TEST-dDEPTH-cCPUS`, a test (mset, set, get) at a pipeline depth (16, 1) on 1 or 2 server CPUs, the server's CPUs on distinct physical cores and four client CPUs (`measure/compare-firn`); `arguments`: `tests=`, `depths=`, `cpus=`"""
+about = """requests per second and server CPU microseconds per request of the Firn server, `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names, built by each side's compiler, against redis-benchmark: the piece `TEST-dDEPTH-cCPUS`, a test of redis-benchmark's default suite (mset, set and get, the default, or ping_inline, ping_mbulk, incr, lpush, rpush, lpop, rpop, sadd, hset, spop, zadd, zpopmin, lrange_100, lrange_300, lrange_500, lrange_600) at a pipeline depth (16, 1) on 1 or 2 server CPUs, the server's CPUs on distinct physical cores and four client CPUs (`measure/compare-firn`). A reading at depth 16 is five server launches added together, because a launch runs at one of two rates about 8 in a hundred apart (`research/experiments/compare-firn-nuc`). `client_busy` is the busiest client CPU's time over its wall time; the server's busy share of its CPUs is `rps * us_per_request / (CPUS * 1e6)`. GET, SET and MSET at depth 1 are driven by `redis-load`, a client that costs less CPU a request than redis-benchmark and checks every reply, so that the server is what bounds `rps` (`research/experiments/compare-firn-nuc`); every other piece by redis-benchmark, and the two clients' numbers are not to be set beside each other. On a host where the client needs CPU 0's core for two server CPUs, such as the NUC, depth 1 on two is measured for GET, SET and MSET only and refused for another test, and there GET and SET at depth 16 on two run with their clients busy 99 to 100 in a hundred, so a speed-up may read small, while MSET's clients have room (51 to 67 in a hundred busy). A redis-benchmark test at depth 1 on one CPU may run with clients near their limit too; read `client_busy` beside it. A request that names neither `depths=` nor `cpus=` leaves depth 1 on two server CPUs out, because its pieces do not fit with the others in the hour; a piece a request ended for time is settled by a request of fewer pieces. `arguments`: `tests=`, `depths=`, `cpus=`; a request naming `depths=` or `cpus=` gets every combination of its words and the defaults or is refused before anything is built"""
 workflow = "measure.yml"
 runners = ["nuc"]
 # Two server CPUs and four client CPUs at most.
@@ -305,17 +334,38 @@ inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{run
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
-metrics = { rps = "requests/s", us_per_request = "us" }
+metrics = { rps = "requests/s", us_per_request = "us", client_busy = "of one CPU" }
+
+[ci.measure.handoff-latency]
+about = """how long a context waits beside long computations and atomic loops, and what an uncontended atomic statement costs (item #159): the pieces `ready-1`, `ready-2`, `poll-ring-1`, `poll-noring-1`, `poll-ring-2`, `turn-1`, `own-c1`, `own-c2`, `take-c1`, `take-c2` and `firn-counts`, each side building the witness programs of its own commit with its own compiler (`measure/handoff-latency`; `research/experiments/handoff-yield-check/`); reported, not told apart, so only the first slice's rounds run; no `arguments`"""
+workflow = "measure.yml"
+runners = ["nuc"]
+# The CPUs 0 to 3 of the latency pieces. `cores` and `too_long`, the job limit of
+# measure.yml, were set before any request of this measurement.
+cores = 4
+too_long = "1h"
+sides = ["base", "twin", "candidate"]
+reference = "base"
+twin = "twin"
+resolution = {}
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "handoff-latency", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
+open = ["arguments", "publish_details"]
+artifact = "measurement"
+file = "measurement.csv"
+metrics = { attempts = "attempts", over3 = "attempts", max_ms = "ms", median_ms = "ms", reassigned = "attempts", ns = "ns", yields = "requests", reassignments = "reassignments" }
 
 [ci.measure.firn-build]
-about = """seconds the compiler takes to build, check and rebuild a Whitefoot program, by each side's own compiler on the same source: the piece is a scenario, `cold-build` (the whole program from nothing, which a request must name), `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`, `edit-doc-body` or `edit-function-body` (a rebuild after an edit of a constant, of an interface record's doc, of a function's doc, of the body of a function called from many places); `wall` is the compiler process's seconds, and `front_end`, `split`, `clang` and `link` those its `--report` gives of a build (0 for `cold-check`, which has no parts); a rebuild starts from the cache a build from nothing left, kept on the machine for the compiler, program and commit (`measure/firn-build`); `arguments`: `program=firn-test` (the default: Firn's `firn-test` at the commit `.github/measure-programs.pin` names), `halo-e2e`, `snowghost` (Snowghost's renderer, its `layout_oracle` entry, which has no edits, so only `cold-build`, `cold-check` and `none`), `fragments=module|function`, `scenarios=a,b` (the default is `cold-check`; a request whose slices together pass `too_long`, 55 minutes, is cancelled and leaves nothing, so name the others one to a request; a scenario runs 18 times in the first slice, whose job took on the NUC, in minutes: `cold-check` 15 with the compilers kept and 18 with both built, `edit-function-body` 34 with both compilers and the kept builds built and about 27 with them kept (an estimate), and `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `cold-build` have not been timed; for `snowghost`, `cold-check` 15 and `cold-build` 28 with the compilers kept), `cpus=1|4` (the CPUs 0 to 3, the default, or one CPU)"""
+about = """seconds the compiler takes to build, check and rebuild a Whitefoot program, by each side's own compiler on the same source: the piece is a scenario, `cold-build` (the whole program from nothing, which a request must name), `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`, `edit-doc-body` or `edit-function-body` (a rebuild after an edit of a constant, of an interface record's doc, of a function's doc, of the body of a function called from many places); `wall` is the compiler process's seconds, and `front_end`, `split`, `clang` and `link` those its `--report` gives of a build (0 for `cold-check`, which has no parts); a rebuild starts from the cache a build from nothing left, kept on the machine for the compiler, program and commit (`measure/firn-build`); `arguments`: `program=firn-test` (the default: Firn's `firn-test` at the commit `.github/measure-programs.pin` names), `halo-e2e`, `snowghost` (Snowghost's renderer, its `layout_oracle` entry, which has no edits, so only `cold-build`, `cold-check` and `none`), `fragments=module|function`, `scenarios=a,b` (the default is `cold-check`; a request may name several scenarios: it runs in slices of 2 rounds, each ending within the job's hour, and gives a result only once its first 6 rounds have run within `too_long`, 3 hours; by estimate every scenario but `cold-build` fits one request and all seven do not, so ask for `cold-build` apart from a long list; a scenario runs 18 times in those 6 rounds, which as one job took on the NUC, in minutes: `cold-check` 15 with the compilers kept and 18 with both built, `cold-build` 37 with the compilers kept, `edit-function-body` 34 with both compilers and the kept builds built and 28 with them kept, and `none`, `edit-line`, `edit-doc-interface` and `edit-doc-body` have not been timed; for `snowghost`, `cold-check` 15 and `cold-build` 28 with the compilers kept), `cpus=1|4` (the CPUs 0 to 3, the default, or one CPU)"""
 workflow = "measure.yml"
 runners = ["nuc"]
 # The CPUs 0 to 3 unless the request says `cpus=1`.
 cores = 4
-# 1.5 times the longest first slice the text above tells an agent to request,
-# `edit-function-body` at 2057 s, rounded up to 5 minutes.
-too_long = "55m"
+# A slice runs 2 rounds, so that several scenarios fit the job's hour. The
+# slices' total holds the first 6 rounds of the largest request such slices
+# carry, about 9,980 s by estimate
+# (`research/experiments/measure-firn-first-run/`).
+slice_rounds = 2
+too_long = "3h"
 sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
@@ -327,7 +377,7 @@ file = "measurement.csv"
 metrics = { wall = "s", front_end = "s", split = "s", clang = "s", link = "s" }
 
 [ci.measure.firn-bytes]
-about = """bytes, not seconds, of what each side's compiler builds from a Whitefoot program; no timing, the numbers are the same in every round, so only the first slice's 6 rounds run, and they are reported, not told apart. The piece is `SCENARIO:QUANTITY` and the one metric is `bytes`; a scenario has only the quantities it has a comparison or a count for, so no piece reads 0 for a comparison that was not made. `cold-build:llvm_bytes`, `:program_bytes`, `:fragment_text` and `:cache_written` are the LLVM text of the whole program, the linked program, the fragment text handed to clang and the size of the files new in the cache of a build from nothing; `cold-build:llvm_differs` and `:program_differs` are how many places that LLVM text and that program differ from the base's, so 0 is byte-identical (the base's own are 0, and the twin's, whose compiler is the base's, are the compiler's own uncertainty); `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `edit-function-body` have `:fragment_text`, `:cache_written` and `:program_bytes` of a rebuild; `ten-builds:cache_bytes` and `:thinlto_bytes` are the size of the cache directory, and of what lies in its thinlto directories, after ten builds in a row (the compiler makes a thinlto directory only for a request with `fragments=`, so `:thinlto_bytes` is 0 for one without). The builds run in a process space of their own, where the compiler's process id is the same every time (`bwrap`, which the machine must have). `arguments`: `program=`, `fragments=` and `scenarios=` as for `firn-build`, which also takes `ten-builds` here, and `program=snowghost` takes only `cold-build` and `none` (`measure/firn-bytes`); the default is all but `ten-builds`, which makes ten builds more in each side and is asked for by name; the whole of a request is its preparation, and a request whose slices together pass `too_long`, 1 hour, is cancelled and leaves nothing; the first slice's job took on the NUC, in minutes, 20 for the default with the candidate's compiler built, 46 for `scenarios=ten-builds` with the candidate's compiler built, and 13 for `scenarios=cold-build,edit-function-body` with the compilers kept, and 8 for `program=snowghost scenarios=cold-build` with the compilers kept"""
+about = """bytes, not seconds, of what each side's compiler builds from a Whitefoot program; no timing, the numbers are the same in every round, so only the first slice's 6 rounds run, and they are reported, not told apart. The piece is `SCENARIO:QUANTITY` and the one metric is `bytes`; a scenario has only the quantities it has a comparison or a count for, so no piece reads 0 for a comparison that was not made. `cold-build:llvm_bytes`, `:program_bytes`, `:fragment_text` and `:cache_written` are the LLVM text of the whole program, the linked program, the fragment text handed to clang and the size of the files new in the cache of a build from nothing; `cold-build:llvm_differs` and `:program_differs` are how many places that LLVM text and that program differ from the base's, so 0 is byte-identical (the base's own are 0, and the twin's, whose compiler is the base's, are the compiler's own uncertainty); `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `edit-function-body` have `:fragment_text`, `:cache_written` and `:program_bytes` of a rebuild; `ten-builds:cache_bytes` and `:thinlto_bytes` are the size of the cache directory, and of what lies in its thinlto directories, after ten builds in a row (the compiler makes a thinlto directory only for a request with `fragments=`, so `:thinlto_bytes` is 0 for one without). The builds run in a process space of their own, where the compiler's process id is the same every time (`bwrap`, which the machine must have). `arguments`: `program=`, `fragments=` and `scenarios=` as for `firn-build`, which also takes `ten-builds` here, and `program=snowghost` takes only `cold-build` and `none` (`measure/firn-bytes`); the default is all but `ten-builds`, which makes ten builds more in each side and is asked for by name; the whole of a request is its preparation, which every slice would make again, so its rounds are not cut into smaller slices, and a request whose slices together pass `too_long`, 1 hour, is cancelled and leaves nothing; the first slice's job took on the NUC, in minutes, 20 for the default with the candidate's compiler built, 46 for `scenarios=ten-builds` with the candidate's compiler built, and 13 for `scenarios=cold-build,edit-function-body` with the compilers kept, and 8 for `program=snowghost scenarios=cold-build` with the compilers kept"""
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
@@ -379,7 +429,7 @@ delete_branch = false
 # `publish_runs` of [ci.full] to false. If the engine cannot write the record
 # (for example, the GitHub App lacks Checks write permission), no lot merges.
 # Fix publication or have the owner merge the rollback outside the engine.
-lot_most = 2
+lot_most = 6
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the
@@ -402,6 +452,9 @@ paths = [
   "governance/hooks/",
   "wf-agents.toml",
 ]
+# A work's trial workflows (AGENTS.md, "Checks"): the engine asks nothing
+# about them and fails a work's check while the work holds one.
+temporary = [".github/workflows/tmp-*"]
 
 # The commands that build, test, check or measure, which take the host's
 # processor: no agent runs them, and the tests are had through `run_tests`

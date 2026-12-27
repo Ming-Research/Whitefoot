@@ -43,7 +43,7 @@ private def resultTypesAt (_ : SourcePt) (callee : SourceFn) : Option (List Ty) 
   | "new_pair" => some [sharedByte, byte]
   | _ => none
 
-private def typedParams (bindings : List (String × String) := []) : Params :=
+private def typedParams (bindings : List (String × String) := []) : RowParams :=
   (releasing bindings).withResultTypes typeCells resultTypesAt
 
 private def relevant (trace : List Event) : List (StrandId × EvKind) :=
@@ -56,7 +56,7 @@ private def relevant (trace : List Event) : List (StrandId × EvKind) :=
       | _ => none
     | _ => none
 
-private def check (name text : String) (resultTypes : List Ty) (params : Params)
+private def check (name text : String) (resultTypes : List Ty) (params : RowParams)
     (expected : List (StrandId × EvKind)) : List String :=
   let drops := resultTypes.all (decideDrop (Inventory.of []) [])
   let typing : SourceTyping := { viewTyping with resultDrops := fun _ => drops }
@@ -66,7 +66,7 @@ private def check (name text : String) (resultTypes : List Ty) (params : Params)
     problem (endsWith o 0) s!"{name}: {shown o}" ++
     problem (events == expected) s!"{name}: expected the ordered lifecycle and join events"
 
-private def waitsDuringCleanup (text : String) (params : Params) (obj : ObjId) : Bool :=
+private def waitsDuringCleanup (text : String) (params : RowParams) (obj : ObjId) : Bool :=
   match codeFor text params with
   | none => false
   | some c =>
@@ -263,8 +263,8 @@ private def discardedRing : Lowered :=
   let ring := ((ringRelease false).low.prog[0]?).getD { nodes := [] }
   let child : Body T := {
     ring with
-    result := some "Ring<Shared>"
-    nodes := ring.nodes.take 4 ++ [nd [.ret (some (.leaf (mv (B "r")))) none] []]
+    results := ["Ring<Shared>"]
+    nodes := ring.nodes.take 4 ++ [nd [.ret [.leaf (mv (B "r"))] none] []]
   }
   { prog := [
       { nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
@@ -288,7 +288,7 @@ private def ringStartMatches (walk : Option (Owned → List ObjId)) : Bool :=
   let body := discardedRing.prog[0]?.getD { nodes := [] }
   let ctx := ctxAt cells (fun _ _ => false) body 0
   let events : List (Ev T) := [.start 1 [] none]
-  controlMatches ctx 0 discardedRing.prog (fun p : Pt => some p) (fun _ => 0)
+  controlMatches ctx 0 discardedRing.prog { node := fun p : Pt => some p } (fun _ => 0)
     {} events {} ([], 0) (.start (1, 0) [] none (0, 1) walk)
 
 #guard ringStartMatches (some (releaseWalk OwnFixture.cells "Ring<Shared>"))
@@ -296,14 +296,50 @@ private def ringStartMatches (walk : Option (Owned → List ObjId)) : Bool :=
 
 /-- The ring's start meets the local release contract for its actual
 lowered row. -/
-example : RowFinishes (StartWalkAgrees OwnFixture.cells discardedRing.prog (fun p : OwnFixture.Pt => some p))
+example : RowFinishes (StartWalkAgrees OwnFixture.cells discardedRing.prog { node := fun p : OwnFixture.Pt => some p })
     (Code.rowAt discardedRing (0, 0) ([], 0)) :=
   (OwnFixture.lowering_walkAt discardedRing rfl (0, 0) ([], 0)).mono fun _ walks => walks.2
+
+open OwnFixture in
+/-- The entry starts a child that returns its one handle to no binding. With
+`empty`, the start carries a walk that visits nothing. -/
+private def discardedHandle (empty : Bool) : Lowered :=
+  { prog := [
+      { nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
+      { locals := [("h", "Shared", .own)], results := ["Shared"],
+        nodes := [nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+          nd [.ret [.leaf (mv (B "h"))] none] []] }]
+    patch := if empty then [((0, 0), patchRow (fun _ h => h) fun
+      | .start entry args dest next _ => .start entry args dest next (some fun _ => [])
+      | ctl => ctl)] else [] }
+
+open OwnFixture in
+/-- The end, the findings, whether the terminal clause holds, and the handles
+of the child's object given, ended and left in a state. -/
+private def discardedReport (empty : Bool) : Option Nat × List Finding × Bool × Nat × Nat × Nat :=
+  let r := checkRun (discardedHandle empty)
+  let o : ObjId := ([0], 0)
+  (r.exit, r.findings, r.releasedOnce, handlesGiven r.machine.trace o, handlesEnded r.machine.trace o,
+    (stateHandles r.machine.store).count o)
+
+/- `controlMatches` accepts a start with either walk, no result being there to
+compare them at. The empty one loses the handle, which no state holds. -/
+#eval OwnFixture.expectEq "a discarded result under its type's walk" (discardedReport false) (some 0, [], true, 1, 1, 0)
+#eval OwnFixture.expectEq "a discarded result under an empty walk" (discardedReport true)
+  (some 0, [("StartsWalkTheirType", "function 1 node 1")], false, 1, 0, 0)
+
+/-- The premise refuses the empty walk. -/
+example : ¬ StartWalkAgrees OwnFixture.cells (discardedHandle true).prog
+    (fun p : OwnFixture.Pt => some p) (.start (1, 0) [] none (0, 1) (some fun _ => [])) := by
+  intro h
+  have value := congrFun (Option.some.inj (h 1 rfl)) (Owned.handle ([0], 0))
+  change ([] : List ObjId) = [([0], 0)] at value
+  cases value
 
 /-- The ownership realization cannot substitute physical order for the
 callee's derived release order. -/
 example : ¬ StartWalkAgrees OwnFixture.cells discardedRing.prog
-    (fun p : OwnFixture.Pt => some p) (.start (1, 0) [] none (0, 1) (some Owned.handles)) := by
+    { node := fun p : OwnFixture.Pt => some p } (.start (1, 0) [] none (0, 1) (some Owned.handles)) := by
   intro h
   have walk := Option.some.inj (h 1 rfl)
   let slots := Owned.agg false 0 (Parts.ofList [some (.handle ([0], 0)), some (.handle ([0], 1))])
@@ -321,7 +357,7 @@ example {P K : Type} (r : Realization Ty P) (callee : Fn Ty K) (site : CallSite)
   rintro ⟨_, _, _, ordinary | started⟩
   · obtain ⟨_, _, _, impossible, _⟩ := ordinary
     cases impossible
-  · obtain ⟨_, _, _, _, eq, walk⟩ := started
+  · obtain ⟨_, _, _, _, eq, _, walk⟩ := started
     cases eq
     rw [results] at walk
     have value := congrFun (Option.some.inj walk) (Owned.handle ([0], 0))

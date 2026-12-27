@@ -58,12 +58,12 @@ private theorem expand {pt : Point} {s : Site} {ws : List TyW} {xs : List Argume
     rw [h.keeps (fun z => elabConst z pt s c) (fun _ => constEq ..)] at hc
     exact .const _ _ _ _ _ hc
   | atom sc pt s w t a hn ht ha hp =>
-    rw [h.keeps (fun z => elabTy z pt s w) (fun _ => tyEq ..)] at ht
+    rw [h.keeps (fun z => shapeTy z pt s w) (fun _ => shapeTyEq ..)] at ht
     exact .atom _ _ _ _ _ _ (fun q n rest hw => (h.group ..).symm.trans (hn q n rest hw)) ht ha hp
-  | nominal sc pt s q n rest items d ts cs args hg hw ht _ ih =>
+  | nominal sc pt s q n rest items d ts cs fs args hg hw ht _ ih =>
     rw [h.group] at hg
-    rw [h.keeps (fun z => elabTy z pt s (.name q n :: rest)) (fun _ => tyEq ..)] at ht
-    exact .nominal _ _ _ _ _ _ _ _ _ _ _ hg hw ht (ih h)
+    rw [h.keeps (fun z => shapeTy z pt s (.name q n :: rest)) (fun _ => shapeTyEq ..)] at ht
+    exact .nominal _ _ _ _ _ _ _ _ _ _ _ _ hg hw ht (ih h)
   | formal sc pt s q a rest qualifier j hq hj =>
     rw [h.keeps (fun z => fnArgTarget z q pt s qualifier) (fun _ => fnArgTargetEq ..)] at hj
     exact .formal _ _ _ _ _ _ _ _ hq hj

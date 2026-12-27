@@ -23,7 +23,7 @@ one eligible item below declarations with different binder counts and
 the self-test caught 57 mutations. [The graph tables](first-graphs.txt)
 retain the synthetic rows, the individual growth decisions and the Lean
 comparison. All 52 ordered item lists matched Lean. On the array of nodes
-Lean visited three prefixes and INV-2 visited four. Both produced one item.
+Lean visited three prefixes and the compiler's walk visited four. Both produced one item.
 On the blocked fork, whole-graph pruning still visited all 65 prefixes.
 The queue checked completions with the prefix's ancestors excluded and
 popped three prefixes for the two items.

@@ -7,8 +7,8 @@ its items, aliases, the paths and field selections it writes, the names its
 public signatures mention, and what each function writes of calls and types.
 The view is the interface between this part and the parts that derive and
 type a record: part L2's derivation and part L3's and L6's typing project
-their trees to it. A field of the view that typing gives says which rule and
-part fill it; a view holds nothing computed from another module's records.
+their trees to it. Each declaration holds its typing results separately for
+each module whose records include the file [PROG-2, MOD-2].
 
 The view also holds what chapter 6's rules read of a record as it is
 written (part L3): each declaration's capability modifier and `opaque`, its
@@ -18,9 +18,9 @@ fact is held once: the tokens MOD-15 compares are rendered from the written
 types (`TyW.toks`), and the local names TYPE-6 and MOD-4 read are written by
 one walk (`DeclView.localDecls`).
 
-Sites are positions in the bound unit (DIAG-1, part L14): a record and a byte
-span in it. Which rejection a check reports among several is DIAG-4's choice
-(part L14), which `Select` in `Composition.lean` stands for.
+Sites are positions in the bound unit (DIAG-1): a record and a byte
+span in it. Which rejection a check reports among several is DIAG-4's choice,
+which `Select` in `Composition.lean` stands for.
 -/
 
 namespace Kernel
@@ -146,7 +146,8 @@ def DeclKind.domain : DeclKind → Domain
 
 /-- A token of a written signature as MOD-15 compares it: a written path, a
 binder or local name (a parameter, a generic parameter, a contract-local
-binder or a contract definition), or any other token as written. -/
+binder or a contract definition), or any other token as written. A generic
+literal is its text through the `_` and then the type its suffix names. -/
 inductive STok where
   | path (p : Path)
   | binder (name : String)
@@ -216,17 +217,31 @@ def nameTok (gens : List String) (q : Path) (k : Nat) : STok :=
   | some n => if k == 0 && gens.contains n then .binder n else .path q
   | none => .path q
 
+/-- A function parameter `n` among the binders a signature is read with. No
+name starts with `#`, so a type name or a value of the same spelling is not
+this binder. -/
+def functionBinder (n : String) : String := "#" ++ n
+
+/-- A function argument's callable: a name written alone that is one of the
+function parameters among `gens` is that binder, and any other callable is a
+path. -/
+def callableTok (gens : List String) (q : Path) : STok :=
+  match q.single? with
+  | some n => if gens.contains (functionBinder n) then .binder (functionBinder n) else .path q
+  | none => .path q
+
 /-- A written type's tokens as MOD-15 compares them: a name written alone
 that is one of the generic binders in scope, `gens`, is that binder, so that
-two signatures that rename a type parameter consistently correspond; every
-other name or path is a path, and a primitive keyword is itself. A type
+two signatures that rename a type, const or function parameter consistently
+correspond; every other name or path is a path, and a primitive keyword is
+itself. A type
 with arguments carries their number, so the prefix order stays readable. -/
 def TyW.toks (gens : List String) (t : TyW) : List STok :=
   t.flatMap fun
     | .prim kw => [.lit kw]
     | .name q k => nameTok gens q k :: (if k == 0 then [] else [.lit s!"<{k}>"])
     | .const c => c.toks gens
-    | .fnArg q k a => [.lit "fn", .path q] ++
+    | .fnArg q k a => [.lit "fn", callableTok gens q] ++
         (if a == 0 then [] else [.lit s!"qualifier<{a}>"]) ++
         (if k == 0 then [] else [.lit s!"<{k}>"])
     | .run => [.lit "[]"]
@@ -255,8 +270,10 @@ structure FnSigW where
 (`kind` empty) with its bound as written, a TYPEID or a capability bound; a
 const parameter (`"const"`) with its written integer type; a function
 parameter (`"fn"`) with its signature, when the view holds it; or a group
-introduction (`"interface"`) with the interface's path and the binders it
-writes for the interface's header parameters, in order. -/
+introduction (`"interface"`) with the interface's path and the arguments it
+writes for the interface's header parameters: in `binders` those that are one
+name, one literal or one primitive type's keyword, in order, and in `others`
+every other argument at its position, which is no fresh binder [FN-3]. -/
 structure Generic where
   name : String
   kind : String := ""
@@ -268,6 +285,7 @@ structure Generic where
   declaration's and the record has no separate use for it. -/
   groupSite : Option Site := none
   binders : List String := []
+  others : List (Nat × TyW) := []
   /-- The complete written parameter, including its signature or group arguments. -/
   site : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
@@ -301,6 +319,63 @@ structure FieldView where
 /-- Whether a field is a payload field of a variant. -/
 def FieldView.payload (f : FieldView) : Bool := f.variant.isSome
 
+/-- A declaration's identity: its module and its name, or a prelude
+declaration's name. -/
+inductive DeclRef where
+  | decl (m : ModId) (name : String)
+  | prel (name : String)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-! Lean's derived `BEq` compares a constructor's fields as
+`a1 == b1 && (a2 == b2 && ...)`, one field as `a1 == b1`, and two different
+constructors as `false`. -/
+
+theorem modId_eq_of_beq {a b : ModId} (h : (a == b) = true) : a = b := by
+  rcases a with ⟨p1, q1⟩
+  rcases b with ⟨p2, q2⟩
+  have h2 : (p1 == p2 && q1 == q2) = true := h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h2
+  rw [h2.1, h2.2]
+
+theorem modId_beq_refl (a : ModId) : (a == a) = true := by
+  rcases a with ⟨p1, q1⟩
+  exact (show (p1 == p1 && q1 == q1) = true by simp)
+
+instance : LawfulBEq ModId where
+  eq_of_beq h := modId_eq_of_beq h
+  rfl := modId_beq_refl _
+
+theorem declRef_eq_of_beq {a b : DeclRef} (h : (a == b) = true) : a = b := by
+  cases a with
+  | decl m1 n1 =>
+    cases b with
+    | decl m2 n2 =>
+      have h2 : (m1 == m2 && n1 == n2) = true := h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h2
+      rw [h2.1, h2.2]
+    | prel n2 =>
+      have h2 : (DeclRef.decl m1 n1 == DeclRef.prel n2) = false := rfl
+      rw [h2] at h
+      cases h
+  | prel n1 =>
+    cases b with
+    | decl m2 n2 =>
+      have h2 : (DeclRef.prel n1 == DeclRef.decl m2 n2) = false := rfl
+      rw [h2] at h
+      cases h
+    | prel n2 =>
+      have h2 : (n1 == n2) = true := h
+      rw [eq_of_beq h2]
+
+theorem declRef_beq_refl (a : DeclRef) : (a == a) = true := by
+  cases a with
+  | decl m n => exact (show (m == m && n == n) = true by simp)
+  | prel n => exact (show (n == n) = true by simp)
+
+instance : LawfulBEq DeclRef where
+  eq_of_beq h := declRef_eq_of_beq h
+  rfl := declRef_beq_refl _
+
 /-- A part of a type as typing gives it: a type parameter of the enclosing
 function, by position, or a type former, named by its identity, with how many
 arguments follow it in prefix order. -/
@@ -310,6 +385,17 @@ inductive TyTok where
   /-- A const argument's value, which a const parameter's position takes in
   an instance as a type parameter's position takes a type. -/
   | const (n : Nat)
+  /-- A const argument that is no value yet: a const item's name, with no
+  argument, or an operation, followed by its two operands. -/
+  | constTerm (name : String) (args : Nat)
+  /-- A function argument inside a nominal type that is a function parameter
+  of the enclosing declaration, counted among its function parameters alone. -/
+  | fnParam (k : Nat)
+  /-- A function argument inside a nominal type: a function, how many type and
+  const arguments follow it, its types first, and how many function arguments
+  follow those. A declaration's identity stands here rather than its text, so
+  no other head can equal it. -/
+  | fn (r : DeclRef) (tys fns : Nat)
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A type in prefix order. The type `Box<T>` written in a function with one
@@ -318,13 +404,6 @@ parameters are numbered in one sequence, its type parameters first and then
 its const parameters, so an instance's actuals are its type arguments and
 then its const arguments. -/
 abbrev TyRef := List TyTok
-
-/-- A declaration's identity: its module and its name, or a prelude
-declaration's name. -/
-inductive DeclRef where
-  | decl (m : ModId) (name : String)
-  | prel (name : String)
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A function-kind argument: a function-kind formal of the enclosing
 function, by position; or a function with its type arguments, type then
@@ -457,30 +536,25 @@ structure MemberView where
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- A subscript's offset atom or a range step's bound, as written: a decimal
-literal or a name. -/
-inductive IndexW where
-  | lit (n : Nat)
-  | name (s : String)
-  deriving Repr, BEq, DecidableEq, Inhabited
-
+mutual
 /-- A step of a written place, `psuffix` [GRAM-5]: a field suffix (a field,
 a measure, a window part or the page selector, which the base's type tells
-apart), a payload step, a subscript, a range step, or the referent step `^`. -/
+apart), a payload step, a subscript with its offset atom, a range step with
+its two bounds, or the referent step `^`. -/
 inductive PStep where
   | field (name : String)
   | payload (variant field : String)
-  | index (i : IndexW)
-  | range (lo hi : IndexW)
+  | index (i : AtomW)
+  | range (lo hi : AtomW)
   | referent
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, Inhabited
 
 /-- A written place: its base name and its steps, in order. -/
 structure PlaceW where
   base : String
   steps : List PStep := []
   site : Site
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, Inhabited
 
 /-- An atom [GRAM-5]: a literal with its suffix (a written type, empty for
 the unit literal), a place read, a `move` of a place, or a borrow `&place`. -/
@@ -489,7 +563,64 @@ inductive AtomW where
   | read (p : PlaceW)
   | move (p : PlaceW)
   | borrow (p : PlaceW)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, Inhabited
+end
+
+mutual
+/-- Equality of steps, places and atoms, constructor by constructor: Lean's
+`DecidableEq` deriving does not cover mutual types. -/
+def PStep.decEq : (a b : PStep) → Decidable (a = b)
+  | .field a, .field b => if h : a = b then isTrue (by rw [h]) else isFalse (by simp [h])
+  | .payload a c, .payload b d =>
+    if h : a = b ∧ c = d then isTrue (by rw [h.1, h.2]) else isFalse (by simpa using h)
+  | .index a, .index b =>
+    match AtomW.decEq a b with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse (by simp [h])
+  | .range a c, .range b d =>
+    match AtomW.decEq a b, AtomW.decEq c d with
+    | isTrue h, isTrue k => isTrue (by rw [h, k])
+    | isFalse h, _ => isFalse (by simp [h])
+    | _, isFalse k => isFalse (by simp [k])
+  | .referent, .referent => isTrue rfl
+  | .field _, .payload .. | .field _, .index _ | .field _, .range .. | .field _, .referent
+  | .payload .., .field _ | .payload .., .index _ | .payload .., .range .. | .payload .., .referent
+  | .index _, .field _ | .index _, .payload .. | .index _, .range .. | .index _, .referent
+  | .range .., .field _ | .range .., .payload .. | .range .., .index _ | .range .., .referent
+  | .referent, .field _ | .referent, .payload .. | .referent, .index _ | .referent, .range .. => isFalse nofun
+
+def PStep.decEqList : (a b : List PStep) → Decidable (a = b)
+  | [], [] => isTrue rfl
+  | a :: as, b :: bs =>
+    match PStep.decEq a b, PStep.decEqList as bs with
+    | isTrue h, isTrue k => isTrue (by rw [h, k])
+    | isFalse h, _ => isFalse (by simp [h])
+    | _, isFalse k => isFalse (by simp [k])
+  | [], _ :: _ | _ :: _, [] => isFalse nofun
+
+def PlaceW.decEq : (a b : PlaceW) → Decidable (a = b)
+  | ⟨a, as, s⟩, ⟨b, bs, t⟩ =>
+    match PStep.decEqList as bs with
+    | isTrue k =>
+      if h : a = b ∧ s = t then isTrue (by rw [h.1, h.2, k])
+      else isFalse (by simp; intro x _ y; exact h ⟨x, y⟩)
+    | isFalse k => isFalse (by simp [k])
+
+def AtomW.decEq : (a b : AtomW) → Decidable (a = b)
+  | .lit a t s, .lit b u r =>
+    if h : a = b ∧ t = u ∧ s = r then isTrue (by rw [h.1, h.2.1, h.2.2]) else isFalse (by simpa using h)
+  | .read a, .read b | .move a, .move b | .borrow a, .borrow b =>
+    match PlaceW.decEq a b with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse (by simp [h])
+  | .lit .., .read _ | .lit .., .move _ | .lit .., .borrow _ | .read _, .lit .. | .read _, .move _
+  | .read _, .borrow _ | .move _, .lit .. | .move _, .read _ | .move _, .borrow _ | .borrow _, .lit ..
+  | .borrow _, .read _ | .borrow _, .move _ => isFalse nofun
+end
+
+instance : DecidableEq PStep := PStep.decEq
+instance : DecidableEq PlaceW := PlaceW.decEq
+instance : DecidableEq AtomW := AtomW.decEq
 
 /-- A written call [GRAM-5]: its callee, the type arguments written bare
 after a type name (`Pair<u8>(...)`, `E<u8>::V(...)`), the member or variant
@@ -587,6 +718,18 @@ structure ArgumentSites where
   instanceSite : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-- The result of typing a declaration in one module (part L3). -/
+structure DeclTyping where
+  /-- Body calls with their type and function-kind arguments [FN-2, FN-6]. -/
+  calls : List CallView := []
+  /-- Parameter, result and value types, including released values [MOD-17]. -/
+  types : List TyRef := []
+  /-- Every type the declaration writes, each type argument included [PROG-5]. -/
+  written : List (TyRef × Site) := []
+  /-- Field selections, constructions and destructurings with their owners [MOD-5]. -/
+  uses : List Use := []
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- A top-level declaration other than an alias. -/
 structure DeclView where
   kind : DeclKind
@@ -596,7 +739,6 @@ structure DeclView where
   body : Bool := false
   /-- A function declaration ends in its `doc` entry. -/
   doc : Bool := false
-  generic : Bool := false
   variants : List String := []
   fields : List FieldView := []
   header : Sig := {}
@@ -605,14 +747,7 @@ structure DeclView where
   formals of a function, the type of a field or the type of a const write,
   each with the field it belongs to when it is a field's type. -/
   clientNames : List (Use × Option String) := []
-  /-- The calls the body writes, as template data: typing (FN-2, FN-6, part
-  L3) gives each callee's type and function-kind arguments. -/
-  calls : List CallView := []
-  /-- The types of the function's parameters and results and of every value
-  its body evaluates, binds or releases, as template data (part L3). -/
-  types : List TyRef := []
-  /-- Every type the declaration writes, each type argument included. -/
-  written : List (TyRef × Site) := []
+  typing : List (ModId × DeclTyping) := []
   /-- A struct's or enum's capability modifier, and whether a struct is
   `opaque` [TYPE-2]. -/
   modifier : Modifier := .none
@@ -642,6 +777,13 @@ structure DeclView where
   stmts : List StmtW := []
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Whether the declaration writes a generic list. -/
+def DeclView.generic (d : DeclView) : Bool := !d.header.generics.isEmpty
+
+/-- No results are available for a module that has not typed this declaration. -/
+def DeclView.typingIn (d : DeclView) (m : ModId) : DeclTyping :=
+  (d.typing.lookup m).getD {}
 
 /-- The construct that declares a local name below a declaration's own name,
 by TYPE-6's sorts: a generic list's type, const or function parameter, a
@@ -748,7 +890,10 @@ def DeclView.localDecls (d : DeclView) : List LocalName :=
     let fields (bs : List (String × String)) (sort : LocalSort) (inner : Nat) (site : Site) : List LocalName :=
       (numbered bs).map fun (k, (fld, b)) =>
         { name := b, domain := some .value, sort, pos := .stmt i s.scope inner,
-          field := some (fld, (bs.take k).map (·.2)), site }
+          field := match sort with
+            | .armBinder => some (fld, (bs.take k).map (·.2))
+            | _ => none,
+          site }
     let labelOf (l : Option String) (inner : Nat) : List LocalName :=
       match l with
       | some x => [{ name := x, domain := none, sort := .label, pos := .stmt i s.scope inner, site := s.site }]
@@ -810,21 +955,19 @@ structure Frontier where
 /-- One source record. -/
 structure RecordView where
   items : List ItemView := []
-  /-- Every use written in a body, contract, invariant, certificate step,
-  effect row or function-kind formal. -/
+  /-- Written uses. Typing supplies additional uses in each declaration. -/
   uses : List Use := []
   frontiers : List Frontier := []
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- The local declarations of the record's declarations that may shadow a
-name of the record's scope, each with its domain: every local name but a
-result binder, a result reservation that shadows nothing, and a label, which
-no domain of this part holds [TYPE-6]. -/
+name of the record's scope, each with its domain: every local name, a result
+binder included, but a label, which no domain of this part holds [TYPE-6]. -/
 def RecordView.locals (r : RecordView) : List (String × Domain) :=
   (r.items.filterMap fun
     | .decl d => some d
     | _ => none).flatMap fun d =>
-      d.localDecls.filterMap fun l => if l.sort == .result then none else l.domain.map (l.name, ·)
+      d.localDecls.filterMap fun l => l.domain.map (l.name, ·)
 
 /-- Which program the build checks: a source bundle, its records in order
 [PROG-2], or the module program whose graph record is in a directory
@@ -848,9 +991,6 @@ structure Program where
 /-- What the module judgments take from other parts, fixed before any
 program. -/
 structure Params where
-  /-- The prelude's declarations [PRE-1], each with its domain. PRE-1 is
-  `pending PRE-1 L13`, so its names are an input until it is modeled. -/
-  prel : List (String × Domain)
   /-- Whether a type's own storage is on the heap: its row of the type
   property table [TYPE-12] (part L3). -/
   ownStorageOnHeap : TyRef → Bool
@@ -861,7 +1001,7 @@ structure Params where
 /-! ## Rejections -/
 
 /-- The stages of DIAG-4 in their order, the target stage left out: it adds
-no source rejection. DIAG-4 (part L14) orders rejections by them. -/
+no source rejection. DIAG-4 orders rejections by them. -/
 inductive Stage where
   | graphFormation
   | segmentDerivation
@@ -898,7 +1038,7 @@ structure Rejection where
   site : Site
   payload : List String := []
   /-- What the rule states of the repair the rejection carries, when its
-  Rejection line names one; DIAG-5 selects its alternatives (part L14). -/
+  Rejection line names one; DIAG-5 selects its alternatives. -/
   repair : Option String := none
   deriving Repr, BEq, DecidableEq, Inhabited
 

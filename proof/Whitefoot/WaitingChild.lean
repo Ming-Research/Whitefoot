@@ -7,8 +7,9 @@ import Whitefoot.FirstCase
 `WaitingChildKept` and `WaitingChildMet` (`FirstCase.lean`) say of one
 program that the root context's steps keep a started context waiting at its
 atomic statement, and that its write of the state makes that guard true. The
-tests here decide, at one machine, what a walk of every interleaving checks
-at each machine it passes (`childKeptAt`) and what one schedule checks at the
+tests here decide, at one machine, what a walk of every interleaving, or a
+check of the distinct machines level by level, tests at each machine
+(`childKeptAt`) and what one schedule checks at the
 step it reaches (`metAt`), each through its test of one step
 (`childKeptStep`, `metStep`), which the fixtures also run on steps changed to
 fail it. `WaitingChildKept.lean` turns them into the statements: the started

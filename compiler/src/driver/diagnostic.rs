@@ -36,16 +36,14 @@ use super::CompositionIssue;
 use crate::source::SourceBundle;
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{
-    CallRequirementDisposition, CanonicalIssue, ContractShapeIssue, DeclarationClass,
-    DeclarationConflict, DerivedDisposition, DeclarationDomain, DeclarationOrigin, ExpectedTerminals, GraphIssue,
-    GraphIssueKind, LexicalUseRole, LookaheadPredicate, LoopInvariantProofObligation,
-    NonExhaustiveMatchSite, PostconditionProofDisposition, RelationPlace, RelationRefusal,
-    ReservedDeclarationRole, ReservedNameClass, ResolutionIssue, ResolutionIssueKind,
-    SemanticIssue, SemanticIssueKind,
+    CanonicalIssue, ContractShapeIssue, DeclarationClass,
+    DeclarationConflict, DeclarationDomain, DeclarationOrigin, DerivedDisposition,
+    ExpansionApplication, ExpansionRoutes, ExpectedTerminals, GraphIssue, GraphIssueKind,
+    LexicalUseRole, LookaheadPredicate, NonExhaustiveMatchSite,
+    RelationPlace, RelationRefusal, ReservedDeclarationRole,
+    ReservedNameClass, ResolutionIssue, ResolutionIssueKind, SemanticIssue, SemanticIssueKind,
     SemanticLocation, SemanticUnsupported, SourceIssue, SourceIssueKind, SourceOrigin,
-    SourceProofObligation, StaticObligationDisposition, SyntaxCoordinate, SyntaxIssue, SyntaxRepair,
-    TerminalIssue, UndischargedCallRequirementDetail, UndischargedPostconditionDetail,
-    UnsupportedSemanticFeature,
+    SyntaxCoordinate, SyntaxIssue, SyntaxRepair, TerminalIssue, Unformed, UnsupportedSemanticFeature,
 };
 
 /// How a caller asks for compiler stops to be printed.
@@ -347,12 +345,12 @@ fn value_defects(label: &str, value: &Value, written: &str, defects: &mut Vec<St
                 value_defects(label, variant, written, defects);
             }
         }
-        Value::Fields(fields) | Value::Variant(_, fields) => {
+        Value::Fields(fields) => {
             for (inner, value) in fields {
                 value_defects(inner, value, written, defects);
             }
         }
-        Value::Exact(_) | Value::Number(_) | Value::Place(..) => {}
+        Value::Exact(_) | Value::Number(_) | Value::Sequences(_) | Value::Place(..) => {}
     }
 }
 
@@ -368,7 +366,7 @@ fn text_defects(label: &str, text: &str, written: &str, defects: &mut Vec<String
         if inside && pieces.peek().is_some() && !piece.is_empty() {
             // A described value is not source, so a stretch that holds one is
             // read with each description replaced by a name.
-            match named_parts(piece) {
+            match crate::diagnostic_repairs::replace_described(piece, DESCRIBED_NAME) {
                 None => defects.push(format!(
                     "{label}: `{piece}` holds a description that is not closed"
                 )),
@@ -388,8 +386,10 @@ fn text_defects(label: &str, text: &str, written: &str, defects: &mut Vec<String
     }
 }
 
-/// What a description stands for while the source around it is read.
-const DESCRIBED_NAME: &str = "described";
+/// What a description stands for while the source around it is read: a name,
+/// kept apart from what is written beside it, so two descriptions, or a
+/// description and a name, side by side are not read as one.
+const DESCRIBED_NAME: &str = " described ";
 
 /// What is wrong with a field that holds a source relation, place or callee:
 /// a `?`, and a value that is not source once each description in it is a
@@ -401,7 +401,7 @@ fn source_defects(label: &str, text: &str, defects: &mut Vec<String>) {
         defects.push(format!("{label}: `?` stands for a value the text does not write: {text}"));
         return;
     }
-    let Some(plain) = named_parts(text) else {
+    let Some(plain) = crate::diagnostic_repairs::replace_described(text, DESCRIBED_NAME) else {
         defects.push(format!("{label}: a description is not closed: {text}"));
         return;
     };
@@ -418,7 +418,7 @@ fn separation_defects(label: &str, text: &str, defects: &mut Vec<String>) {
         defects.push(format!("{label}: `?` stands for a value the text does not write: {text}"));
         return;
     }
-    let Some(plain) = named_parts(text) else {
+    let Some(plain) = crate::diagnostic_repairs::replace_described(text, DESCRIBED_NAME) else {
         defects.push(format!("{label}: a description is not closed: {text}"));
         return;
     };
@@ -431,16 +431,6 @@ fn separation_defects(label: &str, text: &str, defects: &mut Vec<String>) {
             defects.push(format!("{label}: the path `{path}` is not written in source terms: {text}"));
         }
     }
-}
-
-/// The text with each description and each specified call-argument datum
-/// replaced by a name, so the source around them can be read as source; `None`
-/// where a description is not closed. A description is one value, so its name
-/// stands apart from what is written beside it: two descriptions, or a
-/// description and a name, side by side stay two names and are not read as one.
-fn named_parts(text: &str) -> Option<String> {
-    let described = crate::diagnostic_repairs::replace_described(text, " described ")?;
-    Some(crate::diagnostic_repairs::replace_call_argument_datums(&described, DESCRIBED_NAME))
 }
 
 /// Whether `text` is one run of source tokens in which a word, name or
@@ -727,10 +717,10 @@ enum Value {
         enum_name: String,
         missing_variants: Vec<Value>,
     },
+    /// Number sequences: the first few in text, all of them in JSON.
+    Sequences(Vec<Vec<u32>>),
     /// A structured payload element, such as one declaration conflict.
     Fields(Vec<(&'static str, Value)>),
-    /// A classification variant that carries fields of its own.
-    Variant(&'static str, Vec<(&'static str, Value)>),
 }
 
 /// The fields one payload contributes, in declaration order.
@@ -759,16 +749,10 @@ pub(super) trait Report {
     }
 }
 
-/// A payload structure whose fields flatten into the record that holds it.
-trait FieldList {
-    fn fields(&self, fields: &mut Fields<'_>);
-}
-
 /// Lists every variant of one payload enum with its fields.
 ///
 /// `Variant { a, b }` adds fields `a` and `b`; `Variant(name)` adds its one
-/// value as field `name`; `Variant[detail]` flattens a detail structure's
-/// fields into the record. The match has no wildcard and the patterns have no
+/// value as field `name`. The match has no wildcard and the patterns have no
 /// rest, so the listing cannot fall behind the enum. It evaluates to the
 /// variant name.
 macro_rules! report_variants {
@@ -776,15 +760,13 @@ macro_rules! report_variants {
      $( $variant:ident
         $( { $($field:ident $(: $how:ident)?),* $(,)? } )?
         $( ( $single:ident ) )?
-        $( [ $flat:ident ] )?
      ; )*
     ) => {
         match $value {
             $(
-                $enum::$variant $( { $($field),* } )? $( ( $single ) )? $( ( $flat ) )? => {
+                $enum::$variant $( { $($field),* } )? $( ( $single ) )? => {
                     $( $( report_field!($fields, $field $(, $how)?); )* )?
                     $( $fields.field(stringify!($single), $single); )?
-                    $( FieldList::fields(&**$flat, $fields); )?
                     stringify!($variant)
                 }
             )*
@@ -801,7 +783,6 @@ macro_rules! report_kind_fn {
      $( $variant:ident
         $( { $($field:ident $(: $how:ident)?),* $(,)? } )?
         $( ( $single:ident ) )?
-        $( [ $flat:ident ] )?
      ; )*
     ) => {
         /// The variant names this classification's records print.
@@ -812,7 +793,6 @@ macro_rules! report_kind_fn {
                 $( $variant
                     $( { $($field $(: $how)?),* } )?
                     $( ( $single ) )?
-                    $( [ $flat ] )?
                 ; )*
             )
         }
@@ -835,6 +815,10 @@ macro_rules! report_field {
     };
     ($fields:ident, $field:ident, source) => {
         $fields.field(stringify!($field), &Relation($field))
+    };
+    // The repair's deletion, whose words the payload's fix already gives.
+    ($fields:ident, $field:ident, unprinted) => {
+        let _ = $field;
     };
     ($fields:ident, $field:ident, separation) => {
         $fields.field(stringify!($field), &Separation($field))
@@ -1011,6 +995,23 @@ impl FieldValue for NonExhaustiveMatchSite {
     }
 }
 
+impl FieldValue for ExpansionApplication {
+    fn value(&self, bundle: &SourceBundle) -> Option<Value> {
+        let mut fields = Fields {
+            bundle,
+            detail: Vec::new(),
+        };
+        list_fields!(self, fields; ExpansionApplication { number, writer, target, at });
+        Some(Value::Fields(fields.detail))
+    }
+}
+
+impl FieldValue for ExpansionRoutes {
+    fn value(&self, _: &SourceBundle) -> Option<Value> {
+        Some(Value::Sequences(self.0.clone()))
+    }
+}
+
 /// An origin points at its role's spelling and belongs to its owning
 /// production.
 impl FieldValue for SourceOrigin {
@@ -1094,14 +1095,6 @@ pub fn rejection_kinds() -> Vec<&'static str> {
     kinds
 }
 
-/// The kinds of [`rejection_kinds`] that only the draft's rules print
-/// [`crate::RuleSet::Draft`]: their payloads carry what a rule of the draft
-/// alone asks for, a relation not formed [REL-5], a relation instance not
-/// derived [REL-6] and a goal of the new checker's not derived [OP-17, OP-4,
-/// REF-4].
-#[cfg(test)]
-pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &["RelationNotFormed", "UndischargedRelation", "UnprovedObligation"];
-
 /// Every reason a relation is not formed [REL-5], as its payload prints it.
 #[cfg(test)]
 pub(crate) fn relation_refusal_labels() -> &'static [&'static str] {
@@ -1142,7 +1135,6 @@ macro_rules! variant_names {
 }
 
 variant_names! {
-    CallRequirementDisposition { Refuted, Unproved }
     ContractShapeIssue { MissingClause }
     DerivedDisposition { Refuted, Unproved, OverAtoms, OverInstances, Redundant }
     DeclarationClass {
@@ -1157,15 +1149,13 @@ variant_names! {
         OperationCallee, FunctionBinding, GenericNumericSuffix, InvariantValue, ProofValue,
         InvariantFact,
     }
-    LoopInvariantProofObligation { Base, Backedge }
-    PostconditionProofDisposition { Refuted, Unproved }
     RelationPlace {
         Requirement, Postcondition, TypeInvariant, LoopHeaderInvariant, LocalInvariant,
     }
     RelationRefusal {
-        Product, NotAValue, NotAnInteger, NotARelation, NoSuchStep, UnboundRoot, PendingSpawnResult,
-        NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
-        ConflictingVariants,
+        Product, NotAValue, NotAnInteger, NotARelation, BareTruth, RelationAsValue, TooManyNodes, NoSuchStep,
+        UnboundRoot, PendingSpawnResult, NoTwoVersions, NotAVariant, NotAnEqualityType, BinderOperand,
+        BinderUnread, ManyBinders, ConflictingVariants,
     }
     ReservedDeclarationRole {
         Function, NamedConst, Parameter, Let, ContractDefinition, ForBinder, AtomicBinder,
@@ -1176,62 +1166,14 @@ variant_names! {
         InvalidUtf8, UnexpectedByte, MissingLabelName, UnterminatedText, InvalidTextByte,
         InvalidTextEscape, InvalidSourceByte, CommentPrefix,
     }
-    StaticObligationDisposition { Refuted, Unproved }
     UnsupportedSemanticFeature {
-        Generics, PreludeNominalValues, ReferenceFormation, CompositeValues,
-        RecursiveNominalLayout, OwnershipJoin, OperationFamily,
-        RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
-        RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
-    }
-}
-
-/// A failed certificate part: its variant, with the use ordinals or
-/// capacities it carries as fields.
-impl FieldValue for SourceProofObligation {
-    fn value(&self, bundle: &SourceBundle) -> Option<Value> {
-        let mut fields = Fields {
-            bundle,
-            detail: Vec::new(),
-        };
-        let name = report_variants!(SourceProofObligation, self, fields;
-            Premise(use_index);
-            Combination;
-            RedundantUseBlock;
-            RepeatedUse { first, repeated };
-            UseCapacity { maximum, actual };
-            CertificateArithmeticOverflow;
-            CertificateFormationCapacity;
-            InvalidUseFactor { use_index };
-            NonlinearCertificateSum;
-        );
-        Some(Value::Variant(name, fields.detail))
-    }
-}
-
-impl FieldList for UndischargedCallRequirementDetail {
-    fn fields(&self, fields: &mut Fields<'_>) {
-        list_fields!(self, fields; UndischargedCallRequirementDetail {
-            concrete_callee: source,
-            requires_clause,
-            instantiated_goal: source,
-            disposition,
-            mechanical_fix,
-        });
-    }
-}
-
-impl FieldList for UndischargedPostconditionDetail {
-    fn fields(&self, fields: &mut Fields<'_>) {
-        list_fields!(self, fields; UndischargedPostconditionDetail {
-            concrete_function: source,
-            postcondition,
-            conjunct,
-            selector,
-            relation: source,
-            clause: source,
-            disposition,
-            mechanical_fix,
-        });
+        Generics, PreludeNominalValues, ReferenceFormation, CompositeValues, RelationForm,
+        OwnershipJoin, OperationFamily,
+        RangeCallFootprint, PageLengthPostcondition,
+        ContractConsistency,
+        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedClause, UnjudgedObligation,
+        UnjudgedSeparationCertificate,
+        UnjudgedBinding,
     }
 }
 
@@ -1245,8 +1187,11 @@ impl Report for SemanticIssue {
             location: _,
             kind,
             request,
+            further: _,
+            unformed,
         } = self;
         let name = kind.report(fields);
+        report_unformed(*unformed, fields);
         fields.field("requested_at", &request.map(|at| Related { at, node: at }));
         name
     }
@@ -1313,6 +1258,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     BorrowOfDerivedMeasure { mechanical_fix };
     UnadmittedOperandShape { expected, mechanical_fix };
     BehaviorArgumentMismatch { expected, mechanical_fix };
+    UnnamedSuppliedRead { place, mechanical_fix };
     UnforwardedGroupApplication { mechanical_fix };
     ImmutableSetTarget;
     InvalidSetTarget { root_class, required_classes, mechanical_fix };
@@ -1323,6 +1269,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     LivenessJoinDisagreement { binding, live_predecessor, dead_predecessor, mechanical_fix };
     LinearAssignmentTarget { target_type, mechanical_fix };
     InvalidRestrictedTypePlacement { spelling, mechanical_fix };
+    NominalContainsItself { cycle, mechanical_fix };
     SwapOverCopyPlace { place_type, mechanical_fix };
     HeapTypeUnderNoHeap { spelling, mechanical_fix };
     InvalidElementMove { mechanical_fix };
@@ -1343,49 +1290,35 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     EscapingReference { mechanical_fix };
     RangeOverRing { mechanical_fix };
     RangeOverEntries { mechanical_fix };
+    RangeStepOverNoRun { base, mechanical_fix };
     MoveOutOfSlot { mechanical_fix };
     MissingDereference { mechanical_fix };
     RangeReferentUse { mechanical_fix };
     MoveOuterBindingInLoop { binding, mechanical_fix };
     InvalidOperation { operation, operand_types, mechanical_fix };
     InvalidEqualityType { mechanical_fix };
-    InvalidPredicateCondition;
-    RedundantCondition { residual, decided, facts, mechanical_fix };
+    RedundantCondition { residual, decided, disposition, facts, mechanical_fix, repairs: unprinted };
     InvalidConditionalForm { mechanical_fix };
-    UndischargedBoundsObligation { residual: source, disposition, mechanical_fix };
-    UndischargedEmptyRunRelease { residual: source, disposition, mechanical_fix };
-    UndischargedIntegerDomainObligation { residual: source, disposition, mechanical_fix };
-    UndischargedConversionDomainObligation { residual: source, disposition, mechanical_fix };
-    UndischargedRangeFormationObligation { residual: source, disposition, mechanical_fix };
     UndischargedCallSeparation { residual: separation, mechanical_fix };
     OverlappingCallEffects { first, second, mechanical_fix };
+    UnpassedContractRead { unnamed, written, mechanical_fix };
     AtomicUpdateReachesTargetPrefix { target, effect, mechanical_fix };
-    UndischargedCallRequirement[detail];
-    InvalidCountedEndpoint { mechanical_fix };
     BreakOutsideLoop { mechanical_fix };
     ContinueOutsideLoop { mechanical_fix };
-    InvalidRangeClause { reason, mechanical_fix };
-    UndischargedRangeFact { fact, site, missing, mechanical_fix };
-    UndischargedApart { pair, mechanical_fix };
-    PendingSpawnResult { binding, declared_at, join, mechanical_fix };
-    InvalidInvariant { reason, mechanical_fix };
+    UndischargedApart { pair, disposition, mechanical_fix };
     InvalidTypeInvariant { reason, mechanical_fix };
+    CarriedInvariantOverLimit { carrying: source, declaring: source, type_invariant, path, steps, allowed_paths, mechanical_fix };
     TypeInvariantWritableField { field, mechanical_fix };
     RelationNotFormed { place, condition, reason, form: source, binding, declared_at, join, mechanical_fix };
     UnprovedObligation { obligation: source, disposition, mechanical_fix };
+    RejectedCertificate { step, condition, binding, declared_at, join, goal, residual, disposition, mechanical_fix };
     UndischargedRelation { place, clause, instance: source, atom: source, disposition, mechanical_fix };
-    UndischargedTypeInvariant { type_invariant, instantiated_goal: source, disposition, mechanical_fix };
-    UndischargedLoopInvariant { name, obligation, incoming_edge, required_relation: source, disposition, mechanical_fix };
-    UndischargedLocalInvariant { name, disposition, mechanical_fix };
-    InvalidSourceProof { reason, mechanical_fix };
-    UndischargedSourceProof { name, obligation, mechanical_fix };
     ReturnMismatch;
     WaitingCallOutsideWaitingFunction { callee, context, mechanical_fix };
     AtomicTargetNotShared { found, mechanical_fix };
     WaitInsideAtomic { construct, mechanical_fix };
     TableOffsetNotKey { mechanical_fix };
     TableEntriesNotBorrowed { mechanical_fix };
-    AtomicKeyNotBytes { found, mechanical_fix };
     AtomicKeyReadsTheState { mechanical_fix };
     AtomicBindingUnused { binding, mechanical_fix };
     AtomicGuardWrites { mechanical_fix };
@@ -1394,23 +1327,17 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidSpawn { condition };
     InvalidMusttail { condition, subject };
     PolymorphicRecursion { cycle, changed_argument, mechanical_fix };
+    ExpansionBeyondLimit { declaration, allowance, applications, routes, mechanical_fix };
     UnreachableStatement;
     FunctionFallthrough;
-    InvalidRequires;
-    InvalidHeldContract { reason, mechanical_fix };
-    SnapshotResource { owned_path, mechanical_fix };
     InvalidPostconditionSelector { mechanical_fix };
     AmbiguousResultRoute { mechanical_fix };
     InvalidPostconditionFields { required_fields };
     PostconditionCandidateNotFresh { spelling, conflicts };
     PostconditionLocalShadowsResult { spelling, selector };
-    InvalidPostconditionClause;
-    InvalidPostconditionRelation;
     InvalidEntryFormer { mechanical_fix };
-    ContradictoryPublishedRelations { relations, mechanical_fix };
-    InvalidPostconditionReturn;
+    ContradictoryPublishedRelations { relations, route, mechanical_fix };
     NoSelectedNormalExit { residual, mechanical_fix };
-    UndischargedPostcondition[detail];
     InvalidNamedArguments { callee, declared_parameters };
     DuplicateFieldLabel { label };
     InvalidConstructionFields { constructor, declared_fields };
@@ -1460,6 +1387,19 @@ report_kind_fn!(report_resolution_kind, RESOLUTION_KINDS, ResolutionIssueKind;
     UndeclaredSetTarget { spelling, mechanical_fix };
 );
 
+/// The place and the condition of a relation that is not formed [REL-5], where
+/// the kind does not carry them.
+fn report_unformed(unformed: Option<Unformed>, fields: &mut Fields<'_>) {
+    let Some(Unformed { place, condition }) = unformed else {
+        return;
+    };
+    match place {
+        Some(place) => fields.field("place", &place),
+        None => fields.field("place", "ContractBlock"),
+    }
+    fields.field("condition", &condition);
+}
+
 /// The rule and origin are the envelope's; the kind carries the payload.
 impl Report for ResolutionIssue {
     fn report(&self, fields: &mut Fields<'_>) -> &'static str {
@@ -1467,7 +1407,9 @@ impl Report for ResolutionIssue {
             rule: _,
             origin: _,
             kind,
+            unformed,
         } = self;
+        report_unformed(*unformed, fields);
         if matches!(
             kind,
             ResolutionIssueKind::UnresolvedUse {
@@ -1572,6 +1514,36 @@ impl Report for SemanticUnsupported {
         if *feature == UnsupportedSemanticFeature::PageLengthPostcondition {
             fields.field("reason", &"not yet supported: a page's length in a postcondition");
         }
+        if *feature == UnsupportedSemanticFeature::UnjudgedTypeInvariant {
+            fields.field(
+                "reason",
+                &"not yet supported: a type's invariant owed here, of a form the compiler does not yet judge under these rules",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedClause {
+            fields.field(
+                "reason",
+                &"not yet supported: the compiler does not yet judge this clause, or the function that relies on it, under these rules",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedObligation {
+            fields.field(
+                "reason",
+                &"not yet supported: the compiler does not yet judge what this operation owes under these rules",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedSeparationCertificate {
+            fields.field(
+                "reason",
+                &"not yet supported: a separation certificate of a form the checker does not judge",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedBinding {
+            fields.field(
+                "reason",
+                &"not yet supported: a supplied function whose contract, or its formal's, has a clause the checker does not judge",
+            );
+        }
         feature.name()
     }
 }
@@ -1597,6 +1569,9 @@ fn push_fields(text: &mut String, fields: &[(&'static str, Value)]) {
     text.push('}');
 }
 
+/// How many of a value's sequences the text rendering prints.
+const TEXT_SEQUENCES: usize = 4;
+
 /// Text rendering of one value; a value never spans two lines.
 fn write_text(text: &mut String, value: &Value) {
     match value {
@@ -1610,6 +1585,18 @@ fn write_text(text: &mut String, value: &Value) {
         }
         Value::Number(number) => {
             let _ = write!(text, "{number}");
+        }
+        Value::Sequences(sequences) => {
+            for (index, sequence) in sequences.iter().take(TEXT_SEQUENCES).enumerate() {
+                text.push_str(if index == 0 { "[" } else { ", [" });
+                for (index, number) in sequence.iter().enumerate() {
+                    let _ = write!(text, "{}{number}", if index == 0 { "" } else { " " });
+                }
+                text.push(']');
+            }
+            if let Some(rest @ 1..) = sequences.len().checked_sub(TEXT_SEQUENCES) {
+                let _ = write!(text, " and {rest} more");
+            }
         }
         Value::List(items) => {
             text.push('[');
@@ -1657,13 +1644,6 @@ fn write_text(text: &mut String, value: &Value) {
             text.push(']');
         }
         Value::Fields(fields) => push_fields(text, fields),
-        Value::Variant(name, fields) => {
-            text.push_str(name);
-            if !fields.is_empty() {
-                text.push(' ');
-                push_fields(text, fields);
-            }
-        }
     }
 }
 
@@ -1808,6 +1788,16 @@ fn push_json_value(json: &mut String, value: &Value) {
         Value::Number(number) => {
             let _ = write!(json, "{number}");
         }
+        Value::Sequences(sequences) => {
+            for (index, sequence) in sequences.iter().enumerate() {
+                json.push_str(if index == 0 { "[[" } else { ",[" });
+                for (index, number) in sequence.iter().enumerate() {
+                    let _ = write!(json, "{}{number}", if index == 0 { "" } else { "," });
+                }
+                json.push(']');
+            }
+            json.push_str(if sequences.is_empty() { "[]" } else { "]" });
+        }
         Value::List(items) => {
             json.push('[');
             for (index, item) in items.iter().enumerate() {
@@ -1857,19 +1847,6 @@ fn push_json_value(json: &mut String, value: &Value) {
             json.push_str("]}");
         }
         Value::Fields(fields) => push_json_fields(json, fields),
-        // A variant with fields is an object naming it as `kind`; one without
-        // fields is its name.
-        Value::Variant(name, fields) if fields.is_empty() => push_json_string(json, name),
-        Value::Variant(name, fields) => {
-            json.push('{');
-            push_json_key(json, "kind", true);
-            push_json_string(json, name);
-            for (label, value) in fields {
-                push_json_key(json, label, false);
-                push_json_value(json, value);
-            }
-            json.push('}');
-        }
     }
 }
 

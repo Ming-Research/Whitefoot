@@ -10,7 +10,7 @@ use super::prepared_state;
 use super::super::derive::{self, Outcome};
 use super::super::relation::{Sum, Written, compare as relation};
 use super::super::state::accesses::Accessed;
-use super::super::state::compare::{Overlap, compare};
+use super::super::state::compare::{Overlap, compare, may_overlap};
 use super::super::state::loops::Iterations;
 use super::super::state::recording::KeptForm;
 use super::super::state::values::{Node, Path, ValueId};
@@ -58,6 +58,8 @@ struct Handle {
 impl Handle {
     fn same_place(&self, other: &Self) -> bool { self.root == other.root && self.path == other.path }
 
+    /// Whether a write of `written` may leave another handle where this one is
+    /// read: a question of the value read there [STATE-3].
     fn affected(&self, written: &Self) -> bool {
         self.holder == Some(written.root)
             || (self.root == written.root && compare(&self.path, &written.path) != Overlap::Disjoint)
@@ -246,8 +248,7 @@ impl Flow<'_> {
             if !matches!(region.kind, crate::ir::IrRegionKind::CountedLoop(_)) { continue }
             let region = IrRegionId::from_index(index).ok_or_else(|| StateFailure("too many loop regions".to_owned()))?;
             let Iterations::Counted(loop_) = self.state.counted_loop(region)? else { continue };
-            let enters = relation(&Sum::term(loop_.lower), Written::Less, &Sum::term(loop_.upper))
-                .map_err(|_| StateFailure("counted endpoint comparison is too large".to_owned()))?;
+            let enters = relation(&Sum::term(loop_.lower), Written::Less, &Sum::term(loop_.upper));
             let first_test = derive::judge(&mut self.state, loop_.entry, &enters)?.outcome;
             self.counted.insert(loop_.header, Counted { first_test, backedges: self.state.back_edges(loop_.header).into_iter().collect() });
         }
@@ -432,10 +433,13 @@ impl Flow<'_> {
         if !pending.owed.is_empty() {
             for access in self.state.accesses(point)?.into_iter().filter(|access| access.kind.writes()) {
                 match access.place {
-                    Accessed::Path { root, path } => {
-                        let written = Handle { root, path, holder: None };
+                    Accessed::Places { node, ref roots } => {
                         for owed in &pending.owed {
-                            if owed.handle.affected(&written) { self.debt(call.site, "call writes a handle while restoration is owed", owed); }
+                            let handle = &owed.handle;
+                            let handled = self.state.places_mut().path(handle.root, &handle.path);
+                            if handle.holder.is_some_and(|root| roots.contains(&root)) || may_overlap(self.state.places_mut(), handled, node) {
+                                self.debt(call.site, "call writes a handle while restoration is owed", owed);
+                            }
                         }
                     }
                     unresolved if pending.owed.iter().any(|owed| {
@@ -516,5 +520,25 @@ impl Flow<'_> {
 
     fn issue(&mut self, site: IrNodeId, disposition: Disposition, reason: impl Into<String>) {
         self.findings.push(Finding { site, disposition, reason: reason.into(), condition: None, origin: None });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::state::values::Step;
+    use super::{Handle, IrRootId};
+
+    /// [STATE-3] a handle in one variant's payload stays where it is through a
+    /// write of another variant's payload, and not through a write of its own
+    /// or of the whole enum.
+    #[test]
+    fn a_write_of_another_variants_payload_leaves_a_handle() {
+        let payload = |variant| Step::Payload { variant, field: 0 };
+        let at = |path: &[Step]| Handle { root: IrRootId(0), path: path.to_vec(), holder: None };
+        let owed = at(&[Step::Field(0), payload(0)]);
+        assert!(!owed.affected(&at(&[Step::Field(0), payload(1)])));
+        for written in [&[Step::Field(0), payload(0)][..], &[Step::Field(0)], &[]] {
+            assert!(owed.affected(&at(written)), "{written:?}");
+        }
     }
 }

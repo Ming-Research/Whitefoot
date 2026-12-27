@@ -2,7 +2,7 @@ import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.Sources
 import Whitefoot.OpProof.Values
 
-/-! # Result types supplied at an operation or prelude use
+/-! # Result types at an operation or prelude use
 
 A template can only introduce fixed heads. The caller supplies every
 variable type and constant. A scalar row either returns one input or
@@ -20,14 +20,8 @@ structure Builders (inv : Inventory) (P : Ty → Prop) (C : CArg → Prop) : Pro
   int : ∀ b s, primTy (Ty.int b s).text = some (.int b s) → P (.int b s)
   float : ∀ b, primTy (Ty.float b).text = some (.float b) → P (.float b)
   lit : ∀ n, C (.lit n)
-  named : ∀ id ts cs, (∀ m n, id ≠ .program m n) → Arity inv id ts cs →
-    (∀ t ∈ ts, P t) → (∀ a ∈ cs, C a) → P (.named id ts cs)
-
-private theorem agrees {t : Ty} {x : Option Ty} (h : (some t == x) = true) :
-    x = some t := by
-  cases x with
-  | none => cases h
-  | some u => exact congrArg some (Capabilities.eq_ty t u h).symm
+  named : ∀ id ts cs, (∀ m n, id ≠ .program m n) → Arity inv id ts cs [] →
+    (∀ t ∈ ts, P t) → (∀ a ∈ cs, C a) → P (.named id ts cs [])
 
 private theorem primitive {t : Ty} (h : (primTy t.text == some t) = true) :
     primTy t.text = some t := by
@@ -48,25 +42,28 @@ private theorem runtime {id : DeclId} (h : hasRuntimeCapacity id = true) : Runti
       simp only [hr, hs, Option.any_some, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
       exact ⟨r, s, hr, hs, h⟩
 
-private theorem head {id : DeclId} {ts : List Ty} {cs ρ : List CArg}
+private theorem head {id : DeclId} {ts : List Ty} {cs ρ : List CArg} {fs φ : List FnTy}
     (lits : ∀ n, C (.lit n)) (args : ∀ a ∈ ρ, C a)
     (test : ((inv.find? id).any fun d =>
       ts.length == d.tparams.length &&
       (cs.length == d.cparams || (cs.isEmpty && hasRuntimeCapacity id)) &&
+      (fs.isEmpty && d.fparams == 0) &&
       cs.all fun
         | .param k => decide (k < ρ.length)
         | .lit n => decide (n < 2 ^ 64)
         | _ => false) = true) (σ : List Ty) :
-    Arity inv id (ts.map (Ty.subst σ ρ)) (cs.map (CArg.subst ρ)) ∧
+    fs = [] ∧ Arity inv id (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) [] ∧
       ∀ a ∈ cs.map (CArg.subst ρ), C a := by
   cases found : inv.find? id with
   | none => simp [found] at test
   | some d =>
     simp only [found, Option.any_some, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at test
-    refine ⟨⟨d, found, by simpa using test.1.1, ?_⟩, ?_⟩
-    · rcases test.1.2 with n | ⟨empty, form⟩
+    refine ⟨by simpa using test.1.2.1, ⟨d, found, by simpa using test.1.1.1, ?_, ?_⟩, ?_⟩
+    · rcases test.1.1.2 with n | ⟨empty, form⟩
       · exact .inl (by simpa using n)
       · exact .inr ⟨by simp [show cs = [] by simpa using empty], runtime form⟩
+    · rw [test.1.2.2]
+      rfl
     · intro a ha
       obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
       have ok := List.all_eq_true.mp test.2 b hb
@@ -75,10 +72,10 @@ private theorem head {id : DeclId} {ts : List Ty} {cs ρ : List CArg}
       | param k => exact args _ (getD_mem (of_decide_eq_true ok) (.param k))
       | named | op => cases ok
 
-theorem template (build : Builders inv P C) {σ : List Ty} {ρ : List CArg}
+theorem template (build : Builders inv P C) {σ : List Ty} {ρ : List CArg} {φ : List FnTy}
     (tys : ∀ t ∈ σ, P t) (args : ∀ a ∈ ρ, C a)
     {nt : Nat} (len : nt ≤ σ.length) {t : Ty}
-    (test : resultTemplate inv nt ρ.length t = true) : P (t.subst σ ρ) := by
+    (test : resultTemplate inv nt ρ.length t = true) : P (t.subst σ ρ φ) := by
   induction t using tyInduction with
   | unit => exact build.unit
   | int b s =>
@@ -93,9 +90,9 @@ theorem template (build : Builders inv P C) {σ : List Ty} {ρ : List CArg}
   | run b e _ =>
     have ok : false = true := List.all_eq_true.mp test (.run b e) List.mem_cons_self
     cases ok
-  | named id ts cs ih =>
-    have ok := List.all_eq_true.mp test (.named id ts cs) List.mem_cons_self
-    have children : ∀ u ∈ ts.map (Ty.subst σ ρ), P u := by
+  | named id ts cs fs ih =>
+    have ok := List.all_eq_true.mp test (.named id ts cs fs) List.mem_cons_self
+    have children : ∀ u ∈ ts.map (Ty.subst σ ρ φ), P u := by
       intro u hu
       obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
       apply ih v hv
@@ -108,7 +105,8 @@ theorem template (build : Builders inv P C) {σ : List Ty} {ρ : List CArg}
     | program => cases ok
     | prelude n | host n =>
       try dsimp only at ok
-      obtain ⟨arity, consts⟩ := head build.lit args ok σ
+      obtain ⟨none, arity, consts⟩ := head (φ := φ) build.lit args ok σ
+      subst none
       exact build.named _ _ _ (by intro m name eq; cases eq) arity children consts
 
 /-- A prelude or host field has the same restrictions as a result
@@ -123,6 +121,66 @@ theorem fixedField (program : ProgramInventory inv) {id : DeclId} {d : Decl} {f 
     rfl
   exact List.all_eq_true.mp (List.all_eq_true.mp table _ fixed) f hf
 
+/-! ## The results of a prelude signature -/
+
+/-- The declarations every program's inventory begins with. -/
+private def fixedDecls : Inventory := { decls := Prelude.decls ++ Host.decls }
+
+private theorem find_fixed (program : ProgramInventory inv) {id : DeclId} {d : Decl}
+    (h : fixedDecls.find? id = some d) : inv.find? id = some d := by
+  obtain ⟨own, eq⟩ := program
+  unfold Inventory.find? at h ⊢
+  obtain ⟨x, found, rfl⟩ := Option.map_eq_some_iff.mp h
+  have found : (Prelude.decls ++ Host.decls).find? (·.1 == id) = some x := found
+  rw [eq, List.find?_append, found]
+  rfl
+
+private theorem template_fixed (program : ProgramInventory inv) {nt nc : Nat} {t : Ty}
+    (h : resultTemplate fixedDecls nt nc t = true) : resultTemplate inv nt nc t = true := by
+  refine List.all_eq_true.mpr fun x hx => ?_
+  have ok := List.all_eq_true.mp h x hx
+  cases x with
+  | named id ts cs fs =>
+    have keep : ∀ test : Decl → Bool, (fixedDecls.find? id).any test = true →
+        (inv.find? id).any test = true := by
+      intro test pass
+      cases get : fixedDecls.find? id with
+      | none => rw [get] at pass; cases pass
+      | some d => rw [get] at pass; rw [find_fixed program get]; exact pass
+    cases id with
+    | program => cases ok
+    | prelude n => exact keep _ ok
+    | host n => exact keep _ ok
+  | _ => exact ok
+
+/-- Read a signature's results in its own scope, where a call reads them. -/
+private def resultsFit (n : String) (sig : Modules.Sig) : Bool :=
+  let sc := preludeScope n sig
+  sig.results.all fun x =>
+    x.kind != "&" && (elabTy sc none default x.ty).toOption.any
+      (resultTemplate fixedDecls (typeBinders sig.generics).length (constBinders sig.generics).length)
+
+private theorem results_fit : (Prelude.functions.all fun f => resultsFit f.name f.header) = true := by
+  decide +kernel
+
+/-- Each result of a prelude function is an owned value whose type is a
+template of the signature's own binders [PRE-1]. -/
+theorem preludeResult (program : ProgramInventory inv) {n : String} {sig : Modules.Sig}
+    (get : Prelude.signature n = some sig) {x : Modules.Param} (hx : x ∈ sig.results) :
+    (x.kind == "&") = false ∧ ∃ t, elabTy (preludeScope n sig) none default x.ty = .ok t ∧
+      resultTemplate inv (typeBinders sig.generics).length (constBinders sig.generics).length t = true := by
+  unfold Prelude.signature Prelude.function? at get
+  obtain ⟨f, found, rfl⟩ := Option.map_eq_some_iff.mp get
+  have name : f.name = n := by simpa using List.find?_some found
+  subst name
+  have fit := List.all_eq_true.mp results_fit f (List.mem_of_find?_eq_some found)
+  have one := List.all_eq_true.mp fit x hx
+  obtain ⟨own, read⟩ := Bool.and_eq_true_iff.mp one
+  refine ⟨by simpa using own, ?_⟩
+  cases ok : elabTy (preludeScope f.name f.header) none default x.ty with
+  | error r => rw [ok] at read; cases read
+  | ok t => rw [ok] at read; exact ⟨t, rfl, template_fixed program read⟩
+
 /-! ## The Result cells of the scalar rows -/
 
 /-- What a property must give the fixed Result templates of the scalar rows:
@@ -134,13 +192,13 @@ structure Fixed (P : Ty → Prop) : Prop where
   divError : ∀ t, P t → P (Ty.result t Ty.divError)
   narrowError : ∀ t, P t → P (Ty.result t Ty.narrowError)
 
-private theorem fixed (build : Builders inv P C) (program : ProgramInventory inv) :
+theorem fixed (build : Builders inv P C) (program : ProgramInventory inv) :
     Fixed P := by
   obtain ⟨own, decls⟩ := program
-  have closed {t : Ty} (h : resultTemplate inv 0 0 t = true) : P (t.subst [] []) :=
+  have closed {t : Ty} (h : resultTemplate inv 0 0 t = true) : P (t.subst [] [] []) :=
     template build (by simp) (by simp) (Nat.le_refl _) h
   have wrap {t : Ty} (v : Ty) (hv : P v) (h : resultTemplate inv 1 0 t = true) :
-      P (t.subst [v] []) :=
+      P (t.subst [v] [] []) :=
     template build (by simpa using hv) (by simp) (Nat.le_refl _) h
   refine ⟨closed (t := Ty.bool) ?_, build.int 32 false rfl,
     fun t h => wrap (t := Ty.result (.param 0) Ty.overflow) t h ?_,
@@ -269,12 +327,11 @@ theorem rowType (h : Fixed P) {ctx : List Bound} {name : String} {ts us : List T
     exact scalar h row mem _ _ _ _ _ _ admitted tys vals
   · cases get
 
-/-- A row agreement is used only after typing obtained this result on
-these complete operands. -/
+/-- An operation's result, for every property a template keeps. -/
 theorem operation (build : Builders inv P C) (program : ProgramInventory inv)
     {ctx : List Bound} {name : String} {ts us : List Ty} {t : Ty}
-    (ok : (some t == opRowType inv ctx name ts us) = true)
+    (get : opRowType inv ctx name ts us = some t)
     (tys : ∀ u ∈ ts, P u) (vals : ∀ u ∈ us, P u) : P t :=
-  rowType (fixed build program) (agrees ok) tys vals
+  rowType (fixed build program) get tys vals
 
 end Kernel.L3.RootRows

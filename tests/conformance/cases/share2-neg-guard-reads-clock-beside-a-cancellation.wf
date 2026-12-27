@@ -1,0 +1,19 @@
+alias Instant = std::time::Instant;
+
+fn reached(fired: &Bool, clock: &std::time::Clock, deadline: Instant) -> result: Bool reads(fired), reads(clock) {
+  let own = std::time::clock_share(clock: clock);
+  let reading = std::time::now(clock: &own);
+  let done = std::time::instant_reached(deadline: deadline, instant: reading);
+  return bor(fired^, done);
+}
+
+fn wait(ready: &Shared<u8>, stop: &SharedRead<std::time::CancelState>, clock: &std::time::Clock, deadline: Instant) -> result: unit reads(ready), reads(stop), reads(clock) waits {
+  atomic work = &ready^, state = &stop^ when reached(fired: &state^.fired, clock: clock, deadline: deadline) {
+    set work^ = 1_u8;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -23,14 +23,15 @@ theorem place_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expans
       (NameScope.of pr l3 p n f d) where
   header := fun _ hx => paramAt E h (paramMem hx)
   headerKnown := fun _ hx => header_known C L h hx
-  fields := (E.scopes n f d h).2.2.2.1
+  fields := fun fl hf => by
+    rw [elabTy!_declared, elabTy!_declared, (E.scopes n f d h).2.2.2.1 fl hf]
   fieldsKnown := fun _ hf => bang_written C L h (fieldMem hf)
   raw := rawExchanges_agree C L hm h id
   rawKnown := rawExchanges_known C L h
   sites := fun _ _ hc _ _ hx hy => callTypeSites_agree C L hm h hc hx hy
 
 theorem placement_reports (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
-    (T : Tables pr l3 p m) (O : Operations l3) (hm : m ∈ p.unitModules) :
+    (T : Tables pr l3 p m) (O : Operations pr l3 p m) (hm : m ∈ p.unitModules) :
     PlacementReportsAgree pr l3 p m := by
   intro f d hd
   have ret : retained p m m f d := own_retained hd

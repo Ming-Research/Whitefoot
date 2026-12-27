@@ -27,8 +27,10 @@ theorem argumentReports_onto (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d
   have k2 := applicationFaults_onto P h
   have k3 := applicationBoundFaults_onto P h
   have k4 : (NameScope.of pr l3 p n f d).d.entries.flatMap
-        (entryArgumentFaults (onto (read p m).program (NameScope.of pr l3 p n f d))) =
-      (NameScope.of pr l3 p n f d).d.entries.flatMap (entryArgumentFaults (NameScope.of pr l3 p n f d)) :=
+        (entryArgumentFaults (onto (read p m).program (NameScope.of pr l3 p n f d))
+          ((read p m).inventory pr l3)) =
+      (NameScope.of pr l3 p n f d).d.entries.flatMap (entryArgumentFaults (NameScope.of pr l3 p n f d)
+        (Inventory.ofProgram pr l3 p)) :=
     flatMap_congr' fun e he => entryArgumentFaults_onto P h he
   have k5 := bindingFaults_onto P h
   have k6 := entryFaults_onto P h
