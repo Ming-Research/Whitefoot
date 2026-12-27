@@ -851,7 +851,8 @@ theorem of_siteRow {s : SourceSite} (keeps : s.KeepsReferences prm src) (fn : s.
           · rw [eq]
             exact FlowRows.to_other (c := FnReads.of prm src f0) at'
           · rw [eq]
-            exact FlowRows.to_leaving (c := FnReads.of prm src f0) at' row (.inl rfl) tests (FlowRows.two_edges (by decide))
+            exact FlowRows.to_leaving (c := FnReads.of prm src f0) at' row (.inl rfl) tests
+              (FlowRows.two_edges (FlowRows.binary_stmt kind (by decide)) (by decide))
         refine .finish _ ⟨?_, fun e he act hb => ?_⟩
         · refine listed_back (fun v eq => inside v eq) (listed (by exact fnS) (rooted_plain rfl) ?_) rfl
           rw [show ({ fn := s.fn, pos := s.first, phase := leavePhase 1 } : SourcePt).pos = f.point.pos from first]
@@ -942,7 +943,7 @@ theorem of_plainRow {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences
             exact FlowRows.to_other (c := FnReads.of prm src f0) at'
           · rw [eq]
             exact FlowRows.to_leaving (c := FnReads.of prm src f0) at' List.mem_cons_self (.inl rfl) tests
-              (FlowRows.two_edges (by decide))
+              (FlowRows.two_edges (FlowRows.binary_stmt kind (by decide)) (by decide))
       · exact .outside _
   · split
     · rename_i leaving

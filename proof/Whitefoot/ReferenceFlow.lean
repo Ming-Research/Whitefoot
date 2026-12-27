@@ -310,8 +310,12 @@ part of a binding, the one that reads the values its first row holds [WIN-3]. -/
 def rowStmts (f : SourceFn) (p : SPos) (s : Tree) : List Tree :=
   s :: ((partMove? (scopeAt f p) s).toList.map (·.stmt))
 
-/-- The edges a statement's test chooses among. -/
-def testEdges (s : Tree) : Nat := max 2 (max (blocksOf s).length (armsOf s).length)
+/-- A match has exactly its arms [ERR-2], including in a value selection.
+An if without an else still has a false edge to the following statement.
+A counted loop chooses between entering and leaving the loop. -/
+def testEdges (s : Tree) : Nat :=
+  if s.prod == "match_stmt" || (valueForm? s).any (·.prod == "value_match") then (armsOf s).length
+  else max 2 (armsOf s).length
 
 /-- Whether a statement goes on by the edge its test chooses. -/
 def testsValue (s : Tree) : Bool :=

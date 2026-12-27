@@ -227,14 +227,32 @@ theorem tests_let (h : s.prod = "let_stmt") {v : Tree} (value : valueForm? s = s
       simp [one, two]
   simp [testsValue, h, no, value]
 
-theorem two_edges {i : Nat} (h : i < 2) : i < testEdges s := Nat.lt_of_lt_of_le h (Nat.le_max_left _ _)
+theorem binary_stmt {x : String} (h : s.prod = x) (kind : x = "value_if" ∨ x = "if_stmt" ∨ x = "for_stmt") :
+    2 ≤ testEdges s := by
+  unfold testEdges
+  rw [if_neg (by rcases kind with rfl | rfl | rfl <;> simp [valueForm?, h])]
+  exact Nat.le_max_left _ _
 
-theorem either_edge {b : Prop} [Decidable b] : (if b then 0 else 1) < testEdges s :=
-  two_edges (by split <;> omega)
+theorem binary_let (h : s.prod = "let_stmt") {v : Tree} (value : valueForm? s = some v)
+    (cond : (v.prod == "value_if") = true) : 2 ≤ testEdges s := by
+  unfold testEdges
+  rw [if_neg (by simp [h, value, eq_of_beq cond])]
+  exact Nat.le_max_left _ _
+
+theorem two_edges (binary : 2 ≤ testEdges s) {i : Nat} (h : i < 2) : i < testEdges s :=
+  Nat.lt_of_lt_of_le h binary
+
+theorem either_edge (binary : 2 ≤ testEdges s) {b : Prop} [Decidable b] : (if b then 0 else 1) < testEdges s :=
+  two_edges binary (by split <;> omega)
 
 /-- The arm a value selects is one of the arms. -/
 theorem arm_edge {v : Owned} {i : Nat} (h : selectArm prm src (armsOf s) v = .ok i) : i < testEdges s := by
-  refine Nat.lt_of_lt_of_le ?_ (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right 2 _))
+  have bound : (armsOf s).length ≤ testEdges s := by
+    unfold testEdges
+    split
+    · exact Nat.le_refl _
+    · exact Nat.le_max_right _ _
+  refine Nat.lt_of_lt_of_le ?_ bound
   have low : ∀ {i a}, (i, a) ∈ (List.range (armsOf s).length).zip (armsOf s) → i < (armsOf s).length := fun h =>
     List.mem_range.mp (List.of_mem_zip h).1
   unfold selectArm at h
@@ -511,9 +529,13 @@ local macro "flow_tests" : tactic => `(tactic| first
   | exact tests_stmt (by assumption) (by decide)
   | exact tests_let (by assumption) (by assumption) (by assumption) (by assumption))
 
+local macro "flow_binary" : tactic => `(tactic| first
+  | exact binary_stmt (by assumption) (by decide)
+  | exact binary_let (by assumption) (by assumption) (by assumption))
+
 local macro "flow_edges" : tactic => `(tactic| first
-  | exact two_edges (by decide)
-  | exact either_edge
+  | exact two_edges (by flow_binary) (by decide)
+  | exact either_edge (by flow_binary)
   | exact arm_edge (by assumption))
 
 set_option maxHeartbeats 8000000 in
