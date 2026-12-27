@@ -57,15 +57,35 @@ called activation touched storage that is not the activation's own. -/
 structure Found where
   wrong : List String := []
   outside : Nat := 0
+  indices : List (Option Nat × Option Nat) := []
 
 instance : Append Found where
-  append a b := ⟨a.wrong ++ b.wrong, a.outside + b.outside⟩
+  append a b := ⟨a.wrong ++ b.wrong, a.outside + b.outside, a.indices ++ b.indices⟩
 
 /-- The machine each member was launched into. -/
 abbrev Launches := List (StrandId × Machine SourcePt)
 
 def Launches.after (l : Launches) (m m' : Machine SourcePt) : Launches :=
   l ++ (m'.members.drop m.members.length).map fun (y, _) => (y, m')
+
+/-- In `changed`, observe the waiting caller's index at the write through
+`both`'s first parameter. Coverage alone allows an unresolved call path. -/
+def indicesAtWrite (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) (now : Option Begun)
+    (accs : List Access) : List (Option Nat × Option Nat) :=
+  match now, (m.memberLine y s).head? with
+  | some b, some top =>
+    if b.point.fn != "outer" || top.point.fn != "both" then [] else
+    match m.store.get? (.binding top.act (entryName "p")) with
+    | some (.ref target _) =>
+      if accs.any (fun a => a.writes && a.place == target) then
+        let k := binderName "k" [0]
+        let current := match m.store.get? (.binding f.act k) with
+          | some (.owned (.int 64 false n)) => some n.toNat
+          | _ => none
+        [(b.offset y f.act (.value k [1]), current)]
+      else []
+    | _ => []
+  | _, _ => []
 
 def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Found :=
   ((called m).filter (·.2.2 == s)).foldl (init := {}) fun found (y, f, _) =>
@@ -80,7 +100,8 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
     found ++ {
       wrong := operand ++ bad.map fun a => s!"member {y}, activation {f.act} at {reprStr (now.map fun b =>
         (b.point.fn, b.point.pos, b.point.phase))}: {if a.writes then "write" else "read"} of {reprStr a.place}"
-      outside := (accs.filter fun a => !f.act.holds (m.standsFor a.place).root).length }
+      outside := (accs.filter fun a => !f.act.holds (m.standsFor a.place).root).length
+      indices := indicesAtWrite m y s f now accs }
 
 /-- Member `y` alone from its launch. -/
 def alone (c : SiteCode) (when_ : When) (env : Env) (l : Launches) (y : StrandId) :
@@ -163,14 +184,16 @@ def shown : List (String × Source) := [
   ("a callee whose result goes to the caller's referent",
     mainWith (twice ++ onElement "store" ["  set s^ = twice(k: v);"])
       ["  let x = 0_u64;", "  let y = 0_u64;", "  store(s: &x, v: 1_u64);", "  store(s: &y, v: 2_u64);"]),
-  ("a callee that computes a subscript", computed),
-  ("a callee whose call changes a subscript", changed)]
+  ("a callee that computes a subscript", computed)]
 
-def problems (what : String) (source : Source) : List String :=
+def problems (what : String) (source : Source) (checkIndex : Bool := false) : List String :=
   let c := siteCodeOf (codeOf source)
   (if c.sites.isEmpty then [s!"{what}: no site"] else []) ++
     (run c .row).flatMap fun (how, found) =>
-      found.wrong.eraseDups.map (s!"{what}, {how}: " ++ ·) ++
+      (if checkIndex &&
+          (found.indices.isEmpty || !found.indices.all (· == (some 2, some 0))) then
+        [s!"{what}, {how}: saved and current indices {reprStr found.indices}"]
+      else []) ++ found.wrong.eraseDups.map (s!"{what}, {how}: " ++ ·) ++
         (if found.outside == 0 then [s!"{what}, {how}: no access of outside storage under a call"] else [])
 
 /-- Each execution of a program has an access that is not covered where the places
@@ -181,6 +204,7 @@ def missed (what : String) (source : Source) (when_ : When) : List String :=
 
 #eval show IO Unit from do
   let found := shown.flatMap (fun (what, source) => problems what source) ++
+    problems "a callee whose call changes a subscript" changed true ++
     missed "read at the launch" computed .launch
   unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
 
