@@ -272,8 +272,9 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
 
 /-- A member's view waits where the member does. -/
 private theorem memberOf_waits {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {v : Member SitePlace × Bool} (h : memberOf prm src f outer m = some v) :
-    (MemberCtx.of prm src f outer m).waits = v.1.mayWait := by
+    {m : SoloMember} {cells : List String} {v : Member SitePlace × Bool}
+    (h : memberOf prm src f outer m cells = some v) :
+    (MemberCtx.of prm src f outer m cells).waits = v.1.mayWait := by
   unfold memberOf at h
   dsimp only at h
   repeat' split at h
@@ -284,11 +285,13 @@ private theorem memberOf_waits {prm : RowParams} {src : Source} {f : SourceFn} {
 /-- No member of a permitted site, as its views are read, waits. -/
 private theorem permitted_quiet {prm : RowParams} {src : Source} {s : SourceSite}
     (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
-    (hm : m ∈ s.solo) : (MemberCtx.of prm src f s.outer m).waits = false := by
-  unfold sitePermitted SourceSite.members at ok
+    (hm : m ∈ s.solo) : (MemberCtx.of prm src f s.outer m
+      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root))).waits = false := by
+  unfold sitePermitted SourceSite.members membersOf at ok
   rw [fn] at ok
   dsimp only at ok
-  cases views : s.solo.mapM (memberOf prm src f s.outer) with
+  cases views : s.solo.mapM (fun m => memberOf prm src f s.outer m
+      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root))) with
   | none =>
     rw [views] at ok
     cases ok
@@ -307,14 +310,14 @@ private theorem permitted_still {prm : RowParams} {src : Source} {s : SourceSite
     (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
     (hm : m ∈ s.solo) {p : SPos} {t : Tree} (inside : m.region <+: p) (at' : stmtAt f.body p = some t) :
     (spawnBinding? t = none ∧ spawnStatement? t = none) ∧ t.stmt.prod ≠ "atomic_stmt" :=
-  ⟨waits_startless (c := MemberCtx.of prm src f s.outer m) (permitted_quiet ok fn hm) inside at',
-    waits_atomless (c := MemberCtx.of prm src f s.outer m) (permitted_quiet ok fn hm) inside at'⟩
+  ⟨waits_startless (c := MemberCtx.of prm src f s.outer m _) (permitted_quiet ok fn hm) inside at',
+    waits_atomless (c := MemberCtx.of prm src f s.outer m _) (permitted_quiet ok fn hm) inside at'⟩
 
 /-- A statement that has a view, and that leads to the next one of its site, is
 one the launch makes an entry of. -/
 private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {first p : SPos}
-    {outer : List SoloMember} {m : Member SitePlace × Bool}
-    (h : memberOf prm src f outer (.statement first p) = some m) (leads : s.leadsOn f p = true)
+    {outer : List SoloMember} {m : Member SitePlace × Bool} {cells : List String}
+    (h : memberOf prm src f outer (.statement first p) cells = some m) (leads : s.leadsOn f p = true)
     (inside : Option MemberAt)
     (caller : ActId) (refs : List (String × Held)) : ∃ e, siteMember prm src s f inside caller refs p = .ok e := by
   unfold memberOf at h
@@ -350,7 +353,7 @@ theorem member_atomless (base : SourceCodeK) {w : MemberAt} (hw : (siteCodeOf ba
   · obtain ⟨s, hs, at_⟩ := List.any_eq_true.mp run
     simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at at_
     obtain ⟨⟨name, form⟩, here⟩ := at_
-    refine waits_atomless (c := MemberCtx.of base.params base.source f s.outer (.statement s.first w.region))
+    refine waits_atomless (c := MemberCtx.of base.params base.source f s.outer (.statement s.first w.region) _)
       (permitted_quiet (sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)).1
         (by rw [name]; exact fn) ?_) inside at'
     unfold SourceSite.solo
@@ -364,7 +367,7 @@ theorem member_atomless (base : SourceCodeK) {w : MemberAt} (hw : (siteCodeOf ba
     have region : s.first ++ [0] = w.region := by
       obtain ⟨init, eq⟩ := List.getLast?_eq_some_iff.mp last
       rw [first, eq, List.dropLast_concat]
-    refine waits_atomless (c := MemberCtx.of base.params base.source f s.outer (.iteration s.first))
+    refine waits_atomless (c := MemberCtx.of base.params base.source f s.outer (.iteration s.first) _)
       (permitted_quiet (sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)).1
         (by rw [name]; exact fn) ?_) (by rw [← region] at inside; exact inside) at'
     unfold SourceSite.solo
@@ -378,7 +381,7 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
   obtain ⟨ok, form⟩ := sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)
   have permitted := ok
   rcases form with ⟨form, two, placed, direct, goes⟩ | ⟨form, f, found, name, pi, info, kind, body⟩
-  · unfold sitePermitted SourceSite.members at ok
+  · unfold sitePermitted SourceSite.members membersOf at ok
     cases fn : base.source.fn? s.fn with
     | none =>
       rw [fn] at ok
@@ -386,7 +389,8 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
     | some f =>
       rw [fn] at ok
       dsimp only at ok
-      cases views : s.solo.mapM (memberOf base.params base.source f s.outer) with
+      cases views : s.solo.mapM (fun m => memberOf base.params base.source f s.outer m
+          ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root))) with
       | none =>
         rw [views] at ok
         cases ok

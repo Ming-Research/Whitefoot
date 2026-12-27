@@ -82,7 +82,7 @@ theorem site_finishes {prm : RowParams} {src : Source} {s : SourceSite} {f : Sou
     RowFinishes (fun ctl =>
       (∃ refs, ctl = .goto { pt with caller := some (.launch none refs pt.inside) }) ∨
         ∃ ms next, s.positions.mapM (siteMember prm src s f pt.inside act pt.refs) = .ok ms ∧
-          ctl = .overlap ms [] next) (siteRow prm src s pt act) := by
+          ctl = .overlap ms (s.launchCells prm src pt act) next) (siteRow prm src s pt act) := by
   unfold siteRow
   simp only [fn, form]
   split
@@ -157,7 +157,8 @@ private theorem launched_own {b : Started SiteCode} {env : Env} {a n : Machine S
     split at h
     · exfalso
       cases h
-      obtain ⟨w, hw, taken⟩ := MemberStacks.startMembers_taken Z.id g.origin (M.counts g.origin).sites [] Z.reach
+      obtain ⟨w, hw, taken⟩ := MemberStacks.startMembers_taken Z.id g.origin (M.counts g.origin).sites
+        (site.launchCells b.code.base.params b.code.base.source g.point g.act) Z.reach
         (List.cons_ne_nil (entry, args) es)
         (M.setCounts g.origin { M.counts g.origin with sites := (M.counts g.origin).sites + 1 }) 0
       have not := none_ w hw
@@ -387,18 +388,18 @@ private theorem entered_begins (names : ∀ f ∈ c.base.source.fns, FnNamesOf F
     rw [fn, region, run]
     rfl
   have row : c.rowAt { fn := s.fn, pos := s.first, caller := some (.member w.whole) } w.base =
-      w.whole.row w.base (c.plainRow { fn := s.fn, pos := s.first } w.base) := by
+      w.whole.row w.base (c.marking.plainRow { fn := s.fn, pos := s.first } w.base) := by
     unfold SiteCode.rowAt
     rw [own_member w.whole region]
     show (if c.hasMember w.whole then _ else _) = _
     rw [ite_eq_left has]
     rfl
-  have plain : c.plainRow { fn := s.fn, pos := s.first } w.base =
-      sourceRowOf c.base.params c.base.source posInfo { fn := s.fn, pos := s.first } w.base := by
+  have plain : c.marking.plainRow { fn := s.fn, pos := s.first } w.base =
+      sourceRowOf c.marking.base.params c.base.source posInfo { fn := s.fn, pos := s.first } w.base := by
     unfold SiteCode.plainRow
-    cases c.base.source.fn? s.fn <;> rfl
+    cases c.marking.base.source.fn? s.fn <;> rfl
   rw [row, plain]
-  exact whole_begins w w.base (FirstReads.fresh_begins (pt := { fn := s.fn, pos := s.first }) names rfl
+  exact whole_begins w w.base (FirstReads.fresh_begins (prm := c.marking.base.params) (pt := { fn := s.fn, pos := s.first }) names rfl
     (fun _ _ _ _ => .inl rfl) w.base)
 
 /-- The row at a run's first statement after a step of its launch, as the

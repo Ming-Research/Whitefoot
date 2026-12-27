@@ -110,7 +110,7 @@ structure SourceRows (b : Started SiteCode) (env : Env) : Prop where
       {events : List RowEvent} {ctl : Control SourcePt}, RunningFrame b env m s st f → f.point.callAct? = none →
     execRow st.reach (Code.rowAt b f.point f.act) m.store [] = .ok store events ctl →
       (ctl.Settled (fun q => q.callAct? = none) ∧ ctl.Straight) ∨
-        ∃ ms next s g last target, ctl = .overlap ms [] next ∧ b.code.siteAt f.point = some s ∧
+        ∃ ms cells next s g last target, ctl = .overlap ms cells next ∧ b.code.siteAt f.point = some s ∧
           f.point.inside = none ∧ Launch b.code f.act ms next s g last target
   member : ∀ {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {store : Store}
       {events : List RowEvent} {ctl : Control SourcePt} {caller : ActId}, RunningFrame b env m s st f →
@@ -169,7 +169,7 @@ private theorem launch_of (calls : CallRuns c) (formed : SitesFormed c) {pt : So
     {cells : List Cell} {next : SourcePt}
     (run : execRow r (siteRow c.base.params c.base.source s pt act) before [] =
       .ok after events (.overlap ms cells next)) :
-    cells = [] ∧ ∃ g last target, Launch c act ms next s g last target := by
+    ∃ g last target, Launch c act ms next s g last target := by
   have hs : s ∈ c.sites := List.mem_of_find?_eq_some site
   obtain ⟨form, each⟩ := calls s hs
   obtain ⟨f, fn, _, sound⟩ := formed s hs
@@ -200,7 +200,7 @@ private theorem launch_of (calls : CallRuns c) (formed : SitesFormed c) {pt : So
     rw [info]
     exact each last mem pi info
   cases run
-  refine ⟨rfl, f, last, target, hs, form, fun q hq => ?_, mapM_points ok fun q hq e he => ?_, fn, hp, ht, ?_⟩
+  refine ⟨f, last, target, hs, form, fun q hq => ?_, mapM_points ok fun q hq e he => ?_, fn, hp, ht, ?_⟩
   · obtain ⟨⟨entry, args⟩, he⟩ := sound.2.2.1 none act [] q hq
     obtain ⟨pi, info⟩ := info q hq
     have at_ : entry = s.entry act q := call_entry he info (each q hq pi info)
@@ -219,7 +219,7 @@ private theorem settled_mono {G G' : SourcePt → Prop} (more : ∀ p, G p → G
     (h : ctl.Settled G) : ctl.Settled G' := by
   cases ctl with
   | call _ _ _ _ | start _ _ _ _ _ => exact ⟨more _ h.1, more _ h.2⟩
-  | overlap _ _ _ => exact ⟨fun e he => more _ (h.1 e he), h.2.1, more _ h.2.2⟩
+  | overlap _ _ _ => exact ⟨fun e he => more _ (h.1 e he), more _ h.2⟩
   | atomicBegin _ _ _ => exact ⟨h.1, more _ h.2⟩
   | ret _ | endExecution _ _ _ _ => exact True.intro
   | close _ _ _ | input _ _ => exact h.elim
@@ -229,7 +229,7 @@ private theorem settled_and {G G' : SourcePt → Prop} {ctl : Control SourcePt} 
     (h' : ctl.Settled G') : ctl.Settled fun p => G p ∧ G' p := by
   cases ctl with
   | call _ _ _ _ | start _ _ _ _ _ => exact ⟨⟨h.1, h'.1⟩, ⟨h.2, h'.2⟩⟩
-  | overlap _ _ _ => exact ⟨fun e he => ⟨h.1 e he, h'.1 e he⟩, h.2.1, ⟨h.2.2, h'.2.2⟩⟩
+  | overlap _ _ _ => exact ⟨fun e he => ⟨h.1 e he, h'.1 e he⟩, ⟨h.2, h'.2⟩⟩
   | atomicBegin _ _ _ => exact ⟨h.1, ⟨h.2, h'.2⟩⟩
   | ret _ | endExecution _ _ _ _ => exact True.intro
   | close _ _ _ | input _ _ => exact h.elim
@@ -244,7 +244,7 @@ private theorem bare_row (calls : CallRuns c) (accepts : sourceRejections c.base
     {r : StrandReach} {before after : Store} {events : List RowEvent} {ctl : Control SourcePt} (good : c.Good pt)
     (bare : Bare c pt) (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
     (ctl.Settled (Bare c) ∧ ctl.Straight) ∨
-      ∃ ms next s g last target, ctl = .overlap ms [] next ∧ c.siteAt pt = some s ∧
+      ∃ ms cells next s g last target, ctl = .overlap ms cells next ∧ c.siteAt pt = some s ∧
         pt.inside = none ∧ Launch c act ms next s g last target := by
   cases site : c.siteAt pt with
   | none =>
@@ -271,8 +271,8 @@ private theorem bare_row (calls : CallRuns c) (accepts : sourceRejections c.base
       simp only [SiteCode.rowAt, site]
     rw [row] at run
     rcases own_execRow_finishes r (siteRow_controls site act) run with ⟨ms, cells, next, rfl⟩ | ⟨refs, rfl, there⟩
-    · obtain ⟨rfl, g, last, target, launch⟩ := launch_of calls formed site outside run
-      exact .inr ⟨ms, next, s, g, last, target, rfl, rfl, outside, launch⟩
+    · obtain ⟨g, last, target, launch⟩ := launch_of calls formed site outside run
+      exact .inr ⟨ms, cells, next, s, g, last, target, rfl, rfl, outside, launch⟩
     · refine .inl ⟨?_, True.intro⟩
       rw [outside] at there ⊢
       exact .inr ⟨_, refs, rfl, there⟩
@@ -314,9 +314,9 @@ private theorem rows_run (calls : CallRuns b.code) (accepts : sourceRejections b
     f.point f.act good).exec row) ?_
   rcases point with bare | ⟨a, role⟩
   · rcases bare_row calls accepts formed texts once good bare row with
-      ⟨settled, _⟩ | ⟨ms, next, s, g, last, target, rfl, _, _, launch⟩
+      ⟨settled, _⟩ | ⟨ms, cells, next, s, g, last, target, rfl, _, _, launch⟩
     · exact settled_mono (fun _ => .inl) settled
-    · refine ⟨fun e he => .inr ?_, rfl, .inl (.inl ?_)⟩
+    · refine ⟨fun e he => .inr ?_, .inl (.inl ?_)⟩
       · have there : e.1 ∈ ms.map Prod.fst := List.mem_map.mpr ⟨e, he, rfl⟩
         rw [launch.points] at there
         obtain ⟨p, _, eq⟩ := List.mem_map.mp there

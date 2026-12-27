@@ -281,7 +281,7 @@ private theorem loop_stack {fn : String} {p : SPos} {base : ActId} {x : Frame So
 private def LaunchKeeps (c : SiteCode) (f : Frame SourcePt) (ctl : Control SourcePt) : Prop :=
   ∀ callers, Linked c f callers →
     ctl.Leads (BeginsAny (Linked c)) (ResumesOn (Linked c) (f :: callers)) ∨
-      ∃ ms next, ctl = .overlap ms [] next ∧ ResumesOn (Linked c) (f :: callers) next ∧
+      ∃ ms cells next, ctl = .overlap ms cells next ∧ ResumesOn (Linked c) (f :: callers) next ∧
         ∀ d g, g.act = f.act → g.point = next → Stacked (Linked c) callers →
           Stacked (Linked c) (ReplayEffects.orderedFrames f.origin d ms ++ g :: callers)
 
@@ -335,7 +335,7 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
     obtain ⟨a, follows, eq⟩ := Option.map_eq_some_iff.mp eq
     cases eq
     refine .finish _ fun callers linked =>
-      .inr ⟨ms, _, rfl, linked_on linked (back _ rfl), fun d g act point rest => ?_⟩
+      .inr ⟨ms, _, _, rfl, linked_on linked (back _ rfl), fun d g act point rest => ?_⟩
     obtain ⟨own, there⟩ := reads act point rfl
     refine run_stack hs form (base := reaching f.point.inside f.act)
       (F := siteMember c.base.params c.base.source s body f.point.inside f.act f.point.refs) (fun p' final' => ?_)
@@ -349,7 +349,7 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
     · rename_i pi first _ lower upper refs inside info entered role
       have entered : enterWith body.body s.first 0 = some (first, _) := entered
       refine .finish _ fun callers linked =>
-        .inr ⟨_, _, rfl, linked_on linked (back _ rfl), fun d g act point rest => ?_⟩
+        .inr ⟨_, _, _, rfl, linked_on linked (back _ rfl), fun d g act point rest => ?_⟩
       obtain ⟨own, there⟩ := reads act point rfl
       refine loop_stack (fn := s.fn) (p := s.first ++ [0]) (base := reaching f.point.inside f.act)
         (.finish s hs form rfl rfl own there) ⟨onward linked act point rfl, rest⟩
@@ -453,7 +453,7 @@ theorem linked_keeps {b : Started SiteCode}
             cases row
             exact True.intro
           · have at_ : (Code.rowAt b f.point f.act : Row SourcePt) =
-                w.row f.act (b.code.plainRow { f.point with caller := none } f.act) := by
+                w.row f.act (b.code.marking.plainRow { f.point with caller := none } f.act) := by
               show b.code.rowAt f.point f.act = _
               have on : (f.point.phase == memberReturnPhase) = false := by simpa using on
               simp only [SiteCode.rowAt, site, role, placed, on, Bool.false_eq_true, ↓reduceIte]
@@ -461,8 +461,9 @@ theorem linked_keeps {b : Started SiteCode}
             obtain ⟨src, eq, from_⟩ := (w.row_ends f.act (K := Control.Settled (Bare b.code)) (out := RowFine)
               (K' := fun ctl => ∃ src, ctl = w.control f.act src ∧ src.Settled (Bare b.code))
               (fun src h => ⟨src, rfl, h⟩)
-              (by decide +kernel) (plainRow_ends (pt := { f.point with caller := none }) texts rfl
-                (good_stands (pt := f.point) accepts texts once good (.inr ⟨⟨w, role⟩, on⟩)) f.act)).exec row
+              (by decide +kernel) (plainRow_ends (c := b.code.marking) (pt := { f.point with caller := none })
+                (marking_texts texts) rfl (fun fn pi s found info rows => marking_stands
+                  (good_stands (pt := f.point) accepts texts once good (.inr ⟨⟨w, role⟩, on⟩) fn pi s found info rows)) f.act)).exec row
             subst eq
             exact member_leads from_ settled straight fun q => linked_on linked ((memberOf_next w q).trans here.symm)
         | launch _ _ _ =>

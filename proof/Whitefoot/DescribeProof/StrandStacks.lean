@@ -217,7 +217,7 @@ structure Keeps (c : Started SiteCode) (env : Env) : Prop where
     RunningFrame c env m s st f → st.frames = f :: callers → f.act.1 = f.origin → K f callers →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl →
       ctl.Leads (BeginsAny K) (ResumesOn K (f :: callers)) ∨
-        ∃ ms next, ctl = .overlap ms [] next ∧ ResumesOn K (f :: callers) next ∧
+        ∃ ms cells next, ctl = .overlap ms cells next ∧ ResumesOn K (f :: callers) next ∧
           ∀ d g, g.act = f.act → g.point = next → Stacked K callers →
             Stacked K (ReplayEffects.orderedFrames f.origin d ms ++ g :: callers)
 
@@ -528,12 +528,12 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
   | join next =>
     simp only [applyControl] at h
     cases h
-    exact set hm (hst.top fr rfl rfl rfl rfl ⟨same (g := f) rfl rfl top.1, rest⟩ rfl ⟨rfl, waits hk rfl⟩)
+    exact set hm (hst.top fr rfl rfl rfl rfl ⟨same (g := f) rfl rfl top.1, rest⟩ rfl (waits hk rfl))
   | joinOne dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set hm (hst.top fr rfl rfl rfl rfl ⟨same (g := f) rfl rfl top.1, rest⟩ rfl ⟨rfl, waits hk rfl⟩)
+      exact set hm (hst.top fr rfl rfl rfl rfl ⟨same (g := f) rfl rfl top.1, rest⟩ rfl (waits hk rfl))
     · cases h
   | overlap members cells next => exact hk.elim
   | create kind walk v dest next =>
@@ -713,8 +713,8 @@ private theorem emitted (m : Machine SourcePt) (s : StrandId) (ks : List EvKind)
 /-- The launch of a site whose members run in order. Of a site with no member
 nothing begins, whether its permission is taken or not. -/
 private theorem launched {env : Env} {accs : List Access} {eff e : List Effect} {a : Machine SourcePt} {s : StrandId}
-    {x : Strand SourcePt} {ms : List (SourcePt × List (String × Held))} {next : SourcePt}
-    (h : applyControl env m st f callers (.overlap ms [] next) accs eff = .next n e)
+    {x : Strand SourcePt} {ms : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
+    (h : applyControl env m st f callers (.overlap ms cells next) accs eff = .next n e)
     (members : m.members = a.members) (hm : AllStand K a.originsRun m) (hs : a.strand? s = some x)
     (held : heldOf x.frames x.pending = heldOf st.frames st.pending) (id : st.id = s) (here : Present m s)
     (hst : Stands K a.originsRun st) (run : st.mode = .run) (fr : st.frames = f :: callers)
@@ -726,13 +726,13 @@ private theorem launched {env : Env} {accs : List Access} {eff e : List Effect} 
   · cases ms with
     | nil =>
       cases h
-      refine .same members (set (keep hm rfl) (hst.fewer rfl (List.suffix_refl _) (old_drops rfl) ⟨rfl, ?_⟩))
+      refine .same members (set (keep hm rfl) (hst.fewer rfl (List.suffix_refl _) (old_drops rfl) ?_))
       show ResumesOn K st.frames _
       rw [fr]
       exact on
     | cons e' rest =>
       cases h
-      obtain ⟨w, hw, taken⟩ := startMembers_taken st.id f.origin (m.counts f.origin).sites [] st.reach
+      obtain ⟨w, hw, taken⟩ := startMembers_taken st.id f.origin (m.counts f.origin).sites cells st.reach
         (es := e' :: rest) (List.cons_ne_nil _ _)
         (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) 0
       have not := none_ w hw
@@ -793,14 +793,14 @@ private theorem own {env : Env} (known : Keeps K c env) {a : Machine SourcePt}
           have stack := hst.stack
           rw [fr] at stack
           rcases known.rows running fr (hst.homed f (by rw [fr]; exact List.mem_cons_self)) stack.1 row with
-            hk | ⟨ms, next, rfl, on, gives⟩
+            hk | ⟨ms, cells, next, rfl, on, gives⟩
           · refine .same (quiet ?_ h) (control h known.same (keep ha strands) (runs_self a) hst' mode fr hk)
             rintro ⟨_, _, _, rfl⟩
             exact hk
           · exact launched h members (keep ha strands) hs rfl (foundId hs : st.id = s)
               ⟨st, (strand?_same strands s).trans hs⟩ hst' mode fr on (fun d => gives d _ rfl rfl stack.2) none_
     · rename_i ids cells next eq
-      have mode : cells = [] ∧ ResumesOn K st.frames next := by
+      have mode : ResumesOn K st.frames next := by
         have mode := hst.mode
         have eq : st.mode = .joining ids cells next := eq
         rw [eq] at mode
@@ -813,7 +813,7 @@ private theorem own {env : Env} (known : Keeps K c env) {a : Machine SourcePt}
           · rename_i joined_
             cases h
             refine .same (Machine.members_of_kept ?_) (set (keep ha ?_) (Stands.goto (hst.fewer rfl same (old_drops rfl)
-              True.intro) rfl mode.2))
+              True.intro) rfl mode))
             · (rw [setStrand_kept, dropActivations_kept, emit_kept, joinResults_kept joined_,
                 reduceCells_kept reduced, emit_kept]) <;> kept_close
             · exact (Machine.emit_strands _ _ _).trans ((OwnStep.joinResults_strands _ joined_).trans
@@ -853,7 +853,7 @@ private theorem own {env : Env} (known : Keeps K c env) {a : Machine SourcePt}
            exact set (keep ha (Machine.emit_strands _ _ _)) (hst.fewer rfl same (old_drops rfl) mode))
         | (cases h
            exact set (keep ha (Machine.emit_strands _ _ _))
-             (Stands.goto (hst.fewer rfl same (old_drops rfl) True.intro) rfl mode.2))
+             (Stands.goto (hst.fewer rfl same (old_drops rfl) True.intro) rfl mode))
         | (cases h
            exact set ha (hst.fewer rfl same (old_drops rfl) mode))
 

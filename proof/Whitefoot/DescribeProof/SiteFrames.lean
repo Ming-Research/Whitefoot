@@ -171,11 +171,11 @@ private theorem keeps {b : Started SiteCode} {env : Env} (known : SourceRows b e
     cases caller : f.point.callAct? with
     | none =>
       rcases known.plain running caller row with
-        ⟨hk, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, _, _, gives⟩
+        ⟨hk, straight⟩ | ⟨ms, cells, next, site, fn, last, target, rfl, _, _, gives⟩
       · exact .inl (leads_of_settled hk straight (fun _ => called_free)
           fun _ none_ _ _ _ g _ point => called_free none_ g _ point)
       · have plain : next.callAct? = none := uncalled_of_plain (by rw [gives.next_])
-        refine .inr ⟨ms, next, rfl, fun _ _ _ g _ point => called_free plain g _ point, fun d g act point rest => ?_⟩
+        refine .inr ⟨ms, cells, next, rfl, fun _ _ _ g _ point => called_free plain g _ point, fun d g act point rest => ?_⟩
         exact Stack.launch gives.made gives.fn gives.final gives.follows act (point.trans gives.next_)
           ⟨called_free plain g _ point, rest⟩ home site.positions [] ms d rfl gives.points
     | some act =>
