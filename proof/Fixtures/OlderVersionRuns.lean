@@ -1,5 +1,7 @@
 import Fixtures.SavedPlaces
 import Fixtures.StoreWays
+import Fixtures.Calls
+import Fixtures.StateJudgments
 
 /-!
 # A run of slots that a parameter's older version does not have
@@ -64,5 +66,56 @@ def judged (ofReference : Bool) (lo hi : Nat) : Option (List Bool × List Bool) 
 -- present only in the store, though the very same location was inferred.
 #guard [false, true].all fun parent => judged parent 0 2 == some ([true, true], [true, true])
 #guard [false, true].all fun parent => judged parent 2 4 == some ([true, true], [false, false])
+
+/-! ## The judgments the acts alone do not make -/
+
+/-- Ask REF-4 in exactly the state before taking the run. The fixture
+array type has no fixed length, and the signature has no lower bound on
+it. The endpoints are in order, but the upper bound is not derived. -/
+def missingUpper (via : Bool) : Bool :=
+  let acts := bound via 2 4
+  let before := start.applyAll (acts.dropLast.dropLast)
+  let parent := if via then some "a" else none
+  match judgeRange (ObligationProblem.derives (σ := σ)) before "r^" [] (.interval .contiguous "lo" "hi" parent) with
+  | [.obligation _] => true
+  | _ => false
+
+#guard missingUpper false && missingUpper true
+
+open DeclaredPlaces Fixture
+
+/-- The source fragment has fixed arrays. Use a run parameter to test a
+length that the type does not fix, also after copying its reference. -/
+def needsLength (via : Bool) (clauses : List String) : String :=
+  let base := if via then "a" else "r"
+  StateJudgmentsProbe.fnProgram "part(r: &[u64]) -> made: u64 reads(r)" clauses
+    ((if via then ["let a = r;"] else []) ++ [s!"let s = &{base}^[2_u64..4_u64];", "return 0_u64;"])
+
+def boundJudged (via assumes : Bool) : Bool :=
+  let clauses := if assumes then ["requires 4_u64 <= r^.len"] else []
+  (treeOf (needsLength via clauses)).any fun tree =>
+    let c := symOf tree
+    let formed := (c.transfers srcDerives).any fun (_, _, acts) => acts.any fun
+      | .formRange .. | .slice .. => true
+      | _ => false
+    formed && match rangeRejections c srcDerives with
+      | [] => assumes
+      | [⟨_, .obligation _⟩] => !assumes
+      | _ => false
+
+#guard boundJudged false false && boundJudged true false
+#guard boundJudged false true && boundJudged true true
+
+open Probe.Calls in
+/-- The comparison at a call whose row writes `x`. Either the row reads
+`r.len`, the contract reads it, or neither does (as in `sharedArray`). -/
+def admitted (other : String) (reads requiresLen : Bool) : Bool :=
+  let row := (if reads then [ent .reads "r" [.measure "len"]] else []) ++ [ent .writes "x" []]
+  let reqs : List Probe.Calls.Clause := if requiresLen then [⟨[⟨"r", [.plain (.measure "len")]⟩]⟩] else []
+  let boundary := bnd [refP "x", refP "r"] row (reqs := reqs)
+  (eff5Check (overlapAt []) boundary { callee := "part", args := [.ref [loc "v"], .ref [loc other]] }).isNone
+
+#guard admitted "v" false false && !admitted "v" true false && !admitted "v" false true
+#guard admitted "w" true false && admitted "w" false true
 
 end OlderVersionRuns

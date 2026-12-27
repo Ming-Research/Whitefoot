@@ -1,4 +1,5 @@
 import Fixtures.RunSlots
+import Fixtures.StateJudgments
 import Whitefoot.HeaderStatements
 
 /-!
@@ -189,6 +190,18 @@ def variantChanged := working crateDecl "part: &Crate" "writes(part)" (["let s =
     inPayload "part^.side" ["let t = &p^[0_u64..2_u64];", "set x = &t^[i];"]))
   (crate "0_u64" ++ ["work(part: &b);"] ++ crateReads)
 
+/-- Two parameters at one array. The new elements are in the store and the
+old ones in the version of `r^`. Their slot numbers still agree. Only `x`
+occurs in the row. The run's upper bound follows from the array type. -/
+def sharedArray (via : Bool) :=
+  let base := if via then "a" else "r"
+  let take := s!"&{base}^[2_u64..4_u64]"
+  working "" "x: &Array<u64, 4>, r: &Array<u64, 4>" "writes(x)"
+    (["let fresh = array_filled::<u64, 4>(value: 8_u64);", "set x^ = fresh;"] ++
+     (if via then ["let a = &r^;"] else []) ++ [s!"let s = {take};"] ++
+     twice "i" [s!"set s = {take};"])
+    ([four, "work(x: &v, r: &v);"] ++ reads)
+
 /-- Each program with the number of places judged on entering a loop and in a
 further iteration. -/
 def programs : List (String × String × Nat × Nat) :=
@@ -197,7 +210,8 @@ def programs : List (String × String × Nat × Nat) :=
    ("sourceEnded", sourceEnded, 1, 2), ("exchanged", exchanged, 4, 8), ("exchangedElements", exchangedElements, 2, 4),
    ("offsetReturned", offsetReturned, 1, 2), ("nested", nested, 3, 6), ("underPrefix", underPrefix, 1, 2),
    ("belowPrefix", belowPrefix, 2, 4), ("payload", payload, 1, 2), ("ofArray", ofArray, 1, 2), ("ofRange", ofRange, 1, 2),
-   ("runOfRange", runOfRange, 3, 2), ("fieldWritten", fieldWritten, 1, 2), ("variantChanged", variantChanged, 1, 2)]
+   ("runOfRange", runOfRange, 3, 2), ("fieldWritten", fieldWritten, 1, 2), ("variantChanged", variantChanged, 1, 2),
+   ("sharedArray", sharedArray false, 2, 4), ("sharedArrayVia", sharedArray true, 2, 4)]
 
 /-- What is found of a program that is not as expected: each place is named and
 each arrival covered, and as many places are judged. -/
@@ -249,7 +263,13 @@ def missed (x : String × String × Bool × (HeaderInfo → HeaderInfo)) : List 
 def expect (found : List String) : IO Unit :=
   if found.isEmpty then pure () else throw (IO.userError ("\n".intercalate found))
 
-#eval expect (programs.flatMap report)
-#eval expect (controls.flatMap missed)
+/-- A successful execution alone does not establish that each subscript
+and range has a proof of its bounds at the point of formation. -/
+def refused (x : String × String × Nat × Nat) : List String :=
+  match treeOf x.2.1 with
+  | none => [s!"{x.1}: no tree"]
+  | some tree =>
+    let failures := StateJudgmentsProbe.refusalsOf (declaredParams tree none) (readSource tree) (symOf tree) srcDerives
+    if failures == {} then [] else [s!"{x.1}: {repr failures}"]
 
 end SavedPlaces

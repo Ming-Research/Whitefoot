@@ -15,6 +15,9 @@ namespace SavedStorage
 open Kernel RelProbe StateProbe StateCounter
 open StateCounter.EqualExtents (machine storage refTy slot)
 
+open SavedPlaces in
+#eval expect (programs.flatMap report ++ programs.flatMap refused ++ controls.flatMap missed)
+
 /-- The second page, the second segment or all the segments. Check the
 selector against the store before asking about the header's version. -/
 def run (pages : Bool) (sel : Capture) (step : RangeStep) (indices : List Nat) : Bool :=
