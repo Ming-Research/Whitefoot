@@ -105,17 +105,17 @@ the link is itself in a frozen value and needs no second selector. -/
 
 private def cells : TypeCells String :=
   { OwnFixture.cells with
-    handle := fun t => t == "Frozen<Link>" || t == "Frozen<u8>" || t == "Shared<u8>"
+    handle := fun t => t == "Frozen<ByteLink>" || t == "Frozen<u8>" || t == "Shared<u8>"
     object := fun t => match t with
-      | "Frozen<Link>" => some (.frozen, "Link")
+      | "Frozen<ByteLink>" => some (.frozen, "ByteLink")
       | "Frozen<u8>" => some (.frozen, "u8")
       | "Shared<u8>" => some (.shared, "u8")
       | _ => none
-    fields := fun t => if t == "Link" then ["Frozen<u8>"] else [] }
+    fields := fun t => if t == "ByteLink" then ["Frozen<u8>"] else [] }
 
 private def ctx : Ctx String :=
   { tc := cells, node := 0, pr := fun _ _ => false
-    body := { locals := [("f", "Frozen<Link>", .own), ("g", "Frozen<Link>", .own), ("r", "u8", .ref)] } }
+    body := { locals := [("f", "Frozen<ByteLink>", .own), ("g", "Frozen<ByteLink>", .own), ("r", "u8", .ref)] } }
 
 private def act : ActId := ([], 0)
 private def link : ObjId := ([], 1)
@@ -129,7 +129,7 @@ private def store : Store :=
       (.frozen child, .owned (u8 7)), (.frozen other, .owned (u8 7))] }
 
 private def declared : Root → Option String
-  | .binding _ "f" | .binding _ "g" => some "Frozen<Link>"
+  | .binding _ "f" | .binding _ "g" => some "Frozen<ByteLink>"
   | _ => none
 
 private def via (x : String) : RPlace String := ⟨.binding x, [.content, .field 0, .content]⟩
@@ -143,9 +143,10 @@ private def cursor : Loc String := .cover (wholeOf "f") (0, "r") [] { content :=
 #guard !(Query.holds cells Sym.own store act (.apart (wholeOf "f") (wholeOf "f")))
 
 #guard formedSelectors cells ctx.body Sym.own store act (via "f") == [Place.binding act "f"]
+#guard RowEdit.reachTy cells store declared [Place.binding act "f"] (.frozen child) == some "u8"
 #guard sourceTyped ctx Sym.own store store declared act [] (fun _ => none) (via "f") "u8"
 #guard !(sourceTyped ctx Sym.own store store declared act [] (fun _ => none) (via "f") "u64")
-#guard (stepTy cells "Shared<u8>" .content).isNone && (stepTy cells "Link" .content).isNone
+#guard (stepTy cells "Shared<u8>" .content).isNone && (stepTy cells "ByteLink" .content).isNone
 #guard (RowEdit.reachTy cells store declared [] (.frozen child)).isNone
 
 private def readAt (l : Loc String) (o : ObjId) : Bool :=

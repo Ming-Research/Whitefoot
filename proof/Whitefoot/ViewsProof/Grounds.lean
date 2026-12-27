@@ -77,7 +77,7 @@ theorem row_covers {self : Boundary T K} {o : OverlapAt T} {r : RPlace T} {write
     rw [write', Bool.not_true, Bool.false_or] at kind
     exact beq_iff_eq.mp kind
   · obtain ⟨x, hx, _⟩ := List.mem_map.mp foot
-    simp [selfFootprint, footprint] at hx
+    simp [selfFootprint, footprintAt] at hx
 
 /-- The part of `RealizesProgram` about an answer that two places are apart,
 from the row and what the entries select. -/

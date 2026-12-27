@@ -321,7 +321,11 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
     refine frame_of_holders (fun h member valid => ⟨?_, begin_keys d only binders user ranges member valid
       (begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid)
       (shared.2.1 h member valid)⟩) after.apart
-    obtain ⟨w, hw⟩ := witness_of_shared shared.1 member valid
+    rcases witness_of_shared shared.1 member valid with ⟨v, hv, inside, ref⟩ | ⟨w, hw⟩
+    · exact .inl ⟨v, (roots _ fun eq =>
+        begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid
+          (Root.binding.inj eq).2).trans hv, inside, ref⟩
+    apply Or.inr
     obtain ⟨resolved, suffix⟩ := paths h member w.loc hw.1.2.2.1
     refine ⟨w, witness_moved (n := x) hw (RowEdit.known_outside hw.1 fun _ => rfl) resolved suffix ranges ?_ ?_ roots (binder_untyped (d := d.toRowRun) binders store)
       (begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid) ?_⟩
@@ -786,14 +790,16 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
 
 /-- Every other step. -/
 theorem _root_.Kernel.otherStepsShare : OtherStepsShare := by
-  intro C P Ty _ _ R m m' s st hfrom hp hrow
+  intro C P Ty _ _ R m m' s st hfrom hp hrow runs
   have reach := hfrom.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
-  rcases shape.mode with hm | ⟨g, rest, ids, next, hfr, hm, joins⟩ | ⟨g, rest, o, hd, seen, next, hfr, hm, _, waits⟩
+  rcases shape.mode with hm | ⟨g, rest, ids, next, hfr, hm, joins⟩ | ⟨g, rest, o, hd, seen, next, hfr, hm, _, waits⟩ |
+      ⟨g, rest, k, dest, writes, produced, _, hm⟩
   · exact (hrow ⟨hm, row_of_stepFrom hfrom hp hm⟩).elim
   · exact joining_shares hfrom hp hfr hm joins
   · exact atomic_shares hfrom hp hfr hm waits
+  · exact (runs ⟨_, _, _, _, _, hm⟩).elim
 
 end StepShares
 end Kernel

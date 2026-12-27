@@ -87,7 +87,7 @@ def Owned.bool? (v : Owned) : Option Bool :=
 /-- REL-1's `==` between two values of one equality type: OP-16's one value
 equality, `eqValue` of part L3, which compares the variant tags the two
 values hold and then their corresponding parts pairwise, integer parts by
-mathematical value, so each part of a payload is compared only where both
+mathematical value, an array read whole by its elements, so each part of a payload is compared only where both
 values hold its variant. -/
 def Owned.valueEq (a b : Owned) : Bool := eqValue a b
 

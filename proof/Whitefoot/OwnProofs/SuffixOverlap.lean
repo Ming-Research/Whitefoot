@@ -150,6 +150,15 @@ theorem ov_place_frozen {p : Place} (hs : SibsO (some sel)) (hp : p ∈ sel.plac
     obtain ⟨k, rfl⟩ := (hs : SlotsOf b es) p hp
     rfl
 
+theorem ov_reach_frozen {p : Place} (hs : SibsO (some sel)) (hp : p ∈ sel.reach) :
+    p.root.isFrozen = sel.inFrozen := by
+  cases sel with
+  | one q => exact ov_place_frozen hs hp
+  | elems b es =>
+    rcases ov_reach_elems.mp hp with h | ⟨_, rfl⟩
+    · exact ov_place_frozen hs h
+    · rfl
+
 theorem ov_cell_frozen {p : Place} (hs : SibsO (some sel)) (hp : ovCell (some sel) p) :
     p.root.isFrozen = sel.inFrozen := by
   rcases hp with hp | ⟨b, es, n, eq, _, rfl⟩

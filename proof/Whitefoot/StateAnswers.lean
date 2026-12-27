@@ -21,7 +21,9 @@ them (`ProvesHolds`): where the derivation is sound, and each running frame
 is an arrival the state at its node covers, in whose frame each question's
 obligation holds only where the question does (`QueryAgrees`). A state that
 covers an arrival describes the arrival's frame (`ArrivalAt.models_of_covers`),
-so a sound derivation's yes holds there.
+so a sound derivation's yes holds there. The premise is met of an execution that
+overlaps no members; the states need not cover an overlapped member's arrival
+[SAFE-2].
 
 The translation reads a captured symbol through its binding only at
 the occurrence forming it in the node's first event. Earlier captures

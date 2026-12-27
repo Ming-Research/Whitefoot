@@ -365,7 +365,20 @@ target, and the analysis holds the key sets it depends on or they are an
 argument's. -/
 def HolderShared (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
     (G : TargetMap) (h : Holder Ty) : Prop :=
-  (∃ w : RowSelection Ty, w.Witness tc val act G s rt b h) ∧ HolderKeys tc val s rt b act G h
+  (HeldFrozen s act b h ∨ ∃ w : RowSelection Ty, w.Witness tc val act G s rt b h) ∧ HolderKeys tc val s rt b act G h
+
+/-- A reference into a frozen object cannot select inside the destination
+of a write, even when that destination is its handle. -/
+theorem frozen_clear {held : Held} {q : Place} (inside : held.intoFrozen = true) (nf : q.root.isFrozen = false) :
+    held.selectsInside q = false := by
+  have miss {p : Place} (h : p.root.isFrozen = true) : q.covers p = false := by
+    refine Bool.eq_false_iff.mpr fun hit => ?_
+    rw [ov_frozen_covers hit, nf] at h
+    cases h
+  cases held with
+  | owned => rfl
+  | ref p ks => exact Bool.and_eq_false_iff.mpr (.inl (miss (p := p) inside))
+  | range base es ks => exact miss (p := base.toPlace) inside
 
 theorem frame_of_holders {a : AState Ty}
     (all : ∀ h ∈ a.holders, h.invalid = none → HolderShared tc val s rt b act G h)
@@ -720,7 +733,8 @@ theorem Keeps.land (reach : R.Reached m) (wf : rangesWellFormed u = true) {v' : 
 
 /-- The valuation of a frame that is on one stack before and after the step,
 first on both or waiting on both. -/
-theorem carried (reach : R.Reached m) (step : stepBy R.code R.env m s = some m') {t t' : StrandId}
+theorem carried_at (reach : R.Reached m) {src : StepSource} (goes : src ≠ .terminate)
+    (step : stepAt R.code R.env m src = some m') {t t' : StrandId}
     {o o' : Strand P} {g' f0 f1 : Frame P} {rest rest' : List (Frame P)} (ho : m.strand? t = some o)
     (ho' : m'.strand? t' = some o') (before : o.frames = f0 :: rest) (after : o'.frames = f1 :: rest')
     (act : g'.act = g.act) (place : (g = f0 ∧ g' = f1) ∨ (g ∈ rest ∧ g' ∈ rest')) :
@@ -734,14 +748,27 @@ theorem carried (reach : R.Reached m) (step : stepBy R.code R.env m s = some m')
     rcases place with ⟨rfl, _⟩ | ⟨mem, _⟩
     · exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ mem
-  have kept := capturesKept_of_realizes reach.1 m m' s t t' o o' g g' reach.2.2.1 step ho mem ho' act
+  have kept := capturesKept_of_realizes reach.1 m m' src t t' o o' g g' reach.2.2.1 goes step ho mem ho' act
   rcases place with ⟨rfl, rfl⟩ | ⟨mem, mem'⟩
   · exact .inl (kept.1 rest' after)
   · exact .inr (kept.2.2 f0 rest f1 rest' before mem after mem')
 
+/-- `carried_at` at a step of a strand. -/
+theorem carried (reach : R.Reached m) (step : stepBy R.code R.env m s = some m') {t t' : StrandId}
+    {o o' : Strand P} {g' f0 f1 : Frame P} {rest rest' : List (Frame P)} (ho : m.strand? t = some o)
+    (ho' : m'.strand? t' = some o') (before : o.frames = f0 :: rest) (after : o'.frames = f1 :: rest')
+    (act : g'.act = g.act) (place : (g = f0 ∧ g' = f1) ∨ (g ∈ rest ∧ g' ∈ rest')) :
+    (∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
+        (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
+        CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
+          HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store
+            (stackRootTy R.prog R.nodeOf o'.frames m'.store) g'.act) ∨ R.val m' g' = R.val m g :=
+  carried_at reach (src := .strand s) (fun h => nomatch h) step ho ho' before after act place
+
 /-- Every frame of a strand whose stack the step leaves keeps what `AllShare`
 says of it, where the store agrees at every root the strand reads. -/
-theorem others_keep (reach : R.Reached m) (step : stepBy R.code R.env m s = some m') (live : m.ended = none)
+theorem others_keep_at (reach : R.Reached m) {src : StepSource} (goes : src ≠ .terminate)
+    (step : stepAt R.code R.env m src = some m') (live : m.ended = none)
     (agree : R.AllAgree m) (shares : R.AllShare m) {t : StrandId} {o o' : Strand P}
     (ho : m.strand? t = some o) (ho' : m'.strand? t = some o') (stack : o'.frames = o.frames)
     (wf' : rangesWellFormed m'.store = true)
@@ -767,11 +794,20 @@ theorem others_keep (reach : R.Reached m) (step : stepBy R.code R.env m s = some
   | nil => rw [before] at mem; cases mem
   | cons f0 rest =>
     have after : o'.frames = f0 :: rest := stack.trans before
-    refine keeps.land reach wf' (carried reach step ho ho' before after rfl ?_)
+    refine keeps.land reach wf' (carried_at reach goes step ho ho' before after rfl ?_)
     rw [before] at mem
     rcases List.mem_cons.mp mem with rfl | hg
     · exact .inl ⟨rfl, rfl⟩
     · exact .inr ⟨hg, hg⟩
+
+/-- `others_keep_at` at a step of a strand. -/
+theorem others_keep (reach : R.Reached m) (step : stepBy R.code R.env m s = some m') (live : m.ended = none)
+    (agree : R.AllAgree m) (shares : R.AllShare m) {t : StrandId} {o o' : Strand P}
+    (ho : m.strand? t = some o) (ho' : m'.strand? t = some o') (stack : o'.frames = o.frames)
+    (wf' : rangesWellFormed m'.store = true)
+    (same : ∀ r, StrandLocal.Readable t o.holding r → m'.store.root? r = m.store.root? r) :
+    ∀ g ∈ o'.frames, R.SharesAt m' o'.frames g ∧ R.PreparedAt m'.store o'.frames g :=
+  others_keep_at reach (src := .strand s) (fun h => nomatch h) step live agree shares ho ho' stack wf' same
 
 /-! ## A control edge -/
 
@@ -795,7 +831,7 @@ theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some 
   obtain ⟨a, state⟩ : ∃ a, R.stateAt fn k = some a :=
     ⟨_, Realized.stateAt_of (R := R) body (pass.atNode inside).before⟩
   have mem : f ∈ o.frames := by rw [before]; exact List.mem_cons_self
-  have kept := capturesKept_of_realizes reach.1 m m' s t t' o o' f f' reach.2.2.1 step ho mem ho' act
+  have kept := capturesKept_step reach.1 m m' s t t' o o' f f' reach.2.2.1 step ho mem ho' act
   have ins := Realized.ins_of_stateAt body state
   obtain ⟨carry, layouts⟩ :
       CapturesCarried R.tc (reboundAt b k) a (R.val m f) (R.val m' f') m'.store f'.act ∧
@@ -1175,7 +1211,7 @@ theorem agrees_top (agree : R.AllAgree m) (run : RunningFrame R.code R.env m s s
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
       R.SuspendedAgree m st.frames [] f callers := by
   have all := agree.2 run.2.1 s st run.2.2.1
-  rw [run.2.2.2.1, hfr] at all
+  rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, hfr] at all
   obtain ⟨⟨fn', j', b', a', point', body', state', held⟩, waiting⟩ := all
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')

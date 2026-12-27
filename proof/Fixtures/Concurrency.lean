@@ -880,7 +880,7 @@ def closeInStatement : Script := ⟨[[
   fun a => .finish (.create .shared Owned.handles (u8 7) (v a "t") (0, 2)),
   fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (0, 3))),
   fun a => .read (v a "s") (handleOf fun o => .finish (.close (v a "t") ⟨.state o, [0]⟩ (0, 4))),
-  fun a => .read (v a "s") (handleOf fun o => .read ⟨.state o, [0]⟩ fun x =>
+  fun a => .read (v a "s") (handleOf fun o => .read ⟨.state o, [0, 0]⟩ fun x =>
     .write (v a "seen") x (.finish (.atomicEnd (0, 5)))),
   fun a => exitWith (v a "seen")
 ]]⟩

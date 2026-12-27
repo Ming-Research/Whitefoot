@@ -54,6 +54,9 @@ mod types;
 mod wait_report_sources;
 mod write_admission;
 
+/// The bindings judged under the draft's rules, for a test.
+#[cfg(test)]
+pub(crate) use behavior::supplied::judged as judged_bindings;
 /// What the draft's acceptance did with each function, for a test.
 #[cfg(test)]
 pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
@@ -702,6 +705,11 @@ struct TypeContext<'unit> {
     /// Under the draft's rules, the interface members' contracts not judged
     /// yet [CALL-6].
     member_contracts: Vec<contradictory_contracts::MemberContract>,
+    /// Where the unit keeps contracts, the contract of each formal at each
+    /// function supplied for it. Under the draft's rules it is formed, and
+    /// the function judged to meet it [FN-4, REL-6], once, whatever the
+    /// number of calls.
+    bound_contracts: HashMap<behavior::supplied::Bound, super::model::CheckedCallContract>,
     /// Under the draft's rules, each goal the new checker proved only because
     /// the state at its point is contradictory [STATE-1], described, in the
     /// functions it decided, for a test that shows a repair is not dead code.
@@ -722,6 +730,9 @@ struct BodyChecker {
     /// Empty everywhere else: `check_commit` installs it around exactly that
     /// one expression and removes it before any rejection leaves.
     commit_read_outs: Vec<control::CommitReadOut>,
+    /// [DIAG-4] the consumption [OWN-1] or ended use [REF-2] of a bare
+    /// reference variable the statement being checked met, which it rejects.
+    refused_references: control::RefusedReferences,
     /// [EFF-5, REF-2, HOLD-1, SHARE-2] the comparisons of the function being
     /// checked that syntax could not settle, handed to the entailment
     /// fragment with the finished body.
@@ -2295,7 +2306,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         }
         if checked.can_continue {
             return Err(CheckStop::source_issue(SemanticIssue {
-                rule: SemanticRule::Fn1,
+                rule: self.types.declarations.cited(SemanticRule::Fn1, SemanticRule::Fn11),
                 location: SemanticLocation::SourceNode(
                     self.types.declarations.tree.path(signature.node)?.clone(),
                     self.types
@@ -2558,6 +2569,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
+            place_sets: std::sync::Arc::clone(&self.types.places),
             entry_reference_statements: std::mem::take(&mut self.body.entry_reference_statements)
                 .into_iter()
                 .collect(),
@@ -3510,7 +3522,7 @@ impl<'unit> TypeContext<'unit> {
         // the declaring module.
         if !public && self.declarations.in_published_header(node)? {
             return self.declarations.issue_node(
-                SemanticRule::Mod6,
+                self.declarations.cited(SemanticRule::Mod6, SemanticRule::Mod14),
                 node,
                 SemanticIssueKind::InaccessibleField {
                     field: name.to_owned(),
@@ -3787,6 +3799,7 @@ impl<'unit> TypeContext<'unit> {
             draft_runs: Default::default(),
             contract_runs: Default::default(),
             member_contracts: Vec::new(),
+            bound_contracts: Default::default(),
             #[cfg(test)]
             draft_contradictions: Default::default(),
             functions_by_declaration: Default::default(),

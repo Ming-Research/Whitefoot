@@ -1,7 +1,7 @@
 //! Statements: each checked statement is one region of the statement tree,
 //! built into the current block and the blocks it opens.
 
-use super::super::places::Places;
+use super::super::places::{PlaceStep, Places};
 use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::super::model::{
     BindingId, CheckedDrop, CheckedEnumType, CheckedExpression, CheckedLoopId,
@@ -211,6 +211,17 @@ impl Builder<'_> {
                     releases_displaced_storage: *releases_displaced_storage,
                     atomic_read_out: *atomic_read_out,
                 };
+                // [SET-1] the place the statement writes, as its target names it.
+                let written_places = match target {
+                    CheckedSetTarget::Place(place) => self.reached(
+                        CheckedPlaceRoot::Binding(place.binding),
+                        place.fields.iter().copied().map(PlaceStep::Field),
+                    ),
+                    CheckedSetTarget::RangeIndex(element) => {
+                        self.reached(CheckedPlaceRoot::Binding(element.root.binding), element.place_path())
+                    }
+                    CheckedSetTarget::Storage(root) => self.reached(root.root, root.place_path()),
+                };
                 match target {
                     CheckedSetTarget::Place(place)
                         if place.mode.is_reference() && place.fields.is_empty() =>
@@ -226,21 +237,21 @@ impl Builder<'_> {
                         self.offer(node_path)?;
                         self.separate_before(node_path)?;
                         let place = self.place(parts)?;
-                        self.write(place, value, node, commit)?;
+                        self.write(place, value, node, commit, written_places)?;
                     }
                     CheckedSetTarget::RangeIndex(element) => {
                         let parts = self.range_element_parts(element, node)?;
                         self.offer(node_path)?;
                         self.separate_before(node_path)?;
                         let place = self.place(parts)?;
-                        self.write(place, value, node, commit)?;
+                        self.write(place, value, node, commit, written_places)?;
                     }
                     CheckedSetTarget::Storage(root) => {
                         let parts = self.container_parts(root, node)?;
                         self.offer(node_path)?;
                         self.separate_before(node_path)?;
                         let place = self.place(parts)?;
-                        self.write(place, value, node, commit)?;
+                        self.write(place, value, node, commit, written_places)?;
                     }
                 }
                 self.leave(outer)
@@ -440,6 +451,7 @@ impl Builder<'_> {
                     declares: true,
                     ..Commit::default()
                 },
+                Places::default(),
             )
         }
     }
@@ -466,7 +478,16 @@ impl Builder<'_> {
     }
 
     /// A commit into a place, giving every root it may reach a new content.
-    fn write(&mut self, place: IrPlaceId, value: IrValueId, node: IrNodeId, commit: Commit) -> Built<()> {
+    /// `written_places` are what a `set` writes; a binding's own
+    /// initialization and a counted loop's update name none.
+    fn write(
+        &mut self,
+        place: IrPlaceId,
+        value: IrValueId,
+        node: IrNodeId,
+        commit: Commit,
+        written_places: Places,
+    ) -> Built<()> {
         let roots = self.tables.places[place.index()].possible_roots.clone();
         let mut new_contents = Vec::with_capacity(roots.len());
         for root in roots {
@@ -484,6 +505,7 @@ impl Builder<'_> {
                 displaces_live_value: commit.displaces_live_value,
                 releases_displaced_storage: commit.releases_displaced_storage,
                 atomic_read_out: commit.atomic_read_out,
+                written_places,
             },
         );
         for write in new_contents {
@@ -872,7 +894,7 @@ impl Builder<'_> {
                 },
             );
             let place = self.place(binder_place)?;
-            self.write(place, next, node, Commit::default())?;
+            self.write(place, next, node, Commit::default(), Places::default())?;
             self.backedge(header, &carried)?;
         }
         let mut edges = vec![super::Edge {

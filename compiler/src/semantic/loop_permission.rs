@@ -192,9 +192,6 @@ pub(crate) struct LoopPermission {
     pub(crate) shared: Vec<SharedWrite>,
     /// Whether the body writes storage that is not its iteration's own.
     pub(crate) outlives: bool,
-    /// Resolved places written by the body, retained for capture permissions
-    /// in the context executing an actualized chunk.
-    pub(crate) written_places: Vec<ResolvedPlace>,
 }
 
 /// The ledger's statement about a hand-written split of a refused loop.
@@ -2945,7 +2942,6 @@ impl<'check, 'run> Survey<'check, 'run> {
             } else {
                 Vec::new()
             },
-            written_places: self.written_places,
         }
     }
 

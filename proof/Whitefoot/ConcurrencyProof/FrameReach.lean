@@ -255,7 +255,7 @@ theorem ofRelease {walk : Owned → List ObjId} (ok : Kernel.release walk m y p 
         exact first.trans last
   · cases ok
 
-/-- An object's end of life moves what the object's own root held. -/
+/-- An object's end of life moves what the object's own root held, a reference as it is. -/
 theorem ofLife {o : ObjId} {r : Option Place} (ok : endOfLife m y o r = .ok (n, ps)) :
     Quiet (fun h => ∃ k : ObjKind, m.store.root? (k.root o) = some h) m.store n.store := by
   unfold endOfLife at ok
@@ -283,9 +283,11 @@ theorem ofLife {o : ObjId} {r : Option Place} (ok : endOfLife m y o r = .ok (n, 
               rw [Machine.emit_store]
               rw [Machine.emit_store] at get put
               refine (setRoot _ _ none (by intro _ e; cases e)).trans (.put put ?_)
-              intro x e _
+              intro x e ne
               cases e
-              exact ⟨ob.kind, get⟩
+              cases state with
+              | owned _ => exact absurd (owned_places _) ne
+              | ref | range => exact ⟨ob.kind, get⟩
 
 theorem ofReduce {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
     (ok : reduceCell m y r acts i c = .ok n) : Still m.store n.store := by
@@ -1462,9 +1464,10 @@ theorem control (w : Ready m m1 x f fs)
       · cases h
         refine w.quiet (X := { x with
             steps := x.steps + 1
+            frames := { f with point := next } :: fs
             mode := .host (m1.counts f.origin).hostCalls dest writes next none })
           (by rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) rfl rfl w.live
-          ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl rfl dropsNil (fun org => org) ?_
+          ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl (goes next) dropsNil (orgs next) ?_
         show Still m1.store (Machine.emit _ _ _).store
         rw [Machine.emit_store]
         exact .refl
@@ -1504,7 +1507,7 @@ theorem control (w : Ready m m1 x f fs)
       refine w.settle hs rfl rfl w.live w.runs rfl (goes next) dropsNil (orgs next) q.acts fun value => ?_
       exact q.value (by simpa [Control.receivesValue] using value)
     · cases h
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h

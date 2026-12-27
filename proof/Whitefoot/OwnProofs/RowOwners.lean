@@ -1138,13 +1138,24 @@ theorem assign_after {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {src : Src Ty}
           cases hy
 
 /-- What an event other than a scope exit leaves live: what was live, but an
-owner one of its operands consumes, and what it binds, own-mode bindings. -/
+owner one of its operands or its control consumes, and what it binds, own-mode
+bindings. -/
 private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ sc, e ≠ .scopeExit sc)
     (hvw : ∀ z ∈ e.valueWrites, c.body.isOwn z = true) (y : String) :
     (y ∈ (evStep c a e).1.live → y ∈ a.live ∨ c.body.isOwn y = true) ∧
     (y ∈ a.live → y ∈ (evStep c a e).1.live ∨
-      ∃ p, Leaf.use p .move ∈ e.operands ∧ ownRoot c p = some y) := by
+      ∃ p, Leaf.use p .move ∈ (e.closes.map fun z => Leaf.use (wholeOf z) .move) ++ e.operands ∧
+        ownRoot c p = some y) := by
   cases e with
+  | close x z =>
+    refine ⟨fun hy => ?_, fun hy => ?_⟩
+    · rcases sub_bind (s := writeEffect c (useLeaves c a [.use (wholeOf z) .move]).1 (wholeOf x)) hy with h | rfl
+      · exact .inl (leaves_sub c a _ (sub_write h))
+      · exact .inr (hvw _ (by simp [Ev.valueWrites]))
+    · rcases leaves_keep c a [.use (wholeOf z) .move] hy with h | h
+      · exact .inl (mem_bind (s := writeEffect c (useLeaves c a [.use (wholeOf z) .move]).1 (wholeOf x)) x
+          (mem_write h))
+      · exact .inr h
   | init x src | share x src _ =>
     refine ⟨fun hy => ?_, fun hy => ?_⟩
     · rcases sub_bind (s := writeEffect c (useLeaves c a src.leaves).1 (wholeOf x)) hy with h | rfl
@@ -1208,7 +1219,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
         | exact mem_write (mem_write hy)
   | read | test | branch | storeRef | transfer | join | atomicBegin | atomicEnd =>
     exact ⟨fun hy => .inl hy, fun hy => .inl hy⟩
-  | joinOne x | handle x _ =>
+  | joinOne x | input x _ | handle x _ =>
     refine ⟨fun hy => ?_, fun hy => .inl (mem_bind (s := writeEffect c a (wholeOf x)) x (mem_write hy))⟩
     rcases sub_bind (s := writeEffect c a (wholeOf x)) hy with h | rfl
     · exact .inl (sub_write h)
@@ -1288,7 +1299,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
         cases r <;> exact h
       · right
         refine ⟨p, ?_, ho⟩
-        cases s <;> first | (simp at hp; done) | simpa [Ev.operands] using hp
+        cases s <;> first | (simp at hp; done) | simpa [Ev.operands, Ev.closes] using hp
   | pop b x =>
     obtain ⟨h1, h2, -⟩ := pop_live c a b x
     refine ⟨fun hy => ?_, fun hy => .inl (h1 y hy)⟩
@@ -1473,6 +1484,11 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
       obtain rfl := binding_root hy
       exact .inl (bind_self _ _)
   | share x src t => exact absurd hk (nwl _ sa hsa)
+  | close x z =>
+    obtain rfl := List.mem_singleton.mp hsa
+    obtain rfl := List.mem_singleton.mp hl
+    obtain rfl := binding_root hy
+    exact .inl (bind_self _ _)
   | assign p src =>
     obtain ⟨hv, hj, hlive⟩ := assign_after hcl
     have hinv' := hinv.leaves src.leaves
@@ -1715,11 +1731,17 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
       · obtain rfl := List.mem_singleton.mp hl
         obtain rfl := binding_root hy
         exact .inr (.inr (.inl (List.mem_append_right _ (List.mem_singleton_self _))))
-  | storeRef | scopeExit | join | joinOne | atomicEnd => simp [evAccesses] at hsa
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [evAccesses] at hsa
   | transfer => exact absurd hok.plain (by simp [Ev.isTransfer])
 
+omit [DecidableEq Ty] in
+/-- The bindings an event leaves to something other than the state after it: one
+it writes a reference to, and the one whose handle its control consumes
+[EXEC-2]. -/
+private def handsOff (e : Ev Ty) : List String := refWrites e ++ e.closes
+
 /-- One event: a binding that may hold release work after its accesses is
-live after it, released by its node, or bound or passed by it; or it was
+live after it, released by its node, or bound, passed or closed by it; or it was
 so before the event and the event did not take it whole. -/
 private theorem event_step {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val : Valuation} {s : Store}
     {act : ActId} {dests : List Place} (hpass : passedRefsOutside s act = true)
@@ -1731,7 +1753,7 @@ private theorem event_step {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val :
     (hm : accessesMatch c.tc val s bf act dests as (evAccesses kw c a k e) = true)
     {x : String} {b : Bool} {Q : Prop} (ht : as.foldl (track (.binding act x)) b = true)
     (hb0 : b = true → x ∈ a.live ∨ Q) :
-    x ∈ (evStep c a e).1.live ∨ Owed (evTempReleases c a k e) x ∨ Q ∨ x ∈ refWrites e ∨
+    x ∈ (evStep c a e).1.live ∨ Owed (evTempReleases c a k e) x ∨ Q ∨ x ∈ handsOff e ∨
       ArgTemp c.body x := by
   rcases track_cases _ as b ht with ⟨w, hw, hwk, hwr⟩ | ⟨hbt, hnc⟩
   · obtain ⟨sa, hsa, _, hma⟩ := match_back hm w hw
@@ -1741,12 +1763,17 @@ private theorem event_step {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val :
     rcases writes_owned hb htemp hinv hok hcl htt hsa (hk.symm.trans hwk) hl hnd' hlr with h | h | h | h
     · exact .inl h
     · exact .inr (.inl h)
-    · exact .inr (.inr (.inr (.inl h)))
+    · exact .inr (.inr (.inr (.inl (List.mem_append_left _ h))))
     · exact .inr (.inr (.inr (.inr h)))
   · rcases hb0 hbt with hx | hq
     · rcases (event_live c a e hse hok.values x).2 hx with h | ⟨p, hp, ho⟩
       · exact .inl h
       · obtain ⟨hroot, -⟩ := owned_root ho
+        rcases List.mem_append.mp hp with closed | hp
+        · obtain ⟨z, hz, eq⟩ := List.mem_map.mp closed
+          cases eq
+          obtain rfl : z = x := SRoot.binding.inj hroot
+          exact .inr (.inr (.inr (.inl (List.mem_append_right _ hz))))
         cases hs : p.steps with
         | nil =>
           exfalso
@@ -1817,7 +1844,7 @@ private theorem walk {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val : Valua
       (∃ bf, accessesMatch c.tc val s bf act dests as (nodeAccessesFrom kw c k a evs) = true) →
       as.foldl (track (.binding act x)) b = true → (b = true → x ∈ a.live ∨ Q) →
       x ∈ (evs.foldl (fun u e => (evStep c u e).1) a).live ∨ Owed (nodeReleasesFrom c k a evs).1 x ∨ Q ∨
-        x ∈ evs.flatMap refWrites ∨ ArgTemp c.body x := by
+        x ∈ evs.flatMap handsOff ∨ ArgTemp c.body x := by
   intro evs
   induction evs with
   | nil =>
@@ -1877,7 +1904,7 @@ private theorem walk {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val : Valua
         intro pre e' post he
         exact hclean (e :: pre) e' post (by rw [he]; rfl)
       have hrec := ih (k + 1) (evStep c a e).1 right (left.foldl (track (.binding act x)) b)
-        (Owed (evTempReleases c a k e) x ∨ Q ∨ x ∈ refWrites e ∨ ArgTemp c.body x)
+        (Owed (evTempReleases c a k e) x ∨ Q ∨ x ∈ handsOff e ∨ ArgTemp c.body x)
         (hinv.event hoke) (fun e' h => hok e' (List.mem_cons_of_mem _ h)) hmid' hclean' htt2.2 hndr hr ht
         (fun hb' => by
           rcases event_step hpass hb htemp hinv hoke hns hcl htt2.1 hndl hl hb' hb0 with h | h
@@ -1958,7 +1985,7 @@ private theorem walk_prefix {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val 
     {b : Bool} {Q : Prop} (ht : as.foldl (track (.binding act x)) b = true)
     (hb0 : b = true → x ∈ a.live ∨ Q) :
     x ∈ (pre.foldl (fun u e => (evStep c u e).1) a).live ∨ Owed (nodeReleasesFrom c 0 a pre).1 x ∨ Q ∨
-      x ∈ pre.flatMap refWrites ∨ ArgTemp c.body x := by
+      x ∈ pre.flatMap handsOff ∨ ArgTemp c.body x := by
   subst hsplit
   obtain ⟨bf, hm⟩ := F.matched
   have hnd := F.plain
@@ -1971,6 +1998,11 @@ private theorem walk_prefix {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val 
     (fun e he => F.mid e (dropLast_prefix post pre he))
     (fun p1 e p2 he => F.clean p1 e (p2 ++ post) (by rw [he]; simp))
     (tt_prefix c post pre a F.tt) (fun sa h => hnd sa (List.mem_append_left _ h)) ⟨bf, hl⟩ hlt hb0
+
+omit [DecidableEq Ty] in
+/-- An event whose control consumes a binding's handle ends its step. -/
+private theorem closes_ends {e : Ev Ty} {x : String} (h : x ∈ e.closes) : e.endsStep = true := by
+  cases e <;> first | rfl | simp [Ev.closes] at h
 
 /-- A destination dead before a node's last event, which writes nothing,
 holds no release work after the step. -/
@@ -2005,6 +2037,10 @@ private theorem dead_quiet {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val :
       simp at hm
     · simp [Body.isOwn, h.1] at hy
     · obtain ⟨e', he', hy'⟩ := List.mem_flatMap.mp h
+      have hy' := (List.mem_append.mp hy').resolve_right fun closed => by
+        have ends := F.mid e' he'
+        rw [closes_ends closed] at ends
+        cases ends
       exact hbound y (List.mem_flatMap.mpr ⟨e', dropLast_mem _ he', hy'⟩) v hv
     · simp [Body.isOwn, h.1] at hy
 
@@ -2024,16 +2060,16 @@ private theorem share_quiet (c : Ctx Ty) (n : Nat) (B : AState Ty) (x : String) 
   exact noWrites_flatMap.mpr (fun l _ => noWrites_leaf c B l) z hz
 
 /-- An event whose control writes its result to binding `y` after the row
-[EXEC-2, WAIT-3, OP-12]: a call that is no self-tail call, a shared object's
-creation, a further handle, or a join of one strand. -/
+[EXEC-2, WAIT-3, OP-12]: a call that is no self-tail call, an object's
+creation, a further handle, a join of one strand, or an input. -/
 def ResultEv (e : Ev Ty) (y : String) : Prop :=
   (∃ f args ws, e = .call f args ws (some y) false) ∨ (∃ src t, e = .share y src t) ∨
-    (∃ g, e = .handle y g) ∨ e = .joinOne y
+    (∃ g, e = .handle y g) ∨ e = .joinOne y ∨ ∃ t, e = .input y t
 
 /-- Such an event's own accesses write nothing. -/
 private theorem result_quiet (c : Ctx Ty) (n : Nat) (B : AState Ty) {e : Ev Ty} {y : String}
     (he : ResultEv e y) : NoWrites (nodeAccessesFrom kw c n B [e]) := by
-  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl
+  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl | ⟨t, rfl⟩
   · exact call_quiet c n B f args ws (some y)
   · exact share_quiet c n B y src t
   · intro z hz
@@ -2044,17 +2080,19 @@ private theorem result_quiet (c : Ctx Ty) (n : Nat) (B : AState Ty) {e : Ev Ty} 
       simp
   · intro z hz
     simp [nodeAccessesFrom, evAccesses] at hz
+  · intro z hz
+    simp [nodeAccessesFrom, evAccesses] at hz
 
 omit [DecidableEq Ty] in
 /-- Such an event writes its binding whole with a value. -/
 private theorem result_writes {e : Ev Ty} {y : String} (he : ResultEv e y) : y ∈ e.valueWrites := by
-  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl <;> simp [Ev.valueWrites]
+  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl | ⟨t, rfl⟩ <;> simp [Ev.valueWrites]
 
 omit [DecidableEq Ty] in
 private theorem result_not_exit {e : Ev Ty} {y : String} (he : ResultEv e y) : ∀ sc, e ≠ .scopeExit sc := by
   intro sc h
   subst h
-  rcases he with ⟨f, args, ws, h⟩ | ⟨src, t, h⟩ | ⟨g, h⟩ | h <;> cases h
+  rcases he with ⟨f, args, ws, h⟩ | ⟨src, t, h⟩ | ⟨g, h⟩ | h | ⟨t, h⟩ <;> cases h
 
 end
 
@@ -2177,10 +2215,27 @@ theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     (∃ p f args ws, evs.getLast? = some (.update p f args ws) ∧ ctl.pendingDest = [q] ∧
       (resolve (stateBeforeLast c st0 evs) p).any (fun l =>
         concretizesB c.tc val store act l q && l.stored c.tc val store act q) = true) := by
-  unfold controlMatches at hc
-  generalize nodeReleases c st0 evs = pair at hc
-  obtain ⟨rels, ends⟩ := pair
   cases ctl
+  case input dest n =>
+    simp only [Control.pendingDest, List.mem_singleton] at hq
+    obtain ⟨x, t, hl, eq, _⟩ := controlMatches_input hc
+    exact .inl ⟨_, x, hl, .inr (.inr (.inr (.inr ⟨t, rfl⟩))), hq.trans eq⟩
+  case host name args waits dest writes n =>
+    simp only [Control.pendingDest, List.mem_singleton] at hq ⊢
+    obtain ⟨_, last⟩ := controlMatches_host hc
+    rcases last with ⟨g, actual, ws, x, hl, _, eq⟩ | ⟨p, g, actual, ws, hl, _, target⟩
+    · exact .inl ⟨_, x, hl, .inl ⟨g, actual, ws, rfl⟩, hq.trans eq⟩
+    · exact .inr ⟨p, g, actual, ws, hl, by rw [hq], by rw [hq]; exact target⟩
+  case endExecution name args status dest =>
+    obtain ⟨g, actual, ws, d, hl, _, eq⟩ := controlMatches_end hc
+    subst eq
+    cases d with
+    | none => cases hq
+    | some x => exact .inl ⟨_, x, hl, .inl ⟨g, actual, ws, rfl⟩, List.eq_of_mem_singleton hq⟩
+  all_goals
+    unfold controlMatches at hc
+    generalize nodeReleases c st0 evs = pair at hc
+    obtain ⟨rels, ends⟩ := pair
   case call entry args dests resume =>
     simp only [Control.pendingDest] at hq ⊢
     have h := (Bool.and_eq_true_iff.mp hc).2
@@ -2207,17 +2262,14 @@ theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
           exact .inr ⟨p, g, actual, ws, hl, rfl, hm⟩
     · contradiction
   case create k w v dest n =>
-    cases k
-    case shared =>
-      simp only [Control.pendingDest, List.mem_singleton] at hq
-      subst hq
-      have h := (Bool.and_eq_true_iff.mp hc).2
-      split at h
-      · rename_i x src t hl
-        simp only [Bool.and_eq_true, beq_iff_eq] at h
-        exact .inl ⟨_, x, hl, .inr (.inl ⟨src, t, rfl⟩), h.1.2⟩
-      · contradiction
-    all_goals simp at hc
+    simp only [Control.pendingDest, List.mem_singleton] at hq
+    subst hq
+    have h := (Bool.and_eq_true_iff.mp hc).2
+    split at h
+    · rename_i x src t hl
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact .inl ⟨_, x, hl, .inr (.inl ⟨src, t, rfl⟩), h.1.2⟩
+    · contradiction
   case share o dest n =>
     simp only [Control.pendingDest, List.mem_singleton] at hq
     subst hq
@@ -2234,7 +2286,7 @@ theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     split at h
     · rename_i x hl
       simp only [Bool.and_eq_true, beq_iff_eq] at h
-      exact .inl ⟨_, x, hl, .inr (.inr (.inr rfl)), h.1⟩
+      exact .inl ⟨_, x, hl, .inr (.inr (.inr (.inl rfl))), h.1⟩
     · contradiction
   all_goals simp [Control.pendingDest] at hq
 
@@ -2253,6 +2305,24 @@ theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
   case atomicBegin o _ n =>
     simp only [hl, Bool.and_eq_true, beq_iff_eq] at hc
     exact ⟨_, hc.2.1.1⟩
+  case create k w v dest n =>
+    cases k <;> simp [hl] at hc
+  all_goals simp [hl, Ev.goesOn, Ev.endsStep] at hc
+
+/-- A close, a node's last event, leaves its handle to the step's control
+[EXEC-2]. -/
+theorem closed_released {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {ctl : Control P}
+    (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {x y : String}
+    (hl : evs.getLast? = some (.close x y)) : Place.binding act y ∈ ctl.releasedPlaces := by
+  unfold controlMatches at hc
+  generalize nodeReleases c st0 evs = pair at hc
+  obtain ⟨rels, ends⟩ := pair
+  cases ctl
+  case close handle dest n =>
+    simp only [hl, Bool.and_eq_true, beq_iff_eq] at hc
+    exact List.mem_singleton.mpr hc.2.1.1.symm
   case create k w v dest n =>
     cases k <;> simp [hl] at hc
   all_goals simp [hl, Ev.goesOn, Ev.endsStep] at hc
@@ -2368,7 +2438,7 @@ theorem land_live {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {
   have hck := evs_check _ hg hb hj hi h
   have hc : (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a).live.contains y = true :=
     List.contains_iff_mem.mpr hlive
-  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl
+  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl | ⟨_, rfl⟩
   all_goals
     simp only [hc, Bool.not_true, Bool.false_or] at hck
     cases hd : b.decl? y with
@@ -2388,7 +2458,7 @@ private theorem fit_live {c : Ctx Ty} {store : Store} {st : AState Ty} {es : Lis
     {v : Owned} (hv : store.get? q = some (.owned v)) : fitsTy c.tc t v = true := by
   unfold pendingFit at h
   have hc : (stateBeforeLast c st es).live.contains y = true := List.contains_iff_mem.mpr hlive
-  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t', rfl⟩ | ⟨g, rfl⟩ | rfl
+  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t', rfl⟩ | ⟨g, rfl⟩ | rfl | ⟨_, rfl⟩
   all_goals
     simp only [hl, hc, Bool.not_true, Bool.false_or, hd, Option.any, hp, List.all_eq_true] at h
     have h2 := h q hq
@@ -2644,10 +2714,21 @@ private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
       subst hqx
       rfl
     · exact .inr (.inl ha)
-    · cases h with
-      | owned v => exact (refs_quiet hbr hc F.mid x hbx v hx).elim
-      | ref _ => simp [Held.releaseWork] at hw
-      | range _ _ => simp [Held.releaseWork] at hw
+    · obtain ⟨e, he, hxe⟩ := List.mem_flatMap.mp hbx
+      rcases List.mem_append.mp hxe with hbx | closed
+      · cases h with
+        | owned v => exact (refs_quiet hbr hc F.mid x (List.mem_flatMap.mpr ⟨e, he, hbx⟩) v hx).elim
+        | ref _ => simp [Held.releaseWork] at hw
+        | range _ _ => simp [Held.releaseWork] at hw
+      · rcases last_of_mem he with before | last
+        · have ends := F.mid e before
+          rw [closes_ends closed] at ends
+          cases ends
+        · cases e with
+          | close z y =>
+            obtain rfl := List.mem_singleton.mp closed
+            exact .inr (.inr ⟨_, closed_released hc last, rfl⟩)
+          | _ => simp [Ev.closes] at closed
     · exact .inr (.inl ha)
   -- The pending destinations after the step.
   have hholes : ∀ q ∈ d.ctl.pendingDest, ∀ h, d.store.get? q = some h → h.releaseWork = false := by

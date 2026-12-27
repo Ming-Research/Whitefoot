@@ -888,10 +888,10 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
   have nl : RowEdit.lengthPlace d.R.tc x1.before (d.R.rootTy d.st.frames x1.before) x1.access.place = false := by
     refine Bool.eq_false_iff.mpr fun len => ?_
     rw [types_at H.before.noBegin x1, bef1, place1] at len
-    obtain ⟨b, n, u, eq, base, keyed, _⟩ := lengthPlace_iff.mp len
+    obtain ⟨b, n, u, eq, base, ⟨keyed, bound⟩, _⟩ := lengthPlace_iff.mp len
     obtain ⟨rfl, _⟩ := below_one_inj (eq.trans (below_two b Layout.lengths n))
     obtain ⟨address, plain, _, el⟩ := RowEdit.storage_facts base
-    have untyped := RowEdit.word_route (wordPath_length (n := n) plain el keyed) address (l := [Layout.lengths])
+    have untyped := RowEdit.word_route (wordPath_length (n := n) plain el keyed bound) address (l := [Layout.lengths])
       ⟨[n], rfl⟩ (by simp) []
     rw [List.append_nil] at untyped
     cases untyped.symm.trans tq
@@ -909,8 +909,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
   have cq : Z.covers q = true := by
     rcases near q Layout.len (by simp [RPlace.extend]) place1 with cq | hole
     · exact cq
-    obtain ⟨tw, path⟩ := RowEdit.storage_word storage (show Layout.len < Layout.slots by decide)
-    rcases whole.over_word tw path cov with cq | ⟨eq, _⟩
+    rcases cover_one cov with cq | eq
     · exact cq
     · rw [eq] at hole
       exact (EntryOccupancy.no_take d (by simp) hole H.split H.cut k window).elim
@@ -1095,6 +1094,9 @@ theorem shaped_end (d : RowDone C P Ty) {s : Store} {prior : List RowEvent}
     simp only [RowRun.context, ctxAt, hb, hd, hs] at ofit
     refine holdsFit_mono (fun z hz => ?_) ofit
     split at hz
+    · rename_i hc
+      rw [hc]
+      exact mem_of_guard hz
     · rename_i hc
       rw [hc]
       exact mem_of_guard hz

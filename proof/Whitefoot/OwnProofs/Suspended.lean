@@ -187,7 +187,6 @@ theorem transfer_row (reach : R.Reached m) (run : RunningFrame R.code R.env m s 
   generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair at control
   obtain ⟨_, _⟩ := pair
   cases ctl <;> try simp [single] at control
-  case create kind walk value dest n => cases kind <;> simp at control
   case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
   case goto n =>
     exact ⟨⟨n, rfl⟩, SelfTransfer.TransferRow.ofStep R s j reach.1 (ExitHistory.recording reach) body transfers

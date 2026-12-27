@@ -6,7 +6,7 @@ import Fixtures.OwnershipCounterexamples
 `openStateShapedOnEntry` (`OwnProofs/OpenStateShaped.lean`) rests on a fact of
 every machine of a run: the state of an open atomic statement has the type its
 binding declares, but at the places the frames called from inside the statement
-write on their return (`OpenStates.OpenFit`). `boundaryFindings` reads the
+write on their return (`Realized.OpenFit`). `boundaryFindings` reads the
 running frame alone. The checker here reads every frame of every strand, the
 waiting ones included, and the programs change the state from below the frame
 that opened it: a callee writes it, a callee of that callee writes a part of it,

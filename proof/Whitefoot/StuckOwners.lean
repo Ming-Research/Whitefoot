@@ -93,7 +93,6 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "an atomic statement inside another",
      .exact "an atomic statement on an object every handle of which has ended",
      .exact "an atomic statement on no object",
-     .exact "an atomic statement's handle place that holds no handle",
      .exact "a guard's word read of a place that is no live one-word cell's word",
      .exact "a guard's test reads a one-word cell at the point",
      .exact "a guard that writes, consumes or claims",
@@ -103,11 +102,13 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a member with no call",
      .exact "a member that moves a part of a binding",
      .exact "a member that is no call of a function of the source",
+     .exact "a member that the next does not directly follow",
      .exact "a site in no function of the source",
      .exact "a member with no call of a function of the source",
      .exact "a member that is no expression statement",
      .exact whyTailInAtomic,
-     -- A waiting host function takes a reference, which no start passes.
+     -- [WAIT-3] starts only a function that waits and takes values alone, and
+     -- every host function that waits takes a reference [PRE-2].
      .exact "a start of a host function"]),
    (.operations,
     [.around "the domain of " "'s row does not hold at its operands",
@@ -117,6 +118,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
    (.typing,
     [.exact "an object's value that is a reference",
      .exact "a share of a place that holds no handle",
+     .exact "an atomic statement's handle place that holds no handle",
      .exact "a share of a value that is no reference to a handle",
      .exact "a float literal that denotes no float of its format",
      .exact "a capacity that is no u64",
@@ -202,8 +204,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a call statement's releases of another number of results",
      .exact "whether an atomic statement's handle is read-only waits for part L3",
      -- A statement that names an object beside states that settle once: the
-     -- machine's statement holds one object. No row makes a handle of such a
-     -- state (#1896).
+     -- machine's statement holds one object (#1980).
      .exact "an atomic statement naming other than one handle",
      .exact "a generic identity waits for part L3",
      .exact "an arm naming a const waits for part L3",

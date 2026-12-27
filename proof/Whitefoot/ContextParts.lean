@@ -99,10 +99,10 @@ end Parts
 /-! ## The reader's sites and their views -/
 
 /-- Each site of a code is of call statements of a function of the source:
-the source has the function, the site has two statements or more, and the
-launch makes an entry of each. -/
+the source has the function, the site has two statements or more, the first
+at a position in a block, and the launch makes an entry of each. -/
 def SitesFormed (c : SiteCode) : Prop :=
-  ∀ s ∈ c.sites, 2 ≤ s.count ∧ ∃ f, c.base.source.fn? s.fn = some f ∧
+  ∀ s ∈ c.sites, 2 ≤ s.count ∧ s.first ≠ [] ∧ ∃ f, c.base.source.fn? s.fn = some f ∧
     ∀ (act : ActId), ∀ p ∈ s.positions, ∃ e, siteMember c.base.params c.base.source s f act p = .ok e
 
 /-- The view a reader gives of the place where a site is launched has one

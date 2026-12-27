@@ -98,7 +98,7 @@ theorem formalReads_postconditions (sig : EntrySig σ) (x : String) :
 /-- What EFF-5 reads of a position of a contract read, as the states' view
 decides whether to keep it (`ReadUse.keepPosition`). -/
 def ReadUse.position (σ : StateSetting) (d : FormalReads) (req : Bool) (u : ReadUse) (t : Term) : PosFacts :=
-  { values := [termKey t], boundOrResult := t.names.any fun x => x == d.result || u.scope.any (·.var == x),
+  { values := [t], boundOrResult := t.names.any fun x => x == d.result || u.scope.any (·.var == x),
     inRequirement := req, closedArithmetic := t.positionArithmetic σ d.byValue }
 
 /-- A position is kept in one view exactly where it is in the other. -/

@@ -228,9 +228,9 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
               · cases raw
               · cases raw
                 exact quiet _ _ (Strands.setStrand_strands _ _)
-                  (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid .refl
+                  (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid (goto p)
           | input dest p => exact quiet _ _ (ReplaySteps.input_strands raw) here hid (goto p)
-          | endExecution fn args status =>
+          | endExecution fn args status dest =>
             apply stay
             simp only [applyControl] at raw
             split at raw

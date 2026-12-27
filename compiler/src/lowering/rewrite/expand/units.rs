@@ -3,8 +3,12 @@
 //! of struct fields, and one, the object's own, for the rest. They are taken
 //! in field order, so no two statements take two of them in opposite orders.
 
+use std::collections::BTreeSet;
+
 use crate::lowering::builder::{Below, Root, field_maps};
-use crate::semantic::{BindingId, CheckedStateParts, CheckedTarget, FunctionId};
+use crate::semantic::{
+    BindingId, CheckedPlaceRoot, CheckedPlaces, CheckedResolvedStep, CheckedStateParts, CheckedTarget, FunctionId,
+};
 use crate::{IrNominal, IrNominalKind, IrType};
 
 /// The locks of one statement, of which it takes only those it reaches.
@@ -199,13 +203,52 @@ impl Units {
             .and_then(|map| u32::try_from(map).ok())
     }
 
+    /// The maps of the state `places` may name an entry of, and whether they
+    /// may name something else. An entry of a map inside an entry is in a map
+    /// no other statement reaches at the same time, so it is something else.
+    pub(super) fn entries_named(&self, places: &CheckedPlaces) -> (BTreeSet<u32>, bool) {
+        /// Where a path stands in the state: at the first `fields` fields of
+        /// the first map whose path starts with them, at an entry of a map,
+        /// or elsewhere.
+        #[derive(Clone, Copy, Eq, Hash, PartialEq)]
+        enum At {
+            Fields { map: usize, fields: usize },
+            Entry(u32),
+            Elsewhere,
+        }
+        let state = CheckedPlaceRoot::Binding(self.binding);
+        let reached = places.endings(
+            &|root| {
+                if root == state && !self.maps.is_empty() {
+                    At::Fields { map: 0, fields: 0 }
+                } else {
+                    At::Elsewhere
+                }
+            },
+            &|above, step| {
+                let At::Fields { map, fields } = above else {
+                    return At::Elsewhere;
+                };
+                let passed = &self.maps[map][..fields];
+                if let CheckedResolvedStep::Field(field) = step {
+                    let next = |path: &Vec<u32>| path.starts_with(passed) && path.get(fields) == Some(&field);
+                    let map = self.maps.iter().position(next);
+                    map.map_or(At::Elsewhere, |map| At::Fields { map, fields: fields + 1 })
+                } else {
+                    self.map(passed).map_or(At::Elsewhere, At::Entry)
+                }
+            },
+        );
+        let maps = reached.iter().filter_map(|at| match at {
+            At::Entry(map) => Some(*map),
+            At::Fields { .. } | At::Elsewhere => None,
+        });
+        (maps.collect(), reached.iter().any(|at| !matches!(at, At::Entry(_))))
+    }
+
     /// The lock of the map `map`, if the statement takes it.
     pub(super) fn of_map(&self, map: u32) -> Option<&Unit> {
         self.taken.iter().find(|unit| unit.map == Some(map))
-    }
-
-    pub(super) const fn binding(&self) -> BindingId {
-        self.binding
     }
 }
 

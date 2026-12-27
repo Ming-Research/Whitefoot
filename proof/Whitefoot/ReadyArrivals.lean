@@ -4,22 +4,28 @@ import Whitefoot.StateCode
 /-!
 # The strands that execute a row next, and the arrivals that reach them (part L8)
 
-STATE-1 is owed at each arrival of each execution. This file states it
-machine by machine: at each machine an execution passes through,
+STATE-1 is owed at each arrival of each execution that overlaps no members
+(`NoneTaken`). This file states it of one execution, machine by machine: at
+each machine an execution passes through,
 each strand whose next step executes its running frame's row (`Ready`) is
 read as an arrival at that frame's point, from the records of the arrivals
-before it (`readyArrivals`), and `CoveredRuns` says that the state part L8
-derives for that point covers each of them, a point with no state covering
+before it (`readyArrivals`), and `ArrivalsCoveredIn` says that the state part
+L8 derives for that point covers each of them, a point with no state covering
 none. Two statements say that this reading leaves no arrival out and adds
 none: each arrival is a ready strand of the machine it arrives in
 (`ArrivalReady`), and each ready strand arrived at its frame at some step and
 its record has not changed since (`ReadySinceArrival`), a repeated arrival
-counting as another. `ArrivalsCovered` concludes that where `CoveredRuns`
-holds, every arrival `arrivalsOf` reads is covered. `Describes` states, over
-the same ready strands, that a symbolic code is faithful to the machine: each
+counting as another. `ArrivalsCovered` concludes that where the ready strands
+of an execution are covered, so is every arrival `arrivalsOf` reads of it.
+`ArrivalsDescribedIn` states, over the same ready strands, that a symbolic code
+is faithful to the machine: each
 is reached by a symbolic run of its activation, whose steps by other sources
 leave what its state reads untouched (`SymRun.others`). With part L8's
-`StepStaysCovered` it gives `CoveredRuns` (`DescribedRunsCovered`).
+`StepStaysCovered` it gives `ArrivalsCoveredIn` (`DescribedRunsCovered`).
+`CoveredRuns` and `Describes` say the two of every execution of a code. They
+are for a code with no overlap site: a member that overlaps an earlier one may
+arrive before the earlier one has written what the state says it wrote
+(`Fixtures/OverlapFacts.lean`).
 
 The statements read an execution's machines through `fromStart` and only
 here; their proofs are in `ReadyArrivalsProof.lean`, which this file does
@@ -28,6 +34,12 @@ L12's proofs.
 -/
 
 namespace Kernel
+
+/-- No parallel group's permission was taken in the execution up to the
+machine: each member ran in order on the strand that reached its group, or no
+group was reached [PAR-1]. A machine keeps every member its execution began,
+so this says it of the whole execution so far. -/
+def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
 
 /-- Strand `s` of machine `m` executes the row of its running frame `f` next:
 the execution has not ended, and the strand has not completed, owes no
@@ -77,27 +89,27 @@ def CoveredRuns {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] 
     (referent : String → Option String) (pointOf : P' → P) : Prop :=
   ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf ms
 
-/-- Each ready strand of each machine of one execution `ms`, read as an
-arrival, is reached by a symbolic run at the point `pointOf` names. -/
+-- spec STATE-1 59f4085a10290ab4
+/-- A symbolic code describes one execution `ms` when, at every machine of it,
+each strand that executes a row next, read as an arrival, is reached by a
+symbolic run at the point `pointOf` names: the arrival's activation, its store,
+the iteration of each enclosing loop and the edges it took are what the run
+gives. STATE-1 asks it of the executions that overlap no members, which
+SAFE-2's composition takes as a premise (`StatePremises.inOrder`,
+`SafetyPremises.lean`). An execution takes the steps of every source
+(`Execution`), so another strand's step and the host's production of an outcome
+reach a run only by `SymRun.others`, which leaves what the state at the run's
+point reads as it was. A run's entry takes its requirements as holding and a
+run's continuation its callee's postconditions, so this is a conclusion of its
+own, by induction on the execution. -/
 def ArrivalsDescribedIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] [PointReading P'] (sym : C)
     (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : P' → Option String)
     (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String) (pointOf : P' → P) (ms : List (Machine P')) : Prop :=
   ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
     ∃ inputs, SymRun σ sym derives (pointOf x.1) x.2 inputs
 
--- spec STATE-1 05d452202c647548
-/-- A symbolic code describes a program's code when, at every machine of every
-execution of `code` under `env`, each strand that executes a row next, read
-as an arrival as `CoveredRuns` reads it, is reached by a symbolic run at the
-point `pointOf` names: the arrival's activation, its store, the iteration of
-each enclosing loop and the edges it took are what the run gives. An
-execution takes the steps of every source (`Execution`), so another strand's
-step and the host's production of an outcome reach a run only by
-`SymRun.others`, which leaves what the state at the run's point reads as it
-was. A run's entry takes its requirements as holding and a run's
-continuation its callee's postconditions, so this is a conclusion of its own,
-by induction on the execution, which SAFE-2's composition takes as a premise
-for each kind of execution (`StatePremises`, `SafetyPremises.lean`). -/
+/-- A symbolic code describes a program's code when it describes every
+execution of `code` under `env` (`ArrivalsDescribedIn`). -/
 def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P']
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
@@ -119,15 +131,15 @@ def ReadySinceArrival : Prop :=
       ∃ j, j ≤ i ∧ (∃ a ∈ arrivalsAt (fromStart ms) j, a.strand = s ∧ a.frame = f) ∧
         ∀ k, j ≤ k → k ≤ i → ((fromStart ms)[k]?).bind (·.strand? s) = m.strand? s
 
-/-- Where every ready strand of every execution is covered, so is every
-arrival `arrivalsOf` reads. -/
+/-- Where every ready strand of an execution is covered, so is every arrival
+`arrivalsOf` reads of it. -/
 def ArrivalsCovered : Prop :=
   ∀ (C P C' P' : Type) (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History)
     (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String)
     (pointOf : P' → P),
-    CoveredRuns σ sym code env derives hist joinOf preds opens referent pointOf →
-    ∀ ms, Execution code env ms → ∀ x ∈ arrivalsOf σ hist joinOf preds opens referent (fromStart ms),
+    ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf ms →
+      ∀ x ∈ arrivalsOf σ hist joinOf preds opens referent (fromStart ms),
       ∃ st, stateAt sym derives (pointOf x.1) = some st ∧ Covers σ st x.2
 
 end Kernel

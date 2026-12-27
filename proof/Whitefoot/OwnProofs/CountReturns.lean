@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.CountControls
+import Whitefoot.OwnProofs.CountHost
 
 /-!
 # A return keeps the count of handles
@@ -15,6 +15,7 @@ namespace Kernel
 namespace CountControls
 
 open HandleCount HandleMoves StrandJoins ReturnPlaces Strands StrandCount CountRows Hold HandleTypes
+open CountHost (setL_self)
 
 section Results
 variable {P : Type} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
@@ -106,10 +107,6 @@ theorem no_work {r : List Owned} (one : r = [] ∨ ∃ v, r = [v]) (h : r.any Ow
   · rfl
   · have none_ := no_handles (v := v) (by simpa using h)
     simp [none_]
-
-theorem setL_self {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) (mem : st ∈ xs) : setL xs st = xs := by
-  obtain ⟨l, r, split, set⟩ := split_set nd mem (st' := st) rfl
-  rw [set, ← split]
 
 /-- The store a lifecycle step's write leaves. -/
 theorem wrote_store {M M' : Machine P} {s : StrandId} {hs : List ObjId} {d : Place} {v : Held} {t : Store}
@@ -373,6 +370,7 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
     (.empty T.row.hpend0) (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
     (fun x hx _ c => ?_) (fun i hi => ?_) (.empty T.row.hpend0) back
     (T.linked (congrArg awaited T.row.hmode) fun _ hg => .inl hg) (fun _ _ _ h => .inl h)
+    (fun _ _ => .empty T.row.hpend0)
   · rw [hands_plain T.nodup T.row.hmem (by exact rfl)
       (by rw [T.kids_eq, alone]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
   · rcases left_over T c with rfl | c
@@ -465,7 +463,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
             cases some_
           · rw [res_] at some_
             obtain rfl := Option.some.inj some_
-            exact T.joined back hist_ to link root)
+            exact T.joined back hist_ to link root) (fun _ _ => .empty T.row.hpend0)
     · obtain ⟨st', def_⟩ : ∃ y : Strand P, y = { st with
           frames := [], steps := st.steps + 1, completed := true, result := res } := ⟨_, rfl⟩
       have id : st'.id = st.id := by rw [def_]
@@ -550,6 +548,9 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
       ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
       (fun x _ _ c => ?_) (fun i hi => ?_) (.none rfl) back
       (T.linked (congrArg awaited T.row.hmode) fun _ hg => by cases hg) (fun _ _ _ h => .inl h)
+      (fun _ _ _ _ due => by
+        have due : _ ∈ [Pending.release (discardedResultPlace f.act) walk, .drop f.act] := due
+        simp at due)
     · rw [hands_plain T.nodup T.row.hmem (by exact rfl)
         (by rw [childless]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
     · show StrandCount.Ready (Edged R m₂) st.id m₂.store [.release (discardedResultPlace f.act) walk, .drop f.act]
@@ -603,12 +604,13 @@ theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R
     intro a b k h eq
     omega
   exact {
-    registry := ⟨h.registry.shared, h.registry.state, h.registry.registered, h.registry.plain⟩
+    registry := ⟨h.registry.state, h.registry.registered, h.registry.plain⟩
     active := h.active
+    shared := h.shared
     balance := fun o => (h.balance o).trans (shift _ _ _ _ (sum o))
     visits := h.visits
     queue := fun y hy => ⟨ready_sub (fun edge => edge.back more) (h.queue y hy).ready fun _ _ _ => rfl, fun p hp => ((h.queue y hy).items p hp).keep (fun _ s => s)
-      fun _ _ w => w⟩
+      (fun _ _ w => w) fun _ ob here => ⟨ob, here, rfl⟩⟩
     due := h.due
     cover := h.cover
     wait := h.wait
@@ -618,7 +620,8 @@ theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R
     live := h.live
     once := h.once
     released := h.released
-    typed := fun H eq => ⟨(h.typed H eq).roots, (h.typed H eq).binders, (h.typed H eq).results⟩ }
+    typed := fun H eq => ⟨(h.typed H eq).roots, (h.typed H eq).binders, (h.typed H eq).results,
+      (h.typed H eq).delivers⟩ }
 
 /-- A strand whose last frame returns holds no object: no atomic statement is
 open at a return. -/
@@ -669,7 +672,7 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
           ⟨fun r t root => (back.typed H eq).roots r t (strands ▸ root), fun o d h =>
             (back.typed H eq).binders o d (StatementBindings.names_congr strands.symm store.symm h),
             fun y hy v result a x to link t root =>
-              (back.typed H eq).results y hy v result a x to link t (strands ▸ root)⟩⟩
+              (back.typed H eq).results y hy v result a x to link t (strands ▸ root), (back.typed H eq).delivers⟩⟩
   refine ended carried (T.moves.ended.trans T.live) fields.1 store fields.2.1 strands fields.2.2.1 fields.2.2.2
     more (fun o => ?_) (fun y hy id => ?_)
   · rcases one with rfl | ⟨v, rfl⟩
@@ -682,10 +685,13 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
     rw [store, T.row.hM1]
     exact T.res
 
-/-- A row and its control keep the count of handles. -/
+/-- A row and its control keep the count of handles, but for a host call that
+ends the execution, of which `CountHost.ended` speaks. -/
 theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
     (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+    (bare : ctl.hostHandles R.env f.origin (m.counts f.origin) u = [])
+    (stays : ∀ name args status dest, ctl ≠ .endExecution name args status dest)
+    (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   cases ctl with
   | goto n => exact goto T hss back
@@ -699,15 +705,17 @@ theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
       · exact root T outer hss back
       · exact last T outer hss back
   | create kind w v dest n =>
-    cases kind with
-    | shared => exact create T hss back
-    | _ => exact False.elim T.row.rf.edge
+    exact create T hss back
   | start entry args dest n walk => exact start T hss back
   | join n => exact join T hss back
   | joinOne dest n => exact joinOne T hss back
   | share o dest n => exact share T hss back
+  | close handle dest n => exact close T hss back
   | atomicBegin o hd n => exact atomicBegin T hss back
   | atomicEnd n => exact atomicEnd T hss back
+  | input dest n => exact CountHost.input T bare hss back
+  | host name args waits dest writes n => exact CountHost.host T bare hss back
+  | endExecution name args status dest => exact (stays name args status dest rfl).elim
   | _ => exact False.elim T.row.rf.edge
 
 end CountControls

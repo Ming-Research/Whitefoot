@@ -133,9 +133,12 @@ inductive Control (P : Type) where
   | input (dest : Place) (next : P)
   /-- A waiting host call of `fn` with the argument values `args` whose
   permitted histories end with its context's end event: the call starts, and
-  the context ends the execution with a status [EXEC-8, HOST-2]. The host's
-  termination is a step of the host's (`terminateStep`), not of a row. -/
-  | endExecution (fn : HostFn) (args : List Owned) (status : Held)
+  the context ends the execution with a status [EXEC-8, HOST-2]. `dest` is the
+  place the outcome of a call that completes would go to, where the program
+  names one: this call never completes, so the step writes nothing there. The
+  host's termination is a step of the host's (`terminateStep`), not of a
+  row. -/
+  | endExecution (fn : HostFn) (args : List Owned) (status : Held) (dest : Option Place := none)
 
 -- spec EXEC-1 095cbe38de2d13e3
 -- spec EXEC-5 37d029fb801eee2f

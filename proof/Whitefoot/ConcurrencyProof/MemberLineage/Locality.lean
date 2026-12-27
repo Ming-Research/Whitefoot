@@ -147,13 +147,13 @@ def Allowed (o : StrandId) (ids : List StrandId) (p : Place) : Prop :=
 
 /-- What an event of a step names, where the step runs in origin `o` and joins
 the strands `ids`: an access names a place it may read or write; a reference,
-a binding of an activation of `o` or of a child of it of which `N` holds; the
-end of a scope, bindings of activations of `o` or of the strands joined; a
+a binding of an activation of `o` or of a child of it of which `N` holds, and
+places that activation may name (`Local`); the end of a scope, bindings of activations of `o` or of the strands joined; a
 start, a child of `o` of which `N` holds; and a join, a strand of `ids`. -/
 def Kind (N : StrandId → Prop) (o : StrandId) (ids : List StrandId) : EvKind → Prop
   | .access acc => Allowed o ids acc.place
-  | .refBind r _ _ => ∀ (a : ActId) (name : String), r = .binding a name →
-      a.1 = o ∨ (∃ i, a.1 = o ++ [i]) ∧ N a.1
+  | .refBind r ts b => ∀ (a : ActId) (name : String), r = .binding a name →
+      (a.1 = o ∨ (∃ i, a.1 = o ++ [i]) ∧ N a.1) ∧ ∀ p ∈ ts ++ b.places, Local a.1 p
   | .scopeEnd rs => ∀ r ∈ rs, ∃ (a : ActId) (name : String), r = .binding a name ∧ (a.1 = o ∨ a.1 ∈ ids)
   | .start x => (∃ i, x = o ++ [i]) ∧ N x
   | .join x => x ∈ ids
@@ -386,7 +386,8 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
       have origin := List.all_eq_true.mp valid _ he
       subst eq
       have same : a = f.act := by simpa [RowEvent.validOrigin] using origin
-      exact .inl (by rw [same, frame])
+      rw [same]
+      exact ⟨.inl frame, fun p hp => atEvents p (List.mem_flatMap.mpr ⟨_, he, hp⟩)⟩
     | access a v =>
       left
       rw [← frame]

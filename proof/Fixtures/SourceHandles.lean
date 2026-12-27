@@ -30,7 +30,7 @@ def handleCells : TypeCells String :=
     elem := fun t => if t == "window" then some "u64" else none
     handle := fun t => t == "shared"
     primitive := fun t => t == "u64" || t == "unit"
-    state := fun t => if t == "shared" then some "u64" else none }
+    object := fun t => if t == "shared" then some (.shared, "u64") else none }
 
 /-- `TypeCells.HoldsShared` decided to a depth none of the four types
 passes; true beyond it. -/

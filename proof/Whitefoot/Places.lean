@@ -860,6 +860,21 @@ def Sel.base? : Sel → Option RunBase
   | .one _ => none
   | .elems b _ => some b
 
+/-- The place from which the selection's next step takes a part or a slot. -/
+def Sel.storage : Sel → Place
+  | .one q => q
+  | .elems q _ => q
+
+/-- Outside a frozen object's value no place of the first selection covers the base of the second. -/
+def Sel.missesBase (x y : Sel) : Prop :=
+  ∀ w ∈ x.places, ∀ b ∈ y.base?, w.strikes b = false
+
+/-- Two selections share no storage outside a frozen object's value. No place of one overlaps a place of the
+other or covers the base its range starts from, which a range without
+elements still names. -/
+def Sel.beside (x y : Sel) : Prop :=
+  (∀ w ∈ x.places, ∀ z ∈ y.places, w.clashes z = false) ∧ x.missesBase y ∧ y.missesBase x
+
 /-- Whether a step selects a page from a paged window. -/
 def StepR.isPage : StepR Ty → Bool
   | .page .. => true
@@ -1177,6 +1192,31 @@ def Place.enters (st : Store) (p q : Place) : Bool :=
   match q.root with
   | .frozen o => leadsTo st (st.roots.length + 1) p o
   | _ => false
+
+/-- Outside frozen values two selections are apart in everything a step reaches from them. No place
+one reaches overlaps a place the other reaches or covers the base its range
+starts from. The lengths of a map lie apart too where a selection holds
+entries of it, so this says more than `Sel.beside`. -/
+def Sel.Apart (x y : Sel) : Prop :=
+  (∀ w ∈ x.reach, ∀ z ∈ y.reach, w.clashes z = false) ∧
+    (∀ w ∈ x.reach, ∀ b ∈ y.base?, w.strikes b = false) ∧
+    ∀ w ∈ y.reach, ∀ b ∈ x.base?, w.strikes b = false
+
+theorem Sel.Apart.swap {x y : Sel} (h : x.Apart y) : y.Apart x := by
+  refine ⟨fun b hb a ha => ?_, h.2.2, h.2.1⟩
+  by_cases eq : a.root = b.root
+  · simpa only [Place.clashes, Place.overlaps, eq, Bool.or_comm] using h.1 a ha b hb
+  · simp [Place.clashes, Place.overlaps, Place.covers, eq, Ne.symm eq]
+
+theorem Sel.Apart.beside {x y : Sel} (h : x.Apart y) : x.beside y :=
+  ⟨fun w hw z hz => h.1 w (Sel.places_reach hw) z (Sel.places_reach hz),
+    fun w hw => h.2.1 w (Sel.places_reach hw), fun w hw => h.2.2 w (Sel.places_reach hw)⟩
+
+/-- The storage a step from the second selection starts at, its one place or
+the base of its range, lies under nothing the first selects: under none of its
+places, nor under the number of the entries of a map it selects. The elements
+of a range are not asked of: they are places its own path selects. -/
+def Sel.clears (x y : Sel) : Prop := x.holds y.storage = false
 
 /-- Whether a machine place is one that a location selects: one of a path's
 places, or a place under what a cover's anchor selects (`Sel.holds`) or in a
@@ -1547,12 +1587,21 @@ def TypeCells.entryType (tc : TypeCells Ty) (e : Ty) : Bool :=
   | [[], _ :: _] => true
   | _ => false
 
-/-- Whether a value has the shape of type `t`, over the parts the derived
+/-- Whether the three words a storage or a key set starts with are values of
+the word's type [WIN-1, PRE-1]. -/
+def wordsFit (tc : TypeCells Ty) : Parts → Bool
+  | .full l (.full c (.full h _)) => tc.scalar tc.word l && tc.scalar tc.word c && tc.scalar tc.word h
+  | _ => false
+
+/-- Whether a value belongs to type `t`, over the parts the derived
 walk visits, but at the machine paths `ps` under it, which may hold anything
-or nothing: a primitive holds a scalar, a type that names an object a handle,
-a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
-initialized slots fit its element type, or a map whose entries do and whose
-lengths are as it was made with (`Layout.lengths`), an enum the payload fields of the
+or nothing: a primitive holds a scalar of its own type (`TypeCells.scalar`),
+a type that names an object a handle,
+a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose words are
+values of the word's type (`wordsFit`) and whose initialized slots fit its
+element type, or a map whose entries do and whose
+lengths are as it was made with (`Layout.lengths`), a key set its keys, with
+words of the word's type too, an enum the payload fields of the
 variant its discriminant selects, in place, since only a box is an allocation
 of its own [STOR-8], and a struct its fields, each part present and fitting
 its type. A map's element type is an entry's (`TypeCells.entryType`), so every
@@ -1566,9 +1615,9 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
   | n + 1, t, v, ps =>
     if ps.contains [] then true else
     match v with
-    | .int _ _ _ => tc.primitive t
-    | .float _ _ => tc.primitive t
-    | .unit => tc.primitive t
+    | .int _ _ _ => tc.primitive t && tc.scalar t v
+    | .float _ _ => tc.primitive t && tc.scalar t v
+    | .unit => tc.primitive t && tc.scalar t v
     | .handle _ => tc.handle t
     | .keyed _ => false
     | .agg heap tag parts =>
@@ -1583,26 +1632,26 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
                Sparse.fits (fitsF tc n e) sl s 0
            | _ => false
          else windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
-           (match parts with
+           ((match parts with
             | .full _ (.full _ (.full _ (.full (.agg _ _ slots) _))) => slotsFitF (fitsF tc n e) sl 0 slots
-            | _ => false)
+            | _ => false) && wordsFit tc parts)
        | none =>
          match tc.variants t with
          | [] =>
            if tc.keySet t && (tc.fields t).isEmpty then
-             parts.wordsOnly && (Prelude.KeySet.ofOwned v).isSome
+             parts.wordsOnly && ((Prelude.KeySet.ofOwned v).isSome && wordsFit tc parts)
            else partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
          | vs =>
            !heap && match vs[tag]? with
            | some fs => partsFitF (fitsF tc n) ps 0 fs parts
            | none => false)
 
-/-- Whether a value has the shape of type `t` (`fitsF`): no value holds a
+/-- Whether a value belongs to type `t` (`fitsF`): no value holds a
 reference [EXEC-1], and a window's shape is its whole state [WIN-1]. -/
 def fitsTy (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
   fitsF tc (v.size + 1) t v []
 
-/-- Whether a value has the shape of type `t` but at the machine paths `ps`
+/-- Whether a value belongs to type `t` but at the machine paths `ps`
 under it, which may hold anything or nothing (`fitsF`): the parts of a value
 that a pending step will write. -/
 def fitsTyExcept (tc : TypeCells Ty) (t : Ty) (v : Owned) (ps : List Path) : Bool :=

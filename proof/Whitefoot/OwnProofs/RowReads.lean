@@ -933,10 +933,9 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       · rcases edit_placed edit (fun i h => last ⟨i, h⟩) ty with addr | ⟨eq, _⟩
         · cases (RowEdit.wordPos_untyped (lengthPlace_word nl)).symm.trans addr
         · exact eq
-    obtain ⟨_, n, _, _, _, _, value⟩ := lengthPlace_iff.mp nl
+    obtain ⟨_, n, _, _, _, ⟨_, small⟩, value⟩ := lengthPlace_iff.mp nl
     rw [bef, hv] at value
-    have prim : d.R.tc.primitive d.R.tc.word = true := (RowEditAccess.lawful d).word_primitive
-    exact ⟨.int 64 false n, 1, Option.some.inj value, by simp [wordy, fitsF, prim]⟩
+    exact ⟨.int 64 false n, 1, Option.some.inj value, by rw [wordy]; exact number_fits (RowEditAccess.lawful d) small _⟩
   | false =>
   rw [types_at H.before.noBegin x, bef] at fresh edit
   -- a value found at a descriptor word
@@ -1095,9 +1094,9 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         fun v h => (by cases h), fun w t hw typed => ?_⟩
       rw [value] at hw
       obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp hw
-      obtain ⟨n, rfl⟩ := capturedCount_some counted
+      obtain ⟨n, bound, rfl⟩ := capturedCount_bound counted
       obtain rfl := measure_ty last (beq_iff_eq.mp typed)
-      exact ⟨_, 1, rfl, by simp [fitsF, (RowEditAccess.lawful d).word_primitive]⟩
+      exact ⟨_, 1, rfl, number_fits (RowEditAccess.lawful d) bound _⟩
     obtain ⟨sa, hsa⟩ : ∃ sa : SAccess Ty, sa = ⟨kind, resolve (d.captures pre).input p, false, some p, none⟩ := ⟨_, rfl⟩
     have hplace : sa.place = some p := by rw [hsa]
     have hlocs : sa.locs = resolve (d.captures pre).input p := by rw [hsa]

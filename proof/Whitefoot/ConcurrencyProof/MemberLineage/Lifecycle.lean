@@ -252,7 +252,7 @@ theorem Quiet.life {dest : Option Place} (safe : ∀ p, dest = some p → Local 
               · intro h
                 have val := rootValue (kind := ob.kind) (obj := obj) h get
                 exact (h.set (r := ob.kind.root obj) (w := none) (by simp)).put put
-                  (by intro v e; cases e; exact .value _ val)
+                  (by intro v e; cases e; exact .value _ ((Held.received_targets _).trans val))
               · simp only [List.mem_cons, List.not_mem_nil, or_false]
                 rintro _ (rfl | rfl)
                 · exact Or.inl (.object _ _)

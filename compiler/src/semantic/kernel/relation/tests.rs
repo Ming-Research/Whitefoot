@@ -737,3 +737,37 @@ fn a_float_s_conversion_within_its_type_reads_the_program_s_subscript() {
     }));
     assert_eq!(formed, Formed::Plain(expected));
 }
+
+/// [REL-1] how many parts a type has is counted once for each type, so each
+/// more level of a struct of two structs of the level below asks for one more
+/// type, though it has twice the parts.
+#[test]
+fn a_level_of_nested_structs_adds_one_type_to_count() {
+    let word = CheckedType::Integer(crate::semantic::model::IntegerType::U64);
+    let level = |level: u32| CheckedType::Nominal(crate::semantic::model::NominalId(level));
+    let asked = |top: u32| {
+        let count = std::cell::Cell::new(0_u32);
+        let types = |ty| {
+            count.set(count.get() + 1);
+            match ty {
+                CheckedType::Nominal(id) if id.0 == 0 => Parts::Struct(vec![(0, word), (1, word)]),
+                CheckedType::Nominal(id) => Parts::Struct(vec![(0, level(id.0 - 1)), (1, level(id.0 - 1))]),
+                _ => Parts::Integer,
+            }
+        };
+        let side = |root| Read {
+            root: Root::Parameter(root),
+            steps: Vec::new(),
+            version: Version::Entry,
+            domain: DomainSide::ProvedBefore,
+        };
+        let parts = equality_parts(&side(0), &side(1), level(top), &types).expect("an equality type");
+        (parts.len(), parts.iter().any(|part| part.relation.names_unlisted()), count.get())
+    };
+    // 2^12 parts are listed, 2^13 are not.
+    assert_eq!((asked(11).0, asked(11).1), (4096, false));
+    let (deep, deeper) = (asked(12), asked(13));
+    assert_eq!((deep.0, deep.1, deeper.0, deeper.1), (1, true, 1, true));
+    assert_eq!(deeper.2 - deep.2, 1, "{deep:?}, {deeper:?}");
+    assert_eq!(asked(60).2 - deeper.2, 47);
+}

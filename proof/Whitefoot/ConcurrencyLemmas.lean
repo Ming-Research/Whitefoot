@@ -80,7 +80,7 @@ def Control.stepClass {P : Type} : Control P → StepClass
   | .atomicEnd _ => .objects
   | .host _ _ _ _ _ _ => .rows
   | .input _ _ => .rows
-  | .endExecution _ _ _ => .rows
+  | .endExecution _ _ _ _ => .rows
 
 /-- The class of a step a strand owes. -/
 def Pending.stepClass : Pending → StepClass

@@ -589,7 +589,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
         | some (acts, _) => edge 0 next acts none []
         | none => []
     | [] => []
-  | "expr_stmt", 1 | "expr_stmt", 3 => edge 0 next [] none []
+  | "expr_stmt", 1 => edge 0 next [] none []
+  | "expr_stmt", 3 => edge 0 resume [] none []
   | "expr_stmt", 15 => edge 0 again [] none []
   | "return_stmt", 0 =>
     match s.kids.filter (·.prod == "expr") with
@@ -769,7 +770,7 @@ def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | some m =>
       let held := m.names pt.pos
       if second then
-        value { rd with names := held ++ rd.names, exprTy := fun e => rd.exprTy (m.written fuel e) }
+        value { rd with names := held ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
           ((rowExprs m.stmt).headD e) (held.map fun (_, r) => .leave r)
       else
         match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos m nm with
@@ -802,7 +803,7 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     | some m =>
       let held := m.names pt.pos
       let over : ActReads σ :=
-        { rd with names := held ++ scope, exprTy := fun e => sp.exprTy f pt.pos (m.written fuel e) }
+        { rd with names := held ++ scope, exprTy := fun e => sp.exprTy f pt.pos (m.written e) }
       if pt.phase == 0 then
         match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos m fun tag => s!"{pt.pos}.0 {tag}" with
         | some _, some acts => [{ src := pt, k := 0, dst := { pt with phase := afterPartMove }, passed := [], acts }]

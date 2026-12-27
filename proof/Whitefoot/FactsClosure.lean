@@ -15,8 +15,11 @@ A key (`FactsKey`) is what the check of one step (`FactsStep.lean`) reads
 of an execution so far: the machine with its trace reduced to its external
 history (`Machine.dropTrace`), the strands' counts of steps kept, since
 `stepArrivals` tells a strand that stepped by its count; the records of the
-arrivals so far; and each activation's witness. Many interleavings reach one
-key, so the keys are far fewer than the nodes of the tree of interleavings.
+arrivals so far; each activation's witness; and the setting's history of the
+whole trace. The reduced trace no longer tells that history, so a key carries
+it: `note` gives the history after one more event, and a step's key takes the
+events the step added through it. Many interleavings reach one key, so the
+keys are far fewer than the nodes of the tree of interleavings.
 
 The comparison of keys and the machines the checks read are parameters:
 `same` compares the machines of two keys and `fix` gives the machine the
@@ -26,7 +29,9 @@ given; and `fix` leaves each machine an execution reaches as it is. A
 comparison that declines every field holding a function, with `fix` the
 identity, has them; one that compares such fields as the code fixes them
 needs a `fix` that puts the code's in place, and a proof that reachable
-machines hold them.
+machines hold them. Of `note` the proof reads one property, that the history
+of a trace with one more event is `note`'s of the history before
+(`HistNotes`).
 
 `closedFacts` checks a set of keys: the start's key is among them, and at
 each, the machine the checks read passes `node`; each ready strand is
@@ -45,7 +50,8 @@ of a key of the set, its trace reduced, with the records `arrivalRecords`
 gives there. A step of the execution is a step under the checked
 environment, where `node` says no strand reads the environment
 (`stepBy_empty`). A step from the reduced machine gives the step's machine
-up to its trace and counts (`stepBy_forget`); the counts agree too
+up to its trace and counts and adds the same events (`stepBy_alike_events`),
+so the key's history stays that of the whole trace; the counts agree too
 (`dropTrace_step`), since a step leaves every other strand's record as it was,
 begins each strand it starts with no step taken (`FreshSteps`), and, where
 it changed the stepping strand's record visibly, advanced its count by one
@@ -288,15 +294,12 @@ def stepVisible [DecidableEq P] (M x : Machine P) (s : StrandId) : Bool :=
 
 /-- Where `stepBy` with no exhaustion takes a step from a machine, it takes
 one from the machine with its trace reduced, alike up to traces and
-counts. -/
+counts, and both add the same events. -/
 theorem stepBy_dropTrace_some [Code C P] {c : C} {env : Env} (hx : ∀ y k, env.exhaust y k = false)
     {m n : Machine P} {s : StrandId} (h : stepBy c env m s = some n) :
-    ∃ x, stepBy c env m.dropTrace s = some x ∧ x.forget = n.forget := by
-  have h1 := stepBy_forget c env m.dropTrace s hx
-  have h2 := stepBy_forget c env m s hx
-  rw [Machine.forget_dropTrace, h2, h, Option.map_some] at h1
-  obtain ⟨x, hx', e⟩ := Option.map_eq_some_iff.mp h1.symm
-  exact ⟨x, hx', e⟩
+    ∃ x, stepBy c env m.dropTrace s = some x ∧ x.forget = n.forget ∧
+      ∃ es : Array Event, x.trace = m.dropTrace.trace ++ es ∧ n.trace = m.trace ++ es :=
+  stepBy_alike_events m.forget_dropTrace hx h
 
 open FrameStep OwnStep in
 /-- A step of strand `s` from a machine the invariant holds of, and the same
@@ -365,58 +368,73 @@ end Machines
 /-! ## The closure -/
 
 /-- A key of the facts closure: a machine with its trace reduced, the records
-of its arrivals so far and its activations' witnesses. -/
-structure FactsKey where
+of its arrivals so far, its activations' witnesses and the setting's history
+of its whole trace. -/
+structure FactsKey (σ : StateSetting) where
   m : Machine SourcePt
   records : ArrivalState SourcePt
   wits : List (ActId × Wit)
+  past : σ.History
 
 /-- Whether the keys `S` hold one whose machine `same` finds alike with
-`k`'s and whose records and witnesses are `k`'s. -/
-def FactsKey.memIn (same : Machine SourcePt → Machine SourcePt → Bool) (S : List FactsKey)
-    (k : FactsKey) : Bool :=
-  S.any fun e => same e.m k.m && decide (e.records = k.records) && decide (e.wits = k.wits)
+`k`'s and whose records, witnesses and history are `k`'s. -/
+def FactsKey.memIn {σ : StateSetting} [DecidableEq σ.History] (same : Machine SourcePt → Machine SourcePt → Bool)
+    (S : List (FactsKey σ)) (k : FactsKey σ) : Bool :=
+  S.any fun e => same e.m k.m && decide (e.records = k.records) && decide (e.wits = k.wits) &&
+    decide (e.past = k.past)
 
 section Closure
 
-variable {σ : StateSetting} {C : Type} [Code C SourcePt]
+variable {σ : StateSetting} [DecidableEq σ.History] {C : Type} [Code C SourcePt]
 
 /-- The key of an execution's start `m`. -/
-def startKey (F : FactsSpec σ) (m : Machine SourcePt) : FactsKey :=
+def startKey (F : FactsSpec σ) (m : Machine SourcePt) : FactsKey σ :=
   { m := m.dropTrace,
     records := arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens [] (startArrivals m) m,
-    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens [] (startArrivals m) m) m [] (startArrivals m)).1 }
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens [] (startArrivals m) m)
+      (F.hist m.trace) m [] (startArrivals m)).1,
+    past := F.hist m.trace }
+
+/-- The history after the events a step from `M` to `x` added, where `past`
+is the history before them. -/
+def pastAfter (note : σ.History → Event → σ.History) (past : σ.History) (M x : Machine SourcePt) : σ.History :=
+  (x.trace.toList.drop M.trace.size).foldl note past
 
 /-- The key a step from `M`, the machine the checks read of key `e`, to `x`
 reaches. -/
-def edgeKey (F : FactsSpec σ) (e : FactsKey) (M x : Machine SourcePt) : FactsKey :=
+def edgeKey (F : FactsSpec σ) (note : σ.History → Event → σ.History) (e : FactsKey σ) (M x : Machine SourcePt) :
+    FactsKey σ :=
   { m := x.dropTrace,
     records := arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals M x) x,
-    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals M x) x) x e.wits
-      (stepArrivals M x)).1 }
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals M x) x)
+      (pastAfter note e.past M x) x e.wits (stepArrivals M x)).1,
+    past := pastAfter note e.past M x }
 
 /-- The checks at key `e` of the set `S`, on the machine `fix` gives of it:
 it passes `node`; each ready strand is covered under the key's records and
 witnesses; and each step of a strand ended the execution or changed the
 strand's record visibly, arrived over one edge of the code each where it
 arrived, and reaches a key of `S`. -/
-def keyChecks (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt → Bool)
+def keyChecks (F : FactsSpec σ) (note : σ.History → Event → σ.History) (c : C) (env : Env)
+    (node : Machine SourcePt → Bool)
     (fix : Machine SourcePt → Machine SourcePt) (same : Machine SourcePt → Machine SourcePt → Bool)
-    (S : List FactsKey) (e : FactsKey) : Bool :=
+    (S : List (FactsKey σ)) (e : FactsKey σ) : Bool :=
   let M := fix e.m
   node M &&
-    (readyOf M).all (fun sf => (readyCheck F e.records e.wits M sf.1 sf.2).isEmpty) &&
+    (readyOf M).all (fun sf => (readyCheck F e.records e.past e.wits M sf.1 sf.2).isEmpty) &&
     (strandSteps c env M).all fun sx =>
       stepVisible M sx.2 sx.1 &&
-        (witsAfter F (edgeKey F e M sx.2).records sx.2 e.wits (stepArrivals M sx.2)).2.isEmpty &&
-        FactsKey.memIn same S (edgeKey F e M sx.2)
+        (witsAfter F (edgeKey F note e M sx.2).records
+            (edgeKey F note e M sx.2).past sx.2 e.wits (stepArrivals M sx.2)).2.isEmpty &&
+        FactsKey.memIn same S (edgeKey F note e M sx.2)
 
 /-- Whether the keys `S` pass the checks at each, the start's key among
 them. -/
-def closedFacts (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt → Bool)
+def closedFacts (F : FactsSpec σ) (note : σ.History → Event → σ.History) (c : C) (env : Env)
+    (node : Machine SourcePt → Bool)
     (fix : Machine SourcePt → Machine SourcePt) (same : Machine SourcePt → Machine SourcePt → Bool)
-    (S : List FactsKey) : Bool :=
-  S.all (keyChecks F c env node fix same S) && FactsKey.memIn same S (startKey F (Machine.start c))
+    (S : List (FactsKey σ)) : Bool :=
+  S.all (keyChecks F note c env node fix same S) && FactsKey.memIn same S (startKey F (Machine.start c))
 
 /-! ## The keys listed as a tree
 
@@ -427,57 +445,63 @@ was found is not part of any proof. -/
 
 /-- Append the key that step `p.2` of key `p.1` of `S` reaches, if there is
 one. -/
-def keyStep (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
-    (S : List FactsKey) (p : Nat × Nat) : List FactsKey :=
+def keyStep (F : FactsSpec σ) (note : σ.History → Event → σ.History) (c : C) (env : Env)
+    (fix : Machine SourcePt → Machine SourcePt)
+    (S : List (FactsKey σ)) (p : Nat × Nat) : List (FactsKey σ) :=
   match S[p.1]? with
   | none => S
   | some e =>
     match (strandSteps c env (fix e.m))[p.2]? with
     | none => S
-    | some sx => S ++ [edgeKey F e (fix e.m) sx.2]
+    | some sx => S ++ [edgeKey F note e (fix e.m) sx.2]
 
 /-- The keys of a tree: the start's key, then one for each entry. -/
-def keysAlong (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
-    (tree : List (Nat × Nat)) : List FactsKey :=
-  tree.foldl (keyStep F c env fix) [startKey F (Machine.start c)]
+def keysAlong (F : FactsSpec σ) (note : σ.History → Event → σ.History) (c : C) (env : Env)
+    (fix : Machine SourcePt → Machine SourcePt)
+    (tree : List (Nat × Nat)) : List (FactsKey σ) :=
+  tree.foldl (keyStep F note c env fix) [startKey F (Machine.start c)]
 
 /-- The tree of the keys met from the `i`-th of `S` on, stepping from at most
 `fuel` of them. -/
-def keyTreeFrom (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
+def keyTreeFrom (F : FactsSpec σ) (note : σ.History → Event → σ.History) (c : C) (env : Env)
+    (fix : Machine SourcePt → Machine SourcePt)
     (same : Machine SourcePt → Machine SourcePt → Bool) :
-    Nat → Nat → List FactsKey → List (Nat × Nat) → List (Nat × Nat)
+    Nat → Nat → List (FactsKey σ) → List (Nat × Nat) → List (Nat × Nat)
   | 0, _, _, tree => tree
   | n + 1, i, S, tree =>
     match S[i]? with
     | none => tree
     | some e =>
       let next := (strandSteps c env (fix e.m)).zipIdx.foldl (fun st sx =>
-        let k := edgeKey F e (fix e.m) sx.1.2
+        let k := edgeKey F note e (fix e.m) sx.1.2
         if FactsKey.memIn same st.1 k then st else (st.1 ++ [k], st.2 ++ [(i, sx.2)])) (S, tree)
-      keyTreeFrom F c env fix same n (i + 1) next.1 next.2
+      keyTreeFrom F note c env fix same n (i + 1) next.1 next.2
 
 /-- The tree of the keys the strands' steps reach from the start of `c`, met
 breadth first, stepping from at most `fuel` of them. -/
-def keyTree (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
+def keyTree (F : FactsSpec σ) (note : σ.History → Event → σ.History) (c : C) (env : Env)
+    (fix : Machine SourcePt → Machine SourcePt)
     (same : Machine SourcePt → Machine SourcePt → Bool) (fuel : Nat) : List (Nat × Nat) :=
-  keyTreeFrom F c env fix same fuel 0 [startKey F (Machine.start c)] []
+  keyTreeFrom F note c env fix same fuel 0 [startKey F (Machine.start c)] []
 
 /-- The part `k` of the `n` that `closedFacts` splits into: the checks at the
 keys of `S` whose place in the list leaves `k` when divided by `n`, and that
 the start's key is among them. -/
-def closedFactsPart (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt → Bool)
+def closedFactsPart (F : FactsSpec σ) (note : σ.History → Event → σ.History) (c : C) (env : Env)
+    (node : Machine SourcePt → Bool)
     (fix : Machine SourcePt → Machine SourcePt) (same : Machine SourcePt → Machine SourcePt → Bool)
-    (S : List FactsKey) (n k : Nat) : Bool :=
-  (S.zipIdx.all fun e => if e.2 % n = k then keyChecks F c env node fix same S e.1 else true) &&
+    (S : List (FactsKey σ)) (n k : Nat) : Bool :=
+  (S.zipIdx.all fun e => if e.2 % n = k then keyChecks F note c env node fix same S e.1 else true) &&
     FactsKey.memIn same S (startKey F (Machine.start c))
 
 /-- A node check that reads no environment and finds no strand with copies. -/
 def envFreeNoCopies (c : C) (m : Machine SourcePt) : Bool :=
   envFree c m && m.strands.all (·.redirect.isEmpty)
 
-/-- How the history is read of a trace reads only its host events. -/
-def HistReadsHistory (F : FactsSpec σ) : Prop :=
-  ∀ t : Array Event, F.hist (history t).toArray = F.hist t
+/-- The history of a trace with one more event is `note`'s of the history
+before it. -/
+def HistNotes (F : FactsSpec σ) (note : σ.History → Event → σ.History) : Prop :=
+  ∀ (t : Array Event) (e : Event), F.hist (t.push e) = note (F.hist t) e
 
 end Closure
 
@@ -486,13 +510,14 @@ environment that names no termination, whose `node` holds only where no
 strand reads the environment, covers every ready strand of every machine of
 every execution under every environment with every order open, where the
 comparison and the machines the checks read have the three properties and
-the history is read of the host events. -/
+`note` gives the history event by event. -/
 def FactsClosureCovered : Prop :=
-  ∀ (σ : StateSetting) (C : Type) [Code C SourcePt] (F : FactsSpec σ) (c : C)
+  ∀ (σ : StateSetting) [DecidableEq σ.History] (C : Type) [Code C SourcePt] (F : FactsSpec σ)
+    (note : σ.History → Event → σ.History) (c : C)
     (node : Machine SourcePt → Bool) (fix : Machine SourcePt → Machine SourcePt)
-    (same : Machine SourcePt → Machine SourcePt → Bool) (S : List FactsKey),
-    closedFacts F c ({} : Env).unordered node fix same S = true →
-    (∀ x, node x = true → envFree c x = true) → HistReadsHistory F →
+    (same : Machine SourcePt → Machine SourcePt → Bool) (S : List (FactsKey σ)),
+    closedFacts F note c ({} : Env).unordered node fix same S = true →
+    (∀ x, node x = true → envFree c x = true) → HistNotes F note →
     (∀ m n, same m n = true → fix m = fix n) →
     (∀ m t, fix { m with trace := t } = { fix m with trace := t }) →
     (∀ env m, Reaches c env (Machine.start c) m → fix m = m) →
@@ -504,14 +529,15 @@ section Proofs
 
 open ReadyArrivalsProof
 
-variable {σ : StateSetting} {C : Type} [Code C SourcePt] {F : FactsSpec σ} {c : C} {env : Env}
+variable {σ : StateSetting} [DecidableEq σ.History] {C : Type} [Code C SourcePt] {F : FactsSpec σ}
+  {note : σ.History → Event → σ.History} {c : C} {env : Env}
   {node : Machine SourcePt → Bool} {fix : Machine SourcePt → Machine SourcePt}
-  {same : Machine SourcePt → Machine SourcePt → Bool} {S : List FactsKey}
+  {same : Machine SourcePt → Machine SourcePt → Bool} {S : List (FactsKey σ)}
 
 /-- A list of keys passes every check where each part does. -/
 theorem closedFacts_of_parts {n : Nat} (pos : 0 < n)
-    (h : ∀ k, k < n → closedFactsPart F c env node fix same S n k = true) :
-    closedFacts F c env node fix same S = true := by
+    (h : ∀ k, k < n → closedFactsPart F note c env node fix same S n k = true) :
+    closedFacts F note c env node fix same S = true := by
   unfold closedFactsPart at h
   simp only [Bool.and_eq_true] at h
   refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun e he => ?_, (h 0 pos).2⟩
@@ -520,24 +546,24 @@ theorem closedFacts_of_parts {n : Nat} (pos : 0 < n)
     (List.mk_mem_zipIdx_iff_getElem?.mpr hi)
   simpa using at_
 
-theorem memIn_spec (h1 : ∀ m n, same m n = true → fix m = fix n) {k : FactsKey}
+theorem memIn_spec (h1 : ∀ m n, same m n = true → fix m = fix n) {k : FactsKey σ}
     (h : FactsKey.memIn same S k = true) :
-    ∃ e ∈ S, fix e.m = fix k.m ∧ e.records = k.records ∧ e.wits = k.wits := by
+    ∃ e ∈ S, fix e.m = fix k.m ∧ e.records = k.records ∧ e.wits = k.wits ∧ e.past = k.past := by
   obtain ⟨e, he, hk⟩ := List.any_eq_true.mp h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
-  exact ⟨e, he, h1 _ _ hk.1.1, hk.1.2, hk.2⟩
+  exact ⟨e, he, h1 _ _ hk.1.1.1, hk.1.1.2, hk.1.2, hk.2⟩
 
-theorem keyChecks_parts {e : FactsKey} (h : keyChecks F c env node fix same S e = true) :
+theorem keyChecks_parts {e : FactsKey σ} (h : keyChecks F note c env node fix same S e = true) :
     node (fix e.m) = true ∧
-      (∀ sf ∈ readyOf (fix e.m), readyCheck F e.records e.wits (fix e.m) sf.1 sf.2 = []) ∧
+      (∀ sf ∈ readyOf (fix e.m), readyCheck F e.records e.past e.wits (fix e.m) sf.1 sf.2 = []) ∧
       ∀ sx ∈ strandSteps c env (fix e.m), stepVisible (fix e.m) sx.2 sx.1 = true ∧
-        FactsKey.memIn same S (edgeKey F e (fix e.m) sx.2) = true := by
+        FactsKey.memIn same S (edgeKey F note e (fix e.m) sx.2) = true := by
   simp only [keyChecks, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
   obtain ⟨⟨hn, hr⟩, hs⟩ := h
   exact ⟨hn, hr, fun sx hsx => ⟨(hs sx hsx).1.1, (hs sx hsx).2⟩⟩
 
-theorem keyChecks_of (hS : closedFacts F c env node fix same S = true) {e : FactsKey} (he : e ∈ S) :
-    keyChecks F c env node fix same S e = true :=
+theorem keyChecks_of (hS : closedFacts F note c env node fix same S = true) {e : FactsKey σ} (he : e ∈ S) :
+    keyChecks F note c env node fix same S e = true :=
   List.all_eq_true.mp (Bool.and_eq_true_iff.mp hS).1 e he
 
 /-- A machine an execution reaches, with its trace reduced, is its own
@@ -548,24 +574,41 @@ theorem fix_dropTrace (h2 : ∀ m t, fix { m with trace := t } = { fix m with tr
   unfold Machine.dropTrace
   rw [h2, h3 _ _ reach]
 
+omit [DecidableEq σ.History] in
+/-- The history of a trace with more events after it is `note`'s, taken
+through them. -/
+theorem hist_append (hh : HistNotes F note) (t es : Array Event) :
+    F.hist (t ++ es) = es.toList.foldl note (F.hist t) := by
+  obtain ⟨l⟩ := es
+  induction l generalizing t with
+  | nil => simp
+  | cons e l ih =>
+    have split : t ++ (e :: l).toArray = t.push e ++ l.toArray := by
+      apply Array.ext'
+      simp
+    rw [split, ih, hh]
+    rfl
+
 /-- Each machine of an execution under any environment with every order
 open that has not ended is the machine `fix` gives of a key of a passing
 set, its trace reduced, whose records are those `arrivalRecords` gives
-there. -/
-theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix same S = true)
-    (hnode : ∀ x, node x = true → envFree c x = true) (h1 : ∀ m n, same m n = true → fix m = fix n)
+there and whose history is that of the machine's whole trace. -/
+theorem closedFacts_members (hS : closedFacts F note c ({} : Env).unordered node fix same S = true)
+    (hnode : ∀ x, node x = true → envFree c x = true) (hh : HistNotes F note)
+    (h1 : ∀ m n, same m n = true → fix m = fix n)
     (h2 : ∀ m t, fix { m with trace := t } = { fix m with trace := t })
     (h3 : ∀ env m, Reaches c env (Machine.start c) m → fix m = m) {ms : List (Machine SourcePt)}
     (ex : Execution c env.unordered ms) :
     ∀ (i : Nat) (m : Machine SourcePt), (fromStart ms)[i]? = some m → m.ended = none →
       ∃ e ∈ S, fix e.m = m.dropTrace ∧
-        (arrivalRecords F.sym.joinOf F.sym.preds F.sym.opens (fromStart ms))[i]? = some e.records
+        (arrivalRecords F.sym.joinOf F.sym.preds F.sym.opens (fromStart ms))[i]? = some e.records ∧
+        e.past = F.hist m.trace
   | 0, m, hm, _ => by
     have h0 := (execution_steps ex).1
     rw [h0] at hm
     cases hm
-    obtain ⟨e, he, hfe, hre, _⟩ := memIn_spec h1 (Bool.and_eq_true_iff.mp hS).2
-    refine ⟨e, he, ?_, ?_⟩
+    obtain ⟨e, he, hfe, hre, _, hpe⟩ := memIn_spec h1 (Bool.and_eq_true_iff.mp hS).2
+    refine ⟨e, he, ?_, ?_, hpe⟩
     · rw [hfe]
       exact fix_dropTrace (env' := env.unordered) h2 h3 (Reaches.refl _)
     · rw [hre]
@@ -574,7 +617,7 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
     obtain ⟨m, hm⟩ := prev_some hm'
     obtain ⟨src, hsrc⟩ := (execution_steps ex).2 i m m' hm hm'
     have hlive := running_of_stepAt hsrc
-    obtain ⟨e, he, hfix, hr⟩ := closedFacts_members hS hnode h1 h2 h3 ex i m hm hlive
+    obtain ⟨e, he, hfix, hr, hpast⟩ := closedFacts_members hS hnode hh h1 h2 h3 ex i m hm hlive
     have reach := execution_reaches ex i m hm
     have reach' := execution_reaches ex (i + 1) m' hm'
     have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
@@ -585,14 +628,14 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
     obtain ⟨s, hs⟩ := stepAt_strand_of hsrc hend' fun t => produceStep_none (readsEnv_free free t) hlive
     have hread : readsEnv c m s = false := readsEnv_free free s
     have hs0 := stepBy_empty hread hs
-    obtain ⟨x, hx, hf⟩ := stepBy_dropTrace_some (fun _ _ => rfl) hs0
+    obtain ⟨x, hx, hf, es, hxe, hme⟩ := stepBy_dropTrace_some (fun _ _ => rfl) hs0
     obtain ⟨hvis, hmem⟩ := hedges (s, x) (mem_strandSteps hx)
     have hxend : x.ended = none := by
       rw [← hend']
       exact (congrArg Machine.ended hf : x.forget.ended = m'.forget.ended)
     have hdt := dropTrace_step inv nd hs0 hx hf hxend hvis
-    obtain ⟨e', he', hfe', hre', _⟩ := memIn_spec h1 hmem
-    refine ⟨e', he', ?_, ?_⟩
+    obtain ⟨e', he', hfe', hre', _, hpe'⟩ := memIn_spec h1 hmem
+    refine ⟨e', he', ?_, ?_, ?_⟩
     · rw [hfe']
       show fix x.dropTrace = m'.dropTrace
       rw [hdt]
@@ -607,17 +650,24 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
       show some (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m m') m') =
         some (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m.dropTrace x) x)
       rw [sa, ai]
+    · rw [hpe']
+      show (x.trace.toList.drop m.dropTrace.trace.size).foldl note e.past = F.hist m'.trace
+      have added : x.trace.toList.drop m.dropTrace.trace.size = es.toList := by
+        rw [hxe]
+        simp
+      rw [added, hpast, hme, hist_append hh]
 
 /-- Each machine of an execution under any environment with every order
 open that has not ended, its trace reduced, passes `node`. -/
-theorem closedFacts_node (hS : closedFacts F c ({} : Env).unordered node fix same S = true)
-    (hnode : ∀ x, node x = true → envFree c x = true) (h1 : ∀ m n, same m n = true → fix m = fix n)
+theorem closedFacts_node (hS : closedFacts F note c ({} : Env).unordered node fix same S = true)
+    (hnode : ∀ x, node x = true → envFree c x = true) (hh : HistNotes F note)
+    (h1 : ∀ m n, same m n = true → fix m = fix n)
     (h2 : ∀ m t, fix { m with trace := t } = { fix m with trace := t })
     (h3 : ∀ env m, Reaches c env (Machine.start c) m → fix m = m) {ms : List (Machine SourcePt)}
     (ex : Execution c env.unordered ms) {m : Machine SourcePt} (hm : m ∈ ms) (hend : m.ended = none) :
     node m.dropTrace = true := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (List.mem_reverse.mpr hm)
-  obtain ⟨e, he, hfix, -⟩ := closedFacts_members hS hnode h1 h2 h3 ex i m hi hend
+  obtain ⟨e, he, hfix, -⟩ := closedFacts_members hS hnode hh h1 h2 h3 ex i m hi hend
   rw [← hfix]
   exact (keyChecks_parts (keyChecks_of hS he)).1
 
@@ -625,30 +675,21 @@ theorem closedFacts_node (hS : closedFacts F c ({} : Env).unordered node fix sam
 machine of an execution under any environment with every order open that
 has not ended has copies. -/
 theorem closedFacts_noCopies
-    (hS : closedFacts F c ({} : Env).unordered (envFreeNoCopies c) fix same S = true)
+    (hS : closedFacts F note c ({} : Env).unordered (envFreeNoCopies c) fix same S = true)
+    (hh : HistNotes F note)
     (h1 : ∀ m n, same m n = true → fix m = fix n)
     (h2 : ∀ m t, fix { m with trace := t } = { fix m with trace := t })
     (h3 : ∀ env m, Reaches c env (Machine.start c) m → fix m = m) :
     ∀ (env : Env) ms, Execution c env.unordered ms → ∀ m ∈ ms, m.ended = none →
       ∀ x ∈ m.strands, x.redirect = [] := by
   intro env ms ex m hm hend x hx
-  have h := closedFacts_node (env := env) hS (fun _ hx => (Bool.and_eq_true_iff.mp hx).1) h1 h2 h3 ex hm hend
+  have h := closedFacts_node (env := env) hS (fun _ hx => (Bool.and_eq_true_iff.mp hx).1) hh h1 h2 h3 ex hm hend
   simp only [envFreeNoCopies, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
   exact h.2 x hx
 
-/-- An arrival read at a machine with its trace reduced is the arrival read
-at the machine, where the history is read of the host events. -/
-theorem arrivalRead_dropTrace (hh : HistReadsHistory F) (w : Option (ArrivalState SourcePt))
-    (s : StrandId) (f : Frame SourcePt) (m : Machine SourcePt) :
-    arrivalRead σ F.hist F.referent w s f m.dropTrace = arrivalRead σ F.hist F.referent w s f m :=
-  calc arrivalRead σ F.hist F.referent w s f m.dropTrace
-      = { arrivalRead σ F.hist F.referent w s f m with history := F.hist (history m.trace).toArray } := rfl
-    _ = { arrivalRead σ F.hist F.referent w s f m with history := F.hist m.trace } := by rw [hh]
-    _ = arrivalRead σ F.hist F.referent w s f m := rfl
-
 /-- A passing set of keys covers every ready strand of every execution. -/
-theorem closedFacts_covered (hS : closedFacts F c ({} : Env).unordered node fix same S = true)
-    (hnode : ∀ x, node x = true → envFree c x = true) (hh : HistReadsHistory F)
+theorem closedFacts_covered (hS : closedFacts F note c ({} : Env).unordered node fix same S = true)
+    (hnode : ∀ x, node x = true → envFree c x = true) (hh : HistNotes F note)
     (h1 : ∀ m n, same m n = true → fix m = fix n)
     (h2 : ∀ m t, fix { m with trace := t } = { fix m with trace := t })
     (h3 : ∀ env m, Reaches c env (Machine.start c) m → fix m = m) (env : Env) :
@@ -659,15 +700,15 @@ theorem closedFacts_covered (hS : closedFacts F c ({} : Env).unordered node fix 
     cases h : m.ended with
     | none => rfl
     | some v => simp [readyOf, h] at hr
-  obtain ⟨e, he, hfix, hrec⟩ := closedFacts_members (env := env) hS hnode h1 h2 h3 ex i m hm hend
+  obtain ⟨e, he, hfix, hrec, hpast⟩ := closedFacts_members (env := env) hS hnode hh h1 h2 h3 ex i m hm hend
   obtain ⟨-, hready, -⟩ := keyChecks_parts (keyChecks_of hS he)
-  rw [hfix] at hready
+  rw [hfix, hpast] at hready
   obtain ⟨st, hst, hcov⟩ := readyCheck_covers (hready (s, f) hr)
   rw [hrec]
-  exact ⟨st, hst, (arrivalRead_dropTrace hh _ s f m) ▸ hcov⟩
+  exact ⟨st, hst, hcov⟩
 
 theorem factsClosure_covers : FactsClosureCovered := by
-  intro σ C _ F c node fix same S hS hnode hh h1 h2 h3 env
+  intro σ _ C _ F note c node fix same S hS hnode hh h1 h2 h3 env
   exact closedFacts_covered hS hnode hh h1 h2 h3 env
 
 end Proofs

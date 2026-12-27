@@ -70,7 +70,7 @@ private def visit (w : ArrivalState Nat) (act : ActId) (live : List ActId) (poin
       how := .transfer, stepped := none }) { store := { acts := live } }
 
 private def snapshot (w : ArrivalState Nat) (s : StrandId) (act : ActId) :=
-  let a := arrivalRead σ1 (fun _ => ()) (fun _ => none) (some w) s
+  let a := arrivalRead σ1 ValidityDigest.ofTrace (fun _ => none) (some w) s
     { act, point := 0, origin := act.1 } {}
   (a.entry.acts, a.took "a", a.took "b")
 
@@ -329,14 +329,15 @@ private def checkClosureFailure (name : String) (c : SrcCode σ1) (ms : List (Ma
   let env := firstCaseEnv.unordered
   let fix := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk
   let node := envFreeNoCopies firstCaseCode
-  let keys := keysAlong F firstCaseCode env fix (keyTree F firstCaseCode env fix Machine.sameKeyB 256)
-  if closedFacts F firstCaseCode env node fix Machine.sameKeyB keys then
+  let keys := keysAlong F ValidityDigest.step firstCaseCode env fix
+    (keyTree F ValidityDigest.step firstCaseCode env fix Machine.sameKeyB 256)
+  if closedFacts F ValidityDigest.step firstCaseCode env node fix Machine.sameKeyB keys then
     throw (IO.userError s!"{name} passed the closure")
-  let some e := keys.find? (fun k => !keyChecks F firstCaseCode env node fix Machine.sameKeyB keys k)
+  let some e := keys.find? (fun k => !keyChecks F ValidityDigest.step firstCaseCode env node fix Machine.sameKeyB keys k)
     | throw (IO.userError s!"{name} failed only at the start key")
   let m := fix e.m
   unless node m do throw (IO.userError s!"{name} failed the node check")
-  let some p := (readyProblems F e.records e.wits [] [] m).head?
+  let some p := (readyProblems F e.records e.past e.wits [] [] m).head?
     | throw (IO.userError s!"{name} first failed on an outgoing edge")
   let some q := (foldProblems c ms).head?
     | throw (IO.userError s!"{name} passed the fold")

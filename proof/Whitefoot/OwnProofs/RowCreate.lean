@@ -4,9 +4,10 @@ import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.Joins
 
 /-!
-# A shared creation keeps the frame invariant
+# A creation keeps the frame invariant
 
-EXEC-2 writes the state root and then the handle binding. REF-2 judges
+EXEC-2 writes the new object's root, of whichever kind the object is, and then
+the handle binding. REF-2 judges
 these writes against the last recorded binding, including the base of a
 range with no elements. We relate that record to the reference in the store
 and keep both away from an object that has not yet been created.
@@ -202,9 +203,9 @@ variable {C Ty : Type} [Code C P] [DecidableEq Ty]
 
 theorem next_of_create {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
-    {act : ActId} {w : Owned → List ObjId} {x : Owned} {d : Place} {n : P}
+    {act : ActId} {k : ObjKind} {w : Owned → List ObjId} {x : Owned} {d : Place} {n : P}
     (hn : c.body.nodes[c.node]? = some node)
-    (hc : controlMatches c fn prog nodeOf val st0 node.evs u act (.create .shared w x d n) = true) :
+    (hc : controlMatches c fn prog nodeOf val st0 node.evs u act (.create k w x d n) = true) :
     (∃ name src ty, node.evs.getLast? = some (.share name src ty) ∧ d = Place.binding act name) ∧
       ∃ k, nodeOf n = some (fn, k) ∧ (k ∈ node.succ ∨ node.back = some k) := by
   unfold controlMatches at hc
@@ -512,13 +513,13 @@ theorem created_handle {src : Src Ty} {stateTy : Ty} (ht : callsTyped tc prog = 
 
 def written (d : Place) : EvKind := .access {kind := .write, place := d}
 
-def createdTrace (t : History) (s a : StrandId) (o : ObjId) (d : Place) : History :=
-  appendEvents (appendEvents t s a [.create o, written ⟨.state o, []⟩]) s a [written d]
+def createdTrace (t : History) (s a : StrandId) (k : ObjKind) (o : ObjId) (d : Place) : History :=
+  appendEvents (appendEvents t s a [.create o, written ⟨k.root o, []⟩]) s a [written d]
 
-theorem creation_trace {walk : Owned → List ObjId} {x : Owned} {holding : List ObjId} {d : Place}
+theorem creation_trace {k : ObjKind} {walk : Owned → List ObjId} {x : Owned} {holding : List ObjId} {d : Place}
     (recOn : m.record = true)
-    (he : Kernel.create m s holding o .shared walk x d = .ok m') :
-    m'.trace = createdTrace m.trace s (m.originOf s) o d := by
+    (he : Kernel.create m s holding o k walk x d = .ok m') :
+    m'.trace = createdTrace m.trace s (m.originOf s) k o d := by
   simp only [Kernel.create, lifecycleWrite] at he
   split at he
   · cases he
@@ -1018,6 +1019,43 @@ theorem selected_whole (sel : locHolds tc val u act (.path (wholeOf name)) ts ba
     ts = [Place.binding act name] ∧ base = none := by
   simpa [locHolds, locSelects, Sel.matchesCapture, wholeOf, concretize, rootSel, Loc.boundedAt,
     Loc.known, boundedIn, shapedAlong] using sel
+
+/-- A write of a whole binding leaves selecting the binding, of the references
+the analysis holds valid, only those to the whole of it, where none of them
+selects inside it. -/
+theorem wholeTargets_of_clear {allow : SRoot → Prop} (hg : Joins.Good allow out) (off : ∀ r, allow r → r ≠ .state name)
+    (clear : ∀ z ∈ out.holders, z.invalid = none → ∀ x, u.root? (.binding act z.name) = some x →
+      x.selectsInside (Place.binding act name) = false) :
+    WholeTargets tc val u act out name := by
+  intro z hz hv l hl
+  obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
+  refine ⟨nd, by rw [Joins.known_root]; exact off _ root, ?_⟩
+  intro same x ts hx ht hit
+  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
+  have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
+    (rootSel u act l.known.root) nd encl
+  rw [same] at start
+  have roots : RootsAt (· = Root.binding act name) (rootSel u act (.binding name)) :=
+    RootsAt.one (p := Place.binding act name) rfl
+  have avoid := clear z hz hv x hx
+  cases x with
+  | owned => cases ht
+  | range q es =>
+    have hr : q.root = Root.binding act name := roots q (start.2 q rfl)
+    obtain ⟨⟨r, path⟩, _⟩ := q
+    change r = _ at hr
+    subst hr
+    simp [Held.selectsInside, Place.covers, Place.binding] at avoid
+  | ref q =>
+    have eq : [q] = ts := Option.some.inj ht
+    subst ts
+    have hr : q.root = Root.binding act name := roots q.run (.inl (start.1 q List.mem_cons_self))
+    obtain ⟨r, path⟩ := q
+    change r = _ at hr
+    subst hr
+    have hp : path = [] := by simpa [Held.selectsInside, Place.covers, Place.binding] using avoid
+    subst hp
+    exact ⟨rfl, rfl⟩
 
 omit [DecidableEq Ty] in
 /-- Where the one location of a valid holder rooted at the binding is the

@@ -251,7 +251,11 @@ theorem transfer_whole {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
     | create kind w v d n => cases kind <;> simp at cm
     | call => simp at cm
     | share => simp at cm
+    | close => simp at cm
     | joinOne => simp at cm
+    | input => simp at cm
+    | host => simp at cm
+    | endExecution => simp at cm
     | _ => rfl
 
 /-- A row at a self transfer keeps a root that is a binder of the running

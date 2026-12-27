@@ -23,16 +23,6 @@ private def Ends (next : P) (cont : Prop) (ctl : Control P) : Prop :=
 private abbrev Fine (ctl : Control P → Prop) (row : Row P) : Prop :=
   RowEnds ctl (fun why => ¬ L6Stuck why) row
 
-private theorem RowEnds.weaken {ctl ctl' : Control P → Prop} {out : String → Prop} {row : Row P}
-    (sub : ∀ c, ctl c → ctl' c) (h : RowEnds ctl out row) : RowEnds ctl' out row := by
-  induction h with
-  | read p k _ ih => exact .read p k ih
-  | consume p k _ ih => exact .consume p k ih
-  | write p v n _ ih => exact .write p v n ih
-  | claim p u k _ ih => exact .claim p u k ih
-  | outside why h => exact .outside why h
-  | finish c h => exact .finish c (sub c h)
-
 /-- Take the row apart until a builder with its own lemma is met. -/
 local macro "row_ends" : tactic => `(tactic|
   repeat' first
@@ -231,14 +221,6 @@ private theorem variantResult_ends (n : String) (vs : List Owned) :
   unfold variantResult
   split
   · exact ret_ends _
-  · row_ends
-
-private theorem receive_ends (a : ActId) : Fine (Ends next cont) (receive a) := by
-  unfold receive
-  refine .consume _ _ fun _ => ?_
-  split
-  · exact variantResult_ends _ _
-  · exact variantResult_ends _ _
   · row_ends
 
 private theorem takeResult_ends (a : ActId) : Fine (Ends next cont) (takeResult a) := by
@@ -454,7 +436,7 @@ private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : Bo
   split at h
   · obtain rfl := Option.some.inj h
     exact two_stays one _ _ (fun _ => .write _ _ _
-      (.finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩))) receive_ends
+      (.finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, trivial⟩⟩))) takeResult_ends
   split at h
   · obtain rfl := Option.some.inj h
     exact two_stays one _ _ (fun _ => exit_ends trivial _ _) leave_ends

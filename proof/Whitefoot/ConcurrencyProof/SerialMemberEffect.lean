@@ -102,7 +102,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
     rw [List.isEmpty_eq_false_iff.mpr (member_nonroot h.starts)]
     rfl
   have up : e = ofRow evs ++ added ctl := effects_added raw stays (by rintro _ _ _ rfl; simp [Control.waits] at quiet)
-    (by rintro _ _ _ rfl; simp [Control.waits] at quiet) named
+    (by rintro _ _ _ _ rfl; simp [Control.waits] at quiet) named
   have live : m.ended = none := run.pair.related.1.ended.1.trans run.unended
   have framesM : y.frames =
       f :: (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) := by

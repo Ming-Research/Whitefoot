@@ -119,10 +119,10 @@ continuation will wait for a call, a join or an atomic statement. -/
 def Landing (R : Realized C P Ty) (u : Store) (f : Frame P) : Control P → Prop
   | .call entry args _ n | .start entry args _ n _ =>
     RootAligned R u {f with point := n} ∧ Entry R entry args
-  | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n
-  | .join n | .joinOne _ n | .atomicBegin _ _ n | .atomicEnd n =>
+  | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n | .close _ _ n
+  | .join n | .joinOne _ n | .atomicBegin _ _ n | .atomicEnd n | .input _ n | .host _ _ _ _ _ n =>
     RootAligned R u {f with point := n}
-  | .ret _ => True
+  | .ret _ | .endExecution .. => True
   | _ => False
 
 private theorem edge (d : RowWhole C P Ty) (input : RootAligned d.R d.m.store d.f)
@@ -183,10 +183,17 @@ private theorem ordinary (d : RowWhole C P Ty) (input : RootAligned d.R d.m.stor
       exact ⟨follow n last.2, _, last.1.1.1, last.1.1.2.1⟩
     · contradiction
   case create kind walk value dest n =>
-    cases kind <;> try contradiction
     have last := (Bool.and_eq_true_iff.mp control).2
     split at last
     · exact follow _ (Bool.and_eq_true_iff.mp last).2
+    · contradiction
+  case endExecution => trivial
+  case host name args waits dest writes n =>
+    have last := (Bool.and_eq_true_iff.mp control).2
+    split at last
+    · exact follow n (Bool.and_eq_true_iff.mp last).2
+    · simp only [Bool.and_eq_true] at last
+      exact follow n last.1.2
     · contradiction
   all_goals
     first
@@ -260,7 +267,6 @@ theorem row_landing {es : List RowEvent} {ctl : Control P}
     generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair at control
     obtain ⟨_, _⟩ := pair
     cases ctl <;> try simp [single] at control
-    case create kind walk value dest n => cases kind <;> simp at control
     case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
     case goto n =>
       obtain ⟨k, target, kind⟩ := SelfTransfer.target hn checked.2 (fun _ => single)

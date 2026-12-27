@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::super::number::Num;
 use super::super::relation::Shared;
-use super::super::state::StateFailure;
+use super::super::state::{StateFailure, truth_tag};
 use super::super::state::values::{Step, ValueId};
 #[cfg(test)]
 use super::super::tallies::{self, Tally};
@@ -57,6 +57,11 @@ pub(crate) enum Key {
         base: u32,
         subscripts: Vec<Shared<Template>>,
     },
+    /// The product of the two sides, one of them a constant expression over
+    /// const generics [REL-2].
+    Product([Shared<Template>; 2]),
+    /// The truth value that is `True` where one of the members holds [DER-1].
+    Any(Vec<TemplateLiteral>),
 }
 
 /// An affine expression over a clause's terms.
@@ -99,23 +104,63 @@ impl Template {
         for (key, _) in &self.terms {
             #[cfg(test)]
             tallies::add(Tally::Walk);
-            if let Key::Read { base, subscripts } = key {
-                out.push((*base, subscripts));
-                for subscript in subscripts {
-                    if walked.insert(subscript.address()) {
-                        subscript.reads(out, walked);
+            let below: &[_] = match key {
+                Key::Atom(_) | Key::Bound(_) => &[],
+                Key::Any(members) => {
+                    for member in members {
+                        member.reads(out, walked);
                     }
+                    &[]
+                }
+                Key::Read { base, subscripts } => {
+                    out.push((*base, subscripts));
+                    subscripts
+                }
+                Key::Product(sides) => sides,
+            };
+            for template in below {
+                if walked.insert(template.address()) {
+                    template.reads(out, walked);
                 }
             }
         }
     }
 }
 
-/// A comparison of a clause: `lin <= 0`, `lin == 0` or `lin != 0`.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// A comparison of a clause: `lin <= 0`, `lin == 0` or `lin != 0`; or, with
+/// a `whole`, that the value `lin` and that other one are equal, `rel` being
+/// `Eq`, or are not, it being `Ne`.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct TemplateLiteral {
     pub(crate) lin: Template,
     pub(crate) rel: Rel,
+    pub(crate) whole: Option<Box<Whole>>,
+}
+
+/// The other side of two values a clause compares whole [REL-1].
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Whole {
+    pub(crate) other: Template,
+    /// Whether each instance of it puts the problem over the atoms' ceiling
+    /// ([`Problem::unlisted`]).
+    pub(crate) unlisted: bool,
+}
+
+impl TemplateLiteral {
+    /// That one of `members` holds, or where not `holds` that none does.
+    pub(crate) fn any(members: Vec<Self>, holds: bool) -> Self {
+        let mut lin = Template::key(Key::Any(members));
+        lin.constant = Num::from(-i128::from(truth_tag(holds)));
+        Self { lin, rel: Rel::Eq, whole: None }
+    }
+
+    /// The reads of either side, as [`Template::reads`] gives them.
+    fn reads<'a>(&'a self, out: &mut Vec<(u32, &'a [Shared<Template>])>, walked: &mut HashSet<usize>) {
+        self.lin.reads(out, walked);
+        if let Some(whole) = &self.whole {
+            whole.other.reads(out, walked);
+        }
+    }
 }
 
 /// One conclusion of a clause, with the literals that state where the reads
@@ -164,7 +209,7 @@ impl Clause {
             read.reads(&mut reads, walked);
         }
         for literal in self.literals() {
-            literal.lin.reads(&mut reads, walked);
+            literal.reads(&mut reads, walked);
         }
         let mut selectors: BTreeMap<u32, Vec<(u32, usize)>> = BTreeMap::new();
         for (base, subscripts) in reads {
@@ -202,6 +247,13 @@ pub(crate) trait Reads {
     /// The clause's read `read` at `subscripts`, which the problem names from
     /// now on.
     fn read(&mut self, read: u32, subscripts: &[Lin]) -> Result<Lin, StateFailure>;
+
+    /// The product of `left` and `right`, one of them a constant expression
+    /// over const generics.
+    fn product(&mut self, left: &Lin, right: &Lin) -> Result<Lin, StateFailure>;
+
+    /// The truth value that is `True` where one of `members` holds.
+    fn any(&mut self, members: Vec<Literal>) -> Result<AtomId, StateFailure>;
 
     /// Each value the reads already in the problem select for the subscript
     /// at `position` of the clause's read `read` [DER-1].
@@ -250,22 +302,41 @@ pub(crate) trait Reads {
                 Key::Read { base, subscripts } => {
                     let mut at = Vec::with_capacity(subscripts.len());
                     for subscript in subscripts {
-                        let value = match formed.get(&subscript.address()) {
-                            Some(value) => value.clone(),
-                            None => {
-                                let value = self.instance_lin(subscript, values, formed)?;
-                                formed.insert(subscript.address(), value.clone());
-                                value
-                            }
-                        };
-                        at.push(value);
+                        at.push(self.shared_lin(subscript, values, formed)?);
                     }
                     self.read(*base, &at)?
+                }
+                Key::Product([left, right]) => {
+                    let left = self.shared_lin(left, values, formed)?;
+                    let right = self.shared_lin(right, values, formed)?;
+                    self.product(&left, &right)?
+                }
+                Key::Any(members) => {
+                    let mut stated = Vec::with_capacity(members.len());
+                    for member in members {
+                        stated.push(self.instance_literal(member, values, formed)?);
+                    }
+                    Lin::atom(self.any(stated)?)
                 }
             };
             out = out.plus(&term.scaled(coefficient));
         }
         Ok(out)
+    }
+
+    /// [`Self::instance_lin`] of a shared expression, once in `formed`.
+    fn shared_lin(
+        &mut self,
+        template: &Shared<Template>,
+        values: &[Lin],
+        formed: &mut HashMap<usize, Lin>,
+    ) -> Result<Lin, StateFailure> {
+        if let Some(value) = formed.get(&template.address()) {
+            return Ok(value.clone());
+        }
+        let value = self.instance_lin(template, values, formed)?;
+        formed.insert(template.address(), value.clone());
+        Ok(value)
     }
 
     fn instance_literal(
@@ -274,8 +345,14 @@ pub(crate) trait Reads {
         values: &[Lin],
         formed: &mut HashMap<usize, Lin>,
     ) -> Result<Literal, StateFailure> {
+        let lin = self.instance_lin(&template.lin, values, formed)?;
+        if let Some(whole) = &template.whole {
+            self.problem().unlisted |= whole.unlisted;
+            let other = self.instance_lin(&whole.other, values, formed)?;
+            return Ok(Literal::whole(lin, other, template.rel == Rel::Eq));
+        }
         Ok(Literal {
-            lin: self.instance_lin(&template.lin, values, formed)?,
+            lin,
             rel: template.rel.clone(),
         })
     }
@@ -441,7 +518,8 @@ impl Problem {
     /// counting its expression atom and one atom for each distinct member of
     /// its set. A join's
     /// inclusion of its selector in some inputs' numbers is no exclusion,
-    /// and its members are integers.
+    /// and its members are integers. An equality whose parts are not listed
+    /// is more than any number of atoms.
     pub(crate) fn size(&self) -> usize {
         let exclusions: BTreeSet<(&Lin, &[Num])> = self
             .given
@@ -454,6 +532,9 @@ impl Problem {
                 _ => None,
             })
             .collect();
+        if self.unlisted {
+            return usize::MAX;
+        }
         self.atoms.len() + exclusions.iter().map(|(_, set)| set.len() + 1).sum::<usize>()
     }
 }

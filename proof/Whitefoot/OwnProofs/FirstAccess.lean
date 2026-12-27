@@ -728,10 +728,11 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
     simp only [RPlace.extend, List.any_append, parts, List.any_cons, List.any_nil, Bool.or_false]
   | share x s t =>
     exact source (fun p sp mem => inSource mem) clean h
+  | close => exact single h
   | start f args x =>
     exact source (fun p sp mem => List.mem_filterMap.mpr ⟨_, mem, rfl⟩) clean h
   | transfer => cases move
-  | storeRef | scopeExit | join | joinOne | atomicEnd => cases h
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => cases h
 
 /-! ### The first access of a node -/
 
@@ -1010,7 +1011,7 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
   have typed := callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem
   have names := RowOwners.evs_check _ named d.body d.atNode input split
   simp only [Bool.and_eq_true, List.all_eq_true] at names
-  obtain ⟨⟨roots, captured⟩, _⟩ := names
+  obtain ⟨⟨⟨roots, captured⟩, _⟩, _⟩ := names
   have held : ∀ i ∈ e.captures, ∀ x, d.b.syms.find? (·.1 == i) = some x → (d.after pre).readable x.2 = true := by
     intro i hi x hx
     have := captured i hi
@@ -1172,7 +1173,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
             rw [List.mem_singleton.mp hq]
             refine .inl (root_good rfl fun u ty => ?_)
             have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u :=
-              (RowEdit.writtenTy_of (r := .binding d.f.act x) rfl).symm.trans ty
+              ty
             obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
             rw [stack] at ty
             have decl := decl_of_type d.point d.body ty
@@ -1194,7 +1195,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
             rw [List.mem_singleton.mp hq]
             refine .inl (root_good rfl fun u ty => ?_)
             have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u :=
-              (RowEdit.writtenTy_of (r := .constant x) rfl).symm.trans ty
+              ty
             exact ⟨rfl, d.constant_fit ty⟩
       · cases held
 

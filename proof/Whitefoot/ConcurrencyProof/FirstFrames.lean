@@ -305,10 +305,8 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · split at h
       · cases h
       · cases h
-        refine set (keep hm ?_) ⟨hst.frames, fun _ g rest eq first => ?_⟩
+        refine set (keep hm ?_) ⟨moved _ rfl fun first => (hk first).elim, fun _ g rest eq first => ?_⟩
         · exact (Machine.emit_strands _ _ _).trans rfl
-        have eq : st.frames = g :: rest := eq
-        rw [frames] at eq
         cases eq
         exact hk first
     · split at h
@@ -328,7 +326,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       exact set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (lifecycleWrite_strands (by assumption))))
         ⟨moved _ rfl fun first => (hk first).elim, fun ne => absurd run ne⟩
     · cases h
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h

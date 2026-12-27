@@ -78,6 +78,10 @@ A range split enters through the runtime query and the overlapping splitter, whi
 A written `&Box<Paged<T>>`, `grow_paged` included, releases its owner place, and cell, element, page and run references borrow places below it, under the general overlap boundary.
 - replaced: A pair of Paged-specific IR cuts was on main; the owner changed it, because the cuts also kept apart borrows with no overlapping release, while the general released-and-borrowed boundary orders growth against every borrow it affects.
 
+### decision split-loop-writes-are-read-from-its-instructions
+What a split loop may write is recorded on its own instructions where the analysis phase is built, and a chunk's borrows are narrowed by asking the shared graph of places, which lists no path.
+- replaced: Reading the list of written places the active loop permission kept was on main; the architect changed it for the owner, because the paths double at each joined level, and the switch deletes the module that kept the list.
+
 ### decision indexed-reductions-use-private-cells
 A split indexed reduction gives each leaf private identity-filled cells or false-filled mark masks, combined in leaf order after the join, with no synchronization.
 - rejected: an agent proposed atomic updates of the shared cells; the owner rejected it, because each update pays synchronization and hot-cell contention, and minimum, maximum and wrapping multiplication need compare-and-swap loops (data: `research/investigations/indexed-reductions/DESIGN.md`).

@@ -216,7 +216,9 @@ theorem Only.life {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pendi
               rw [Machine.emit_store]
               refine Only.put (h.set (ob.kind.root o) (w := none) fun _ e => by cases e) put fun v e => ?_
               cases e
-              exact h.get get
+              intro z has
+              rw [Held.received_handleList] at has
+              exact h.get get z has
 
 theorem Only.close {y : StrandId} {hs : List ObjId} {p d : Place} {ps : List Pending}
     (h : Only K m.store) (ok : close m y hs p d = .ok (n, ps)) : Only K n.store := by
@@ -833,7 +835,7 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
       have next := h.write write (Fine.none_ sup.delivers)
       exact next
     · cases ok
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
     · cases ok
@@ -975,15 +977,18 @@ theorem Standing.control (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈
       · cases ok
         refine h.set (X := { x with
             steps := x.steps + 1
+            frames := { f with point := next } :: callers
             mode := .host (M.counts f.origin).hostCalls dest writes next none })
           store mem ?_ strands (.of rfl rfl rfl fun i w => .inl ?_)
         · (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl
         rcases w with j | named
         · cases j
-        · exact .inr named
+        · refine .inr ?_
+          rw [frames]
+          exact children_moved named
   | input dest next =>
     exact plain (ReplaySteps.input_strands ok) (.row frames mode rfl rfl rfl fun _ => children_moved)
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
     · cases ok

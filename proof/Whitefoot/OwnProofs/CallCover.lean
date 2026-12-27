@@ -347,6 +347,37 @@ def PassesArgs (prog : OwnProgram Ty) (e : Ev Ty) (cb : Body Ty) (args : List (A
   (∃ f ws dest tail, e = .call f args ws dest tail ∧ off = 0 ∧ prog[f]? = some cb) ∨
     ∃ q f ws, e = .update q f args ws ∧ off = 1 ∧ prog[f]? = some cb
 
+omit [DecidableEq Ty] in
+/-- An argument for a parameter the callee's row writes crosses no measure
+[TYPE-2]. -/
+theorem PassesArgs.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
+    {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode}
+    (h : PassesArgs prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
+    (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true) :
+    (resolve a p).any Loc.throughMeasure = false := by
+  have idx : i < args.length := (List.getElem?_eq_some_iff.mp actual).1
+  cases through : (resolve a p).any Loc.throughMeasure with
+  | false => rfl
+  | true =>
+    exfalso
+    rcases h with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨q, f, ws, rfl, rfl, body⟩
+    · simp only [Nat.add_zero] at param
+      simp only [writesMeasure, List.any_eq_false, List.mem_range] at clean
+      have here := clean i idx
+      simp [actual, body, param, written, through] at here
+    · simp only [writesMeasure, Bool.or_eq_false_iff] at clean
+      have here := List.any_eq_false.mp clean.2 i (List.mem_range.mpr idx)
+      simp [actual, body, param, written, through] at here
+
+omit [DecidableEq Ty] in
+/-- `noMeasure` at one location of the argument. -/
+theorem PassesArgs.noMeasure_at {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
+    {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode} {l : Loc Ty}
+    (h : PassesArgs prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
+    (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true)
+    (mem : l ∈ resolve a p) : l.throughMeasure = false :=
+  Bool.eq_false_iff.mpr (List.any_eq_false.mp (h.noMeasure clean actual param written) l mem)
+
 /-- At a realized call or update of callee `cb`, the reference parameter at
 position `k` of `cb` takes at its entry binding a reference to what its
 argument's place `p` selects in the store the row leaves, one of the
@@ -380,7 +411,7 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuati
   · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
       Bool.and_eq_true] at hm
     obtain ⟨hargs, hent⟩ := hm
-    obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp hent
+    obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hent).2
     obtain ⟨y, hk', h, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
       (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
       (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk
@@ -397,7 +428,7 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuati
   · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
       Bool.and_eq_true] at hm
     obtain ⟨⟨hd, _⟩, hent⟩ := hm
-    obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp hent
+    obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hent).2
     obtain ⟨y, hk', h, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
       (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
       (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk
@@ -550,7 +581,7 @@ private theorem entry_pairs {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation
     · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
         Bool.and_eq_true] at hm
       exact hm.2
-  obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp hent
+  obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hent).2
   obtain ⟨y, hx, hy, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
     (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
     (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk

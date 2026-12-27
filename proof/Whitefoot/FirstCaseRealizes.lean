@@ -31,7 +31,8 @@ namespace Kernel
 /-- The first case's type property table is lawful [TYPE-12]. -/
 theorem firstCaseCells_lawful : LawfulCells firstCaseCells := by
   refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
-    fun _ _ => rfl, fun _ h => False.elim (Bool.false_ne_true h), ?_, by decide, fun _ _ => ⟨rfl, rfl⟩⟩
+    fun _ _ => rfl, fun _ h => False.elim (Bool.false_ne_true h), ?_, by decide, fun _ _ => ⟨rfl, rfl⟩,
+    fun v => by simp [firstCaseCells]⟩
   intro t h
   refine ⟨?_, rfl⟩
   simp only [firstCaseCells, Bool.or_eq_true, beq_iff_eq] at h ⊢
@@ -62,13 +63,12 @@ theorem share_of_created {P Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val
         unfold stepActs at acts
         have control := (Bool.and_eq_true_iff.mp acts).2
         unfold controlMatches at control
-        cases k <;> dsimp only at control
-        · have last := (Bool.and_eq_true_iff.mp control).2
-          split at last
-          · rename_i x src t he
-            exact ⟨b, node, x, src, t, rfl, hn, he⟩
-          · cases last
-        all_goals cases control
+        dsimp only at control
+        have last := (Bool.and_eq_true_iff.mp control).2
+        split at last
+        · rename_i x src t he
+          exact ⟨b, node, x, src, t, rfl, hn, he⟩
+        · cases last
 
 /-- The types a program's nodes create shared objects with. -/
 def OwnProgram.creationTypes {Ty : Type} (prog : OwnProgram Ty) : List Ty :=
@@ -129,7 +129,10 @@ theorem firstCase_premises (env : Env) (m : Machine SourcePt)
   runPremises_of_walk firstCase_realizes firstCaseIns_eq firstCase_typedWalk firstCaseNode_realized
     firstCaseNode_live (fun _ _ h => (Bool.and_eq_true_iff.mp h).1)
     (fun _ _ h => by simpa using (Bool.and_eq_true_iff.mp h).2) (fun _ _ _ => rfl) firstCase_consts
-    (fun _ _ _ => FrozenContentsFit.of_no_handles fun _ => rfl) env m hr
+    (fun _ _ _ => FrozenContentsFit.of_no_handles fun t => by
+      change firstCaseCells.frozenType t = none
+      simp only [TypeCells.frozenType, firstCaseCells]
+      split <;> first | rfl | split <;> rfl) env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/
 def firstCaseRun (env : Env) : Realized SourceCodeK SourcePt String :=

@@ -185,7 +185,7 @@ private theorem walkF_perm (law : LawfulCells tc) (n : Nat) :
             using keyed_walk tc.entryOrder (ih e) _ fit
         | false =>
           simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
-          obtain ⟨hw, hs⟩ := shape
+          obtain ⟨hw, hs, _⟩ := shape
           unfold windowShapedExcept at hw
           split at hw
           · rename_i b1 s1 len b2 s2 cap b3 s3 head sh sg slots rest heq

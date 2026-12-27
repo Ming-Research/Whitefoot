@@ -842,7 +842,8 @@ argument reaches a place another argument consumes, the update's target
 included, is [EFF-5]'s comparison of the call's accesses, part L6's. A
 starting call's arguments are moved or copied into the call, as a call's
 owned arguments are, and its binding stays dead until its join, which writes
-it whole: the binding holds the call's result from the join on [WAIT-3]. A
+it whole: the binding holds the call's result from the join on [WAIT-3]. An
+input's binding is written whole in the same way. A
 further handle reads the handle it shares and writes its binding whole
 [EXEC-2]. An atomic statement reads its handle once, as it begins, and binds
 its binding to a reference to the whole state, a root of its own that the
@@ -850,7 +851,10 @@ handle forms no path to, so nothing the block does with the handle's place
 reaches it; its guard reads through that binding [SHARE-2]. Its completion
 ends every reference rooted at the state, the binding's included: the
 statement's exclusive access ends there [SHARE-3], and the object may end its
-life with it, where the statement was the last of its handles [EXEC-2]. -/
+life with it, where the statement was the last of its handles [EXEC-2]. A close
+consumes the binding that holds the handle and binds its result, as an
+initialization from that binding does; the value its row writes is its own
+(`evWrites`). -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
@@ -916,8 +920,11 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .transfer _ _ => (st, [])
   | .start _ args _ => useLeaves c st args
   | .join => (st, [])
-  | .joinOne x => ((writeEffect c st (wholeOf x)).bind x, [])
+  | .joinOne x | .input x _ => ((writeEffect c st (wholeOf x)).bind x, [])
   | .handle x h => ((writeEffect c st (wholeOf x)).bind x, (accessRejection c st h).toList)
+  | .close x y =>
+    let (st, rs) := useLeaves c st [.use (wholeOf y) .move]
+    ((writeEffect c st (wholeOf x)).bind x, rs)
   | .atomicBegin x h g =>
     let st' := st.bindRef x [.path ⟨.state x, []⟩]
     (st', (accessRejection c st h).toList ++ g.filterMap (accessRejection c st'))
@@ -1394,6 +1401,7 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .branch p => [p]
   | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
   | .handle _ h | .atomicBegin _ h _ => [h]
+  | .close _ y => [wholeOf y]
   | _ => []
 
 /-- The reference variables an event can bind, the root its locations can
@@ -1591,8 +1599,9 @@ def clauseState (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) (r : ClauseRe
 /-- The reads that the relations of a body make of a dead binding or through
 an invalid reference, each judged as any access is (`accessRejection`) in the
 state of its relation, over the settled pass. At a loop's head that state is
-the summary, which covers the arrival on entry and each repetition. The
-relation's instance is derived elsewhere [REL-6]; whether the reference is
+the summary, which covers the arrival on entry and each repetition, so a step
+of a separation certificate is refused where any iteration ends what it reads
+through. The relation's instance is derived elsewhere [REL-6]; whether the reference is
 valid is a judgment of ownership and no fact of the state [REF-2]. -/
 def clauseRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) (po : PassOut Ty) :
     List OwnRejection :=

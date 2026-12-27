@@ -357,7 +357,7 @@ example {P K : Type} (r : Realization Ty P) (callee : Fn Ty K) (site : CallSite)
   rintro ⟨_, _, _, ordinary | started⟩
   · obtain ⟨_, _, _, impossible, _⟩ := ordinary
     cases impossible
-  · obtain ⟨_, _, _, _, eq, walk⟩ := started
+  · obtain ⟨_, _, _, _, eq, _, walk⟩ := started
     cases eq
     rw [results] at walk
     have value := congrFun (Option.some.inj walk) (Owned.handle ([0], 0))

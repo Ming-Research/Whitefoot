@@ -238,7 +238,7 @@ def lifeRest (m : Machine P) (s : StrandId) (o : ObjId) (root : Place) :
     match m.store.get? root with
     | none => .error "the end of life of an object whose root holds no value"
     | some state =>
-      match (m.store.setRoot root.root none).put r (some state) with
+      match (m.store.setRoot root.root none).put r (some state.received) with
       | none => .error "a close whose place names no part"
       | some store =>
         .ok (({ m with store } : Machine P).emit s
@@ -964,7 +964,7 @@ theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstan
       ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact goes_stop
     · exact (he.setCounts _ _).install no rfl
-  | endExecution fn args status =>
+  | endExecution fn args status _ =>
     simp only [applyControl, h.counts]
     split
     · exact goes_stop

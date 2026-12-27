@@ -213,7 +213,7 @@ activation started, and the end of the execution, a waiting host call
 [WAIT-1, WAIT-2, WAIT-3, SHARE-2, HOST-2]. -/
 def Control.waits {P : Type} : Control P → Bool
   | .host _ _ waits _ _ _ => waits
-  | .endExecution _ _ _ => true
+  | .endExecution _ _ _ _ => true
   | .atomicBegin _ _ _ => true
   | .close _ _ _ => true
   | .start _ _ _ _ _ => true
@@ -274,6 +274,11 @@ theorem SiteView.unbarred {Q : Type} (v : SiteView Q) (J : Judges Q) {n i : Nat}
 def Held.handleList : Held → List ObjId
   | .owned v => v.handles
   | _ => []
+
+theorem Held.received_handleList (h : Held) : h.received.handleList = h.handleList := by
+  cases h with
+  | owned v => simp [Held.received, Held.handleList, Owned.handles, Parts.handles]
+  | ref | range => rfl
 
 /-- Follow handles back to the objects containing them. Each nonempty
 round adds at least one new object root, even when states form a cycle. -/
@@ -424,7 +429,7 @@ def Control.places {P : Type} : Control P → List Place
   | .atomicEnd _ => []
   | .host _ _ _ dest writes _ => dest :: writes
   | .input dest _ => [dest]
-  | .endExecution _ _ _ => []
+  | .endExecution _ _ _ _ => []
 
 /-- The values a control passes on: the arguments of a call, a tail
 transfer, a start and a site's members, and a return's results. A host call's

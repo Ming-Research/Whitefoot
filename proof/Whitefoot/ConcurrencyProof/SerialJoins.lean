@@ -342,7 +342,7 @@ theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') 
                   (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid ⟨rfl, rfl⟩
                   (fun _ _ _ => by simp)
           | input dest p => exact quiet _ _ (ReplaySteps.input_strands raw) here hid ⟨rfl, rfl⟩ still
-          | endExecution fn args status =>
+          | endExecution fn args status dest =>
             simp only [applyControl] at raw
             split at raw
             · cases raw

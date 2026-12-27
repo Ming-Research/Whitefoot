@@ -719,6 +719,16 @@ theorem event_kept (S : Here d pre e post s prior) (plain : literalsWithoutHandl
   | transfer fn n =>
     have no := List.any_eq_false.mp d.ordinary _ S.mem
     exact (no rfl).elim
+  | close x y =>
+    refine (event_sound S typed once sound (L := []) (W := [bindWrite x]) rfl (fun _ h => by cases h)
+      (fun sa h => by rw [List.mem_singleton.mp h]; rfl) kept (fun _ _ i sa w h _ hw lv _ => ?_) cut').1
+    refine .inr (.inr fun v eq => ?_)
+    have hw' : [(Written.value (some (.owned (.agg false 0 .nil))) : Written Ty)][i]? = some w := hw
+    obtain ⟨_, rfl⟩ := at_one hw'
+    subst eq
+    simp only [Written.leaves, Bool.and_eq_true, beq_iff_eq] at lv
+    obtain rfl := Held.owned.inj (Option.some.inj lv.2)
+    exact bare_of_handles (by simp [Owned.handles, Parts.handles])
   | _ => exact (event_quiet S typed once sound rfl kept cut').1
 
 end HandleTypes

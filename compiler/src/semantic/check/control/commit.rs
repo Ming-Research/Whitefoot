@@ -127,7 +127,7 @@ impl<'unit> Checker<'_, 'unit> {
         // take ended is refused by that reference's use.
         if spent && !self.body.used_a_reference_the_take_ended() {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
                 node,
                 SemanticIssueKind::UseAfterMove {
                     mechanical_fix: REBIND_BEFORE_REUSE,
@@ -438,7 +438,7 @@ impl<'unit> Checker<'_, 'unit> {
         if met.iter().any(|meeting| !meeting.admitted()) {
             let (rule, kind) = if value {
                 (
-                    SemanticRule::Own1,
+                    self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
                     SemanticIssueKind::UseAfterMove {
                         mechanical_fix: repair,
                     },
@@ -584,11 +584,13 @@ impl<'unit> Checker<'_, 'unit> {
         // because its carried type agrees.
         let target_type = mutation.target.ty();
         if value.mode != CheckedMode::Own || target_type != value.expression.ty() {
-            if self.types.reads_implicitly_through_holder(
-                value.reference_value,
-                value.expression.ty(),
-                RequiredReferent::Exact(target_type),
-            )? {
+            if !self.types.declarations.is_no_implicit_read(&value)
+                && self.types.reads_implicitly_through_holder(
+                    value.reference_value,
+                    value.expression.ty(),
+                    RequiredReferent::Exact(target_type),
+                )?
+            {
                 return self.types.declarations.issue_node(
                     SemanticRule::Type7,
                     value_node,
@@ -763,7 +765,7 @@ impl<'unit> Checker<'_, 'unit> {
             .live;
         if !reinitializes && !root_live {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
                 target_node,
                 SemanticIssueKind::UseAfterMove {
                     mechanical_fix: REBIND_BEFORE_REUSE,
@@ -787,7 +789,7 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(());
         }
         self.types.declarations.issue_node(
-            SemanticRule::Win3,
+            self.types.declarations.cited(SemanticRule::Win3, SemanticRule::Win4),
             target_node,
             SemanticIssueKind::LinearAssignmentTarget {
                 target_type: self.types.checked_type_name(ty)?,

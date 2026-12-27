@@ -105,10 +105,6 @@ inductive FTy where
   deriving DecidableEq, Repr
 
 instance : TypeSys FTy where
-  values t v :=
-    match t, v with
-    | .u8, .int _ _ i => 0 ≤ i ∧ i ≤ 255
-    | _, _ => True
   intRange t :=
     match t with
     | .u8 => some (0, 255)
@@ -153,6 +149,7 @@ def callCells : TypeCells FTy where
   segmented _ := false
   handle _ := false
   primitive _ := false
+  scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .u64
 
@@ -161,7 +158,7 @@ position values, each resolved to its place in this list: distinct names
 resolve to distinct fields and distinct captured symbols. -/
 def pathNames : List String :=
   ["value", "count", "items", "left", "right", "first", "x", "y", "Some", "None", "length", "a", "b",
-    "c", "i", "j", "k", "marker", "len", "lo", "hi"]
+    "c", "i", "j", "k", "marker", "len", "lo", "hi", "(i + 1u64)", "(j + 1u64)"]
 
 /-- A name's place in `pathNames`. -/
 def nameIx (n : String) : Nat := (pathNames.findIdx? (· == n)).getD pathNames.length
@@ -260,9 +257,8 @@ def oneNode (accs : List PathAccess) : BodyView FTy :=
 
 /-- What the probes below read of part L3's types: each step by `l3Step`
 over the prelude's and the host modules' declarations; the decoded range of
-`u8`. They read no value, enum or success-or-failure type of these types. -/
+`u8`. They read no enum or success-or-failure type of these types. -/
 instance l3Types : TypeSys Kernel.Ty where
-  values _ _ := True
   intRange t := if t == Ty.u8 then some (0, 255) else none
   variants _ := none
   resultParts _ := none
@@ -481,10 +477,10 @@ private def writesOwn (set : CodePath) : Option Eff5Fail :=
 -- EFF-5: eff5-neg-contract-bound-index-alias, a clause-bound position widens
 -- to its run.
 #guard keepOrWiden [.plain (.field "items"),
-    .position (.index "k") ⟨["k"], true, false, false⟩] == [.field "items"]
+    .position (.index "k") ⟨[.name "k"], true, false, false⟩] == [.field "items"]
 -- EFF-5: eff5-pos-contract-requires-field-position-kept.
 #guard keepOrWiden [.plain (.field "items"),
-    .position (.index "i") ⟨["c"], false, true, false⟩] == [.field "items", .index "c"]
+    .position (.index "i") ⟨[.name "c"], false, true, false⟩] == [.field "items", .index "c"]
 
 /-! ### Two places of different roots, judged by the caller's row and contract
 
@@ -551,7 +547,7 @@ def outerCall (r e : Bool) : Option (L6Fail FTy) :=
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
   (bnd [refP "a", refP "b"] [ent .reads "a" [], ent .reads "b" []]) (overlapAt []) 0
   { callee := "helper", args := [par "a", par "b"] }).isSome
--- `RowApartSound`'s base, at the entry node (`EntryReferentsApart`): each
+-- `RowApartSound`'s base, at the entry node (`entry_apart`): each
 -- cover covers itself, OWN-7's judgment finding its resolution one place with
 -- itself, so `rowApart` holds of the bare paths of a `writes` entry and of a
 -- read at another parameter.
@@ -674,7 +670,7 @@ def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byVal
 -- a requirement is a footprint read through `b`, its position kept and
 -- standing for the value `k` the call supplies for `i`.
 #guard relReq.reads ==
-  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨["i"], false, true, true⟩]⟩, ⟨"i", []⟩]
+  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨[.name "i"], false, true, true⟩]⟩, ⟨"i", []⟩]
 #guard (footprint (relCallee [relReq] []) (relArgs "x" "y")).map (·.access.path) ==
   [loc "y" [.field "items", .index "k"]]
 -- EFF-5: eff5-neg-contract-field-alias and eff5-pos-contract-field-separate

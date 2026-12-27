@@ -37,7 +37,7 @@ def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a
     let h ← contentIn memo ref
     let ty ← (st.tyOf ref).bind σ.referent
     guard (st.readsTarget ref)
-    let valid := referenceValid st a v ref
+    let valid := heldReferenceValid st a v ref
     guard (valid || !source.has ref)
     let selects := match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v memo) with
       | [t] => targetAt σ st v a.store t h ty

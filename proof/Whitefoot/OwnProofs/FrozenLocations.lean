@@ -121,6 +121,7 @@ theorem one_of_path {p : RPlace Ty} {q : Place} (h : locHolds tc val s act (.pat
       rw [List.cons.inj sel.1 |>.1]
     | elems b es => simp [hc, Sel.matchesCapture] at sel
 
+omit [DecidableEq Ty] in
 /-- The path to the handle keeps its place, so the step through it enters the
 same frozen value. -/
 theorem entered {r : SRoot} {front : List (StepR Ty)} {q : Place}

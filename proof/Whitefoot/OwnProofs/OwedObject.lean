@@ -17,17 +17,17 @@ namespace Kernel
 
 /-- Block E (#1633): a step a strand owes whose queue begins with the release of
 an object's root keeps the invariant. It is `OwedStepAgrees` for such a head,
-under `ExitStackOrigins` and `StateRootsHeld`. -/
+under `ExitStackOrigins`, `StateRootsHeld` and `AwaitedStatesHeld`. -/
 def OwedObjectReleaseAgrees : Prop :=
-  ExitStackOrigins → StateRootsHeld →
+  ExitStackOrigins → StateRootsHeld → AwaitedStatesHeld →
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (p : Place) (walk : Owned → List ObjId) (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.release p walk :: tail →
     (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) → R.AllAgree m'
 
 theorem owedObjectReleaseAgrees : OwedObjectReleaseAgrees := by
-  intro hO hS C P Ty _ _ R m m' s st p walk tail hfrom hp hobj
+  intro hO hS hA C P Ty _ _ R m m' s st p walk tail hfrom hp hobj
   exact allAgree_of_valuedAt_kept hfrom (release_keeps_frames hfrom hp)
-    (releaseOfObjectKeepsFrames hO hS C P Ty R m m' s st p walk tail hfrom hp hobj)
+    (releaseOfObjectKeepsFrames hO hS hA C P Ty R m m' s st p walk tail hfrom hp hobj)
 
 end Kernel

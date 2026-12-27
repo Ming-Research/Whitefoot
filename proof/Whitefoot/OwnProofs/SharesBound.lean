@@ -110,7 +110,9 @@ theorem surviving_missed (law : LawfulCells c.tc) {a : AState Ty} {x : String} {
   | true =>
     exfalso
     have here : k.root = .binding act x := (ov_covers_iff.mp hit).1
-    rcases keys held root k hk with entry | ⟨d, hd, _, v, _, reads⟩
+    rcases (keys held root).1 k hk with frozen | entry | ⟨d, hd, _, v, _, reads⟩
+    · rw [here] at frozen
+      cases frozen
     · have out := (apart k entry).1
       simp [outsideAct, here] at out
     · have reads := KeySets.reads_iff.mp reads
@@ -125,8 +127,8 @@ theorem surviving_missed (law : LawfulCells c.tc) {a : AState Ty} {x : String} {
         have same := start_binding outside start ((eq ((congrArg Root.isFrozen here).trans rfl)).symm.trans here)
         have test := (survivesWrite mem valid (by simp [Body.placeTy, wholeOf, decl, stepsTy, prim])
           (.path (wholeOf x)) (by simp [resolve, wholeOf])).2 d hd
-        have hits : mayPrefixOrSelf c.tc c.proves (.path (wholeOf x)) d.selector = true :=
-          LiveTargets.whole_hits c x (by rw [← same]; cases d.selector <;> rfl)
+        have hits : mayPrefixOrSelf c.tc c.proves (.path (wholeOf x)) d = true :=
+          LiveTargets.whole_hits c x (by rw [← same]; cases d <;> rfl)
         rw [test] at hits
         cases hits
 
@@ -292,10 +294,12 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       rw [← output]
       exact hy
     rw [types]
-    refine shared.put (fun _ => rfl) law (paths y hy valid) wf put plain (fun c eq => by cases eq) place (fun held root => ?_)
+    refine shared.put (fun _ => rfl) law (paths y hy valid) wf put plain (fun c eq => by cases eq) (by rfl) place (fun held root => ?_)
       (fun held root k hk _ => surviving_missed (c := ctxAt R.tc (R.pr fn) b j) law decl mem valid shared.2 apart wf
         typed outside root k hk) free
-    obtain ⟨w, hw⟩ := shared.1
+    rcases shared.1 with ⟨v, hv, inside, _⟩ | ⟨w, hw⟩
+    · rw [Option.some.inj (root.symm.trans hv)]
+      exact frozen_clear inside rfl
     have clear := surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl mem valid hw
       (paths y hy valid w.loc hw.1.2.2.1).1 wf typed outside
     rw [Option.some.inj (root.symm.trans hw.1.1)]

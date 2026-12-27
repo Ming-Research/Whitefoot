@@ -438,7 +438,7 @@ impl<'unit> TypeContext<'unit> {
             } = parameter
             {
                 let spelling = self.declarations.declaration_spelling(*declaration)?;
-                self.check_linearity_bound(check_context, &spelling, *required, value, call)?;
+                self.check_linearity_bound(check_context, &spelling, *required, value, (SemanticRule::Prov6, call))?;
             }
             bindings_out.push((parameter.key(), GenericArgument::Type(value)));
         }

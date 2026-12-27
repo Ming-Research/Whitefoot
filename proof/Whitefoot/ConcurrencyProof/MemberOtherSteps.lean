@@ -1170,6 +1170,13 @@ theorem complete_ended {os : List ObjId} {qs : List Pending}
   obtain ⟨calm, ends⟩ := calm_complete h
   exact ⟨calm.life.deadStays, ends.ended⟩
 
+/-- The entries a close queues name only objects whose life has ended. -/
+theorem close_ended {w : List ObjId} {p d : Place} {qs : List Pending}
+    (h : close m s w p d = .ok (n, qs)) :
+    DeadStays m n ∧ ∀ e ∈ qs, EndedEntry n e := by
+  obtain ⟨calm, ends⟩ := calm_close h
+  exact ⟨calm.life.deadStays, ends.ended⟩
+
 /-- The entries an end of life that a strand owes queues name only objects
 whose life has ended. -/
 theorem endOfLife_ended (path : Reaches c env (Machine.start c) m) {x : Strand P}

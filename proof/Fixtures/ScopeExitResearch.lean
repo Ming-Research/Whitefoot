@@ -125,7 +125,7 @@ def storeResult (v : Owned) (ok : Bool) : Bool :=
 state is to a proper prefix of a held reference. All layout and release
 cells keep their fixture definitions. -/
 def statusCells : TypeCells T :=
-  { cells with state := fun t => if t == "Shared" then some "Status" else cells.state t }
+  { cells with object := fun t => if t == "Shared" then some (.shared, "Status") else cells.object t }
 
 def skippedEnd : Body T :=
   { locals := [("z", "Status", .ref)], nodes := [

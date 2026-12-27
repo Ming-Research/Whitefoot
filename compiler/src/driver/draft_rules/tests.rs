@@ -14,6 +14,7 @@ mod changed_places;
 mod computed_values;
 mod condition_corners;
 mod conditions;
+mod constant_product_corners;
 mod constants;
 mod contract_check_corners;
 mod contract_subscript_corners;
@@ -21,6 +22,7 @@ mod contradictory_contracts;
 mod corners;
 mod effect_order;
 mod expansion;
+mod function_parameters;
 mod given_and_ranged;
 mod grammars;
 mod join_part_places;
@@ -43,7 +45,9 @@ mod node_forms;
 mod node_limit;
 mod permissions;
 mod postcondition_subscripts;
+mod products;
 mod range_clauses;
+mod range_disequalities;
 mod refusals;
 mod relation_shape_corners;
 mod relation_subscripts;
@@ -55,8 +59,11 @@ mod row_length_corners;
 mod row_lengths;
 mod self_containment;
 mod sources;
+mod supplied_function_corners;
 mod truth_values;
 mod type_invariants;
+mod value_equality;
+mod value_equality_corners;
 mod variants;
 mod window_measures;
 
@@ -66,12 +73,19 @@ use crate::{
     SourceInput,
 };
 
-/// An equality of more parts than the new checker lists [OP-16], which leaves
-/// its function to the active verdict, and a write of the range `out`.
-const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
-  let right = array_filled::<u8, 4097>(value: 1_u8);
-  let same = left == right;
-  for (spot in 0_u64..2_u64) {
+/// A type whose range invariant concludes a domain query, which the new
+/// checker's derivation does not express: it leaves each function with a
+/// parameter `loose` of the type and an obligation to the active verdict.
+const LOOSE: &str = "struct Loose {
+  cells: Array<u64, 2>;
+  invariant(loose): forall room(k in 0_u64..2_u64): loose^.cells[k] +defined 1_u64;
+}
+
+";
+
+/// An obligation of a function with a parameter of the type [`LOOSE`]
+/// declares: a write of the range `out`.
+const KEPT: &str = "  for (spot in 0_u64..2_u64) {
     if spot < out^.len {
       set out^[spot] = spot;
     }
@@ -842,15 +856,15 @@ fn main() -> status: std::process::ExitStatus pure {
 /// [OWN-13] a match through a reference reads a map entry whose value is not
 /// copy in place and binds its payload as a reference, in a statement's
 /// block and in a callee, under either rule set; a match on a local map's
-/// entry is an own-mode place, which [OWN-1] refuses since it would take the
-/// value out of the map.
+/// entry is an own-mode place, whose bare use [OWN-16] refuses since it would
+/// take the value out of the map.
 #[test]
 fn a_match_through_a_reference_reads_an_entry_in_place() {
     let source = format!("{ENTRY_MATCHED_THROUGH_A_REFERENCE}{MAIN}");
     assert_accepted(&source, RuleSet::Active);
     assert_accepted(&source, RuleSet::Draft);
     let (failure, at) = rejected(ENTRY_MATCHED_AS_AN_OWN_PLACE, RuleSet::Draft);
-    assert_eq!(failure.rule_id(), Some("OWN-1"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("OWN-16"), "{failure}");
     assert!(at.starts_with("table[a]"), "{failure}");
 }
 

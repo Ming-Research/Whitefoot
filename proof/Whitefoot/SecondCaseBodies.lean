@@ -153,6 +153,10 @@ def secondCaseCells : TypeCells String where
   segmented _ := false
   handle _ := false
   primitive t := t == "u64" || t == "u8" || t == "unit"
+  scalar t v :=
+    if t == "u64" then v.isInt 64 false
+    else if t == "u8" then v.isInt 8 false
+    else t == "unit" && v.isUnit
   releaseAction _ := false
   word := "u64"
 
@@ -183,7 +187,7 @@ def secondCasePointOf : Nat × Nat → Option SPt
 /-- The symbolic code has no join inputs and no atomic statement. Read
 ordinary and referent roots in the activation [STATE-1]. -/
 def secondCaseReading {P : Type} : ArrivalReading secondCaseStateSetting P where
-  history _ := ()
+  history := ValidityDigest.ofTrace
   joinOf _ := none
   preds _ := []
   opens _ := []

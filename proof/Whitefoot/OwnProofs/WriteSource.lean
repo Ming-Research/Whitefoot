@@ -429,6 +429,9 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
   | share x s t =>
     simp only [evAccesses, Ev.operands]
     exact taken_leaves c a _
+  | close x y =>
+    simp only [evAccesses, Ev.operands]
+    exact .cons (taken_other (by simp)) .nil
   | start f args dest =>
     simp only [evAccesses, Ev.operands]
     exact taken_leaves c a _
@@ -491,7 +494,7 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
   | test p v | branch p | handle x p | formRef r p =>
     simp only [evAccesses]
     exact .append (taken_resolve c a _ a p) (.cons (taken_other (by simp)) .nil)
-  | storeRef | scopeExit | join | joinOne | atomicEnd => exact .nil
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact .nil
 
 omit [DecidableEq Ty] in
 /-- A place an operand of an event names is a place of the event. -/

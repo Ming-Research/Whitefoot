@@ -363,10 +363,11 @@ theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : Targets
   | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | scopeExit => exact ha.scopeExit _ _ _
   | start => exact ha.leaves _ _
   | join => exact ha
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g => exact ha.bindRef x _ _ (fun d hd => by simp at hd)
   | atomicEnd => exact ha.invalidate _ _ _
 

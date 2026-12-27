@@ -44,7 +44,7 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b
       · cases byStep
         exact strandStep (u := u) here live hb hu deep
       · cases byStep
-    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+    | host s => exact hostStep here live step deep
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
       unfold Live

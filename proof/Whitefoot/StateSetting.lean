@@ -9,10 +9,10 @@ each value and version a node the state names. This file gives the nodes'
 forms, which no other chapter reads, and `StateSetting`: what the state reads
 from other chapters beyond what the relation language reads (`RelSetting`,
 part L7). Each field names the rule that states it and the part of the model
-that defines it. Until a setting is built from those parts' definitions,
-every statement of part L8 quantifies over all settings, and a fixture gives
-a setting of its own; `research/investigations/spec-redesign/LEAN-L8.md`
-names the part that fills each field.
+that defines it. Every statement of part L8 quantifies over all settings. A
+program's is `ChapterInput.chapterSetting` (`ChapterSetting.lean`), built from
+those parts' definitions; `research/investigations/spec-redesign/LEAN-L8/1880.md`
+says where each field comes from. A fixture may give a setting of its own.
 -/
 
 namespace Kernel
@@ -358,8 +358,9 @@ structure RefTarget where
   ver : String
   path : SPath
   capture : Capture := .plain
-  /-- For a reference to one place below a projected formal, the capture
-  mapping the formal's logical slots to physical places. -/
+  /-- For a path below a projected formal, the capture mapping the formal's
+  logical slots to physical places. A run taken of another reference lies in
+  that one and has none. -/
   projection : Option String := none
   choice : Option TargetChoice := none
   deriving DecidableEq, Repr
@@ -437,10 +438,11 @@ inductive TableOperand where
   | ref (targets : List TableTarget)
   deriving DecidableEq
 
-/-- A call of an operation table row through its record [OP-17]: the row and
-the operands, in the order of the record's parameters. The operands are
-values and versions of the state before the call. -/
+/-- A call of an operation table row through its record [OP-17]: the record,
+the row and the operands, in the order of the record's parameters. The operands
+are values and versions of the state before the call. -/
 structure TableCall where
+  callee : String
   op : String
   operands : List TableOperand
   deriving DecidableEq
@@ -656,6 +658,11 @@ structure StateSetting extends RelSetting where
   [OP-17] (L5). A construction gives no window, and its result as
   `Prelude.constructionResult` has it [OP-13]. -/
   rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
+  /-- The reference parameters of a function that is the record of an operation
+  table row, in the order of the windows `rowStored` gives, each with the place
+  of its operand among the row's [OP-17] (L5, L6). A setting that says nothing
+  has no fact of what a row keeps (`StateLaws.row_keeps`). -/
+  rowRefs : String → List (String × Nat) := fun _ => []
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
   component : String → List String
@@ -683,6 +690,12 @@ structure StateSetting extends RelSetting where
   /-- How many of the integers and measures of a joined value's type a join
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
+
+/-- Whether a subscript of a type selects one element: it does unless the type
+is a run of segments, where it selects a segment [TYPE-12, REF-4]. A setting
+that gives no cells has no such type. -/
+def StateSetting.selectsElement (σ : StateSetting) (ty : σ.Ty) : Bool :=
+  σ.rangeCells.all fun tc => !tc.segmented ty
 
 -- spec STATE-3 615ddf22e2e33a95
 /-- Whether the results of row `r` at two lists of operands are one value:

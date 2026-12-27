@@ -99,6 +99,11 @@ def ProofUse.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) : Proof
 def LocalInvariant.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) (i : LocalInvariant) : LocalInvariant :=
   { i with rel := i.rel.measures σ tyOf, certificate := i.certificate.map (·.map (ProofUse.measures σ tyOf)) }
 
+/-- The same of a separation certificate. -/
+def SeparationCertificate.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) (c : SeparationCertificate) :
+    SeparationCertificate :=
+  { c with steps := c.steps.map (ProofUse.measures σ tyOf) }
+
 /-! ## The invariants of a body [REL-1, STATE-5] -/
 
 /-- Each binding of a function by its key, with the type the source fixes: a
@@ -139,6 +144,24 @@ def LocalsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Pr
       ∃ i : LocalInvariant, RelRead.localInvariant x.2.stmt = some i ∧
         sp.localInvariant f x.1 = some (i.measures σ.toRelSetting (scopeNameTy src prm sp f (scopeAt f x.1)))
     else sp.localInvariant f x.1 = none
+
+/-- The type of a name a step of the separation certificate `c` of the loop
+`s0` at `pos` reads: each of the certificate's two names stands for a value of
+the binder [PAR-3], a `u64` [GRAM-13], and any other name has its type at the
+loop's header. -/
+def separationNameTy (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos)
+    (s0 : Tree) (c : SeparationCertificate) (x : String) : Option σ.Ty :=
+  if x == c.lower || x == c.higher then some (σ.int 64 false)
+  else scopeNameTy src prm sp f (headerScope f pos s0) x
+
+/-- A loop has a separation certificate exactly where its statement writes one,
+the measures its steps name read by the types of the names in scope there. -/
+def SeparationsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f,
+    match x.2.stmt.kids.find? (·.prod == "apart_clause") with
+    | some n => ∃ c : SeparationCertificate, RelRead.apartClause n = some c ∧
+        sp.separation f x.1 = some (c.measures σ.toRelSetting (separationNameTy src prm sp f x.1 x.2 c))
+    | none => sp.separation f x.1 = none
 
 /-! ## The operation table's queries -/
 
@@ -198,6 +221,9 @@ named constants hold at the start of an execution.
   statement is a local invariant exactly where it is written as one, each
   measure they name read as one by the types the program gives the names in
   scope there (`HeadersRead`, `LocalsRead`) [REL-1, GRAM-13].
+- `separations`: a loop has a separation certificate exactly where its
+  statement writes one, its measures read in the same way (`SeparationsRead`)
+  [PAR-3].
 - `constants`: a named constant is bound at the start to a value of its type,
   the integer it is folded to where it is folded to one, and its type is no
   reference's [CONST-2].
@@ -248,6 +274,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     ((∀ d ∈ src.decls, writtenInvariants d = some []) → ∀ t : σ.Ty, σ.carries t = [])
   headers : HeadersRead src prm sp
   locals : LocalsRead src prm sp
+  separations : SeparationsRead src prm sp
   constants : ∀ (x : String) (ty : σ.Ty) (k : Option Int), σ.constant x = some (ty, k) →
     σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
       ∀ z, k = some z → ∃ bits signed, w = .int bits signed z

@@ -164,7 +164,7 @@ theorem above_parts (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : hol
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction
     · rw [ite_eq_right keyed] at slots
-      have slots := (Bool.and_eq_true_iff.mp slots).2
+      have slots := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp slots).2).1
       split at slots
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction
@@ -269,12 +269,8 @@ private theorem dest_held (respects : Respects d k) (hq : q ∈ d.ctl.pendingDes
   rcases RowOwners.pending_shape acts.2 hq with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, last, pending, _⟩
   · exact .inl ⟨y, eq⟩
   right
-  obtain ⟨entry, actual, resume, call⟩ := update_call acts.2 pending last
-  have matched := (stepLeaves_parts d.stepChecks.2).callArgsMatch
-  rw [call] at matched
-  obtain ⟨_, dest, eq, selected⟩ := callArgsMatch_update last matched
-  obtain rfl : q = dest := (List.cons.inj eq).1
-  obtain ⟨old, matched⟩ := callArgsMatch_value last matched
+  obtain ⟨selected, old, matched⟩ :=
+    update_passed acts.2 (stepLeaves_parts d.stepChecks.2).callArgsMatch pending last
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists d.node.evs.dropLast (List.dropLast_prefix _)
   obtain ⟨_, _, _, _, _, taken⟩ := CallAccess.target (r := d.toRowRun) (StructuralRow.split_last last) cut pending
     selected matched
@@ -375,7 +371,7 @@ theorem dest_table (respects : Respects d k) (writes : ∀ p, Entry d p → ∀ 
       have low : a.covers (c.below [Layout.lengths, 0]) = true := by
         rw [below_two]
         exact ov_covers_trans top (ov_covers_below _ _)
-      have covers := (RowEdit.word_over (wordPath_length plain el keyed) address (placed_position nc
+      have covers := (RowEdit.word_over (wordPath_length plain el keyed (by decide)) address (placed_position nc
         (RowEdit.address_some root.symm address) typedA)
         low).resolve_right fun eq => by
           have len := (ov_covers_iff.mp top).2.length_le

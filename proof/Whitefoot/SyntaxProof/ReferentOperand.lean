@@ -126,7 +126,7 @@ private theorem entriesLength {g : Place → List Place → Row P} {g' : Place �
   · exact next _ _
   · apply outside; decide
 
-private theorem measured_last {prm : RowParams} {src : Source} {p b : Tree} {how : MeasureRead}
+theorem measured_last {prm : RowParams} {src : Source} {p b : Tree} {how : MeasureRead}
     (found : measured? prm src p = some (b, how)) : ∃ step, namedLast? p = some (b, step) := by
   unfold measured? at found
   cases last : namedLast? p with

@@ -121,6 +121,7 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     (free : h.name ∉ refWrites e) : Earlier h input (evStep c a e).1 := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | assign p s =>
     have hs := ha.leaves c s.leaves
     simp only [evStep]
@@ -175,7 +176,7 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
       · exact (((ha.recordWrite (resolve a base)).invalidate _ _ _).write _ _).bind x
   | scopeExit => exact (ha.invalidate _ _ _).exit _
   | start => exact ha.leaves _ _
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x _ _ => exact ha.bindRef (x := x) (by simpa [refWrites, Ev.boundRefs] using free) _ _
   | atomicEnd => exact ha.invalidate _ _ _
 

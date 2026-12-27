@@ -55,6 +55,8 @@ impl fmt::Display for SpecHash {
 /// leaves it [REL-6]. A relation the draft does not form is rejected where
 /// it is written [REL-5], with the reason and its repair. Forming a
 /// reference through a subscript of a ring reads the place it names [REF-1].
+/// A rejection both make cites the rule of the set it is judged under that
+/// states the failed condition.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum RuleSet {
@@ -68,6 +70,14 @@ pub enum RuleSet {
 }
 
 impl RuleSet {
+    /// `active` under the active specification, `draft` under the draft.
+    pub(crate) fn select<Value>(self, active: Value, draft: Value) -> Value {
+        match self {
+            Self::Active => active,
+            Self::Draft => draft,
+        }
+    }
+
     /// The identity of the specification whose grammar the rules read: the
     /// contract a terminal classification and a parse under them name.
     #[must_use]

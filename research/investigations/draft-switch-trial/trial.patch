@@ -1,0 +1,301 @@
+diff --git a/.github/shard-tests.pl b/.github/shard-tests.pl
+index 5a7f41702..f8fad8be3 100644
+--- a/.github/shard-tests.pl
++++ b/.github/shard-tests.pl
+@@ -270,7 +270,7 @@ sub command {
+ 
+ sub cargo_test {
+     my ($cargo, @targets) = @_;
+-    return ($cargo, 'test', '--profile', 'gate', @targets, '--locked', '--offline', @runner);
++    return ($cargo, 'test', '--profile', 'gate', '--no-fail-fast', @targets, '--locked', '--offline', @runner);
+ }
+ 
+ # Run the tests named (exact) or all but those skipped, require libtest to
+diff --git a/.github/tmp-trial-report.py b/.github/tmp-trial-report.py
+new file mode 100644
+index 000000000..9420b40fd
+--- /dev/null
++++ b/.github/tmp-trial-report.py
+@@ -0,0 +1,84 @@
++"""Trial only (item #2079): what a part's log says failed, by cause."""
++import collections
++import glob
++import json
++import re
++import sys
++
++log = open(sys.argv[1], errors="replace").read()
++routes = collections.defaultdict(set)
++for name in glob.glob("spec/next/rules/*.tsv"):
++    for line in open(name).read().splitlines()[1:]:
++        parts = line.split("\t")
++        if len(parts) >= 4 and parts[2] != "retire":
++            routes[parts[0]].add(parts[3])
++
++
++def lines(part):
++    out = {}
++    for name in glob.glob(f"tests/conformance/next/{part}/*.jsonl"):
++        for text in open(name):
++            if text.startswith("{"):
++                row = json.loads(text)
++                out[row["id"]] = row
++    return out
++
++
++entries, ready = lines("ledger"), lines("ready")
++walk = {}
++for m in re.finditer(r"^\s*Fail (\S+) want (.*?) reached (.*)$", log, re.M):
++    walk[m[1]] = (m[2], m[3])
++groups = collections.defaultdict(list)
++for case, (want, got) in walk.items():
++    w = re.search(r'Reject\("([^"]+)"\)', want)
++    g = re.search(r'rule: Some\("([^"]+)"\)', got)
++    if case in ready:
++        key = "ready line"
++    elif case in entries:
++        key = "ledger entry"
++    elif w and g and g[1] in routes[w[1]] | {w[1]}:
++        key = "rule id only (map)"
++    else:
++        key = "NO LINE"
++    groups[key].append((case, want, got))
++for key, rows in groups.items():
++    print(f"== walk: {key}: {len(rows)}")
++    if key == "NO LINE":
++        for case, want, got in rows:
++            print("  ", case, "| want", want[:120], "| got", got[:420])
++    else:
++        print("  ", " ".join(case for case, _, _ in rows))
++print("== generation failures")
++for m in list(re.finditer(r"^\s*generation: (.*)$", log, re.M))[:80]:
++    print("  ", m[1][:300])
++failed = sorted(set(re.findall(r"^test (\S+) \.\.\. FAILED", log, re.M)))
++print(f"== failed tests: {len(failed)}")
++sections = {}
++for m in re.finditer(r"^---- (\S+) stdout ----\n(.*?)(?=^---- \S+ stdout ----|^failures:|\Z)", log, re.M | re.S):
++    sections[m[1]] = m[2]
++for name in failed:
++    text = sections.get(name, "")
++    hits = [l for l in text.splitlines() if re.search(r"error\[|unsupported|panicked|failure in|left:|right:|must |\bwant\b", l)]
++    print("T", name)
++    for line in [l.strip()[:260] for l in (hits or text.splitlines())][:6]:
++        print("     ", line)
++for line in log.splitlines():
++    if re.match(r"test result|verdict ledger|conformance adapter|error(\[E|:)", line):
++        print("R", line[:300])
++m = re.search(r"rejections whose target only the rule map.*?ready lines reached\n", log, re.S)
++print("== LEDGER LISTS\n" + (m[0] if m else "none"))
++try:
++    rows = open(sys.argv[2]).read().splitlines()
++except FileNotFoundError:
++    rows = []
++count = collections.Counter()
++names = collections.defaultdict(collections.Counter)
++for row in rows:
++    a = (row.split("\t") + ["", ""])[:3]
++    family = re.search(r"family: (\w+)", a[2])
++    key = (a[0], re.split(r"[{(]", a[2])[0][:60], family[1] if family else "")
++    count[key] += 1
++    names[key][a[1]] += 1
++print(f"== kept the active verdict: {len(rows)} times, {len(set(rows))} distinct")
++for key, n in count.most_common():
++    print("K", n, key, len(names[key]), "names:", ", ".join(x for x, _ in names[key].most_common(45)))
+diff --git a/.github/workflows/tmp-switch-trial.yml b/.github/workflows/tmp-switch-trial.yml
+new file mode 100644
+index 000000000..f0eb41fc2
+--- /dev/null
++++ b/.github/workflows/tmp-switch-trial.yml
+@@ -0,0 +1,40 @@
++name: tmp-switch-trial
++# Trial only (item #2079): the draft's rules decide every verdict. Never merged.
++on:
++  push:
++    branches: ['wf-try/**']
++jobs:
++  part:
++    strategy:
++      fail-fast: false
++      matrix:
++        include:
++          - {group: corpus, shard: walk-1/2, tag: w1}
++          - {group: corpus, shard: walk-2/2, tag: w2}
++          - {group: corpus, shard: rest, tag: rest}
++    name: ${{ matrix.tag }}
++    runs-on: ubuntu-24.04
++    timeout-minutes: 75
++    env:
++      CARGO_PROFILE_GATE_LTO: 'off'
++      WHITEFOOT_CHECK_TIMEOUT: '3300'
++    steps:
++      - uses: actions/checkout@v7
++      - name: toolchain
++        run: |
++          sh .github/host-toolchain.sh start
++          sudo sysctl -w kernel.core_pattern=core
++          cargo fetch --locked --manifest-path compiler/Cargo.toml
++          sh .github/host-toolchain.sh wait
++      - name: run
++        env:
++          WHITEFOOT_TRIAL_KEPT: ${{ runner.temp }}/kept.tsv
++        run: |
++          cd compiler
++          ulimit -c 0
++          perl ../.github/run-check.pl trial perl ../.github/shard-tests.pl ${{ matrix.group }} ${{ matrix.shard }} cargo > "$RUNNER_TEMP/log" 2>&1 || echo "part status $?"
++          grep -c . "$RUNNER_TEMP/log"
++          grep -E '^error' -A12 "$RUNNER_TEMP/log" | head -80 || true
++          tail -5 "$RUNNER_TEMP/log"
++      - name: report
++        run: python3 .github/tmp-trial-report.py "$RUNNER_TEMP/log" "$RUNNER_TEMP/kept.tsv"
+diff --git a/compiler/src/driver.rs b/compiler/src/driver.rs
+index 2e9af7e37..fa0e238c4 100644
+--- a/compiler/src/driver.rs
++++ b/compiler/src/driver.rs
+@@ -764,7 +764,7 @@ pub fn compile(
+ /// executable-caller construction, so a later target or backend failure cannot
+ /// become a source rejection or erase successful source acceptance [STOR-6].
+ pub fn check(inputs: &[SourceInput<'_>], limits: CompilerLimits) -> Result<(), CompilationFailure> {
+-    check_under(inputs, limits, crate::RuleSet::Active)
++    check_under(inputs, limits, crate::RuleSet::Draft)
+ }
+ 
+ /// [`compile`] with the [PAR-1 candidate] overlap lowering named explicitly.
+@@ -807,7 +807,7 @@ fn check_with_proof_receipts(
+         inputs,
+         None,
+         limits,
+-        (crate::RuleSet::Active, crate::VerdictScope::BUNDLE),
++        (crate::RuleSet::Draft, crate::VerdictScope::BUNDLE),
+         Some(receipts),
+         |_, _| Ok(()),
+     )
+@@ -971,7 +971,7 @@ fn with_library_records<'input>(
+     graph: &crate::ModuleGraph,
+     inputs: &[SourceInput<'input>],
+ ) -> Vec<SourceInput<'input>> {
+-    with_library_records_under(graph, inputs, crate::RuleSet::Active)
++    with_library_records_under(graph, inputs, crate::RuleSet::Draft)
+ }
+ 
+ /// [`with_library_records`] with the records `rule_set` states.
+@@ -1007,7 +1007,7 @@ pub fn check_module_program(
+     inputs: &[SourceInput<'_>],
+     limits: CompilerLimits,
+ ) -> Result<(), CompilationFailure> {
+-    check_module_program_under(graph, inputs, limits, crate::RuleSet::Active)
++    check_module_program_under(graph, inputs, limits, crate::RuleSet::Draft)
+ }
+ 
+ /// Checks a module program through the same DIAG-1 program-wide syntax gate
+@@ -1049,7 +1049,7 @@ pub fn check_module(
+         inputs,
+         (module, interface_only),
+         limits,
+-        crate::RuleSet::Active,
++        crate::RuleSet::Draft,
+     )
+ }
+ 
+@@ -2798,7 +2798,7 @@ pub fn check_module_entry(
+     entry: ModuleEntry<'_>,
+     limits: CompilerLimits,
+ ) -> Result<(), CompilationFailure> {
+-    check_module_entry_under(graph, inputs, entry, limits, crate::RuleSet::Active)
++    check_module_entry_under(graph, inputs, entry, limits, crate::RuleSet::Draft)
+ }
+ 
+ /// The function a module program entry names [MOD-9].
+diff --git a/compiler/src/driver/draft_rules.rs b/compiler/src/driver/draft_rules.rs
+index d1334d205..0f4db4110 100644
+--- a/compiler/src/driver/draft_rules.rs
++++ b/compiler/src/driver/draft_rules.rs
+@@ -39,7 +39,7 @@ impl<'cache> FrontEnd<'cache> {
+     /// The rules the run forms and judges its unit under.
+     pub(super) const fn rule_set(self) -> RuleSet {
+         match self {
+-            Self::Active(_) => RuleSet::Active,
++            Self::Active(_) => RuleSet::Draft,
+             Self::Draft => RuleSet::Draft,
+         }
+     }
+diff --git a/compiler/src/driver/redundant_deletion.rs b/compiler/src/driver/redundant_deletion.rs
+index 1cf7c8e6d..441376980 100644
+--- a/compiler/src/driver/redundant_deletion.rs
++++ b/compiler/src/driver/redundant_deletion.rs
+@@ -775,7 +775,7 @@ impl Sources<'_, '_, '_> {
+ /// the sources do not resolve as one program. A `let` is told apart from
+ /// another of its spelling by its declaration, not by its name.
+ fn left_unread(inputs: &[SourceInput<'_>], removed: &[Span], limits: CompilerLimits) -> Option<Vec<String>> {
+-    let bundle = SourceBundle::with_prelude_under(inputs, limits.source, RuleSet::Active).ok()?;
++    let bundle = SourceBundle::with_prelude_under(inputs, limits.source, RuleSet::Draft).ok()?;
+     let canonical = canonical_syntax(&bundle, limits, false).ok()?;
+     let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
+         return None;
+diff --git a/compiler/src/semantic/check/draft_acceptance.rs b/compiler/src/semantic/check/draft_acceptance.rs
+index 837e4bd98..9c5c3cf93 100644
+--- a/compiler/src/semantic/check/draft_acceptance.rs
++++ b/compiler/src/semantic/check/draft_acceptance.rs
+@@ -219,6 +219,9 @@ impl TypeContext<'_> {
+         if let Err(kept) = &deciding {
+             log::kept(self, function, kept);
+         }
++        if let Err(kept) = &deciding {
++            trial_kept(function, kept);
++        }
+         let sources = match deciding {
+             Ok(sources) => sources,
+             Err(kept) => {
+@@ -1322,6 +1325,31 @@ fn certificate_disposition(rejection: &Rejection) -> Option<DerivedDisposition>
+ 
+ /// What the draft's acceptance did with each function it judged, on this
+ /// thread, for a test that reads which functions the new checker decides.
++/// Trial only: each function that keeps the active verdict, and why, appended
++/// to the file `WHITEFOOT_TRIAL_KEPT` names.
++fn trial_kept(function: &CheckedFunction, why: &Kept) {
++    use std::io::Write as _;
++    let Some(path) = std::env::var_os("WHITEFOOT_TRIAL_KEPT") else {
++        return;
++    };
++    let index = match why {
++        Kept::Unanswered(record) | Kept::Unselected(record) => Some(*record as usize),
++        Kept::NotJudged(record) | Kept::Active(record) => Some(*record as usize),
++        _ => None,
++    };
++    let record = index
++        .and_then(|index| function.obligations.get(index))
++        .map(|record| format!("{} {:?}", record.rule.id(), record.subject))
++        .unwrap_or_default();
++    let kind = format!("{why:?}");
++    let kind = kind.split('(').next().unwrap_or_default();
++    let record = record.chars().take(200).collect::<String>().replace(['\n', '\t'], " ");
++    let line = format!("{kind}\t{}\t{record}\n", function.name);
++    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
++        let _written = file.write_all(line.as_bytes());
++    }
++}
++
+ #[cfg(test)]
+ pub(crate) mod log {
+     use std::cell::RefCell;
+diff --git a/compiler/src/source.rs b/compiler/src/source.rs
+index 3224abc0f..2204a01a5 100644
+--- a/compiler/src/source.rs
++++ b/compiler/src/source.rs
+@@ -801,7 +801,7 @@ impl SourceBundle {
+         inputs: &[SourceInput<'_>],
+         limits: SourceLimits,
+     ) -> Result<Self, SourceBundleError> {
+-        Self::with_prelude_under(inputs, limits, crate::RuleSet::Active)
++        Self::with_prelude_under(inputs, limits, crate::RuleSet::Draft)
+     }
+ 
+     /// [`Self::with_prelude`] formed under `rule_set`, whose prelude and
+@@ -1014,7 +1014,7 @@ impl SourceBundle {
+         modules: Vec<ModuleRecord>,
+         limits: SourceLimits,
+     ) -> Result<Self, SourceBundleError> {
+-        Self::with_prelude_and_modules_under(inputs, modules, limits, crate::RuleSet::Active)
++        Self::with_prelude_and_modules_under(inputs, modules, limits, crate::RuleSet::Draft)
+     }
+ 
+     /// [`Self::with_prelude_and_modules`] formed under `rule_set`, whose

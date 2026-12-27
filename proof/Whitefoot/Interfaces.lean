@@ -169,14 +169,31 @@ def Loc.targetHeld {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuatio
   | .cover a t _ crossed =>
     (targets t).any fun sel => sel.wellFormed && locSelects tc val st act (.cover a t [] crossed) sel.places sel.base?
 
+/-- Whether one location is where the path of another ends sooner: its path cut
+short, or, of a loop-header summary, the known prefix cut short or the
+suffix. -/
+def Loc.CutOf {T : Type} : Loc T → Loc T → Prop
+  | .path p', .path p => p'.root = p.root ∧ p'.steps <+: p.steps
+  | .path p', .cover a _ _ _ => p'.root = a.root ∧ p'.steps <+: a.steps
+  | .cover a' t' s' _, .cover a t s _ => a' = a ∧ t' = t ∧ s' <+: s
+  | .cover .., .path _ => False
+
+/-- What a path selects at the point, in activation `act` of a store, under
+the valuation of its captured positions and the activation's current targets:
+the selection of its resolution (`Loc.select`), and none for a path with no
+resolution. -/
+def OverlapAt.selected {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) : Option Sel :=
+  (o.resolve a).bind (Loc.select o.tc val st act targets)
+
 /-- The machine places a path names at the point, in activation `act` of a
 store, under the valuation of its captured positions and the activation's
-current targets: the places its resolution selects (`Loc.select`), several
+current targets: the places its resolution selects (`OverlapAt.selected`), several
 for a range, a page or a window part, and none for a path with no resolution.
 No other definition of part L6 gives a path's machine places. -/
 def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
-  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
+  ((o.selected val st act targets a).map Sel.places).getD []
 
 /-- The locations a path reaches at the point: what it resolves to, and, for a
 read, the descriptor words that say which places those are
@@ -187,25 +204,18 @@ def OverlapAt.reached {T : Type} (o : OverlapAt T) (write : Bool) (a : CodePath)
   | some l => l :: if write then [] else l.positionReads o.tc
   | none => []
 
-/-- The places a read through path `a` may lie under: those it selects, and
-for selected entries of a map the map's lengths, where the number of them is
-(`Sel.reach`). No program writes a length [TYPE-2]. -/
-def OverlapAt.readPlaces {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
-    (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
-  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.reach).getD []
-
-/-- What chapter 9 reads of the types, which part L3 defines: the values of a
-type [TYPE-1]; the decoded range of an integer type; the variants of an enum
-type; for the prelude's success-or-failure enum [PRE-1], its success and
-failure types; and the type a step selects from a place of a type, none where
-the type does not supply the step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4], the
-reading of a path's steps by its root's type. Types are compared by equality,
-with no conversion [TYPE-4]. `l3Step` gives `step` over part L3's types; an
-instance over a program's types reads that program's own declarations, its
-inventory read from part L13's record view by the reading of a program
-(#762). -/
+/-- What chapter 9 reads of the types, which part L3 defines: the decoded
+range of an integer type; the variants of an enum type; for the prelude's
+success-or-failure enum [PRE-1], its success and failure types; and the type a
+step selects from a place of a type, none where the type does not supply the
+step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4], the reading of a path's steps by
+its root's type. Types are compared by equality, with no conversion [TYPE-4].
+Which values a type has is no part of it: chapter 9 takes chapter 7's judgment
+of them (`fitsTy`), so the two chapters read one judgment. `L3.typeSys`
+(`CellTypes.lean`) gives these over part L3's types from a program's own
+declarations, its inventory read from part L13's record view by the reading of
+a program (#762). -/
 class TypeSys (T : Type) where
-  values : T → Owned → Prop
   intRange : T → Option (Int × Int)
   variants : T → Option (List String)
   resultParts : T → Option (T × T)

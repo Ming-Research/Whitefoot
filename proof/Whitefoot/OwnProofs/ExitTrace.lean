@@ -226,9 +226,9 @@ private theorem Kept.shared (h : Kept m) {holding : List ObjId} {o : ObjId} {d :
     | (cases he; done)
     | exact ((h.replace _ _).emit _ _ (by simp)).lifecycle he
 
-private theorem Kept.endOne (h : Kept m) {o : ObjId}
-    (he : endHandle m s o none = .ok (n, ps)) : Kept n := by
-  simp only [endHandle, ite_self] at he
+private theorem Kept.endOne (h : Kept m) {o : ObjId} {recv : Option Place}
+    (he : endHandle m s o recv = .ok (n, ps)) : Kept n := by
+  simp only [endHandle] at he
   repeat' split at he
   all_goals first
     | (cases he; done)
@@ -263,6 +263,17 @@ private theorem Kept.complete (h : Kept m) {os : List ObjId}
       · rename_i z zs hz
         cases he
         exact ih ((h.emit _ [.atomicEnd o] (by simp)).endOne hy) hz
+
+private theorem Kept.close (h : Kept m) {holding : List ObjId} {p d : Place}
+    (he : Kernel.close m s holding p d = .ok (n, ps)) : Kept n := by
+  simp only [Kernel.close] at he
+  split at he
+  · rename_i o store _ _ _ hp
+    have hu : Kept { m with store } :=
+      ⟨h.1, h.2.plain hp (by intros; contradiction)⟩
+    exact (hu.emit s _ (by simp)).endOne he
+  · cases he
+  · cases he
 
 private theorem Kept.release (h : Kept m) {p : Place} {walk : Owned → List ObjId}
     (he : Kernel.release walk m s p = .ok (n, ps)) : Kept n := by
@@ -307,7 +318,7 @@ private theorem Kept.life [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
                 (k := ob.kind) (o := o) (by simpa only [Machine.emit_store, Machine.setObj] using hv)
               refine Kept.emit ?_ _ _ (by simp)
               exact ⟨ha.1, (ha.2.set _ none (by intros; contradiction)).plain hp
-                (by rintro _ ⟨⟩; exact plain)⟩
+                (by rintro _ ⟨⟩; exact (Held.received_targets _).trans plain)⟩
 
 private theorem Kept.drop (h : Kept m) (sid : StrandId) (act : ActId) :
     Kept ((m.emit sid (activationEnd m act)).dropActivation act) := by
@@ -352,6 +363,20 @@ private theorem Logged.startArgs (h : Logged u t) (child : StrandId) (args : Lis
   exact (h.push _ (by simp)).args _ args
 
 private theorem Kept.install (h : Kept m) (x : Strand P) : Kept (m.setStrand x) := h
+
+private theorem Kept.counted (h : Kept m) (o : StrandId) (k : Counts) : Kept (m.setCounts o k) := h
+
+/-- What the host does is recorded with the host as its source, which changes
+no selection the trace records. -/
+private theorem Kept.mark (h : Kept m) (n : Nat) : Kept (m.markHost n) := by
+  refine ⟨h.1, fun r x ts hr ht => ?_⟩
+  obtain ⟨i, low, last, e, at', kind⟩ := h.2 r x ts hr ht
+  have kinds := HostCalls.mark_kinds m n
+  refine ⟨i, low, (HostCalls.lastBind_kinds kinds r).trans last, ?_⟩
+  have same := congrArg (fun l : List EvKind => l[i]?) kinds
+  simp only [List.getElem?_map, Array.getElem?_toList, at', Option.map_some] at same
+  obtain ⟨e', found, eq⟩ := Option.map_eq_some_iff.mp same
+  exact ⟨e', found, eq.trans kind⟩
 
 private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff e : List Effect}
@@ -422,6 +447,47 @@ private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame
       apply Kept.install
       exact h.complete he
     · cases hc
+  case close =>
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i he
+      cases hc
+      apply Kept.install
+      exact h.close he
+    · cases hc
+  case input =>
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i he
+      cases hc
+      exact ((h.lifecycle he).counted _ _).install _
+    · cases hc
+  case host name args waits dest writes n =>
+    simp only [applyControl] at hc
+    cases waits with
+    | true =>
+      simp only [↓reduceIte] at hc
+      split at hc
+      · cases hc
+      · cases hc
+        exact ((h.counted _ _).emit _ _ (by simp)).install _
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at hc
+      split at hc
+      · cases hc
+      · rename_i he
+        split at hc
+        · rename_i he'
+          cases hc
+          exact ((((h.counted _ _).emit _ _ (by simp)).pairs he).lifecycle he').install _
+        · cases hc
+  case endExecution name args status dest =>
+    simp only [applyControl] at hc
+    split at hc
+    · cases hc
+    · cases hc
+      have ended : Kept ({ m with ended := some status } : Machine P) := h
+      exact (ended.emit _ _ (by simp)).counted _ _
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
 private theorem Kept.join (h : Kept m) (sid : StrandId) (ids : List StrandId) (reach : StrandReach)
@@ -490,7 +556,8 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
         exact h.drop st.id act
   | nil =>
     rcases (shape.2.2 st hmem).mode with mode | ⟨g, rest, ids, next, hfr, mode, _⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩
+        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, mode⟩
     · rw [stepStrand_row hend hs hc hex hp mode] at step
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at step
@@ -526,6 +593,8 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
         | (cases step; done)
         | (cases step; exact h)
         | (cases step; apply Kept.install; exact h.emit _ _ (by simp))
+    · obtain ⟨_, _, _, written, rfl⟩ := HostCalls.resume_step hend hs hc hex hp mode step
+      exact ((h.emit _ _ (by simp)).lifecycle written).install _
 
 private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept m := by
   refine reach.invariant Kept ?_ ?_
@@ -536,7 +605,11 @@ private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept
   intro x y src hr _ h step
   have path := hr.2.2.1
   cases src with
-  | host => exact (Strands.StrandsShape.no_production (reached_strands reach.1 path) step).elim
+  | host =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host step
+    obtain ⟨_, written, rfl⟩ := HostCalls.produce_step given
+    have kept := ((h.emit _ _ (by simp)).pairs written).mark x.trace.size
+    exact kept
   | terminate =>
     simp only [stepAt] at step
     split at step
@@ -581,6 +654,15 @@ theorem recordedBefore {d : RowRun C P Ty} (x : RowAccess d) :
   obtain ⟨_, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
   exact (recordedAt d.reached).upto x.path fun b y hb claim =>
     Option.isNone_iff_eq_none.mp (d.claims b (some y) (by rw [whole]; simp [hb]) claim)
+
+/-- The same after the records of a row that is still to run on and has made no
+claim that writes a reference. -/
+theorem recordedCut {K : Machine P → Prop} (reach : R.ReachedWith K m) (s : StrandId) {r : StrandReach}
+    {start row : Row P} {u : Store} {es : List RowEvent} (path : RowPrefix r start m.store row u es)
+    (claims : ∀ acc w, RowEvent.access acc (some w) ∈ es → acc.claim = true → w.targets = none) :
+    Logged u (m.afterRow s u es).trace := by
+  rw [RowKept.trace_after _ (recording reach)]
+  exact (recordedAt reach).upto path claims
 
 theorem recordsAt (reach : R.Reached m) (act : ActId) (state : AState Ty) :
     records m.store m.trace act state (accessible act) := by

@@ -129,8 +129,9 @@ theorem step_get_self (w : ArrivalState P) (a : StepArrival P) (m : Machine P) :
         | none => { entry := m.store, last := a.frame.point, took := [], opened := [] }
         | some r =>
           { entry := r.entry, last := a.frame.point,
-            took := match joinOf a.frame.point with
-              | some j => setTook r.took j ((preds a.frame.point).findIdx? (· == PointReading.statement r.last))
+            took := match joinOf (joinPoint r.last a.frame.point) with
+              | some j =>
+                setTook r.took j ((preds (joinPoint r.last a.frame.point)).findIdx? (· == PointReading.statement r.last))
               | none => r.took,
             opened := openedAfter m.store a.frame.readAct (opens (PointReading.statement r.last)) r.opened }) := by
   unfold arrivalStep recordKey

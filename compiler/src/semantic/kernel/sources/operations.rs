@@ -11,7 +11,7 @@ use super::super::number::Num;
 use super::super::relation::{Atom, DomainAtom, Linear, Relation, SelectedRow, Sum, Written, compare};
 use super::super::state::facts::{Fact, FamilySum};
 use super::super::state::values::ValueId;
-use super::super::state::{State, StateFailure, integer_range};
+use super::super::state::{State, StateFailure, SumOf, integer_range};
 use crate::ir::{IrConversionMode, IrIntegerOperation, IrOperation, IrType, IrValueId};
 use crate::semantic::check::named_float_operation;
 use crate::semantic::constant_conversion::constant_domain;
@@ -272,7 +272,8 @@ pub(crate) enum DomainCell {
     Relation(Relation<ValueId>),
     /// `m <= a * b <= M`, neither operand constant: derived where the four
     /// products of the endpoints of their intervals [OP-18] lie in the
-    /// range.
+    /// range, or, where one is a constant expression over const generics,
+    /// where the relation over their product is.
     Products {
         a: ValueId,
         b: ValueId,
@@ -305,7 +306,7 @@ pub(crate) fn cell_decides(atom: &DomainAtom<ValueId>) -> bool {
 }
 
 /// `low <= sum <= high`.
-fn within_range(sum: &Sum<ValueId>, (low, high): (i128, i128)) -> Relation<ValueId> {
+pub(crate) fn within_range(sum: &Sum<ValueId>, (low, high): (i128, i128)) -> Relation<ValueId> {
     Relation::And(vec![
         relation(&number(low), Written::LessEqual, sum),
         relation(sum, Written::LessEqual, &number(high)),
@@ -411,10 +412,15 @@ pub(crate) fn conversion_domain(source: CheckedType, destination: CheckedType, o
     domain_atom("cvt.defined", vec![source, destination], &[operand], true)
 }
 
-/// The integer type of the operand `position` of an application of `row`,
-/// where it has one: a shift's and a rotation's amount is a `u32`, and every
-/// other operand is of the first type the row names [OP-1].
-pub(crate) fn operand_type(row: &SelectedRow, position: usize) -> Option<IntegerType> {
+/// What the operand `position` of an application of `row` is the value of:
+/// the integer it is for the product of two integers, and otherwise a value of
+/// its integer type, where it has one: a shift's and a rotation's amount is a
+/// `u32`, and every other operand is of the first type the row names [OP-1].
+pub(crate) fn operand_of(row: &SelectedRow, position: usize) -> SumOf {
+    if row.is_product() { SumOf::Subscript } else { SumOf::Operand(operand_type(row, position)) }
+}
+
+fn operand_type(row: &SelectedRow, position: usize) -> Option<IntegerType> {
     if position == 1 && ["ishl", "ishr", "irotl", "irotr"].iter().any(|amount| row.family.starts_with(amount)) {
         return Some(IntegerType::U32);
     }
@@ -433,6 +439,12 @@ pub(crate) fn application(
     row: &SelectedRow,
     operands: Vec<ValueId>,
 ) -> Result<Option<ValueId>, StateFailure> {
+    if row.is_product() {
+        let [left, right] = operands.as_slice() else {
+            return Ok(None);
+        };
+        return state.product(*left, *right).map(Some);
+    }
     if let Some(operation) = INTEGER_OPERATIONS
         .iter()
         .copied()
@@ -776,6 +788,10 @@ pub(crate) fn integer_facts(state: &mut State<'_>, step: &IntegerStep<'_>) -> Re
                 out.holds(&term(r), Written::Equal, &sum(&[(b, c)], 0));
             } else if let Some(c) = one(ib) {
                 out.holds(&term(r), Written::Equal, &sum(&[(a, c)], 0));
+            }
+            if state.is_symbolic_constant(a) || state.is_symbolic_constant(b) {
+                let product = state.product(a, b)?;
+                out.holds(&term(r), Written::Equal, &term(product));
             }
         }
         (Family::Divide, Mode::Exact, Some(b)) => quotient_facts(state, step, &mut out, a, b)?,

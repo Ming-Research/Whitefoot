@@ -49,11 +49,11 @@ section Isolation
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P}
 
-/-- A step of a source that is not strand `s` keeps the store at every root
-`s` can read. -/
+/-- A step that is neither one of strand `s` nor the host's production for it
+keeps the store at every root `s` can read. -/
 theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
-    (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s) (found : m.strand? s = some st)
-    (busy : st.frames ≠ []) : SameOn (Readable s st.holding) m.store m'.store := by
+    (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s) (away : src ≠ .host s)
+    (found : m.strand? s = some st) (busy : st.frames ≠ []) : SameOn (Readable s st.holding) m.store m'.store := by
   cases src with
   | strand t =>
     have ne : s ≠ t := fun e => other (by rw [e])
@@ -66,27 +66,40 @@ theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
         simp only [stepStrand, h] at raw
         split at raw <;> cases raw
     exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2⟩ ne found busy
-  | host t => exact (Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step).elim
+  | host t =>
+    have ne : s ≠ t := fun e => away (by rw [e])
+    exact OtherStrands.same_of_quiet reach.2.2.1 step
+      (OtherStrands.production_quiet reach (ExitHistory.recording reach) step ne found)
   | terminate =>
     obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
     rw [store]
     exact SameOn.refl _
 
 /-- A step into a running machine that leaves the record of strand `s` as it
-was is no step of `s`, so it keeps the store at every root `s` can read. -/
+was is no step of `s` and no production for it, so it keeps the store at every
+root `s` can read. -/
 theorem unread_kept (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
     (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (found : m.strand? s = some st)
     (same : m'.strand? s = m.strand? s) (busy : st.frames ≠ []) :
     SameOn (Readable s st.holding) m.store m'.store := by
-  refine source_keeps reach run next step ?_ found busy
-  intro own
-  subst own
-  rcases StrandSteps.ownCount reach.2.2.1 step found with ended | ⟨z, now, count⟩
-  · rw [live] at ended
-    cases ended
-  · rw [same, found] at now
-    cases now
-    exact absurd count (by omega)
+  refine source_keeps reach run next step ?_ ?_ found busy
+  · intro own
+    subst own
+    rcases StrandSteps.ownCount reach.2.2.1 step found with ended | ⟨z, now, count⟩
+    · rw [live] at ended
+      cases ended
+    · rw [same, found] at now
+      cases now
+      exact absurd count (by omega)
+  · intro own
+    subst own
+    obtain ⟨x, k, dest, writes, resume, _, before, _, _, _, mode, strands⟩ := HostCalls.produced_strands step
+    have after := Strands.strandAt_setL_self (xs := m.strands)
+      (st := { x with mode := .host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) }) before rfl
+    rw [← strands] at after
+    have eq := Option.some.inj (after.symm.trans (same.trans before))
+    cases (show (Mode.host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) : Mode P) =
+      .host k dest writes resume none from (congrArg Strand.mode eq).trans mode)
 
 /-- An event that puts no reference into a binding of the activation. -/
 def Elsewhere (act : ActId) (e : Event) : Prop := ∀ q ts b, e.kind = .refBind q ts b → ∀ x, q ≠ .binding act x
@@ -107,11 +120,9 @@ theorem owed_unbinding (reach : R.Reached m) (found : m.strand? s = some st) (du
     have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found h
     cases head with
     | endOfLife o receiver =>
-      have none_ : receiver = none := origin
-      subst none_
       obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found h
-      obtain ⟨new, trace, kinds⟩ := (ConsumeKeeps.endOfLife_shape ends).1.trace record
-      exact ⟨new, by rw [after]; exact trace, fun e he => OtherSteps.unbinding_of_inert (kinds e he)⟩
+      obtain ⟨_, new, trace, kinds⟩ := ConsumeKeeps.life_unbinding ends record
+      exact ⟨new, by rw [after]; exact trace, kinds⟩
     | release p walk =>
       obtain ⟨m₁, pend, e, released, after⟩ := ConsumeKeeps.release_step_shape step found h
       obtain ⟨store, _, extends', _⟩ := ConsumeKeeps.release_shape released
@@ -129,6 +140,94 @@ theorem owed_unbinding (reach : R.Reached m) (found : m.strand? s = some st) (du
       obtain ⟨roots, eq⟩ := activationEnd_scope (kinds x hx)
       rw [kind] at eq
       cases eq
+
+/-- Events that put no reference into a root, after others that put none. -/
+private theorem unbinding_trans {a b c : History}
+    (first : ∃ new : List Event, b = a ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e)
+    (second : ∃ new : List Event, c = b ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e) :
+    ∃ new : List Event, c = a ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
+  obtain ⟨xs, rfl, quiet⟩ := first
+  obtain ⟨ys, rfl, quiet'⟩ := second
+  refine ⟨xs ++ ys, by rw [Array.append_assoc]; simp, fun e he => ?_⟩
+  exact (List.mem_append.mp he).elim (quiet e) (quiet' e)
+
+private theorem emit_unbinding (m : Machine P) (s : StrandId) (ks : List EvKind)
+    (none_ : ∀ k ∈ ks, ∀ r ts b, k ≠ .refBind r ts b) :
+    ∃ new : List Event, (m.emit s ks).trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
+  obtain ⟨new, trace, kinds⟩ := OtherSteps.emit_appends m s ks
+  exact ⟨new, trace, fun e he => none_ _ (kinds e he)⟩
+
+/-- The writes of values that are no references put none into a root. -/
+private theorem writes_unbinding {holding : List ObjId} : ∀ {xs : List (Place × Held)} {m n : Machine P},
+    writePairs m s holding xs = .ok n → (∀ q ∈ xs, q.2.targets = none) →
+      ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro m n wrote _
+    simp only [writePairs] at wrote
+    cases wrote
+    exact ⟨[], by simp, fun _ h => by cases h⟩
+  | cons x xs ih =>
+    intro m n wrote plain
+    obtain ⟨p, v⟩ := x
+    simp only [writePairs] at wrote
+    split at wrote
+    · rename_i first
+      refine unbinding_trans ?_ (ih wrote fun q hq => plain q (List.mem_cons_of_mem _ hq))
+      have value : v.targets = none := plain (p, v) List.mem_cons_self
+      simp only [lifecycleWrite] at first
+      split at first
+      · cases first
+        refine emit_unbinding _ _ _ ?_
+        cases path : p.path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, path, value, RowEvent.toEvKind]
+      · cases first
+    · cases wrote
+
+/-- The host's production of an outcome writes owned values, so it puts no
+reference into a root. -/
+theorem production_unbinding (reach : R.Reached m) (step : stepAt R.code R.env m (.host s) = some m') :
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
+  obtain ⟨x, k, dest, writes, resume, n, _, found, _, mode, made, rfl⟩ := Strands.stepAt_host step
+  obtain ⟨w, wrote, rfl⟩ := HostCalls.produce_step made
+  obtain ⟨vals, _⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 (List.mem_of_find?_eq_some found) mode
+  have whole : ∃ new : List Event, w.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e :=
+    unbinding_trans (emit_unbinding _ _ _ (by simp))
+      (writes_unbinding wrote (HostCalls.host_pairs (at' := x.reached) vals).2)
+  obtain ⟨new, trace, quiet⟩ := whole
+  refine ⟨new.map fun e => { e with byHost := true }, ?_, fun e he => ?_⟩
+  · show (w.markHost m.trace.size).trace = _
+    apply Array.ext'
+    rw [Machine.markHost_append (m := m) (n := w) (es := new) (by rw [trace]; simp)]
+    simp
+  · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp he
+    exact quiet z hz
+
+/-- A step into a running machine that is neither one of strand `s` nor the
+host's production for it adds no event that ends a reference through a root `s`
+can read, or puts one there. -/
+theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
+    (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (other : src ≠ .strand s)
+    (away : src ≠ .host s) (found : m.strand? s = some st) (busy : st.frames ≠ []) :
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st.holding) e := by
+  cases src with
+  | strand t =>
+    have ne : s ≠ t := fun e => other (by rw [e])
+    have step' : stepBy R.code R.env m t = some m' := step
+    obtain ⟨z, foundT⟩ : ∃ z, m.strand? t = some z := by
+      obtain ⟨_, _, raw, _⟩ := ConsumeKeeps.stepBy_commit step'
+      obtain ⟨z, hz, _⟩ := (stepStrand_next_shape raw).2.1
+      exact ⟨z, hz⟩
+    exact OtherStrands.other_events_apart ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2⟩ ne found busy
+  | host t =>
+    have ne : s ≠ t := fun e => away (by rw [e])
+    obtain ⟨new, trace, apart⟩ :=
+      (OtherStrands.production_quiet reach (ExitHistory.recording reach) step ne found).events
+    exact ⟨new, trace, fun e he => (apart e he).1⟩
+  | terminate =>
+    have ended := terminate_ended step
+    rw [live] at ended
+    cases ended
 
 /-- A step into a running machine of a source that is not strand `s` puts no
 reference into a binding of an activation of `s`. -/
@@ -152,7 +251,9 @@ theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) (next : R.R
       exact own
     · obtain ⟨new, trace, quiet⟩ := owed_unbinding reach foundT due step'
       exact ⟨new, trace, fun e he _ _ => elsewhere_of_unbinding (quiet e he)⟩
-  | host t => exact (Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step).elim
+  | host t =>
+    obtain ⟨new, trace, quiet⟩ := production_unbinding reach step
+    exact ⟨new, trace, fun e he _ _ => elsewhere_of_unbinding (quiet e he)⟩
   | terminate =>
     have ended := terminate_ended step
     rw [live] at ended
@@ -516,6 +617,7 @@ theorem versionsFollow_same (entry : a'.entry = a.entry) (place : a'.place = a.p
   unfold versionsFollow
   dsimp only
   refine all_same fun r hr => ?_
+  unfold rootFollows
   cases formal : st.formal? r.1 with
   | none =>
     have same : rootProblems σ st a' (evalAll σ v st) r.1 r.2 = rootProblems σ st a (evalAll σ v st) r.1 r.2 := by
@@ -575,9 +677,9 @@ theorem owned_reached {w : Witness R} {permits : HostPermits} (h : DescribePremi
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) :
     (w.realized src env).Reached m ∧ (w.realized src env).AgreedRun m := by
   have all := reached_of_realizes (R := w.realized src env) (codeRealizes h.accepts h.ownership free)
-    (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.walks free)
-    (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) (h.ownership.types free)
-    h.ownership.literals m reach
+    (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free)
+    (h.ownership.walks free) (h.ownership.starts free) h.ownership.waits (h.ownership.contents free)
+    (h.ownership.types free) h.ownership.literals m reach
   exact ⟨all.1, all.2.2.1⟩
 
 /-- A frame of an accepted program's execution is read in its own activation:
@@ -586,7 +688,8 @@ theorem read_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct = f.act :=
-  (SourcePt.reading_plain (plainPoints h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
+  (SourcePt.reading_plain (plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
     (List.mem_of_find?_eq_some found) f frame)).1 f.act
 
 /-- `read_own` of the frame a strand executes a row of next. -/
@@ -596,6 +699,16 @@ theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises
     (ready : Ready m s f) : f.readAct = f.act := by
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
   exact read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
+
+/-- The frame a strand executes a row of next stands at a point without a caller. -/
+theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) : f.point.caller = none := by
+  obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
+  exact plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
+    (List.mem_of_find?_eq_some found) f (by rw [frames]; exact List.mem_cons_self)
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}

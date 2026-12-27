@@ -1,4 +1,4 @@
-import Whitefoot.Rows
+import Whitefoot.OperandMoves
 import Whitefoot.OpTable
 import Whitefoot.ReadyArrivals
 import Whitefoot.RootPlaces
@@ -15,87 +15,6 @@ division examples in `FirstCaseProof/DivisorRead.lean`.
 -/
 
 namespace Kernel
-
-mutual
-/-- No consumption by this atom or by the offsets it evaluates. The fuel
-counts down as in `withAtom`. Running out of fuel stops before a move. -/
-def atomKeepsStore : Nat → Tree → Bool
-  | 0, _ => true
-  | fuel + 1, a =>
-    match a.kids with
-    | [.leaf _] => true
-    | [.leaf _, _] => false
-    | [.node "borrow_expr" [_, p]] =>
-      match runBorrow? p with
-      | some run => runKeepsStore fuel run
-      | none =>
-        placeKeepsStore fuel p &&
-          match namedLast? p with
-          | some (b, _) =>
-            match referentHolder? b with
-            | some holder => placeKeepsStore fuel holder
-            | none => true
-          | none => true
-    | [p] =>
-      placeKeepsStore fuel p &&
-        match namedLast? p with
-        | some (b, _) =>
-          placeKeepsStore fuel b &&
-            ((match runBorrow? b with
-              | some run => runKeepsStore fuel run
-              | none => true) &&
-              match referentHolder? b with
-              | some holder => placeKeepsStore fuel holder
-              | none => true)
-        | none => true
-    | _ => true
-
-/-- Forming a run evaluates its base, then its endpoints. -/
-def runKeepsStore : Nat → RunBorrow → Bool
-  | 0, _ => true
-  | fuel + 1, run =>
-    placeKeepsStore fuel (run.holder.getD run.base) && (atomKeepsStore fuel run.lo && atomKeepsStore fuel run.hi)
-
-/-- Selecting a place evaluates the offsets along its path. -/
-def placeKeepsStore : Nat → Tree → Bool
-  | 0, _ => true
-  | fuel + 1, p => stepsKeepStore fuel p.kids.tail
-
-/-- A step of a name evaluates nothing, a subscript its offset and a range
-step its endpoints. A range reference's referent step goes on with the step
-that follows it [REF-4]. -/
-def stepsKeepStore : Nat → List Tree → Bool
-  | 0, _ | _ + 1, [] => true
-  | fuel + 1, s :: rest =>
-    stepsKeepStore fuel rest &&
-      match s.kids with
-      | [.leaf _] =>
-        match rest with
-        | [] => true
-        | s' :: more =>
-          if hasNode s'.kids "range_tail" then rangeKeepsStore fuel s' more
-          else elementKeepsStore fuel (s' :: more)
-      | .leaf _ :: a :: more =>
-        if hasNode more "range_tail" then rangeKeepsStore fuel s rest else atomKeepsStore fuel a
-      | _ => true
-
-/-- A range step evaluates its endpoints, then the steps below its run. -/
-def rangeKeepsStore : Nat → Tree → List Tree → Bool
-  | 0, _, _ => true
-  | fuel + 1, s, rest =>
-    match rangeEnds? s with
-    | some (a, b) => atomKeepsStore fuel a && (atomKeepsStore fuel b && elementKeepsStore fuel rest)
-    | none => true
-
-/-- A run's subscript evaluates its offset, then the steps below the
-element. -/
-def elementKeepsStore : Nat → List Tree → Bool
-  | 0, _ | _ + 1, [] => true
-  | fuel + 1, s :: rest =>
-    match s.kids with
-    | .leaf _ :: a :: _ => atomKeepsStore fuel a && stepsKeepStore fuel rest
-    | _ => true
-end
 
 /-- The binding a single referent step reads, resolved in the row's scope. -/
 def referentAtom? (scope : List (String × String)) (b : Tree) : Option String :=

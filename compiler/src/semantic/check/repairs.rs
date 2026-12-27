@@ -279,9 +279,11 @@ pub(crate) const fn postcondition_selector_repair() -> &'static str {
 /// [INV-1, ENT-5] the name's scope and the conclusion's survival are separate.
 /// An explicit certificate may use a surviving relation, but not its expired
 /// header name; a target AUTO already proves needs no proof block [PRF-1].
-pub(crate) fn header_invariant_scope_repair(name: &str) -> String {
+pub(crate) fn header_invariant_scope_repair(name: &str, rules: crate::RuleSet) -> String {
+    let lookup = rules.select("INV-1", "PRF-2");
+    let facts = rules.select("ENT-5", "STATE-2");
     format!(
-        "header invariant `{name}` can be named only inside its loop body [INV-1]; its conclusion survives only under the ordinary fact rules [ENT-5]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `{name}`, replace `{name}` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]"
+        "header invariant `{name}` can be named only inside its loop body [{lookup}]; its conclusion survives only under the ordinary fact rules [{facts}]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `{name}`, replace `{name}` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]"
     )
 }
 
@@ -2016,6 +2018,55 @@ pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> Str
 /// [FN-4] a supplied function's contract reads a place its formal does not
 /// name.
 pub(super) const UNNAMED_SUPPLIED_READ: &str = "state the clause that reads this place in the formal's contract, or remove it from the supplied function's contract";
+
+/// [REL-6] a supplied function requires what the formal's requirements do not
+/// give. `written` is its clause, quoted; `instance` is it over the formal's
+/// parameters.
+pub(super) fn unmet_supplied_requirement(instance: Option<&str>, formal: &str, supplied: &str, written: &str) -> String {
+    let added = instance.map_or_else(
+        || format!("a requirement that gives {written}"),
+        |instance| format!("`requires {instance};`"),
+    );
+    format!(
+        "add {added} to the contract of the formal `{formal}`, which each call through it then establishes; or weaken or remove {written} in the contract of the supplied `{supplied}`"
+    )
+}
+
+/// [REL-6] a formal promises what the supplied function's contract and row do
+/// not give.
+pub(super) fn unmet_formal_promise(formal: &str, supplied: &str, written: &str) -> String {
+    format!(
+        "state in the contract of the supplied `{supplied}` a postcondition from which {written} follows, and make its body establish it; or weaken or remove {written} in the contract of the formal `{formal}`"
+    )
+}
+
+/// [REL-4, REL-6] a formal's postcondition reads an element that need not be
+/// there once the supplied function has returned.
+pub(super) fn unbounded_bound_read(bound: &str, formal: &str, supplied: &str, written: &str) -> String {
+    let established = |bound: &str| {
+        format!(
+            "state in the contract of the supplied `{supplied}` a postcondition that gives {bound}, and make its body establish it"
+        )
+    };
+    if bound.contains(crate::diagnostic_repairs::DESCRIBED_OPEN) {
+        return format!(
+            "{}; or remove the read from {written} in the contract of the formal `{formal}`",
+            established(bound)
+        );
+    }
+    format!(
+        "add `requires {bound};` to the contract of the formal `{formal}`, where the supplied function leaves both sides as they were; or {}",
+        established(&format!("`{bound}`"))
+    )
+}
+
+/// [REL-4, REL-6] the same of a read in a range clause's ranges, under a
+/// variable an earlier range binds: no clause outside can name the variable.
+pub(super) fn unbounded_range_read(bound: &str, formal: &str, supplied: &str, written: &str) -> String {
+    format!(
+        "add to the contract of the formal `{formal}` a requirement on the ends of the variable's range from which `{bound}` follows, where the supplied function leaves what it reads as it was; or state such a relation as a postcondition of the supplied `{supplied}`, and make its body establish it; or remove the read from the ranges of {written}"
+    )
+}
 
 /// [EFF-5] a call reads, in a contract, a place below one reference parameter
 /// of the enclosing function that this function does not name, beside a write

@@ -130,10 +130,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
   case scopeExit n => exact go n stays
   case call n => exact go n stays.2
   case ret => exact True.intro
-  case create kind walk value dest n =>
-    cases kind
-    · exact go n stays
-    all_goals exact stays.elim
+  case create kind walk value dest n => exact go n stays
   case start n _ => exact go n stays
   case join n =>
     obtain ⟨k, hk, _⟩ := stays
@@ -142,10 +139,14 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
     obtain ⟨k, hk, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, base⟩
   case share n => exact go n stays
+  case close n => exact go n stays
   case atomicBegin n =>
     obtain ⟨⟨k, hk, _⟩, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, base⟩
   case atomicEnd n => exact go n stays
+  case input n => exact go n stays
+  case host n => exact go n stays
+  case endExecution => exact True.intro
   all_goals exact stays.elim
 
 /-- A call leaves the caller's entry bindings with the references its row
@@ -274,7 +275,9 @@ private theorem reached_calls (h : R.Reached m) (live : m.ended = none) (mem : s
   | atomic o hd seen p =>
     simp only [mode] at ready
     exact calls_waiting logged ready.2.1 ready.2.2
-  | host => simp only [mode] at ready
+  | host k' dest writes p produced =>
+    simp only [mode] at ready
+    exact calls_running logged ready.2
 
 /-- The frames of a strand, each newer than every caller, with the call that
 began it: its destinations and the point where its caller waits come from one

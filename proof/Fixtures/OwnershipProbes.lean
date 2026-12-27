@@ -56,6 +56,7 @@ def pcells : TypeCells T where
   segmented t := (prow t).segmented
   handle t := (prow t).handle
   primitive t := (prow t).primitive
+  scalar := scalarOf
   releaseAction t := (prow t).releaseAction
   word := "u64"
 
