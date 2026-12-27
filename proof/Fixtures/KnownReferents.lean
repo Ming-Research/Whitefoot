@@ -249,8 +249,7 @@ private def nestedWrites := program
   let headers := src.fns.flatMap fun f =>
     (buildFn DeclaredPlaces.params sp src f).headers.map fun (point, h) =>
       let bare := fun r : String => (r.takeWhile (· != '@')).toString
-      let pos := if point.pos == [5] then [5, 0, 2] else [5]
-      (pos, h.scope.map bare, h.anywhere.map (fun x : String × ChangedPlace => bare x.1), h.holders.map bare)
+      (point.pos, h.scope.map bare, h.anywhere.map (fun x : String × ChangedPlace => bare x.1), h.holders.map bare)
   -- The outer counter is in scope at the inner header only.
   let atHeader := fun (pos : SPos) (hasCounter : Bool) =>
     headers.any fun (q, scope, possible, _) =>
