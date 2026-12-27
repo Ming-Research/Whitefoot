@@ -84,9 +84,13 @@ def selected (hi : Nat) : Option Held :=
     interval
 
 def before (hi : Nat) : State σ :=
-  let entry := entryRoots σ { fn := "take", params := [("part", refTy, true)], ranges := [("part", .contiguous)],
-    ctx := { params := [("part", refTy)] }, contract := { params := ["part"], result := "out", requires := [], ensures := [] } }
-  entry.applyAll [.lit "lo" (u64V 0) (.owned Ty.u64), .lit "hi" (u64V hi) (.owned Ty.u64)]
+  let entry := entryRoots σ {
+    fn := "take"
+    params := [("part", refTy, true)]
+    ranges := [("part", .contiguous)]
+    ctx := { params := [("part", refTy)] }
+    contract := { params := ["part"], result := "out", requires := [], ensures := [] } }
+  entry.applyAll [.lit "lo" (u64V 0) (MT.owned Ty.u64), .lit "hi" (u64V hi) (MT.owned Ty.u64)]
 
 def form : Act σ :=
   .formRange "same" "size" "part^" [] refTy interval (.sub (.name "hi") (.name "lo"))
@@ -96,6 +100,33 @@ def form : Act σ :=
 #guard ((before 1).versionType "part^" []).any (MT.same partTy)
 #guard decide (selected 0 = some (.range base.run []))
 #guard decide (selected 1 = some first)
+
+def binding : Place := .binding ([], 1) "part"
+
+def arrived : ArrivalAt σ :=
+  let s : Store := { roots := (binding.root, first) :: store.roots, acts := ([], 1) :: store.acts }
+  { store := s, entry := s
+    history := [⟨binding.root, [base.below [Layout.slots, 0]], first.support, true⟩]
+    place := fun r => if r == "part" then some binding else if r == "part^" then some base else none
+    took := fun _ => none }
+
+def values (hi : Nat) : SValuation where
+  base x := if x == entryVerName "part^" then some (.agg false 0 (Parts.ofList (full [5]))) else none
+  own x := if x == "&part" then passed else if x == "same" then selected hi else none
+  place := arrived.place
+  took := arrived.took
+
+/-- Check the new values, the range including its extent, and the parent
+read by the canonical selector. -/
+def ready (hi : Nat) : Bool :=
+  let st := before hi
+  let v := values hi
+  StatementInstances.newNodesB st v form &&
+    rangeAt σ st v arrived "same" "part^" [] refTy interval (st.canonTerm (.sub (.name "hi") (.name "lo"))) &&
+    decide (contentIn (evalAll σ v st) (st.canon "&part") = some first)
+
+#guard ready 0
+#guard ready 1
 
 /-- Even an empty interval cannot supply an owned value of the run type. -/
 theorem run_not_owned : ¬ ∃ w, σ.typed w partTy = true := by
