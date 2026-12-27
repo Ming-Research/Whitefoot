@@ -1485,6 +1485,8 @@ import Whitefoot.DescribeProof.LedAlike
 import Whitefoot.DescribeProof.LedBounds
 import Whitefoot.DescribeProof.LedParts
 import Whitefoot.DescribeProof.LedReads
+import Whitefoot.DescribeProof.LedRuns
+import Whitefoot.DescribeProof.LedCaptures
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Runs
