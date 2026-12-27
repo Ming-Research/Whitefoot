@@ -4,6 +4,7 @@ import Whitefoot.RaceByEvents
 import Whitefoot.TypingProof
 import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.ReadsTyped
+import Whitefoot.OwnProofs.ReferenceTracking
 import Whitefoot.StateProof.Described
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SourceRowsProof
@@ -231,17 +232,19 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
   · exact guardsDefined accepts own h texts free m s why reach stuck guard
 
 /-- Each read of the code gives a value of its place's kind: the ownership
-premises give what chapter 7's statement of one event's reads asks. -/
+premises give what chapter 7's statement of one event's reads asks, and the
+check of the table of the runs what the reference variables hold. -/
 theorem readsOfRuns (accepts : R.Accepts src) (h : ChapterPremises w src env start received)
     (free : RaceFreeRuns (R.started src start received) env) :
     ReadsTyped (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.types.runs :=
-  readsTyped_of (R := w.realized src env start received) partBoundariesHold
-    (fun m reach => (reached_of_realizes (R := w.realized src env start received)
-      (codeRealizes accepts h.ownership free) (h.ownership.holds free) h.ownership.constants
-      (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free) (h.ownership.starts free)
-      h.ownership.waits (h.ownership.contents free) (h.ownership.types free) h.ownership.literals m reach).1)
-    (h.ownership.attempts free) (h.ownership.headers free) h.ownership.transfers h.ownership.named
-    (h.rows.references free)
+  have reached : ∀ m, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
+      (w.realized src env start received).Reached m := fun m reach => (reached_of_realizes (R := w.realized src env start received)
+    (codeRealizes accepts h.ownership free) (h.ownership.holds free) h.ownership.constants
+    (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free) (h.ownership.starts free)
+    h.ownership.waits (h.ownership.contents free) (h.ownership.types free) h.ownership.literals m reach).1
+  readsTyped_of (R := w.realized src env start received) partBoundariesHold reached (h.ownership.attempts free)
+    (h.ownership.headers free) h.ownership.transfers h.ownership.named
+    (referencesKinded reached (h.ownership.attempts free) h.ownership.named (h.ownership.counted free) h.rows.references)
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)

@@ -446,11 +446,14 @@ structure ContextPremises : Prop where
 - `typed`: typing accepts each row over the kinds chapter 7's view gives its
   accesses (`SourceTyped`; part L3, #762 of the source and #1225 of the
   rows' parameters).
-- `references`: a reference variable holds a run of elements exactly where it
-  is declared to, and a map's selected entries exactly where it is declared to
-  hold these (`ReferencesKinded`; part L4, #1925). `eventReadsTyped` and
-  the ownership premises then give each read a value of such a kind
-  (`readsTyped_of`), and `TypedRowsEnd` excludes chapter 6's reasons.
+- `references`: the typing's table of the reference variables that hold a run
+  of elements, a map's selected entries among them, says of each formation,
+  binding and reference argument of the program, and of each argument its
+  entry starts with, what it forms (`referencesFormed`, a computable check;
+  part L3 owes the table, #762). `referencesKinded` makes it a fact of every
+  run, `eventReadsTyped` and the ownership premises then give each read a
+  value of its place's kind (`readsTyped_of`), and `TypedRowsEnd` excludes
+  chapter 6's reasons.
 - `modeled`: the program reaches no row the construct table's code leaves
   out (`StopOwner.unmodeled`). It is false of an accepted program that uses
   one of those forms, and goes away as each row is written; no part excludes
@@ -468,8 +471,8 @@ structure RowPremises : Prop where
   formed : SourceFormed (R.code src).base.params (R.code src).base.source
   typed : SourceTyped w.types (R.code src) (R.cells src) (R.answers src) (R.bodies src) w.nodeOf
     (R.functions src) (R.layout src).site
-  references : RaceFreeRuns (R.started src start received) env →
-    ReferencesKinded (w.realized src env start received) w.types.runs
+  references : referencesFormed (R.bodies src) w.types.runs
+    (Code.entryStart (P := SourcePt) (R.started src start received)).args = true
   modeled : StopsExcluded (R.started src start received) env .unmodeled
   texts : ReaderTexts (R.code src).base.params (R.code src).base.source
 

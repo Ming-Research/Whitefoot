@@ -3,12 +3,13 @@ import Fixtures.EventReads
 /-!
 # A run whose reference variables hold what they are declared to hold
 
-The composition of part L4's reads takes `ReferencesKinded` as a premise of the
-run (#1925 owes it of every program). Here it is proved of the first concurrent
-case with every order open: a kernel walk of every interleaving finds, at each
-machine and after each access of each running row, that the references of
+`referencesKinded` proves `ReferencesKinded` of every program from a check of
+its bodies (#1925). Here it is found of the first concurrent case with every
+order open without that proof: a kernel walk of every interleaving finds, at
+each machine and after each access of each running row, that the references of
 `main` and of `wait_until_set` name one place (`plainEverywhere`), and neither
-function declares a reference to a run of elements.
+function declares a reference to a run of elements. `ReferenceRuns.lean`
+compares the check with it.
 -/
 
 set_option Elab.async false

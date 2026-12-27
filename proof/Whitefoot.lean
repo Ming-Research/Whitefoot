@@ -1321,6 +1321,7 @@ import Whitefoot.OwnProofs.LaterAccesses
 import Whitefoot.OwnProofs.EventReadsTyped
 import Whitefoot.OwnProofs.ReadsTyped
 import Whitefoot.OwnProofs.ReferenceKinds
+import Whitefoot.OwnProofs.ReferenceTracking
 import Whitefoot.OwnProofs.LeftNode
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops

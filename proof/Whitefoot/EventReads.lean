@@ -296,10 +296,8 @@ one kind through its body [REF-1, TYPE-8]. -/
 def referencesFormed (prog : OwnProgram T) (runs : Nat → String → Option Bool) (start : List (String × Held)) : Bool :=
   ((List.range prog.length).all fun fn =>
     (prog[fn]?).all fun b => b.nodes.all fun n => n.evs.all (Ev.referencesFormed prog runs fn)) &&
-  start.all fun (x, h) =>
-    match (prog[0]?).bind (·.decl? x), h.sel? with
-    | some (_, .ref), some sel => sel.run? == runs 0 x
-    | _, _ => true
+  (prog[0]?).all fun b => start.all fun x =>
+    !b.isRef x.1 || x.2.sel?.all fun sel => sel.run? == runs 0 x.1
 
 end
 
