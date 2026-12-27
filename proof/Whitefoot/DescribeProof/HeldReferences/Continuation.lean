@@ -47,10 +47,10 @@ theorem alive_history {S : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Pl
 
 /-- The result is a new value node. Neither an operation's result nor an
 uninterpreted call result gives a path to a reference. -/
-theorem result_follows (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) {info : CallInfo σ}
-    (formed : info.formedIn S = true)
-    (w : SValuation) (s : Store) (A : Place → σ.Ty → Prop) :
-    Follows σ (callContinuation σ S info) w s A ((callContinuation σ S info).canon info.result) := by
+theorem result_unknown (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) {info : CallInfo σ}
+    (formed : info.formedIn S = true) :
+    let T := callContinuation σ S info
+    T.has (T.canon info.result) = true ∧ T.placesKnown (T.canon info.result) = false := by
   have ok := callFormed_of formed
   have fresh := CallReads.result_fresh ok.formed (CallReads.callValued_versions wf info ok.formed.nodes)
   have more := callReadMap_result laws (wellFormed_iff.1 wf) ok
@@ -62,10 +62,9 @@ theorem result_follows (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed =
     exact List.mem_cons_self
   have has : T.has info.result = true := has_of_mem mem
   have self : T.canon info.result = info.result := canon_of_has facts.2.wellFormed has
-  change Follows σ T w s A (T.canon info.result)
+  change T.has (T.canon info.result) = true ∧ T.placesKnown (T.canon info.result) = false
   rw [self]
-  refine ⟨has, ?_⟩
-  intro _ _ _ _ _ _ known
+  refine ⟨has, Bool.eq_false_iff.2 fun known => ?_⟩
   have node : T.node? info.result = some ⟨info.result, .val (callResult σ S info), info.resultTy⟩ :=
     node?_of_mem facts.2.nodup mem
   change T.targetsKnown T.nodes.length info.result = true at known
@@ -76,6 +75,16 @@ theorem result_follows (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed =
     unfold callResult at known
     cases op : σ.rowOp info.callee <;> rw [op] at known <;> cases known
 
+theorem result_follows (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) {info : CallInfo σ}
+    (formed : info.formedIn S = true)
+    (w : SValuation) (s : Store) (A : Place → σ.Ty → Prop) :
+    Follows σ (callContinuation σ S info) w s A ((callContinuation σ S info).canon info.result) := by
+  obtain ⟨has, unknown⟩ := result_unknown laws wf formed
+  refine ⟨has, ?_⟩
+  intro _ _ _ _ _ _ known
+  rw [unknown] at known
+  cases known
+
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt}
 
@@ -85,13 +94,16 @@ cannot denote a reference with a known target. -/
 theorem transfer_kept (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
-    ∃ made, ActsKept S made acts ∧
+    ∃ made, ActsKept S made acts ∧ (∀ x ∈ made, S.placesKnown x = false) ∧
       ∀ v a A, Alive (R.setting src) S v a A → Lasts (R.setting src) S v a made := by
   obtain ⟨formed, start⟩ := transfers_start R src accepts know.reads p S acts mem
   rcases start with kept | ⟨T, before, info, at_, ok, call, rfl, kept⟩
-  · exact ⟨[], actsKept_of formed kept, fun _ _ A al => ⟨A, al, fun _ h => nomatch h⟩⟩
+  · exact ⟨[], actsKept_of formed kept, fun _ h => nomatch h, fun _ _ A al => ⟨A, al, fun _ h => nomatch h⟩⟩
   · have wf := (Identities.acts_ok know.laws before T (know.states _ _ at_) ok).2
-    refine ⟨_, actsKept_of formed kept, fun v a A al => ⟨A, al, ?_⟩⟩
+    refine ⟨_, actsKept_of formed kept, ?_, fun v a A al => ⟨A, al, ?_⟩⟩
+    · intro x hx
+      obtain rfl := List.mem_singleton.1 hx
+      exact (result_unknown know.laws wf call).2
     intro x hx
     obtain rfl := List.mem_singleton.1 hx
     exact result_follows know.laws wf call v a.store A
@@ -105,7 +117,7 @@ theorem transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
     (start : ∀ v, inputs v → CoversUnder (R.setting src) S a v → ∃ A, Alive (R.setting src) S v a A)
     {w : SValuation} (holds : out w) (cover : CoversUnder (R.setting src) (S.applyAll pre) b w) :
     ∃ A, Alive (R.setting src) (S.applyAll pre) w b A := by
-  obtain ⟨made, kept, init⟩ := transfer_kept know accepts mem
+  obtain ⟨made, kept, _, init⟩ := transfer_kept know accepts mem
   have lasts : ∀ v, inputs v → CoversUnder (R.setting src) S a v → Lasts (R.setting src) S v a made := by
     intro v hv cov
     obtain ⟨A, al⟩ := start v hv cov

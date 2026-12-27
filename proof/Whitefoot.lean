@@ -1550,6 +1550,7 @@ import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.HeldReferences.Entry
 import Whitefoot.DescribeProof.HeldReferences.Join
 import Whitefoot.DescribeProof.HeldReferences.Continuation
+import Whitefoot.DescribeProof.HeldReferences.Typed
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Chain
