@@ -35,105 +35,134 @@ variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt}
 /-- No edge of a list ends the activation. -/
 def Continues (es : List (SymEdge σ)) : Prop := ∀ e ∈ es, e.exit = none
 
-theorem continues_nil : Continues ([] : List (SymEdge σ)) := fun _ h => by cases h
+/-- An edge may go on or give the statement's designated exit. -/
+def ExitsAs (x : Option SymExit) (es : List (SymEdge σ)) : Prop :=
+  ∀ e ∈ es, e.exit = none ∨ e.exit = x
 
-theorem continues_append {xs ys : List (SymEdge σ)} (h : Continues xs) (h' : Continues ys) : Continues (xs ++ ys) :=
+variable {x : Option SymExit}
+
+theorem exits_nil : ExitsAs x ([] : List (SymEdge σ)) := fun _ h => by cases h
+
+theorem exits_append {xs ys : List (SymEdge σ)} (h : ExitsAs x xs) (h' : ExitsAs x ys) : ExitsAs x (xs ++ ys) :=
   fun e mem => (List.mem_append.1 mem).elim (h e) (h' e)
 
-theorem continues_flat {α : Type} {l : List α} {F : α → List (SymEdge σ)} (each : ∀ x ∈ l, Continues (F x)) :
-    Continues (l.flatMap F) := by
+theorem exits_flat {α : Type} {l : List α} {F : α → List (SymEdge σ)} (each : ∀ a ∈ l, ExitsAs x (F a)) :
+    ExitsAs x (l.flatMap F) := by
   intro e he
   obtain ⟨x, hx, he⟩ := List.mem_flatMap.1 he
   exact each x hx e he
 
-theorem continues_map {xs : List (SymEdge σ)} (g : SymEdge σ → SymEdge σ) (kept : ∀ e, (g e).exit = e.exit)
-    (h : Continues xs) : Continues (xs.map g) := by
+theorem exits_map {xs : List (SymEdge σ)} (g : SymEdge σ → SymEdge σ) (kept : ∀ e, (g e).exit = e.exit)
+    (h : ExitsAs x xs) : ExitsAs x (xs.map g) := by
   intro e mem
   obtain ⟨e0, inner, rfl⟩ := List.mem_map.1 mem
-  exact (kept e0).trans (h e0 inner)
+  rw [kept e0]
+  exact h e0 inner
 
-theorem continues_mk {established : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)}
+theorem exits_mk {established : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)}
     {call : Option (SymCall σ)} {owns : List (String × String)} :
-    Continues (mkEdge f pt established k q acts call owns) := by
+    ExitsAs x (mkEdge f pt established k q acts call owns) := by
   intro e he
   unfold mkEdge at he
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, _, he⟩ := List.mem_map.1 he
   cases call with
   | none =>
     subst he
-    rfl
+    exact .inl rfl
   | some c =>
     subst he
-    rfl
+    exact .inl rfl
+
+/-- The exit of a statement is independent of the phase that finishes it. -/
+def statementExit (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (pos : SPos) (s : Tree) : Option SymExit :=
+  let nm0 := fun (tag : String) => s!"{pos}.0 {tag}"
+  let resultTy : Option σ.Ty := (sp.declared f.name).map (·.resultTy)
+  let failure : Option (σ.Ty × Nat) := do
+    let ty ← resultTy
+    let k ← indexIn "Err" (← σ.variants ty)
+    return (ty, k)
+  if s.prod == "return_stmt" then
+    match s.kids.filter (·.prod == "expr") with
+    | [e] =>
+      let named := (declaredCall? prm sp src e).isSome || (objectOf prm src e).isSome
+      let variant := match e.kids with
+        | [.node "call" ck] =>
+          match resolveCall prm src (.node "call" ck) with
+          | .construction tag _ => some [tag]
+          | _ => none
+        | _ => none
+      some { value := nm0 (if named then "result" else "value"), info := { mayHold := variant } }
+    | _ => resultTy.map fun _ => { value := nm0 "values", info := { mayHold := none } }
+  else if (propagated? s).isSome then failure.map fun (_, k) => { value := nm0 "failed", info := .propagated k }
+  else none
 
 set_option maxHeartbeats 2000000 in
-/-- A statement that neither returns nor propagates has no edge that ends the
-activation. -/
-theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : Source) {s : Tree} (rd : ActReads σ)
-    (fuel : Nat) (ret : s.prod ≠ "return_stmt") (passed : propagated? s = none) :
-    Continues (stmtEdges prm sp src f pt s rd fuel) := by
+theorem stmtEdges_exit (prm : RowParams) (sp : SourceStateParams σ) (src : Source) {s : Tree} (rd : ActReads σ)
+    (fuel : Nat) :
+    ExitsAs (statementExit prm sp src f pt.pos s) (stmtEdges prm sp src f pt s rd fuel) := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
     form i moved fields apart values tag targets binders guard
-  have hEdge : ∀ (k : Nat) q acts call owns, Continues (edge k q acts call owns) :=
-    fun _ _ _ _ _ => continues_mk
-  have hWith : ∀ est (k : Nat) q dc after, Continues (callEdgeWith est k q dc after) := by
+  change ExitsAs exitValue _
+  have hEdge : ∀ (k : Nat) q acts call owns, ExitsAs exitValue (edge k q acts call owns) :=
+    fun _ _ _ _ _ => exits_mk
+  have hWith : ∀ est (k : Nat) q dc after, ExitsAs exitValue (callEdgeWith est k q dc after) := by
     intro est k q dc after
     simp only [callEdgeWith]
     split
-    · exact continues_mk
-    · exact continues_nil
-  have hCall : ∀ (k : Nat) q dc after, Continues (callEdge k q dc after) :=
+    · exact exits_mk
+    · exact exits_nil
+  have hCall : ∀ (k : Nat) q dc after, ExitsAs exitValue (callEdge k q dc after) :=
     fun k q dc after => hWith [] k q dc after
-  have hBranches : ∀ acts c, Continues (branches acts c) := by
+  have hBranches : ∀ acts c, ExitsAs exitValue (branches acts c) := by
     intro acts c
-    exact continues_append (hEdge _ _ _ _ _) (hEdge _ _ _ _ _)
-  have hArms : ∀ acts after v m, Continues (armEdges acts after v m) := by
+    exact exits_append (hEdge _ _ _ _ _) (hEdge _ _ _ _ _)
+  have hArms : ∀ acts after v m, ExitsAs exitValue (armEdges acts after v m) := by
     intro acts after v m
     simp only [armEdges]
-    exact continues_flat fun ⟨⟨_, _⟩, _⟩ _ => continues_mk
-  have noValue : exitValue = none := by
-    simp only [exitValue, beq_false_of_ne ret, passed, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-  have hEnding : ∀ (k : Nat) acts call, Continues (ending k acts call) := by
+    exact exits_flat fun ⟨⟨_, _⟩, _⟩ _ => exits_mk
+  have hEnding : ∀ (k : Nat) acts call, ExitsAs exitValue (ending k acts call) := by
     intro k acts call e he
-    simp only [ending, noValue, Option.toList_none, List.map_nil, List.not_mem_nil] at he
-  have hReturning : ∀ (k : Nat) acts, Continues (returning k acts) := by
+    obtain ⟨v, hv, rfl⟩ := List.mem_map.1 he
+    exact .inr (Option.mem_toList.1 hv).symm
+  have hReturning : ∀ (k : Nat) acts, ExitsAs exitValue (returning k acts) := by
     intro k acts
     simp only [returning]
     split
     · exact hEnding _ _ _
-    · exact continues_flat fun _ _ => hEdge _ _ _ _ _
-  have hReturningCall : ∀ (k : Nat) dc after, Continues (returningCall k dc after) := by
+    · exact exits_flat fun _ _ => hEdge _ _ _ _ _
+  have hReturningCall : ∀ (k : Nat) dc after, ExitsAs exitValue (returningCall k dc after) := by
     intro k dc after
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _
-      · exact continues_nil
-    · exact continues_flat fun _ _ => hCall _ _ _ _
-  have hObject : ∀ q e name holder after, Continues (objectEdge q e name holder after) := by
+      · exact exits_nil
+    · exact exits_flat fun _ _ => hCall _ _ _ _
+  have hObject : ∀ q e name holder after, ExitsAs exitValue (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
     split
     · split
-      · exact continues_map _ (fun _ => rfl) (hEdge _ _ _ _ _)
-      · exact continues_nil
-    · exact continues_nil
-  have hStart : ∀ q e, Continues (startEdge q e) := by
+      · exact exits_map _ (fun _ => rfl) (hEdge _ _ _ _ _)
+      · exact exits_nil
+    · exact exits_nil
+  have hStart : ∀ q e, ExitsAs exitValue (startEdge q e) := by
     intro q e
     simp only [startEdge]
     split
-    · exact continues_map _ (fun _ => rfl) (hEdge _ _ _ _ _)
-    · exact continues_nil
-  have hApart : ∀ es, apart = some es → Continues es := by
+    · exact exits_map _ (fun _ => rfl) (hEdge _ _ _ _ _)
+    · exact exits_nil
+  have hApart : ∀ es, apart = some es → ExitsAs exitValue es := by
     intro es h
     simp only [apart] at h
     split at h
     · cases h
       repeat' first
-        | exact continues_nil
+        | exact exits_nil
         | exact hEdge _ _ _ _ _
         | split
         | (dsimp only)
@@ -150,11 +179,11 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
   split
   all_goals
     with_reducible repeat' first
-      | exact continues_nil
+      | exact exits_nil
       | exact hBranches _ _
       | exact hArms _ _ _ _
-      | (refine continues_flat fun ⟨⟨_, _⟩, _⟩ _ => hWith _ _ _ _ _)
-      | (refine continues_append ?_ ?_)
+      | (refine exits_flat fun ⟨⟨_, _⟩, _⟩ _ => hWith _ _ _ _ _)
+      | (refine exits_append ?_ ?_)
       | exact hEnding _ _ _
       | exact hReturning _ _
       | exact hReturningCall _ _ _
@@ -166,11 +195,23 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
       | split
       | (dsimp only)
 
+/-- A statement that neither returns nor propagates has no edge that ends the
+activation. -/
+theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : Source) {s : Tree} (rd : ActReads σ)
+    (fuel : Nat) (ret : s.prod ≠ "return_stmt") (passed : propagated? s = none) :
+    Continues (stmtEdges prm sp src f pt s rd fuel) := by
+  intro e mem
+  rcases stmtEdges_exit prm sp src rd fuel e mem with no | exit
+  · exact no
+  simpa only [statementExit, beq_false_of_ne ret, passed, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    using exit
+
 /-- The position of what the code records of an activation's ends is that of an
 edge that ends it. -/
 theorem exits_at {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {settled : List (SPt × HeaderInfo)}
     {sig : EntrySig σ} (entry : sp.entry f = some sig) {x} (hx : x ∈ (buildFn prm sp src f settled).exits) :
-    ∃ e ∈ exitEdges prm sp src f, x.point.fn = e.src.fn ∧ x.point.pos = e.src.pos := by
+    ∃ e ∈ exitEdges prm sp src f, x.point.fn = e.src.fn ∧ x.point.pos = e.src.pos ∧
+      ∃ v, e.exit = some v ∧ x.value = v.value := by
   have eq : (buildFn prm sp src f settled).exits =
       ((exitEdges prm sp src f).filterMap SymEdge.exitPoints).map (·.2) := by
     unfold buildFn
@@ -181,8 +222,8 @@ theorem exits_at {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s
   obtain ⟨e, he, made⟩ := List.mem_filterMap.1 hy
   refine ⟨e, he, ?_⟩
   unfold SymEdge.exitPoints at made
-  obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.1 made
-  exact ⟨rfl, rfl⟩
+  obtain ⟨v, exit, rfl⟩ := Option.map_eq_some_iff.1 made
+  exact ⟨rfl, rfl, v, exit, rfl⟩
 
 end Exits
 
@@ -203,7 +244,7 @@ theorem no_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands 
   obtain ⟨settled, eq⟩ := part_exits R src g
   rw [eq] at hx
   obtain ⟨sig, entry, _⟩ := reads.entry g hg
-  obtain ⟨e, he, atFn, atPos⟩ := exits_at entry hx
+  obtain ⟨e, he, atFn, atPos, _⟩ := exits_at entry hx
   have he := (List.mem_filter.1 he).1
   rw [fnEdges_eq] at he
   obtain ⟨he, ends⟩ := List.mem_filter.1 he
