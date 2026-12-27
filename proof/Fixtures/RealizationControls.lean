@@ -209,4 +209,54 @@ def callsBodyless (writes : List (RPlace T)) : Lowered := { prog := [
 #guard premisesHold (callsBodyless [B "out"])
 #guard missesOnly (callsBodyless []) ["writesFromRows"]
 
+/-! ## Self-tail boundaries [FN-10, STOR-3] -/
+
+-- Even with nothing to pass or release, a transfer ends the activation.
+-- Both proposed edges are legal graph edges on a non-tail node.
+private def tailEdges (tail : Bool) : List Bool :=
+  let call := Ev.call (Ty := T) 0 [] [] [] true
+  let es := (if tail then [call] else []) ++ [.scopeExit []]
+  [nd es [], nd es [1], nd es [] (some 0), nd es.dropLast []].map fun node =>
+    let b : Body T := { nodes := [node, nd [retUnit] []] }
+    b.edgesFormed
+
+#eval expectEq "ordinary edge shapes" (tailEdges false) [true, true, true, true]
+#eval expectEq "a tail node needs its exit and has no continuation" (tailEdges true) [true, false, false, false]
+
+-- Run the transfer of selfTransfer directly. The call moves right, then
+-- left, into left and right respectively. The two boxes have the same type.
+-- The only remaining owners, in release order, are empty, spare and more.
+private def exchangeRow (swap : Bool) (order : List String) : Lowered :=
+  let place := Place.binding ([], 1)
+  let releases := order.map fun x =>
+    let t := if x == "empty" then "Token" else if x == "spare" then "Box<u64>" else "bool"
+    (place x, releaseWalk cells t)
+  { selfTransfer.low with patch := [((1, 4), fun _ =>
+      .consume (place "right") fun r => .consume (place "left") fun l =>
+        .finish (.tail (1, 0) [("more", .owned (bool false)), ("left", if swap then r else l),
+          ("right", if swap then l else r)] releases))] }
+
+private def exchangeStep (l : Lowered) : Option Bool := do
+  let (m, f, res@(.ok _ _ (.tail ..))) ← stepAt l (1, 4) | none
+  let (st, _) ← rootFrame m
+  return stepRealizes cells Sym.own l.prog { node := some } l.pr 1 4 m.store f.act
+    (stepStoreBefore l m) st.frames res
+
+private def exchangedResult (l : Lowered) : Option Nat := do
+  let (m, _, _) ← stepAt l (0, 3)
+  return natOf (← m.store.root? (.binding ([], 0) "seen"))
+
+private def boxes (swap : Bool) := exchangeRow swap ["empty", "spare", "more"]
+
+-- The caller observes the new left payload. Reversing just the two
+-- bindings changes it without changing any consumption, type or release.
+#eval expectEq "the caller sees right only after the swap"
+  ([true, false].map fun swap => exchangedResult (boxes swap)) [some 8, some 2]
+#eval expectEq "two moved boxes and reverse declaration order" (exchangeStep (boxes true)) (some true)
+#eval expectEq "wrong order within one scope, or the same owner twice"
+  ([["spare", "empty", "more"], ["spare", "spare", "more"]].map fun xs => exchangeStep (exchangeRow true xs))
+  [some false, some false]
+#eval expectEq "a transfer must bind each box to the parameter that takes it"
+  (exchangeStep (boxes false)) (some false)
+
 end OwnCounter
