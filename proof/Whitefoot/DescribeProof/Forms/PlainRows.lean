@@ -148,11 +148,11 @@ theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand f
         refine absurd ?_ row.some_
         simp only [stmtEdges, early0, test, kind, init, Option.getD_none, ↓reduceIte]
       | some q =>
-        exact give_takes row kind init expr (kid_typed here stands whole
-          (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) (by rw [kind0]; decide) rfl)
-          (by rw [typed]; exact delivered_given here stands reads mem kind0 (q := q.1) (x := q.2)
-            (by rw [← at_]; exact init) (by rw [← stmt]; exact expr))
-          call declared object begun
+        refine give_takes row kind init expr (kid_typed here stands whole
+          (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) (by rw [kind0]; decide) rfl) ?_ call declared object begun
+        rw [typed]
+        exact delivered_given here stands reads mem kind0 (q := q.1) (x := q.2)
+          (by rw [← at_]; exact init) (by rw [← stmt]; exact expr)
     · obtain ⟨ks, eq⟩ := node_of_prod (by decide) kind
       obtain ⟨x, e, rest, rfl⟩ := tested_kids (.inl rfl) (grown' _ _ eq)
       have kids : pi.stmt.kids = .leaf x :: .node "expr" e :: rest := by rw [eq]; rfl
