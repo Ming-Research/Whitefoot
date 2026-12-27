@@ -25,8 +25,8 @@ adds. -/
 theorem siteSeparate_binding (prm : RowParams) (src : Source) (ask : Option (List Stated)) {p q : SitePlace}
     {r : String} (hp : p.place = ⟨.binding r, []⟩) (hq : q.place = ⟨.binding r, []⟩) :
     siteSeparate prm src ask p q = .unproved := by
-  have same : ∀ answers, separatedBy answers p q = false := by
-    intro answers
+  have same : ∀ shared answers, separatedBy shared answers p q = false := by
+    intro shared answers
     unfold separatedBy SitePlace.loc
     rw [hp, hq]
     show (judge siteCells answers ⟨.binding r, []⟩ ⟨.binding r, []⟩ == .disjoint) = false

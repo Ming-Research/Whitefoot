@@ -346,7 +346,8 @@ theorem holder_foot (reach : R.Reached m) (run : R.Running m s st f)
 
 /-- A place the frame above saves for its return, typed in the frames below
 it, lies in a root they name. -/
-theorem dest_foot (reach : R.Reached m) (run : R.Running m s st f)
+theorem dest_foot_at (reach : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
+    (mode : st.mode = .run)
     (suf : (above :: g :: rest) <:+ st.frames) {d : Place} (hd : d ∈ above.dests) {u : Store} {t : Ty}
     (typed : typedAt R.tc u (R.rootTy (g :: rest) u) t d = true) : Foot R (g :: rest) d.root := by
   rcases StrandLocal.typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) typed with
@@ -356,14 +357,19 @@ theorem dest_foot (reach : R.Reached m) (run : R.Running m s st f)
   · rw [root]
     exact True.intro
   · rw [root]
-    exact named_open reach run suf (.inr ⟨d, hd, root⟩)
-  · have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
-    have ids := ExitHistory.frame_ids reach run.2.1 mem
+    exact named_open_at reach live found mode suf (.inr ⟨d, hd, root⟩)
+  · have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
+    have ids := ExitHistory.frame_ids reach live mem
     have here := suf.subset (List.mem_cons_self (a := above))
     have next := suf.subset (List.mem_cons_of_mem above (List.mem_cons_self (a := g) (l := rest)))
     have near := (StackOrder.destsBelow reach mem above here d hd).1
     rw [root] at near ⊢
     exact ⟨g, List.mem_cons_self, near.1.trans ((ids above here).trans (ids g next).symm), R.order.first _⟩
+
+theorem dest_foot (reach : R.Reached m) (run : R.Running m s st f)
+    (suf : (above :: g :: rest) <:+ st.frames) {d : Place} (hd : d ∈ above.dests) {u : Store} {t : Ty}
+    (typed : typedAt R.tc u (R.rootTy (g :: rest) u) t d = true) : Foot R (g :: rest) d.root :=
+  dest_foot_at reach run.2.1 run.2.2.1 run.2.2.2.2.1 suf hd typed
 
 end WaitingWrites
 end Kernel

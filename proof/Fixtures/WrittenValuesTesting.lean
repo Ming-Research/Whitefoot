@@ -1,13 +1,13 @@
 import Fixtures.OwnershipCounterexamples
 
-/-! # What a node writes, against the draft's own sentences (#1637)
+/-! # What a node writes, against the specification's own sentences (#1637)
 
 `Fixtures/OwnershipHeldFit.lean` has one wrong value at each kind of write.
 The programs here ask what those leave out: a wrong value that a later write
 of the same event replaces, two values of one type that change places, the
 position of each write where the operands before it make reads of their own,
-and the places a read may name. The expected results are the draft's
-(`spec/next/kernel-spec.md`): an exchange writes each place's old value into
+and the places a read may name. The expected results are the specification's
+(`spec/kernel-spec.md`): an exchange writes each place's old value into
 the other, and may name one place twice [OP-11]; an assignment evaluates its
 right side, then its target place [SET-1], and its displaced value is released
 [WIN-4]; an end take moves the value at the end of its window [OP-10]; a
@@ -259,7 +259,7 @@ def owed (p : Probe) : Option (List (AccessKind × List (Loc T)) × List (Loc T 
   some ((nodeAccesses (keyWidths Sym.own) c st node.evs).map fun a => (a.kind, a.locs),
     (nodeReleases c st node.evs).1)
 
-/-- The probes whose node owes other accesses or releases than the draft's:
+/-- The probes whose node owes other accesses or releases than the specification's:
 one release, of the temporary, over a live `u64`, whose write comes last, and
 none over a dead binding. -/
 def disposedOtherwise : List String :=

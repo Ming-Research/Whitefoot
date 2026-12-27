@@ -15,8 +15,8 @@ The proof is one instance of the walk over every kind of step
 to each machine `m` the step builds, and says that `m` differs from `a` only
 where the events the step appended so far, or the activations it began or
 ended so far, say. A root there throughout goes from its value at `a` to its
-value at `m` by writes at the places those events name (`Edits`), and an
-activation ends only where the step drops it (`Drops`). It rests on an
+value at `m` by writes at the places those events name (`Edits`).
+The machine step’s drops are characterized separately in `StepActs.lean`. It rests on an
 invariant of every machine an execution reaches (`Inv`): the trace is kept;
 every binding that holds a value belongs to an activation that exists; every
 activation is numbered below its origin's count of activations and runs in an
@@ -481,7 +481,6 @@ structure Rel (s : StrandId) (a m : Machine P) : Prop where
   /-- A root there throughout changes by the writes the events name. -/
   edits : ∀ r, (∀ act name, r = .binding act name → act ∈ a.store.acts ∧ act ∈ m.store.acts) →
     Edits (WrittenAt (stepEvents a m)) r a.store m.store
-  dropped : ∀ act ∈ a.store.acts, act ∉ m.store.acts → Drops a s act
 
 variable {s y : StrandId} {a m n : Machine P} {x st : Strand P}
 
@@ -527,7 +526,6 @@ theorem Rel.refl (h : Inv a) : Rel s a a where
   numbered := fun _ h => .inl h
   walks := fun _ ne => absurd rfl ne
   edits := fun _ _ => .refl
-  dropped := fun _ here gone => absurd here gone
 
 theorem stepEvents_extend {a m n : Machine P} (pre : a.trace.toList <+: m.trace.toList) {new : List Event}
     (ext : n.trace.toList = m.trace.toList ++ new) : stepEvents a n = stepEvents a m ++ new := by
@@ -561,8 +559,7 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
       Edits (WrittenAt new) r m.store n.store := by exact fun _ _ => .same .refl rfl) :
     Rel s a n := by
   have ev : stepEvents a n = stepEvents a m ++ new := stepEvents_extend h.trace trace
-  refine ⟨h.old, inv, h.trace.trans ⟨new, trace.symm⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r live => ?_,
-    fun act here gone => h.dropped act here fun still => gone (kept act still)⟩
+  refine ⟨h.old, inv, h.trace.trans ⟨new, trace.symm⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r live => ?_⟩
   · intro t ht hne
     by_cases same : n.strand? t = m.strand? t
     · obtain ⟨none, e, he, hk⟩ := h.strands t ht (by rwa [same] at hne)
@@ -684,10 +681,10 @@ theorem Rel.write (h : Rel s a m) {hs : List ObjId} {p : Place} {v : Held}
   exact h.stores t y _ (put_acts put) (put_bound put h.now.bound (.inr (defined_root dfd)))
     (.of_put put ⟨_, access_mem_ofWrite _ _ _, rfl, rfl, nofun⟩)
 
-theorem Rel.drop (h : Rel s a m) (act : ActId) (drops : Drops a s act) :
+theorem Rel.drop (h : Rel s a m) (act : ActId) :
     Rel s a (m.dropActivation act) := by
   refine ⟨h.old, ?_, h.trace, h.strands, h.objects, h.counts, h.grow, h.members, ?_,
-    fun x hx => h.numbered x (mem_drop.mp hx).1, h.walks, fun r live => ?_, fun x here gone => ?_⟩
+    fun x hx => h.numbered x (mem_drop.mp hx).1, h.walks, fun r live => ?_⟩
   · refine ⟨h.now.record, ?_, ?_, h.now.ids, h.now.frames, h.now.first⟩
     · intro act' name hs
       change ((m.store.dropActivation act).root? (.binding act' name)).isSome = true at hs
@@ -719,10 +716,6 @@ theorem Rel.drop (h : Rel s a m) (act : ActId) (drops : Drops a s act) :
         exact ⟨fun ha => (mem_drop.mp (iff.mp ha)).1, fun hm => iff.mpr (mem_drop.mpr ⟨hm, ne⟩)⟩
   · exact .same (h.edits r fun x name eq => ⟨(live x name eq).1, (mem_drop.mp (live x name eq).2).1⟩)
       (root?_drop_other _ _ fun name eq => (mem_drop.mp (live act name eq).2).2 rfl)
-  · by_cases e : x = act
-    · rw [e]
-      exact drops
-    · exact h.dropped x here fun still => gone (mem_drop.mpr ⟨still, e⟩)
 
 theorem Rel.record (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
     (fr : ∀ g ∈ st.frames, Reserved m g.origin) : Rel s a (m.setStrand st) := by
@@ -730,7 +723,7 @@ theorem Rel.record (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
   have xid : x.id = s := StepWalk.found_id hs
   refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered, h.walks,
-    h.edits, h.dropped⟩
+    h.edits⟩
   · refine ⟨h.now.record, h.now.bound, h.now.acts, ?_, ?_, h.now.first⟩
     · intro y hy
       rcases setStrand_mem hy with rfl | hy
@@ -1439,7 +1432,7 @@ theorem Rel.row (h : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {ev
 
 theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Rel (P := P) s) where
   pending := by
-    intro a n x st p es h hs ok hid owes hfr _ _ _
+    intro a n x st p es h hs ok hid _ hfr _ _ _
     cases p with
     | release q w =>
       cases hr : Kernel.release w a st.id q with
@@ -1462,12 +1455,12 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
       split at ok
       · cases ok
       · cases ok
-        exact ((h.emit _ _).drop act ⟨x, hs, .inl ⟨_, owes⟩⟩).set hs hid (.of_eq hfr)
+        exact ((h.emit _ _).drop act).set hs hid (.of_eq hfr)
   row := fun h ok _ => h.row ok
   set := fun h hs hid _ fr _ _ _ _ => h.set hs hid fr
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
-  drop := fun h drops _ => h.drop _ drops
+  drop := fun h _ _ => h.drop _
   write := fun h ok _ => h.write ok
   counts := fun h ho ha hs _ => h.setCounts ho _ (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm)
   call := fun h ho hx => h.call ho hx _ _
@@ -1527,7 +1520,7 @@ theorem Rel.mark (h : Rel s a m) : Rel s a (m.markHost a.trace.size) := by
   obtain ⟨es, eq⟩ := h.trace
   refine ⟨h.old, h.now.congr rfl rfl rfl rfl, ⟨_, (Machine.markHost_append eq.symm).symm⟩, ?_, ?_,
     fun y hy => h.counts y hy, fun y => h.grow y, fun y hy => h.members y hy, ?_, h.numbered, h.walks,
-    fun r live => ?_, h.dropped⟩
+    fun r live => ?_⟩
   · intro t ht hne
     obtain ⟨none, e, he, hk⟩ := h.strands t ht hne
     exact ⟨none, { e with byHost := true }, by rw [ev]; exact List.mem_map_of_mem he, hk⟩

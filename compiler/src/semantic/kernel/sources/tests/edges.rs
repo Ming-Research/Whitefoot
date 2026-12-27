@@ -1,8 +1,7 @@
-//! [OP-17, STATE-2, REL-6] exact results, conversion domains, shifts and joined
-//! checked results at their edges, judged by the one derivation. What each
-//! program should give is read from the operation table of the draft
-//! specification, `spec/next/kernel-spec.md`: a program not proved has inputs
-//! at which what it claims is false, or a claim the table states no fact for.
+//! [OP-17, STATE-2, REL-6] exact results, conversion domains, shifts and joined checked results at
+//! their edges, judged by the one derivation. What each program should give is read from the
+//! operation table of the specification, `spec/kernel-spec.md`: a program not proved has inputs at
+//! which what it claims is false, or a claim the table states no fact for.
 
 use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::derivation::One;

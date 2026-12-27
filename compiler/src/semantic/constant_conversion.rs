@@ -1,6 +1,5 @@
-//! The exact domain of a numeric conversion at a constant, read from the
-//! constant's bits, and the value those bits hold: the one answer both
-//! checkers use.
+//! The exact domain of a numeric conversion at a constant, read from the constant's bits, and the
+//! value those bits hold: the one answer every reader uses.
 
 use super::kernel::state::integer_range;
 use super::model::{CheckedNumericType, CheckedValue, FloatType, IntegerType};
@@ -20,7 +19,7 @@ pub(crate) const fn integer_value(ty: IntegerType, bits: u64) -> i128 {
 }
 
 /// Exact finite decoding after removing powers of two. An all-ones exponent
-/// identifies both infinities and NaNs; OP-6 treats them alike for domain.
+/// identifies both infinities and NaNs; OP-17 treats them alike for domain.
 fn finite_float(ty: FloatType, bits: u64) -> Option<(bool, u64, i32)> {
     let (fraction_bits, exponent_bits, bias) = match ty {
         FloatType::F32 => (23, 8, 127),
@@ -53,7 +52,7 @@ fn finite_float(ty: FloatType, bits: u64) -> Option<(bool, u64, i32)> {
 }
 
 /// Whether `value`, a constant of `source`, lies in the domain of `cvt` to
-/// `destination` [OP-6, OP-17]: at every type a type parameter admits, or at
+/// `destination` [OP-17]: at every type a type parameter admits, or at
 /// none. `None` where the admitted types differ, or `value` is not of `source`.
 pub(crate) fn constant_domain(
     source: CheckedNumericType,

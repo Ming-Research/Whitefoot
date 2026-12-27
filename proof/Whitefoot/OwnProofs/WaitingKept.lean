@@ -167,19 +167,12 @@ private theorem find?_mem_congr {α : Type} {l : List α} {p q : α → Bool} (h
   | cons x xs ih =>
     simp only [List.find?_cons, h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
-/-- A row keeps the declared types the frames `gs` of its stack give, where the
-running frame is not one of them or its node begins no statement. -/
-theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    (reach : R.Reached m) (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
-    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
-    (sub : ∀ k ∈ gs, k ∈ st.frames)
-    (quiet : ∀ k ∈ gs, k.act = f.act → ∀ y p q, Ev.atomicBegin y p q ∉ node.evs) :
-    R.rootTy gs u = R.rootTy gs m.store := by
-  have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
-  have top : f ∈ st.frames := by
-    obtain ⟨_, _, _, _, _, callers, stack⟩ := run
-    rw [stack]
-    exact List.mem_cons_self
+omit [Code C P] [DecidableEq Ty] in
+/-- Frames give the same declared types in two stores where their statement
+bindings are the same. -/
+theorem rootTy_same {t u : Store} (same : ∀ k ∈ gs, ∀ fk jk bk, R.nodeOf k.point = some (fk, jk) →
+    R.prog[fk]? = some bk → ∀ x ∈ bk.atomicBinders, u.root? (.binding k.act x) = t.root? (.binding k.act x)) :
+    R.rootTy gs u = R.rootTy gs t := by
   funext r
   cases r with
   | state o =>
@@ -195,30 +188,43 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
         simp only [Option.bind_some, hb]
         congr 1
         refine find?_mem_congr fun x hx => ?_
-        have same : RootKept.Same (.binding k.act x) m.store u := by
-          refine BinderSet.row_keeps reach run res point body atNode ?_ ?_ ?_
-          · obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx
-            intro s'
-            simp only [SeqRun.rootTy, stackRootTy]
-            cases hf : st.frames.find? (·.act == k.act) with
-            | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp hf k (sub k hk))
-            | some y =>
-              have act : y.act = k.act := by simpa using List.find?_some hf
-              have same := (ExitActs.frames_unique reach mem mem (List.mem_of_find?_eq_some hf) (sub k hk) act).2
-              simp [same, hp, hb, decl]
-          · intro y eq
-            obtain ⟨act, name⟩ := Root.binding.inj eq
-            have same := (ExitActs.frames_unique reach mem mem (sub k hk) top act).2
-            rw [same, point] at hp
-            obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hp)
-            rw [body] at hb
-            obtain rfl := Option.some.inj hb
-            exact name ▸ hx
-          · intro y eq e he p q begins
-            exact quiet k hk (Root.binding.inj eq).1 y p q (begins ▸ he)
-        have eq : u.root? (.binding k.act x) = m.store.root? (.binding k.act x) := same
-        simp only [eq]
+        simp only [same k hk fk jk bk hp hb x hx]
   | _ => rfl
+
+/-- A row keeps the declared types the frames `gs` of its stack give, where the
+running frame is not one of them or its node begins no statement. -/
+theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    (reach : R.Reached m) (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (sub : ∀ k ∈ gs, k ∈ st.frames)
+    (quiet : ∀ k ∈ gs, k.act = f.act → ∀ y p q, Ev.atomicBegin y p q ∉ node.evs) :
+    R.rootTy gs u = R.rootTy gs m.store := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
+  have top : f ∈ st.frames := by
+    obtain ⟨_, _, _, _, _, callers, stack⟩ := run
+    rw [stack]
+    exact List.mem_cons_self
+  refine rootTy_same fun k hk fk jk bk hp hb x hx => ?_
+  refine BinderSet.row_keeps reach run res point body atNode ?_ ?_ ?_
+  · obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx
+    intro s'
+    simp only [SeqRun.rootTy, stackRootTy]
+    cases hf : st.frames.find? (·.act == k.act) with
+    | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp hf k (sub k hk))
+    | some y =>
+      have act : y.act = k.act := by simpa using List.find?_some hf
+      have same := (ExitActs.frames_unique reach mem mem (List.mem_of_find?_eq_some hf) (sub k hk) act).2
+      simp [same, hp, hb, decl]
+  · intro y eq
+    obtain ⟨act, name⟩ := Root.binding.inj eq
+    have same := (ExitActs.frames_unique reach mem mem (sub k hk) top act).2
+    rw [same, point] at hp
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hp)
+    rw [body] at hb
+    obtain rfl := Option.some.inj hb
+    exact name ▸ hx
+  · intro y eq e he p q begins
+    exact quiet k hk (Root.binding.inj eq).1 y p q (begins ▸ he)
 
 /-- A frame still waits as it must after the strand's row, where the row
 leaves its entry copies, its argument temporaries and what its valid

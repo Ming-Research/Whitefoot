@@ -300,8 +300,8 @@ fn stamp(levels: usize, more: &str) -> String {
 
 /// The same where the calls pass on what the descent forms, whose paths grow
 /// with each call. The entry that also answers for reads is missing first.
-/// Each level more has the rest of the check, beside the suggestion, take four
-/// times the memory.
+/// Both a direct recursive call and one after a read must give the same
+/// finite row even when the possible paths exceed the listing limit.
 #[test]
 fn a_recursion_on_a_joined_reference_gets_a_row_that_does_not_grow() {
     let row = "reads(root), writes(root.Full.node.inner.f), writes(root.Full.node.inner.top)";

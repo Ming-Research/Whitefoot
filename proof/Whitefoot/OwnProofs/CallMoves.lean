@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.OwnProofs.WritesUnder
 import Whitefoot.OwnProofs.CallWrites
 import Whitefoot.OwnProofs.ReturnPlaces
@@ -82,15 +83,14 @@ theorem Ongoing.At.standing (at' : w.At m) (h : R.StepFrom m s st m') (old : w.O
   apply Classical.byContradiction
   intro gone
   obtain ⟨reach, _, found, step, _⟩ := id h
-  have rel := FrameStep.stepAt_rel (src := .strand s)
-    reach.2.2.1.inv step
+  have begins := StepActs.begins (src := .strand s) step
   obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
   obtain rfl := Option.some.inj (found.symm.trans found')
   have own := at'.callee_strand reach live
   obtain ⟨y, above, g, callee, shape, calleeAct, _⟩ := at'.stack
   have acts : st ∈ m.strands := List.mem_of_find?_eq_some found
-  obtain ⟨x, is, cases⟩ := rel.dropped act was gone
+  obtain ⟨x, is, cases⟩ := (begins.kept act was).resolve_left gone
   obtain rfl : st = x := Option.some.inj (found.symm.trans is)
   rcases cases with ⟨rest, pending⟩ | ⟨pending, ids, cells, next, mode, t, mem, rfl⟩ |
     ⟨_, _, f, rest, stack, rfl⟩
@@ -226,13 +226,13 @@ private theorem waited_present (h : R.StepFrom m s st m') (waits : w.Awaits m q)
   rw [eq]
   exact now
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 /-- A step that keeps the call under way and whose events spare what was there
 before it changes an old root that stands by writes under the selected places,
 and keeps a place present that none of them lies strictly above, if a frame
 that saves it (`saves`) and a wait for its value (`waited`) keep it so. -/
 private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event}
-    (grows : n'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves n' e) (rel : FrameStep.Rel s m n')
+    (grows : n'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves m n' e) (rel : FrameStep.Rel s m n')
     (old : w.Old r) (there : Standing r m.store) (stands : Standing r n'.store)
     (saves : ∀ {q : Place} {y : Strand P} {above : List (Frame P)} {g k : Frame P}, m.strand? w.call.strand = some y →
       y.frames = above ++ g :: w.below → k ∈ above → q ∈ k.dests → w.Present n' q)

@@ -8,7 +8,7 @@ import Fixtures.DeclaredPlaces
 them: assignments, counted loops, tests of a call's result, returns and result
 lists inside one another, in atomic blocks and beside joins. The checks do
 not read the scopes the rows compute. They read a binding's place in the
-source off its name and hold each run to the draft's own sentences:
+source off its name and hold each run to the specification's own sentences:
 
 - a binding is live and in scope only where the block that declares it is
   entered and its declaration passed [STOR-3, REF-2];
@@ -20,7 +20,7 @@ source off its name and hold each run to the draft's own sentences:
   releases of the edge, and one over a dead binding releases none [WIN-4]. The
   number of them is counted by hand from the program's text.
 
-`main` ends with 0 only where the values it reads are those the draft gives.
+`main` ends with 0 only where the values it reads are those the specification gives.
 -/
 
 namespace RowScopesTesting
@@ -62,7 +62,7 @@ private def notBefore : List Nat → List Nat → Bool
   | a :: as, b :: bs => a > b || (a == b && notBefore as bs)
 
 /-- Whether bindings are listed newest first. A temporary of a call's result
-has no place in the draft's order and is left out. -/
+has no place in the specification's order and is left out. -/
 private def newestFirst (xs : List String) : Bool :=
   let ps := (xs.filter fun x => !(String.ofList (baseOf x)).startsWith "#result").map declaredAt
   (ps.zip (ps.drop 1)).all fun (a, b) => notBefore a b
@@ -310,7 +310,7 @@ private def owners : List Trial := [
     problem (!(t.problemsUnder { t.params with displaced := fun _ _ _ => some .vacant }).isEmpty)
       s!"{t.what}: no old value is missed"
 
--- The order and the scopes are read as the draft states them.
+-- The order and the scopes are read as the specification states them.
 #guard newestFirst [binderName "c" [1, 0, 2], binderName "i" [1, 0], hiddenName "upper" [1], hiddenName "lower" [1], "n"]
 #guard !newestFirst [binderName "a" [0], binderName "b" [1]]
 #guard visibleAt (binderName "a" [1, 0, 0]) [1, 0, 1, 0, 0] && !visibleAt (binderName "a" [1, 0, 0]) [1, 0, 0]

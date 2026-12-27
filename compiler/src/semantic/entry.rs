@@ -45,11 +45,11 @@ pub(crate) enum EntryRejection<'resolved> {
 
 impl EntryRejection<'_> {
     /// The rule the rejection applies.
-    pub(crate) fn rule(&self, rules: crate::RuleSet) -> &'static str {
+    pub(crate) fn rule(&self) -> &'static str {
         match self {
             Self::PendingDeclaration(_) => "MOD-8",
             Self::FunctionMissing | Self::FunctionPrivate => "MOD-9",
-            Self::HeapInClosure { .. } => rules.select("STOR-8", "MOD-17"),
+            Self::HeapInClosure { .. } => "MOD-17",
         }
     }
 }
