@@ -235,7 +235,8 @@ theorem return_entry {C P : Type} [BEq P] [SymCode C P σ] {c : C} {derives : St
 
 end Code
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
 /-- The store at the entry of a run that reads an execution is the one of a
 machine of it. -/
@@ -279,7 +280,8 @@ structure EdgeArrival (R : Reader) (src : SourceProgram) (st : State (R.setting 
   selecting : ∀ v, out v → CoversUnder (R.setting src) st a v → Selecting st a v
 
 theorem edge_arrival (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (so : DescribedSoFar (R := R) src env start received m prior)
+    (h : DescribePremises w permits src env start received)
+    (so : DescribedSoFar (R := R) src env start received m prior)
     (select : SelectsReferences R src env start m prior) {s : StrandId} {act : ActId} {p : SPt}
     {st : State (R.setting src)} {acts : List (Act (R.setting src))} {a a' : ArrivalAt (R.setting src)}
     {inputs out : SValuation → Prop}
@@ -322,7 +324,8 @@ theorem counter_held {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {r k
 
 /-- What the invariants of a loop read is there on entering it. -/
 theorem reads_entering (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (so : DescribedSoFar (R := R) src env start received m prior)
+    (h : DescribePremises w permits src env start received)
+    (so : DescribedSoFar (R := R) src env start received m prior)
     (joins : JoinsTake R src m prior) (select : SelectsReferences R src env start m prior)
     (live : InvariantRoots R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {q p : SPt} {acts : List (Act (R.setting src))} {hd : HeaderInfo}
@@ -400,7 +403,8 @@ theorem reads_entering (covered : StepStaysCovered) {w : Witness R} {permits : H
 
 /-- What the invariants of a loop read is there for a further iteration. -/
 theorem reads_again (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (so : DescribedSoFar (R := R) src env start received m prior)
+    (h : DescribePremises w permits src env start received)
+    (so : DescribedSoFar (R := R) src env start received m prior)
     (joins : JoinsTake R src m prior) (select : SelectsReferences R src env start m prior)
     (live : InvariantRoots R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {q p e : SPt} {acts eacts : List (Act (R.setting src))}
@@ -495,7 +499,8 @@ theorem reads_again (covered : StepStaysCovered) {w : Witness R} {permits : Host
 
 /-- What an invariant statement reads is there. -/
 theorem reads_stated (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (so : DescribedSoFar (R := R) src env start received m prior)
+    (h : DescribePremises w permits src env start received)
+    (so : DescribedSoFar (R := R) src env start received m prior)
     (select : SelectsReferences R src env start m prior) (live : InvariantRoots R src m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {q p : SPt}
     {acts : List (Act (R.setting src))} {inv : LocalInvariant} {site : String} {st : State (R.setting src)}

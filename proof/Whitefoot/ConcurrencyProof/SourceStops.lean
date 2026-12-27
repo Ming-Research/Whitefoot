@@ -288,8 +288,8 @@ private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Mach
       split at h
       · cases h
       · rename_i f callers eq
+        have eq : st.frames = f :: callers := eq
         have frames : ∀ g ∈ f :: callers, G g.point := by
-          have eq : st.frames = f :: callers := eq
           rw [← eq]
           exact hst.1
         split at h
