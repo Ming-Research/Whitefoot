@@ -1177,13 +1177,13 @@ theorem referencesListed {c : Started SiteCode} (sites : ∀ s ∈ c.code.sites,
     refine (StandingFrames.step reach step (on live) (fun none_ act p h => ?_) (fun f frame act p alive other h => ?_)
       fun f frame alive before => ?_).resolve_left fun no => no runs
     · have same : L.step c.code.base.params c.code.base.source m s n = L := by
-        unfold Ledger.step
+        unfold Ledger.step Ledger.stepIn
         rw [none_]
       rw [same]
       exact h
     · have same : ∀ r, (L.step c.code.base.params c.code.base.source m s n).refs act r = L.refs act r := by
         intro r
-        unfold Ledger.step
+        unfold Ledger.step Ledger.stepIn
         rw [frame]
         dsimp only
         split
@@ -1209,7 +1209,7 @@ theorem referencesListed {c : Started SiteCode} (sites : ∀ s ∈ c.code.sites,
             (fun act => act ∉ m.store.acts ∧ firstAmong (n.members.drop m.members.length) act = false)
             (fun act => act ∉ m.store.acts ∧ firstAmong (n.members.drop m.members.length) act = true) := by
           refine ⟨known, fun r => ?_, fun act new_ r => ?_, fun act new_ r => ?_⟩
-          · unfold Ledger.step
+          · unfold Ledger.step Ledger.stepIn
             rw [frame]
             dsimp only
             rw [eq]
@@ -1219,14 +1219,14 @@ theorem referencesListed {c : Started SiteCode} (sites : ∀ s ∈ c.code.sites,
             rw [ite_eq_left alive, ite_eq_left rfl, Option.getD_some, RefFlow.binds_target]
             unfold RefFlow.nodeAt
             rw [reads]
-          · unfold Ledger.step
+          · unfold Ledger.step Ledger.stepIn
             rw [frame]
             dsimp only
             rw [eq]
             dsimp only
             rw [ite_eq_right new_.1, new_.2]
             rfl
-          · unfold Ledger.step
+          · unfold Ledger.step Ledger.stepIn
             rw [frame]
             dsimp only
             rw [eq]

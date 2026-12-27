@@ -29,9 +29,15 @@ structure Launch where
   act : ActId
   ledger : Ledger
 
+/-- What a point's function has for its references (`flowOf`), which is one table
+for every point of a function: `w` is the entry function's. -/
+def flowAt (code : SiteCode) (w : Option RefFlow) (pt : SourcePt) : Option RefFlow :=
+  if pt.fn == code.base.source.entryPt.fn then w else flowOf code.base.params code.base.source pt
+
 /-- The launch of a code's site at a point the root's strand stands at the
 `turn`th time after the first, with the ledger of the steps to it. -/
-def launchFrom (code : SiteCode) (first : SPos) : Nat → Nat → Machine SourcePt → Ledger → Option Launch
+def launchFrom (code : SiteCode) (w : Option RefFlow) (first : SPos) :
+    Nat → Nat → Machine SourcePt → Ledger → Option Launch
   | 0, _, _, _ => none
   | n + 1, turn, m, L =>
     let launching : Option (Frame SourcePt) :=
@@ -40,7 +46,7 @@ def launchFrom (code : SiteCode) (first : SPos) : Nat → Nat → Machine Source
         | .ok _ _ (.overlap ..) => true
         | _ => false
     let on := fun turn => (stepBy code env.inOrder m []).bind fun m' =>
-      launchFrom code first n turn m' (L.step code.base.params code.base.source m (.strand []) m')
+      launchFrom code w first n turn m' (L.stepIn (flowAt code w) m (.strand []) m')
     match launching, turn with
     | some f, 0 => some ⟨launchStore m f, f.act, L.atLaunch code.base.params code.base.source f⟩
     | some _, turn + 1 => on turn
@@ -61,12 +67,17 @@ structure Case where
 
 def Case.code (c : Case) : SiteCode := ⟨{ source := c.source, params := params }, [c.site]⟩
 
-/-- What `f` says of the case's reference at its launch: the variable and the
-places listed for it. -/
-def Case.ask {A : Type} (c : Case) (f : Launch → String → List (Option ResolvedPlace) → A) : Option A :=
-  (launchFrom c.code c.site.first 1000 c.turn (Machine.start c.code) {}).bind fun l =>
+/-- A case's launch, with its reference variable and the places listed for it. -/
+abbrev Found := Launch × String × List (Option ResolvedPlace)
+
+def Case.found (c : Case) : Option Found :=
+  (launchFrom c.code (flowOf params c.source c.source.entryPt) c.site.first 1000 c.turn (Machine.start c.code) {}).bind fun l =>
     let scope := ((c.source.fn? c.site.fn).map (scopeAt · c.site.first)).getD []
-    ((c.code.outerReferences c.site).find? fun (r, _) => scope.contains (c.name, r)).map fun (r, qs) => f l r qs
+    ((c.code.outerReferences c.site).find? fun (r, _) => scope.contains (c.name, r)).map fun (r, qs) => (l, r, qs)
+
+/-- What `f` says of a launch found. -/
+def asked {A : Type} (found : Option Found) (f : Launch → String → List (Option ResolvedPlace) → A) : Option A :=
+  found.map fun (l, r, qs) => f l r qs
 
 def Case.places (c : Case) (slots : List Nat) : List Place :=
   slots.map fun i => (Place.binding ([], 0) (binderName c.array.1 c.array.2)).below (Layout.slotPath i)
@@ -95,16 +106,17 @@ def present (L : Ledger) : Ledger :=
 def Case.wrong (c : Case) : List String :=
   let say := fun (ok : Option Bool) (what : String) => if ok == some true then [] else [s!"{c.what}: {what}"]
   let theirs := some (c.places c.slots)
+  let found := c.found
   say (some ((sitesOf params c.source).contains c.site)) "no site" ++
-    say (c.ask holds) "it holds no place listed" ++
-    say (c.ask fun l _ qs => qs.any fun q => selected l q == theirs)
-      s!"no place listed selects its slots: {reprStr (c.ask fun l _ qs => qs.map (selected l))}" ++
-    say (c.ask fun l _ qs => qs.map (fun q => (q.map fun q => q.offsets.map (launchOffset l.ledger l.act)).getD [none])
+    say (asked found holds) "it holds no place listed" ++
+    say (asked found fun l _ qs => qs.any fun q => selected l q == theirs)
+      s!"no place listed selects its slots: {reprStr (asked found fun l _ qs => qs.map (selected l))}" ++
+    say (asked found fun l _ qs => qs.map (fun q => (q.map fun q => q.offsets.map (launchOffset l.ledger l.act)).getD [none])
         == c.numbers)
-      s!"other numbers: {reprStr (c.ask fun l _ qs => qs.map fun q => q.map fun q =>
+      s!"other numbers: {reprStr (asked found fun l _ qs => qs.map fun q => q.map fun q =>
         (q.offsets, q.offsets.map (launchOffset l.ledger l.act)))}" ++
-    say (c.ask fun l r qs => !holds l r (qs.filter fun q => selected l q != theirs)) "it holds without its place" ++
-    say (c.ask fun l r qs => qs.all (fun q => q.all (·.offsets.isEmpty)) || !holds { l with ledger := shifted l.ledger } r qs)
+    say (asked found fun l r qs => !holds l r (qs.filter fun q => selected l q != theirs)) "it holds without its place" ++
+    say (asked found fun l r qs => qs.all (fun q => q.all (·.offsets.isEmpty)) || !holds { l with ledger := shifted l.ledger } r qs)
       "it holds by other numbers"
 
 /-- The loop at a position of `main`, the run of `n` statements there. -/
@@ -182,7 +194,7 @@ def cases : List Case := [
 
 -- A current target read from what the variable refers to at the launch, and not
 -- from what it did at the header, is another: `r` has been rebound since.
-#guard ((cases[5]?.bind fun c => c.ask fun l r qs => holds { l with ledger := present l.ledger } r qs) == some false)
+#guard ((cases[5]?.bind fun c => asked c.found fun l r qs => holds { l with ledger := present l.ledger } r qs) == some false)
 
 /-- The program whose references go through one another, with an assignment of
 the offset's binding after. -/

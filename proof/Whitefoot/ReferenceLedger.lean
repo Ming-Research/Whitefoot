@@ -143,13 +143,14 @@ def Ledger.leave (L : Ledger) (w : RefFlow) (f : Frame SourcePt) : Ledger :=
 def firstAmong (ms : List (StrandId × MemberKey)) (act : ActId) : Bool := act.2 == 0 && ms.any (·.1 == act.1)
 
 /-- A ledger after a step of `m` that gives `n`, whose members after those of
-`m` are the ones the step began. -/
-def Ledger.step (prm : RowParams) (src : Source) (m : Machine SourcePt) (s : StepSource) (n : Machine SourcePt)
+`m` are the ones the step began, where `flow` gives what the references of a
+point's function may refer to. -/
+def Ledger.stepIn (flow : SourcePt → Option RefFlow) (m : Machine SourcePt) (s : StepSource) (n : Machine SourcePt)
     (L : Ledger) : Ledger :=
   match rowFrame? m s with
   | none => L
   | some f =>
-    match flowOf prm src f.point with
+    match flow f.point with
     | none =>
       { refs := fun act r => if act ∈ m.store.acts then L.refs act r else none
         headers := fun act key => if act ∈ m.store.acts then L.headers act key else none }
@@ -164,6 +165,10 @@ def Ledger.step (prm : RowParams) (src : Source) (m : Machine SourcePt) (s : Ste
           if act ∈ m.store.acts then left.headers act key
           else if firstAmong (n.members.drop m.members.length) act then left.headers f.act key
           else none }
+
+/-- A ledger after a step of a source's code. -/
+def Ledger.step (prm : RowParams) (src : Source) (m : Machine SourcePt) (s : StepSource) (n : Machine SourcePt)
+    (L : Ledger) : Ledger := L.stepIn (flowOf prm src) m s n
 
 /-- The ledgers that the executions to a machine leave. The entry's references
 are what it has on entry, whatever it receives. -/
