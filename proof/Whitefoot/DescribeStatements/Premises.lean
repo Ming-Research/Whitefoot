@@ -67,6 +67,15 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
 
+/-- The declaration used at calls and the signature of the same body
+give each reference parameter the same carried clauses [REL-3]. The
+result and the rest of the two place contexts need not coincide. -/
+def ParameterClausesAgree {σ : StateSetting} (sig : EntrySig σ) (d : DeclaredFn σ) : Prop :=
+  ∀ x ty, (x, ty, true) ∈ sig.params →
+    ∀ k, k = PlaceKind.requirement ∨ k = PlaceKind.postcondition →
+      (invariantPositions σ.toRelSetting d.ctx).filterMap (carriedAt σ x k) =
+        (invariantPositions σ.toRelSetting sig.ctx).filterMap (carriedAt σ x k)
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the

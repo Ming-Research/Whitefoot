@@ -1,5 +1,6 @@
 import Fixtures.BodyReturns
 import Fixtures.RowCover
+import Fixtures.States
 import Whitefoot.CallProof.Unopened
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Written
@@ -296,4 +297,47 @@ example {σ : StateSetting} (info : CallInfo σ) :
       id interval = none := by rfl
 
 end Substitution
+
+namespace Carried
+
+/-! Two abstract readings of the same body. These do not assert acceptance
+of a source program. The row of bump writes p.lo. Its pair must satisfy
+lo ≤ hi both on entry and on return. Omitting written at entry loses
+only the return clause, so comparing requirements alone misses it. -/
+
+open StateProbe RelProbe
+
+private def body (written : List String) : EntrySig stSetting :=
+  { StateProbe.sig [("p", T.ref T.pair, true)] with
+    fn := "bump"
+    ctx := { params := [("p", T.ref T.pair)], written } }
+
+private def declared : DeclaredFn stSetting :=
+  { params := ["p"], contract := (body []).contract, resultTy := u64,
+    ctx := (body ((stSetting.rowWrites "bump").map Prod.fst)).ctx }
+
+example : ParameterClausesAgree (body ["p"]) declared := by
+  intro x ty mem k kind
+  rfl
+
+example : (invariantPositions stSetting.toRelSetting declared.ctx).filterMap
+    (carriedAt stSetting "p" .requirement) =
+    (invariantPositions stSetting.toRelSetting (body []).ctx).filterMap
+      (carriedAt stSetting "p" .requirement) := by rfl
+
+example : ¬ ParameterClausesAgree (body []) declared := by
+  intro same
+  have lost := same "p" (T.ref T.pair) List.mem_cons_self .postcondition (.inr rfl)
+  have size := congrArg List.length lost
+  change 1 = 0 at size
+  cases size
+
+example {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
+    {d : DeclaredFn (R.setting src)} (entry : (R.stateParams src).entry g = some sig)
+    (decl : (R.stateParams src).declared g.name = some d) : ParameterClausesAgree sig d :=
+  h.parameterClauses g hg sig entry d decl
+
+end Carried
 end ReturnedStores
