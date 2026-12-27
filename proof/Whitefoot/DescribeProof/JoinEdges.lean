@@ -148,7 +148,7 @@ theorem mk_one {pt : SourcePt} {established : List String} {k : Nat} (a : Arriva
   simp only [Option.map_some, Option.toList_some, List.map_cons, List.map_nil, eq]
   exact ⟨_, rfl, rfl, rfl⟩
 
-variable {name x : String} {pos : SPos} {caller : Option ActId} {a y b c : Tok} {ck : List Tree}
+variable {name x : String} {pos : SPos} {caller : Option SiteCaller} {a y b c : Tok} {ck : List Tree}
 
 theorem early5 : (leavePhase 0 ≤ 5) = False := eq_false (by decide)
 
