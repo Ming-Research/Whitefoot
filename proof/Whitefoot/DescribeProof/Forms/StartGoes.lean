@@ -372,7 +372,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
             exact List.mem_append_right _ List.mem_cons_self)
         rw [rootless.within act mem] at crossed
         cases crossed
-      · rw [slots]
+      · rw [show (opening f.point).fn = f.point.fn from rfl, slots]
         rfl
 
 /-- A statement whose own row starts a call took its edge. -/
