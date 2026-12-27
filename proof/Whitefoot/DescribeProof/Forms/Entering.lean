@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.Expressions.GuardWalks
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.Forms.Waiting
-import Whitefoot.DescribeProof.Forms.Writing
+import Whitefoot.DescribeProof.Forms.Plain
 
 /-!
 # The walks of the edge into an atomic statement's block (part L8, #2123)
@@ -133,6 +133,105 @@ theorem guard_takes {start : EntryStart} {env : Env} (expressions : ExpressionsT
     apply branch_along further
     rw [State.applyAll_append]
     exact branch
+
+private theorem guard_truth {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {fn : SourceFn} {pos : SPos} {s0 g : Tree} (types : TypesRead source prm sp) (mem : fn ∈ source.fns)
+    (here : pos ∈ fnPositions fn) (stands : stmtAt fn.body pos = some s0)
+    (kind : s0.stmt.prod = "atomic_stmt") (guard_ : atomicGuard? s0.stmt = some g) :
+    sp.exprTy fn (pos ++ [0, 0]) g = some σ.truth := by
+  refine types.passed fn mem (some σ.truth, sp.exprTy fn (pos ++ [0, 0]) g) ?_ _ rfl
+  unfold passedEquations statementsOf
+  dsimp only
+  refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨(pos, s0),
+    List.mem_filterMap.2 ⟨pos, here, by rw [stands]; rfl⟩, ?_⟩))
+  have tested : conditionOf pos s0.stmt = some (pos ++ [0, 0], g) := by
+    simp [conditionOf, testKind?, valueForm?, kind, guard_]
+  show (some σ.truth, sp.exprTy fn (pos ++ [0, 0]) g) ∈
+    (conditionOf pos s0.stmt).toList.map fun (at_, c) => (some σ.truth, sp.exprTy fn at_ c)
+  rw [tested]
+  exact List.mem_singleton.2 rfl
+
+/-- The optional suffix of the entry edge in `stmtEdges`. -/
+def guardActs {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (source : Source)
+    (fn : SourceFn) (pt : SourcePt) (tree : Tree) (rd : ActReads σ) (fuel : Nat)
+    (name site : String) : Option (List (Act σ)) :=
+  match atomicGuard? tree with
+  | some g =>
+    (exprActs prm sp source (guardReadsAt sp fn pt.pos tree rd) σ.truth fuel name g).map fun (acts, x) =>
+      acts ++ [.branch x true site]
+  | none => some []
+
+/-- The source header and the last acts of the opening edge agree for
+every test. With no guard, the test succeeds without an expression or branch. -/
+theorem header_takes {start : EntryStart} {env : Env} (expressions : ExpressionsTake R src env start m prior)
+    (reads : R.Reads src) (live : m.ended = none) {strand : Strand SourcePt} {callers : List (Frame SourcePt)}
+    {o : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
+    (found : m.strand? s = some strand) (idle : strand.pending = [])
+    (mode : strand.mode = .atomic o header seen next) (frames : strand.frames = f :: callers)
+    (alone : m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false)
+    {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn) (mem : fn ∈ (R.source src).fns)
+    {s0 : Tree} (here : f.point.pos ∈ fnPositions fn) (stands : stmtAt fn.body f.point.pos = some s0)
+    (kind : s0.stmt.prod = "atomic_stmt") (targets : (atomicTargets s0.stmt).isEmpty = false)
+    (shape : ∀ g, atomicGuard? s0.stmt = some g → g.prod = "expr")
+    {pi : PosInfo} (stmt : pi.stmt = s0.stmt) (scope : pi.scope = scopeAt fn f.point.pos)
+    (fuel : pi.fuel = s0.stmt.tokens.length * 4 + 8) {readOnly : Bool}
+    (source : header = atomicHeader (R.params src) (R.source src) f.point f.readAct pi readOnly)
+    {name site : String} {acts done : List (Act (R.setting src))}
+    (made : guardActs (R.params src) (R.stateParams src) (R.source src) fn f.point s0.stmt
+      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) pi.fuel name site = some acts)
+    {st0 : State (R.setting src)} {inputs held : SValuation → Prop} {a : ArrivalAt (R.setting src)}
+    (along : Along R src m prior s f st0 inputs done a held)
+    (edge : OnEdge R src f st0 (done ++ acts))
+    (valid : ValidWith m s f.readAct [] (st0.applyAll done) a) (same : Alike m.store a.store) :
+    let result := evalTest (header.held o) (header.test (seen.map (·.1))) m.store []
+    (∀ accesses, result = .ok (true, accesses) →
+      ∃ b out, Along R src m prior s f st0 inputs (done ++ acts) b out ∧
+        ActsTaken (R.setting src) (st0.applyAll done) acts a b held out ∧ b.store = a.store) ∧
+    (∀ why, result = .error why → stuckOwner why = some .operations → R.SiteReached src) := by
+  have idempotent : s0.stmt.stmt = s0.stmt := by
+    cases eq : s0.stmt with
+    | leaf t => rfl
+    | node p ks =>
+      rw [eq] at kind
+      obtain rfl : p = "atomic_stmt" := kind
+      rfl
+  have original : atomicGuard? s0 = atomicGuard? s0.stmt := by unfold atomicGuard?; rw [idempotent]
+  rw [source]
+  simp only [atomicHeader, stmt, scope, Atomic.held, freshObjects]
+  unfold guardActs at made
+  cases guard_ : atomicGuard? s0.stmt with
+  | none =>
+    simp only [guard_] at made ⊢
+    cases made
+    rw [List.append_nil]
+    exact ⟨fun _ _ => ⟨a, held, along, .nil _ _ _, rfl⟩, fun _ eq => by cases eq⟩
+  | some g =>
+    let rd := guardReadsAt (R.stateParams src) fn f.point.pos s0.stmt
+      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    have listed : (s0.stmt, rd, pi.fuel, f.point.pos ++ [0, 0], id) ∈
+        rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point := by
+      unfold rowReads
+      rw [stands, fuel]
+      refine List.mem_append_right _ ?_
+      simp only [targets, Bool.false_eq_true, ↓reduceIte]
+      exact List.mem_singleton.2 rfl
+    have inside := Listed.guard_typed here stands (original.trans guard_) (shape g guard_)
+    have typed : rd.exprTy g = some (R.setting src).truth := guard_truth reads.types mem here stands kind guard_
+    simp only [guard_] at made ⊢
+    cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth pi.fuel name g with
+    | none =>
+      unfold rd at gives
+      rw [gives] at made
+      cases made
+    | some pair =>
+      obtain ⟨gs, x⟩ := pair
+      have eq := gives
+      unfold rd at eq
+      rw [eq] at made
+      cases made
+      rw [← List.append_assoc] at edge ⊢
+      exact guard_takes expressions live found idle mode frames alone fn_ listed guard_ inside gives typed
+        along edge valid same
 
 end FormsProof
 
