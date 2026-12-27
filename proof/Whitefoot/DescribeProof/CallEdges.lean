@@ -182,7 +182,7 @@ theorem joining_sited {est : List String} {k : Nat} {q : Option Arrival}
   unfold mkEdge at mem
   obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
   cases call with
-  | none => exact ⟨fun _ is => nomatch is, fun _ _ is => nomatch is⟩
+  | none => exact ⟨fun _ is => (nomatch is), fun _ _ is => nomatch is⟩
   | some _ => exact ⟨fun _ _ => .inl ⟨five, rfl⟩, fun _ _ is => nomatch is⟩
 
 /-- Where no conditional and no `match` is, the statement is of the kind
