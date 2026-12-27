@@ -232,9 +232,9 @@ fn a_read_without_its_answer_is_a_defect() {
     let form = kept(&forms, "probe");
     let mut state = form.state().expect("the state forms");
     let mut sources = form.sources(&mut state, &mut one()).expect("the sources form");
+    let read = reads(&state, &sources)[0];
     let mut defects = |sources: &Sources| audit(&mut state, &form.function, sources).expect("the audit runs").defects;
     assert_eq!(defects(&sources), Vec::<String>::new());
-    let read = reads(&state, &sources)[0];
     sources.own_answers[read] = OwnSlot::Missing;
     let found = defects(&sources);
     assert!(found.iter().any(|defect| defect.contains("is not answered")), "{found:?}");

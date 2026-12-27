@@ -1212,11 +1212,10 @@ fn the_certificates_of_three_programs_reach_a_verdict() {
             let (walked, _) = form.judged(&mut state, Shortcuts::On).expect("the sources form");
             for certified in &walked.certificates {
                 found.push(match &certified.verdict {
-                    Ok(Certificate::Unsupported { stage, why }) => format!("{id} {}: stops at {stage:?}: {why}", certified.name),
-                    Ok(Certificate::Rejected(_)) => format!("{id} {}: rejected", certified.name),
-                    Ok(Certificate::TargetNotDerived(_)) => format!("{id} {}: not derived", certified.name),
-                    Ok(Certificate::Holds) => format!("{id} {}: holds", certified.name),
-                    Err(why) => format!("{id} {}: not posed: {why:?}", certified.name),
+                    Certificate::Unsupported { stage, why } => format!("{id} {}: stops at {stage:?}: {why}", certified.name),
+                    Certificate::Rejected(_) => format!("{id} {}: rejected", certified.name),
+                    Certificate::TargetNotDerived(_) => format!("{id} {}: not derived", certified.name),
+                    Certificate::Holds => format!("{id} {}: holds", certified.name),
                 });
             }
         }
