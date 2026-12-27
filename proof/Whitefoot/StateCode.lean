@@ -503,13 +503,26 @@ def Act.mayEnd {σ : StateSetting} : Act σ → Bool
   | _ => false
 
 /-- Whether a write puts no reference anywhere but in a binding, whole: no field, element
-or referent of a parameter holds one [REF-1]. Nor does the reference refer into the
-binding it is put in, whose type is a reference type and so no referent [REF-1]. -/
+or referent of a parameter holds one [REF-1], nor does a shared object's state. Nor does the
+reference refer into the binding it is put in, whose type is a reference type and so no
+referent [REF-1]. -/
 def State.bindsWhole {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .write root place (.value x) _ =>
-    ((st.tyOf (st.canon x)).bind σ.referent).isNone || place.isEmpty && (st.formal? root).isNone &&
-      (st.targetsOf st.nodes.length x).all (·.root != root)
+    ((st.tyOf (st.canon x)).bind σ.referent).isNone ||
+      place.isEmpty && ((st.formal? root).isNone && (referentBinding root).isNone) &&
+        (st.targetsOf st.nodes.length x).all (·.root != root)
   | .through _ _ (.value x) _ => ((st.tyOf (st.canon x)).bind σ.referent).isNone
+  | _ => true
+
+/-- Whether an act is one that an edge of a function has. An effect stands for what a
+call leaves and is the call's own [EFF-1]. A constant's name gives its value, and no root
+of the state comes to be with it. No scope ends a parameter's referent, which is there
+from the function's entry [STATE-6] to its end [STATE-3], and no binding that comes to
+exist has the name of a referent's root (`referentName`). -/
+def State.edgeAct {σ : StateSetting} (st : State σ) : Act σ → Bool
+  | .write _ _ .effect _ | .through _ _ .effect _ | .constant .. => false
+  | .leave root => (st.formal? root).isNone
+  | .declare _ root .. => (referentBinding root).isNone
   | _ => true
 
 /-- Whether each reference value the acts bind is one of `made`: those the acts before
@@ -520,7 +533,7 @@ binding of the state, whose validity `ActTaken` asks (`referenceValid`, `rangeAt
 `sliceAt`). Of a reference no binding holds that says nothing, so a use of one that
 ended would pass for a live one's. The write through one has a condition of its own
 (`TemporaryResolves`), since an exchange writes one place before it writes through the
-reference to the other [OP-11]. -/
+reference to the other [OP-11]. Each act is one that an edge has. -/
 def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List String) : List (Act σ) → Bool
   | [] => true
   | act :: acts =>
@@ -528,7 +541,7 @@ def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List Strin
     let refers := fun (x : String) => ((st.tyOf (st.canon x)).bind σ.referent).isSome
     act.binds?.all (fun x => !refers x || made.contains (st.canon x)) &&
       act.divides?.all (fun x => !refers x || !(st.holdersOf x).isEmpty || made.contains (st.canon x)) &&
-      st.bindsWhole act &&
+      (st.bindsWhole act && st.edgeAct act) &&
       next.temporariesKept (if act.mayEnd then [] else (act.makesReference?.map next.canon).toList ++ made) acts
 
 /-- A named reference uses the history and content of its binding.
@@ -2373,11 +2386,14 @@ def SymCode.temporariesKept {C P : Type} {σ : StateSetting} [BEq P] [SymCode C 
     | _ => true
 
 /-- A back edge contributes its own acts before the input to a header.
-It is checked with the completed table, outside the forward order. -/
+It is checked with the completed table, outside the forward order. The state at the point
+has the parameters its referents' captures are read of (`State.formalsRooted`), so what it
+reads of a referent's place is the same at any arrival there. -/
 def SymCode.formedAt {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) (lookup : P → Option (State σ)) (p : P) : Bool :=
   let edges := SymCode.nextInputs c p
-  ((edges.all fun (q, acts) => (lookup q).all (·.actsFormed acts)) && SymCode.temporariesKept c lookup p) &&
+  ((edges.all fun (q, acts) => (lookup q).all (·.actsFormed acts)) &&
+      (SymCode.temporariesKept c lookup p && (lookup p).all (·.formalsRooted))) &&
     Into.formedIn derives lookup (edges.filterMap fun (q, acts) => (lookup q).map (·.applyAll acts))
       (SymCode.into c p)
 

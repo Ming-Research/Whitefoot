@@ -149,9 +149,11 @@ theorem alive_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellForme
         · rw [one] at known
           cases known
         · exact (one t typed' ref).2.2
-      · intro t formal
-        rw [none_] at formal
-        cases formal
+      · intro t formal typed' ref
+        rcases bound.2 with one | one
+        · exact one
+        · rw [(one t typed' ref).1.1, (one t typed' ref).1.2] at formal
+          rcases formal with formal | formal <;> cases formal
       · intro q at' r' old q' mem' place'
         obtain rfl := Option.some.inj (at_.symm.trans at')
         exact (away (r', old) mem' q' place').symm
@@ -172,7 +174,8 @@ theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
     (taken : ActTaken σ S u a b (.declare x root y ver)) (output : ActOutput S (.declare x root y ver) u w)
     (coverT : CoversUnder σ (S.perform (.declare x root y ver)) b w)
-    (gives : ∀ t, S.tyOf (S.canon y) = some t → (σ.referent t).isSome = true → Tracked σ S u a.store A (S.canon y)) :
+    (gives : ∀ t, S.tyOf (S.canon y) = some t → (σ.referent t).isSome = true → Tracked σ S u a.store A (S.canon y))
+    (plain : referentBinding root = none) :
     ∃ B, After σ S u a A (.declare x root y ver) w b B := by
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2.wellFormed
@@ -274,7 +277,7 @@ theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       rw [same] at known'
       obtain ⟨tg, one, settled⟩ := still h t' el content (typeT.trans typed'') ref' known'
       exact ⟨tg, by rw [targets]; exact one, settled⟩
-    refine ⟨(formals root).trans own, through, fun z content => ?_⟩
+    refine ⟨⟨(formals root).trans own, plain⟩, through, fun z content => ?_⟩
     obtain ⟨el, ref'⟩ := Option.isSome_iff_exists.1 ref
     obtain ⟨tg, _, settled⟩ := through _ ty el content typed ref' here
     have := settled.at_

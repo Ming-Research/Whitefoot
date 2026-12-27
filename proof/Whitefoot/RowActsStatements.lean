@@ -89,7 +89,7 @@ def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     ∀ ref, q.through = some ref → (∃ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         throughPlace σ st v a.store ref t q.path = some p) ∧
-      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
+      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a ref
 
 /-- The state and the acts still to come on the edge have the place in use. A
 place reached through no reference has its root in the state, and a place with
@@ -427,7 +427,7 @@ def WriteStands {σ : StateSetting} (st : State σ) (v : SValuation) (a : Arriva
   | .write root path w _ =>
     referentBinding root = none ∧ (w = .consumed → path = []) ∧ ∀ x, w = .value x → ValueTyped st v x
   | .through ref _ w _ =>
-    w ≠ .consumed ∧ referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref ∧
+    w ≠ .consumed ∧ referenceValid st a v ref = true ∧ TemporaryResolves σ st v a ref ∧
       ∀ x, w = .value x → ValueTyped st v x
   | .declare _ _ x _ => ValueTyped st v x
   | _ => True
@@ -641,7 +641,7 @@ def WritesLed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m :
   ∀ s f, Ready m s f → ∀ ref path what ver st a held,
     OnEdge R src m prior s f [.through ref path what ver] st a held →
     ∀ v, held v → CoversUnder (R.setting src) st a v → referenceValid st a v ref = true →
-      TemporaryResolves (R.setting src) st v a.store ref →
+      TemporaryResolves (R.setting src) st v a ref →
     ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
     ∀ h rty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
       (st.tyOf (st.canon ref)).bind (R.setting src).referent = some rty →

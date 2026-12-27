@@ -22,12 +22,14 @@ variable {σ : StateSetting}
 /-! ## One act -/
 
 /-- What the code of an edge says of an act beside what `Act.formedIn` asks: no act writes
-an effect or reads a constant, and none has a parameter's root leave. -/
+an effect or reads a constant, none has a parameter's root leave, and none declares a root
+of a referent's name. -/
 def Coded (S : State σ) : Act σ → Prop
   | .write _ _ w _ => w ≠ .effect
   | .through _ _ w _ => w ≠ .effect
   | .constant .. => False
   | .leave root => S.formal? root = none
+  | .declare _ root .. => referentBinding root = none
   | _ => True
 
 /-- What `State.temporariesKept` asks of an act, where `made` are the references the acts
@@ -37,14 +39,6 @@ structure ActKept (S : State σ) (made : List String) (act : Act σ) : Prop wher
   divides : ∀ x, act.divides? = some x → ((S.tyOf (S.canon x)).bind σ.referent).isSome = true →
     S.holdersOf x ≠ [] ∨ S.canon x ∈ made
   whole : S.bindsWhole act = true
-
-theorem referenceValid_held {S : State σ} {a : ArrivalAt σ} {u : SValuation} {ref : String}
-    (valid : referenceValid S a u ref = true) (held : S.holdersOf ref ≠ []) : heldReferenceValid S a u ref = true := by
-  unfold referenceValid at valid
-  rcases Bool.or_eq_true_iff.1 valid with one | one
-  · exact one
-  · rw [Bool.and_eq_true, Bool.and_eq_true] at one
-    exact absurd (holder_kept one.1.1) held
 
 theorem sliceAt_valid {S : State σ} {a : ArrivalAt σ} {u : SValuation} {name ref lo hi : String} {mode : RangeMode}
     {t : σ.Ty} {e : Term} (h : sliceAt σ S u a name ref mode lo hi t e = true) : referenceValid S a u ref = true := by
@@ -97,18 +91,20 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
     refine none_ rfl (alive_write laws wS formed coded cover al taken output coverT fun x t eq typed refers => ?_)
     subst eq
     have isRef : ((S.tyOf (S.canon x)).bind σ.referent).isSome = true := by rw [typed]; exact refers
-    have whole : (((S.tyOf (S.canon x)).bind σ.referent).isNone || place.isEmpty && (S.formal? root).isNone &&
-        (S.targetsOf S.nodes.length x).all (·.root != root)) = true := kept.whole
+    have whole : (((S.tyOf (S.canon x)).bind σ.referent).isNone ||
+        place.isEmpty && ((S.formal? root).isNone && (referentBinding root).isNone) &&
+          (S.targetsOf S.nodes.length x).all (·.root != root)) = true := kept.whole
     have whole := (Bool.or_eq_true_iff.1 whole).resolve_left fun no => by
       rw [Option.isNone_iff_eq_none.1 no] at isRef
       cases isRef
-    rw [Bool.and_eq_true, Bool.and_eq_true] at whole
-    exact ⟨List.isEmpty_iff.1 whole.1.1, Option.isNone_iff_eq_none.1 whole.1.2,
+    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at whole
+    exact ⟨List.isEmpty_iff.1 whole.1.1, Option.isNone_iff_eq_none.1 whole.1.2.1,
+      Option.isNone_iff_eq_none.1 whole.1.2.2,
       fun t mem => bne_iff_ne.1 (List.all_eq_true.1 whole.2 t mem), tracked _ (kept.binds x rfl isRef)⟩
   | through ref place wk ver => exact none_ rfl (alive_through laws wS formed coded cover al taken output coverT)
   | declare x root y ver =>
-    exact none_ rfl (alive_declare laws wS formed cover al taken output coverT fun t typed refers =>
-      tracked _ (kept.binds y rfl (by rw [typed]; exact refers)))
+    exact none_ rfl (alive_declare laws wS formed cover al taken output coverT
+      (fun t typed refers => tracked _ (kept.binds y rfl (by rw [typed]; exact refers))) coded)
   | atomic root ver ty site => exact none_ rfl (alive_atomic laws wS formed cover al taken output coverT)
   | leave root =>
     exact none_ rfl (alive_leave wS formed coded cover al taken output coverT
@@ -276,6 +272,12 @@ theorem spared_alive (laws : StateLaws σ) {h : Held} {S : State σ} {acts : Lis
     obtain rfl := Option.some.inj (contentS.symm.trans is)
     exact spares v holds cover ev ends
 
+theorem kept_wf (laws : StateLaws σ) {xs : List (Act σ)} {S : State σ} {made : List String}
+    (wf : S.WellFormed = true) (ok : ActsKept S made xs) : (S.applyAll xs).WellFormed = true := by
+  induction xs generalizing S made with
+  | nil => exact wf
+  | cons act xs ih => exact ih (perform_addsWF laws (wellFormed_iff.1 wf) act ok.1).2.wellFormed ok.2.2.2
+
 /-- A reference that is live after some acts of an edge selects one target there. -/
 theorem live_tracked (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {acts : List (Act σ)}
     {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} (ok : ActsKept S [] acts)
@@ -283,19 +285,13 @@ theorem live_tracked (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = t
     (taken : ActsTaken σ S acts a0 a inputs out) {v : SValuation} (holds : out v)
     (cover : CoversUnder σ (S.applyAll acts) a v) {ref : String} (live : LiveReference S a0 inputs acts a out v ref) :
     ∃ A, Alive σ (S.applyAll acts) v a A ∧ Tracked σ (S.applyAll acts) v a.store A ((S.applyAll acts).canon ref) := by
-  have wf : ∀ {xs : List (Act σ)} {S : State σ} {made : List String}, S.WellFormed = true → ActsKept S made xs →
-      (S.applyAll xs).WellFormed = true := by
-    intro xs
-    induction xs with
-    | nil => exact fun w _ => w
-    | cons act xs ih => exact fun w ok => ih (perform_addsWF laws (wellFormed_iff.1 w) act ok.1).2.wellFormed ok.2.2.2
   cases live with
   | held acts a out v ref valid held =>
     obtain ⟨A, al, _⟩ := acts_alive laws taken wS ok start v holds cover
-    exact ⟨A, al, tracked_ref laws (wf wS ok) cover al valid held⟩
+    exact ⟨A, al, tracked_ref laws (kept_wf laws wS ok) cover al valid held⟩
   | made before since act b c a there after out v ref h first one gives old new _ content sparing =>
     obtain ⟨okBefore, formed, coded, kept, okSince⟩ := actsKept_append ok
-    have wB := wf wS okBefore
+    have wB := kept_wf laws wS okBefore
     have split : S.applyAll (before ++ act :: since) = ((S.applyAll before).perform act).applyAll since :=
       List.foldl_append
     rw [split] at cover content old new ⊢
@@ -308,6 +304,21 @@ theorem live_tracked (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = t
     obtain ⟨A, al, follows⟩ := acts_alive laws first wS okBefore start u holdsU coverU
     obtain ⟨B, alT, stay, makes, others⟩ := step A al follows
     exact ⟨B, alT, next_follows follows stay makes, others gives _ old new⟩
+
+/-- The live-reference clause of selection after any prefix of a formed edge. -/
+theorem live_selected (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {acts : List (Act σ)}
+    {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} (ok : ActsKept S [] acts)
+    (start : ∀ v, inputs v → CoversUnder σ S a0 v → Lasts σ S v a0 [])
+    (taken : ActsTaken σ S acts a0 a inputs out) {v : SValuation} (holds : out v)
+    (cover : CoversUnder σ (S.applyAll acts) a v) {ref : String} {h : Held} {tr ty : σ.Ty}
+    (content : contentIn (evalAll σ v (S.applyAll acts)) ((S.applyAll acts).canon ref) = some h)
+    (typed : (S.applyAll acts).tyOf ((S.applyAll acts).canon ref) = some tr) (refers : σ.referent tr = some ty)
+    (known : (S.applyAll acts).placesKnown ref = true) (live : LiveReference S a0 inputs acts a out v ref) :
+    SelectedSource σ (S.applyAll acts) v a.store ref h ty := by
+  obtain ⟨_, _, tracked⟩ := live_tracked laws wS ok start taken holds cover live
+  have canon := canon_of_has (kept_wf laws wS ok) (has_of_tyOf typed)
+  obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content typed refers known
+  exact ⟨tg, only, settled.at_⟩
 
 end HeldReferences
 end DescribeProof
