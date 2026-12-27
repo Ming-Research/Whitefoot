@@ -454,6 +454,17 @@ theorem begin (x : ObjId) : Both Z K G L S (beginStatement m y x) (beginStatemen
     · exact .error _ _
   · exact .error _ _
 
+theorem beginAll (xs : List ObjId) : Both Z K G L S (beginStatements m y xs) (beginStatements n y xs) := by
+  induction xs generalizing m n with
+  | nil => exact .ok h
+  | cons x xs ih =>
+    simp only [beginStatements]
+    rcases (h.begin (y := y) x).out with ⟨_, er⟩ | ⟨_, _, he, hl, hr⟩
+    · simp only [er]
+      exact .error _ _
+    · simp only [hl, hr]
+      exact ih he
+
 theorem endOne {y' : StrandId} (x : ObjId) (r : Option Place) :
     Work Z K G L S (endHandle m y x r) (endHandle n y' x r) := by
   simp only [endHandle, h.objects]
