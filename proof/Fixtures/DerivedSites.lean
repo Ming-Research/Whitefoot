@@ -107,9 +107,9 @@ def constructsIndex : Source := afterSettled "Index(value: x)"
   let some f := constructsIndex.fn? "example" | throw <| IO.userError "missing example"
   let m := SoloMember.statement [0] [1]
   let c := MemberCtx.of params constructsIndex f [] m
-  let solo := m.owesNothing params constructsIndex f (soloCode params constructsIndex f [m])
-  unless !c.owesNothing && !solo && !c.proved do
-    throw <| IO.userError s!"Index invariant missed: shortcut {c.owesNothing}, solo {solo}, proved {c.proved}"
+  let reasons := m.unproved params constructsIndex f (soloCode params constructsIndex f [m])
+  unless !c.owesNothing && reasons.contains "an invariant or a certificate" && !c.proved do
+    throw <| IO.userError s!"Index invariant missed: shortcut {c.owesNothing}, reasons {reasons}, proved {c.proved}"
 
 -- A resolver that does not know the initializer cannot supply its type.
 #guard (sitesOf { params with callee := fun src path =>
