@@ -86,7 +86,9 @@ theorem does_atom {Post : Store → List RowEvent → Control SourcePt → Prop}
     simp only [exprActs, atomExpr, Tree.kids]
     exact gives
   rw [← same] at stood ⊢
-  exact does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives' along edge stood rest
+  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives' along edge stood ?_
+  intro h b out acc next taken atEnd says
+  exact rest h b out acc next taken atEnd fun v holds covers => (says v holds covers).1
 
 variable (R src m prior s f st0 inputs strand acts) in
 /-- The end of a row that makes an object or shares a handle, before its event:
