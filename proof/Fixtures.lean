@@ -221,9 +221,11 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.StatementsOnSeveral
 import Fixtures.SourceStatementsOnSeveral
 import Fixtures.CancellationBesideTesting
+import Fixtures.CancellationBesideCornersTesting
 import Fixtures.HostTermination
 import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
+import Fixtures.StatementsOnSeveralTesting
 import Fixtures.HandlePremises
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsForms
