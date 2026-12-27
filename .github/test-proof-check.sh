@@ -147,6 +147,8 @@ for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
                           ('proof', 'Say that a divided build was broad', 'fast-broad.sh')):
     [steps] = junit['results_job_steps'](fast, job)
     [step] = [step for step in steps if step[0].strip() == f'- name: {name}']
+    if script == 'fast-room.sh' and '          REQUEST_WORK: ${{ inputs.work }}' not in [line.rstrip() for line in step]:
+        raise SystemExit(f"fast: '{name}' does not take the requesting work from the dispatch")
     (Path(sys.argv[1]) / script).write_text(junit['step_run'](step))
 # .github/proof-room.sh reads that a run was given its parts by this step's name.
 [steps] = junit['results_job_steps'](fast, 'proof-start')
