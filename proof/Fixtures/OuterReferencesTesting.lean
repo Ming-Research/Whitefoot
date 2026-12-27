@@ -116,6 +116,16 @@ def singleDelivery (index : Nat) : Source :=
   oneVariant ["  let x = match tag {", "    Only() => {", "      set r = &a[1_u64];", "      give 0_u64;",
     "    }", "  }", "  set r^ = 1_u64;", s!"  set a[{index}_u64] = 2_u64;"]
 
+#eval show IO Unit from do
+  let src := singleDelivery 0
+  let some f := src.fn? "paint" | throw <| IO.userError "paint missing"
+  let w := RefFlow.of (FnReads.of secondCaseParams src f)
+  let r := binderName "r" [1]
+  let site : SourceSite := { fn := "paint", first := [3], count := 2 }
+  let flags := (site.members secondCaseParams src).map fun ms =>
+    ms.map fun (m, proved) => (proved, m.leaves, m.mayWait, m.accesses.map (·.place.isSome))
+  IO.println s!"delivery closed={w.closed} bindings={reprStr (w.at_ ([3], 0) r)} flags={reprStr flags}"
+
 /-- Each arm on its own writes distinct elements. With a swap, only comparing
 one arm's target of x with the other arm's target of y finds an overlap. -/
 def twoChoices (i j : Nat) : Source :=
