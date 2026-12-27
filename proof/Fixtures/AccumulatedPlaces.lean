@@ -109,6 +109,19 @@ def nextSubscript : Source :=
     "      if j == 0_u64 {", "        set t = h[j];", "      } else {", "        set h[j] = t +wrap 1_u64;", "      }",
     "    }"])
 
+/-- Last values in main, before the bindings go out of scope. -/
+def bins (ns : List Int) : MemberProbe.Watched := ("h", [0], MemberProbe.cells ns)
+
+def pair (n : Int) : Owned := .agg false 0 (.full (.int 64 false n) (.full (.int 64 false 2) .nil))
+
+def tallied (ns : List Int) : MemberProbe.Watched :=
+  ("h", [1], .owned (.fullArray (ns.map pair)))
+
+def matrix : MemberProbe.Watched :=
+  ("m", [1], .owned (.fullArray (List.replicate 2 (.fullArray (List.replicate 3 (.int 64 false 1))))))
+
+def scalar (n : Int) : MemberProbe.Watched := ("s", [0], MemberProbe.u64V n)
+
 /-- A program whose loop at `first` of `fn` is a permitted site with these cells,
 each with its row or constant. -/
 structure Accepted where
@@ -116,6 +129,7 @@ structure Accepted where
   source : Source
   fn : String := "main"
   first : SPos := [5]
+  watch : MemberProbe.Watched := bins [1, 1, 2, 0]
   cells : List (String × String) := [(below "h" 0 "[*]", "+wrap u64")]
 
 def addOne : String := "    set h[k] = h[k] +wrap 1_u64;"
@@ -125,42 +139,57 @@ def accepted : List Accepted := [
   { name := "a histogram through reference parameters", source := referred ["    set h^[k] = h^[k] +wrap 1_u64;"],
     fn := "count", first := [0], cells := [("h^[*]", "+wrap u64")] },
   { name := "the same with the subscript assigned in a branch",
+    watch := bins [2, 0, 2, 0],
     source := referred ["    if i == 3_u64 {", "      set k = 0_u64;", "    }", "    set h^[k] = h^[k] +wrap 1_u64;"],
     fn := "count", first := [0], cells := [("h^[*]", "+wrap u64")] },
-  { name := "a reference to an array used in two iterations", source := category 2,
+  { name := "a reference to an array used in two iterations", watch := bins [0, 0, 2, 0],
+    source := category 2,
     fn := "count", first := [0], cells := [("h^[*]", "+wrap u64")] },
-  { name := "a reference to an array used in no iteration", source := category 3,
+  { name := "a reference to an array used in no iteration", watch := bins [0, 0, 0, 0],
+    source := category 3,
     fn := "count", first := [0], cells := [("h^[*]", "+wrap u64")] },
   { name := "a literal subscript outside the array in an unreachable branch",
+    watch := bins [0, 0, 0, 0],
     source := absent, cells := [(below "h" 0 "[9]", "+wrap u64")] },
-  { name := "a loop that adds to what its parameter leads to", source := total ["    set p^ = p^ +wrap i;"],
+  { name := "a loop that adds to what its parameter leads to", watch := scalar 16,
+    source := total ["    set p^ = p^ +wrap i;"],
     fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
   { name := "a scalar reference used in two iterations",
+    watch := scalar 11,
     source := total ["    if i < 2_u64 {", "      set p^ = p^ +wrap i;", "    }"],
     fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
   { name := "a scalar reference used in no iteration",
+    watch := scalar 10,
     source := total ["    if i == 9_u64 {", "      set p^ = p^ +wrap i;", "    }"],
     fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
   { name := "the same by a call",
+    watch := scalar 16,
     source := mainWith (adder ++ ["fn total(p: &u64) -> result: unit writes(p) {"] ++ times 4 ["    add(p: p, v: i);"] ++
       ["  return unit;", "}"]) ["  let s = 10_u64;", "  total(p: &s);"],
     fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
-  { name := "a field beside a read of another", source := tally ["    set s.count = s.count +wrap 1_u64;", "    let o = s.other;"],
+  { name := "a field beside a read of another", watch := ("s", [0], .owned (pair 5)),
+    source := tally ["    set s.count = s.count +wrap 1_u64;", "    let o = s.other;"],
     first := [1], cells := [(below "s" 0 ".0", "+wrap u64")] },
-  { name := "a field of each element", source := tallies ["    set h[k].count = h[k].count +wrap 1_u64;"],
+  { name := "a field of each element", watch := tallied [2, 2, 3, 1],
+    source := tallies ["    set h[k].count = h[k].count +wrap 1_u64;"],
     first := [6], cells := [(below "h" 1 "[*].0", "+wrap u64")] },
-  { name := "elements of an array of arrays", source := rows "d^[i]", fn := "count", first := [0],
+  { name := "elements of an array of arrays", watch := matrix,
+    source := rows "d^[i]", fn := "count", first := [0],
     cells := [("m^[*][*]", "+wrap u64")] },
   { name := "through a reference the member forms",
     source := histogram ["    let r = &h[k];", "    set r^ = r^ +wrap 1_u64;"] },
   { name := "through such a reference passed to a call",
+    watch := bins [0, 3, 3, 0],
     source := histogram ["    let r = &h[k];", "    add(p: r, v: i);"] adder },
   { name := "read through such a reference and written by the subscript",
     source := histogram ["    let r = &h[k];", "    set h[k] = r^ +wrap 1_u64;"] },
-  { name := "an element passed to a call", source := histogram ["    add(p: &h[k], v: i);"] adder },
-  { name := "a field passed to a call", source := tally ["    add(p: &s.count, v: i);"] adder, first := [1],
+  { name := "an element passed to a call", watch := bins [0, 3, 3, 0],
+    source := histogram ["    add(p: &h[k], v: i);"] adder },
+  { name := "a field passed to a call", watch := ("s", [0], .owned (pair 7)),
+    source := tally ["    add(p: &s.count, v: i);"] adder, first := [1],
     cells := [(below "s" 0 ".0", "+wrap u64")] },
   { name := "one element passed to a call",
+    watch := bins [0, 6, 0, 0],
     source := mainWith adder (array "h" 4 :: times 4 ["    add(p: &h[1_u64], v: i);"]), first := [1],
     cells := [(below "h" 0 "[1]", "+wrap u64")] },
   { name := "an array passed to a call that adds to an element", source := histogram ["    hit(h: &h, k: k);"] hit },
@@ -168,27 +197,35 @@ def accepted : List Accepted := [
     source := histogram ["    let r = &h;", "    pass(h: r, k: k);"]
       (hit ++ ["fn pass(h: &Array<u64, 4>, k: u64) -> result: unit writes(h) {", "  hit(h: h, k: k);", "  return unit;", "}"]) },
   { name := "an array passed to a call that adds to each element",
+    watch := bins [6, 6, 6, 6],
     source := mainWith (onArray "all" (times 4 ["    set h^[i] = h^[i] +wrap k;"])) (array "h" 4 :: times 4 ["    all(h: &h, k: i);"]),
     first := [1] },
   { name := "a struct passed to a call that adds to a field",
+    watch := ("s", [0], .owned (pair 7)),
     source := tally ["    note(s: &s, v: i);"] (onTally ["  set s^.count = s^.count +wrap v;"]), first := [1],
     cells := [(below "s" 0 ".0", "+wrap u64")] },
   { name := "a struct of an array passed to a call that adds to a field",
+    watch := tallied [1, 4, 4, 1],
     source := tallies ["    note(s: &h[k], v: i);"] (onTally ["  set s^.count = s^.count +wrap v;"]), first := [6],
     cells := [(below "h" 1 "[*].0", "+wrap u64")] },
-  { name := "one constant", source := histogram ["    set h[k] = 7_u64;"], cells := [(below "h" 0 "[*]", "7 u64")] },
+  { name := "one constant", watch := bins [7, 7, 7, 0],
+    source := histogram ["    set h[k] = 7_u64;"], cells := [(below "h" 0 "[*]", "7 u64")] },
   { name := "the old value of an element in a temporary",
     source := histogram ["    let t = h[k];", "    set h[k] = t +wrap 1_u64;"] },
   { name := "an element read into a variable that nothing uses", source := histogram ["    let x = h[0_u64];", addOne] },
   { name := "the result for an element in a temporary",
+    watch := bins [0, 3, 3, 0],
     source := histogram ["    let u = h[k] +wrap i;", "    set h[k] = u;"] },
   { name := "two elements by two rows",
+    watch := bins [4, 0, 0, 0],
     source := mainOf (array "h" 4 :: times 4 ["    set h[0_u64] = h[0_u64] +wrap 1_u64;",
       "    set h[1_u64] = h[1_u64] *wrap 3_u64;"]), first := [1],
     cells := [(below "h" 0 "[0]", "+wrap u64"), (below "h" 0 "[1]", "*wrap u64")] },
   { name := "an element of its own for each iteration, which no copy serves",
+    watch := bins [0, 0, 0, 0],
     source := mainOf (array "h" 4 :: times 4 ["    set h[i] = 0_u64;"]), first := [1], cells := [] },
-  { name := "its own element added to", source := mainOf (array "h" 4 :: times 4 ["    set h[i] = h[i] +wrap 1_u64;"]),
+  { name := "its own element added to", watch := bins [1, 1, 1, 1],
+    source := mainOf (array "h" 4 :: times 4 ["    set h[i] = h[i] +wrap 1_u64;"]),
     first := [1], cells := [] }]
 
 /-- A program whose loop at `first` of `fn` is refused. -/
@@ -317,8 +354,56 @@ def binderChanged : Bool :=
     let before : HeldState := [(t, .old [.value j []])]
     (c.after 0 false [1, 0, 1] before).held t == .varied
 
+/-! ## Launches and executions -/
+
+/-- Show the path that selects an element in storage. Every subscript goes
+through the slots of one array, including the two in a matrix. -/
+def elementText : List (Option Nat) → String
+  | [] => ""
+  | some 3 :: none :: rest => "[*]" ++ elementText rest
+  | some 3 :: some i :: rest => s!"[{i}]" ++ elementText rest
+  | some i :: rest => s!".{i}" ++ elementText rest
+  | _ => "missing slot projection"
+
+/-- Each source here reduces below the watched binding, including those
+that take that binding by reference. Inspect the actual launch, before the
+machine gives members copies. Check the operation on two distinct operands. -/
+def Accepted.listed (a : Accepted) (cs : List Cell) : Bool :=
+  let (x, pos, _) := a.watch
+  let base := Place.binding ([], 0) (binderName x pos)
+  let name := if a.fn == "total" then "p^" else if a.fn == "count" then x ++ "^" else binderName x pos
+  cs.length == a.cells.length && (cs.zip a.cells).all fun (c, place, how) =>
+    let path := match c.elements with
+      | none => String.join (c.cell.path.map fun i => s!".{i}")
+      | some e => if c.cell.path.isEmpty && e.steps.contains (some Layout.slots) then elementText e.steps else "wrong base"
+    c.cell.root == base.root && name ++ path == place &&
+      match c.family with
+      | .mark v => how == "7 u64" && v == u64V 7
+      | .op v op =>
+        (how == "+wrap u64" && v == u64V 0 && op (u64V 2) (u64V 3) == u64V 5) ||
+        (how == "*wrap u64" && v == u64V 1 && op (u64V 2) (u64V 3) == u64V 6)
+
+/-- Follow a schedule up to this loop itself. Other sites can be taken
+beforehand or within the loop. -/
+def Accepted.launched (a : Accepted) (c : SiteCode) : Nat → Machine SourcePt → Bool
+  | 0, _ => false
+  | n + 1, m =>
+    if m.strands.any fun st => st.frames.head?.any fun f =>
+        f.point.fn == a.fn && f.point.pos == a.first &&
+          match c.rowAt f.point f.act with
+          | .finish (.overlap ms cs _) => ms.length == 4 && a.listed cs
+          | _ => false then true
+    else (nextMachines c MemberProbe.taking.unordered m).head?.any (a.launched c n)
+
+def Accepted.runs (a : Accepted) : List String :=
+  let p : MemberProbe.Program := { name := a.name, source := a.source, watch := [a.watch] }
+  let c := p.code
+  if !a.launched c MemberProbe.fuel (Machine.start c) then [s!"{a.name}: missing or wrong launch"]
+  else MemberProbe.wrong p
+
 #eval show IO Unit from do
   let problems := accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
+    accepted.flatMap Accepted.runs ++
     (if binderChanged then [] else ["a temporary kept across a change of the loop binder"])
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
