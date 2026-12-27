@@ -136,7 +136,7 @@ theorem formal_holds (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     obtain ⟨V, r, value, address, part⟩ := version_slot (t := st) (ref := d.capture) (base := v.place root) well holds
       typed formal (by rw [mode]; rfl) rfl (.inr reads) (fun y inside => ⟨fixed y inside, rfl⟩) content refers selected
       owned
-    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
+    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
       unfold State.rangeSource
       rw [some_, canon_of_has well has_]
     refine .inr ⟨some_, ?_⟩
@@ -263,7 +263,7 @@ theorem root_read_given (laws : StateLaws σ) {st : State σ} (well : st.WellFor
                     intro y inside
                     unfold SNode.reads at inside
                     rw [kind] at inside
-                    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
+                    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
                       unfold State.rangeSource
                       rw [projected, canon_of_has well hasCapture]
                     rw [source] at inside

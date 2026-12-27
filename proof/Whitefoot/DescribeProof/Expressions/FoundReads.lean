@@ -136,7 +136,7 @@ theorem throughPlace_supply {st : State σ} {v : SValuation} {batch : List (Stri
   have places : (v.supply batch).place = v.place := rfl
   have holds : ∀ memo, RefTarget.selected (v.supply batch) memo t = RefTarget.selected v memo t := fun _ => rfl
   unfold throughPlace placeAtPath
-  simp only [rangeAddress, same, places, holds]
+  simp only [rangeAddress, heldWithin, same, places, holds]
 
 /-- The read of a place its acts name is taken, and names what the store has there. -/
 theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)

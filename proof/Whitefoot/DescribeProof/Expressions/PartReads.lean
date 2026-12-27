@@ -523,7 +523,7 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
           exact placed
     · next other =>
       have other : t.capture ≠ .plain := by simpa using other
-      rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, k, address⟩
+      rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, _, k, address⟩
       · exact absurd (by simpa using plain) other
       rw [source_canon well content] at address ⊢
       have short := (rangeAddress_spec address).1
@@ -542,11 +542,17 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       dsimp only
       rw [version, long, Option.bind_some]
       simp only [Option.any_some, inside, ↓reduceIte, Option.map_some]
+  have within : (t.capture == .plain ||
+      heldWithin σ st v t.root (t.capture.source (st.canon ref))) = true := by
+    rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, inside, _⟩
+    · exact Bool.or_eq_true_iff.2 (.inl plain)
+    · exact Bool.or_eq_true_iff.2 (.inr inside)
   unfold throughPlace
   dsimp only
   refine Option.bind_eq_some_iff.2 ⟨(), by rw [chosen]; rfl, Option.bind_eq_some_iff.2 ⟨h, content,
     Option.bind_eq_some_iff.2 ⟨rty, refers, Option.bind_eq_some_iff.2 ⟨_, by rw [canonical_join]; exact selected, ?_⟩⟩⟩⟩
   rw [canonical_join]
+  rw [within]
   cases plain : (t.capture == .plain) with
   | true =>
     rw [plain, ite_eq_left rfl] at version
