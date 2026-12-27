@@ -19,8 +19,8 @@ namespace Kernel.DescribeProof.RootTypes
 
 open StateProof StateProof.Growing StateProof.ValueActs
 open StateProof.Extend hiding Plain
-open _root_.Kernel.DescribeProof.Formed (liveEdges exitEdges live_edge exit_edge fnPoints edge_at symEdges_fine
-  buildFn_table same_of_nodup_map tagClass_empty)
+open _root_.Kernel.DescribeProof.Formed (entry_phase liveEdges exitEdges live_edge exit_edge fnPoints edge_at
+  symEdges_fine buildFn_table same_of_nodup_map tagClass_empty)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {bound : List (String × Owned)} {f : SourceFn}
