@@ -22,8 +22,9 @@ def run (pages : Bool) (sel : Capture) (step : RangeStep) (indices : List Nat) :
   let data := if pages then TerminalIndex.full else storage 7
   let held := RangeChoice.cap "xs" indices
   let count := Int.ofNat indices.length
-  let a : ArrivalAt σ := { entry := machine.entry, history := [rootOf "r"], took := machine.took,
-    place := machine.place, store := storeOf [("xs", .owned data), ("r", held)] }
+  let a : ArrivalAt σ :=
+    { entry := machine.entry, history := [rootOf "r"], took := machine.took,
+      place := machine.place, store := storeOf [("xs", .owned data), ("r", held)] }
   let v := val machine [] [("run", held), ("size", o count)]
   let base := ({} : State σ).applyAll
     [.lit "data" data T.wordStorage, .declare "xs" "xs" "data" "xs0", .lit "one" (u 1) u64]
@@ -45,8 +46,9 @@ def ring (i k : Nat) : Bool :=
   let σ := { cx with toRelSetting := HeaderFactsTesting.Windows.rel .ring }
   let data := HeaderFactsTesting.Windows.window [5, 6, 7] 3 2
   let held := Held.ref (slot k)
-  let a : ArrivalAt σ := { entry := machine.entry, history := [rootOf "r"], took := machine.took,
-    place := machine.place, store := storeOf [("xs", .owned data), ("r", held)] }
+  let a : ArrivalAt σ :=
+    { entry := machine.entry, history := [rootOf "r"], took := machine.took,
+      place := machine.place, store := storeOf [("xs", .owned data), ("r", held)] }
   let v := val machine [] []
   let st := ({} : State σ).applyAll
     [.lit "data" data (T.arr u64), .declare "xs" "xs" "data" "xs0", .lit "i" (u (Int.ofNat i)) u64,
@@ -78,15 +80,5 @@ def variant (tag : Nat) : Bool := placed (payload 1) (reference leaf) leaf (tree
 
 #guard slotAt (item 1 cell) && !slotAt (item 0 (item 1 cell))
 #guard variant 1 && !variant 0
-
--- Reverse the negative expectations in this trial.
-#eval SavedPlaces.expect (SavedPlaces.controls.flatMap fun (label, source, alter) =>
-  match SavedPlaces.placesAlong source alter with
-  | .error e => [s!"{label}: {e}"]
-  | .ok ps =>
-    let rejected := (ps.filter (!·.placed)).length
-    if rejected == 0 then [] else [s!"{label}: {rejected} of {ps.length} places not named"])
-#guard slotAt (item 0 (item 1 cell))
-#guard variant 0
 
 end SavedStorage

@@ -226,19 +226,24 @@ def renamed : ShapeStep → ShapeStep
   | .place (.payload "Held" _) => .place (.payload "Spare" "rest")
   | step => step
 
-def controls : List (String × String × (HeaderInfo → HeaderInfo)) :=
-  [("another field", fieldOf, locations fun l => { l with steps := l.steps.map renamed }),
-   ("another variant", payload, locations fun l => { l with steps := l.steps.map renamed }),
-   ("a step less", element, locations fun l => { l with steps := l.steps.dropLast }),
-   ("a deeper place", ofRunOfRun, locations fun l => { l with steps := l.steps ++ [.place (.index "*"), .place (.index "*")] }),
-   ("no prefix", ofRunOfRun, locations fun l => { l with cover := false }),
-   ("the enum not listed", variantChanged, fun h => { h with writes := h.writes.filter fun w => w.2.path != [.field "side"] })]
+def controls : List (String × String × Bool × (HeaderInfo → HeaderInfo)) :=
+  [("another field", fieldOf, false, locations fun l => { l with steps := l.steps.map renamed }),
+   ("another variant", payload, false, locations fun l => { l with steps := l.steps.map renamed }),
+   ("a step less", element, false, locations fun l => { l with steps := l.steps.dropLast }),
+   ("a deeper place", ofRunOfRun, false, locations fun l => { l with steps := l.steps ++ [.place (.index "*"), .place (.index "*")] }),
+   ("no prefix", ofRunOfRun, false, locations fun l => { l with cover := false }),
+   ("the enum not listed", variantChanged, true, fun h => { h with writes := h.writes.filter fun w => w.2.path != [.field "side"] })]
 
-/-- A control that names every place of the program, or that judges none. -/
-def missed (x : String × String × (HeaderInfo → HeaderInfo)) : List String :=
-  match placesAlong x.2.1 x.2.2 with
-  | .error e => [s!"{x.1}: {e}"]
-  | .ok ps => if ps.any (!·.placed) then [] else [s!"{x.1}: none of {ps.length} places is judged false"]
+/-- Only the missing write spares the entering place. Both further arrivals
+must lose their place in every control, with the input still covered. -/
+def missed (x : String × String × Bool × (HeaderInfo → HeaderInfo)) : List String :=
+  let (label, source, enters, alter) := x
+  match placesAlong source alter with
+  | .error e => [s!"{label}: {e}"]
+  | .ok ps =>
+    let verdicts := ps.map fun p => (p.further, p.placed)
+    if ps.all (·.covered) && verdicts == [(false, enters), (true, false), (true, false)] then []
+    else [s!"{label}: {repr ps}"]
 
 /-- Fails the build with what is not as expected. -/
 def expect (found : List String) : IO Unit :=

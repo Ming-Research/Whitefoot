@@ -9,7 +9,9 @@ import Fixtures.StoreWays
 elements 2 and 3 then, and the version of `r^` does not. Do the acts alone
 admit a run of those slots, directly or through a reference to `r^`?
 
-A program cannot be so, for what bounds the run reads the length of `r^`.
+This is a test of an implication about acts, not of an accepted source
+program. In particular it supplies no proof of the upper bound [REF-4].
+The fixture type `T.arr u64` admits both lengths.
 -/
 
 namespace OlderVersionRuns
@@ -42,18 +44,25 @@ def history : HistoryOf σ
   | .declare _ r .., _, _, old => rootOf r :: old
   | _, _, _, old => old
 
-/-- Whether the acts are formed; where they are taken, whether the state covers what they leave, its locations are
-those the header has, and the header's version names each element. -/
-def judged (ofReference : Bool) (lo hi : Nat) : Bool × Option (Bool × Bool × List Bool) :=
+/-- Compare what the store and the version name, for the same selected
+target. A missing target, rejected act or uncovered arrival fails the test. -/
+def judged (ofReference : Bool) (lo hi : Nat) : Option (List Bool × List Bool) := do
   let acts := bound ofReference lo hi
   let st := start.applyAll acts
-  (start.actsFormed acts, (takeActsWith history (given lo hi) start acts entered (given lo hi)).map fun (b, w) =>
-    (coversB st b w, loop.describesInput st, (SavedPlaces.placesAt st st loop w b).map (·.placed)))
+  guard (start.actsFormed acts && start.temporariesKept [] acts && loop.formedIn st [] && loop.describesInput st)
+  let (b, w) ← takeActsWith history (given lo hi) start acts entered (given lo hi)
+  guard (coversB st b w)
+  let [t] := incomingTargets st w "s" | none
+  let some h := b.store.get? (pl "s") | none
+  guard (targetAt σ st w b.store t h (T.arr u64))
+  let some (.owned now) := rootContent st b "r^" | none
+  let l := runOf "r^"
+  let stored := (heldPlaces h).map fun p => l.names σ false now (T.arr u64) u64 p.path
+  return (stored, (SavedPlaces.placesAt st st loop w b).map (·.placed))
 
-#eval SavedPlaces.expect ([false, true].flatMap fun parent =>
-  [(0, 2), (2, 4)].filterMap fun (lo, hi) =>
-    let result := judged parent lo hi
-    if result == (true, some (true, true, [true, true])) then none
-    else some s!"through reference {parent}, slots {lo}..{hi}: {repr result}")
+-- The first two slots are present in both contents. The last two are
+-- present only in the store, though the very same location was inferred.
+#guard [false, true].all fun parent => judged parent 0 2 == some ([true, true], [true, true])
+#guard [false, true].all fun parent => judged parent 2 4 == some ([true, true], [false, false])
 
 end OlderVersionRuns
