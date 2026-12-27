@@ -1,6 +1,7 @@
 import Fixtures.InPlaceEnds
 import Fixtures.RowActsInstances
 import Fixtures.EntryReturnInstances
+import Fixtures.SelectedRuns
 
 /-!
 # The moment at which a call made in place has ended
@@ -32,6 +33,8 @@ open Kernel Fixture DeclaredPlaces StatementInstances
   `more` records after it.
 - `reads`: each root an act after the call reads, with whether its reference is
   valid after the evaluation, and after the whole row.
+- `referents`: for a read of a live reference, whether the selected target
+  and the value there agree, then the two checks with a wrong place and a wrong value.
 - `left`: how many acts after the call are not taken from the evaluation's end,
   on the way the row went.
 - `leaves`: the acts taken leave at each root what the activation goes on with. -/
@@ -41,6 +44,7 @@ structure Moment where
   first : Bool
   more : Nat
   reads : List (String × Bool × Bool)
+  referents : List (String × Bool × Bool × Bool)
   left : Option Nat
   leaves : Bool
   deriving BEq, Repr
@@ -103,6 +107,29 @@ def takenFar (later : SValuation) (st : State σ) (acts : List (Act σ)) (a : Ar
     let first := acts.take (acts.length - left)
     (takeActs later st first a v).map fun x => (left, x.1, st.applyAll first)
 
+/-- Check `TypesReferentsOnEdge` at a subscript read after the operation.
+Use the prefix that has run, even where the fixture cannot take the write.
+The setting keeps no history, so check validity against the evaluation's trace. -/
+private def atReads (later : SValuation) (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ)
+    (v : SValuation) (history : Array Event) : List (String × Bool × Bool × Bool) :=
+  acts.zipIdx.filterMap fun (act, i) => do
+    let .read _ root _ := act | none
+    let (b, w) ← takeActs later st (acts.take i) a v
+    let now := st.applyAll (acts.take i)
+    guard (coversB now b w)
+    let ver ← now.rootVer root
+    guard (now.placesKnown ver)
+    let p ← b.place root
+    guard (Kernel.refValid history p.root)
+    let ty ← (now.tyOf ver).bind σ.referent
+    let memo := evalAll σ w now
+    let h ← contentIn memo ver
+    let .ref q _ := h | none
+    let [t] := (now.targetsOf now.nodes.length ver).filter (RefTarget.selected w memo) | none
+    let wrong ← b.store.put q (some (.owned .unit))
+    return (root, targetAt σ now w b.store t h ty && SelectedRuns.referentThereB σ b.store ty h,
+      targetAt σ now w b.store t (SelectedRuns.elsewhere h) ty, SelectedRuns.referentThereB σ wrong ty h)
+
 /-- Each call made in place along a run of `main`, by the point of its row.
 `change` changes the result the operation is taken to have given. -/
 def seenOf (code : SourceCode) (sp : SourceStateParams σ) (F : FactsSpec σ) (change : Owned → Owned) :
@@ -133,10 +160,11 @@ def seenOf (code : SourceCode) (sp : SourceStateParams σ) (F : FactsSpec σ) (c
     let roots := after.filterMap fun
       | .read _ root _ => some root
       | _ => none
-    let far := there.bind fun x =>
+    let continued := there.bind fun x =>
       let u := (renewed (st.applyAll before) x.2 (value k' f')).supply [(info.result, some (.owned r))]
       let next := callContinuation σ (st.applyAll before) info
-      if coversB next x.1 u then takenFar (value k' f') next after x.1 (placed u x.1) else none
+      if coversB next x.1 u then some (next, x.1, placed u x.1) else none
+    let far := continued.bind fun (next, a, u) => takenFar (value k' f') next after a u
     return ((f.point.fn, f.point.pos), {
       evaluated := there.any fun x => EntryReturnInstances.sameStore x.1.store store
       given := there.any fun x => (argsOf (st.applyAll before) x.2 info).any fun ws =>
@@ -146,6 +174,7 @@ def seenOf (code : SourceCode) (sp : SourceStateParams σ) (F : FactsSpec σ) (c
       first := decide (RowEvent.accesses own = (RowEvent.accesses events).take (RowEvent.accesses own).length)
       more := events.length - own.length
       reads := roots.map fun root => (root, holder store (trace own) f.act root, holder store (trace events) f.act root)
+      referents := continued.toList.flatMap fun (next, a, u) => atReads (value k' f') next after a u (trace own)
       left := far.map (·.1)
       leaves := far.any fun (_, b, st) => st.roots.all fun z => (b.place z.1).all fun p =>
         sameHeld (b.store.get? p) (last.get? p) })
@@ -198,6 +227,8 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 -- the leave of the payload at the end of its arm.
 #eval expect "an element" ((seen InPlaceEnds.element).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
   [(("main", [3, 0, 0]), true, [(InPlaceEnds.payload 3, true, false)], some 2)]
+#eval expect "a payload used as the target subscript after a call"
+  ((seen InPlaceEnds.element).flatMap (·.2.referents)) [(InPlaceEnds.payload 3, true, true, true)]
 #eval expect "a target that reads nothing"
   ((seen InPlaceEnds.whole).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
   [(("main", [2, 0, 0]), true, [], some 2)]
