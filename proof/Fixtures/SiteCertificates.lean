@@ -155,14 +155,14 @@ private def orderedBound (args : String) : Source :=
 private def savedBound (x : String) : Source :=
   let read := if x == "saved" then ["if saved < 64_u64 {", "  let seen = a^[saved];", "}"]
               else ["let seen = a^[words];"]
-  fill ["use small(q);"] (guarded "i" ++ read)
+  fill ["use small(q);"] ("set a^[i] = i;" :: read)
     (first := ["  let saved = words;", "  set words = 1_u64;"])
     (clause := ["  requires count <= 2_u64;", "  requires forall small(k in 0_u64..count): k < words;"])
 
 -- [PAR-1, PAR-2] A shared choice is common to both iterations. A choice
 -- on the binder can take opposite arms even at the same branch point.
 private def splitAccess (test : String) : Source :=
-  fill [] [s!"if {test} {{", "  if i == 0_u64 {", "    set a^[0_u64] = i;", "  }",
+  fill [] ["if " ++ test ++ " {", "  if i == 0_u64 {", "    set a^[0_u64] = i;", "  }",
     "} else {", "  let seen = a^[0_u64];", "}"] (range := "2_u64")
 
 def expected : List (String × Source × List (String × Bool)) := [
