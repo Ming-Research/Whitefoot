@@ -95,6 +95,31 @@ def branchedProduct (other : List String) : Source :=
      "      use n times (x <= y);", "      use n times (z <= y);", "    }",
      "    let left = q - p;", "  }", "  return unit;", "}"])
 
+/-- The guard proves the domain of n * z only inside its arm. Judge
+the invariant itself, separately from the multiplication's own obligation,
+so that a rejection of the latter cannot make this control pass. -/
+def domainAtProduct (early : Bool) : Nat × Nat :=
+  let mul := ["    let t = n * z;"]
+  let src := programOf (["fn rows(n: u64, x: u64, y: u64, z: u64) -> result: unit pure contract {",
+    "  requires n <= 8_u64;", "  requires y <= 8_u64;", "  requires x <= y;", "} {",
+    "  let p = n * x;", "  let q = n * y;"] ++ (if early then mul else []) ++
+    ["  if z <= y {"] ++ (if early then [] else mul) ++
+    ["    let gap = 0_u64;", "    invariant ordered: p <= q {",
+     "      use n times (x <= y);", "      use n times (z <= y);", "    }",
+     "  }", "  return unit;", "}"])
+  match src.fn? "rows" with
+  | none => (0, 0)
+  | some f =>
+    let code := siteSym secondCaseParams src f
+    let owed := code.table.filter fun x => x.2 matches .invariant ..
+    (owed.length, (invariantRejections code (siteDerives src)).length)
+
+#eval show IO Unit from do
+  let early := domainAtProduct true
+  let late := domainAtProduct false
+  unless early == (1, 1) && late == (1, 0) do
+    throw <| IO.userError s!"product before and after its domain guard: {early}, {late}"
+
 /-- An iteration whose subscript is an element of `seen`, all of which are below
 `limit`. The subscript's own read says that `seen` has a value, which the
 requirement speaks of. -/
