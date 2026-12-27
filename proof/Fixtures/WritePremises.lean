@@ -117,7 +117,7 @@ theorem sibling (d : FormalReads) (mode : d.mode = none) (eval : Term → Option
     ¬ CallEntryMatches fields cells [(true, path "lo")] (fun _ => some (.path ⟨.refParam "b", [.field 0]⟩))
       d eval val T.pair .record hi [] := by
   constructor
-  · unfold Goes
+  · unfold RegionReads.Goes
     rw [mode]
     exact And.intro (.cut _ _) (.nil _)
   · simp [CallEntryMatches]

@@ -208,9 +208,10 @@ abbrev setting : StateSetting :=
 def point : SourcePt := { fn := "pass", pos := [] }
 
 def caller : State setting :=
-  entryRoots setting { fn := "pass", params := [("p", RelProbe.T.ref .pair, true)],
-    ctx := { params := [("p", RelProbe.T.ref .pair)] },
-    contract := { params := ["p"], result := "r", requires := [], ensures := [] } }
+  entryRoots setting
+    { fn := "pass", params := [("p", RelProbe.T.ref .pair, true)],
+      ctx := { params := [("p", RelProbe.T.ref .pair)] },
+      contract := { params := ["p"], result := "r", requires := [], ensures := [] } }
 
 def info : CallInfo setting :=
   { callee := "mark", refs := [("slot", "&p")], values := [], result := "r", resultTy := RelProbe.u64,

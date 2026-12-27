@@ -193,7 +193,7 @@ theorem absent_length : ¬ reachedLength false := by
   have matched : ∀ eval, CallEntryMatches (layout false) cells [(true, lenPath)] resolve formal eval positions
       ty "Slots<u64>" lenRow [.measure Layout.len] := by
     intro eval
-    refine ⟨⟨lenPath, List.mem_singleton_self _, rfl⟩, ?_, fun no => by cases no,
+    refine ⟨⟨lenPath, List.mem_singleton_self _, rfl⟩, ?_, (fun no => by cases no),
       fun _ => ⟨Layout.len, List.mem_singleton_self _⟩⟩
     have beside : WordsBesideSlots (layout false) ty := by
       intro a q wd mem
