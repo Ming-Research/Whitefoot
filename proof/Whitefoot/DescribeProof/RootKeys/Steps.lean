@@ -29,10 +29,22 @@ structure Paths (R : Reader) (src : SourceProgram) (G : SourceFn → KnownRefere
 variable {p q : SPt} {st : State (R.setting src)} {a b a1 a2 : ArrivalAt (R.setting src)}
   {prior args out : SValuation → Prop} {f : SourceFn}
 
+/-- The point chooses the function. Different functions may use the
+same names for bindings with unrelated origins. -/
+def ByFunction (R : Reader) (src : SourceProgram) (G : SourceFn → KnownReferents.Fixes)
+    (p : SPt) (st : State (R.setting src)) (v : SValuation) (_ : ArrivalAt (R.setting src)) : Prop :=
+  ∀ f ∈ (R.source src).fns, p.fn = f.name → Carries (G f) st v
+
 def Here (R : Reader) (src : SourceProgram) (G : SourceFn → KnownReferents.Fixes)
     (p : SPt) (a : ArrivalAt (R.setting src)) (prior : SValuation → Prop) : Prop :=
   ∀ st, stateAt (R.symbolic src) (R.derives src) p = some st →
     ∀ f ∈ (R.source src).fns, p.fn = f.name → At (G f) st a prior
+
+theorem here_iff : Here R src G p a prior ↔
+    ∀ st, R.stateAt src p = some st → ∀ v, prior v → CoversUnder (R.setting src) st a v →
+      ByFunction R src G p st v a :=
+  ⟨fun h st hs v hv cover f hf fn => h st hs f hf fn v hv cover,
+    fun h st hs f hf fn v hv cover => h st hs v hv cover f hf fn⟩
 
 namespace Paths
 
