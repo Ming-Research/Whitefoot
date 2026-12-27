@@ -8,6 +8,10 @@ import Whitefoot.KnownReferents
 every edge of whole programs: the two of `FirstCase.lean` and `SecondCase.lean`, and ones
 whose functions take a reference to a value or to a run, copy it, borrow a binding, use
 the reference in a loop, or assign another reference to a parameter.
+
+`ReferencesRead` (`Whitefoot/StateReading.lean`) says how a body may use such a binding.
+Programs that move or borrow one, and an edge that releases one, fail it, and the state
+then says otherwise of the binding.
 -/
 
 namespace KnownReferents
@@ -70,6 +74,51 @@ def named (rs : List (String × String)) : List (String × String) :=
   let bare := fun (r : String) => (r.takeWhile (· != '@')).toString ++ (if r.endsWith "^" && r.contains '@' then "^" else "")
   (rs.map fun (r, root) => (bare r, bare root)).mergeSort fun a b => a.1 ≤ b.1
 
+/-! ## What a body does with such a binding -/
+
+private def two' := ["  let n = 2_u64;", "  let k = 6_u64;"]
+
+private def take := "fn take(slot: &u64) -> made: u64 reads(slot) {\n  let e = slot^;\n  return e;\n}\n\n"
+
+private def pass (how : String) :=
+  s!"fn pass(slot: &u64) -> made: u64 reads(slot) \{\n  let e = take(slot: {how});\n  let g = e;\n  return g;\n}\n\n"
+
+/-- A copy bound, passed on and assigned to another reference, reads, a write and an
+exchange through references, a copied value that is borrowed and one that is taken
+apart. -/
+def copied : String := program (take ++ pass "slot" ++ pairDecl) (two' ++ ["  let r = &n;", "  let s = r;",
+  "  let e = take(slot: r);", "  let g = pass(slot: s);", "  let w = &k;", "  set w = r;", "  let h = &k;",
+  "  set r^ = 4_u64;", "  swap(first: r, second: h);", "  let a = r^;", "  let b = a;", "  let c = take(slot: &b);",
+  "  let p = make_pair(first: a);", "  let d = p;", "  let i = d.left;"])
+
+/-- The function whose reference parameter has the name another function's own value
+has. -/
+def sameName : String := program "fn keep(n: &u64) -> made: u64 reads(n) {\n  let e = n^;\n  return e;\n}\n\n"
+  (two' ++ ["  let e = keep(n: &n);", "  let g = e;"])
+
+private def movedOn (decls how : String) : String := program (take ++ decls) (two' ++ ["  let r = &n;", s!"  let e = {how};", "  let g = e;"])
+
+/-- Whether each function of a source only copies what the source fixes the referent of,
+by name. -/
+def uses (text : String) : List (String × Bool) :=
+  ((treeOf text).map fun tree => (readSource tree).fns.map fun f => (f.name, referencesCopied f)).getD []
+
+/-- The references with a fixed referent among the bindings an edge out of a function
+releases, whatever the edge ends. -/
+def released (prm : RowParams) (text : String) : List (String × List String) :=
+  ((treeOf text).map fun tree => (readSource tree).fns.map fun f =>
+    (f.name, ((releasedRoots prm { fn := f.name, pos := [], phase := 0 } (bindingRoots f)).filter (knownReference f)).map
+      fun r => (r.takeWhile (· != '@')).toString)).getD []
+
+/-- The state's answer, where the code of the program is formed and no call is refused. -/
+def otherwise (text : String) (prm : RowParams := DeclaredPlaces.params) : Option (List (String × List (String × String))) :=
+  (treeOf text).bind fun tree =>
+    let src := readSource tree
+    let c := symOf tree none prm
+    if !(codeProblems prm src c srcDerives).isEmpty || !(callRejections c srcDerives).isEmpty then none
+    else some (((compared src c srcDerives).filter fun x => !x.2.2.isEmpty).map fun x =>
+      (x.1, x.2.2.map fun (r, root) => ((r.takeWhile (· != '@')).toString, (root.takeWhile (· != '@')).toString)))
+
 private def expect (what : String) (got : List (String × List (String × String) × List (String × String)))
     (want : List (String × List (String × String))) : List String :=
   if got.map (fun x => (x.1, named x.2.1)) == want && got.all (·.2.2.isEmpty) then []
@@ -88,6 +137,72 @@ private def expect (what : String) (got : List (String × List (String × String
   let second := compared secondCaseSource secondCaseSym secondCaseDerives
   unless !first.isEmpty && !second.isEmpty && (first ++ second).all (·.2.2.isEmpty) do
     throw (IO.userError s!"referents the source fixes, in the whole programs:\n{repr first}\n{repr second}")
+
+#eval show IO Unit from do
+  let only := fun (what : String) (got want : List (String × Bool)) =>
+    if got == want then [] else [s!"{what}: {repr got}"]
+  let moved := movedOn "" "take(slot: move r)"
+  let passed := program (take ++ pass "move slot") (two' ++ ["  let e = pass(slot: &n);"])
+  let kept := program "" (two' ++ ["  let r = &n;", "  let e = r^;"])
+  let states : List (String × Option (List (String × List (String × String))) × List (String × List (String × String))) :=
+    [("moved", otherwise moved, [("main", [("r", "n")])]), ("passed", otherwise passed, [("pass", [("slot", "slot^")])]),
+     ("released", otherwise kept (releasing ["r"]), [("main", [("r", "n")])]), ("kept", otherwise kept, [])]
+  let bad := unfinished "copied" copied ++ unfinished "sameName" sameName ++
+    expect "copied" (ofText copied)
+      [("take", [("slot", "slot^")]), ("pass", [("slot", "slot^")]),
+       ("main", [("h", "k"), ("r", "n"), ("s", "n")])] ++
+    only "copied" (uses copied) [("take", true), ("pass", true), ("make_pair", true), ("main", true)] ++
+    only "sameName" (uses sameName) [("keep", true), ("main", true)] ++
+    only "moved" (uses moved) [("take", true), ("main", false)] ++
+    only "passed" (uses passed) [("take", true), ("pass", false), ("main", true)] ++
+    only "borrowed" (uses (movedOn "" "&r")) [("take", true), ("main", false)] ++
+    only "indexed" (uses (movedOn "" "r[0_u64]")) [("take", true), ("main", false)] ++
+    (if released (releasing ["r"]) kept == [("main", ["r"])] then [] else ["a release of `r` is not found"]) ++
+    (if (released (releasing ["n"]) sameName) == [("keep", ["n"]), ("main", [])] then [] else
+      [s!"releases of `n`: {repr (released (releasing ["n"]) sameName)}"]) ++
+    (states.filter fun x => x.2.1 != some x.2.2).map fun x => s!"{x.1}: the state says {repr x.2.1}"
+  unless bad.isEmpty do throw (IO.userError ("uses of references:\n" ++ "\n".intercalate bad))
+
+/-! ## The headers of loops
+
+A loop's header takes no new value for a binding whose referent the source fixes, whatever
+type the reading gives its name there. -/
+
+/-- The setting's code with no type for a bare name read at a loop's own position. -/
+def untyped (tree : Tree) : SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
+  let sp := declaredParams tree none
+  let atLoop := fun (f : SourceFn) (pos : SPos) =>
+    (stmtAt f.body pos).any fun s => s.stmt.prod == "loop_stmt" || s.stmt.prod == "for_stmt"
+  let reading : SourceStateParams (sourceStateSettingOf (typeDeclsOf tree)) :=
+    { sp with
+      exprTy := fun f pos e => if atLoop f pos && e.tokens.length == 1 then none else sp.exprTy f pos e }
+  Kernel.srcCode DeclaredPlaces.params reading (readSource tree)
+
+/-- The bindings the headers of a code take a new value or a summary for, by name. -/
+def changed {σ : StateSetting} (c : SrcCode σ) : List String :=
+  ((c.table.flatMap fun (_, i) => match i with
+    | .header _ _ h => h.overlayRoots ++ h.summaries.map (·.1)
+    | _ => []).map fun r => (r.takeWhile (· != '@')).toString).eraseDups
+
+private def runs := ["  let v = array_filled::<u64, 4>(value: 1_u64);", "  let z = array_filled::<u64, 4>(value: 2_u64);"]
+
+/-- Loops that write through a reference and assign it another one, a run in the first
+and a place in the second, beside `r`, which nothing assigns. -/
+def rebound : List String := [
+  program "" (two' ++ runs ++ ["  let r = &n;", "  let w = &v[0_u64..2_u64];", "  for (i in 0_u64..2_u64) {",
+    "    set w^[i] = 3_u64;", "    set w = &z[1_u64..3_u64];", "  }", "  let e = r^;"]),
+  program "" (two' ++ ["  let r = &n;", "  let w = &n;", "  loop {", "    set w^ = 3_u64;", "    if k == 3_u64 {",
+    "      break;", "    }", "    set w = &k;", "  }", "  let e = r^;"])]
+
+#eval show IO Unit from do
+  let bad := rebound.flatMap fun text => match treeOf text with
+    | none => ["no tree"]
+    | some tree =>
+      let typed := changed (symOf tree)
+      let bare := changed (untyped tree)
+      (if typed.contains "w" && !typed.contains "r" then [] else [s!"the headers change {typed}"]) ++
+        (if !bare.isEmpty && !bare.contains "r" then [] else [s!"with no type for a name, the headers change {bare}"])
+  unless bad.isEmpty do throw (IO.userError ("the headers of loops:\n" ++ "\n".intercalate bad))
 
 /-! ## A state that says otherwise -/
 

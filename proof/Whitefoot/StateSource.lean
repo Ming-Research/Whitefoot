@@ -710,6 +710,18 @@ below the root. -/
 def referentAt (f : SourceFn) (pos : SPos) (r : String) : Option String :=
   (referentPlaceAt f pos r).bind fun p => if p.path.isEmpty && !p.run then some p.root else none
 
+/-- Whether the source fixes, wherever in the body the binding `r` is read,
+what it refers to: it is an atomic statement's binding that is assigned no other
+reference, or one `referentPlaceAt` gives a place at the body's own level, where
+the atomic statements' bindings alone have none. No statement changes which
+reference such a binding holds: a write through it changes only what it refers
+to [REF-1]. -/
+def knownReference (f : SourceFn) (r : String) : Bool :=
+  let positions := fnPositions f
+  let atomic := positions.any fun q => (stmtAt f.body q).any fun s =>
+    s.stmt.prod == "atomic_stmt" && (atomicTargets s).any fun (x, _) => binderName x (q ++ [0]) == r
+  (atomic && !rebindsRoot f positions r) || (referentPlaceAt f [] r).isSome
+
 /-- The binding a root reached through a reference is the referent of: the
 binding `x` of a root `x^` (`referentName`), a reference parameter or an
 atomic statement's binding, which holds the reference. -/
