@@ -99,8 +99,12 @@ def reference (p : Place) : Held := .ref p
   let head := header nodes (fun _ _ => false) st h
   let put : Act nodes := .write "x" [.field "f"] (.value "nine") "x1"
   let next := head.perform put
+  let less := { h with writes := [] }
+  let base := header nodes (fun _ _ => false) st less
   st.WellFormed && put.formedIn head && next.WellFormed && h.formedIn st [next] &&
-    h.keptByNexts st [next] && Fixture.listsExactly h st next
+    h.keptByNexts st [next] && Fixture.listsExactly h st next &&
+    (less.unlisted st base, less.unlisted st (base.perform put)) == ([], ["x"]) &&
+    !Fixture.listsExactly h st head
 
 /-! ## Below a run -/
 
