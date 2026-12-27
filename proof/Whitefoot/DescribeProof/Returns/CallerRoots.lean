@@ -137,7 +137,10 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     (shapes : ∀ q : Place, (∀ d ∈ dests, before.get? d = none → d.covers q = false) →
       (a.get? q).map Held.shape = (before.get? q).map Held.shape)
     (acts : ∀ x, x ∈ a.acts ↔ x ∈ before.acts) :
-    KeptOutside (KeptRoot w.call.strand st.holding w.call.act) (fun q => F.Covered q ∧ F.Kept q.root)
+    let D := fun q => F.Covered q ∧ F.Kept q.root
+    (∀ d, D d → KeptRoot w.call.strand st.holding w.call.act d.root) ∧
+    (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
+    KeptOutside (KeptRoot w.call.strand st.holding w.call.act) D
       (a.emptied ((Control.call entry args dests resume).vacated before)) store := by
   have same := after_arguments (s := w.call.strand) (held := st.holding) (act := w.call.act)
     (entry := entry) (resume := resume) (args := args) (dests := dests) shapes acts
@@ -145,6 +148,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   have reach : R.Reached (ms e) :=
     F.reached.earlier run.1 (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p))
   have last := F.under e F.after (Nat.le_refl e)
+  refine ⟨fun _ hd => caller_root last reach run hd.2.1, fun _ hd => hd.2.2.1, ?_⟩
   have edits := (F.keeps_outside run act step ran).widen
     (B := fun q => F.Covered q ∧ F.Kept q.root) fun q covered kept => ⟨q, ⟨covered, kept⟩, ov_covers_refl q⟩
   intro root hr
@@ -153,7 +157,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   | frozen _ | word _ => exact False.elim hr.1
   | state o =>
     exact edits (.state o) ⟨held_at_return last reach run act ran (o := o) hr.1,
-      ⟨fun _ eq => by cases eq, fun _ _ eq => by cases eq⟩⟩
+      ⟨(fun _ eq => by cases eq), fun _ _ eq => by cases eq⟩⟩
   | constant k =>
     have firstC := (reaches_keeps_constants begun.reached.2.2.1).1 k
     have endC := (reaches_keeps_constants run.1).1 k
@@ -171,7 +175,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       have steps := steps.row start finish ran w.call.strand
       rcases alive_or_absent begun path reach run ran steps (z := ⟨.binding b x, []⟩) was
           (ov_covers_refl _) with live | ⟨empty, gone⟩
-      · exact edits (.binding b x) ⟨was, ⟨fun _ eq => by cases eq, fun u y eq => (live u y eq).1⟩⟩
+      · exact edits (.binding b x) ⟨was, ⟨(fun _ eq => by cases eq), fun u y eq => (live u y eq).1⟩⟩
       · exact .same .refl (gone.trans empty.symm)
     · obtain ⟨_, _, ready, is⟩ := begun.running
       have away : b ∉ (ms (j + 1)).store.acts := fun active =>
