@@ -26,6 +26,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
 
 include all live found idle mode frames
 
+example {acc later st a held v} (versions : ReferentVersionsHeld R src env start m prior)
+    (row : InRow R src m prior s f acc later st a held) :
+    held v → CoversUnder (R.setting src) st a v → ReferentsHeld (R.setting src) st v a later :=
+  (all.waiting live found idle mode frames).referentsHeld row versions
+
 example {acc st a held v} {name r : String} {path : SPath} {later : List (Act (R.setting src))}
     (row : InRow R src m prior s f acc (.read name r path :: later) st a held) :
     held v → CoversUnder (R.setting src) st a v →

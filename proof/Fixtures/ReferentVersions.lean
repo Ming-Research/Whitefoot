@@ -445,10 +445,10 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
     let st := (← Kernel.stateAt c p.derives pt).applyAll before
     let r ← st.known.head?
     let (view, args) := callArgView st info
-    let owed := (info.owed args).map fun o =>
+    let owed : List (List String × List String × Bool) := (info.owed args).map fun o =>
       let us := o.readUses
       let (_, m) := view.valuesFor (us.map (·.root)) (ObligationProblem.entryVersion view) (some us)
-      (us.map (·.root), m.inputs.map (·.root), p.derives view o)
+      (us.map ReadUse.root, m.inputs.map ReadInput.root, p.derives view o)
     let (_, reads) := callReadMap p.setting st info
     return s!"{r.1} len={st.measureKnown r.1 [] "len"} whole={st.versionRead r.1 []} owed={repr owed} post={repr (reads.inputs.map fun i => (i.root, i.atEntry))}"
 
@@ -458,10 +458,12 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
 
 #eval SuppliedCallStates.report "linked window return" [takingWhole]
 
+local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
+  inferInstanceAs (DecidableEq MT)
+
 private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) : Except String Unit := do
   let some l := p.linked | throw "missing link"
   let some decl := l.src.fn? fn | throw s!"missing {fn}"
-  letI : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq MT)
   let c := p.sym l
   let ks := p.carried_ l c (p.run l)
   let read := fun (k : FactsCarry) (f : Frame SourcePt) =>

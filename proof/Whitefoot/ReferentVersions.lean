@@ -151,6 +151,22 @@ theorem OnEdge.versionsAt {R : Reader} {src : SourceProgram} {env : Env} {start 
 
 /-- The part of `LeadsAlike` needed by a row. Its remaining acts may
 be just a prefix of the transfer's remaining acts. -/
+theorem FrameParametersValid.referentsHeld {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {acc : List RowEvent} {acts : List (Act (R.setting src))} {state : State (R.setting src)}
+    {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    (parameters : FrameParametersValid R src m prior s f)
+    (row : InRow R src m prior s f acc acts state b held)
+    (versions : ReferentVersionsHeld R src env start m prior)
+    (given : held v) (covers : CoversUnder (R.setting src) state b v) :
+    ReferentsHeld (R.setting src) state v b acts := by
+  have valid := parameters.atCut row given covers
+  have atCut := row.1.versionsAt versions given covers
+  intro act mem r path place steps formal
+  have ok := valid act mem r path place
+  exact ⟨ok, atCut.direct act mem r path place steps formal ok⟩
+
+/-- Ordinary rows get the same result from the ready-frame statement. -/
 theorem InRow.referentsHeld {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     {acc : List RowEvent} {acts : List (Act (R.setting src))} {state : State (R.setting src)}
@@ -159,11 +175,7 @@ theorem InRow.referentsHeld {R : Reader} {src : SourceProgram} {env : Env} {star
     (versions : ReferentVersionsHeld R src env start m prior)
     (parameters : ParametersValid R src env start m prior)
     (given : held v) (covers : CoversUnder (R.setting src) state b v) :
-    ReferentsHeld (R.setting src) state v b acts := by
-  have valid := parameters s f ready acc acts state b held row v given covers
-  have atCut := row.1.versionsAt versions given covers
-  intro act mem r path place steps formal
-  have ok := valid act mem r path place
-  exact ⟨ok, atCut.direct act mem r path place steps formal ok⟩
+    ReferentsHeld (R.setting src) state v b acts :=
+  FrameParametersValid.referentsHeld (parameters s f ready) row versions given covers
 
 end Kernel
