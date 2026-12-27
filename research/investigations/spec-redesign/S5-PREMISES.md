@@ -253,6 +253,7 @@ Three boundaries go with these statements.
 | `faithful`, `firstFrame` | `FirstFrameTailsIn`: PAR-1 lets no member with a tail transfer overlap | #1882 |
 | `faithful`, `names` | `CopiesUnnamedIn`: no step names a member's copy of a cell. The source's names come from the construct table [GRAM-13], and the names of the copies are reserved to the machine (`machineName`, `Realizes.lean`) | #1882 |
 | `stops`, a member whose step waits | `MembersNeverWait` (L12, proved) excludes it, from `permitted`, `sites` and `stayLocal`; the composition uses it | none |
+| `reduces` | `ReductionsAreDefined` at a site's join ([1882.md](S5-PREMISES/1882.md)) | #2186 for copies, #2118 for the reduced cell |
 | `stops`, every other reason of chapter 12's | that contexts are joined, that statements begin on live objects, and that no row gives one of these texts of its own | #1882 |
 
 ### The handles of an overlapped run
@@ -269,7 +270,7 @@ execution gives the in-order result take them (`HandlesFaithful`,
 | `HandlesFaithful` | `HandlesFaithfulFollows` (proved), from `HandleViewsFaithful`, `HandlesNotMade` and `CreationsListHandles` | the premises below |
 | `HandlesNotMade`, the rows | `KeptRowsMakeNoHandle` (proved) gives it from `RowsKeepHandles` at every control but `.overlap` and `.tail`, whose arguments `Control.carriedHandles` does not list | #1225 for `RowsKeepHandles`; #1976 for the arguments of `.overlap` and `.tail` |
 | `HandlesNotMade`, the inputs and what the host gives | no statement. `HostMeets` gives that each value is owned and of its declared type (`typedHeld`), and a handle is such a value at a handle type. What is missing is that no declared type of an input, an outcome or a host write holds a handle | #1225, which derives from `HostMeets` that a host value holds no handle of the program's, or adds it there; #1976 once #1896 adds host functions whose results do hold handles, which this premise excludes |
-| `HandlesNotMade`, the cells a site accumulates | no site of a `SiteCode` lists a cell | none while that is so |
+| `HandlesNotMade`, the cells a site accumulates | `Family.MakesNoHandle` at launch and join requires a mark and an identity to hold no handles and a combination to introduce none, even on operands outside the cell type. The laws at typed values in `CellLaws.lean` alone do not prove it | open for the [whole binding families](LEAN-L12/2115.md) |
 | `CreationsListHandles`, the walks | `DerivedWalksListHandles` (proved) gives them of the derived walk: at a value that fits its type under `LawfulCells`, and of a word at every value | #1225, that a creation carries the derived walk (`CreationsWalkTheirType`); #1899, that the realization admits `.create .frozen` and `.create .word`, of a value that fits |
 | `CreationsListHandles`, that a frozen value holds no handle of a shared object | SHARE-1 and TYPE-12 on the value's type, and that a handle's type says which kind of object it names | #1976 |
 | `ViewsTellHandles` | the answer of `Judges.holdsHandle` read against the store, of an access with no resolved place too. #1920 proves that a view covers the accesses, not what the answer says | #1975 |

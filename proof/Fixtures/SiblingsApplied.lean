@@ -814,7 +814,35 @@ theorem runs_read : RunsRead code takeAll prog real judge launchReading ms 5 whe
     · obtain ⟨_, rfl, _, rfl⟩ := at_call at_ pt
       intro no
       cases no
-  opened _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
+  waits j t s₀ s st₀ st g fr y key act fn i f callee b site begins _ begun e at_ node found waits := by
+    have none_ : ∀ g ∈ prog, g.boundary.waits = false := by decide
+    rw [none_ callee (List.mem_of_find?_eq_some found)] at waits
+    cases waits
+  opens _ _ _ _ _ _ _ _ yes := by cases (show false = true from yes)
+  passes j t s₀ s st₀ st g fr y key fn i f b x a begins _ run act at_ mem root := by
+    obtain ⟨_, which⟩ := member_at begins
+    have head := (running run).head
+    have ends (e : fr.point = (1, 4)) : False := by
+      have site : siteIn layout fr.point = some (fn, i) := at_.site
+      rw [e] at site
+      cases site
+    rcases which with ⟨rfl, _⟩ | ⟨rfl, _⟩
+    · have two : ∀ x ∈ heads, x.2.1 = ([0], 0) → x.2.2 = (1, 1) ∨ x.2.2 = (1, 4) := by decide +kernel
+      rcases two _ head act with e | e
+      · obtain ⟨_, rfl, _, rfl⟩ := at_call at_ e
+        rw [call_contributes] at mem
+        obtain rfl := List.mem_singleton.mp mem
+        cases root
+      · exact ends e
+    · have two : ∀ x ∈ heads, x.2.1 = ([1], 0) → x.2.2 = (1, 2) ∨ x.2.2 = (1, 4) := by decide +kernel
+      rcases two _ head act with e | e
+      · obtain ⟨_, rfl, _, rfl⟩ := at_append at_ e
+        rw [append_contributes] at mem
+        rcases List.mem_cons.mp mem with rfl | mem
+        · cases root
+        · obtain rfl := List.mem_singleton.mp mem
+          cases root
+      · exact ends e
 
 /-! ### The paths passed stand -/
 
@@ -873,7 +901,10 @@ theorem window_kept : ∀ q < 5, keepsStorage (ms q).store (ms (q + 1)).store wi
 
 /-- The one storage a path passed steps through is the window. -/
 theorem storage_at {q : Nat} (lt : q < 5) {act : ActId} {w : Place}
-    (h : real.ArgumentStorage code takeAll prog ms q act w) : w = windowAt := by
+    (h : real.ArgumentStorage code takeAll prog entryCall ms q act w) : w = windowAt := by
+  rcases h with h | ⟨_, paths, _, arg, _⟩
+  rotate_left
+  · cases (show CallArg.ref paths ∈ ([] : List CallArg) from arg)
   obtain ⟨j, s, st, g, gn, k, gf, gb, site, paths, a, less, begins, at₀, node, arg, mem, l, l', step, ts, res, _, _,
     through, _, sel⟩ := h
   rcases begins_at begins with ⟨here, pt, _, _⟩ | ⟨_, pt, _⟩ | ⟨here, pt, _, _⟩
@@ -906,7 +937,7 @@ theorem storage_at {q : Nat} (lt : q < 5) {act : ActId} {w : Place}
       rfl
     · exact absurd e (by decide)
 
-theorem changes : ∀ q, q < 5 → StorageChangesNamedAt code takeAll prog real ms q := by
+theorem changes : ∀ q, q < 5 → StorageChangesNamedAt code takeAll prog real entryCall ms q := by
   intro q lt act w _ storage
   obtain rfl := storage_at lt storage
   exact .inl fun _ _ => keeps_of (window_kept q lt)
@@ -1024,7 +1055,8 @@ theorem append_beside : ActivationPathsKept code takeAll prog real ms 5 ([0], 1)
   exact siblings 4 (.strand [1]) [1] [0] { origin := [], site := 0, index := 1, taken := true }
     { origin := [], site := 0, index := 0, taken := true } ([0], 1) (by decide) (steps (k := 4) (by decide))
     (by decide +kernel) (by decide +kernel) rfl rfl rfl rfl (by decide) (List.prefix_refl _) (List.prefix_refl _)
-    (used (by decide) (Nat.le_refl _)) ((given.before (q := 4) (by decide)).kept _ (used (Nat.le_refl _) (by decide)))
+    (used (by decide) (Nat.le_refl _))
+    ((given.before (q := 4) (by decide)).kept.called _ (used (Nat.le_refl _) (by decide)))
 
 #print axioms CallProof.siblingsKeepArguments
 #print axioms CallProof.argumentsStillSelect

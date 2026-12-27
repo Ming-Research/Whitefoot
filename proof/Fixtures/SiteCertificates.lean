@@ -11,7 +11,7 @@ forms all of that and withholds the verdict for what it leaves out
 [PAR-1]'s conditions refuses it. An entry marked #2138 is a limit of the model:
 the draft judges its certificate, and this reading gives no verdict. The loop
 with the invariant is a site nevertheless, since what separates its iterations
-is proved without it, and it can only add facts. The entry marked #2139 is the
+is proved without it, and it can only add facts. The entry marked #2150 is the
 same limit for a write that may accumulate an element.
 
 `rowSites_separate` is the race statement's part on what the judges separate,
@@ -108,7 +108,7 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words;"]), [("none", true)]),
   ("an element of one parameter from one of another",
     fill [] ["if i < 64_u64 {", "  let x = b^[i];", "  set a^[i] = x;", "}"] (second := true), [("holds", true)]),
-  ("one constant written to one element, which may accumulate (#2139)", fill [] ["set a^[0_u64] = 7_u64;"],
+  ("one constant written to one element, which may accumulate (#2150)", fill [] ["set a^[0_u64] = 7_u64;"],
     [("left out", false)]),
   ("a sum of a binding declared outside, which accumulates",
     fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("holds", true)]),
@@ -144,13 +144,16 @@ def expected : List (String × Source × List (String × Bool)) := [
 def rowCode : SiteCode :=
   siteCodeOf { source := fill row ("let o = words * i;" :: guarded "o"), params := secondCaseParams }
 
-/-- What the judges separate at the certified loop's launch is apart, given that
-the derivation's answers are true (#2088, at the states #1881 describes), that
-what the row keeps apart is apart (#1967) and that the references are
-well formed (#814). -/
-theorem rowSites_separate (env : Env) (answers : SiteAnswersHold rowCode env)
-    (parameters : SiteParametersApart rowCode env) (references : SiteReferencesHold rowCode env) :
-    LaunchesSeparate rowCode env rowCode.judges rowCode.launchView (launchDenotes (siteReading rowCode env)) :=
+/-- What the judges separate at the certified loop's launch is apart, whatever
+the entry receives, given that the derivation's answers are true (#2088, at the
+states #1881 describes), that what the row keeps apart is apart (#1967) and that
+the references are well formed (#814). -/
+theorem rowSites_separate (env : Env) (start : EntryStart) (received : start.Formed)
+    (answers : SiteAnswersHold ⟨rowCode, start, received⟩ env)
+    (parameters : SiteParametersApart ⟨rowCode, start, received⟩ env)
+    (references : SiteReferencesHold ⟨rowCode, start, received⟩ env) :
+    LaunchesSeparate (⟨rowCode, start, received⟩ : Started SiteCode) env rowCode.judges rowCode.launchView
+      (launchDenotes (siteReading rowCode env)) :=
   siteCode_launchesSeparate answers parameters references
 
 /-- Its views are of its sites' forms. -/

@@ -337,8 +337,9 @@ private theorem Kept.ret (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
       | (rename_i he; cases hc; have kept := (h.drop st.id f.act).pairs he; exact kept)
       | (cases hc; refine Kept.emit ?_ _ _ (by simp); exact h)
 
-private theorem Kept.beginAtomic (h : Kept m) {o : ObjId}
-    (he : beginStatement m s o = .ok n) : Kept n := by
+private theorem Kept.beginAtomic (h : Kept m) {os : List ObjId}
+    (he : beginStatements m s os = .ok n) : Kept n := by
+  refine beginStatements_keeps (R := Kept) (fun _ h he => ?_) h he
   simp only [beginStatement] at he
   repeat' split at he
   all_goals first
@@ -562,7 +563,7 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
         split at step
         · rename_i m₄ h₄
           cases step
-          simp only [reduceCells] at h₃
+          simp only [reduceCells_nil] at h₃
           cases h₃
           exact h.join s ids st.reach h₄
         · cases step
@@ -573,16 +574,30 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
       all_goals first
         | (cases step; done)
         | (cases step; exact h)
-        | (cases step; apply Kept.install; exact h.emit _ _ (by simp))
+        | (cases step; apply Kept.install; refine h.emit _ _ ?_; simp; done)
+        | (cases step
+           apply Kept.install
+           refine h.emit _ _ fun k hk => ?_
+           rcases List.mem_append.mp hk with effect | read
+           · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
+             simp
+           · obtain ⟨_, _, rfl⟩ := List.mem_map.mp read
+             simp)
     · obtain ⟨_, _, _, written, rfl⟩ := HostCalls.resume_step hend hs hc hex hp mode step
       exact ((h.emit _ _ (by simp)).lifecycle written).install _
 
 private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept m := by
   refine reach.invariant Kept ?_ ?_
   · refine ⟨rfl, ?_⟩
-    intro r x ts hx ht
-    obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some hx
-    simp [Held.targets] at ht
+    have plain : Logged (StartState.before (P := P) R.code) (StartState.prepared (P := P) R.code).trace := by
+      intro r x ts hx ht
+      rw [StartState.before_plain (EntryStart.mem_of_lookup hx)] at ht
+      cases ht
+    have bound := plain.args (s := []) (a := (StartState.prepared (P := P) R.code).originOf [])
+      (Code.entryStart (P := P) R.code).act (Code.entryStart (P := P) R.code).args
+    rw [StartState.store_eq, StartState.trace_eq]
+    simp only [Machine.emit, show (StartState.prepared (P := P) R.code).record = true from rfl, ↓reduceIte]
+    exact bound
   intro x y src hr _ h step
   have path := hr.2.2.1
   cases src with

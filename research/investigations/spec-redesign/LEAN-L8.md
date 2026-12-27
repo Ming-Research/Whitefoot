@@ -199,11 +199,12 @@ read premise of `DerivesSound`.
   (`DescribeProof/Compose.lean`) concludes `DescribedInOrder` by
   induction on the execution from the open statements of six pieces, which
   [S5-PREMISES.md](S5-PREMISES.md) lists with their items, with
-  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts, but for what
-  parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
+  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts and
+  [that of #1824](S5-PREMISES/1824.md) for the objects an execution starts with,
+  but for what parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
   piece and the rows that hold in place of that table's. The premises at an
   entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
-  from the open statements of #1992, #2178, #2179, #2180 and #1995
+  from the open statements of #2162, #2165, #2178, #2179, #2187, #2189 and #2192
   ([the record of #1912](LEAN-L8/1912.md)). Their proofs have:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
@@ -529,7 +530,7 @@ Three assumptions that these statements share are stronger since #1205:
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
   acts gives it for a row's writes (#2181, #2182, #2154, #2025), and the steps about a call
-  for theirs (#2180, #1995).
+  for theirs (#2187, #2192).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
@@ -2383,8 +2384,8 @@ every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
-(#2179 and #2180, open), and one a row makes in place, of an operation table's
-row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
+(#2179, #2187 and #2189, open), and one a row makes in place, of an operation table's
+row for one (#2192, open; #1995 proves `rowExecuted` and `rowAgrees` of it). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
 its parts are #2010, #2025, #2026, #2161, #2181, #2182 and #2154) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
@@ -3137,7 +3138,7 @@ none yet.
 **What an assembly owes.** An assembly that proves `ArrivalsDescribedIn`
 of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#2179 and #2180, open):
+`EntriesAndReturns` (#2179, #2187 and #2189, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
@@ -3151,7 +3152,16 @@ type as facts (`ActTaken`). `ObjectStatesKept` (#2011, open) gives them:
 `Reader.ObjectStatesHold` says that the state of each object no strand holds
 satisfies them, and the induction of `piecesDescribe` carries it from the
 object's creation and from each edge that leaves a block on it, where
-acceptance derived them (`typeInvariantRejections`).
+acceptance derived them (`typeInvariantRejections`). Of an object the
+execution starts with, it carries it from the start. There the trusted base
+gives it for the type chapter 7 gives the object (`StatesMeet`), and that the
+state is a value of that type (`OthersKeep.guarded`, #2011), both read through
+the reader's map between the two views' types (`Reader.ownType`). That this is
+the type an atomic statement on the object reads takes the map to be right,
+which `DescribePremises.types` and `.bindings` say
+(`proof/Whitefoot/OwnTypes.lean`). `Fixtures/SafetyControls.lean` shows that
+`TypesMatch` refuses a map that gives a type with an invariant and one without
+the same type, and a map that gives an object's state none.
 
 **Runs.**
 
@@ -3634,7 +3644,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 | --- | --- | --- | --- | --- |
 | 1 | 894 | `Values.lean` | `ValueActsCovered`, and `SourceFactsHold` from it and `EdgeActsCovered` | `TransfersExtend`, `EdgeActsCovered` |
 | 2a | 895 | `Edges.lean` | `StoreChangeKeepsCovered`, `EdgeActsCovered` (`edgeActsCovered_of`) | `TransfersExtend`, `ValuesForCovered` |
-| 2b | 1684 | `Writes.lean`, over `Writes/` | `WriteKeepsCovered`, proved outright (`writeKeepsCovered`), over `writeThrough_contents` and `writeThrough_covers`, the `writeThrough` fold over any per-target update | none |
+| 2b | 1684 | `Writes.lean`, over `Writes/` | `WriteKeepsCovered`, proved outright (`writeKeepsCovered`), over `writeThrough_contents`, the `writeThrough` fold over any per-target update, and `Wrote.covers`, which both of a step's writes go through | none |
 | 3 | 896 | `Extend/`, `Extend.lean` | `ValuesForExtends`, `LocalInvariantExtends`, `EntryWellFormed`, and `TransfersExtend` from its seven clauses (`transfersExtend_of`) | none |
 | 3b | 1709 | `Extend/Acts.lean`, `Extend/Call.lean` | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
 | 3c | 1710 | `Extend/Header.lean` | `HeaderExtends`, proved outright (`headerExtends`): the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |

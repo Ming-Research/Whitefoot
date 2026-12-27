@@ -68,7 +68,7 @@ theorem differentRoots {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
     first | exact apart _ | simp
 
 /-- The successful checked row ends with a control that names no copies. -/
-private theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
+theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
     {pre evs : List RowEvent} {ctl : Control P}
     (run : execRow r row.checkCopyNames s pre = .ok s' evs ctl) :
     ctl.outsideCopies = true := by
@@ -111,7 +111,7 @@ theorem originalCell {b : MemberSite P} {m : Machine P}
 
 /-- A cell a strand's redirects send to a copy covers no place those
 redirects give, when every redirect target is a copy. -/
-theorem redirectedAway {r : StrandReach} {p cl copy : Place}
+theorem redirectedAway {r : StrandReach} {p copy : Place} {cl : CellPlaces}
     (mem : (cl, copy) ∈ r.redirect) (orig : cl.outsideCopies = true)
     (copies : CopyNames r) : cl.covers (p.redirectBy r.redirect) ≠ true := by
   intro cover
@@ -120,11 +120,13 @@ theorem redirectedAway {r : StrandReach} {p cl copy : Place}
   | none =>
     rw [h] at cover
     have missing := List.find?_eq_none.mp h (cl, copy) mem
-    simp [cover] at missing
+    exact missing cover
   | some e =>
     obtain ⟨c, q⟩ := e
     rw [h] at cover
-    have eq : q.root = cl.root := (ov_covers_iff.mp cover).1
+    have eq : q.root = cl.root := by
+      obtain ⟨x, _, part, under⟩ := (cl.covers_iff _).mp cover
+      exact (ov_covers_iff.mp under).1.trans part.root
     have no := copies _ (List.mem_of_find?_eq_some h)
     change q.outsideCopies = false at no
     unfold Place.outsideCopies at no orig
@@ -160,8 +162,10 @@ private theorem awayFromCell {start m : Machine P} {y z : StrandId} {key k : Mem
   have member := entries d _ look
   obtain ⟨xs, he⟩ := suffix
   refine ⟨q, hq, fun x hx => ?_⟩
-  rw [chosen x hx]
-  apply redirectedAway (p := p) (copy := copyPlace (z, 0) d) _ orig names
+  obtain ⟨sub, part⟩ := chosen.parts x hx
+  intro cover
+  refine redirectedAway (p := p) (cl := (b.cells[d]'hd).places) (copy := copyPlace (z, 0) d) ?_ orig names
+    ((CellPlaces.covers_iff _ _).mpr ⟨x, sub, part, cover⟩)
   rw [← he]
   exact List.mem_append_right _ member
 
@@ -185,18 +189,18 @@ private theorem ownAncestor {z y : StrandId} {r : Root} (above : z <+: y)
   cases r <;> simp only [OwnRoot, ownRootB, List.isPrefixOf_iff_prefix] at * <;>
     first | exact ov_prefix_trans above own | contradiction
 
-/-- Two uses of one accumulated cell each stand for the cell's place alone,
-where the site lists the cells its view accumulates. -/
-theorem sharedCell {acc : Nat → Option AccBy} {cells : List Cell} {u v : FootAccess Q} {A D : Q → Place → Prop}
+/-- Two uses of one accumulated cell each say of the cell what the site says
+of its uses (`Cell.NamedBy`), where the site lists the cells its view
+accumulates. -/
+theorem sharedCell {acc : Nat → Option AccBy} {cells : List Cell} {u v : FootAccess Q} {A D : Q → Cell → Prop}
     (listed : ∀ i, (acc i).isSome = decide (i < cells.length))
     (useU : ∀ (i : Nat) (cl : Cell), cells[i]? = some cl → u.use.cell? = some i →
-      ∃ q, u.place = some q ∧ ∀ x, A q x → x = cl.cell)
+      ∃ q, u.place = some q ∧ A q cl)
     (useV : ∀ (i : Nat) (cl : Cell), cells[i]? = some cl → v.use.cell? = some i →
-      ∃ q, v.place = some q ∧ ∀ x, D q x → x = cl.cell)
+      ∃ q, v.place = some q ∧ D q cl)
     (both : accumulatingPair acc u.use v.use = true) :
     ∃ cl ∈ cells, u.use.cell? ≠ none ∧ v.use.cell? ≠ none ∧
-      (∃ q, u.place = some q ∧ ∀ x, A q x → x = cl.cell) ∧
-      ∃ q, v.place = some q ∧ ∀ x, D q x → x = cl.cell := by
+      (∃ q, u.place = some q ∧ A q cl) ∧ ∃ q, v.place = some q ∧ D q cl := by
   unfold accumulatingPair at both
   split at both <;> try contradiction
   rename_i i j hi hj
@@ -276,7 +280,8 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
       cases Option.some.inj (e.symm.trans ua)
       cases Option.some.inj (e'.symm.trans hr)
       obtain ⟨x, there, found⟩ := stands.resolve_left use
-      exact ⟨x, found, (chosenD t ht).trans (chosenA x there).symm⟩) pair back
+      obtain ⟨_, part⟩ := chosenD.parts t ht
+      exact chosenA.words x _ there found _ _ part) pair back
     have h := ov_apart_of_covers h ca cd
     simpa only [Place.overlaps, Bool.or_comm] using h
   by_cases both : accumulatingPair ((V k.origin k.site).acc J) u.use v.use = true
@@ -483,9 +488,9 @@ private theorem ordinary {m start n : Machine P} {y : StrandId} {k : MemberKey} 
     rw [root] at storage
     exact storage
 
-private theorem reductionWrite (cl : Cell) (st : Strand P) :
+private theorem reductionWrite (cl : CellPart) (st : Strand P) :
     ({ kind := .write, place := st.reached cl.cell } : Access) ∈ cl.reductionAccesses st.reach := by
-  cases family : cl.family <;> simp [Cell.reductionAccesses, Strand.reached, family]
+  cases family : cl.family <;> simp [CellPart.reductionAccesses, Strand.reached, family]
 
 /-- Even if no child contributes, the launch specifies the target of
 the possible write. This also protects the old value an operation reads. -/
@@ -493,7 +498,7 @@ theorem pendingFromBirth {m start n : Machine P} {y : StrandId} {k : MemberKey} 
     (facts : MemberFacts c env J V den T m) (path : OnPath c env m)
     (hist : MemberHistory c env start m y k st) (b : MemberSite P) (ids : List StrandId)
     (wait : MemberWaiting c env m y k st b ids n) (through : Reaches c env start b.before)
-    (targets : b.Targets V den T) (cl : Cell) (mem : cl ∈ b.cells) :
+    (targets : b.Targets c env V den T) (cl : CellPart) (mem : b.Uses c env cl) :
     OutsideFootprint c env start m y (b.starter.reached cl.cell) := by
   obtain ⟨_, paused⟩ := wait.paused
   obtain ⟨before, present, _, _, ⟨fs, frames⟩, _, _, step, after⟩ := wait.launch
@@ -516,7 +521,7 @@ theorem pendingFromBirth {m start n : Machine P} {y : StrandId} {k : MemberKey} 
     intro o root
     rw [← same]
     simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at admit
-    exact admit.2
+    exact List.mem_of_mem_take admit.2
   have localAt := pt.selected _ starter _ frame _ loc
   rw [paused.id] at localAt
   obtain ⟨_, s₀, init, first, _⟩ := hist.birth

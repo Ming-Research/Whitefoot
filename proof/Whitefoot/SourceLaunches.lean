@@ -317,13 +317,15 @@ theorem siteCode_rowsKeepFirst (c : SiteCode) : RowsKeepFirst c SourcePt.OfMembe
         exact True.intro
 
 /-- A member's first frame makes no self-tail transfer, whatever the views. -/
-theorem firstFramesMakeNoTail {Q : Type} (c : SiteCode) (env : Env) (views : SourcePt → SiteView Q) :
+theorem firstFramesMakeNoTail {Q : Type} (c : Started SiteCode) (env : Env) (views : SourcePt → SiteView Q) :
     FirstFramesMakeNoTail c env views := by
   intro _ _ _ _ _ _ m₀ st f callers s' accs ctl y k passed there _ _ frames row tail member act
+  have rows : RowsKeepFirst c SourcePt.OfMember :=
+    ⟨(siteCode_rowsKeepFirst c.code).begins, (siteCode_rowsKeepFirst c.code).stays⟩
   have own : f.point.OfMember :=
-    (firstFrames (siteCode_rowsKeepFirst c) passed.1 st there).frames f (by rw [frames]; exact List.mem_cons_self)
+    (firstFrames rows passed.1 st there).frames f (by rw [frames]; exact List.mem_cons_self)
       ⟨by rw [act], k, by rw [act]; exact member⟩
-  have stays := own_execRow_finishes st.reach ((siteCode_rowsKeepFirst c).stays f.point f.act own) row
+  have stays := own_execRow_finishes st.reach (rows.stays f.point f.act own) row
   cases ctl <;> first | exact (stays : False).elim | (cases tail; done)
 
 /-- An evaluation of a list's entries that ends gives one value for each. -/
@@ -388,17 +390,18 @@ theorem SourceSite.cells_family {prm : RowParams} {src : Source} {s : SourceSite
 /-- Each launch of a source's code fits the view of the place it is made
 from, where the reader's sites are formed, its views have their members and
 their accesses of a cell are of the place the launch lists. -/
-theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q}
-    {views : SourcePt → SiteView Q} (formed : SitesFormed c) (read : ViewsHaveTheirMembers c J views)
-    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q) (denoted : CellsStandForThemselves c env views den) :
+theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
+    {views : SourcePt → SiteView Q} (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J views)
+    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q) (denoted : CellsStandForThemselves c env views den)
+    (positions : LaunchWordsApart c env J views den) :
     LaunchesFitTheirViews c env J views den := by
   intro w m src reach free step m₀ st f callers s' accs members cells next passed there mode pending frames row
   obtain ⟨start, rest⟩ := passed
   have site : AtSite c m₀ st f members cells next :=
     ⟨strand?_of_nodup (strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
-  obtain ⟨s, here, ⟨_, _, entries⟩, listed, _⟩ := SiteCode.launch_row row
+  obtain ⟨s, here, ⟨_, _, entries⟩, listed, _⟩ := SiteCode.launch_row (c := c.code) row
   subst listed
-  rw [LaunchViews.viewsAt_atSite (siteCode_sitesAnyStore c) views start rest site]
+  rw [LaunchViews.viewsAt_atSite (c := c) (siteCode_sitesAnyStore c.code) views start rest site]
   obtain ⟨view, count, agree⟩ := read f.point s here
   obtain ⟨_, _, _, sound⟩ := formed s (List.mem_of_find?_eq_some here)
   refine ⟨?_, fun i => ?_, fun i cl h => ?_⟩
@@ -426,10 +429,13 @@ theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q
       rfl
   · rw [count i]
     simp [SourceSite.launchCells]
-  · refine ⟨?_, fun k u hu cell => ?_⟩
-    · obtain ⟨x, at', rfl⟩ : ∃ x, (s.cells c.base.params c.base.source)[i]? = some x ∧
-          (⟨Place.binding ((f.point.inside.map fun w => w.home f.act x.root).getD f.act) x.root, x.family⟩ : Cell) = cl := by
-        simpa [SourceSite.launchCells, List.getElem?_map, Option.map_eq_some_iff] using h
+  · obtain ⟨x, at', eq⟩ : ∃ x, (s.cells c.code.base.params c.code.base.source)[i]? = some x ∧
+        ({ cell := Place.binding ((f.point.inside.map fun w => w.home f.act x.root).getD f.act) x.root,
+           family := x.family } : Cell) = cl := by
+      simpa [SourceSite.launchCells, List.getElem?_map, Option.map_eq_some_iff] using h
+    have one : cl.places.elements = none := by rw [← eq]; rfl
+    refine ⟨?_, fun k u hu cell => ?_⟩
+    · subst cl
       obtain ⟨a, acc, same⟩ := agree i x at'
       have family := SourceSite.cells_family (List.mem_of_getElem? at')
       rw [acc]
@@ -437,6 +443,9 @@ theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q
       have kind := CellBy.family_kind (h := how) (fam := fam) family
       have same : how.Agrees a := same
       cases how <;> cases a <;> cases fam <;> first | exact True.intro | exact kind | exact same
-    · exact denoted w m src reach free step m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
+    · obtain ⟨q, place, same⟩ :=
+        denoted w m src reach free step m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
+      refine ⟨q, place, ?_⟩
+      exact (Cell.namedBy_one (positions w m src reach free step) one).mpr same
 
 end Kernel

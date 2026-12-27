@@ -73,11 +73,20 @@ private theorem part_set {ps qs : Parts} {i : Nat} {w : Option Owned}
       simp only [Parts.get?, Parts.handles, List.count_append]
       omega
 
-private theorem sparse_count (o : ObjId) (k : Bool) (i : Nat) (x : Option Parts) :
+private theorem sparse_count (o : ObjId) (k : EntryDefault) (i : Nat) (x : Option Parts) :
     valueCount o (Sparse.unpack k i x) = Sparse.count o x := by
   cases x with
-  | none => cases k <;> rfl
-  | some ps => cases ps <;> rfl
+  | none =>
+    show (Sparse.absent k i).handles.count o = 0
+    rw [Sparse.absent_handles]
+    rfl
+  | some ps =>
+    by_cases empty : ps = .nil
+    · subst empty
+      rfl
+    rw [Sparse.unpack_present empty]
+    show (Sparse.present k ps).handles.count o = ps.handles.count o
+    rw [Sparse.present_handles]
 
 private theorem keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : Owned}
     (h : s.set? i w = some v) (o : ObjId) :

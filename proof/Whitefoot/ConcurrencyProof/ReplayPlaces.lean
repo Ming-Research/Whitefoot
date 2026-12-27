@@ -59,8 +59,8 @@ theorem mem_numbered {cells : List Cell} {x : Nat × Cell} :
 /-- Each redirect a site's launch puts before the starter's sends a cell to
 the child's copy of it. -/
 theorem layerCells (b : MemberSite P) (z : StrandId) :
-    ∀ x ∈ (((List.range b.cells.length).zip b.cells).map fun (i, cl) => (cl.cell, copyPlace (z, 0) i)),
-      ∃ i, ∃ hi : i < b.cells.length, x = (b.cells[i].cell, copyPlace (z, 0) i) := by
+    ∀ x ∈ (((List.range b.cells.length).zip b.cells).map fun (i, cl) => (cl.places, copyPlace (z, 0) i)),
+      ∃ i, ∃ hi : i < b.cells.length, x = (b.cells[i].places, copyPlace (z, 0) i) := by
   intro x hx
   obtain ⟨⟨i, cl⟩, mem, rfl⟩ := List.mem_map.mp hx
   obtain ⟨j, hj, eq⟩ := mem_numbered.mp mem
@@ -69,23 +69,23 @@ theorem layerCells (b : MemberSite P) (z : StrandId) :
 
 /-! ## A code place on the two stacks -/
 
-theorem redirectBy_hit {A B : List (Place × Place)} {p c copy : Place}
+theorem redirectBy_hit {A B : List (CellPlaces × Place)} {p copy : Place} {c : CellPlaces}
     (h : A.find? (fun (x, _) => x.covers p) = some (c, copy)) :
-    p.redirectBy (A ++ B) = ⟨copy.root, copy.path ++ p.path.drop c.path.length⟩ := by
+    p.redirectBy (A ++ B) = ⟨copy.root, copy.path ++ (c.below p).getD []⟩ := by
   unfold Place.redirectBy
   (rw [List.find?_append, h]) <;> rfl
 
-theorem redirectBy_miss {A B : List (Place × Place)} {p : Place}
+theorem redirectBy_miss {A B : List (CellPlaces × Place)} {p : Place}
     (h : A.find? (fun (x, _) => x.covers p) = none) : p.redirectBy (A ++ B) = p.redirectBy B := by
   unfold Place.redirectBy
   (rw [List.find?_append, h]) <;> rfl
 
-/-- A place under the child's copy of cell `i` stands for the same suffix
-under the cell, as the starter reaches it. -/
+/-- A place under the child's copy of cell `i` stands for the place whose value
+it holds, as the starter reaches it. -/
 theorem onStack_copy (b : MemberSite P) (z : StrandId) {i : Nat} (hi : i < b.cells.length)
     (path : Path) :
     b.onStack z ⟨(copyPlace (z, 0) i).root, path⟩ =
-      (Place.mk b.cells[i].cell.root (b.cells[i].cell.path ++ path)).redirectBy b.starter.reach.redirect := by
+      (b.cells[i].places.above path).redirectBy b.starter.reach.redirect := by
   unfold MemberSite.onStack
   split
   · rename_i j cl hB
@@ -121,10 +121,10 @@ theorem onStack_away (b : MemberSite P) (z : StrandId) {p : Place} (plain : p.ou
 
 /-- The place the child reaches for a code place that names no copy stands,
 on the starter's stack, for the place the starter reaches for it. -/
-theorem onStack_reached (b : MemberSite P) (z : StrandId) {L : List (Place × Place)} {t s : Strand P}
+theorem onStack_reached (b : MemberSite P) (z : StrandId) {L : List (CellPlaces × Place)} {t s : Strand P}
     {p : Place} (plain : p.outsideCopies = true) (child : t.redirect = L ++ b.starter.reach.redirect)
     (starter : s.redirect = b.starter.reach.redirect)
-    (layer : ∀ x ∈ L, ∃ i, ∃ hi : i < b.cells.length, x = (b.cells[i].cell, copyPlace (z, 0) i))
+    (layer : ∀ x ∈ L, ∃ i, ∃ hi : i < b.cells.length, x = (b.cells[i].places, copyPlace (z, 0) i))
     (apart : ∀ x ∈ b.starter.reach.redirect, ∀ i, x.2.root ≠ (copyPlace (z, 0) i).root) :
     b.onStack z (t.reached p) = s.reached p := by
   have rt : t.reached p = p.redirectBy (L ++ b.starter.reach.redirect) := by
@@ -142,12 +142,10 @@ theorem onStack_reached (b : MemberSite P) (z : StrandId) {L : List (Place × Pl
     obtain ⟨i, hi, eq⟩ := layer _ (List.mem_of_find?_eq_some hA)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
     rw [redirectBy_hit hA, onStack_copy b z hi]
-    have same : Place.mk b.cells[i].cell.root (b.cells[i].cell.path ++
-        ((copyPlace (z, 0) i).path ++ p.path.drop b.cells[i].cell.path.length)) = p := by
-      simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at cov
-      obtain ⟨root, tail, htail⟩ := cov
-      show Place.mk _ _ = Place.mk p.root p.path
-      (rw [root, ← htail, List.drop_left]) <;> rfl
+    obtain ⟨l, below⟩ := Option.isSome_iff_exists.mp cov
+    have same : b.cells[i].places.above ((copyPlace (z, 0) i).path ++ (b.cells[i].places.below p).getD []) = p := by
+      rw [below]
+      exact CellPlaces.above_below below
     exact congrArg (Place.redirectBy b.starter.reach.redirect) same
   | none =>
     rw [redirectBy_miss hA]
@@ -159,7 +157,7 @@ theorem writesHeld {st : Strand P} {o : ObjId} (h : o ∈ st.writes) : o ∈ st.
   unfold Strand.writes StrandReach.writeHolding at h
   split at h
   · cases h
-  · exact h
+  · exact List.mem_of_mem_take h
 
 /-- A release a strand may consume, of a binding or of the state of an
 object its reach holds, owes no cleanup of an older object while each such

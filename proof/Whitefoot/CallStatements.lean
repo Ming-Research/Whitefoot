@@ -119,6 +119,14 @@ theorem KeptRowApartAt.all {T K C P : Type} [DecidableEq T] [TypeSys T] [Contrac
     RowApartHoldsAt c env prog r m :=
   fun s st fr fn i f run site hf p q y _ => h s st fr fn i f run site hf p q y fun _ _ _ _ => ⟨.inr inOrder, .inr inOrder⟩
 
+/-- The same of a range whose upper end the length of its window may have
+passed (`RowRangesApartOn`), at every running frame of machine `m`. -/
+def RowRangesApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
+    (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    RowRangesApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+
 /-- EFF-5, clause 1, and STATE-6: two places of different roots that a
 function's row and contract hold apart (`rowApart`) are apart at any running
 frame of it, in an execution of code that realizes an accepted program
@@ -455,11 +463,12 @@ def callEnd {P : Type} : Control P → Option (CallEnd P)
 /-- Code `c'` is code `c` with the call at node `j` of function `fn`
 deduplicated with the call at node `i` of the same activation: it copies the
 results that call's destinations `src` hold to its own destinations `dst` and
-goes on where the call would resume. Every other row, the entry and the named
-constants are `c`'s. -/
+goes on where the call would resume. Every other row, the entry, what it
+receives and the named constants are `c`'s. -/
 def DedupedAt {T C P : Type} [Code C P] (c c' : C) (r : Realization T P) (fn : String) (i j : Nat) :
     Prop :=
   Code.entry c' = Code.entry c ∧ Code.consts (P := P) c' = Code.consts (P := P) c ∧
+  Code.entryStart (P := P) c' = Code.entryStart (P := P) c ∧
   (∀ pt act, r.site pt ≠ some (fn, j) → Code.rowAt c' pt act = Code.rowAt c pt act) ∧
   ∀ pt act, r.site pt = some (fn, j) →
     ∃ (src dst : List Place) (resume : P), src.length = dst.length ∧

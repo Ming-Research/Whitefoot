@@ -17,10 +17,11 @@ namespace Kernel
 variable {C P : Type}
 
 /-- What a row at this point and activation may install: the header `hdr` gives
-its atomic statement, and walks of which `V` holds. -/
+its atomic statement, but for the objects beside its target, which the row reads,
+and walks of which `V` holds. -/
 def GivenControl (hdr : P → ActId → Atomic) (V : (Owned → List ObjId) → Prop) (pt : P) (act : ActId) :
     Control P → Prop
-  | .atomicBegin _ h _ => h = hdr pt act
+  | .atomicBegin _ h _ => h = { hdr pt act with beside := h.beside }
   | .create _ w _ _ _ => V w
   | .start _ _ _ _ walk => ∀ w, walk = some w → V w
   | .scopeExit _ rel _ | .tail _ _ rel => ∀ e ∈ rel, V e.2
@@ -140,8 +141,9 @@ private theorem SiteCode.rowsGive_of (c : SiteCode) {V : (Owned → List ObjId) 
     intro none ctl h
     cases ctl with
     | atomicBegin _ header _ =>
-      have h : header = atomicHeaderAt c.base.params c.base.source pt act := h
-      exact h.trans (c.headerAt_source none act).symm
+      show header = { c.headerAt pt act with beside := header.beside }
+      rw [c.headerAt_source none]
+      exact h
     | _ => exact h
   by_cases member : ∃ w, pt.caller = some (.member w)
   · obtain ⟨w, role⟩ := member
@@ -166,12 +168,12 @@ private theorem SiteCode.rowsGive_of (c : SiteCode) {V : (Owned → List ObjId) 
       refine w.row_finishes act (fun ctl h => ?_) (marked _)
       cases ctl with
       | atomicBegin _ header _ =>
-        have h : header =
-            atomicHeaderAt c.marking.base.params c.marking.base.source { pt with caller := .none } act := h
-        show w.atomic act header = c.headerAt pt act
-        rw [h]
+        have h : header = { atomicHeaderAt c.marking.base.params c.marking.base.source { pt with caller := .none } act
+                            with beside := header.beside } := h
+        show w.atomic act header = { c.headerAt pt act with beside := header.beside }
         unfold SiteCode.headerAt
         rw [role]
+        exact congrArg (w.atomic act) h
       | scopeExit _ rel _ =>
         intro e he
         obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
@@ -214,7 +216,7 @@ variable {hdr : P → ActId → Atomic} {W : Owned → List ObjId} {V : (Owned �
   {a m n : Machine P} {s : StrandId} {ps : List Pending}
 
 private def Header (hdr : P → ActId → Atomic) (fs : List (Frame P)) : Mode P → Prop
-  | .atomic _ h _ _ => ∃ f rest, fs = f :: rest ∧ h = hdr f.point f.act
+  | .atomic _ h _ _ => ∃ f rest, fs = f :: rest ∧ h = { hdr f.point f.act with beside := h.beside }
   | _ => True
 
 private def Queue (V : (Owned → List ObjId) → Prop) (ps : List Pending) : Prop :=
@@ -223,8 +225,8 @@ private def Queue (V : (Owned → List ObjId) → Prop) (ps : List Pending) : Pr
 private def ResultWalk (V : (Owned → List ObjId) → Prop) (walk : Option (Owned → List ObjId)) : Prop :=
   ∀ w, walk = some w → V w
 
-/-- Each header of a waiting strand is the one `hdr` gives its frame, and `V`
-holds of each release walk the machine keeps. -/
+/-- Each header of a waiting strand is the one `hdr` gives its frame, but for
+the objects beside its target, and `V` holds of each release walk the machine keeps. -/
 private structure Fixed (hdr : P → ActId → Atomic) (V : (Owned → List ObjId) → Prop)
     (m : Machine P) : Prop where
   walks : ∀ e ∈ m.walks, V e.2
@@ -245,8 +247,8 @@ private theorem Fixed.equal (h : Fixed hdr (· = W) m) : m.fixUp hdr W = m := by
       cases e : x.mode <;> rw [e] at good
       case atomic =>
         obtain ⟨f, rest, hf, hh⟩ := good
-        rw [hf, hh]
-        rfl
+        rw [hf]
+        exact congrArg (fun h => Mode.atomic _ h _ _) hh.symm
       all_goals cases x.frames <;> rfl
     have hp : x.pending.map (pending W) = x.pending := by
       apply map_fixed
@@ -533,21 +535,27 @@ private theorem reaches (rows : RowsGive c hdr V) {env : Env}
 end MachineKey
 
 theorem codeFixed_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} {W : Owned → List ObjId}
-    (rows : RowsFixed c hdr W) : CodeFixed c hdr W := by
+    (rows : RowsFixed c hdr W) (start : ∀ x ∈ (Code.entryStart c).objects, x.walk = W) :
+    CodeFixed c hdr W := by
   intro env m path
   apply MachineKey.Fixed.equal
   apply MachineKey.reaches (V := (· = W)) rows path
-  constructor <;> simp [Machine.start, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk]
+  refine ⟨fun e he => ?_, ?_, ?_, ?_⟩
+  · obtain ⟨i, x, _, get, eq⟩ := Machine.start_walk_mem (w := e.2) he
+    exact eq.trans (start x (List.mem_of_getElem? get))
+  all_goals simp [Machine.start, Machine.startAt, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk]
 
 /-- A strand of a reachable machine that waits at an atomic statement has the
-header the rows give the statement at the point of its running frame. -/
+header the rows give the statement at the point of its running frame, with the
+objects its row read beside the target. -/
 theorem waitingHeader_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} {env : Env} {m : Machine P}
     (rows : RowsGive c hdr fun _ => True) (path : Reaches c env (Machine.start c) m) {x : Strand P}
     (mem : x ∈ m.strands) {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
     (waits : x.mode = .atomic o h seen next) :
-    ∃ f rest, x.frames = f :: rest ∧ h = hdr f.point f.act := by
+    ∃ f rest, x.frames = f :: rest ∧ h = { hdr f.point f.act with beside := h.beside } := by
   have all := MachineKey.reaches rows path (by
-    constructor <;> simp [Machine.start, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk])
+    refine ⟨fun _ _ => True.intro, ?_, ?_, ?_⟩ <;>
+      simp [Machine.start, Machine.startAt, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk])
   have header := all.headers x mem
   rw [waits] at header
   exact header

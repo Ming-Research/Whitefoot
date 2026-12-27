@@ -124,8 +124,8 @@ theorem quiet_begin (ok : beginStatement m y o = .ok n) : Quiet m n := by
   cases ok
   exact (quiet_more look).trans (quiet_emit _ _ _)
 
-theorem quiet_reduce {r : StrandReach} {acts : List ActId} {j : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts j cl = .ok n) : Quiet m n := by
+theorem quiet_reduce {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Quiet m n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -139,17 +139,9 @@ theorem quiet_reduce {r : StrandReach} {acts : List ActId} {j : Nat} {cl : Cell}
       exact quiet_emit _ _ _
 
 theorem quiet_reduces {r : StrandReach} {acts : List ActId} {j : Nat} {cs : List Cell}
-    (ok : reduceCells m y r acts j cs = .ok n) : Quiet m n := by
-  induction cs generalizing m j with
-  | nil =>
-    cases ok
-    exact .refl _
-  | cons cl cs ih =>
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i u hu
-      exact (quiet_reduce hu).trans (ih ok)
-    · cases ok
+    (ok : reduceCells m y r acts j cs = .ok n) : Quiet m n :=
+  reduceCells_keeps (R := Quiet m) ok (fun _ _ => quiet_emit _ _ _)
+    (fun _ _ _ _ g first => g.trans (quiet_reduce first))
 
 theorem quiet_results {r : StrandReach} {ids : List StrandId} (ok : joinResults m y r ids = .ok n) :
     Quiet m n := by
@@ -521,8 +513,8 @@ theorem Owed.step [Code C P] {c : C} {env : Env} {src : StepSource} (h : Owed a)
 /-- Every machine an execution reaches owes each end of life that is due. -/
 theorem owed_reaches [Code C P] {c : C} {env : Env} (reach : Reaches c env (Machine.start c) m) : Owed m := by
   refine reaches_invariant Owed ?_ (fun _ _ _ reached h step => h.step (strandIds_nodup reached) step) reach
-  intro o ⟨ob, found, _⟩
-  simp [Machine.start, Machine.obj?] at found
+  intro o ⟨ob, found, _, zero⟩
+  exact absurd zero (Nat.ne_of_gt (Machine.start_obj?_live found).2)
 
 end OwedEnds
 end Kernel

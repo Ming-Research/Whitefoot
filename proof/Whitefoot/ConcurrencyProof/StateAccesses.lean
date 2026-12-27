@@ -11,7 +11,7 @@ Proves `StatementUsesOrdered` and `StatesOrdered` from the order of statements
 in `StateOrder.lean`.
 
 One step is the point of a statement (`Taking`), or completes one
-(`Completing`), or makes neither event and changes no holding. So a strand
+(`completing`), or makes neither event and changes no holding. So a strand
 holds an object exactly from the last `atomicEffect` of the object to its
 `atomicEnd` (`statements`), which gives what a trace says of the statements on
 an object and of its life (`history`).
@@ -56,6 +56,14 @@ theorem step_pre (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
     m.trace.toList <+: n.trace.toList :=
   prefix_of_reaches reach (.step _ _ _ _ step (.refl _))
 
+/-- The start makes no event of a statement and ends no life. -/
+theorem event_late (reach : Reaches c env (Machine.start c) n) (hi : n.trace[i]? = some e)
+    (kind : (∃ p, e.kind = .atomicEffect o p) ∨ e.kind = .atomicEnd o ∨ ∃ r, e.kind = .endOfLife o r) :
+    (Machine.start c : Machine P).trace.size ≤ i :=
+  of_step reach hi fun _ mem eq => by
+    obtain ⟨_, _, _, ⟨_, _, _, made | made⟩ | ⟨_, _, _, _, _, made⟩⟩ := Machine.start_event mem <;>
+      rcases kind with ⟨_, h⟩ | h | ⟨_, h⟩ <;> cases made.symm.trans (eq.trans h)
+
 /-- The record a step sets is the one its strand has after it. -/
 theorem set_look {u : Machine P} {X : Strand P} (strands : u.strands = m.strands) (look : m.strand? s = some x)
     (id : x.id = X.id) : (u.setStrand X).strand? s = some X := by
@@ -65,18 +73,37 @@ theorem set_look {u : Machine P} {X : Strand P} (strands : u.strands = m.strands
   show Strands.strandAt (Strands.setL u.strands X) s = some X
   exact Strands.strandAt_setL_self here id
 
-/-- The step from `m` to `n` is the point of strand `s`'s statement on `o`. -/
+/-- An event of a step that takes effect names the object at its place among
+those the statement holds. -/
+theorem effects_at {h : Atomic} {t : ObjId} {p : Bool} : ∀ {q : Nat},
+    (h.effects t)[q]? = some (.atomicEffect o p) → (h.held t)[q]? = some o
+  | 0, eq => by
+    simp only [Atomic.effects, List.getElem?_cons_zero, Option.some.injEq, EvKind.atomicEffect.injEq] at eq
+    simp only [Atomic.held, List.getElem?_cons_zero, eq.1]
+  | q + 1, eq => by
+    simp only [Atomic.effects, List.getElem?_cons_succ, List.getElem?_map] at eq
+    obtain ⟨i, at_, is⟩ := Option.map_eq_some_iff.mp eq
+    cases is
+    exact at_
+
+/-- The step from `m` to `n` is the point of a statement of strand `s` that
+names `o`. -/
 structure Taking (m n : Machine P) (s : StrandId) (o : ObjId) : Prop where
   free : ∀ y ∈ m.strands, o ∉ y.holding
   holds : ∃ X, n.strand? s = some X ∧ o ∈ X.holding
-  first : ∃ e, n.trace[m.trace.size]? = some e ∧ e.kind = .atomicEffect o ∧ e.strand = s
-  rest : ∀ i e, m.trace.size < i → n.trace[i]? = some e → ∃ a, e.kind = .access a
+  /-- One event of the step is the statement's effect on `o`, and each access
+  of the step comes after it. -/
+  effect : ∃ t z, m.trace.size ≤ t ∧ n.trace[t]? = some z ∧ (∃ p, z.kind = .atomicEffect o p) ∧ z.strand = s ∧
+    (∀ i e a, m.trace.size ≤ i → n.trace[i]? = some e → e.kind = .access a → t ≤ i) ∧
+    ∀ i e p, m.trace.size ≤ i → n.trace[i]? = some e → e.kind = .atomicEffect o p → i = t
+  /-- The step completes nothing. -/
+  calm : ∀ i e, m.trace.size ≤ i → n.trace[i]? = some e → ∀ o', e.kind ≠ .atomicEnd o'
 
 /-- A step of a strand at a guard that makes an event other than a word's read
-is the point of its statement. -/
+is the point of its statement, for each object the statement names. -/
 theorem taking (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m (.strand s) = some n)
-    (look : m.strand? s = some x) {h : Atomic} {seen : List (Held × Nat)} {next : P}
-    (mode : x.mode = .atomic o h seen next)
+    (look : m.strand? s = some x) {t₀ : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
+    (mode : x.mode = .atomic t₀ h seen next) (named : o ∈ h.held t₀)
     (made : ∃ e ∈ stepEvents m n, ∀ a, e.kind = .access a → ∀ w, a.place.root ≠ .word w) : Taking m n s o := by
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   have pre := step_pre reach step
@@ -86,7 +113,7 @@ theorem taking (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
     have := fit.owing some
     rw [mode] at this
     cases this
-  have empty : x.holding = [] := fit.idle o (by rw [mode]; simp [Mode.begun])
+  have empty : x.holding = [] := fit.idle o (by rw [mode]; exact List.contains_iff_mem.mpr named)
   obtain ⟨b, es, raw⟩ := stepBy_next (step : stepBy c env m s = some n)
   have eq := ReplaySteps.commitOf step raw
   subst eq
@@ -112,8 +139,8 @@ theorem taking (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
       · cases raw
       · rename_i reads tested
         cases raw
-        have trace : ∀ q, (m.emit x.id (.atomicEffect o :: reads.map EvKind.access)).trace[m.trace.size + q]? =
-            ((EvKind.atomicEffect o :: reads.map EvKind.access).map fun k =>
+        have trace : ∀ q, (m.emit x.id (h.effects t₀ ++ reads.map EvKind.access)).trace[m.trace.size + q]? =
+            ((h.effects t₀ ++ reads.map EvKind.access).map fun k =>
               ({ strand := x.id, kind := k, origin := m.originOf x.id } : Event))[q]? := by
           intro q
           rw [← emitted recs]
@@ -126,19 +153,57 @@ theorem taking (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
             obtain rfl : w = x := Option.some.inj (found.symm.trans look)
             rw [empty] at held
             cases held
-          · refine alone (List.any_eq_true.mpr ⟨w, hw, ?_⟩)
+          · refine alone (List.any_eq_true.mpr ⟨o, named, List.any_eq_true.mpr ⟨w, hw, ?_⟩⟩)
             exact Bool.and_eq_true_iff.mpr ⟨bne_iff_ne.mpr same, List.contains_iff_mem.mpr held⟩
         · refine ⟨_, set_look (Machine.emit_strands _ _ _) look (by rw [StepWalk.goto_id]), ?_⟩
           rw [StepWalk.goto_holding]
-          exact List.mem_singleton.mpr rfl
-        · exact ⟨{ strand := x.id, kind := .atomicEffect o, origin := m.originOf x.id }, trace 0, rfl, hid⟩
-        · intro i e less hi
-          obtain ⟨q, rfl⟩ : ∃ q, i = m.trace.size + (q + 1) := ⟨i - m.trace.size - 1, by omega⟩
-          have later := (trace (q + 1)).symm.trans hi
-          rw [List.map_cons, List.getElem?_cons_succ] at later
-          obtain ⟨k, hk, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? later)
-          obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
-          exact ⟨a, rfl⟩
+          exact named
+        · have at_ : ∀ {i : Nat} {e : Event}, m.trace.size ≤ i →
+              (m.emit x.id (h.effects t₀ ++ reads.map EvKind.access)).trace[i]? = some e →
+              (h.effects t₀ ++ reads.map EvKind.access)[i - m.trace.size]? = some e.kind := by
+            intro i e low hi
+            have here := trace (i - m.trace.size)
+            rw [Nat.add_sub_cancel' low, hi, List.getElem?_map] at here
+            obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp here.symm
+            exact hk
+          have early : ∀ {q : Nat} {o' : ObjId} {p : Bool},
+              (h.effects t₀ ++ reads.map EvKind.access)[q]? = some (.atomicEffect o' p) →
+              (h.effects t₀)[q]? = some (.atomicEffect o' p) := by
+            intro q o' p eq
+            by_cases less : q < (h.effects t₀).length
+            · rwa [List.getElem?_append_left less] at eq
+            · rw [List.getElem?_append_right (Nat.le_of_not_lt less)] at eq
+              obtain ⟨_, _, is⟩ := List.mem_map.mp (List.mem_of_getElem? eq)
+              cases is
+          obtain ⟨p, there⟩ := Atomic.effect_mem named
+          obtain ⟨q, hq⟩ := List.getElem?_of_mem there
+          have inside_ : q < (h.effects t₀).length := (List.getElem?_eq_some_iff.mp hq).1
+          have found := trace q
+          rw [List.getElem?_map, List.getElem?_append_left inside_, hq, Option.map_some] at found
+          refine ⟨m.trace.size + q, _, Nat.le_add_right _ _, found, ⟨p, rfl⟩, hid, ?_, ?_⟩
+          · intro i e a low hi kind
+            refine Nat.le_of_not_lt fun less => ?_
+            have here := at_ low hi
+            rw [List.getElem?_append_left (by omega), kind] at here
+            obtain ⟨_, _, _, is⟩ := Atomic.effects_of (List.mem_of_getElem? here)
+            cases is
+          · intro i e p' low hi kind
+            have here := at_ low hi
+            rw [kind] at here
+            have one := effects_at (early here)
+            have two := effects_at hq
+            have := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp one).1 (h.held_nodup t₀)).mp (one.trans two.symm)
+            omega
+        · intro i e low hi o' kind
+          have mem := mem_events low hi
+          change e ∈ stepEvents m (m.emit x.id (h.effects t₀ ++ reads.map EvKind.access)) at mem
+          rw [emitted recs] at mem
+          obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+          rcases List.mem_append.mp hk with hk | hk
+          · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+            cases kind
+          · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+            cases kind
       · exfalso
         split at raw
         · cases raw
@@ -147,98 +212,34 @@ theorem taking (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
           cases mem
         · cases raw
 
-/-- The step from `m` to `n` completes strand `s`'s statement on `o`. -/
-structure Completing (m n : Machine P) (s : StrandId) (o : ObjId) : Prop where
-  gone : ∃ X, n.strand? s = some X ∧ X.holding = []
-  last : ∀ d y o', m.trace.size ≤ d → n.trace[d]? = some y → y.kind = .atomicEnd o' →
-    n.trace.size = d + 2 ∧ ∃ w, n.trace[d + 1]? = some w ∧ w.kind = .handleEnd o' ∧ w.strand = y.strand
-
-theorem end_trace {u v : Machine P} {r : Option Place} {ps : List Pending} (recs : u.record = true)
-    (ok : endHandle u s o r = .ok (v, ps)) :
-    v.trace.toList = u.trace.toList ++ [{ strand := s, kind := .handleEnd o, origin := u.originOf s }] := by
-  simp only [endHandle] at ok
-  repeat' split at ok
-  all_goals first
-    | contradiction
-    | (cases ok; exact PlaceFrame.emit_trace (Machine.setObj u o _) s [.handleEnd o] recs)
-
-/-- A strand that runs the control `atomicEnd` completes the one statement it
-holds. -/
-theorem completing (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m (.strand s) = some n)
-    (look : m.strand? s = some x) (held : o ∈ x.holding) {f : Frame P} {callers : List (Frame P)}
+/-- A step of a strand that runs the control `atomicEnd` leaves it holding
+nothing. -/
+theorem completing (step : stepAt c env m (.strand s) = some n)
+    (look : m.strand? s = some x) {f : Frame P} {callers : List (Frame P)}
     {store : Store} {evs : List RowEvent} {next : P} (ran : Ran c m x f callers store evs (.atomicEnd next)) :
-    Completing m n s o := by
-  have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
-  have pre := step_pre reach step
-  have hid : x.id = s := StepWalk.found_id look
-  have one : x.holding = [o] := by
-    have few := (Guards.fine_reaches reach x (List.mem_of_find?_eq_some look)).held
-    match h : x.holding, held, few with
-    | [y], held, _ => rw [List.mem_singleton.mp held]
-    | _ :: _ :: _, _, few => simp at few
+    ∃ X, n.strand? s = some X ∧ X.holding = [] := by
   obtain ⟨b, es, control, eq⟩ :=
     ReplaySteps.rowNextOf (step : stepBy c env m s = some n) look ran.owes ran.mode ran.frames ran.row
   subst eq
-  obtain ⟨rows, tr₀, kinds⟩ := row_lists recs x.id store evs (RowEvent.accesses evs)
-  change (ReplaySteps.rowMachine m x.id store evs).trace.toList = _ at tr₀
   have strands₀ : (ReplaySteps.rowMachine m x.id store evs).strands = m.strands := by
     unfold ReplaySteps.rowMachine
     (rw [Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
-  have recs₀ : (ReplaySteps.rowMachine m x.id store evs).record = true := by
-    unfold ReplaySteps.rowMachine
-    rw [Machine.noteClaims_record, Machine.emit_record]
-    exact recs
-  generalize ReplaySteps.rowMachine m x.id store evs = u at control tr₀ strands₀ recs₀
+  generalize ReplaySteps.rowMachine m x.id store evs = u at control strands₀
   simp only [applyControl] at control
   split at control
   · rename_i v ps done
     cases control
     have strands : v.strands = m.strands := (OwnStep.complete_strands _ done).trans strands₀
-    refine ⟨⟨_, set_look strands look rfl, rfl⟩, ?_⟩
-    have done' : completeStatement u x.id [o] = .ok (v, ps) := by
-      rw [← one]
-      exact done
-    rw [completeStatement] at done'
-    split at done' <;> try contradiction
-    rename_i w qs first
-    simp only [completeStatement] at done'
-    cases done'
-    have tr₁ := end_trace ((Machine.emit_record _ _ _).trans recs₀) first
-    rw [PlaceFrame.emit_trace u x.id _ recs₀, tr₀] at tr₁
-    simp only [List.map_cons, List.map_nil, List.append_assoc, List.cons_append, List.nil_append] at tr₁
-    have events := StepCounts.stepEvents_append (m := m) tr₁
-    have size := congrArg List.length tr₁
-    simp only [List.length_append, Array.length_toList, List.length_cons, List.length_nil] at size
-    intro d y o' low hd kind
-    obtain ⟨q, rfl⟩ : ∃ q, d = m.trace.size + q := ⟨d - m.trace.size, by omega⟩
-    have hq := (event_at (n := v) ⟨_, tr₁.symm⟩ q).symm.trans hd
-    rw [events] at hq
-    rcases Nat.lt_trichotomy q rows.length with less | rfl | more
-    · rw [List.getElem?_append_left less] at hq
-      have mem : y.kind ∈ evs.map RowEvent.toEvKind := kinds ▸ List.mem_map_of_mem (List.mem_of_getElem? hq)
-      obtain ⟨ev, _, eq⟩ := List.mem_map.mp mem
-      rw [kind] at eq
-      cases ev <;> cases eq
-    · rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] at hq
-      obtain rfl := Option.some.inj hq
-      cases kind
-      have after := event_at (n := v) ⟨_, tr₁.symm⟩ (rows.length + 1)
-      rw [events, List.getElem?_append_right (Nat.le_add_right rows.length 1), Nat.add_sub_cancel_left] at after
-      exact ⟨by show v.trace.size = _; omega, _, after, rfl, rfl⟩
-    · exfalso
-      rw [List.getElem?_append_right (Nat.le_of_lt more)] at hq
-      obtain ⟨r, hr⟩ : ∃ r, q - rows.length = r + 1 := ⟨q - rows.length - 1, by omega⟩
-      rw [hr, List.getElem?_cons_succ] at hq
-      obtain rfl := List.mem_singleton.mp (List.mem_of_getElem? hq)
-      cases kind
+    exact ⟨_, set_look strands look rfl, rfl⟩
   · cases control
 
 /-! ## What the two events of a statement come from -/
 
 theorem effect_at (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
-    (low : m.trace.size ≤ j) (hj : n.trace[j]? = some e) (kind : e.kind = .atomicEffect o) :
-    ∃ s x h seen next, src = .strand s ∧ m.strand? s = some x ∧ x.mode = .atomic o h seen next ∧
-      Taking m n s o := by
+    (low : m.trace.size ≤ j) (hj : n.trace[j]? = some e) {p : Bool}
+    (kind : e.kind = .atomicEffect o p) :
+    ∃ s x t h seen next, src = .strand s ∧ m.strand? s = some x ∧ x.mode = .atomic t h seen next ∧
+      o ∈ h.held t ∧ Taking m n s o := by
   have uses : e.kind.usesObject o = true := by rw [kind]; simp [EvKind.usesObject, EvKind.objectUse]
   obtain ⟨s, x, before, rfl, look, here, _⟩ := origin reach step low hj uses
   have from' := here.src
@@ -247,14 +248,15 @@ theorem effect_at (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
   | idle h =>
     rw [h o] at uses
     cases uses
-  | effect mode =>
-    refine ⟨s, x, _, _, _, rfl, look, mode, taking reach step look mode ⟨e, mem_events low hj, fun a eq => ?_⟩⟩
+  | effect mode named =>
+    refine ⟨s, x, _, _, _, _, rfl, look, mode, named, taking reach step look mode named ⟨e, mem_events low hj, fun a eq => ?_⟩⟩
     rw [kind] at eq
     cases eq
 
 theorem end_at (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
     (low : m.trace.size ≤ j) (hj : n.trace[j]? = some e) (kind : e.kind = .atomicEnd o) :
-    ∃ s x, src = .strand s ∧ m.strand? s = some x ∧ o ∈ x.holding ∧ Completing m n s o := by
+    ∃ s x, src = .strand s ∧ m.strand? s = some x ∧ o ∈ x.holding ∧
+      ∃ X, n.strand? s = some X ∧ X.holding = [] := by
   have uses : e.kind.usesObject o = true := by rw [kind]; simp [EvKind.usesObject, EvKind.objectUse]
   obtain ⟨s, x, before, rfl, look, here, _⟩ := origin reach step low hj uses
   have from' := here.src
@@ -263,19 +265,16 @@ theorem end_at (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
   | idle h =>
     rw [h o] at uses
     cases uses
-  | complete held ran => exact ⟨s, x, rfl, look, held, completing reach step look held ran⟩
+  | complete held ran => exact ⟨s, x, rfl, look, held, completing step look ran⟩
 
-/-- No event of a step that completes a statement but the end of a handle
-follows the completion. -/
-theorem end_final (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
-    (low : m.trace.size ≤ k) (hk : n.trace[k]? = some d) (kind : d.kind = .atomicEnd o) (less : k < j)
-    (hj : n.trace[j]? = some e) : ∃ o, e.kind = .handleEnd o := by
-  obtain ⟨_, _, _, _, _, completes⟩ := end_at reach step low hk kind
-  obtain ⟨size, w, hw, ends, _⟩ := completes.last k d o low hk kind
-  have := inside hj
-  obtain rfl : j = k + 1 := by omega
-  cases Option.some.inj (hj.symm.trans hw)
-  exact ⟨o, ends⟩
+/-- No access of a step follows a completion of a statement on an object. -/
+theorem access_first (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
+    (hk : n.trace[k]? = some d) (kind : d.kind = .access a) :
+    ∀ l w, m.trace.size ≤ l → l < k → n.trace[l]? = some w → ∀ o', w.kind ≠ .atomicEnd o' := by
+  intro l w low' less hl o' ends
+  rcases ended_tail reach step low' hl ends less hk with ⟨_, is⟩ | ⟨_, is⟩ <;>
+    · rw [kind] at is
+      cases is
 
 /-! ## The strand that holds an object -/
 
@@ -283,9 +282,9 @@ theorem end_final (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
 `atomicEnd o` since; and the strand of each `atomicEffect o` still holds `o`,
 or has made an `atomicEnd o` since. -/
 structure Statements (m : Machine P) (o : ObjId) : Prop where
-  held : ∀ y ∈ m.strands, o ∈ y.holding → ∃ (t : Nat) (z : Event), m.trace[t]? = some z ∧ z.kind = .atomicEffect o ∧
-    z.strand = y.id ∧ ∀ (d : Nat) (w : Event), t ≤ d → m.trace[d]? = some w → w.kind ≠ .atomicEnd o
-  taken : ∀ (t : Nat) (z : Event), m.trace[t]? = some z → z.kind = .atomicEffect o →
+  held : ∀ y ∈ m.strands, o ∈ y.holding → ∃ (t : Nat) (z : Event), m.trace[t]? = some z ∧
+    (∃ p, z.kind = .atomicEffect o p) ∧ z.strand = y.id ∧ ∀ (d : Nat) (w : Event), t ≤ d → m.trace[d]? = some w → w.kind ≠ .atomicEnd o
+  taken : ∀ (t : Nat) (z : Event), m.trace[t]? = some z → (∃ p, z.kind = .atomicEffect o p) →
     (∃ y ∈ m.strands, o ∈ y.holding ∧ y.id = z.strand) ∨
     ∃ (d : Nat) (w : Event), t < d ∧ m.trace[d]? = some w ∧ w.kind = .atomicEnd o ∧ w.strand = z.strand
 
@@ -320,42 +319,33 @@ theorem statements_step (reach : Reaches c env (Machine.start c) m) (step : step
   have distinct : ∀ {r : StrandId} {y Y : Strand P}, y ∈ n.strands → y.id = r → n.strand? r = some Y → y = Y := by
     intro r y Y hy id look
     exact Option.some.inj ((id ▸ strand?_of_nodup (strandIds_nodup next) hy).symm.trans look)
-  by_cases takes : ∃ i e, m.trace.size ≤ i ∧ n.trace[i]? = some e ∧ e.kind = .atomicEffect o
-  · obtain ⟨i, e, low, hi, kind⟩ := takes
-    obtain ⟨s, x, _, _, _, rfl, look, _, T⟩ := effect_at reach step low hi kind
-    obtain ⟨z, hz, zk, zs⟩ := T.first
+  by_cases takes : ∃ i e, m.trace.size ≤ i ∧ n.trace[i]? = some e ∧ ∃ p, e.kind = .atomicEffect o p
+  · obtain ⟨i, e, low, hi, _, kind⟩ := takes
+    obtain ⟨s, x, _, _, _, _, rfl, look, _, _, T⟩ := effect_at reach step low hi kind
+    obtain ⟨t₀, z, low₀, hz, zk, zs, _, once⟩ := T.effect
     obtain ⟨X, here, holds⟩ := T.holds
     constructor
     · intro y hy held
       have id : y.id = s := Classical.byContradiction fun other =>
         T.free y (other_record step hy other held) held
-      refine ⟨_, z, hz, zk, zs.trans id.symm, fun d w le hd kind => ?_⟩
-      rcases Nat.eq_or_lt_of_le le with rfl | less
-      · cases Option.some.inj (hz.symm.trans hd)
-        rw [zk] at kind
-        cases kind
-      · obtain ⟨a, acc⟩ := T.rest d w less hd
-        rw [acc] at kind
-        cases kind
+      exact ⟨t₀, z, hz, zk, zs.trans id.symm, fun d w le hd => T.calm d w (Nat.le_trans low₀ le) hd o⟩
     · intro t z' ht kind
       by_cases less : t < m.trace.size
       · rcases old.taken t z' (back ht less) kind with ⟨y, hy, held, _⟩ | ⟨d, w, lt, hd, rest⟩
         · exact absurd held (T.free y hy)
         · exact .inr ⟨d, w, lt, at_longer pre hd, rest⟩
-      · rcases Nat.eq_or_lt_of_le (Nat.le_of_not_lt less) with rfl | more
-        · cases Option.some.inj (hz.symm.trans ht)
-          exact .inl ⟨X, List.mem_of_find?_eq_some here, holds, (StepWalk.found_id here).trans zs.symm⟩
-        · obtain ⟨a, acc⟩ := T.rest t z' more ht
-          rw [acc] at kind
-          cases kind
-  · have never {t : Nat} {z : Event} (ht : n.trace[t]? = some z) (kind : z.kind = .atomicEffect o) :
+      · obtain ⟨p, kind⟩ := kind
+        obtain rfl := once t z' p (Nat.le_of_not_lt less) ht kind
+        cases Option.some.inj (hz.symm.trans ht)
+        exact .inl ⟨X, List.mem_of_find?_eq_some here, holds, (StepWalk.found_id here).trans zs.symm⟩
+  · have never {t : Nat} {z : Event} (ht : n.trace[t]? = some z)
+        (kind : ∃ p, z.kind = .atomicEffect o p) :
         t < m.trace.size := Nat.lt_of_not_le fun low => takes ⟨t, z, low, ht, kind⟩
     by_cases ends : ∃ i e, m.trace.size ≤ i ∧ n.trace[i]? = some e ∧ e.kind = .atomicEnd o
     · obtain ⟨i, e, low, hi, kind⟩ := ends
-      obtain ⟨s, x, rfl, look, had, T⟩ := end_at reach step low hi kind
+      obtain ⟨s, x, rfl, look, had, X, here, none⟩ := end_at reach step low hi kind
       have mem := List.mem_of_find?_eq_some look
       have id : x.id = s := StepWalk.found_id look
-      obtain ⟨X, here, none⟩ := T.gone
       constructor
       · intro y hy held
         exfalso
@@ -374,7 +364,7 @@ theorem statements_step (reach : Reaches c env (Machine.start c) m) (step : step
         · exact .inr ⟨d, w, lt, at_longer pre hd, rest⟩
     · have quiet : ¬ StepKeeps.Told m n o := by
         rintro ⟨e, he, kind | kind⟩ <;>
-          obtain ⟨i, low, hi⟩ := MemberObjects.index he
+          obtain ⟨i, low, hi⟩ := HandleOrder.step_index he
         · exact takes ⟨i, e, low, hi, kind⟩
         · exact ends ⟨i, e, low, hi, kind⟩
       have same := fun r => StepKeeps.holders (r := r) reach step quiet
@@ -398,20 +388,22 @@ theorem statements (reach : Reaches c env (Machine.start c) m) : ∀ o, Statemen
   intro o
   constructor
   · intro y hy held
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases held
-  · intro t z ht
-    simp [Machine.start] at ht
+  · intro t z ht kind
+    exact absurd (inside ht) (Nat.not_lt.mpr (event_late (env := env) (.refl _) ht (.inl kind)))
 
 /-! ## The life of an object -/
 
-/-- Each event of a longer trace is of a step whose premises hold. -/
-theorem turn_at (T : Turn c env J V den m n src) (hi : n.trace[i]? = some e) :
+/-- Each event of a longer trace that is not the start's is of a step whose
+premises hold. -/
+theorem turn_at (T : Turn c env J V den m n src) (first : (Machine.start c : Machine P).trace.size ≤ i)
+    (hi : n.trace[i]? = some e) :
     ∃ m₀ m₁ s, StepOn c env n m₀ m₁ s ∧ Turn c env J V den m₀ m₁ s ∧ m₀.trace.size ≤ i ∧
       m₁.trace[i]? = some e ∧ m₀.trace.size ≤ m.trace.size := by
   by_cases less : i < m.trace.size
-  · obtain ⟨m₀, m₁, s, on, low, here⟩ := locate T.reach i e ((getElem?_of_prefix T.pre less).symm.trans hi)
+  · obtain ⟨m₀, m₁, s, on, low, here⟩ := locate T.reach i e first ((getElem?_of_prefix T.pre less).symm.trans hi)
     exact ⟨m₀, m₁, s, ⟨on.before, on.step, on.after.tail T.step⟩, T.earlier on, low, here, by omega⟩
   · exact ⟨m, n, src, ⟨T.reach, T.step, .refl _⟩, T, Nat.le_of_not_lt less, hi, Nat.le_refl _⟩
 
@@ -444,21 +436,21 @@ theorem named_there (T : Turn c env J V den m n src) (low : m.trace.size ≤ j) 
     obtain ⟨ob, found, _⟩ := counted
     rw [found]
     simp
-  | begin ran =>
+  | begin ran selected =>
     cases named
     have taken : StepTaken c env n m x.id := by
       rw [show x.id = s from StepWalk.found_id look]
       exact ⟨T.reach, n, T.step, .refl _⟩
     have rows := T.faithful.stayLocal.1 m x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row
-    obtain ⟨ob, found, _⟩ := there_of_live (live_of_root rows.2.2.2.1.2)
+    obtain ⟨ob, found, _⟩ := there_of_live (live_of_root (rows.2.2.2.1 _ selected).2)
     rw [found]
     simp
   | create =>
     cases named
     exact absurd rfl old
-  | effect mode =>
+  | effect mode selected =>
     cases named
-    exact held (MemberStands.begun_holds mode)
+    exact held (MemberStands.begun_holds mode selected)
   | complete had =>
     cases named
     exact held (.inl had)
@@ -501,7 +493,7 @@ theorem owed_ended (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun m : Machine P => ∀ t ∈ m.strands, ∀ o r, Pending.endOfLife o r ∈ t.pending →
     ∃ e ∈ m.trace.toList, e.kind = .handleEnd o) ?_ ?_ reach
   · intro t ht o r mem
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     subst ht
     cases mem
   · intro a b src before ih step t ht o r mem
@@ -513,7 +505,7 @@ theorem owed_ended (reach : Reaches c env (Machine.start c) m) :
     · refine Classical.byContradiction fun no => ?_
       have quiet : ∀ e ∈ stepEvents a b, e.kind ≠ .handleEnd o := by
         intro e he kind
-        obtain ⟨i, _, hi⟩ := MemberObjects.index he
+        obtain ⟨i, _, hi⟩ := HandleOrder.step_index he
         exact no ⟨e, mem_trace hi, kind⟩
       obtain ⟨ob, found, zero⟩ : OtherStep.Zero b o :=
         (OtherStep.Inv.path next (OtherStep.Inv.start c)).owes t ht _ mem
@@ -531,19 +523,12 @@ theorem owed_ended (reach : Reaches c env (Machine.start c) m) :
           cases Option.some.inj (found.symm.trans there)
           omega
 
-theorem begin_trace {u v : Machine P} (recs : u.record = true) (ok : beginStatement u s o = .ok v) :
-    v.trace.toList = u.trace.toList ++ [{ strand := s, kind := .atomicBegin o, origin := u.originOf s }] := by
-  simp only [beginStatement] at ok
-  repeat' split at ok
-  all_goals first
-    | contradiction
-    | (cases ok; exact PlaceFrame.emit_trace (Machine.setObj u o _) s [.atomicBegin o] recs)
-
-/-- The event of the control that begins a statement. -/
+/-- The control that begins a statement makes the event of each object the
+statement names. -/
 theorem begin_in (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m (.strand s) = some n)
     (look : m.strand? s = some x) {f : Frame P} {callers : List (Frame P)} {store : Store}
-    {evs : List RowEvent} {h : Atomic} {next : P}
-    (ran : Ran c m x f callers store evs (.atomicBegin o h next)) :
+    {evs : List RowEvent} {t : ObjId} {h : Atomic} {next : P} (named : o ∈ h.held t)
+    (ran : Ran c m x f callers store evs (.atomicBegin t h next)) :
     ∃ b y, m.trace.size ≤ b ∧ n.trace[b]? = some y ∧ y.kind = .atomicBegin o := by
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   have pre := step_pre reach step
@@ -559,7 +544,7 @@ theorem begin_in (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
   generalize ReplaySteps.rowMachine m x.id store evs = u at control tr₀ recs₀
   suffices ∃ y ∈ stepEvents m (commit b es), y.kind = .atomicBegin o by
     obtain ⟨y, mem, kind⟩ := this
-    obtain ⟨q, low, hq⟩ := MemberObjects.index mem
+    obtain ⟨q, low, hq⟩ := HandleOrder.step_index mem
     exact ⟨q, y, low, hq, kind⟩
   simp only [applyControl] at control
   split at control
@@ -567,24 +552,25 @@ theorem begin_in (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
   split at control
   · rename_i v began
     cases control
-    have tr₁ : v.trace.toList = m.trace.toList ++
-        (rows ++ [{ strand := x.id, kind := .atomicBegin o, origin := u.originOf x.id }]) := by
-      rw [begin_trace (s := x.id) recs₀ began, tr₀, List.append_assoc]
-    refine ⟨{ strand := x.id, kind := .atomicBegin o, origin := u.originOf x.id }, ?_, rfl⟩
+    obtain ⟨new, tr, each⟩ := StepKeeps.begins recs₀ began
+    obtain ⟨y, mem, kind⟩ := each o named
+    have tr₁ : v.trace.toList = m.trace.toList ++ (rows ++ new) := by
+      rw [tr, tr₀, List.append_assoc]
+    refine ⟨y, ?_, kind⟩
     change _ ∈ stepEvents m v
     rw [StepCounts.stepEvents_append tr₁]
-    exact List.mem_append_right _ (List.mem_singleton.mpr rfl)
+    exact List.mem_append_right _ mem
   · cases control
 
 /-- What a trace says of the statements on an object and of its life. -/
 theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o where
   begun := by
-    intro t z ht kind
-    obtain ⟨m₀, m₁, s', on, T₀, low, here, size⟩ := turn_at T ht
-    obtain ⟨s, x, h, seen, next, rfl, look, mode, _⟩ := effect_at on.before on.step low here kind
+    rintro t z ht ⟨p, kind⟩
+    obtain ⟨m₀, m₁, s', on, T₀, low, here, size⟩ := turn_at T (event_late T.next ht (.inl ⟨p, kind⟩)) ht
+    obtain ⟨s, x, t', h, seen, next, rfl, look, mode, named, _⟩ := effect_at on.before on.step low here kind
     obtain ⟨_, m₂, m₃, y, f, callers, store, evs, on', look', ran, _⟩ :=
-      beganAt on.before s x o h seen next look mode
-    obtain ⟨b, w, low', hw, began⟩ := begin_in on'.before on'.step look' ran
+      beganAt on.before s x t' h seen next look mode
+    obtain ⟨b, w, low', hw, began⟩ := begin_in on'.before on'.step look' named ran
     have hb := at_longer (StepOn.pre on') hw
     have less := inside hb
     refine ⟨b, w, by omega, by omega, ?_, began, ?_⟩
@@ -593,7 +579,7 @@ theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o whe
         (own_use on.step low here (by rw [kind]; rfl)).1.symm
   ended := by
     intro t j z w lt ht hj kind later
-    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T hj
+    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T (event_late T.next hj (Or.imp_right Or.inr later)) hj
     have pre₀ := prefix_of_reaches on.before (.step _ _ _ _ on.step on.after)
     have pre₁ := StepOn.pre on
     have ht₁ := at_made on ht (Nat.lt_trans lt (inside here))
@@ -603,17 +589,18 @@ theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o whe
         ⟨y, hy, held, _⟩ | ⟨d, v, less, hd, rest⟩
       · exact absurd held (free y hy)
       · exact ⟨d, v, less, Nat.lt_of_lt_of_le (inside hd) low, at_longer pre₀ hd, rest⟩
-    rcases later with takes | ⟨r, life⟩
-    · obtain ⟨_, _, _, _, _, _, _, _, W⟩ := effect_at on.before on.step low here takes
-      refine ⟨?_, W.free⟩
-      rcases Nat.eq_or_lt_of_le low with eq | more
-      · omega
-      · obtain ⟨a, acc⟩ := W.rest j w more here
-        rw [acc] at takes
-        cases takes
+    rcases later with ⟨p, takes⟩ | ⟨r, life⟩
+    · obtain ⟨_, _, _, _, _, _, _, _, _, _, W⟩ := effect_at on.before on.step low here takes
+      refine ⟨Nat.lt_of_not_le fun new => ?_, W.free⟩
+      obtain ⟨_, _, _, _, _, _, _, once⟩ := W.effect
+      obtain ⟨p', kind⟩ := kind
+      have := once t z p' new ht₁ kind
+      have := once j w p low here takes
+      omega
     · obtain ⟨s, x, r', rest, ob, rfl, look, owes, found, live⟩ := life_new on.before on.step low here life
       refine ⟨Nat.lt_of_not_le fun new => ?_, fun y hy held => ?_⟩
-      · obtain ⟨_, x', _, _, _, eq, look', mode, _⟩ := effect_at on.before on.step new ht₁ kind
+      · obtain ⟨_, kind⟩ := kind
+        obtain ⟨_, x', _, _, _, _, eq, look', mode, _⟩ := effect_at on.before on.step new ht₁ kind
         cases eq
         cases Option.some.inj (look.symm.trans look')
         have := StepKeeps.owesRuns on.before look (by rw [owes]; simp)
@@ -624,9 +611,8 @@ theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o whe
         simp [held] at none
   closes := by
     intro d y hd kind
-    obtain ⟨m₀, m₁, s', on, _, low, here, _⟩ := turn_at T hd
-    obtain ⟨_, _, _, _, _, completes⟩ := end_at on.before on.step low here kind
-    obtain ⟨_, w, hw, rest⟩ := completes.last d y o low here kind
+    obtain ⟨m₀, m₁, s', on, _, low, here, _⟩ := turn_at T (event_late T.next hd (.inr (.inl kind))) hd
+    obtain ⟨w, hw, rest⟩ := ended_next on.before on.step low here kind
     exact ⟨w, at_longer (StepOn.pre on) hw, rest⟩
   first := by
     intro c' i x w g hc made hi named
@@ -634,17 +620,22 @@ theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o whe
     have not : w.kind ≠ .create o := fun again => by
       have := create_once T.next hi hc again made
       omega
-    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T hc
+    rcases Nat.lt_or_ge c' (Machine.start c : Machine P).trace.size with brought | later
+    · exact start_creates_first less (at_start T.next (Nat.lt_trans less brought) hi) (at_start T.next brought hc)
+        named made
+    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T later hc
     have fresh := (create_new on.before on.step low here made).1
     by_cases old : i < m₀.trace.size
     · have hi₀ := at_earlier on hi old
-      obtain ⟨m₂, m₃, s₂, on', low', here'⟩ := locate on.before i w hi₀
+      rcases Nat.lt_or_ge i (Machine.start c : Machine P).trace.size with brought | later
+      · exact stays (.refl _) on.before (start_names (start_mem on.before brought hi₀) named) fresh
+      obtain ⟨m₂, m₃, s₂, on', low', here'⟩ := locate on.before i w later hi₀
       exact stays on'.before (.step _ _ _ _ on'.step on'.after)
         (named_there (T₀.earlier on') low' here' named not) fresh
     · exact named_there T₀ (Nat.le_of_not_lt old) (at_made on hi (Nat.lt_trans less (inside here))) named not fresh
   last := by
     intro k x r hk life
-    obtain ⟨m₀, m₁, s', on, _, low, here, size⟩ := turn_at T hk
+    obtain ⟨m₀, m₁, s', on, _, low, here, size⟩ := turn_at T (life_late T.next hk life) hk
     obtain ⟨s, y, r', rest, _, _, look, owes, _⟩ := life_new on.before on.step low here life
     obtain ⟨e, he, ends⟩ := owed_ended on.before y (List.mem_of_find?_eq_some look) o r'
       (by rw [owes]; exact List.mem_cons_self)
@@ -655,13 +646,13 @@ theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o whe
       at_longer (prefix_of_reaches on.before (.step _ _ _ _ on.step on.after)) hh, ends⟩
   once := fun _ _ _ _ _ _ hk hl life life' => life_once T.next hk hl life life'
   dead := by
-    intro t k z x r ht hk kind life
+    rintro t k z x r ht hk ⟨p, kind⟩ life
     refine Nat.lt_of_not_le fun le => ?_
-    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T ht
-    obtain ⟨s, y, h, seen, next, rfl, look, mode, _⟩ := effect_at on.before on.step low here kind
+    obtain ⟨m₀, m₁, s', on, T₀, low, here, _⟩ := turn_at T (event_late T.next ht (.inl ⟨p, kind⟩)) ht
+    obtain ⟨s, y, t', h, seen, next, rfl, look, mode, named, _⟩ := effect_at on.before on.step low here kind
     by_cases old : k < m₀.trace.size
     · obtain ⟨ob, found, live⟩ := HeldLive.All.passed T₀.before.counted ⟨on.before, .refl _⟩ y
-        (List.mem_of_find?_eq_some look) o (MemberStands.begun_holds mode)
+        (List.mem_of_find?_eq_some look) o (MemberStands.begun_holds mode named)
       exact no_end on.before (live_of_there found live) (at_earlier on hk old) life
     · obtain ⟨_, y', _, _, _, eq, look', owes, _⟩ := life_new on.before on.step (Nat.le_of_not_lt old)
         (at_made on hk (Nat.lt_of_le_of_lt le (inside here))) life
@@ -673,10 +664,14 @@ theorem history (T : Turn c env J V den m n src) (o : ObjId) : History m n o whe
 
 /-! ## The uses in a statement -/
 
-/-- Every use of a step but the end of a handle is in one statement on `o`. -/
+/-- One statement on `o` takes effect no later than the first access of a step,
+and each use of the step from there on is in it, but the end of a handle and
+what follows a completion. -/
 def AllIn (n m₀ m₁ : Machine P) (o : ObjId) : Prop :=
-  ∃ t z, ∀ k d, m₀.trace.size ≤ k → m₁.trace[k]? = some d → d.kind.isUse = true →
-    (∀ o', d.kind ≠ .handleEnd o') → InStatement n o t k z d
+  ∃ t z, (∀ i e a, m₀.trace.size ≤ i → m₁.trace[i]? = some e → e.kind = .access a → t ≤ i) ∧
+    ∀ k d, m₀.trace.size ≤ k → m₁.trace[k]? = some d → d.kind.isUse = true → t ≤ k →
+      (∀ l w, m₀.trace.size ≤ l → l < k → m₁.trace[l]? = some w → ∀ o', w.kind ≠ .atomicEnd o') →
+      InStatement n o t k z d
 
 /-- A context that contains a strand of `m₀` later on is one of `m₀`. -/
 theorem context_back (reach : Reaches c env (Machine.start c) m₀) (path : Reaches c env m₀ n)
@@ -701,36 +696,28 @@ theorem reached_in (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.
     (List.mem_of_find?_eq_some look) active o holds
   rw [show x.id = src.concerns from StepWalk.found_id look] at under
   obtain ⟨t, z, ht, kind, strand, open'⟩ := (statements reach o).held h hh own
-  refine ⟨t, z, fun k d low hk use no => ?_⟩
+  refine ⟨t, z, fun i e a low _ _ => Nat.le_of_lt (Nat.lt_of_lt_of_le (inside ht) low), fun k d low hk use _ no => ?_⟩
   have same : d.strand = src.concerns := (own_use on.step low hk use).1
   refine ⟨at_longer pre ht, kind, Nat.le_of_lt (Nat.lt_of_lt_of_le (inside ht) low), at_longer (StepOn.pre on) hk,
     fun l w le less hl ends => ?_, ?_, fun y context above => ?_⟩
   · by_cases old : l < m₀.trace.size
     · exact open' l w le (at_earlier on hl old) ends
-    · obtain ⟨o', eq⟩ := end_final reach on.step (Nat.le_of_not_lt old)
-        (at_made on hl (Nat.lt_trans less (inside hk))) ends less hk
-      exact no o' eq
+    · exact no l w (Nat.le_of_not_lt old) less (at_made on hl (Nat.lt_trans less (inside hk))) o ends
   · rw [strand, same]
     exact under.pre log
   · rw [same] at above
     rw [strand]
     exact under.above log (context_back reach path look context above) above
 
-/-- The uses of the step at which a statement takes effect are in it. -/
+/-- The uses of the step at which a statement takes effect are in it from its
+effect on the object on. -/
 theorem taking_in (on : StepOn c env n m₀ m₁ (.strand s)) (T : Taking m₀ m₁ s o) : AllIn n m₀ m₁ o := by
-  obtain ⟨z, hz, kind, strand⟩ := T.first
-  refine ⟨m₀.trace.size, z, fun k d low hk use no => ?_⟩
+  obtain ⟨t, z, low₀, hz, kind, strand, first, _⟩ := T.effect
+  refine ⟨t, z, first, fun k d low hk use after _ => ?_⟩
   have same : d.strand = z.strand := (own_use on.step low hk use).1.trans strand.symm
-  refine ⟨at_longer (StepOn.pre on) hz, kind, low, at_longer (StepOn.pre on) hk, fun l w le less hl ends => ?_,
+  refine ⟨at_longer (StepOn.pre on) hz, kind, after, at_longer (StepOn.pre on) hk, fun l w le less hl ends => ?_,
     by rw [same]; exact List.prefix_refl _, fun y _ above => same ▸ above⟩
-  have hl' := at_made on hl (Nat.lt_trans less (inside hk))
-  rcases Nat.eq_or_lt_of_le le with rfl | more
-  · cases Option.some.inj (hz.symm.trans hl')
-    rw [kind] at ends
-    cases ends
-  · obtain ⟨a, acc⟩ := T.rest l w more hl'
-    rw [acc] at ends
-    cases ends
+  exact T.calm l w (Nat.le_trans low₀ le) (at_made on hl (Nat.lt_trans less (inside hk))) o ends
 
 /-! ## The accesses -/
 
@@ -795,8 +782,7 @@ theorem accesses (on : StepOn c env n m₀ m₁ src) (low : m₀.trace.size ≤ 
     | test _ mode _ tested split _ =>
       have adm := MemberObjects.test_admitted _ tested (fun _ h => absurd h List.not_mem_nil) a
         (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
-      obtain rfl := List.mem_singleton.mp (admitted_state adm root)
-      refine .inl (taking_in on (taking reach on.step look mode ⟨e, mem_events low hi, fun a' eq w word => ?_⟩))
+      refine .inl (taking_in on (taking reach on.step look mode (admitted_state adm root) ⟨e, mem_events low hi, fun a' eq w word => ?_⟩))
       cases EvKind.access.inj (kind.symm.trans eq)
       cases root.symm.trans word
     | @release p walk rest owes =>
@@ -821,11 +807,13 @@ theorem accesses (on : StepOn c env n m₀ m₁ src) (low : m₀.trace.size ≤ 
 /-- Every access to an object's state is classified. -/
 theorem classified (reach : Reaches c env (Machine.start c) n) (hi : n.trace[i]? = some e)
     (kind : e.kind = .access a) (root : a.place.root = .state o) : Classified n o i e := by
-  obtain ⟨m₀, m₁, s, on, low, here⟩ := locate reach i e hi
+  obtain ⟨m₀, m₁, s, on, low, here⟩ :=
+    locate reach i e (of_step reach hi fun _ mem eq => Machine.start_event_access mem a (eq.trans kind)) hi
   have pre := StepOn.pre on
   rcases accesses on low here kind root with
-    ⟨t, z, all⟩ | ⟨q, d, next, _, hd, made, same⟩ | ⟨q, d, r, less, hd, life, same⟩
-  · exact .statement (all i e low here (use_of_access kind) fun _ eq => by rw [kind] at eq; cases eq)
+    ⟨t, z, first, all⟩ | ⟨q, d, next, _, hd, made, same⟩ | ⟨q, d, r, less, hd, life, same⟩
+  · exact .statement (all i e low here (use_of_access kind) (first i e a low here kind)
+      (access_first on.before on.step here kind))
   · exact .creation next (at_longer pre hd) made same
   · exact .cleanup less (at_longer pre hd) life same
 
@@ -890,7 +878,7 @@ theorem statementUsesOrdered : StatementUsesOrdered := by
     have later := classified T.next hj kj root'
     have use := use_of_access ki
     have use' := use_of_access kj
-    obtain ⟨lowk, d, hk, usek, noEnd, noCreate⟩ := lead
+    obtain ⟨lowk, d, hk, usek, _, none⟩ := lead
     have hk' := at_longer (StepOn.pre on) hk
     obtain ⟨si, oi⟩ := own_use on.step low hi use
     obtain ⟨sk, ok⟩ := own_use on.step lowk hk usek
@@ -898,12 +886,22 @@ theorem statementUsesOrdered : StatementUsesOrdered := by
       other (si.trans (own_use on.step (by omega) (at_made on hj less) use').1.symm)
     have less : k < j := Nat.lt_of_lt_of_le (StrandTrace.inside hk) after
     rcases accesses on low hi ki root with
-      ⟨t, z, all⟩ | ⟨q, x, next, lowq, hq, made, same⟩ | ⟨q, x, r, lq, hq, life, same⟩
-    · have one := all i e low hi use fun _ eq => by rw [ki] at eq; cases eq
-      refine statement_then strands story (all k d lowk hk usek noEnd) usek hj less use' later fun _ _ two => ?_
-      rw [ok, ← oi]
-      exact no_members T hi' hj ki kj root root' clash one two
-    · have le : k ≤ q := Nat.le_of_not_lt fun more => noCreate q x lowq more hq o made
+      ⟨t, z, first, all⟩ | ⟨q, x, next, lowq, hq, made, same⟩ | ⟨q, x, r, lq, hq, life, same⟩
+    · have one := all i e low hi use (first i e a low hi ki) (access_first on.before on.step hi ki)
+      have apart : ∀ {y : Event}, y.origin = e.origin → ∀ t' z', InStatement n o t' j z' e' → ¬ Apart n y.origin e'.origin :=
+        fun same _ _ two => same ▸ no_members T hi' hj ki kj root root' clash one two
+      by_cases before : t ≤ k
+      · exact statement_then strands story (all k d lowk hk usek before fun l w low' less' hl o' => (none l w low' less' hl o').2)
+          usek hj less use' later (apart (ok.trans oi.symm))
+      · -- The statement's effect on another object it names comes before its effect on `o`.
+        have earlier : k < t := Nat.lt_of_not_le before
+        have usez : z.kind.isUse = true := by obtain ⟨_, taken⟩ := one.takes; rw [taken]; rfl
+        have hz := at_made on one.effect (Nat.lt_of_le_of_lt one.after (StrandTrace.inside hi))
+        obtain ⟨sz, oz⟩ := own_use on.step (Nat.le_of_lt (Nat.lt_of_le_of_lt lowk earlier)) hz usez
+        exact StrandOrder.hb_trans (StrandOrder.same_hb earlier hk' one.effect (sk.trans sz.symm))
+          (statement_then strands story one.start usez hj (Nat.lt_of_le_of_lt one.after lt) use' later
+            (apart (oz.trans oi.symm)))
+    · have le : k ≤ q := Nat.le_of_not_lt fun more => (none q x lowq more hq o).1 made
       have hq' := at_longer (StepOn.pre on) hq
       have before := creation_then strands story T.pre T.order hq' made hj (next ▸ lt) use' later
       rcases Nat.eq_or_lt_of_le le with rfl | more

@@ -219,6 +219,19 @@ theorem of_withPlace {n : Tree} {k : Place → Row P} (hk : ∀ q, RowFinishes Q
     RowFinishes Q (withPlace prm src act scope fuel n k) :=
   ((firstRow Q).operands prm src act scope fuel).2.1 n k k hk
 
+theorem of_withHandles {ps : List Tree} {k : List ObjId → Row P} (hk : ∀ os, RowFinishes Q (k os)) :
+    RowFinishes Q (withHandles prm src act scope fuel ps k) := by
+  induction ps generalizing k with
+  | nil =>
+    rw [withHandles]
+    exact hk []
+  | cons p ps ih =>
+    rw [withHandles]
+    refine of_withPlace fun q => .read _ _ fun h => ?_
+    split
+    · exact ih fun os => hk (_ :: os)
+    · exact .outside _
+
 theorem of_withSteps {p : Place} {ss : List Tree} {k : Place → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
     RowFinishes Q (withSteps prm src act scope fuel p ss k) :=
   ((firstRow Q).operands prm src act scope fuel).2.2.1 p ss k k hk
@@ -424,7 +437,7 @@ def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (
           walk = if dest.isNone then prm.resultRelease q f else none) ∨
         ∃ caller at_ t e, prm.target caller at_ = some t ∧ entry = mk e [] ∧
           walk = if dest.isNone then some t.release else none)
-  | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act ∧
+  | .atomicBegin _ h _ => h = { atomicHeaderBy info prm src pt act with beside := h.beside } ∧
       ∃ f pi, src.fn? pt.fn = some f ∧ info f pt.pos = some pi ∧ pi.stmt.prod = "atomic_stmt"
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
@@ -443,8 +456,9 @@ private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowPar
           walk = if dest.isNone then prm.resultRelease pt f else none) ∨
         ∃ caller at_ t e, prm.target caller at_ = some t ∧ entry = mk e [] ∧
           walk = if dest.isNone then some t.release else none)
-  | .atomicBegin _ h _ => ∃ x target ro, pi.stmt.prod = "atomic_stmt" ∧ atomicTargets pi.stmt = [(x, target)] ∧
-      prm.readOnlyTarget src pt 0 = some ro ∧ h = atomicHeader prm src pt act pi x ro
+  | .atomicBegin _ h _ => ∃ k ro, pi.stmt.prod = "atomic_stmt" ∧
+      atomicChoice prm src pt (atomicTargets pi.stmt).length = .ok (k, ro) ∧
+        h = { atomicHeader prm src pt act pi ro with beside := h.beside }
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
   | .tail entry _ rel => entry = mk (entryWith f).1 (entryWith f).2 ∧ ∃ q gone, rel = prm.release q act gone
@@ -460,20 +474,21 @@ private def Control.StmtJoins (mk : SourcePt → List Passed → P) (prm : RowPa
   | _ => True
 
 private theorem begins {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} {pt : SourcePt}
-    {f : SourceFn} {pi : PosInfo} {x : String} {target : Tree} {ro : Bool} {act : ActId} {o : ObjId} {next : P}
-    (kind : pi.stmt.prod = "atomic_stmt") (targets : atomicTargets pi.stmt = [(x, target)])
-    (access : prm.readOnlyTarget src pt 0 = some ro) :
-    Control.FromStmt mk prm src pt act f pi (.atomicBegin o (atomicHeader prm src pt act pi x ro) next) :=
-  ⟨x, target, ro, kind, targets, access, rfl⟩
+    {f : SourceFn} {pi : PosInfo} {k : Nat} {ro : Bool} {act : ActId} {o : ObjId} {beside : List ObjId} {next : P}
+    (kind : pi.stmt.prod = "atomic_stmt")
+    (choice : atomicChoice prm src pt (atomicTargets pi.stmt).length = .ok (k, ro)) :
+    Control.FromStmt mk prm src pt act f pi
+      (.atomicBegin o { atomicHeader prm src pt act pi ro with beside } next) :=
+  ⟨k, ro, kind, choice, rfl⟩
 
 /-- A row's controls come from the source where its statement's do and its
 atomic header, if it begins an atomic statement, is the source's. -/
 private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source}
     {info : PosLookup} {pt at_ : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo} {c : Control P}
     (fn : src.fn? pt.fn = some f)
-    (header : ∀ x target ro, pi.stmt.prod = "atomic_stmt" → atomicTargets pi.stmt = [(x, target)] →
-      prm.readOnlyTarget src at_ 0 = some ro →
-      atomicHeader prm src at_ act pi x ro = atomicHeaderBy info prm src pt act ∧
+    (header : ∀ k ro, pi.stmt.prod = "atomic_stmt" →
+      atomicChoice prm src at_ (atomicTargets pi.stmt).length = .ok (k, ro) →
+      atomicHeader prm src at_ act pi ro = atomicHeaderBy info prm src pt act ∧
         ∃ f pi, src.fn? pt.fn = some f ∧ info f pt.pos = some pi ∧ pi.stmt.prod = "atomic_stmt")
     (h : Control.FromStmt mk prm src at_ act f pi c) : Control.FromSource mk prm src info pt act c := by
   cases c
@@ -482,15 +497,16 @@ private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P
     · exact ⟨owned, Or.inl ⟨at_, g, from_⟩⟩
     · exact ⟨owned, Or.inr supplied⟩
   case atomicBegin =>
-    obtain ⟨x, target, ro, kind, targets, access, eq⟩ := h
-    obtain ⟨same, stands⟩ := header x target ro kind targets access
-    exact ⟨eq.trans same, stands⟩
+    obtain ⟨k, ro, kind, choice, eq⟩ := h
+    obtain ⟨same, stands⟩ := header k ro kind choice
+    rw [same] at eq
+    exact ⟨eq, stands⟩
   case tail => exact ⟨f, fn, h⟩
   all_goals exact h
 
 /-- The statement a part move leaves for its second row is of the same form,
 and an atomic statement moves no part. -/
-private theorem partMove_not_atomic {scope : List (String × String)} {s : Tree} {m : PartMove}
+theorem partMove_not_atomic {scope : List (String × String)} {s : Tree} {m : PartMove}
     (h : partMove? scope s = some m) : m.stmt.prod ≠ "atomic_stmt" := by
   by_cases atomic : s.prod = "atomic_stmt"
   · have none_ended : endedOwners scope s = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
@@ -504,11 +520,11 @@ private theorem partMove_not_atomic {scope : List (String × String)} {s : Tree}
       exact atomic
 
 private theorem header_eq {info : PosLookup} {prm : RowParams} {src : Source} {pt : SourcePt}
-    {f : SourceFn} {pi : PosInfo} {x : String} {target : Tree} {ro : Bool} {act : ActId}
+    {f : SourceFn} {pi : PosInfo} {k : Nat} {ro : Bool} {act : ActId}
     (fn : src.fn? pt.fn = some f) (pos : info f pt.pos = some pi)
-    (targets : atomicTargets pi.stmt = [(x, target)]) (access : prm.readOnlyTarget src pt 0 = some ro) :
-    atomicHeader prm src pt act pi x ro = atomicHeaderBy info prm src pt act := by
-  simp only [atomicHeaderBy, fn, pos, targets, access]
+    (choice : atomicChoice prm src pt (atomicTargets pi.stmt).length = .ok (k, ro)) :
+    atomicHeader prm src pt act pi ro = atomicHeaderBy info prm src pt act := by
+  simp only [atomicHeaderBy, fn, pos, choice]
 
 private theorem creation_source {prm : RowParams} {src : Source} {e : Tree} {k : ObjKind}
     {w : Owned → List ObjId} {args : List Tree}
@@ -607,6 +623,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     | (apply RowFinishes.consume; intro)
     | (apply RowFinishes.read; intro)
     | (apply RowFinishes.of_withArgs; intro)
+    | (with_reducible refine RowFinishes.of_withHandles ?_; intro)
     | (apply RowFinishes.of_withPlace; intro)
     | (apply RowFinishes.of_withAtom; intro)
     | (apply RowFinishes.of_withExpr; intro)
@@ -694,8 +711,8 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
         rw [row]
         apply (stmtRow_origin_and_joins mk prm src info pt act f pi).mono
         rintro c ⟨origin, joins⟩
-        refine ⟨origin.fromSource hf fun _ _ _ kind targets access =>
-          ⟨header_eq hf hi targets access, f, pi, hf, hi, kind⟩, ?_⟩
+        refine ⟨origin.fromSource hf fun _ _ kind choice =>
+          ⟨header_eq hf hi choice, f, pi, hf, hi, kind⟩, ?_⟩
         cases c
         case join => exact ⟨f, hf, joins⟩
         case joinOne =>
@@ -719,7 +736,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
           rw [row]
           apply (stmtRow_origin_and_joins mk prm src info _ act f _).mono
           rintro c ⟨origin, joins⟩
-          refine ⟨origin.fromSource hf fun _ _ _ kind _ _ => absurd kind (partMove_not_atomic moves), ?_⟩
+          refine ⟨origin.fromSource hf fun _ _ kind _ => absurd kind (partMove_not_atomic moves), ?_⟩
           cases c
           case join => exact ⟨f, hf, joins⟩
           case joinOne =>
@@ -768,11 +785,9 @@ theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : R
   apply (sourceRowWith_fromSource mk prm src info pt act).mono
   intro ctl h
   cases ctl
-  case atomicBegin =>
-    have eq : _ = atomicHeaderBy info prm src pt act := h.1
-    show _ = []
-    rw [eq]
-    exact atomicHeaderBy_words info prm src pt act
+  case atomicBegin o hd next =>
+    have eq : hd = { atomicHeaderBy info prm src pt act with beside := hd.beside } := h.1
+    exact (congrArg Atomic.words eq).trans (atomicHeaderBy_words info prm src pt act)
   all_goals exact True.intro
 
 theorem readRefs_finishes {Q : Control SourcePt → Prop} (home : String → ActId)

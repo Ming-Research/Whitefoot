@@ -408,12 +408,11 @@ theorem rowTest_onlyReads {row : Row Bool} (h : OnlyReads row) : (rowTest row).O
   | goto b => exact True.intro
 
 /-- So does the test of a statement whose guard only reads. -/
-theorem atomicHeader_onlyReads (texts : ReaderTexts prm src) {pt : SourcePt} {pi : PosInfo} {x : String}
-    {readOnly : Bool}
+theorem atomicHeader_onlyReads (texts : ReaderTexts prm src) {pt : SourcePt} {pi : PosInfo} {readOnly : Bool}
     (keeps : ∀ g, atomicGuard? pi.stmt = some g → ∀ a ∈ operandsOf g, atomKeepsStore pi.fuel a = true)
     (ordinary : ∀ g, atomicGuard? pi.stmt = some g → ∀ ck, g.kids = [.node "call" ck] →
       resolveCall prm src (.node "call" ck) ≠ .exchange) (vs : List Held) :
-    ((atomicHeader prm src pt act pi x readOnly).test vs).OnlyReads := by
+    ((atomicHeader prm src pt act pi readOnly).test vs).OnlyReads := by
   simp only [atomicHeader]
   split
   · rename_i g guard
@@ -525,8 +524,7 @@ theorem atomicHeaderBy_onlyReads {prm : RowParams} {src : Source} {ty : SourceTy
   obtain ⟨f, pi, fn, info, kind⟩ := stands
   simp only [atomicHeaderBy, fn, info]
   split
-  · rename_i x target ro _ access
-    have read := info
+  · have read := info
     unfold posInfo at read
     obtain ⟨s, found, same⟩ := Option.map_eq_some_iff.mp read
     have stmt : pi.stmt = s.stmt := by subst same; rfl
@@ -571,8 +569,10 @@ theorem SiteCode.rowAt_guardReads {c : SiteCode} {ty : SourceTyping}
     refine (sourceRowWith_fromSource _ _ _ _ _ _).mono fun ctl h => ?_
     cases ctl
     case atomicBegin =>
-      obtain ⟨rfl, stands⟩ := h
-      exact atomicHeaderBy_onlyReads accepted texts stands
+      obtain ⟨eq, stands⟩ := h
+      intro vs
+      rw [congrArg Atomic.test eq]
+      exact atomicHeaderBy_onlyReads accepted texts stands vs
     all_goals exact True.intro
   have plain : ∀ q, RowFinishes Control.GuardReads (c.plainRow q act) := fun q =>
     c.plainRow_finishes q act (source _ texts accepted q) (fun _ => True.intro) fun _ _ _ _ => True.intro

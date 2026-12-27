@@ -1,28 +1,32 @@
+import Whitefoot.OwnProofs.CallerShaped
 import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.OtherRoots
 import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
-# The places in a state that frames write on their return
+# The places outside every frame that frames write on their return
 
 A call of an atomic update may leave a hole in the state of the object its
 strand holds: the update consumes its target, or reads it where its type has
 copy, and the return of the frame it called writes the result there [OP-12].
+A reference parameter of the entry likewise gives such a call a place in the
+storage of the entry's caller, which no frame runs either (`Outer`,
+`CallerShaped.lean`).
 At every machine of an agreed run each such place holds nothing whose release
 does work, and lies apart from the places the frames above it write on their
-own returns (`Vacant`, `returnPlaces`). So a return to a place in a state
+own returns (`Vacant`, `returnPlaces`). So a return to such a place
 overwrites no handle (`return_quiet`), and the result it writes stays out of
 the places older frames still wait for.
 
 The places are found empty at their call (`RowOwners.dest_holds`). A later row
 of the same strand writes no place that overlaps one of them
-(`state_apart`), since the waiting check separates what the frame above may
+(`outer_apart`), since the waiting check separates what the frame above may
 write from the places it returns to; the same separation puts a new call's
 place apart from the older ones (`call_apart`). No other strand writes a state
-the strand holds. The places a host call names, for its outcome and for what
-the host writes, are apart from them too (`call_clear`), and stay so while the
-strand waits for the host (`waiting_clear`).
+the strand holds, or a binding of a strand's activations. The places a host
+call names, for its outcome and for what the host writes, are apart from them
+too (`call_clear`), and stay so while the strand waits for the host
+(`waiting_clear`).
 -/
 
 namespace Kernel
@@ -37,11 +41,11 @@ def Quiet (s : Store) (p : Place) : Prop :=
   ∀ h, s.get? p = some h → h.releaseWork = false
 
 /-- What a stack keeps of the places its frames write on their return: a place
-in a state is quiet and apart from the places of the frames above it, and the
+outside every frame is quiet and apart from the places of the frames above it, and the
 frame the strand began with returns to none. -/
-structure Vacant (s : Store) (frames : List (Frame P)) : Prop where
-  quiet : ∀ k ∈ frames, ∀ q ∈ k.dests, ∀ o, q.root = .state o → Quiet s q
-  apart : frames.Pairwise fun above g => ∀ d ∈ above.dests, ∀ q ∈ g.dests, ∀ o, q.root = .state o →
+structure Vacant (R : Realized C P Ty) (s : Store) (frames : List (Frame P)) : Prop where
+  quiet : ∀ k ∈ frames, ∀ q ∈ k.dests, Outer R q.root → Quiet s q
+  apart : frames.Pairwise fun above g => ∀ d ∈ above.dests, ∀ q ∈ g.dests, Outer R q.root →
     d.overlaps q = false
   bottom : ∀ k, frames.getLast? = some k → k.dests = []
 
@@ -50,21 +54,24 @@ theorem quiet_same {s s' : Store} {q : Place} (same : RootKept.Same q.root s s')
   rw [StateProof.get?_of_same_root q same] at value
   exact h v value
 
+omit [DecidableEq Ty] in
 theorem vacant_same {s s' : Store} {frames : List (Frame P)}
-    (same : ∀ k ∈ frames, ∀ q ∈ k.dests, ∀ o, q.root = .state o → RootKept.Same (.state o) s s')
-    (h : Vacant s frames) : Vacant s' frames where
-  quiet k hk q hq o root := quiet_same (by rw [root]; exact same k hk q hq o root) (h.quiet k hk q hq o root)
+    (same : ∀ k ∈ frames, ∀ q ∈ k.dests, Outer R q.root → RootKept.Same q.root s s')
+    (h : Vacant R s frames) : Vacant R s' frames where
+  quiet k hk q hq out := quiet_same (same k hk q hq out) (h.quiet k hk q hq out)
   apart := h.apart
   bottom := h.bottom
 
-theorem vacant_nil (s : Store) : Vacant (P := P) s [] where
+omit [DecidableEq Ty] in
+theorem vacant_nil (s : Store) : Vacant R s [] where
   quiet _ hk := by cases hk
   apart := .nil
   bottom _ h := by cases h
 
+omit [DecidableEq Ty] in
 /-- Another frame for the head, of the same saved places. -/
 theorem vacant_head {s : Store} {f f' : Frame P} {callers : List (Frame P)} (dests : f'.dests = f.dests)
-    (h : Vacant s (f :: callers)) : Vacant s (f' :: callers) where
+    (h : Vacant R s (f :: callers)) : Vacant R s (f' :: callers) where
   quiet k hk q hq := by
     rcases List.mem_cons.mp hk with rfl | hk
     · exact h.quiet f List.mem_cons_self q (dests ▸ hq)
@@ -82,8 +89,9 @@ theorem vacant_head {s : Store} {f f' : Frame P} {callers : List (Frame P)} (des
       rw [List.getLast?_cons_cons] at last
       exact h.bottom k (by rw [List.getLast?_cons_cons]; exact last)
 
+omit [DecidableEq Ty] in
 /-- A frame that returns to a place has a caller. -/
-theorem caller_of {s : Store} {frames : List (Frame P)} (h : Vacant s frames) {k : Frame P} (hk : k ∈ frames)
+theorem caller_of {s : Store} {frames : List (Frame P)} (h : Vacant R s frames) {k : Frame P} (hk : k ∈ frames)
     {q : Place} (hq : q ∈ k.dests) : ∃ younger g rest, frames = younger ++ k :: g :: rest := by
   obtain ⟨younger, older, split⟩ := List.append_of_mem hk
   cases older with
@@ -95,19 +103,21 @@ theorem caller_of {s : Store} {frames : List (Frame P)} (h : Vacant s frames) {k
 
 /-! ## A row -/
 
-/-- No write of the row overlaps a place in a state that a frame of the stack
-writes on its return, and a frame below that one has the state open. -/
-theorem state_apart (d : RowDone C P Ty) {callers younger rest : List (Frame P)} {above g : Frame P}
+/-- No write of the row overlaps a place outside every frame that a frame of the
+stack writes on its return, and a frame below that one has the state such a
+place is in open. -/
+theorem outer_apart (d : RowDone C P Ty) {callers younger rest : List (Frame P)} {above g : Frame P}
     (stack : d.st.frames = d.f :: callers) (split : d.st.frames = younger ++ above :: g :: rest) {q : Place}
-    (hq : q ∈ above.dests) {o : ObjId} (root : q.root = .state o) : (WaitingKept.limits d).apart q ∧
-      ∃ x ∈ callers, StateHeld.Opened d.R x := by
+    (hq : q ∈ above.dests) (out : Outer d.R q.root) : (WaitingKept.limits d).apart q ∧
+      ∀ o, q.root = .state o → ∃ x ∈ callers, StateHeld.Opened d.R x := by
   have waiting := (OpenStates.running_agrees d.history d.running stack).2
   have suffix : (above :: g :: rest) <:+ d.st.frames := ⟨younger, split.symm⟩
   obtain ⟨_, _, b, _, here, _⟩ := UpdateReturn.callers_here stack waiting suffix
   obtain ⟨_, _, _, _, _, _, _, position⟩ :=
     pending_of_suspended callers [] d.f waiting younger above g rest (stack.symm.trans split) q hq
   have foot := WaitingWrites.dest_foot d.reached d.running suffix hq (Bool.and_eq_true_iff.mp position).1
-  have below : ∃ x ∈ callers, StateHeld.Opened d.R x := by
+  have below : ∀ o, q.root = .state o → ∃ x ∈ callers, StateHeld.Opened d.R x := by
+    intro o root
     have there := foot
     rw [root] at there
     obtain ⟨x, hx, opened⟩ := there
@@ -117,7 +127,8 @@ theorem state_apart (d : RowDone C P Ty) {callers younger rest : List (Frame P)}
     by_cases h : q ∈ protectedDest d.R.tc b g.act above.dests
     · exact h
     · obtain ⟨x, u, rfl, _⟩ := WaitingKept.unprotected hq h
-      cases root
+      exact (outer_binding d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
+        (suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self)) out x rfl).elim
   refine ⟨here.outside foot, fun p entry _ => ?_⟩
   rcases here.apart p entry with ⟨w, hw, cover⟩ | off
   · have no := List.all_eq_true.mp (here.waits.allows w hw).2.2 q prot
@@ -127,18 +138,22 @@ theorem state_apart (d : RowDone C P Ty) {callers younger rest : List (Frame P)}
     exact no
   · exact ov_overlaps_of_root fun same => off (by rw [same]; exact foot)
 
-/-- The place a call returns to is apart from a place in a state that no write
-of its row overlaps. -/
+/-- The place a call returns to is apart from a place outside every frame that
+no write of its row overlaps. -/
 theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests resume) {q z : Place} (hq : q ∈ dests)
-    (away : (WaitingKept.limits d).apart z) {o : ObjId} (state : z.root = .state o) : q.overlaps z = false := by
+    (away : (WaitingKept.limits d).apart z) (out : Outer d.R z.root) : q.overlaps z = false := by
   by_cases same : q.root = z.root
   case neg => exact ov_overlaps_of_root same
+  have own : ∀ y, z.root ≠ .binding d.f.act y := by
+    obtain ⟨_, _, _, _, _, callers, stack⟩ := d.running
+    exact outer_binding d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
+      (by rw [stack]; exact List.mem_cons_self) out
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   rcases RowOwners.pending_shape acts.2 (q := q) (by rw [ctl]; exact hq) with
     ⟨_, y, _, _, rfl⟩ | ⟨p, f', args', ws, last, _, hit⟩
-  · cases (show Root.binding d.f.act y = .state o from same.trans state)
+  · exact (own y same.symm).elim
   obtain ⟨l, hl, both⟩ := List.any_eq_true.mp hit
   have stored := (Bool.and_eq_true_iff.mp both).2
   obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
@@ -171,9 +186,9 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
   rcases WriteSource.location_source d.toRowRun under stored entries with
     ⟨e, mem, writes, w, hw, cover⟩ | ⟨y, _, root⟩ | ⟨y, o', known, root, ks, bound⟩
   · exact away.2 q ⟨e, mem, writes, w, hw, cover⟩ fun c h => by
-      rw [same, state] at h
-      cases h
-  · cases root.symm.trans (same.trans state)
+      rw [same] at h
+      rcases out with ⟨_, eq⟩ | ⟨_, _, eq, _⟩ <;> (rw [h] at eq; cases eq)
+  · exact (own _ (same.symm.trans root)).elim
   · exfalso
     have good := RowBinding.state_good (d := d.toRowRun) (List.dropLast_prefix d.node.evs)
     rw [(d.toRowRun.capturePositions d.node.evs.dropLast).2.2.1] at good
@@ -193,26 +208,27 @@ section Row
 variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {ctl : Control P}
 
-/-- After a row the places in a state that the frames of its strand write on
+/-- After a row the places outside every frame that the frames of its strand write on
 their return are still quiet, and a call's own places are apart from them. -/
-theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.store st.frames)
+theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant R m.store st.frames)
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) :
-    Vacant store st.frames ∧
+    Vacant R store st.frames ∧
       ∀ entry args dests resume, ctl = .call entry args dests resume → ∀ d ∈ dests,
-        (∀ o, d.root = .state o → Quiet store d) ∧
-        ∀ k ∈ st.frames, ∀ q ∈ k.dests, ∀ o, q.root = .state o → d.overlaps q = false := by
+        (Outer R d.root → Quiet store d) ∧
+        ∀ k ∈ st.frames, ∀ q ∈ k.dests, Outer R q.root → d.overlaps q = false := by
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
   have exec := res
   unfold Realized.result at exec
   cases kind : node.transfers with
   | true =>
     obtain ⟨whole, empty⟩ := BinderSet.transfer_whole reach running res rf.point rf.body rf.hn kind
-    refine ⟨vacant_same (fun k _ q _ o _ => ?_) old, ?_⟩
-    · refine RootKept.execRow_same _ _ exec (.state o) fun a ha write root => ?_
+    refine ⟨vacant_same (fun k _ q _ out => ?_) old, ?_⟩
+    · refine RootKept.execRow_same _ _ exec q.root fun a ha write root => ?_
       obtain ⟨y, place, _⟩ := whole a ha write
       rw [place] at root
-      cases root
+      exact outer_binding reach (List.mem_of_find?_eq_some running.2.2.1)
+        (by rw [stack]; exact List.mem_cons_self) out y root.symm
     · intro entry args dests resume eq d hd
       subst eq
       have empty : dests = [] := empty
@@ -233,39 +249,45 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.s
         out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
         agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
         history := run }
-    have away : ∀ k ∈ st.frames, ∀ q ∈ k.dests, ∀ o, q.root = .state o → (WaitingKept.limits d).apart q := by
-      intro k hk q hq o root
+    have away : ∀ k ∈ st.frames, ∀ q ∈ k.dests, Outer R q.root → (WaitingKept.limits d).apart q := by
+      intro k hk q hq out
       obtain ⟨younger, g, rest, split⟩ := caller_of old hk hq
-      exact (state_apart d stack split hq root).1
-    refine ⟨⟨fun k hk q hq o root => ?_, old.apart, old.bottom⟩, ?_⟩
+      exact (outer_apart d stack split hq out).1
+    refine ⟨⟨fun k hk q hq out => ?_, old.apart, old.bottom⟩, ?_⟩
     · intro v value
       have value : d.store.get? q = some v := value
-      rw [(WaitingKept.chain d).value (away k hk q hq o root)] at value
-      exact old.quiet k hk q hq o root v value
+      rw [(WaitingKept.chain d).value (away k hk q hq out)] at value
+      exact old.quiet k hk q hq out v value
     · intro entry args dests resume eq z hz
-      refine ⟨fun o root v value => ?_, fun k hk q hq o root => call_apart d eq hz (away k hk q hq o root) root⟩
+      refine ⟨fun out v value => ?_, fun k hk q hq out => call_apart d eq hz (away k hk q hq out) out⟩
       have hz' : z ∈ d.ctl.pendingDest := by
         show z ∈ ctl.pendingDest
         rw [eq]
         exact hz
       have value : d.store.get? z = some v := value
       rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
-      · rw [own] at root
-        cases root
+      · exact (outer_binding reach (List.mem_of_find?_eq_some running.2.2.1)
+          (by rw [stack]; exact List.mem_cons_self) out y (congrArg Place.root own)).elim
       · rw [empty] at value
         cases value
       · cases v with
         | ref | range => rfl
         | owned v => exact (copied.value v value).2
 
-/-- A place in a state that a frame writes on its return is in a state its
-strand holds. -/
-theorem dest_held (reach : R.Reached m) (live : m.ended = none) {y : Strand P} (hy : y ∈ m.strands) {k : Frame P}
-    (hk : k ∈ y.frames) {q : Place} (hq : q ∈ k.dests) {o : ObjId} (root : q.root = .state o) : o ∈ y.holding := by
+/-- A strand reads each place a frame of it writes on its return. -/
+theorem dest_read (reach : R.Reached m) (live : m.ended = none) {y : Strand P} (hy : y ∈ m.strands) {k : Frame P}
+    (hk : k ∈ y.frames) {q : Place} (hq : q ∈ k.dests) : StrandLocal.Readable y.id y.holding q.root :=
+  ExitOthers.dests_readable stateRootsHeld reach live
+    (strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hy) k hk q hq
+
+/-- Two strands read no root outside every frame both. -/
+theorem read_apart (reach : R.Reached m) {y z : Strand P} (hy : y ∈ m.strands) (hz : z ∈ m.strands)
+    (ne : y.id ≠ z.id) {r : Root} (out : Outer R r) (ry : StrandLocal.Readable y.id y.holding r)
+    (rz : StrandLocal.Readable z.id z.holding r) : False := by
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
-  have held := (stateRootsHeld C P Ty R m y.id y reach live (strand?_of_nodup nd hy) k hk).1 q hq
-  rw [root] at held
-  exact held
+  rcases out with ⟨o, rfl⟩ | ⟨a, x, rfl, _⟩
+  · exact holdingsDisjoint reach ne (strand?_of_nodup nd hz) (strand?_of_nodup nd hy) o rz ry
+  · exact ne ((show a.1 = y.id from ry).symm.trans rz)
 
 end Row
 
@@ -288,7 +310,7 @@ theorem writePairs_get {s : StrandId} {holding : List ObjId} {q : Place} :
     · cases h
 
 /-- Every strand keeps its return places. -/
-def AllVacant (m : Machine P) : Prop := ∀ y ∈ m.strands, Vacant m.store y.frames
+def AllVacant (R : Realized C P Ty) (m : Machine P) : Prop := ∀ y ∈ m.strands, Vacant R m.store y.frames
 
 section Controls
 
@@ -296,61 +318,79 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {evs : List RowEvent} {ctl : Control P} {M1 m₂ : Machine P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
   {env : Env} {accs : List Access} {eff e : List Effect}
 
+/-- The control of a row, but for a host call, writes a root outside every frame that some strand
+reads only as a return to a place in it. -/
+theorem control_outer (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+      accs eff = .next m₂ e)
+    (own : ctl.sends = false → ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y)
+    (noHost : ∀ name args waits d ws n, ctl ≠ .host name args waits d ws n)
+    {r : Root} {y : Strand P} (hy : y ∈ m.strands) (read : StrandLocal.Readable y.id y.holding r)
+    (out : Outer R r) (ret : ∀ rs, ctl = .ret rs → ∀ d ∈ f.dests, d.root ≠ r) : RootKept.Same r u m₂.store := by
+  rcases out with ⟨o, rfl⟩ | ⟨a, x, rfl, outer⟩
+  · exact control_apart reach S hss own noHost hy read ret
+  · exact control_caller reach S hss own noHost outer ret
+
 theorem set_vacant {st' : Strand P} {extra : List (Strand P)} (reach : R.Reached m) (live : m.ended = none)
-    (old : AllVacant m) (hs : m₂.strands = setL (m.strands ++ extra) st') (id : st'.id = st.id)
-    (added : ∀ y ∈ extra, Vacant m₂.store y.frames)
-    (others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store)
-    (own : Vacant m₂.store st'.frames) : AllVacant m₂ := by
+    (old : AllVacant R m) (hs : m₂.strands = setL (m.strands ++ extra) st') (id : st'.id = st.id)
+    (added : ∀ y ∈ extra, Vacant R m₂.store y.frames)
+    (others : ∀ y ∈ m.strands, y.id ≠ st.id → y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r →
+      Outer R r → RootKept.Same r m.store m₂.store)
+    (own : Vacant R m₂.store st'.frames) : AllVacant R m₂ := by
   intro y hy
   rw [hs] at hy
   rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy', ne⟩
   · exact own
   · rcases List.mem_append.mp hy' with h | h
-    · exact vacant_same (fun k hk q hq o root => others y h (by rw [← id]; exact ne) o
-        (dest_held reach live h hk hq root)) (old y h)
+    · exact vacant_same (fun k hk q hq out => others y h (by rw [← id]; exact ne) (List.ne_nil_of_mem hk) q.root
+        (dest_read reach live h hk hq) out) (old y h)
     · exact added y h
 
-theorem set_vacant_one {st' : Strand P} (reach : R.Reached m) (live : m.ended = none) (old : AllVacant m)
+theorem set_vacant_one {st' : Strand P} (reach : R.Reached m) (live : m.ended = none) (old : AllVacant R m)
     (hs : m₂.strands = setL m.strands st') (id : st'.id = st.id)
-    (others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store)
-    (own : Vacant m₂.store st'.frames) : AllVacant m₂ :=
+    (others : ∀ y ∈ m.strands, y.id ≠ st.id → y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r →
+      Outer R r → RootKept.Same r m.store m₂.store)
+    (own : Vacant R m₂.store st'.frames) : AllVacant R m₂ :=
   set_vacant (extra := []) reach live old (by rw [List.append_nil]; exact hs) id (fun _ h => by cases h) others own
 
-omit [Code C P] [DecidableEq Ty] in
 /-- A return leaves the places older frames wait for quiet: it writes apart
 from them. -/
-theorem return_vacant {g : Frame P} {rest : List (Frame P)} {r : List Owned}
+theorem return_vacant (reach : R.Reached m) {g : Frame P} {rest : List (Frame P)} {r : List Owned}
     (S : Hold.RowStep R m st f (g :: rest) u (.ret r) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: g :: rest, steps := st.steps + 1 } f (g :: rest) (.ret r)
       accs eff = .next m₂ e)
-    (base : Vacant u (f :: g :: rest)) : Vacant m₂.store (g :: rest) := by
+    (base : Vacant R u (f :: g :: rest)) : Vacant R m₂.store (g :: rest) := by
   obtain ⟨y, wrote, rfl, _⟩ := applyControl_ret_cons hss
   have dropped : (((M1.emit st.id (activationEnd M1 f.act)).dropActivation f.act).store) =
       u.dropActivation f.act := by rw [Machine.dropActivation_store, Machine.emit_store, S.hM1]
   obtain ⟨head, tail⟩ := List.pairwise_cons.mp base.apart
-  refine ⟨fun k hk q hq o root => ?_, tail, fun k last => base.bottom k (by rw [List.getLast?_cons_cons]; exact last)⟩
+  have top : f ∈ st.frames := by
+    rw [S.hfr]
+    exact List.mem_cons_self
+  refine ⟨fun k hk q hq out => ?_, tail, fun k last => base.bottom k (by rw [List.getLast?_cons_cons]; exact last)⟩
   rw [setStrand_store]
   intro v value
   rw [writePairs_get _ wrote ?_, dropped, StateProof.get?_of_same_root q
     (show (u.dropActivation f.act).root? q.root = u.root? q.root from
-      RootKept.dropActivation_same _ _ fun _ h => by rw [root] at h; cases h)] at value
-  · exact base.quiet k (List.mem_cons_of_mem _ hk) q hq o root v value
+      RootKept.dropActivation_same _ _ (outer_binding reach S.hmem top out))] at value
+  · exact base.quiet k (List.mem_cons_of_mem _ hk) q hq out v value
   · rintro ⟨p, w⟩ hw
     split at hw
     · obtain ⟨d, hd, eq⟩ := List.mem_map.mp (List.of_mem_zip hw).1
       rw [Strand.reached_nil (st := { st with frames := f :: g :: rest, steps := st.steps + 1 }) S.hred] at eq
       rw [← eq]
-      exact head k hk d hd q hq o root
+      exact head k hk d hd q hq out
     · cases hw
 
-/-- Places a host call names are apart from each place in a state that a frame
-of the stack, with one below it, writes on its return. -/
-def Clear (ps : List Place) (frames : List (Frame P)) : Prop :=
+/-- Places a host call names are apart from each place outside every frame that
+a frame of the stack, with one below it, writes on its return. -/
+def Clear (R : Realized C P Ty) (ps : List Place) (frames : List (Frame P)) : Prop :=
   ∀ (younger : List (Frame P)) (above g : Frame P) (rest : List (Frame P)), frames = younger ++ above :: g :: rest →
-    ∀ p ∈ ps, ∀ z ∈ above.dests, ∀ o, z.root = .state o → p.overlaps z = false
+    ∀ p ∈ ps, ∀ z ∈ above.dests, Outer R z.root → p.overlaps z = false
 
+omit [DecidableEq Ty] in
 theorem clear_head {ps : List Place} {x x' : Frame P} {below : List (Frame P)} (dests : x'.dests = x.dests)
-    (h : Clear ps (x :: below)) : Clear ps (x' :: below) := by
+    (h : Clear R ps (x :: below)) : Clear R ps (x' :: below) := by
   intro younger above g rest split p hp z hz
   cases younger with
   | nil =>
@@ -361,15 +401,17 @@ theorem clear_head {ps : List Place} {x x' : Frame P} {below : List (Frame P)} (
     obtain ⟨_, tail⟩ := List.cons.inj split
     exact h (x :: ys) above g rest (congrArg (x :: ·) tail) p hp z hz
 
+omit [DecidableEq Ty] in
 /-- Writes at such places keep what a stack keeps of the places it returns
 to. -/
 theorem vacant_written {ps : List Place} {t t' : Store} {frames : List (Frame P)}
-    (wrote : HostPlaces.Written ps t t') (clear : Clear ps frames) (h : Vacant t frames) : Vacant t' frames where
-  quiet k hk q hq o root := by
+    (wrote : HostPlaces.Written ps t t') (clear : Clear R ps frames) (h : Vacant R t frames) :
+    Vacant R t' frames where
+  quiet k hk q hq out := by
     obtain ⟨younger, g, rest, split⟩ := caller_of h hk hq
     intro v value
-    rw [wrote.value fun p hp => clear younger k g rest split p hp q hq o root] at value
-    exact h.quiet k hk q hq o root v value
+    rw [wrote.value fun p hp => clear younger k g rest split p hp q hq out] at value
+    exact h.quiet k hk q hq out v value
   apart := h.apart
   bottom := h.bottom
 
@@ -377,20 +419,23 @@ theorem vacant_written {ps : List Place} {t t' : Store} {frames : List (Frame P)
 theorem call_clear {name : String} {args : List Owned} {waits : Bool} {d : Place} {ws : List Place} {n : P}
     (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs (.host name args waits d ws n)) :
-    Clear (d :: ws) st.frames :=
-  HostPlaces.with_call (Q := fun _ _ _ x _ => Clear (d :: ws) x.frames)
-    (fun row stack h younger above g rest split p hp z hz o root => by
-      obtain ⟨away, low⟩ := state_apart row stack split hz root
-      exact HostPlaces.source_off row stack (h.source hp) away root low)
+    Clear R (d :: ws) st.frames :=
+  HostPlaces.with_call (Q := fun R _ _ x _ => Clear R (d :: ws) x.frames)
+    (fun row stack h younger above g rest split p hp z hz out => by
+      obtain ⟨away, low⟩ := outer_apart row stack split hz out
+      refine HostPlaces.source_off row stack (h.source hp) away (fun c eq => ?_)
+        (outer_binding row.reached (List.mem_of_find?_eq_some row.running.2.2.1)
+          (by rw [stack]; exact List.mem_cons_self) out) low
+      rcases out with ⟨_, at_⟩ | ⟨_, _, at_, _⟩ <;> (rw [eq] at at_; cases at_))
     reach run running stack res
 
 /-- They are while the strand waits for the host. -/
 theorem waiting_clear {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) {x : Strand P}
     (hx : x ∈ m.strands) {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
-    (mode : x.mode = .host k dest writes next produced) : Clear (dest :: writes) x.frames := by
+    (mode : x.mode = .host k dest writes next produced) : Clear R (dest :: writes) x.frames := by
   refine OtherRoots.waiting
     (Q := fun _ x => ∀ k dest writes next produced, x.mode = .host k dest writes next produced →
-      Clear (dest :: writes) x.frames) ?_ ?_ ?_ reach run x hx ⟨_, _, _, _, _, mode⟩ k dest writes next produced mode
+      Clear R (dest :: writes) x.frames) ?_ ?_ ?_ reach run x hx ⟨_, _, _, _, _, mode⟩ k dest writes next produced mode
   · intro m m₁ s st f callers store evs name args dest writes next here now _ _ made k' dest' writes' next' p' eq
     have same : (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) =
         .host k' dest' writes' next' p' := eq
@@ -406,24 +451,25 @@ theorem waiting_clear {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
     cases same
     exact old _ _ _ _ _ mode
 
-/-- Writes at places one strand reads keep the states the others hold. -/
+/-- Writes at places one strand reads keep the roots outside every frame that
+the others read. -/
 theorem others_written (reach : R.Reached m) {ps : List Place} {t t' : Store}
     (wrote : HostPlaces.Written ps t t') {x y : Strand P} (hx : x ∈ m.strands) (hy : y ∈ m.strands) (ne : y.id ≠ x.id)
     (read : ∀ p ∈ ps, StrandLocal.Readable x.id x.holding p.root) :
-    ∀ o ∈ y.holding, RootKept.Same (.state o) t t' := fun o ho => wrote.same fun p hp _ root => by
-  have right := read p hp
-  rw [root] at right
-  obtain ⟨c, eq⟩ := OtherRoots.both_read reach hy hx ne (r := .state o) ho right
-  cases eq
+    ∀ r, StrandLocal.Readable y.id y.holding r → Outer R r → RootKept.Same r t t' :=
+  fun r mine out => wrote.same fun p hp _ root => by
+    have right := read p hp
+    rw [root] at right
+    exact read_apart reach hy hx ne out mine right
 
 /-- A call to the host keeps the places the frames of each strand return to. -/
 theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Place} {ws : List Place} {n : P}
-    (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m)
+    (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant R m)
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u evs (.host name args waits d ws n))
     (S : Hold.RowStep R m st f callers u (.host name args waits d ws n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
-      (.host name args waits d ws n) accs eff = .next m₂ e) : AllVacant m₂ := by
+      (.host name args waits d ws n) accs eff = .next m₂ e) : AllVacant R m₂ := by
   have live := running.2.1
   have wrote : HostPlaces.Written (d :: ws) u m₂.store := by
     rw [← S.hM1]
@@ -432,9 +478,10 @@ theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Plac
   have read : ∀ q ∈ d :: ws, StrandLocal.Readable st.id st.holding q.root := fun q hq =>
     OtherRoots.readable_of (StackOrder.hostPlaces reach running res q hq)
       (StateHeld.host_held atomicStackHolds reach running stack res q hq) ids
-  have others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store :=
-    fun y hy ne o ho => (row_other (r := .state o) reach run running stack res hy ne ho).trans
-      (others_written reach wrote S.hmem hy ne read o ho)
+  have others : ∀ y ∈ m.strands, y.id ≠ st.id → y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r →
+      Outer R r → RootKept.Same r m.store m₂.store :=
+    fun y hy ne _ r mine out => (row_other reach run running stack res hy ne mine).trans
+      (others_written reach wrote S.hmem hy ne read r mine out)
   have base := vacant_written wrote (call_clear reach run running stack res)
     (row_vacant reach run (old st S.hmem) running stack res).1
   rw [stack] at base
@@ -444,13 +491,13 @@ theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Plac
     (vacant_head (f := f) (f' := { f with point := n }) rfl base)
 
 /-- A row and its control keep the places the frames of each strand return to. -/
-theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m)
+theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant R m)
     (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl)
     (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
     (vals : HostCalls.supplied env M1 f.origin ctl)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
-      accs eff = .next m₂ e) : AllVacant m₂ := by
+      accs eff = .next m₂ e) : AllVacant R m₂ := by
   by_cases calls : ∃ name args waits d ws n, ctl = .host name args waits d ws n
   · obtain ⟨name, args, waits, d, ws, n, rfl⟩ := calls
     exact host_vacant reach run old running stack res S hss
@@ -463,18 +510,16 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
   have top : f ∈ st.frames := by
     rw [stack]
     exact List.mem_cons_self
-  have others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding,
-      RootKept.Same (.state o) m.store m₂.store := by
-    intro y hy ne o ho
-    refine (row_other (r := .state o) reach run running stack res hy ne ho).trans (control_apart reach S hss own noHost hy ho ?_)
-    intro r _ d hd root
-    have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
-    exact holdingsDisjoint reach ne (strand?_of_nodup nd S.hmem) (strand?_of_nodup nd hy) o
-      (dest_held reach live S.hmem top hd root) ho
-  have kept : (∀ r, ctl ≠ .ret r) → Vacant m₂.store (f :: callers) := by
+  have others : ∀ y ∈ m.strands, y.id ≠ st.id → y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r →
+      Outer R r → RootKept.Same r m.store m₂.store := by
+    intro y hy ne _ r read out
+    refine (row_other reach run running stack res hy ne read).trans (control_outer reach S hss own noHost hy read out ?_)
+    rintro _ _ d hd rfl
+    exact read_apart reach hy S.hmem ne out read (dest_read reach live S.hmem top hd)
+  have kept : (∀ r, ctl ≠ .ret r) → Vacant R m₂.store (f :: callers) := by
     intro other
-    refine vacant_same (fun k hk q hq o root => ?_) base
-    exact control_apart reach S hss own noHost S.hmem (dest_held reach live S.hmem (by rw [stack]; exact hk) hq root)
+    refine vacant_same (fun k hk q hq out => ?_) base
+    exact control_outer reach S hss own noHost S.hmem (dest_read reach live S.hmem (by rw [stack]; exact hk) hq) out
       fun r eq => (other r eq).elim
   cases ctl with
   | goto n =>
@@ -535,18 +580,20 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     have h2 := call_strands hss
     rw [S.hM1s] at h2
     have here := kept fun _ h => nomatch h
-    have states : ∀ o, RootKept.Same (.state o) u m₂.store := fun o => by
-      rw [← S.hM1]
-      exact call_same hss fun _ h => nomatch h
+    have outside : ∀ r, Outer R r → RootKept.Same r u m₂.store := by
+      rintro r (⟨o, rfl⟩ | ⟨a, x, rfl, outer⟩)
+      · rw [← S.hM1]
+        exact call_same hss fun _ h => nomatch h
+      · exact control_caller reach S hss own noHost outer fun _ h => nomatch h
     have below := vacant_head (f := f) (f' := { f with point := resume }) rfl here
-    refine set_vacant_one (st := st) reach live old h2 rfl others ⟨fun k hk q hq o root => ?_, ?_, fun k last => ?_⟩
+    refine set_vacant_one (st := st) reach live old h2 rfl others ⟨fun k hk q hq out => ?_, ?_, fun k last => ?_⟩
     · rcases List.mem_cons.mp hk with rfl | hk
-      · exact quiet_same (by rw [root]; exact states o) ((calls entry args dests resume rfl q hq).1 o root)
-      · exact below.quiet k hk q hq o root
-    · refine List.pairwise_cons.mpr ⟨fun k hk d hd q hq o root => ?_, below.apart⟩
+      · exact quiet_same (outside _ out) ((calls entry args dests resume rfl q hq).1 out)
+      · exact below.quiet k hk q hq out
+    · refine List.pairwise_cons.mpr ⟨fun k hk d hd q hq out => ?_, below.apart⟩
       rcases List.mem_cons.mp hk with rfl | hk
-      · exact (calls entry args dests resume rfl d hd).2 f top q hq o root
-      · exact (calls entry args dests resume rfl d hd).2 k (by rw [stack]; exact List.mem_cons_of_mem _ hk) q hq o root
+      · exact (calls entry args dests resume rfl d hd).2 f top q hq out
+      · exact (calls entry args dests resume rfl d hd).2 k (by rw [stack]; exact List.mem_cons_of_mem _ hk) q hq out
     · rw [List.getLast?_cons_cons] at last
       exact below.bottom k last
   | ret r =>
@@ -562,7 +609,8 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
           refine ⟨fun k hk q hq => ?_, by simp, base.bottom⟩
           rw [List.mem_singleton.mp hk, none_] at hq
           cases hq
-        · exact vacant_same (fun k hk q hq o root => others y hy same o (dest_held reach live hy hk hq root)) (old y hy)
+        · exact vacant_same (fun k hk q hq out => others y hy same (List.ne_nil_of_mem hk) q.root (dest_read reach live hy hk hq) out)
+            (old y hy)
       · rw [S.hM1s] at h2
         exact set_vacant_one (st := st) reach live old h2 rfl others (vacant_nil _)
       · rw [S.hM1s] at h2
@@ -573,7 +621,7 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
       have h2 := congrArg Machine.strands eq
       rw [setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
         S.hM1s] at h2
-      exact set_vacant_one (st := st) reach live old h2 rfl others (return_vacant S hss base)
+      exact set_vacant_one (st := st) reach live old h2 rfl others (return_vacant reach S hss base)
   | input dest n =>
     have h2 := ctlInput_strands hss
     rw [S.hM1s] at h2
@@ -588,7 +636,7 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     by_cases same : y.id = st.id
     · rw [strand_eq_of_id reach hy S.hmem same, stack]
       exact kept fun _ h => nomatch h
-    · exact vacant_same (fun k hk q hq o root => others y hy same o (dest_held reach live hy hk hq root)) (old y hy)
+    · exact vacant_same (fun k hk q hq out => others y hy same (List.ne_nil_of_mem hk) q.root (dest_read reach live hy hk hq) out) (old y hy)
   | _ => exact False.elim S.rf.edge
 
 end Controls
@@ -597,50 +645,64 @@ end Controls
 
 /-- A strand that takes the outcome of its host call keeps the places the
 frames of each strand return to. -/
-theorem resume_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m) {s : StrandId}
+theorem resume_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant R m) {s : StrandId}
     {st : Strand P} {m₂ : Machine P} {e : List Effect} {g : Frame P}
     {rest : List (Frame P)} {k : Nat} {dest : Place} {writes : List Place} {produced : Option Held}
     (hend : m.ended = none) (hs : m.strand? s = some st) (hc : st.completed = false)
     (hx : m.exhausted R.env = false) (hp : st.pending = []) (hfr : st.frames = g :: rest)
     (hm : st.mode = .host k dest writes g.point produced) (h : stepStrand R.code R.env m s = .next m₂ e) :
-    AllVacant m₂ := by
+    AllVacant R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have red := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem).redirect
   have wrote := HostPlaces.resume_written hend hs hc hx hp hm red h
   have base := vacant_written wrote (waiting_clear reach run mem hm) (old st mem)
   rw [hfr] at base
   exact set_vacant_one (st := st) reach hend old (HostPlaces.resume_strands hend hs hc hx hp hm hfr h) rfl
-    (fun y hy ne => others_written reach wrote mem hy ne (OtherRoots.host_readable reach mem hm))
+    (fun y hy ne _ => others_written reach wrote mem hy ne (OtherRoots.host_readable reach mem hm))
     (vacant_head (f := g) (f' := { g with point := g.point }) rfl base)
 
 /-- The host's production of an outcome keeps the places the frames of each
 strand return to. -/
 theorem production_vacant {m' : Machine P} {s : StrandId} (reach : R.Reached m) (run : R.AgreedRun m)
-    (old : AllVacant m) (step : stepAt R.code R.env m (.host s) = some m') : AllVacant m' := by
+    (old : AllVacant R m) (step : stepAt R.code R.env m (.host s) = some m') : AllVacant R m' := by
   obtain ⟨st, k, dest, writes, next, live, hs, mem, _, _, mode, strands⟩ := HostCalls.produced_strands step
   have red := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem).redirect
   have wrote := HostPlaces.production_written step hs mode red
   exact set_vacant_one (st := st) reach live old strands rfl
-    (fun y hy ne => others_written reach wrote mem hy ne (OtherRoots.host_readable reach mem mode))
+    (fun y hy ne _ => others_written reach wrote mem hy ne (OtherRoots.host_readable reach mem mode))
     (vacant_written wrote (waiting_clear reach run mem mode) (old st mem))
 
 /-- A step of a strand keeps the places the frames of each strand return to. -/
-theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m) {s : StrandId}
-    {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) : AllVacant m₂ := by
+theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant R m) {s : StrandId}
+    {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) : AllVacant R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
   have still : ∀ {st' : Strand P}, m₂.strands = setL m.strands st' → st'.id = st.id →
-      (∀ y ∈ m.strands, ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store) →
-      Vacant m₂.store st'.frames → AllVacant m₂ :=
-    fun strands id same own => set_vacant_one (st := st) reach hend old strands id (fun y hy _ => same y hy) own
-  have mine : (∀ y ∈ m.strands, ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store) →
-      Vacant m₂.store st.frames := fun same =>
-    vacant_same (fun k hk q hq o root => same st mem o (dest_held reach hend mem hk hq root)) (old st mem)
+      (∀ y ∈ m.strands, y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r → Outer R r →
+        RootKept.Same r m.store m₂.store) →
+      Vacant R m₂.store st'.frames → AllVacant R m₂ :=
+    fun strands id same own =>
+      set_vacant_one (st := st) reach hend old strands id (fun y hy _ => same y hy) own
+  have mine : (∀ y ∈ m.strands, y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r →
+      Outer R r → RootKept.Same r m.store m₂.store) → Vacant R m₂.store st.frames := fun same =>
+    vacant_same (fun k hk q hq out => same st mem (List.ne_nil_of_mem hk) q.root
+      (dest_read reach hend mem hk hq) out) (old st mem)
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-    obtain ⟨⟨st', strands, id, frames, _⟩, same⟩ := pending_states reach hend hs hp hss
+    obtain ⟨⟨st', strands, id, frames, _⟩, states⟩ := pending_states reach hend hs hp hss
+    have same : ∀ y ∈ m.strands, y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r →
+        Outer R r → RootKept.Same r m.store m₂.store := by
+      intro y hy far r read out
+      rcases out with ⟨o, rfl⟩ | ⟨a, x, rfl, outer⟩
+      · exact states y hy o read
+      · refine pending_caller reach hend hs hp hss outer ?_
+        have root : y.id = [] := (show a.1 = y.id from read).symm.trans (congrArg Prod.fst outer.1)
+        by_cases eq : y.id = st.id
+        · rw [← strand_eq_of_id reach hy mem eq]
+          exact .inl far
+        · exact .inr fun none_ => eq (by rw [root, ExitOthers.strand_id hs, none_])
     exact still strands id same (by rw [frames]; exact mine same)
   | nil =>
     rcases shape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
@@ -673,16 +735,19 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
           exact control_vacant reach run old running hfr res S
             (HostCalls.supplied_counts (funext hM1c) (HostCalls.supplied_at reach.1 running hcomp hex)) hss
-    · have same := joining_states reach hend hs hcomp hexh hp hmode hjoin hss
+    · have same : ∀ y ∈ m.strands, y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r → Outer R r →
+          RootKept.Same r m.store m₂.store := fun _ hy here _ read out =>
+        joining_outer reach hend hs hcomp hexh hp hmode hfr hjoin hss out hy here read
       obtain ⟨st', strands, id, _, _, _, frames, _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
-      have own := mine fun _ _ o _ => same o
+      have own := mine same
       rw [hfr] at own
-      exact still strands id (fun _ _ o _ => same o)
+      exact still strands id same
         (by rw [frames]; exact vacant_head (f := g) (f' := { g with point := next }) rfl own)
     · have store := StackOrder.atomic_store hend hs hcomp hexh hp hmode hss
-      have own := mine fun _ _ _ _ => .of_eq store
-      obtain ⟨st', strands, id, _, cases_⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
-      refine still strands id (fun _ _ _ _ => .of_eq store) ?_
+      have own := mine fun _ _ _ _ _ _ => .of_eq store
+      obtain ⟨st', strands, id, _, cases_⟩ := atomic_out hend hs hcomp hexh hp hmode hfr
+        ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
+      refine still strands id (fun _ _ _ _ _ _ => .of_eq store) ?_
       rcases cases_ with ⟨_, frames, _⟩ | ⟨_, _, frames, _⟩
       · rw [frames]
         exact own
@@ -691,14 +756,13 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
         exact vacant_head (f := g) (f' := { g with point := next }) rfl own
     · exact resume_vacant reach run old hend hs hcomp hexh hp hfr hmode hss
 
-/-- At every machine of an agreed run the places in a state that frames write
-on their return are quiet and apart from those of the frames above. -/
-theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m := by
+/-- At every machine of an agreed run the places outside every frame that frames
+write on their return are quiet and apart from those of the frames above. -/
+theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant R m := by
   induction run with
   | start _ _ =>
     intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
-    subst hy
+    rw [List.mem_singleton.mp (show y ∈ [_] from hy)]
     refine ⟨fun k hk q hq => ?_, by simp, fun k last => ?_⟩
     · rw [List.mem_singleton.mp hk] at hq
       cases hq
@@ -706,7 +770,7 @@ theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m :
       rfl
   | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
-    have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → AllVacant x → AllVacant y := by
+    have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → AllVacant R x → AllVacant R y := by
       intro x y hs ht all z hz
       rw [hs] at hz
       rw [ht]
@@ -729,15 +793,15 @@ theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m :
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
       exact carry hs ht (old here)
 
-/-- After the row of a return the places of the frame in a state hold nothing
-the return's write would lose. -/
+/-- After the row of a return the places of the frame outside every frame hold
+nothing the return's write would lose. -/
 theorem return_quiet (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
-    (res : R.result m st f = .ok store evs ctl) {q : Place} (hq : q ∈ f.dests) {o : ObjId}
-    (root : q.root = .state o) : Quiet store q :=
+    (res : R.result m st f = .ok store evs ctl) {q : Place} (hq : q ∈ f.dests)
+    (out : Outer R q.root) : Quiet store q :=
   (row_vacant reach run (returnPlaces reach run st (List.mem_of_find?_eq_some running.2.2.1)) running stack res).1.quiet
-    f (by rw [stack]; exact List.mem_cons_self) q hq o root
+    f (by rw [stack]; exact List.mem_cons_self) q hq out
 
 end ReturnPlaces
 end Kernel
