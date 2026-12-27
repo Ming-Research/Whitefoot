@@ -543,7 +543,7 @@ fn slot_after_the_call(fields: usize, index: i128) -> (Outcome, usize) {
         let goal = atom(&[(slot, 1)], Written::Equal, &[], 7);
         derive::census::start();
         let judged = derive::judge(state, return_point(&kept.form), &goal).expect("judged");
-        let atoms = derive::census::take().problems.iter().map(|problem| problem.size).max();
+        let atoms = derive::census::take().iter().map(|problem| problem.size).max();
         answer = Some((judged.outcome, atoms.expect("a problem")));
     });
     answer.expect("judged")

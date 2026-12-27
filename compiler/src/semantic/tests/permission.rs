@@ -267,30 +267,6 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
-/// The signatures of `functions` as written, none releasing storage.
-pub(super) fn signatures_of(
-    functions: &[super::super::model::CheckedFunction],
-) -> Vec<super::super::overlap::storage::CalleeBoundary> {
-    functions
-        .iter()
-        .map(|function| super::super::overlap::storage::CalleeBoundary {
-            name: function.name.clone(),
-            parameter_declarations: function
-                .parameters
-                .iter()
-                .map(|parameter| parameter.declaration)
-                .collect(),
-            parameter_modes: function
-                .parameters
-                .iter()
-                .map(|parameter| parameter.mode)
-                .collect(),
-            parameter_releases: vec![false; function.parameters.len()],
-            writes: function.declared_state_writes.clone(),
-        })
-        .collect()
-}
-
 
 /// [PAR-1] both calls are made only where the branch that makes the first is
 /// taken, so its condition separates them, and the other condition does not.

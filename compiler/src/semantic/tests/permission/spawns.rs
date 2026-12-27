@@ -236,7 +236,7 @@ fn a_pending_referent_in_a_step_cannot_preempt_target_formation() {
 fn a_pending_referent_in_a_step_is_refused_at_the_step() {
     let available = PENDING_REFERENT.replace("ready: pending", "ready: 1_u8");
     assert_rule_kind(available.as_bytes(), SemanticRule::Prf1, |kind| {
-        matches!(kind, SemanticIssueKind::PendingSpawnResult { .. })
+        matches!(kind, SemanticIssueKind::RejectedCertificate { binding: Some(binding), .. } if binding == "pending")
     });
 }
 

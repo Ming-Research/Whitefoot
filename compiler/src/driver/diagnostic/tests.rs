@@ -81,14 +81,13 @@ fn quoting_string_list_items_preserves_other_value_shapes() {
         Value::Exact(b"pkg".to_vec()),
         Value::Number(3),
         Value::Fields(vec![("name", Value::Text("bare".to_owned()))]),
-        Value::Variant("Premise", vec![("use_index", Value::Number(0))]),
         Value::List(vec![Value::Text("nested".to_owned())]),
     ]);
     let mut rendered = String::new();
     write_text(&mut rendered, &value);
     assert_eq!(
         rendered,
-        r#"["IDENT", "pkg", 3, {name: bare}, Premise {use_index: 0}, ["nested"]]"#
+        r#"["IDENT", "pkg", 3, {name: bare}, ["nested"]]"#
     );
     rendered.clear();
     write_text(&mut rendered, &Value::List(Vec::new()));
@@ -1394,10 +1393,7 @@ fn a_source_relation_nested_in_a_payload_is_read() {
     assert_eq!(defects.len(), 1, "{defects:?}");
     let defects = with_field(
         "detail",
-        Value::Variant(
-            "Inner",
-            vec![("inner", Value::Source("rows element at k".to_owned()))],
-        ),
+        Value::Fields(vec![("inner", Value::Source("rows element at k".to_owned()))]),
     )
     .text_defects();
     assert_eq!(defects.len(), 1, "{defects:?}");

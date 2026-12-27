@@ -69,9 +69,10 @@ pub(crate) struct Contract {
     /// the type [REL-3]: it is owed nowhere and holds nowhere, and stays in the
     /// table for its ordinal among the type's invariants.
     pub(crate) inactive: bool,
-    /// Whether what the relation's reads owe has no obligation record; a
-    /// range clause's is never noted, since it has none anyway.
-    pub(crate) moved: bool,
+    /// Whether the table is built for a judgment of its own, a binding's or a
+    /// declaration's, whose function has no obligation records. A range
+    /// clause's is never noted, since it has none anyway.
+    pub(crate) unrecorded: bool,
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,
@@ -88,9 +89,9 @@ pub(crate) struct Contract {
 }
 
 impl Contract {
-    /// Whether each read the clause owes has an obligation record.
+    /// Whether the clause has an obligation record wherever it is owed.
     pub(crate) const fn recorded(&self) -> bool {
-        !self.range && !self.moved
+        !self.range && !self.unrecorded
     }
 
     /// Each selection the relation's reads write [REL-4].
@@ -296,7 +297,7 @@ impl ContractTable {
             return None;
         }
         for contract in &mut requires {
-            contract.moved = !contract.range;
+            contract.unrecorded = !contract.range;
         }
         Some(Self {
             requires: HashMap::from([(to, requires)]),
@@ -318,11 +319,11 @@ impl ContractTable {
             .find(|named| node.components().starts_with(named.node.components()))
     }
 
-    /// Notes every requirement of `function` as one whose reads have no
-    /// obligation record, in a table built for a judgment of its own.
-    pub(crate) fn move_requirements(&mut self, function: FunctionId) {
+    /// Notes every requirement of `function` as one with no obligation
+    /// record, in a table built for a judgment of its own.
+    pub(crate) fn unrecord_requirements(&mut self, function: FunctionId) {
         for contract in self.requires.get_mut(&function).into_iter().flatten() {
-            contract.moved = !contract.range;
+            contract.unrecorded = !contract.range;
         }
     }
 
@@ -1952,9 +1953,9 @@ fn contract_at_exit(
 
 /// [REL-3, REL-4, REL-6] each postcondition of the function with no record
 /// whose route the exit `end`, which returns `value`, selects is a goal
-/// there, after those of the subscripts it reads: the active checker's range
-/// judgment judges a range clause with no record, and nothing of it judges a
-/// moved one. One that is not formed is reported where an exit selects it.
+/// there, after those of the subscripts it reads: a range clause has none, nor
+/// has any clause where a binding is judged. One that is not formed is
+/// reported where an exit selects it.
 pub(crate) fn unrecorded_exits(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,

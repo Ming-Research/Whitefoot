@@ -936,12 +936,4 @@ impl Refusal {
             Self::ManyBinders | Self::ConflictingVariants => 5,
         }
     }
-
-    /// Whether the refusal follows from the place's environment: a root or a
-    /// version it does not bind, or a binder it requires. The same relation
-    /// under another place's environment may form.
-    #[cfg(test)]
-    pub(crate) const fn follows_from_place(self) -> bool {
-        matches!(self, Self::UnboundRoot | Self::PendingSpawnResult | Self::NoTwoVersions | Self::BinderUnread)
-    }
 }

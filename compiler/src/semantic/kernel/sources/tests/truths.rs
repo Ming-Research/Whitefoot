@@ -7,7 +7,7 @@
 
 use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::derivation::One;
-use super::super::obligations::OwnKind;
+use super::super::obligations::{self, RecordKind};
 use super::with_sources_of;
 
 const NEED: &str = "fn need(flag: Bool) -> result: unit pure contract {\n  requires flag is True;\n} {\n  return unit;\n}\n\n";
@@ -16,15 +16,20 @@ const NEED: &str = "fn need(flag: Bool) -> result: unit pure contract {\n  requi
 /// `items`, in source order; `None` where it derives neither.
 fn derived(items: &str) -> Vec<Option<bool>> {
     let mut found = Vec::new();
-    with_sources_of(&format!("{NEED}{items}"), "probe", &mut One::new(Shortcuts::On), |_, _, sources| {
-        // A clause that names a variant has no record: its goals carry the call.
-        let mut goals = sources
-            .drafted()
-            .filter(|goal| goal.kind == OwnKind::MovedRequirement)
+    with_sources_of(&format!("{NEED}{items}"), "probe", &mut One::new(Shortcuts::On), |kept, _, sources| {
+        let function = &kept.function;
+        let mut calls = function
+            .obligations
+            .iter()
+            .zip(&sources.answers)
+            .filter(|(record, _)| obligations::kind(function, record) == RecordKind::CallRequirement)
             .collect::<Vec<_>>();
-        goals.sort_by_key(|goal| goal.owed.as_ref().expect("the call").site.components().to_vec());
-        for goal in goals {
-            found.push(match &goal.answer.outcome {
+        calls.sort_by_key(|(record, _)| record.site.components().to_vec());
+        for (record, slot) in calls {
+            let [answer] = slot.answers()[..] else {
+                panic!("{record:?} has one answer: {slot:?}");
+            };
+            found.push(match &answer.outcome {
                 Outcome::Proved => Some(true),
                 Outcome::Refuted => Some(false),
                 Outcome::Open { .. } => None,

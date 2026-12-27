@@ -165,12 +165,6 @@ impl CallStorageEffects {
         self.released.extend(other.released);
     }
 
-    /// Whether reference formation here loads an owner slot.
-    #[cfg(test)]
-    pub(crate) fn has_owner_slot_borrow(&self) -> bool {
-        self.borrowed.iter().any(|place| place.owner)
-    }
-
     /// The first two ends, one released and one borrowed, of this earlier
     /// statement and the later `other` that `answers` does not say are apart.
     pub(crate) fn conflict(

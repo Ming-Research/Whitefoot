@@ -616,22 +616,6 @@ pub(crate) enum MeasureCell {
     Absent,
 }
 
-impl MeasureCell {
-    /// The [MSR-1] classification word this cell writes in the specification's
-    /// own table: *exact*, *bounded*, or *absent*, and nothing else.
-    #[cfg(test)]
-    pub(crate) const fn classification(self) -> &'static str {
-        match self {
-            Self::ExactExtent
-            | Self::ExactConstant(_)
-            | Self::ExactTypeConstant
-            | Self::ExactRuntime => "exact",
-            Self::Bounded => "bounded",
-            Self::Absent => "absent",
-        }
-    }
-}
-
 impl CheckedMeasure {
     /// The descriptor word supporting this observation [MSR-2].
     pub(crate) const fn support_word(self) -> Self {

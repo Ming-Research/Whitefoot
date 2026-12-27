@@ -235,7 +235,7 @@ impl Checker<'_, '_> {
 
     /// The node of the range fact a named step's name resolves to in its
     /// scope, the lexical lookup [PRF-2]: a range requirement of the
-    /// function or a range invariant of an enclosing loop header.
+    /// function or a range invariant of a loop whose body encloses the step.
     fn lexical_range_fact(&self, site: RelationSite<'_>, premise: NodeId) -> Option<crate::NodePath> {
         let declaration = self.lexical_fact(site, premise)?;
         let record = self.types.declarations.resolved.declaration(declaration)?;
@@ -243,9 +243,12 @@ impl Checker<'_, '_> {
         // A loop's `apart` clause is in its header, which its body does not
         // enclose, so the range invariants written beside it are not found.
         let tree = &self.types.declarations.tree;
-        let clause = tree.parent(premise).ok()??;
+        let mut clause = premise;
+        while !matches!(tree.production(clause).ok()?, Production::ApartClause | Production::InvariantStmt) {
+            clause = tree.parent(clause).ok()??;
+        }
         let beside = tree.production(clause).ok()? == Production::ApartClause
-            && tree.path(tree.parent(clause).ok()??).ok()?.components() == fact.components().split_last()?.1;
+            && fact.components().starts_with(tree.path(tree.parent(clause).ok()??).ok()?.components());
         (record.role() == DeclarationRole::RangeFact && !beside).then(|| fact.clone())
     }
 

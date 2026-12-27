@@ -97,22 +97,22 @@ fn a_function_with_an_unanswered_record_is_never_accepted() {
             &[OwnKind::RangePostcondition],
         ),
         (
-            "a requirement of a new form",
+            "what a requirement reads",
             format!("{below}{}", probe("", "", "  below(n: 5_u64);\n")),
-            &[OwnKind::RequirementReads, OwnKind::MovedRequirement],
+            &[OwnKind::RequirementReads],
         ),
         (
-            "a postcondition of a new form",
+            "what a postcondition reads",
             "fn probe() -> r: u64 pure contract {\n  ensures r <= table[1_u64];\n} {\n  return 5_u64;\n}\n".to_owned(),
-            &[OwnKind::PostconditionReads, OwnKind::MovedPostcondition],
+            &[OwnKind::PostconditionReads],
         ),
         (
-            "a header invariant of a new form",
+            "what a header invariant reads",
             probe("", "", &header("low: x <= table[1_u64]")),
-            &[OwnKind::HeaderReads, OwnKind::MovedHeaderInvariant],
+            &[OwnKind::HeaderReads],
         ),
         (
-            "a local invariant of a new form",
+            "what a local invariant reads",
             probe("", "", "  let x = 5_u64;\n  invariant low: x <= table[1_u64];\n"),
             &[OwnKind::LocalReads],
         ),
@@ -136,7 +136,7 @@ fn a_declaration_with_an_unanswered_record_is_never_accepted() {
         (
             "a binding",
             format!("interface Make {{\n  fn make(n: u64) -> r: u64 pure {member};\n}}\n\nfn keep(n: u64) -> r: u64 pure {function} {{\n  return n;\n}}\n\nbinding Bound : Make {{\n  make = keep;\n}}\n"),
-            &[OwnKind::MovedRequirement, OwnKind::MovedPostcondition],
+            &[OwnKind::SuppliedRequirement, OwnKind::SuppliedPostcondition],
         ),
         (
             "a binding of range clauses",

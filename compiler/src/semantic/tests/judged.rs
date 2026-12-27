@@ -60,7 +60,7 @@ impl Goal {
         matches!(
             self.owed,
             Owed::Record(RecordKind::CallRequirement | RecordKind::CarriedRequirement)
-                | Owed::Own(OwnKind::CallRequirement | OwnKind::RangeRequirement | OwnKind::MovedRequirement)
+                | Owed::Own(OwnKind::CallRequirement | OwnKind::RangeRequirement | OwnKind::SuppliedRequirement)
         )
     }
 
@@ -87,7 +87,7 @@ impl Goal {
         matches!(
             self.owed,
             Owed::Record(RecordKind::Postcondition | RecordKind::CarriedPostcondition)
-                | Owed::Own(OwnKind::RangePostcondition | OwnKind::MovedPostcondition)
+                | Owed::Own(OwnKind::RangePostcondition | OwnKind::SuppliedPostcondition)
         )
     }
 
@@ -97,7 +97,7 @@ impl Goal {
         matches!(
             self.owed,
             Owed::Record(RecordKind::HeaderInvariant | RecordKind::LocalInvariant)
-                | Owed::Own(OwnKind::RangeHeaderInvariant | OwnKind::MovedHeaderInvariant)
+                | Owed::Own(OwnKind::RangeHeaderInvariant)
         )
     }
 }

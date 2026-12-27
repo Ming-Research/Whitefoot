@@ -1168,17 +1168,6 @@ fn assert_fact_use(resolved: &super::ResolvedSyntaxUnit, spelling: &str) {
     );
 }
 
-// Retired with v0.60: `region_names_are_unique_across_the_complete_function`
-// asserted [OWN-3]'s per-function region-name uniqueness through
-// `ResolutionRule::Own3` and `ResolutionIssueKind::RepeatedRegion`. v0.60
-// deletes [OWN-3] and the `region_stmt`, `region_params` and REGIONID
-// productions with it, so the rejection it exercised has no subject, no rule
-// to cite and no spelling to write. The obligation it guarded — that a
-// declaration's own names do not silently share one unit-wide scope — is now
-// carried by the generic-parameter half of [TYPE-6], covered by
-// `sibling_member_signatures_do_not_share_parameter_names` below. No
-// successor rule inherits region uniqueness, so nothing replaces this case.
-
 /// x1 deletes the eight-name reservation. [FORM-3] no longer takes `len`,
 /// `cap`, `head`, `next`, `last`, `filled` or `free` away from a declaration:
 /// the first three are the readonly fields [PRE-1] declares on the storage

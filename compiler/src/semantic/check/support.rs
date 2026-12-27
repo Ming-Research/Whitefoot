@@ -125,7 +125,7 @@ impl<'unit> DeclarationInventory<'unit> {
         node: NodeId,
         roles: &[LexicalUseRole],
     ) -> Option<crate::semantic::kernel::relation::PendingRead> {
-        let (_, join) = context.pending_reads?.get(&node)?;
+        let join = context.pending_reads?.get(&node)?;
         let usage = self.resolved_use_at_roles(context, node, roles).ok()?;
         let crate::ResolvedTarget::Source { declaration, .. } = usage.target() else { return None };
         let declaration = self.resolved.declaration(declaration)?;
@@ -152,31 +152,16 @@ impl<'unit> DeclarationInventory<'unit> {
         roles: &[LexicalUseRole],
     ) -> Result<&'unit crate::LexicalUseRecord, CheckStop> {
         let usage = self.resolved_use_at_roles(check_context, node, roles)?;
-        if let Some((rule, join)) = check_context
-            .pending_reads
-            .and_then(|reads| reads.get(&node))
-        {
-            let pending = self
-                .pending_read(check_context, node, roles)
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            let declared_at = Some(pending.declaration);
-            return self.issue_at(
-                *rule,
-                node,
-                pending.read.coordinate(),
-                SemanticIssueKind::PendingSpawnResult {
-                    binding: usage.spelling().to_owned(),
-                    declared_at,
-                    join: join.clone(),
-                    mechanical_fix: super::repairs::PENDING_SPAWN,
-                },
-            );
+        // A relation's formation and a certificate judge such a read themselves
+        // [REL-5, PRF-1], and no other judgment meets one.
+        if check_context.pending_reads.is_some_and(|reads| reads.contains_key(&node)) {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
         Ok(usage)
     }
 
     /// Lookup for inspecting a declaration before forming an operand.
-    /// Only formation checks the operand's availability [INV-1].
+    /// Only formation checks the operand's availability [REL-5].
     pub(super) fn resolved_use_at_roles(
         &self,
         check_context: &CheckContext<'_>,

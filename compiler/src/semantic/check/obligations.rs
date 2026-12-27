@@ -18,7 +18,7 @@ use super::super::model::{
 use super::super::obligations::{ObligationRecord, ObligationSubject};
 use super::{CheckStop, CheckedFunctionInventory};
 use crate::semantic::check::TypeContext;
-use crate::{NodePath, SemanticCompilerFailure, SemanticRule};
+use crate::{NodePath, SemanticRule};
 
 /// Forms the record of every mandatory obligation `function` carries, in the
 /// order its requirements, body and submitted separations admit them.

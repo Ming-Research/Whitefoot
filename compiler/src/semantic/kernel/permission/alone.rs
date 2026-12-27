@@ -497,7 +497,7 @@ impl<'f> Alone<'_, 'f> {
                     Some(owed)
                         if !matches!(
                             drafted.kind,
-                            OwnKind::RangeRequirement | OwnKind::MovedRequirement | OwnKind::CarriedInvariant
+                            OwnKind::RangeRequirement | OwnKind::SuppliedRequirement | OwnKind::CarriedInvariant
                         ) =>
                     {
                         owed.clause.clone()
@@ -643,13 +643,13 @@ const fn own_name(kind: OwnKind) -> &'static str {
     match kind {
         OwnKind::RequirementReads | OwnKind::PostconditionReads | OwnKind::HeaderReads | OwnKind::LocalReads => record_name(RecordKind::Bounds),
         OwnKind::IntegerDomain | OwnKind::ConversionDomain => record_name(RecordKind::IntegerDomain),
-        OwnKind::CallRequirement | OwnKind::RangeRequirement | OwnKind::MovedRequirement => {
+        OwnKind::CallRequirement | OwnKind::RangeRequirement | OwnKind::SuppliedRequirement => {
             record_name(RecordKind::CallRequirement)
         }
         OwnKind::CarriedInvariant => record_name(RecordKind::Construction),
         OwnKind::RangeEndpoints => record_name(RecordKind::RangeEndpoints),
-        OwnKind::RangeHeaderInvariant | OwnKind::MovedHeaderInvariant => record_name(RecordKind::HeaderInvariant),
-        OwnKind::RangePostcondition | OwnKind::MovedPostcondition => record_name(RecordKind::Postcondition),
+        OwnKind::RangeHeaderInvariant => record_name(RecordKind::HeaderInvariant),
+        OwnKind::RangePostcondition | OwnKind::SuppliedPostcondition => record_name(RecordKind::Postcondition),
     }
 }
 

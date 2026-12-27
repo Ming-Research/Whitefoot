@@ -55,7 +55,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#,
         rule: "PRF-1",
         sentences: &[
-            "]: PendingSpawnResult\n",
+            "]: RejectedCertificate\n",
             "\n  mechanical_fix: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there\n",
         ],
         repaired: &[br#"fn worker() -> out: u8 pure waits {

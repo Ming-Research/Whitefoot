@@ -172,11 +172,9 @@ impl Checker<'_, '_> {
     }
 }
 
-/// A proof read that precedes delivery, with its owning judgment and the
-/// position where the result will be joined. Lookup reports the error in
-/// formation order, including the order of a target and its certificate.
-pub(super) type PendingReads =
-    std::collections::HashMap<NodeId, (SemanticRule, crate::SemanticLocation)>;
+/// Each proof read that precedes delivery, with the position where the result
+/// will be joined.
+pub(super) type PendingReads = std::collections::HashMap<NodeId, crate::SemanticLocation>;
 
 impl DeclarationInventory<'_> {
     /// Use resolved source identities before type checking the body. Examining
@@ -224,9 +222,9 @@ impl DeclarationInventory<'_> {
         let mut join = None;
         for (offset, &later) in siblings[index + 1..].iter().enumerate() {
             let statement = self.tree.only_child(later)?;
-            for (read, rule) in self.names_under(declaration, later)? {
-                if let Some(rule) = rule {
-                    attached.push((read, rule));
+            for (read, in_proof) in self.names_under(declaration, later)? {
+                if in_proof {
+                    attached.push(read);
                 } else {
                     plan.named = true;
                 }
@@ -249,8 +247,8 @@ impl DeclarationInventory<'_> {
                 Some(site) => site,
                 None => crate::SemanticLocation::SourceNode(self.tree.path(block)?.clone(), end),
             };
-            for (read, rule) in unavailable {
-                pending.insert(read, (rule, site.clone()));
+            for read in unavailable {
+                pending.insert(read, site.clone());
             }
         }
         self.moved_joins(
@@ -262,13 +260,13 @@ impl DeclarationInventory<'_> {
         Ok(plan)
     }
 
-    /// Each use of the binding `declaration` below `wrapper`, with the rule
-    /// that owns it where it stands in a proof.
+    /// Each use of the binding `declaration` below `wrapper`, with
+    /// whether it stands in a proof.
     fn names_under(
         &self,
         declaration: crate::DeclarationId,
         wrapper: NodeId,
-    ) -> Result<Vec<(NodeId, Option<SemanticRule>)>, CheckStop> {
+    ) -> Result<Vec<(NodeId, bool)>, CheckStop> {
         let mut names = Vec::new();
         for usage in self
             .resolved
@@ -282,7 +280,7 @@ impl DeclarationInventory<'_> {
                 .tree
                 .node_with_path(usage.origin().node())
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            names.push((read, self.proof_read_rule(read, wrapper)?));
+            names.push((read, self.in_proof(read, wrapper)?));
         }
         Ok(names)
     }
@@ -299,7 +297,7 @@ impl DeclarationInventory<'_> {
         sites.extend(
             self.names_under(declaration, wrapper)?
                 .into_iter()
-                .filter_map(|(read, rule)| rule.is_none().then_some(read)),
+                .filter_map(|(read, in_proof)| (!in_proof).then_some(read)),
         );
         Ok(sites)
     }
@@ -500,30 +498,19 @@ impl DeclarationInventory<'_> {
         Ok(None)
     }
 
-    /// The rule that refuses a read in a proof whose result no join has
-    /// delivered: its relation's formation [REL-5], or its step's [PRF-1];
-    /// none for an executable read.
-    fn proof_read_rule(
-        &self,
-        read: NodeId,
-        wrapper: NodeId,
-    ) -> Result<Option<SemanticRule>, CheckStop> {
+    /// Whether `read` stands in a proof: a relation of an invariant or a step.
+    fn in_proof(&self, read: NodeId, wrapper: NodeId) -> Result<bool, CheckStop> {
         let mut current = read;
         while current != wrapper {
-            match self.tree.production(current)? {
-                Production::ProofUse => return Ok(Some(SemanticRule::Prf1)),
-                Production::HeaderInvariant | Production::InvariantStmt | Production::ApartClause => {
-                    return Ok(Some(SemanticRule::Rel5));
-                }
-                _ => {
-                    current = self
-                        .tree
-                        .parent(current)?
-                        .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?
-                }
+            if matches!(
+                self.tree.production(current)?,
+                Production::ProofUse | Production::HeaderInvariant | Production::InvariantStmt | Production::ApartClause
+            ) {
+                return Ok(true);
             }
+            current = self.tree.parent(current)?.ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         }
-        Ok(None)
+        Ok(false)
     }
 
     /// The transfers below `wrapper` that leave its block. A transfer to a

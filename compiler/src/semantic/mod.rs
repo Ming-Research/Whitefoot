@@ -1153,14 +1153,6 @@ pub enum SemanticIssueKind {
         /// The draft's rules give one only where the pair is refuted.
         mechanical_fix: Option<String>,
     },
-    /// A proof reads the binding before its own join [WAIT-3].
-    PendingSpawnResult {
-        binding: String,
-        /// In the draft, cite the statement introducing this binding too.
-        declared_at: Option<SemanticLocation>,
-        join: SemanticLocation,
-        mechanical_fix: &'static str,
-    },
     /// A struct's type invariant outside [TYPE-11]'s admission.
     InvalidTypeInvariant {
         /// Which admission condition failed.

@@ -1,9 +1,9 @@
 use crate::{DeclarationId, NodePath};
 
 use super::model::{
-    BindingId, CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedElement,
+    BindingId, CheckedConst, CheckedConversionMode, CheckedElement,
     CheckedFloatOperation, CheckedIntegerOperation, CheckedMeasure, CheckedNumericType,
-    CheckedSetTarget, CheckedType, CheckedValue, FunctionId, MeasuredKind,
+    CheckedType, CheckedValue, FunctionId, MeasuredKind,
 };
 
 /// One requirement a function's calls and entry record: a written clause, or a

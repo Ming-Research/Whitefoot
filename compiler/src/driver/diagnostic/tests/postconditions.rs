@@ -31,23 +31,19 @@ fn a_clause_over_a_definition_is_stated_of_the_returned_value() {
 }
 
 #[test]
-fn a_generic_clause_and_return_use_the_concrete_literal_type() {
+fn a_generic_clause_and_return_state_the_integers_of_the_parameter_s_identities() {
     let source = "fn zero<T: Int>() -> result: T pure contract {\n  ensures result == 0_T;\n} {\n  return 1_T;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let value = zero::<u64>();\n  return std::process::exit_status(code: 0_u8);\n}\n";
+    // The template is judged first, and is no instance a call asks for.
     let failure = assert_atom(source, "1_u64 == 0_u64");
-    assert!(
-        failure.to_string().contains("requested_at: clause.wf:8:15 \"zero::<u64>()\""),
-        "{failure}"
-    );
+    assert!(!failure.to_string().contains("requested_at"), "{failure}");
 }
 
 #[test]
-fn a_generic_clause_uses_the_concrete_literal_type_whatever_the_parameter_is_called() {
+fn a_generic_clause_states_its_identities_whatever_the_parameter_is_called() {
     let source = "fn zero<Num: Int>() -> result: Num pure contract {\n  ensures result == 0_Num;\n} {\n  return 1_Num;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let value = zero::<u64>();\n  return std::process::exit_status(code: 0_u8);\n}\n";
+    // The template is judged first, and is no instance a call asks for.
     let failure = assert_atom(source, "1_u64 == 0_u64");
-    assert!(
-        failure.to_string().contains("requested_at: clause.wf:8:15 \"zero::<u64>()\""),
-        "{failure}"
-    );
+    assert!(!failure.to_string().contains("requested_at"), "{failure}");
 }
 
 #[test]

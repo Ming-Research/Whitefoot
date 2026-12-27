@@ -345,7 +345,7 @@ fn value_defects(label: &str, value: &Value, written: &str, defects: &mut Vec<St
                 value_defects(label, variant, written, defects);
             }
         }
-        Value::Fields(fields) | Value::Variant(_, fields) => {
+        Value::Fields(fields) => {
             for (inner, value) in fields {
                 value_defects(inner, value, written, defects);
             }
@@ -721,8 +721,6 @@ enum Value {
     Sequences(Vec<Vec<u32>>),
     /// A structured payload element, such as one declaration conflict.
     Fields(Vec<(&'static str, Value)>),
-    /// A classification variant that carries fields of its own.
-    Variant(&'static str, Vec<(&'static str, Value)>),
 }
 
 /// The fields one payload contributes, in declaration order.
@@ -1308,7 +1306,6 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     BreakOutsideLoop { mechanical_fix };
     ContinueOutsideLoop { mechanical_fix };
     UndischargedApart { pair, disposition, mechanical_fix };
-    PendingSpawnResult { binding, declared_at, join, mechanical_fix };
     InvalidTypeInvariant { reason, mechanical_fix };
     CarriedInvariantOverLimit { carrying: source, declaring: source, type_invariant, path, steps, allowed_paths, mechanical_fix };
     TypeInvariantWritableField { field, mechanical_fix };
@@ -1647,13 +1644,6 @@ fn write_text(text: &mut String, value: &Value) {
             text.push(']');
         }
         Value::Fields(fields) => push_fields(text, fields),
-        Value::Variant(name, fields) => {
-            text.push_str(name);
-            if !fields.is_empty() {
-                text.push(' ');
-                push_fields(text, fields);
-            }
-        }
     }
 }
 
@@ -1857,19 +1847,6 @@ fn push_json_value(json: &mut String, value: &Value) {
             json.push_str("]}");
         }
         Value::Fields(fields) => push_json_fields(json, fields),
-        // A variant with fields is an object naming it as `kind`; one without
-        // fields is its name.
-        Value::Variant(name, fields) if fields.is_empty() => push_json_string(json, name),
-        Value::Variant(name, fields) => {
-            json.push('{');
-            push_json_key(json, "kind", true);
-            push_json_string(json, name);
-            for (label, value) in fields {
-                push_json_key(json, label, false);
-                push_json_value(json, value);
-            }
-            json.push('}');
-        }
     }
 }
 

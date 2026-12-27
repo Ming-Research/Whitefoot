@@ -169,7 +169,7 @@ impl TypeContext<'_> {
         };
         let rows = [row_of(signature)];
         if judged_at_entry(&contracts, MEMBER) {
-            contracts.move_requirements(MEMBER);
+            contracts.unrecord_requirements(MEMBER);
             self.judge_entry_reads(signature.node, &member, &contracts, &rows)?;
         }
         if contracts.postconditions(MEMBER).is_empty() {
@@ -205,7 +205,7 @@ impl TypeContext<'_> {
                 return Ok(());
             }
             let mut contracts = ContractTable::of_declarations([(MEMBER, unit.declared(function.id))]).beside_invariants_of(&unit);
-            contracts.move_requirements(MEMBER);
+            contracts.unrecord_requirements(MEMBER);
             contracts
         };
         let signature = self

@@ -267,7 +267,7 @@ recorded_enum!(Verdict { 0 => Granted, 1 => NotGranted(overlapping), 2 => Exclud
 recorded_enum!(Exclusion { 0 => MayWait, 1 => OneWordCell, 2 => SharedHandle, 3 => Leaves });
 recorded_enum!(Disposition { 0 => Refuted, 1 => Open, 2 => OverCeiling(ceiling) });
 recorded_enum!(Ceiling { 0 => Atoms, 1 => Instances });
-recorded_enum!(AccessKind { 0 => Read, 1 => Write, 2 => Consume, 3 => CapturedLength });
+recorded_enum!(AccessKind { 0 => Read, 1 => Write, 2 => Consume });
 recorded_enum!(PairSide { 0 => First, 1 => Second });
 recorded_enum!(EndKind {
     0 => Argument(position),

@@ -195,7 +195,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: code);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Rel5, |_| true);
+    assert_rule_kind(source, SemanticRule::Type5, |_| true);
 }
 
 #[test]

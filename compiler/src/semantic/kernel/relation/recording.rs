@@ -66,11 +66,6 @@ pub(crate) fn join(sink: Option<Sink>) {
     SINK.with(|current| *current.borrow_mut() = sink);
 }
 
-/// Whether a test records on this thread.
-pub(crate) fn active() -> bool {
-    SINK.with(|sink| sink.borrow().is_some())
-}
-
 pub(crate) fn record(record: FormationRecord) {
     if let Some(Sink(records)) = current() {
         records.lock().unwrap_or_else(PoisonError::into_inner).push(record);

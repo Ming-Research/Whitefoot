@@ -140,7 +140,8 @@ pub(crate) struct Answer {
 /// subscript it reads [REL-6].
 #[derive(Clone, Debug)]
 pub(crate) enum ExitAnswer {
-    Judged { point: Point, answer: Box<Answer> },
+    /// `exit` is the statement that leaves by this exit.
+    Judged { point: Point, exit: Option<NodePath>, answer: Box<Answer> },
     /// The exit returns a variant other than the clause's route.
     NotSelected { point: Point },
 }
@@ -1377,7 +1378,10 @@ impl<'c> Walk<'c> {
                     self.own_bound(state, derivation, OwnKey::read(point, clause, read), formed)?;
                 }
                 match self.at_exit(state, derivation, point, owed.instance)? {
-                    Ok(answer) => self.file(record, ExitAnswer::Judged { point, answer: Box::new(answer) }),
+                    Ok(answer) => {
+                        let exit = obligations::exit_statement(state, point).cloned();
+                        self.file(record, ExitAnswer::Judged { point, exit, answer: Box::new(answer) });
+                    }
                     Err(unsupported) => self.stop(record, unsupported),
                 }
             }

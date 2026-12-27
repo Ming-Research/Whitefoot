@@ -1048,7 +1048,7 @@ fn field_range_noninteger_field_rejects_at_range1() {
 #[test]
 fn field_range_subscript_of_scalar_rejects_at_range1() {
     let source = field_range_formation("", "u64", "[0_u64]");
-    field_range_verdict(&source, Some(SemanticRule::Rel5));
+    field_range_verdict(&source, Some(SemanticRule::Op4));
 }
 
 #[test]
@@ -1129,7 +1129,7 @@ fn field_range_generic_cannot_select_undeclared_field() {
 }
 ",
     );
-    field_range_verdict(&source, Some(SemanticRule::Rel5));
+    field_range_verdict(&source, Some(SemanticRule::Type5));
 }
 
 #[test]
@@ -1225,7 +1225,7 @@ fn field_range_array_element_has_length_but_no_capacity() {
     let source = field_range_formation("", "Array<u8, 8>", ".len");
     field_range_verdict(&source, None);
     let source = field_range_formation("", "Array<u8, 8>", ".cap");
-    field_range_verdict(&source, Some(SemanticRule::Rel5));
+    field_range_verdict(&source, Some(SemanticRule::Type5));
 }
 
 fn field_range_enum_scatter(multi: bool, after: bool, wrong: bool) -> Vec<u8> {
@@ -1488,7 +1488,7 @@ fn check(order: &[Flow]) -> result: unit writes(order) contract {
 #[test]
 fn field_range_struct_cannot_ignore_variant_qualifier() {
     let source = field_range_formation("struct Entry {\n  slot: u64;\n}\n", "Entry", ".Open.slot");
-    field_range_verdict(&source, Some(SemanticRule::Rel5));
+    field_range_verdict(&source, Some(SemanticRule::Type5));
 }
 
 #[test]

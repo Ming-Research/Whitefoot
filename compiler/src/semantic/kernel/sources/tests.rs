@@ -1344,7 +1344,7 @@ fn an_exchange_exit_goal_names_the_value_the_entry_fact_bounds() {
         let Slot::Exits(exits) = &sources.answers[record] else {
             panic!("exits: {:?}", sources.answers[record]);
         };
-        let [ExitAnswer::Judged { point: exit, answer }] = exits.as_slice() else {
+        let [ExitAnswer::Judged { point: exit, answer, .. }] = exits.as_slice() else {
             panic!("one judged exit: {exits:?}");
         };
         let Claim::Relation(goal) = &answer.goal.claim else {

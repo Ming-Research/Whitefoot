@@ -1821,9 +1821,6 @@ fn invariant_targets_and_certificate_steps_keep_distinct_rule_owners() {
     for (name, source, stage, rule) in [
             (
                 "local-target-formation.wf",
-                // v0.60's [INV-1] admits `==` in an invariant target and
-                // refuses `!=` in either position, which is the reverse of
-                // the v0.59 row this fixture carried.
                 b"fn main() -> status: std::process::ExitStatus pure {\n  invariant bad: 0_u64 != 0_u64;\n  return std::process::exit_status(code: 0_u8);\n}\n"
                     .as_slice(),
                 CompilationStage::Semantics,
@@ -1850,7 +1847,7 @@ fn invariant_targets_and_certificate_steps_keep_distinct_rule_owners() {
             (
                 "named-use-scope.wf",
                 b"fn check(value: u64, limit: u64) -> result: unit pure {\n  invariant scaled: 2_u64 * value <= 2_u64 * limit {\n    use missing(value);\n  }\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-                CompilationStage::Resolution,
+                CompilationStage::Semantics,
                 "PRF-2",
             ),
         ] {

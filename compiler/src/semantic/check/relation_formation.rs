@@ -332,7 +332,7 @@ impl Checker<'_, '_> {
     /// instance leaves `inactive` the table keeps the node alone, for a
     /// certificate's step that names it [PRF-1]; a type invariant's is kept
     /// and marked so, for the ordinals of the struct's others. The answer is
-    /// whether each read the relation owes has an obligation record.
+    /// whether the relation has obligation records.
     fn keep_contract(
         &self,
         site: &RelationSite<'_>,
@@ -360,7 +360,7 @@ impl Checker<'_, '_> {
             spelling: relation_spelling(tree, node),
             range,
             inactive,
-            moved: !range && formed.is_ok() && !text.payloads.is_empty(),
+            unrecorded: false,
             formed: formed.clone().map_err(|failure| format!("{failure:?}")),
             type_bound: text.type_bound.clone(),
             reads: text.reads.clone(),

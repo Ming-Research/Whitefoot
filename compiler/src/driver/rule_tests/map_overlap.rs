@@ -353,6 +353,11 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
+/// [PAR-2] the loop is split by the permission the checker gave it.
+#[test]
+fn a_loop_that_reads_past_its_range_is_split() {
+    assert_eq!(splitting(READS_PAST_THE_RANGE), ["spread"]);
+}
 
 /// [PAR-2] the same where maps are ordinary values, owned, held or elements.
 #[test]

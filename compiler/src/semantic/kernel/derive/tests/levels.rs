@@ -274,8 +274,8 @@ fn what_is_tried_grows_with_the_square_of_the_open_cases() {
             assert!(!refuted, "{count} integers by {kind}");
             assert!(work.trials <= bound, "{count} integers by {kind}: {} trials of {cases} cases", work.trials);
             if count == LARGEST {
-                let unlimited = problem.at_level(u8::MAX, false, bound);
-                assert!(unlimited.refuted.is_none(), "{count} integers by {kind}, with no limit: {unlimited:?}");
+                let unlimited = problem.refuted_unlimited(bound);
+                assert!(unlimited.is_none(), "{count} integers by {kind}, with no limit: {unlimited:?}");
             }
         }
     }

@@ -32,22 +32,34 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "counted-header-out-of-scope-auto.wf",
+        name: "loop-invariant-named-after-its-loop.wf",
         rejected: include_bytes!("../../../../tests/conformance/cases/inv1-neg-loop-range-invariant-name-after-loop.wf"),
         rule: "PRF-2",
         sentences: &[
-            "]: InvisibleUse\n",
-            "\n  mechanical_fix: header invariant `kept` can be named only inside its loop body [PRF-2]; its conclusion survives only under the ordinary fact rules [STATE-2]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `kept`, replace `kept` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]\n",
+            "]: RejectedCertificate\n",
+            "\n  mechanical_fix: in place of `kept`, name a range requirement of the function, a range invariant of a loop whose body encloses the step, or an invariant the first value's type declares\n",
         ],
-        repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
-  let cursor = 0_u64;
-  for (
-    i in 0_u64..4_u64,
-    invariant bounded: cursor <= i
+        repaired: &[br#"fn probe(cells: &Array<u64, 4>, i: u64) -> result: unit pure contract {
+  requires i < 4_u64;
+  requires forall small(j in 0_u64..4_u64): cells^[j] < 10_u64;
+} {
+  let count = 0_u64;
+  loop @l (
+    invariant forall kept(j in 0_u64..4_u64): cells^[j] < 10_u64
   ) {
-    set cursor = cursor + 1_u64;
+    set count = count +wrap 1_u64;
+    if count < 4_u64 {
+    } else {
+      break @l;
+    }
   }
-  invariant after_loop: cursor <= 4_u64;
+  invariant bounded: cells^[i] < 10_u64 {
+    use small(i);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#],

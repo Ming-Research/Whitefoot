@@ -39,7 +39,6 @@ use crate::semantic::model::{BindingId, CheckedConstant, CheckedFunction, Checke
 /// One function's state as the hook formed and checked it.
 #[derive(Clone, Debug)]
 pub(crate) struct StateRecord {
-    pub(crate) id: FunctionId,
     pub(crate) function: String,
     pub(crate) outcome: Result<(), StateFailure>,
     /// What the one derivation found over the state [DER-1].
@@ -68,23 +67,15 @@ pub(crate) struct JudgedSources {
     pub(crate) kinds: Vec<RecordKind>,
     /// The construct each record is judged at.
     pub(crate) sites: Vec<NodePath>,
-    /// The judgments of places that stand behind each record.
-    pub(crate) judgments: Vec<Vec<u32>>,
-    /// Each local invariant's name and the index of its answer.
-    pub(crate) locals: Vec<(String, usize)>,
 }
 
 impl JudgedSources {
-    pub(crate) fn of(function: &CheckedFunction, sources: Sources, locals: Vec<(String, usize)>) -> Self {
+    pub(crate) fn of(function: &CheckedFunction, sources: Sources) -> Self {
         let records = || function.obligations.iter();
         Self {
             sources,
             sites: records().map(|record| record.site.clone()).collect(),
             kinds: records().map(|record| obligations::kind(function, record)).collect(),
-            judgments: records()
-                .map(|record| sources::separations::judgments(function, record).unwrap_or_default().to_vec())
-                .collect(),
-            locals,
         }
     }
 }
@@ -152,15 +143,8 @@ impl KeptForm {
     }
 }
 
-/// What a test does with each function the checker builds an analysis phase
-/// for, instead of the recording's own judgments.
-pub(crate) type Visitor = Arc<dyn for<'a> Fn(&CheckedFunction, &IrFunction, &AnalysisInputs<'a>) + Send + Sync>;
-
 #[derive(Default)]
 struct Recorded {
-    /// Where set, every built function is handed to it, and nothing else of
-    /// the recording runs.
-    visitor: Option<Visitor>,
     records: Vec<StateRecord>,
     keep: Vec<String>,
     /// Whether every function's form is kept.
@@ -264,19 +248,6 @@ impl Recording {
         Self(sink)
     }
 
-    /// A recording that hands each built function to `visitor`, keeps no
-    /// form and forms no state, fact sources or record of its own.
-    pub(crate) fn visiting(
-        visitor: impl for<'a> Fn(&CheckedFunction, &IrFunction, &AnalysisInputs<'a>) + Send + Sync + 'static,
-    ) -> Self {
-        let sink = Sink(Arc::new(Mutex::new(Recorded {
-            visitor: Some(Arc::new(visitor)),
-            ..Recorded::default()
-        })));
-        join(Some(sink.clone()));
-        Self(sink)
-    }
-
     /// A recording that judges each function's fact sources once through the
     /// checker's one path, with no state exercise, summary or audit, no form
     /// kept and no question whether a proved goal's state is contradictory,
@@ -349,11 +320,6 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let Some(Sink(recorded)) = current() else {
         return;
     };
-    let visitor = recorded.lock().unwrap_or_else(PoisonError::into_inner).visitor.clone();
-    if let Some(visitor) = visitor {
-        visitor(function, form, inputs);
-        return;
-    }
     let (judged_only, held, vacuity) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
         match &recorded.asked {
@@ -364,10 +330,9 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     if judged_only {
         let judged = held.then(|| {
             sources::judged(function, form, inputs, Shortcuts::On, vacuity)
-                .map(|(sources, _)| JudgedSources::of(function, sources, Vec::new()))
+                .map(|(sources, _)| JudgedSources::of(function, sources))
         });
         recorded.lock().unwrap_or_else(PoisonError::into_inner).records.push(StateRecord {
-            id: function.id,
             function: function.name.clone(),
             outcome: Ok(()),
             derivation: Err(StateFailure("not exercised".to_owned())),
@@ -465,7 +430,6 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         });
     }
     recorded.records.push(StateRecord {
-        id: function.id,
         function: function.name.clone(),
         outcome,
         derivation,
@@ -532,17 +496,7 @@ fn judge_twice(
         )));
     }
     let audit = sources::audit::audit(&mut state, function, &first)?;
-    let mut locals = Vec::new();
-    for instruction in form.blocks.iter().flat_map(|body| &body.instructions) {
-        if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(crate::ir::IrProof::SourceProof(proof))) = instruction
-            && let Some(index) = function.obligations.iter().position(|record| {
-                record.site == proof.node_path && obligations::kind(function, record) == RecordKind::LocalInvariant
-            })
-        {
-            locals.push((proof.name.clone(), index));
-        }
-    }
-    Ok((JudgedSources::of(function, first, locals), audit))
+    Ok((JudgedSources::of(function, first), audit))
 }
 
 /// Forms the function's fact sources under the corpus derivation whose

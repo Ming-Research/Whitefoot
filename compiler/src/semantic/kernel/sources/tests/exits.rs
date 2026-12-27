@@ -6,7 +6,7 @@ use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::audit::audit;
 use super::super::contracts::{ClauseKind, ContractTable};
 use super::super::derivation::One;
-use super::super::obligations::OwnKind;
+use super::super::obligations::{self, OwnKind};
 use super::super::own::OwnSlot;
 use super::super::{Answer, ExitAnswer, Slot, Sources};
 use super::{forms_of, kept, with_sources_of};
@@ -31,10 +31,18 @@ const WIDTH: &str = "  ensures r <= rows^[i].len;\n";
 const ROUTED: &str = "  ensures when Some(value: v): v <= rows^[i].len;\n";
 
 /// The records of the subscripts the function's postconditions read, by the
-/// exit and there in the order they are written.
-fn reads(sources: &Sources) -> Vec<usize> {
-    let records = sources.own.records.iter().enumerate();
-    records.filter(|(_, record)| record.kind == OwnKind::PostconditionReads).map(|(index, _)| index).collect()
+/// exit in source order and there in the order they are written.
+fn reads(state: &State<'_>, sources: &Sources) -> Vec<usize> {
+    let mut reads = (0..)
+        .zip(&sources.own.records)
+        .filter(|(_, record)| record.kind == OwnKind::PostconditionReads)
+        .map(|(index, record)| {
+            let exit = obligations::exit_statement(state, state.end(record.key.point.block)).expect("the exit's statement");
+            (exit.components().to_vec(), record.key.read, index)
+        })
+        .collect::<Vec<_>>();
+    reads.sort();
+    reads.into_iter().map(|(.., index)| index).collect()
 }
 
 /// What one read's record holds of its exit.
@@ -53,8 +61,8 @@ fn judged(exit: &ExitAnswer) -> Option<&Answer> {
 }
 
 /// What the record of each of [`reads`] holds.
-fn held(sources: &Sources) -> Vec<Held> {
-    reads(sources)
+fn held(state: &State<'_>, sources: &Sources) -> Vec<Held> {
+    reads(state, sources)
         .into_iter()
         .map(|read| match &sources.own_answers[read] {
             OwnSlot::Judged(drafted) if drafted.answer.outcome == Outcome::Proved => Held::Proved,
@@ -70,7 +78,7 @@ fn held(sources: &Sources) -> Vec<Held> {
 fn assert_held(items: &str, expected: &[Held]) {
     with_sources_of(items, "probe", &mut one(), |kept, state, sources| {
         assert!(sources.unanswered.is_empty(), "{items}{:?}", sources.unanswered);
-        assert_eq!(held(sources), expected, "{items}");
+        assert_eq!(held(state, sources), expected, "{items}");
         let defects = audit(state, &kept.function, sources).expect("the audit runs").defects;
         assert_eq!(defects, Vec::<String>::new(), "{items}");
     });
@@ -134,7 +142,7 @@ fn an_exit_owes_the_subscript_of_an_element_whose_field_is_read() {
         };
         let sources = super::super::form(&mut state, &mut one(), &context).expect("the sources form");
         assert!(sources.unanswered.is_empty(), "{bound}: {:?}", sources.unanswered);
-        assert_eq!(held(&sources), [expected], "{bound}");
+        assert_eq!(held(&state, &sources), [expected], "{bound}");
         let defects = audit(&mut state, &form.function, &sources).expect("the audit runs").defects;
         assert_eq!(defects, Vec::<String>::new(), "{bound}");
     }
@@ -174,7 +182,7 @@ fn an_exit_no_path_reaches_owes_its_reads_nothing() {
     // The match went, so nothing tests the condition its record names.
     let tested = |record: u32| form.function.obligations[record as usize].subject == ObligationSubject::Condition;
     assert!(sources.unanswered.iter().all(|(record, _)| tested(*record)), "{:?}", sources.unanswered);
-    let held = held(&sources);
+    let held = held(&state, &sources);
     assert_eq!(held.len(), 1, "{first:?}: {held:?}");
     let defects = audit(&mut state, &form.function, &sources).expect("the audit runs").defects;
     assert_eq!(defects, Vec::<String>::new());
@@ -200,8 +208,8 @@ fn a_propagated_error_s_exit_answers_its_reads() {
 fn a_clause_s_reads_are_judged_before_its_instance() {
     let items = "fn probe(rows: &Array<Array<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 pure contract {\n  requires j < 4_u64;\n  ensures r <= rows^[i][j].len;\n} {\n  return 0_u64;\n}\n";
     with_sources_of(items, "probe", &mut one(), |kept, _, sources| {
-        assert_eq!(held(sources), [Held::NotProved, Held::Proved]);
-        let reads = reads(sources);
+        assert_eq!(held(state, sources), [Held::NotProved, Held::Proved]);
+        let reads = reads(state, sources);
         let places = reads.iter().map(|read| sources.own.records[*read].site.components().to_vec()).collect::<Vec<_>>();
         assert!(places[0] < places[1], "`[i]` is written before `[j]`: {places:?}");
         let read = reads.iter().map(|read| match &sources.own_answers[*read] {
@@ -227,7 +235,7 @@ fn a_read_without_its_answer_is_a_defect() {
     let mut sources = form.sources(&mut state, &mut one()).expect("the sources form");
     let mut defects = |sources: &Sources| audit(&mut state, &form.function, sources).expect("the audit runs").defects;
     assert_eq!(defects(&sources), Vec::<String>::new());
-    let read = reads(&sources)[0];
+    let read = reads(&state, &sources)[0];
     sources.own_answers[read] = OwnSlot::Missing;
     let found = defects(&sources);
     assert!(found.iter().any(|defect| defect.contains("is not answered")), "{found:?}");

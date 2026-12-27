@@ -1,13 +1,13 @@
 //! The obligations the shared records of a function leave out, each formed as
-//! a record of the new checker's own before the walk starts: a clause the
-//! active formation has no record of, at every place it is owed, and each
-//! invariant a type carries at every position that owes it [REL-3, INV-2].
+//! a record of its own before the walk starts: what each clause reads, each
+//! range clause and, in the body judged for a binding, each clause, at every
+//! place it is owed, and each invariant a type carries at every position that
+//! owes it [REL-3, REL-4, INV-2].
 //!
 //! They are formed from the checked function, its analysis phase and the
-//! contract table, and never from what the walk meets (decision
-//! `draft-only-obligations-come-from-one-table`). The walk then only answers
-//! them: one it passes over stays unanswered, and a goal it poses of none is
-//! a defect of the checker, so neither leaves a function accepted.
+//! contract table, and never from what the walk meets. The walk then only
+//! answers them: one it passes over stays unanswered, and a goal it poses of
+//! none is a defect of the checker, so neither leaves a function accepted.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -199,8 +199,8 @@ impl Own {
     }
 
     /// What each header invariant of the loop `id`, whose header is `header`,
-    /// reads, and each such invariant with no shared record, owed at each of
-    /// `inputs`, the relation after its reads [STATE-5].
+    /// reads, and each of its range invariants, owed at each of `inputs`, the
+    /// relation after its reads [STATE-5].
     fn header(
         &mut self,
         context: &Context<'_>,
@@ -217,16 +217,8 @@ impl Own {
             }
         }
         for node in function.range_facts.loops.get(&id).into_iter().flat_map(|stated| &stated.invariants) {
-            let contract = context.contracts.header_invariant(function.id, node);
-            let kind = match contract.map(|contract| &contract.formed) {
-                Some(Ok(FormedRelation::Forall(_))) => OwnKind::RangeHeaderInvariant,
-                _ => OwnKind::MovedHeaderInvariant,
-            };
             for point in inputs {
-                if let Some(contract) = contract {
-                    self.reads(OwnKind::HeaderReads, *point, (node, contract))?;
-                }
-                self.add(kind, OwnKey::clause(*point, node), node.clone())?;
+                self.add(OwnKind::RangeHeaderInvariant, OwnKey::clause(*point, node), node.clone())?;
             }
         }
         Ok(())
@@ -272,9 +264,9 @@ impl Own {
                     if contract.recorded() && recorded.is_some_and(|clauses| clauses.contains(&contract.node)) {
                         continue;
                     }
-                    let kind = match (contract.range, contract.moved) {
+                    let kind = match (contract.range, contract.unrecorded) {
                         (true, _) => OwnKind::RangeRequirement,
-                        (false, true) => OwnKind::MovedRequirement,
+                        (false, true) => OwnKind::SuppliedRequirement,
                         (false, false) => OwnKind::CallRequirement,
                     };
                     self.add(kind, OwnKey::clause(point, &contract.node), site(state, point)?)?;
@@ -328,7 +320,7 @@ impl Own {
         let statement = obligations::exit_statement(state, end);
         for contract in context.contracts.postconditions(function.id).iter().filter(|contract| !contract.recorded()) {
             self.reads(OwnKind::PostconditionReads, end, (&contract.node, contract))?;
-            let kind = if contract.moved { OwnKind::MovedPostcondition } else { OwnKind::RangePostcondition };
+            let kind = if contract.unrecorded { OwnKind::SuppliedPostcondition } else { OwnKind::RangePostcondition };
             self.add(kind, OwnKey::clause(end, &contract.node), statement.unwrap_or(&contract.node).clone())?;
         }
         if context.names.supplied.contains(&function.id) {
@@ -463,12 +455,10 @@ pub(crate) const fn stands_for(kind: OwnKind, carried: Option<Position>) -> Opti
             Some(position) => (position.kind(), RelationPlace::TypeInvariant),
             None => return None,
         },
-        OwnKind::RangeRequirement | OwnKind::MovedRequirement => (RecordKind::CallRequirement, RelationPlace::Requirement),
+        OwnKind::RangeRequirement | OwnKind::SuppliedRequirement => (RecordKind::CallRequirement, RelationPlace::Requirement),
         OwnKind::RangeEndpoints => (RecordKind::RangeEndpoints, RelationPlace::Requirement),
-        OwnKind::RangeHeaderInvariant | OwnKind::MovedHeaderInvariant => {
-            (RecordKind::HeaderInvariant, RelationPlace::LoopHeaderInvariant)
-        }
-        OwnKind::RangePostcondition | OwnKind::MovedPostcondition => (RecordKind::Postcondition, RelationPlace::Postcondition),
+        OwnKind::RangeHeaderInvariant => (RecordKind::HeaderInvariant, RelationPlace::LoopHeaderInvariant),
+        OwnKind::RangePostcondition | OwnKind::SuppliedPostcondition => (RecordKind::Postcondition, RelationPlace::Postcondition),
         OwnKind::RequirementReads => {
             (RecordKind::RelationBounds(RelationPlace::Requirement), RelationPlace::Requirement)
         }

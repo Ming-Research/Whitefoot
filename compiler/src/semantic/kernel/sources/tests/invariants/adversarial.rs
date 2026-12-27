@@ -107,7 +107,7 @@ fn a_routed_result_owes_its_payloads_invariant_only_at_the_variants_exit() {
         let Slot::Exits(exits) = &sources.answers[*record as usize] else {
             panic!("exits: {:?}", sources.answers[*record as usize]);
         };
-        let [ExitAnswer::Judged { point, answer }, ExitAnswer::NotSelected { point: other }] = exits.as_slice() else {
+        let [ExitAnswer::Judged { point, answer, .. }, ExitAnswer::NotSelected { point: other }] = exits.as_slice() else {
             panic!("judged where Picked is returned, not selected where Neither is: {exits:?}");
         };
         let value = returned_at(kept, state, Point { block: point.block, index: 0 });
@@ -219,7 +219,7 @@ fn a_written_references_invariant_is_owed_at_every_exit_and_given_after_the_call
             Slot::Exits(exits) => exits
                 .iter()
                 .filter_map(|exit| match exit {
-                    ExitAnswer::Judged { point, answer } => Some((point.block, answer.goal.claim.clone())),
+                    ExitAnswer::Judged { point, answer, .. } => Some((point.block, answer.goal.claim.clone())),
                     ExitAnswer::NotSelected { .. } => None,
                 })
                 .collect::<Vec<_>>(),

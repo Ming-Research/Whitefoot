@@ -856,12 +856,6 @@ fn a_relation_not_formed_is_rejected_with_its_condition() {
             "ConflictingVariants",
         ),
         (
-            include_str!("../../../tests/conformance/cases/call4-neg-type-parameter-step.wf"),
-            "Postcondition",
-            1,
-            "NoSuchStep",
-        ),
-        (
             include_str!(
                 "../../../tests/conformance/cases/op5-neg-unused-formal-formation-3.wf"
             ),
@@ -993,7 +987,8 @@ fn the_rules_form_a_range_disequality_of_two_bools() {
 /// concrete instance, where a form its use does not admit makes that
 /// instance inactive: `value <= value` over `T: copy` forms, and its
 /// instance at `Bool` is no rejection. A form the symbolic instance refuses
-/// is one: `.count` below a value of `T` selects nothing an integer has.
+/// is one: `.count` below a value of `T` selects no declared field, which
+/// TYPE-5 rejects before REL-5 does [DIAG-4].
 #[test]
 fn the_rules_judge_a_generic_relation_at_its_symbolic_instance() {
     let source = "fn probe<T: copy>(value: T) -> result: u8 pure contract {\n  requires forall reflexive(q in 0_u64..1_u64): value <= value;\n} {\n  return 0_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let value = True();\n  let code = probe::<Bool>(value: value);\n  return std::process::exit_status(code: code);\n}\n";
@@ -1002,7 +997,7 @@ fn the_rules_judge_a_generic_relation_at_its_symbolic_instance() {
         "struct Holder<T> {{\n  item: T;\n  serial: u64;\n}}\n\nfn hold<T>(item: T) -> result: Holder<T> pure contract {{\n  ensures result.item.count == 0_u64;\n}} {{\n  let made = Holder<T>(item: move item, serial: 0_u64);\n  return move made;\n}}\n{MAIN}"
     );
     let (failure, cited) = rejected(&source);
-    assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("TYPE-5"), "{failure}");
     assert_eq!(cited, ".count", "{failure}");
 }
 

@@ -126,7 +126,10 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "REL-5",
-        sentences: CURRENT_VALUE,
+        sentences: &[
+            "]: InvalidEntryFormer\n",
+            "\n  mechanical_fix: if this expression should read the current value, replace this `entry(...)` former with the place inside its parentheses; entry-state reads belong only in an ensures clause on a reference parameter whose declared row writes it\n",
+        ],
         repaired: &[br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) {
   let length = values^.len;
   return length;

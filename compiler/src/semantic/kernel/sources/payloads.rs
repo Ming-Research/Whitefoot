@@ -934,6 +934,7 @@ pub(crate) fn entry_held(state: &State<'_>, value: ValueId) -> bool {
                 Node::Entry { .. }
                 | Node::Constant(_)
                 | Node::ConstGeneric(_)
+                | Node::Identity { .. }
                 | Node::DerivedConst(_)
                 | Node::NamedConst(_) => {}
                 Node::Operation { operands, .. } => below.extend(operands.iter().copied()),
@@ -1081,6 +1082,11 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
         && let Some(name) = walk.context.names.generics.get(declaration)
     {
         return Ok(name.clone());
+    }
+    if let Node::Identity { parameter, one } = state.node(value)
+        && let Some(name) = walk.context.names.generics.get(parameter)
+    {
+        return Ok(format!("{}_{name}", u8::from(*one)));
     }
     if let Some(text) = stored_text(walk, state, point, value)? {
         return Ok(text);
@@ -1439,6 +1445,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
     }
     match state.node(value) {
         Node::Constant(constant) => format!("the integer {constant}"),
+        Node::Identity { one, .. } => format!("the integer {}", u8::from(*one)),
         Node::ConstGeneric(_) => "a const generic of the function".to_owned(),
         Node::DerivedConst(_) => "a const expression over the function's const generics".to_owned(),
         Node::NamedConst(_) => "a named constant".to_owned(),

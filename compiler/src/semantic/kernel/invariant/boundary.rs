@@ -27,7 +27,7 @@ use super::super::relation::{Formed as FormedRelation, Read, Relation, Root, Ste
 use super::super::sources::branches::where_variant;
 use super::super::sources::contracts::{Binder, Results, clause_roots, may_hold, next_call};
 use super::super::sources::derivation::Derivation;
-use super::super::sources::obligations::{Formed, RecordKind, Stated};
+use super::super::sources::obligations::{Formed, RecordKind, Stated, exit_statement};
 use super::super::sources::{Answer, CarriedAt, Claim, ExitAnswer, Goal, Slot, Unsupported, Walk};
 use super::super::sources::own::{OwnKey, OwnSlot};
 use super::super::sources::payloads;
@@ -499,7 +499,7 @@ fn judge(
         match judged {
             Ok((held, answer)) => {
                 for pending in records {
-                    answer_record(walk, &pending, held, &answer);
+                    answer_record(walk, state, &pending, held, &answer);
                 }
             }
             Err(why) if records.is_empty() => walk.open_own(&key, why),
@@ -518,11 +518,13 @@ fn judge(
 /// Gives the record `pending` the answer of its member. A record routed to a
 /// variant the exit does not return is not selected there [REL-6]: `held` says
 /// whether the returned value may hold it.
-fn answer_record(walk: &mut Walk<'_>, pending: &Pending, held: bool, answer: &Answer) {
+fn answer_record(walk: &mut Walk<'_>, state: &State<'_>, pending: &Pending, held: bool, answer: &Answer) {
     let point = pending.point;
     let answer = Box::new(answer.clone());
     match walk.sources.answers.get_mut(pending.record as usize) {
-        Some(Slot::Exits(exits)) if held => exits.push(ExitAnswer::Judged { point, answer }),
+        Some(Slot::Exits(exits)) if held => {
+            exits.push(ExitAnswer::Judged { point, exit: exit_statement(state, point).cloned(), answer });
+        }
         Some(Slot::Exits(exits)) => exits.push(ExitAnswer::NotSelected { point }),
         Some(slot) => *slot = Slot::One(answer),
         None => {}

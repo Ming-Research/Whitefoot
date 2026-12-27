@@ -29,7 +29,6 @@ pub(crate) mod census;
 pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
-pub(crate) mod phases;
 pub(crate) mod problem;
 #[cfg(test)]
 pub(crate) mod recording;
@@ -88,7 +87,7 @@ fn take_facts(state: &mut State<'_>, point: Point) -> Result<(), StateFailure> {
     if state.judged.at == at && state.judged.formed.is_some() {
         return Ok(());
     }
-    let facts = phases::time(phases::Phase::Facts, || state.facts_at(point))?;
+    let facts = state.facts_at(point)?;
     let mut former = Former::new(state, point);
     for fact in &facts {
         former.fact(fact)?;
@@ -301,7 +300,7 @@ fn contradictory_from(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Re
         Some(Formed::Over(_)) => Ok(Some((false, Work::default()))),
         Some(Formed::Problems(problems)) => {
             #[cfg(test)]
-            census::problem("contradiction", &problems.negation);
+            census::problem(false, problems.negation.size());
             Ok(Some(problems.negation.contradictory()))
         }
     }
@@ -421,7 +420,7 @@ impl Closing<'_> {
 #[cfg_attr(not(test), expect(unused_variables, reason = "only the test counts read the problem"))]
 fn formed_over(negation: &Problem, ceiling: Ceiling) -> Formed {
     #[cfg(test)]
-    census::over_ceiling(ceiling, negation.size());
+    census::problem(true, negation.size());
     Formed::Over(ceiling)
 }
 
@@ -616,12 +615,12 @@ fn decide_with(
             Outcome::Proved => (outcome, work),
             _ => {
                 #[cfg(test)]
-                census::over_ceiling(Ceiling::Atoms, clause.conclusions.len());
+                census::problem(true, clause.conclusions.len());
                 (Outcome::OverCeiling(Ceiling::Atoms), work)
             }
         }));
     }
-    let Some(formed) = phases::time(phases::Phase::Formed, || form(state, point, iterations, extra, goal))? else {
+    let Some(formed) = form(state, point, iterations, extra, goal)? else {
         return Ok(None);
     };
     decide_formed(formed, shortcuts == Shortcuts::On && goal.is_some(), || {
@@ -649,7 +648,7 @@ fn decide_formed(
         Formed::Problems(problems) => *problems,
     };
     #[cfg(test)]
-    census::problem(kind_of(&goal()), &negation);
+    census::problem(false, negation.size());
     let mut work = Work::default();
     if try_shortcut && let Some((proved, more)) = shortcut::decide(&negation, &negated) {
         work = add(work, more);
@@ -664,21 +663,19 @@ fn decide_formed(
             return Ok((Outcome::Proved, work));
         }
     }
-    let (proved, more) = phases::time(phases::Phase::Search, || negation.contradictory());
+    let (proved, more) = negation.contradictory();
     work = add(work, more);
-    #[cfg(test)]
-    let proved = proved || census::proved_nesting_joins(&negation);
     if proved {
         return Ok((Outcome::Proved, work));
     }
     if let Some(affirmed) = affirmed {
-        let (refuted, more) = phases::time(phases::Phase::Search, || affirmed.contradictory());
+        let (refuted, more) = affirmed.contradictory();
         work = add(work, more);
         if refuted {
             return Ok((Outcome::Refuted, work));
         }
     }
-    let (undecided, more) = phases::time(phases::Phase::Search, || negation.undecided());
+    let (undecided, more) = negation.undecided();
     work = add(work, more);
     Ok((
         Outcome::Open {
@@ -1027,14 +1024,6 @@ pub(crate) fn basis_with<'x>(
         _ => basis.contradictory(),
     };
     Ok((decided, basis.work))
-}
-
-/// What posed a goal, from its description: the variant of the relation or
-/// range judgment, or the meeting of two steps.
-#[cfg(test)]
-fn kind_of(goal: &str) -> &str {
-    let goal = goal.strip_prefix("Some(").unwrap_or(goal);
-    goal.split(['(', ' ']).next().map_or("goal", |kind| if kind == "the" { "meeting" } else { kind })
 }
 
 /// The literals a problem gives with no case.

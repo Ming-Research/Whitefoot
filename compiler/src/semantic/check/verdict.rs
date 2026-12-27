@@ -94,6 +94,8 @@ enum Owed<'s> {
 struct Failure<'s> {
     answer: &'s Answer,
     owed: Owed<'s>,
+    /// The statement of the exit a postcondition's goal is owed at.
+    exit: Option<&'s NodePath>,
     kind: RecordKind,
     /// The rejection of the local invariant's certificate, where the walk
     /// rejected it and so answered the record with no payload of its own
@@ -102,10 +104,11 @@ struct Failure<'s> {
 }
 
 impl<'s> Failure<'s> {
-    /// The construct that owes the goal.
+    /// The construct that owes the goal: of a postcondition's instance, the
+    /// exit [REL-6].
     fn site(&self) -> &'s NodePath {
         match self.owed {
-            Owed::Record(record) => &record.site,
+            Owed::Record(record) => self.exit.unwrap_or(&record.site),
             Owed::Clause { by, .. } => &by.site,
         }
     }
@@ -334,7 +337,7 @@ impl TypeContext<'_> {
                 _ => RecordKind::RelationBounds(place),
             };
             let by = drafted.owed.as_ref().ok_or(missing)?;
-            let failure = Failure { answer: &drafted.answer, owed: Owed::Clause { place, by }, kind, certificate: None };
+            let failure = Failure { answer: &drafted.answer, owed: Owed::Clause { place, by }, exit: None, kind, certificate: None };
             return Err(CheckStop::source_issue(self.goal_issue(member, sources, &failure)?));
         }
         if let Some(gap) = sources.unformed.first() {
@@ -772,9 +775,13 @@ impl TypeContext<'_> {
         };
         let pending = step.and_then(|payload| payload.condition.pending());
         let derivation = step.and_then(|payload| payload.derivation.as_ref());
+        let location = match pending {
+            Some(read) => read.read.clone(),
+            None => self.declarations.node_location(node)?,
+        };
         Ok(SemanticIssue {
             rule,
-            location: self.declarations.node_location(node)?,
+            location,
             kind: SemanticIssueKind::RejectedCertificate {
                 step: step.and_then(|payload| payload.step.clone()),
                 condition: rejection.condition(),
@@ -1018,10 +1025,14 @@ fn first_reported<'s>(
         if kind.carried() {
             continue;
         }
+        let mut left = None;
         let failed = match slot {
             Slot::One(answer) => (answer.outcome != Outcome::Proved).then_some(answer.as_ref()),
             Slot::Exits(answers) => answers.iter().find_map(|exit| match exit {
-                ExitAnswer::Judged { answer, .. } if answer.outcome != Outcome::Proved => Some(answer.as_ref()),
+                ExitAnswer::Judged { answer, exit, .. } if answer.outcome != Outcome::Proved => {
+                    left = exit.as_ref();
+                    Some(answer.as_ref())
+                }
                 ExitAnswer::Judged { .. } | ExitAnswer::NotSelected { .. } => None,
             }),
             Slot::Inputs(inputs) => inputs
@@ -1046,6 +1057,7 @@ fn first_reported<'s>(
         let failure = Failure {
             answer,
             owed: Owed::Record(record),
+            exit: left,
             kind,
             certificate,
         };
@@ -1068,6 +1080,7 @@ fn first_reported<'s>(
         let failure = Failure {
             answer: &drafted.answer,
             owed: Owed::Clause { place, by },
+            exit: by.exit.as_ref(),
             kind,
             certificate: None,
         };
@@ -1099,14 +1112,10 @@ fn first_reported<'s>(
         (place(failure), clause, failure.answer.order)
     });
     exits.sort_by_key(|(clause, failure)| {
-        let exit = match failure.owed {
-            Owed::Record(_) => None,
-            Owed::Clause { by, .. } => by.exit.as_ref(),
-        };
         (
             clause.components(),
             failure.kind == RecordKind::Postcondition,
-            exit.map(NodePath::components),
+            failure.exit.map(NodePath::components),
             failure.answer.order,
         )
     });

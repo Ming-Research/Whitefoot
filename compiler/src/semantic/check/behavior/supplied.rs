@@ -201,7 +201,7 @@ impl TypeContext<'_> {
             }
         };
         let (place, clause, instance, mechanical_fix) = match failed.kind {
-            OwnKind::MovedRequirement | OwnKind::RangeRequirement => {
+            OwnKind::SuppliedRequirement | OwnKind::RangeRequirement => {
                 let clause = self.requires_clause(&by.clause)?;
                 let instance = named(&payload.obligation, &clause);
                 let repair = repairs::unmet_supplied_requirement(
@@ -223,7 +223,7 @@ impl TypeContext<'_> {
                     repairs::unbounded_bound_read(&read.bound, &formal.name, &actual.name, &self.declarations.quoted(&by.clause))
                 },
             ),
-            OwnKind::MovedPostcondition | OwnKind::RangePostcondition => (
+            OwnKind::SuppliedPostcondition | OwnKind::RangePostcondition => (
                 RelationPlace::Postcondition,
                 by.clause.clone(),
                 self.stated(&by.clause),
@@ -293,7 +293,7 @@ impl TypeContext<'_> {
 /// none, so the walk owes and gives every clause itself.
 fn unrecorded(mut contract: DeclaredContract) -> DeclaredContract {
     for clause in contract.requires.iter_mut().chain(&mut contract.ensures) {
-        clause.moved = !clause.range;
+        clause.unrecorded = !clause.range;
     }
     contract
 }

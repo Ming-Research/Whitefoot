@@ -30,16 +30,6 @@ use crate::semantic::overlap::storage::CalleeBoundary;
 use crate::semantic::overlap::{FunctionOverlap, Permitted, ProgramOverlap};
 use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst};
 
-/// An obligation's identity across the two checkers: the README's KEY.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(crate) struct Key {
-    pub(crate) module: String,
-    pub(crate) function: String,
-    pub(crate) node: String,
-    pub(crate) role: &'static str,
-    pub(crate) n: u32,
-}
-
 /// The source spelling of a node: its module source and its text.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Spelling {
@@ -156,17 +146,6 @@ pub(crate) struct FunctionRecord {
 }
 
 impl FunctionRecord {
-    /// The KEY of an obligation at `node`.
-    pub(crate) fn key(&self, node: &NodePath, role: &'static str) -> Key {
-        Key {
-            module: self.spellings.get(node).map(|spelling| spelling.module.clone()).unwrap_or_default(),
-            function: self.function.clone(),
-            node: node_key(node),
-            role,
-            n: 0,
-        }
-    }
-
     /// How a node is written, with its line.
     pub(crate) fn spell(&self, node: &NodePath) -> String {
         self.spellings
@@ -175,7 +154,7 @@ impl FunctionRecord {
     }
 }
 
-/// A node path as a KEY's `node`: its components joined by dots.
+/// A node path as its components joined by dots.
 pub(crate) fn node_key(node: &NodePath) -> String {
     node.components
         .iter()
@@ -324,7 +303,7 @@ pub(crate) fn record_lowered(functions: &[CheckedFunction], rows: &[CalleeBounda
     }
 }
 
-/// The module source of a node, as the KEY names it: its source's file name.
+/// The module source of a node: its source's file name.
 pub(crate) fn module_of(display_path: &str) -> String {
     display_path
         .rsplit(['/', '\\'])
@@ -387,8 +366,7 @@ fn judge_group(group: Group) -> GroupRecord {
         let before = Counts::so_far();
         let first = permissions(&program, read, &mut summaries);
         let counts = Counts::so_far().since(before);
-        // Counted once [#1751].
-        let again = super::super::derive::census::paused(|| permissions(&program, read, &mut summaries_again));
+        let again = permissions(&program, read, &mut summaries_again);
         let permissions = agree(first, again);
         let spellings = spelled(body)
             .filter_map(|node| group.spellings.get(node).map(|spelling| (node.clone(), spelling.clone())))

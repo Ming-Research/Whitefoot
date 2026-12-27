@@ -66,15 +66,11 @@ fn concrete(items: &str) -> Vec<FunctionRecord> {
     concrete_of(groups)
 }
 
-/// The concrete inventory's functions, or the symbolic one's where its
-/// rejection ends the check before a concrete one is judged.
-fn concrete_of(groups: Vec<GroupRecord>) -> Vec<FunctionRecord> {
-    let reached = groups.iter().any(|group| group.concrete);
-    groups
-        .into_iter()
-        .filter(|group| group.concrete == reached)
-        .flat_map(|group| group.functions)
-        .collect()
+/// The lowered inventory's functions, or the last inventory's where a
+/// rejection ends the check before one is lowered.
+fn concrete_of(mut groups: Vec<GroupRecord>) -> Vec<FunctionRecord> {
+    let judged = groups.iter().position(|group| group.concrete).unwrap_or(groups.len().saturating_sub(1));
+    groups.drain(judged..).take(1).flat_map(|group| group.functions).collect()
 }
 
 fn function<'r>(functions: &'r [FunctionRecord], name: &str) -> (&'r FunctionRecord, &'r Permissions) {

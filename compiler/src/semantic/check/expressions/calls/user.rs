@@ -15,8 +15,7 @@ use super::super::super::super::goal::{
 };
 use super::super::super::super::model::{
     BindingId, CheckedCallAccess, CheckedCallContract, CheckedEffectStep, CheckedEffects, CheckedExpression, CheckedMode, CheckedNominalKind,
-    CheckedRangeSource, CheckedReferenceEvent, CheckedSegmentSelect, CheckedSegmentSource,
-    CheckedSetTarget, CheckedStatePath, CheckedType,
+    CheckedReferenceEvent, CheckedStatePath, CheckedType,
 };
 use super::super::super::super::places::{
     CaptureId, CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace,

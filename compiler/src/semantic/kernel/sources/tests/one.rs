@@ -309,7 +309,7 @@ fn a_routed_postcondition_is_judged_under_its_variant() {
         let Slot::Exits(exits) = &sources.answers[record] else {
             panic!("exits: {:?}", sources.answers[record]);
         };
-        let [ExitAnswer::Judged { point, answer }] = exits.as_slice() else {
+        let [ExitAnswer::Judged { point, answer, .. }] = exits.as_slice() else {
             panic!("one judged exit: {exits:?}");
         };
         assert_eq!(answer.outcome, Outcome::Proved, "{answer:?}");

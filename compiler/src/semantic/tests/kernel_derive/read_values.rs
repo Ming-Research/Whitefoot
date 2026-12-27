@@ -138,7 +138,7 @@ fn a_read_back_found_arm_by_arm_stops_at_the_ceiling() {
     assert!(2 * works[1] <= 5 * works[0], "{works:?}");
 }
 
-/// [DER-2] the study's counts (#1751) list a problem over the ceiling,
+/// [DER-2] the counts of a test list a problem over the ceiling,
 /// whether its own atoms or a value's definition puts it there.
 #[test]
 fn the_counts_list_a_problem_over_the_ceiling() {
@@ -150,7 +150,7 @@ fn the_counts_list_a_problem_over_the_ceiling() {
         let judged = judge(&mut state, point, &goal).expect("judged");
         let counts = census::take();
         assert_eq!(judged.outcome == OVER, over == 1, "under a ceiling of {ceiling}");
-        let listed = counts.problems.iter().filter(|problem| problem.over_ceiling).count();
+        let listed = counts.iter().filter(|problem| problem.over_ceiling).count();
         assert_eq!(listed, over, "under a ceiling of {ceiling}: {counts:?}");
     }
 }

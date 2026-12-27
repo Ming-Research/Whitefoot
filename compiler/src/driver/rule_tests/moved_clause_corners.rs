@@ -599,7 +599,7 @@ fn an_entry_former_stands_only_where_a_postcondition_reads_it() {
                 "",
                 "  invariant low: n^ <= n^ + 1_u64 {\n    use (entry(n)^ <= table[1_u64]);\n  }\n",
             ),
-            ENTRY,
+            Reject(&["PRF-1"]),
         ),
         (
             "an unwritten parameter",

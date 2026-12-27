@@ -13,6 +13,71 @@ const MAIN: &[u8] = br#"fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 pub(super) const KIND_COVERAGE: &[RepairPair] = &[
+    // [SHARE-2] a target whose handle is read through an earlier binding.
+    RepairPair {
+        name: "atomic-handle-read-through-a-binding.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/share2-neg-handle-read-through-an-earlier-binding.wf"
+        ),
+        rule: "SHARE-2",
+        sentences: &[
+            "]: AtomicKeyReadsTheState\n",
+            "\n  mechanical_fix: read handles and keys before the statement: copy a handle held in a state out with `shared_share`, or a read-only one with `shared_read_share`, in an earlier atomic statement, and compute a key that comes from a state into a local the same way; a statement reads its handles and keys when it begins, before it holds any state\n",
+        ],
+        repaired: &[br#"struct Holder {
+  stop: SharedRead<std::time::CancelState>;
+  count: u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let start = Holder(stop: move stop, count: 0_u64);
+  let holder = shared_new::<Holder>(value: move start);
+  let copied = std::time::cancel_state(watch: &watch);
+  atomic h = &holder {
+    set copied = shared_read_share::<std::time::CancelState>(shared: &h^.stop);
+  }
+  atomic h = &holder, state = &copied {
+    if state^.fired {
+      set h^.count = 1_u64;
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [TYPE-5] a counted binder named after its loop.
+    RepairPair {
+        name: "counted-binder-named-after-its-loop.wf",
+        rejected: br#"fn probe(limit: u64) -> result: u64 pure {
+  for @range (index in 0_u64..limit) {
+    break @range;
+  }
+  return index;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "TYPE-5",
+        sentences: &["]: InvisibleUse\n"],
+        repaired: &[br#"fn probe(limit: u64) -> result: u64 pure {
+  let last = 0_u64;
+  for @range (index in 0_u64..limit) {
+    set last = index;
+    break @range;
+  }
+  return last;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // [FORM-4] a comment prefix is no token.
     RepairPair {
         name: "lexical-comment-prefix.wf",

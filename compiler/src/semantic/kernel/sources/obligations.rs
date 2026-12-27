@@ -136,19 +136,15 @@ pub(crate) enum OwnKind {
     /// the goal answers the record where there is one.
     CarriedInvariant,
     /// [REL-4] the reads in the ranges of the function's own range
-    /// requirement, owed at its entry after its earlier requirements, which
-    /// the active checker judges nowhere.
+    /// requirement, owed at its entry after its earlier requirements.
     RangeEndpoints,
-    /// [REL-3] a callee's range requirement, owed at the call, which the
-    /// active checker's range judgment judges with no record.
+    /// [REL-3] a callee's range requirement, owed at the call.
     RangeRequirement,
     /// [REL-3, STATE-5] a loop header invariant written as a range clause,
-    /// owed at each input of its header in its loop's batch, which the
-    /// active checker's range judgment judges with no record.
+    /// owed at each input of its header in its loop's batch.
     RangeHeaderInvariant,
     /// [REL-3, REL-6] the function's own range postcondition, owed at each
-    /// exit its route selects, which the active checker's range judgment
-    /// judges with no record.
+    /// exit its route selects.
     RangePostcondition,
     /// [REL-3, REL-4] the bounds of a subscript, or the variant of a payload
     /// selection, that a relation of the function reads, before the relation's
@@ -162,20 +158,18 @@ pub(crate) enum OwnKind {
     HeaderReads,
     /// and a local invariant's at its point.
     LocalReads,
-    /// [REL-3] a callee's requirement whose reads have a payload selection,
-    /// owed at the call,
-    MovedRequirement,
-    /// such a postcondition of the function, at each exit its route selects,
-    MovedPostcondition,
-    /// and such a loop header invariant, at each input of its header in its
-    /// loop's batch.
-    MovedHeaderInvariant,
+    /// [CALL-6, REL-3] a requirement of the function a binding supplies, owed
+    /// at the call in the body judged for the binding, which has no shared
+    /// records,
+    SuppliedRequirement,
+    /// and a postcondition of the formal, at that body's exit.
+    SuppliedPostcondition,
 }
 
 impl OwnKind {
     /// Whether the goal is owed at an exit of the function.
     pub(crate) const fn at_exit(self) -> bool {
-        matches!(self, Self::RangePostcondition | Self::PostconditionReads | Self::MovedPostcondition)
+        matches!(self, Self::RangePostcondition | Self::PostconditionReads | Self::SuppliedPostcondition)
     }
 }
 
