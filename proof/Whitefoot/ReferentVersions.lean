@@ -25,18 +25,33 @@ def ReferentContent (st : State σ) (v : SValuation) (r : String) : Prop :=
   ∃ ver ty V, st.rootVer r = some ver ∧ st.tyOf ver = some ty ∧
     contentValue (evalAll σ v st) ver = some V ∧ ReadBase σ ty (some V) (st.projectionOf r).isSome
 
+/-- A transfer starts at a standing arrival or where a call evaluated
+within the row leaves the row's remaining acts (`EdgeFrom.called`). -/
+def VersionStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (p : SPt) (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
+  (R.stateAt src p = some st ∧ ∃ s act, R.Standing src m prior s act p a inputs) ∨
+    ∃ s (f : Frame SourcePt), SPt.of f.point = p ∧ EdgeFrom R src m prior s f st a inputs
+
+/-- An indirect read can select a target whose root no later act
+names explicitly. It only needs `ReadBase`. Walking a direct path below
+a valid parameter also needs a present value. -/
+structure ReferentVersionsAt (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (later : List (Act σ)) : Prop where
+  bases : ∀ r d ver ty, st.formal? r = some d → st.rootVer r = some ver → st.tyOf ver = some ty →
+    ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf r).isSome
+  direct : ∀ use ∈ later, ∀ r path, use.place? = some ⟨.root r, path⟩ → path ≠ [] →
+    (st.formal? r).isSome = true → formalValid st a r = true → ReferentContent st v r
+
 /-- The content required to walk below a valid parameter at any cut of
-a transfer from a standing arrival. -/
+a transfer. -/
 def ReferentVersionsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
-  ∀ s act p a inputs, R.Standing src m prior s act p a inputs →
-    ∀ st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-      R.stateAt src p = some st → acts = pre ++ post →
+  ∀ p st a inputs, VersionStart R src m prior p st a inputs →
+    ∀ acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      acts = pre ++ post →
     ∀ b out, ActsTaken (R.setting src) st pre a b inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) b v →
-    ∀ use ∈ post, ∀ r path, use.place? = some ⟨.root r, path⟩ → path ≠ [] →
-      ((st.applyAll pre).formal? r).isSome = true → formalValid (st.applyAll pre) b r = true →
-      ReferentContent (st.applyAll pre) v r
+      ReferentVersionsAt (st.applyAll pre) v b post
 
 /-- Validity where the row stands, including before reading a copy and
 before forming at the referent itself. No execution of the later act is
@@ -73,6 +88,22 @@ theorem ReferentContent.typed {r ver : String} {ty : σ.Ty} (content : ReferentC
   rw [value]
   exact fits
 
+/-- A row may use only an initial segment of the remaining acts.
+In particular a call within the row starts this segment at its continuation. -/
+theorem OnEdge.versionsAt {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {acts : List (Act (R.setting src))} {state : State (R.setting src)}
+    {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    (edge : OnEdge R src m prior s f acts state b held)
+    (versions : ReferentVersionsHeld R src env start m prior)
+    (given : held v) (covers : CoversUnder (R.setting src) state b v) :
+    ReferentVersionsAt state v b acts := by
+  obtain ⟨initial, first, before, after, inputs, transfer, eq, from_, taken⟩ := edge
+  subst state
+  have all := versions (SPt.of f.point) initial first inputs (.inr ⟨s, f, rfl, from_⟩) _ before
+    (acts ++ after) transfer (List.append_assoc _ _ _) b held taken v given covers
+  exact ⟨all.bases, fun act mem => all.direct act (List.mem_append_left _ mem)⟩
+
 /-- The part of `LeadsAlike` needed by a row. Its remaining acts may
 be just a prefix of the transfer's remaining acts. -/
 theorem InRow.referentsHeld {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
@@ -85,11 +116,9 @@ theorem InRow.referentsHeld {R : Reader} {src : SourceProgram} {env : Env} {star
     (given : held v) (covers : CoversUnder (R.setting src) state b v) :
     ReferentsHeld (R.setting src) state v b acts := by
   have valid := parameters s f ready acc acts state b held row v given covers
-  obtain ⟨initial, before, after, inputs, transfer, source, eq, stood, taken⟩ := row.1
-  subst state
+  have atCut := row.1.versionsAt versions given covers
   intro act mem r path place steps formal
   have ok := valid act mem r path place
-  exact ⟨ok, versions _ _ _ _ _ stood initial _ before (acts ++ after) transfer source
-    (List.append_assoc _ _ _) b held taken v given covers act (List.mem_append_left _ mem) r path place steps formal ok⟩
+  exact ⟨ok, atCut.direct act mem r path place steps formal ok⟩
 
 end Kernel
