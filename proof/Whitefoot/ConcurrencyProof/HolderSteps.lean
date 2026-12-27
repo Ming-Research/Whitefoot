@@ -10,11 +10,11 @@ holds the facts of the step it uses:
 
 * the row that creates an object, and what it writes (`Creation`); an event
   before a use of the step is before a leading use of it, since what happens
-  before an event after the creation happens before the creation too
-  (`lead_before`); and right after the creation the place it wrote is the only
+  before an event after the creation, or after the step's first completion of
+  a statement, happens before that one too (`lead_before`); and right after the creation the place it wrote is the only
   holder of the handle (`sole_holder`);
-* the events of a step that ends handles: an end comes after every other event
-  of the step but an end (`ending_last`);
+* the events of a step that ends handles: an end comes after every leading use
+  of the step (`ending_last`);
 * no step puts a handle in the word of a one-word cell (`word_next`).
 
 Nothing here formalizes a sentence of the specification: it is proof
@@ -176,7 +176,7 @@ theorem creator (reach : Reaches c env (Machine.start c) m) (step : stepAt c env
 /-- A direct order into an event that is no shared effect, join, statement's
 effect or end of life holds of each other event of its strand too. -/
 theorem direct_into (plain : b.shared = false) (nojoin : ∀ y, b.kind ≠ .join y)
-    (noeffect : ∀ o, b.kind ≠ .atomicEffect o) (nolife : ∀ o r, b.kind ≠ .endOfLife o r)
+    (noeffect : ∀ o p, b.kind ≠ .atomicEffect o p) (nolife : ∀ o r, b.kind ≠ .endOfLife o r)
     (same : b.strand = e.strand) (h : directE a b = true) : directE a e = true := by
   unfold directE at h ⊢
   simp only [Bool.or_eq_true] at h ⊢
@@ -188,7 +188,7 @@ theorem direct_into (plain : b.shared = false) (nojoin : ∀ y, b.kind ≠ .join
     cases h
   · split at h
     · rename_i eq
-      exact absurd eq (noeffect _)
+      exact absurd eq (noeffect _ _)
     · rename_i eq
       exact absurd eq (nolife _ _)
     · cases h
@@ -197,6 +197,40 @@ theorem write_plain (p : Place) : ({ kind := .write, place := p } : Access).shar
   unfold Access.shared
   split <;> rfl
 
+/-- Where every event after event `q` is of the strand of `q` and has no order
+of its own, what happens before one of them, and is older than `q`, happens
+before `q`. -/
+theorem into_first (hq : n.trace[q]? = some e)
+    (later : ∀ (l : Nat) (f : Event), q < l → n.trace[l]? = some f → f.strand = e.strand ∧ f.shared = false ∧
+      (∀ y, f.kind ≠ .join y) ∧ (∀ o p, f.kind ≠ .atomicEffect o p) ∧ ∀ o r, f.kind ≠ .endOfLife o r)
+    (old : i < q) (before : HappensBefore n.trace i l) (after : q ≤ l) : HappensBefore n.trace i q := by
+  have one : ∀ {r l : Nat}, q < l → r < q → direct n.trace r l = true → direct n.trace r q = true := by
+    intro r l late early hd
+    have lt := direct_lt hd
+    have hl : n.trace[l]? = some n.trace[l] := Array.getElem?_eq_getElem lt.2
+    have hr : n.trace[r]? = some (n.trace[r]'(Nat.lt_trans lt.1 lt.2)) := Array.getElem?_eq_getElem _
+    rw [direct_eq_directE hr hl lt.1] at hd
+    rw [direct_eq_directE hr hq early]
+    obtain ⟨same, plain, nojoin, noeffect, nolife⟩ := later l _ late hl
+    exact direct_into plain nojoin noeffect nolife same hd
+  have g := (hb_iff_transGen _ _ _).mp before
+  clear before
+  induction g with
+  | @single l hd =>
+    refine (hb_iff_transGen _ _ _).mpr (.single ?_)
+    by_cases eq : l = q
+    · rw [← eq]
+      exact hd
+    · exact one (by omega) (by omega) hd
+  | @tail r l first hd ih =>
+    by_cases late : q ≤ r
+    · exact ih late
+    · refine (hb_iff_transGen _ _ _).mpr (.tail first ?_)
+      by_cases eq : l = q
+      · rw [← eq]
+        exact hd
+      · exact one (by omega) (by omega) hd
+
 /-- What happens before an event after the creation of its step, and is older
 than the step, happens before the creation. -/
 theorem into_creation {evs : List RowEvent} {kind : ObjKind} {value : Owned} {dest : Place} {t : Store}
@@ -204,38 +238,31 @@ theorem into_creation {evs : List RowEvent} {kind : ObjKind} {value : Owned} {de
     (hq : n.trace[m.trace.size + evs.length]? = some e) (strand : e.strand = src.concerns)
     (old : i < m.trace.size) (before : HappensBefore n.trace i l) (after : m.trace.size + evs.length ≤ l) :
     HappensBefore n.trace i (m.trace.size + evs.length) := by
-  have one : ∀ {r l : Nat}, m.trace.size + evs.length < l → r < m.trace.size + evs.length →
-      direct n.trace r l = true → direct n.trace r (m.trace.size + evs.length) = true := by
-    intro r l late early hd
-    have lt := direct_lt hd
-    have hl : n.trace[l]? = some n.trace[l] := Array.getElem?_eq_getElem lt.2
-    have hr : n.trace[r]? = some (n.trace[r]'(Nat.lt_trans lt.1 lt.2)) := Array.getElem?_eq_getElem _
-    rw [direct_eq_directE hr hl lt.1] at hd
-    rw [direct_eq_directE hr hq early]
-    have kinds := h.later late hl
-    have same : (n.trace[l]).strand = e.strand := by
-      rcases StepEvents.source step (mem_events (by omega) hl) with ⟨eq, _⟩ | ⟨_, v, eq⟩
-      · exact eq.trans strand.symm
-      · rcases kinds with ⟨_, k⟩ | ⟨_, _, _, k⟩ <;> rw [eq] at k <;> cases k
-    refine direct_into ?_ ?_ ?_ ?_ same hd <;>
-      rcases kinds with ⟨_, k⟩ | ⟨_, _, _, k⟩ <;> simp [Event.shared, write_plain, k]
-  have g := (hb_iff_transGen _ _ _).mp before
-  clear before
-  induction g with
-  | @single l hd =>
-    refine (hb_iff_transGen _ _ _).mpr (.single ?_)
-    by_cases eq : l = m.trace.size + evs.length
-    · rw [← eq]
-      exact hd
-    · exact one (by omega) (by omega) hd
-  | @tail r l first hd ih =>
-    by_cases late : m.trace.size + evs.length ≤ r
-    · exact ih late
-    · refine (hb_iff_transGen _ _ _).mpr (.tail first ?_)
-      by_cases eq : l = m.trace.size + evs.length
-      · rw [← eq]
-        exact hd
-      · exact one (by omega) (by omega) hd
+  refine into_first hq (fun l f late hl => ?_) (by omega) before after
+  have kinds := h.later late hl
+  have same : f.strand = e.strand := by
+    rcases StepEvents.source step (mem_events (by omega) hl) with ⟨eq, _⟩ | ⟨_, v, eq⟩
+    · exact eq.trans strand.symm
+    · rcases kinds with ⟨_, k⟩ | ⟨_, _, _, k⟩ <;> rw [eq] at k <;> cases k
+  refine ⟨same, ?_, ?_, ?_, ?_⟩ <;>
+    rcases kinds with ⟨_, k⟩ | ⟨_, _, _, k⟩ <;> simp [Event.shared, write_plain, k]
+
+/-- Where a step completes statements, one of the completions is the first. -/
+theorem first_end : ∀ (q : Nat) (d : Event) (o : ObjId), m.trace.size ≤ q → n.trace[q]? = some d →
+    d.kind = .atomicEnd o → ∃ (f : Nat) (b : Event) (v : ObjId), m.trace.size ≤ f ∧ f ≤ q ∧
+      n.trace[f]? = some b ∧ b.kind = .atomicEnd v ∧
+      ∀ (l : Nat) (e : Event), m.trace.size ≤ l → l < f → n.trace[l]? = some e → ∀ w, e.kind ≠ .atomicEnd w := by
+  intro q
+  induction q using Nat.strongRecOn with
+  | ind q ih =>
+    intro d o low hq kind
+    by_cases earlier : ∃ (l : Nat) (b : Event) (w : ObjId), m.trace.size ≤ l ∧ l < q ∧ n.trace[l]? = some b ∧
+        b.kind = .atomicEnd w
+    · obtain ⟨l, b, w, low', less, hl, kind'⟩ := earlier
+      obtain ⟨f, b', v, lowf, le, rest⟩ := ih l less b w low' hl kind'
+      exact ⟨f, b', v, lowf, Nat.le_trans le (Nat.le_of_lt less), rest⟩
+    · exact ⟨q, d, o, low, Nat.le_refl _, hq, kind,
+        fun l b low' less hl w eq => earlier ⟨l, b, w, low', less, hl, eq⟩⟩
 
 /-- What is older than a step and happens before a use of it that ends no
 handle happens before a leading use of it. -/
@@ -249,8 +276,21 @@ theorem lead_before (reach : Reaches c env (Machine.start c) m) (step : stepAt c
     obtain rfl := (h.kinds lowq hq made).2
     exact ⟨_, leading_create reach step lowq hq made, into_creation step h hq
       (own_use step lowq hq (by rw [made]; rfl)).1 old before (Nat.le_of_lt less)⟩
-  · exact ⟨l, ⟨low, e, hl, use, ends, fun q d lowq less hq o made =>
-      creates ⟨q, d, o, lowq, less, hq, made⟩⟩, before⟩
+  by_cases completes : ∃ (q : Nat) (d : Event) (o : ObjId), m.trace.size ≤ q ∧ q < l ∧ n.trace[q]? = some d ∧
+      d.kind = .atomicEnd o
+  · obtain ⟨q, d, o, lowq, less, hq, kind⟩ := completes
+    obtain ⟨f, b, v, lowf, le, hf, is, clean⟩ := first_end q d o lowq hq kind
+    refine ⟨f, ⟨lowf, b, hf, by rw [is]; rfl, (fun _ eq => by rw [is] at eq; cases eq), fun r b' lowr lt hr w =>
+      ⟨fun made => creates ⟨r, b', w, lowr, by omega, hr, made⟩, clean r b' lowr lt hr w⟩⟩, ?_⟩
+    refine into_first hf (fun r b' late hr => ?_) (by omega) before (by omega)
+    have own := (own_use step lowf hf (by rw [is]; rfl)).1
+    have lowr : m.trace.size ≤ r := by omega
+    rcases ended_tail reach step lowf hf is late hr with ⟨_, k⟩ | ⟨_, k⟩ <;>
+      exact ⟨(own_use step lowr hr (by rw [k]; rfl)).1.trans own.symm, by simp [Event.shared, k], by simp [k],
+        by simp [k], by simp [k]⟩
+  · exact ⟨l, ⟨low, e, hl, use, ends, fun q d lowq less hq o =>
+      ⟨fun made => creates ⟨q, d, o, lowq, less, hq, made⟩,
+        fun kind => completes ⟨q, d, o, lowq, less, hq, kind⟩⟩⟩, before⟩
 
 /-! ## The one holder of a new handle -/
 
@@ -326,33 +366,6 @@ end
 
 /-! ## The ends of handles come last -/
 
-/-- The objects a strand has a statement on are one. -/
-theorem one_held (reach : Reaches c env (Machine.start c) m) :
-    ∀ y ∈ m.strands, ∀ o ∈ y.holding, ∀ w ∈ y.holding, o = w := by
-  refine reaches_invariant (fun u : Machine P => ∀ y ∈ u.strands, ∀ o ∈ y.holding, ∀ w ∈ y.holding, o = w)
-    ?_ ?_ reach
-  · intro y hy o ho
-    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
-    subst hy
-    cases ho
-  · intro u v src before ih step y hy o ho w hw
-    rcases HeldLive.stepRecords step with ⟨x, X, look, _, _, follows, each⟩ | same
-    · have hx := List.mem_of_find?_eq_some look
-      have fit := (StepKeeps.sound before _ x look).fit
-      rcases each y hy with old | rfl | born
-      · exact ih y old o ho w hw
-      · rcases follows.held o ho with ho | ho <;> rcases follows.held w hw with hw | hw
-        · exact ih x hx o ho w hw
-        · rw [fit.idle w hw] at ho
-          cases ho
-        · rw [fit.idle o ho] at hw
-          cases hw
-        · cases mode : x.mode <;> simp [mode, Mode.begun] at ho hw
-          exact ho.symm.trans hw
-      · rw [born.holding] at ho
-        cases ho
-    · exact ih y (same ▸ hy) o ho w hw
-
 theorem emitted {u : Machine P} {y : StrandId} (trace : u.trace = m.trace) (recs : u.record = true) :
     Lists m (u.emit y ks) ks := by
   obtain ⟨es, eq, kinds⟩ := Lists.emit u y ks recs
@@ -404,11 +417,12 @@ theorem completed {y : StrandId} : ∀ {os : List ObjId} {m : Machine P} {ps : L
     obtain ⟨one, recs'⟩ := ended (by rw [Machine.emit_record]; exact recs) first
     simpa using ((Lists.emit m y [.atomicEnd o] recs).trans one).trans (completed recs' rest)
 
-/-- The kinds of the ends of a step: ends of handles alone, or ends and closes
-of the handles of one object, an end the last. -/
+/-- The kinds of the ends of a step: ends of handles alone, or a close and the
+end of its handle, or the completions of a statement on the objects it holds,
+each with the end of the statement's handle after it. -/
 def Last (ls : List EvKind) : Prop :=
-  (∀ k ∈ ls, ∃ o, k = .handleEnd o) ∨
-    ∃ pre o, ls = pre ++ [.handleEnd o] ∧ ∀ w, .handleEnd w ∈ ls ∨ .close w ∈ ls → w = o
+  (∀ k ∈ ls, ∃ o, k = .handleEnd o) ∨ (∃ o, ls = [.close o, .handleEnd o]) ∨
+    ∃ os : List ObjId, ls = os.flatMap fun o => [EvKind.atomicEnd o, .handleEnd o]
 
 /-- The step from `m` to `n` makes its ends of handles after everything
 else. -/
@@ -425,12 +439,10 @@ theorem closed_last {hs : List ObjId} {p d : Place} {y : StrandId} {ps : List Pe
     Lists.same (m := m) (Lists.emit ({ m with store := t } : Machine P) y _ recs) rfl
   obtain ⟨one, _⟩ := ended (by rw [Machine.emit_record]; exact recs) ok
   refine ⟨[.access { kind := .consume, place := p }], [.close o, .handleEnd o], first.trans one, ?_,
-    .inr ⟨[.close o], o, rfl, ?_⟩⟩
-  · intro k hk
-    rw [List.mem_singleton.mp hk]
-    exact HandleSteps.placid_access _
-  · intro w hw
-    simpa using hw
+    .inr (.inl ⟨o, rfl⟩)⟩
+  intro k hk
+  rw [List.mem_singleton.mp hk]
+  exact HandleSteps.placid_access _
 
 theorem released_last {walk : Owned → List ObjId} {p : Place} {y : StrandId} {ps : List Pending}
     (recs : m.record = true) (ok : Kernel.release walk m y p = .ok (n, ps)) : EndsLast m n := by
@@ -462,21 +474,6 @@ theorem released_last {walk : Owned → List ObjId} {p : Place} {y : StrandId} {
        · exact calm k hk
        · rw [List.mem_singleton.mp hk]
          exact fun _ => ⟨nofun, nofun, nofun⟩)
-
-theorem completed_last {y : StrandId} {os : List ObjId} {ps : List Pending} (recs : m.record = true)
-    (one : ∀ o ∈ os, ∀ w ∈ os, o = w) (ok : completeStatement m y os = .ok (n, ps)) :
-    ∃ ls, Lists m n ls ∧ Last ls := by
-  refine ⟨_, completed recs ok, ?_⟩
-  rcases List.eq_nil_or_concat os with rfl | ⟨front, o, rfl⟩
-  · exact .inl fun _ h => by simp at h
-  · refine .inr ⟨(front.flatMap fun o => [EvKind.atomicEnd o, .handleEnd o]) ++ [.atomicEnd o], o, by simp, fun w hw => ?_⟩
-    have hw := hw.resolve_right fun h => by
-      obtain ⟨_, _, mem⟩ := List.mem_flatMap.mp h
-      simp at mem
-    obtain ⟨v, hv, mem⟩ := List.mem_flatMap.mp hw
-    have eq : w = v := by simpa using mem
-    rw [eq]
-    exact one v hv o (by simp)
 
 theorem ends_last (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m (.strand s) = some n)
     (look : m.strand? s = some x) (ends : StepUses.Ending c m x) : EndsLast m n := by
@@ -521,44 +518,56 @@ theorem ends_last (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
       split at raw <;> try contradiction
       rename_i made
       cases raw
-      obtain ⟨ls, lists, last⟩ :=
-        completed_last rec' (one_held reach x (List.mem_of_find?_eq_some look)) made
-      exact ⟨_, ls, (Lists.trans base lists).same rfl, calm, last⟩
+      exact ⟨_, _, (Lists.trans base (completed rec' made)).same rfl, calm, .inr (.inr ⟨_, rfl⟩)⟩
     | _ => cases ends
 
-/-- After each event of a step but an end of a handle comes an end of a
-handle of `o`, where the step makes one. -/
+/-- A leading use of a step comes before each end of a handle the step
+makes. -/
 theorem ending_last (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
-    (low : m.trace.size ≤ i) (hi : n.trace[i]? = some e) (other : ∀ w, e.kind ≠ .handleEnd w)
-    (lowq : m.trace.size ≤ q) (hq : n.trace[q]? = some d) (ends : d.kind = .handleEnd o) :
-    ∃ r b, i < r ∧ n.trace[r]? = some b ∧ b.kind = .handleEnd o := by
+    (lead : LeadingUse m n i) (lowq : m.trace.size ≤ q) (hq : n.trace[q]? = some d) (ends : d.kind = .handleEnd o) :
+    i < q := by
   have busy : ¬ Placid d.kind := fun h => (h o).1 ends
   obtain ⟨s, x, rfl, look, ending⟩ := HandleSteps.ending_of reach step (mem_events lowq hq) busy
   obtain ⟨ks, ls, lists, calm, last⟩ := ends_last reach step look ending
+  obtain ⟨low, e, hi, _, other, first⟩ := lead
   have at_i := lists_at lists low hi
   have at_q := lists_at lists lowq hq
   have late : ks.length ≤ q - m.trace.size := Nat.le_of_not_lt fun lt => by
     rw [List.getElem?_append_left lt] at at_q
     exact busy (calm _ (List.mem_of_getElem? at_q))
   by_cases early : i - m.trace.size < ks.length
-  · exact ⟨q, d, by omega, hq, ends⟩
+  · omega
   · rw [List.getElem?_append_right (Nat.le_of_not_lt early)] at at_i
     rw [List.getElem?_append_right late] at at_q
-    rcases last with all | ⟨pre, v, rfl, one⟩
+    rcases last with all | ⟨v, rfl⟩ | ⟨os, rfl⟩
     · obtain ⟨w, eq⟩ := all _ (List.mem_of_getElem? at_i)
       exact absurd eq (other w)
-    · obtain rfl : o = v := one o (.inl (ends ▸ List.mem_of_getElem? at_q))
-      obtain ⟨b, hb, kind⟩ := lists_get (i := ks.length + pre.length) (t := .handleEnd o) lists (by
-        rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
-        simp)
-      refine ⟨_, b, ?_, hb, kind⟩
-      have inside := (List.getElem?_eq_some_iff.mp at_i).1
-      simp only [List.length_append, List.length_singleton] at inside
-      have ne : i - m.trace.size - ks.length ≠ pre.length := by
-        intro eq
-        rw [eq] at at_i
-        exact other o (Option.some.inj (at_i.symm.trans (by simp)))
+    · have zero : i - m.trace.size - ks.length = 0 := by
+        cases r : i - m.trace.size - ks.length with
+        | zero => rfl
+        | succ r' =>
+          rw [r] at at_i
+          cases r' with
+          | zero =>
+            simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at at_i
+            exact absurd at_i.symm (other v)
+          | succ _ => simp at at_i
+      have more : q - m.trace.size - ks.length ≠ 0 := fun r => by
+        rw [r, ends] at at_q
+        simp at at_q
       omega
+    · cases os with
+      | nil => simp at at_q
+      | cons v os =>
+        obtain ⟨b, hb, kind⟩ := lists_get (i := ks.length) (t := .atomicEnd v) lists (by
+          rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+          simp)
+        have le : i ≤ m.trace.size + ks.length :=
+          Nat.le_of_not_lt fun lt => (first _ b (Nat.le_add_right _ _) lt hb v).2 kind
+        have more : q - m.trace.size - ks.length ≠ 0 := fun r => by
+          rw [r, ends] at at_q
+          simp at at_q
+        omega
 
 /-- A step that closes a handle of `o` ends one. -/
 theorem close_ends (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
@@ -570,14 +579,17 @@ theorem close_ends (reach : Reaches c env (Machine.start c) m) (step : stepAt c 
   have at_q := lists_at lists lowq hq
   have mem : d.kind ∈ ls := (List.mem_append.mp (List.mem_of_getElem? at_q)).resolve_left fun h => busy (calm _ h)
   rw [closes] at mem
-  rcases last with all | ⟨pre, v, rfl, one⟩
+  rcases last with all | ⟨v, rfl⟩ | ⟨os, rfl⟩
   · obtain ⟨_, eq⟩ := all _ mem
     cases eq
-  · obtain rfl : o = v := one o (.inr mem)
-    obtain ⟨b, hb, kind⟩ := lists_get (i := ks.length + pre.length) (t := .handleEnd o) lists (by
+  · have same : o = v := by simpa using mem
+    subst same
+    obtain ⟨b, hb, kind⟩ := lists_get (i := ks.length + 1) (t := .handleEnd o) lists (by
       rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
-      simp)
+      rfl)
     exact ⟨_, b, Nat.le_add_right _ _, hb, kind⟩
+  · obtain ⟨_, _, h⟩ := List.mem_flatMap.mp mem
+    simp at h
 
 /-! ## No step puts a handle in a word -/
 

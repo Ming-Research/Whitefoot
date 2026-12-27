@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.RootTypes.Edges
 import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
@@ -10,8 +11,8 @@ One edge gives the state the root of an object: the edge of an atomic
 statement's first row (`atomic_opens`), and every other edge's acts open none
 (`symEdges_shut`), and declare only roots that are bindings of their own
 (`symEdges_own`). So the places the symbolic code records at a point
-(`SrcCode.opens`) are there only at the statement itself, one pair that names the
-statement's binding (`opens_at`), and none elsewhere (`opens_away`).
+(`SrcCode.opens`) are there only at the statement itself, one pair per
+binding (`opens_at`), and none elsewhere (`opens_away`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the acts `symEdgesOf` gives.
@@ -288,7 +289,7 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
-    form i moved fields apart values
+    form i moved fields apart values tag targets binders guard
   have hEdge : ∀ (k : Nat) q acts call owns, Closed acts → Shut (edge k q acts call owns) :=
     fun _ _ _ _ _ h => mkEdge_closed h
   have hWith : ∀ est (k : Nat) q dc after, Shut (callEdgeWith est k q dc after) := by
@@ -562,10 +563,29 @@ the state the statement works on, with the binding's own. -/
 def openedAt (c : SPos) (x : String) : String × String :=
   (referentName (binderName x (c ++ [0])), binderName x (c ++ [0]))
 
+/-- Each target contributes its state root and the binding that names it. -/
+theorem binds_open {sp : SourceStateParams σ} {rd : ActReads σ} {tag : Nat → String → String} :
+    ∀ (l : List ((Tree × String × String) × Nat)) {acts : List (Act σ)}, stateBinds sp rd tag l = some acts →
+      opensOf acts = (l.map Prod.fst).map fun y => (referentName y.2.2, y.2.2)
+  | [], _, h => by
+    rw [stateBinds] at h
+    obtain rfl := Option.some.inj h
+    rfl
+  | ((target, x, binder), i) :: rest, _, h => by
+    rw [stateBinds] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
+    obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain rfl := Option.some.inj h
+    rw [opensOf_append, binds_open rest hr]
+    simp [opensOf, referentBinding_referentName]
+
 theorem stmtEdges_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s : Tree} {rd : ActReads σ}
     {fuel : Nat} (phase : pt.phase = 0) (kind : s.prod = "atomic_stmt") :
     ∀ e ∈ stmtEdges prm sp src f pt s rd fuel,
-      (∃ x target, atomicTargets s = [(x, target)] ∧ e.opens = [openedAt pt.pos x]) ∧ e.exit = none := by
+      e.opens = (atomicTargets s).map (fun t => openedAt pt.pos t.1) ∧ e.exit = none := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at phase ⊢
   subst phase
@@ -573,23 +593,19 @@ theorem stmtEdges_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
   intro e he
   simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte] at he
   split at he
-  · rename_i x target entry targets _
-    split at he
-    · split at he
-      · obtain ⟨opens, exit⟩ := mkEdge_opens e he
-        refine ⟨⟨x, target, targets, ?_⟩, exit⟩
-        rw [opens, opensOf_append, opensOf_append,
-          opensOf_closed (closed_rootless (place_rootless (by assumption))), List.nil_append]
-        rw [show ∀ (l : List (Act σ)), Closed l → ∀ xs, xs ++ opensOf l = xs from fun l h xs => by
-          rw [opensOf_closed h, List.append_nil]]
-        · simp [opensOf, openedAt, referentBinding_referentName]
-        · refine gives_use (Q := Closed) (by assumption) ?_
-          split
-          · exact gives_map (Q := fun x => Closed x.1) (fun ⟨_, _⟩ found => closed_rootless (expr_rootless found))
-              fun ⟨_, _⟩ h => closed_append h (closed_cons rfl closed_nil)
-          · exact gives_some closed_nil
-      · cases he
-    · cases he
+  · rename_i b bs handles binds gs entry _ read made guard_ _
+    obtain ⟨opens, exit⟩ := mkEdge_opens e he
+    have closed : Closed gs := by
+      refine gives_use (Q := Closed) guard_ ?_
+      split
+      · exact gives_map (Q := fun x => Closed x.1) (fun ⟨_, _⟩ found => closed_rootless (expr_rootless found))
+          fun ⟨_, _⟩ h => closed_append h (closed_cons rfl closed_nil)
+      · exact gives_some closed_nil
+    refine ⟨?_, exit⟩
+    rw [opens, opensOf_append, opensOf_append, opensOf_closed (closed_rootless (RootTypes.reads_rootless _ read)),
+      List.nil_append, opensOf_closed closed, List.append_nil, binds_open _ made, List.zipIdx_map_fst,
+      atomicBindings, List.zip_map', List.map_map]
+    rfl
   · cases he
 
 /-- The edge of an atomic statement's first row gives the state the root of the
@@ -597,7 +613,7 @@ statement's object. -/
 theorem atomic_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
     (stands : stmtAt f.body pt.pos = some s0) (phase : pt.phase = 0) (kind : s0.stmt.prod = "atomic_stmt") :
     ∀ e ∈ symEdgesOf prm sp src f pt,
-      (∃ x target, atomicTargets s0.stmt = [(x, target)] ∧ e.opens = [openedAt pt.pos x]) ∧ e.exit = none := by
+      e.opens = (atomicTargets s0.stmt).map (fun t => openedAt pt.pos t.1) ∧ e.exit = none := by
   intro e he
   have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
   simp only [symEdgesOf, stands, listed, whole_atomic kind] at he
@@ -707,8 +723,9 @@ records the root of the statement's object. -/
 theorem opens_at (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) (hf : f ∈ (R.source src).fns)
     (named : p.fn = f.name) {s0 : Tree} (stands : stmtAt f.body p.pos = some s0) (phase : p.phase = 0)
-    (kind : s0.stmt.prod = "atomic_stmt") :
-    ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧ (R.symbolic src).opens p = [openedAt p.pos x] := by
+    (kind : s0.stmt.prod = "atomic_stmt") {x : String} {target : Tree}
+    (targets : atomicTargets s0.stmt = [(x, target)]) :
+    (R.symbolic src).opens p = [openedAt p.pos x] := by
   obtain ⟨g, hg, gfn, s1, stands1, edge⟩ := point_edge accepts reads caller state
   obtain rfl : f = g := same_of_nodup_map reads.functionKeys f hf g hg (named.symm.trans gfn)
   obtain rfl : s0 = s1 := Option.some.inj (stands.symm.trans stands1)
@@ -720,14 +737,15 @@ theorem opens_at (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} 
           rw [fnEdges_eq] at mem
           exact (List.mem_filter.1 mem).1
     exact at_ ▸ (edge_at _ _ _ f this).1
-  obtain ⟨⟨x, target, targets, opens⟩, exit⟩ := atomic_opens stands phase kind e mem
+  obtain ⟨opens, exit⟩ := atomic_opens stands phase kind e mem
+  rw [targets] at opens
+  have opens : e.opens = [openedAt p.pos x] := opens
   have live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f := by
     refine live.elim id fun ends => ?_
     have mem := (List.mem_filter.1 ends).1
     rw [fnEdges_eq] at mem
     have := (List.mem_filter.1 mem).2
     simp [exit] at this
-  refine ⟨x, target, targets, ?_⟩
   have listed : (p, [openedAt p.pos x]) ∈ (R.symbolic src).opened := by
     rw [symbolic_opened]
     refine List.mem_flatMap.2 ⟨f, hf, ?_⟩
@@ -756,11 +774,8 @@ theorem opens_at (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} 
     exact absent _ _ listed found
   | some ps =>
     obtain ⟨e', he', rfl⟩ := opened_edge reads (mem_of_lookup found) hf named
-    obtain ⟨⟨x', target', targets', opens'⟩, _⟩ := atomic_opens stands phase kind e' he'
-    obtain rfl : x = x' := by
-      have same := targets.symm.trans targets'
-      simp only [List.cons.injEq, Prod.mk.injEq, and_true] at same
-      exact same.1
+    have opens' := (atomic_opens stands phase kind e' he').1
+    rw [targets] at opens'
     exact opens'
 
 end Code

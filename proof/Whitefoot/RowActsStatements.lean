@@ -123,10 +123,9 @@ def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :
 /-- What the walks of a statement read names by, as `symEdgesOf` gives it to
 the edges: the statement's own trees and the reads of the point; the trees
 over held values, where the statement or the expression its stage evaluates
-moves a part (`heldMoves`), at the phase the symbolic code has the point at;
-and the guard of an atomic statement, which reads the binding of its block,
-where it takes one object, since `stmtEdges` has edges of no other. With each
-are the position its types are read at and the tree the source wrote for one of
+moves a part (`heldMoves`), at the phase of the symbolic code, and the guard
+of an atomic statement, which reads the bindings of its block. With each are
+the position its types are read at and the tree the source wrote for one of
 its trees, by which the reading types it. -/
 def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) :
     List (Tree × ActReads σ × Nat × SPos × (Tree → Tree)) :=
@@ -143,13 +142,7 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
           fuel, pt.pos, m.written)) ++
       (match s.prod == "atomic_stmt", atomicTargets s with
-      | true, [(x, _)] =>
-        let binder := binderName x (pt.pos ++ [0])
-        let state := referentName binder
-        [(s, { rd with
-          names := (x, binder) :: rd.names, referent := fun r => if r == binder then some state else rd.referent r,
-          place := fun r => if r == binder then some { root := state } else rd.place r,
-          exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }, fuel, pt.pos ++ [0, 0], id)]
+      | true, _ :: _ => [(s, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
       | _, _ => [])
 
 /-- A place that is a binding, or the referent of one, with no step below it.

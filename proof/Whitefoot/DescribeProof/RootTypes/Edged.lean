@@ -38,7 +38,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
-    form i moved fields apart values
+    form i moved fields apart values tag targets binders guard
   have hEdge : ∀ (k : Nat) q acts owns, Good (Passes q) (Clean prm sp src f) st acts →
       AllGood (Clean prm sp src f) st (edge k q acts none owns) := fun _ _ _ _ h => made_good h
   have hQuiet : ∀ (k : Nat) q acts owns, Rootless acts → AllGood (Clean prm sp src f) st (edge k q acts none owns) :=
@@ -264,7 +264,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       | exact hStart _ _
       | exact hUpdate _ _ _ _ _ _ _ _ (by assumption)
       | exact hEdge _ _ _ _ binder_good
-      | exact hEdge _ _ _ _ (good_leave _)
+      | exact hEdge _ _ _ _ (good_leaves _ _)
       | (refine hQuiet _ _ _ _ ?_)
       | (refine hBranches _ _ ?_)
       | (refine hReturningQuiet _ _ ?_)
@@ -421,29 +421,24 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
   -- An atomic statement's start.
   · have is := kind_plain dispatched (by decide) (by decide)
     split
-    · next x target entry one _ =>
-      dsimp only
-      split
-      · next hacts q sty rty gs hp tys guard_ =>
-        split
-        · next root _ _ =>
-          obtain ⟨hty, sty', rty', e1, e2, e3, b, e4⟩ := X.types.atomic is x target one
-          have same : sty = sty' ∧ rty = rty' := by
-            have e1 : rd.exprTy (.node "expr" [.node "atom" [target]]) = some hty := e1
-            rw [e1, Option.bind_some, e2, Option.bind_some, e3, Option.map_some] at tys
-            cases tys
-            exact ⟨rfl, rfl⟩
-          obtain ⟨rfl, rfl⟩ := same
-          have state := want_referent reads hf b.typed e4
-          refine hEdge _ _ _ _ (atomic_good (place_rootless hp) ?_ state (b.clean reads hf))
-          split at guard_
-          · obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_
-            cases e
-            exact rootless_append (expr_rootless made) (rootless_one rfl)
-          · cases guard_
-            exact rootless_nil
-        · exact good_nil
-      · exact good_nil
+    · next b bs handles binds gs entry _ read made guard_ _ =>
+      obtain ⟨plain, all⟩ := binds_wanted (C := Clean prm sp src f)
+        (((atomicTargets s).map (·.2)).zip (atomicBindings s pt.pos)).zipIdx made
+      refine hEdge _ _ _ _ (good_mid (reads_rootless _ read) plain ?_ fun _ hc => all (fun y hy => ?_) _ hc)
+      · simp only [guard] at guard_
+        split at guard_
+        · obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_
+          cases e
+          exact rootless_append (expr_rootless made) (rootless_one rfl)
+        · cases guard_
+          exact rootless_nil
+      · obtain ⟨member, at_⟩ := bound_target (mem_index (x := y.1) (k := y.2) hy)
+        obtain ⟨hty, sty, rty, e1, e2, e3, b, e4⟩ := X.types.atomic is _ _ member
+        refine ⟨hty, sty, rty, e1, e2, e3, ?_, ?_⟩
+        · rw [at_]
+          exact b.clean reads hf
+        · rw [at_]
+          exact want_referent reads hf b.typed e4
     · exact good_nil
 
 end Kernel.DescribeProof.RootTypes
