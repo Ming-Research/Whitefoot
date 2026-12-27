@@ -45,10 +45,10 @@ theorem body_occupied (h : DescribePremises w permits src env start received)
   have same : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro k l there g' now eq
-    rw [ClauseReads.ready_own h free
+    rw [Others.read_ready h free
       (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior)))) now,
-      ClauseReads.ready_own h free reach₀ row.ready, eq]
-  have own : g.act = act := (ClauseReads.ready_own h free reach₀ row.ready).symm.trans row.own
+      Others.read_ready h free reach₀ row.ready, eq]
+  have own : g.act = act := (Others.read_ready h free reach₀ row.ready).symm.trans row.own
   obtain ⟨n₁, step, path⟩ := callee_path ex row returns after frames (waits.trans own.symm) same
   obtain ⟨owned₀, run₀⟩ := Others.owned_reached h free reach₀
   have owned₁ := (Others.owned_reached h free (reach₀.tail (s := .strand s) step)).1
