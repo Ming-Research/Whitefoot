@@ -1522,6 +1522,7 @@ import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.DescribeProof.Expressions.Arguments
 import Whitefoot.DescribeProof.Expressions.CallRows
+import Whitefoot.DescribeProof.Expressions.CallShape
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
