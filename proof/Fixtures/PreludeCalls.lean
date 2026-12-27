@@ -1,4 +1,5 @@
 import Whitefoot.Prelude.Supplied
+import Whitefoot.ReadyArrivals
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
 
@@ -200,6 +201,47 @@ private def decision (written : Bool) : Bool := Id.run do
 
 #guard decision true
 #guard decision false
+
+/-- The machine in which strand `s`, stepping alone, is about to execute the
+row at `p`. -/
+private def upTo (c : LinkedCode Nat) (s : StrandId) (p : PC) : Nat → Machine PC → Option (Machine PC)
+  | 0, _ => none
+  | n + 1, m =>
+    if ((readyOf m).lookup s).any (·.point == p) then some m else (stepBy c {} m s).bind (upTo c s p n)
+
+/-- What the row a strand executes next returns in this machine. -/
+private def returns (c : LinkedCode Nat) (m : Machine PC) (s : StrandId) : Option (List Owned) := do
+  let f ← (readyOf m).lookup s
+  let st ← m.strand? s
+  match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+  | .ok _ _ (.ret rs) => some rs
+  | _ => none
+
+/-- The one row of `decision_cell_read` reads the word and returns it. While the
+caller's strand is about to execute it, a started context claims the word. So
+the row returns `Open` in the machine at which the strand came to it and
+`Written` in the one at which it was executed, and the caller gets the second.
+`FrameReturns` therefore names the last machine at which the frame is about to
+execute its row. -/
+private def returnedWord : Option (List Owned × List Owned × Option Held) := do
+  let c ← link [("decision_cell_new", []), ("decision_cell_share", []), ("decision_cell_read", []),
+      ("claim_written", [])] fun defs i a =>
+    let p := Place.binding a
+    match defs, i with
+    | [mk, _, _, _], 0 => mk.invoke [] (p "cell") (.source 1)
+    | [_, dup, _, _], 1 => dup.invoke [borrow a "cell"] (p "alias") (.source 2)
+    | _, 2 => .consume (p "alias") fun h =>
+        .finish (.start (.source 10) [("alias", h)] (some (p "late")) (.source 3) none)
+    | [_, _, rd, _], 3 => rd.invoke [borrow a "cell"] (p "seen") (.source 4)
+    | [_, _, _, claim], 10 => claim.invoke [borrow a "alias"] (p "won") (.source 11)
+    | _, _ => .outside "the run stops here"
+  let came ← upTo c [] (.enter 2) 20 (Machine.start c)
+  let claimed ← upTo c [0] (.source 11) 20 came
+  let back ← stepBy c {} claimed []
+  return (← returns c came [], ← returns c claimed [], back.store.get? (here "seen"))
+
+#guard returnedWord ==
+  some ([.agg false 0 .nil], [.agg false 1 .nil], some (.owned (.agg false 1 .nil)))
 
 /-- The caller passes an ordered range. The declaration requires one
 entry binding per reference, in addition to the parameter itself. -/

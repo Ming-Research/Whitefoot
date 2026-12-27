@@ -57,7 +57,8 @@ private theorem popped {st : Strand P} {k : Frame P} {rest : List (Frame P)} {rs
   refine ⟨⟨going, st, look, active, due, mode, _, stack⟩, live,
     { st with steps := st.steps + 1, frames := saved :: rest }, ?_, active, due, mode, rest, rfl⟩
   rw [ExitOthers.commit_strand?]
-  refine FrameStep.strand?_setStrand_self y (y := st) (ExitOthers.strand_id look) ?_
+  have sid : st.id = s := ExitOthers.strand_id look
+  refine FrameStep.strand?_setStrand_self y (y := st) sid ?_
   unfold Machine.strand?
   rw [strands]
   exact look
@@ -96,7 +97,8 @@ private theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
       exact .inl ⟨z, _, _, found, now, List.mem_cons_of_mem _ mem⟩
     | @pop k cs _ _ _ due mode ran was now =>
       obtain ⟨eq, restEq⟩ := List.cons.inj (was.symm.trans frames)
-      subst k cs
+      subst k
+      rw [restEq] at now
       cases fs with
       | nil => cases mem
       | cons b rest =>
