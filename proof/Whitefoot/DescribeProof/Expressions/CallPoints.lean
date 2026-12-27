@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Expressions.CallShape
+import Whitefoot.DescribeProof.Expressions.CallCloses
 
 /-!
 # The row of an edge's call (part L8, #2154)
@@ -16,7 +17,8 @@ part's move carries out. So the edge and the row have one call (`call_at`,
 namespace Kernel.DescribeProof.CallPoints
 
 open CallEdges EntryCalls
-open RootTypes (Own Root Each HeldAtoms letParts among found_prod node_of stmt_derived written_prod written_none
+open _root_.Kernel.DescribeProof.Formed (liveEdges exitEdges)
+open RootTypes (Own Each HeldAtoms letParts among found_prod node_of stmt_derived written_prod written_none
   written_node written_expr kids_back)
 
 /-! ## The call is one the reading types -/
@@ -45,7 +47,7 @@ theorem rowed_back (reads : StateReading source prm sp bound) (hf : fn ∈ sourc
       cases moved
     · obtain rfl := Option.some.inj (some_.symm.trans moved)
       have derived := stmt_derived reads hf stands
-      have R : Root s0.stmt := RootTypes.root_of derived
+      have R : RootTypes.Root s0.stmt := RootTypes.root_of derived
       have carries : SourceStarts.Carries (scopeAt fn pt.pos) s0.stmt m'.stmt := .inr ⟨m', moved, rfl⟩
       have held : m' ∈ heldMoves prm source fn pt.pos pt.phase := by
         unfold heldMoves
@@ -76,7 +78,7 @@ theorem rowed_back (reads : StateReading source prm sp bound) (hf : fn ∈ sourc
       rw [← kids_back other.1 other.2, whole]
 
 /-- The call an expression of a row is, is a node of the statement's own. -/
-theorem call_own {m : PartMove} (R : Root s0.stmt) (atoms : HeldAtoms m.held) (prod : s.prod = s0.stmt.prod)
+theorem call_own {m : PartMove} (R : RootTypes.Root s0.stmt) (atoms : HeldAtoms m.held) (prod : s.prod = s0.stmt.prod)
     (kids : s0.stmt.kids = s.kids.map m.written) (at_ : RowCall s e) {ck : List Tree}
     (call : e.kids = [.node "call" ck]) :
     s0.stmt.prod ∉ RootTypes.guardNames ∧ s0.stmt.prod ≠ "" ∧ e.prod = "expr" ∧
@@ -233,6 +235,9 @@ structure At (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : SourceFn) (
     sourceRowOf (R.params src) (R.source src) posInfo p act =
       stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, p.pos, 0, none⟩ act fn pi
   inside : ∀ e ck, RowCall s e → e.kids = [.node "call" ck] → (p.pos, written e) ∈ typedExprs fn
+  opens : (∀ (pt : SourcePt) (rd' : ActReads (R.setting src)) (fuel' : Nat), pt.phase = 0 →
+    CallCloses.Shut (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt s rd' fuel')) →
+      (R.symbolic src).opens p = []
 
 /-- What an edge of the point `p` with a call or a start says of its row. -/
 theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) {f : SourceFn}
@@ -263,7 +268,8 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
       exact found_fn reads hf
     exact .inr ⟨s, rd, fuel, written, ⟨hf, found, listed (by rw [SPt.of_plain caller]),
       rowed_side (stmt_derived reads hf stands) rowed, row_at caller found edgeFn stands stage rowed named,
-      fun e ck at_ call => call_inside reads hf stands stage rowed named at_ call⟩, x, sited⟩
+      fun e ck at_ call => call_inside reads hf stands stage rowed named at_ call,
+      fun shut => SiteEdges.opens_none reads found (CallCloses.symEdges_shut stands stage rowed shut)⟩, x, sited⟩
 
 /-- The call of a continuation is the one the row at its point evaluates the
 arguments of, but at a point that joins a started call. -/

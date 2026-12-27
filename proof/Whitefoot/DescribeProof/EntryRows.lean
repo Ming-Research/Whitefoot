@@ -63,19 +63,47 @@ theorem owed_listed {c : SrcCode (R.setting src)} {p : SPt} {before : List (Act 
   · exact List.mem_append_left _ (List.mem_filter.1 h).1
   · exact List.mem_append_right _ h
 
+/-- A continuation of an accepted program's code is one it lists. -/
+theorem into_listed (accepts : R.Accepts src) (reads : R.Reads src) {p q : SPt}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after) :
+    (p, before, info) ∈ (R.symbolic src).continuations := by
+  have found : ∃ i, (q, i) ∈ (R.symbolic src).table := by
+    have into : (((R.symbolic src).table.find? (·.1 == q)).map (·.2)).getD (.step q []) =
+      .continuation p before info after := into
+    cases here : (R.symbolic src).table.find? (·.1 == q) with
+    | none =>
+      rw [here] at into
+      cases into
+    | some x =>
+      have is : x.1 = q := by simpa using List.find?_some here
+      exact ⟨x.2, is ▸ List.mem_of_find?_eq_some here⟩
+  obtain ⟨i, hx⟩ := found
+  have hq : q ∈ (R.symbolic src).order :=
+    (topo_spec _ (table_nodup R src reads)).2.2.2 _ hx fun d hd => table_fed R src accepts reads _ hx d hd
+  unfold SrcCode.continuations
+  exact List.mem_filterMap.2 ⟨q, hq, by rw [into]⟩
+
 /-- The arguments of an accepted call are formed in the state at it. -/
-theorem owed_formed (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.setting src))}
-    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls)
+theorem listed_formed (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)}
+    (h : (p, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {st : State (R.setting src)} (state : R.stateAt src p = some st) :
     info.argumentsFormed (st.applyAll before) = true := by
   have state : (statesOf (R.symbolic src) (R.derives src)).lookup p = some st := state
-  have none' := List.filterMap_eq_nil_iff.1 accepts.complete.2.2.1 _ (owed_listed h)
+  have none' := List.filterMap_eq_nil_iff.1 accepts.complete.2.2.1 _ h
   simp only [state, Option.any_some] at none'
   split at none'
   · rename_i formed
     simp only [Bool.and_eq_true] at formed
     exact formed.1.1.2
   · cases none'
+
+theorem owed_formed (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls)
+    {st : State (R.setting src)} (state : R.stateAt src p = some st) :
+    info.argumentsFormed (st.applyAll before) = true :=
+  listed_formed accepts (owed_listed h) state
 
 /-- No name in scope at an accepted call that has a value is a named
 constant's. -/
@@ -94,15 +122,16 @@ theorem owed_apart (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.se
 
 /-- The acts that evaluate a call's arguments are a transfer the judgments
 walk over. -/
-theorem owed_transfer (reads : R.Reads src) {p : SPt} {before : List (Act (R.setting src))}
-    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls)
+theorem listed_transfer (reads : R.Reads src) {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)}
+    (h : (p, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {st : State (R.setting src)} (state : R.stateAt src p = some st) :
     (p, some st, before) ∈ (R.symbolic src).transfers (R.derives src) := by
   have state : (statesOf (R.symbolic src) (R.derives src)).lookup p = some st := state
   rw [← state]
   unfold SrcCode.transfers
   dsimp only
-  rcases List.mem_append.1 (owed_listed h) with h | h
+  rcases List.mem_append.1 h with h | h
   · unfold SrcCode.continuations at h
     obtain ⟨q, hq, made⟩ := List.mem_filterMap.1 h
     split at made
@@ -116,6 +145,12 @@ theorem owed_transfer (reads : R.Reads src) {p : SPt} {before : List (Act (R.set
       exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, hx, List.mem_cons_self⟩))
     · cases made
   · exact List.mem_append_right _ (List.mem_map.2 ⟨_, h, rfl⟩)
+
+theorem owed_transfer (reads : R.Reads src) {p : SPt} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls)
+    {st : State (R.setting src)} (state : R.stateAt src p = some st) :
+    (p, some st, before) ∈ (R.symbolic src).transfers (R.derives src) :=
+  listed_transfer reads (owed_listed h) state
 
 /-- An accepted call's requirements are derived in the state at it. -/
 theorem owed_derived (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.setting src))}
