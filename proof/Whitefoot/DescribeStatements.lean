@@ -36,13 +36,14 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    `DescribeProof/Entries.lean` proves it from them.
 4. `JoinsAndHeaders` (#2020): the machine's record keeps the edge a join took,
    and a loop's header is reached as its invariants' batches assume.
-5. `OthersAndAtomic` (#2021) and `ObjectStatesKept` (#2011): other sources
-   leave what a state reads as it was, and an unheld object's state satisfies
-   the invariants of its type. `DescribeProof/Others.lean` proves the
-   clause `others` of the first, but for the hidden slots, where each root of
-   the state is placed within what the strand can read. What members run in
-   order add to the first, whose activations a strand's frames read, is
-   `SiteFramesStand` (#2024), proved in `DescribeProof/SiteFrames.lean`.
+5. `OthersAndAtomic` (#2021), `GuardedStatesTyped` and `ObjectStatesKept`
+   (#2011): other sources and the wait of an atomic statement leave what a state
+   reads as it was, and the state of an object no strand holds is of its type and
+   satisfies the type's invariants. `DescribeProof/Others/Proved.lean` proves the
+   first: each root of a strand's state is placed where the strand reads. Of the
+   members run in order, whose activations a strand's frames are read in,
+   `SiteFramesStand` (#2024), proved in `DescribeProof/SiteFrames.lean`, says
+   whose they are.
 6. `SiteStepsTaken` (#2024): an overlap site begins its members where the
    activation that reached it stands, and a member's return leads on from the
    point after its statement's call. `DescribeProof/SiteReturns.lean` proves it
@@ -1229,7 +1230,8 @@ def AcceptedCodeFormed : Prop :=
   makes no reference of its roots valid (`ValidFrom`), the versions still follow
   the store, and the hidden slots still hold what the run names.
 - `waits`: so do the steps while a strand waits at the guard of an atomic
-  statement, since the machine at which its row began.
+  statement, since the machine at which its row began. Its next row is in the
+  block, so nothing is said of hidden slots.
 - `apart`: no root of a state reads under the state of an object that a
   strand executing or waiting there does not hold, so an atomic statement's
   state gets a root of its own (`AtomicPlacement`).
@@ -1262,7 +1264,9 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
           (R.reading src m prior s f) ∧
         R.ValidFrom src f.readAct (SPt.of f.point) (R.reading src m0 before s f) (R.reading src m prior s f) ∧
-        (R.reading src m prior s f).took = (R.reading src m0 before s f).took
+        (R.reading src m prior s f).took = (R.reading src m0 before s f).took ∧
+        (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m0 before s f) inputs →
+          VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs)
   apart : ∀ s f st callers o, m.strand? s = some st → st.frames = f :: callers → o ∉ st.holding →
     ∀ state, R.stateAt src (SPt.of f.point) = some state →
       storeRootApart state (R.reading src m prior s f) (.state o) = true

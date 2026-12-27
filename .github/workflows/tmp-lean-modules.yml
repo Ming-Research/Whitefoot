@@ -10,13 +10,11 @@ permissions:
 jobs:
   modules:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 90
     env:
       TARGETS: >-
-        Whitefoot.DescribeProof.Others.Holds Whitefoot.DescribeProof.RootTypes.Proved
-        Whitefoot.DescribeProof.Others.Edges Whitefoot.DescribeProof.Others.Roots
-        Whitefoot.DescribeProof.Others.Places Whitefoot.DescribeProof.Forms.Closed
-        Whitefoot.DescribeProof.Others.Origins
+        Whitefoot.DescribeProof.Others.Proved Whitefoot.DescribeProof.Others.Origins
+        Whitefoot.DescribeProof.Forms.Closed
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,7 +47,7 @@ jobs:
           restore-keys: ${{ steps.start.outputs.restore_keys }}
       - name: Build the named modules
         env:
-          WHITEFOOT_PROOF_BUILD_TIMEOUT: 1800
+          WHITEFOOT_PROOF_BUILD_TIMEOUT: 4800
           WHITEFOOT_PROOF_CACHE: ${{ steps.cache.outputs.cache-matched-key != '' && 'restored' || '' }}
           WHITEFOOT_PROOF_TARGETS: ${{ env.TARGETS }}
           WHITEFOOT_PROOF_ESTIMATE: 1000

@@ -596,14 +596,20 @@ theorem symEdges_seven {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
 
 /-! ## The edge of an atomic statement's first row -/
 
+theorem split_at {α : Type _} (pre gs l : List α) (a b c d : α) :
+    ((pre ++ [a, b, c, d]) ++ gs) ++ l = (pre ++ [a, b, c]) ++ d :: (gs ++ l) := by simp
+
 /-- The edge of an atomic statement's first row enters the block. Of its acts, one
-alone gives the state a root of another place, that of the statement's object. -/
+alone gives the state a root of another place, that of the statement's object, and
+the statement's binding comes to exist after acts that let no root leave. -/
 theorem symEdges_first {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
     (stands : stmtAt f.body pt.pos = some s0) (phase : pt.phase = 0) (kind : s0.stmt.prod = "atomic_stmt") :
     ∀ e ∈ symEdgesOf prm sp src f pt, e.call = none ∧ (∀ a, Around f.body a pt.pos ∨ a = pt.pos →
         Open f.body a e.dst.pos e.dst.phase) ∧
       ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧
-        ∀ act ∈ e.acts, opening act = false ∨ ∃ v ty ver, act = .atomic (rootOf pt.pos x) v ty ver := by
+        (∀ act ∈ e.acts, opening act = false ∨ ∃ v ty ver, act = .atomic (rootOf pt.pos x) v ty ver) ∧
+        ∃ pre v ver more, e.acts = pre ++ .declare x (binderName x (pt.pos ++ [0])) v ver :: more ∧
+          ∀ act ∈ pre, rooting act = false ∨ ∃ root v ty site, act = .atomic root v ty site := by
   have atomic : AtomicAt f.body pt.pos := by
     unfold AtomicAt prodAt
     rw [stands, Option.map_some, kind]
@@ -628,7 +634,8 @@ theorem symEdges_first {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
           rfl
         dsimp only at at1 at2
         rw [stays] at at1 at2
-        refine ⟨(none_ rfl).1, fun a around => ?_, x, target, targets, fun act mem => ?_⟩
+        refine ⟨(none_ rfl).1, fun a around => ?_, x, target, targets, fun act mem => ?_, _, _, _, _,
+          (none_ rfl).2.trans (split_at _ _ _ _ _ _ _), fun act mem => ?_⟩
         · rw [at1, at2]
           exact enter_inside stands (around.imp_right fun e => ⟨e, e ▸ atomic⟩) enters
         · rw [(none_ rfl).2] at mem
@@ -649,6 +656,14 @@ theorem symEdges_first {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
                 fun ⟨_, _⟩ h => closed_append h (closed_cons rfl closed_nil)
             · exact gives_some closed_nil
           · exact .inl (quiet (closed_leaving left) mem)
+        · simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
+          rcases mem with mem | mem | mem | mem
+          · exact .inl (place_rootless (by assumption) act mem)
+          · subst mem
+            exact .inl rfl
+          · exact .inr ⟨_, _, _, _, mem⟩
+          · subst mem
+            exact .inl rfl
       · cases he
     · cases he
   · cases he
