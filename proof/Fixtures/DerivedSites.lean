@@ -442,6 +442,46 @@ def lastOf (first : NodeKind) (shared : Bool) : ValueKind :=
 #guard lastOf (.val .own) false == .own
 #guard lastOf (.ver .base) false == .unfollowed
 
+/-- Both branches copy the same captured element back to `r`. The last
+binding can be any of three statements, but there is only one target. -/
+def copiedBack : Source :=
+  programOf ["fn pick(c: u64, d: u64) -> result: unit pure {", array "a" 2, "  let k = 0_u64;", "  let r = &a[k];",
+    "  if c == 0_u64 {", "    let x = r;", "    set r = x;", "  }",
+    "  if d == 0_u64 {", "    let y = r;", "    set r = y;", "  }",
+    "  set r^ = 1_u64;", "  set a[1_u64] = 2_u64;", "  return unit;", "}"]
+
+def copyCounts : Option (Nat × Nat) := do
+  let f ← copiedBack.fn? "pick"
+  let w := RefFlow.of (FnReads.of params copiedBack f)
+  let r := binderName "r" [2]
+  guard w.closed
+  let targets := w.targets [5] r
+  guard (targets.all Option.isSome)
+  return ((w.at_ ([5], 0) r).length, targets.length)
+
+#guard copyCounts == some (3, 1)
+
+/-- Check the inferred binding, the place of the borrow, the state and
+the path compared for overlap. The two run kinds have the same indices. -/
+def sliceKind (spelling : String) (paged : Bool) (kind : RangeKind) : Bool := Id.run do
+  let src := pourRuns "writes(r)" [("r", spelling)]
+    ("  let q = &r^[0_u64..2_u64];" :: times 2 ["    set q^[i] = i;"])
+  let some f := src.fn? "pour" | return false
+  let c := FnReads.of params src f
+  let some (q, some place) := c.formsAt [0] | return false
+  let some r := through? f [0] place | return false
+  let some part := c.readFrom [0] place (c.atEntry r).place | return false
+  let [.range cell _ _] := part.place.steps | return false
+  let e := Ty.int 64 false
+  let ref := MT.ref (.run paged e)
+  let base := MT.owned (.run paged e)
+  return c.tys.lookup q == some ref && part.ty == some base &&
+    secondCaseRelSetting.referent ref == some base && siteRunCells.rangeKind base == some kind &&
+    siteCells.rangeKind cell == some kind && derived src == [([1], 1, .loop)]
+
+#guard sliceKind "&[u64]" false .contiguous
+#guard sliceKind "&Run<u64>" true .run
+
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, sites) =>
     let got := derived src
