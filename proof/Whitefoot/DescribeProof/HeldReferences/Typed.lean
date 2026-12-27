@@ -87,7 +87,8 @@ theorem typed_quiet (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
     (new : ∀ name, act.makesReference? = some name →
       TypedName (S.perform act) w a.store ((S.perform act).canon name)) :
     TypedWith (S.perform act) w b (madeNext S made act) := by
-  obtain rfl := quiet_same quiet taken
+  have same := quiet_same quiet taken
+  subst b
   obtain ⟨q, well⟩ := perform_quiet laws (wellFormed_iff.1 wf) act formed quiet
   have move := fun x (has : S.has x = true) =>
     typed_name_move wf well.wellFormed q.adds.nodes output.1 has (s := a.store)
@@ -105,6 +106,22 @@ theorem typed_quiet (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
       exact new name eq
     obtain ⟨_, _, follows⟩ := lasts
     exact move x (follows x mem).1 (was.2 x mem)
+
+theorem typed_read (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
+    {made : List String} {name root : String} {path : SPath}
+    (formed : (Act.read name root path : Act σ).formedIn S = true)
+    {a b : ArrivalAt σ} {v w : SValuation} (cover : CoversUnder σ S a v)
+    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    (taken : ActTaken σ S v a b (.read name root path)) (output : ActOutput S (.read name root path) v w) :
+    TypedWith (S.perform (.read name root path)) w b (madeNext S made (.read name root path)) := by
+  refine typed_quiet laws wf formed rfl lasts was taken output ?_
+  intro x hx
+  obtain rfl : name = x := Option.some.inj hx
+  obtain ⟨_, al, _⟩ := lasts
+  intro h t ty content typed ref known
+  obtain ⟨ver, p, hr, at_, valid, value, typeV, knownV, _⟩ :=
+    (read_origin laws wf formed cover al taken output).2 h t ty content typed ref known
+  exact was.1 root ver p h t ty (mem_of_lookup _ hr) at_ valid value typeV ref knownV
 
 def TypesStep (σ : StateSetting) : Prop :=
   ∀ (S : State σ) made act, S.WellFormed = true → Act.formedIn S act = true → Coded S act → ActKept S made act →
