@@ -401,6 +401,7 @@ import Fixtures.SiblingArguments
 import Fixtures.RowCover
 import Fixtures.MemberReads
 import Fixtures.MemberBounds
+import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
