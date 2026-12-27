@@ -1117,7 +1117,7 @@ theorem Base.written (B : Base E v entry now hist) {name old : String} {place : 
     · next t el y h3 h4 =>
       obtain ⟨w2, h5, h6⟩ := rel_map_some h'
       cases h6
-      refine ⟨o, ty', el, t, some y, h1, h2, h3, h5, fun x hx => ?_⟩
+      refine ⟨o, ty', el, t, some y, h1, h2, h3, (writeAt_some h5).2, fun x hx => ?_⟩
       subst hx
       exact ⟨y, rfl, Growing.contentValue_of h4⟩
     · next t el h3 h4 =>
@@ -1126,11 +1126,11 @@ theorem Base.written (B : Base E v entry now hist) {name old : String} {place : 
       | effect =>
         obtain ⟨w2, h5, h6⟩ := rel_map_some h'
         cases h6
-        exact ⟨o, ty', el, t, none, h1, h2, h3, h5, fun x hx => by cases hx⟩
+        exact ⟨o, ty', el, t, none, h1, h2, h3, (writeAt_some h5).2, fun x hx => by cases hx⟩
       | consumed =>
         obtain ⟨w2, h5, h6⟩ := rel_map_some h'
         cases h6
-        exact ⟨o, ty', el, t, none, h1, h2, h3, h5, fun x hx => by cases hx⟩
+        exact ⟨o, ty', el, t, none, h1, h2, h3, (writeAt_some h5).2, fun x hx => by cases hx⟩
     · cases h'
   · cases h'
 

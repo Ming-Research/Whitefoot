@@ -312,13 +312,22 @@ def Owned.partCount : Owned → Nat
   | .agg _ _ ps => ps.length
   | _ => 0
 
+/-- Whether no value above the part at a path is a map. No step of a type
+leads through a map's entry: a type with elements holds them in a sequence
+[TYPE-12]. -/
+def Owned.unmapped (w : Owned) (q : Path) : Bool :=
+  (List.range q.length).all fun i =>
+    match w.at? (q.take i) with
+    | some (.keyed _) => false
+    | _ => true
+
 /-- Whether a path's last step selects a part of an aggregate, which holds any
-value. A map's entry holds only an `Option`, so a content that fits a part
-might not fit an entry (`Sparse.pack`). -/
+value, and no step leads through a map. A map's entry holds only an `Option`,
+so a content that fits a part might not fit an entry (`Sparse.pack`). -/
 def Owned.partAt (w : Owned) (q : Path) : Bool :=
-  match w.at? q.dropLast with
-  | some (.agg _ _ _) => true
-  | _ => false
+  (match w.at? q.dropLast with
+   | some (.agg _ _ _) => true
+   | _ => false) && w.unmapped q
 
 /-- The type a symbolic path reaches from a type. -/
 def pathTy (σ : StateSetting) : σ.Ty → SPath → Option σ.Ty
@@ -369,6 +378,11 @@ def Parts.withRoom (n : Nat) : Parts → Parts
   | .nil => .ofList (List.replicate n none)
   | .vacant r => .vacant (r.withRoom n)
   | .full a r => .full a (r.withRoom n)
+
+/-- The value `w` with the part at `q` that a version's write leaves, and none
+where the path leads through a map, where no write of a program goes. -/
+def Owned.writeAt (w : Owned) (q : Path) (x : Option Owned) : Option Owned :=
+  if w.unmapped q then w.setAt q x else none
 
 /-- The value `w` with its part at `q` taken from `post`, all of it where `q`
 is the root's own path. -/
@@ -480,20 +494,20 @@ def ChangedPlace.roomsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty 
 /-- The content `w` with its slot sequence at `q` as long as `h`'s there, the
 slots behind its own holding no value, as a growth leaves them. The number of
 slots is no value a program reads: the capacity is a word [WIN-1]. A sequence
-with no fewer slots than `h`'s stays as it is. -/
+with no fewer slots than `h`'s stays as it is, as does one inside a map. -/
 def roomFrom (h w : Owned) (q : Path) : Owned :=
   match w.at? q, h.at? q with
   | some (.agg hp t ps), some (.agg hp' t' qs) =>
-    if hp = hp' ∧ t = t' ∧ ps.length < qs.length then
+    if hp = hp' ∧ t = t' ∧ ps.length < qs.length ∧ w.unmapped q = true then
       (w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length))))).getD w
     else w
   | _, _ => w
 
 /-- The content `w` with its part at `q` taken from `h`, where `h` holds the
 value the part is directly in. The part comes with `h`'s presence. A content
-without the part stays as it is. -/
+without the part stays as it is, as does one with the part inside a map. -/
 def takeFrom (h w : Owned) (q : Path) : Owned :=
-  if (h.at? q.dropLast).isSome then (h.takePart q w).getD w else w
+  if (h.at? q.dropLast).isSome && w.unmapped q then (h.takePart q w).getD w else w
 
 /-- How a value is stored at its own node: an aggregate's storage kind, tag
 and number of parts, and none for a value that has no parts. -/
@@ -774,8 +788,9 @@ def heldPlaces : Held → List Place
 
 /-- Whether the locations of a reference name each place it holds, in the
 content `w` of a version of its root, of type `ty`, that a write through it is
-made in. A reference formed where an enum held one variant leads, where the
-enum holds another, to a place no location of the reference names; a write
+made in, a run's as a run's elements, and none inside a map
+(`Owned.unmapped`). A reference formed where an enum held one variant leads,
+where the enum holds another, to a place no location of the reference names; a write
 there is one no program makes, since writing the enum ends the references
 below it. The root of a range formal is written along its own elements, and has
 no locations. -/
@@ -786,7 +801,12 @@ def RangeSource.within (src : RangeSource) (σ : StateSetting) (base : Option Pl
     let at_ := match h with
       | .range .. => referent.bind σ.element
       | _ => referent
-    (heldPlaces h).all fun p => src.locs.any fun l => src.placed σ l base parent ty w at_ p
+    let run := match h with
+      | .range .. => true
+      | _ => false
+    (heldPlaces h).all fun p =>
+      (src.locs.any fun l => l.mode.isSome == run && src.placed σ l base parent ty w at_ p) &&
+        (src.versionPath base parent p).all fun q => w.all (·.unmapped q)
 
 /-- Whether what a reference holds lies where its target says. The elements of
 an interval are the slots from its lower endpoint up to its upper one, in
@@ -1182,16 +1202,23 @@ def TableCall.puts (σ : StateSetting) (v : SValuation) (memo : List (String × 
   | some (ws, _), some (_, q) => (ws[k]?).bind fun w => w.putPart q old
   | _, _ => none
 
+/-- Whether at most one of a reference operand's targets is taken. Its window
+is the first one's. -/
+def TableOperand.picksOne (v : SValuation) (memo : List (String × Option Held)) : TableOperand → Bool
+  | .value _ => true
+  | .ref ts => (ts.filter fun t => t.target.selected v memo).length ≤ 1
+
 /-- Whether the call leaves the path `t` of its `k`-th reference operand no
-content, where the path is the one taken: the reference's locations do not name
-the window (`RangeSource.within`), or the call has no window to give it and the
+content, where the path is the one taken: an operand has another path taken too,
+the reference's locations do not name the window (`RangeSource.within`), or the call has no window to give it and the
 row changes less than its record's effect row writes. The effect row's own
 value stands for the whole of what it writes, so it does not say what such a
 call left as it was. -/
 def TableCall.lacks (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (c : TableCall) (k : Nat) (t : TableTarget) : Bool :=
   t.target.selected v memo &&
-    (!t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn memo)) (contentIn memo t.src.ref)
+    (!c.operands.all (TableOperand.picksOne v memo) ||
+      !t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn memo)) (contentIn memo t.src.ref)
         (tyOf t.src.ref) (tyOf t.before) (contentValue memo t.before) ||
       σ.changesLess c.callee && !((t.place v memo).isSome && (c.gives σ v memo tyOf).any fun g => (g.1[k]?).isSome))
 
@@ -1359,11 +1386,11 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       match contentValue memo old, tyOf old with
       | some o, some ty =>
         match walkPath σ (contentIndex memo) o ty place, put with
-        | some (p, _), some (.owned y) => (o.setAt p (some y)).map Held.owned
+        | some (p, _), some (.owned y) => (o.writeAt p (some y)).map Held.owned
         | some (p, _), none =>
           match w with
           | .value _ => none
-          | _ => (o.setAt p none).map Held.owned
+          | _ => (o.writeAt p none).map Held.owned
         | _, _ => none
       | _, _ => none
   | .ver (.slots old src path wk) =>
@@ -1383,7 +1410,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
         | .consumed => none
         | .value x => contentIn memo x
         | .effect => v.own n.name
-      else (w.setAt q put).map Held.owned
+      else (w.writeAt q put).map Held.owned
     else none
   | .ver (.region old before src row) =>
     if src.within σ (v.place src.root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (tyOf src.ref)

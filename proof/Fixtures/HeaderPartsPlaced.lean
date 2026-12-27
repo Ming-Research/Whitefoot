@@ -11,7 +11,8 @@ shape the header's version follows the store, and where it has another, the
 write is at a place the header does not list, and the valuation covers no
 arrival (`RefTarget.placed`). A loop that writes through a reference formed
 before it is the same: where its enum has another variant by then, the place
-is none the reference's location names (`RangeSource.within`).
+is none the reference's location names (`RangeSource.within`). And a write
+goes into no map, whose keys no location names (`Owned.unmapped`).
 -/
 
 namespace StateCounter
@@ -268,6 +269,48 @@ def ofRun (whole : Bool) : Case runs :=
 -- An element of the run, or the holder, is one array deeper.
 #guard (ofRun true).follows (passed [item 0 first]) (.fullArray [node 2 [node 9 []]]) == (false, false)
 #guard (ofRun false).follows (reference (item 0 first)) (.fullArray [node 2 [node 9 []]]) == (false, false)
+
+/-! ## Inside a map -/
+
+/-- The nodes, where a node's array may be any value. -/
+def loose : StateSetting :=
+  { nodes with typed := fun w t =>
+      if setting.sameTy t T.pair then
+        match w with
+        | .agg false _ (.full _ _) => true
+        | _ => false
+      else setting.sameTy t (T.arr T.pair) || nodes.typed w t }
+
+def looseSig : EntrySig loose :=
+  { fn := "f", params := [("w", T.ref T.pair, true)], ctx := { params := [("w", T.ref T.pair)] },
+    contract := { params := ["w"], result := "result", requires := [], ensures := [] } }
+
+/-- A node whose one element is in `slots`. -/
+def holding (slots : Owned) : Owned :=
+  .agg false 0 (.full (u 1) (.full (.agg false 0 (.full (u 1) (.full (u 1) (.full (u 0) (.full slots .nil))))) .nil))
+def single (f : Int) : Parts := .full (u f) .nil
+def inSlots (f : Int) : Owned := holding (.agg false 0 (.full (.agg false 1 (single f)) .nil))
+/-- A map whose default has the number 2, and one that stores `f` as well. -/
+def blank : Sparse := .nil (.filled (.int 64 false 2))
+def inMap (f : Int) : Owned := holding (.keyed (.cell 0 (single f) blank))
+
+def inside (before : Owned) : Case loose :=
+  { entering := (stateAtEntry loose looseSig).applyAll
+      [.lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "nine" (u 9) u64,
+       .formRange "run" "size" "w^" [.field "kids"] (T.ref (T.arr T.pair))
+         (.interval .contiguous "i0" "i1" none) (lit 1),
+       .refPart "e" "run" [.index "i0"] (T.ref T.pair), .declare "p" "p" "e" "p0"]
+    loc := { root := "w^", steps := [kids, .run .range, any] }
+    path := [.field "f"], passed := .ref cell, run := .range (cell.below [1]).run [item 0 cell], before
+    history := made }
+
+#guard (inside (inSlots 2)).formed
+#guard (inside (inSlots 2)).follows (reference (item 0 cell)) (inSlots 9) == (true, true)
+-- The entry reads as the default before the write, so the header's list has
+-- no part of it to take.
+#guard (holding (.keyed blank)).setAt [1, Layout.slots, 0, 0] (some (u 9)) == some (inMap 9)
+#guard (holding (.keyed blank)).writeAt [1, Layout.slots, 0, 0] (some (u 9)) == none
+#guard (inside (holding (.keyed blank))).follows (reference (item 0 cell)) (inMap 9) == (false, false)
 
 end HeaderPartsPlaced
 

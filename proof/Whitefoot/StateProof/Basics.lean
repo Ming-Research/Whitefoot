@@ -459,6 +459,31 @@ theorem tablePuts_congr {v v' : SValuation} {memo memo' : List (String × Option
   unfold TableCall.puts
   rw [tableGives_congr c hm ht hc hp, tablePlace_congr t hmt hct hpt]
 
+theorem tablePicks_congr {v v' : SValuation} {memo memo' : List (String × Option Held)} (c : TableCall)
+    (hm : ∀ x ∈ c.reads, contentIn memo x = contentIn memo' x)
+    (hc : ∀ t ∈ c.targets, v.holds t.target.cond = v'.holds t.target.cond) :
+    c.operands.all (TableOperand.picksOne v memo) = c.operands.all (TableOperand.picksOne v' memo') := by
+  have each : ∀ o ∈ c.operands, TableOperand.picksOne v memo o = TableOperand.picksOne v' memo' o := by
+    intro o ho
+    cases o with
+    | value x => rfl
+    | ref ts =>
+      have same : ts.filter (fun t => t.target.selected v memo) = ts.filter fun t => t.target.selected v' memo' :=
+        List.filter_congr fun t htm => by
+          have hct := table_target_mem ho htm
+          unfold RefTarget.selected
+          rw [hc t hct, choiceHolds_congr t.target.choice fun x hx =>
+            hm x (table_target_reads hct x (by simp [TableTarget.reads, hx]))]
+      simp only [TableOperand.picksOne, same]
+  rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+  constructor
+  · intro h o ho
+    rw [← each o ho]
+    exact h o ho
+  · intro h o ho
+    rw [each o ho]
+    exact h o ho
+
 theorem tableLacks_congr {v v' : SValuation} {memo memo' : List (String × Option Held)}
     {tyOf tyOf' : String → Option σ.Ty} (c : TableCall) (k : Nat) (t : TableTarget)
     (hm : ∀ x ∈ c.reads, contentIn memo x = contentIn memo' x) (ht : ∀ x ∈ c.reads, tyOf x = tyOf' x)
@@ -478,7 +503,7 @@ theorem tableLacks_congr {v v' : SValuation} {memo memo' : List (String × Optio
     unfold contentValue
     rw [hmt t.before (by simp [TableTarget.reads])]
   unfold TableCall.lacks
-  rw [tableGives_congr c hm ht hc hp, tablePlace_congr t hmt hct hpt, hs, hr, hj, hb, hpt,
+  rw [tablePicks_congr c hm hc, tableGives_congr c hm ht hc hp, tablePlace_congr t hmt hct hpt, hs, hr, hj, hb, hpt,
     htt t.src.ref (by simp [TableTarget.reads]), htt t.before (by simp [TableTarget.reads])]
 
 /-- Where a row's version has an owned value it is the window's, or the older
@@ -2588,6 +2613,45 @@ theorem setAt_of_at {w c : Owned} {q : Path} (hq : q ≠ []) (h : w.at? q = some
     case keyed s => simp [Owned.setAt, Sparse.set?, Sparse.pack]
     all_goals simp [Owned.at?] at h
 
+theorem unmapped_iff {w : Owned} {q : Path} :
+    w.unmapped q = true ↔ ∀ x r, q = x ++ r → r ≠ [] → ∀ m, w.at? x ≠ some (.keyed m) := by
+  unfold Owned.unmapped
+  rw [List.all_eq_true]
+  constructor
+  · rintro h x r rfl hr m hm
+    have hl : 0 < r.length := List.length_pos_iff.2 hr
+    have one := h x.length (List.mem_range.2 (by rw [List.length_append]; omega))
+    rw [List.take_left, hm] at one
+    cases one
+  · intro h i hi
+    have hd : q.drop i ≠ [] := by
+      intro e
+      have := congrArg List.length e
+      rw [List.length_drop, List.length_nil] at this
+      have := List.mem_range.1 hi
+      omega
+    have one := h (q.take i) (q.drop i) (List.take_append_drop i q).symm hd
+    split
+    · next m hm => exact absurd hm (one m)
+    · rfl
+
+theorem unmapped_nil (w : Owned) : w.unmapped [] = true := rfl
+
+theorem partAt_unmapped {w : Owned} {q : Path} (h : w.partAt q = true) : w.unmapped q = true :=
+  (Bool.and_eq_true_iff.1 h).2
+
+theorem writeAt_clear {w : Owned} {q : Path} (h : w.unmapped q = true) (x : Option Owned) :
+    w.writeAt q x = w.setAt q x := by
+  unfold Owned.writeAt
+  exact ite_eq_left h
+
+theorem writeAt_some {w z : Owned} {q : Path} {x : Option Owned} (h : w.writeAt q x = some z) :
+    w.unmapped q = true ∧ w.setAt q x = some z := by
+  unfold Owned.writeAt at h
+  split at h
+  · next hc => exact ⟨hc, h⟩
+  · cases h
+
 /-- Where a path ends at a part of an aggregate, one content fits as another
 does. -/
 theorem setAt_any {w : Owned} {q : Path} {x : Option Owned} (hp : w.partAt q = true)
@@ -2600,6 +2664,7 @@ theorem setAt_any {w : Owned} {q : Path} {x : Option Owned} (hp : w.partAt q = t
     obtain ⟨c, h1, h2⟩ := (setAt_isSome q' w i x).1 h
     refine (setAt_isSome q' w i y).2 ⟨c, h1, ?_⟩
     unfold Owned.partAt at hp
+    replace hp := (Bool.and_eq_true_iff.1 hp).1
     rw [List.dropLast_concat, h1] at hp
     cases c
     case agg hp' tg ps =>

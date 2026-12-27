@@ -326,11 +326,17 @@ theorem rowAgrees_same {st : State σ} {info : CallInfo σ} {v u : SValuation} {
   have hplaces : callPlaces σ st info u a.store = callPlaces σ st info v a.store := by
     unfold callPlaces rowPlaces
     simp only [hsel, he, hp]
+  have hpicks : ∀ memo, TableOperand.picksOne u memo = TableOperand.picksOne v memo := by
+    intro memo
+    funext o
+    cases o with
+    | value x => rfl
+    | ref ts => simp only [TableOperand.picksOne, hsel]
   have hlacks : ∀ op k t, (tableCall st info op).lacks σ u (evalAll σ v st) st.tyOf k t =
       (tableCall st info op).lacks σ v (evalAll σ v st) st.tyOf k t := by
     intro op k t
     unfold TableCall.lacks
-    rw [hsel, hplace, hgives, hp]
+    rw [hpicks, hsel, hplace, hgives, hp]
   unfold rowAgrees
   simp only [he, hgives, hplace, hplaces, hlacks]
 
