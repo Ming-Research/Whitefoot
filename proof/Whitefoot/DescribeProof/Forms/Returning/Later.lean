@@ -73,25 +73,4 @@ theorem return_begins (reads : R.Reads src) (plain : pt.caller = none)
   · simp only [stmtRow, fourteen, early14, ↓reduceIte]
     split <;> trivial
 
-variable {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
-  {strand : Strand SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
-
-/-- A jump or join changes neither the stored results nor their names. -/
-theorem Here.saved_next (h : Here R src m prior s f strand fn s0 st0 inputs)
-    (reads : R.Reads src) (late : [4, 9, 12, 13, 14].contains f.point.phase = true)
-    (plain : pt.caller = none) (name : pt.fn = f.point.fn) (pos : pt.pos = f.point.pos)
-    (to_ : ReturnTarget pt.phase) (v : SValuation) (hold : inputs v)
-    (covers : CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) :
-    slotsAgree (R.setting src) st0 v (R.reading src m prior s f) f.readAct
-      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt f.act) pt
-        f.readAct) = true := by
-  have found : (R.source src).fn? pt.fn = some fn := by rw [name]; exact h.fn_
-  have begins := return_begins reads plain found h.mem (s0 := s0) (by rw [pos]; exact h.stands) to_ f.act
-  apply returned_agree found (ReturnTarget.late to_)
-  · rw [h.own]
-    exact begins
-  intro y there named at_ i lt value got
-  rw [pos] at got
-  exact h.slot_content (slot_listed h.fn_ late there (named.trans name) (at_.trans pos) lt) got v hold covers
-
 end Kernel.FormsProof

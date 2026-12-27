@@ -1580,6 +1580,7 @@ import Whitefoot.DescribeProof.Forms.Returning.Back
 import Whitefoot.DescribeProof.Forms.Returning.Group
 import Whitefoot.DescribeProof.Forms.Returning.Later
 import Whitefoot.DescribeProof.Forms.Returning.Waiting
+import Whitefoot.DescribeProof.Forms.Returning.Nine
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
