@@ -1591,6 +1591,7 @@ import Whitefoot.DescribeProof.KnownReferents.Source
 import Whitefoot.DescribeProof.KnownReferents.Places
 import Whitefoot.DescribeProof.KnownReferents.Inputs
 import Whitefoot.DescribeProof.KnownReferents.Evaluation
+import Whitefoot.DescribeProof.KnownReferents.Atomic
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
