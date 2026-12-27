@@ -83,6 +83,8 @@ import Fixtures.DerivedSites
 import Fixtures.SiteCertificates
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
+import Fixtures.FormedReferences
+import Fixtures.SharedOffsets
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
@@ -436,4 +438,6 @@ import Fixtures.EndedTemporaries
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
+import Fixtures.OuterReferencesTesting
+import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
