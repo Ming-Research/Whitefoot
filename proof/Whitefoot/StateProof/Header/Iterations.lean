@@ -514,7 +514,7 @@ structure FromFirst (entering : State σ) (h : HeaderInfo) (a0 : ArrivalAt σ) (
     (v : SValuation) : Prop where
   covers : CoversUnder σ entering a0 v0
   inputs : KeepsInputs entering v0 v
-  place : a.place = a0.place
+  place : ∀ r, (∃ ver, (r, ver) ∈ entering.roots) → a.place r = a0.place r
   entry : a.entry = a0.entry
   owned : ∀ r ∈ entering.roots, h.summaries.any (·.1 == r.1) = false → entering.formal? r.1 = none →
     ∀ p ty, a0.place r.1 = some p → entering.tyOf r.2 = some ty →
@@ -524,19 +524,34 @@ structure FromFirst (entering : State σ) (h : HeaderInfo) (a0 : ArrivalAt σ) (
       ObservedKept (seen entering a0 d ty) (over entering h r.1 ty) (h.replacesBinding r.1)
         (captureContents a0.store c) (captureContents a.store c)
 
+/-- A formal takes its capture from the root of its parameter. -/
+theorem capture_of_places {a b : ArrivalAt σ} {d : FormalReads} (hp : a.place d.parameter = b.place d.parameter)
+    (he : a.entry = b.entry) : a.capture d = b.capture d := by
+  unfold ArrivalAt.capture
+  rw [hp, he]
+
+/-- And its positions from the roots of the parameters they name. -/
+theorem inputs_of_places {a b : ArrivalAt σ} {d : FormalReads} (hp : ∀ x ∈ d.params, a.place x = b.place x)
+    (he : a.entry = b.entry) : a.inputs d = b.inputs d := by
+  unfold ArrivalAt.inputs
+  refine List.map_congr_left fun x hx => ?_
+  rw [hp x hx, he]
+
 theorem fromFirst {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
+    (rooted : ∀ e ∈ entering.known, ∀ x ∈ e.2.parameter :: e.2.params, ∃ ver, (x, ver) ∈ entering.roots)
     {a : ArrivalAt σ} {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) :
     ∃ a0 v0, FromFirst entering h a0 v0 a v := by
   induction ha with
   | base a v hc _ _ _ _ _ _ _ =>
-    exact ⟨a, v, hc, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ _ _ _ _ => OwnedKept.refl _ _ _,
+    exact ⟨a, v, hc, fun _ _ => rfl, fun _ _ => rfl, rfl, fun _ _ _ _ _ _ _ _ => OwnedKept.refl _ _ _,
       fun _ _ _ _ _ _ _ _ _ _ _ => ObservedKept.refl _ _ _ _⟩
   | next previous prev a st u v _ _ _ hk hun _ _ _ _ _ _ _ ih =>
     obtain ⟨a0, v0, F⟩ := ih
-    refine ⟨a0, v0, F.covers, fun n hn => (F.inputs n hn).trans (hk n hn), hun.1.trans F.place,
+    refine ⟨a0, v0, F.covers, fun n hn => (F.inputs n hn).trans (hk n hn),
+      fun r hr => (hun.1 r (Or.inl hr)).trans (F.place r hr),
       hun.2.1.trans F.entry, fun r hr hs hf p ty hp ht => ?_, fun r hr hs d hf p ty c hp ht hc => ?_⟩
     · refine (F.owned r hr hs hf p ty hp ht).trans (over_replaced entering ty hs) ?_
-      have h2 := hun.2.2.2 r hr p ((congrFun F.place r.1).trans hp)
+      have h2 := hun.2.2.2 r hr p ((F.place r.1 ⟨r.2, hr⟩).trans hp)
       simp only [hf, ht] at h2
       revert h2
       generalize prev.store.get? p = x
@@ -550,15 +565,14 @@ theorem fromFirst {entering : State σ} {h : HeaderInfo} {nexts : List (State σ
               | (cases e; done)
               | (cases e'; done)⟩
     · refine (F.formal r hr hs d hf p ty c hp ht hc).trans (over_replaced entering ty hs) ?_
-      have h2 := hun.2.2.2 r hr p ((congrFun F.place r.1).trans hp)
+      have h2 := hun.2.2.2 r hr p ((F.place r.1 ⟨r.2, hr⟩).trans hp)
       simp only [hf] at h2
       obtain ⟨ref, ty', hcap, hty, h3⟩ := h2
-      have hcp : prev.capture d = a0.capture d := by
-        unfold ArrivalAt.capture
-        rw [F.place, F.entry]
-      have hip : prev.inputs d = a0.inputs d := by
-        unfold ArrivalAt.inputs
-        rw [F.place, F.entry]
+      have hroots := rooted _ (known_of_formal hf)
+      have hcp : prev.capture d = a0.capture d :=
+        capture_of_places (F.place _ (hroots _ List.mem_cons_self)) F.entry
+      have hip : prev.inputs d = a0.inputs d :=
+        inputs_of_places (fun x hx => F.place x (hroots x (List.mem_cons_of_mem _ hx))) F.entry
       rw [hcp, hc] at hcap
       cases hcap
       rw [ht] at hty
@@ -890,7 +904,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
   have hparts := headerParts_of hl hformed
   have hshare := sharesRoots_of hw hnexts hparts harr
   have hcover := headerArrival_covers harr
-  obtain ⟨a0, v0, F⟩ := fromFirst harr
+  obtain ⟨a0, v0, F⟩ := fromFirst (fun e he x hx => (hparts.params e he x hx).1) harr
   have hsub := (header_grows (hparts.avoids "")).nodes
   have hent : ∀ x, entering.has (entryVerName x) = true ∨
       (headerSummaries entering h).has (entryVerName x) = false := by
@@ -934,7 +948,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
   obtain ⟨ty, hty⟩ := tyOf_of_has hevHas
   obtain ⟨p, hp, hag⟩ := F.covers.2.2.2.1 (r.1, ev) hev
   have hp0 : a0.place r.1 = some p := hp
-  have hpa : a.place r.1 = some p := (congrFun F.place r.1).trans hp0
+  have hpa : a.place r.1 = some p := (F.place r.1 ⟨ev, hev⟩).trans hp0
   obtain ⟨ver', hver', htyI⟩ := hshare.roots _ hev
   obtain ⟨p', hp', hagI⟩ := hcover.2.2.2.1 _ hver'
   have hpp : p' = p := Option.some.inj (hp'.symm.trans hpa)
@@ -1050,7 +1064,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
       intro x hx hh
       obtain ⟨⟨ver, hm⟩, hf, _⟩ := hpar x hx
       obtain ⟨ver'', hm', _⟩ := hshare.roots _ hm
-      rw [entry_held hcover hm' ((hformalI x).trans hf) hh, F.place, F.entry]
+      rw [entry_held hcover hm' ((hformalI x).trans hf) hh, F.place x ⟨ver, hm⟩, F.entry]
     have hcap0 : a0.capture d = some c :=
       (hentE _ List.mem_cons_self (has_of_content FE.parameter)).symm.trans FE.parameter
     have hcc : c' = c := by
@@ -1114,8 +1128,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
       · have hown : w.own (versionName h r.1) = (captureContents a.store c').map Held.owned := by
           have hcapA : a.capture d = some c' := by
             rw [← hcap0]
-            unfold ArrivalAt.capture
-            rw [F.place, F.entry]
+            exact capture_of_places (F.place _ (hpar _ List.mem_cons_self).1) F.entry
           rw [own_value hin hover hrv, hfm]
           simp only [hcapA, Option.bind_some]
         rw [he]

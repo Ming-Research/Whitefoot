@@ -24,10 +24,6 @@ open StateProof ReferencesSelect
 
 variable {σ : StateSetting}
 
-/-- Steps of the type `tu` lead in the store from the place `u` to `x`, of the type `tx`. -/
-def LedFrom (σ : StateSetting) (s : Store) (u : Place) (tu : σ.Ty) (x : Place) (tx : σ.Ty) : Prop :=
-  ∃ q, x = u.below q ∧ TypeLeads σ (tagsAt s u) tu q tx
-
 /-- Of any two places of a set, each with its type, steps lead from the upper to the lower. -/
 def Aligned (σ : StateSetting) (s : Store) (A : Place → σ.Ty → Prop) : Prop :=
   ∀ u tu x tx, A u tu → A x tx → u.covers x = true → LedFrom σ s u tu x tx

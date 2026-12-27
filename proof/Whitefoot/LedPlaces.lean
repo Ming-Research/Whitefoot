@@ -12,12 +12,6 @@ one to which a parameter that is only read may refer [TYPE-2].
 
 namespace Kernel
 
-/-- The tag of the variant a store holds at a place. -/
-def tagAt (s : Store) (p : Place) : Option Nat := (ownedAt s p).bind Owned.tag?
-
-/-- The tags of the values at each path below a place of a store. -/
-def tagsAt (s : Store) (b : Place) : Path → Option Nat := fun p => tagAt s (b.below p)
-
 /-- Steps lead in the store from the root of the place `p`, which has the type `T`
 gives it, to `p`, a part of the type `el`. -/
 def PlaceLed (σ : StateSetting) (T : Root → Option σ.Ty) (s : Store) (p : Place) (el : σ.Ty) : Prop :=

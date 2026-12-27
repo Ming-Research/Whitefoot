@@ -33,4 +33,21 @@ inductive TypeLeads (σ : StateSetting) : (Path → Option Nat) → σ.Ty → Pa
 /-- The tag of the value at each path of a value. -/
 def tagsIn (a : Owned) : Path → Option Nat := fun p => (a.at? p).bind Owned.tag?
 
+/-- The tag of the variant a store holds at a place. -/
+def tagAt (s : Store) (p : Place) : Option Nat := (ownedAt s p).bind Owned.tag?
+
+/-- The tags of the values at each path below a place of a store. -/
+def tagsAt (s : Store) (b : Place) : Path → Option Nat := fun p => tagAt s (b.below p)
+
+/-- Steps of the type `tu` lead in the store from the place `u` to `x`, of the type `tx`. -/
+def LedFrom (σ : StateSetting) (s : Store) (u : Place) (tu : σ.Ty) (x : Place) (tx : σ.Ty) : Prop :=
+  ∃ q, x = u.below q ∧ TypeLeads σ (tagsAt s u) tu q tx
+
+/-- The places a reference to the type `ty` selects, each with the type of what
+it holds. -/
+def Held.typedPlaces {σ : StateSetting} (ty : σ.Ty) : Held → List (Place × σ.Ty)
+  | .owned _ => []
+  | .ref p _ => [(p, ty)]
+  | .range _ es _ => (σ.element ty).toList.flatMap fun el => es.map fun p => (p, el)
+
 end Kernel

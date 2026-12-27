@@ -77,6 +77,24 @@ def elsewhere : Held → Held
   | .range b es ks => .range { b with path := b.path ++ [0] } es ks
   | h => h
 
+/-- The runs whose selected target has a path, after some acts of an edge: how many
+there are, and those the target still leads to once the array's place holds no value. A
+value has to be there for its slots to be the run's elements (`targetAt`). -/
+def emptied (prm : RowParams) (text : String) : Except String (Nat × List String) := do
+  let r ← followRun prm text
+  let edges ← r.edges
+  let judged := edges.flatMap fun e => e.passed.flatMap fun (n, now, b, w) =>
+    let memo := evalAll _ w now
+    now.roots.flatMap fun (root, ver) =>
+      match (now.tyOf ver).bind (tracedOf r.d).referent, contentIn memo ver with
+      | some ty, some (.range base es ks) =>
+        ((now.targetsOf now.nodes.length ver).filter fun t => t.selected w memo && !t.path.isEmpty &&
+          targetAt (tracedOf r.d) now w b.store t (.range base es ks) ty).map fun t =>
+            ((b.store.put base.toPlace none).any fun s =>
+              !targetAt (tracedOf r.d) now w s t (.range base es ks) ty, s!"{e.edge}, after {n}: {root}")
+      | _, _ => []
+  return (judged.length, (judged.filter (!·.1)).map (·.2))
+
 /-- What is wrong with a program: an act not taken, a live reference that does
 not select its target or refers to no value of its type, and a control that does
 not fail. -/
@@ -109,6 +127,11 @@ private def bumpedDecl := "fn bumped(current: u64) -> result: u64 pure {\n  retu
 
 /-- A callee with its own reference to a parameter's referent and to a part of it. -/
 private def nineDecl := "fn nine(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 4_u64;\n}\n\n"
+
+/-- An array of arrays, and a callee with a run of its elements. -/
+private def grid := [threes, "  let grid = array_filled::<Array<u64, 3>, 2>(value: v);"]
+private def editDecl (body : List String) := "fn edit(part: &[Array<u64, 3>], i: u64) -> made: u64 writes(part)" ++
+  " contract {\n  requires i < part^.len;\n} {\n" ++ "".intercalate (body.map ("  " ++ · ++ "\n")) ++ "}\n\n"
 
 private def programs : List (String × String) := [
   ("a field, an element and a part of a reference", program rowDecl
@@ -145,6 +168,14 @@ private def programs : List (String × String) := [
   ("an exchange of an element of a part with one of a run", program rowDecl
     ["  let s = make_row(first: 1_u64);", "  let r = &s.cells;", threes, "  let i = 1_u64;",
      "  swap(first: &r^[i], second: &v[1_u64..3_u64][0_u64]);", "  let e = r^[1_u64];", "  let g = e;"]),
+  ("an exchange with a field of a reference a loop binds again", program pairDecl
+    ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let t = Pair(left: 3_u64, right: 4_u64);", "  let k = 5_u64;",
+     "  let p = &k;", "  let r = &s;", "  for (i in 0_u64..2_u64) {", "    swap(first: p, second: &r^.right);", "    set r = &t;",
+     "  }", "  let e = r^.right;", "  let g = e;"]),
+  ("an element of a run of a reference a loop binds again updated in place", program bumpedDecl
+    [threes, "  let w = array_filled::<u64, 3>(value: 2_u64);", "  let r = &v;", "  for (i in 0_u64..2_u64) {",
+     "    set r^[1_u64..3_u64][0_u64] = bumped(current: r^[1_u64..3_u64][0_u64]);", "    set r = &w;", "  }",
+     "  let e = r^[1_u64];", "  let g = e;"]),
   ("an element of a run updated in place", program bumpedDecl
     [threes, "  let p = &v[1_u64];", "  set v[1_u64..3_u64][0_u64] = bumped(current: v[1_u64..3_u64][0_u64]);", "  let e = p^;",
      "  let g = e;"]),
@@ -152,6 +183,19 @@ private def programs : List (String × String) := [
       "fn step(part: &[u64]) -> made: u64 writes(part) {\n  let one = &part^[0_u64];\n" ++
       "  set part^[0_u64..2_u64][1_u64] = bumped(current: part^[0_u64..2_u64][1_u64]);\n  let e = one^;\n  return e;\n}\n\n")
     [threes, "  let x = step(part: &v[1_u64..3_u64]);", "  let a = v[2_u64];", "  let g = a;"]),
+  ("a run of the array an element of a parameter's run is", program (editDecl
+      ["let tail = &part^[i][1_u64..3_u64];", "set tail^[0_u64] = 9_u64;", "let one = &tail^[1_u64];", "return one^;"])
+    (grid ++ ["  let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);", "  let a = grid[1_u64][1_u64];", "  let g = a;"])),
+  ("a run of the array a reference into a parameter's run refers to", program (editDecl
+      ["let slot = &part^[i];", "let tail = &slot^[1_u64..3_u64];", "set tail^[0_u64] = 9_u64;", "let one = &tail^[1_u64];",
+       "return one^;"])
+    (grid ++ ["  let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);", "  let a = grid[1_u64][1_u64];", "  let g = a;"])),
+  ("a run of a run of the array an element of a parameter's run is", program (editDecl
+      ["let run = &part^[i][0_u64..3_u64];", "let tail = &run^[1_u64..2_u64];", "set tail^[0_u64] = 9_u64;", "return run^[2_u64];"])
+    (grid ++ ["  let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);", "  let a = grid[1_u64][1_u64];", "  let g = a;"])),
+  ("a run of the array an element of a run is", program ""
+    (grid ++ ["  let part = &grid[0_u64..2_u64];", "  let tail = &part^[1_u64][1_u64..3_u64];", "  set tail^[0_u64] = 9_u64;",
+     "  let a = grid[1_u64][1_u64];", "  let g = a;"])),
   ("a value updated in place while a reference is to it and to a part", program (pairDecl ++
       "fn turned(old: Pair) -> made: Pair pure {\n  return Pair(left: old.right, right: old.left);\n}\n\n")
     ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let r = &s;", "  set s = turned(old: s);", "  let e = r^.left;",
@@ -168,5 +212,16 @@ private def programs : List (String × String) := [
 #eval show IO Unit from do
   let bad := programs.flatMap fun (what, text) => (wrong text).map fun x => s!"{what}: {x}"
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+-- A run's array has a value at its place.
+#eval show IO Unit from do
+  let text := program (editDecl
+      ["let tail = &part^[i][1_u64..3_u64];", "set tail^[0_u64] = 9_u64;", "let one = &tail^[1_u64];", "return one^;"])
+    (grid ++ ["  let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);", "  let a = grid[1_u64][1_u64];", "  let g = a;"])
+  match emptied DeclaredPlaces.params text with
+  | .error e => throw (IO.userError e)
+  | .ok (n, bad) =>
+    if n == 0 then throw (IO.userError "no run is judged")
+    unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 end SelectedRuns

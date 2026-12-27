@@ -1609,25 +1609,21 @@ def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop
     | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ElementsHeld σ s ty es
     | _ => False
 
-/-- The places a reference to the type `ty` selects, each with the type of what
-it holds. -/
-def Held.typedPlaces {σ : StateSetting} (ty : σ.Ty) : Held → List (Place × σ.Ty)
-  | .owned _ => []
-  | .ref p _ => [(p, ty)]
-  | .range _ es _ => (σ.element ty).toList.flatMap fun el => es.map fun p => (p, el)
-
 /-- The places an activation begins with are ones that steps of types lead to: with a
 type for each root of the store, each parameter's binding has a root to itself, of the
 parameter's type, and what is passed for a reference parameter `x` refers to places
 that steps lead to from the types of their roots (`PlaceLed`). A write below such a
 place is then of no word of a layout. A parameter the row does not write through may
-refer to the word of a measure [TYPE-2]. -/
+refer to the word of a measure [TYPE-2]. Each element of a run passed lies in a slot
+below the place the run is taken of, and so is not that whole place [REF-4]. -/
 def ArgumentsLed (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
-  ∃ T : Root → Option σ.Ty,
+  (∃ T : Root → Option σ.Ty,
     (∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p.path = [] ∧ T p.root = some ty) ∧
     ∀ x tx p h ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some h →
       σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1) ∧
+  ∀ x tx p b es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some (.range b es ks) →
+    σ.referent tx = some ty → ∀ e ∈ es, b.covers e = true ∧ (slotUnder σ ty (e.path.drop b.path.length)).isSome = true
 
 /-- What the acts of an activation leave open of the ways to what its
 references select, since the machine did it in another activation.
@@ -1712,8 +1708,28 @@ of the store, and so takes no statement of what a row's acts are: those rest on
 def WaysKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
 
-/-- Along a run of an activation, each live reference whose target the state
-reads has exactly one selected target, and it resolves to the place the
+/-- Each element of the run a reference holds lies in a slot of the storage that
+the path of a target the reference selects names, where that storage has
+elements. -/
+def RunInSlots (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) (h : Held) : Prop :=
+  ∀ b es ks, h = .range b es ks →
+    ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), ∀ q ∈ es,
+      t.inSlot σ (contentIndex (evalAll σ v st)) (v.place t.root) (t.projection.bind (contentIn (evalAll σ v st)))
+        ((st.rootVer t.root).bind st.tyOf) q = true
+
+/-- Each subscript on the path of the target that leads to what a reference
+holds is a value of `u64` [OP-4]. The key of a map's entry is no such subscript:
+a map has no elements (`StateSetting.element`), so no path through a key leads
+to a place. -/
+def SubscriptsCounted (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) (h : Held)
+    (ty : σ.Ty) : Prop :=
+  ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)),
+    targetAt σ st v s t h ty = true → ∀ x ∈ t.path.subscripts, ∃ z,
+      contentIn (evalAll σ v st) x = some (.owned (.int 64 false z)) ∧
+      typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true
+
+/-- Along a run of an activation, each live reference whose places the state
+knows has exactly one selected target, and it resolves to the place the
 reference holds (`SelectedSource`): at a point, and after some of the acts of
 one of its edges. Every path has to give the reference a known place
 (`placesKnown`): after a join that only one arm bound a root before, the state
@@ -1725,6 +1741,19 @@ reference asks this of it already.
 - The second is of the version a root has there, which no binding holds as a
   value, so `referenceValid` never counts it: where the root's binding is
   valid.
+- The third is of such a version that holds a run of slots: each element of the
+  run lies in a slot of the storage the selected target's path names, where that
+  storage has elements (`RefTarget.inSlot`). The selected target does not say it:
+  `targetAt` asks only that each element lies below that place. A loop's header
+  that saves the run takes it from here (`SummaryInputs`).
+- The fourth is of the subscripts on that target's path: each is a value of
+  `u64`. The state gives a subscript no type, and the selected target says only
+  that it selects a slot. A header that saves the reference gives its own
+  subscripts these values.
+- The fifth is of each root whose version's places are known, also one whose use
+  has ended [REF-2]: it holds a value. A use of a reference copies it, so its
+  binding keeps it until its scope ends. A header takes the reference of
+  each root it summarizes from here, ended or not.
 
 What the store has at that place is `TypesReferents`'. -/
 def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
@@ -1736,15 +1765,29 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySta
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
     (∀ ref h t ty, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon ref) = some h →
       (st.applyAll pre).tyOf ((st.applyAll pre).canon ref) = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).readsTarget ref = true → (st.applyAll pre).placesKnown ref = true →
+      (st.applyAll pre).placesKnown ref = true →
       LiveReference st a inputs pre a1 out v ref →
       SelectedSource (R.setting src) (st.applyAll pre) v a1.store ref h ty) ∧
-    ∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
+    (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
-      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty
+      (st.applyAll pre).placesKnown ver = true →
+      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
+    (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
+      (R.setting src).refValid a1.history p.root = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
+      (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
+      (st.applyAll pre).placesKnown ver = true →
+      RunInSlots (R.setting src) (st.applyAll pre) v ver h) ∧
+    (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
+      (R.setting src).refValid a1.history p.root = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
+      (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
+      (st.applyAll pre).placesKnown ver = true →
+      SubscriptsCounted (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
+    ∀ root ver, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).placesKnown ver = true →
+      ∃ h, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h
 
 /-- #2161. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. What other activations leave
@@ -1943,7 +1986,10 @@ structure EntersAndReturns (R : Reader) (src : SourceProgram) (env : Env) (start
 
 - `took`: the machine's record keeps the edge each join took, which the last
   arrival of the step's way gives, where the way starts at the activation's
-  last point from what was recorded there.
+  last point from what was recorded there and its last arrival is a run's. A
+  transfer whose run admits no valuation leaves the next arrival's record free
+  (`ActsTaken`); at a run's arrival one is admitted (`StepStaysCovered`), and
+  so at each arrival of the way before it.
 - `enters`: on entering a loop its binder holds the lower endpoint, and the
   summaries of the references the loop rebinds describe what each holds.
 - `goesOn`: a further iteration comes from an arrival at the header before it,
@@ -1954,7 +2000,7 @@ structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   took : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ start, R.StartsFrom src prior s f start →
     ∀ a0 from0 last to_, R.Traced src s f.readAct (m :: prior) start a0 from0 →
     a0.took = R.tookBefore src prior s f.readAct →
-    R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ →
+    R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ → R.Run src (SPt.of f.point) last to_ →
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) →
     (R.reading src m prior s f).took = last.took
   enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →

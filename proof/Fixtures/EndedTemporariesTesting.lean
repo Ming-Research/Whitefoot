@@ -127,6 +127,24 @@ def again : List (Act σ) := [element, bind "b", .form "b2" "x^" [.index "j"] (T
 #guard refused (again ++ [replaced, .write "q" [] (.value "b2") "q2"]) == Edge.all
 #guard refused (again ++ [.write "q" [] (.value "b2") "q2", replaced]) == []
 
+/-! ## What a reference may be put in
+
+A write that puts a reference in a binding is one of the binding, so the reference would end
+as it was put there if it referred into it. No program of the draft writes one: a reference
+variable holds no storage a reference is formed to, and its type has no parts [REF-1]. Each
+such write is also one of a value that is not of its binding's type, so the condition is
+asked for here by itself. -/
+
+/-- Whether the condition on what a reference is put in holds of an act after others. -/
+def placedWhole (acts : List (Act σ)) (act : Act σ) : Option Bool :=
+  (stateAt { edge := .step, acts := [] : Graph } (fun _ _ => false) 0).map fun st => (st.applyAll (values ++ acts)).bindsWhole act
+
+#guard placedWhole [kept, toKept] (.write "k" [] (.value "b") "k2") == some false
+#guard placedWhole [kept, toKept, .form "h" "x^" [.index "i"] (T.ref u64) none, bind "h"] (.write "q" [] (.value "b") "q2") == some true
+-- A parameter is given a run of what it refers to, or that again.
+#guard placedWhole [run] (.write "x" [] (.value "run") "x1") == some true
+#guard placedWhole [whole] (.write "x" [] (.value "a") "x1") == some true
+
 /-! ## Uses the draft accepts -/
 
 -- An exchange writes one place, then the other through the run its operand formed [OP-11].
@@ -160,13 +178,32 @@ private def Trial.failures (t : Trial) : List String :=
     if endHolds text x pos n then none else some s!"{t.what}: {x} never holds {n}"
 
 private def reads := ["let a = v[0_u64];", "let b = v[1_u64];", "let c = v[2_u64];", "let e = c;"]
+private def readsAfter := ["let x = v[0_u64];", "let y = v[1_u64];", "let z = v[2_u64];", "let e = z;"]
 /-- What `reads` holds, from the statement `i`. -/
 private def held (i : Nat) (a b c : Int) : List (String × SPos × Int) := [("a", [i], a), ("b", [i + 1], b), ("c", [i + 2], c)]
 
 private def bumpDecl := fnText "bumped(current: u64) -> made: u64 pure" ["return current +wrap 1_u64;"]
 private def markDecl := fnText "mark(part: &[u64]) -> made: unit writes(part)" ["set part^[0_u64] = 9_u64;", "return unit;"]
 
+private def narrowDecl (body : List String) := fnText "narrow(part: &[u64]) -> made: unit writes(part)"
+  (body ++ ["set part^[0_u64] = 9_u64;", "return unit;"])
+private def tradeDecl := fnText "trade(a: &u64, b: &u64) -> made: unit writes(a), writes(b)"
+  ["let t = a;", "set a = b;", "set b = t;", "set a^ = 8_u64;", "set b^ = 9_u64;", "return unit;"]
+
 private def trials : List Trial := [
+  { what := "a run given a run of itself, twice", holds := held 7 1 7 9
+    body := ["let r = &v[0_u64..3_u64];", "set r = &r^[1_u64..3_u64];", "set r = &r^[1_u64..2_u64];", "set r^[0_u64] = 9_u64;"] ++ reads },
+  { what := "a parameter given a run of itself, twice", holds := held 4 1 7 9
+    decls := narrowDecl ["set part = &part^[1_u64..3_u64];", "set part = &part^[1_u64..2_u64];"]
+    body := ["narrow(part: &v[0_u64..3_u64]);"] ++ reads },
+  { what := "a parameter given a run of itself in a loop", holds := held 4 1 7 9
+    decls := narrowDecl ["for (i in 0_u64..2_u64) {", "  set part = &part^[1_u64..part^.len];", "}"]
+    body := ["narrow(part: &v[0_u64..3_u64]);"] ++ reads },
+  { what := "two references that trade places", holds := [("x", [10], 9), ("y", [11], 8), ("z", [12], 2)]
+    body := ["let a = &v[0_u64];", "let b = &v[1_u64];", "let t = a;", "set a = b;", "set b = t;"] ++
+      ["set a^ = 8_u64;", "set b^ = 9_u64;"] ++ readsAfter },
+  { what := "two parameters that trade places", decls := tradeDecl, holds := held 4 9 8 2
+    body := ["trade(a: &v[0_u64], b: &v[1_u64]);"] ++ reads },
   { what := "an exchange with an element of a run", holds := held 4 7 1 2
     body := ["swap(first: &v[0_u64], second: &v[1_u64..3_u64][0_u64]);"] ++ reads },
   { what := "an exchange of an element of a run", holds := held 4 7 1 2

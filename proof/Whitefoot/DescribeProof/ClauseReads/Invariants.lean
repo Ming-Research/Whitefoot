@@ -110,7 +110,7 @@ theorem header_formed {c : SrcCode σ} {derives : State σ → Obligation → Bo
   rw [into, Bool.and_eq_true] at here
   have formed := here.2
   simp only [Into.formedIn, state, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-  obtain ⟨⟨⟨acts', formedIn⟩, _⟩, ⟨⟨known, _⟩, own, kept⟩, stay⟩ := formed
+  obtain ⟨⟨⟨acts', formedIn⟩, _⟩, ⟨⟨known, _⟩, own, kept, _⟩, stay⟩ := formed
   refine ⟨_, ?_, acts', formedIn, List.all_eq_true.1 known, own, List.all_eq_true.1 kept, stay⟩
   intro p acts st hm hs
   refine List.mem_filterMap.2 ⟨(p, acts), hm, ?_⟩
@@ -300,13 +300,13 @@ theorem edge_arrival (covered : StepStaysCovered) {w : Witness R} {permits : Hos
     have same : a'.entry.get? ⟨.constant x, []⟩ = a'.store.get? ⟨.constant x, []⟩ := (folds x ty k hk).1
     rw [← same, he, e, constants_stand (reaches_of_mem so.execution hn) hz]
     rfl
-  · intro r ver q hd ty rty hr formal hq valid hg ht referent reads known
+  · intro r ver q hd ty rty hr formal hq valid hg ht referent _ known
     obtain ⟨q', hq', hcon, _⟩ := StateProof.HeaderBinder.plain_agrees hc formal hr
     have e : q = q' := Option.some.inj (hq.symm.trans hq')
     subst e
     exact (select s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state (List.append_nil _).symm a'
-      out taken v hv hc).2 r ver q hd ty rty (StateProof.mem_of_lookup _ hr) hq valid (hcon.symm.trans hg) ht referent
-        known reads
+      out taken v hv hc).2.1 r ver q hd ty rty (StateProof.mem_of_lookup _ hr) hq valid (hcon.symm.trans hg) ht referent
+        known
 
 /-- The counter's place holds an owned value where it holds what a live root of
 no reference's type does. -/

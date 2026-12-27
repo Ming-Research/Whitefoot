@@ -1950,7 +1950,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
         rw [hcov, Bool.true_and]
         simp [State.rangeSource, RangeSource.versionPath, hproj, he']
       simp only [hplace, hrv, hiv, htyq, hproj, parentIn, hcont, hall, hmd, Bool.not_true, Bool.false_eq_true,
-        ↓reduceIte, Option.map_some, Option.getD_some, List.isEmpty_nil, Bool.true_or, Bool.and_true]
+        ↓reduceIte, Option.map_some, Option.getD_some, List.isEmpty_nil, Bool.and_true]
       simp [hnd, he, Capture.isRun, Capture.mode?, Capture.leadsTo]
 
 /-- The reads of the entry's clauses have their sources in the entry's roots

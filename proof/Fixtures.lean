@@ -349,8 +349,11 @@ import Fixtures.ChapterSetting
 import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
+import Fixtures.HeaderPlaces
+import Fixtures.SummaryCover
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
+import Fixtures.RunSlots
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
@@ -413,5 +416,6 @@ import Fixtures.SelectedRuns
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.EndedTemporaries
+import Fixtures.TemporaryWays
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
