@@ -1032,6 +1032,7 @@ import Whitefoot.CallProof.RowClimb
 import Whitefoot.CallProof.RowCovered
 import Whitefoot.CallProof.MemberTrace
 import Whitefoot.CallProof.MemberPairs
+import Whitefoot.CallProof.MemberHistory
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
 import Whitefoot.CallProof.RowNodes
