@@ -15,6 +15,7 @@ point.
 namespace Kernel.DescribeProof.Scope
 
 open _root_.Kernel.DescribeProof.Formed
+open _root_.Kernel.FormsProof (leavingScope)
 open _root_.Kernel.OwedJoins
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -112,7 +113,7 @@ theorem state_bindings {rd : ActReads σ} {tag : Nat → String → String} :
     dsimp only at h
     obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
     obtain rfl := Option.some.inj h
-    obtain ⟨off, binds⟩ := state_bindings (z := z) rest hr
+    obtain ⟨off, binds⟩ := state_bindings rest hr
     refine ⟨off_append (off_cons nofun (off_cons nofun (off_one nofun))) off, fun y hy => ?_⟩
     rw [List.map_cons, List.mem_cons] at hy
     rcases hy with rfl | hy
@@ -205,8 +206,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     fun is _ form _ mem => destructure_field reads hf stands is form mem
   have aIf := if_row (z := z) reads hf stands
   have aMatch := match_row reads hf stands
-  generalize RootTypes.rowStmt f pt.pos s0 = s at B aAgain aResume aTaken aGiven aPast aJump aName aSpawn aStart aField aIf
-    aMatch ⊢
+  generalize RootTypes.rowStmt f pt.pos s0 = s at B aAgain aResume aTaken aGiven aPast aJump aName aSpawn aStart aField aIf aMatch ⊢
   have mine : z ∈ own f pt.pos → ∃ x ∈ bindsAfter s, z = binderName x pt.pos := own_row B stands
   have noLet : s.prod ≠ "let_stmt" → z ∉ own f pt.pos := fun no mem => by
     rw [own_none stands (by rw [← B.prod]; exact no)] at mem
