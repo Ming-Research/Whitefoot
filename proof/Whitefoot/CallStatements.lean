@@ -98,7 +98,8 @@ def CallRowComposes : Prop :=
 
 /-- What a function's row and contract say of two places at a node holds at
 machine `m`: at every running frame there, two resolved places `rowApart`
-holds apart at the node are apart in the machine's store (`RowApartOn`). -/
+holds apart at the node are apart in the machine's store, as a call reaches them
+too (`RowApartOn`). -/
 def RowApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
     (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
@@ -118,7 +119,7 @@ def KeptRowApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K
 theorem KeptRowApartAt.all {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {c : C} {env : Env}
     {prog : Prog T K} {r : Realization T P} {m : Machine P} (h : KeptRowApartAt c env prog r m) (inOrder : NoneTaken m) :
     RowApartHoldsAt c env prog r m :=
-  fun s st fr fn i f run site hf p q y _ => h s st fr fn i f run site hf p q y fun _ _ _ _ => ⟨.inr inOrder, .inr inOrder⟩
+  fun s st fr fn i f run site hf p q ps qs y _ => h s st fr fn i f run site hf p q ps qs y fun _ _ _ _ => ⟨.inr inOrder, .inr inOrder⟩
 
 /-- The same of a range whose upper end the length of its window may have
 passed (`RowRangesApartOn`), at every running frame of machine `m`. -/
