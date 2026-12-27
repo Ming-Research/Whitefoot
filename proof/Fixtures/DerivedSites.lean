@@ -459,7 +459,22 @@ def copyCounts : Option (Nat × Nat) := do
   guard (targets.all Option.isSome)
   return ((w.at_ ([5], 0) r).length, targets.length)
 
-#guard copyCounts == some (3, 1)
+#eval show IO Unit from do
+  unless copyCounts == some (3, 1) do
+    throw <| IO.userError s!"expected three last bindings and one target, got {reprStr copyCounts}"
+
+/-- Inside an iteration, two more copies must still read the offset from
+the outer copy, even though its source has since been rebound. -/
+def copyInside : Bool := Id.run do
+  let src := elementAt (["  let q = r;", "  set r = &a[0_u64];"] ++
+    times 2 ["    let x = q;", "    let y = x;", "    set y^ = i;"])
+  let some f := src.fn? "main" | return false
+  let c := MemberCtx.of params src f [] (.iteration [5])
+  let atWrite := fun r => (c.flow.targets [5, 0, 2] r).map fun t => t.bind c.fromOutside
+  let [some q] := atWrite (binderName "q" [3]) | return false
+  return (q.offsets.any (· matches .captured ..)) && atWrite (binderName "y" [5, 0, 1]) == [some q]
+
+#guard copyInside
 
 /-- Check the inferred binding, the place of the borrow, the state and
 the path compared for overlap. The two run kinds have the same indices. -/
@@ -475,8 +490,8 @@ def sliceKind (spelling : String) (paged : Bool) (kind : RangeKind) : Bool := Id
   let e := Ty.int 64 false
   let ref := MT.ref (.run paged e)
   let base := MT.owned (.run paged e)
-  return c.tys.lookup q == some ref && part.ty == some base &&
-    secondCaseRelSetting.referent ref == some base && siteRunCells.rangeKind base == some kind &&
+  return (c.tys.lookup q).any (MT.same ref) && part.ty.any (MT.same base) &&
+    (secondCaseRelSetting.referent ref).any (MT.same base) && siteRunCells.rangeKind base == some kind &&
     siteCells.rangeKind cell == some kind && derived src == [([1], 1, .loop)]
 
 #guard sliceKind "&[u64]" false .contiguous
