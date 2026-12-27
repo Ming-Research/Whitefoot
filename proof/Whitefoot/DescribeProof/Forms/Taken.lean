@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Walks
+import Whitefoot.StateProof.Basics
 
 /-!
 # A row beside the acts of its edge (part L8, #2000)
@@ -60,6 +61,22 @@ theorem from_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior out 
   | known _ _ _ _ _ _ _ _ _ _ _ _ rest =>
     cases rest
     exact fun _ admitted => admitted.1
+
+/-- Even when a run knows a particular content after an act, the act
+has to run from every valuation admitted before it. -/
+theorem prepare_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    (h : ActsTaken σ st [act] a b prior out) :
+    ∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
+      (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a b act := by
+  cases h with
+  | cons _ _ _ _ _ _ _ _ here rest =>
+    cases rest
+    exact here
+  | known _ _ _ _ _ _ _ _ _ _ _ here rest =>
+    cases rest
+    intro v holds covers
+    obtain ⟨batch, fresh, one, _⟩ := here v holds covers
+    exact ⟨batch, fresh, one⟩
 
 /-! ### The places the acts leave alone -/
 

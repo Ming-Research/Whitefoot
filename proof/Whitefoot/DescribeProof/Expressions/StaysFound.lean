@@ -44,9 +44,13 @@ theorem later_of_acts (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
     (formed : st.actsFormed acts = true) (still : ∀ act ∈ acts, steady act = true) :
     ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
       ∃ v, prior v ∧ CoversUnder σ st a v ∧ Later st (st.applyAll acts) v w := by
-  induction taken with
-  | nil => exact fun w holds covers => ⟨w, holds, covers, .refl wf w⟩
-  | cons st act acts a a' a'' prior out here rest ih =>
+  induction acts generalizing st a prior with
+  | nil =>
+    cases taken
+    exact fun w holds covers => ⟨w, holds, covers, .refl wf w⟩
+  | cons act acts ih =>
+    obtain ⟨a', mid, head, rest⟩ := taken_split [act] taken
+    change ActsTaken σ (st.perform act) acts a' b mid out at rest
     intro w holds covers
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have first := still act List.mem_cons_self
@@ -54,10 +58,10 @@ theorem later_of_acts (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
     rw [Bool.and_eq_true] at first
     obtain ⟨quiet, next⟩ := perform_quiet laws (wellFormed_iff.1 wf) act formed.1 first.1
     have wf' := wellFormed_iff.2 next
-    obtain ⟨u, from_, covers', later⟩ := ih wf' formed.2 (fun act' mem => still act' (List.mem_cons_of_mem _ mem)) w holds
+    obtain ⟨u, admitted, covers', later⟩ := ih rest wf' formed.2 (fun act' mem => still act' (List.mem_cons_of_mem _ mem)) w holds
       covers
-    obtain ⟨v, holds', before, keeps⟩ := fromAct_keeps from_
-    obtain ⟨batch, _, one⟩ := here v holds' before
+    obtain ⟨v, holds', before, keeps⟩ := fromAct_keeps (from_one head u admitted)
+    obtain ⟨batch, _, one⟩ := prepare_one head v holds' before
     obtain ⟨_, took, place⟩ := act_keeps one
     have unplaced_ : ∀ r, placed act ≠ some r := by
       intro r
