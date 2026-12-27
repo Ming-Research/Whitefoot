@@ -259,6 +259,8 @@ keeps them with the forms:
 
 Pass that file as `--boundaries boundaries.json` before `migrate`. Use
 `base` for an ancestor-specific anchor and `source` for regeneration.
+When deleting the whole range after an anchor, explicitly set that anchor
+to the following boundary so the range can be empty.
 In `SafetyProof` the prefix `/-- The composition, for every start of the entry`
 marks where the shared `open` commands end. If the comment changed, give its
 new prefix under `SafetyProof` in the applicable role.
@@ -270,10 +272,11 @@ section serve the pre-split works and can be removed once they migrate.
 
 ### Trial results
 
-The migration trial is
-`python3 -I research/investigations/merge-conflicts/test_lean_statement_migration.py`.
+The migration trial is `python3 -I proof/test-split-statements.py`.
 It needs the exact work commits named in the script. It replays the original
 and projected Git trees, leaving the index and checkout untouched.
+The complete prose notes are compared separately by
+`python3 -I research/investigations/merge-conflicts/test_lean_statement_prose.py`.
 
 - #2030 (`a320c424db`) and #2165 (`48668984f8`), with base `ffb1849141`.
   Before projection, Git conflicts on the original statement file. After
@@ -301,3 +304,10 @@ and projected Git trees, leaving the index and checkout untouched.
   declaration, copies the whole scope command, preserves the comment with
   an explicit boundary in both modes and exports the clean merge under
   the new path.
+- For both a same-line overlap and a deletion versus a modification of
+  `FormsReachEdges`, migration exits 1. It saves the ancestor and both
+  sides plus the conflicted result and leaves the path out of both apply lists.
+- Complete notes replayed from `019a76df54` keep #2187 in the body-return
+  account and #2192 in the in-place account. The shared field still points
+  `ExitSources` to the body-return account. The complete #2181 note replay
+  keeps #2200 in the row account and #2192 in the in-place account.

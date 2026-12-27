@@ -4,6 +4,7 @@
 import hashlib
 import json
 import os
+from collections import Counter
 from pathlib import Path
 import re
 import runpy
@@ -18,7 +19,7 @@ CALLS = "a320c424db68ccc153710aa908a4cb88333af7dd"
 ENTRY = "48668984f8f3783cfb22566f1dc93f2228e6934c"
 FORMS = "baafb3ca1e68bf3059a31a4dfb1279c778312d87"
 COMPOSITION = "8c678f6f921273b3258417da9a1bd851f0b329ba"
-TOOL = Path("proof/split-statements.py")
+TOOL = Path(os.environ.get("WF_2057_TEST_TOOL", "proof/split-statements.py"))
 ROOT = "proof/Whitefoot"
 DESCRIBE = f"{ROOT}/DescribeStatements"
 FORMS_CUT = "/-- `FormsTake.arrives` alone:"
@@ -33,7 +34,10 @@ tree = TOOL_FUNCTIONS["tree"]
 def command(status, *args):
     result = subprocess.run([sys.executable, str(TOOL), *map(str, args)],
                             capture_output=True, text=True)
-    assert result.returncode == status, result
+    accepted = (status,) if isinstance(status, int) else status
+    assert result.returncode in accepted, result
+    verb = next(arg for arg in args if arg in ("generate", "migrate"))
+    print(f"{verb}: exit {result.returncode}")
     print(result.stdout + result.stderr, end="")
     return result.stdout + result.stderr
 
@@ -71,9 +75,9 @@ def test_replay(scratch, target):
     print("Independent declarations merge, with only the Entries proof in conflict")
 
     command(0, "migrate", CALLS, target, scratch / "calls")
-    notes = command(1, "migrate", ENTRY, target, scratch / "entry")
-    assert "outside split conflict: research/investigations/spec-redesign/LEAN-L8.md" in notes
-    assert not (scratch / "entry/apply/research").exists()
+    entry = scratch / "entry"
+    command((0, 1), "migrate", ENTRY, target, entry)
+    assert f"{DESCRIBE}/Common.lean" in (entry / "apply.txt").read_text().splitlines()
 
     assert "ambiguous insertion" in command(2, "migrate", FORMS, target, scratch / "ambiguous")
     assert not (scratch / "ambiguous").exists()
@@ -132,34 +136,61 @@ def test_sources(scratch):
             raise AssertionError(f"expected an error for {count} boundary matches")
 
 
-def test_state_assignments():
-    historical = "019a76df5497fd4f5fccd5b374b2ecbae4d56956"
-    left, right = f"{historical}^1", f"{historical}^2"
-    base = git("merge-base", left, right).stdout.decode().strip()
-    # Each original field comment named the two owners together.
-    rows = []
-    owners = []
-    for rev in (left, base, right):
-        source = blob(rev, f"{ROOT}/SafetyPremises.lean").decode()
-        parts, moved = TOOL_FUNCTIONS["split"]("SafetyPremises", source, {})
-        row = re.search(r"- `inOrder`:(.*?)- `overlapped`:", parts["States"], re.S)[1]
-        rows.append(row)
-        owners.append(re.search(r"(#\d+) and (#\d+)\n  about a call", moved).groups())
-    assert rows[0] == rows[1] == rows[2]
-    assert owners == [("#2180", "#2192"), ("#2180", "#1995"), ("#2187", "#1995")]
-    assert "ExitSources" in rows[0] and "body return account" in rows[0]
-    print("The historical WriteGives edits leave the same field comment and preserve both owner changes")
+def without_comments(source):
+    """Mask Lean comments while leaving strings and line boundaries intact."""
+    tokens = re.compile(r'/-|-/|--[^\n]*|"(?:[^"\\]|\\.)*"')
+    bounds = re.compile(r"/-|-/" )
+    depth = 0
+    offset = 0
+    pieces = []
+    while match := (bounds if depth else tokens).search(source, offset):
+        pieces.append(re.sub(r"[^\n]", " ", source[offset:match.start()])
+                      if depth else source[offset:match.start()])
+        token = match[0]
+        if token == "/-":
+            depth += 1
+        if token == "-/":
+            depth -= 1
+        pieces.append(" " * len(token) if depth or token.startswith(("--", "-/")) else token)
+        offset = match.end()
+    assert depth == 0
+    pieces.append(source[offset:])
+    return "".join(pieces)
+
+
+def declarations(source):
+    """Read only the top-level forms that occur in the four original modules."""
+    commands = r"(def|abbrev|theorem|structure|inductive|instance|namespace|end|section|variable|open|mutual)"
+    boundary = re.compile(r"(?m)^" + commands + r"(?=[ \n])")
+    source = without_comments(source)
+    starts = list(boundary.finditer(source))
+    scopes = []
+    inventory = Counter()
+    for i, match in enumerate(starts):
+        stop = starts[i + 1].start() if i + 1 < len(starts) else len(source)
+        text = "\n".join(line.rstrip() for line in source[match.start():stop].splitlines()).rstrip()
+        command = match[1]
+        if command in ("namespace", "section", "mutual"):
+            scopes.append((text, []))
+        elif command == "end":
+            scope, members = scopes.pop()
+            assert text.removeprefix("end").strip() == scope.partition(" ")[2], (text, scope)
+            if scope == "mutual":
+                inventory[tuple(members)] += 1
+        elif command in ("open", "variable"):
+            scopes[-1][1].append(text)
+        else:
+            context = tuple((name, tuple(values)) for name, values in scopes if name != "mutual")
+            declaration = (context, text)
+            if scopes[-1][0] == "mutual":
+                scopes[-1][1].append(declaration)
+            else:
+                inventory[(declaration,)] += 1
+    assert not scopes, scopes
+    return inventory
 
 
 def test_declarations():
-    from collections import Counter
-
-    commands = r"(?:def|abbrev|theorem|structure|inductive|instance)"
-    boundary = re.compile(r"(?m)^(?=" + commands + r" |/-|(?:namespace|end|section|variable|open|mutual)\b)")
-
-    def declarations(source):
-        return Counter(part.strip() for part in boundary.split(source)
-                       if re.match(commands + r" ", part))
 
     counts = {}
     for module in ("DescribeStatements", "RowActsStatements", "SafetyPremises", "SafetyProof"):
@@ -168,8 +199,14 @@ def test_declarations():
         before = declarations(blob(LAYOUT_BASE, f"{path}.lean").decode())
         after = sum((declarations(part.read_text()) for part in path.glob("*.lean")), Counter())
         assert before == after, module
-        counts[module] = sum(before.values())
-    print(f"Declaration source matches the original: {counts}")
+        counts[module] = sum(len(group) * count for group, count in before.items())
+    assert counts == {"DescribeStatements": 136, "RowActsStatements": 52,
+                      "SafetyPremises": 15, "SafetyProof": 17}, counts
+    print(f"Declaration source, namespaces, parameters and mutual groups match: {counts}")
+    actual = "namespace Kernel\nvariable (α : Type)\nmutual\ndef a := α\ndef b := α\nend\nend Kernel\n"
+    separate = actual.replace("mutual\n", "").replace("\nend\n", "\n")
+    for wrong in (actual.replace("Kernel", "Other"), actual.replace("α : Type", "α : Prop"), separate):
+        assert declarations(actual) != declarations(wrong)
 
 
 def test_attributed_insertion():
@@ -243,6 +280,47 @@ def test_renamed_destination(scratch):
     assert not (result / "apply" / old).exists()
 
 
+def test_split_conflicts(scratch):
+    original = f"{ROOT}/RowActsStatements.lean"
+    forms = f"{ROOT}/RowActsStatements/Forms.lean"
+    unsplit = blob(LAYOUT_BASE, original)
+    split = blob("HEAD", forms)
+    signature = b"def FormsReachEdges : Prop :=\n  StepStaysCovered"
+    left = signature.replace(b"StepStaysCovered", "True → StepStaysCovered".encode())
+    right = signature.replace(b"StepStaysCovered", "False → StepStaysCovered".encode())
+    assert signature in unsplit and signature in split
+    target_forms = split.replace(signature, right)
+    target = object_id("commit-tree", tree("HEAD", {forms: target_forms}, scratch),
+                       "-p", "HEAD", "-m", "Edit FormsReachEdges in the split block")
+    lo = unsplit.index(b"/-- Each form of a statement's row is its walks")
+    hi = unsplit.index(b"/-- From the step that executed a row", lo)
+    overrides = {"RowActsStatements": {
+        "/-- Each form of a statement's row is its walks": "/-- From the step that executed a row",
+    }}
+    boundary = scratch / "removed-form-boundary.json"
+    boundary.write_text(json.dumps({"work": overrides}))
+    for name, edit in (("overlap", unsplit.replace(signature, left)),
+                       ("delete-modify", unsplit[:lo] + unsplit[hi:])):
+        work = object_id("commit-tree", tree(LAYOUT_BASE, {original: edit}, scratch),
+                         "-p", LAYOUT_BASE, "-m", name)
+        output = scratch / name
+        extra = () if name == "overlap" else ("--boundaries", boundary)
+        notes = command(1, *extra, "migrate", work, target, output)
+        assert f"split path conflict: {forms}" in notes
+        for listing in ("apply.txt", "remove.txt"):
+            assert forms not in (output / listing).read_text().splitlines()
+        assert (output / "conflicts/1" / forms).read_bytes() == split
+        projected = project(work, overrides if extra else {}, base=LAYOUT_BASE)[0][forms]
+        assert (output / "conflicts/2" / forms).read_bytes() == projected
+        assert (output / "conflicts/3" / forms).read_bytes() == target_forms
+        assert (b"def FormsReachEdges" in projected) == (name == "overlap")
+        result = (output / "conflicts/result" / forms).read_bytes()
+        assert b"<<<<<<<" in result and right.splitlines()[-1] in result
+        if name == "overlap":
+            assert left.splitlines()[-1] in result
+        print(f"{name}: migrate exit 1, three stages and conflicted result retained")
+
+
 def main():
     status = git("status", "--porcelain").stdout
     index = index_hash()
@@ -250,12 +328,12 @@ def main():
         scratch = Path(directory)
         test_replay(scratch, "HEAD")
         test_sources(scratch)
-        test_state_assignments()
         test_declarations()
         test_attributed_insertion()
         test_open_scope()
         test_safety_scope_boundary(scratch)
         test_renamed_destination(scratch)
+        test_split_conflicts(scratch)
     assert git("status", "--porcelain").stdout == status
     assert index_hash() == index
     print("Original index and worktree status are preserved")

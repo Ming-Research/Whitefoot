@@ -247,6 +247,7 @@ def split(module, source, adjustments, base=None):
         if any(line.startswith(ENTRY_READS) for line in lines[call_cut:ordinary_cut]):
             raise ValueError("entry readings and call premises share a boundary; provide a placement")
         cuts[1] = ("Premises", CALL_PREMISES)
+    overridden = [anchor in adjustments for _, anchor in cuts]
     cuts = [(part, adjustments.pop(anchor, anchor)) for part, anchor in cuts]
     if module == S:
         safety_first = adjustments.pop(SAFETY_FIRST, SAFETY_FIRST)
@@ -254,8 +255,11 @@ def split(module, source, adjustments, base=None):
         raise ValueError(f"unknown boundaries: {', '.join(adjustments)}")
 
     offsets = [find(lines, anchor) for _, anchor in cuts] + [end]
-    if offsets != sorted(set(offsets)) or offsets[0] != start:
+    if offsets != sorted(offsets) or offsets[0] != start:
         raise ValueError("boundaries must be ordered and cover the whole namespace")
+    for i, ((_, anchor), lo, hi) in enumerate(zip(cuts, offsets, offsets[1:])):
+        if lo == hi and not (overridden[i] or (i + 1 < len(cuts) and overridden[i + 1])):
+            raise ValueError(f"empty range at {anchor!r}; specify a boundary")
 
     scope = ""
     if module in (D, P, S):
