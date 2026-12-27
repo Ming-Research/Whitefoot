@@ -462,7 +462,7 @@ theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExpr
     subst moves
     exact ⟨_, rfl, slots⟩
 
-private theorem held_lookup (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
+theorem held_lookup (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
     (move.names pos ++ scope).lookup z.1 = some (binderName z.1 pos) := by
   unfold PartMove.names
   generalize move.held = held at mem ⊢

@@ -1538,6 +1538,7 @@ import Whitefoot.DescribeProof.Forms.ListRows
 import Whitefoot.DescribeProof.Forms.ListArrival
 import Whitefoot.DescribeProof.Forms.ObjectArgs
 import Whitefoot.DescribeProof.Forms.SecondStatement
+import Whitefoot.DescribeProof.Forms.ListTypes
 import Whitefoot.DescribeProof.Forms.PartsTaken
 import Whitefoot.DescribeProof.Forms.MovedRead
 import Whitefoot.DescribeProof.Forms.Edges
