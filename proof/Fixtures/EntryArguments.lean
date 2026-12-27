@@ -403,18 +403,20 @@ def slotsOf (len cap : Owned) : Owned :=
 #guard !judged cells .shared "u64" "Slots<u64>" (slotsOf (.int 8 false 1) (u 2))
 #guard !judged cells .shared "u64" "Slots<u64>" (slotsOf (u 1) (.int 8 false 2))
 
-/-- The cells with a run of segments. -/
+/-- The boundaries belong to Segments storage. A Run reference has no
+storage value of its own [REF-4]. -/
 def segmentCells : TypeCells T :=
   { cells with
-    segmented := fun t => t == "Run<u64>"
+    elem := fun t => if t == "Segments<u64>" then some "u64" else cells.elem t
+    segmented := fun t => t == "Segments<u64>"
     segmentExtent := fun _ => L3.checkedExtent L3.segmentsLengths }
 
 /-- One segment of two elements that ends at `last`. -/
 def oneSegment (last : Owned) : Owned :=
   .agg false 0 (.full (u 1) (.full (u 2) (.full (u 0) (.full (.agg false 0 (Parts.ofList [some (u 5), some (u 6)]))
     (.full (.agg false 0 (Parts.ofList [some (u 0), some last])) .nil)))))
-#guard judged segmentCells .shared "u64" "Run<u64>" (oneSegment (u 2))
-#guard !judged segmentCells .shared "u64" "Run<u64>" (oneSegment (.int 8 false 2))
+#guard judged segmentCells .shared "u64" "Segments<u64>" (oneSegment (u 2))
+#guard !judged segmentCells .shared "u64" "Segments<u64>" (oneSegment (.int 8 false 2))
 
 /-- The cells with a set of keys. -/
 def keySetCells : TypeCells T :=
