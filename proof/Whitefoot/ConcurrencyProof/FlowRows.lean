@@ -230,13 +230,13 @@ theorem tests_let (h : s.prod = "let_stmt") {v : Tree} (value : valueForm? s = s
 theorem binary_stmt {x : String} (h : s.prod = x) (kind : x = "value_if" ∨ x = "if_stmt" ∨ x = "for_stmt") :
     2 ≤ testEdges s := by
   unfold testEdges
-  rw [if_neg (by rcases kind with rfl | rfl | rfl <;> simp [valueForm?, h])]
+  rw [ite_eq_right (by rcases kind with rfl | rfl | rfl <;> simp [valueForm?, h])]
   exact Nat.le_max_left _ _
 
 theorem binary_let (h : s.prod = "let_stmt") {v : Tree} (value : valueForm? s = some v)
     (cond : (v.prod == "value_if") = true) : 2 ≤ testEdges s := by
   unfold testEdges
-  rw [if_neg (by simp [h, value, eq_of_beq cond])]
+  rw [ite_eq_right (by simp [h, value, eq_of_beq cond])]
   exact Nat.le_max_left _ _
 
 theorem two_edges (binary : 2 ≤ testEdges s) {i : Nat} (h : i < 2) : i < testEdges s :=
