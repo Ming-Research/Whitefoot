@@ -749,11 +749,13 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨live, st, found, _, pending, mode, rest⟩ := ready
   have run : RunningFrame (R.started src start received) env m s st f := ⟨reach, live, found, pending, mode, rest⟩
   have real := codeRealizes h.accepts h.ownership free
-  refine plainPoints_running (sourceJudged h.accepts) h.contexts.sites
+  refine plainPoints_running (c := R.started src start received) (ty := R.typing src)
+    (s := s) (st := st) (f := f) (sourceJudged h.accepts) h.contexts.sites
     (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once real run ?_
   obtain ⟨fn, j, named, step⟩ := realizes_at real run
   obtain ⟨ctx, state, node, atNode⟩ := realized_node step
-  exact targets_of_walk (h.rows.typed.rows f.point f.act fn j ctx state node (fun _ => 0) named atNode)
+  have typed := h.rows.typed.rows f.point f.act fn j ctx state node (fun _ => 0) named atNode
+  exact targets_of_walk (c := R.code src) (pt := f.point) (act := f.act) typed
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
