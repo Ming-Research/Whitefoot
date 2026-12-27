@@ -79,6 +79,13 @@ def ReadLayer (view : LaunchReading SourcePt Q T) (end_ start : Machine SourcePt
     (g : Frame SourcePt) (y : StrandId) (k : MemberKey) (a : Access) : Prop :=
   ∃ b : Access, b.place.covers a.place = true ∧ ListedAt view.views (launchDenotes view) end_ start g y k b
 
+/-- Only the strict outer layers of this same access are available when
+checking an inner launch. -/
+def OuterReads (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt Q T)
+    (ms : Nat → Machine SourcePt) (p t : Nat) (y : StrandId) (a : Access) : Prop :=
+  ∀ j st g members cells next v k, MemberLaunch c env ms p j st g members cells next v k →
+    j < t → ¬ Race (ms j).trace → v <+: y → v ≠ y → ReadLayer view (ms p) (ms j) g v k a
+
 structure MemberInputs (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
     (J : Judges Q) (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
   values : StartArgsAreValues (P := SourcePt) c
@@ -182,7 +189,7 @@ theorem MemberInputs.induct (I : MemberInputs c env r J view ms p)
       EarlierWrites prog c r env ms p t n (Layers c env view ms p) →
       ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
         j < t → ¬ Race (ms j).trace → y <+: s → SourceMember c.code g members k.index L.index true →
-        FreshIn ms j t n y a →
+        FreshIn ms j t n y a → OuterReads c env view ms p t y a →
         ReadLayer view (ms p) (ms j) g y k a ∧
           (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a)) :
     ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
@@ -190,18 +197,34 @@ theorem MemberInputs.induct (I : MemberInputs c env r J view ms p)
   apply R.induct
   intro t n s x a lt made named history
   have step := callStep t n s x a lt made named history
+  have layers : ∀ depth, ∀ j st g members cells next (y : StrandId) k, y.length = depth →
+      MemberLaunch c env ms p j st g members cells next y k →
+      j < t → ¬ Race (ms j).trace → y <+: s →
+      ReadLayer view (ms p) (ms j) g y k a ∧
+        (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a) := by
+    intro depth
+    induction depth using Nat.strongRecOn with
+    | _ depth earlier =>
+      intro j st g members cells next y k length L early free under
+      rcases history.fresh_or_listed (a := a) L free with fresh | listed
+      · obtain ⟨call, form⟩ := sourceMemberAt L.site L.index
+        cases call with
+        | false =>
+          have listed := I.other t n s x a lt made named _ _ _ _ _ _ _ _ L early free under form
+          exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
+        | true =>
+          apply step _ _ _ _ _ _ _ _ L early free under form fresh
+          intro j' st' g' entries cells' next' v k' V before clear above diff
+          have less : v.length < depth := by
+            rw [← length]
+            exact Nat.lt_of_not_ge (fun le => diff (Lineage.equal above le))
+          exact (earlier v.length less _ _ _ _ _ _ _ _ rfl V before clear (ov_prefix_trans above under)).1
+      · exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   constructor
   · apply I.outside R.run cut lt made named history
-    intro j st g members cells next y k L early free under call
-    rcases history.fresh_or_listed (a := a) L free with fresh | listed
-    · exact (step _ _ _ _ _ _ _ _ L early free under call fresh).1
-    · exact ⟨a, ov_covers_refl _, listed⟩
+    intro j st g members cells next y k L early free under _
+    exact (layers _ _ _ _ _ _ _ _ _ rfl L early free under).1
   · intro F j st g members cells next y k L early free under
-    rcases history.fresh_or_listed (a := a) L free with fresh | listed
-    · obtain ⟨call, form⟩ := sourceMemberAt L.site L.index
-      cases call with
-      | false => exact I.other t n s x a lt made named _ _ _ _ _ _ _ _ L early free under form
-      | true => exact (step _ _ _ _ _ _ _ _ L early free under form fresh).2 F
-    · exact listed
+    exact (layers _ _ _ _ _ _ _ _ _ rfl L early free under).2 F
 
 end Kernel.CallProof
