@@ -97,6 +97,9 @@ def stepsDuringCall : List (StepR Ty) → List (StepR Ty)
   | [s] => [s.duringCall]
   | s :: t :: ss => s :: stepsDuringCall (t :: ss)
 
+/-- `b` is `a`, or `a` as a call reaches it. -/
+def StepsReached (a b : List (StepR Ty)) : Prop := b = a ∨ b = stepsDuringCall a
+
 /-- What a path a call names reaches during the whole call, read in the store
 the call begins in: a last `next` as `free` and a last `last` as `filled`,
 since each names the slot of the moment and a call's appends or removals move
