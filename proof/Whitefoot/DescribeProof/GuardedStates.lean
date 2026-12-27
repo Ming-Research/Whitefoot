@@ -103,14 +103,12 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     split <;> exact none_
   obtain ⟨z, target, targets, written⟩ : ∃ z target, atomicTargets s0.stmt = [(z, target)] ∧
       ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = Place.binding f.act (binderName z (f.point.pos ++ [0])) := by
-    rcases H.row with code | code
-    · rw [code] at row
-      obtain ⟨_, _, ⟨z, target, targets, rfl, _⟩, written⟩ :=
-        binds_writes plain (atomicRow_binds H.fn_ H.caller H.stands kind phase) row
-          (by rintro _ _ _ eq; cases eq; exact alone)
-      exact ⟨z, target, targets, written⟩
-    · rw [code] at row
-      cases row
+    have code := H.source_of_non_goto row (by rintro _ eq; cases eq)
+    rw [code] at row
+    obtain ⟨_, _, ⟨z, target, targets, rfl, _⟩, written⟩ :=
+      binds_writes plain (atomicRow_binds H.fn_ H.caller H.stands kind phase) row
+        (by rintro _ _ _ eq; cases eq; exact alone)
+    exact ⟨z, target, targets, written⟩
   obtain ⟨k, j, b, y, point, body, place, ⟨walk, walked⟩, ⟨own, typed⟩, one⟩ :=
     AtomicBegins.declared (R := w.realized src env start received) owned agreed
       ⟨reach, live, look, owes, run, callers, stack⟩ stack row written

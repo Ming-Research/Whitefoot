@@ -405,8 +405,9 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
     (idle : ∀ n later, (n :: later) <:+ (m :: prior) → earlier.length < later.length → ∀ g, ¬ Ready n s g)
     {fn : SourceFn} (found : (R.source src).fn? f.point.fn = some fn) (caller : f.point.caller = none) {t : Tree}
     (stands : stmtAt fn.body f.point.pos = some t)
-    (code : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act ∨
-      Code.rowAt (R.code src) f.point f.act = .outside whyNormalExit)
+    (source : ∀ r store evs o hd next, execRow r (Code.rowAt (R.code src) f.point f.act) made.store [] =
+      .ok store evs (.atomicBegin o hd next) →
+      Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (first : ∀ x store evs ctl, execRow x (Code.rowAt (R.code src) f.point f.act) made.store [] = .ok store evs ctl →
       ∀ o hd n, ctl = .atomicBegin o hd n → f.point.phase = 0 ∧ AtomicAt fn.body f.point.pos) :
     ∃ x z target, made.strand? s = some x ∧ x.holding = [] ∧ x.frames = f :: callers ∧ x.mode = .run ∧ x.pending = [] ∧
@@ -474,13 +475,10 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
     have row' : execRow x.reach (Code.rowAt (R.code src) f.point f.act) made'.store [] =
       .ok store evs (.atomicBegin o hd next) := row
     have alone := ran_alone (R := w.realized src env entryStart received) ready running row' step (good n1 reach1).1
-    rcases code with code | code
-    · rw [code] at row'
-      obtain ⟨_, _, ⟨z, target, targets, rfl, _⟩, written⟩ :=
-        binds_writes plain (atomicRow_binds found caller stands kind phase) row' alone
-      exact ⟨z, target, targets, written⟩
-    · rw [code] at row'
-      cases row'
+    rw [source _ _ _ _ _ _ row'] at row'
+    obtain ⟨_, _, ⟨z, target, targets, rfl, _⟩, written⟩ :=
+      binds_writes plain (atomicRow_binds found caller stands kind phase) row' alone
+    exact ⟨z, target, targets, written⟩
   have hfrom : (w.realized src env entryStart received).StepFrom made' s x n1 :=
     ⟨owned, run.agree, running, step, run.share, run, (good n1 reach1).1.2.2.2.2⟩
   obtain ⟨kept, binds⟩ := begin_keeps hfrom ran.owes ran.mode ran.frames row written

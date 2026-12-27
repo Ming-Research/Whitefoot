@@ -202,7 +202,7 @@ theorem placed_at (h : DescribePremises w permits src env entryStart received) (
     ∃ q, PlacedAt R src (w.realized src env entryStart received) m prior s y.holding f rest q := by
   have mem := List.mem_of_find?_eq_some look
   have top : f ∈ y.frames := by rw [frames]; exact List.mem_cons_self
-  obtain ⟨own, plain⟩ := at_home h free (newest_reached so.execution) look top
+  obtain ⟨own, point⟩ := at_home h free (newest_reached so.execution) look top
   obtain ⟨q, record, facts, _⟩ := given_here h free so.execution mem (g := f) (rest := rest)
     (by rw [frames]; exact List.suffix_refl _)
   have origin : f.act.1 = s := (act_own h free so mem f top).trans (ExitOthers.strand_id look)
@@ -219,7 +219,10 @@ theorem placed_at (h : DescribePremises w permits src env entryStart received) (
   | some z =>
     rw [ref] at at_
     dsimp only at at_
+    rw [point] at at'
+    have plain : ({ f.point with caller := none } : SourcePt).caller = none := rfl
     obtain ⟨fn, hf, named, s0, stands, _⟩ := Formed.point_edge h.accepts h.reads plain at'
+    change f.point.fn = fn.name at named
     have found : (R.source src).fn? f.point.fn = some fn := by
       rw [named]
       exact Formed.found_fn h.reads hf

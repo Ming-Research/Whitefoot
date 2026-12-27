@@ -581,11 +581,9 @@ theorem created_argued (H : FormsProof.Here R src m prior s f strand fn s0 st0 i
         let all := RootTypes.held_reads (RootTypes.body_derived reads H.mem) H.stands hm x hx
         ⟨all.1, all.2.1⟩)
       fun stage => symEdges_later H.stands some_ stage
-  rcases H.row with row | row
-  · rw [row] at ran ⊢
-    exact argues.resolve_left fun quiet => own_execRow_finishes reach quiet ran
-  · rw [row] at ran
-    cases ran
+  have row := H.source_of_non_goto ran (by rintro _ eq; cases eq)
+  rw [row] at ran ⊢
+  exact argues.resolve_left fun quiet => own_execRow_finishes reach quiet ran
 
 /-- An entry of the code's list at the point is an edge's of it. -/
 theorem listed_edge (H : FormsProof.Here R src m prior s f strand fn s0 st0 inputs) (reads : R.Reads src)

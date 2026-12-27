@@ -205,7 +205,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
       obtain rfl := ready_frame ready0 there
       exact not_begin inside pos phase
     · obtain ⟨_, _, _, _, _, launch⟩ := launches
-      rw [(ready_home h free (newest_reached so.execution) ready).2] at launch
+      rw [SourcePt.callAct?, (ready_home h free (newest_reached so.execution) ready).2] at launch
       cases launch
     · obtain ⟨r, record, _, opened⟩ := record_after (joinOf := (R.symbolic src).joinOf)
         (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) so.execution (arrives_any arrives) record0
@@ -224,7 +224,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         rw [mode, frames]
         exact mem_targets List.mem_cons_self
       obtain ⟨_, fn1, found1, _, follows⟩ := ready_leads h covered free soMade describedMade left.2.1 cameG.1
-      obtain ⟨sameFn, _, goes⟩ := (follows ctl ⟨strand1.reach, made.store, store, events, row⟩).1 f.point mem
+      obtain ⟨sameFn, goes⟩ := (follows ctl ⟨strand1.reach, made.store, store, events, row⟩).1 f.point mem
       obtain rfl := Option.some.inj (found1.symm.trans G.fn_)
       obtain rfl : fn1 = fn := by
         rw [sameFn, G.fn_] at found
@@ -276,10 +276,14 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
                 .ok store events ctl := by
           have row : execRow strand1.reach (Code.rowAt (R.code src) g.point g.act) made.store [] =
               .ok store events ctl := row
-          rcases G.row with code | code
+          have ordinary : ∀ q, ctl = .goto q → q.caller = none := by
+            rintro q rfl
+            have eq : f.point = q := List.mem_singleton.mp mem
+            rw [← eq]
+            exact ready_plain h free (newest_reached so.execution) ready
+          rcases G.row row ordinary with code | ⟨header, _⟩
           · exact ⟨code, by rw [← code]; exact row⟩
-          · rw [code] at row
-            cases row
+          · omega
         obtain ⟨x', target', targets', o, hd, next, ctl_, refers⟩ := binding_since h free so.execution ready.1 left sub step running G.reach_plain row code
           G.fn_ G.caller G.stands kindG first.2
         rw [opens_at h.accepts h.reads G.caller G.state G.mem G.named G.stands first.2 kindG targets'] at opened

@@ -61,7 +61,8 @@ theorem waits_kept (h : DescribePremises w permits src env entryStart received) 
     rw [run, stack, targets_run] at tops
     exact tops.staged _ List.mem_cons_self
   obtain ⟨x, z, target, running, holds, stack, _, _, phase, kind, targets, kept, new, trace, binds⟩ :=
-    begun h free so.execution sub ready look mode frames idle H.fn_ H.caller H.stands H.row
+    begun h free so.execution sub ready look mode frames idle H.fn_ H.caller H.stands
+      (fun _ _ _ _ _ _ ran => H.source_of_non_goto ran (by rintro _ eq; cases eq))
       fun r store evs ctl ran o hd n eq =>
         ((ready_turns h covered free before described ready staged ctl ⟨r, made.store, store, evs, ran⟩).first o hd n eq).imp_right
           fun all => all fn H.fn_
@@ -128,9 +129,12 @@ theorem keeps_arrivals (h : DescribePremises w permits src env entryStart receiv
   apart := by
     intro s f st callers o look frames none_ state state_
     obtain ⟨q, at_⟩ := placed_at h covered free so look frames
-    have plain := (Home.at_home h free (newest_reached so.execution) look (by rw [frames]; exact List.mem_cons_self)).2
+    have point := (Home.at_home (f := f) h free (newest_reached so.execution) look (by rw [frames]; exact List.mem_cons_self)).2
+    have plain := state_
+    rw [point] at plain
     exact at_.apart state_ (FormsProof.states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
-      (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) _ _ state_) (RootPlaces.binding_plain h plain state_) none_
+      (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) _ _ state_) (RootPlaces.binding_plain h
+        (pt := { f.point with caller := none }) rfl plain) none_
   placed := by
     intro s f ready state state_
     obtain ⟨live, st, found, _, owes, run, rest, frames⟩ := id ready

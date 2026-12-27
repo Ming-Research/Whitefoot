@@ -125,7 +125,7 @@ theorem one_function {w : Witness R} {permits : HostPermits} (h : DescribePremis
       · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
         exact ih before m0 size (soFar_before so (List.suffix_refl _)) s f ready0 n later k shorter there same
       · obtain ⟨_, _, _, _, _, launch⟩ := launches
-        rw [homeF.2] at launch
+        rw [SourcePt.callAct?, homeF.2] at launch
         cases launch
       · obtain ⟨r, record⟩ := record_of_ready (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
           (opens := (R.symbolic src).opens) before m0 (execution_tail so.execution).2 n later s k shorter there
@@ -204,14 +204,12 @@ theorem single_target {w : Witness R} {permits : HostPermits} (h : DescribePremi
     (owned_reached h free reach).1 (s := s) (f := g) (st := z) ⟨reach, live, found, owes, run, callers, stack⟩ row
   have alone := Strands.controlMatches_alone at_.control
   obtain rfl := Option.some.inj (found.symm.trans H.at_)
-  rcases H.row with code | code
-  · rw [code] at row
-    obtain ⟨_, _, ⟨x, target, targets, _⟩, _⟩ :=
-      binds_ran H.reach_plain (atomicRow_binds H.fn_ H.caller H.stands kind zero) row
-        (by rintro _ _ _ eq; cases eq; exact alone)
-    exact ⟨x, target, targets⟩
-  · rw [code] at row
-    cases row
+  have code := H.source_of_non_goto row (by rintro _ eq; cases eq)
+  rw [code] at row
+  obtain ⟨_, _, ⟨x, target, targets, _⟩, _⟩ :=
+    binds_ran H.reach_plain (atomicRow_binds H.fn_ H.caller H.stands kind zero) row
+      (by rintro _ _ _ eq; cases eq; exact alone)
+  exact ⟨x, target, targets⟩
 
 /-- What is known where a step makes an object held by no strand: the atomic
 statement at `b` of the function `fn` completes, which the activation of the frame
@@ -254,16 +252,10 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of h covered free so described ready
   -- The row is the completion of an atomic statement, and changes no store.
   have ends : (f.point.phase = 7 ∨ f.point.phase = 12) ∧ store = m.store := by
-    rcases H.row with same | same
-    · have row : execRow st.reach (sourceRowOf (R.params src) (R.source src) posInfo f.point f.act) m.store [] =
-          .ok store evs (.atomicEnd next) := by
-        rw [← same]
-        exact row
-      exact AtomicEnds.completed row
-    · have row : execRow st.reach (.outside whyNormalExit) m.store [] = .ok store evs (.atomicEnd next) := by
-        rw [← same]
-        exact row
-      cases row
+    have ran : execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+        .ok store evs (.atomicEnd next) := row
+    rw [H.source_of_non_goto ran (by rintro _ eq; cases eq)] at ran
+    exact AtomicEnds.completed ran
   obtain ⟨phase, rfl⟩ := ends
   -- The statement, and the edge that lets the root of its object leave.
   obtain ⟨some_, all, _⟩ := H.listed h.accepts h.reads

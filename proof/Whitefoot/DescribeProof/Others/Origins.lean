@@ -17,7 +17,7 @@ namespace Kernel.DescribeProof.Origins
 
 /-- The activation a member's statement belongs to is of a frame of the stack. -/
 theorem caller_stands : ∀ frames : List (Frame SourcePt), callersStand frames = true → ∀ f ∈ frames, ∀ act,
-    f.point.caller = some act → ∃ g ∈ frames, g.act = act
+    f.point.callAct? = some act → ∃ g ∈ frames, g.act = act
   | [], _, _, mem, _, _ => by cases mem
   | k :: below, stand, f, mem, act, caller => by
     unfold callersStand at stand
@@ -33,17 +33,17 @@ theorem caller_stands : ∀ frames : List (Frame SourcePt), callersStand frames 
 theorem read_origin {m : Machine SourcePt} (sites : SiteFrames m) {st : Strand SourcePt} (mem : st ∈ m.strands)
     {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct.1 ∈ m.originsRun st.id := by
   obtain ⟨owned, stands, _⟩ := sites
-  cases caller : f.point.caller with
+  cases caller : f.point.callAct? with
   | none =>
     have own : f.readAct = f.act := by
-      show f.point.caller.getD f.act = f.act
+      show f.point.callAct?.getD f.act = f.act
       rw [caller]
       rfl
     rw [own]
     exact (owned st mem).1 f frame
   | some act =>
     have read : f.readAct = act := by
-      show f.point.caller.getD f.act = act
+      show f.point.callAct?.getD f.act = act
       rw [caller]
       rfl
     obtain ⟨g, inside, same⟩ := caller_stands st.frames (stands st mem) f frame act caller
