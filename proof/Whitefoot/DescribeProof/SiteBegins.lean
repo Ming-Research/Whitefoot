@@ -244,7 +244,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
     rw [at_.home, List.length_append, List.length_singleton] at len
     omega
   refine ⟨settles, valid, took, follow, fun _ => ?_, fun started => ?_⟩
-  · have empty : hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+  · have empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) arr.frame.point arr.frame.act) arr.frame.point arr.frame.readAct = [] := by
       refine no_slots (.inl (by rw [point]; exact Nat.zero_lt_succ 3)) ?_
       rw [act]

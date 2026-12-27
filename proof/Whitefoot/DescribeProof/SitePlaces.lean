@@ -278,10 +278,10 @@ open FirstReads in
 /-- A row at a phase no value of the statement is kept to, but for a call's
 result, lists no slot of an earlier row where it does not begin by taking
 that result. -/
-theorem no_slots {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+theorem no_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
     {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7)
     (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
-    hiddenSlots prm source c row pt act = [] := by
+    hiddenSlots prm sp source c row pt act = [] := by
   unfold hiddenSlots
   dsimp only
   have first : (match row with

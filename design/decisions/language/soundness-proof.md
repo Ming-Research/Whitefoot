@@ -1013,3 +1013,8 @@ The Lean model's ownership check judges what an invariant or a separation certif
 ### decision lean-referent-paths-take-the-selection-reads-as-a-premise
 The Lean proof for paths below a reference parameter assumes the row or contract observes what selects a slot or payload when the type and bound alone do not determine it.
 - rejected: an agent proposed a second check at acceptance that the row names the element or enum; the architect rejected it for the owner, because a row can name just a field of the element and a requirement alone can establish a variant [EFF-2, REF-1].
+
+### decision lean-library-definitions-following-the-table-is-proved
+That a library definition does what its row of the operation table says is a condition the Lean proof has to prove, and no part of the trusted base.
+- rejected: an agent proposed one more sentence for it in the trusted base's condition on these definitions; the architect rejected it for the owner, because the definitions are written from the table, and what can be proved should not be trusted.
+- rejected: an agent proposed that a caller's state know only the postconditions; the architect rejected it for the owner, because the state would then know fewer facts than the draft gives.

@@ -125,12 +125,14 @@ theorem in_place_no_reference {R : Reader} {src : SourceProgram} {prior earlier 
     {params : List (RootEntry (R.setting src).toRelSetting)} {c : Control SourcePt}
     (ends : CallEnds R src prior s made earlier g store events params atEnd c)
     (noCall : ∀ entry passed dests resume, c ≠ .call entry passed dests resume)
-    (noJoin : ∀ dest next, c ≠ .joinOne dest next) :
+    (noJoin : ∀ dest next, c ≠ .joinOne dest next)
+    (noHost : ∀ fn passed waits dest writes next, c ≠ .host fn passed waits dest writes next) :
     ∀ e ∈ params, e.held.targets.isNone = true := by
   intro e he
   cases ends with
   | body entry passed dests resume => exact absurd rfl (noCall entry passed dests resume)
   | joined dest next => exact absurd rfl (noJoin dest next)
+  | host fn passed waits dest writes next => exact absurd rfl (noHost fn passed waits dest writes next)
   | inPlace _ _ _ _ _ _ _ _ _ _ _ values =>
     obtain ⟨w, eq⟩ := values e he
     rw [eq]

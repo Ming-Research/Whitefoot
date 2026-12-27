@@ -117,6 +117,12 @@ only of what a call's references name, at the call and at the callee's end
 (`EntryReadsApart`), which no call in the program makes; it has the limit the
 calls have (#2018).
 
+The last four are of the functions with no source body
+(`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
+state and the trusted base agree on the declaration and the postconditions with the arguments passed
+(#2169); `tableRows` and `closes`, what a library function does beyond its
+postconditions (#1872).
+
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
@@ -172,6 +178,10 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
       w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   entered : RaceFreeRuns (R.started src start received) env → EntriesRead w src env start received
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+  declarations : DeclarationsAgree R src
+  hostArguments : HostArgumentsAgree R src env start
+  tableRows : TableRowsFollowed R src env start
+  closes : ClosesHandBackState R src env start
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/

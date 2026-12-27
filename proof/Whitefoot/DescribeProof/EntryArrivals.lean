@@ -208,7 +208,7 @@ theorem passed_arrived (h : DescribePremises w permits src env entryStart receiv
     · rw [plain] at referent
       cases referent
     · obtain ⟨-, typed, kept⟩ := gives.references v hv cov e.name y e.held e.ty rty refs one.content one.type referent
-      obtain ⟨q, captured⟩ := typed fn passed.mem passed.callee.symm sig entry
+      obtain ⟨q, captured⟩ := typed sig (.inl ⟨fn, passed.mem, passed.callee.symm, entry⟩)
       exact ⟨q, captured, kept⟩
   have after : ∀ {e : RootEntry (R.setting src).toRelSetting} {rty mode q},
       captureTyped (R.setting src) rty mode store q e.held = true → ∀ p ∈ heldPlaces e.held,

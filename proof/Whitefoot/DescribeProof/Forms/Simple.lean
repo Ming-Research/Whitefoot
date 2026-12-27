@@ -114,25 +114,29 @@ theorem expr_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (kind : pi.stmt.prod = "expr_stmt") {c : Tree} {rest : List Tree} (kids : pi.stmt.kids = c :: rest)
     (inside : (f.point.pos, .node "expr" [c]) ∈ typedExprs fn)
     (call : callOf (R.params src) (R.source src) (.node "expr" [c]) = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) (.node "expr" [c]) = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name (.node "expr" [c]) = none)
     (spawn : spawnOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (object : objectOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (library : ∀ marked, instanceOf? (R.params src) (R.source src) name marked (.node "expr" [c]) = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
+  have here : fn.name = name := row.named.symm
+  have started : startedCall? (R.params src) (R.source src) name (.node "expr" [c]) = none := by
+    unfold startedCall?
+    rw [spawn, library] <;> rfl
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       s!"{pos}.{0} {"value"}" (.node "expr" [c]) with
   | none =>
     refine absurd ?_ row.some_
-    simp only [stmtEdges, early0, test, kind, kids, declared, spawn, object, gives, Option.getD_none, Option.isSome_none,
+    simp only [stmtEdges, early0, test, kind, kids, here, declared, started, object, gives, Option.getD_none, Option.isSome_none,
       Bool.false_eq_true, ↓reduceIte]
   | some found =>
     obtain ⟨acts, x⟩ := found
     have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
         fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos) acts none [] := by
-      simp only [stmtEdges, early0, test, kind, kids, declared, spawn, object, gives, Option.getD_none, Option.isSome_none,
+      simp only [stmtEdges, early0, test, kind, kids, here, declared, started, object, gives, Option.getD_none, Option.isSome_none,
         Bool.false_eq_true, ↓reduceIte]
     have edge_ : OnEdge R src f st0 acts :=
       onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
@@ -199,26 +203,30 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (right : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = some rhs)
     (expr : rhs.kids.find? (·.prod == "expr") = some e) (inside : (f.point.pos, e) ∈ typedExprs fn)
     (given : (rd.exprTy e).isSome = true) (call : callOf (R.params src) (R.source src) e = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name e = none)
     (spawn : spawnOf (R.params src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (library : ∀ marked, instanceOf? (R.params src) (R.source src) name marked e = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
+  have here : fn.name = name := row.named.symm
+  have started : startedCall? (R.params src) (R.source src) name e = none := by
+    unfold startedCall?
+    rw [spawn, library] <;> rfl
   have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       s!"{pos}.{0} {"value"}" e with
   | none =>
     refine absurd ?_ row.some_
-    simp only [stmtEdges, early0, test, kind, form, noOutcome, kids, right, expr, declared, spawn, object, gives,
+    simp only [stmtEdges, early0, test, kind, form, noOutcome, kids, right, expr, here, declared, started, object, gives,
       Option.getD_none, Option.any_none, Option.bind_some, Bool.false_eq_true, ↓reduceIte]
   | some found =>
     obtain ⟨acts, v⟩ := found
     have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
         fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos)
           (acts ++ [.declare x.text (binderName x.text pos) v s!"{pos}.{0} {"version"}"]) none [] := by
-      simp only [stmtEdges, early0, test, kind, form, noOutcome, kids, right, expr, declared, spawn, object, gives,
+      simp only [stmtEdges, early0, test, kind, form, noOutcome, kids, right, expr, here, declared, started, object, gives,
         Option.getD_none, Option.any_none, Option.bind_some, Bool.false_eq_true, ↓reduceIte]
     have edge_ : OnEdge R src f st0
         (acts ++ [.declare x.text (binderName x.text pos) v s!"{pos}.{0} {"version"}"]) :=

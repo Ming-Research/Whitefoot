@@ -390,7 +390,7 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
     have S := start_edge (live_at _ _ _ f he0).1 start
     obtain ⟨_, fn0, caller0⟩ := live_at _ _ _ f he0
     obtain ⟨s0, state0, args⟩ := start_formed accepts given
-    obtain ⟨rd, fuel, t, launch, result, site, made⟩ := S.read
+    obtain ⟨_, rd, fuel, t, launch, result, site, made⟩ := S.read
     have plain : Plain before := (DescribeProof.SiteEdges.start_rootless made).plain
     -- The header, and the edge that comes back to it.
     obtain ⟨ins, listed, taken⟩ := next_listed next
