@@ -362,7 +362,8 @@ A formal Lean check estimated at 300 s or more builds on eight machines; a last 
 - rejected: an agent proposed cancelling the other parts only on a Lean rejection; the architect rejected it for the owner, because the job running checked code would need write access to cancel the run (data: `research/investigations/test-economy/lean-split-build.md`).
 
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean check of an estimated 600 s or more, given its machine at once, builds on six, else three, while `fast.yml` then holds at most 72 jobs; `proof` judges it, any other uses one.
+A fast Lean check estimated at 600 s or more that waited under 30 s tries six machines, then three, up to 81 fast jobs (84 for the engine's kernel switch), else one, and `proof` judges it.
+- replaced: The limit of 72 fast jobs was on main and the architect changed it for the owner because it kept 47 long checks on one machine in two hours and the replay at 81 with 84 for the switch divided nine more (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: Building every fast Lean check on one machine was on main; the architect changed it for the owner, because a check of 1,710 s is estimated to take 1,070 s on six (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed four machines with fourteen checks divided at once; the architect rejected it for the owner, because a check saves less, closer to the 20% it must save to merge (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed eight machines with six checks divided at once; the architect rejected it for the owner, because it saves about as much time as six with more jobs over the 120 GitHub runs at once (data: `research/investigations/test-economy/lean-split-fast.md`).
