@@ -36,8 +36,8 @@ theorem at_home {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) :
     f.readAct = f.act ∧ f.point.caller = none :=
   have plain := plainPoints (c := R.started src entryStart received) (sourceJudged h.accepts) h.contexts.sites
-    (sitesFollow_of_formed h.contexts.sites) h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
-    (List.mem_of_find?_eq_some found) f frame
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once
+    (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame
   ⟨(SourcePt.reading_plain plain).1 f.act, plain⟩
 
 /-- The same of the frame a strand executes a row of next. -/
