@@ -4,6 +4,8 @@ import Whitefoot.ComparedCalls
 import Whitefoot.RowPrefix
 import Whitefoot.SourceRootTypes
 import Whitefoot.LedPlaces
+import Whitefoot.RegionReads
+import Whitefoot.WriteActs
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -26,7 +28,7 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    its calls keep the ways to what its references select, each live reference has
    one selected target and refers to values of its type, and what the clauses read is
    there. `RowActsStatements.lean` divides `RowTakesActs` into parts (#2161, #2010,
-   #2025, #2026, #2181, #2182 and #2154),
+   #2025, #2026, #2154, #2181 and #2182),
    `ClauseReadStatements.lean` divides `ClauseReadsAvailable` (#2028 to #2030), and
    `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
@@ -189,27 +191,48 @@ end Chains
 
 /-! ## What the version of a parameter's referent keeps of the store -/
 
-mutual
-/-- Whether two contents have one shape and the same values, but at and below
-the paths `free` admits. -/
-def ownedAlike (free : Path → Bool) (at_ : Path) (x y : Owned) : Bool :=
-  free at_ ||
-    match x, y with
-    | .agg heap tag ps, .agg heap' tag' qs => heap == heap' && tag == tag' && partsAlike free at_ 0 ps qs
-    | .keyed es, .keyed fs => decide (Owned.keyed es = Owned.keyed fs)
-    | x, y => decide (x = y)
-termination_by structural x
+/-- A value without what its parts hold: a scalar itself; an aggregate's
+storage kind, tag and number of parts; and of a map, what an index with no cell
+holds. -/
+def Owned.node : Owned → Owned
+  | .agg heap tag ps => .agg heap tag (Parts.ofList (List.replicate ps.length none))
+  | .keyed s => .keyed (.nil s.numbers)
+  | w => w
 
-/-- The same of two values' parts, from the part at an index. -/
-def partsAlike (free : Path → Bool) (at_ : Path) (k : Nat) (ps qs : Parts) : Bool :=
-  match ps, qs with
-  | .nil, .nil => true
-  | .vacant ps, .vacant qs => partsAlike free at_ (k + 1) ps qs
-  | .full v ps, .full w qs => ownedAlike free (at_ ++ [k]) v w && partsAlike free at_ (k + 1) ps qs
-  | .vacant ps, .full _ qs | .full _ ps, .vacant qs => free (at_ ++ [k]) && partsAlike free at_ (k + 1) ps qs
-  | _, _ => false
-termination_by structural ps
+mutual
+/-- The paths at which a value holds one, its own among them. -/
+def Owned.nodePaths : Owned → List Path
+  | .agg _ _ ps => [] :: Parts.nodePaths 0 ps
+  | .keyed s => [] :: Sparse.nodePaths 0 s
+  | _ => [[]]
+
+/-- Those of parts, the first being part `k`. -/
+def Parts.nodePaths : Nat → Parts → List Path
+  | _, .nil => []
+  | k, .vacant r => Parts.nodePaths (k + 1) r
+  | k, .full v r => (Owned.nodePaths v).map (k :: ·) ++ Parts.nodePaths (k + 1) r
+
+/-- Those of a map's cells, counted from index `k`: each cell's own, a hole's
+too, that of the first part under it, and those of its payload. An index with no
+cell may hold a value of one part (`EntryFill.parts`), and another content with one
+default may have a cell there whose payload holds none. -/
+def Sparse.nodePaths : Nat → Sparse → List Path
+  | _, .nil _ => []
+  | k, .cell gap ps r =>
+    ([k + gap] :: [k + gap, 0] :: (Parts.nodePaths 0 ps).map ((k + gap) :: ·)) ++ Sparse.nodePaths (k + gap + 1) r
 end
+
+/-- Whether `free` admits a path or one above it. -/
+def freeAt (free : Path → Bool) (q : Path) : Bool :=
+  (List.range (q.length + 1)).any fun n => free (q.take n)
+
+/-- Whether two contents have one shape and the same values, but at and below
+the paths `free` admits. A map's entries are compared one by one as the parts of
+an aggregate are: a function given a structure and an entry of a map in it can
+write the entry, where its row reads another field of the structure. -/
+def ownedAlike (free : Path → Bool) (x y : Owned) : Bool :=
+  (x.nodePaths ++ y.nodePaths).all fun q =>
+    freeAt free q || decide ((x.at? q).map Owned.node = (y.at? q).map Owned.node)
 
 /-- The place a path selects in what a reference refers to. -/
 def Held.placeBelow : Held → Path → Option Place
@@ -236,7 +259,7 @@ def rootFollows (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (memo : L
         if r' == r || d'.writes.isEmpty then [] else heldPlaces h'
       let free := fun (q : Path) => (h.placeBelow q).any fun p => elsewhere.any (·.covers p)
       match contentValue memo ver, captureContents a.store h with
-      | some x, some y => ownedAlike free [] x y
+      | some x, some y => ownedAlike free x y
       | none, none => true
       | _, _ => free []
 
@@ -1094,7 +1117,19 @@ that chapter 9's boundaries are those of the source, one map giving each of its
 types the setting's: without it EFF-5's judgment says nothing of the calls the
 symbolic code compares. `compared` is EFF-5's judgment in the store of each
 call (`ComparedCallsApart`) of an execution that took no parallel group's
-permission.
+permission. `apart` says that the function's row and contract hold two places
+apart in the store of each such machine (`RowApartHoldsAt`), and `ranges` that
+they do for the elements a range still has where its window lost others
+(`RowRangesApartHoldsAt`). `writes` says that chapters 7 and 9 list each write the acts make
+through a reference (`WriteActsListed`; #2170), without which the row's entry for the
+write says nothing of the act. No proof takes it yet: #814 needs it for
+`ParametersReach.reached`.
+`regions` says that the regions a state reads of a parameter are the paths
+chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
+selection of many elements, below which a path selects nothing
+(`AllSelectionsEnd`; #2090 takes the condition away). `runs` says that a point is
+one node in the views of chapters 7 and 9, which read one value for a symbol there
+(`RunsAgree`; #762 for the nodes and #2088 for the values).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
@@ -1121,6 +1156,17 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     ComparedCallsApart w src env start received m
+  apart : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
+    letI := R.bodyTypes src; RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+  ranges : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
+    letI := R.bodyTypes src; RowRangesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+  writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node (R.bodies src)
+    (writtenPaths (R.functions src) (R.nodeStates src) w.views)
+  regions : letI := R.bodyTypes src
+    RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node
+      (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src))
+  runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/
@@ -1277,9 +1323,9 @@ only a call made in place does. A row that enters a body writes nothing, and
 the two differ only at a destination it left empty: an in-place update takes
 its target's value, which the acts read, and leaves it to the return to put one
 there [OP-12]. So they agree at the target of `x = f(&x)`. Where the row enters
-a body, its activation's arguments are the values; where it carries the call out
-in place, the operation it ran had them as operands. It is said of no row that
-evaluates none (`Control.evaluatesArguments`). -/
+a body or starts a call, its activation's arguments are the values; where it
+carries the call out in place, the operation it ran had them as operands. It is
+said of no row that evaluates none (`Control.evaluatesArguments`). -/
 def ArgumentsGiven (R : Reader) (src : SourceProgram) (st : State (R.setting src))
     (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
     (inputs : SValuation → Prop) (store : Store) (events : List RowEvent) (c : Control SourcePt)
@@ -1294,7 +1340,7 @@ def ArgumentsGiven (R : Reader) (src : SourceProgram) (st : State (R.setting src
     ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
         match c with
-        | .call _ args _ _ => ∀ e ∈ params, (e.name, e.held) ∈ args
+        | .call _ args _ _ | .start _ args _ _ _ => ∀ e ∈ params, (e.name, e.held) ∈ args
         | _ => ∃ targs ws r, params.map (·.held) = ws.map Held.owned ∧
             (R.params src).operation info.callee targs ws = .ok r
 
@@ -1305,13 +1351,19 @@ def ArgumentsTaken (R : Reader) (src : SourceProgram) (st : State (R.setting src
     (inputs : SValuation → Prop) (store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
   ∃ a1 values, ArgumentsGiven R src st before info a inputs store events c a1 values
 
-/-- A row at a point that makes a call and that evaluates its arguments
-(`Control.evaluatesArguments`) takes the acts that do (`ArgumentsTaken`), and
-opens no atomic statement's state. What the call then gives is
-`EntriesAndReturns`'. -/
-def CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
-  R.Described src env start (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
+/-- What a row that evaluates a call's arguments takes of them: the acts that do
+(`ArgumentsTaken`). It opens no atomic statement's state.
+
+- `calls`: a row at a point that makes a call, where it evaluates the arguments
+  (`Control.evaluatesArguments`). What the call then gives is
+  `EntriesAndReturns`'.
+- `starts`: a row that starts a call, whether or not a binding takes the result
+  [WAIT-3]. The start owes the callee's requirements (`SrcCode.owedCalls`), so
+  what the started function finds at its entry is read here; its join, where it
+  has one, is a point that makes the call. -/
+structure CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  calls : R.Described src env start (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ q before info after st inputs,
       SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after →
       R.stateAt src (SPt.of f.point) = some st →
@@ -1321,6 +1373,17 @@ def CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart
       c.evaluatesArguments = true →
       (R.symbolic src).opens (PointReading.statement f.point) = [] ∧
         ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c
+  starts : R.Described src env start (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
+    ∀ before info st inputs,
+      (SPt.of f.point, before, info) ∈ (R.symbolic src).starts →
+      R.stateAt src (SPt.of f.point) = some st →
+      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
+    ∀ store events entry args dest next rel,
+      execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+        .ok store events (.start entry args dest next rel) →
+      (R.symbolic src).opens (PointReading.statement f.point) = [] ∧
+        ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events
+          (.start entry args dest next rel)
 
 /-- What each form of a statement's row is of its edge, but for a call.
 
@@ -1346,8 +1409,8 @@ structure FormsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entr
   stops : R.Described src env start (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
     stuckOwner why = some .operations → R.SiteReached src
 
-/-- What a row executed is of its edge: what its form is, and that a call's
-arguments are taken. -/
+/-- What a row executed is of its edge: what its form is, and that the arguments
+of a call it makes or starts are taken. -/
 structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop extends FormsTake R src env start m prior where
   calls : CallsTake R src env start m prior

@@ -813,7 +813,35 @@ theorem runs_read : RunsRead code takeAll prog real judge launchReading ms 5 whe
     · obtain ⟨_, rfl, _, rfl⟩ := at_call at_ pt
       intro no
       cases no
-  opened _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
+  waits j t s₀ s st₀ st g fr y key act fn i f callee b site begins _ begun e at_ node found waits := by
+    have none_ : ∀ g ∈ prog, g.boundary.waits = false := by decide
+    rw [none_ callee (List.mem_of_find?_eq_some found)] at waits
+    cases waits
+  opens _ _ _ _ _ _ _ _ yes := by cases (show false = true from yes)
+  passes j t s₀ s st₀ st g fr y key fn i f b x a begins _ run act at_ mem root := by
+    obtain ⟨_, which⟩ := member_at begins
+    have head := (running run).head
+    have ends (e : fr.point = (1, 4)) : False := by
+      have site : siteIn layout fr.point = some (fn, i) := at_.site
+      rw [e] at site
+      cases site
+    rcases which with ⟨rfl, _⟩ | ⟨rfl, _⟩
+    · have two : ∀ x ∈ heads, x.2.1 = ([0], 0) → x.2.2 = (1, 1) ∨ x.2.2 = (1, 4) := by decide +kernel
+      rcases two _ head act with e | e
+      · obtain ⟨_, rfl, _, rfl⟩ := at_call at_ e
+        rw [call_contributes] at mem
+        obtain rfl := List.mem_singleton.mp mem
+        cases root
+      · exact ends e
+    · have two : ∀ x ∈ heads, x.2.1 = ([1], 0) → x.2.2 = (1, 2) ∨ x.2.2 = (1, 4) := by decide +kernel
+      rcases two _ head act with e | e
+      · obtain ⟨_, rfl, _, rfl⟩ := at_append at_ e
+        rw [append_contributes] at mem
+        rcases List.mem_cons.mp mem with rfl | mem
+        · cases root
+        · obtain rfl := List.mem_singleton.mp mem
+          cases root
+      · exact ends e
 
 /-! ### The paths passed stand -/
 
