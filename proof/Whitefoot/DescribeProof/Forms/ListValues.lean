@@ -300,13 +300,37 @@ theorem object_arity {rd : ActReads (R.setting program)} {op : ObjectOp} {args :
   | nil =>
     cases form with
     | direct none_ => simp [listEdges, item, none_, object] at nonempty
-    | held move moves later => simp [listEdges, item, moves, later, object] at nonempty
+    | held move moves later => exact (nonempty (by simp only [listEdges, item, moves, later, ↓reduceIte, object])).elim
   | cons a tail =>
     cases tail with
     | nil => exact ⟨a, rfl⟩
     | cons b rest =>
       cases form with
       | direct none_ => simp [listEdges, item, none_, object] at nonempty
-      | held move moves later => simp [listEdges, item, moves, later, object] at nonempty
+      | held move moves later => exact (nonempty (by simp only [listEdges, item, moves, later, ↓reduceIte, object])).elim
+
+/-- A direct stage has no held bindings to retire. -/
+theorem direct_row
+    (premises : DescribePremises w permits program env start received)
+    (free : RaceFreeRuns (R.started program start received) env)
+    (reach : Reaches (R.started program start received) env (Machine.start (R.started program start received)) m)
+    (others : OthersKeep R program env m prior) (here : Here R program m prior s f strand fn s0 st0 inputs)
+    (expressions : ExpressionsTake R program env start m prior) (writes : WritesTake R program env start m prior)
+    (jumps : PlainJump R program m f strand)
+    (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (item : es[i]? = some e)
+    (plain : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none) :
+    Continues R program env m prior s f strand := by
+  let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
+  have form : ValueRow base f.point.pos s0.stmt e second s0.stmt base id e [] := .direct plain
+  cases object : objectOf (R.params program) (R.source program) e with
+  | some pair =>
+    obtain ⟨op, args⟩ := pair
+    obtain ⟨a, rfl⟩ := object_arity here premises.accepts premises.reads stageAt item form object
+    exact object_row premises free reach others here expressions writes jumps stageAt item form object
+  | none =>
+    obtain ⟨inside, name⟩ := ordinary_source here premises.accepts premises.reads premises.laws stageAt item form object
+    exact ordinary_row premises free reach others here expressions writes jumps stageAt item form object inside name
+      (fun _ _ _ _ _ _ mem => absurd mem List.not_mem_nil)
 
 end Kernel.FormsProof.ListStage
