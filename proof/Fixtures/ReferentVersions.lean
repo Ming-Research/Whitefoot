@@ -72,6 +72,11 @@ structure Seen where
   unlike : List String
   /-- The holders read by the remaining acts to reach a place through a reference. -/
   through : List String
+  /-- At a read of a holder just before forming a reference to a whole
+  referent, the holder and the referent. -/
+  borrowing : Option (String × String)
+  /-- At that formation, the referent. -/
+  forming : Option String
   deriving BEq, Repr
 
 /-- Whether an act goes from the root `r`, by at least one step where `below`. -/
@@ -93,6 +98,12 @@ def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Ac
         if (later.drop (i + 1)).any (fun next => match next.place? with
             | some ⟨.through ref, _⟩ => ref == name
             | _ => false) then some holder else none
+      | _ => none
+    borrowing := match later with
+      | .read _ holder [] :: .form _ r [] _ _ :: _ => some (holder, r)
+      | _ => none
+    forming := match later with
+      | .form _ r [] _ _ :: _ => some r
       | _ => none }
 
 end Check
@@ -259,6 +270,13 @@ def copied (form : String) := calling pairDecl "p: &Pair" "reads(p.right), write
 def copiedTwice := calling pairDecl "p: &Pair" "reads(p.right), writes(p.left)"
   ["let a = &p^;", "let d = &a^;", "let b = d^.right;", "set d^.left = 3_u64;", "let c = &d^.right;", "return b;"] pair "p: &s"
 
+/-- At both cuts of `&a^` the acts need the validity of `p`, even though
+neither cut has a remaining act below `p^` by a nonempty path. -/
+def wholeBorrow (ss : List (String × List Seen)) : Bool :=
+  let valid := fun (s : Seen) => s.named.contains "p^" && !s.below.contains "p^" && !s.ended.contains "p^"
+  held ss && ss.any fun (_, cuts) => (cuts.zip cuts.tail).any fun (first, second) =>
+    first.borrowing == some (binderName "a" [0], "p^") && second.forming == some "p^" && valid first && valid second
+
 def copiedPart := calling pairDecl "p: &Pair" "writes(p.left)"
   ["let a = &p^.left;", "set a^ = 3_u64;", "let b = a^;", "return b;"] pair "p: &s"
 
@@ -276,7 +294,8 @@ def copiedThenAssigned := calling pairDecl "p: &Pair, q: &Pair" "reads(p), reads
     report "one arm, not taken" "f" (oneArm 2) ++ report "loop" "f" looped ++ report "payload loop" "f" payloadLoop ++
     report "tag loop" "f" tagLoop ++ report "passed" "f" passed ++ report "passed enum" "f" passedEnum ++
     report "ranges" "f" ranged ++ report "reassigned" "f" reassigned ++ report "updated" "f" updated ++
-    report "copied" "f" (copied "&p^") ++ report "copied by name" "f" (copied "p") ++ report "copied twice" "f" copiedTwice ++
+    report "copied" "f" (copied "&p^") ++ report "copied by name" "f" (copied "p") ++
+    report "copied twice" "f" copiedTwice wholeBorrow ++
     report "copied part" "f" copiedPart ++ report "copied element" "f" copiedElement
   unless bad.isEmpty do throw (IO.userError ("parameters' referents:\n" ++ "\n".intercalate bad))
 
