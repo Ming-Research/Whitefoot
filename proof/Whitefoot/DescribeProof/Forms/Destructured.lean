@@ -379,17 +379,17 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
   · rw [readsAre]
     intro c last acc'' along' stood'' same _ values
     -- The binders written, each with the part of its field.
-    obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
+    obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → PartBinding,
         binder = fun z => ⟨z.1.2, binderName z.1.2 pos, firstName pos s!"field {z.1.2}",
           firstName pos s!"version {z.1.2}",
           .owned ((((partsOf v)[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD v)⟩ := ⟨_, rfl⟩
-    have declared : (zs.map binder).map Binds.act = zs.map (·.2.2) := by
+    have declared : (zs.map binder).map PartBinding.act = zs.map (·.2.2) := by
       rw [List.map_map]
       refine List.map_congr_left fun z mem => ?_
       rw [(each z mem).2, isBinder]
       rfl
     have written_ : fieldWrites f.readAct pos fields v (fieldsBound pi.stmt.kids) =
-        (zs.map binder).map (Binds.write f.readAct) := by
+        (zs.map binder).map (PartBinding.write f.readAct) := by
       unfold fieldWrites
       rw [listed, List.filterMap_map, List.map_map]
       refine filterMap_map fun z mem => ?_
@@ -399,7 +399,7 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
       dsimp only at has
       rw [at_, Option.getD_some] at has
       rw [isBinder]
-      simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, Binds.write]
+      simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, PartBinding.write]
     rw [writes, written_] at stood'' ⊢
     have places : ∀ r, c.place r = (R.reading src m prior s f).place r := fun r =>
       (congrFun same r).trans (row.places along (edgeV.before) rootlessA r)

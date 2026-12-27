@@ -282,7 +282,7 @@ theorem does_consumed (row : AtReads R src env entryStart m prior s f st0 strand
 
 /-- A binder written: the source's name and the binding's, the name its value
 has, its version, and the value. -/
-structure Binds where
+structure PartBinding where
   source : String
   root : String
   name : String
@@ -290,33 +290,33 @@ structure Binds where
   value : Held
 
 /-- The act that declares the binder. -/
-def Binds.act {σ : StateSetting} (y : Binds) : Act σ := .declare y.source y.root y.name y.ver
+def PartBinding.act {σ : StateSetting} (y : PartBinding) : Act σ := .declare y.source y.root y.name y.ver
 
 /-- What the row writes to it. -/
-def Binds.write (act : ActId) (y : Binds) : Place × Held := (Place.binding act y.root, y.value)
+def PartBinding.write (act : ActId) (y : PartBinding) : Place × Held := (Place.binding act y.root, y.value)
 
 /-- The binders' writes, each by the act that declares its binding. -/
 theorem does_binds (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {next : Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop} :
-    ∀ (ys : List Binds) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    ∀ (ys : List PartBinding) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
       {acc : List RowEvent}, Along R src m prior s f st0 inputs done a held →
-      OnEdge R src f st0 (done ++ ys.map Binds.act) → (∀ r, a.place r = (R.reading src m prior s f).place r) →
+      OnEdge R src f st0 (done ++ ys.map PartBinding.act) → (∀ r, a.place r = (R.reading src m prior s f).place r) →
       (∀ y ∈ ys, referentBinding y.root = none) →
       (∀ y ∈ ys, ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
         contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon y.name) =
           some y.value ∧ ValueTyped (st0.applyAll done) w y.name) →
-      Stood R src m s f st0 strand (writeAll (ys.map (Binds.write f.readAct)) next) acc done a →
-      (∀ b out acc, Along R src m prior s f st0 inputs (done ++ ys.map Binds.act) b out →
+      Stood R src m s f st0 strand (writeAll (ys.map (PartBinding.write f.readAct)) next) acc done a →
+      (∀ b out acc, Along R src m prior s f st0 inputs (done ++ ys.map PartBinding.act) b out →
         (∀ r, b.place r = (R.reading src m prior s f).place r) →
-        Stood R src m s f st0 strand next acc (done ++ ys.map Binds.act) b →
+        Stood R src m s f st0 strand next acc (done ++ ys.map PartBinding.act) b →
         Does strand.reach Post (R.SiteReached src) next b.store acc) →
-      Does strand.reach Post (R.SiteReached src) (writeAll (ys.map (Binds.write f.readAct)) next) a.store acc
+      Does strand.reach Post (R.SiteReached src) (writeAll (ys.map (PartBinding.write f.readAct)) next) a.store acc
   | [], done, a, held, acc, along, _, places, _, _, stood, rest => by
-    have same : done ++ ([] : List Binds).map Binds.act = done := List.append_nil _
+    have same : done ++ ([] : List PartBinding).map PartBinding.act = done := List.append_nil _
     rw [same] at rest
     exact rest a held acc along places stood
   | y :: ys, done, a, held, acc, along, edge, places, own, values, stood, rest => by
-    have all_ : done ++ (y :: ys).map Binds.act = done ++ [y.act] ++ ys.map Binds.act := by simp
+    have all_ : done ++ (y :: ys).map PartBinding.act = done ++ [y.act] ++ ys.map PartBinding.act := by simp
     rw [all_] at edge rest
     have one := edge.before
     refine does_write_taken row.writes row.ready row.at_ row.plain (act := y.act) along one trivial

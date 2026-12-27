@@ -463,17 +463,17 @@ theorem place_match_takes
       exact payloads j _ (named_at at_)
   · intro c last acc'' along' stood'' same _ values
     -- The binders written, each with the payload of its field.
-    obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
+    obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → PartBinding,
         binder = fun z => ⟨z.1.2, binderName z.1.2 (pos ++ [k]), armName pos k s!"payload {z.1.2}",
           armName pos k s!"version {z.1.2}",
           .owned ((((partsOf v)[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD v)⟩ := ⟨_, rfl⟩
-    have declares : (zs.map binder).map Binds.act = zs.map (·.2.2) := by
+    have declares : (zs.map binder).map PartBinding.act = zs.map (·.2.2) := by
       rw [List.map_map]
       refine List.map_congr_left fun z mem => ?_
       rw [(readOf z mem).2, isBinder]
       rfl
     have written_ : armWrites (R.params src) (R.source src) f.readAct pos k (some arm) none v =
-        (zs.map binder).map (Binds.write f.readAct) := by
+        (zs.map binder).map (PartBinding.write f.readAct) := by
       by_cases bare : zs = []
       · rw [armWrites_bare (by rw [binders, bare]; rfl), bare]
         rfl
@@ -487,7 +487,7 @@ theorem place_match_takes
         rw [at_, Option.getD_some] at has
         rw [isBinder]
         simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq,
-          Binds.write]
+          PartBinding.write]
     rw [onward, written_] at stood'' ⊢
     have places : ∀ r, c.place r = (R.reading src m prior s f).place r := fun r =>
       (congrFun same r).trans (row.places along edgeV.before rootlessA r)

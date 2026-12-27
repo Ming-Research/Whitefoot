@@ -532,17 +532,17 @@ theorem reference_match_takes
   refine does_read row.plain stood1 fun h' acc2 got' stood2 => ?_
   obtain rfl := Option.some.inj (got.symm.trans got')
   -- The binders written, each with a reference to the payload of its field.
-  obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
+  obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → PartBinding,
       binder = fun z => ⟨z.1.2, binderName z.1.2 (pos ++ [k]), armName pos k s!"payload {z.1.2}",
         armName pos k s!"version {z.1.2}",
         (h.below [(fields.findIdx? (· == z.1.1)).getD 0]).borrowed⟩ := ⟨_, rfl⟩
-  have declares : (zs.map binder).map Binds.act = zs.map (·.2.2) := by
+  have declares : (zs.map binder).map PartBinding.act = zs.map (·.2.2) := by
     rw [List.map_map]
     refine List.map_congr_left fun z mem => ?_
     rw [(formOf_ z mem).2, isBinder]
     rfl
   have written_ : armWrites (R.params src) (R.source src) f.readAct pos k (some arm) (some h) v =
-      (zs.map binder).map (Binds.write f.readAct) := by
+      (zs.map binder).map (PartBinding.write f.readAct) := by
     by_cases bare : zs = []
     · rw [armWrites_bare (by rw [binders, bare]; rfl), bare]
       rfl
@@ -555,7 +555,7 @@ theorem reference_match_takes
       dsimp only at has
       rw [at_, Option.getD_some] at has
       rw [isBinder]
-      simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, Binds.write]
+      simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, PartBinding.write]
   rw [onward, written_] at stood2 ⊢
   have places : ∀ r, b.place r = (R.reading src m prior s f).place r := fun r =>
     row.places along edgeV.before rootlessA r

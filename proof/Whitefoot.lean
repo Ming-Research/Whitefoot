@@ -1461,6 +1461,7 @@ import Whitefoot.DescribeProof.Forms.Stores
 import Whitefoot.DescribeProof.Forms.Unreferred
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Held
+import Whitefoot.DescribeProof.Forms.HeldSlots
 import Whitefoot.DescribeProof.Forms.Holes
 import Whitefoot.DescribeProof.Forms.Eaten
 import Whitefoot.DescribeProof.Forms.Moving
