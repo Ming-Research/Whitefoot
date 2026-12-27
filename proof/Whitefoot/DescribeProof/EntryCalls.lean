@@ -1,4 +1,6 @@
+import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.PointEdges
+import Whitefoot.DescribeProof.RootTypes.Trees
 
 /-!
 # The edge of a row's call (part L8, #1992)
@@ -16,6 +18,7 @@ call, and among its starts for a start.
 namespace Kernel.DescribeProof.EntryCalls
 
 open CallEdges SourceStarts
+open _root_.Kernel.DescribeProof.Formed (edge_from found_fn point_edge)
 open RootTypes (Each letParts let_parts among among_prods few_kids one_among node_of found_prod stmt_derived)
 
 /-! ## The expression a row evaluates -/

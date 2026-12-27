@@ -1428,7 +1428,7 @@ import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Forms.Params
-import Whitefoot.DescribeProof.Forms.Arms
+import Whitefoot.DescribeProof.Forms.Grown
 import Whitefoot.DescribeProof.Forms.Following
 import Whitefoot.DescribeProof.Forms.Leaving
 import Whitefoot.DescribeProof.Forms.RowEnd
@@ -1485,7 +1485,6 @@ import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.RowCalls
 import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.SourceForms
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.DescribeProof.CallPoints
