@@ -188,8 +188,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
         (so.before _ (List.suffix_refl _)) s f ready0 fn c t found stands kind inside
       exact ⟨x, target, r, o, targets, (recordOf_same so.execution same f.readAct).trans record, place⟩
     · obtain ⟨_, _, _, _, _, launch⟩ := launches
-      rw [H.caller] at launch
-      cases launch
+      simp [SourcePt.callAct?, H.caller] at launch
     · obtain ⟨r, record, _, opened⟩ := record_after (joinOf := (R.symbolic src).joinOf)
         (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) so.execution (arrives_any arrives) record0
       obtain ⟨made, earlier, g, left, last, recordMade⟩ := left_from (joinOf := (R.symbolic src).joinOf)
