@@ -1,0 +1,218 @@
+import Fixtures.AccumulatedForms
+
+/-! # Accumulation into elements, fields and referents (PAR-4)
+
+Each accepted program holds a loop whose iterations add to elements of an array,
+to a field, or to what a reference leads to, and the judgment permits the site
+with the cells listed. Each refused one differs in what [PAR-4] rests on: its
+members' obligations are proved, and the loop is refused all the same. The verdicts
+are the ones the compiler gives the like loops of its corpus
+(`compiler/src/driver/tests/kernel_corpus.rs`), but for the entries marked as
+limits, which the draft permits and this reading does not. -/
+
+namespace AccumulatedPlaces
+
+open Kernel DerivedSites AccumulatedForms
+
+/-! ## The programs -/
+
+/-- What a cell stands for, as the lists below write it. -/
+def told (c : SiteCell) : String := c.root
+
+/-- The binding `x` declared at statement `i` of the body, with steps below
+it. -/
+def below (x : String) (i : Nat) (steps : String := "") : String := binderName x [i] ++ steps
+
+/-- An array of four subscripts, `0, 2, 2, 1`, after an array `h` of four
+elements. -/
+def subscripts : List String :=
+  [array "h" 4, array "d" 4, "  set d[1_u64] = 2_u64;", "  set d[2_u64] = 2_u64;", "  set d[3_u64] = 1_u64;"]
+
+/-- Four iterations of `body`, each where the subscript `k` it reads is below
+four. -/
+def guarded (body : List String) (d : String := "d") : List String :=
+  times 4 ([s!"    let k = {d}[i];", "    if k < 4_u64 {"] ++ body.map ("  " ++ ·) ++ ["    }"])
+
+/-- The loop over `h` in `main`, its sixth statement. -/
+def histogram (body : List String) (others : List String := []) : Source :=
+  mainWith others (subscripts ++ guarded body)
+
+/-- The same beside an array `a` of four elements, the seventh. -/
+def histogramWith (body : List String) (others : List String := []) : Source :=
+  mainWith others (subscripts ++ [array "a" 4] ++ guarded body)
+
+/-- The loop in a function that is given the arrays. -/
+def referred (body : List String) : Source :=
+  mainWith (["fn count(h: &Array<u64, 4>, d: &Array<u64, 4>) -> result: unit reads(d), writes(h) {"] ++
+      guarded body "d^" ++ ["  return unit;", "}"])
+    (subscripts ++ ["  count(h: &h, d: &d);"])
+
+def record : List String := ["struct Tally {", "  count: u64;", "  other: u64;", "}"]
+
+/-- Four iterations over a struct `s`, the second statement of `main`. -/
+def tally (body : List String) (others : List String := []) : Source :=
+  mainWith (record ++ others) ("  let s = Tally(count: 1_u64, other: 2_u64);" :: times 4 body)
+
+/-- The loop over an array of structs `h`, the seventh statement of `main`. -/
+def tallies (body : List String) : Source :=
+  mainWith record (["  let s = Tally(count: 1_u64, other: 2_u64);", "  let h = array_filled::<Tally, 4>(value: s);"] ++
+    subscripts.drop 1 ++ guarded body)
+
+/-- A loop over an array of arrays, where each iteration adds to the elements of
+one of them, whose number `row` gives. -/
+def rows (row : String) : Source :=
+  mainWith (["fn count(m: &Array<Array<u64, 3>, 2>, d: &Array<u64, 4>) -> result: unit reads(d), writes(m) {"] ++
+    times 4 [s!"    let k = {row};", "    if k < 2_u64 {", "      for (j in 0_u64..3_u64) {",
+      "        set m^[k][j] = m^[k][j] +wrap 1_u64;", "      }", "    }"] ++ ["  return unit;", "}"]) []
+
+/-- Gives what its parameter leads to another value. -/
+def bump : List String := ["fn bump(p: &u64) -> result: unit writes(p) {", "  set p^ = 0_u64;", "  return unit;", "}"]
+
+/-- A loop over the reference parameter `p`, called once. -/
+def total (body : List String) : Source :=
+  mainWith (["fn total(p: &u64) -> result: unit writes(p) {"] ++ times 4 body ++ ["  return unit;", "}"])
+    ["  let s = 10_u64;", "  total(p: &s);"]
+
+/-- A program whose loop at `first` of `fn` is a permitted site with these cells,
+each with its row or constant. -/
+structure Accepted where
+  name : String
+  source : Source
+  fn : String := "main"
+  first : SPos := [5]
+  cells : List (String × String) := [(below "h" 0 "[*]", "+wrap u64")]
+
+def addOne : String := "    set h[k] = h[k] +wrap 1_u64;"
+
+def accepted : List Accepted := [
+  { name := "a histogram", source := histogram [addOne] },
+  { name := "a histogram through reference parameters", source := referred ["    set h^[k] = h^[k] +wrap 1_u64;"],
+    fn := "count", first := [0], cells := [("h^[*]", "+wrap u64")] },
+  { name := "the same with the subscript assigned in a branch",
+    source := referred ["    if i == 3_u64 {", "      set k = 0_u64;", "    }", "    set h^[k] = h^[k] +wrap 1_u64;"],
+    fn := "count", first := [0], cells := [("h^[*]", "+wrap u64")] },
+  { name := "a loop that adds to what its parameter leads to", source := total ["    set p^ = p^ +wrap i;"],
+    fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
+  { name := "the same by a call",
+    source := mainWith (adder ++ ["fn total(p: &u64) -> result: unit writes(p) {"] ++ times 4 ["    add(p: p, v: i);"] ++
+      ["  return unit;", "}"]) [], fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
+  { name := "a field beside a read of another", source := tally ["    set s.count = s.count +wrap 1_u64;", "    let o = s.other;"],
+    first := [1], cells := [(below "s" 0 ".0", "+wrap u64")] },
+  { name := "a field of each element", source := tallies ["    set h[k].count = h[k].count +wrap 1_u64;"],
+    first := [6], cells := [(below "h" 1 "[*].0", "+wrap u64")] },
+  { name := "elements of an array of arrays", source := rows "d^[i]", fn := "count", first := [0],
+    cells := [("m^[*][*]", "+wrap u64")] },
+  { name := "through a reference the member forms",
+    source := histogram ["    let r = &h[k];", "    set r^ = r^ +wrap 1_u64;"] },
+  { name := "through such a reference passed to a call",
+    source := histogram ["    let r = &h[k];", "    add(p: r, v: i);"] adder },
+  { name := "read through such a reference and written by the subscript",
+    source := histogram ["    let r = &h[k];", "    set h[k] = r^ +wrap 1_u64;"] },
+  { name := "an element passed to a call", source := histogram ["    add(p: &h[k], v: i);"] adder },
+  { name := "a field passed to a call", source := tally ["    add(p: &s.count, v: i);"] adder, first := [1],
+    cells := [(below "s" 0 ".0", "+wrap u64")] },
+  { name := "one element passed to a call",
+    source := mainWith adder (array "h" 4 :: times 4 ["    add(p: &h[1_u64], v: i);"]), first := [1],
+    cells := [(below "h" 0 "[1]", "+wrap u64")] },
+  { name := "one constant", source := histogram ["    set h[k] = 7_u64;"], cells := [(below "h" 0 "[*]", "7 u64")] },
+  { name := "the old value of an element in a temporary",
+    source := histogram ["    let t = h[k];", "    set h[k] = t +wrap 1_u64;"] },
+  { name := "the result for an element in a temporary",
+    source := histogram ["    let u = h[k] +wrap i;", "    set h[k] = u;"] },
+  { name := "two elements by two rows",
+    source := mainOf (array "h" 4 :: times 4 ["    set h[0_u64] = h[0_u64] +wrap 1_u64;",
+      "    set h[1_u64] = h[1_u64] *wrap 3_u64;"]), first := [1],
+    cells := [(below "h" 0 "[0]", "+wrap u64"), (below "h" 0 "[1]", "*wrap u64")] },
+  { name := "an element of its own for each iteration, which no copy serves",
+    source := mainOf (array "h" 4 :: times 4 ["    set h[i] = 0_u64;"]), first := [1], cells := [] },
+  { name := "its own element added to", source := mainOf (array "h" 4 :: times 4 ["    set h[i] = h[i] +wrap 1_u64;"]),
+    first := [1], cells := [] }]
+
+/-- A program whose loop at `first` of `fn` is refused. -/
+structure Refused where
+  name : String
+  source : Source
+  fn : String := "main"
+  first : SPos := [5]
+
+def refused : List Refused := [
+  { name := "an element read besides", source := histogram ["    let x = h[0_u64];", addOne] },
+  { name := "an element read besides that no iteration adds to, a limit of the model",
+    source := histogram ["    if k < 3_u64 {", "      let j = k + 1_u64;", "      set h[j] = h[j] +wrap 1_u64;",
+      "      let z = h[0_u64];", "    }"] },
+  { name := "two rows on elements through a parameter",
+    source := referred ["    set h^[k] = h^[k] +wrap 1_u64;", "    set h^[k] = h^[k] *wrap 3_u64;"],
+    fn := "count", first := [0] },
+  { name := "a field read besides", source := tally ["    let o = s.count;", "    set s.count = s.count +wrap 1_u64;",
+    "    set s.other = o;"], first := [1] },
+  { name := "the struct written whole besides",
+    source := tally ["    set s.count = s.count +wrap 1_u64;", "    set s = Tally(count: 0_u64, other: 0_u64);"],
+    first := [1] },
+  { name := "an element read whole beside its field",
+    source := tallies ["    let w = h[k];", "    set h[k].count = h[k].count +wrap 1_u64;"], first := [6] },
+  { name := "a field of an element written plainly", source := tallies ["    set h[k].count = i;"], first := [6] },
+  { name := "a subscript read from the array added to", source := rows "m^[0_u64][0_u64]", fn := "count", first := [0] },
+  { name := "a parameter's referent written plainly", source := total ["    set p^ = i;"], fn := "total", first := [0] },
+  { name := "a value kept elsewhere through a reference the member forms",
+    source := histogramWith ["    let r = &h[k];", "    set a[i] = r^;", "    set r^ = r^ +wrap 1_u64;"], first := [6] },
+  { name := "such a reference bound to another variable, a limit of the model",
+    source := histogram ["    let r = &h[k];", "    let q = r;", "    set q^ = q^ +wrap 1_u64;"] },
+  { name := "a subscript assigned after a reference was formed by it",
+    source := histogram ["    let r = &h[k];", "    set k = 0_u64;", "    set h[k] = r^ +wrap 1_u64;"] },
+  { name := "the same by way of a temporary",
+    source := histogram ["    let r = &h[k];", "    set k = 0_u64;", "    let t = r^;", "    set h[k] = t +wrap 1_u64;"] },
+  { name := "a subscript assigned after an element was read by it",
+    source := histogram ["    let t = h[k];", "    set k = 0_u64;", "    set h[k] = t +wrap 1_u64;"] },
+  { name := "a subscript changed by a call after an element was read by it",
+    source := histogram ["    let t = h[k];", "    bump(p: &k);", "    if k < 4_u64 {",
+      "      set h[k] = t +wrap 1_u64;", "    }"] bump },
+  { name := "a subscript changed through a reference after another was formed by it",
+    source := histogram ["    let r = &h[k];", "    let q = &k;", "    set q^ = 0_u64;", "    if k < 4_u64 {",
+      "      set h[k] = r^ +wrap 1_u64;", "    }"] },
+  { name := "another element written between the read and the write",
+    source := histogram ["    let t = h[k];", "    set h[0_u64] = h[0_u64] +wrap 1_u64;", "    set h[k] = t +wrap 1_u64;"] },
+  { name := "an element kept across the steps of the loop that counts the subscript",
+    source := mainOf (array "h" 4 :: times 4 ["    let t = 0_u64;", "    for (j in 0_u64..3_u64) {",
+      "      if j == 0_u64 {", "        set t = h[j];", "      } else {", "        set h[j] = t +wrap 1_u64;", "      }",
+      "    }"]), first := [1] },
+  { name := "a callee that compares an element",
+    source := histogram ["    below(p: &h[k], v: i);"]
+      (over "below" ["  if p^ < 100_u64 {", "    set p^ = p^ +wrap v;", "  }"]) },
+  { name := "a callee that compares a field",
+    source := tally ["    below(p: &s.count, v: i);"]
+      (over "below" ["  if p^ < 100_u64 {", "    set p^ = p^ +wrap v;", "  }"]), first := [1] },
+  { name := "two constants",
+    source := histogram ["    set h[k] = 7_u64;", "    set h[k] = 8_u64;"] },
+  { name := "a constant and a row", source := histogram [addOne, "    set h[k] = 7_u64;"] },
+  { name := "one element by one row and any by another",
+    source := histogram ["    set h[0_u64] = h[0_u64] +wrap 1_u64;", "    set h[k] = h[k] *wrap 3_u64;"] },
+  { name := "one element written plainly",
+    source := mainOf (array "h" 4 :: times 4 ["    set h[1_u64] = i;"]), first := [1] },
+  { name := "a subscript that holds an element's old value",
+    source := histogram ["    let t = h[k];", "    if t < 4_u64 {", "      set h[t] = h[t] +wrap 1_u64;", "    }"] }]
+
+/-! ## The sites -/
+
+/-- What is wrong with the site of an accepted program. -/
+def Accepted.problem (a : Accepted) : Option String :=
+  let s : SourceSite := { fn := a.fn, first := a.first, form := .loop }
+  if !sitePermitted DerivedSites.params a.source s then
+    let proved := (a.source.fn? a.fn).any fun f =>
+      (memberOf DerivedSites.params a.source f [] (.iteration a.first)).any (·.2)
+    some s!"{a.name}: no site, its obligations are proved: {proved}"
+  else
+    let got := (s.cells DerivedSites.params a.source).map fun c => (told c, c.how.key)
+    if got == a.cells then none else some s!"{a.name}: {got}"
+
+def Refused.problem (r : Refused) : Option String :=
+  let s : SourceSite := { fn := r.fn, first := r.first, form := .loop }
+  if sitePermitted DerivedSites.params r.source s then some s!"{r.name}: a site"
+  else if (r.source.fn? r.fn).any fun f =>
+      (memberOf DerivedSites.params r.source f [] (.iteration r.first)).any (·.2) then none
+  else some s!"{r.name}: the obligations are not proved"
+
+#eval show IO Unit from do
+  let problems := accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+end AccumulatedPlaces

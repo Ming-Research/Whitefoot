@@ -25,7 +25,9 @@ its form. -/
 abbrev Listed := SPos × Nat × SiteForm
 
 /-- The second case's parameters, with the operations `imin` and `imax` and the
-prelude's `True` resolved, which that case names nowhere. -/
+prelude's `True` resolved, which that case names nowhere, and with the source's
+own structs: their constructions, their fields, each by the one struct that
+declares its name, and arrays filled with one. -/
 def params : RowParams :=
   { secondCaseParams with
     callee := fun src path =>
@@ -33,7 +35,22 @@ def params : RowParams :=
       | ["imin"] => .operation "imin"
       | ["imax"] => .operation "imax"
       | ["True"] => .construction 1 []
-      | _ => secondCaseParams.callee src path }
+      | [n] =>
+        match src.structs.lookup n with
+        | some fields => .construction 0 fields
+        | none => secondCaseParams.callee src path
+      | _ => secondCaseParams.callee src path
+    step := fun src s =>
+      match s.kids with
+      | [.leaf _, .leaf x] => fieldIndex src x.text
+      | _ => none
+    operation := fun row targs xs =>
+      match row, targs, xs with
+      | "array_filled", [_, n], [.agg box tag ps] =>
+        match (arrayCount n).val with
+        | some count => .ok (Prelude.arrayFilled count (.agg box tag ps))
+        | none => .error "array_filled takes a literal count"
+      | _, _, _ => secondCaseParams.operation row targs xs }
 
 def derived (src : Source) : List Listed :=
   (sitesOf params src).map fun s => (s.first, s.count, s.form)
@@ -174,10 +191,10 @@ def expected : List (String × Source × List Listed) := [
   ("the same element by its own name", through "a", [([2], 1, .loop)]),
   ("a call of a function with no source body (#2138)", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
-  ("the binder's element, written by a call (#2138)",
+  ("the binder's element, written by a call",
     programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
       "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 ["    put(s: &a[i], v: i);"] ++
-      ["  let x = a[0_u64];", "  return x;", "}"]), []),
+      ["  let x = a[0_u64];", "  return x;", "}"]), [([1], 1, .loop)]),
   ("a declaration by a conditional (#2138)",
     mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
       "  set y = 1_u64;"]), [lets]),
@@ -205,7 +222,7 @@ def expected : List (String × Source × List Listed) := [
   ("a sum a member's condition reads", summing [] ["    if s < 100_u64 {", "      set s = s +wrap 1_u64;", "    }"], []),
   ("a sum of itself", summing [] ["    set s = s +wrap s;"], []),
   ("a sum of another cell", summing ["  let t = 1_u64;"] ["    set s = s +wrap t;", "    set t = t +wrap 1_u64;"], [lets]),
-  ("a sum a member forms a reference to", summing [] ["    let r = &s;", add], []),
+  ("a sum a member forms a reference to, which nothing uses", summing [] ["    let r = &s;", add], [([1], 1, .loop)]),
   ("a sum passed to a call",
     mainWith look ("  let s = 10_u64;" :: times 4 ["    let v = look(r: &s);", "    set s = s +wrap 1_u64;"]), []),
   ("two rows on one binding", summing [] [add, "    set s = s *wrap 3_u64;"], []),

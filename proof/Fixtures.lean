@@ -74,6 +74,7 @@ import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
 import Fixtures.AccumulatedForms
+import Fixtures.AccumulatedPlaces
 import Fixtures.CalleeCover
 import Fixtures.CellControls
 import Fixtures.StatementCover
