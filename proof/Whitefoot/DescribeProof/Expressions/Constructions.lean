@@ -53,9 +53,9 @@ theorem construct_named (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
     exact List.mem_cons_of_mem _ hk
   have operands : ((fields.map (·.2)).map st.canon).mapM
       (contentValue (evalAll σ v (st.addValue name value ty))) = some ws := by
-    refine mapM_contents (by rw [List.length_map]; exact len) fun y u there => ?_
-    rw [List.zip_map_left] at there
-    obtain ⟨⟨x, u'⟩, there, is⟩ := List.mem_map.1 there
+    refine mapM_contents (by rw [List.length_map]; exact len) fun y u mem' => ?_
+    rw [List.zip_map_left] at mem'
+    obtain ⟨⟨x, u'⟩, there, is⟩ := List.mem_map.1 mem'
     cases is
     have old := holds x u' there
     obtain ⟨k, memk, called⟩ := node_of_content old
@@ -78,17 +78,16 @@ theorem construct_named (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
       rfl
     rw [found]
     exact filter_some_of (inTypeRange_of_typedHeld typed)
-  have performed : st.perform (.construct name tag fields ty) = st.addValue name value ty := by
-    rw [is]
-    rfl
-  refine ⟨⟨rfl, ?_⟩, ?_, ?_, ty, ?_, typed⟩
-  · rw [performed]
-    exact new_nodes named wf' mem self.symm content typed
-  · rw [performed, self]
+  subst is
+  refine ⟨⟨rfl, new_nodes named wf' mem self.symm content typed⟩, ?_, ?_, ty, ?_, typed⟩
+  · show (st.addValue name _ ty).isVal ((st.addValue name _ ty).canon name) = true
+    rw [self]
     exact isVal_of_node (wf_parts wf').1 mem rfl
-  · rw [performed, self]
+  · show contentIn _ ((st.addValue name _ ty).canon name) = _
+    rw [self]
     exact content
-  · rw [performed, self]
+  · show (st.addValue name _ ty).tyOf ((st.addValue name _ ty).canon name) = _
+    rw [self]
     exact tyOf_of_mem (wf_parts wf').1 mem
 
 end TheAct
@@ -117,7 +116,7 @@ theorem field_chosen (f : String) : ∀ {as : List (Option String × Tree)} {xs 
       | true =>
         have found : some (l, x) = some p := by simpa only [same] using found
         cases found
-        exact ⟨n, h, by simp only [same, Option.map_some], by simp only [same, Option.map_some], here⟩
+        exact ⟨n, h, by simp only [Option.map_some], by simp only [Option.map_some], here⟩
       | false =>
         have found : ((as.map (·.1)).zip xs).find? (·.1 == some f) = some p := by simpa only [same] using found
         obtain ⟨n', h', tree, value, stands⟩ := field_chosen f rest found
@@ -225,7 +224,7 @@ theorem constructed_typed (reads : StateReading src prm sp bound) (hf : f ∈ sr
     rw [written_expr]
     refine (reads.borrows f hf _ mem').1 (m.written a) ?_
     show m.written a ∈ (match resolveCall prm src (.node "call" (ck.map m.written)) with
-      | .operation _ | .construction _ _ => (callArgs (ck.map m.written)).map (·.2)
+      | .operation _ | .construction _ _ => (callArgs (ck.map m.written)).map Prod.snd
       | _ => [])
     rw [resolves]
     exact there
@@ -233,7 +232,7 @@ theorem constructed_typed (reads : StateReading src prm sp bound) (hf : f ∈ sr
         some (tag, ns.map m.written) := by
       show (match resolveCall prm src (.node "call" (ck.map m.written)) with
         | .construction tag fields =>
-          (fields.mapM fun x => ((callArgs (ck.map m.written)).find? (·.1 == some x)).map (·.2)).map (tag, ·)
+          (fields.mapM fun x => ((callArgs (ck.map m.written)).find? fun p => p.1 == some x).map Prod.snd).map (tag, ·)
         | _ => none) = _
       rw [resolves]
       show (fields.mapM fun x => ((callArgs (ck.map m.written)).find? (·.1 == some x)).map (·.2)).map (tag, ·) = _
@@ -342,7 +341,6 @@ theorem exprActs_construction {σ : StateSetting} {prm : RowParams} {sp : Source
   unfold exprActs at gives
   dsimp only at gives
   rw [kids] at gives
-  dsimp only at gives
   rw [target] at gives
   cases fields with
   | nil =>
@@ -413,7 +411,7 @@ theorem construction_taken (given : OperandPremises env start received m prior s
       (name := x) (a := b) (prior := held) (h := .owned (.agg false tag (Parts.ofList []))) fun v _ _ =>
         lit_named h.laws wf formed typed b v
     exact ⟨WalkEnd.gives b.store [] _, K.here b.store _, b, _, taken, rfl,
-      K.left_kept row (addValue_roots _ _ _ _), fun v out _ => says (holds v out).1 typed⟩
+      K.left_kept row (addValue_roots _ _ _ _), fun v out _ => says (b := b) (holds v out).1 typed⟩
   · rw [List.append_assoc] at edge
     have first := operands_evaluated given atoms (fuel := fuel) made
       (fun n hn => ⟨(operands n hn).1, (operands n hn).2.1⟩) (fun n hn => (operands n hn).2.2) edge placed row
@@ -446,7 +444,7 @@ theorem construction_taken (given : OperandPremises env start received m prior s
           exact construct_named h.laws wf formed c len
             (fun y w mem => content_of_inputs keeps (contents y w mem).1) typed
       refine ⟨WalkEnd.gives c.store [] _, K.here c.store _, c, _, taken, rfl,
-        K.left_kept stand (addValue_roots _ _ _ _), fun v out' covers => says (holds v out').1 ?_⟩
+        K.left_kept stand (addValue_roots _ _ _ _), fun v out' covers => says (b := c) (holds v out').1 ?_⟩
       obtain ⟨⟨u, before, covered⟩, _⟩ := FormsProof.acts_back taken ⟨v, out', covers⟩
       exact (each u before covered).2.2
 

@@ -247,8 +247,19 @@ theorem atomActs_borrow (none_ : runBorrow? p = none)
   rw [none_] at h
   obtain ⟨⟨as, at_⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨ty, given, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
-  cases Option.some.inj h
+  have h : ∃ form, at_.forming name ty = some form ∧ some (as ++ [form], name) = some (acts, x) := by
+    cases root : at_.root with
+    | some r =>
+      rw [root] at h
+      exact ⟨.form name r at_.path ty none, by simp only [PlaceAt.forming, root], h⟩
+    | none =>
+      rw [root] at h
+      have h : ((at_.through.map fun ref => Act.refPart (σ := σ) name ref at_.path ty).bind fun form =>
+        some (as ++ [form], name)) = some (acts, x) := h
+      obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
+      exact ⟨form, by simp only [PlaceAt.forming, root]; exact made, h⟩
+  obtain ⟨form, made, h⟩ := h
+  cases h
   exact ⟨rfl, as, at_, ty, form, found, given, made, rfl⟩
 
 /-- The trees of an atom that has acts. -/
@@ -318,8 +329,8 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
         withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run_ :=
       funext fun k => withAtom_run kids run k
     rw [walk] at stands ⊢
-    exact .inr (places.runs fuel (by omega) _ run_ run typed fuel' name acts made found later st b held acc k edge
-      placed stands)
+    exact .inr (places.runs fuel (by omega) (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) run_ run typed fuel' name
+      acts made found later st b held acc k edge placed stands)
   | none =>
     obtain ⟨named, as, at_, ty, form, found, given_, forming, rfl⟩ := atomActs_borrow run gives
     have mem := typed
@@ -406,7 +417,7 @@ theorem atoms_taken (forms : ReferencesForm)
       rw [back, written_expr, written_single] at typed
       rcases atom_shape h.reads hf typed with ⟨t, e⟩ | ⟨_, _, e⟩ | ⟨_, e, is⟩ | ⟨o, p', e, _⟩
       · exact absurd (written_to_leaf held_ (List.cons.inj e).1) (leaf t)
-      · cases e
+      · exact absurd (List.cons.inj e).2 (by simp)
       · cases e
         exact (written_prod held_ p).symm.trans is
       · have e : mv.written p = .node "borrow_expr" [o, p'] := (List.cons.inj e).1
