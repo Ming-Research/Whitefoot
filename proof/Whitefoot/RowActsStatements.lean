@@ -623,8 +623,9 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
             ∀ ver ty t h k, (st0.applyAll before).rootVer z.1 = some ver → (st0.applyAll before).tyOf ver = some ty →
               (d.parameter, t, BindMode.ref) ∈ body.params → a.capture d = some h → ∀ row ∈ d.writes,
               let eval := frozenIndex (st0.applyAll before) a.entry (a.inputs d) d
-              RegionReads.Goes (R.setting src) (R.cells src) d (fun x => eval (.name x)) (w.callVal m f) ty t
-                (row.region eval) (l.known.steps.take k) →
+              letI := R.bodyTypes src
+              RegionReads.CallEntryMatches (R.setting src) (R.cells src) (comparedCovers fn.boundary) o.resolve
+                d eval (w.callVal m f) ty t row (l.known.steps.take k) →
               (row.reached.places (R.setting src) (fun x => eval (.name x)) ty h
                 (captureContents a.store h)).isSome = true
   owned : ∀ ref path what ver st a held, OnEdge R src m prior s f [.through ref path what ver] st a held → ∀ v,

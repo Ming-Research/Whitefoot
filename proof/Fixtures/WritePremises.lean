@@ -110,6 +110,18 @@ theorem goes {d : FormalReads} (mode : d.mode = none) (idx : String → Option I
   rw [mode]
   exact And.intro (.field field_hi (.cut _ _)) (.field rfl rfl rfl rfl (.nil FTy.u64))
 
+/-- The empty prefix of a write to `b.lo` goes the way of `b.hi`, but
+there is no compared write to the whole pair. -/
+theorem sibling (d : FormalReads) (mode : d.mode = none) (eval : Term → Option Int) (val : Valuation) :
+    Goes fields cells d (fun x => eval (.name x)) val T.pair .record (hi.region eval) [] ∧
+    ¬ CallEntryMatches fields cells [(true, path "lo")] (fun _ => some (.path ⟨.refParam "b", [.field 0]⟩))
+      d eval val T.pair .record hi [] := by
+  constructor
+  · unfold Goes
+    rw [mode]
+    exact And.intro (.cut _ _) (.nil _)
+  · simp [CallEntryMatches]
+
 /-- The region `b.hi` is the path `b.hi`, and the path that region. -/
 theorem listed : Listed "hi" := by
   intro p st pre post edge pt _ fn j node body f b n o isBody view r ver d ty root formal type _

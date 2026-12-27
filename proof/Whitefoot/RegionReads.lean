@@ -255,6 +255,13 @@ def Whole (val : Valuation) (o : ObservationPath) (ts : List (StepR T)) : Prop :
     ∀ (i : Nat) (z : Int) (b : T) (s : Sym), o[i]? = some (.index z) → ts[i]? = some (.index b s) →
       z = ((val s : Nat) : Int)
 
+/-- When a written entry of the caller has to supply its places for the
+prefix `ts` of a call's write. -/
+def CallEntryMatches (σ : StateSetting) (tc : TypeCells T) (_compared : List (Bool × CodePath))
+    (_resolve : CodePath → Option (Loc T)) (d : FormalReads) (eval : Term → Option Int) (val : Valuation)
+    (ty : σ.Ty) (t : T) (row : RowRegion) (ts : List (StepR T)) : Prop :=
+  Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts
+
 /-- The regions of the parameter `d` are the compared paths of `own` at it, where `ty`
 is the state's type for what it refers to and `t` chapter 7's type of the parameter.
 
