@@ -436,13 +436,17 @@ theorem separated_of : ∀ {parts : List ComparedPart},
 
 /-- EFF-5's judgment of a call gives the states' comparison at the callee's
 entry, where each place the states compare is chosen by an effect chapter 9
-compares. `chosen` is what is left for the entry (#1992), and it is of the
-step and not of the program alone: the states take a place from the reference
-the step passed, and `chosen` asks that the path the call's node names stands
-in this store and selects that place. So it needs that the reference passed is
-the one the node names (`DescribeProof.reference_passed`) and that the
-positions have the values passed (`ArgumentsApart.positions`), besides that
-the two layouts select one place for one path. -/
+compares. `chosen` is of the step and not of the program alone: the states
+take a place from the reference the step passed, and `chosen` asks that the
+path the call's node names selects that place in this store, where it stands,
+or has it among the elements below the length, where it ends in a range past
+that (`Realization.belowAt`).
+
+The proof of an activation's entry does not use this theorem:
+`entryArgumentsApart` (`DescribeProof/EntryArguments.lean`) compares the places
+at the function's own first point. The fixtures use it to go from the judgment
+of one call to the states' comparison (`Fixtures/ComparedCalls.lean`,
+`Fixtures/EntryRanges.lean`). -/
 theorem comparedApart_of_apart {σ : StateSetting} {sig : EntrySig σ} {store : Store}
     {params : List (RootEntry σ.toRelSetting)} (h : ArgumentsApart r m fr fn i site callee args)
     (all : (comparisonParts σ sig store params).any (chosen r m fr fn i site callee) = true) :
