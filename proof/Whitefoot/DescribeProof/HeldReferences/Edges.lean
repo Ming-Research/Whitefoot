@@ -132,8 +132,8 @@ theorem lasts_settled (know : FormalsApart.RunsKnown R src) {s : StrandId} {act 
     {p : SPt} {a b : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (trace : R.Traced src s act ms p a inputs)
     (settled : Settles (R.symbolic src) (R.derives src) p inputs a b) (valid : R.ValidFrom src act p a b)
     (took : b.took = a.took) (read : ∃ m prior f, f.readAct = act ∧ b = R.reading src m prior s f)
-    (was : HoldsAt R src (fun st v a => Lasts (R.setting src) st v a []) p a inputs) :
-    HoldsAt R src (fun st v a => Lasts (R.setting src) st v a []) p b inputs := by
+    (was : HoldsInState R src (fun st v a => Lasts (R.setting src) st v a []) p a inputs) :
+    HoldsInState R src (fun st v a => Lasts (R.setting src) st v a []) p b inputs := by
   intro st state v holds cover
   obtain ⟨entry, place, kept⟩ := settled
   obtain ⟨st', v0, state', holds0, cover0⟩ := know.covered p a inputs (traced_run trace)

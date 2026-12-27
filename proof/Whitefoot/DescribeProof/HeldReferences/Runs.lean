@@ -3,8 +3,8 @@ import Whitefoot.DescribeProof.Runs
 /-!
 # What a run that reads an execution keeps
 
-One induction over a run (`Reader.Traced`). A property of a state, a valuation and an
-arrival that meets the obligations of `RunKeeps` holds at each arrival such a run
+One induction over a run (`Reader.Traced`). A property of a point, a state, a valuation
+and an arrival that meets the obligations of `RunKeeps` holds at each arrival such a run
 reaches, under each valuation the run admits there that the state covers it under
 (`traced_keeps`), and at the arrival a run stands at in the newest machine
 (`standing_keeps`). What the references of an activation select and what they refer to
@@ -20,15 +20,21 @@ variable {R : Reader} {src : SourceProgram}
 /-- The property holds of the state at a point and an arrival there, under each valuation
 a run admits that covers the arrival. -/
 def HoldsAt (R : Reader) (src : SourceProgram)
-    (P : State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop) (p : SPt)
+    (P : SPt → State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop) (p : SPt)
     (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
-  ∀ st, R.stateAt src p = some st → ∀ v, inputs v → CoversUnder (R.setting src) st a v → P st v a
+  ∀ st, R.stateAt src p = some st → ∀ v, inputs v → CoversUnder (R.setting src) st a v → P p st v a
+
+/-- Specialization for a property that reads only the state and the arrival
+under the valuation. -/
+abbrev HoldsInState (R : Reader) (src : SourceProgram)
+    (P : State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop) :=
+  HoldsAt R src (fun _ => P)
 
 /-- What a property owes to hold along the runs of activation `act` that read the
 execution `ms`: at the entry, over each transfer and each return of a call, and where the
 arrival changes to a machine's reading that the state reads alike. -/
 structure RunKeeps (R : Reader) (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt))
-    (P : State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop) : Prop where
+    (P : SPt → State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop) : Prop where
   entry : ∀ p sig (a : ArrivalAt (R.setting src)), SymCode.into (R.symbolic src) p = .entry sig →
     EntryArrival (R.setting src) sig a → R.BeginsAt src s act ms p a → HoldsAt R src P p a fun _ => True
   along : ∀ p q (a b : ArrivalAt (R.setting src)) before after, R.Traced src s act ms p a before →
@@ -60,7 +66,7 @@ theorem traced_longer {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.s
   exact traced_later h rest
 
 theorem traced_keeps {s : StrandId} {act : ActId} {more : List (Machine SourcePt)}
-    {P : State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop} (keeps : RunKeeps R src s act more P)
+    {P : SPt → State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop} (keeps : RunKeeps R src s act more P)
     {ms : List (Machine SourcePt)} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
     (h : R.Traced src s act ms p a inputs) : ms <:+ more → HoldsAt R src P p a inputs := by
   induction h with
@@ -77,13 +83,20 @@ theorem traced_keeps {s : StrandId} {act : ActId} {more : List (Machine SourcePt
       ⟨m, prior, f, own, rfl⟩ (ih suffix)
 
 theorem standing_keeps {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId}
-    {P : State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop}
+    {P : SPt → State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop}
     (keeps : RunKeeps R src s act (m :: prior) P) {p : SPt} {a : ArrivalAt (R.setting src)}
     {inputs : SValuation → Prop} (h : R.Standing src m prior s act p a inputs) : HoldsAt R src P p a inputs := by
   obtain ⟨a0, trace, rfl | ⟨f, own, _, read, took, settled, valid⟩⟩ := h
   · exact traced_keeps keeps trace (List.suffix_refl _)
   · exact keeps.settles p a0 a inputs trace settled valid took ⟨m, prior, f, own, read⟩
       (traced_keeps keeps trace (List.suffix_refl _))
+
+/-- A property independent of the point uses the same run induction. -/
+theorem standing_keeps_state {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId}
+    {P : State (R.setting src) → SValuation → ArrivalAt (R.setting src) → Prop}
+    (keeps : RunKeeps R src s act (m :: prior) (fun _ => P)) {p : SPt} {a : ArrivalAt (R.setting src)}
+    {inputs : SValuation → Prop} (h : R.Standing src m prior s act p a inputs) : HoldsInState R src P p a inputs :=
+  standing_keeps keeps h
 
 end HeldReferences
 end DescribeProof
