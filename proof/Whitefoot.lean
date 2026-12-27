@@ -1536,6 +1536,8 @@ import Whitefoot.DescribeProof.HeldReferences.Settle
 import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.SavedPlaces.Backedge
 import Whitefoot.DescribeProof.SavedPlaces.Entering
+import Whitefoot.DescribeProof.SavedPlaces.Entry
+import Whitefoot.DescribeProof.SavedPlaces.Quiet
 import Whitefoot.DescribeProof.HeldReferences.Entry
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
