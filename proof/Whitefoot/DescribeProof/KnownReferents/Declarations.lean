@@ -77,19 +77,21 @@ theorem copy_walks {base : Tree} {x ver : String}
   · cases hk
   have eq : base = .node "pbase" [.leaf y] := (List.cons.inj hk).1
   subst base
-  have no : measured? prm src (.node "place" [.node "pbase" [.leaf y]]) = none :=
-    RootTypes.no_measure (l := .node "pbase" [.leaf y]) (t := y) rfl rfl
+  let p := Tree.node "place" [.node "pbase" [.leaf y]]
   cases fuel with
   | zero => cases made
   | succ fuel =>
-    rw [atomActs] at made
-    simp only [scopeReads, no] at made
+    change (do
+      let (as, at_) ← placeActs (scopeReads prm sp src f q) name fuel p
+      return (as ++ [← at_.reading name], name)) = some (acts, v) at made
     cases fuel with
     | zero => cases made
     | succ n =>
-      simp only [placeActs, Tree.kids, hb, Option.bind_some] at made
+      have hk : p.kids = [.node "pbase" [.leaf y]] := rfl
+      rw [placeActs, hk] at made
+      simp only [scopeReads, hb, Option.bind_some] at made
       cases made
-      exact .pair trivial ⟨x, r, name, ver, rfl, fun _ _ => version,
+      exact .pair trivial ⟨x, r, _, ver, rfl, fun _ _ => version,
         .inr ⟨b, rfl, ⟨R, q, hr⟩, fun T point => by rw [same T point]; exact ⟨q, hr⟩⟩⟩ .nil
 
 theorem form_walks {amp : Tree} {x ver : String} (h : Takes f q p R)
@@ -109,7 +111,7 @@ theorem form_walks {amp : Tree} {x ver : String} (h : Takes f q p R)
     rw [root, path] at made
     cases made
     rw [List.append_assoc]
-    exact walk.append (.pair clear ⟨x, r, name, ver, rfl, fun _ _ => version,
+    exact walk.append (.pair clear ⟨x, r, _, ver, rfl, fun _ _ => version,
       .inl ⟨R, ty, rfl, plain, same⟩⟩ .nil)
 
 variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)

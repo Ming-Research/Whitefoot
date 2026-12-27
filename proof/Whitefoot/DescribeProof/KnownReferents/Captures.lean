@@ -29,7 +29,7 @@ theorem param_type {t n : Tree} (shape : RootTypes.Derived t) (param : t.prod = 
     obtain ⟨_, rfl⟩ := node_of is (by decide)
     exact direct pr (production_mem hp).1 (production_mem hp).2 (kid_ref kids (List.mem_of_find?_eq_some hk))
   have notResult : ¬ (k.prod == "rtype") = true := fun h => ne (eq_of_beq h)
-  rw [if_neg notResult] at eq
+  rw [ite_eq_right notResult] at eq
   subst n
   obtain ⟨test, i, hi, at_, before⟩ := List.find?_eq_some_iff_getElem.1 hk
   refine List.find?_eq_some_iff_getElem.2 ⟨by simpa [ne] using test, i, hi, at_, fun j hj => ?_⟩

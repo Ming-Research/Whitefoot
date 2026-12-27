@@ -1603,8 +1603,11 @@ import Whitefoot.DescribeProof.KnownReferents.Expressions
 import Whitefoot.DescribeProof.KnownReferents.Atomic
 import Whitefoot.DescribeProof.KnownReferents.Scopes
 import Whitefoot.DescribeProof.KnownReferents.Destinations
+import Whitefoot.DescribeProof.KnownReferents.Edges
 import Whitefoot.DescribeProof.KnownReferents.Operands
 import Whitefoot.DescribeProof.KnownReferents.Syntax
+import Whitefoot.DescribeProof.KnownReferents.Parts
+import Whitefoot.DescribeProof.KnownReferents.Lists
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof

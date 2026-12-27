@@ -36,14 +36,15 @@ theorem list_atoms (atoms : HeldAtoms m.held) (call : Seen f q (m.written (.node
   split at mem
   · next as found =>
     have list := below (List.mem_of_find?_eq_some found) (show "atom_list" ∈ exprNames by decide)
-    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 mem
-    obtain ⟨inside, is⟩ := List.mem_filter.1 ha
+    obtain ⟨atom, member, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨inside, is⟩ := List.mem_filter.1 member
     have is := eq_of_beq is
     exact .atom is (written_kid atoms list inside (show ("atom_list" : String) ≠ "atom" by decide)
       (show ("atom_list" : String) ≠ "callee" by decide) (by rw [is]; decide))
   · next pr fs _ found =>
     have named : pr = "atom_list" ∨ pr = "fieldinit_list" := by
-      rcases Bool.or_eq_true_iff.1 (List.find?_some found) with h | h
+      have hit : (pr == "atom_list" || pr == "fieldinit_list") = true := List.find?_some found
+      rcases Bool.or_eq_true_iff.1 hit with h | h
       · exact .inl (eq_of_beq h)
       · exact .inr (eq_of_beq h)
     have list := below (List.mem_of_find?_eq_some found) (show pr ∈ exprNames by

@@ -239,7 +239,9 @@ theorem leaving_local {from_ : SPos} {phase : Nat} {est : List String} (local_ :
     · exact (before_iff loc _ _).2 param
   · rcases site with site | ⟨rfl, rfl, rfl⟩
     · exact param_scope reads hf param site
-    · simpa [pointScopeBy, leavePhase] using present
+    · cases info : posInfo f from_ with
+      | none => simpa [pointScopeBy, info, leavePhase] using (point_iff loc f from_ 6).2 param
+      | some i => simpa [pointScopeBy, info, leavePhase] using present
 
 theorem leaves_walk (formal : FormalRoots sp f) {l : List String} (h : Locals l) :
     Walks (sourceFixes sp f) (l.map (Act.leave (σ := σ))) := by
