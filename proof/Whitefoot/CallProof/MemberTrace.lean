@@ -129,8 +129,8 @@ private theorem append_step {u v : Machine P} {src : StepSource} (run : RunTo c 
     (last : ms p = u) (step : stepAt c env u src = some v) :
     ∃ ns, RunTo c env ns (p + 1) ∧ ns (p + 1) = v ∧ ∀ i ≤ p, ns i = ms i := by
   let next := fun i => if i ≤ p then ms i else v
-  have keep : ∀ i ≤ p, next i = ms i := fun i h => if_pos h
-  have end_ : next (p + 1) = v := if_neg (by omega)
+  have keep : ∀ i ≤ p, next i = ms i := fun i h => ite_eq_left h
+  have end_ : next (p + 1) = v := ite_eq_right (by omega)
   have ran : RunTo c env next (p + 1) := by
     refine ⟨(keep 0 (Nat.zero_le _)).trans run.1, ?_⟩
     intro i lt
@@ -212,9 +212,9 @@ theorem chosen_cover {views : P → SiteView Q} {den : Machine P → Frame P →
   unfold viewsAt
   rw [LaunchViews.launched_point h.choose_spec]
   by_cases imm : a.place.root.immutableB = true
-  · rw [if_pos imm] at external ⊢
+  · rw [ite_eq_left imm] at external ⊢
     exact external
-  · rw [if_neg imm] at external ⊢
+  · rw [ite_eq_right imm] at external ⊢
     obtain ⟨u, mem, outside, mode, unknown | ⟨q, x, place, selected, hit⟩ | ⟨read, q, w, place, word, hit, joint⟩⟩ := external
     · exact ⟨u, mem, outside, mode, .inl unknown⟩
     · exact ⟨u, mem, outside, mode, .inr (.inl ⟨q, x, place, ⟨h, selected⟩, hit⟩)⟩
