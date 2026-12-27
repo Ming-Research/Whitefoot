@@ -354,8 +354,8 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
     st.reach = x.reach → Takes a s x st → Q a (n.setStrand st)
   /-- The beginning of an atomic statement. -/
   begin : ∀ {a m n : Machine P} {y : StrandId} {x : ObjId}, R a m → beginStatement m y x = .ok n →
-    (∃ old f rest header next, a.strand? s = some old ∧ old.frames = f :: rest ∧
-      FromRow c f (.atomicBegin x header next)) → R a n
+    (∃ old f rest target header next, a.strand? s = some old ∧ old.frames = f :: rest ∧
+      FromRow c f (.atomicBegin target header next) ∧ x ∈ header.held target) → R a n
   /-- The completion of an atomic statement, and the record that owes what it
   owes. -/
   complete : ∀ {a m n : Machine P} {y : StrandId} {os : List ObjId} {pend : List Pending}
@@ -906,7 +906,8 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
     · split at ok
       · rename_i _ hb
         cases ok
-        refine w.set (w.begin h hb ⟨x, f, callers, _, _, hs, e, source⟩) hs hid owesNone
+        refine w.set (beginStatements_keeps (R := fun n => R _ n)
+            (fun mem held one => w.begin held one ⟨x, f, callers, _, _, _, hs, e, source, mem⟩) h hb) hs hid owesNone
           (.of_eq hfr) (admitted rfl) (adv rfl) ⟨?_, ?_, ?_⟩ (take rfl)
         · intro _ _ _ _ eq
           cases eq
@@ -985,13 +986,15 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
         refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr) ?_ ?_
         · refine w.emit h ?_ ?_
           · intro k hk
-            rcases List.mem_cons.mp hk with rfl | hm
-            · rfl
+            rcases List.mem_append.mp hk with hk | hm
+            · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+              rfl
             · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hm
               exact testReads_claim test (by simp) r hr
           · intro k hk
-            rcases List.mem_cons.mp hk with rfl | hm
-            · rfl
+            rcases List.mem_append.mp hk with hk | hm
+            · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+              rfl
             · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hm
               have read : r.kind = .read := evalTest_reads test (by simp) r hr
               simp [EvKind.writes, Access.writes, read]
@@ -1006,8 +1009,8 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
           · rw [goto_resultRelease]; exact same
         · intro q hq
           rw [goto_holding] at hq
-          obtain rfl := List.mem_singleton.mp hq
-          exact .inr fun y hy ne held => free (List.any_eq_true.mpr ⟨y, hy, by simp [hid, ne, held]⟩)
+          exact .inr fun y hy ne held => free (List.any_eq_true.mpr
+            ⟨q, hq, List.any_eq_true.mpr ⟨y, hy, by simp [hid, ne, held]⟩⟩)
       · split at ok
         · cases ok
           exact w.set h hs hid owesNone (.of_eq hfr) (admitted_of_nil (by exact hp)) adv

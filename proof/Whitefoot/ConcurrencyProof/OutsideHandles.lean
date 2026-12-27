@@ -485,9 +485,9 @@ theorem source (pre : y <+: x.id) (kind : KindIs u o .shared) {b b' : Obj} (look
     frames row
   have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
     have picked := sources.2.2.2.1
-    rcases adds with ⟨d, next, rfl⟩ | ⟨hd, next, rfl⟩
+    rcases adds with ⟨d, next, rfl⟩ | ⟨t, hd, next, rfl, named⟩
     · exact picked
-    · exact picked.1
+    · exact (picked o named).1
   cases selects with
   | @selected p held _ read local_ get has at_ =>
     cases held with

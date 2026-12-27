@@ -253,7 +253,7 @@ def Case.guardsReached (x : Case) (h : Run) : Bool :=
   h.steps.zipIdx.all fun (t, k) => match t.src with
     | .strand s => (t.before.strand? s).all fun st => match st.pending, st.mode, st.frames with
       | [], .atomic o header seen _, fr :: _ =>
-        match evalTest [o] (header.test (seen.map (·.1))) t.before.store [] with
+        match evalTest (header.held o) (header.test (seen.map (·.1))) t.before.store [] with
         | .ok (true, reads) => reads.all fun a =>
             !(x.site fr.point).all (fun (fn, i) => passedIn (x.states fn i).opened t.before.store fr.act a.place) ||
               (h.atNodes x).any fun (q, m, st₀, g, fn, i, _, b) => decide (q ≤ k) && st₀.id == s && g.act == fr.act &&

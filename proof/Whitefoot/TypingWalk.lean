@@ -391,6 +391,19 @@ def atoms (fuel : Nat) : List Tree → Walk T (List (Kind T))
     let κs ← atoms fuel as
     pure (κ :: κs)
 
+/-- The reads of an atomic statement's handles, each a value of a handle's
+type, in order (`withHandles`). -/
+def handles (fuel : Nat) : List Tree → Walk T Unit
+  | [] => pure ()
+  | p :: ps => do
+    place x tc prm src scope fuel p
+    let κ ← next
+    match κ with
+    | .value t =>
+      if tc.handle t then handles fuel ps
+      else outside "an atomic statement's handle place that holds no handle"
+    | _ => outside "an atomic statement's handle place that holds no handle"
+
 /-- The types of owned operands, or none when one is a reference
 (`ownedAll`). -/
 def valueTypes : List (Kind T) → Option (List T)
@@ -790,15 +803,10 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
   | "continue_stmt", _ =>
     if (enclosingLoop f.body pt.pos (labelOf s.kids)).isSome then pure () else outside "a continue outside its loop"
   | "atomic_stmt", _ =>
-    match atomicTargets s, prm.readOnlyTarget src pt 0 with
-    | [(_, target)], some _ => do
-      place x tc prm src scope fuel target
-      let κ ← next
-      match κ with
-      | .value t => if tc.handle t then pure () else outside "an atomic statement's handle place that holds no handle"
-      | _ => outside "an atomic statement's handle place that holds no handle"
-    | [_], none => outside "whether an atomic statement's handle is read-only waits for part L3"
-    | _, _ => outside "an atomic statement naming other than one handle"
+    let targets := atomicTargets s
+    match atomicChoice prm src pt targets.length with
+    | .error why => outside why
+    | .ok _ => handles x tc prm src scope fuel (targets.map (·.2))
   | _, _ => outside "no row at this point"
 
 /-- The first row of a statement that moves a part (`holdRow`), which the
@@ -932,11 +940,12 @@ def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
   match (src.fn? pt.fn).bind (fun f => posInfo f pt.pos) with
   | none => pure ()
   | some pi =>
-    match atomicTargets pi.stmt, atomicGuard? pi.stmt with
-    | [(y, _)], some g => do
-      let κ ← Walk.expr x tc prm src ((y, binderName y (pt.pos ++ [0])) :: pi.scope) pi.fuel g
+    match atomicGuard? pi.stmt with
+    | some g => do
+      let bound := boundIn pi.stmt 0 (pt.pos ++ [0])
+      let κ ← Walk.expr x tc prm src (bound ++ pi.scope) pi.fuel g
       if κ = .value x.truth then pure () else .outside "a guard that is no Bool"
-    | _, _ => pure ()
+    | none => pure ()
 
 end
 

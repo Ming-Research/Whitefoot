@@ -239,7 +239,8 @@ variable {ty : SourceTyping}
 
 /-- Outside any member a row goes on outside any, or launches a site of calls. -/
 private theorem bare_row (calls : CallRuns c) (accepts : sourceRejections c.base.params c.base.source ty = [])
-    (formed : SitesFormed c) (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} {act : ActId}
+    (formed : SitesFormed c) (texts : ReaderTexts c.base.params c.base.source)
+    (once : ty.SettlesAsRows c.base.params c.base.source) {pt : SourcePt} {act : ActId}
     {r : StrandReach} {before after : Store} {events : List RowEvent} {ctl : Control SourcePt} (good : c.Good pt)
     (bare : Bare c pt) (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
     (ctl.Settled (Bare c) ∧ ctl.Straight) ∨
@@ -257,7 +258,7 @@ private theorem bare_row (calls : CallRuns c) (accepts : sourceRejections c.base
       simp only [SiteCode.rowAt, site, plain]
     rw [row] at run
     refine .inl ⟨(plainRow_ends texts plain (fun _ _ _ fn info rows =>
-      rows_stand accepts texts (good_steady good plain) fn info rows) act).exec run, ?_⟩
+      rows_stand accepts texts once (good_steady good plain) fn info rows) act).exec run, ?_⟩
     exact own_execRow_finishes r (c.plainRow_finishes pt act (sourceRowWith_straight _ _ _ _ _ _)
       (fun _ => True.intro) fun _ _ _ _ => True.intro) run
   | some s =>
@@ -278,7 +279,8 @@ private theorem bare_row (calls : CallRuns c) (accepts : sourceRejections c.base
 
 /-- A member's row makes its statement's call or returns. -/
 private theorem call_row (accepts : sourceRejections c.base.params c.base.source ty = [])
-    (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} {caller act : ActId} {r : StrandReach}
+    (texts : ReaderTexts c.base.params c.base.source)
+    (once : ty.SettlesAsRows c.base.params c.base.source) {pt : SourcePt} {caller act : ActId} {r : StrandReach}
     {before after : Store} {events : List RowEvent} {ctl : Control SourcePt} (good : c.Good pt)
     (role : pt.caller = some (.call caller))
     (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
@@ -297,20 +299,21 @@ private theorem call_row (accepts : sourceRejections c.base.params c.base.source
     have steady : Steady c.base.source (PointReading.statement pt) :=
       ⟨none_, by rw [begins]; show (0 : Nat) ≠ 10; decide, fun _ _ => .begin (.inl begins)⟩
     have ends := (sourceRowWith_ends (mk := fun q _ => q) (G := fun q : SourcePt => q.caller = none)
-      texts (fun _ _ h => h) posInfo none_ (rows_stand accepts texts steady) caller).exec plain
+      texts (fun _ _ h => h) posInfo none_ (rows_stand accepts texts once steady) caller).exec plain
     exact ends.1
   · exact .inl (return_row called returned run).2.2
 
 variable {b : Started SiteCode}
 
 private theorem rows_run (calls : CallRuns b.code) (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
-    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source) :
+    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source) :
     SourceStops.RowsRunSettled b env (CallPoint b.code) := by
   intro m s st f store events k _ ⟨good, point⟩ row
-  refine settled_and (((siteCode_rowsSettle accepts formed (sitesFollow_of_formed formed) texts).rows
+  refine settled_and (((siteCode_rowsSettle accepts formed (sitesFollow_of_formed formed) texts once).rows
     f.point f.act good).exec row) ?_
   rcases point with bare | ⟨a, role⟩
-  · rcases bare_row calls accepts formed texts good bare row with
+  · rcases bare_row calls accepts formed texts once good bare row with
       ⟨settled, _⟩ | ⟨ms, next, s, g, last, target, rfl, _, launch⟩
     · exact settled_mono (fun _ => .inl) settled
     · refine ⟨fun e he => .inr ?_, rfl, .inl (.inl ?_)⟩
@@ -319,28 +322,29 @@ private theorem rows_run (calls : CallRuns b.code) (accepts : sourceRejections b
         obtain ⟨p, _, eq⟩ := List.mem_map.mp there
         exact ⟨f.act, by rw [← eq]; rfl⟩
       · rw [launch.next_]
-  · rcases call_row accepts texts good role row with rfl | ⟨entry, args, g, rfl, plain, _⟩
+  · rcases call_row accepts texts once good role row with rfl | ⟨entry, args, g, rfl, plain, _⟩
     · exact True.intro
     · exact ⟨.inl (.inl plain), .inr ⟨a, rfl⟩⟩
 
 /-- Every execution of a code whose sites are runs of calls runs such rows. -/
 theorem SourceRows.of_calls (calls : CallRuns b.code) (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
-    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source) : SourceRows b env := by
+    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source) : SourceRows b env := by
   have point : ∀ {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt},
       RunningFrame b env m s st f → CallPoint b.code f.point := by
     rintro m s st f ⟨reach, _, found, _, _, _, frames⟩
     exact (SourceStops.settled_of_run (c := b) (G := CallPoint b.code)
-      (⟨(siteCode_rowsSettle accepts formed (sitesFollow_of_formed formed) texts).entry, .inl (.inl b.code.entry_caller)⟩ :
+      (⟨(siteCode_rowsSettle accepts formed (sitesFollow_of_formed formed) texts once).entry, .inl (.inl b.code.entry_caller)⟩ :
         CallPoint b.code (Code.entry b))
-      (rows_run calls accepts formed texts) reach st (List.mem_of_find?_eq_some found)).1 f
+      (rows_run calls accepts formed texts once) reach st (List.mem_of_find?_eq_some found)).1 f
       (by rw [frames]; exact List.mem_cons_self)
   refine ⟨fun run plain row => ?_, fun run called row => ?_⟩
   · obtain ⟨good, bare | ⟨a, role⟩⟩ := point run
-    · exact (bare_row calls accepts formed texts good bare row).imp
+    · exact (bare_row calls accepts formed texts once good bare row).imp
         (fun h => ⟨settled_mono (fun _ => uncalled_of_bare) h.1, h.2⟩) id
     · simp only [SourcePt.callAct?, role] at plain
       cases plain
-  · obtain ⟨entry, args, g, eq, plain, callee⟩ | ret := (call_row accepts texts (point run).1 (called_role called) row).symm
+  · obtain ⟨entry, args, g, eq, plain, callee⟩ | ret := (call_row accepts texts once (point run).1 (called_role called) row).symm
     · exact .inr ⟨entry, args, g, eq, uncalled_of_plain plain, callee⟩
     · exact .inl ret
 
@@ -354,11 +358,12 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {pr : Nat → Nat → 
 /-- An execution whose rows realize the program's bodies launches no site. -/
 theorem SourceRows.of_real (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
     (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
     (real : RealizesProgram b env tc pr prog nodeOf val) : SourceRows b env := by
   have follow := sitesFollow_of_formed formed
   refine ⟨fun {m s st f store events ctl} run _ row => .inl ⟨?_, ?_⟩, fun run called _ => ?_⟩
-  · exact settled_mono (fun _ => uncalled_of_bare) (PlainPoints.rows_plain accepts formed follow texts real
-      m s st f store events ctl run (.inl (plainPoints_running accepts formed follow texts real run)) row)
+  · exact settled_mono (fun _ => uncalled_of_bare) (PlainPoints.rows_plain accepts formed follow texts once real
+      m s st f store events ctl run (.inl (plainPoints_running accepts formed follow texts once real run)) row)
   · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
     obtain ⟨fn, j, _, step, _⟩ := steps m s st f run
     rw [row] at step
@@ -366,16 +371,17 @@ theorem SourceRows.of_real (accepts : sourceRejections b.code.base.params b.code
     | overlap _ _ _ => exact (PlainPoints.overlap_unrealized step).elim
     | _ => exact True.intro
   · have role := called_role called
-    rw [plainPoints_running accepts formed follow texts real run] at role
+    rw [plainPoints_running accepts formed follow texts once real run] at role
     cases role
 
 /-- Every execution of an accepted and realized program runs such rows. -/
 theorem SourceRows.of (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
     (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
     (real : RealizesProgram b env tc pr prog nodeOf val) : SourceRows b env := by
   by_cases calls : CallRuns b.code
-  · exact .of_calls calls accepts formed texts
-  · exact .of_real accepts formed texts real
+  · exact .of_calls calls accepts formed texts once
+  · exact .of_real accepts formed texts once real
 
 end Realized
 
@@ -386,7 +392,7 @@ theorem sourceRows {R : Reader} {w : Witness R} {permits : HostPermits} {src : S
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) :
     MemberStacks.SourceRows (R.started src start received) env :=
-  .of (sourceJudged h.accepts) h.contexts.sites h.rows.texts (codeRealizes h.accepts h.ownership free)
+  .of (sourceJudged h.accepts) h.contexts.sites h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free)
 
 end DescribeProof
 
