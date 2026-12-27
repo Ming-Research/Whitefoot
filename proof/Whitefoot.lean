@@ -1591,6 +1591,7 @@ import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.DescribeProof.Expressions.OwnNames
 import Whitefoot.DescribeProof.Expressions.AtomForms
 import Whitefoot.DescribeProof.Expressions.OperationRow
+import Whitefoot.DescribeProof.Expressions.OperationShape
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.DescribeProof.Expressions.Arguments
