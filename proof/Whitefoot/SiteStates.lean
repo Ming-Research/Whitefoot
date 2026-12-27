@@ -111,6 +111,8 @@ def siteRunCells : TypeCells MT where
     | _, _ => false
   releaseAction _ := false
   word := .owned (.int 64 false)
+  size t := (arrayOf? t).map Prod.snd
+  noValue t := (runOf? t).isSome
 
 /-- What chapter 11 reads of a source: the second case's types, the runs of
 their elements, and the effect rows the source's functions declare. -/
