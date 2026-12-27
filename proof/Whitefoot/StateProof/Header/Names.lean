@@ -1096,7 +1096,7 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
         rw [root ha] at eq
         simp at eq
       | some => simp [ChangedPlace.everyValue, ha, hw, h0] at hd
-    have hx := List.getLast?_eq_some_getLast ne
+    obtain ⟨x, hx⟩ : ∃ x, d.path.getLast? = some x := ⟨_, List.getLast?_eq_some_getLast ne⟩
     rw [last_split d.path _ hx] at own
     obtain ⟨a1, a2, u, rfl, h1, h2⟩ := TagSteps.split _ own
     obtain ⟨g, rfl, far⟩ : ∃ g, a2 = [g] ∧ ((σ.element u).isSome = true → False) := by
