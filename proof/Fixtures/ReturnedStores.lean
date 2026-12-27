@@ -2,6 +2,7 @@ import Fixtures.BodyReturns
 import Fixtures.RowCover
 import Whitefoot.CallProof.Unopened
 import Whitefoot.DescribeProof.Returns.Restore
+import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.WaysKept.Paths
 
 /-!
@@ -204,6 +205,15 @@ example : ¬ WaysKept.HeadsKept pair (pair.emptied [token]) emptyRange := by
 and the number of slots, and the path must fit even when the two
 shapes are identical. -/
 private def vacant (tag : Nat) : Owned := .agg false tag (Parts.ofList [some (u 8), none])
+
+example (n : Nat) : writesAlike (OwnFixture.strct [u n, u 2]) (vacant 0) [1] = true := by
+  refine DescribeProof.Returns.writes_alike ?_ ?_
+  · exact StateProof.CallWrites.takes_of_alike (by decide)
+  intro y hy ne
+  cases y with
+  | nil => rfl
+  | cons i rest =>
+    exact absurd (hy.eq_of_length (Nat.le_antisymm hy.length_le (Nat.succ_le_succ (Nat.zero_le _)))) ne
 
 example : writesAlike (OwnFixture.strct [u 9, u 2]) (vacant 0) [1] = true := by decide
 example : writesAlike (OwnFixture.strct [u 9, u 2]) (vacant 1) [1] = false := by decide

@@ -1,0 +1,154 @@
+import Whitefoot.StateProof.CallWrites.Fold
+
+/-!
+# From a substituted write back to the argument it writes
+
+`actualWrite` keeps the canonical value name and substitutes positions.
+Recover the parameter of the original entry, so a caller passing the
+same value twice still uses the right parameter for each effect.
+-/
+
+namespace Kernel.DescribeProof.Returns
+
+open StateProof StateProof.CallWrites
+
+variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+  {params : List (RootEntry σ.toRelSetting)} {x : String × RowRegion} {s : Store}
+
+private theorem actual_ref {w : String × RowRegion} (act : info.actualWrite st.canon w = some x) :
+    ∃ r, info.refs.lookup w.1 = some r ∧ x.1 = st.canon r := by
+  unfold CallInfo.actualWrite at act
+  obtain ⟨r, ref, rest⟩ := Option.bind_eq_some_iff.mp act
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp rest
+  exact ⟨r, ref, congrArg Prod.fst (Option.some.inj eq).symm⟩
+
+/-- No key in the reference arguments is left over after pairing the
+parameters with the actuals. Each parameter has a distinct key. -/
+private theorem named_argument (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    {name r : String} (ref : info.refs.lookup name = some r) :
+    ∃ e ∈ params, e.name = name := by
+  have h := CallReads.formed_of formed
+  have names : params.map (·.name) = info.contract.params := by
+    have first := congrArg (List.map Prod.fst) args.1
+    rw [List.map_map, h.params] at first
+    exact first
+  have size : (info.values.map (·.1) ++ info.refs.map (·.1)).length ≤ (params.map (·.name)).length :=
+    Nat.le_of_eq (h.count.trans (congrArg List.length names.symm))
+  suffices name ∈ params.map (·.name) from List.mem_map.mp this
+  refine CallReads.nodup_full _ _ (List.nodup_cons.mp args.2.1).2 ?_ size name
+    (List.mem_append_right _ (List.mem_map.mpr ⟨_, mem_of_lookup _ ref, rfl⟩))
+  intro y hy
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hy
+  rcases (args.2.2 e he).2 with ⟨_, _, lookup, _⟩ | ⟨_, _, lookup, _⟩
+  · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, mem_of_lookup _ lookup, rfl⟩)
+  · exact List.mem_append_right _ (List.mem_map.mpr ⟨_, mem_of_lookup _ lookup, rfl⟩)
+
+/-- A substituted write names a reference, with the type and content
+of that very parameter in the return frame. -/
+theorem write_argument (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (mem : x ∈ callWrites σ info st.canon) :
+    ∃ w ∈ σ.rowWrites info.callee, info.actualWrite st.canon w = some x ∧
+      ∃ e ∈ params, e.name = w.1 ∧ ∃ r ty, info.refs.lookup e.name = some r ∧ x.1 = st.canon r ∧
+        σ.referent e.ty = some ty ∧ st.tyOf x.1 = some e.ty ∧
+        contentIn (evalAll σ v st) x.1 = some e.held := by
+  obtain ⟨w, hw, act⟩ := List.mem_filterMap.mp mem
+  obtain ⟨r, ref, eq⟩ := actual_ref (st := st) act
+  obtain ⟨e, he, name⟩ := named_argument formed args ref
+  rw [← name] at ref
+  refine ⟨w, hw, act, e, he, name, ?_⟩
+  rcases (args.2.2 e he).2 with ⟨_, _, val, _⟩ | ⟨r', ty, other, held, tp, refers, _⟩
+  · exact absurd (List.mem_map.mpr ⟨_, mem_of_lookup _ ref, rfl⟩)
+      (CallReads.nodup_apart (CallReads.formed_of formed).keys e.name
+        (List.mem_map.mpr ⟨_, mem_of_lookup _ val, rfl⟩))
+  · obtain rfl := Option.some.inj (ref.symm.trans other)
+    exact ⟨_, ty, ref, eq, refers, eq.symm ▸ tp, eq.symm ▸ held⟩
+
+/-- The chosen target survives canonicalization. The write still uses
+the captured value even when another parameter has the same root. -/
+theorem write_target (well : st.WellFormed = true) (formed : info.formedIn st = true)
+    (args : ReturnArgs σ st info v params) (mem : x ∈ callWrites σ info st.canon)
+    (source : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
+      SelectedSource σ st v s r e.held ty) :
+    ∃ e ∈ params, ∃ t ty, chosenTargets st v x = [t] ∧
+      targetAt σ st v s t e.held ty = true ∧
+      contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some e.held ∧
+      (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty := by
+  obtain ⟨_, _, _, e, he, _, r, ty, ref, eq, refers, tp, held⟩ := write_argument formed args mem
+  obtain ⟨t, only, at_⟩ := source e he r ty ref refers
+  have canon := Growing.canon_of_has well (has_of_tyOf tp)
+  refine ⟨e, he, t, ty, ?_, at_, ?_, ?_⟩
+  · rw [eq] at canon
+    unfold chosenTargets
+    rw [eq, CallReads.targetsOf_canon canon]
+    exact only
+  · change contentIn _ (st.canon x.1) = _
+    rw [canon, held]
+  · change (st.tyOf (st.canon x.1)).bind σ.referent = _
+    rw [canon, tp]
+    exact refers
+
+/-- Transfer the room for the last slot from the physical aggregate to
+the version. There need not yet be a value in the slot. -/
+theorem writes_alike {version stored : Owned} {q : Path}
+    (physical : Takes stored stored q)
+    (shapes : ∀ y : Path, y <+: q → y ≠ q → shapeAt (some version) y = shapeAt (some stored) y) :
+    writesAlike version stored q = true := by
+  refine Takes.alike ⟨fun y hy ne => ?_, fun ne => ?_⟩
+  · rw [shapes y hy ne]
+    exact physical.above y hy ne
+  obtain ⟨p, i, rfl⟩ := snoc_of_ne ne
+  have shorter : p ≠ p ++ [i] := by
+    intro eq
+    have := congrArg List.length eq
+    simp at this
+  have same := shapes p (List.prefix_append _ _) shorter
+  have agg := (physical.above p (List.prefix_append _ _) shorter).2
+  obtain ⟨a, found, slot⟩ := (setAt_isSome p stored i none).mp (physical.part ne)
+  rw [shapeAt_some, found, Option.map_some] at agg
+  rw [shapeAt_some, shapeAt_some, found, Option.map_some] at same
+  obtain ⟨b, at_, shape⟩ := Option.map_eq_some_iff.mp same
+  exact (setAt_isSome p version i none).mpr ⟨b, at_, setAt_shaped shape.symm agg slot⟩
+
+private theorem checked {p : Prop} [Decidable p] (h : p) : (guard p : Option Unit) = some () := by
+  simp [guard, h]
+
+/-- Assemble the physical and version lookups of a row. Use the
+captured positions for both, including when the selection is empty. -/
+theorem resolve_write {t : RefTarget} {h : Held} {ty : σ.Ty} {w stored target : Owned} {ps : List Place}
+    (only : chosenTargets st v x = [t])
+    (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some h)
+    (type : (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty)
+    (ver : (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some w)
+    (data : (st.rangeSource t.root x.1).stored (v.place t.root)
+      ((st.projectionOf t.root).bind (contentIn (evalAll σ v st))) s = some stored)
+    (select : (st.rangeSource t.root x.1).selected (v.place t.root)
+      ((st.projectionOf t.root).bind (contentIn (evalAll σ v st))) h w = some target)
+    (places :
+      let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
+      x.2.places σ idx ty h (captureContents s h) = some ps ∧ x.2.places σ idx ty h (some target) = some ps)
+    (room : ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ Takes stored stored q ∧
+      ∀ y : Path, y <+: q → y ≠ q → shapeAt (some w) y = shapeAt (some stored) y) :
+    rowPlaces σ st v s x.1 t x.2 = some ps := by
+  have mem : t ∈ chosenTargets st v x := by rw [only]; exact List.mem_cons_self
+  have chosen := (List.mem_filter.mp mem).2
+  have ok : (ps.all fun z => (pathOf st v t.root x.1 z).any (writesAlike w stored)) = true := by
+    apply List.all_eq_true.mpr
+    intro z hz
+    obtain ⟨q, at_, physical, shapes⟩ := room z hz
+    rw [at_]
+    exact writes_alike physical shapes
+  unfold rowPlaces
+  dsimp only
+  refine Option.bind_eq_some_iff.mpr ⟨(), checked chosen, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨h, held, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨ty, type, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨w, ver, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨stored, data, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨target, select, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨ps, places.1, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨(), checked places.2, ?_⟩
+  exact Option.bind_eq_some_iff.mpr ⟨(), checked ok, rfl⟩
+
+end Kernel.DescribeProof.Returns

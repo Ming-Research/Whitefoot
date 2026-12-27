@@ -1581,6 +1581,7 @@ import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Returns.Turns
+import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteRows
 import Whitefoot.DescribeProof.SiteFrames
