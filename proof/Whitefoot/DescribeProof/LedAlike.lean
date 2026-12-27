@@ -34,8 +34,8 @@ variable {σ : StateSetting}
 
 /-- A step takes one part, of one type, in two values of a type, or none in both. -/
 def PartAlike (σ : StateSetting) (idx : String → Option Int) (ty : σ.Ty) (x y : Owned) (s : SStep) : Prop :=
-  ((stepAt idx s).bind fun o => ObservationStep.part σ x ty o) =
-    (stepAt idx s).bind fun o => ObservationStep.part σ y ty o
+  ((Writes.stepAt idx s).bind fun o => ObservationStep.part σ x ty o) =
+    (Writes.stepAt idx s).bind fun o => ObservationStep.part σ y ty o
 
 theorem PartAlike.refl {idx : String → Option Int} {ty : σ.Ty} (x : Owned) (s : SStep) : PartAlike σ idx ty x x s := rfl
 
@@ -94,7 +94,7 @@ theorem walk_alike (laws : StateLaws σ) {idx : String → Option Int} : ∀ {pa
     rw [DescribeProof.ReferencesSelect.walk_cons, DescribeProof.ReferencesSelect.walk_cons]
     unfold PartAlike at first
     rw [first]
-    cases part : (stepAt idx s).bind fun o => ObservationStep.part σ y ty o with
+    cases part : (Writes.stepAt idx s).bind fun o => ObservationStep.part σ y ty o with
     | none => rfl
     | some e =>
       obtain ⟨p, el⟩ := e
@@ -231,8 +231,8 @@ theorem same_down {idx i : String → Option Int} {o t : ObservationPath} {path 
             split at partY
             · next chosen' =>
               cases partY
-              rw [observe_payload i vn f _ base ty el k vs _ variants field] at clean same
-              rw [observe_payload i vn f _ base ty el k vs _ variants field] at same
+              rw [observe_payload i vn f _ base ty _ k vs _ variants field] at clean same
+              rw [observe_payload i vn f _ base ty _ k vs _ variants field] at same
               simp only [Option.bind_some, chosen, chosen', ite_true, hereX, hereY] at clean same
               exact rest ⟨rfl, rfl⟩
                 (clean.imp (fun out inside => out (List.mem_cons_of_mem _ inside))
@@ -259,8 +259,8 @@ theorem same_down {idx i : String → Option Int} {o t : ObservationPath} {path 
             rw [slotY] at partY
             cases partX
             cases partY
-            rw [observe_index i z _ base ty el _ element, slotX] at clean same
-            rw [observe_index i z _ base ty el _ element, slotY] at same
+            rw [observe_index i z _ base ty _ _ element, slotX] at clean same
+            rw [observe_index i z _ base ty _ _ element, slotY] at same
             dsimp only at clean same
             obtain ⟨mark, tail⟩ := words_split _ _ (slotWords_descriptor base ty x z) (slotWords_descriptor base ty y z)
               rfl rfl same

@@ -186,6 +186,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   slot_outside := ChapterInput.slot_outside
   parts_distinct := ChapterInput.parts_distinct
   part_present := partPresent I L
+  part_inside := ChapterInput.part_inside
   slot_inside := slotInside I L
   run_slots := ChapterInput.run_slots
   slots_aligned := ChapterInput.slots_aligned

@@ -1,4 +1,5 @@
 import Whitefoot.DescribeStatements
+import Whitefoot.KnownReferents
 
 /-!
 # The parts of `RowTakesActs` (part L8)
@@ -512,13 +513,26 @@ theorem ledAlike.place {σ : StateSetting} {st : State σ} {v : SValuation} {a :
   rw [Nat.sub_add_cancel long, List.take_left] at one
   exact eq_of_beq one
 
+/-- What the version of a parameter's referent `r` is to have for a path below it to be
+followed there: the parameter is valid at the arrival, and the version has a content, a
+value of its type or, for a range parameter, a list of values of the element type
+(`ReadBase`). -/
+def ReferentHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (r : String) : Prop :=
+  formalValid st a r = true ∧ ∃ ver ty V, st.rootVer r = some ver ∧ st.tyOf ver = some ty ∧
+    contentValue (evalAll σ v st) ver = some V ∧ ReadBase σ ty (some V) (st.projectionOf r).isSome
+
+/-- Each parameter's referent that the acts `later` go below is held (`ReferentHeld`). -/
+def ReferentsHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Act σ)) : Prop :=
+  ∀ act ∈ later, ∀ r path, act.place? = some ⟨.root r, path⟩ → path ≠ [] → (st.formal? r).isSome = true →
+    ReferentHeld σ st v a r
+
 /-- Along an edge of an activation, from the state before it and after some of its
 acts, the acts still to come are led below a parameter's referent as the store leads
-them (`ledAlike`). A program that is accepted has the bound of each subscript there
-derived, and a derivation says nothing of a referent that the contract does not name:
-where the bound is a requirement, the row need not read the referent [EFF-2], and what
-keeps the version's length and tags is that the call was apart from what the contract
-reads [EFF-5]. -/
+them (`ledAlike`), where the referents they go below are held (`ReferentsHeld`). A
+program that is accepted has the bound of each subscript there derived, and a derivation
+says nothing of a referent that the contract does not name: where the bound is a
+requirement, the row need not read the referent [EFF-2], and what keeps the version's
+length and tags is that the call was apart from what the contract reads [EFF-5]. -/
 def LeadsAlike (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
@@ -526,12 +540,15 @@ def LeadsAlike (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m 
       R.stateAt src p = some st → acts = pre ++ post →
     ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      ReferentsHeld (R.setting src) (st.applyAll pre) v a1 post →
       ledAlike (R.setting src) (st.applyAll pre) v a1 post = true
 
-/-- #2191. -/
+/-- #2191. It takes from `ReferentsTyped` that the store holds a value of the referent's
+type where a parameter leads, and from `ReferentsKnown` that a parameter whose referent
+an act names has there what it was passed. -/
 def ReferentsLedAlike : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed LeadsAlike
+    ReferentsTyped → ReferentsKnown → EveryDescribed LeadsAlike
 
 /-- An expression that moves a binding or exchanges two places writes, and one
 that reads through a reference reads at its target. A read has the type of its
@@ -541,7 +558,7 @@ store has there (`ReferentsTyped`). A subscript below a parameter's referent lea
 one slot in the version and in the store (`ReferentsLedAlike`). -/
 def ExpressionsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → WritesTakeActs → OthersAndAtomic → EveryDescribed ExpressionsTake
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → WritesTakeActs → OthersAndAtomic → EveryDescribed ExpressionsTake
 
 /-! ## The forms of a statement -/
 
@@ -693,7 +710,7 @@ the arrival has the complete values the row can read at a walk
 does not change it (`FollowsAfter`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed StepsTakeEdges
 
 /-- From the step that executed a row to the strand's next arrival, the
@@ -703,14 +720,14 @@ passes the joins, headers and invariant statements between, its arrivals agreein
 with the moment (`Moment`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → FormsReachEdges →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → FormsReachEdges →
       EveryDescribed ArrivalsReached
 
 /-- Each form of a statement's row takes the acts of its edge, to its next
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed FormsTake
 
 end Kernel

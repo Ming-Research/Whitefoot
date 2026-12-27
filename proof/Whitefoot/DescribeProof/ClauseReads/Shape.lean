@@ -39,13 +39,6 @@ theorem observation_reads (pos : Term → ObservationStep) (hp : ∀ t, readStep
   | .sub .. => rfl
   | .mul .. => rfl
 
-/-- What a read starts from: a value of the type, or the elements of a range,
-each a value of the element type or none. -/
-def ReadBase (σ : StateSetting) (ty : σ.Ty) (w : Option Owned) (projected : Bool) : Prop :=
-  if projected then
-    ∃ el a, σ.element ty = some el ∧ w = some a ∧ ∀ i x, a.at? [i] = some x → σ.typed x el = true
-  else ∀ a, w = some a → σ.typed a ty = true
-
 theorem typedHeld_of_typed (laws : StateLaws σ) {w : Owned} {ty : σ.Ty} (h : σ.typed w ty = true) :
     typedHeld σ (.owned w) ty = true := by
   simp only [typedHeld, inTypeRange_of_typed laws h, h, Bool.and_self]
