@@ -8,9 +8,9 @@ import Whitefoot.DescribeProof.Forms.Simple
 `WritesTakeActs` rests on what the views list of a parameter's regions
 (`RegionsListed`, `AllSelectionsEnd`), on one node and one value for a point in the
 two views (`RunsAgree`), on where an arrival has its roots (`RootsPlaced`), on what a
-write has beside its place (`WriteStands`), and on the change the row makes
-(`RowMakes`, `KeepsReferences`). Each has an instance here that meets it and one that
-does not. `Fixtures/OwnWrites.lean`, `Fixtures/RangesBelow.lean` and
+write has beside its place (`WriteStands`), on what a declaration gives a new binding
+(`WrittenAt`), and on the change the row makes (`RowMakes`, `KeepsReferences`). Each
+has an instance here that meets it and one that does not. `Fixtures/OwnWrites.lean`, `Fixtures/RangesBelow.lean` and
 `Fixtures/WriteActs.lean` have those of the other premises.
 -/
 
@@ -320,6 +320,29 @@ theorem other_type_refused : ¬ WriteStands other (gives (u 9)) a (.write "c" []
 /-- What a reference refers to is not taken through it. -/
 theorem through_refused : ¬ WriteStands st (gives (u 9)) a (.through "x" [] .consumed "c1") :=
   fun h => h.1 rfl
+
+/-- An arrival that has a place for each name. -/
+def anywhere : ArrivalAt onRing :=
+  { store := {}, entry := {}, history := ([] : List Root), took := fun _ => none, place := fun r => some (pl r) }
+
+/-- A new binding `c` is given the content of `x`. -/
+theorem declares : WrittenAt st (gives (u 9)) anywhere (pl "c") (some (.owned (u 9))) (.declare "c" "c" "x" "c1") :=
+  And.intro (by decide +kernel) (And.intro rfl (And.intro (by decide +kernel) rfl))
+
+/-- The same act with a parameter's referent for its root, of whatever content. -/
+theorem declared_referent_refused (h : Option Held) :
+    ¬ WrittenAt st (gives (u 9)) anywhere (pl "c^") h (.declare "c" "c^" "x" "c1") :=
+  fun is => absurd is.1 (by decide +kernel)
+
+/-- A valuation that gives `x` no content. -/
+def without : SValuation := { gives (u 9) with own := fun _ => none }
+
+/-- The same act where `x` has no content. -/
+theorem declared_empty_refused (h : Option Held) :
+    ¬ WrittenAt st without anywhere (pl "c") h (.declare "c" "c" "x" "c1") := by
+  intro ⟨_, _, same, some_⟩
+  rw [same] at some_
+  exact absurd some_ (by decide +kernel)
 
 end Stands
 

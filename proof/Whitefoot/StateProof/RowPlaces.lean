@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.OwnWrite
+import Whitefoot.OwnProofs.Overlap
+import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.Writes.Observations
 import Whitefoot.StateProof.TypedPath
 
 /-!
@@ -24,6 +26,17 @@ open Writes PlacesAgree RegionReads PlacesSeen MidRow TypedPath CallWrites
 
 variable {σ : StateSetting} {T : Type} {tc : TypeCells T} {val : Valuation} {st : Store}
   {Fit : T → Owned → Prop} {idx : String → Option Int}
+
+theorem elements_untyped (i : String → Option Int) (base : Path) (ty : σ.Ty) (w : Option Owned)
+    (h : σ.element ty = none) :
+    observePath σ i [] base ty w true = [{ path := base, typed := false }] := by
+  cases w with
+  | none => exact observe_elements_none i base ty
+  | some a =>
+    first
+      | simp [observePath, h]
+      | (unfold observePath; simp [h])
+      | (unfold observePath; split <;> simp_all)
 
 theorem whole_tail {s : ObservationStep} {o : ObservationPath} {r : StepR T} {ts : List (StepR T)}
     (h : Whole val (s :: o) (r :: ts)) : Whole val o ts := by
@@ -459,7 +472,7 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
     cases stands_end stands
     cases hu : σ.element t with
     | none =>
-      rw [OwnWrite.elements_untyped idx [] t _ hu] at typed
+      rw [elements_untyped idx [] t _ hu] at typed
       exact absurd (typed _ (List.mem_singleton.2 rfl)) Bool.false_ne_true
     | some u =>
       rw [observe_elements idx [] t u _ hu]

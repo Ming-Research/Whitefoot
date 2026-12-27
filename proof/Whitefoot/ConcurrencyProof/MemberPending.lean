@@ -104,7 +104,7 @@ theorem consumed {C : Type} [Code C P] {c : C} {env : Env} {n n₁ : Machine P} 
   have ne : n₁.store.get? p ≠ n.store.get? p := by
     rw [StateProof.get?_put_self put, get]
     exact fun h => by cases h
-  rcases (FrameStep.stepAt_rel inv step).store .content p ne with ⟨e, he, a, ha, _, _⟩ | ⟨act, name, _, changed⟩
+  rcases (FrameStep.stepAt_rel inv step).store p ne with ⟨e, he, a, ha, _, _⟩ | ⟨act, name, _, changed⟩
   · obtain ⟨es, trace, only⟩ := adds
     have mem : e ∈ es := by
       unfold stepEvents at he

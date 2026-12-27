@@ -1191,7 +1191,7 @@ one node in the views of chapters 7 and 9, which read one value for a symbol the
 (`RunsAgree`; #762 for the nodes and #2088 for the values).
 
 `paths` and `summaries` say of chapter 9's view what the reading of a program
-gives (#2081): place resolution takes a path step by step
+gives (#2170, #762): place resolution takes a path step by step
 (`PathsResolveByStep`), and no path of a row or a contract names an unknown
 descendant. With them EFF-5's judgment of a
 contract's read says what no write of the call lies above (`ReturnsReadThere`).
@@ -1202,7 +1202,7 @@ limit.
 
 `callees` says that the views name one callee at each call (`CalleesNamed`), so
 what the callee's clauses read is what EFF-5 compared; the reading of a program
-gives it (#2081). `typed` is the definition of the setting's judgment of a
+gives it (#2170). `typed` is the definition of the setting's judgment of a
 value: chapter 7's shape and `Witness.proper` (#2087). `proper` takes the second
 only of what a call's references name, at the call and at the callee's end
 (#2130). `entryReads` is EFF-5's comparison of the entry's own arguments
@@ -1234,6 +1234,15 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     ComparedCallsApart w src env start received m
+  paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
+  summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
+  tails : ∀ b ∈ R.bodies src, ∀ node ∈ b.nodes, node.transfers = false
+  callees : CalleesNamed w src
+  typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
+    ∀ u, (R.setting src).typed u t = (fitsTy (R.cells src) s u && w.proper src t u)
+  proper : RaceFreeRuns (R.started src start received) env → ∀ m prior,
+    Execution (R.started src start received) env (m :: prior) → PassedProper w src prior
+  entryReads : EntryReadsApart w src start received
   apart : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     letI := R.bodyTypes src; RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
   ranges : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
@@ -1247,15 +1256,6 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
       (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src))
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
-  paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
-  summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
-  tails : ∀ b ∈ R.bodies src, ∀ node ∈ b.nodes, node.transfers = false
-  callees : CalleesNamed w src
-  typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
-    ∀ u, (R.setting src).typed u t = (fitsTy (R.cells src) s u && w.proper src t u)
-  proper : RaceFreeRuns (R.started src start received) env → ∀ m prior,
-    Execution (R.started src start received) env (m :: prior) → PassedProper w src prior
-  entryReads : EntryReadsApart w src start received
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/

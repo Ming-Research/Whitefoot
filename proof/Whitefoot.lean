@@ -202,7 +202,6 @@ import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Described
 import Whitefoot.StateProof.Untouched
 import Whitefoot.StateProof.RunConstants
-import Whitefoot.StateProof.OwnWrite
 import Whitefoot.StateProof.Alike
 import Whitefoot.StateProof.Follows
 import Whitefoot.StateProof.PlacesAgree
@@ -973,6 +972,7 @@ import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
 import Whitefoot.ArgumentPaths
+import Whitefoot.RowCover
 import Whitefoot.SiblingStatements
 import Whitefoot.ArgumentStatements
 import Whitefoot.Renaming
@@ -997,7 +997,6 @@ import Whitefoot.CallProof.Forwarding
 import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.KeptPaths
-import Whitefoot.CallProof.CallReach
 import Whitefoot.CallProof.OutsideKept
 import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Answers
@@ -1010,10 +1009,22 @@ import Whitefoot.CallProof.Climb
 import Whitefoot.CallProof.Touches
 import Whitefoot.CallProof.Launches
 import Whitefoot.CallProof.Members
+import Whitefoot.CallProof.ClosedStates
+import Whitefoot.CallProof.RowWalks
+import Whitefoot.CallProof.AccessCauses
+import Whitefoot.CallProof.StrandTurns
+import Whitefoot.CallProof.RowPlaces
+import Whitefoot.CallProof.RowHits
+import Whitefoot.CallProof.RowPaths
+import Whitefoot.CallProof.RowSources
+import Whitefoot.CallProof.RowClimb
+import Whitefoot.CallProof.RowCovered
+import Whitefoot.CallProof.OtherAccesses
+import Whitefoot.CallProof.RowOutside
+import Whitefoot.CallProof.RowNodes
 import Whitefoot.CallProof.Kept
 import Whitefoot.CallProof.Arguments
 import Whitefoot.CallProof.RowComposes
-import Whitefoot.CallProof.WrittenClimb
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
@@ -1385,7 +1396,6 @@ import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
 import Whitefoot.WrittenPaths
-import Whitefoot.CalleeWrites
 import Whitefoot.ViewsProof.Order
 import Whitefoot.ViewsProof.Program
 import Whitefoot.ViewsProof.Pairs
@@ -1583,6 +1593,30 @@ import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
+import Whitefoot.ReadRecords.Core
+import Whitefoot.ReadRecords.Types
+import Whitefoot.ReadRecords.Values
+import Whitefoot.ReadRecords.Exprs
+import Whitefoot.ReadRecords.Clauses
+import Whitefoot.ReadRecords.Headers
+import Whitefoot.ReadRecords.Bodies
+import Whitefoot.ReadRecords.Items
+import Whitefoot.ReadRecords.Graphs
+import Whitefoot.ReadRecords.Program
+import Whitefoot.ReadRecords.InstanceNames
+import Whitefoot.ReadRecords.Derived
+import Whitefoot.ReadRecords.Facts
+import Whitefoot.ReadRecords.TypesProof
+import Whitefoot.ReadRecords.LiteralsProof
+import Whitefoot.ReadRecords.ValuesProof
+import Whitefoot.ReadRecords.ClausesProof
+import Whitefoot.ReadRecords.ExprsProof
+import Whitefoot.ReadRecords.HeadersProof
+import Whitefoot.ReadRecords.BodiesProof
+import Whitefoot.ReadRecords.ItemsProof
+import Whitefoot.ReadRecords.GraphsProof
+import Whitefoot.ReadRecords.ProgramProof
+import Whitefoot.ReadRecords.InstanceNamesProof
 
 /-!
 The model of the redesigned specification in `spec/next/`

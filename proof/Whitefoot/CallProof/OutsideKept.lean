@@ -1,5 +1,4 @@
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.CallProof.CallReach
+import Whitefoot.CallProof.RowCovered
 import Whitefoot.OwnProofs.CallMoves
 import Whitefoot.OwnProofs.RowSteps
 
@@ -9,12 +8,8 @@ import Whitefoot.OwnProofs.RowSteps
 `S` is a store an execution had, `D` holds of places, and `Z` of the roots of
 interest. Where each write made since `S` at a root of `Z` lies under a place of
 `D`, a place at such a root that no place of `D` covers has one node in `S` and
-now (`SameNode`). Whether a write lies there can rest on what held before it, so
-both are shown together: over the accesses of one row (`row_outside`) and over
-the turns of a call (`outside_kept`). Each write of a call at a root that was
-there before it is one of a row the call's strand runs, or of a place such a row
-gave a call for its results or named to the host (`CallWrites.Ongoing.Named`),
-so those two kinds are what a use answers for.
+now (`SameNode`): over the accesses of one row (`row_outside`) and over the turns
+of an execution (`outside_kept`).
 -/
 
 namespace Kernel
@@ -24,6 +19,18 @@ open CallWrites
 open FrameStep (Edits WrittenAt)
 
 variable {C P : Type}
+
+/-- The place has one node in the two stores: one shape and one scalar, or a
+value in neither. -/
+def SameNode (S s : Store) (p : Place) : Prop := (ownedAt S p).map Owned.node = (ownedAt s p).map Owned.node
+
+/-- A place of `D` covers `p`. -/
+def UnderWritten (D : Place → Prop) (p : Place) : Prop := ∃ d, D d ∧ d.covers p = true
+
+theorem UnderWritten.trans {D : Place → Prop} {p q : Place} (h : UnderWritten D p) (cov : p.covers q = true) :
+    UnderWritten D q := by
+  obtain ⟨d, hd, c⟩ := h
+  exact ⟨d, hd, ov_covers_trans c cov⟩
 
 theorem SameNode.refl (S : Store) (p : Place) : SameNode S S p := rfl
 
@@ -109,172 +116,38 @@ place of `D`. -/
 def StepUnder (Z : Root → Prop) (D : Place → Prop) (m m' : Machine P) : Prop :=
   ∀ e ∈ stepEvents m m', ∀ a : Access, e.kind = .access a → a.writes = true → Z a.place.root → UnderWritten D a.place
 
-/-! ## Over the turns of a call -/
+/-! ## Over the turns of an execution -/
 
-section
-variable [Code C P] {Ty : Type} [DecidableEq Ty] {R : Realized C P Ty} {w : Ongoing R}
-
-/-- The roots a frame below the callee can name that were there in `S`, a
-constant's apart, which nothing writes (`reaches_keeps_constants`). -/
-def Before (w : Ongoing R) (S : Store) (r : Root) : Prop := w.Old r ∧ Standing r S ∧ ∀ k, r ≠ .constant k
-
-/-- A row's place that a control writes after it: a result's destination, or
-what a host call names. -/
-def ControlUnder (Z : Root → Prop) (D : Place → Prop) : Control P → Prop
-  | .call _ _ dests _ => ∀ d ∈ dests, Z d.root → UnderWritten D d
-  | .host _ _ _ dest writes _ => ∀ d ∈ dest :: writes, Z d.root → UnderWritten D d
-  | _ => True
-
-/-- A row the call's strand runs at machine `m` writes only under `D`, and so
-does what its control writes. -/
-def RowUnder (w : Ongoing R) (Z : Root → Prop) (D : Place → Prop) (m : Machine P) : Prop :=
-  ∀ st f store evs ctl, RunningFrame R.code R.env m w.call.strand st f → R.result m st f = .ok store evs ctl →
-    WritesUnder Z D (RowEvent.accesses evs) ∧ ControlUnder Z D ctl
-
-/-- The event of a write that is named (`Ongoing.Named`) lies under `D`. -/
-theorem named_under {m : Machine P} (reach : R.Reached m)
-    (saves : w.Saves (fun d => Before w S d.root → UnderWritten D d) m) (rows : RowUnder w (Before w S) D m)
-    {e : Event} (named : w.Named m e) {a : Access} (kind : e.kind = .access a) (writes : a.writes = true)
-    (root : Before w S a.place.root) : UnderWritten D a.place := by
-  have placed : ∀ {d : Place}, e.kind = .access { kind := .write, place := d } → a.place = d := by
-    intro d eq
-    rw [kind] at eq
-    cases eq
-    rfl
-  cases named with
-  | apart h => exact absurd (.inl root.1) (h.2.1 a kind fun read => by simp [Access.writes, read] at writes)
-  | @row st f store evs ctl ev run res mem same =>
-    rw [kind] at same
-    cases ev with
-    | access x v =>
-      cases same
-      exact (rows st f store evs ctl run res).1 a (List.mem_filterMap.mpr ⟨_, mem, rfl⟩) writes root
-    | refBind => cases same
-  | saved run res shape act mem same =>
-    obtain ⟨y, above, g, there, frames, act', saved, _⟩ := saves
-    obtain rfl := Option.some.inj (run.2.2.1.symm.trans there)
-    have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some there)
-    rw [shape] at frames order
-    cases above with
-    | nil =>
-      obtain ⟨rfl, _⟩ := List.cons.inj frames
-      have older := (List.pairwise_cons.mp order).1 _ (List.mem_append_right _ List.mem_cons_self)
-      exact (Nat.lt_irrefl w.call.act.2 (by have lt := older.2; rwa [act, act'] at lt)).elim
-    | cons k above =>
-      obtain ⟨rfl, _⟩ := List.cons.inj frames
-      rw [placed same] at root ⊢
-      exact saved _ List.mem_cons_self _ mem root
-  | host run res mem same =>
-    rw [placed same] at root ⊢
-    exact (rows _ _ _ _ _ run res).2 _ mem root
-  | awaited found mode mem same =>
-    obtain ⟨y, above, g, there, _, _, _, _, hosts⟩ := saves
-    obtain rfl := Option.some.inj (found.symm.trans there)
-    rw [placed same] at root ⊢
-    exact hosts _ _ _ _ _ mode _ mem root
-
-/-- What is kept at one machine of a call: the call is under way, the roots of
-before it are there, what no place of `D` covers in them is as it was, and each
-place that is yet to be written lies under `D`. -/
-structure CallKept (w : Ongoing R) (D : Place → Prop) (S : Store) (m : Machine P) : Prop where
-  under : w.At m
-  standing : ∀ r, Before w S r → Standing r m.store
-  outside : KeptOutside (Before w S) D S m.store
-  saves : w.Saves (fun d => Before w S d.root → UnderWritten D d) m
-
-/-- One turn of a call: where the row of its strand writes only under `D`, so
-does the whole step, and what is outside is kept. -/
-theorem CallKept.turn {m m' : Machine P} {src : StepSource} (h : CallKept w D S m)
-    (start : Reaches R.code R.env (Machine.start R.code) m) (next : R.Reached m')
-    (step : stepAt R.code R.env m src = some m')
-    (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
-    (goes : w.below = [] → m'.ended = none) (rows : RowUnder w (Before w S) D m) :
-    CallKept w D S m' ∧ StepUnder (Before w S) D m m' := by
-  have here : R.Reached m := next.earlier start (.tail (.refl _) step)
-  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches start (FrameStep.inv_start R.code)) step
-  have calls : ∀ {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P},
-      RunningFrame R.code R.env m w.call.strand st f → R.result m st f = .ok store evs ctl →
-      ControlUnder (Before w S) D ctl := fun run res => (rows _ _ _ _ _ run res).2
-  -- Every kind of step says where its events are from.
-  have parts : w.At m' ∧ (∀ r, Before w S r → Standing r m'.store) ∧
-      w.Saves (fun d => Before w S d.root → UnderWritten D d) m' ∧ StepUnder (Before w S) D m m' := by
-    have all : ∀ {new : List Event}, m'.trace = m.trace ++ new.toArray → (∀ e ∈ new, w.Named m e) →
-        StepUnder (Before w S) D m m' := by
-      intro new grows named e he a kind writes root
-      rw [StepCounts.stepEvents_append (new := new) (by rw [grows]; simp)] at he
-      exact named_under here h.saves rows (named e he) kind writes root
-    cases src with
-    | strand s =>
-      have byStep : stepBy R.code R.env m s = some m' := step
-      obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
-      obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
-      have run := allAgree_of_agreeing returnAgrees R m here
-      have from_ : R.StepFrom m s st m' := ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩
-      obtain ⟨new, grows, named⟩ := h.under.names from_ stays goes
-      exact ⟨(h.under.step from_ stays goes).1, fun r old => h.under.standing from_ old.1 (h.standing r old),
-        h.saves.step h.under.depth from_ stays
-          (fun f store evs entry args ds resume run res d hd => calls run res d hd)
-          (fun f store evs name args d ws nxt run res q hq => calls run res q hq), all grows named⟩
-    | host s =>
-      obtain ⟨new, grows, named⟩ := h.under.produced_names here step
-      exact ⟨(h.under.production here step).1, fun r old => (h.under.produce here step old.1 (h.standing r old)).1,
-        h.saves.production step, all grows named⟩
-    | terminate =>
-      obtain ⟨status, _, _, strands, _, _, store, trace⟩ := stepAt_terminate step
-      have path : ReachesAbove R.code R.env w.call.strand w.call.depth m m' :=
-        .step _ _ _ .terminate step stays (.refl _)
-      refine ⟨(h.under.steps start path next goes).1, fun r old => by rw [store]; exact h.standing r old, ?_, ?_⟩
-      · obtain ⟨y, above, g, there, rest⟩ := h.saves
-        refine ⟨y, above, g, ?_, rest⟩
-        show strandAt m'.strands w.call.strand = some y
-        rw [strands]
-        exact there
-      · intro e he a kind
-        rw [StepCounts.stepEvents_append (new := [_]) (by rw [trace (ExitHistory.recording here)]; simp)] at he
-        rw [List.mem_singleton.mp he] at kind
-        cases kind
-  obtain ⟨under, standing, saves, writes⟩ := parts
-  refine ⟨⟨under, standing, fun q old out => (h.outside q old out).trans ?_, saves⟩, writes⟩
-  refine kept_edits (rel.edits q.root fun act name eq =>
-    ⟨h.standing _ old act name eq, standing _ old act name eq⟩) (fun p w here at_ => ?_) rfl out
-  obtain ⟨e, he, a, kind, isWrite, rfl, _⟩ := here
-  exact writes e he a kind isWrite (at_ ▸ old)
-
-/-- **Over the turns of a call.** From turn `j`, at which the call is under way
-and whose store is `S`, to turn `n`: if the row of the call's strand writes only
-under `D` at each turn, wherever the steps before it wrote only there and what is
-outside was still kept, then every step does, and what is outside is kept. -/
-theorem outside_kept {ms : Nat → Machine P} {p j : Nat} (run : RunTo R.code R.env ms p) (reach : R.Reached (ms p))
-    (begun : CallKept w D S (ms j))
-    (stays : ∀ i, j < i → i ≤ p → ∀ y, (ms i).strand? w.call.strand = some y → w.call.depth < y.frames.length)
-    (goes : w.below = [] → ∀ i, i ≤ p → (ms i).ended = none)
-    (rows : ∀ i, j ≤ i → i ≤ p → (∀ i', j ≤ i' → i' ≤ i → CallKept w D S (ms i')) →
-      (∀ i', j ≤ i' → i' < i → StepUnder (Before w S) D (ms i') (ms (i' + 1))) → RowUnder w (Before w S) D (ms i)) :
-    ∀ n, j ≤ n → n ≤ p → CallKept w D S (ms n) ∧
-      ∀ i, j ≤ i → i < n → StepUnder (Before w S) D (ms i) (ms (i + 1)) := by
+/-- **Over the turns of an execution.** From turn `j` to turn `n`, where the
+activation of each binding of `Z` stands: if each step writes only under `D`
+where what is outside was still kept before it, what is outside is kept. -/
+theorem outside_kept [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {p j : Nat} (run : RunTo c env ms p)
+    (standing : ∀ r, Z r → ∀ i, j ≤ i → i ≤ p → Standing r (ms i).store)
+    (under : ∀ i, j ≤ i → i < p → KeptOutside Z D (ms j).store (ms i).store → StepUnder Z D (ms i) (ms (i + 1))) :
+    ∀ n, j ≤ n → n ≤ p → KeptOutside Z D (ms j).store (ms n).store := by
   intro n
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
+  induction n with
+  | zero =>
+    intro le _ q _ _
+    obtain rfl := Nat.le_zero.mp le
+    exact .refl _ _
+  | succ n ih =>
     intro le upto
     rcases Nat.eq_or_lt_of_le le with rfl | lt
-    · exact ⟨begun, fun i hi hn => absurd (Nat.lt_of_le_of_lt hi hn) (Nat.lt_irrefl _)⟩
-    · obtain ⟨n, rfl⟩ : ∃ k, n = k + 1 := ⟨n - 1, by omega⟩
-      have le' : j ≤ n := by omega
-      have less : n ≤ p := Nat.le_of_succ_le upto
-      have old := ih n (Nat.lt_succ_self _) le' less
-      have under := rows n le' less
-        (fun i' h h' => (ih i' (Nat.lt_succ_of_le h') h (Nat.le_trans h' less)).1) old.2
-      obtain ⟨src, step⟩ := run.2 n upto
-      have start : Reaches R.code R.env (Machine.start R.code) (ms n) := run.started less
-      obtain ⟨next, writes⟩ := old.1.turn start
-        (reach.earlier (start.tail step) (run.reaches upto (Nat.le_refl _))) step
-        (stays _ (Nat.lt_succ_of_le le') upto) (fun empty => goes empty _ upto) under
-      refine ⟨next, fun i hi hn => ?_⟩
-      rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ hn) with rfl | lt'
-      · exact writes
-      · exact old.2 i hi lt'
-
-end
+    · exact fun q _ _ => .refl _ _
+    have le' : j ≤ n := Nat.le_of_lt_succ lt
+    have old := ih le' (Nat.le_of_succ_le upto)
+    have writes := under n le' upto old
+    obtain ⟨src, step⟩ := run.2 n upto
+    have rel := FrameStep.stepAt_rel
+      (FrameStep.inv_reaches (run.started (Nat.le_of_succ_le upto)) (FrameStep.inv_start c)) step
+    intro q root out
+    refine (old q root out).trans ?_
+    refine kept_edits (rel.edits q.root fun act name eq =>
+      ⟨standing _ root n le' (Nat.le_of_succ_le upto) act name eq, standing _ root (n + 1) le upto act name eq⟩)
+      (fun p w here at_ => ?_) rfl out
+    obtain ⟨e, he, a, kind, isWrite, rfl, _⟩ := here
+    exact writes e he a kind isWrite (at_ ▸ root)
 
 end CallProof
 end Kernel
