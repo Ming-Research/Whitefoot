@@ -236,8 +236,8 @@ theorem stored_tracks (laws : StateLaws σ) {r : String} {projection : Option St
     split at passed
     · next eq =>
       obtain ⟨hs, hb, less⟩ := eq
-      subst src before
-      have prior := (prev _ _ knownOld).2
+      subst before
+      have prior := tracks_window_key hs (prev _ _ knownOld).2
       cases active : t.target.selected v memo with
       | false =>
         rw [skip active]

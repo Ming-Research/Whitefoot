@@ -695,7 +695,7 @@ def joinRound (c : FnCode σ) (gone : List (SPt × String)) (hs : List (SPt × H
     let holders := ((c.headers.lookup H).map (·.holders)).getD []
     (H, { h with summaries := (holders.filter fun r => !gone.contains (H, r)).filterMap fun r =>
       let ls := inputs.foldl (fun ls st =>
-        ((st.rootVer r).toList.flatMap st.locationsOf).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
+        ((st.rootVer r).toList.flatMap st.allLocations).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
       if ls.isEmpty then none else some (r, ls) })
 
 /-- The rounds until none changes a header, and nothing where `n` do not
@@ -750,7 +750,7 @@ def settle (c : FnCode σ) (s : Nat) : Option (List (SPt × HeaderInfo)) :=
       let resolve := fun (x : SPt × List (Act σ)) (ref : String) (row : RowRegion) => do
         let st ← (states.lookup x.1).map (·.applyAll x.2)
         guard (st.placesKnown (st.canon ref))
-        (st.locationsOf (st.canon ref)).mapM (·.changed row)
+        (st.allLocations (st.canon ref)).mapM (·.changed row)
       hs.map fun (H, h) => (H, match c.headers.lookup H with
         | some o => { o.header resolve with summaries := h.summaries }
         | none => h)

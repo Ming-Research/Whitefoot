@@ -7,7 +7,7 @@ import Whitefoot.StateSource
 A reference variable the loop rebinds has at the header one location for each
 root it may refer below [REF-1]: a static shape, or every place at or below a
 known prefix. This file joins those locations, which a state's reference values
-give whatever aliases, joins and parts gave them (`State.locationsOf`). The rounds
+give whatever aliases, joins and parts gave them (`State.allLocations`). The rounds
 that settle the locations of a function's headers are in
 `StateSourceCode.lean`.
 -/

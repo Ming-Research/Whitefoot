@@ -77,7 +77,7 @@ theorem NamedReference.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = tru
 /-- Renaming the holder needs only inclusion of its locations. Each
 place keeps its own witness even if the new name has other targets. -/
 theorem NamedReference.rename {x y root : String} {g : Held}
-    (type : S.tyOf y = S.tyOf x) (locs : S.locationsOf x ⊆ S.locationsOf y)
+    (type : S.tyOf y = S.tyOf x) (locs : S.allLocations x ⊆ S.allLocations y)
     (n : NamedReference S u a x root g) : NamedReference S u a y root g := by
   obtain ⟨ev, ver, names⟩ := n
   refine ⟨ev, ver, ?_⟩

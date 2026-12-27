@@ -48,10 +48,11 @@ theorem region_tracks (laws : StateLaws σ) {old before : String} {src : RangeSo
       · next was =>
         split at checked
         · next eq =>
-          obtain ⟨rfl, rfl⟩ := eq
+          obtain ⟨key, rfl⟩ := eq
+          have other := tracks_window_key key (prev _ _ was).2
           cases checked
           exact window_region locs (named_closed _ _ _) apart typed start
-            ⟨(prev _ _ was).2.1, fun _ e => nomatch e⟩
+            ⟨other.1, fun _ e => nomatch e⟩
         · cases checked
       · cases checked
 

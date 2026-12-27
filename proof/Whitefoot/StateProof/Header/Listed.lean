@@ -300,6 +300,18 @@ def Tracks (v : SValuation) (memo : List (String × Option Held)) (N R : PlaceSe
 variable {N R : PlaceSet} {known : String → Option Differing} {d : Differing}
   {r : String} {projection : Option String}
 
+theorem tracks_window_key {a b : RangeSource} {before due result}
+    (same : a.windowKey = b.windowKey)
+    (h : Tracks v memo N R o (.window a before due) result) :
+    Tracks v memo N R o (.window b before due) result := by
+  simp only [RangeSource.windowKey, Prod.mk.injEq] at same
+  have windows : ∀ q, withWindow a N o q = withWindow b N o q := by
+    intro q
+    funext s
+    simp only [withWindow, same.2.2.2]
+  simp only [Tracks, windows, RangeSource.versionPath, same.1, same.2.1, same.2.2.1] at h
+  exact h
+
 theorem tracks_listed {result : Option Held} (h : AtPlaces N R o result) (d : Differing) :
     Tracks v memo N R o d result := by
   cases d with
@@ -335,7 +347,8 @@ theorem cond_tracks {c : Cond} {choice : Option TargetChoice} {yes no : String}
   · next src before src' before' due left right =>
     split at checked
     · next eq =>
-      obtain ⟨rfl, rfl⟩ := eq
+      obtain ⟨key, rfl⟩ := eq
+      have other := tracks_window_key key (prev _ _ right)
       cases checked
       split
       · next active =>
@@ -343,7 +356,7 @@ theorem cond_tracks {c : Cond} {choice : Option TargetChoice} {yes no : String}
         rintro l eq off
         cases eq
         exact absurd active (Bool.eq_false_iff.1 (off _ List.mem_cons_self))
-      · refine ⟨(prev _ _ right).1, ?_⟩
+      · refine ⟨other.1, ?_⟩
         rintro l eq off
         cases eq
         exact (prev _ _ right).2 due rfl fun pair mem => off pair (List.mem_cons_of_mem _ mem)

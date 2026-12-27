@@ -54,7 +54,7 @@ theorem selected_input (laws : StateLaws σ) (wf : E.WellFormed = true)
 the very location selected at the header. -/
 theorem takes_location (ok : HeaderFormed h E nexts) (describes : h.describesInput I = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) {ver : String} (hv : I.rootVer r = some ver)
-    {d : HeaderLoc} (hd : d ∈ I.locationsOf ver) (root : d.root = l.root) :
+    {d : HeaderLoc} (hd : d ∈ I.allLocations ver) (root : d.root = l.root) :
     l.takesIn d = true := by
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
@@ -71,7 +71,7 @@ theorem takes_location (ok : HeaderFormed h E nexts) (describes : h.describesInp
 can be widened to the header's location without enumerating its parents. -/
 theorem placed_of_named (laws : StateLaws σ) (ok : HeaderFormed h E nexts)
     (describes : h.describesInput I = true) (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls)
-    {ver : String} (hv : I.rootVer r = some ver) {d : HeaderLoc} (hd : d ∈ I.locationsOf ver)
+    {ver : String} (hv : I.rootVer r = some ver) {d : HeaderLoc} (hd : d ∈ I.allLocations ver)
     (root : d.root = l.root) {t : RefTarget} {base : Option Place} {parent : Option Held}
     {p : Place} {q : Path} {w : Owned} {ty el : σ.Ty} {tail_ : SPath}
     (path : RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some q)
@@ -177,7 +177,7 @@ def NamesAtHeader (E I : State σ) (h : HeaderInfo) (v : SValuation) (a : Arriva
     ∀ g, a.store.get? p = some g →
     let x := (B.rootVer t.root).getD ""
     let proj := B.projectionOf t.root
-    NamesHeld σ (I.locationsOf ver) t.root proj (w.place t.root) (proj.bind (contentIn memo))
+    NamesHeld σ (I.allLocations ver) t.root proj (w.place t.root) (proj.bind (contentIn memo))
       (S.tyOf x) (E.versionType r []) g [contentValue memo x]
 
 /-- Both kinds of arrival use the same reduction to the live incoming

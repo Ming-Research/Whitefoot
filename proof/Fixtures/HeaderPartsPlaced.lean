@@ -198,6 +198,64 @@ def staleRun (first variant : Nat) : Case trees :=
 -- The run was formed where the enum held the other variant.
 #guard (staleRun 0 0).follows (reference leaf) (tree 0 9) == (false, false)
 
+/-! ## The two arms select payloads at the same offset -/
+
+namespace JoinedPayload
+
+def fork := (staleRun 1 1).entering.perform (.declare "r" "r" "run" "initial")
+
+def other := fork.applyAll
+  [.own "jump" T.insn, .write "w^" [] (.value "jump") "setJump",
+   .formRange "other" "len" "w^" [.payload "Jump" "t"] (T.ref (T.arr T.pair))
+     (.interval .contiguous "i0" "i1" none) (lit 1),
+   .write "r" [] (.value "other") "rebound"]
+
+def joined := join trees "choice" fork [fork, other]
+
+def selected := joined.applyAll
+  [.read "picked" "r" [], .refPart "item" "picked" [.index "i0"] (T.ref T.pair)]
+
+def call : CallInfo trees :=
+  { callee := "f", site := "site", result := "out", resultTy := u64
+    contract := { params := ["w"], result := "result", requires := [], ensures := [] }
+    refs := [("w", "item")], values := [] }
+
+/-- Choose one arm, optionally replace the enum with the opposite variant,
+then use the same element for a direct write and a call writing the node. -/
+def check (arm : Nat) (replace : Bool) : Nat × Bool × Bool × Bool × Bool :=
+  let variant := if replace then arm else 1 - arm
+  let st := if replace then selected.applyAll
+    [.own "replacement" T.insn, .write "w^" [] (.value "replacement") "switched"] else selected
+  let c := staleRun 1 1
+  let a := c.arrival (reference leaf) (tree variant 5)
+  let v : SValuation := { c.valued (reference leaf) c.before with
+    took := fun _ => some arm
+    own := fun x =>
+      if x == "jump" then some (.owned (tree 0 5))
+      else if x == "replacement" then some (.owned (tree variant 5))
+      else if x == "other" || x == "run" then some c.run
+      else if x == "size" || x == "len" then some (.owned (u 1))
+      else if x == "&w" then some c.passed
+      else some (.owned (tree variant 9)) }
+  let memo := evalAll trees v st
+  let ts := (st.targetsOf st.nodes.length "item").filter (RefTarget.selected v memo)
+  let path := [SStep.field "f"]
+  let written := st.perform (.through "item" path (.value "nine") "write")
+  let called := callWritten trees st call
+  let after := fun (s : State trees) => (s.rootVer "w^").bind (contentValue (evalAll trees v s))
+  (ts.length, ts.any (fun t => (throughPlace trees st v a.store "item" t path).isSome),
+   ts.any (fun t => (rowPlaces trees st v a.store "item" t { path := [] }).isSome),
+   if replace then (after written).isSome else after written == some (tree variant 9),
+   if replace then (after called).isSome else after called == some (tree variant 9))
+
+#guard joinFormed "choice" fork [fork, other] && selected.WellFormed
+#guard ["Branch", "Jump"].all fun tag =>
+  (selected.locations (fun _ => none) "item").any fun l => l.path == [.payload tag "t"]
+#guard [0, 1].all fun i => check i false == (1, true, true, true, true)
+#guard [0, 1].all fun i => check i true == (1, false, false, false, false)
+
+end JoinedPayload
+
 /-! ## A place of another type below a prefix -/
 
 /-- A node with a third field, a record whose one number has another name. -/

@@ -791,7 +791,7 @@ def heldPlaces : Held → List Place
 content `w` of a version of its root, of type `ty`, that a write through it is
 made in, a run's as a run's elements, and none inside a map
 (`Owned.unmapped`). A reference formed where an enum held one variant leads,
-where the enum holds another, to a place no location of the reference names; a write
+where the enum holds another, to a place its selected path no longer names; a write
 there is one no program makes, since writing the enum ends the references
 below it. The root of a range formal is written along its own elements, and has
 no locations. -/
@@ -1949,7 +1949,7 @@ def writtenVersion (ver : String) (i : Nat) : String := ver ++ "#" ++ toString i
 locations of each reference value, and for an entry of a call's row the entry
 with the roots, whose versions its places resolve in [EFF-5]. -/
 structure ThroughSource where
-  locs : String → List HeaderLoc
+  locs : RefTarget → String → List HeaderLoc
   entry : Option (RowRegion × List (String × String)) := none
 
 -- spec STATE-3 079f469e2396537b
@@ -1967,9 +1967,9 @@ def writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (plac
         let chosen := ver ++ "?" ++ toString i
         let update := match region.entry with
           | some (row, roots) =>
-            Ver.region old ((roots.lookup t.root).getD old) (st.writeSource region.locs t.root ref) row
+            Ver.region old ((roots.lookup t.root).getD old) (st.writeSource (region.locs t) t.root ref) row
           | none => if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) w
-            else Ver.slots old (st.writeSource region.locs t.root (t.capture.source ref)) (t.capture.below ++ place) w
+            else Ver.slots old (st.writeSource (region.locs t) t.root (t.capture.source ref)) (t.capture.below ++ place) w
         let st := st.addNode fresh (.ver update) ty
         (st.addNode chosen (.ver (.cond t.cond t.choice fresh old)) ty).setRoot t.root chosen
       | none => st
@@ -2002,41 +2002,51 @@ def targetsVia (st : State σ) (holds : Cond → Bool) : Nat → String → List
 def targetsOf (st : State σ) : Nat → String → List RefTarget :=
   st.targetsVia (fun _ => true)
 
-/-- The locations of a reference value of the state, over every path to the
-point, with those of each value read on the way: a run several paths slice is
+/-- The locations of a reference value of the state, over the paths admitted by
+`keep`, with those of each value read on the way: a run several paths slice is
 read once. A target a header saved has the location `saved` gives it, and a
 part of a run, or a place below one of its elements or below a saved
 reference, is below the locations of what it is taken of. The nesting of
 those, each older than its part, is at most the number given. -/
-def locationsIn (st : State σ) (saved : RefTarget → HeaderLoc → Option HeaderLoc) :
+def locationsIn (st : State σ) (keep : RefTarget → Bool) (saved : RefTarget → HeaderLoc → Option HeaderLoc) :
     Nat → String → List (String × List HeaderLoc) → List HeaderLoc × List (String × List HeaderLoc)
   | 0, _, seen => ([], seen)
   | n + 1, x, seen =>
     match seen.lookup x with
     | some ls => (ls, seen)
     | none =>
-      let (ls, seen) := (st.targetsOf st.nodes.length x).foldl (fun (ls, seen) t =>
+      let (ls, seen) := ((st.targetsOf st.nodes.length x).filter keep).foldl (fun (ls, seen) t =>
         let below := fun (l : HeaderLoc) =>
           if l.cover then { l with mode := t.capture.mode? }
           else { l with steps := l.steps ++ t.capture.steps.map .run, mode := t.capture.mode? }
         match t.capture, t.capture.parent? with
         | .saved l, _ => (ls ++ (saved t l).toList, seen)
         | .element parent path, _ =>
-          let (ps, seen) := st.locationsIn saved n parent seen
+          let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map fun l =>
             if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none }
             else { l with steps := l.steps ++ path.shape, mode := none }, seen)
         | _, some parent =>
-          let (ps, seen) := st.locationsIn saved n parent seen
+          let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map below, seen)
         | _, none => (ls ++ [below { root := t.root, steps := t.path.shape }], seen)) ([], seen)
       let ls := ls.eraseDups
       (ls, (x, ls) :: seen)
 
-/-- The locations of a reference value of the state, those a header saved as
-their targets carry them. -/
-def locationsOf (st : State σ) (x : String) : List HeaderLoc :=
-  (st.locationsIn (fun _ l => some l) (st.nodes.length + 1) x []).1
+/-- A loop summary covers every input arm. Only writes through a
+particular target restrict the traversal to that target's path. -/
+def allLocations (st : State σ) (x : String) : List HeaderLoc :=
+  (st.locationsIn (fun _ => true) (fun _ l => some l) (st.nodes.length + 1) x []).1
+
+/-- A slice or part inherits its parent's join literals and header choice.
+Keep only paths selected by this target, including when tracing back to the
+run it came from. Each alternative gets its own write version, so the list
+check still visits all alternatives. -/
+def onTargetPath (selected t : RefTarget) : Bool :=
+  t.choice == selected.choice && t.cond.all selected.cond.contains
+
+def locationsOf (st : State σ) (selected : RefTarget) (x : String) : List HeaderLoc :=
+  (st.locationsIn (onTargetPath selected) (fun _ l => some l) (st.nodes.length + 1) x []).1
 
 /-- Whether a reference value has a known place whichever join inputs an
 arrival took. An input without one adds no path to `targetsOf`, so the paths

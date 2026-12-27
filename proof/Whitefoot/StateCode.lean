@@ -187,9 +187,10 @@ def selectedPlace (σ : StateSetting) (s : Store) (idx : String → Option Int)
 /-- Whether the locations of a reference name the places it holds in the
 current content of the root (`RangeSource.within`). A valid reference is
 within them: a write that would lead it elsewhere ends it. -/
-def heldWithin (σ : StateSetting) (st : State σ) (v : SValuation) (root ref : String) : Bool :=
+def heldWithin (σ : StateSetting) (st : State σ) (v : SValuation) (t : RefTarget) (ref : String) : Bool :=
+  let root := t.root
   let memo := evalAll σ v st
-  let src := st.writeSource st.locationsOf root ref
+  let src := st.writeSource (st.locationsOf t) root ref
   (st.rootVer root).any fun ver =>
     src.within σ (v.place root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref)
       (st.tyOf ver) (contentValue memo ver)
@@ -209,7 +210,7 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   let q ← if t.capture == .plain then placeAtPath σ st v t.root (t.path ++ path)
     else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source r)) (t.capture.below ++ path)).map Prod.fst
   guard (p = q)
-  guard (t.capture == .plain || heldWithin σ st v t.root (t.capture.source r))
+  guard (t.capture == .plain || heldWithin σ st v t (t.capture.source r))
   return p
 
 /-- What the store holds of a root in the coordinates of its versions: the
@@ -244,7 +245,7 @@ def rowPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
   let ps ← resolve (captureContents s h)
   guard (resolve (some target) = some ps)
   guard (ps.all fun p => (src.versionPath base parent p).any (writesAlike w stored))
-  guard (heldWithin σ st v t.root ref)
+  guard (heldWithin σ st v t ref)
   return ps
 
 /-- What a write leaves at its place under a valuation: the written value,
@@ -987,7 +988,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .readThrough name ref path =>
     let next := st.readThrough name ref path
     a' = a ∧ NewNodesTaken σ st v (.readThrough name ref path) ∧ referenceValid st a v ref = true ∧
-      ∃ t p h, st.selectedReadTargets ref v (evalAll σ v st) = [t] ∧
+      -- The read combines routes to one origin. Check placement with the
+      -- full conditions of the target that actually reached it.
+      ∃ t p h, ((st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+        ∃ c, v.holds c = true ∧ st.selectedReadTargets ref v (evalAll σ v st) = [{ t with cond := c }]) ∧
         throughPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
         contentIn (evalAll σ v next) (next.canon name) = some h
   | .measureAt name root path m =>
@@ -2331,7 +2335,7 @@ def HeaderInfo.describesInput {σ : StateSetting} (h : HeaderInfo) (input : Stat
   h.summaries.all fun (r, ls) => (input.rootVer r).any fun ver =>
     input.placesKnown ver && input.readsTarget ver &&
       ((input.targetsOf input.nodes.length ver).all fun t => ls.any (·.describes t)) &&
-      (input.locationsOf ver).all fun d => ls.any (·.takesIn d)
+      (input.allLocations ver).all fun d => ls.any (·.takesIn d)
 
 /-- Whether the counted binder's root is its own: no name the invariants read
 but the binder's names it in the state on entering the loop. The binder is a

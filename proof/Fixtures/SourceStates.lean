@@ -271,7 +271,7 @@ def summaryGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (S
       (states p).map (·.applyAll acts)
     (inputs.filter fun st => !basisContradictory σ st).flatMap fun st =>
       h.summaries.filterMap fun (r, ls) =>
-        let given := (st.rootVer r).toList.flatMap st.locationsOf
+        let given := (st.rootVer r).toList.flatMap st.allLocations
         if !given.isEmpty && given.foldl joinLoc ls == ls then none
         else some s!"{q.fn} at {q.pos}: the header does not describe an input's {r}"
 

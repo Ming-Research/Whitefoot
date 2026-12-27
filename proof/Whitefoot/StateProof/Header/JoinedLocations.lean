@@ -40,10 +40,10 @@ theorem join_many (ds : List HeaderLoc) {ls : List HeaderLoc} (ok : EmptySuffixe
 theorem join_inputs (inputs : List (State σ)) (r : String) {ls : List HeaderLoc}
     (ok : EmptySuffixes ls) :
     EmptySuffixes (inputs.foldl (fun acc st =>
-      ((st.rootVer r).toList.flatMap st.locationsOf).foldl joinLoc acc) ls) := by
+      ((st.rootVer r).toList.flatMap st.allLocations).foldl joinLoc acc) ls) := by
   induction inputs generalizing ls with
   | nil => exact ok
-  | cons st inputs ih => exact ih (join_many ((st.rootVer r).toList.flatMap st.locationsOf) ok)
+  | cons st inputs ih => exact ih (join_many ((st.rootVer r).toList.flatMap st.allLocations) ok)
 
 def SettledShapes (hs : List (SPt × HeaderInfo)) : Prop :=
   ∀ x ∈ hs, NoSuffix x.2

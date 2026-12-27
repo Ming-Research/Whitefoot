@@ -26,16 +26,18 @@ def NamedReference (S : State σ) (v : SValuation) (a : ArrivalAt σ)
   let memo := evalAll σ v S
   let proj := S.projectionOf root
   ∃ ev, S.rootVer root = some ev ∧
-    NamesHeld σ (S.locationsOf x) root proj (v.place root) (proj.bind (contentIn memo))
+    NamesHeld σ (S.allLocations x) root proj (v.place root) (proj.bind (contentIn memo))
       (S.tyOf ev) (S.tyOf x) g [contentValue memo ev, ownedOf (rootContent S a root)]
 
-/-- The write test reads the current version, even when it differs
-from the store. Use the witness for that content of the root. -/
-theorem NamedReference.heldWithin (laws : StateLaws σ) {ref root : String} {g : Held}
-    (n : NamedReference E v a (E.canon ref) root g)
+/-- A write needs a witness on the selected arm. A location from
+another arm at the same offset cannot justify a payload write. -/
+theorem heldWithin_of_named (laws : StateLaws σ) {ref ev : String} {t : RefTarget} {g : Held}
+    (ver : E.rootVer t.root = some ev)
+    (named : NamesHeld σ (E.locationsOf t (E.canon ref)) t.root (E.projectionOf t.root)
+      (v.place t.root) ((E.projectionOf t.root).bind (contentIn (evalAll σ v E)))
+      (E.tyOf ev) (E.tyOf (E.canon ref)) g [contentValue (evalAll σ v E) ev])
     (value : contentIn (evalAll σ v E) (E.canon ref) = some g) :
-    Kernel.heldWithin σ E v root ref = true := by
-  obtain ⟨ev, ver, named⟩ := n
+    Kernel.heldWithin σ E v t ref = true := by
   unfold Kernel.heldWithin
   dsimp only [State.writeSource, State.rangeSource]
   rw [ver, Option.any_some, value]
@@ -124,7 +126,7 @@ theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g 
     let memo := evalAll σ w S
     let proj := B.projectionOf root
     let ver := (B.rootVer root).getD ""
-    NamesHeld σ (E.locationsOf x) root proj (w.place root) (proj.bind (contentIn memo))
+    NamesHeld σ (E.allLocations x) root proj (w.place root) (proj.bind (contentIn memo))
       (S.tyOf ver) (E.tyOf x) g [contentValue memo ver] := by
   obtain ⟨ev, first, named⟩ := n
   have wf := Extend.wellFormed_iff.1 A.wf
@@ -177,7 +179,7 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
       let memo := evalAll σ w S
       let proj := B.projectionOf root
       let ver := (B.rootVer root).getD ""
-      NamesHeld σ (I.locationsOf x) root proj (w.place root) (proj.bind (contentIn memo))
+      NamesHeld σ (I.allLocations x) root proj (w.place root) (proj.bind (contentIn memo))
         (S.tyOf ver) (I.tyOf x) g [contentValue memo ver]) :
     HeaderPlaced σ E I h v a := by
   have ok := headerFormed_of formed

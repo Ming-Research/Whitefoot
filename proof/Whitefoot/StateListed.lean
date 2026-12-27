@@ -91,6 +91,12 @@ def RangeSource.changes (src : RangeSource) (row : RowRegion) : Option (List Cha
 
 /-! ## The versions that differ at listed places alone -/
 
+/-- A pending window follows the captured reference in its root's coordinates.
+Its alternatives can have different locations. Only their presence matters
+until each target checks its own changes at the stored result. -/
+def RangeSource.windowKey (src : RangeSource) : String × String × Option String × Bool :=
+  (src.root, src.ref, src.projection, src.locs.isEmpty)
+
 /-- How a version differs from the entering one: at `listed` places alone, or
 also in the window that the call's reference `src` names in the version
 `before`, where one of the conditions `due` holds, or under any where there is
@@ -120,7 +126,7 @@ def Ver.differing (σ : StateSetting) (r : String) (projection : Option String) 
       else match known old with
         | some .listed => some (.window src before none)
         | some (.window src' before' _) =>
-          if src' = src ∧ before' = before then some (.window src before none) else none
+          if src'.windowKey = src.windowKey ∧ before' = before then some (.window src before none) else none
         | none => none
     else none
   | .cond c choice chosen other =>
@@ -128,7 +134,7 @@ def Ver.differing (σ : StateSetting) (r : String) (projection : Option String) 
     | some .listed, some .listed => some .listed
     | some (.window src before none), some .listed => some (.window src before (some [(c, choice)]))
     | some (.window src before none), some (.window src' before' (some due)) =>
-      if src' = src ∧ before' = before then some (.window src before (some ((c, choice) :: due))) else none
+      if src'.windowKey = src.windowKey ∧ before' = before then some (.window src before (some ((c, choice) :: due))) else none
     | _, _ => none
   | .stored old call k t =>
     let param := (σ.rowRefs call.callee)[k]?
@@ -142,10 +148,10 @@ def Ver.differing (σ : StateSetting) (r : String) (projection : Option String) 
       match known old with
       | some .listed => some .listed
       | some (.window src before (some due)) =>
-        if src = t.src ∧ before = t.before ∧ σ.changesLess call.callee = true then
+        if src.windowKey = t.src.windowKey ∧ before = t.before ∧ σ.changesLess call.callee = true then
           match due.filter (· != (t.target.cond, t.target.choice)) with
           | [] => some .listed
-          | due => some (.window src before (some due))
+          | due => some (.window t.src before (some due))
         else none
       | _ => none
     else none

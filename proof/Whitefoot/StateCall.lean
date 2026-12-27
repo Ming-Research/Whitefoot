@@ -153,7 +153,7 @@ def tableCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (op : Str
       | some r =>
         let r := st.canon r
         some (.ref ((st.targetsOf st.nodes.length r).filterMap fun t =>
-          (st.rootVer t.root).map fun before => { target := t, src := st.writeSource st.locationsOf t.root r, before }))
+          (st.rootVer t.root).map fun before => { target := t, src := st.writeSource (st.locationsOf t) t.root r, before }))
       | none => (info.values.lookup x).map fun y => .value (st.canon y) }
 
 /-- Each path of each reference operand, with the operand's position among
