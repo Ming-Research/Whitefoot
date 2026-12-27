@@ -1,5 +1,4 @@
 import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.SourceForms
 
 /-!
 # A point the program reaches has an edge (part L8, #1992)
