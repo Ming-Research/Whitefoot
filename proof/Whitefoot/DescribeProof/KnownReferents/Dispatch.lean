@@ -1,0 +1,133 @@
+import Whitefoot.DescribeProof.KnownReferents.Syntax
+
+/-!
+# Reading the scrutinee of a match (part L8, #2193)
+
+A match on a borrow dispatches on a read of the place, but the place
+still satisfies the stronger condition for a borrow. A match through
+a reference has a nonempty path, so cannot read a bare binding either.
+-/
+
+namespace Kernel.DescribeProof.KnownReferents
+
+open RootTypes (Back matched matched_kind matched_back root_of stmt_derived found_prod)
+open _root_.Kernel.DescribeProof.Formed (Gives)
+
+variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+  {consts : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove} {rd : ActReads σ}
+  {s s0 e p : Tree} {F : Fixes} {A : Tree → Prop} {fuel : Nat} {tmp v : String}
+
+theorem Args.atom {ks : List Tree} (h : Args A e) (eq : e.kids = [.node "atom" ks]) : A (.node "atom" ks) := by
+  apply h
+  rw [operandsOf, eq]
+  exact List.mem_cons_self
+
+structure Dispatch (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (e : Tree) : Prop where
+  args : Args A e
+  read : Args A (dispatchedExpr e)
+  through : ∀ p, scrutineeThrough? e = some p → PathInput F rd A false p
+
+theorem dispatch (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
+    (hs : stmtAt f.body q = some s0) (b : Back s0 m s) (names : RowNames sp f q m rd)
+    (kind : (testKind? s).getD s.prod = "match_stmt")
+    (expr : (matched s).kids.find? (·.prod == "expr") = some e) :
+    Dispatch (sourceFixes sp f) rd (Operand f q m) e := by
+  have R := root_of (stmt_derived reads hf hs)
+  obtain ⟨_, other, node, _, _, kids, only⟩ := matched_back b R (matched_kind kind)
+  have found : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written e) := by
+    rw [kids, RootTypes.find_back b.atoms, expr] <;> rfl
+  have seen := stmt_seen reads hf hs other node (only _ found).1
+  have ok := seen_args b.atoms seen (found_prod expr)
+  have I := source_inputs reads hf names
+  refine ⟨ok, ?_, ?_⟩
+  · unfold dispatchedExpr
+    split
+    · next place through =>
+      obtain ⟨is, own⟩ := RootTypes.back_dispatch reads hf hs b kind expr through
+      intro a ha
+      have ha : a ∈ [Tree.node "atom" [place]] := ha
+      cases List.mem_singleton.1 ha
+      exact .part is (stmt_seen reads hf hs other node own)
+    · exact ok
+  · intro p through
+    unfold scrutineeThrough? at through
+    split at through
+    · next amp place hk =>
+      cases through
+      exact I.borrow _ _ _ (ok.atom hk) rfl
+    · next place hk =>
+      split at through
+      · next test =>
+        cases through
+        intro x steps shape
+        obtain ⟨start, offsets⟩ := I.read _ _ (ok.atom hk) rfl x steps shape
+        refine ⟨fun r hr whole => .inr ?_, offsets⟩
+        rcases start r hr whole with ⟨_, rfl⟩ | first
+        · rw [shape] at test
+          simp at test
+        · exact first
+      · cases through
+    · cases through
+
+/-- A match holds and drops only temporaries. A payload formed by
+reference cannot have a fixed binding as its root. -/
+structure MatchOK (F : Fixes) (m : Matched σ) : Prop where
+  hold : Walks F m.hold
+  drop : Walks F m.drop
+  root : ∀ y, m.through = some y → ∀ r, m.root = some r → ¬F.Whole r
+
+theorem MatchOK.payload {m : Matched σ} (ok : MatchOK F m) (name variant field : String) :
+    Gives (m.payload name variant field) (Calm F) := by
+  unfold Matched.payload
+  split
+  · exact Formed.gives_map (Formed.gives_any _) fun _ _ => trivial
+  · next ref root refEq rootEq =>
+    exact Formed.gives_map (Formed.gives_any _) fun _ _ => ok.root ref refEq root rootEq
+  · split
+    · exact Formed.gives_some trivial
+    · exact Formed.gives_map (Formed.gives_any _) fun _ _ => trivial
+
+theorem matched_ok (I : Inputs F rd A) (input : Dispatch F rd A e) {refOf : σ.Ty → Option σ.Ty}
+    (held : MatchOK F (Matched.value (σ := σ) tmp v)) :
+    Gives (matchedOf rd refOf fuel tmp v e) (MatchOK F) := by
+  unfold matchedOf
+  extract_lets byRef place
+  have good : ∀ p bare, PathInput F rd A bare p → (byRef = true → bare = false) → Gives (place p) (MatchOK F) := by
+    intro p bare path strict
+    simp only [place]
+    refine Formed.gives_bind ((evaluations I fuel).place _ _ path) fun ⟨_, at_⟩ out => ?_
+    dsimp only
+    cases hx : at_.through.or (if byRef then some v else none) with
+    | none =>
+      cases at_.root with
+      | none => exact Formed.gives_none
+      | some _ => exact Formed.gives_some ⟨.nil, .nil, fun _ h => by cases h⟩
+    | some y =>
+      cases root : at_.root with
+      | none => exact Formed.gives_some ⟨.nil, .nil, fun _ _ _ h => by cases h⟩
+      | some r =>
+        refine Formed.gives_some ⟨.nil, .nil, fun _ _ r' hr => ?_⟩
+        have found : at_.root = some r' := root.trans hr
+        cases h : at_.through with
+        | some z => exact out.2.through z h _ found
+        | none =>
+          cases on : byRef with
+          | true => exact out.2.root (strict on) _ found
+          | false => rw [h, on] at hx; cases hx
+  split
+  · next w p hk => exact good p false (I.move _ _ _ (input.read.atom hk) rfl) (fun _ => rfl)
+  · next p hk =>
+    split
+    · cases through : scrutineeThrough? e with
+      | some t =>
+        rw [dispatchedExpr, through] at hk
+        have hk : [Tree.node "atom" [t]] = [.node "atom" [p]] := hk
+        cases hk
+        exact good _ false (input.through _ through) (fun _ => rfl)
+      | none =>
+        have off : byRef = false := by simp [byRef, through]
+        exact good p true (I.read _ _ (input.read.atom hk) rfl) (fun on => absurd (off.symm.trans on) (by decide))
+    · exact Formed.gives_some held
+  · exact Formed.gives_some held
+
+end Kernel.DescribeProof.KnownReferents
