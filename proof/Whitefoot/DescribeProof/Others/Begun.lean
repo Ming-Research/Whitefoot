@@ -163,7 +163,7 @@ theorem binds_writes {P : Type} {Q : Place → Held → Control P → Prop} {r :
     simp only [execRow] at ran
     split at ran
     · cases ran
-      refine ⟨p, v, q, { kind := .write, place := p.redirectBy r.redirect }, ?_, fun no => by cases no, ?_⟩
+      refine ⟨p, v, q, { kind := .write, place := p.redirectBy r.redirect }, ?_, (fun no => by cases no), ?_⟩
       · rw [RowEvent.accesses_append]
         refine List.mem_append_right _ ?_
         unfold RowEvent.ofWrite
@@ -274,17 +274,17 @@ end Row
 
 section Wait
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {s : StrandId} {st : Strand P}
+variable {C Ty : Type} [Code C SourcePt] [DecidableEq Ty] {R : Realized C SourcePt Ty} {s : StrandId} {st : Strand SourcePt}
 
 /-- From the machine `x`, at which a strand waits at an atomic statement, to a later
 one before which it came to no row: what it can read is the same, and no reference
 was put into a binding of an activation of its. -/
 theorem waiting_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (going0 : st.completed = false)
-    (pend : st.pending = []) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
-    (mode : st.mode = .atomic o hd seen next) {g : Frame P} {callers : List (Frame P)}
+    {x : Machine SourcePt} {later : List (Machine SourcePt)} (found0 : x.strand? s = some st) (going0 : st.completed = false)
+    (pend : st.pending = []) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
+    (mode : st.mode = .atomic o hd seen next) {g : Frame SourcePt} {callers : List (Frame SourcePt)}
     (frames : st.frames = g :: callers) :
-    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
+    ∀ (before : List (Machine SourcePt)) (y : Machine SourcePt), Execution R.code R.env (y :: before) →
       (x :: later) <:+ (y :: before) →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ k, ¬ Ready n s k) →
       (∃ st', y.strand? s = some st' ∧ st'.completed = false ∧ st'.pending = [] ∧
@@ -459,8 +459,10 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
     rw [stands] at atomic
     exact Option.some.inj atomic
   -- It writes the statement's binding, and nothing else.
-  have plain : x.reach.redirect = [] :=
-    ((reached_strands owned.1 owned.2.2.1).2.2 x (List.mem_of_find?_eq_some running)).redirect
+  have plain : x.reach.redirect = [] := by
+    have none_ : x.redirect = [] := ((reached_strands owned.1 owned.2.2.1).2.2 x (List.mem_of_find?_eq_some running)).redirect
+    unfold Strand.reach
+    split <;> exact none_
   obtain ⟨z, target, targets, written⟩ : ∃ z target, atomicTargets t.stmt = [(z, target)] ∧
       ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = Place.binding f.act (binderName z (f.point.pos ++ [0])) := by
     have row' : execRow x.reach (Code.rowAt (R.code src) f.point f.act) made'.store [] =
