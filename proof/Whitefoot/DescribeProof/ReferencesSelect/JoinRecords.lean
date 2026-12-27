@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.RootTypes.Kept
+import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.VersionsKept
 
 /-!
@@ -64,7 +64,7 @@ theorem records_headed {c : SrcCode σ} {derives : State σ → Obligation → B
       · exact .inr other
     · intro p _ sig _ sigFormed e he
       have none_ : (stateAtEntry σ sig).joins = [] := by
-        rw [← (readMeasures_kept (stateAtEntry σ sig)).joins, (RootTypes.entry_state laws sigFormed).1.adds.joins,
+        rw [← (readMeasures_kept (stateAtEntry σ sig)).joins, (DescribeProof.entry_state laws sigFormed).1.adds.joins,
           (entryRoots_shape sigFormed).joins]
       rw [none_] at he
       cases he
@@ -93,8 +93,8 @@ theorem records_headed {c : SrcCode σ} {derives : State σ → Obligation → B
         · exact .inl ⟨fork, ins, into, JoinStages.join_head some_⟩
         · exact .inr (given k first live e (List.mem_filter.1 he).1)
       · obtain ⟨⟨i, s⟩, hs, he⟩ := List.mem_flatMap.1 he
-        obtain ⟨⟨cond, j', is⟩, he, rfl⟩ := List.mem_map.1 he
-        exact .inr (given i s hs (cond, j', is) (List.mem_filter.1 he).1)
+        obtain ⟨⟨cond, j', is⟩, mem, rfl⟩ := List.mem_map.1 he
+        exact .inr (given i s hs (cond, j', is) (List.mem_filter.1 mem).1)
     · intro p _ q acts h nexts s into at_ holds actsFormed headed
       have acted := acts_joins laws acts s (states q s at_) actsFormed
       have values := headerValues_wf laws derives (wellFormed_iff.1 acted.2) (headerOk_of headed)

@@ -8,8 +8,8 @@ record each input that a reference's selected target names, wherever the run wen
 after the join. The runs of `SelectedReferences.lean` have a loop's header, a
 returning arm and nested joins after one. Here a run goes on by a call whose body
 runs, by an atomic statement and by the wait for another strand, a callee has a join
-of its caller's join's name, and a loop is left where the ways out record one join
-under different conditions.
+of its caller's join's name, and a loop is left by two ways after one join, so that
+the state has two records of it.
 
 At each point looked at, a reference variable has its target by an input of a join, so
 the check is not empty, and it fails where that input is taken out of the records.
@@ -79,21 +79,21 @@ def beforeWait : String := waiting fourDecl ["  let k = 1_u64;", "  let j = 2_u6
 #eval expectRun "entered beforeWait" (fun found => everywhere found && !(at_ "main" [7] found).isEmpty)
   (enteredAt (LeavingAtomic.withVariants []) beforeWait)
 
-/-! ## One join under different conditions -/
+/-! ## Two records of one join -/
 
-/-- A loop left by two `break`s after one join: the first stands in an arm with it, and
-the second after the conditional of that arm. The state after the loop has the join's
-record under each way out. -/
+/-- A loop left by two `break`s after one join, or at its header, where no state has
+the join's record. The state after the loop has the record once for each `break`,
+under that way out. -/
 def twoBreaks : String := program (pairDecl ++ fourDecl)
   ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let q = &s.left;", "  let z = four();", "  let y = four();",
-   "  for (i in 0_u64..2_u64) {", "    if z == 4_u64 {", "      if y == 4_u64 {", "        set q = &s.right;",
-   "      } else {", "        set q = &s.left;", "      }", "      if i == 1_u64 {", "        break;", "      }",
-   "    } else {", "      set q = &s.left;", "    }", "    if y == 5_u64 {", "      break;", "    }", "  }",
-   "  let a = q^;", "  let e = a;"]
+   "  for (i in 0_u64..2_u64) {", "    if z == 4_u64 {", "      set q = &s.right;", "    } else {",
+   "      set q = &s.left;", "    }", "    if i == 1_u64 {", "      break;", "    }", "    if y == 5_u64 {",
+   "      break;", "    }", "  }", "  let a = q^;", "  let e = a;"]
 
 #eval expect "twoBreaks" (·.isEmpty) (failures DeclaredPlaces.params twoBreaks)
 #eval expectRun "entered twoBreaks" (fun found => everywhere found && (at_ "main" [5] found).any (·.varied))
   (enteredAt DeclaredPlaces.params twoBreaks)
-#eval expectRun "the code of twoBreaks" (·.isEmpty) (.ok (unfinished "twoBreaks" twoBreaks))
+#eval expectRun "the code of these programs" (·.isEmpty)
+  (.ok (unfinished "beforeCall" beforeCall ++ unfinished "oneName" oneName ++ unfinished "twoBreaks" twoBreaks))
 
 end JoinInputs

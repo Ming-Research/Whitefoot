@@ -25,8 +25,10 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    that is undefined, which acceptance excludes, an activation's beginning and
    its calls keep the ways to what its references select, each live reference has
    one selected target and refers to values of its type, and what the clauses read is
-   there. `RowActsStatements.lean` divides `RowTakesActs` into parts (#2161, #2010,
-   #2025, #2026, #2181, #2182 and #2154),
+   there. `DescribeProof/ReferencesSelect/Halves.lean` proves `ReferencesSelect` from
+   `ReferencesSelectSources` (#2161) and `SelectedTargetsKept`, which
+   `DescribeProof/ReferencesSelect/InputsKept.lean` proves. `RowActsStatements.lean`
+   divides `RowTakesActs` into parts (#2161, #2010, #2025, #2026, #2181, #2182 and #2154),
    `ClauseReadStatements.lean` divides `ClauseReadsAvailable` (#2028 to #2030), and
    `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
@@ -1581,8 +1583,9 @@ def KeepsTargets (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
     ∀ ref, TargetKept (R.setting src) (st.applyAll pre) v ref
 
-/-- #2196. It is of the records of the joins and of the inputs a run takes, and takes
-nothing of what a reference holds. -/
+/-- It is of the records of the joins and of the inputs a run takes, and takes nothing
+of what a reference holds. Proved in `DescribeProof/ReferencesSelect/InputsKept.lean`
+(#2196). -/
 def SelectedTargetsKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 

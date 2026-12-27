@@ -11,7 +11,8 @@ proved.
 
 - `ExpressionsTakeActs`: one walk, from an arrival part of the way along an edge
   (#2181, #2182), and the walk of a call's arguments (#2154).
-- `ReferencesSelect` (`DescribeStatements.lean`, #2161): one reference.
+- `ReferencesSelect` (`DescribeStatements.lean`): one reference. What is to be proved
+  of it is `ReferencesSelectSources` (#2161).
 - `ReferentsLedAlike` (#2191): that a subscript below a parameter's referent leads to
   one slot in the version and in the store.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
