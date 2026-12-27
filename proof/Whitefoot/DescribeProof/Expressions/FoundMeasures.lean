@@ -195,7 +195,7 @@ theorem measure_at_given (laws : StateLaws σ)
     (valid : formalValid st a root = true)
     (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d)
     (held : MeasureHeld st v root path m u)
-    (input : (st.formal? root).isSome = true → st.versionRead root path = false →
+    (input : (st.formal? root).isSome = true → st.versionRead root path = false → st.measureKnown root path m = false →
       v.own (st.measuredName name) = some (.owned u)) :
     ActTaken σ st v a a (.measureAt name root path m) ∧
       ∃ z, σ.measure ty m u = some z ∧
@@ -228,7 +228,8 @@ theorem measure_at_given (laws : StateLaws σ)
     · have is_ : st.readMeasured (st.measuredName name) root path m = st.readPlace (st.measuredName name) root path := by
         unfold State.readMeasured
         rw [ite_eq_left reads]
-      obtain ⟨_, content, isVal⟩ := root_read_given laws well readFormed covers place got type below input
+      obtain ⟨_, content, isVal⟩ := root_read_given laws well readFormed covers place got type below
+        fun formal unread => input formal unread (by simpa [unread] using reads)
       obtain ⟨n, mem, called, ofType, _, _⟩ := readPlace_found laws (readable_of_wf well) xname.new xname.free at_
         (by rw [typeVer]; exact pathType)
       rw [is_]
@@ -288,12 +289,15 @@ theorem measure_at_given (laws : StateLaws σ)
       by_cases known : st.versionRead root path = true
       · rw [known]; rfl
       · have unread : st.versionRead root path = false := by simpa using known
+        cases unknown : st.measureKnown root path m with
+        | true => simp
+        | false =>
         obtain ⟨_, _, _, _, leads⟩ := below d formal
         rw [Bool.or_eq_true]
         refine .inr ?_
         unfold independentRead
         dsimp only
-        rw [leads, Option.bind_some, got, input (by rw [formal]; rfl) unread, valid, type]
+        rw [leads, Option.bind_some, got, input (by rw [formal]; rfl) unread unknown, valid, type]
         simp only [Bool.true_and, Option.any_some, typedHeld, typed, Bool.and_true, sameHeld, Held.same, decide_true]
         exact inTypeRange_of_typed laws typed
   · show (contentIn (evalAll σ v ((st.readMeasured (st.measuredName name) root path m).measureOf name

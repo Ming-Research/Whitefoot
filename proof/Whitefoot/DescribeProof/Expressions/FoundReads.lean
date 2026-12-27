@@ -44,9 +44,9 @@ theorem targetAt_under {st : State σ} {v : SValuation} {S : Store} {t : RefTarg
 /-- What a read through a reference reads is one of its reads' targets, of the type
 its path leads to. -/
 theorem refReads_parts {st : State σ} {ref : String} {path : SPath} {ty : σ.Ty} {selection : RefSelection}
-    {reads : List RefRead} (h : st.refReads ref path = some (ty, selection, reads)) :
+    {reads : List RefRead} {m : Option String} (h : st.refReads ref path m = some (ty, selection, reads)) :
     (∃ rty, (st.tyOf (st.canon ref)).bind σ.referent = some rty ∧ pathTy σ rty (path.canonical st.canon) = some ty) ∧
-      ∀ r ∈ reads, ∃ origin, st.refReadAt ty ref (path.canonical st.canon) origin r.target = some r := by
+      ∀ r ∈ reads, ∃ origin, st.refReadAt ty ref (path.canonical st.canon) origin r.target m = some r := by
   unfold State.refReads at h
   obtain ⟨_, type, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h

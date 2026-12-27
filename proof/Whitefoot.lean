@@ -1447,6 +1447,7 @@ import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
 import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.DescribeProof.Expressions.HoldersKept
+import Whitefoot.DescribeProof.Expressions.ThroughMeasures
 import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.DescribeProof.Expressions.UpdateKept
 import Whitefoot.DescribeProof.Expressions.ReadsValid
@@ -1467,6 +1468,7 @@ import Whitefoot.DescribeProof.Expressions.KnownMeasures
 import Whitefoot.DescribeProof.Expressions.FoundReads
 import Whitefoot.DescribeProof.Expressions.StaysFound
 import Whitefoot.DescribeProof.Expressions.LaterReads
+import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
