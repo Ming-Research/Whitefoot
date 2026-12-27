@@ -231,7 +231,7 @@ point that holds the references of a launch. Its caller tag is immaterial
 to containment in an atomic block. -/
 def Continues (src : Source) (fn : SourceFn) (p : SourcePt) (ctl : Control SourcePt) : Prop :=
   (∀ n ∈ ctl.continuations, n.fn = p.fn ∧
-    Goes fn.body (∃ o hd, ctl = .atomicBegin o hd n) (p.pos, p.phase) (n.pos, n.phase)) ∧
+    AtomicInside.Goes fn.body (∃ o hd, ctl = .atomicBegin o hd n) (p.pos, p.phase) (n.pos, n.phase)) ∧
     ∀ e ∈ entries ctl, Aside src e
 
 private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase = 2)
@@ -261,10 +261,18 @@ private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase
   · refine .read _ _ fun _ => .read _ _ fun _ => ?_
     split
     · split
-      · exact readRefs_finishes _ (fun _ => .finish _ (moves _ rfl rfl
-          (by show loopLaunchPhase ≠ 7; decide) (by show loopLaunchPhase ≠ 8; decide))) _ _
-      · exact .finish _ (moves _ rfl rfl
-          (by show leavePhase 1 ≠ 7; decide) (by show leavePhase 1 ≠ 8; decide))
+      · refine readRefs_finishes _ ?_ _ _
+        intro refs
+        refine .finish _ ?_
+        refine moves _ ?_ ?_ ?_ ?_
+        · rfl
+        · rfl
+        all_goals change loopLaunchPhase ≠ _; decide
+      · refine .finish _ ?_
+        refine moves _ ?_ ?_ ?_ ?_
+        · rfl
+        · rfl
+        all_goals change leavePhase 1 ≠ _; decide
     · exact .outside _
 
 /-- The controls of the row a strand executes next lead where `Leads` says. -/
