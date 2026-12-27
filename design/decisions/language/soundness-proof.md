@@ -999,3 +999,11 @@ The Lean model's formation of a loop header judges that each further iteration k
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
 - rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.
+
+### decision lean-header-formation-checks-the-list-of-writes
+When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.
+- rejected: an agent proposed proving the list complete for every source program. The architect rejected it for the owner because that proof would follow every statement, call and path through the body, and only accepted programs need the result.
+
+### decision lean-a-row-that-keeps-parts-must-give-its-window
+In the Lean model, when a table row changes less than its effect row writes and gives no window at the version's operands, the selected window's new version has no content.
+- rejected: an agent proposed carrying a premise that the row gives a window through every step of a run. The architect rejected it for the owner because the call alone needs to establish it and an arbitrary window would lose the parts the row keeps.
