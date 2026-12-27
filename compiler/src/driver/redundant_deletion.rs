@@ -244,7 +244,7 @@ pub(super) fn repairs(issue: &SemanticIssue, unit: &CanonicalSyntaxUnit, bundle:
 /// [`repairs`] of a rejection at the node `at`, by the paths of their sites.
 fn repairs_at(issue: &SemanticIssue, at: &NodePath, view: &SyntaxView<'_>) -> Option<Vec<Repair<NodePath>>> {
     Some(match &issue.kind {
-        SemanticIssueKind::RedundantCondition { repair, .. } => repair.iter().map(|repair| repair.as_ref().clone()).collect(),
+        SemanticIssueKind::RedundantCondition { repairs, .. } => repairs.clone(),
         SemanticIssueKind::RejectedCertificate { disposition: Some(DerivedDisposition::Redundant), .. } => {
             let mut node = view.node_with_path(at)?;
             while !matches!(view.production(node).ok()?, Production::InvariantStmt | Production::ApartClause) {

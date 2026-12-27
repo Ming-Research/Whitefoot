@@ -1297,7 +1297,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     MoveOuterBindingInLoop { binding, mechanical_fix };
     InvalidOperation { operation, operand_types, mechanical_fix };
     InvalidEqualityType { mechanical_fix };
-    RedundantCondition { residual, decided, disposition, facts, mechanical_fix, repair: unprinted };
+    RedundantCondition { residual, decided, disposition, facts, mechanical_fix, repairs: unprinted };
     InvalidConditionalForm { mechanical_fix };
     UndischargedCallSeparation { residual: separation, mechanical_fix };
     OverlappingCallEffects { first, second, mechanical_fix };

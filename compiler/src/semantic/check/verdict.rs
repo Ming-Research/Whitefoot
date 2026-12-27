@@ -426,15 +426,19 @@ impl TypeContext<'_> {
     ) -> Result<SemanticIssue, CheckStop> {
         match rejected {
             Rejected::Goal(failure) => self.goal_issue(function, sources, failure),
-            Rejected::Condition(record, decided) => self.condition_issue(record, decided),
+            Rejected::Condition(record, decided) => self.condition_issue(sources, record, decided),
         }
     }
 
-    /// [OP-5, DIAG-1] the rejection of a condition the basis decides, whose
-    /// repair deletes its test where that alone does what the program did.
-    fn condition_issue(&self, record: &ObligationRecord, decided: &DecidedCondition) -> Result<SemanticIssue, CheckStop> {
+    /// What lifting the kept branch would leave, excluding the statements
+    /// that the deletion makes unreachable.
+    fn kept_condition(
+        &self,
+        link: NodeId,
+        repair: &Repair<NodePath>,
+        truth: bool,
+    ) -> Result<(kept_branch::Left, Vec<String>), CheckStop> {
         let tree = &self.declarations.tree;
-        let (link, repair) = self.link(decided)?;
         let mut unreachable = Vec::new();
         let mut gone = Vec::new();
         for statement in &repair.then_unreachable {
@@ -443,8 +447,38 @@ impl TypeContext<'_> {
             gone.push(tree.coordinate(node)?);
         }
         let goes = |statement| tree.coordinate(statement).is_ok_and(|at| gone.contains(&at));
-        let left = kept_branch::left(tree, link, decided.truth, &goes)?;
+        let left = kept_branch::left(tree, link, truth, &goes)?;
+        Ok((left, unreachable))
+    }
+
+    /// [OP-5, DIAG-1] Report the first test alone. For [DIAG-3], pass over
+    /// tests that require a rewrite until one can be deleted. Recheck after
+    /// that deletion before deciding what else can safely go in this body.
+    fn condition_issue(
+        &self,
+        sources: &Sources,
+        record: &ObligationRecord,
+        decided: &DecidedCondition,
+    ) -> Result<SemanticIssue, CheckStop> {
+        let (link, repair) = self.link(decided)?;
+        let (left, unreachable) = self.kept_condition(link, repair, decided.truth)?;
         let (disposition, mechanical_fix) = condition_fix(&decided.condition, repair, &left, &unreachable);
+        let mut repairs = vec![repair.clone()];
+        if repair.is_decided(&left) {
+            let mut later = sources.answers.iter().filter_map(|slot| match slot {
+                Slot::Condition(Some(test)) if test.order > decided.order => Some(test),
+                _ => None,
+            }).collect::<Vec<_>>();
+            later.sort_unstable_by_key(|test| test.order);
+            for test in later {
+                let (link, repair) = self.link(test)?;
+                let (left, _) = self.kept_condition(link, repair, test.truth)?;
+                repairs.push(repair.clone());
+                if !repair.is_decided(&left) {
+                    break;
+                }
+            }
+        }
         Ok(SemanticIssue {
             rule: SemanticRule::Op5,
             location: self.declarations.node_location(&record.site)?,
@@ -454,7 +488,7 @@ impl TypeContext<'_> {
                 disposition: Some(disposition),
                 facts: decided.facts.clone(),
                 mechanical_fix,
-                repair: Some(Box::new(repair.clone())),
+                repairs,
             },
             request: None,
             further: Vec::new(),

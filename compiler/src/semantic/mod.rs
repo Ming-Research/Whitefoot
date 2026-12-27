@@ -1080,9 +1080,9 @@ pub enum SemanticIssueKind {
         facts: Vec<String>,
         /// The repair [DIAG-1]: delete the test and its dead branch.
         mechanical_fix: String,
-        /// The deletion that repair directs, which the request that deletes
-        /// redundant source carries out [DIAG-3].
-        repair: Option<Box<kernel::redundancy::Repair<NodePath>>>,
+        /// The decided tests to list through the first deletion in this body
+        /// [DIAG-3]. Only the first test determines the diagnostic above.
+        repairs: Vec<kernel::redundancy::Repair<NodePath>>,
     },
     /// A conditional was written in a form GRAM-6 does not admit for its
     /// class: a Bool-scrutinee `match`, an empty `else`, or an `else` block

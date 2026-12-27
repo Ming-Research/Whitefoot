@@ -205,7 +205,7 @@ pub(crate) struct DecidedCondition {
     /// types' ranges and constants alone do. Only the first decided condition
     /// of a function, the one a rejection can name, has them.
     pub(crate) facts: Vec<String>,
-    /// Its repair, of the one condition whose facts are given.
+    /// Its repair, also needed for later conditions by the deletion request [DIAG-3].
     pub(crate) repair: Option<Repair<NodePath>>,
     /// Its place in the order the walk judged the function's goals in.
     pub(crate) order: usize,
@@ -708,8 +708,8 @@ pub(crate) struct Walk<'c> {
     pub(crate) exited: bool,
     /// The record of the condition the present block ends with.
     condition: Option<u32>,
-    /// Whether the walk has decided a condition of the function.
-    decided: bool,
+    /// Index the links once, only if the basis decides a test [OP-5].
+    condition_links: Option<HashMap<u32, redundancy::Condition>>,
     /// Each loop with a separation certificate, by its header.
     certified: HashMap<IrBlockId, CheckedLoopId>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
@@ -763,7 +763,7 @@ impl<'c> Walk<'c> {
             separations: function.separations.iter().map(|_| None).collect(),
             exited: false,
             condition: None,
-            decided: false,
+            condition_links: None,
             certified: certified_loops(state, function)?,
             batches: HashMap::new(),
         })
@@ -810,7 +810,7 @@ impl<'c> Walk<'c> {
             separations: context.function.separations.iter().map(|_| None).collect(),
             exited: false,
             condition: None,
-            decided: false,
+            condition_links: None,
             certified: HashMap::new(),
             batches: HashMap::new(),
         }
@@ -1100,8 +1100,8 @@ impl<'c> Walk<'c> {
             Tested::Admitted => None,
             Tested::Decided(truth) => {
                 let function = self.context.function;
-                let (mut facts, mut repair) = (Vec::new(), None);
-                if !std::mem::replace(&mut self.decided, true) {
+                let mut facts = Vec::new();
+                if self.condition_links.is_none() {
                     // A requirement may be all that reads a value a fact names.
                     let contracts = self.context.contracts;
                     for requirement in contracts.requirements(function.id) {
@@ -1110,11 +1110,12 @@ impl<'c> Walk<'c> {
                     for fact in derivation.deciding(state, point, value, truth)? {
                         facts.push(payloads::spell_fact(self, state, point, &fact)?);
                     }
-                    let form = state.form();
-                    if let Some(at) = redundancy::conditions(form, function).iter().find(|at| at.record == record) {
-                        repair = Some(redundancy::repair(state, form, function, at, truth)?);
-                    }
                 }
+                let form = state.form();
+                let links = self.condition_links.get_or_insert_with(|| {
+                    redundancy::conditions(form, function).into_iter().map(|at| (at.record, at)).collect()
+                });
+                let repair = links.get(&record).map(|at| redundancy::repair(state, form, function, at, truth)).transpose()?;
                 let site = &function.obligations[record as usize].site;
                 let condition = match payloads::node_text(self, state, site) {
                     Some(text) => text,
