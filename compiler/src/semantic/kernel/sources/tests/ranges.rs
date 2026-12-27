@@ -6,7 +6,7 @@
 use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
 use super::super::obligations::{OwnKind, RecordKind};
-use super::super::{Claim, Drafted, Sources, Unsupported};
+use super::super::{Claim, OwnGoal, Sources, Unsupported};
 use super::{answer_of, forms_of, instructions, kept, with_sources_of};
 use crate::ir::{IrAnalysisInstruction, IrInstruction};
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
@@ -22,8 +22,8 @@ fn reasons(sources: &Sources) -> Vec<Unsupported> {
 }
 
 /// The range requirements judged, in the order of the calls that owe them.
-fn required(sources: &Sources) -> Vec<&Drafted> {
-    let found = sources.drafted().filter(|goal| goal.kind == OwnKind::RangeRequirement);
+fn required(sources: &Sources) -> Vec<&OwnGoal> {
+    let found = sources.own_goals().filter(|goal| goal.kind == OwnKind::RangeRequirement);
     found.collect()
 }
 

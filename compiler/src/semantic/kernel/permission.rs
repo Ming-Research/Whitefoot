@@ -24,20 +24,15 @@
 //!   obligations rest on more [PAR-1].
 //! - [`layers`] finds which statements and loops may be overlapped together,
 //!   and answers for them what lowering asks beside.
-//! - `coverage` compares the access list with the active checker's
-//!   footprints, in the compiler's tests.
 //! - [`report`] writes the permissions a function was given.
 //!
-//! Under the draft's rules the verdict of each separation certificate
-//! ([`layers::certificates`]) decides acceptance, and lowering reads the
-//! permissions of the accepted functions. Under the active rules only the
-//! compiler's tests run them, beside the active checker's.
+//! The verdict of each separation certificate ([`layers::certificates`])
+//! decides acceptance, and lowering reads the permissions of the accepted
+//! functions.
 
 pub(crate) mod accumulate;
 pub(crate) mod alone;
 pub(crate) mod apart;
-#[cfg(test)]
-pub(crate) mod coverage;
 pub(crate) mod judge;
 pub(crate) mod layers;
 pub(crate) mod members;
@@ -176,6 +171,7 @@ impl Permissions {
                     statement: counted.node.clone(),
                     shared: counted.shared.clone(),
                     outlives: counted.outlives,
+                    entered: counted.entered.clone(),
                 })
                 .collect(),
         }
@@ -204,6 +200,10 @@ pub(crate) struct LoopPermission {
     pub(crate) shared: Vec<SharedWrite>,
     /// Whether an iteration writes storage it does not create.
     pub(crate) outlives: bool,
+    /// The references an iteration forms, to be written through, to entries of
+    /// a map that another iteration may access too; also where nothing shows
+    /// that none does.
+    pub(crate) entered: Vec<NodePath>,
     /// The loop's separation certificate's verdict, where it carries one
     /// [PAR-3].
     pub(crate) apart: Option<Apart>,
@@ -230,8 +230,8 @@ pub(crate) enum Verdict {
 pub(crate) enum Resting {
     /// An obligation of a member: where it is owed or written, and what it is.
     Obligation { at: NodePath, what: Cow<'static, str> },
-    /// The separation of two paths an instruction of a member at `at` takes
-    /// [OWN-7], each as the active checker's refusal spells it.
+    /// The separation of two paths an instruction of a member at `at` takes [OWN-7], each as a
+    /// rejection spells it.
     Paths {
         at: NodePath,
         first: String,
@@ -326,10 +326,9 @@ pub(crate) enum Marked {
 pub(crate) enum Apart {
     /// The obligation is proved: the certificate holds.
     Holds,
-    /// The certificate rejects, at its node, with the first pair of accesses
-    /// left overlapping in the order the pairs are judged, refuted or not,
-    /// and whether any pair is refuted, which the comparison with the active
-    /// checker reads.
+    /// The certificate rejects, at its node, with the first pair of accesses left overlapping in
+    /// the order the pairs are judged, refuted or not, and whether any pair is refuted, which the
+    /// tests read.
     Rejects {
         at: NodePath,
         overlapping: Overlapping,
@@ -343,7 +342,7 @@ pub(crate) enum Apart {
     /// judgment read are fewer than the function's: what depends on them is
     /// neither refuted nor proved. The text names the first fact not formed.
     Unproved(String),
-    /// The certificate is not judged, for a form the new checker cannot
-    /// judge yet: a compiler capability gap, never a source verdict.
+    /// The certificate is not judged, for a form the checker cannot judge yet: a compiler
+    /// capability gap, never a source verdict.
     Gap(String),
 }

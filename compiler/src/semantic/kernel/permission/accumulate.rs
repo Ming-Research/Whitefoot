@@ -519,7 +519,7 @@ fn storage_free(
     }
     seen.insert(value, false);
     let free = match state.node(value) {
-        Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::NamedConst(_) => true,
+        Node::Constant(_) | Node::Identity { .. } | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::NamedConst(_) => true,
         Node::Operation { operands, .. } => operands
             .iter()
             .all(|operand| storage_free(state, *operand, seen)),
@@ -667,6 +667,7 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         Node::Opaque(_)
         | Node::Constant(_)
         | Node::ConstGeneric(_)
+        | Node::Identity { .. }
         | Node::DerivedConst(_)
         | Node::NamedConst(_)
         | Node::Unspecified

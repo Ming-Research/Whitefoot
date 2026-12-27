@@ -31,7 +31,7 @@ CHECK_GROUPS := static unit corpus runtime
 # else, with no host in the list: which host runs the parts and which the whole
 # group is the workflow's choice (.github/gate-matrix.sh). A part is `I/N` of
 # the unit tests by shared setup, recorded seconds and sorted name, `walk-I/N`
-# of the conformance walk, ledger and changed-path receipt coverage,
+# of the conformance walk and changed-path receipt coverage,
 # the shared proof-receipt test alone (`receipts`) or every other test
 # (`rest`); `all` is the whole group, which every group accepts and `make
 # check` runs. .github/shard-tests.pl runs the parts.
@@ -164,7 +164,7 @@ _check-runtime:
 # stages left the workflow naming targets that no longer exist.
 static:
 	@$(REVIEW_BASE_SH); \
-	for stage in repository-invariants test-fast-state test-change-scope spec-archives spec-next reference-table readme-translation spec-prose-integrity guidance source-size design-lint safety-claims; do \
+	for stage in repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation spec-prose-integrity guidance source-size design-lint safety-claims; do \
 		$(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" || exit 1; \
 	done
 
@@ -306,17 +306,15 @@ spec-archives:
 	@$(REVIEW_BASE_SH); \
 	sh .github/check-spec-archives.sh "$$base"
 
-# The redesigned specification is drafted in spec/next/ with its rule map, and
-# its verdict ledger is in tests/conformance/next/; spec/next/README.md defines
-# their formats. This holds their form against the active specification and
-# the manifest. The first command is the checker's own tests.
-spec-next:
-	@$(PY) .github/check-spec-next.py --self-test
-	@$(PY) .github/check-spec-next.py
+# Check the rule form, grammar and tables, host records, and that a case
+# only rejects by a rule that can reject.
+spec-form:
+	@$(PY) .github/check-spec-form.py --self-test
+	@$(PY) .github/check-spec-form.py
 
 # tests/conformance/reference-table.jsonl says which case covers each way an
 # event can end a reference [REF-2]; its head comment defines it. This holds it
-# to the draft, the manifest and the verdict ledger, and names what is missing.
+# to the specification and the manifest, and names what is missing.
 # The first command is the checker's own tests.
 reference-table:
 	@$(PY) .github/check-reference-table.py --self-test
@@ -462,4 +460,4 @@ install-hooks:
 	git config core.hooksPath governance/hooks
 	@echo "installed governance/hooks (pre-commit, pre-merge-commit)"
 
-.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-next reference-table readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks
+.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks

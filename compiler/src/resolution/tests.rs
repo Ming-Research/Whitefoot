@@ -87,7 +87,7 @@ fn with_resolution_bundle<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -476,7 +476,7 @@ fn requires_shape_is_checked_before_names_inside_the_invalid_block() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("invalid requires block must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Fn8);
+        assert_eq!(issue.rule(), ResolutionRule::Rel5);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::ContractShape(_)
@@ -511,7 +511,7 @@ fn contract_structural_admission_selects_the_earliest_source() {
                 let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                     panic!("an invalid clause block must reject: {outcome:?}");
                 };
-                assert_eq!(issue.rule(), ResolutionRule::Fn8);
+                assert_eq!(issue.rule(), ResolutionRule::Rel5);
                 assert_eq!(issue.origin().coordinate().source().ordinal(), 0);
             },
         );
@@ -587,7 +587,7 @@ fn variant_postcondition_selector_preserves_prelude_identity_without_match_roles
                 panic!("one private postcondition record is required");
             };
             assert_eq!(postcondition.class, PostconditionSelectorClass::Variant);
-            // [CALL-4] the declaration writes one result, so exactly one
+            // [REL-3] the declaration writes one result, so exactly one
             // ordinal binder is a candidate; a routed clause names it
             // through its route rather than as a plain selector.
             assert_eq!(postcondition.result_binders.len(), 1);
@@ -703,7 +703,7 @@ fn conflicting() -> (first: Outcome, second: AnotherOutcome) pure contract {
 }
 
 #[test]
-fn selector_candidates_use_their_exact_form3_reservation_roles() {
+fn selector_candidates_use_their_exact_reservation_roles() {
     let plain = br#"fn plain(value: i32) -> cvt: i32 pure contract {
   ensures cvt == value;
 } {
@@ -732,7 +732,7 @@ fn selector_candidates_use_their_exact_form3_reservation_roles() {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("reserved selector candidate must reject: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Form3);
+            assert_eq!(issue.rule(), ResolutionRule::Type6);
             assert_eq!(issue.origin().role_ordinal(), role_ordinal);
             assert!(matches!(
                 issue.kind(),
@@ -816,7 +816,7 @@ fn invalid_ensures_local_cannot_poison_an_ordinary_body_lookup() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an invalid contract definition must reject before body lookup: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::ReservedName {
@@ -940,9 +940,9 @@ fn probe() -> result: unit pure {
 }
 
 #[test]
-fn fn8_admission_precedes_declaration_inventory() {
-    // DIAG-1 fixes the stage order: complete unit-wide FN-8 admission precedes
-    // declaration inventory. The FN-8 rejection therefore wins before the
+fn contract_admission_precedes_declaration_inventory() {
+    // DIAG-1 fixes the stage order: complete unit-wide REL-5 admission precedes
+    // declaration inventory. The REL-5 rejection therefore wins before the
     // complete ordinary declaration collection is installed for lookup.
     let source = br#"fn guarded(value: i32) -> result: i32 pure contract {
   define unresolved = missing;
@@ -956,9 +956,9 @@ fn main() -> result: unit pure {
 "#;
     with_one_resolution(source, |outcome| {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("the FN-8 defect must outrank declaration inventory: {outcome:?}");
+            panic!("the REL-5 defect must outrank declaration inventory: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Fn8);
+        assert_eq!(issue.rule(), ResolutionRule::Rel5);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::ContractShape(_)
@@ -1085,7 +1085,7 @@ fn dotless_operation_names_are_reserved_from_source_declarations() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("operation name declaration must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::ReservedName {
@@ -1097,7 +1097,7 @@ fn dotless_operation_names_are_reserved_from_source_declarations() {
     });
 }
 
-/// OP-1: reservation is derived from the op column, so the six retired
+/// OP-7: reservation is derived from the op column, so the six retired
 /// comparison names left `DotlessOperationNames` the moment v0.41 respelled
 /// their rows as operators, and a program may declare them like any other
 /// identifier. The operator spellings themselves are not identifiers and
@@ -1115,68 +1115,58 @@ fn every_retired_comparison_name_is_a_free_identifier() {
     }
 }
 
-// OP-1 reserves operation and mode names only in its listed declaration
-// roles. Proof-only invariant declarations select their own lookup domain.
+// [TYPE-6] reserves operation and mode names in the lexical name domain only;
+// the invariant names are a domain of their own.
 #[test]
-fn operation_and_mode_names_resolve_as_header_and_body_invariants() {
+fn operation_and_mode_names_resolve_as_header_and_requirement_range_facts() {
     for spelling in [
         "cvt", "wrap", "defined", "checked", "sat", "strict", "nearest",
     ] {
         for header in [false, true] {
-            let declaration = if header {
-                format!(
-                    "  for (\n    index in 0_u64..limit,\n    invariant {spelling}: index <= limit\n  ) {{\n"
-                )
+            let fact = format!("forall {spelling}(k in 0_u64..limit): k <= limit");
+            let (contract, start, clause) = if header {
+                (String::new(), "\n    ", format!(",\n    invariant {fact}\n  "))
             } else {
-                format!("  invariant {spelling}: limit <= limit;\n")
+                (format!(" contract {{\n  requires {fact};\n}}"), "", String::new())
             };
-            let indent = if header { "    " } else { "  " };
-            let close = if header { "    break;\n  }\n" } else { "" };
             let source = format!(
-                "fn probe(limit: u64) -> result: unit pure {{\n{declaration}{indent}invariant scaled: 3_u64 * limit <= 3_u64 * limit {{\n{indent}  use 3 times {spelling};\n{indent}}}\n{close}  return unit;\n}}\n"
+                "fn probe(limit: u64) -> result: unit pure{contract} {{\n  for ({start}index in 0_u64..limit{clause}) {{\n    invariant bounded: index <= limit {{\n      use {spelling}(index);\n    }}\n  }}\n  return unit;\n}}\n"
             );
             with_one_resolution(source.as_bytes(), |outcome| {
                 let ResolutionOutcome::Complete(resolved) = outcome else {
-                    panic!("proof-only spelling must resolve: {outcome:?}");
+                    panic!("a fact's spelling must resolve: {outcome:?}");
                 };
-                let declaration = resolved
-                    .declarations()
-                    .iter()
-                    .find(|declaration| {
-                        declaration.role() == DeclarationRole::Invariant
-                            && declaration.spelling() == spelling
-                    })
-                    .expect("invariant declaration exists");
-                let usage = resolved
-                    .lexical_uses()
-                    .iter()
-                    .find(|usage| {
-                        usage.role() == LexicalUseRole::InvariantFact
-                            && usage.spelling() == spelling
-                    })
-                    .expect("named premise exists");
-                assert_eq!(
-                    usage.target(),
-                    ResolvedTarget::Source {
-                        declaration: declaration.id(),
-                        class: DeclarationClass::Invariant,
-                    }
-                );
+                assert_fact_use(&resolved, spelling);
             });
         }
     }
 }
 
-// Retired with v0.60: `region_names_are_unique_across_the_complete_function`
-// asserted [OWN-3]'s per-function region-name uniqueness through
-// `ResolutionRule::Own3` and `ResolutionIssueKind::RepeatedRegion`. v0.60
-// deletes [OWN-3] and the `region_stmt`, `region_params` and REGIONID
-// productions with it, so the rejection it exercised has no subject, no rule
-// to cite and no spelling to write. The obligation it guarded — that a
-// declaration's own names do not silently share one unit-wide scope — is now
-// carried by the generic-parameter half of [TYPE-6], covered by
-// `sibling_member_signatures_do_not_share_parameter_names` below. No
-// successor rule inherits region uniqueness, so nothing replaces this case.
+/// Requires the one named step for `spelling` to cite the declaration of the
+/// range fact with that name [PRF-2].
+fn assert_fact_use(resolved: &super::ResolvedSyntaxUnit, spelling: &str) {
+    let declaration = resolved
+        .declarations()
+        .iter()
+        .find(|declaration| {
+            declaration.role() == DeclarationRole::RangeFact && declaration.spelling() == spelling
+        })
+        .expect("the range fact is declared");
+    let usage = resolved
+        .lexical_uses()
+        .iter()
+        .find(|usage| {
+            usage.role() == LexicalUseRole::InvariantFact && usage.spelling() == spelling
+        })
+        .expect("the named step is a use");
+    assert_eq!(
+        usage.target(),
+        ResolvedTarget::Source {
+            declaration: declaration.id(),
+            class: DeclarationClass::Invariant,
+        }
+    );
+}
 
 /// x1 deletes the eight-name reservation. [FORM-3] no longer takes `len`,
 /// `cap`, `head`, `next`, `last`, `filled` or `free` away from a declaration:
@@ -1223,7 +1213,7 @@ fn a_heap_declaration_is_admitted_only_as_the_leading_item() {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("a later heap declaration must reject: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Gram2);
+            assert_eq!(issue.rule(), ResolutionRule::Prog4);
             assert!(matches!(
                 issue.kind(),
                 ResolutionIssueKind::MisplacedHeapDeclaration { admitted: None }
@@ -1234,7 +1224,7 @@ fn a_heap_declaration_is_admitted_only_as_the_leading_item() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("a second heap declaration must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Gram2);
+        assert_eq!(issue.rule(), ResolutionRule::Prog4);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::MisplacedHeapDeclaration { admitted: Some(_) }
@@ -1242,12 +1232,10 @@ fn a_heap_declaration_is_admitted_only_as_the_leading_item() {
     });
 }
 
-/// [SET-1] "A `set` whose target name resolves to nothing declares nothing and
-/// is a hard error citing SET-1 at that `place`." v0.59's [LIV-2] promoted
-/// exactly this target into a `let` declaration instead, which is what the
-/// repair now tells the writer to do [DIAG-1].
+/// [TYPE-5] a `set` whose target name resolves to nothing declares nothing,
+/// and the repair tells the writer to declare the binding with `let` [DIAG-1].
 #[test]
-fn an_unresolved_bare_set_target_declares_nothing_and_cites_set1() {
+fn an_unresolved_bare_set_target_declares_nothing_and_cites_type5() {
     let source = br#"fn probe() -> result: unit pure {
   set missing = 0_u64;
   return unit;
@@ -1257,7 +1245,7 @@ fn an_unresolved_bare_set_target_declares_nothing_and_cites_set1() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an unresolvable set target must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Set1);
+        assert_eq!(issue.rule(), ResolutionRule::Type5);
         assert_eq!(
             issue.kind(),
             &ResolutionIssueKind::UndeclaredSetTarget {
@@ -1476,7 +1464,7 @@ fn an_unresolved_affine_local_is_reported_as_an_invariant_value() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an unresolved invariant value must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Inv1);
+        assert_eq!(issue.rule(), ResolutionRule::Rel5);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::UnresolvedUse {
@@ -1567,18 +1555,15 @@ fn counted_range_endpoints_with_an_outer_same_name_still_enforce_no_shadowing() 
 }
 
 #[test]
-fn invariant_fact_names_resolve_only_after_their_complete_declaration() {
-    let source = br#"fn probe(limit: u64) -> result: unit pure {
+fn a_named_step_cites_the_range_fact_in_whose_loop_it_stands() {
+    let source = br#"fn probe(values: &[u64], limit: u64) -> result: unit reads(values) {
   for (
     index in 0_u64..limit,
-    invariant ceiling: index <= limit
+    invariant forall ceiling(k in 0_u64..index): values^[k] <= limit
   ) {
     invariant repeated: index <= limit {
-      use ceiling;
+      use ceiling(index);
       use (index <= limit);
-    }
-    invariant chained: index <= limit {
-      use repeated;
     }
     break;
   }
@@ -1587,79 +1572,9 @@ fn invariant_fact_names_resolve_only_after_their_complete_declaration() {
 "#;
     with_one_resolution(source, |outcome| {
         let ResolutionOutcome::Complete(resolved) = outcome else {
-            panic!("published invariant names must resolve in their dominance region: {outcome:?}");
+            panic!("a header's range fact must resolve in its loop: {outcome:?}");
         };
-        let named = resolved
-            .declarations()
-            .iter()
-            .find(|declaration| {
-                declaration.role() == DeclarationRole::Invariant
-                    && declaration.spelling() == "ceiling"
-            })
-            .expect("header invariant declaration exists");
-        let local = resolved
-            .declarations()
-            .iter()
-            .find(|declaration| {
-                declaration.role() == DeclarationRole::Invariant
-                    && declaration.spelling() == "repeated"
-            })
-            .expect("local invariant declaration exists");
-        for (spelling, declaration) in [("ceiling", named.id()), ("repeated", local.id())] {
-            let usage = resolved
-                .lexical_uses()
-                .iter()
-                .find(|usage| {
-                    usage.role() == LexicalUseRole::InvariantFact && usage.spelling() == spelling
-                })
-                .expect("named use must become an invariant-fact use");
-            assert_eq!(
-                usage.target(),
-                ResolvedTarget::Source {
-                    declaration,
-                    class: DeclarationClass::Invariant,
-                }
-            );
-        }
-        assert_eq!(
-            resolved
-                .lexical_uses()
-                .iter()
-                .filter(|usage| usage.role() == LexicalUseRole::InvariantValue)
-                .count(),
-            6
-        );
-        assert_eq!(
-            resolved
-                .lexical_uses()
-                .iter()
-                .filter(|usage| usage.role() == LexicalUseRole::ProofValue)
-                .count(),
-            2
-        );
-    });
-
-    let self_reference = br#"fn probe(value: i32) -> result: unit pure {
-  invariant same: value <= value {
-    use same;
-  }
-  return unit;
-}
-"#;
-    with_one_resolution(self_reference, |outcome| {
-        let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("an invariant name must not resolve inside its own certificate: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), ResolutionRule::Inv1);
-        assert!(matches!(
-            issue.kind(),
-            ResolutionIssueKind::InvisibleUse {
-                spelling,
-                role: LexicalUseRole::InvariantFact,
-                mechanical_fix: None,
-                ..
-            } if spelling == "same"
-        ));
+        assert_fact_use(&resolved, "ceiling");
     });
 }
 
@@ -1689,7 +1604,7 @@ fn an_unresolved_relation_use_value_is_reported_by_prf1() {
 }
 
 #[test]
-fn repeated_header_and_local_invariant_names_are_reported_by_inv1() {
+fn repeated_header_and_local_invariant_names_are_reported_by_type6() {
     for source in [
         br#"fn probe(value: u64) -> result: unit pure {
   invariant same: value <= value;
@@ -1714,7 +1629,7 @@ fn repeated_header_and_local_invariant_names_are_reported_by_inv1() {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("a repeated invariant name must reject: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Inv1);
+            assert_eq!(issue.rule(), ResolutionRule::Type6);
             assert!(matches!(
                 issue.kind(),
                 ResolutionIssueKind::DeclarationCollision { spelling, .. }
@@ -1725,16 +1640,16 @@ fn repeated_header_and_local_invariant_names_are_reported_by_inv1() {
 }
 
 #[test]
-fn header_invariant_names_are_invisible_after_their_loop() {
+fn a_steps_name_that_no_scope_holds_is_left_to_the_type_lookup() {
     for source in [
         br#"fn probe(limit: u64) -> result: unit pure {
   for (
     index in 0_u64..limit,
-    invariant ceiling: index <= limit
+    invariant forall ceiling(k in 0_u64..index): k <= limit
   ) {
   }
   invariant after: 0_u64 <= limit {
-    use ceiling;
+    use ceiling(limit);
   }
   return unit;
 }
@@ -1742,12 +1657,12 @@ fn header_invariant_names_are_invisible_after_their_loop() {
         .as_slice(),
         br#"fn probe(value: u64) -> result: unit pure {
   loop (
-    invariant stable: value <= value
+    invariant forall stable(k in 0_u64..value): k <= value
   ) {
     break;
   }
   invariant after: value <= value {
-    use stable;
+    use stable(value);
   }
   return unit;
 }
@@ -1755,18 +1670,13 @@ fn header_invariant_names_are_invisible_after_their_loop() {
         .as_slice(),
     ] {
         with_one_resolution(source, |outcome| {
-            let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
-                panic!("a header invariant name must end with its loop: {outcome:?}");
+            let ResolutionOutcome::Complete(resolved) = outcome else {
+                panic!("the semantic stage judges the name: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Inv1);
-            assert!(matches!(
-                issue.kind(),
-                ResolutionIssueKind::InvisibleUse {
-                    role: LexicalUseRole::InvariantFact,
-                    mechanical_fix: Some(_),
-                    ..
-                }
-            ));
+            assert!(
+                resolved.lexical_uses().iter().all(|usage| usage.role() != LexicalUseRole::InvariantFact),
+                "a header invariant's name ends with its loop"
+            );
         });
     }
 }
@@ -1805,7 +1715,7 @@ fn counted_range_binder_uses_the_for_binder_reservation_role() {
                 let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                     panic!("reserved counted binder {name} must reject: {outcome:?}");
                 };
-                assert_eq!(issue.rule(), ResolutionRule::Form3);
+                assert_eq!(issue.rule(), ResolutionRule::Type6);
                 assert!(matches!(
                     issue.kind(),
                     ResolutionIssueKind::ReservedName {
@@ -1902,7 +1812,7 @@ fn counted_range_scope_rejects_live_shadowing_and_allows_expired_reuse() {
 /// Whether a family is spelled as an operator rather than as a callee name.
 ///
 /// [OP-7] respelled twenty rows, and an operator token is never a declaration,
-/// callee IDENT, or OPNAME [OP-1], so the two halves of the inventory now
+/// callee IDENT, or OPNAME [OP-7], so the two halves of the inventory now
 /// resolve by different mechanisms and cannot be asserted together.
 fn is_operator_family(spelling: &str) -> bool {
     !spelling.as_bytes()[0].is_ascii_alphabetic()
@@ -1931,7 +1841,7 @@ fn dotless_and_dotted_operations_resolve_by_exact_op1_spelling() {
     });
 }
 
-/// [OP-1] "infix resolution consults no name domain, and an operator token is
+/// [OP-7] "infix resolution consults no name domain, and an operator token is
 /// never a declaration, callee IDENT, or OPNAME". The respelling therefore did
 /// not move these rows to a different name — it took them out of the name
 /// domain entirely, which is a property worth a gate of its own.
@@ -1993,7 +1903,7 @@ fn match_binder_cannot_equal_its_paired_field_name() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("non-fresh match binder must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Gram10);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::MatchBinderFreshness { spelling, .. } if spelling == "value"
@@ -2033,7 +1943,7 @@ fn probe() -> result: unit pure {
     });
 }
 
-/// [RANGE-1] a variant relation's TYPEID names a variant of the tested
+/// [REL-1] a variant relation's TYPEID names a variant of the tested
 /// value's enum, so resolution defers it to the checker, as it does an arm
 /// label, and never selects a constructor or type of the same spelling.
 #[test]
@@ -2071,7 +1981,7 @@ fn probe(steps: &[Step]) -> result: unit pure contract {
 /// The fixture follows the language rather than the assertions moving.
 /// `OperationCallee` is the OPNAME form specifically (`roles.rs` keys it on
 /// `TerminalPredicate::OperationName`), so it rides `iabs.checked`, a dotted
-/// [OP-1] row that keeps its operation-name route; an operator token is never
+/// [OP-7] row that keeps its operation-name route; an operator token is never
 /// a callee and produces no lexical use at all.
 ///
 /// v0.60 deletes the five region use roles and the two region declaration
@@ -2694,10 +2604,10 @@ fn cvt() -> result: unit pure {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("inventory must reject before lookup: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
     });
 
-    let later_fn8_error = br#"fn cvt() -> result: unit pure {
+    let later_contract_error = br#"fn cvt() -> result: unit pure {
 }
 
 fn guarded() -> result: unit pure contract {
@@ -2706,11 +2616,11 @@ fn guarded() -> result: unit pure contract {
   return unit;
 }
 "#;
-    with_one_resolution(later_fn8_error, |outcome| {
+    with_one_resolution(later_contract_error, |outcome| {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("FN-8 must reject before inventory: {outcome:?}");
+            panic!("REL-5 must reject before inventory: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Fn8);
+        assert_eq!(issue.rule(), ResolutionRule::Rel5);
     });
 
     let earlier_lower_rank = br#"const value: i32 = 2_i32;
@@ -2772,7 +2682,7 @@ fn identifier_renaming_preserves_general_resolution_structure() {
 }
 
 #[test]
-fn one_name_mutation_changes_a_complete_call_into_an_op1_rejection() {
+fn one_name_mutation_changes_a_complete_call_into_an_op7_rejection() {
     let accepted = br#"fn helper() -> result: unit pure {
 }
 
@@ -2795,7 +2705,7 @@ fn probe() -> result: unit pure {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("mutated call must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Op1);
+        assert_eq!(issue.rule(), ResolutionRule::Op7);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::UnresolvedUse { spelling, .. } if spelling == "missing"
@@ -2847,20 +2757,22 @@ fn source_record_order_controls_no_visibility_and_paths_create_no_namespace() {
 }
 
 #[test]
-fn every_distinct_op1_family_resolves_through_the_normal_callee_path() {
-    // The callee path now covers the families that keep a name; the
-    // twenty-seven operator-spelled rows — twenty-one arithmetic since v0.23
-    // and the six integer comparisons since v0.41 — reach their family by
-    // operator token and are covered by
-    // `a_respelled_family_produces_no_lexical_use_at_all`. The two halves are
-    // counted here so that a family silently leaving one for the other cannot
-    // pass unnoticed.
+fn every_distinct_named_family_resolves_through_the_normal_callee_path() {
+    // The callee path covers the families that keep a name. The twenty-seven
+    // operator-spelled rows reach their family by operator token and are
+    // covered by `a_respelled_family_produces_no_lexical_use_at_all`, and the
+    // four truth rows are terminals of a truth application [GRAM-5]. The
+    // parts are counted here so that a family silently leaving one for
+    // another cannot pass unnoticed.
     let named: Vec<_> = OPERATION_FAMILIES
         .iter()
         .enumerate()
-        .filter(|(_, spelling)| !is_operator_family(spelling))
+        .filter(|(_, spelling)| {
+            !is_operator_family(spelling)
+                && !["band", "bor", "bxor", "bnot"].contains(*spelling)
+        })
         .collect();
-    assert_eq!(named.len(), OPERATION_FAMILIES.len() - 27);
+    assert_eq!(named.len(), OPERATION_FAMILIES.len() - 27 - 4);
 
     let mut source = String::from("fn probe() -> result: unit pure {\n");
     for (_, operation) in &named {
@@ -2872,7 +2784,7 @@ fn every_distinct_op1_family_resolves_through_the_normal_callee_path() {
 
     with_one_resolution(source.as_bytes(), |outcome| {
         let ResolutionOutcome::Complete(resolved) = outcome else {
-            panic!("every named OP-1 family must resolve: {outcome:?}");
+            panic!("every named family must resolve: {outcome:?}");
         };
         let operations: Vec<_> = resolved
             .lexical_uses()
@@ -3217,14 +3129,14 @@ fn ordinary_prelude_inventory_is_independent_of_writer_names_and_declaration_cou
     // construction functions [OP-13], then the window operations in written
     // order, `grow_paged` and `paged_page_len` among them [OP-10, OP-13], then
     // `swap` [OP-11],
-    // `shared_new`, `shared_map_new`, `shared_share`, `shared_read`,
+    // `shared_new`, `map_new`, `shared_share`, `shared_read`,
     // `shared_read_share`, `frozen_new`, `frozen_share`, `map_count`,
     // `map_scan`, `map_scan_within`, `map_clear`, `key_set_new`,
     // `key_set_insert`, `key_set_bytes` and `key_set_read_key` [SHARE-1] and
     // `free_empty` [OP-14], `release` and the five decision-cell functions
     // [PRE-1], each with its type, const and value parameters in declared
     // order and then its range postconditions' names and bound variables
-    // [RANGE-1].
+    // [REL-1].
     assert_eq!(first[54].1, "Bool");
     assert_eq!(first[76].1, "ScanStep");
     assert_eq!(first[77].1, "Next");
@@ -3268,7 +3180,7 @@ fn ordinary_prelude_inventory_is_independent_of_writer_names_and_declaration_cou
     assert_eq!(first[189].1, "window");
     assert_eq!(first[190].1, "swap");
     assert_eq!(first[194].1, "shared_new");
-    assert_eq!(first[197].1, "shared_map_new");
+    assert_eq!(first[197].1, "map_new");
     assert_eq!(first[200].1, "shared_share");
     assert_eq!(first[203].1, "shared_read");
     assert_eq!(first[206].1, "shared_read_share");

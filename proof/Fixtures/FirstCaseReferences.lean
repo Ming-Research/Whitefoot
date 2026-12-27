@@ -3,12 +3,13 @@ import Fixtures.EventReads
 /-!
 # A run whose reference variables hold what they are declared to hold
 
-The composition of part L4's reads takes `ReferencesKinded` as a premise of the
-run (#1925 owes it of every program). Here it is proved of the first concurrent
-case with every order open: a kernel walk of every interleaving finds, at each
-machine and after each access of each running row, that the references of
+`referencesKinded` proves `ReferencesKinded` of every program from a check of
+its bodies (#1925). Here it is found of the first concurrent case with every
+order open without that proof: a kernel walk of every interleaving finds, at
+each machine and after each access of each running row, that the references of
 `main` and of `wait_until_set` name one place (`plainEverywhere`), and neither
-function declares a reference to a run of elements.
+function declares a reference to a run of elements. `ReferenceRuns.lean`
+compares the check with it.
 -/
 
 set_option Elab.async false
@@ -18,7 +19,7 @@ namespace Probe.EventReads
 open Kernel Kernel.ReadsTyped
 
 section
-variable {C P T : Type} [Code C P]
+variable {C P T : Type} [Code C P] [DecidableEq T]
 
 /-- Whether the reference variables of a strand's innermost frame are plain,
 in the machine's store and, where the strand runs a row, after each access of
@@ -54,9 +55,9 @@ theorem referencesKinded_of {R : Realized C P T}
   simp only [none_, List.isEmpty_nil, Bool.not_true, Bool.false_or] at one
   simp only [strandPlain, frames, point, Option.bind_some, body] at one
   obtain ⟨plain, along⟩ := Bool.and_eq_true_iff.mp one
-  refine ⟨plainRefs_kinded plain, fun mode row u acc path => ?_⟩
+  refine ⟨plainRefs_kinded plain, fun mode _ _ _ _ _ row u acc _ _ _ path _ x _ => ?_⟩
   rw [mode] at along
-  exact plain_at along path
+  exact plain_at along path x
 
 end
 

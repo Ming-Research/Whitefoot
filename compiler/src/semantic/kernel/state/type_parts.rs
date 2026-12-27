@@ -357,7 +357,6 @@ mod tests {
                     },
                     linear: false,
                     nocopy: false,
-                    type_invariant: false,
                     result_list: false,
                 }
             })

@@ -1,6 +1,6 @@
-//! [REF-2] how far below its root the storage a path selects lies, in half
-//! levels: the one rule by which both checkers tell a proper prefix from the
-//! place itself, whatever steps the two are spelled by.
+//! [REF-2] how far below its root the storage a path selects lies, in half levels: the one rule by
+//! which every reader tells a proper prefix from the place itself, whatever steps the two are
+//! spelled by.
 //!
 //! A run is a part of its base's elements, so the step after it selects one
 //! of those elements: `x[a..b][i]` lies at the level of `x[k]` although it is

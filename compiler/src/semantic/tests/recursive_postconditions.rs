@@ -1,8 +1,8 @@
 //! Same-component induction hypotheses preserve the ordinary call boundary.
 
 use super::postconditions::assert_complete;
-use super::{assert_rule_kind, with_semantics_dark};
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
+use super::assert_rule_kind;
+use crate::{SemanticIssueKind, SemanticRule};
 
 const CALLBACK: &str = r#"interface Identity {
   fn get(value: i32) -> result: i32 pure contract {
@@ -40,40 +40,10 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn a_failed_actual_prevents_its_recursive_formal_component_from_publishing() {
+fn a_postcondition_an_actual_does_not_establish_is_refused_in_its_recursive_component() {
     let source = CALLBACK.replace("  return value;", "  return 0_i32;");
-    assert_rule_kind(source.as_bytes(), SemanticRule::Fn9, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedPostcondition(_))
-    });
-    with_semantics_dark(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark analysis retains failed component evidence: {outcome:?}");
-        };
-        let actual = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "actual")
-            .expect("actual callback");
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&actual.id))
-            .expect("callback component");
-        assert!(component.functions.len() >= 3);
-        assert!(component.summaries.is_empty());
-        for id in &component.functions {
-            let function = &checked.data.functions[id.0 as usize];
-            assert!(
-                function
-                    .entailment
-                    .postconditions
-                    .iter()
-                    .all(|proof| proof.summary.is_none())
-            );
-        }
+    assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. })
     });
 }
 
@@ -97,24 +67,5 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("recursive generic hypotheses must verify: {outcome:?}");
-        };
-        let instances = checked
-            .data
-            .executable_functions()
-            .filter(|function| function.name == "repeat")
-            .collect::<Vec<_>>();
-        assert_eq!(instances.len(), 2);
-        for function in instances {
-            for proof in &function.entailment.postconditions {
-                let summary = proof.summary.as_ref().expect("verified instance summary");
-                assert_eq!(summary.function, function.id);
-                let component =
-                    &checked.data.postcondition_schedule.components[summary.component as usize];
-                assert!(component.functions.contains(&function.id));
-            }
-        }
-    });
+
 }
