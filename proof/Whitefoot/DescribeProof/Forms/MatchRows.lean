@@ -360,7 +360,7 @@ end Reading
 section Row
 
 variable {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn} {pi : PosInfo} {name : String} {pos : SPos}
-  {caller : Option ActId} {c p : Tree}
+  {caller : Option SiteCaller} {c p : Tree}
 
 theorem Matches.row (is : Matches pi.stmt c) (direct : scrutineeThrough? c = none) (call : callOf prm src c = none)
     (object : objectOf prm src c = none) (library : instanceOf? prm src name none c = none) :
@@ -398,7 +398,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
-  {caller : Option ActId} {acc : List RowEvent}
+  {caller : Option SiteCaller} {acc : List RowEvent}
 
 /-- **The row of a match goes on by the edge of the arm it enters.**
 

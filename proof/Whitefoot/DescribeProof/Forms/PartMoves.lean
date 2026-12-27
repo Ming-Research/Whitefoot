@@ -434,15 +434,15 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (held : HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
-      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1) :
+      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
+    (jumps : PlainJump R src m f strand) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-  rcases h.row with row | row
+  rcases h.row (by unfold runLeavePhase; omega) jumps with row | blocked
   rotate_left
-  · rw [row]
-    exact does_outside fun owner => absurd owner normalExit_apart
+  · exact blocked _ _
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
   obtain ⟨some_, coded, _⟩ := h.listed premises.accepts premises.reads
   have holds : Code.rowAt (R.code src) f.point f.act =
@@ -581,15 +581,17 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     (held : HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
-      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1) :
+      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
+    (jumps : PlainJump R src m f strand) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-  rcases h.row with row | row
+  have phase := (stage_phase stage).2
+  unfold leavePhase at phase
+  rcases h.row (by unfold runLeavePhase; omega) jumps with row | blocked
   rotate_left
-  · rw [row]
-    exact does_outside fun owner => absurd owner normalExit_apart
+  · exact blocked _ _
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
   obtain ⟨some_, coded, _⟩ := h.listed premises.accepts premises.reads
   obtain ⟨is, from_⟩ := stage_phase stage

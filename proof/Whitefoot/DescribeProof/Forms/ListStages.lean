@@ -202,7 +202,7 @@ theorem next_begins {R : Reader} {program : SourceProgram} {ph : Nat}
     (earlier : listStage? (R.params program) (R.source program) pt.fn s0.stmt ph = some (es, i, second))
     (late : pt.phase = 17 ∨ 20 ≤ pt.phase) (act : ActId) :
     Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (Code.rowAt (R.code program) pt act) := by
-  refine row_begins plain ?_
+  refine row_begins reads plain (by unfold runLeavePhase; omega) ?_
   obtain ⟨pi, hi, stmt, scope⟩ : ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧
       pi.scope = scopeAt fn pt.pos := by
     simp only [posInfo, stands, Option.map_some]

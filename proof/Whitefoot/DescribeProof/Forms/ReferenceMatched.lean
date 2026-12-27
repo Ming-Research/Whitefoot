@@ -99,7 +99,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a b : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
-  {caller : Option ActId} {acc : List RowEvent} {done : List (Act (R.setting src))}
+  {caller : Option SiteCaller} {acc : List RowEvent} {done : List (Act (R.setting src))}
 
 variable (R src m prior s f st0 inputs strand fn rd fuel written) in
 /-- The forming of a reference to a part of the value at a found place is taken,

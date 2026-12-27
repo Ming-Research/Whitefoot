@@ -121,7 +121,7 @@ def BindsPart {σ : StateSetting} (pos : SPos) (q : PlaceAt) (z : (String × Str
     z.2.2 = .declare z.1.2 (binderName z.1.2 pos) (firstName pos s!"field {z.1.2}") (firstName pos s!"version {z.1.2}")
 
 theorem apart_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
-    {name : String} {pos : SPos} {caller : Option ActId} {stmt : Tree} {rd : ActReads σ} {fuel : Nat}
+    {name : String} {pos : SPos} {caller : Option SiteCaller} {stmt : Tree} {rd : ActReads σ} {fuel : Nat}
     {k : String}
     (kind : stmt.prod = "let_stmt") (test : testKind? stmt = none) (form : formOf stmt = some (k, "destructure"))
     {p : Tree} (target : stmt.kids.find? (·.prod == "place") = some p) :
@@ -203,7 +203,7 @@ def fieldWrites (act : ActId) (pos : SPos) (fields : List String) (v : Owned) (b
 /-- The row finds the place, takes its value and binds the fields. It stops
 there on a value that is a reference and on a type that is no struct. -/
 theorem apart_row {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn} {pi : PosInfo} {name : String}
-    {pos : SPos} {caller : Option ActId} {k : String} (kind : pi.stmt.prod = "let_stmt")
+    {pos : SPos} {caller : Option SiteCaller} {k : String} (kind : pi.stmt.prod = "let_stmt")
     (form : formOf pi.stmt = some (k, "destructure")) {p : Tree}
     (target : pi.stmt.kids.find? (·.prod == "place") = some p) (one : OneList pi.stmt.kids) :
     ∃ onward : Held → Row SourcePt,
@@ -257,7 +257,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
-  {caller : Option ActId} {acc : List RowEvent}
+  {caller : Option SiteCaller} {acc : List RowEvent}
 
 /-- A destructuring's row goes on by the edge of its point. -/
 theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)

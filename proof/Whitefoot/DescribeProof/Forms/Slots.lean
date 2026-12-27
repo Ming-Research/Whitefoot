@@ -186,7 +186,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
-  {caller : Option ActId} {acc : List RowEvent}
+  {caller : Option SiteCaller} {acc : List RowEvent}
 
 /-- A row that takes its condition's value out of a slot and branches on it. -/
 theorem taken_test {P : SourcePt} (row : AtRow R src env entryStart m prior s f st0 strand fn P pi rd fuel written)

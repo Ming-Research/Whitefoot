@@ -387,7 +387,7 @@ theorem armed_at {s : Tree} {pos : SPos} {nm : String → String} {after : List 
           exact ⟨m', t, rest, rfl, kids, h, d, each⟩
 
 /-- The edges of a match on an expression, or none where it has no acts. -/
-theorem matched_edges {fn : SourceFn} {name : String} {pos : SPos} {caller : Option ActId} {s : Tree} {rd : ActReads σ}
+theorem matched_edges {fn : SourceFn} {name : String} {pos : SPos} {caller : Option SiteCaller} {s : Tree} {rd : ActReads σ}
     {fuel : Nat} (test : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some c)
     (declared : declaredCall? prm sp src c = none) :
@@ -462,7 +462,7 @@ def dispatched (prm : RowParams) (src : Source) (act : ActId) (fn : SourceFn) (P
 section Row
 
 variable {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn} {pi : PosInfo} {name : String} {pos : SPos}
-  {caller : Option ActId} {c : Tree}
+  {caller : Option SiteCaller} {c : Tree}
 
 /-- The row of a match on an expression that ends no row. -/
 theorem match_row (kind : pi.stmt.prod = "match_stmt") (expr : pi.stmt.kids.find? (·.prod == "expr") = some c)

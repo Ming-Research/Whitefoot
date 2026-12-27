@@ -268,6 +268,8 @@ theorem guard_checked (h : DescribePremises w permits src env start received) (f
     cases stack
     rw [((reached_strands good.1 good.2.2.1).2.2 strand mem).alone _ _ _ _ mode] at same
     rw [own]
+    rw [(R.code src).headerAt_source
+      (never_member h free reach found (by rw [frames]; exact List.mem_cons_self))] at same
     exact same.trans (atomicHeaderBy_beside _ _ _ _ _)
   have words : header.words[seen.length]? = none := by
     rw [same, atomicHeaderBy_words]

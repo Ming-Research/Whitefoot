@@ -31,7 +31,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
-  {name : String} {pos : SPos} {phase : Nat} {caller : Option ActId}
+  {name : String} {pos : SPos} {phase : Nat} {caller : Option SiteCaller}
   {acc : List RowEvent}
 
 /-! ## Rows that only go on -/

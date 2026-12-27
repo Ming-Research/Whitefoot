@@ -35,7 +35,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos} {phase : Nat}
-  {caller : Option ActId} {acc : List RowEvent} {done : List (Act (R.setting src))}
+  {caller : Option SiteCaller} {acc : List RowEvent} {done : List (Act (R.setting src))}
 
 /-- The binding only the acts have that holds the value of a match. -/
 abbrev scrutineeName (pos : SPos) : String := binderName "%scrutinee" pos
