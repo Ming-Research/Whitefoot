@@ -1,4 +1,5 @@
 import Fixtures.SelectedReferencesTesting
+import Whitefoot.DescribeProof.RootKeys.Runs
 import Whitefoot.RowActsStatements
 
 /-!
@@ -307,3 +308,5 @@ def bindingAtEnd (condition : String) : Except String (List (Nat × List (String
 #eval expectRun "reassigned after guard" (· == [(0, []), (7, []), (8, [])]) (bindingAtEnd " when flag")
 
 end RootKeys
+
+#print axioms Kernel.DescribeProof.RootKeys.rootKeysKept

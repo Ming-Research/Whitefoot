@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.HeldReferences.Runs
+import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.RootKeys.AtRead
 
 /-!
@@ -36,5 +37,8 @@ theorem rootKeysKept_of_walks
   have D := source_paths h.accepts h.reads h.laws (walks R src h.accepts h.reads h.laws)
   exact D.keeps fun s act _ _ _ standing =>
     standing_keeps (D.runKeeps covered h.sound s act (m :: prior)) standing
+
+/-- The source supplies the walks at both ordinary and post-call reads. -/
+theorem rootKeysKept : RootKeysKept := rootKeysKept_of_walks source_walks
 
 end Kernel.DescribeProof.RootKeys
