@@ -78,7 +78,7 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
     (∃ why, siteRow prm src s pt act = .outside why) ∨ RowFinishes Control.Straight (siteRow prm src s pt act) ∨
       ∃ ms next, s.Launches prm src pt act ms ∧ siteRow prm src s pt act = .finish (.overlap ms (s.launchCells prm src pt act) next) := by
   by_cases missing : s.missingTarget prm src pt = true
-  · exact .inl ⟨"a referent step of a value that is no reference", by rw [siteRow, if_pos missing]⟩
+  · exact .inl ⟨"a referent step of a value that is no reference", by rw [siteRow, ite_eq_left missing]⟩
   have loop : ∀ f, src.fn? s.fn = some f → s.form ≠ .run →
       (∃ why, siteRow prm src s pt act = .outside why) ∨
         ∃ ms next, s.Launches prm src pt act ms ∧ siteRow prm src s pt act = .finish (.overlap ms (s.launchCells prm src pt act) next) := by
@@ -88,7 +88,7 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
       refine .inl ⟨whyNormalExit, ?_⟩
       cases kind : s.form with
       | run => exact absurd kind form
-      | loop | certified => simp only [siteRow, missing, ↓reduceIte, fn, kind, info] <;>
+      | loop | certified => simp only [siteRow, ite_eq_right missing, fn, kind, info] <;>
         (first | rfl | (split <;> first | rfl | (exfalso; simp_all)))
     | some pi =>
       cases into : enterWith f.body s.first 0 with
@@ -96,7 +96,7 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
         refine .inl ⟨whyNormalExit, ?_⟩
         cases kind : s.form with
         | run => exact absurd kind form
-        | loop | certified => simp only [siteRow, missing, ↓reduceIte, fn, kind, info, into] <;>
+        | loop | certified => simp only [siteRow, ite_eq_right missing, fn, kind, info, into] <;>
         (first | rfl | (split <;> first | rfl | (exfalso; simp_all)))
       | some first =>
         by_cases launch : ∃ lower upper refs inside, pt.caller = some (.launch (some (lower, upper)) refs inside)
@@ -116,35 +116,35 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
           · obtain ⟨⟨firstPos, firstPhase⟩, passed⟩ := first
             cases kind : s.form with
             | run => exact absurd kind form
-            | loop | certified => simp only [siteRow, missing, ↓reduceIte, fn, kind, info, into, role]
+            | loop | certified => simp only [siteRow, ite_eq_right missing, fn, kind, info, into, role]
         · left
           refine ⟨whyNormalExit, ?_⟩
           cases kind : s.form with
           | run => exact absurd kind form
           | loop | certified =>
-            simp only [siteRow, missing, ↓reduceIte, fn, kind, info, into]
+            simp only [siteRow, ite_eq_right missing, fn, kind, info, into]
             split
             · rename_i role
               exact absurd ⟨_, _, _, _, role⟩ launch
             · rfl
   cases fn : src.fn? s.fn with
-  | none => exact .inl ⟨"a site in no function of the source", by simp only [siteRow, missing, ↓reduceIte, fn]⟩
+  | none => exact .inl ⟨"a site in no function of the source", by simp only [siteRow, ite_eq_right missing, fn]⟩
   | some f =>
     by_cases form : s.form = .run
     · cases ready : s.ready f pt with
       | false =>
         refine .inr (.inl ?_)
-        simp only [siteRow, missing, ↓reduceIte, fn, form, ready, Bool.false_eq_true]
+        simp only [siteRow, ite_eq_right missing, fn, form, ready, Bool.false_eq_true, ↓reduceIte]
         exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
       | true =>
         cases entries : s.positions.mapM (siteMember prm src s f pt.inside act pt.refs) with
-        | error why => exact .inl ⟨why, by simp only [siteRow, missing, ↓reduceIte, fn, form, ready, entries]⟩
+        | error why => exact .inl ⟨why, by simp only [siteRow, ite_eq_right missing, fn, form, ready, ↓reduceIte, entries]⟩
         | ok ms =>
           cases last : s.positions.getLast?.bind (fun p => (followingWith f.body p).map (p, ·)) with
-          | none => exact .inl ⟨whyNormalExit, by simp only [siteRow, missing, ↓reduceIte, fn, form, ready, entries, last]⟩
+          | none => exact .inl ⟨whyNormalExit, by simp only [siteRow, ite_eq_right missing, fn, form, ready, ↓reduceIte, entries, last]⟩
           | some x =>
             refine .inr (.inr ⟨ms, _, ⟨f, fn, ?_⟩,
-              by simp only [siteRow, missing, ↓reduceIte, fn, form, ready, entries, last]; rfl⟩)
+              by simp only [siteRow, ite_eq_right missing, fn, form, ready, ↓reduceIte, entries, last]; rfl⟩)
             simp only [form]
             exact entries
     · exact (loop f fn form).imp_right .inr

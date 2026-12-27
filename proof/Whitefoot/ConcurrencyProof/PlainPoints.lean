@@ -47,7 +47,7 @@ theorem targets_of_run {c : Started SiteCode} {pt : SourcePt} {act : ActId} {r :
     ∀ s, c.code.siteAt pt = some s → ¬ s.missingTarget c.code.base.params c.code.base.source pt = true := by
   intro s site missing
   change execRow r (c.code.rowAt pt act) t [] = _ at row
-  simp only [SiteCode.rowAt, site, siteRow, missing, ↓reduceIte, execRow] at row
+  simp only [SiteCode.rowAt, site, siteRow, ite_eq_left missing] at row
   cases row
 
 /-- Each row a strand of an accepted and realized program runs at such a point

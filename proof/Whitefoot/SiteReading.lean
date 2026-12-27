@@ -557,20 +557,23 @@ def projectArgument (q : SitePlace) (steps : List CellStep) : SitePlace :=
   let literals := steps.filterMap fun
     | .at n => some n
     | _ => none
-  let path := steps.zipIdx.map fun (step, i) =>
+  let path : List (StepR String) := steps.zipIdx.map fun (step, i) =>
     match step with
     | .field f => StepR.field f
     | .at n => .index arrayCell (.at (q.offsets.length + literals.idxOf n))
     | .any => .index arrayCell (.at (q.offsets.length + literals.length + i))
-  { q with place := ⟨q.place.root, q.place.steps ++ path⟩,
-    offsets := q.offsets ++ literals.map SiteOffset.lit, argument := some (q.place, q.offsets) }
+  { q with
+    place := ⟨q.place.root, q.place.steps ++ path⟩
+    offsets := q.offsets ++ literals.map SiteOffset.lit
+    argument := some (q.place, q.offsets) }
 
 /-- Mark the write with the part of the parameter it accumulates [PAR-4].
 When the argument is itself the cell the call needs no projection. -/
 def callAccess (u : Use) (q : ResolvedPlace) (i : Nat) (g : String) (x : ParamPart) : FootAccess SitePlace :=
   let a := c.access u q
-  { a with use := .callWrite i g x, place :=
-      if c.ofWhole q || x.steps.isEmpty then a.place else a.place.map (projectArgument · x.steps) }
+  { a with
+    use := .callWrite i g x
+    place := if c.ofWhole q || x.steps.isEmpty then a.place else a.place.map (projectArgument · x.steps) }
 
 /-- The callee's effect row with each entry's reference parameter replaced by
 the place its actual refers to [EFF-5]; an entry whose actual refers to no
