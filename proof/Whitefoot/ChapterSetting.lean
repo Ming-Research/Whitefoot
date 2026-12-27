@@ -1,3 +1,4 @@
+import Whitefoot.LayoutWords
 import Whitefoot.ObligationProblem.Derives
 import Whitefoot.StateRows
 import Whitefoot.StateSourceCode
@@ -116,18 +117,6 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
     | _ => false
 
 /-! ## Words and measures -/
-
-/-- The number a value holds at part `i`, whatever its width. -/
-def Owned.numberAt (w : Owned) (i : Nat) : Option Nat :=
-  match w.at? [i] with
-  | some (.int _ _ z) => if 0 ≤ z then some z.toNat else none
-  | _ => none
-
-/-- The number a value holds at part `i`, where that is a `u64`. -/
-def Owned.wordAt (w : Owned) (i : Nat) : Option Nat :=
-  match w.at? [i] with
-  | some (.int 64 false z) => if 0 ≤ z ∧ z < 2 ^ 64 then some z.toNat else none
-  | _ => none
 
 /-- The part of a value that holds a measure's word. A page count is computed
 from the length, and a run's length is the number of its elements. -/

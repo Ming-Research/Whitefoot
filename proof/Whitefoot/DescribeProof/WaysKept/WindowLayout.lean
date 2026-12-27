@@ -1,5 +1,4 @@
-import Whitefoot.ChapterSettingProof.OwnSteps
-import Whitefoot.ChapterSettingProof.Windows
+import Whitefoot.PlaceTypes
 import Whitefoot.DescribeProof.WaysKept.Slots
 
 /-!
@@ -13,43 +12,6 @@ to admission by the actual length is needed at the first store.
 namespace Kernel
 
 variable {T : Type}
-
-/-- The locations and index calculation that connect a lookup on a stored
-type to chapter 7. The slot of a projected range has no such descriptor. -/
-structure WindowSteps (σ : StateSetting) (tc : TypeCells T) (placeTy : σ.Ty → Option T) : Prop where
-  len : ∀ t a p, σ.measurePath t a "len" = some p → p = [Layout.len]
-  support : ∀ t a z p, p ∈ σ.layoutSupport t a (.slot z) → p = [Layout.cap] ∨ p = [Layout.head]
-  physical : ∀ t u a z k, placeTy t = some u → σ.slot t a z = some k →
-    σ.toRelSetting.slotPath t k = [Layout.slots, k] ∧ 0 ≤ z ∧
-    (∀ h c, a.wordAt Layout.head = some h → a.wordAt Layout.cap = some c →
-      (tc.subscript u).slot h c z.toNat = k) ∧
-    (tc.window u = true → ∀ l, a.wordAt Layout.len = some l → z.toNat < l)
-
-namespace ChapterInput
-
-theorem windowSteps (I : ChapterInput) : WindowSteps I.chapterSetting I.cells I.placeTy where
-  len t _ _ path := len_word (I := I) (ty := t) path
-  support t _ z p mem := by
-    have words : p ∈ I.layoutWords t (.slot z) := mem
-    unfold layoutWords at words
-    split at words
-    · cases words
-    · exact headWords_word words
-  physical t u a z k known selected := by
-    obtain ⟨rfl, ok⟩ := placeTy_spec known
-    have slot : I.slot (.owned u) a z = some k := selected
-    obtain ⟨n, measure, nonneg, inside, position⟩ := slot_spec slot
-    refine ⟨slotPath_stored (I := I) (partMode_some (ok u (.here u)).1).2 k, nonneg, ?_, ?_⟩
-    · intro h c head cap
-      rcases position with ⟨plain, eq⟩ | ⟨_, c', h', cap', head', _, eq⟩
-      · exact (plain_slot plain h c _).trans eq.symm
-      · cases cap.symm.trans cap'
-        cases head.symm.trans head'
-        exact eq.symm
-    · intro window l len
-      exact Nat.lt_of_lt_of_le inside (window_len window measure len)
-
-end ChapterInput
 
 namespace WaysKept
 

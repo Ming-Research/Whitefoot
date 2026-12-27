@@ -1454,6 +1454,7 @@ import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
 import Whitefoot.KnownReferents
 import Whitefoot.RowWalks
+import Whitefoot.LayoutWords
 import Whitefoot.LedPlaces
 import Whitefoot.PlaceTypes
 import Whitefoot.DescribeStatements

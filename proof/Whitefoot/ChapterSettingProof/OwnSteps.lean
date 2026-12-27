@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.DescribeProof.WaysKept.Bridge
 
@@ -261,6 +262,28 @@ theorem placeTy_one {own : MT → Option Ty} (values : ∀ m t, own m = some t �
     (t u : MT) (s : Ty) (first : own t = some s) (second : I.placeTy u = some s) : t = u := by
   obtain ⟨rfl, ok⟩ := placeTy_spec second
   exact values t s first ok
+
+theorem windowSteps (I : ChapterInput) : WindowSteps I.chapterSetting I.cells I.placeTy where
+  len t _ _ path := len_word (I := I) (ty := t) path
+  support t _ z p mem := by
+    have words : p ∈ I.layoutWords t (.slot z) := mem
+    unfold layoutWords at words
+    split at words
+    · cases words
+    · exact headWords_word words
+  physical t u a z k known selected := by
+    obtain ⟨rfl, ok⟩ := placeTy_spec known
+    have slot : I.slot (.owned u) a z = some k := selected
+    obtain ⟨n, measure, nonneg, inside, position⟩ := slot_spec slot
+    refine ⟨slotPath_stored (I := I) (partMode_some (ok u (.here u)).1).2 k, nonneg, ?_, ?_⟩
+    · intro h c head cap
+      rcases position with ⟨plain, eq⟩ | ⟨_, c', h', cap', head', _, eq⟩
+      · exact (plain_slot plain h c _).trans eq.symm
+      · cases cap.symm.trans cap'
+        cases head.symm.trans head'
+        exact eq.symm
+    · intro window l len
+      exact Nat.lt_of_lt_of_le inside (window_len window measure len)
 
 end ChapterInput
 end Kernel

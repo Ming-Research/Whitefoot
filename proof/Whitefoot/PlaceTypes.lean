@@ -1,3 +1,4 @@
+import Whitefoot.LayoutWords
 import Whitefoot.LedPlaces
 import Whitefoot.Realizes
 
@@ -38,9 +39,21 @@ structure StepsCover (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty �
   layout : ∀ t, σ.slotsPath t = [] ∨ σ.slotsPath t = [Layout.slots]
   words : ∀ (t : σ.Ty) (s : Ty) (z : Path), placeTy t = some s → wordPath tc s z = true → σ.word t z = true
 
+/-- The locations and index calculation that connect a lookup on a stored
+type to chapter 7. The slot of a projected range has no such descriptor. -/
+structure WindowSteps (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty → Option Ty) : Prop where
+  len : ∀ t a p, σ.measurePath t a "len" = some p → p = [Layout.len]
+  support : ∀ t a z p, p ∈ σ.layoutSupport t a (.slot z) → p = [Layout.cap] ∨ p = [Layout.head]
+  physical : ∀ t u a z k, placeTy t = some u → σ.slot t a z = some k →
+    σ.toRelSetting.slotPath t k = [Layout.slots, k] ∧ 0 ≤ z ∧
+    (∀ h c, a.wordAt Layout.head = some h → a.wordAt Layout.cap = some c →
+      (tc.subscript u).slot h c z.toNat = k) ∧
+    (tc.window u = true → ∀ l, a.wordAt Layout.len = some l → z.toNat < l)
+
 /-- The setting has a type for each type chapter 7 gives a root of a store
 (`stackRootTy`), and its steps are the cells'.
 
+- `windows`: the physical descriptor words and slots of a stored window.
 - `one`: the type that steps lead to is the one a parameter's reference names,
   where chapter 7 has one type for the two.
 - `bindings`, `atomics`: the bindings that hold values, and the states atomic
@@ -49,6 +62,7 @@ structure StepsCover (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty �
 structure PlaceTypes (σ : StateSetting) (tc : TypeCells Ty) (ownType placeTy : σ.Ty → Option Ty)
     (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) : Prop where
   steps : StepsCover σ tc placeTy
+  windows : WindowSteps σ tc placeTy
   one : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → placeTy u = some s → t = u
   bindings : ∀ b ∈ prog, ∀ x t, b.decl? x = some (t, .own) → ∃ u, placeTy u = some t
   atomics : ∀ b ∈ prog, ∀ x ∈ b.atomicBinders, ∀ t, b.decl? x = some (t, .ref) → ∃ u, placeTy u = some t
