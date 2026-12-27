@@ -229,6 +229,36 @@ private def untypedParams (tree : Tree) : SourceStateParams (sourceStateSettingO
   { sp with
     exprTy := fun f pos e => if atLoop f pos && e.tokens.length == 1 then none else sp.exprTy f pos e }
 
+/-- REF-1 and STATE-5: only the inner loop reassigns w. Both loops may
+change the parameter's storage and the local copy of its value. Neither
+can change the fixed aliases, including the alias of an indexed place. -/
+private def nestedWrites := program
+  ("fn edit(slot: &u64) -> made: u64 writes(slot) {\n" ++
+   "  let saved = slot;\n  let n = saved^;\n  let k = n;\n" ++
+   "  let v = array_filled::<u64, 2>(value: 1_u64);\n  let w = saved;\n" ++
+   "  for (i in 0_u64..2_u64) {\n    let p = &v[i];\n    let q = p;\n" ++
+   "    for (j in 0_u64..2_u64) {\n      set w^ = j;\n      set q^ = j;\n" ++
+   "      if j == 0_u64 {\n        set w = &k;\n      } else {\n        set w = saved;\n      }\n" ++
+   "    }\n  }\n  return k;\n}\n\n")
+  ["  let x = 1_u64;", "  let y = edit(slot: &x);"]
+
+#eval show IO Unit from do
+  let some tree := treeOf nestedWrites | throw (IO.userError "nested writes did not parse")
+  let src := readSource tree
+  let sp := untypedParams tree
+  let headers := src.fns.flatMap fun f =>
+    (buildFn DeclaredPlaces.params sp src f).headers.map fun (_, h) =>
+      let bare := fun r : String => (r.takeWhile (· != '@')).toString
+      (h.scope.map bare, h.anywhere.map (bare ·.1), h.holders.map bare)
+  let lists := headers.flatMap fun (scope, possible, _) => [scope, possible]
+  unless headers.length == 2 && lists.all (fun rs =>
+      ["slot^", "k", "v", "w"].all (fun r => rs.contains r)) &&
+      (lists.filter (·.contains "i")).length == 2 do
+    throw (IO.userError s!"nested writes lost a possible root: {repr headers}")
+  unless headers.all (fun (scope, possible, holders) =>
+      ["slot", "saved", "p", "q"].all fun r => !(scope ++ possible ++ holders).contains r) do
+    throw (IO.userError s!"nested writes include fixed aliases: {repr headers}")
+
 /-- Inspect candidates before the scope filter can mask a wrong one.
 Each program has one loop and keeps ordinary writable roots in scope. -/
 private def candidates {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) : List (List String) :=
