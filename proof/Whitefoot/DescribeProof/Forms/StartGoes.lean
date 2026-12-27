@@ -366,6 +366,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) (fun v _ => ?_) found on
       · exact nomatch rootless.plain _ mem
       · refine along_follows h.laws writes H.ready H.wellFormed H.formed H.follows along onEdge
+          (fun act mem => closed_no_effect (Opening.closed_rootless rootless act mem))
           (fun act mem crossed => ?_) fun pre root post eq => nomatch rootless.plain (.leave root) (by
             have eq : argumentActs ps = pre ++ .leave root :: post := eq
             rw [eq]

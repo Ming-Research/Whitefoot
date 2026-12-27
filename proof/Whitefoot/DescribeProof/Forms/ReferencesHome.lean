@@ -70,7 +70,7 @@ private theorem emptied_references {s t : Store} {p : Place} (put : s.put p none
 theorem act_references {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {act : Act σ} (eaten : eats act = true)
     (taken : ActTaken σ st v a b act) : ReferencesFrom a b := by
   intro q held got refers
-  by_cases still : act.changesStore = false
+  by_cases still : leavesStore act = true
   · have within : crosses act = false := by cases act <;> first | rfl | cases eaten
     rw [act_store taken still within] at got
     exact got

@@ -206,7 +206,7 @@ theorem taken_goes
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (writes : WritesTake R src env entryStart m prior) {a : ArrivalAt (R.setting src)} {out : SValuation → Prop}
-    (each : Within after)
+    (each : Within after) (closed : Opening.Closed after)
     (taken : ObjectTaken R src m prior s f st0 inputs m1 { fn := f.point.fn, pos := q.1.1, phase := q.1.2 }
       (acts ++ [.own name ty] ++ after) a out)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
@@ -223,6 +223,9 @@ theorem taken_goes
   let made := acts ++ [Act.own (σ := R.setting src) name ty] ++ after
   have within : Within made :=
     within_append (within_append (atom_rootless making.gives).within (within_one rfl)) each
+  have shut : Opening.Closed made := Opening.closed_append
+    (Opening.closed_append (Opening.closed_rootless (atom_rootless making.gives))
+      (Opening.closed_cons rfl Opening.closed_nil)) closed
   refine object_edge (made := made) (gone := gone)
     (e := leaving f.point gone (handleEdge (opening f.point) q made owns (some (acts, x))))
     rfl taken (fun _ => refs) (spent_left h H making.spent free reach ran ends (making.whole h H) places) h.validity
@@ -230,6 +233,7 @@ theorem taken_goes
     (fun root mem => ?_) ?_ rfl (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) slots found on
   · exact nomatch making.quiet _ mem
   · refine along_follows h.laws writes H.ready H.wellFormed H.formed H.follows taken.along (making.onEdge h H)
+      (fun act mem => closed_no_effect (shut act mem))
       (fun act mem crossed => ?_) fun pre root post eq => nomatch making.quiet (.leave root) (by
         have eq : acts ++ [.own name ty] ++ after = pre ++ .leave root :: post := eq
         rw [eq]
@@ -275,7 +279,8 @@ theorem bound_goes {y root ver : String}
       rw [State.applyAll_append] at mem
       exact declared_roots r mem
     rw [← List.append_assoc] at taken last
-    refine taken_goes h H making free reach writes (within_one rfl) taken ran ends
+    refine taken_goes h H making free reach writes (within_one rfl)
+      (Opening.closed_cons (by simp [Opening.opening, own]) Opening.closed_nil) taken ran ends
       (fun r => by rw [same]; exact places r) last quiet (fun v _ => ?_) found on
     rw [slots]
     rfl
@@ -325,7 +330,8 @@ theorem kept_goes {pos : SPos}
     intro o out1 taken content there ends quiet
     have last : RefsLast (st0.applyAll (acts ++ [.own name ty])) f.readAct m1.trace a :=
       ends.last fun r mem => refs r (by rw [slot_roots] at mem; exact mem)
-    refine taken_goes h H making free reach writes within_nil (by rw [List.append_nil]; exact taken) ran ends places
+    refine taken_goes h H making free reach writes within_nil Opening.closed_nil
+      (by rw [List.append_nil]; exact taken) ran ends places
       (by rw [List.append_nil]; exact last) quiet (fun v holds => ?_) found on
     rw [List.append_nil]
     unfold slotsAgree

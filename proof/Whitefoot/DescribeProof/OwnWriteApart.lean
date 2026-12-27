@@ -663,22 +663,26 @@ theorem trail_along (K : RowFacts R w permits src env start received m prior s f
       (∃ t D O, Trail R w src m f fn.boundary o rt S a t D O) →
       Separate (S.applyAll acts) c ∧ ∃ t D O, Trail R w src m f fn.boundary o rt (S.applyAll acts) c t D O := by
   have laws := K.premises.laws
-  induction taken with
-  | nil => exact fun _ _ _ _ _ _ _ _ sep trail => ⟨sep, trail⟩
-  | cons S act acts a a1 a2 before out here rest ih =>
+  induction acts generalizing S a before with
+  | nil =>
+    cases taken
+    exact fun _ _ _ _ _ _ _ _ sep trail => ⟨sep, trail⟩
+  | cons act acts ih =>
+    obtain ⟨_, _, head, rest⟩ := FormsProof.taken_split [act] taken
     intro done post eq edge came wf formed ⟨v, hv⟩ sep ⟨t, D, O, T⟩
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have wf' := (Identities.perform_ok laws wf formed.1).2
-    obtain ⟨_, ⟨u, batch, hu, cover, fresh, one, _⟩, _⟩ := Identities.acts_keep laws rest wf' formed.2 v hv
+    obtain ⟨u', admitted, _⟩ := Identities.acts_keep laws rest wf' formed.2 v hv
+    obtain ⟨u, batch, hu, cover, fresh, one, _⟩ := FormsProof.from_one head u' admitted
     have on : OnEdge R src m prior s f [act] S a before :=
       ⟨st0, a0, done, acts ++ post, inputs, by simpa using edge, eq, from_, came⟩
     have grown : S.perform act = st0.applyAll (done ++ [act]) := by
       rw [State.applyAll_append, ← eq]
       rfl
-    refine ih (done ++ [act]) post grown (by simpa using edge) (came.append ?_) wf' formed.2 ⟨v, hv⟩
+    refine ih rest (done ++ [act]) post grown (by simpa using edge) (came.append ?_) wf' formed.2 ⟨v, hv⟩
       (act_apart laws wf formed.1 one sep) (trail_act K on hu cover fresh one wf formed.1 sep T)
     rw [← eq]
-    exact .cons S act [] a a1 a1 before _ here (.nil _ _ _)
+    exact head
 
 /-- The trail where the acts of an edge begin (`EdgeFrom`). After a call that the row
 makes in place it is that of the acts that evaluate the call's arguments: the arrival
