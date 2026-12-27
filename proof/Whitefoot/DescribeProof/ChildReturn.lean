@@ -22,16 +22,16 @@ variable {C P : Type} {new : ActId → Prop} {fs gs : List (Frame P)} {md md' : 
 theorem last_move [Code C P] {c : C} (move : Move c new fs md gs md') (some_ : fs ≠ []) (empty : gs = []) :
     md = .run ∧ ∃ h, fs = [h] := by
   cases move with
-  | still .. => exact absurd empty some_
+  | still _ _ _ => exact absurd empty some_
   | leaveNone => exact absurd rfl some_
-  | ret .. => exact ⟨rfl, _, by rw [empty]⟩
-  | inOrder .. => exact absurd empty (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _))
+  | @ret f _ _ _ => exact ⟨rfl, f, by rw [empty]⟩
+  | inOrder _ _ => exact absurd empty (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _))
   | _ => cases empty
 
 theorem last_row (move : RowMove new ctl f fs gs md) (empty : gs = []) : ∃ rs, ctl = .ret rs := by
   cases move with
   | ret eq => exact ⟨_, eq⟩
-  | inOrder .. => exact absurd empty (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _))
+  | inOrder _ _ => exact absurd empty (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _))
   | _ => cases empty
 
 /-- The only return that leaves a new record for a context with a destination
@@ -119,6 +119,7 @@ theorem finished [Code C P] {c : C} {from_ : StepSource}
       cases single
     obtain ⟨rs, rfl⟩ := last_row move' empty
     obtain ⟨id_, result⟩ := result_of control target there new_
+    change y.id = x.id at id_
     have which : y.id = s := id_.trans (ReplaySteps.foundId found)
     rw [which]
     exact ⟨x, h, store, events, rs, ⟨running_of_stepAt step, x, found, active, due, mode, [], stack⟩,
