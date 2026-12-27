@@ -4,12 +4,16 @@ import Whitefoot.DescribeProof.StartedCalls
 /-!
 # The pieces give that symbolic execution describes real execution (part L8)
 
-`piecesDescribe` proves `PiecesDescribe`, by induction on an execution's
-machines. It speaks of an execution as the source's statements have it
-(`all_viewed`): where every member that ran is a call that is the execution
-itself, and `all_described` carries the pieces along it; from where a member
-that is no call runs, each kind of arrival is one of the last three statements.
-At the newest machine a strand that executes a row next either has
+`piecesDescribe` proves `PiecesDescribe` by induction on an execution's
+machines. `all_viewed` uses `all_described` while every machine in the
+execution prefix satisfies `CallsOnly`. Even a group of calls can leave a
+`.launch` frame when it reads references before launch. From the first
+failure of `CallsOnly` onwards, `RunLaunchesTaken` covers the preparatory
+read and launch of a run, `LoopStepsTaken` covers loop steps, and
+`MemberInnerSteps` (#2141) covers the remaining steps, including subsequent
+calls and returns.
+
+In `all_described`, a strand that executes a row next at the newest machine either has
 the record it had, and `OthersKeep.others` carries its run; or began an overlap
 site's members, and `SiteStepsTake.launches` carries the run of the activation
 that reached the site; or arrived in the last step. Then its arrival is reached
