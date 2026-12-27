@@ -48,7 +48,7 @@ def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
   At u _ _ g _ := RootAligned R u g
   Wait _ _ _ _ _ := True
   Closed _ := True
-  keep hk _ k := fun fn j b a pt hb ha => (k fn j b a pt hb ha).keep (hk _ List.mem_cons_self).1
+  keep hk k := fun fn j b a pt hb ha => (k fn j b a pt hb ha).keep (hk _ List.mem_cons_self).1
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
@@ -82,6 +82,10 @@ def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
     rw [hN]
     obtain ⟨land, passed⟩ := row_landing reach run res input
     exact Entry.aligned land.2 reach (fun z hz ts ht => by rw [passed z hz] at ht; cases ht)
+  tail reach run _ res input _ hN _ _ := by
+    rw [hN]
+    obtain ⟨land, passed⟩ := row_landing reach run res input
+    exact Entry.aligned land reach passed
 
 private theorem frames_of {K : Machine P → Prop} {fs : List (Frame P)} {s : StrandId} {t : History} {h : List ObjId}
     (k : FrameSteps.Stack (rootTracking (K := K) R) u t h s fs) : Frames R u s fs := by
