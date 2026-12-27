@@ -69,7 +69,8 @@ theorem callEnds_bare {prior : List (Machine SourcePt)} {s : StrandId} {made atE
   | body entry passed dests resume h rs ends _ => exact .body entry passed dests resume h rs ends (none_ _)
   | joined dest next t under n later h rs child returns alone to_ _ =>
     exact .joined dest next t under n later h rs child returns alone to_ (none_ _)
-  | inPlace c noCall noJoin eq _ => exact .inPlace c noCall noJoin eq (fun _ h => by cases h)
+  | inPlace c callee targs called own r noCall noJoin here first eq _ =>
+    exact .inPlace c callee targs called own r noCall noJoin here first eq (fun _ h => by cases h)
 
 /-- The run at a call goes on after it, by the arrival after the call that a
 part gives, to the caller's arrival in the newest machine. -/
@@ -206,7 +207,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
           SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after →
           (R.symbolic src).opens (PointReading.statement p) = [] ∧ ∃ st a1 args,
             ArgumentsAt R src made earlier s g start before info after st inputs a1 args ∧
-              ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store_ events c a1 args := by
+              ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store_ events c a1 args := by
         intro evaluates start before info after into
         have taken := (calls made earlier sub).calls described s g strand ready0 running start before info after
         obtain ⟨st, state⟩ : ∃ st, R.stateAt src (SPt.of g.point) = some st := states _ _ _ (traced_run traced)
