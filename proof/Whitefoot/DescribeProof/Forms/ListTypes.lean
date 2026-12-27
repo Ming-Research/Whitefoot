@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.ListArrival
 import Whitefoot.DescribeProof.Forms.SecondStatement
 import Whitefoot.DescribeProof.Forms.HeldOffsets
@@ -168,7 +169,7 @@ private theorem object_only {as : List Tree} (object : objectOf prm src e = some
         unfold callOf instanceOf?
         rw [kids]
         simp only [ite_eq_right plain, resolved]
-        split <;> exact ⟨rfl, rfl⟩
+        split <;> exact ⟨True.intro, rfl⟩
       · cases object
   · cases object
 
