@@ -1,5 +1,6 @@
 import Whitefoot.Safety
 import Whitefoot.InvariantReads
+import Whitefoot.ContextParts
 import Whitefoot.LaunchPlaces
 import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
@@ -62,7 +63,14 @@ construction (`SourceTypes`); and, at each point a site is launched from, the
 state of OWN-7's judgment there and the location each place of the site's view
 names there, if it resolves to one. What a view's place stands for is not
 chosen: `launchDenotes` reads it from these (`launchReading`). The reading of a
-program gives the last two (#762). -/
+program gives the last two (#762).
+
+`proper` is what a value of a type of the setting satisfies beyond the shape
+chapter 7 judges (`fitsTy`): that the head of a storage is one its type admits,
+that each measure is within its bounds, that a run of segments has the
+boundaries of its segments, that a node is an allocation exactly where its type
+says so, that a struct has tag 0, and that the type is none of a run
+(`DescribePremises.typed`). -/
 structure Witness (R : Reader) where
   nodeOf : NodeMap SourcePt R.BodyTy
   views : ViewMap
@@ -77,6 +85,7 @@ structure Witness (R : Reader) where
   types : SourceTypes R.BodyTy
   launchStates : SourcePt → OverlapAt R.BodyTy
   overlapLoc : SourcePt → R.OverlapPlace → Option (Loc R.BodyTy)
+  proper : (src : SourceProgram) → (R.setting src).Ty → Owned → Bool := fun _ _ _ => true
 
 /-- Chapter 9's realization of the reader's layout under a witness. The
 operand a node dispatches on is the one the source's own rows evaluate. -/

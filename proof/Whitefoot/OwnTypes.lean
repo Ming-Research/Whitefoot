@@ -37,7 +37,10 @@ def InvariantsMet (σ : StateSetting) (history : σ.History) (store : Store) (ro
 - `fields`, `payloads`, `elements`: it gives each part of a type the type the
   cells give that part (`stepTy`), so it gives a place's type the type
   chapter 7 gives the place, where it does so for the binding the place starts
-  from (`BindingsMatch`). -/
+  from (`BindingsMatch`).
+- `ranges`: a type whose elements a range reference may name in chapter 7
+  (`TypeCells.rangeElem?`) has elements in the setting too, which `elements`
+  then types. A reference to a range of no elements has them as well. -/
 structure TypesMatch (sp : SourceStateParams σ) (tc : TypeCells Ty) (ownType : σ.Ty → Option Ty) : Prop where
   invariants : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → ownType u = some s →
     ∀ (history : σ.History) (store : Store) (root : Root) (w : Owned),
@@ -52,6 +55,7 @@ structure TypesMatch (sp : SourceStateParams σ) (tc : TypeCells Ty) (ownType : 
     ∃ v, ownType u = some v ∧ stepTy tc s (.payload k i) = some v
   elements : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → σ.element t = some u →
     ∃ v, ownType u = some v ∧ tc.elem s = some v
+  ranges : ∀ (t : σ.Ty) (s e : Ty), ownType t = some s → tc.rangeElem? s = some e → (σ.element t).isSome = true
 
 /-- Each binding of the function `f` that its body `b` of chapter 7 declares
 has there the type `ownType` gives the binding's own type, or a reference's
