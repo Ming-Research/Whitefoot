@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.RowActsStatements
@@ -28,19 +29,19 @@ theorem writes_follow (covered : StepStaysCovered) (codeFormed : AcceptedCodeFor
     (changes : act.changesStore = true) : FollowsAfter R src m prior s f act := by
   intro st a held on a1 out taken before v hv covers
   have know := runsKnown covered codeFormed h
-  obtain ⟨st0, pre, post, inputs, listed, state0, rfl, standing, came⟩ := on
+  obtain ⟨st0, a0, pre, post, inputs, listed, rfl, from_, came⟩ := on
   have formed := transfers_formed R src h.accepts h.reads _ _ _ listed
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at formed
   obtain ⟨⟨formedPre, formedAct⟩, _⟩ := formed
   simp only [State.actsFormed, Bool.and_true] at formedAct
-  have wf0 := know.states _ _ state0
+  obtain ⟨wf0, apart0⟩ := begins_apart know h.accepts outside from_
   have wf := FormsProof.acts_wellFormed know.laws wf0 formedPre
-  have apart0 := standing_apart know standing outside state0
   cases taken with
   | cons _ _ _ _ _ _ _ _ _ rest =>
     cases rest
     obtain ⟨u, batch, hu, coversU, fresh, one, keeps, _⟩ := hv
-    have apart := (acts_apart know.laws came wf0 formedPre ⟨u, hu⟩).2 apart0
+    obtain ⟨begun, hbegun, _⟩ := Identities.acts_keep know.laws came wf0 formedPre u hu
+    have apart := (acts_apart know.laws came wf0 formedPre ⟨u, hu⟩).2 (apart0 ⟨begun, hbegun⟩)
     have supplied := coversUnder_supply batch fresh coversU
     have was := versionsFollow_val (evalAll_supply u _ batch fresh) (before u hu coversU)
     cases act with
