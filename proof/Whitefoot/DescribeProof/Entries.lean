@@ -283,10 +283,10 @@ theorem returnsGiveGuarantees (reach : JoinsReachTheirStarts) (callees : Callees
 
 open DescribeProof in
 /-- Entries and returns, from the four parts, that a call's writes are apart
-from what other roots read with what that takes of the views, that the ways to what references select are kept,
-the target each reference selects, what a row passes the function it enters and
-that those arguments are apart, the references valid at a return, and what the
-code has of the calls that are started. -/
+from what other roots read with what that takes of the views, that the ways to
+what references select are kept, the target each reference selects, what a row
+passes the function it enters and that those arguments are apart, the references
+valid at a return, and what the code has of the calls that are started. -/
 theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (passed : RowsPassArguments)
     (apart : EntryArgumentsApart) (entries : EntriesDescribed) (frames : FramesAgree)
     (reach : ParametersReachStorage) (writes : CallWritesApart)
