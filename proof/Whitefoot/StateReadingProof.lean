@@ -106,6 +106,17 @@ def rowKeyRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
+/-- Whether an expression takes the value of no borrow of a place, and borrows no
+length of selected entries. -/
+def borrowRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  (valueOperands prm src e).all (fun a => (borrowedOutright (atomExpr a)).isNone) &&
+    match borrowedOutright e with
+    | none => true
+    | some p =>
+      match measured? prm src p with
+      | some (_, .entries) => false
+      | _ => true
+
 /-- What the kernel decides of a source that writes no invariant and no
 separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -115,6 +126,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   calls : (src.fns.all (declaredRead sp)) = true
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
   rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
+  borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowRead prm src p.2) = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
   noLocal : (src.fns.all fun f => (statementsOf f).all fun x => x.2.stmt.prod != "invariant_stmt") = true
@@ -177,6 +189,17 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
         | _ => true) = true := h
     rw [target] at h
     exact eq_of_beq h
+  borrows := by
+    intro f hf x hx
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.borrows f hf) x hx
+    unfold borrowRead at h
+    rw [Bool.and_eq_true, List.all_eq_true] at h
+    refine ⟨fun a ha => Option.isNone_iff_eq_none.1 (h.1 a ha), fun p borrowed b is => ?_⟩
+    have refused := h.2
+    rw [borrowed] at refused
+    dsimp only at refused
+    rw [is] at refused
+    cases refused
   total := total
   occurrence := occurrence
   always := always
@@ -552,6 +575,7 @@ theorem firstCaseReadingFacts :
   calls := by decide +kernel
   literals := by decide +kernel
   rowKeys := by decide +kernel
+  borrows := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
@@ -646,6 +670,7 @@ theorem secondCaseReadingFacts :
   calls := by decide +kernel
   literals := by decide +kernel
   rowKeys := by decide +kernel
+  borrows := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
