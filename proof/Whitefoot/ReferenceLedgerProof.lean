@@ -1376,7 +1376,7 @@ private theorem outerPlaceListed (ctx : MemberCtx) (n : FlowNode) (r : String) (
     | none => exact .inl (List.mem_map.mpr ⟨none, mem, rfl⟩)
     | some q =>
       have kept : ctx.fromOutside q = none ∨ ctx.fromOutside q = some q := by
-        unfold MemberCtx.fromOutside
+        dsimp only [MemberCtx.fromOutside]
         split
         · exact .inl rfl
         · exact .inr rfl
