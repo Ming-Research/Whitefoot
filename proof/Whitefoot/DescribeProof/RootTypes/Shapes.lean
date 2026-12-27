@@ -151,9 +151,10 @@ theorem value_right {s v : Tree} (h : valueForm? s = some v) : s.prod = "let_stm
 
 /-- The statement that takes a conditional's or a `match`'s value is a `let` of
 one name. -/
-theorem init_root {src : Source} {prm : RowParams} {σ : StateSetting} {sp : SourceStateParams σ}
+theorem init_binding {src : Source} {prm : RowParams} {σ : StateSetting} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} {f : SourceFn} (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
-    {pos q : SPos} {x : String} (h : enclosingInit f.body pos = some (q, x)) : binderName x q ∈ bindingRoots f := by
+    {pos q : SPos} {x : String} (h : enclosingInit f.body pos = some (q, x)) :
+    ∃ s v, stmtAt f.body q = some s ∧ valueForm? s.stmt = some v ∧ bindsAfter s = [x] := by
   unfold enclosingInit at h
   obtain ⟨at_, _, found⟩ := List.exists_of_findSome?_eq_some h
   cases hs : stmtAt f.body at_ with
@@ -174,10 +175,16 @@ theorem init_root {src : Source} {prm : RowParams} {σ : StateSetting} {sp : Sou
         cases e
         rfl
       subst same
-      refine introduced_root (e := (y'.text, binderName y'.text q)) (mem_bodyPositions hs) hs (.inl ⟨?_, rfl⟩)
-      rw [binds]
-      exact List.mem_cons_self
+      exact ⟨s0, v, hs, value, binds⟩
     · cases found
+
+theorem init_root {src : Source} {prm : RowParams} {σ : StateSetting} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} {f : SourceFn} (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    {pos q : SPos} {x : String} (h : enclosingInit f.body pos = some (q, x)) : binderName x q ∈ bindingRoots f := by
+  obtain ⟨s, _, hs, _, binds⟩ := init_binding reads hf h
+  refine introduced_root (e := (x, binderName x q)) (mem_bodyPositions hs) hs (.inl ⟨?_, rfl⟩)
+  rw [binds]
+  exact List.mem_cons_self
 
 /-! ## A `match` -/
 

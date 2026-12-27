@@ -11,7 +11,7 @@ compares the two spellings, without comparing their source positions.
 
 namespace Kernel.DescribeProof.KnownReferents
 
-open RootTypes (Each Derived node_of ref_one place_steps stmt_derived)
+open RootTypes (Each node_of ref_one place_steps stmt_derived)
 open DeliveryProof (inv_seqCons inv_term)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -23,8 +23,8 @@ def SameTarget (s0 s : Tree) : Prop := s.prod = "set_stmt" →
 
 private theorem refill_target : ∀ ks ns : List Tree, (∀ e ∈ ns, e.prod = "expr") →
     (refill (·.prod == "expr") ks ns).find? (·.prod == "place") = ks.find? (·.prod == "place")
-  | [], _, _ => by rw [refill]
-  | _ :: _, [], _ => by rw [refill]
+  | [], _, _ => by simp only [refill]
+  | _ :: _, [], _ => by simp only [refill]
   | k :: ks, n :: ns, h => by
     rw [refill]
     split
@@ -35,7 +35,7 @@ private theorem refill_target : ∀ ks ns : List Tree, (∀ e ∈ ns, e.prod = "
 
 theorem same_target {scope : List (String × String)} (R : RootTypes.Root s0.stmt)
     (moves : partMove? scope s0.stmt = some m) : SameTarget s0 m.stmt := by
-  obtain ⟨_, es, stmt, _, all⟩ := RootTypes.partMove_restored moves (RootTypes.row_written R)
+  obtain ⟨_, es, stmt, _, all⟩ := RootTypes.partMove_restored moves (fun _ => RootTypes.row_written R)
   intro is
   rw [stmt] at is ⊢
   have is : s0.stmt.prod = "set_stmt" := is
@@ -43,7 +43,7 @@ theorem same_target {scope : List (String × String)} (R : RootTypes.Root s0.stm
   rw [is]
   exact refill_target s0.stmt.kids es all
 
-private theorem suffix_nonempty (d : Derived (.node "psuffix" ks)) : Tree.tokensList ks ≠ [] := by
+private theorem suffix_nonempty (d : RootTypes.Derived (.node "psuffix" ks)) : Tree.tokensList ks ≠ [] := by
   obtain ⟨pr, hp, shape⟩ := d
   have rhs : pr.rhs = .alt [.seq [.k ".", .term .ident], .seq [.k ".", .term .typeid, .k ".", .term .ident],
       .seq [.k "[", .r "atom", .opt (.r "range_tail"), .k "]"], .k "^"] :=
@@ -59,7 +59,7 @@ private theorem suffix_nonempty (d : Derived (.node "psuffix" ks)) : Tree.tokens
       intro no
       cases no
 
-theorem one_token_place {x : String} (d : Each Derived target) (is : target.prod = "place")
+theorem one_token_place {x : String} (d : Each RootTypes.Derived target) (is : target.prod = "place")
     (one : target.tokens.map (·.text) = [x]) : ∃ t : Tok, target.kids = [.node "pbase" [.leaf t]] ∧ t.text = x := by
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
   obtain ⟨pr, hp, shape⟩ := d.self

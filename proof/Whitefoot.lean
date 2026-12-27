@@ -1642,6 +1642,8 @@ import Whitefoot.DescribeProof.KnownReferents.Destinations
 import Whitefoot.DescribeProof.KnownReferents.Edges
 import Whitefoot.DescribeProof.KnownReferents.Operands
 import Whitefoot.DescribeProof.KnownReferents.Syntax
+import Whitefoot.DescribeProof.KnownReferents.Initializers
+import Whitefoot.DescribeProof.KnownReferents.Results
 import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
 import Whitefoot.DescribeProof.KnownReferents.SetTargets
 import Whitefoot.DescribeProof.KnownReferents.Assignments

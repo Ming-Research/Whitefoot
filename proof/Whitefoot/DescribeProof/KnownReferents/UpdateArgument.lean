@@ -11,7 +11,7 @@ call gives an update. This holds also for the tree over held operands.
 
 namespace Kernel.DescribeProof.KnownReferents
 
-open RootTypes (Each Derived HeldAtoms written_prod written_node written_word ref_one node_of fieldinit_shape)
+open RootTypes (Each HeldAtoms written_prod written_node written_word ref_one node_of fieldinit_shape)
 open DeliveryProof (inv_seqCons)
 
 variable {m : PartMove} {ck : List Tree} {a p e s : Tree} {src : Source} {prm : RowParams}
@@ -22,9 +22,9 @@ private def firstIn : Tree → Option Tree
   | _ => none
 
 private theorem list_head {ks : List Tree} {n t : String} (atoms : HeldAtoms m.held)
-    (d : Each Derived (m.written (.node n ks)))
+    (d : Each RootTypes.Derived (m.written (.node n ks)))
     (kind : (n = "atom_list" ∧ t = "atom") ∨ (n = "fieldinit_list" ∧ t = "fieldinit")) :
-    ∃ a rest, ks = a :: rest ∧ a.prod = t ∧ Each Derived (m.written a) := by
+    ∃ a rest, ks = a :: rest ∧ a.prod = t ∧ Each RootTypes.Derived (m.written a) := by
   have ne : n ≠ "atom" ∧ n ≠ "callee" := by
     rcases kind with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide
   rw [written_node ne.1 ne.2] at d
@@ -44,7 +44,7 @@ private theorem list_head {ks : List Tree} {n t : String} (atoms : HeldAtoms m.h
       d.kid (show m.written a ∈ (a :: rest).map m.written from List.mem_cons_self)⟩
 
 private theorem init_head {ks : List Tree} (atoms : HeldAtoms m.held)
-    (d : Each Derived (m.written (.node "fieldinit_list" ks))) :
+    (d : Each RootTypes.Derived (m.written (.node "fieldinit_list" ks))) :
     ∃ n c a rest, ks = .node "fieldinit" [.leaf n, c, a] :: rest := by
   obtain ⟨i, rest, rfl, prod, init⟩ := list_head atoms d (t := "fieldinit") (.inr ⟨rfl, rfl⟩)
   obtain ⟨kids, rfl⟩ := node_of prod (by decide)
@@ -57,7 +57,7 @@ private theorem init_head {ks : List Tree} (atoms : HeldAtoms m.held)
   exact ⟨n, y, z, rest, rfl⟩
 
 private theorem first_in_args (atoms : HeldAtoms m.held) {n : Option String} {rest : List (Option String × Tree)}
-    (d : ∀ k ∈ ck, Each Derived (m.written k)) (args : callArgs ck = (n, a) :: rest) :
+    (d : ∀ k ∈ ck, Each RootTypes.Derived (m.written k)) (args : callArgs ck = (n, a) :: rest) :
     ck.findSome? firstIn = some a := by
   induction ck with
   | nil => cases args
@@ -85,11 +85,11 @@ private theorem first_in_args (atoms : HeldAtoms m.held) {n : Option String} {re
       rw [next]
       apply ih (fun x h => d x (List.mem_cons_of_mem _ h))
       unfold callArgs at args ⊢
-      rw [List.find?_cons, ite_eq_right test] at args
+      rw [List.find?_cons, Bool.eq_false_iff.2 test] at args
       exact args
 
 private theorem update_argument {g : SourceFn} {x : String} {rest : List (String × Tree)}
-    (atoms : HeldAtoms m.held) (is : e.prod = "expr") (d : Each Derived (m.written e))
+    (atoms : HeldAtoms m.held) (is : e.prod = "expr") (d : Each RootTypes.Derived (m.written e))
     (called : callOf prm src e = some (g, (x, a) :: rest)) :
     ∃ ck, e = .node "expr" [.node "call" ck] ∧ ck.findSome? firstIn = some a := by
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
@@ -105,7 +105,7 @@ private theorem update_argument {g : SourceFn} {x : String} {rest : List (String
         have names := (Prod.mk.inj eq).2
         simp only [written_node (p := "expr") (by decide) (by decide), List.map_cons, List.map_nil,
           written_node (p := "call") (by decide) (by decide)] at d
-        have kids : ∀ k ∈ ck, Each Derived (m.written k) := fun k mem =>
+        have kids : ∀ k ∈ ck, Each RootTypes.Derived (m.written k) := fun k mem =>
           (d.kid (k := .node "call" (ck.map m.written)) List.mem_cons_self).kid (List.mem_map_of_mem mem)
         cases args : callArgs ck with
         | nil => rw [args] at names; cases names
@@ -122,7 +122,7 @@ private theorem update_argument {g : SourceFn} {x : String} {rest : List (String
   · cases called
 
 theorem update_tokens {g : SourceFn} {x : String} {rest : List (String × Tree)} {target : Tree}
-    (atoms : HeldAtoms m.held) (is : e.prod = "expr") (d : Each Derived (m.written e))
+    (atoms : HeldAtoms m.held) (is : e.prod = "expr") (d : Each RootTypes.Derived (m.written e))
     (found : s.kids.find? (·.prod == "expr") = some e) (left : s.kids.find? (·.prod == "place") = some target)
     (called : callOf prm src e = some (g, (x, a) :: rest)) (update : isInPlaceUpdate s.kids = true)
     (atom : a.prod = "atom") (read : a.kids = [p]) :

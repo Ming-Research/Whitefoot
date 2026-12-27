@@ -310,6 +310,24 @@ theorem back_lets (is : s.prod = "let_stmt") {k : Tree} {x : Tok} {rest : List T
   rw [binds]
   exact List.mem_cons_self
 
+omit reads laws hf map here hs w in
+/-- Restoring held operands leaves the name of a single binding alone. -/
+theorem single_back (is : s.prod = "let_stmt") {k x o : Tok} {rhs : Tree}
+    (shape : s0.stmt = .node "let_stmt" [.leaf k, .leaf x, .leaf o, m.written rhs])
+    (low : x.shape = .lower) (shaped : x.shaped = true) : bindsAfter s = [x.text] := by
+  obtain ⟨l, rfl⟩ := node_of is (by decide)
+  have kids : [Tree.leaf k, .leaf x, .leaf o, m.written rhs] = l.map m.written := by
+    rw [← show s0.stmt.kids = [Tree.leaf k, .leaf x, .leaf o, m.written rhs] by rw [shape]; rfl]
+    exact b.kids
+  obtain ⟨a1, l1, rfl, e1, kids⟩ := List.map_eq_cons_iff.1 kids.symm
+  obtain ⟨a2, l2, rfl, e2, kids⟩ := List.map_eq_cons_iff.1 kids
+  obtain ⟨a3, l3, rfl, e3, kids⟩ := List.map_eq_cons_iff.1 kids
+  obtain ⟨a4, l4, rfl, e4, kids⟩ := List.map_eq_cons_iff.1 kids
+  cases List.map_eq_nil_iff.1 kids
+  rw [written_word b.atoms e1, written_word b.atoms e2, written_word b.atoms e3]
+  exact let_binds (s0 := .node "let_stmt" [.leaf k, .leaf x, .leaf o, a4]) (rhs := a4)
+    (stmt_same (show ("let_stmt" : String) ≠ "stmt" by decide)) low shaped
+
 theorem back_outcome (is : s.prod = "let_stmt") {e : Tree} (h : propagated? s = some e) :
     ∃ ty x u, Evals prm sp src P rd (nameTy sp f pos m rootTy) e ty ∧ bindsAfter s = [x] ∧
       pathTy σ ty [.payload "Ok" "value"] = some u ∧ Bound prm sp src f (binderName x pos) u := by
@@ -337,18 +355,7 @@ theorem back_outcome (is : s.prod = "let_stmt") {e : Tree} (h : propagated? s = 
       simp [is0, prop0, binds])
   obtain ⟨ty, reads', path⟩ := Option.bind_eq_some_iff.1 typed
   refine ⟨ty, x.text, u, evals reads laws hf map w mem reads', ?_, path, ?_, root⟩
-  · obtain ⟨l, rfl⟩ := node_of is (by decide)
-    have kids : [Tree.leaf k, .leaf x, .leaf o, m.written rhs] = l.map m.written := by
-      rw [← show s0.stmt.kids = [Tree.leaf k, .leaf x, .leaf o, m.written rhs] by rw [shape]; rfl]
-      exact b.kids
-    obtain ⟨a1, l1, rfl, e1, kids⟩ := List.map_eq_cons_iff.1 kids.symm
-    obtain ⟨a2, l2, rfl, e2, kids⟩ := List.map_eq_cons_iff.1 kids
-    obtain ⟨a3, l3, rfl, e3, kids⟩ := List.map_eq_cons_iff.1 kids
-    obtain ⟨a4, l4, rfl, e4, kids⟩ := List.map_eq_cons_iff.1 kids
-    cases List.map_eq_nil_iff.1 kids
-    rw [written_word b.atoms e1, written_word b.atoms e2, written_word b.atoms e3]
-    exact let_binds (s0 := .node "let_stmt" [.leaf k, .leaf x, .leaf o, a4]) (rhs := a4)
-      (stmt_same (show ("let_stmt" : String) ≠ "stmt" by decide)) low shaped
+  · exact single_back b is shape low shaped
   · refine introduced_root (e := (x.text, binderName x.text pos)) here hs (.inl ⟨?_, rfl⟩)
     rw [binds]
     exact List.mem_cons_self
@@ -412,6 +419,18 @@ theorem tuple_back (is : s.prod = "let_stmt") (form : formOf s = some ("let_stmt
   rw [shape s (by rw [self]; exact is) (by rw [self]; exact form), shape s0 is0 form0, self, b.kids, ← List.map_drop]
   exact (names_back b.atoms (s.kids.drop 2)).symm
 
+omit reads laws hf map here hs w in
+theorem tuple_binds (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "tuple") = true) :
+    bindsAfter s = bindsAfter s0 := by
+  refine tuple_back b is ?_
+  cases form : formOf s with
+  | none =>
+    rw [form] at list
+    cases list
+  | some o =>
+    rw [form] at list
+    rw [let_form is form, eq_of_beq (show (o.2 == "tuple") = true from list)]
+
 theorem back_listed (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "tuple") = true) {c : Tree} {g : SourceFn} {as : List (String × Tree)}
     (found : s.kids.find? (·.prod == "call") = some c) (called : callOf prm src (.node "expr" [c]) = some (g, as))
     {r x : String} (mem : (r, x) ∈ g.results.zip (bindsAfter s)) :
@@ -453,15 +472,7 @@ theorem back_listed (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "
         exact ⟨_, rfl⟩
       · cases called
   obtain ⟨as0, called0⟩ := called0
-  have binds : bindsAfter s = bindsAfter s0 := by
-    refine tuple_back b is ?_
-    cases form : formOf s with
-    | none =>
-      rw [form] at list
-      cases list
-    | some o =>
-      rw [form] at list
-      rw [let_form is form, eq_of_beq (show (o.2 == "tuple") = true from list)]
+  have binds := tuple_binds b is list
   rw [binds] at mem
   obtain ⟨u, typed, root⟩ := map.binding here hs (b := binderName x pos)
     (ty := fieldTyOf (sp.exprTy f pos (atomExpr (m.written (.node "call" ck)))) r) (by
