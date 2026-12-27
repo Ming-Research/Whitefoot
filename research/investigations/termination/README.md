@@ -5,6 +5,9 @@ termination contract for ordinary loops and recursive functions, the
 propagation of a may-not-return declaration, and finite execution of each
 atomic guard evaluation and block execution.
 
+[Corpus and script probes](corpus-probes.md) separate what the switched
+checker can see from observations on the original Firn program.
+
 ## Current compiler observations
 
 The [Linux CI run](https://github.com/Ming-Research/Whitefoot/actions/runs/49774017915)
@@ -316,7 +319,7 @@ unguarded statement cannot take effect while that hold persists.
 on ordinary work and available resources. For this argument, stop each
 strand at its next legal wait or completion. The induction for A and B
 applies to the preceding ordinary work and needs no host outcome for
-that prefix. Under [draft WAIT-2](../../../spec/next/kernel-spec.md),
+that prefix. Under [draft WAIT-2](https://github.com/Ming-Research/Whitefoot/blob/0c096d2ce5a4e641fce9f4945de7febbdffda0d4/spec/next/kernel-spec.md#L81-L86),
 beginning an atomic statement, a waiting host call or a join counts
 even if the operation completes immediately. Apply the argument to
 each permitted overlap member as its own strand, with its caller's
