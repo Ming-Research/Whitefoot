@@ -136,14 +136,6 @@ def writesListed {σ : StateSetting} {Ty : Type} (evs : List (Ev Ty)) (written :
   | _, [] => true
   | st, act :: acts => act.writeListed st evs written && writesListed evs written (st.perform act) acts
 
-theorem writesListed_at {σ : StateSetting} {Ty : Type} {evs : List (Ev Ty)} {written : List CodePath} {act : Act σ}
-    {after : List (Act σ)} :
-    ∀ {before : List (Act σ)} {st : State σ}, writesListed evs written st (before ++ act :: after) = true →
-      act.writeListed (st.applyAll before) evs written = true
-  | [], _, h => (Bool.and_eq_true_iff.1 h).1
-  | first :: before, st, h =>
-    writesListed_at (before := before) (st := st.perform first) (Bool.and_eq_true_iff.1 h).2
-
 /-- The paths chapter 9 has for what node `j` of chapter 7's body `fn` writes
 itself. -/
 def writtenPaths {T K : Type} (prog : Prog T K) (states : String → Nat → OverlapAt T) (vm : ViewMap) (fn j : Nat) :

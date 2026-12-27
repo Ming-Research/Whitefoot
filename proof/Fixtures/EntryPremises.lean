@@ -1,6 +1,6 @@
 import Fixtures.EntryPositions
 import Fixtures.WritePremises
-import Whitefoot.EntryRegions
+import Whitefoot.DescribeProof.EntryArguments
 
 /-!
 # What the premises of a function's entry admit, and what they refuse
@@ -282,5 +282,7 @@ theorem refused : ¬ ParametersTyped cells types (store .unit) act [("x", .u64, 
   | succ k => simp [fitsF, cells, callCells, Owned.isInt] at fits
 
 end Leads
+
+#print axioms Kernel.entryArgumentsApart
 
 end EntryPremises

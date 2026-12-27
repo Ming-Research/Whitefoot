@@ -1,5 +1,7 @@
 import Whitefoot.CallProof.Walks
-import Whitefoot.StateProof.OwnWrite
+import Whitefoot.OwnProofs.Overlap
+import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.Writes.Observations
 import Whitefoot.StateProof.PlacesSeen
 
 /-!
@@ -17,7 +19,7 @@ namespace Kernel
 namespace StateProof
 namespace UnderRow
 
-open Writes PlacesAgree RegionReads PlacesSeen OwnWrite
+open Writes PlacesAgree RegionReads PlacesSeen
 
 variable {σ : StateSetting} {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation}
   {Fit : T → Owned → Prop} {idx : String → Option Int}

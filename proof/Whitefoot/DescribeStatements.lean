@@ -1140,18 +1140,18 @@ permission. `apart` says that the function's row and contract hold two places
 apart in the store of each such machine (`RowApartHoldsAt`), and `ranges` that
 they do for the elements a range still has where its window lost others
 (`RowRangesApartHoldsAt`). `own` says it of the entries of one parameter that EFF-5
-compares (`OwnEntriesApartHoldsAt`; #1967, as `apart` and `ranges`). `writes` says that chapters 7 and 9 list each write the acts make
-through a reference (`WriteActsListed`; #2170), without which neither the validity
-of that reference nor the row's entry for the write says anything of the act.
+compares (`OwnEntriesApartHoldsAt`; #1967, as `apart` and `ranges`). `writes` says that
+chapters 7 and 9 list each write the acts make through a reference (`WriteActsListed`;
+#2170), without which the row's entry for the write says nothing of the act. No proof
+takes it yet: #814 needs it for `ParametersReach.reached`.
 `regions` says that the regions a state reads of a parameter are the paths
 chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing
 (`AllSelectionsEnd`; #2090 takes the condition away). `entries` says what `regions`
 does of the regions a caller compares at a function's entry (`EntryRegionsListed`;
 #2170), and `entered` what an activation finds of them there (`EntriesRead`; #814).
-`runs` says that a point is
-one node in the views of chapters 7 and 9, which read one value for a symbol there
-(`RunsAgree`; #762 for the nodes and #2088 for the values).
+`runs` says that a point is one node in the views of chapters 7 and 9, which read one
+value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The

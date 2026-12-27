@@ -202,7 +202,6 @@ import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Described
 import Whitefoot.StateProof.Untouched
 import Whitefoot.StateProof.RunConstants
-import Whitefoot.StateProof.OwnWrite
 import Whitefoot.StateProof.Alike
 import Whitefoot.StateProof.Follows
 import Whitefoot.StateProof.PlacesAgree
