@@ -94,6 +94,16 @@ def literalRead (sp : SourceStateParams σ) (t : Tok) : Bool :=
   | .ok v => (sp.litTy v).all fun ty => σ.typed v ty
   | .error _ => true
 
+/-- Whether the key of the row an expression calls, if it calls one, reads back
+as the row and the call's type arguments. -/
+def rowKeyRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .operation row => rowKeyParts (rowKeyOf row (callTargs ck)) == (row, callTargs ck)
+    | _ => true
+  | _ => true
+
 /-- What the kernel decides of a source that writes no invariant and no
 separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -102,6 +112,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   entries : (src.fns.all (entryRead sp)) = true
   calls : (src.fns.all (declaredRead sp)) = true
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
+  rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
   noLocal : (src.fns.all fun f => (statementsOf f).all fun x => x.2.stmt.prod != "invariant_stmt") = true
@@ -150,6 +161,16 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
+  rowKeys := by
+    intro f hf p hp ck row kids target
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.rowKeys f hf) p hp
+    unfold rowKeyRead at h
+    rw [kids] at h
+    have h : (match resolveCall prm (readSource tree) (.node "call" ck) with
+        | .operation row => rowKeyParts (rowKeyOf row (callTargs ck)) == (row, callTargs ck)
+        | _ => true) = true := h
+    rw [target] at h
+    exact eq_of_beq h
   total := total
   occurrence := occurrence
   always := always
@@ -442,6 +463,7 @@ theorem firstCaseReadingFacts :
   entries := by decide +kernel
   calls := by decide +kernel
   literals := by decide +kernel
+  rowKeys := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
@@ -534,6 +556,7 @@ theorem secondCaseReadingFacts :
   entries := by decide +kernel
   calls := by decide +kernel
   literals := by decide +kernel
+  rowKeys := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel

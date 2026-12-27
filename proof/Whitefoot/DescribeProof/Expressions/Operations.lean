@@ -507,15 +507,10 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
 
 /-- **An operation.** An expression that applies a row of the operation table is
 evaluated as its acts are taken, whatever walks it: its name stands for the
-row's value at its operands' values, or it stops where an act is undefined. The
-key of a row that a call names, with the type arguments the call writes, reads
-back as the two. -/
+row's value at its operands' values, or it stops where an act is undefined. -/
 theorem operation_taken (given : OperandPremises env m prior s f K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} {r : String} {args : List Tree}
     (applied : rowApplied (R.params src) (R.source src) e = some (r, args)) (typed : (q, written e) ∈ typedExprs fn)
-    (key : ∀ ck row, e.kids = [.node "call" ck] →
-      resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation row →
-        rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck))
     {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel' name e =
       some (acts, x)) {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
@@ -528,7 +523,7 @@ theorem operation_taken (given : OperandPremises env m prior s f K fn rd q writt
   obtain ⟨tree, top, listed⟩ := given.reads
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   obtain ⟨t, is, node⟩ := (given.edge edge).next.given h.accepts h.reads h.laws given.fn_ listed typed gives
-  obtain ⟨operands, result, spelled⟩ := applied_typed h.reads hf listed typed applied
+  obtain ⟨operands, result, spelled, key⟩ := applied_typed h.reads hf listed typed applied
   obtain ⟨spelling, targs, ps, ty, rfl, walk, made, rfl, rfl, call⟩ :=
     operation_shape applied gives Q f.readAct rd.names fuel
   have key : rowKeyParts (rowKeyOf spelling targs) = (spelling, targs) := by
