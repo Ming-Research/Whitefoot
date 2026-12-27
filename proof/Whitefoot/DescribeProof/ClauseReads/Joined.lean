@@ -44,6 +44,7 @@ theorem joinOne_phase (c : SiteCode) (pt : SourcePt) (act : ActId) :
     c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
   refine c.rowAt_cases pt act (K := RowFinishes (joins pt.phase)) (fun _ site => ?_)
     (source pt) (fun _ => plain pt) (.finish _ True.intro)
+    (fun w => w.handBack_finishes act True.intro)
     (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
     fun w _ _ => w.row_finishes act (fun ctl h => ?_) (plain { pt with caller := none })
   · refine (RowReasons.siteRow_controls site act).mono fun ctl h => ?_
