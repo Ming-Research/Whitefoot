@@ -188,20 +188,6 @@ private def lengthField := program ("struct Row {\n  used: u64;\n  cells: Array<
       if s.tokens.any (·.text == "len") then some ((params.measure src s).isSome, (params.step src s).isSome) else none
   lengths.contains (true, false) && lengths.contains (false, true) && lengths.all fun (m, f) => m != f
 
-/-- The constant length of an array is a readonly field [TYPE-12, MSR-1].
-Its reference reads the length, independently of the array's element values. -/
-private def arrayLength := program "" [
-  "  let v = array_filled::<u64, 3>(value: 6_u64);",
-  "  let n = &v.len;",
-  "  let x = n^;",
-  "  let y = x;"]
-
-#eval (treeOf arrayLength).bind fun tree =>
-  let code : SourceCode := { source := readSource tree, params }
-  (machines code).getLast?.map fun m =>
-    ("arrayLength", (m.strands.map fun st => st.frames.head?.map fun f => (f.point.fn, f.point.pos, f.point.phase)),
-      stopsOf code {} m)
-
 private def values : List Trial := [
   { what := "field named as a measure, borrowed", text := lengthField,
     holds := [("x", [2], 7), ("y", [5], 7), ("z", [6], 3), ("e", [7], 7)] },

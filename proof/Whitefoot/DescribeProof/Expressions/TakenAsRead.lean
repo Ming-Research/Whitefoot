@@ -19,7 +19,9 @@ What the row takes there is an owned value (`taken_owned`), so after the take
 its store still has each reference and each complete value it had elsewhere,
 and the row goes on beside the arrival of the read.
 
-A target that names a measure has no place to the rows (`measured_stops`).
+Where the row uses `RowParams.measure`, it has no field index for that
+step (`measured_stops`). MSR-1 treats a measure declared by a readonly
+field as the field itself.
 -/
 
 namespace Kernel
@@ -248,7 +250,7 @@ theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (n
             | (refine RowFinishes.of_withAtom ?_; intro)
             | split
 
-/-- The rows go on from no place that names a measure. -/
+/-- A step read by `RowParams.measure` gives no field to `withPlace`. -/
 theorem measured_stops (measures : ∀ s how, prm.measure src s = some how → prm.step src s = none) {p : Tree}
     (some_ : measured? prm src p ≠ none) {fuel : Nat} (k : KeyedPlace → Row P) :
     NoEnd (withPlace prm src act scope fuel p k) := by
