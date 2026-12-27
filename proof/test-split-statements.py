@@ -34,8 +34,7 @@ tree = TOOL_FUNCTIONS["tree"]
 def command(status, *args):
     result = subprocess.run([sys.executable, str(TOOL), *map(str, args)],
                             capture_output=True, text=True)
-    accepted = (status,) if isinstance(status, int) else status
-    assert result.returncode in accepted, result
+    assert result.returncode == status, result
     verb = next(arg for arg in args if arg in ("generate", "migrate"))
     print(f"{verb}: exit {result.returncode}")
     print(result.stdout + result.stderr, end="")
@@ -76,8 +75,15 @@ def test_replay(scratch, target):
 
     command(0, "migrate", CALLS, target, scratch / "calls")
     entry = scratch / "entry"
-    command((0, 1), "migrate", ENTRY, target, entry)
-    assert f"{DESCRIBE}/Common.lean" in (entry / "apply.txt").read_text().splitlines()
+    note_path = "research/investigations/spec-redesign/LEAN-L8.md"
+    notes = command(1, "migrate", ENTRY, target, entry)
+    assert f"outside split conflict: {note_path}" in notes.splitlines()
+    applied = (entry / "apply.txt").read_text().splitlines()
+    assert f"{DESCRIBE}/Common.lean" in applied
+    assert note_path not in applied
+    assert note_path not in (entry / "remove.txt").read_text().splitlines()
+    assert not (entry / "apply" / note_path).exists()
+    print("#2165: migrate exit 1, outside conflict reported and excluded from both apply lists")
 
     assert "ambiguous insertion" in command(2, "migrate", FORMS, target, scratch / "ambiguous")
     assert not (scratch / "ambiguous").exists()
