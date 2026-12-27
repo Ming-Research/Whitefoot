@@ -11,8 +11,9 @@ what the machine in which it ended holds, and elsewhere what the arrival before
 it had. So the tag of a value above a place a reference holds is told by two
 readings: where a written place covers the value, by the machine that made the
 call and the one in which it ended, between which no such value changes its head
-while the reference stays valid (`called_heads`); elsewhere by `tag_unwritten`. A call that
-passes no reference, as each started one is, leaves the store (`joined_keeps`).
+while the reference stays valid (`called_heads`); elsewhere by `tag_unwritten`.
+A call that passes no reference, as each started one is, leaves the store
+(`joined_keeps`).
 -/
 
 namespace Kernel

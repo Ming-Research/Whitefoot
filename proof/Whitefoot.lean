@@ -1599,6 +1599,7 @@ import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.WaysKept.Callers
 import Whitefoot.DescribeProof.WaysKept.Enters
 import Whitefoot.DescribeProof.WaysKept.Heads
+import Whitefoot.DescribeProof.WaysKept.KeptFits
 import Whitefoot.DescribeProof.WaysKept.Operands
 import Whitefoot.DescribeProof.WaysKept.Returned
 import Whitefoot.DescribeProof.WaysKept.Returns

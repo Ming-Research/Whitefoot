@@ -63,6 +63,33 @@ theorem spared_same {chosen : Place → Prop} {c p : Place} (spared : Spared cho
   simp only at root path
   rw [root, path]
 
+/-- The event writes no place above `q`, and at `q` itself it leaves a value, or
+takes one whose place a call's result fills again. -/
+def Passes (e : Event) (q : Place) : Prop :=
+  ∀ a, e.kind = .access a → a.writes = true → a.place.covers q = true →
+    a.place = q ∧ (a.kind = .consume → a.updateTarget = true)
+
+omit [Code C P] [DecidableEq Ty] in
+/-- An event the call lets happen passes each place of an old root that no
+selected place lies strictly above. -/
+theorem Ongoing.Spares.passes {e : Event} (h : w.Spares e) (old : w.Old q.root) (spared : Spared w.chosen q) :
+    Passes e q := by
+  intro a kind writes over
+  obtain ⟨c, hc, above, strict⟩ := h.changes a kind (fun read => by simp [Access.writes, read] at writes)
+    (by rw [(ov_covers_iff.mp over).1] at old; exact old)
+  obtain ⟨eq, le⟩ := spared_same spared hc above over
+  refine ⟨eq, fun take => ?_⟩
+  cases mark : a.updateTarget with
+  | true => rfl
+  | false => exact absurd (strict take mark) (Nat.not_lt.mpr le)
+
+/-- The events between two machines come in the parts a machine between them cuts. -/
+theorem events_split {a b c : Machine P} {xs ys : List Event} (first : b.trace = a.trace ++ xs.toArray)
+    (second : c.trace = b.trace ++ ys.toArray) : stepEvents a c = stepEvents a b ++ stepEvents b c := by
+  rw [stepEvents_append (m := a) (n := b) (new := xs) (by rw [first]; simp),
+    stepEvents_append (m := b) (n := c) (new := ys) (by rw [second]; simp),
+    stepEvents_append (m := a) (n := c) (new := xs ++ ys) (by rw [second, first]; simp)]
+
 /-- The callee's activation is numbered under the call's strand. -/
 theorem Ongoing.At.callee_strand (at' : w.At m) (reach : R.Reached m) (live : m.ended = none) :
     w.call.act.1 = w.call.strand := by
@@ -228,8 +255,8 @@ private theorem waited_present (h : R.StepFrom m s st m') (waits : w.Awaits m q)
 omit [Code C P] [DecidableEq Ty] in
 /-- A step that keeps the call under way and whose events spare what was there
 before it changes an old root that stands by writes under the selected places,
-and keeps a place present that none of them lies strictly above, if a frame
-that saves it (`saves`) and a wait for its value (`waited`) keep it so. -/
+and keeps a place present that its events pass, if a frame that saves it
+(`saves`) and a wait for its value (`waited`) keep it so. -/
 private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event}
     (grows : n'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves n' e) (rel : FrameStep.Rel s m n')
     (old : w.Old r) (there : Standing r m.store) (stands : Standing r n'.store)
@@ -237,21 +264,17 @@ private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event
       y.frames = above ++ g :: w.below → k ∈ above → q ∈ k.dests → w.Present n' q)
     (waited : ∀ {q : Place}, w.Awaits m q → w.Present n' q) :
     Edits (Under w.chosen) r m.store n'.store ∧
-      ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present n' q := by
+      ∀ q, q.root = r → (∀ e ∈ stepEvents m n', Passes e q) → w.Present m q → w.Present n' q := by
   have events : stepEvents m n' = new := stepEvents_append (by rw [grows]; simp)
   have edits := rel.edits r fun act name eq => ⟨there act name eq, stands act name eq⟩
-  rw [events] at edits
+  rw [events] at edits ⊢
   -- A write in the old root is under a selected place.
-  have under : ∀ p v, WrittenAt new p v → p.root = r → ∃ e ∈ new, ∃ a c, e.kind = .access a ∧ a.place = p ∧
-      (v = none → a.kind = .consume) ∧ w.chosen c ∧ c.covers p = true ∧
-      (a.kind = .consume → a.updateTarget = false → c.path.length < p.path.length) := by
-    rintro p v ⟨e, he, a, kind, writes, rfl, takes⟩ root
-    obtain ⟨c, hc, over, strict⟩ := (all e he).spares.changes a kind
+  have under : ∀ p v, WrittenAt new p v → p.root = r → ∃ c, w.chosen c ∧ c.covers p = true := by
+    rintro p v ⟨e, he, a, kind, writes, rfl, _⟩ root
+    obtain ⟨c, hc, over, _⟩ := (all e he).spares.changes a kind
       (fun read => by simp [Access.writes, read] at writes) (by rw [root]; exact old)
-    exact ⟨e, he, a, c, kind, rfl, takes, hc, over, strict⟩
-  refine ⟨edits.within fun p v here root => ?_, fun q root spared present => ?_⟩
-  · obtain ⟨_, _, _, c, _, _, _, hc, over, _⟩ := under p v here root
     exact ⟨c, hc, over⟩
+  refine ⟨edits.within under, fun q root passes present => ?_⟩
   by_cases taken : ∃ e ∈ new, ∃ a, e.kind = .access a ∧ a.kind = .consume ∧ a.updateTarget = true ∧ a.place = q
   · obtain ⟨e, he, a, kind, take, mark, rfl⟩ := taken
     rcases (all e he).takes a kind take mark (by rw [root]; exact old) with
@@ -270,24 +293,20 @@ private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event
       exact .inr (.inl ⟨X, k :: above, g, k, now, by rw [frames, tail]; rfl, List.mem_cons_self, dest⟩)
   rcases present with holds | ⟨y, above, g, k, found, shape, mem, dest⟩ | waits
   · refine .inl (WritesUnder.holds_after edits root (fun p v here over => ?_) holds)
-    have same : q.root = p.root := (ov_covers_iff.mp over).1
-    obtain ⟨e, he, a, c, kind, place, takes, hc, above, strict⟩ := under p v here (same.symm.trans root)
-    obtain ⟨eq, le⟩ := spared_same spared hc above over
-    refine ⟨eq, fun none => ?_⟩
-    cases mark : a.updateTarget with
-    | true => exact taken ⟨e, he, a, kind, takes none, mark, place.trans eq⟩
-    | false => exact Nat.not_lt.mpr le (strict (takes none) mark)
+    obtain ⟨e, he, a, kind, writes, rfl, takes⟩ := here
+    obtain ⟨eq, marked⟩ := passes e he a kind writes over
+    exact ⟨eq, fun none => taken ⟨e, he, a, kind, takes none, marked (takes none), eq⟩⟩
   · exact saves found shape mem dest
   · exact waited waits
 
 /-- One step of a strand that leaves the callee on its stack: an old root that
-stands changes by writes under the selected places, and a place none of them
-lies strictly above stays present. -/
+stands changes by writes under the selected places, and a place its events pass
+stays present. -/
 theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
     (goes : w.below = [] → m'.ended = none) (old : w.Old r) (there : Standing r m.store) :
     Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
-      ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
+      ∀ q, q.root = r → (∀ e ∈ stepEvents m m', Passes e q) → w.Present m q → w.Present m' q := by
   obtain ⟨next, new, grows, all⟩ := at'.step h stays goes
   have stands := at'.standing h old there
   have rel := FrameStep.stepAt_rel (src := .strand s)
@@ -299,7 +318,7 @@ frame. -/
 theorem Ongoing.At.produce (at' : w.At m) (reach : R.Reached m) (step : stepAt R.code R.env m (.host s) = some m')
     (old : w.Old r) (there : Standing r m.store) :
     Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
-      ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
+      ∀ q, q.root = r → (∀ e ∈ stepEvents m m', Passes e q) → w.Present m q → w.Present m' q := by
   obtain ⟨next, new, grows, all⟩ := at'.production reach step
   obtain ⟨x, k, dest, writes, resume, _, found, mem, id, _, mode, strands⟩ := HostCalls.produced_strands step
   have straight := ((reached_strands reach.1 reach.2.2.1).2.2 x mem).redirect
@@ -337,21 +356,24 @@ theorem Ongoing.At.produce (at' : w.At m) (reach : R.Reached m) (step : stepAt R
       exact .inr (.inr ⟨_, _, _, _, _, now, rfl⟩)
 
 /-- **What a call does to an old root**, from one of its machines to a later
-one: writes under the places its written paths select. -/
-theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
+one: writes under the places its written paths select. A place its events pass
+stays present. -/
+theorem Ongoing.At.moves_passing (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
     (goes : w.below = [] → n.ended = none) (old : w.Old r) (there : Standing r m.store) :
     Standing r n.store ∧ Edits (Under w.chosen) r m.store n.store ∧
-      ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present n q := by
+      ∀ q, q.root = r → (∀ e ∈ stepEvents m n, Passes e q) → w.Present m q → w.Present n q := by
   induction path with
   | refl => exact ⟨there, .refl, fun _ _ _ present => present⟩
   | step m m' n src step deep rest ih =>
     have here : R.Reached m := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest))
     have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest)
-    have now : w.At m' := (at'.steps start (.step _ _ _ src step deep (.refl _)) next
-      fun empty => goes_before rest (goes empty)).1
+    obtain ⟨now, _, first, _⟩ := at'.steps start (.step _ _ _ src step deep (.refl _)) next
+      fun empty => goes_before rest (goes empty)
+    obtain ⟨_, _, second, _⟩ := now.steps (start.tail step) rest reach goes
+    have parts := events_split first second
     have one : Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
-        ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
+        ∀ q, q.root = r → (∀ e ∈ stepEvents m m', Passes e q) → w.Present m q → w.Present m' q := by
       cases src with
       | strand s =>
         have byStep : stepBy R.code R.env m s = some m' := step
@@ -372,29 +394,39 @@ theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.s
         · exact .inr (.inl ⟨y, above, g, k, kept.trans found, more⟩)
         · exact .inr (.inr ⟨y, k, ws, p, v, kept.trans found, more⟩)
     obtain ⟨last, more, stay⟩ := ih now (start.tail step) reach goes one.1
-    exact ⟨last, one.2.1.trans more, fun q root spared present => stay q root spared (one.2.2 q root spared present)⟩
+    rw [parts]
+    exact ⟨last, one.2.1.trans more, fun q root passes present =>
+      stay q root (fun e he => passes e (List.mem_append_right _ he))
+        (one.2.2 q root (fun e he => passes e (List.mem_append_left _ he)) present)⟩
+
+/-- `Ongoing.At.moves_passing` of a place that no selected place lies strictly above. -/
+theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (goes : w.below = [] → n.ended = none) (old : w.Old r) (there : Standing r m.store) :
+    Standing r n.store ∧ Edits (Under w.chosen) r m.store n.store ∧
+      ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present n q := by
+  obtain ⟨stands, edits, stay⟩ := at'.moves_passing start path reach goes old there
+  obtain ⟨_, new, grows, all⟩ := at'.steps start path reach goes
+  refine ⟨stands, edits, fun q root spared => stay q root fun e he => ?_⟩
+  rw [stepEvents_append (new := new) (by rw [grows]; simp)] at he
+  exact (all e he).passes (by rw [root]; exact old) spared
 
 /-- **What the callee's last row does to an old root**: writes under the places
-the call's written paths select. A place none of them lies strictly above holds
-a value after it, if it was present before. -/
-theorem Ongoing.At.last (at' : w.At n) (reach : R.Reached n) (history : R.AgreedRun n)
+the call's written paths select. A place the row's events pass holds a value
+after it, if it was present before. -/
+theorem Ongoing.At.last_passing (at' : w.At n) (reach : R.Reached n) (history : R.AgreedRun n)
     (run : RunningFrame R.code R.env n w.call.strand st f) {out : List Owned}
     (res : R.result n st f = .ok store evs (.ret out)) (callee : f.act = w.call.act) (old : w.Old r) :
     Edits (Under w.chosen) r n.store store ∧
-      ∀ q, q.root = r → Spared w.chosen q → w.Present n q → store.holds q = true := by
+      ∀ q, q.root = r → (∀ ev ∈ evs, ∀ e : Event, e.kind = ev.toEvKind → Passes e q) → w.Present n q →
+        store.holds q = true := by
   have bound := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).bound
   have edits := (FrameStep.execRow_frame _ _ _ _ _ _ res bound).2.2 r
-  have under : ∀ (p : Place) (v : Option Held), (∃ a u, RowEvent.access a u ∈ evs ∧ a.writes = true ∧ a.place = p ∧
-      (v = none → a.kind = .consume)) → p.root = r → ∃ a u c, RowEvent.access a u ∈ evs ∧ a.place = p ∧
-      (v = none → a.kind = .consume) ∧ w.chosen c ∧ c.covers p = true ∧
-      (a.kind = .consume → a.updateTarget = false → c.path.length < p.path.length) := by
-    rintro p v ⟨a, u, mem, writes, rfl, takes⟩ root
-    obtain ⟨c, hc, over, strict⟩ := (at'.row reach history run res mem
+  refine ⟨edits.within fun p v here root => ?_, fun q root passes present => ?_⟩
+  · obtain ⟨a, u, mem, writes, rfl, _⟩ := here
+    obtain ⟨c, hc, over, _⟩ := (at'.row reach history run res mem
       (e := ⟨w.call.strand, _, w.call.strand, false⟩) rfl).changes a rfl
       (fun read => by simp [Access.writes, read] at writes) (by rw [root]; exact old)
-    exact ⟨a, u, c, mem, rfl, takes, hc, over, strict⟩
-  refine ⟨edits.within fun p v here root => ?_, fun q root spared present => ?_⟩
-  · obtain ⟨_, _, c, _, _, _, hc, over, _⟩ := under p v here root
     exact ⟨c, hc, over⟩
   obtain ⟨fn, j, b, node, a₀, left, here⟩ := SharesKept.at_of reach run res
   have acts := here.acts
@@ -405,15 +437,11 @@ theorem Ongoing.At.last (at' : w.At n) (reach : R.Reached n) (history : R.Agreed
     rw [run.2.2.2.2.1] at mode
     cases mode
   · refine WritesUnder.holds_after edits root (fun p v here over => ?_) holds
-    have same : q.root = p.root := (ov_covers_iff.mp over).1
-    obtain ⟨a, u, c, mem, place, takes, hc, above, strict⟩ := under p v here (same.symm.trans root)
-    obtain ⟨eq, le⟩ := spared_same spared hc above over
+    obtain ⟨a, u, mem, writes, rfl, takes⟩ := here
+    obtain ⟨eq, marked⟩ := passes _ mem ⟨w.call.strand, _, w.call.strand, false⟩ rfl a rfl writes over
     refine ⟨eq, fun none => ?_⟩
-    cases mark : a.updateTarget with
-    | true =>
-      have dest := Dests.marked_dest acts.1.2 a (List.mem_filterMap.mpr ⟨_, mem, rfl⟩) mark
-      cases dest
-    | false => exact Nat.not_lt.mpr le (strict (takes none) mark)
+    have dest := Dests.marked_dest acts.1.2 a (List.mem_filterMap.mpr ⟨_, mem, rfl⟩) (marked (takes none))
+    cases dest
   · exfalso
     obtain rfl := Option.some.inj (run.2.2.1.symm.trans found)
     obtain ⟨callers, stack⟩ := run.2.2.2.2.2
@@ -426,6 +454,16 @@ theorem Ongoing.At.last (at' : w.At n) (reach : R.Reached n) (history : R.Agreed
     simp only [List.length_append, List.length_cons, List.length_nil] at size
     have some := List.length_pos_of_mem mem
     omega
+
+/-- `Ongoing.At.last_passing` of a place that no selected place lies strictly above. -/
+theorem Ongoing.At.last (at' : w.At n) (reach : R.Reached n) (history : R.AgreedRun n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) {out : List Owned}
+    (res : R.result n st f = .ok store evs (.ret out)) (callee : f.act = w.call.act) (old : w.Old r) :
+    Edits (Under w.chosen) r n.store store ∧
+      ∀ q, q.root = r → Spared w.chosen q → w.Present n q → store.holds q = true := by
+  obtain ⟨edits, stay⟩ := at'.last_passing reach history run res callee old
+  exact ⟨edits, fun q root spared => stay q root fun ev mem e kind =>
+    (at'.row reach history run res mem kind).passes (by rw [root]; exact old) spared⟩
 
 end CallWrites
 end Kernel

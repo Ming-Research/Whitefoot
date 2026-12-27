@@ -103,12 +103,12 @@ theorem called_heads (h : DescribePremises w permits src env start received)
     quiet.trans (FrameSteps.row_quiet (R := w.realized src env start received) reachedEnd closing ran s other)
   -- The execution takes one machine to the other.
   have path : StepHeads.Path made n := by
-    refine reaches_heads (suffix_reaches (earlier := earlier) later n (execution_suffix ms n later ex within) ?_) invMade
+    refine reaches_path (suffix_reaches (earlier := earlier) later n (execution_suffix ms n later ex within) ?_) invMade
     refine List.suffix_of_suffix_length_le row.before before ?_
     simp only [List.length_cons]
     omega
   have path := path.row invMade invEnd ran s
-  have invAfter : Inv (n.afterRow s last events') := ((StepHeads.Kept.refl (s := s) invEnd).row (y := s) ran).1.now
+  have invAfter : Inv (n.afterRow s last events') := ((FrameStep.Rel.refl (s := s) invEnd).row (y := s) ran).now
   have acts : (n.afterRow s last events').store.acts = n.store.acts := by
     rw [Machine.afterRow_store]
     exact TransferArguments.row_acts ran
