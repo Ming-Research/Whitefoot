@@ -330,24 +330,24 @@ theorem measureKnown_along {st : State σ} {eval : Term → Option Int} {idx : S
       cases p with
       | nil => cases long
       | cons t p =>
-        have long := Nat.succ.inj long
+        have short : r.length = p.length := by simpa using long
         rw [List.map_cons]
         cases s with
         | index x =>
           cases t with
           | index y =>
             simp only [State.rowCovers, Bool.and_eq_true] at covers
-            exact .cons (sameStep_position agrees covers.1) (ih p long covers.2)
+            exact .cons (sameStep_position agrees covers.1) (ih p short covers.2)
           | field _ => simp [State.rowCovers] at covers
           | payload _ _ => simp [State.rowCovers] at covers
         | field f =>
           simp only [State.rowCovers, Bool.and_eq_true, beq_iff_eq] at covers
           obtain ⟨rfl, covers⟩ := covers
-          exact .cons rfl (ih p long covers)
+          exact .cons rfl (ih p short covers)
         | payload v f =>
           simp only [State.rowCovers, Bool.and_eq_true, beq_iff_eq] at covers
           obtain ⟨rfl, covers⟩ := covers
-          exact .cons ⟨rfl, rfl⟩ (ih p long covers)
+          exact .cons ⟨rfl, rfl⟩ (ih p short covers)
   have clause : ∀ (req : Bool) (u : ReadUse), (u.selection == some false && (match u.term with
       | .measure t k => k == m && st.pathNames (u.keepPosition σ d req) path t
       | _ => false)) = true → (false || u.selection == some false) = true ∧
@@ -380,6 +380,7 @@ theorem measureKnown_along {st : State σ} {eval : Term → Option Int} {idx : S
     rw [selection, suffix]
     dsimp only
     rw [List.map_nil, List.append_nil]
+    rfl
   · rcases Bool.or_eq_true_iff.1 known with known | known
     · obtain ⟨u, listed, names⟩ := List.any_eq_true.1 known
       obtain ⟨current, o, is_, along⟩ := clause true u names
@@ -552,7 +553,7 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
         unfold State.rangeSource
         rw [some_, canon_of_has well hasCapture]
-      obtain ⟨_, es, ks, el, V, content', _, element, there, alike⟩ :=
+      obtain ⟨keyed, es, ks, el, V, content', _, element, there, alike⟩ :=
         versionOf_projected holds formal (by rw [mode]; rfl) typed
       rw [content] at content'
       cases content'
@@ -624,7 +625,8 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       rw [source, path_]
       unfold RangeSource.read
       have address := address_of (src := ⟨root, d.capture, some d.capture⟩) (base := v.place root)
-        (parent := some (.range _ es ks)) (ks := ks) index positive slot
+        (b := ⟨p, keyed⟩)
+        (parent := some (.range ⟨p, keyed⟩ es ks)) (ks := ks) index positive slot
         (versionPath_projected rfl (v.place root) (versionOf_apart holds formal content) slot) refers element
         (fun _ => List.cons_ne_nil _ _) there' walkV
       simp only [Option.bind_eq_bind, Option.bind_some, there, content, address]
