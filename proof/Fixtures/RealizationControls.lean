@@ -276,8 +276,8 @@ private def check (d : Change) (j : Nat) (ending : Bool) (m : Machine SourcePt) 
   let .ok store _ ctl := execRow st.reach row m.store [] | none
   let b := body (if d == .otherCallee then 2 else 1)
   let node ← b.nodes[j]?
-  let nodes : NodeMap SourcePt String := { layout with node := fun p =>
-    if d == .otherBody && p.pos == [3] then some (1, 2) else layout p }
+  let wrongBody := fun (p : SourcePt) => if p.pos == [3] then some (1, 2) else layout p
+  let nodes := if d == .otherBody then { layout with node := wrongBody } else layout
   let c : Ctx String := { tc := firstCaseCells, pr := fun _ _ => false, body := b, node := j }
   let k := (m.counts f.origin).started
   return (MemberControl.read b 0 nodes f rest k node (changed d (f.origin ++ [k], 0) ctl)).any
