@@ -386,11 +386,8 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
     (ex : Execution (R.started src entryStart received) env (m :: prior)) (others : OthersKeep R src env m prior)
     (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior) :
     SharingRow R src env m prior s f strand := by
-  rcases H.row with source | stops
-  case inr =>
-    unfold SharingRow
-    rw [stops]
-    exact does_outside fun owner => absurd owner normalExit_apart
+  rcases open_.classify H with source | prep
+  case inr => exact sharing_prepares h free (newest_reached ex) H prep
   have at_ := opening_at H
   have inside : e ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_singleton.2 rfl
   obtain ⟨named, other⟩ := row_named inside

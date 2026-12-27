@@ -54,7 +54,7 @@ theorem sharing_phase {phase : Nat} (group : stmtGroup prm sp src s phase = .sha
       · split at group <;> cases group
 
 /-- The edge of a join is a call's, and none ends the activation. -/
-theorem joining_edges {name : String} {pos : SPos} {caller : Option ActId} {e : SymEdge σ}
+theorem joining_edges {name : String} {pos : SPos} {caller : Option SiteCaller} {e : SymEdge σ}
     (mem : e ∈ stmtEdges prm sp src fn ⟨name, pos, 5, caller⟩ s rd fuel) : (∃ c, e.call = some c) ∧ e.exit = none := by
   have early5 : (leavePhase 0 ≤ 5) = False := eq_false (by decide)
   have made : ∀ {established : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)} {c : SymCall σ}
@@ -73,7 +73,7 @@ theorem joining_edges {name : String} {pos : SPos} {caller : Option ActId} {e : 
   · cases mem
 
 /-- A point with an edge at phase 7 ends an atomic block. -/
-theorem ending_kind {name : String} {pos : SPos} {caller : Option ActId}
+theorem ending_kind {name : String} {pos : SPos} {caller : Option SiteCaller}
     (some_ : stmtEdges prm sp src fn ⟨name, pos, 7, caller⟩ s rd fuel ≠ []) : s.prod = "atomic_stmt" := by
   simp only [stmtEdges, early7, ↓reduceIte] at some_
   split at some_ <;> first
@@ -132,7 +132,7 @@ theorem jumping_lands (stands : stmtAt fn.body pt.pos = some s0)
 
 /-- Only a call's or an object's statement releases a value at its own phase, and
 its edge there goes to its last phase. -/
-theorem release_edge {name : String} {pos : SPos} {caller : Option ActId}
+theorem release_edge {name : String} {pos : SPos} {caller : Option SiteCaller}
     (stands : stmtAt fn.body pos = some s0) {e : SymEdge σ}
     (mem : e ∈ stmtEdges prm sp src fn ⟨name, pos, 15, caller⟩ s rd fuel) :
     s.prod = "expr_stmt" ∧ e.dst = { fn := name, pos, phase := 1 } := by
@@ -286,22 +286,20 @@ theorem jumping_takes {w : Witness R} {permits : HostPermits}
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-  rcases H.row with source | stops
-  · obtain ⟨pi, rd, fuel, written, read, which⟩ := later_sharing H (by omega)
-      (by show f.point.phase ≠ 11; omega) group
-    have takes := jumping_form (H.atRow premises expressions writes read) H.caller H.stands read.kind (by
-        rcases which with h | h | h | h | h | h
-        · omega
-        · omega
-        · omega
-        · exact .inl h
-        · exact .inr (.inl h)
-        · exact .inr (.inr h))
-      (slots_apart H premises.accepts premises.reads premises.laws) (H.begun premises.validity source read)
-    rw [source, read.row, read.edges, ← H.own]
-    exact takes
-  · rw [stops]
-    exact does_outside fun owner => absurd owner normalExit_apart
+  have source := H.later (by omega) (by omega)
+  obtain ⟨pi, rd, fuel, written, read, which⟩ := later_sharing H (by omega)
+    (by show f.point.phase ≠ 11; omega) group
+  have takes := jumping_form (H.atRow premises expressions writes read) H.caller H.stands read.kind (by
+      rcases which with h | h | h | h | h | h
+      · omega
+      · omega
+      · omega
+      · exact .inl h
+      · exact .inr (.inl h)
+      · exact .inr (.inr h))
+    (slots_apart H premises.accepts premises.reads premises.laws) (H.begun premises.validity source read)
+  rw [source, read.row, read.edges, ← H.own]
+  exact takes
 
 /-- Its edge goes to a point of the function that lists no hidden slot. -/
 theorem jumping_landed (reads : R.Reads src) (H : Here R src m prior s f strand fn s0 st0 inputs)
@@ -320,7 +318,7 @@ theorem jumping_landed (reads : R.Reads src) (H : Here R src m prior s f strand 
     have own : s0.stmt.prod = "expr_stmt" := read.kind.symm.trans kind
     rw [dst]
     refine ⟨rfl, slots_unread ?_ H.fn_ H.stands (by rw [own]; decide)⟩
-    refine unread_coded rfl ?_
+    refine unread_coded rfl (by decide) ?_
     obtain ⟨pi', _, _, _, next⟩ := later_row (prm := R.params src) (sp := R.stateParams src) (src := R.source src)
       (pt := { fn := f.point.fn, pos := f.point.pos, phase := 1 }) rfl H.fn_ H.stands (by simp [listStage?])
       Nat.one_ne_zero (by show 1 ≠ 11; decide)
@@ -397,11 +395,7 @@ theorem later_sharing_row {w : Witness R} {permits : HostPermits}
     · intro m1 st1 g step found on
       exact jumping_goes h free (newest_reached so.execution) others expressions writes H group jump ran
         ((stepBy_started (R.started src entryStart received) env m s).trans step) found on
-  rcases H.row with source | stops
-  case inr =>
-    unfold SharingRow
-    rw [stops]
-    exact does_outside fun owner => absurd owner normalExit_apart
+  have source := H.later later (by omega)
   have row := source.trans (read.row f.act)
   by_cases join : f.point.phase = 5
   · have passes := joining_passes h.accepts h.reads H group join

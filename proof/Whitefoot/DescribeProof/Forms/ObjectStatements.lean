@@ -205,11 +205,8 @@ theorem object_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) :
     SharingRow R src env m prior s f strand := by
-  rcases H.row with source | stops
-  case inr =>
-    unfold SharingRow
-    rw [stops]
-    exact does_outside fun owner => absurd owner normalExit_apart
+  rcases open_.classify H with source | prep
+  case inr => exact sharing_prepares h free reach H prep
   have some_ := open_.some_ (H.listed h.accepts h.reads).1
   have at_ := opening_at H
   have shaped : Shaped (R.params src) (R.stateParams src) (R.source src) fn f.point.fn f.point.pos pi rd

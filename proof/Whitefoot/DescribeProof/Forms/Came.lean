@@ -226,6 +226,47 @@ section Execution
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
 
+/-- The positions that a control can reach, including the intermediate
+point that holds the references of a launch. Its caller tag is immaterial
+to containment in an atomic block. -/
+def Continues (src : Source) (fn : SourceFn) (p : SourcePt) (ctl : Control SourcePt) : Prop :=
+  (∀ n ∈ ctl.continuations, n.fn = p.fn ∧
+    Goes fn.body (∃ o hd, ctl = .atomicBegin o hd n) (p.pos, p.phase) (n.pos, n.phase)) ∧
+    ∀ e ∈ entries ctl, Aside src e
+
+private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase = 2)
+    (fit : Fit fn.body (p.pos, p.phase)) (act : ActId) :
+    RowFinishes (Continues (R.source src) fn p) (loopHeaderRow fn p act) := by
+  have moves : ∀ q : SourcePt, q.fn = p.fn → q.pos = p.pos → q.phase ≠ 7 → q.phase ≠ 8 →
+      Continues (R.source src) fn p (.goto q) := by
+    intro q name pos seven eight
+    refine ⟨fun n mem => ?_, fun _ mem => nomatch mem⟩
+    obtain rfl := List.mem_singleton.mp mem
+    refine ⟨name, ⟨?_, ?_⟩⟩
+    · intro c _ inside
+      rcases inside with pref | ⟨_, eq⟩
+      · change (c ++ [0]) <+: q.pos at pref
+        rw [pos] at pref
+        exact .inl (.inl pref)
+      · exact (eq.elim seven eight).elim
+    · intro atomic
+      change prodAt fn.body q.pos = some "atomic_stmt" at atomic
+      rw [pos] at atomic
+      have phases := fit atomic
+      dsimp only at phases
+      omega
+  unfold loopHeaderRow
+  split
+  · exact .outside _
+  · refine .read _ _ fun _ => .read _ _ fun _ => ?_
+    split
+    · split
+      · exact readRefs_finishes _ (fun _ => .finish _ (moves _ rfl rfl
+          (by show loopLaunchPhase ≠ 7; decide) (by show loopLaunchPhase ≠ 8; decide))) _ _
+      · exact .finish _ (moves _ rfl rfl
+          (by show leavePhase 1 ≠ 7; decide) (by show leavePhase 1 ≠ 8; decide))
+    · exact .outside _
+
 /-- The controls of the row a strand executes next lead where `Leads` says. -/
 theorem ready_leads {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
@@ -233,17 +274,22 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (fit : ∀ f, (R.source src).fn? g.point.fn = some f → Fit f.body (g.point.pos, g.point.phase)) :
     Leads (R.code src) (R.source src) g ∧ ∃ fn, (R.source src).fn? g.point.fn = some fn ∧ g.point.caller = none ∧
-      ∀ ctl, Ends (R.code src) g ctl → AtomicInside.Follows (R.source src) fn g.point ctl := by
+      ∀ ctl, Ends (R.code src) g ctl → Continues (R.source src) fn g.point ctl := by
   obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready
-  have follows : ∀ ctl, Ends (R.code src) g ctl → AtomicInside.Follows (R.source src) fn g.point ctl := by
+  have follows : ∀ ctl, Ends (R.code src) g ctl → Continues (R.source src) fn g.point ctl := by
     rintro ctl ⟨reach, before, after, evs, ran⟩
-    rcases H.row with row | row
+    rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
     · rw [row] at ran
-      exact own_execRow_finishes reach (sourceRow_follows h.rows.texts H.fn_ H.caller (fit fn H.fn_)) ran
+      have main := own_execRow_finishes reach (sourceRow_follows h.rows.texts H.fn_ H.caller (fit fn H.fn_)) ran
+      exact ⟨fun n mem => ⟨(main.1 n mem).1, (main.1 n mem).2.2⟩, main.2⟩
+    · obtain ⟨refs, rfl⟩ := (prep _ _).1 _ _ _ ran
+      refine ⟨fun n mem => ?_, fun _ mem => nomatch mem⟩
+      obtain rfl := List.mem_singleton.mp mem
+      exact ⟨rfl, ⟨fun _ _ inside => .inl inside, fit fn H.fn_⟩⟩
     · rw [row] at ran
-      cases ran
+      exact own_execRow_finishes reach (header_continues (R := R) (src := src) phase (fit fn H.fn_) _) ran
   refine ⟨fun ctl ends => ⟨fun n mem f found => ?_, (follows ctl ends).2⟩, fn, H.fn_, H.caller, follows⟩
-  obtain ⟨same, _, goes⟩ := (follows ctl ends).1 n mem
+  obtain ⟨same, goes⟩ := (follows ctl ends).1 n mem
   rw [same, H.fn_] at found
   cases found
   exact goes.fit

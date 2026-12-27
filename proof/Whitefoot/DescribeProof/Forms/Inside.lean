@@ -207,7 +207,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
         rw [mode, frames]
         exact mem_targets List.mem_cons_self
       obtain ⟨_, fn1, found1, _, follows⟩ := ready_leads h covered free soMade describedMade left.2.1 cameG.1
-      obtain ⟨sameFn, _, goes⟩ := (follows ctl ⟨strand1.reach, made.store, store, events, row⟩).1 f.point mem
+      obtain ⟨sameFn, goes⟩ := (follows ctl ⟨strand1.reach, made.store, store, events, row⟩).1 f.point mem
       obtain rfl := Option.some.inj (found1.symm.trans G.fn_)
       obtain rfl : fn1 = fn := by
         rw [sameFn, G.fn_] at found
@@ -239,10 +239,14 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
             sourceRowOf (R.params src) (R.source src) posInfo g.point g.act ∧
               execRow strand1.reach (sourceRowOf (R.params src) (R.source src) posInfo g.point g.act) made.store [] =
                 .ok store events ctl := by
-          rcases G.row with code | code
+          have ordinary : ∀ q, ctl = .goto q → q.caller = none := by
+            rintro q rfl
+            have eq : f.point = q := List.mem_singleton.mp mem
+            rw [← eq]
+            exact H.caller
+          rcases G.row row ordinary with code | ⟨header, _⟩
           · exact ⟨code, by rw [← code]; exact row⟩
-          · rw [code] at row
-            cases row
+          · omega
         obtain ⟨x', target', o, targets', refers⟩ := binding_since h free so.execution ready.1 left sub step
           running G.reach_plain row code G.fn_ G.caller G.stands kindG first.2
         obtain ⟨x0, target0, targets0, opens⟩ :=

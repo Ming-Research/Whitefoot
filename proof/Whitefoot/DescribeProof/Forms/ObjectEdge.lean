@@ -43,6 +43,26 @@ def SharingRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Sourc
       | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view [])
     (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store []
 
+/-- Gathering references can only go on at a launch point. Such a step
+would give a running frame with a caller, contradicting realization. -/
+theorem sharing_prepares {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
+    {received : entryStart.Formed} {w : Witness R} {permits : HostPermits}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {st0 : State (R.setting src)}
+    {inputs : SValuation → Prop} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (H : Here R src m prior s f strand fn s0 st0 inputs)
+    (prep : Prepares f.point (Code.rowAt (R.code src) f.point f.act)) :
+    SharingRow R src env m prior s f strand := by
+  have does := prep strand.reach m.store
+  refine ⟨?_, fun why ran owner => (does.2 why ran owner).elim⟩
+  intro t events c ran _
+  obtain ⟨refs, rfl⟩ := does.1 _ _ _ ran
+  refine ⟨fun _ eq => by cases eq, ?_⟩
+  intro m1 st1 g step _ _
+  cases H.ordinary h free reach ((stepBy_started (R.started src entryStart received) env m s).trans step) ran
+
 /-! ## The edge -/
 
 section Edge
@@ -400,7 +420,7 @@ theorem unread_row {act : ActId} (caller : pt.caller = none) (fn_ : src.fn? pt.f
 
 /-- So the hidden slots it asks for are those of the point of the completion. -/
 theorem slots_after {c : SrcCode σ} {row : Row SourcePt} {ctl : Control SourcePt} {act : ActId} (unread : Unread row)
-    {name : String} {pos : SPos} {caller : Option ActId} :
+    {name : String} {pos : SPos} {caller : Option SiteCaller} :
     hiddenSlots prm src c row ⟨name, pos, 13, caller⟩ act =
       hiddenSlots prm src c (.finish ctl) ⟨name, pos, 12, caller⟩ act := by
   cases row <;> first
@@ -417,34 +437,38 @@ theorem slots_past {c : SrcCode σ} {row : Row SourcePt} {act : ActId} (unread :
 
 end After
 
-/-- The row of a source's code at a point where the source's own takes no value
-takes none. -/
+/-- Away from run entries, loop headers and run exits the source's first
+access is also the first access in the code. -/
 theorem unread_coded {R : Reader} {src : SourceProgram} {pt : SourcePt} {act : ActId} (caller : pt.caller = none)
+    (phase : pt.phase ≠ 0 ∧ pt.phase ≠ 2 ∧ pt.phase ≠ runLeavePhase)
     (row : Unread (sourceRowOf (R.params src) (R.source src) posInfo pt act)) :
     Unread (Code.rowAt (R.code src) pt act) := by
   show Unread ((R.code src).rowAt pt act)
   cases site : (R.code src).siteAt pt with
   | none =>
-    rw [show (R.code src).rowAt pt act = Code.rowAt (R.code src).base pt act from SiteCode.rowAt_base site act]
-    exact row
+    simp only [SiteCode.rowAt, site, caller]
+    unfold SiteCode.plainRow
+    split
+    · exact row
+    · have head : (pt.phase == 2) = false := beq_eq_false_iff_ne.2 phase.2.1
+      have leave : (pt.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 phase.2.2
+      simp only [head, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      exact row
   | some z =>
-    have eq : (R.code src).rowAt pt act = siteRow (R.params src) (R.source src) z act := by
-      simp only [SiteCode.rowAt, site, caller]
-      rfl
-    rw [eq]
-    unfold siteRow
-    repeat' split
-    all_goals exact True.intro
+    have form : z.form = .run := by
+      have at_ := List.find?_some site
+      cases kind : z.form <;> simp [kind, caller] at at_ ⊢
+    exact absurd (SiteCode.siteAt_run site form) phase.1
 
 /-! ## The edges of a completion -/
 
 section Made
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
-  {name : String} {pos : SPos} {caller : Option ActId} {s0 : Tree}
+  {name : String} {pos : SPos} {caller : Option SiteCaller} {s0 : Tree}
 
 /-- The one edge of a completion, to the phase `next` of its statement. -/
-def completing (name : String) (pos : SPos) (phase next : Nat) (caller : Option ActId) (root : String) : SymEdge σ :=
+def completing (name : String) (pos : SPos) (phase next : Nat) (caller : Option SiteCaller) (root : String) : SymEdge σ :=
   { src := ⟨name, pos, phase, caller⟩, k := 0, dst := { fn := name, pos, phase := next }, passed := [],
     acts := [.leave root], owns := [] }
 
@@ -615,10 +639,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
   have reach := newest_reached so.execution
   have code : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act := by
-    rcases H.row with code | code
-    · exact code
-    · rw [code] at ran
-      cases ran
+    exact H.later (by omega) (by omega)
   have some_ := (H.listed h.accepts h.reads).1
   obtain ⟨pi, rd, fuel, whole, edges, row⟩ := late_stands (prm := R.params src) (sp := R.stateParams src) H.caller
     H.fn_ H.stands (by rcases phase with ⟨h, _⟩ | h <;> simp [h])
@@ -650,7 +671,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       (states_own h.accepts h.reads h.laws H.state _ _) place row mem rfl
       rfl rfl rfl rfl rfl rfl ?_ step found on⟩
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 8 } f.act) := by
-      refine unread_coded rfl ?_
+      refine unread_coded rfl (by decide) ?_
       obtain ⟨pi, _, _, whole, _, row⟩ := late_stands (prm := R.params src) (sp := R.stateParams src)
         (pt := { fn := name, pos, phase := 8 }) rfl fn_ stands (.inr (.inl rfl))
       rw [row f.act]
@@ -682,7 +703,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       simp only [stmtRow, early12, ↓reduceIte]
     obtain ⟨T, state⟩ := H.goes_on h.accepts h.reads mem rfl
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 13 } f.act) :=
-      unread_coded rfl (unread_row (sp := R.stateParams src) rfl fn_ stands rfl
+      unread_coded rfl (by decide) (unread_row (sp := R.stateParams src) rfl fn_ stands rfl
         (stated_edges h.accepts h.reads H.mem rfl named stands state))
     refine ⟨ends row, completed_edge h free reach validity others H
       (states_own h.accepts h.reads h.laws H.state _ _) place row mem rfl

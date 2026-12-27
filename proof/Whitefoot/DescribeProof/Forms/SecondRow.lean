@@ -60,6 +60,22 @@ structure OpenAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
       gone = m.held.map (fun x => binderName x.1 pt.pos) ∧ written = m.written ∧ pi.stmt = m.stmt ∧
       rd.names = m.names pt.pos ++ scopeAt fn pt.pos
 
+theorem OpenAt.classify {R : Reader} {source : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    {st0 : State (R.setting source)} {inputs : SValuation → Prop} {reads : ActReads (R.setting source)}
+    (op : OpenAt (R.params source) (R.stateParams source) (R.source source) fn f.point s0 pi reads fuel written gone)
+    (H : Here R source m prior s f strand fn s0 st0 inputs) :
+    Code.rowAt (R.code source) f.point f.act =
+      sourceRowOf (R.params source) (R.source source) posInfo f.point f.act ∨
+      Prepares f.point (Code.rowAt (R.code source) f.point f.act) := by
+  rcases H.shape with sourceRow | ⟨_, prep⟩ | ⟨header, _⟩
+  · exact .inl sourceRow
+  · exact .inr prep
+  · rcases op.either with ⟨first, _⟩ | ⟨_, second, _⟩
+    · omega
+    · unfold afterPartMove at second
+      omega
+
 /-- A statement that moves no part is read so at its first row. -/
 theorem open_first (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (first : pt.phase = 0)

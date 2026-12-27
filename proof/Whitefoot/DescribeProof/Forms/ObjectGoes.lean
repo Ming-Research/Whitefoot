@@ -523,7 +523,7 @@ theorem second_row (H : Here R src m prior s f strand fn s0 st0 inputs)
     (jumps : ∀ pi', pi'.stmt = pi.stmt → Unread (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
       { fn := f.point.fn, pos := f.point.pos, phase := 1 } act fn pi')) :
     Unread (Code.rowAt (R.code src) { fn := f.point.fn, pos := f.point.pos, phase := 1 } act) := by
-  refine unread_coded rfl ?_
+  refine unread_coded rfl (by decide) ?_
   obtain ⟨pi0, info, stmt, scope, fuels, next⟩ := position_info H.stands
   have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt 1 = none := by simp [listStage?]
   rcases open_.either with ⟨_, _, _, same, moved⟩ | ⟨mv, _, moved, _, _, same, _⟩

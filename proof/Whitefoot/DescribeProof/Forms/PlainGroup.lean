@@ -59,22 +59,28 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
   have recording := ExitHistory.recording (Others.owned_reached premises free reach).1
   have takes : R.Described src env entryStart (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = .plain →
       ∀ strand, m.strand? s = some strand → ∃ fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs ∧
-        Does strand.reach
+        (Prepares f.point (Code.rowAt (R.code src) f.point f.act) ∨ Does strand.reach
           (Went R src m prior s f st0 inputs strand.reach
             (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
-          (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+          (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store []) := by
     intro described s f ready group strand at_
     obtain ⟨strand', fn, s0, st0, inputs, h⟩ := here_of premises covered free so described ready
     obtain rfl := Option.some.inj (at_.symm.trans h.at_)
     refine ⟨fn, s0, st0, inputs, h, ?_⟩
-    rcases h.row with source | stops
-    · exact plain_takes h premises expressions writes source group (fun _ => spare_of premises plain)
-        (slots_apart h premises.accepts premises.reads premises.laws)
-    · rw [stops]
-      exact does_outside fun owner => absurd owner normalExit_apart
+    rcases h.shape with source | ⟨_, prep⟩ | ⟨header, _⟩
+    · exact .inr (plain_takes h premises expressions writes source group (fun _ => spare_of premises plain)
+        (slots_apart h premises.accepts premises.reads premises.laws))
+    · exact .inl prep
+    · obtain ⟨_, _, _, _, read⟩ := plain_row (sp := R.stateParams src) h.caller h.fn_ h.stands group
+      have phases := plain_phase (read.group.trans group)
+      unfold leavePhase at phases
+      omega
   exact {
-    goes := fun described s f ready group _ m1 st1 g step _ found on _ strand store events c at_ row => by
+    goes := fun described s f ready group _ m1 st1 g step _ _ found on _ strand store events c at_ row => by
       obtain ⟨fn, s0, st0, inputs, h, does⟩ := takes described s f ready group strand at_
+      rcases does with prep | does
+      · obtain ⟨_, rfl⟩ := (prep _ _).1 _ _ _ row
+        cases h.ordinary premises free reach ((stepBy_started (R.started src entryStart received) env m s).trans step) row
       obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ := does.1 _ _ _ row
       obtain ⟨caller, slots⟩ := plain_landed h premises.reads group edge_
       have away : Formed.prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0 := fun kind first => by
@@ -88,11 +94,16 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
       cases c <;> exact took
     ends := fun described s f st ready group at_ _ _ store events rs row => by
       obtain ⟨_, _, _, _, _, does⟩ := takes described s f ready group st at_
+      rcases does with prep | does
+      · obtain ⟨_, eq⟩ := (prep _ _).1 _ _ _ row
+        cases eq
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, going⟩ := does.1 _ _ _ row
       rcases going.leads with ⟨eq | eq, _⟩ | ⟨_, eq⟩ <;> cases eq
     stops := fun described s f st why ready group at_ row owner => by
       obtain ⟨_, _, _, _, _, does⟩ := takes described s f ready group st at_
-      exact does.2 why row owner
+      rcases does with prep | does
+      · exact ((prep _ _).2 why row owner).elim
+      · exact does.2 why row owner
     enters := fun is => by cases is
     guards := fun is => by cases is }
 
