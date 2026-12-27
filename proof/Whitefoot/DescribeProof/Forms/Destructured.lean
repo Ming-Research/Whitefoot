@@ -79,16 +79,6 @@ def namedType (fuel : Nat) : List Tree → List String
   | _ :: n :: _ => calleePath fuel n
   | _ => []
 
-/-- The field and the binder of one entry of the list. -/
-def bindOf (fb : Tree) : Option (String × String) :=
-  match fb.kids with
-  | [.leaf x, _, .leaf y] => some (x.text, y.text)
-  | _ => none
-
-/-- The fields a destructuring binds, each with its binder. -/
-def fieldsBound (kids : List Tree) : List (String × String) :=
-  ((kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids).filterMap bindOf
-
 /-- A destructuring writes at most one list of fields, whose nodes are the
 fields. -/
 def OneList (kids : List Tree) : Prop :=

@@ -1,5 +1,6 @@
 import Fixtures.StateJudgments
 import Whitefoot.StatePlaces
+import Whitefoot.StateProof.Bounds.Contents
 
 /-!
 # The places of small programs, read by the rows and by a setting
@@ -15,8 +16,14 @@ does. So a check that fails on a true reading is a clause that refuses it,
 and a check that fails on an altered reading is a refusal. What is true is
 read off the draft: a field and a payload field are numbered in the order of
 their declaration, a variant in its enum's [TYPE-5], an array's `len` is its
-`N` [TYPE-12], `v[i]` is the element at offset `i` [OP-4], and `propagate`
-gives an `Ok`'s payload and passes an `Err` on [ERR-3].
+`N` [TYPE-12], `v[i]` is the element at offset `i` [OP-4], `propagate`
+gives an `Ok`'s payload and passes an `Err` on [ERR-3], and an arm names a
+literal only of an integer [GRAM-12].
+
+Of a value that is no integer, the rows of a match with such an arm would take
+the `else` arm, and the fact its edge states would have no truth value
+(`else_taken`, `no_difference`), so no arrival would take that edge's acts.
+`PlacesRead.integers` refuses such a reading.
 -/
 
 namespace StatePlacesTesting
@@ -210,14 +217,22 @@ def readingProblems (exprTy : SourceFn → SPos → Tree → Option σ.Ty)
       let arms := (armsOf s).flatMap fun arm => match firstLeaf? arm.kids with
         | some n => match prm.arm src arm, matched with
           | some (tag, fields), some t =>
-            if n.shape != .upper || variantOk σ t n.text tag fields then [] else [s!"arm {n.text}"]
+            if n.shape != .upper then []
+            else (if variantOk σ t n.text tag fields then [] else [s!"arm {n.text}"]) ++
+              ((armBinders arm).filter fun b => !fields.contains b.1).map fun b => s!"arm field {b.1}"
           | some _, none => [s!"no type of the value matched with {n.text}"]
           | _, _ => []
+        | none => []
+      let integers := (armsOf s).flatMap fun arm => match firstLeaf? arm.kids with
+        | some n => if n.shape == .upper || n.text == "else" then [] else match matched with
+          | some t => if (σ.range t).isSome then [] else [s!"integer arm {n.text}"]
+          | none => [s!"no type of the value matched with {n.text}"]
         | none => []
       let apart := if hasNode s.stmt.kids "fieldbind_list" && s.stmt.prod == "let_stmt" then
           match prm.callee src (destructuredPath s.stmt),
             (s.stmt.kids.find? (·.prod == "place")).bind fun p => exprTy f pos (placeExpr p) with
-          | .construction tag fields, some t => if structOk σ t tag fields then [] else ["destructuring"]
+          | .construction tag fields, some t => (if structOk σ t tag fields then [] else ["destructuring"]) ++
+              ((fieldsBound s.stmt.kids).filter fun b => !fields.contains b.1).map fun b => s!"destructured field {b.1}"
           | _, _ => ["a destructuring that is not read"]
         else []
       let passed := match propagated? s.stmt with
@@ -228,7 +243,7 @@ def readingProblems (exprTy : SourceFn → SPos → Tree → Option σ.Ty)
             else if ws.all (outcomeOk σ prm src t) then [] else ["propagation"]
           | none => ["a propagation with no type"]
         | none => []
-      arms ++ apart ++ passed
+      arms ++ integers ++ apart ++ passed
     lists ++ exprs ++ parts
 
 end Program
@@ -236,7 +251,7 @@ end Program
 /-! ## The programs -/
 
 /-- A field, a length, an element, a construction, an assigned field, a
-destructuring, a propagation, a match and a result list. -/
+destructuring, a propagation, a match of each kind and a result list. -/
 def partsText : String := program
   ("struct Pair {\n  left: u64;\n  right: u64;\n}\n\nstruct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n  len: u64;\n}\n\n" ++
     choiceDecl ++ sumDecl ++ FirstCaseCorners.textOf [
@@ -265,6 +280,13 @@ def partsText : String := program
     "      set z = h;",
     "    }",
     "  }",
+    "  match z {",
+    "    0_u64 => {",
+    "    }",
+    "    else => {",
+    "      set z = 1_u64;",
+    "    }",
+    "  }",
     "  return Ok(value: z);",
     "}",
     ""]) []
@@ -277,14 +299,14 @@ def parts? : Option (Source × List FnInfo × TypeDecls) :=
     (src, fnInfos tree src d, d)
 
 /-- The problems of the program where its types are declared to the setting as
-`declare` changes them; the rows keep the source's. -/
-def problemsAs (declare : TypeDecls → TypeDecls) : List String :=
+`declare` changes them; the rows are `prm`'s and keep the source's. -/
+def problemsAs (declare : TypeDecls → TypeDecls) (prm : RowParams := DeclaredPlaces.params) : List String :=
   match parts? with
   | none => ["the text derives no tree"]
   | some (src, fis, d) =>
     let d := declare d
     let sp := sourceParams src fis d
-    readingProblems DeclaredPlaces.params src (sourceStateSettingOf d) (samples d 5) sp.exprTy
+    readingProblems prm src (sourceStateSettingOf d) (samples d 5) sp.exprTy
       (fun f => (sp.declared f).map (·.resultTy))
       (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
 
@@ -293,16 +315,25 @@ or its fields. -/
 def problemsWith (measure : Whitefoot.Ty → String → Owned → Option Int)
     (slot : Whitefoot.Ty → Owned → Int → Option Nat)
     (fields : (Whitefoot.Ty → String → Option (Nat × Whitefoot.Ty)) → Whitefoot.Ty → String →
-      Option (Nat × Whitefoot.Ty) := id) : List String :=
+      Option (Nat × Whitefoot.Ty) := id)
+    (range : Whitefoot.Ty → Option (Int × Int) := (sourceStateSettingOf {}).range) : List String :=
   match parts? with
   | none => ["the text derives no tree"]
   | some (src, fis, d) =>
     let sp := sourceParams src fis d
     let σ : StateSetting := { sourceStateSettingOf d with
-      measure := measure, slot := slot, field := fields (sourceStateSettingOf d).field }
+      measure := measure, slot := slot, field := fields (sourceStateSettingOf d).field, range := range }
     readingProblems DeclaredPlaces.params src σ (samples d 5) sp.exprTy
       (fun f => (sp.declared f).map (·.resultTy))
       (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
+
+/-- Rows that know a struct and a variant but none of their fields. -/
+def fieldless : RowParams :=
+  { DeclaredPlaces.params with
+    arm := fun src a => (DeclaredPlaces.params.arm src a).map fun x => (x.1, [])
+    callee := fun src path => match DeclaredPlaces.params.callee src path with
+      | .construction tag _ => .construction tag []
+      | other => other }
 
 /-- An altered setting whose problems leave one of these out. -/
 def unrefused (what : String) (problems wanted : List String) : List String :=
@@ -327,9 +358,40 @@ def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSet
     (problemsWith rightMeasure rightSlot fun own t f =>
       if f == "len" && (sourceStateSettingOf {}).hasMeasure t "len" then some (0, t) else own t f)
     ["measure .len"] ++
+  unrefused "a type with no range"
+    (problemsWith rightMeasure rightSlot id fun _ => none) ["integer arm 0_u64"] ++
+  unrefused "rows that know no field" (problemsAs id fieldless)
+    ["arm field amount", "arm field spare", "destructured field left", "destructured field right"] ++
   unrefused "an array from its end"
     (problemsWith rightMeasure fun t w z => (rightSlot t w z).bind fun k => (rightMeasure t "len" w).map fun n => n.toNat - 1 - k)
     ["slot [1_u64]", "slot [2_u64]"]
+
+/-! ## An integer's arm and a value that is no integer -/
+
+/-- The arms of the program's match with a literal. -/
+def literalArms : List Tree :=
+  match parts? with
+  | none => []
+  | some (src, _, _) => (src.fns.flatMap statementsOf).flatMap fun x =>
+      if (armsOf x.2).any fun a => (firstLeaf? a.kids).any (·.text == "0_u64") then armsOf x.2 else []
+
+/-- The rows take the `else` arm of a value that is no integer. -/
+def else_taken : Bool :=
+  literalArms.length == 2 && match selectArm DeclaredPlaces.params default literalArms .unit with
+    | .ok k => k == 1
+    | .error _ => false
+
+#guard else_taken
+
+/-- What the edge of that arm states of the value, that it is not the literal,
+has no truth value. -/
+theorem no_difference {σ : RelSetting} {f : RelFrame σ} {x : String} {e : RootEntry σ} (bound : f.bound = [])
+    (found : f.lookup x = some e) (held : e.held = .owned .unit) (z : Int) :
+    evalRel σ f (.cmp .ne (.name x) (.lit 64 false z)) = none := by
+  have left : evalVal σ f (.name x) = some (.other .unit) := by
+    rw [StateProof.Bounds.evalVal_name bound found, held]
+    rfl
+  simp [evalRel, left, evalVal]
 
 /-! ## Names that two types declare -/
 

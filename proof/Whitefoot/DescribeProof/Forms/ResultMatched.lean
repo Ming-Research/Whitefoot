@@ -102,8 +102,8 @@ theorem match_after_takes
     (fits : ∀ v, (R.setting src).typed v ty = true →
       SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty v)
     (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
-    (full : ∀ v, (R.setting src).typed v ty = true → ∀ step i, StepsTo (R.setting src) ty v step i →
-      ∃ u, (partsOf v)[i]? = some (some u))
+    (full : ∀ v, (R.setting src).typed v ty = true → ∀ heap tag parts, v = .agg heap tag parts →
+      ∀ step i, StepsTo (R.setting src) ty v step i → ∃ u, (partsOf v)[i]? = some (some u))
     (spares : Spares st0 f.readAct a (scrutineeName pos))
     (vacant : ∀ row t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row t acc →
       ∀ h, t.root? (.binding f.readAct (scrutineeName pos)) = some h → h.targets.isNone = true)

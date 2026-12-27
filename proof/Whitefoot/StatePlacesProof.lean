@@ -161,6 +161,12 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
     have none_ := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
     rw [List.isEmpty_iff.mp none_] at ha
     exact absurd ha List.not_mem_nil
+  integers := by
+    intro f hf x hx arm ha
+    have h := List.all_eq_true.mp (List.all_eq_true.mp noParts f hf) x hx
+    have none_ := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+    rw [List.isEmpty_iff.mp none_] at ha
+    exact absurd ha List.not_mem_nil
   destructured := by
     intro f hf x hx hn
     have h := List.all_eq_true.mp (List.all_eq_true.mp noParts f hf) x hx

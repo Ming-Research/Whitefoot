@@ -172,6 +172,16 @@ def destructuredPath (s : Tree) : List String :=
   | _ :: n :: _ => calleePath (n.tokens.length * 4 + 8) n
   | _ => []
 
+/-- The field and the binder of one entry of a list of fields. -/
+def bindOf (fb : Tree) : Option (String × String) :=
+  match fb.kids with
+  | [.leaf x, _, .leaf y] => some (x.text, y.text)
+  | _ => none
+
+/-- The fields a destructuring binds, each with its binder. -/
+def fieldsBound (kids : List Tree) : List (String × String) :=
+  ((kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids).filterMap bindOf
+
 /-- What a propagation passes on of a value of a type: a success's payload,
 and a failure whose value is the one a construction of the failure's payload
 makes at the function's result type [ERR-3]. -/
@@ -202,7 +212,9 @@ def ReleasesEach (prm : RowParams) : Prop :=
   a run's slots.
 - `constructions`, `arms`, `destructured`: a constructed value has the tag and
   the order of fields its type has, and an arm or a destructuring reads the
-  fields its variant or struct has.
+  fields its variant or struct has, among them each one it binds [GRAM-8].
+- `integers`: a match with an arm that names a literal or a constant is on a
+  value of an integer type [GRAM-12].
 - `lists`: a result list's values are the fields of its one value, in order.
 - `outcomes`: a propagation finds the success and the failure the setting's
   `Ok` and `Err` are (`OutcomeRead`).
@@ -221,12 +233,18 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
       (e : Tree) (t : σ.Ty),
     firstLeaf? arm.kids = some n → n.shape = .upper → prm.arm src arm = some (tag, fields) →
     ((valueForm? x.2.stmt).getD x.2.stmt).kids.find? (·.prod == "expr") = some e →
-    sp.exprTy f x.1 (dispatchedExpr e) = some t → VariantRead σ t n.text tag fields
+    sp.exprTy f x.1 (dispatchedExpr e) = some t →
+    VariantRead σ t n.text tag fields ∧ ∀ b ∈ armBinders arm, b.1 ∈ fields
+  integers : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ arm ∈ armsOf x.2, ∀ (n : Tok) (e : Tree) (t : σ.Ty),
+    firstLeaf? arm.kids = some n → n.shape ≠ .upper → n.text ≠ "else" →
+    ((valueForm? x.2.stmt).getD x.2.stmt).kids.find? (·.prod == "expr") = some e →
+    sp.exprTy f x.1 (dispatchedExpr e) = some t → (σ.range t).isSome = true
   destructured : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, hasNode x.2.stmt.kids "fieldbind_list" = true →
     x.2.stmt.prod = "let_stmt" → ∀ (p : Tree) (tag : Nat) (fields : List String) (t : σ.Ty),
     x.2.stmt.kids.find? (·.prod == "place") = some p →
     prm.callee src (destructuredPath x.2.stmt) = .construction tag fields →
-    sp.exprTy f x.1 (placeExpr p) = some t → StructRead σ t tag fields
+    sp.exprTy f x.1 (placeExpr p) = some t →
+    StructRead σ t tag fields ∧ ∀ b ∈ fieldsBound x.2.stmt.kids, b.1 ∈ fields
   lists : ∀ f ∈ src.fns, f.results.length ≠ 1 → ∀ d, sp.declared f.name = some d → ∀ (k : Nat) (r : String),
     f.results[k]? = some r → (σ.field d.resultTy r).map (·.1) = some k
   outcomes : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ (e : Tree) (t : σ.Ty), propagated? x.2.stmt = some e →

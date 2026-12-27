@@ -70,7 +70,8 @@ theorem value_dispatched
       contentIn (evalAll (R.setting src) u (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned w))
     (fits : SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty w)
     (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
-    (full : ∀ step i, StepsTo (R.setting src) ty w step i → ∃ u, (partsOf w)[i]? = some (some u))
+    (full : ∀ heap tag parts, w = .agg heap tag parts → ∀ step i, StepsTo (R.setting src) ty w step i →
+      ∃ u, (partsOf w)[i]? = some (some u))
     (spares : Spares (st0.applyAll done) f.readAct a (scrutineeName pos))
     (vacant : ∀ z ∈ scrutineeName pos :: aside, ∀ h, t.root? (.binding f.readAct z) = some h → h.targets.isNone = true)
     (apart : ∀ z ∈ aside, z ≠ scrutineeName pos ∧ ¬ OpenName z ∧ ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ z)
@@ -101,7 +102,7 @@ theorem value_dispatched
     rw [stops]
     exact does_outside fun owner => absurd owner (selected_error sel)
   | ok k =>
-  obtain ⟨arm, pat, atArm, atPat, patOf, says, before⟩ := selected_says patterns fits sel
+  obtain ⟨arm, pat, atArm, atPat, patOf, says, before, known⟩ := selected_says patterns fits sel
   obtain ⟨⟨added, established⟩, atAdded⟩ := has k arm atArm
   obtain ⟨arm', hold, drop, zs, atArm', add⟩ := adds k _ atAdded
   cases atArm.symm.trans atArm'
@@ -200,8 +201,8 @@ theorem value_dispatched
       rw [add.binders] at nil
       exact List.map_eq_nil_iff.1 nil
   subst isValue
-  obtain ⟨t1, rest1, tag', fields, kids, upper, arm_, variant, names⟩ := arms.binds arm (List.mem_of_getElem? atArm)
-    (by rw [add.binders]; intro nil; exact bare (List.map_eq_nil_iff.1 nil))
+  obtain ⟨t1, rest1, tag', fields, kids, upper, arm_, variant, names⟩ :=
+    arms.entered (List.mem_of_getElem? atArm) patOf known (by rw [add.binders]; intro nil; exact bare (List.map_eq_nil_iff.1 nil))
   cases kids.symm.trans kids'
   have isVariant : pat = .variant t'.text := by
     unfold patternOf at patOf
@@ -298,7 +299,7 @@ theorem value_dispatched
     typed := typed1
     valid := valid_of_trace history past f.readAct _ }
   -- They read the payloads there.
-  obtain ⟨last, takenX, aside2, values⟩ := aside_parts row.atReads full (zs.map part) along1 edgeD.before asideB
+  obtain ⟨last, takenX, aside2, values⟩ := aside_parts row.atReads (full _ _ _ rfl) (zs.map part) along1 edgeD.before asideB
     fun y mem => by
       obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
       rw [← eq, isPart]
@@ -418,8 +419,8 @@ theorem value_match_takes
     (fits : ∀ v, (R.setting src).typed v ty = true →
       SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty v)
     (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
-    (full : ∀ v, (R.setting src).typed v ty = true → ∀ step i, StepsTo (R.setting src) ty v step i →
-      ∃ u, (partsOf v)[i]? = some (some u))
+    (full : ∀ v, (R.setting src).typed v ty = true → ∀ heap tag parts, v = .agg heap tag parts →
+      ∀ step i, StepsTo (R.setting src) ty v step i → ∃ u, (partsOf v)[i]? = some (some u))
     (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts → Along R src m prior s f st0 inputs acts b out →
       Spares (st0.applyAll acts) f.readAct b (scrutineeName pos))
     (vacant : ∀ row t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row t acc →

@@ -152,11 +152,26 @@ theorem scrutinee_row {act : ActId} {scope : List (String × String)} {near : Na
     simp [withAtom, Tree.kids, taking, measured]
 
 /-- What the reading says of the arms of a match on a value of the type `ty`: an
-arm that binds names a variant, and each field it names is one of the variant's,
-at the index its payload has. -/
+arm that binds names a variant, and where the rows know the variant, each field
+the arm names is one of the variant's, at the index its payload has. -/
 structure ArmsRead (σ : StateSetting) (prm : RowParams) (src : Source) (arms : List Tree) (ty : σ.Ty) : Prop where
-  binds : ∀ a ∈ arms, armBinders a ≠ [] → ∃ t rest tag fields, a.kids = .leaf t :: rest ∧ t.shape = .upper ∧
-    prm.arm src a = some (tag, fields) ∧ VariantRead σ ty t.text tag fields ∧ ∀ x ∈ armBinders a, x.1 ∈ fields
+  heads : ∀ a ∈ arms, armBinders a ≠ [] → ∃ t rest, a.kids = .leaf t :: rest ∧ t.shape = .upper
+  binds : ∀ a ∈ arms, ∀ t rest tag fields, a.kids = .leaf t :: rest → t.shape = .upper →
+    prm.arm src a = some (tag, fields) → VariantRead σ ty t.text tag fields ∧ ∀ x ∈ armBinders a, x.1 ∈ fields
+
+/-- The same of the arm a row enters, whose variant the rows know. -/
+theorem ArmsRead.entered {σ : StateSetting} {prm : RowParams} {src : Source} {arms : List Tree} {ty : σ.Ty}
+    (read : ArmsRead σ prm src arms ty) {a : Tree} (mem : a ∈ arms) {p : ArmPattern}
+    (pattern : patternOf prm src a = some p) (known : ∀ name, p = .variant name → ∃ x, prm.arm src a = some x)
+    (some_ : armBinders a ≠ []) :
+    ∃ t rest tag fields, a.kids = .leaf t :: rest ∧ t.shape = .upper ∧ prm.arm src a = some (tag, fields) ∧
+      VariantRead σ ty t.text tag fields ∧ ∀ x ∈ armBinders a, x.1 ∈ fields := by
+  obtain ⟨t, rest, kids, upper⟩ := read.heads a mem some_
+  unfold patternOf at pattern
+  rw [kids] at pattern
+  simp only [upper, BEq.rfl, ↓reduceIte, Option.some.injEq] at pattern
+  obtain ⟨⟨tag, fields⟩, armed⟩ := known _ pattern.symm
+  exact ⟨t, rest, tag, fields, kids, upper, armed, read.binds a mem t rest tag fields kids upper armed⟩
 
 end Scrutinee
 
@@ -338,7 +353,7 @@ theorem place_match_takes
     path := ⟨_, _, _, stood.path, stood'.path⟩
     is := fun w holds covers => is_ w holds covers exists_ used }
   have readsN := reads near rfl
-  obtain ⟨arm, pat, atArm, atPat, patOf, says, before⟩ :=
+  obtain ⟨arm, pat, atArm, atPat, patOf, says, before, known⟩ :=
     selected_says patterns (fits v (readsN.typed found got ty typed)) sel
   obtain ⟨⟨added, established⟩, atAdded⟩ := has k arm atArm
   obtain ⟨arm', zs, atArm', eq, binders, est, each⟩ := shape k _ atAdded
@@ -371,8 +386,8 @@ theorem place_match_takes
   have variant : zs ≠ [] → t.shape = .upper ∧ ∃ tag', (R.params src).arm (R.source src) arm = some (tag', fields) ∧
       VariantRead (R.setting src) ty t.text tag' fields ∧ ∀ x ∈ armBinders arm, x.1 ∈ fields := by
     intro ne
-    obtain ⟨t', rest', tag', fields', kids', upper, arm_, variant, names⟩ := arms.binds arm (List.mem_of_getElem? atArm)
-      (by rw [binders]; intro nil; exact ne (List.map_eq_nil_iff.1 nil))
+    obtain ⟨t', rest', tag', fields', kids', upper, arm_, variant, names⟩ :=
+      arms.entered (List.mem_of_getElem? atArm) patOf known (by rw [binders]; intro nil; exact ne (List.map_eq_nil_iff.1 nil))
     cases kids.symm.trans kids'
     have eq : fields = fields' := by rw [isFields, arm_]; rfl
     subst eq
