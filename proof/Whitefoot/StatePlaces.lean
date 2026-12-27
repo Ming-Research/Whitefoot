@@ -192,7 +192,8 @@ def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty)
   field's index, a subscript's slot with the path to it, a measure's value and
   a run's slots.
 - `measures`: a step the rows read as a measure is no field to them [OP-15], so
-  no walk of a place goes on below it.
+  no walk of a place goes on below it. A measure that a field declares is that
+  field [MSR-1], and the rows read it as one.
 - `constructions`, `arms`, `destructured`: a constructed value has the tag and
   the order of fields its type has, and an arm or a destructuring reads the
   fields its variant or struct has.
