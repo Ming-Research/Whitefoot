@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.HeaderCounters
 import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.StateProof.CallAttributed
 import Whitefoot.StateProof.CallSpared
+import Whitefoot.StateProof.CallWrites
 
 /-!
 # What a call writes is apart from what the other roots read (part L8, #2178)
@@ -248,7 +249,7 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
         refine same ?_
         rw [sep.named r d (by rw [← Iterations.formal?_known wf]; exact hd),
           sep.named z.1 d0 (by rw [← Iterations.formal?_known wf]; exact hd0), eq]
-      rw [← protected_at (a := a) (b := { a with store := t }) F.held F.held rfl rfl content]
+      rw [← protected_at (a := a) (b := { a with store := t }) F.held F.held rfl rfl content ver z.2 true]
       exact formal_spared_call K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hty writable ne
         source
 

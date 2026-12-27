@@ -1,6 +1,7 @@
 import Fixtures.ArgumentRuns
 import Whitefoot.PathStands
 import Whitefoot.RegionReads
+import Whitefoot.StateProof.Edges
 
 /-!
 # The places a call reaches along a written path [EFF-5, WIN-1]
