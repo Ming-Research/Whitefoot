@@ -428,6 +428,7 @@ variable {C : Type} [Code C SourcePt] {c : C} {s : StrandId}
 
 /-- A step of a strand, `turns` saying where its row leads. -/
 theorem strand_keeps {x : Strand SourcePt} {es : List Effect} (here : m.strand? s = some x) (alive : live)
+    (alone : ∀ o h seen next, x.mode = .atomic o h seen next → h.held o = [o])
     (old : Keeps src K J live x) (linked : ∀ g rest b, x.frames = g :: rest → OpenAt src b g.point →
       J g.act g.point.fn b)
     (turns : ∀ g, Ready m s g → ∀ ctl, Ends c g ctl → Turns src g.point ctl)
@@ -512,7 +513,7 @@ theorem strand_keeps {x : Strand SourcePt} {es : List Effect} (here : m.strand? 
         cases no
       unfold stepStrand at ok
       simp only [going, here, room, live_, owes, mode, Bool.false_eq_true, ↓reduceIte] at ok
-      simp only [atomicStep] at ok
+      simp only [atomicStep, alone _ _ _ _ mode] at ok
       have stays : ∀ {X : Strand SourcePt} seen', X.mode = .atomic o h seen' next → X.holding = x.holding →
           X.frames = x.frames → Keeps src K J live X := by
         intro X seen' hm hh hf
@@ -764,7 +765,8 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
           exact ready
         · rw [own]
           exact hz
-      rcases strand_keeps (c := R.started src entryStart received) hz live (old z zmem) (linked z zmem)
+      rcases strand_keeps (c := R.started src entryStart received) hz live
+          (fun _ _ _ _ md => (reached_strands reach0.1 reach0.2.2.1).held_alone hz md) (old z zmem) (linked z zmem)
           (fun g ready ctl ends => ready_turns h covered free so0 described0 ready (start g ready) ctl ends)
           began raw y hy with same | keeps
       · exact old y same
@@ -803,7 +805,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (found : (R.source src).fn? f.point.fn = some fn) {s0 : Tree} (at_ : stmtAt fn.body f.point.pos = some s0)
     {b : SPos} (o : Open fn.body b f.point.pos f.point.phase)
     {t : Tree} (stands : stmtAt fn.body b = some t) {x : String} {target : Tree}
-    (targets_ : atomicTargets t.stmt = [(x, target)]) :
+    (targets_ : (x, target) ∈ atomicTargets t.stmt) :
     ∃ obj r, y.holding = [obj] ∧ recordOf R src (m :: prior) s f.readAct = some r ∧
       r.opened.lookup (Opening.openedAt b x).1 = some ⟨.state obj, []⟩ := by
   have ymem := List.mem_of_find?_eq_some look

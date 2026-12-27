@@ -96,17 +96,20 @@ theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremi
     (code : Code.rowAt (R.code src) g.point g.act =
       sourceRowOf (R.params src) (R.source src) posInfo g.point g.act)
     {fn : SourceFn} (found : (R.source src).fn? g.point.fn = some fn) (caller : g.point.caller = none) {t : Tree}
-    (stands : stmtAt fn.body g.point.pos = some t) (kind : t.stmt.prod = "atomic_stmt") (phase : g.point.phase = 0)
-    {x : String} {target : Tree} (targets : atomicTargets t.stmt = [(x, target)]) :
-    ∃ o hd n, ctl = .atomicBegin o hd n ∧
+    (stands : stmtAt fn.body g.point.pos = some t) (kind : t.stmt.prod = "atomic_stmt") (phase : g.point.phase = 0) :
+    ∃ x target, atomicTargets t.stmt = [(x, target)] ∧
+      ∃ o hd n, ctl = .atomicBegin o hd n ∧
       referredPlace m.store g.act (openedAt g.point.pos x).2 = some ⟨.state o, []⟩ := by
   have good : ∀ n, Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
       (w.realized src env entryStart received).Reached n ∧ (w.realized src env entryStart received).AgreedRun n := fun n reach => owned_reached h free reach
   have made_ := newest_reached (execution_suffix (m :: prior) made earlier ex (left.1.trans (List.suffix_cons m prior)))
-  obtain ⟨p, v, ⟨x', target', targets', rfl, o, hd, n, rfl, rfl⟩, s1, put⟩ :=
-    binds_ran plain (atomicRow_binds found caller stands kind phase) row
-  obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
-  refine ⟨o, hd, n, rfl, ?_⟩
+  have reach1 := newest_reached (execution_suffix (m :: prior) n1 (made :: earlier) ex sub)
+  have alone := ran_alone (R := w.realized src env entryStart received) left.2.1 running
+    (show execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events ctl from
+      by rw [code]; exact row) step (good n1 reach1).1
+  obtain ⟨p, v, ⟨x, target, targets, rfl, o, hd, n, rfl, rfl⟩, s1, put⟩ :=
+    binds_ran plain (atomicRow_binds found caller stands kind phase) row alone
+  refine ⟨x, target, targets, o, hd, n, rfl, ?_⟩
   have own : g.act.1 = s := by
     obtain ⟨_, z, hz, _, _, _, callers, frames⟩ := id left.2.1
     have ids := ExitHistory.frame_ids (good made made_).1 left.2.1.1 (List.mem_of_find?_eq_some hz) g
@@ -174,7 +177,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
       DescribedSoFar (R := R) src env entryStart received m prior →
       ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f → ∀ (fn : SourceFn) (c : SPos) (t : Tree) (x : String)
         (target : Tree), (R.source src).fn? f.point.fn = some fn → stmtAt fn.body c = some t →
-          t.stmt.prod = "atomic_stmt" → atomicTargets t.stmt = [(x, target)] → Inside c (f.point.pos, f.point.phase) →
+          t.stmt.prod = "atomic_stmt" → (x, target) ∈ atomicTargets t.stmt → Inside c (f.point.pos, f.point.phase) →
           ∃ r o, recordOf R src (m :: prior) s f.readAct = some r ∧
             r.opened.lookup (openedAt c x).1 = some ⟨.state o, []⟩ ∧ LastBegan (R.code src) prior f.act c o := by
   intro N
@@ -267,9 +270,6 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
           unfold prodAt at this
           rw [G.stands, Option.map_some] at this
           exact Option.some.inj this
-        obtain ⟨x', target', targets', opens⟩ :=
-          opens_at h.accepts h.reads G.caller G.state G.mem G.named G.stands first.2 kindG
-        rw [opens] at opened
         obtain ⟨code, row⟩ : Code.rowAt (R.code src) g.point g.act =
             sourceRowOf (R.params src) (R.source src) posInfo g.point g.act ∧
               execRow strand1.reach (sourceRowOf (R.params src) (R.source src) posInfo g.point g.act) made.store [] =
@@ -280,8 +280,9 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
           · exact ⟨code, by rw [← code]; exact row⟩
           · rw [code] at row
             cases row
-        obtain ⟨o, hd, next, ctl_, refers⟩ := binding_since h free so.execution ready.1 left sub step running G.reach_plain row code
-          G.fn_ G.caller G.stands kindG first.2 targets'
+        obtain ⟨x', target', targets', o, hd, next, ctl_, refers⟩ := binding_since h free so.execution ready.1 left sub step running G.reach_plain row code
+          G.fn_ G.caller G.stands kindG first.2
+        rw [opens_at h.accepts h.reads G.caller G.state G.mem G.named G.stands first.2 kindG targets'] at opened
         rw [ownG] at refers
         have here : r.opened = openedAfter m.store f.readAct [openedAt g.point.pos x'] r0.opened := opened
         rcases goes.inside c atomic inside with in_ | ⟨_, same⟩
@@ -298,7 +299,8 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         have same : g.point.pos = c := same
         subst same
         obtain rfl := Option.some.inj (stands.symm.trans G.stands)
-        obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
+        rw [targets'] at targets
+        obtain ⟨rfl, _⟩ := Prod.mk.inj (List.mem_singleton.1 targets)
         have look := opened_one (r := (openedAt g.point.pos x).1) refers r0.opened (openedAt g.point.pos x).1
         rw [ite_eq_left rfl] at look
         refine ⟨r, o, record, here ▸ look, ?_⟩
@@ -336,7 +338,7 @@ theorem placed_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {c : SPos} {t : Tree} {x : String} {target : Tree}
     (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body c = some t)
-    (kind : t.stmt.prod = "atomic_stmt") (targets : atomicTargets t.stmt = [(x, target)])
+    (kind : t.stmt.prod = "atomic_stmt") (targets : (x, target) ∈ atomicTargets t.stmt)
     (inside : Inside c (f.point.pos, f.point.phase)) :
     ∃ o, (R.reading src m prior s f).place (openedAt c x).1 = some ⟨.state o, []⟩ ∧
       LastBegan (R.code src) prior f.act c o := by

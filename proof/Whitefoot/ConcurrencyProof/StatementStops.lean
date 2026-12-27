@@ -84,7 +84,8 @@ theorem begins (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R) (reach : R.Reached m) (run : R.AgreedRun m)
     (unheld : BeginsUnheld R m) (running : RunningFrame R.code R.env m s st f) (frames : st.frames = f :: callers)
     (ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n)) :
-    st.reach.holding = [] ∧ ∀ w, beginStatement (m.afterRow st.id store evs) st.id o ≠ .error w := by
+    st.reach.holding = [] ∧
+      ∀ w, beginStatements (m.afterRow st.id store evs) st.id (hd.held o) ≠ .error w := by
   obtain rfl : st.id = s := ExitOthers.strand_id running.2.2.1
   have count : StrandCount.Count R (fun _ => 0) m := by
     rcases CountSteps.counted keeps bare exits starts reach run with count | ⟨ended, _⟩
@@ -102,7 +103,8 @@ theorem begins (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st (List.mem_of_find?_eq_some running.2.2.1)
   refine ⟨by simp [Strand.reach, held, shape.within], fun w failed => ?_⟩
   have more : (ob.handles != 0) = true := bne_iff_ne.mpr pos
-  simp only [beginStatement, found, more, ↓reduceIte] at failed
+  rw [Strands.begins_alone T.reach.1 T.running T.res] at failed
+  simp only [beginStatements, beginStatement, found, more, ↓reduceIte] at failed
   cases failed
 
 section Runs
@@ -157,6 +159,9 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     | @guard st o hd seen next live found due mode words alone test _ =>
       obtain ⟨_, _, _, _, f, callers, _, _, _, _, ran, frames⟩ :=
         StepHistory.beganAt reach s st o hd seen next found mode
+      have target : hd.held o = [o] := (reached_strands here.1 here.2.2.1).held_alone found mode
+      rw [target] at alone test
+      simp only [List.any_cons, List.any_nil, Bool.or_false] at alone
       have only : ∀ vs, (hd.test vs).OnlyReads := own_execRow_finishes _ (guards f.point f.act) ran.row
       exact reads_only _ (only _) (guardReadsDefined C P Ty R m s st f callers o hd seen next here headers
         transfers named live found due mode (by simp [words]) alone frames) test

@@ -235,7 +235,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
-    form i moved fields apart values
+    form i moved fields apart values tag targets binders guard
   have hNext : Aims f pt next := aims_follow _
   have hResume : Aims f pt resume := aims_resume hNext
   have hAgain : Aims f pt again := aims_own rfl
@@ -523,11 +523,15 @@ structure Lets (r : String) (e : SymEdge σ) : Prop where
   call : e.call = none
   acts : ∃ left, e.acts = RootTypes.leaving left ∧ r ∈ left
 
-theorem mkEdge_lets {established : List String} {k : Nat} {q : Option Arrival} {r : String}
-    {owns : List (String × String)} : ∀ e ∈ mkEdge (σ := σ) f pt established k q [.leave r] none owns, Lets r e := by
-  intro e he
+theorem mkEdge_lets {established : List String} {k : Nat} {q : Option Arrival} {bs : List (String × String)}
+    {owns : List (String × String)} : ∀ e ∈ mkEdge (σ := σ) f pt established k q
+      (bs.map fun b => .leave (referentName b.2)) none owns, ∀ b ∈ bs, Lets (referentName b.2) e := by
+  intro e he b mem
   obtain ⟨_, _, _, _, _, left, none_, _⟩ := mkEdge_is he
-  exact ⟨(none_ rfl).1, r :: left, (none_ rfl).2, List.mem_cons_self⟩
+  refine ⟨(none_ rfl).1, (bs.map fun b => referentName b.2) ++ left, ?_,
+    List.mem_append_left _ (List.mem_map.2 ⟨b, mem, rfl⟩)⟩
+  rw [(none_ rfl).2]
+  simp [RootTypes.leaving, Function.comp_def]
 
 /-- The root of the object of the atomic statement at a position, named by what the
 statement binds it to. -/
@@ -536,9 +540,9 @@ def rootOf (a : SPos) (x : String) : String := (openedAt a x).1
 /-- The completion of a statement on its way out of an atomic statement's block lets
 the root of that statement's object leave. -/
 theorem stmtEdges_twelve {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s : Tree} {rd : ActReads σ}
-    {fuel : Nat} (twelve : pt.phase = 12) : ∀ e ∈ stmtEdges prm sp src f pt s rd fuel, ∃ b t x target,
-      atomicAround f.body pt.pos = some b ∧ stmtAt f.body b = some t ∧ atomicTargets t.stmt = [(x, target)] ∧
-        Lets (rootOf b x) e := by
+    {fuel : Nat} (twelve : pt.phase = 12) : ∀ e ∈ stmtEdges prm sp src f pt s rd fuel, ∃ b t,
+      atomicAround f.body pt.pos = some b ∧ stmtAt f.body b = some t ∧
+        ∀ x target, (x, target) ∈ atomicTargets t.stmt → Lets (rootOf b x) e := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at twelve ⊢
   subst twelve
@@ -546,17 +550,19 @@ theorem stmtEdges_twelve {prm : RowParams} {sp : SourceStateParams σ} {src : So
   have early : (leavePhase 0 ≤ 12) = False := eq_false (by decide)
   simp only [stmtEdges, early, ↓reduceIte] at he
   split at he
-  · rename_i b x target found
+  · rename_i b bs found
     obtain ⟨c, around, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨t, stands, same⟩ := Option.map_eq_some_iff.1 found
-    obtain ⟨rfl, targets⟩ := Prod.mk.inj same
-    exact ⟨c, t, x, target, around, stands, targets, mkEdge_lets e he⟩
+    refine ⟨c, t, around, stands, fun x target mem => ?_⟩
+    apply mkEdge_lets (bs := b :: bs) e he (x, binderName x (c ++ [0]))
+    rw [← same]
+    exact List.mem_map.2 ⟨(x, target), mem, rfl⟩
   · cases he
 
 theorem symEdges_twelve {prm : RowParams} {sp : SourceStateParams σ} {src : Source} (twelve : pt.phase = 12) :
-    ∀ e ∈ symEdgesOf prm sp src f pt, ∃ b t x target,
-      atomicAround f.body pt.pos = some b ∧ stmtAt f.body b = some t ∧ atomicTargets t.stmt = [(x, target)] ∧
-        Lets (rootOf b x) e := by
+    ∀ e ∈ symEdgesOf prm sp src f pt, ∃ b t,
+      atomicAround f.body pt.pos = some b ∧ stmtAt f.body b = some t ∧
+        ∀ x target, (x, target) ∈ atomicTargets t.stmt → Lets (rootOf b x) e := by
   intro e he
   unfold symEdgesOf at he
   split at he
@@ -579,7 +585,7 @@ theorem symEdges_twelve {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
 /-- The end of an atomic statement's block lets the root of its object leave. -/
 theorem symEdges_seven {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
     (stands : stmtAt f.body pt.pos = some s0) (seven : pt.phase = 7) (kind : s0.stmt.prod = "atomic_stmt") :
-    ∀ e ∈ symEdgesOf prm sp src f pt, ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧ Lets (rootOf pt.pos x) e := by
+    ∀ e ∈ symEdgesOf prm sp src f pt, ∀ x target, (x, target) ∈ atomicTargets s0.stmt → Lets (rootOf pt.pos x) e := by
   intro e he
   have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
   simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at he
@@ -590,24 +596,57 @@ theorem symEdges_seven {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
   have early : (leavePhase 0 ≤ 7) = False := eq_false (by decide)
   simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at he
   split at he
-  · rename_i x target targets
-    exact ⟨x, target, targets, mkEdge_lets e he⟩
+  · rename_i b bs targets
+    intro x target mem
+    apply mkEdge_lets (bs := b :: bs) e he (x, binderName x (pos ++ [0]))
+    rw [← targets]
+    exact List.mem_map.2 ⟨(x, target), mem, rfl⟩
   · cases he
 
 /-! ## The edge of an atomic statement's first row -/
 
-theorem split_at {α : Type _} (pre gs l : List α) (a b c d : α) :
-    ((pre ++ [a, b, c, d]) ++ gs) ++ l = (pre ++ [a, b, c]) ++ d :: (gs ++ l) := by simp
+theorem split_at {α : Type _} (pre gs l : List α) (b c d : α) :
+    ((pre ++ [b, c, d]) ++ gs) ++ l = (pre ++ [b, c]) ++ d :: (gs ++ l) := by simp
 
-/-- The edge of an atomic statement's first row enters the block. Of its acts, one
-alone gives the state a root of another place, that of the statement's object, and
-the statement's binding comes to exist after acts that let no root leave. -/
+/-- The only acts of the bindings that open roots are those of their targets. -/
+theorem binds_targets {sp : SourceStateParams σ} {rd : ActReads σ} {tag : Nat → String → String}
+    {s : Tree} {pos : SPos} :
+    ∀ (l : List ((Tree × String × String) × Nat)) {acts : List (Act σ)}, stateBinds sp rd tag l = some acts →
+      (∀ y ∈ l, (y.1.2.1, y.1.1) ∈ atomicTargets s ∧ y.1.2.2 = binderName y.1.2.1 (pos ++ [0])) →
+      ∀ act ∈ acts, opening act = false ∨ ∃ x target, (x, target) ∈ atomicTargets s ∧
+        ∃ v ty ver, act = .atomic (rootOf pos x) v ty ver
+  | [], _, h, _, _, mem => by
+    rw [stateBinds] at h
+    obtain rfl := Option.some.inj h
+    cases mem
+  | ((target, x, binder), i) :: rest, _, h, each, act, mem => by
+    rw [stateBinds] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
+    obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain rfl := Option.some.inj h
+    obtain ⟨member, eq⟩ := each _ List.mem_cons_self
+    dsimp only at eq
+    subst binder
+    rcases List.mem_append.1 mem with mem | mem
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl | rfl
+      · exact .inr ⟨x, target, member, _, _, _, rfl⟩
+      · exact .inl rfl
+      · exact .inl (opening_binder _ _ _ _ _)
+    · exact binds_targets rest hr (fun y hy => each y (List.mem_cons_of_mem _ hy)) act mem
+
+/-- The first edge enters the block and opens only the targets. For a single
+target we also locate its declaration after the reads and the state opening. -/
 theorem symEdges_first {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
     (stands : stmtAt f.body pt.pos = some s0) (phase : pt.phase = 0) (kind : s0.stmt.prod = "atomic_stmt") :
     ∀ e ∈ symEdgesOf prm sp src f pt, e.call = none ∧ (∀ a, Around f.body a pt.pos ∨ a = pt.pos →
         Open f.body a e.dst.pos e.dst.phase) ∧
-      ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧
-        (∀ act ∈ e.acts, opening act = false ∨ ∃ v ty ver, act = .atomic (rootOf pt.pos x) v ty ver) ∧
+      (∀ act ∈ e.acts, opening act = false ∨ ∃ x target, (x, target) ∈ atomicTargets s0.stmt ∧
+        ∃ v ty ver, act = .atomic (rootOf pt.pos x) v ty ver) ∧
+      ∀ x target, atomicTargets s0.stmt = [(x, target)] →
         ∃ pre v ver more, e.acts = pre ++ .declare x (binderName x (pt.pos ++ [0])) v ver :: more ∧
           ∀ act ∈ pre, rooting act = false ∨ ∃ root v ty site, act = .atomic root v ty site := by
   have atomic : AtomicAt f.body pt.pos := by
@@ -623,49 +662,51 @@ theorem symEdges_first {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
   have early : (leavePhase 0 ≤ 0) = False := eq_false (by decide)
   simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at he
   split at he
-  · rename_i x target entry targets enters
-    split at he
-    · split at he
-      · obtain ⟨r, found, at1, at2, _, left, none_, _⟩ := mkEdge_is he
-        cases found
-        have stays : throughCompletion f.body pos 0 entry = entry := by
-          unfold throughCompletion
-          rw [OwedJoins.enter_stays stands enters]
-          rfl
-        dsimp only at at1 at2
-        rw [stays] at at1 at2
-        refine ⟨(none_ rfl).1, fun a around => ?_, x, target, targets, fun act mem => ?_, _, _, _, _,
-          (none_ rfl).2.trans (split_at _ _ _ _ _ _ _), fun act mem => ?_⟩
-        · rw [at1, at2]
-          exact enter_inside stands (around.imp_right fun e => ⟨e, e ▸ atomic⟩) enters
-        · rw [(none_ rfl).2] at mem
-          have quiet : ∀ {l : List (Act σ)}, Opening.Closed l → act ∈ l → opening act = false := fun h m => h act m
-          simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
-          rcases mem with ((mem | mem | mem | mem | mem) | mem) | mem
-          · exact .inl (quiet (closed_rootless (place_rootless (by assumption))) mem)
-          · subst mem
-            exact .inl rfl
-          · exact .inr ⟨_, _, _, mem⟩
-          · subst mem
-            exact .inl rfl
-          · subst mem
-            exact .inl (opening_binder _ _ _ _ _)
-          · refine .inl (quiet (Opening.gives_use (Q := Opening.Closed) (by assumption) ?_) mem)
-            split
-            · exact gives_map (Q := fun x => Opening.Closed x.1) (fun ⟨_, _⟩ found => closed_rootless (expr_rootless found))
-                fun ⟨_, _⟩ h => closed_append h (closed_cons rfl closed_nil)
-            · exact gives_some closed_nil
-          · exact .inl (quiet (closed_leaving left) mem)
-        · simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
-          rcases mem with mem | mem | mem | mem
-          · exact .inl (place_rootless (by assumption) act mem)
-          · subst mem
-            exact .inl rfl
-          · exact .inr ⟨_, _, _, _, mem⟩
-          · subst mem
-            exact .inl rfl
-      · cases he
-    · cases he
+  · rename_i b bs handles binds gs entry _ read made guard_ enters
+    obtain ⟨r, found, at1, at2, _, left, none_, _⟩ := mkEdge_is he
+    cases found
+    have stays : throughCompletion f.body pos 0 entry = entry := by
+      unfold throughCompletion
+      rw [OwedJoins.enter_stays stands enters]
+      rfl
+    dsimp only at at1 at2
+    rw [stays] at at1 at2
+    have quiet := RootTypes.reads_rootless _ read
+    refine ⟨(none_ rfl).1, fun a around => ?_, fun act mem => ?_, fun x target targets => ?_⟩
+    · rw [at1, at2]
+      exact enter_inside stands (around.imp_right fun e => ⟨e, e ▸ atomic⟩) enters
+    · rw [(none_ rfl).2] at mem
+      simp only [List.mem_append] at mem
+      rcases mem with ((mem | mem) | mem) | mem
+      · exact .inl (closed_rootless quiet act mem)
+      · refine binds_targets _ made (fun y hy => ?_) act mem
+        exact RootTypes.bound_target (List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 hy))
+      · refine .inl (Opening.gives_use (Q := Opening.Closed) guard_ ?_ act mem)
+        split
+        · exact gives_map (Q := fun x => Opening.Closed x.1) (fun ⟨_, _⟩ found => closed_rootless (expr_rootless found))
+            fun ⟨_, _⟩ h => closed_append h (closed_cons rfl closed_nil)
+        · exact gives_some closed_nil
+      · exact .inl (closed_leaving left act mem)
+    · rw [atomicBindings, targets] at made
+      have one : (([(x, target)].map (·.2)).zip
+          ([(x, target)].map fun t => (t.1, binderName t.1 (pos ++ [0])))).zipIdx =
+          [((target, x, binderName x (pos ++ [0])), 0)] := rfl
+      rw [one, stateBinds] at made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      dsimp only at made
+      obtain ⟨more, tail, made⟩ := Option.bind_eq_some_iff.1 made
+      rw [stateBinds] at tail
+      obtain rfl := Option.some.inj tail
+      obtain rfl := Option.some.inj made
+      refine ⟨_, _, _, _, (none_ rfl).2.trans (split_at _ _ _ _ _ _), fun act mem => ?_⟩
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with mem | mem | mem
+      · exact .inl (quiet act mem)
+      · exact .inr ⟨_, _, _, _, mem⟩
+      · subst mem
+        exact .inl rfl
   · cases he
 
 end Kernel.DescribeProof.AtomicPoints

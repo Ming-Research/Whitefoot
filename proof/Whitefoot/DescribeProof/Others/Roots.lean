@@ -31,7 +31,7 @@ variable {σ : StateSetting} {f : SourceFn}
 
 /-- The root of the object of the atomic statement at `a`. -/
 def RootAt (f : SourceFn) (a : SPos) (r : String) : Prop :=
-  ∃ s x target, stmtAt f.body a = some s ∧ s.stmt.prod = "atomic_stmt" ∧ atomicTargets s.stmt = [(x, target)] ∧
+  ∃ s x target, stmtAt f.body a = some s ∧ s.stmt.prod = "atomic_stmt" ∧ (x, target) ∈ atomicTargets s.stmt ∧
     r = rootOf a x
 
 theorem RootAt.atomic {a : SPos} {r : String} (h : RootAt f a r) : AtomicAt f.body a := by
@@ -219,8 +219,8 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     have at_ := (Formed.live_at _ _ _ _ he).1
     by_cases first : prodAt f.body e.src.pos = some "atomic_stmt" ∧ e.src.phase = 0
     · obtain ⟨s0, stands, kind⟩ := Option.map_eq_some_iff.1 first.1
-      obtain ⟨_, _, x, target, targets, all, _⟩ := symEdges_first stands first.2 kind e at_
-      rcases all act mem with h | ⟨v, ty', ver, rfl⟩
+      obtain ⟨_, _, all, _⟩ := symEdges_first stands first.2 kind e at_
+      rcases all act mem with h | ⟨x, target, targets, v, ty', ver, rfl⟩
       · exact own_nowhere (gives_own h g)
       · exact fun _ => .inr ⟨e.src.pos, ⟨s0, x, target, stands, kind, targets, g.1⟩, .inr ⟨rfl, first.2⟩⟩
     · exact own_nowhere (gives_own (Opening.symEdges_shut prm sp src (fun kind zero => first ⟨kind, zero⟩) e at_ act mem) g)
@@ -236,15 +236,12 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     rcases open_ with o | ⟨rfl, zero⟩
     · rcases o.2 with around | ⟨rfl, seven, _⟩
       · by_cases twelve : e.src.phase = 12
-        · obtain ⟨b, t, x', target', found, stands', targets', lets⟩ := symEdges_twelve twelve e at_
+        · obtain ⟨b, t, found, stands', lets⟩ := symEdges_twelve twelve e at_
           obtain rfl := Option.some.inj ((flat.innermost around).symm.trans found)
           obtain rfl := Option.some.inj (stands.symm.trans stands')
-          obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
-          exact absurd (gone_lets lets) off
+          exact absurd (gone_lets (lets _ _ targets)) off
         · exact .inr ⟨a, is, (symEdges_inside prm sp src flat e at_).1 live a ⟨around, o.1, twelve⟩⟩
-      · obtain ⟨x', target', targets', lets⟩ := symEdges_seven stands seven kind e at_
-        obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
-        exact absurd (gone_lets lets) off
+      · exact absurd (gone_lets (symEdges_seven stands seven kind e at_ _ _ targets)) off
     · exact .inr ⟨_, is, (symEdges_first stands zero kind e at_).2.1 _ (.inr rfl)⟩
   have loops : ∀ e ∈ liveEdges prm sp src f, ∀ q, Formed.headerOf e.passed = some q →
       entryLoop f.body e.dst.pos e.dst.phase = some q := fun e he q headed =>
