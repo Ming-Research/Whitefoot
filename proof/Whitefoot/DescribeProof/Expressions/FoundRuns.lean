@@ -102,9 +102,11 @@ theorem extent_value {st : State σ} (well : st.WellFormed = true) {v : SValuati
       rw [Term.substMany, lookup_renamed _ listed]
     have names : ∀ x, x = hi ∨ x = lo → x ∈ (Term.sub (.name hi) (.name lo)).names := by
       intro x either
+      have reads : (Term.sub (.name hi) (.name lo)).reads = [.name hi, .name lo] := by
+        simp [Term.reads, Term.norm, Term.normAt, Term.formedReads]
       unfold Term.names
-      rw [List.mem_eraseDups]
-      rcases either with rfl | rfl <;> simp [Term.reads, Term.root?]
+      rw [List.mem_eraseDups, reads]
+      rcases either with rfl | rfl <;> simp [Term.root?]
     unfold State.canonTerm
     rw [Term.substMany, renamed hi (names hi (.inl rfl)), renamed lo (names lo (.inr rfl))]
   rw [term]
