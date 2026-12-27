@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Runs
+import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Walks
 
 /-!
