@@ -31,7 +31,7 @@ private theorem absent {m : Machine P} (h : Inv m) {p : Place} {a : ActId} {x : 
 
 /-- A binding in an older activation either belongs to the store at both
 ends or is absent at both. An activation number is never reused. -/
-private theorem alive_or_absent (begun : Begun w first before args)
+theorem alive_or_absent (begun : Begun w first before args)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth first n)
     (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (ran : R.result n st f = .ok store evs ctl)
