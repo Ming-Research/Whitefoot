@@ -231,7 +231,7 @@ theorem second_moves {p : SourcePt} (second : p.phase = afterPartMove) (at_ : st
     (reached : p = entryOf f ∨ ∃ e ∈ liveEdges prm sp src f, e.dst = p) :
     (partMove? (scopeAt f p.pos) t.stmt).isSome = true := by
   rcases reached with rfl | ⟨e, he, rfl⟩
-  · rw [RootTypes.entry_phase] at second
+  · rw [Formed.entry_phase] at second
     exact absurd second (by decide)
   · obtain ⟨mem, exit⟩ := live_edge he
     have here := (edge_at prm sp src f mem).1
