@@ -261,4 +261,37 @@ example : ReferentThere stSetting withoutActivation (T.projection .pair) capture
 #guard agrees filled withoutActivation && !withoutActivation.placeExists slot
 #guard !leads filled withoutActivation [] && !leads filled withoutActivation [.field "lo"]
 
+def remaining (tail : SPath) : List (Act stSetting) :=
+  [.form "ref" "s" (.index "i" :: tail) (T.ref (if tail.isEmpty then .pair else u64)) none]
+
+example : ¬ ProjectedElementsHeld stSetting projected (valuation vacant) atRead (remaining [.field "lo"]) := by
+  intro holds
+  have present := holds (.form "ref" "s" [.index "i", .field "lo"] (T.ref u64) none)
+    (by simp [remaining]) "s" "i" [.field "lo"] rfl (by simp) formal rfl rfl rfl
+    (pl "xs").run [slot] [] rfl 0 slot rfl (by decide) rfl "now" vacant rfl rfl
+  cases present
+
+example : ProjectedElementsHeld stSetting projected (valuation vacant) atRead (remaining []) := by
+  intro act mem r i rest place more
+  obtain rfl := List.mem_singleton.mp mem
+  cases place
+  exact absurd rfl more
+
+example : ProjectedElementsHeld stSetting projected (valuation filled) atRead (remaining [.field "lo"]) := by
+  intro act mem r i rest place _ _ _ _ _ _ _ _ _ z p offset _ _ ver w root value
+  obtain rfl := List.mem_singleton.mp mem
+  cases place
+  change some (0 : Int) = some z at offset
+  cases offset
+  change some "now" = some ver at root
+  cases root
+  change some filled = some w at value
+  cases value
+  rfl
+
+example : ¬ (∀ r, (withoutActivation.root? r).isSome = true → withoutActivation.rootExists r = true) := by
+  intro live
+  have exists_ := live (rootOf "xs") rfl
+  cases exists_
+
 end LedAlike.Projected
