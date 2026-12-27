@@ -46,7 +46,8 @@ def returnsIn (l : Linked) (ms : List (Machine SourcePt)) (is : StrandId → Str
 
 /-- The calls of functions with no source body that rows of `main` made, each
 with the machines in which it ended. -/
-def endsOf (p : Prog) (l : Linked) : List Made :=
+def endsOf (p : Prog) (l : Linked) (outcome : Option Held := none) (written : Option (List Held) := none) :
+    List Made :=
   let ms := p.run l
   let at_ := fun (s : StrandId) (act : ActId) (n : Machine SourcePt) => (readyOf n).any fun (t, f) => t == s && f.act == act
   ms.zipIdx.flatMap fun (made, i) => (readyOf made).filterMap fun (s, g) => do
@@ -67,8 +68,9 @@ def endsOf (p : Prog) (l : Linked) : List Made :=
                g.children.contains t && under.frames.length == 1 && under.resultTo == some dest }
     | some (.ok store events (.host fn args waits dest writes _)) =>
       let call := (made.counts g.origin).hostCalls
-      let v := p.env.inputs.hostOutcome g.origin call
-      let given := (writes.map strand.reached).zip (p.env.inputs.hostWrites g.origin call)
+      let v := outcome.getD (p.env.inputs.hostOutcome g.origin call)
+      let values := written.getD (p.env.inputs.hostWrites g.origin call)
+      let given := (writes.map strand.reached).zip values
       let ends := if waits then
           ((during.zip (during.drop 1)).filter fun (before, end_) =>
             (before.strand? s).any (fun st => match st.mode with
@@ -120,5 +122,17 @@ private def form (what : String) : Prog := (forms.find? (·.what == what)).getD 
 #eval FirstCaseCorners.expectNone "host calls" <|
   endProblems stirred 0 "host" (inMain "y" 1) ++
     endProblems (form "a waiting host call of three results") 0 "host, waiting" (inMain "y" 1)
+
+-- Propose other well-typed answers for the same execution. Only the actual
+-- answer can end the call, with its number used before the outcome is stored.
+private def immediate (v : Option Held) (ws : Option (List Held)) : Option (List Nat) := do
+  let l ← stirred.linked
+  let first ← (endsOf stirred l v ws).head?
+  return first.ends.map fun m => (m.counts []).hostCalls
+
+#guard immediate none none == some [1]
+#guard immediate (some (.owned (codeV 5))) none == some []
+#guard immediate none (some [.owned (codeV 51)]) == some []
+#guard immediate none (some []) == some []
 
 end SuppliedCallEnds

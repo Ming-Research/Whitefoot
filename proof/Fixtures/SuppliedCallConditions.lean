@@ -78,6 +78,46 @@ private def factProblems (p : Prog) : List String :=
 #eval FirstCaseCorners.expectNone "facts over a host call" <|
   factProblems stirred ++ ((forms.filter (·.what == "a waiting host call of three results")).flatMap factProblems)
 
+-- The row consumes the ticket. The call of renew returns, and passes both
+-- the ticket and the increment in its control.
+private def movedArgument : Option Bool := do
+  let p ← forms.find? (·.what == "in-place updates by host functions")
+  let l ← p.linked
+  (p.run l).findSome? fun m => (readyOf m).findSome? fun (s, f) => do
+    let .ok store _ (.host fn args _ _ _ _) ← rowOf l m s f | none
+    guard (fn == "std::probe::renew")
+    let q := Place.binding f.act (binderName "t" [1])
+    guard (m.store.get? q == some (.owned (ticketV 1)) && (store.get? q).isNone)
+    let d ← p.declared l.src fn
+    let ps : List (RootEntry p.setting.toRelSetting) :=
+      (d.ctx.params.zip ((store.get? q).toList ++ [.owned (codeV 6)])).map fun ((x, ty), h) =>
+        ⟨x, .binding f.act x, h, ty⟩
+    return decide (HostValuesAgree ps args) && args == [ticketV 1, codeV 6]
+
+#guard movedArgument == some true
+
+-- Two plain writes followed by a range, as for read_at. Check the type
+-- at every selected place, including the last one of a partial answer.
+private def rangeWrites (n : Nat) (values : List Held) : Bool :=
+  let base := Place.binding ([], 0) "bytes"
+  let cells := (List.range n).map fun i => base.below [i]
+  let a := Place.binding ([], 0) "a"
+  let b := Place.binding ([], 0) "b"
+  let ps : List (RootEntry stirred.setting.toRelSetting) :=
+    [⟨"a", a.root, .ref a, .ref (.one u8)⟩, ⟨"b", b.root, .ref b, .ref (.one u8)⟩,
+     ⟨"dest", base.root, .range base.run cells, .ref (.run false u8)⟩]
+  let names := ["a", "b", "dest"]
+  let places := names.flatMap (selectedBy ps)
+  let types := ps.filterMap fun e => stirred.setting.referent e.ty
+  places == [a, b] ++ cells && (values.zip types).all fun (v, ty) => typedHeld stirred.setting v ty
+
+private def bytes (n : Nat) := List.replicate n (Held.owned (codeV 1))
+#guard rangeWrites 0 (bytes 2)
+#guard rangeWrites 3 (bytes 5)
+#guard rangeWrites 3 (bytes 4)
+#guard !rangeWrites 3 (bytes 4 ++ [.owned .unit])
+#guard !rangeWrites 3 (bytes 3 ++ [.owned .unit])
+
 private def leaving (after : List String) : Prog :=
   let nothing : Owned := .agg false 0 .nil
   { what := "a call that ends the execution", env := answering [(([], 0), nothing), (([], 1), nothing), (([], 2), .unit)]
