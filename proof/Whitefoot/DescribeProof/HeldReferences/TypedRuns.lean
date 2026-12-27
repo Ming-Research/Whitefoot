@@ -105,7 +105,7 @@ theorem typed_quiet_act (laws : StateLaws σ) (wf : S.WellFormed = true) (params
     (coverT : CoversUnder σ (S.perform act) b w) :
     TypedWith (S.perform act) w b (madeNext S made act) := by
   cases act with
-  | read => exact typed_read laws wf formed lasts was taken output
+  | read => exact typed_read laws wf formed cover lasts was taken output
   | form => exact typed_form laws wf params formed cover lasts was taken output coverT
   | refPart => exact typed_refPart laws wf formed kept cover lasts was taken output coverT
   | slice => exact typed_slice laws wf formed lasts was taken output

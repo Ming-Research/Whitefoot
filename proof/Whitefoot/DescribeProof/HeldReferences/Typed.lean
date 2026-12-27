@@ -172,6 +172,56 @@ theorem typed_refPart (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   · exact typed_holder laws wf cover al was.1 (valid held) held h tr ty content typed refers known
   · exact was.2 _ mem h tr ty content typed refers known
 
+/-- For an unchanged binding, first recover its validity before the
+event. Its selected target then supplies the places to preserve. -/
+theorem typed_old {S T : State σ} (wf : S.WellFormed = true) (well : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) {v w : SValuation} (keeps : KeepsInputs S v w)
+    {a b : ArrivalAt σ} (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop}
+    (al : Alive σ S v a A) (was : TypedAt S v a) {r ver : String} (mem : (r, ver) ∈ S.roots)
+    {p : Place} (at_ : a.place r = some p) (valid : σ.refValid b.history p.root = true)
+    (stay : ∀ h, a.store.get? p = some h → h.targets.isSome = true → σ.refValid b.history p.root = true →
+      σ.refValid a.history p.root = true ∧
+      ∀ tg ty, Settled σ S v a.store A tg h ty → ReferentThere σ a.store ty h → ReferentThere σ b.store ty h) :
+    TypedName T w b.store ver := by
+  refine typed_name_move wf well sub keeps (has_of_isVer (wf_rootVer wf (r, ver) mem)) ?_
+  intro h t ty content typed ref known
+  cases formal : S.formal? r with
+  | some d =>
+    rw [al.clean r ver t mem (.inl (by rw [formal]; rfl)) typed (by rw [ref]; rfl)] at known
+    cases known
+  | none =>
+    have held := (ordinary_held cover mem formal at_).1.trans content
+    have refers : h.targets.isSome = true := by
+      cases h with
+      | owned x => exact absurd content (al.refers r ver t mem typed (by rw [ref]; rfl) known x)
+      | ref | range => rfl
+    obtain ⟨before, move⟩ := stay h held refers valid
+    obtain ⟨tg, _, settled⟩ := al.held r ver p mem at_ before h t ty content typed ref known
+    exact move tg ty settled (was r ver p h t ty mem at_ before content typed ref known)
+
+theorem typed_leave (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
+    {made : List String} {root : String} (formed : (Act.leave root).formedIn S = true)
+    {a b : ArrivalAt σ} {v w : SValuation} (cover : CoversUnder σ S a v)
+    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    (taken : ActTaken σ S v a b (.leave root)) (output : ActOutput S (.leave root) v w) :
+    TypedWith (S.perform (.leave root)) w b (madeNext S made (.leave root)) := by
+  obtain ⟨same, _, hist⟩ := taken
+  obtain ⟨_, al, _⟩ := lasts
+  obtain ⟨adds, well⟩ := perform_addsWF laws (wellFormed_iff.1 wf) _ formed
+  refine ⟨?_, fun _ h => nomatch h⟩
+  intro r ver p h t ty mem at_ valid
+  change (r, ver) ∈ S.roots.filter (·.1 != root) at mem
+  obtain ⟨old, other⟩ := List.mem_filter.1 mem
+  have place : a.place r = some p := by rw [same] at at_; exact at_
+  refine typed_old wf well.wellFormed adds.nodes output.1 cover al was.1 old place valid ?_ h t ty
+  intro g held refers still
+  have off : (r == root) = false := by simpa using other
+  have before := valid_kept (skip := fun x _ => x == root) (ev := .scopeEnd (a.leaving root))
+    hist old place off held refers still
+  refine ⟨before.1, fun _ _ _ there => ?_⟩
+  rw [show b.store = a.store by rw [same]]
+  exact there
+
 def TypesStep (σ : StateSetting) : Prop :=
   ∀ (S : State σ) made act, S.WellFormed = true → Act.formedIn S act = true → Coded S act → ActKept S made act →
     ∀ a b v w, CoversUnder σ S a v → Lasts σ S v a made → TypedWith S v a made →
