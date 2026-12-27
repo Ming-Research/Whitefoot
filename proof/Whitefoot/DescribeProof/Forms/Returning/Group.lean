@@ -141,7 +141,8 @@ theorem returning_group (premises : DescribePremises w permits src env start rec
       obtain ⟨_, _, _, _, h, away, does⟩ := takes described s f ready group strand look
         (plainJump_step premises free reach ready look step live)
       rcases does.1 _ _ _ row noCall with went | ⟨rs, rfl, _⟩
-      · exact went.taken h premises free reach others writes away row step found on
+      · have taken := went.taken h premises free reach others writes away row step found on
+        cases c <;> exact taken
       · exact absurd same (h.return_left premises free reach row step live found on)
     ends := fun described s f strand ready group look _ noCall t events rs row => by
       obtain ⟨_, _, _, _, _, _, does⟩ := takes described s f ready group strand look (by
