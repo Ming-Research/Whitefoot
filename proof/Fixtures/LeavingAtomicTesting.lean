@@ -9,7 +9,7 @@ Programs beside those of `LeavingAtomic.lean`, each where the edge out of the
 block meets another form: a label that skips an inner loop, a loop inside the
 block, a match's binders, a value initializer last in a loop, a moved part, a
 result list, a handle bound in the block, a started call. `main` tells what
-the draft gives by its status: 0 only where every value it reads is the one
+the specification gives by its status: 0 only where every value it reads is the one
 expected. Each run is compared with its symbolic code at every step, and the
 code goes on from every point, those of the paths not taken among them.
 

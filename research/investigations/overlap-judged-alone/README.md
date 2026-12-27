@@ -7,7 +7,7 @@ and how much work does the judgment take?
 
 The code is `compiler/src/semantic/kernel/permission/`; its module comments say
 how a member is judged, and decision `members-are-derived-again-alone` why.
-Compiled code still uses the active checker's permissions (#480 switches).
+At the measured revisions, compiled code used the active checker's permissions.
 
 [`differences.tsv`](differences.tsv) has one row for each pair of adjacent
 statements, run of them and counted loop on which the checkers differ: the
@@ -318,7 +318,7 @@ execute are the row "local" of the table above, with four more in Firn and, at
 
 ## Reproduce
 
-The corpus rows are printed by
+At the revisions with both checkers, including `2137ff44ed`, the corpus rows are printed by
 `driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new`
 with `--nocapture`, the others by the job `loops` of
 `.github/workflows/downstream-compare.yml`. A row's cause is what the printed line

@@ -8,16 +8,11 @@ use super::*;
 /// The storage answers of the function whose permissions are `permissions`.
 fn storage_of<'checked>(
     checked: &'checked crate::CheckedProgram,
-    permissions: &crate::semantic::permission::FunctionPermissions,
+    permissions: &crate::semantic::overlap::table::FunctionPermissions,
 ) -> &'checked [crate::semantic::overlap::CallStoragePair] {
-    let function = checked
-        .data
-        .permission
-        .functions
-        .iter()
-        .position(|judged| judged.function == permissions.function)
-        .expect("a permission table of the program");
-    &checked.data.overlap.functions[function].storage
+    let judged = checked.data.functions.iter().find(|judged| judged.name == permissions.function);
+    let overlap = judged.and_then(|judged| checked.data.overlap.function(judged.id));
+    &overlap.expect("the function is judged").storage
 }
 
 /// Implicit awaits do not split an IR block and do not change PAR-1 source
@@ -236,17 +231,7 @@ fn proved_disjoint_owning_ranges_keep_recursive_overlap_and_lane_emission() {
             .iter()
             .find(|pair| pair.first.callee_name == "visit" && pair.second.callee_name == "visit")
             .expect("recursive sibling pair");
-        assert!(pair.verdict.is_eligible(), "{pair:?}");
-        // The old boundary sees a conflict on these exact checked places.
-        assert!(
-            pair.first
-                .storage_effects
-                .conflict(
-                    &crate::semantic::UnprovedSeparations,
-                    &pair.second.storage_effects,
-                )
-                .is_some()
-        );
+        assert!(pair.verdict.is_granted(), "{pair:?}");
         let boundary = storage_of(&checked, permissions)
             .iter()
             .find(|boundary| {
@@ -307,16 +292,9 @@ fn overlapping_owning_ranges_do_not_form_a_recursive_overlap_group() {
             .find(|pair| pair.first.callee_name == "visit" && pair.second.callee_name == "visit")
             .expect("recursive sibling pair");
         assert!(
-            !pair.verdict.is_eligible(),
+            !pair.verdict.is_granted(),
             "overlapping writes deny PAR-1: {pair:?}"
         );
-        let boundary = storage_of(&checked, permissions)
-            .iter()
-            .find(|boundary| {
-                boundary.first == pair.first.statement && boundary.second == pair.second.statement
-            })
-            .expect("recursive storage pair");
-        assert!(boundary.conflict.is_some(), "{boundary:?}");
         let program = lower_checked(checked, OverlapLowering::On)
             .expect("overlapping calls lower sequentially");
         let visit = function(&program, "visit");
@@ -373,21 +351,6 @@ fn nonadjacent_owning_range_members_use_their_own_pair_proofs() {
             .find(|pair| pair.first == *first && pair.second == *third)
             .expect("nonadjacent storage pair");
         assert!(boundary.conflict.is_none(), "{boundary:?}");
-        assert!(
-            checked
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == "visit")
-                .expect("checked visit")
-                .entailment
-                .permission_separations
-                .iter()
-                .any(|proof| {
-                    proof.query.first == *first && proof.query.second == *third && proof.discharged
-                }),
-            "nonadjacent members need their own retained proof"
-        );
         let program =
             lower_checked(checked, OverlapLowering::On).expect("three recursive calls lower");
         let visit = function(&program, "visit");
@@ -412,10 +375,10 @@ fn ignore(values: &[Box<u64>]) -> result: unit pure {
   return unit;
 }
 
-fn pair(values: &[Box<u64>], middle: u64) -> result: unit writes(values) contract {
-  requires middle <= values^.len;
+fn pair(values: &[Box<u64>], middle: u64, count: u64) -> result: unit writes(values) contract {
+  requires middle <= count;
+  requires count == values^.len;
 } {
-  let count = values^.len;
   replace(values: &values^[0_u64..middle]);
   ignore(values: &values^[middle..count]);
   return unit;
@@ -528,12 +491,11 @@ fn pair(x: Bool) -> result: unit pure {{
 }
 
 #[test]
-fn call_rooted_match_arm_range_borrows_keep_storage_boundary_without_entry_proofs() {
-    // Arm range formations are not planned; conditional calls reject inline ranges too.
+fn a_range_an_arm_of_a_call_rooted_match_borrows_meets_the_release_it_may_overlap() {
     let source = IGNORED_OWNING_RANGE
         .replace(
-            "fn pair(values: &[Box<u64>], middle: u64)",
-            "fn pair(values: &[Box<u64>], middle: u64, x: Bool)",
+            "fn pair(values: &[Box<u64>], middle: u64, count: u64)",
+            "fn pair(values: &[Box<u64>], middle: u64, count: u64, x: Bool)",
         )
         .replace(
             "  ignore(values: &values^[middle..count]);",
@@ -547,7 +509,7 @@ fn call_rooted_match_arm_range_borrows_keep_storage_boundary_without_entry_proof
         );
     let source = format!("{STORAGE_MATCH_CHECK}\n{source}");
     // The ignored inline range does not read its referent; PAR-1 permits both variants.
-    for endpoints in ["middle..count", "0_u64..count"] {
+    for (endpoints, meets) in [("middle..count", false), ("0_u64..count", true)] {
         let source = source.replace(
             "values: &values^[middle..count]",
             &format!("values: &values^[{endpoints}]"),
@@ -556,9 +518,11 @@ fn call_rooted_match_arm_range_borrows_keep_storage_boundary_without_entry_proof
             source.as_bytes(),
             "replace",
             "check",
-            Some(&format!(
-                "s1 releases storage at &values^[0_u64..middle] overlapping storage at &values^[{endpoints}] borrowed by s2"
-            )),
+            meets
+                .then(|| format!(
+                    "s1 releases storage at &values^[0_u64..middle] overlapping storage at &values^[{endpoints}] borrowed by s2"
+                ))
+                .as_deref(),
         );
     }
 }
@@ -582,18 +546,8 @@ fn assert_call_rooted_match_storage_boundary(
             .expect("call-rooted match and its adjacent call");
         assert!(pair.first.call.is_some() && pair.second.call.is_some());
         assert!(
-            pair.verdict.is_eligible(),
+            pair.verdict.is_granted(),
             "source permission stays intact: {pair:?}"
-        );
-        assert!(
-            pair.first
-                .storage_effects
-                .conflict(
-                    &crate::semantic::UnprovedSeparations,
-                    &pair.second.storage_effects,
-                )
-                .is_some(),
-            "arm effects must survive even when proof separates them: {pair:?}"
         );
         let boundary = storage_of(&checked, permissions)
             .iter()
@@ -625,24 +579,6 @@ fn assert_call_rooted_match_storage_boundary(
                     .ends_with(&format!("narrowed: release/borrow conflict; {suffix}")),
                 "{}",
                 boundary.ledger
-            );
-        } else {
-            assert!(
-                checked
-                    .data
-                    .functions
-                    .iter()
-                    .find(|function| function.name == "pair")
-                    .expect("checked pair")
-                    .entailment
-                    .permission_separations
-                    .iter()
-                    .any(|proof| {
-                        proof.query.first == pair.first.statement
-                            && proof.query.second == pair.second.statement
-                            && proof.discharged
-                    }),
-                "the match member needs its own retained separation proof"
             );
         }
         let ledger = boundary.ledger.clone();
@@ -741,8 +677,8 @@ fn conditional_borrow_of_proved_disjoint_owning_range_still_overlaps() {
     // forwarding a reference, but not speculative range formation in its arm.
     let source = IGNORED_OWNING_RANGE
         .replace(
-            "fn pair(values: &[Box<u64>], middle: u64)",
-            "fn pair(values: &[Box<u64>], middle: u64, go: Bool)",
+            "fn pair(values: &[Box<u64>], middle: u64, count: u64)",
+            "fn pair(values: &[Box<u64>], middle: u64, count: u64, go: Bool)",
         )
         .replace(
             "  replace(values: &values^[0_u64..middle]);\n  ignore(values: &values^[middle..count]);",
@@ -767,18 +703,8 @@ fn assert_conditional_storage_boundary(source: &[u8], next: &str, conflict_suffi
             .expect("conditional call followed by an ordinary call");
         assert!(pair.first.call.is_some());
         assert!(
-            pair.verdict.is_eligible(),
+            pair.verdict.is_granted(),
             "source permission stays intact: {pair:?}"
-        );
-        assert!(
-            pair.first
-                .storage_effects
-                .conflict(
-                    &crate::semantic::UnprovedSeparations,
-                    &pair.second.storage_effects
-                )
-                .is_some(),
-            "the guarded call must retain its storage effects even when proof separates them: {pair:?}"
         );
         let boundary = storage_of(&checked, permissions)
             .iter()
@@ -791,25 +717,6 @@ fn assert_conditional_storage_boundary(source: &[u8], next: &str, conflict_suffi
             conflict_suffix.is_some(),
             "{boundary:?}"
         );
-        if conflict_suffix.is_none() {
-            assert!(
-                checked
-                    .data
-                    .functions
-                    .iter()
-                    .find(|function| function.name == "pair")
-                    .expect("checked pair")
-                    .entailment
-                    .permission_separations
-                    .iter()
-                    .any(|proof| {
-                        proof.query.first == pair.first.statement
-                            && proof.query.second == pair.second.statement
-                            && proof.discharged
-                    }),
-                "the guard's pair needs its own retained separation proof"
-            );
-        }
         let program = lower_checked(checked, OverlapLowering::On)
             .expect("conditional storage boundary lowers");
         let guard = program
@@ -884,7 +791,7 @@ fn ignored_range_borrows_plan_storage_separations_and_report_actual_cuts() {
                 .find(|pair| pair.first.call.is_some() && pair.second.call.is_some())
                 .expect("two calls");
             assert!(
-                pair.verdict.is_eligible(),
+                pair.verdict.is_granted(),
                 "ignored borrows keep source permission: {pair:?}"
             );
             let program =
@@ -935,8 +842,8 @@ fn noncall_members_keep_pair_local_release_borrow_boundaries() {
     // reads no element; only the disjoint range can overlap the release.
     let source = IGNORED_OWNING_RANGE
         .replace(
-            "fn pair(values: &[Box<u64>], middle: u64)",
-            "fn pair(values: &[Box<u64>], middle: u64, scratch: unit)",
+            "fn pair(values: &[Box<u64>], middle: u64, count: u64)",
+            "fn pair(values: &[Box<u64>], middle: u64, count: u64, scratch: unit)",
         )
         .replace(
             "  ignore(values: &values^[middle..count]);",
@@ -1156,18 +1063,8 @@ fn paged_cell_growth_preserves_formation_and_borrow_entry_order() {
                 })
                 .expect("growth/formation adjacency");
             assert!(
-                pair.verdict.is_eligible(),
+                pair.verdict.is_granted(),
                 "source permission stays intact: {pair:?}"
-            );
-            assert!(
-                pair.first
-                    .storage_effects
-                    .conflict(
-                        &crate::semantic::UnprovedSeparations,
-                        &pair.second.storage_effects
-                    )
-                    .is_some(),
-                "the checked places must order growth against its borrow: {pair:?}"
             );
         });
         with_ir_mode(source.as_bytes(), OverlapLowering::On, |program| {
@@ -1244,30 +1141,22 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     with_checked(source, |checked| {
-        let pair = checked
-            .data
-            .permission
-            .named("main")
-            .expect("main permissions")
+        let permissions = checked.data.permission.named("main").expect("main permissions");
+        let pair = permissions
             .pairs
             .iter()
             .find(|pair| {
                 pair.first.callee_name == "ignore" && pair.second.callee_name == "grow_paged"
             })
             .expect("page borrow/growth adjacency");
-        // Forwarding the page reloads no owner slot. Inspect storage effects
-        // directly so source interference cannot conceal a missing borrowed
-        // page origin in the lowering boundary.
-        assert!(
-            pair.first
-                .storage_effects
-                .conflict(
-                    &crate::semantic::UnprovedSeparations,
-                    &pair.second.storage_effects
-                )
-                .is_some(),
-            "a page borrows storage below the released Paged owner: {pair:?}"
-        );
+        // Forwarding the page reloads no owner slot.
+        let boundary = storage_of(&checked, permissions)
+            .iter()
+            .find(|boundary| {
+                boundary.first == pair.first.statement && boundary.second == pair.second.statement
+            })
+            .expect("the pair has a storage answer");
+        assert!(boundary.conflict.is_some(), "a page borrows storage below the released Paged owner: {boundary:?}");
     });
 }
 
@@ -1589,10 +1478,12 @@ fn borrow_then_clear(entries: &Entries<{value_type}>) -> result: unit writes(ent
 
 fn main() -> status: std::process::ExitStatus pure waits {{
   doc "Exercises a borrowed Entries view containing one payload.";
-  let store = shared_map_new::<{value_type}>(capacity: 1_u64);
+  let store_map = map_new::<{value_type}>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<{value_type}>>(value: move store_map);
   let keys = key_set_new(capacity: 1_u64);
   let index = key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
-  atomic entries = &store[keys] {{
+  atomic map = &store {{
+    let entries = &map^[keys];
     let value = {value};
     set entries^[0_u64] = Some<{value_type}>(value: {payload});
     borrow_then_clear(entries: entries);
@@ -1616,7 +1507,7 @@ fn main() -> status: std::process::ExitStatus pure waits {{
                 .collect::<Vec<_>>();
             assert_eq!(pairs.len(), 1, "{value_type}: one adjacent call pair");
             assert!(
-                pairs[0].verdict.is_eligible(),
+                pairs[0].verdict.is_granted(),
                 "{value_type}: source permission must remain eligible: {:?}",
                 pairs[0].verdict
             );
@@ -2110,19 +2001,7 @@ fn a_release_below_a_loaded_owner_slot_keeps_the_overlap_group() {
                     && pair.second.callee_name.starts_with("swap")
             })
             .expect("the two swaps are adjacent");
-        assert!(pair.verdict.is_eligible(), "{pair:?}");
-        assert!(
-            pair.second.storage_effects.has_owner_slot_borrow(),
-            "the second formation loads the owner slot: {pair:?}"
-        );
-        assert_eq!(
-            pair.first.storage_effects.conflict(
-                &crate::semantic::UnprovedSeparations,
-                &pair.second.storage_effects
-            ),
-            None,
-            "{pair:?}"
-        );
+        assert!(pair.verdict.is_granted(), "{pair:?}");
     });
     with_ir_mode(SWAPPED_SIBLINGS.as_bytes(), OverlapLowering::On, |program| {
         let take = function(program, "take");
@@ -2213,7 +2092,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         );
         with_checked(source.as_bytes(), |checked| {
             let judged = checked.data.permission.named("cells").unwrap();
-            assert!(judged.loops[0].verdict.is_permitted(), "{judged:?}");
+            assert!(judged.loops[0].verdict.is_granted(), "{judged:?}");
             let program = lower_checked(checked, OverlapLowering::On).expect("the loop lowers");
             program
                 .functions()

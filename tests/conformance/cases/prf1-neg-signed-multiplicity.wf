@@ -6,6 +6,8 @@ fn inner(p: i64, k: i64, j: i64, n: i64) -> at: i64 pure contract {
   requires k <= 1000_i64;
   requires p < k;
   requires j < n;
+  requires 0_i64 <= p;
+  requires 0_i64 <= j;
 } {
   doc "A signed multiplicity could scale a premise by a negative number, which reverses it.";
   let span = n * k;

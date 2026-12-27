@@ -236,7 +236,7 @@ them, and for a window part; `cap`, the element total, for the selector `all`;
 and the boundaries of a run for one of its segments [REF-4]. The length a
 measure step names, as a location's last step, is with a run's element total,
 which only a write of the whole storage changes. A step's own read of `len`,
-a part's or a page's, is not one of these: the draft attributes that read to
+a part's or a page's, is not one of these: the specification attributes that read to
 the path that names it. -/
 def StepR.positionWords (tc : TypeCells Ty) (last : Bool) : StepR Ty → List Nat
   | .index t _ | .range t _ _ | .page t _ => if (tc.subscript t).reads then [Layout.head, Layout.cap] else []
