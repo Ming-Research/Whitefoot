@@ -4,7 +4,7 @@ import Fixtures.StoreWays
 /-!
 # Where the acts of an edge are led below a parameter's referent
 
-`ledAlike` (`Whitefoot/RowActsStatements.lean`) says that the version of a parameter's
+`ledAlike` (`Whitefoot/RowActsStatements/Evaluation.lean`) says that the version of a parameter's
 referent leads the acts still to come where the store leads them. It is decided here
 before each act of the edges two programs take: one whose row does not read the
 referent, a requirement bounding the subscript, and one that writes through one
