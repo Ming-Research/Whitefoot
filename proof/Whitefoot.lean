@@ -1413,6 +1413,8 @@ import Whitefoot.DescribeProof.ComparedCalls
 import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
+import Whitefoot.DescribeProof.LedAlike
+import Whitefoot.DescribeProof.LedBounds
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Runs
