@@ -119,14 +119,23 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     exact kept.written
   have ended : R.CallEnded src s f.readAct (m :: prior) (SPt.of g.point) start (R.reading src made earlier s g) a1 args
       a2 := by
-    refine ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl, rfl,
-      params, kept.ended, leaves, ?_⟩
-    intro before' info' after' st' into state
-    rw [at_.into] at into
-    rw [at_.state] at state
-    cases into
-    cases state
-    exact kept.given
+    refine ⟨m, prior, made, earlier, g, strand, store, events, c, atEnd, params, List.suffix_refl _, row, rfl, rfl,
+      kept.ended, ?_, leaves, ?_⟩
+    · intro before' info' after' st' into state
+      rw [at_.into] at into
+      rw [at_.state] at state
+      cases into
+      cases state
+      exact kept.given
+    · rintro entry passed dests resume rfl
+      have given := argued fun _ _ eq => by cases eq
+      refine ⟨given.2.2.2.2.1, ?_⟩
+      intro before' info' after' st' into state
+      rw [at_.into] at into
+      rw [at_.state] at state
+      cases into
+      cases state
+      exact given.2.2.2.2.2
   have begins : R.Begins src m prior s f start b out :=
     .returned made earlier g strand store events c atEnd start a1 a2 b inputs args out row (callEnds_bare kept.ended)
       traced back leaves

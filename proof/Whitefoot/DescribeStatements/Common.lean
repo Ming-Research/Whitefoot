@@ -588,6 +588,17 @@ abbrev CallLeaves (src : SourceProgram) (from_ atEnd : Machine SourcePt) (p q : 
         ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
           a2.store.get? w.2 = atEnd.store.get? w.2
 
+/-- The calling row that enters a body and the acts that evaluate its
+arguments agree off the destinations the row left empty [OP-12]. For each
+covered valuation, the parameter values the acts give occur among the
+bindings the row passes. The witnesses need not be the exit frame. -/
+def BodyArguments (src : SourceProgram) (p q : SPt) (a1 : ArrivalAt (R.setting src))
+    (args : SValuation → Prop) (store : Store) (passed : List (String × Held)) (dests : List Place) : Prop :=
+  (∀ z : Place, (∀ d ∈ dests, store.get? d = none → d.overlaps z = false) → a1.store.get? z = store.get? z) ∧
+  ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+    R.stateAt src p = some st → ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∃ sent, ReturnArgs (R.setting src) (st.applyAll before) info v sent ∧ ∀ e ∈ sent, (e.name, e.held) ∈ passed
+
 /-- A call that activation `act` of strand `s` made at the point `p`, and that
 goes on at `q`, ended. The arrival `a` before it is the reading of the machine
 that made it: the activation can have made other calls there, in other passages
@@ -596,18 +607,21 @@ valid. The arrival `a2` after it has what the machine in which it ended
 (`CallEnds`) and the one it goes on from (`Control.goesOnFrom`) give it
 (`CallLeaves`). The parameters of that end are the arguments the state
 gives the call (`ReturnArgs`). In particular, when the row itself computes
-the result, it is those arguments that are all values. -/
+the result, it is those arguments that are all values. A call that enters
+a body retains its actual bindings and the comparison of the two stores.
+The row and the return are both earlier than `now`. -/
 def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) (p q : SPt)
     (a a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
-  ∃ prior made earlier g strand store events c atEnd,
-    prior <:+ ms ∧ CallRow R src prior s act made earlier g strand store events c ∧ SPt.of g.point = p ∧
+  ∃ now prior made earlier g strand store events c atEnd params,
+    (now :: prior) <:+ ms ∧ CallRow R src prior s act made earlier g strand store events c ∧ SPt.of g.point = p ∧
     a = R.reading src made earlier s g ∧
-    ∃ params, CallEnds R src prior s made earlier g store events params atEnd c ∧
-      R.CallLeaves src (c.goesOnFrom made atEnd) atEnd p q a1 args a2 ∧
-      ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
-        R.stateAt src p = some st →
-        ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-          ReturnArgs (R.setting src) (st.applyAll before) info v params
+    CallEnds R src prior s made earlier g store events params atEnd c ∧
+    (∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+      R.stateAt src p = some st → ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+        ReturnArgs (R.setting src) (st.applyAll before) info v params) ∧
+    R.CallLeaves src (c.goesOnFrom made atEnd) atEnd p q a1 args a2 ∧
+    ∀ entry passed dests resume, c = .call entry passed dests resume →
+      R.BodyArguments src p q a1 args store passed dests
 
 /-- Each reference of the roots of the state at `p` that is valid at `a'` was
 valid at `a`, an earlier arrival of activation `act` there. What other sources

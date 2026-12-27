@@ -209,20 +209,22 @@ theorem return_cases (h : DescribePremises w permits src env start received)
     (((∀ t ty, targetAt (R.setting src) (st.applyAll before) v a1.store t held ty = true →
           targetAt (R.setting src) (st.applyAll before) v a2.store t held ty = true) ∧
       (∀ ty, ReferentThere (R.setting src) a1.store ty held → ReferentThere (R.setting src) a2.store ty held)) ∨
-      ∃ prior made earlier g strand store events entry passed dests resume top rs atEnd,
-        prior <:+ ms ∧ CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) ∧
+      ∃ now prior made earlier g strand store events entry passed dests resume top rs atEnd,
+        (now :: prior) <:+ ms ∧ CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) ∧
         SPt.of g.point = p ∧ a = R.reading src made earlier s g ∧
-        CalleeEnds R src prior s act earlier top rs atEnd ∧ R.CallLeaves src atEnd atEnd p q a1 args a2) := by
-  obtain ⟨prior, made, earlier, g, strand, store, events, c, atEnd, sub, row, rfl, rfl,
-    passedArgs, ends, leaves, given⟩ := ended
+        CalleeEnds R src prior s act earlier top rs atEnd ∧ R.CallLeaves src atEnd atEnd p q a1 args a2 ∧
+        R.BodyArguments src p q a1 args store passed dests) := by
+  obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, passedArgs, within, row, rfl, rfl,
+    ends, given, leaves, body⟩ := ended
+  have sub := (List.suffix_cons now prior).trans within
   have know := FormalsApart.runsKnown covered formed h
   cases ends with
   | body entry passed dests resume top rs ends _ =>
     have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
     rw [← Others.read_ready h free reach row.ready, row.own] at ends
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
-    refine ⟨fun z d above hz => ?_, .inr ⟨prior, made, earlier, g, strand, store, events, entry, passed, dests,
-      resume, top, rs, atEnd, sub, row, rfl, rfl, ends, leaves⟩⟩
+    refine ⟨fun z d above hz => ?_, .inr ⟨now, prior, made, earlier, g, strand, store, events, entry, passed, dests,
+      resume, top, rs, atEnd, within, row, rfl, rfl, ends, leaves, body _ _ _ _ rfl⟩⟩
     exact body_heads h free ex sub row ends (a := R.reading src made earlier s g) rfl taken
       (wellFormed_iff.1 (know.states _ _ state)) acts
       (call_operands h.reads into) admits covers returned leaves.1 (leaves.2 _ _ _ _ into state v admits covers)
