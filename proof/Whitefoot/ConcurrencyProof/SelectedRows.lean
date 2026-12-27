@@ -140,17 +140,19 @@ theorem Selects.both {t : Tok} {r : String} {n : Nat}
     (found : scope.lookup t.text = some r)
     (plain : measured? prm src (.node "place" (.node "pbase" [.leaf t] :: steps)) = none)
     (path : Selects prm src act scope (.binding act r) steps xs q)
-    (large : steps.length + 5 ≤ n) (read : Held → Row Q) (write : Place → Row Q) :
+    (large : steps.length + 5 ≤ n) :
     let dest := Tree.node "place" (.node "pbase" [.leaf t] :: steps)
-    ReadsTo xs (withAtom prm src act scope n (.node "atom" [dest]) read) (.read q read) ∧
-    ReadsTo xs (withPlace prm src act scope n dest write) (write q) := by
+    (∀ read : Held → Row Q, ReadsTo xs (withAtom prm src act scope n (.node "atom" [dest]) read) (.read q read)) ∧
+    ∀ write : Place → Row Q, ReadsTo xs (withPlace prm src act scope n dest write) (write q) := by
   obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by omega⟩
   dsimp only
   constructor
-  · rw [DescribeProof.withAtom_place rfl plain, withPlace]
+  · intro read
+    rw [DescribeProof.withAtom_place rfl plain, withPlace]
     simp only [Tree.kids, found]
     exact path m (by omega) _
-  · rw [withPlace]
+  · intro write
+    rw [withPlace]
     simp only [Tree.kids, found]
     exact path (m + 1) (by omega) _
 
@@ -185,9 +187,8 @@ theorem Selects.assignment {op : String} {operand : Tree} {left : Bool}
     binaryRow_some (Q := Q) (act := act) (scope := pi.scope) (caller := pt.fn) binary
   let dest := Tree.node "place" (.node "pbase" [.leaf t] :: steps)
   let finish := fun v => withPlace prm src act pi.scope pi.fuel dest (assignedAt prm src info mk pt act f pi v)
-  have reads := fun (k : Held → Row Q) => (Selects.both found plain path large k (fun _ => k (.owned .unit))).1
-  refine ⟨finish, fun v => (Selects.both found plain path large finish
-    (assignedAt prm src info mk pt act f pi v)).2, ?_⟩
+  obtain ⟨reads, writes⟩ := Selects.both (Q := Q) found plain path large
+  refine ⟨finish, fun v => writes (assignedAt prm src info mk pt act f pi v), ?_⟩
   rw [set_selected prod place expr first call object inst, runs]
   cases left with
   | true =>
@@ -195,5 +196,26 @@ theorem Selects.assignment {op : String} {operand : Tree} {left : Bool}
       (operated true (prm.operation op []) finish o))
   | false =>
     exact ⟨_, rfl, fun v => reads (fun o => operated false (prm.operation op []) finish o v)⟩
+
+/-- A constant mark selects only the destination. In the member's
+marking code there is no read or release of a displaced value. -/
+theorem Selects.mark {v : Owned}
+    (prod : pi.stmt.prod = "set_stmt")
+    (place : pi.stmt.kids.find? (·.prod == "place") =
+      some (.node "place" (.node "pbase" [.leaf t] :: steps)))
+    (expr : pi.stmt.kids.find? (·.prod == "expr") = some e) (first : pt.phase = 0)
+    (found : pi.scope.lookup t.text = some r)
+    (path : Selects prm src act pi.scope (.binding act r) steps xs q)
+    (large : steps.length + 4 ≤ pi.fuel) (value : constant? prm src e = some v)
+    (vacant : prm.displaced src pt act = some .vacant) :
+    ReadsTo xs (stmtRow mk prm src info pt act f pi)
+      (.write q (.owned v) (edge mk prm info f act pt.pos pt.phase [] pi.next [])) := by
+  obtain ⟨call, object, inst, runs⟩ :=
+    constant_some (Q := Q) (act := act) (scope := pi.scope) (caller := pt.fn) value
+  rw [set_selected prod place expr first call object inst]
+  obtain ⟨n, fuel⟩ : ∃ n, pi.fuel = n + 1 := ⟨pi.fuel - 1, by omega⟩
+  rw [fuel, runs, withPlace]
+  simp only [Tree.kids, found, assignedAt, vacant]
+  exact path n (by omega) _
 
 end Kernel.Varied
