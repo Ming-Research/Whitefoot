@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.CalleeAccumulates
 import Whitefoot.ArrayRows
+import Whitefoot.DescribeProof.Expressions.Atoms
 
 /-! # The two selections of an accumulated place
 
@@ -23,7 +24,7 @@ variable {xs : List (Place × Held)} {row tail : Row Q}
 
 /-- Moving the row into a member moves each binding it reads.
 A reference read from storage already names its actual target. -/
-theorem ReadsTo.member (w : MemberAt) (a : ActId) (h : ReadsTo xs row tail) :
+theorem ReadsTo.member {row tail : Row SourcePt} (w : MemberAt) (a : ActId) (h : ReadsTo xs row tail) :
     ReadsTo (xs.map fun x => (w.place a x.1, x.2)) (w.row a row) (w.row a tail) := by
   induction h with
   | done => exact .done _
@@ -146,13 +147,53 @@ theorem Selects.both {t : Tok} {r : String} {n : Nat}
   obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by omega⟩
   dsimp only
   constructor
-  · rw [withAtom]
-    simp only [Tree.kids, plain]
-    rw [withPlace]
+  · rw [DescribeProof.withAtom_place rfl plain, withPlace]
     simp only [Tree.kids, found]
     exact path m (by omega) _
   · rw [withPlace]
     simp only [Tree.kids, found]
     exact path (m + 1) (by omega) _
+
+variable {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {info : PosLookup}
+  {mk : SourcePt → List Passed → Q} {t : Tok} {r : String} {e : Tree}
+
+/-- The old value may be on either side. The continuation after the
+operation selects the very same destination, with no write in either
+selection. The operand's own accesses are judged separately. -/
+theorem Selects.assignment {op : String} {operand : Tree} {left : Bool}
+    (prod : pi.stmt.prod = "set_stmt")
+    (place : pi.stmt.kids.find? (·.prod == "place") =
+      some (.node "place" (.node "pbase" [.leaf t] :: steps)))
+    (expr : pi.stmt.kids.find? (·.prod == "expr") = some e) (first : pt.phase = 0)
+    (found : pi.scope.lookup t.text = some r)
+    (plain : measured? prm src (.node "place" (.node "pbase" [.leaf t] :: steps)) = none)
+    (path : Selects prm src act pi.scope (.binding act r) steps xs q)
+    (large : steps.length + 5 ≤ pi.fuel)
+    (binary : let old := Tree.node "atom" [.node "place" (.node "pbase" [.leaf t] :: steps)]
+      binaryRow? prm src e = some (op, if left then old else operand, if left then operand else old)) :
+    let source := stmtRow mk prm src info pt act f pi
+    let arg := withAtom (Q := Q) prm src act pi.scope pi.fuel operand
+    ∃ finish : Held → Row Q,
+      (∀ v, ReadsTo xs (finish v) (assignedAt prm src info mk pt act f pi v q)) ∧
+      if left then
+        ReadsTo xs source (.read q fun o => arg (operated true (prm.operation op []) finish o))
+      else
+        ∃ take : Held → Row Q, source = arg take ∧ ∀ v,
+          ReadsTo xs (take v) (.read q fun o => operated false (prm.operation op []) finish o v) := by
+  dsimp only at binary ⊢
+  obtain ⟨call, object, inst, runs⟩ :=
+    binaryRow_some (Q := Q) (act := act) (scope := pi.scope) (caller := pt.fn) binary
+  let dest := Tree.node "place" (.node "pbase" [.leaf t] :: steps)
+  let finish := fun v => withPlace prm src act pi.scope pi.fuel dest (assignedAt prm src info mk pt act f pi v)
+  have reads := fun (k : Held → Row Q) => (Selects.both found plain path large k (fun _ => k (.owned .unit))).1
+  refine ⟨finish, fun v => (Selects.both found plain path large finish
+    (assignedAt prm src info mk pt act f pi v)).2, ?_⟩
+  rw [set_selected prod place expr first call object inst, runs]
+  cases left with
+  | true =>
+    exact reads (fun o => withAtom prm src act pi.scope pi.fuel operand
+      (operated true (prm.operation op []) finish o))
+  | false =>
+    exact ⟨_, rfl, fun v => reads (fun o => operated false (prm.operation op []) finish o v)⟩
 
 end Kernel.Varied
