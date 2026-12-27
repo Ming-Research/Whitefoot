@@ -135,6 +135,41 @@ abbrev changed (history : HistoryOf σ) (a : ArrivalAt σ) (act : Act σ) (p : P
     ArrivalAt σ :=
   { a with store := s, history := history act (some p) h a.history }
 
+/-- A physical slot path ends in its index. Check the whole path from the
+base, including the layout's prefix, using that index as the witness. -/
+def slotsB (σ : StateSetting) [DecidableEq σ.Ty] (base : Option σ.Ty) (ty : σ.Ty) (run : Option Held) : Bool :=
+  match base, run with
+  | some t, some (.range b es _) =>
+    (σ.element t).any fun el => decide ((σ.referent ty).bind σ.element = some el) &&
+      es.all fun p => decide (p = b.below (σ.toRelSetting.slotPath t (p.path.getLast?.getD 0)))
+  | _, _ => false
+
+theorem slotsB_sound {base : Option σ.Ty} {ty : σ.Ty} {run : Option Held}
+    (h : slotsB σ base ty run = true) : TakesSlots σ base (some ty) run := by
+  unfold slotsB at h
+  split at h
+  · rename_i t b es ks
+    cases he : σ.element t with
+    | none => simp [he] at h
+    | some el =>
+      simp only [he, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at h
+      refine ⟨t, el, b, es, ks, rfl, he, h.1, rfl, fun p hp => ?_⟩
+      exact ⟨p.path.getLast?.getD 0, of_decide_eq_true (List.all_eq_true.mp h.2 p hp)⟩
+  · cases h
+
+/-- A subrange keeps the parent's physical slots, which need not be
+paths of the formal version. Only an actual range discharges this case. -/
+def hasRange : Option Held → Bool
+  | some (.range ..) => true
+  | _ => false
+
+theorem hasRange_sound {x : Option Held} (h : hasRange x = true) :
+    ∃ b es ks, x = some (.range b es ks) := by
+  unfold hasRange at h
+  split at h
+  · exact ⟨_, _, _, rfl⟩
+  · cases h
+
 /-- The arrival after an act, where `ActTaken` holds of it. An atomic entry
 places its state where `later` does and leaves the store as it is, so the
 arrival before it is one of the machine that enters. `history` gives the
@@ -233,7 +268,17 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
         !(st.facts.all (·.id != fact.id)) ||
           decideStated σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) fact.stated
     then some a else none
-  | .constant .. | .formRange .. | .slice .. | .measureAt .. | .measureThrough .. | .lengthOf .. => none
+  | .formRange name len root path ty sel e =>
+    if newNodesB st v (.formRange name len root path ty sel e) &&
+      rangeAt σ st v a name root path ty sel (st.canonTerm e) &&
+      (hasRange ((sel.canonical st.canon).parent?.bind (contentIn (evalAll σ v st))) ||
+        slotsB σ (st.versionType root path) ty (v.own name)) then some a else none
+  | .slice name len ref mode lo hi ty e =>
+    if newNodesB st v (.slice name len ref mode lo hi ty e) &&
+      sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) &&
+      (hasRange (contentIn (evalAll σ v st) (st.canon ref)) ||
+        slotsB σ ((st.tyOf (st.canon ref)).bind σ.referent) ty (v.own name)) then some a else none
+  | .constant .. | .measureAt .. | .measureThrough .. | .lengthOf .. => none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
@@ -374,7 +419,32 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       simp only [new, Bool.not_true, Bool.false_or] at d
       exact decideStated_holds d
     · cases h
-  | constant | formRange | slice | measureAt | measureThrough | lengthOf => simp [takeAct] at h
+  | formRange name len root path ty sel e =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i ok
+      cases h
+      simp only [Bool.and_eq_true, Bool.or_eq_true] at ok
+      refine ⟨rfl, newNodesB_sound ok.1.1, ok.1.2, fun noRun => ?_⟩
+      rcases ok.2 with parent | slots
+      · obtain ⟨b, es, ks, hb⟩ := hasRange_sound parent
+        obtain ⟨r, hr, held⟩ := Option.bind_eq_some_iff.mp hb
+        exact (noRun r b es ks hr held).elim
+      · exact slotsB_sound slots
+    · cases h
+  | slice name len ref mode lo hi ty e =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i ok
+      cases h
+      simp only [Bool.and_eq_true, Bool.or_eq_true] at ok
+      refine ⟨rfl, newNodesB_sound ok.1.1, ok.1.2, fun noRun => ?_⟩
+      rcases ok.2 with parent | slots
+      · obtain ⟨b, es, ks, hb⟩ := hasRange_sound parent
+        exact (noRun b es ks hb).elim
+      · exact slotsB_sound slots
+    · cases h
+  | constant | measureAt | measureThrough | lengthOf => simp [takeAct] at h
   | leave root =>
     simp only [takeAct] at h
     split at h

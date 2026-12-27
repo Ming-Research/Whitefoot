@@ -129,6 +129,20 @@ def ready (hi : Nat) : Bool :=
 #guard ready 1
 #guard !ready 2
 
+-- The caller supplied one slot. A second is out of bounds, and substituting
+-- an empty capture for the one selected cannot pass the same step.
+local instance : DecidableEq σ.Ty := inferInstanceAs (DecidableEq MT)
+
+def takesInterval (hi captured : Nat) : Bool :=
+  let v := { values hi with own := (values captured).own }
+  (StatementInstances.takeAct (fun _ _ _ h => h) v (before hi) v arrived form).isSome
+
+#guard takesInterval 0 0
+#guard takesInterval 1 1
+#guard !takesInterval 2 2
+#guard !takesInterval 1 0
+#guard !StatementInstances.slotsB σ (some partTy) refTy passed
+
 /-- Even an empty interval cannot supply an owned value of the run type. -/
 theorem run_not_owned : ¬ ∃ w, σ.typed w partTy = true := by
   rintro ⟨w, h⟩

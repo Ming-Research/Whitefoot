@@ -848,7 +848,6 @@ def referencePrograms : List (String × String × List Target) :=
   let callPart := fun body => text (part body) ["  part(lo: 1_u64, hi: 4_u64);"]
   let outer := ["    let q = &a[lo..hi];"]
   let computed := ["    let m = lo + 1_u64;", "    let q = &a[m..hi];"]
-  let pair := [loopAt "main" [3] [0, 1], loopAt "main" [4] [0, 1]]
   [("through a local reference", text [] (localArray ++ times 3 ["    set r^[i] = i;"]), [loopAt "main" [2]]),
    ("through a copy", text [] (localArray ++ ["  let q = r;"] ++ times 3 ["    set q^[i] = i;"]),
     [loopAt "main" [3]]),
@@ -888,9 +887,10 @@ def referencePrograms : List (String × String × List Target) :=
     [runAt "main" [3]]),
    ("copies before and inside loops", sixCells (["  let r = &a;", "  let c = r;"] ++
     times 2 ["    set c^[i] = 5_u64;"] ++ times 2 ["    let q = r;", "    let k = i + 2_u64;", "    set q^[k] = 6_u64;"]),
-    pair),
+    [runAt "main" [3], loopAt "main" [3] [0, 1] (some [3]), loopAt "main" [4] [0, 1] (some [4])]),
    ("ranges formed by successive loops", sixCells (["  let lo = 1_u64;", "  let hi = 6_u64;"] ++
-    times 2 (outer ++ ["    set q^[i] = 3_u64;"]) ++ times 2 (computed ++ ["    set q^[i] = 4_u64;"])), pair),
+    times 2 (outer ++ ["    set q^[i] = 3_u64;"]) ++ times 2 (computed ++ ["    set q^[i] = 4_u64;"])),
+    [loopAt "main" [3] [0, 1], loopAt "main" [4] [0, 1]]),
    ("range loop and five writes", text [] ([array "a" 7, "  let r = &a[0_u64..3_u64];"] ++
     times 2 ["    set r^[i] = 5_u64;"] ++ ["  let p = &r^[1_u64..3_u64];", "  let q = &a[3_u64..5_u64];",
     "  let w = &a;", "  set p^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;", "  set q^[0_u64] = 3_u64;",
