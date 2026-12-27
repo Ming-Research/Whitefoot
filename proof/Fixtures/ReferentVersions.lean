@@ -376,8 +376,8 @@ private def takingProgram := taking ++ "\n" ++ FirstCaseCorners.textOf [
   let win := Kernel.Ty.prelude "Slots" [elem] [.lit 4]
   CallForms.checkEnd takingProgram
     [("take_back", [win, elem], []), ("slots_new", [elem], [.lit 4]), ("place_back", [win, elem], [])] 7
-    (typed := fun prm => { prm with measure := fun _ step =>
-      if step.tokens.any (·.text == "len") then some (.word [Layout.len]) else none })
+    (typed := fun prm => { prm with
+      measure := fun _ s => if s.tokens.any (·.text == "len") then some (.word [Layout.len]) else none })
 
 /-! ## Instances that fail
 
