@@ -48,6 +48,11 @@ The construct table's rows run on the model's machine, with operation values, ca
 The Lean proof that starts pass only values covers all code with overlap sites from a source, since the starting row is undefined if an argument evaluates to a reference.
 - rejected: an agent proposed proving the premise only for programs without `spawn`; the architect rejected it for the owner, because programs with both starts and overlap sites would need an extra premise until the model checks argument types.
 
+### decision the-machine-lists-states-beside-a-statements-target
+The Lean machine's atomic header lists the objects a statement names beside its target; the statement holds all of them and writes only the target's state.
+- rejected: an agent proposed one list of all the objects in place of the target; the architect rejected it for the owner, because dozens of Lean works under way would all have to change (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
+- rejected: an agent proposed a second field of the strand for the objects held beside; the architect rejected it for the owner, because a clause left out there raises no Lean error and the theorem then says nothing of a cancellation (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
+
 ### decision the-machine-overlaps-one-code
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.

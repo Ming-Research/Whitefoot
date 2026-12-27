@@ -196,7 +196,7 @@ private def isAtomicEnd : Event → Bool
   | _ => false
 
 private def isAtomicEffect : Event → Bool
-  | { kind := .atomicEffect _, .. } => true
+  | { kind := .atomicEffect _ _, .. } => true
   | _ => false
 
 private def waited : Option Coded :=

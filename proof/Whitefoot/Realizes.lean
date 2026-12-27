@@ -2263,8 +2263,11 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
     (match evs.getLast? with
      | some (.handle x h) => dest == Place.binding act x && handleNames o h && next n
      | _ => false)
-  | .atomicBegin o _ n =>
-    rels.isEmpty &&
+  | .atomicBegin o hd n =>
+    -- An event of this chapter binds one state, so a statement that names a
+    -- state beside its target realizes no node, though the machine runs it.
+    -- #2125 extends the event.
+    (rels.isEmpty && hd.beside.isEmpty) &&
     (match evs.getLast? with
      | some (.atomicBegin x h _) =>
        store.root? (.binding act x) == some (.ref ⟨.state o, []⟩) && handleNames o h && next n
@@ -4581,7 +4584,7 @@ def guardStateFit {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty)
     (nodeOf : NodeMap P Ty) (m : Machine P) (st : Strand P) : Bool :=
   match st.pending, st.mode with
   | [], .atomic o h seen _ =>
-    (h.words[seen.length]?).isSome || m.strands.any (fun x => x.id != st.id && x.holding.contains o) ||
+    (h.words[seen.length]?).isSome || (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) ||
       match st.frames.head?.bind (statementAt prog nodeOf) with
       | some (b, x, _) =>
         match b.decl? x with
@@ -4796,7 +4799,7 @@ theorem LawfulCells.word_scalar {tc : TypeCells Ty} (h : LawfulCells tc) (v : Ow
     tc.scalar tc.word v = v.isInt 64 false := h.2.2.2.2.2.2.2.2 v
 
 /-- At one machine, every object a strand's atomic statement holds or has
-begun on lives: the statement counts as one of its object's handles until it
+begun on lives: the statement counts as one handle of each until it
 completes, so the object stays live until then [SHARE-2, EXEC-2]. -/
 def Machine.statementsLive {P : Type} (m : Machine P) : Prop :=
   ∀ st ∈ m.strands, ∀ (o : ObjId), (o ∈ st.holding ∨ st.mode.begun o = true) →
@@ -4808,7 +4811,7 @@ def statementObjectsLiveB {P : Type} (m : Machine P) : Bool :=
   m.strands.all fun st =>
     st.holding.all (fun o => (m.obj? o).any (·.live)) &&
       match st.mode with
-      | .atomic o _ _ _ => (m.obj? o).any (·.live)
+      | .atomic o h _ _ => (h.held o).all fun i => (m.obj? i).any (·.live)
       | _ => true
 
 /-- An object the machine has, and that lives. -/
@@ -4829,11 +4832,9 @@ theorem statementObjectsLiveB_iff {P : Type} (m : Machine P) :
     · exact (m.obj_any_live o).mp (hs.1 o ho)
     · revert hs ho
       cases st.mode with
-      | atomic t _ _ _ =>
+      | atomic t h _ _ =>
         intro hs ho
-        have e : t = o := by simpa [Mode.begun] using ho
-        subst e
-        exact (m.obj_any_live t).mp hs.2
+        exact (m.obj_any_live o).mp (List.all_eq_true.mp hs.2 o (by simpa [Mode.begun] using ho))
       | run => intro _ ho; simp [Mode.begun] at ho
       | joining _ _ _ => intro _ ho; simp [Mode.begun] at ho
       | host _ _ _ _ _ => intro _ ho; simp [Mode.begun] at ho
@@ -4843,7 +4844,7 @@ theorem statementObjectsLiveB_iff {P : Type} (m : Machine P) :
       fun o ho => (m.obj_any_live o).mpr (h st hst o (.inr ho))
     revert hb
     cases st.mode with
-    | atomic t _ _ _ => intro hb; exact hb t (by simp [Mode.begun])
+    | atomic t h _ _ => intro hb; exact List.all_eq_true.mpr fun o ho => hb o (by simp [Mode.begun, ho])
     | run => intro _; rfl
     | joining _ _ _ => intro _; rfl
     | host _ _ _ _ _ => intro _; rfl
