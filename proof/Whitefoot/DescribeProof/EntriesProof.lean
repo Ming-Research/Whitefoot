@@ -12,7 +12,7 @@ that a row of a caller entered by a call or a start (`entered`).
   (`start_reading`).
 - A row's callee has the parameters, the requirements and the type invariants
   from its caller's state (`passed_meets`), and its arguments are apart by
-  `EntryArgumentsApart`.
+  `EntryArgumentsApart` (`EntryArguments.lean`).
 
 What an entry's clauses read is then available, and the way from the entry to
 the arrival is the function's leading invariant statements (`entry_way`): the

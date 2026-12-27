@@ -8,19 +8,21 @@ import Whitefoot.DescribeProof.StartedCalls
 
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
-take, `WaysKept`, `ReferencesSelect`, `RowsPassArguments`, `EntryArgumentsApart`,
-`SuppliedReturnsReadThere`, `ClosedStatesHold`,
-`ReturnedReferencesValid` and `StartedCallsPrecede`. The first arrival of an
-activation reads the machine it arrives in (`first_reading`). An activation
-that arrives again after a point that makes a call left that point by a row
-(`left_from`, `left_row`), and the row's control says which part speaks of the
-call: a call of a body, a join of a started call, a call of the host, or a call
-made in place. The
-state before the call describes the machine at which it was made, so the
-arguments are taken there (`CallsTake`), and a part gives the arrival after
-the call. The transfers from it end at an arrival with the places the caller
-had at the call, and the machine reads each root of the caller at that place
-still (`places_kept`), so the last arrival settles into the machine's.
+take, `WaysKept`, `ReferencesSelect`, `RowsPassArguments`,
+`EntryArgumentsApart`, `SuppliedReturnsReadThere`, `ClosedStatesHold`,
+`ReturnedReferencesValid` and `StartedCallsPrecede`.
+`entriesAndReturns_of_passed` (`EntryArguments.lean`) gives it the proofs of
+`EntriesDescribed` and `EntryArgumentsApart`, which import this file. The
+first arrival of an activation reads the machine it arrives in
+(`first_reading`). An activation that arrives again after a point that makes a
+call left that point by a row (`left_from`, `left_row`), and the row's control
+says which part speaks of the call: a call of a body, a join of a started call,
+a call of the host, or a call made in place. The state before the call describes the machine at
+which it was made, so the arguments are taken there (`CallsTake`), and a part
+gives the arrival after the call. The transfers from it end at an arrival with
+the places the caller had at the call, and the machine reads each root of the
+caller at that place still (`places_kept`), so the last arrival settles into
+the machine's.
 -/
 
 namespace Kernel

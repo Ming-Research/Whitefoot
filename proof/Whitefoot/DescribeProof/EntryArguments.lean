@@ -1,0 +1,381 @@
+import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+import Whitefoot.DescribeProof.EntriesProof
+import Whitefoot.DescribeProof.OwnWriteApart
+import Whitefoot.DescribeProof.TakenFrom
+import Whitefoot.StateProof.EntryApart
+
+/-!
+# The arguments a row passes are apart at the entry of the function (part L8, #2165)
+
+`entryArgumentsApart` proves `EntryArgumentsApart`. A caller compares the places the
+row and the contract of the function it calls select from the arguments, and finds
+them apart where one is written (`comparedApart`). The proof reads them where the
+activation begins, at the node of the function's first point: what chapter 9 says
+there of the function's own row holds in that machine's store (`NodeRow`), and
+`StateProof.EntryApart.comparedApart_entry` takes it to the places the states compare.
+
+`Reader.EntersWith` also names library entries. For the current `Reader.code`,
+ownership gives every ready frame a node, and `SuppliedConfined` gives a library
+entry none. Once #1872 links definitions, the library case will need the
+comparison at the caller, since there is no node inside the definition.
+
+What it needs of each reference parameter is its `EntryAt`:
+
+- the row that entered the function gave it a reference to values of its type
+  (`passed_meets`), and binds the same reference again under the name chapter 9 reads
+  (`entering_copies`);
+- the regions of its row and its contract are paths chapter 9 compares
+  (`DescribePremises.entries`), where no entry goes on after a selection of many
+  elements (`entry_ends`);
+- the positions of those regions have one value in both readings, and what it leads to
+  has its type (`DescribePremises.entered`).
+
+A position of a requirement that a read gives may have no value. The region then
+selects no element, and the requirement says nothing of one [REL-4], so the proof
+takes no premise that the read is defined.
+-/
+
+namespace Kernel
+namespace DescribeProof.EntryArguments
+
+open StateProof RootsLive _root_.Kernel.DescribeProof.Formed
+
+/-! ## What the entered activation keeps of each reference -/
+
+section Row
+
+variable {Ty P : Type} [DecidableEq Ty]
+
+theorem argsMatch_types {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId} {sa : AState Ty} :
+    ∀ (tys : List Ty) (as : List (Arg Ty)) (hs : List Held),
+      argsMatch c val store act sa tys as hs = true → hs.length = tys.length
+  | [], [], [], _ => rfl
+  | [], [], _ :: _, ok => by simp [argsMatch] at ok
+  | [], .own _ :: _, hs, ok => by cases hs <;> simp [argsMatch] at ok
+  | [], .ref _ :: _, hs, ok => by cases hs <;> simp [argsMatch] at ok
+  | _ :: _, [], hs, ok => by cases hs <;> simp [argsMatch] at ok
+  | _ :: _, .own _ :: _, [], ok => by simp [argsMatch] at ok
+  | _ :: _, .ref _ :: _, [], ok => by simp [argsMatch] at ok
+  | _ :: tys, .own _ :: as, _ :: hs, ok => by
+    simp only [argsMatch, Bool.and_eq_true] at ok
+    exact congrArg Nat.succ (argsMatch_types tys as hs ok.2)
+  | _ :: tys, .ref _ :: as, _ :: hs, ok => by
+    simp only [argsMatch, Bool.and_eq_true] at ok
+    exact congrArg Nat.succ (argsMatch_types tys as hs ok.2)
+
+/-- A row that enters a function binds each reference it passes twice: to the parameter,
+and to the name that keeps what the parameter was given. A start passes none. -/
+theorem entering_copies {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store} {act : ActId} {before : Nat → Option Store}
+    {frames : List (Frame SourcePt)} {store : Store} {events : List RowEvent} {c : Control SourcePt} {entry : SourcePt}
+    {args : List (String × Held)} (enters : EntryRows.Entering c entry args)
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store events c) = true) {i k : Nat}
+    {body : Body Ty} (at_ : nodeOf entry = some (i, k)) (code : prog[i]? = some body) {x : String} {t : Ty}
+    (param : (x, t, BindMode.ref) ∈ body.params) : ∃ v, (x, v) ∈ args ∧ (entryName x, v) ∈ args := by
+  have paired : ∀ {f : Nat}, nodeOf entry = some (f, 0) →
+      args.map (·.1) = ((prog[f]?).map Body.boundNames).getD [] → (match prog[f]? with
+        | some cb => entryArgsMatch cb args
+        | none => false) = true → ∃ v, (x, v) ∈ args ∧ (entryName x, v) ∈ args := by
+    intro f here names copies
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans here))
+    rw [code] at names copies
+    have copies : entryArgsMatch body args = true := copies
+    unfold entryArgsMatch at copies
+    obtain ⟨v, one, two, -⟩ := entry_pair names (Bool.and_eq_true_iff.1 copies).2 param
+    exact ⟨v, one, two⟩
+  unfold stepRealizes stepRealizesAt at h
+  split at h
+  · cases h
+  · rename_i c0 st1 node _
+    simp only [Bool.and_eq_true] at h
+    have acts := h.1.1
+    have passed := (stepLeaves_parts h.1.2).callArgsMatch
+    simp only [stepActs, Bool.and_eq_true] at acts
+    have control := acts.2
+    unfold controlMatches at control
+    generalize nodeReleases c0 st1 node.evs = pair at control
+    obtain ⟨_, _⟩ := pair
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
+    · dsimp only at control
+      rw [Bool.and_eq_true] at control
+      have control := control.2
+      split at control
+      · rename_i last
+        simp only [Bool.and_eq_true, beq_iff_eq] at control
+        unfold callArgsMatch at passed
+        rw [last] at passed
+        dsimp only at passed
+        exact paired control.1.1.1 control.1.1.2 (Bool.and_eq_true_iff.1 passed).2
+      · rename_i last
+        simp only [Bool.and_eq_true, beq_iff_eq] at control
+        unfold callArgsMatch at passed
+        rw [last] at passed
+        dsimp only at passed
+        exact paired control.1.1.1 control.1.1.2 (Bool.and_eq_true_iff.1 passed).2
+      · cases control
+    · dsimp only at control
+      rw [Bool.and_eq_true] at control
+      have control := control.2
+      split at control
+      · rename_i last
+        simp only [Bool.and_eq_true, beq_iff_eq] at control
+        exfalso
+        obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans control.1.1.1))
+        have names := congrArg List.length control.1.1.2.1
+        unfold callArgsMatch at passed
+        rw [last] at passed
+        dsimp only at passed
+        have types := argsMatch_types _ _ _ passed
+        have refs : 0 < (body.params.filter (·.2.2 == .ref)).length :=
+          List.length_pos_of_mem (List.mem_filter.2 ⟨param, by simp⟩)
+        rw [code] at names
+        unfold paramTys at types
+        rw [code] at types
+        simp only [Option.map_some, Option.getD_some, Body.boundNames, List.length_map, List.length_append] at names types
+        omega
+      · cases control
+
+end Row
+
+/-! ## What an argument refers to -/
+
+/-- A typed capture refers to values of its type. -/
+theorem there_of_captured {σ : StateSetting} {s : Store} {h : Held} {rty : σ.Ty} {mode : Option RangeMode} {q : Place}
+    (captured : captureTyped σ rty mode s q h = true) : ReferentThere σ s rty h := by
+  cases h with
+  | owned => cases captured
+  | ref p ks =>
+    simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true] at captured
+    obtain ⟨⟨-, at_⟩, w, held, typed⟩ := captured
+    rw [beq_iff_eq.1 at_] at held
+    exact ⟨w, held, typed⟩
+  | range b es ks =>
+    simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at captured
+    obtain ⟨⟨-, apart⟩, el, element, each⟩ := captured
+    exact ⟨projectRange s es, rfl, placesApart_nodup apart, fun p hp => (each p hp).1, el, element,
+      fun p hp => (each p hp).2⟩
+
+/-- The parameters a function's entry knows are its reference parameters. -/
+theorem known_param {σ : StateSetting} {sig : EntrySig σ} (formed : sig.formed = true) {r : String} {d : FormalReads}
+    (known : (r, d) ∈ (entryRoots σ sig).known) :
+    ∃ x ty rty, (x, ty, true) ∈ sig.params ∧ σ.referent ty = some rty ∧ d = formalReads σ sig x := by
+  rw [(entryRoots_shape formed).known] at known
+  obtain ⟨⟨x, ty, isRef⟩, listed, eq⟩ := List.mem_map.1 known
+  obtain ⟨mem, isTrue⟩ := List.mem_filter.1 listed
+  obtain rfl : isRef = true := isTrue
+  cases eq
+  have mem := List.mem_reverse.1 mem
+  have refers : (σ.referent ty).isSome = true := ((params_apart formed).2.2 _ mem).2
+  obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
+  exact ⟨x, ty, rty, mem, referent, rfl⟩
+
+section Source
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {w : Witness R} {permits : HostPermits}
+
+/-! ## The entries of the function's row -/
+
+/-- A way of one step that comes to another point begins with a step. -/
+theorem way_begins {passes : SPt → ArrivalAt (R.setting src) → Prop} {p q : SPt} {a b : ArrivalAt (R.setting src)}
+    {before after : SValuation → Prop} (way : R.StepWay src passes p a before q b after) :
+    p = q ∨ ∃ r c out, SymStep (R.symbolic src) (R.derives src) p a before r c out := by
+  cases way with
+  | here => exact .inl rfl
+  | last _ _ _ _ _ _ step _ => exact .inr ⟨_, _, _, step⟩
+  | more _ _ _ _ _ _ _ _ _ step _ _ _ => exact .inr ⟨_, _, _, step⟩
+
+/-- An edge from a function's entry is among the transfers. -/
+theorem edge_listed (reads : R.Reads src) {p q : SPt} {sig : EntrySig (R.setting src)}
+    (begins : SymCode.into (R.symbolic src) p = .entry sig) (edge : R.EdgeTo src p q) {st : State (R.setting src)}
+    (state : R.stateAt src p = some st) :
+    ∃ acts, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) := by
+  have listed : ∃ acts, Kernel.DescribeProof.Formed.Listed (R.symbolic src).table (R.symbolic src).nexts (p, acts) := by
+    rcases edge with mem | ⟨acts, mem⟩
+    · generalize is : SymCode.into (R.symbolic src) q = i at mem
+      have there : (q, i) ∈ (R.symbolic src).table := into_listed reads is fun eq => by
+        subst eq
+        have same : p = q := List.mem_singleton.1 mem
+        rw [← same, begins] at is
+        cases is
+      cases i with
+      | entry => cases mem
+      | step p' acts =>
+        obtain rfl : p = p' := List.mem_singleton.1 mem
+        exact ⟨acts, .inl ⟨_, there, List.mem_singleton.2 rfl⟩⟩
+      | header p' acts =>
+        obtain rfl : p = p' := List.mem_singleton.1 mem
+        exact ⟨acts, .inl ⟨_, there, List.mem_singleton.2 rfl⟩⟩
+      | invariant p' acts =>
+        obtain rfl : p = p' := List.mem_singleton.1 mem
+        exact ⟨acts, .inl ⟨_, there, List.mem_singleton.2 rfl⟩⟩
+      | continuation p' acts =>
+        obtain rfl : p = p' := List.mem_singleton.1 mem
+        exact ⟨acts, .inl ⟨_, there, List.mem_singleton.2 rfl⟩⟩
+      | join _ _ ins =>
+        obtain ⟨⟨p', acts⟩, one, rfl⟩ := List.mem_map.1 mem
+        exact ⟨acts, .inl ⟨_, there, one⟩⟩
+    · have mem : (p, acts) ∈ ((R.symbolic src).nexts.lookup q).getD [] := mem
+      cases found : (R.symbolic src).nexts.lookup q with
+      | none =>
+        rw [found] at mem
+        cases mem
+      | some l =>
+        rw [found] at mem
+        exact ⟨acts, .inr ⟨(q, l), Formed.mem_of_lookup _ _ _ found, mem⟩⟩
+  obtain ⟨acts, listed⟩ := listed
+  have one := listed_transfer (R.symbolic src) (R.derives src) listed
+  rw [show (statesOf (R.symbolic src) (R.derives src)).lookup p = some st from state] at one
+  exact ⟨acts, one⟩
+
+/-- No entry of the row of a function that has a point goes on after a selection of many
+elements, since none of a state's does (`AllSelectionsEnd`). -/
+theorem entry_ends (h : DescribePremises w permits src env entryStart received) {g : SourceFn}
+    (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig)
+    (formed : sig.formed = true) {passes : SPt → ArrivalAt (R.setting src) → Prop} {pt : SourcePt}
+    {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
+    (way : R.StepWay src passes (entryPt g) a before (SPt.of pt) b after) {x : String} {ty : (R.setting src).Ty}
+    (mem : (x, ty, true) ∈ sig.params) : RegionReads.SelectionsEnd (formalReads (R.setting src) sig x) = true := by
+  have tag : (entryPt g).tag ≠ (SPt.of pt).tag := by
+    show "entry" ≠ if pt.caller.isSome && pt.phase == memberReturnPhase then "call 0" else ""
+    split <;> simp
+  rcases way_begins way with same | ⟨_, _, _, step⟩
+  · exact absurd (congrArg SPt.tag same) tag
+  · obtain ⟨st, state⟩ := symStep_state step
+    have into := entry_into h.reads hg entry
+    obtain ⟨acts, taken⟩ := edge_listed h.reads into (edge_of_step step) state
+    have made := FormsProof.state_made (acceptedCodeFormed R src h.accepts h.reads).1 state
+    rw [into] at made
+    simp only [transfer, transferRule, Option.map_some, Option.some.injEq] at made
+    have like : Extend.QuietWF (entryRoots (R.setting src) sig) st := made ▸ entry_state h.laws formed
+    exact h.ends _ st [] acts taken _ _ ((like.1.formal? _).trans (entry_formal formed mem).2)
+
+end Source
+
+end DescribeProof.EntryArguments
+
+open DescribeProof DescribeProof.EntryRows DescribeProof.EntryArguments DescribeProof.OwnWriteApart StateProof in
+/-- The places the row and the contract of a function select from the arguments a row
+passed it are apart where one is written. -/
+theorem entryArgumentsApart : EntryArgumentsApart := by
+  intro passes covered formed typed others rows ways references R w permits src env entryStart received h free m
+    prior so more s f ready arrives first sig entered
+  letI := R.bodyTypes src
+  obtain ⟨i, j, body, fn, b, n, o, K⟩ := nodeRow_of h free so.execution so.inOrder ready
+  obtain ⟨g, hg, point, entry⟩ : ∃ g ∈ (R.source src).fns,
+      f.point = entryOf g ∧ (R.stateParams src).entry g = some sig := by
+    rcases entered with source | ⟨_, _, _, _, supplied, _⟩
+    · exact source
+    · have noSite := h.base.supplied.1 f.point (by simp [supplied])
+      cases noSite.symm.trans (h.runs.1 f.point i j K.node)
+  have source : R.InSource src f.point := by
+    show ((R.source src).fn? f.point.fn).isSome = true
+    rw [point, (Formed.entry_point g).1]
+    exact Option.isSome_iff_exists.2 ⟨g, CallEdges.found_fn h.reads hg⟩
+  cases prior with
+  | nil => exact absurd rfl more
+  | cons made earlier =>
+    have before := soFar_before so (List.suffix_refl _)
+    have calls := (rows covered formed typed others R w permits src env entryStart received h free made earlier
+      before).calls
+    obtain ⟨caller, k, strand, store, events, c, fn', args, st, acts, info, inputs, a1, values, point', bound, passed⟩ :=
+      EntryRows.entered h covered free so calls ready source first
+    obtain rfl : fn' = g := Formed.function_same h.reads passed.mem hg (by
+      have same := congrArg SourcePt.fn (point'.symm.trans point)
+      rwa [(Formed.entry_point fn').1, (Formed.entry_point g).1] at same)
+    have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
+      before (so.before _ (List.suffix_refl _)) caller k strand passed.ready passed.found st acts info inputs
+      passed.state passed.owed passed.traced store events c args passed.ran passed.enters.passes a1 values passed.taken
+    obtain ⟨given, -, -⟩ := passed_meets h free so.execution
+      (references covered formed ways R w permits src env entryStart received h free made earlier before) bound passed
+      gives ready arrives first entry
+    have reach := newest_reached so.execution
+    have read : f.readAct = f.act := Others.read_ready h free reach ready
+    obtain ⟨atEntry, places⟩ := first_places so.execution arrives first
+    have signature := entry_formed h.accepts h.reads hg entry
+    have entersAs := entered_signature h.accepts h.reads passed.mem entry passed.given passed.callee
+    -- The way from the entry, of which the states' premises speak.
+    obtain ⟨_, _, ⟨_, _, _, way⟩, -⟩ := entry_way h.laws h.validity h.accepts h.reads hg entry signature so.execution
+      first point atEntry (by
+        rw [read]
+        exact hidden_empty h.reads bound hg entry signature
+          (fun b hb => by rw [← entersAs.contract]; exact gives.names b hb) _ _)
+    -- What the caller's row bound.
+    obtain ⟨-, _, found, -, -, -, callers, frames⟩ := passed.ready
+    obtain rfl := Option.some.inj (found.symm.trans passed.found)
+    have row : RanRow (R.started src entryStart received) made caller _ k callers store events c :=
+      ⟨passed.ready, found, frames, passed.ran⟩
+    obtain ⟨_, _, _, real⟩ := row.realized h free (newest_reached (execution_tail so.execution).2)
+    -- What chapters 7 and 9 say where the activation begins.
+    obtain ⟨reads, rt, leads⟩ := h.entered free m (made :: earlier) so.execution so.inOrder more s f ready arrives first
+      _ hg point sig entry i j body fn b n o K.node K.code K.view
+    obtain ⟨sig', entry', -, names, -⟩ := h.reads.entry fn' hg
+    rw [entry] at entry'
+    cases entry'
+    rw [atEntry]
+    refine EntryApart.comparedApart_entry (rt := rt) h.laws (by rw [K.cells]; exact K.lawful) K.whole K.below K.own
+      fun r d known => ?_
+    obtain ⟨x, ty, rty, mem, referent, rfl⟩ := known_param signature known
+    obtain ⟨p, held, place, there, -, -, refs⟩ := given x ty true mem
+    obtain ⟨-, _, rty', -, referent', captured⟩ := refs rfl
+    obtain rfl := Option.some.inj (referent.symm.trans referent')
+    rw [atEntry] at captured
+    have inFrame := entryFrame_lookup signature mem place there
+    obtain ⟨t, param, listed⟩ := h.entries f.point sig
+      (List.mem_filterMap.2 ⟨fn', hg, by simp only [entry, Option.map_some, point]⟩) i j K.node body fn b n o K.code
+      K.view x ty rty mem referent (entry_ends h hg entry signature way mem)
+    obtain ⟨v, one, two⟩ := entering_copies (i := i) (k := j) passed.enters real
+      (by rw [← point]; exact K.node) K.code param
+    have copy : m.store.root? (.binding f.act (entryName x)) = some v := by
+      rw [bound.stored]
+      exact bindArgs_lookup store f.act args bound.distinct two
+    obtain rfl : v = held := by
+      have own : m.store.get? (Place.binding f.act x) = some v := by
+        rw [bound.stored]
+        exact bindArgs_lookup store f.act args bound.distinct one
+      have plain := (h.reads.parameters fn' hg x (by rw [← names]; exact List.mem_map.2 ⟨_, mem, rfl⟩)).1
+      rw [places, parameter_place plain, read] at place
+      cases place
+      exact Option.some.inj (own.symm.trans there)
+    have mode : heldRange v = (formalReads (R.setting src) sig x).mode.isSome := by
+      have mode := Writes.capture_mode captured
+      cases v <;> exact mode
+    obtain ⟨y, sel, root⟩ : ∃ y, v.sel? = some y ∧ rootSel m.store f.act (.refParam x) = some y := by
+      cases v with
+      | owned => cases captured
+      | ref q ks => exact ⟨_, rfl, by simp only [rootSel, copy]⟩
+      | range b es ks => exact ⟨_, rfl, by simp only [rootSel, copy]⟩
+    obtain ⟨u, shape, below⟩ := leads x t param y root
+    refine ⟨_, rty, t, u, y, inFrame, referent, ?_⟩
+    rw [K.cells]
+    refine ⟨listed, reads.positions _ _ known, reads.counted _ _ known, reads.known _ _ known, sel, root, mode, ?_, ?_,
+      fun q hq => (below q hq).2, fun q hq => ?_, there_of_captured captured⟩
+    · cases v with
+      | owned => cases sel
+      | ref q ks =>
+        cases sel
+        rw [← mode, ite_eq_right (show ¬ heldRange (.ref q ks) = true from Bool.false_ne_true)]
+        exact shape
+      | range b es ks =>
+        cases sel
+        rw [← mode, ite_eq_left (show heldRange (.range b es ks) = true from rfl)]
+        exact shape.1
+    · intro b es ks is
+      have is : v = .range b es ks := is
+      subst is
+      cases sel
+      exact shape.2
+    · rcases (below q hq).1 with addr | leaf
+      · exact .inl addr
+      · exact .inr (.inr leaf)
+
+/-- What entries and returns are, with both statements of the entries proved. -/
+theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references : ReferencesSelect)
+    (passed : RowsPassArguments) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
+    (writes : CallWritesApart) (store : ReturnsKeepStore)
+    (returned : ReturnedReferencesValid) (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed)
+    (started : StartedCallsPrecede) : EntriesAndReturns :=
+  entriesAndReturns ways references passed entryArgumentsApart suppliedReads closed entriesDescribed writes store returned guarantees
+    inPlace started
+
+end Kernel

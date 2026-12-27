@@ -187,6 +187,31 @@ def enteredWith (p : Prog) (l : Linked) (m : Machine SourcePt) (f : Frame Source
     (m.store.get? (.binding f.act x)).map fun held =>
       ({ name := x, root := .binding f.act x, held, ty } : RootEntry p.setting.toRelSetting)).getD []
 
+/-- The library case of `EntryComparedApart` on the linked machine. Even
+with two empty windows, `append` writes both lengths. Both bindings of
+each reference must agree, including in the control that aliases them. -/
+private def appendEntry (source : String) : Option Bool := do
+  let p : Prog := {
+    what := "two window parameters"
+    text := FirstCaseCorners.textOf (mainOf ["  let a = slots_new::<u8, 1>();", "  let b = slots_new::<u8, 1>();",
+      s!"  append(destination: &a, source: &{source});", exits "0_u8"])
+    picks := [("slots_new", [u8], [.lit 1]), ("slots_new", [u8], [.lit 1]), ("append", [slots1, slots1], [])]
+    tys := owned ["a", "b"] slots1, env := ends 0 0 }
+  let l ← p.linked
+  let d ← p.declared l.src "append#2"
+  let sig : EntrySig p.setting := {
+    fn := "append#2", params := d.ctx.params.map fun (x, ty) => (x, ty, true)
+    contract := d.contract, ctx := d.ctx }
+  let (m, s, f) ← (p.run l).findSome? fun m =>
+    ((readyOf m).find? fun (_, f) => f.point == suppliedPt 2).map fun (s, f) => (m, s, f)
+  let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none s f m
+  let roots := (entryFrame p.setting sig a).roots
+  guard (roots.length == 2 && roots.all fun e => m.store.get? (.binding f.act (entryName e.name)) == some e.held)
+  return comparedApart p.setting sig a.entry roots
+
+#guard appendEntry "b" == some true
+#guard appendEntry "a" == some false
+
 /-- Whether each run of a definition does what its table row says
 (`rowExecuted`), with its store at the return as `alter` gives it. -/
 def rowFollowed (p : Prog) (i : Nat) (name : String) (alter : Store → Store := id) : Option (List Bool) := do
