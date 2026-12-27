@@ -97,9 +97,35 @@ theorem Stands.mixed {a b c : Option Owned} {q : Path} (m : OMix a b c) (ha : St
     · obtain ⟨k, ys, rfl, len⟩ := header_agg h
       exact ⟨k, t', ys, ew, len ▸ lb⟩
 
+/-- Only the tags at proper prefixes matter to payload selection.
+Each may come from either of the contents naming the path. -/
+def TagsFrom (a b c : Option Owned) (q : Path) : Prop :=
+  ∀ r i s, q = r ++ i :: s →
+    (c.bind (·.at? r)).bind Owned.tag? = (a.bind (·.at? r)).bind Owned.tag? ∨
+    (c.bind (·.at? r)).bind Owned.tag? = (b.bind (·.at? r)).bind Owned.tag?
+
+theorem TagsFrom.below {a b c : Option Owned} {r q : Path} (m : TagsFrom a b c (r ++ q)) :
+    TagsFrom (a.bind (·.at? r)) (b.bind (·.at? r)) (c.bind (·.at? r)) q := by
+  intro d i s eq
+  have at_ := m (r ++ d) i s (by rw [eq, List.append_assoc])
+  rwa [bind_at_append, bind_at_append a, bind_at_append b] at at_
+
+theorem TagsFrom.here {a b c : Option Owned} {i : Nat} {q : Path} (m : TagsFrom a b c (i :: q)) :
+    c.bind Owned.tag? = a.bind Owned.tag? ∨ c.bind Owned.tag? = b.bind Owned.tag? := by
+  have at_ := m [] i q rfl
+  cases a <;> cases b <;> cases c <;> exact at_
+
+theorem tags_mixed {a b c : Option Owned} (m : OMix a b c) (q : Path) : TagsFrom a b c q := by
+  intro r _ _ _
+  rcases omix_at m r with e | e | ⟨u, v, w, ha, hb, hc, mix⟩
+  · exact .inl (by rw [e])
+  · exact .inr (by rw [e])
+  · rw [ha, hb, hc]
+    exact mix.header.imp (fun h => h.1.symm) fun h => h.1.symm
+
 /-- What a path names in two contents it names in one that mixes them. -/
 theorem wild_mixed : ∀ (P : SPath) {projected : Bool} {a b c : Option Owned} {ty : σ.Ty} {x : Path × σ.Ty},
-    OMix a b c → Stands c x.1 → x ∈ wildParts σ projected a ty P → x ∈ wildParts σ projected b ty P →
+    TagsFrom a b c x.1 → Stands c x.1 → x ∈ wildParts σ projected a ty P → x ∈ wildParts σ projected b ty P →
       x ∈ wildParts σ projected c ty P
   | [], _, _, _, _, _, _, _, _, ha, _ => by
     rw [wildParts] at ha ⊢
@@ -118,7 +144,7 @@ theorem wild_mixed : ∀ (P : SPath) {projected : Bool} {a b c : Option Owned} {
       obtain rfl : z = y := by
         obtain ⟨h1, h2⟩ := Prod.mk.inj eq
         exact Prod.ext (List.cons.inj h1).2 h2
-      exact List.mem_map.2 ⟨z, wild_mixed P (omix_at m [i]) (Stands.below (p := [i]) st) hy hz, rfl⟩
+      exact List.mem_map.2 ⟨z, wild_mixed P (TagsFrom.below (r := [i]) m) (Stands.below (p := [i]) st) hy hz, rfl⟩
   | .payload vn f :: P, projected, a, b, c, ty, x, m, st, ha, hb => by
     obtain ⟨vs, i, el, hv, hf, hc, y, hy, rfl⟩ := payload_mem ha
     obtain ⟨vs', i', el', hv', hf', hc', z, hz, eq⟩ := payload_mem hb
@@ -127,11 +153,7 @@ theorem wild_mixed : ∀ (P : SPath) {projected : Bool} {a b c : Option Owned} {
     obtain rfl : y = z := by
       obtain ⟨h1, h2⟩ := Prod.mk.inj eq
       exact Prod.ext (List.cons.inj h1).2 h2
-    have tag : c.bind Owned.tag? = a.bind Owned.tag? ∨ c.bind Owned.tag? = b.bind Owned.tag? := by
-      rcases m with rfl | rfl | ⟨u, v, w, rfl, rfl, rfl, mix⟩
-      · exact .inl rfl
-      · exact .inr rfl
-      · exact mix.header.imp (fun h => h.1.symm) fun h => h.1.symm
+    have tag := TagsFrom.here (i := i) (q := y.1) m
     have hc'' : ((c.bind Owned.tag?).isSome && indexIn vn vs == c.bind Owned.tag?) = true := by
       rcases tag with e | e
       · rw [e]
@@ -139,7 +161,7 @@ theorem wild_mixed : ∀ (P : SPath) {projected : Bool} {a b c : Option Owned} {
       · rw [e]
         exact hc'
     rw [wildParts_payload hv hf hc'']
-    exact List.mem_map.2 ⟨y, wild_mixed P (omix_at m [i]) (Stands.below (p := [i]) st) hy hz, rfl⟩
+    exact List.mem_map.2 ⟨y, wild_mixed P (TagsFrom.below (r := [i]) m) (Stands.below (p := [i]) st) hy hz, rfl⟩
   | .index s :: P, projected, a, b, c, ty, x, m, st, ha, hb => by
     rw [wildParts] at ha hb ⊢
     cases he : σ.element ty with
@@ -167,7 +189,7 @@ theorem wild_mixed : ∀ (P : SPath) {projected : Bool} {a b c : Option Owned} {
           obtain ⟨h1, h2⟩ := Prod.mk.inj eq
           obtain ⟨rfl, h3⟩ := List.cons.inj (List.append_cancel_left h1)
           obtain rfl : z = y := Prod.ext h3 h2
-          have mid := omix_at m (slotsBelow σ projected ty)
+          have mid := TagsFrom.below (r := slotsBelow σ projected ty) m
           obtain ⟨hp, t, ps, at_, lt⟩ := st (slotsBelow σ projected ty) k' z.1 rfl
           have ea : (a.bind fun x => x.at? (slotsBelow σ projected ty)) = some sa := hsa
           have eb : (b.bind fun x => x.at? (slotsBelow σ projected ty)) = some sb := hsb
@@ -177,7 +199,7 @@ theorem wild_mixed : ∀ (P : SPath) {projected : Bool} {a b c : Option Owned} {
           have hsc : c.bind (·.at? (slotsBelow σ projected ty)) = some (.agg hp t ps) := at_
           rw [hsc]
           exact List.mem_flatMap.2 ⟨k', List.mem_range.2 lt,
-            List.mem_map.2 ⟨z, wild_mixed P (omix_at mid [k']) (Stands.below (p := [k']) st') hy hz, rfl⟩⟩
+            List.mem_map.2 ⟨z, wild_mixed P (TagsFrom.below (r := [k']) mid) (Stands.below (p := [k']) st') hy hz, rfl⟩⟩
 
 /-! ## The steps of a path -/
 
@@ -265,7 +287,7 @@ theorem Named.mixed {l : HeaderLoc} {projected : Bool} {a b c : Owned} {ty el : 
     Named σ l projected c ty T el q := by
   have om : OMix (some a) (some b) (some c) := .inr (.inr ⟨a, b, c, rfl, rfl, rfl, m⟩)
   have stands := Stands.mixed om ha.stands hb.stands
-  refine ⟨wild_mixed _ om stands ha.along hb.along, stands, fun one => ?_⟩
+  refine ⟨wild_mixed _ (tags_mixed om _) stands ha.along hb.along, stands, fun one => ?_⟩
   rcases m.at q with e | e | ⟨_, _, w, _, _, e, _⟩
   · rw [e]
     exact ha.value one

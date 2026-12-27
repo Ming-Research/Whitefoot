@@ -20,17 +20,6 @@ def TagsKept (a b : Option Owned) (q : Path) : Prop :=
   ∀ r i s, q = r ++ i :: s →
     (b.bind (·.at? r)).bind Owned.tag? = (a.bind (·.at? r)).bind Owned.tag?
 
-theorem TagsKept.below {r : Path} (same : TagsKept a b (r ++ q)) :
-    TagsKept (a.bind (·.at? r)) (b.bind (·.at? r)) q := by
-  intro d i s eq
-  have at_ := same (r ++ d) i s (by rw [eq, List.append_assoc])
-  rwa [bind_at_append, bind_at_append a] at at_
-
-theorem TagsKept.here {i : Nat} (same : TagsKept a b (i :: q)) :
-    b.bind Owned.tag? = a.bind Owned.tag? := by
-  have at_ := same [] i q rfl
-  cases a <;> cases b <;> exact at_
-
 /-- In particular no sequence above the place was replaced by a map. -/
 theorem Stands.kept (st : Stands a q) (same : TagsKept a b q)
     (present : (b.bind (·.at? q)).isSome = true) : Stands b q := by
@@ -55,51 +44,10 @@ theorem Stands.kept (st : Stands a q) (same : TagsKept a b q)
 
 /-- A payload step reads a tag, and an element step needs the selected
 slot. Neither needs equality of the other parts of a sequence. -/
-theorem wild_kept : ∀ (P : SPath) {projected : Bool} {a b : Option Owned} {ty : σ.Ty} {x : Path × σ.Ty},
-    TagsKept a b x.1 → Stands b x.1 → x ∈ wildParts σ projected a ty P →
-      x ∈ wildParts σ projected b ty P
-  | [], _, _, _, _, _, _, _, h => by
-    rw [wildParts] at h ⊢
-    exact h
-  | .field f :: P, projected, a, b, ty, x, same, st, h => by
-    rw [wildParts] at h ⊢
-    cases hf : σ.field ty f with
-    | none => rw [hf] at h; cases h
-    | some pair =>
-      obtain ⟨i, el⟩ := pair
-      rw [hf] at h
-      obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
-      exact List.mem_map.2 ⟨y, wild_kept P (TagsKept.below (r := [i]) same)
-        (Stands.below (p := [i]) st) hy, rfl⟩
-  | .payload vn f :: P, projected, a, b, ty, x, same, st, h => by
-    obtain ⟨vs, i, el, hv, hf, hc, y, hy, rfl⟩ := payload_mem h
-    have eq : b.bind Owned.tag? = a.bind Owned.tag? := TagsKept.here (i := i) (q := y.1) same
-    rw [← eq] at hc
-    rw [wildParts_payload hv hf hc]
-    exact List.mem_map.2 ⟨y, wild_kept P (TagsKept.below (r := [i]) same)
-      (Stands.below (p := [i]) st) hy, rfl⟩
-  | .index idx :: P, projected, a, b, ty, x, same, st, h => by
-    rw [wildParts] at h ⊢
-    cases he : σ.element ty with
-    | none => rw [he] at h; cases h
-    | some el =>
-      rw [he] at h
-      cases old : a.bind (·.at? (slotsBelow σ projected ty)) with
-      | none => rw [old] at h; cases h
-      | some sa =>
-        rw [old] at h
-        obtain ⟨k, _, h⟩ := List.mem_flatMap.1 h
-        obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
-        obtain ⟨hp, t, ps, now, lt⟩ := st (slotsBelow σ projected ty) k y.1 rfl
-        have tags := TagsKept.below (r := slotsBelow σ projected ty) same
-        have below := Stands.below (p := slotsBelow σ projected ty) st
-        rw [now] at below tags
-        rw [old] at tags
-        have found : b.bind (·.at? (slotsBelow σ projected ty)) = some (.agg hp t ps) := now
-        rw [found]
-        exact List.mem_flatMap.2 ⟨k, List.mem_range.2 lt,
-          List.mem_map.2 ⟨y, wild_kept P (TagsKept.below (r := [k]) tags)
-            (Stands.below (p := [k]) below) hy, rfl⟩⟩
+theorem wild_kept (P : SPath) {projected : Bool} {ty : σ.Ty} {x : Path × σ.Ty}
+    (same : TagsKept a b x.1) (st : Stands b x.1) (h : x ∈ wildParts σ projected a ty P) :
+    x ∈ wildParts σ projected b ty P :=
+  wild_mixed P (fun r i s eq => .inl (same r i s eq)) st h h
 
 theorem Named.kept {l : HeaderLoc} {projected : Bool} {w v : Owned} {ty el : σ.Ty} {T : SPath}
     (n : Named σ l projected w ty T el q) (same : TagsKept (some w) (some v) q)

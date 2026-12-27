@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.Header.NamedOverlay
 import Whitefoot.DescribeProof.HeaderParts
 import Whitefoot.StateProof.Header.Present
 import Whitefoot.DescribeProof.SavedPlaces.Entering
@@ -47,6 +48,27 @@ theorem backedge_shapes (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} 
   have ok := (backedge_listed kept next part first last).1
   have ends := backedge_differs laws wf wi formed kept next cover part first last typed start finish
   exact ⟨o, start, fun _ => shapes_alike (FormsProof.partial_overlay laws ok ends same)⟩
+
+/-- A parameter can be shared. No agreement of the two values
+is needed here, only that a slot added since entry is backed by
+the corresponding storage sequence. -/
+theorem shared_named (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+    {a : ArrivalAt σ} {v : SValuation} {r old now : String} {ty : σ.Ty} {y x : Owned}
+    (wf : E.WellFormed = true) (wi : I.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
+    (next : I ∈ nexts) (cover : CoversUnder σ I a v) (part : h.takesPart r = true)
+    (first : E.rootVer r = some old) (last : I.rootVer r = some now) (typed : E.tyOf old = some ty)
+    (finish : contentValue (evalAll σ v I) now = some y) {q : Path} {l : HeaderLoc} {T : SPath} {el : σ.Ty}
+    (ny : NamedPlaces.Named σ l (E.projectionOf r).isSome y ty T el q)
+    (nx : NamedPlaces.Named σ l (E.projectionOf r).isSome x ty T el q)
+    (fits : ∀ o, contentValue (evalAll σ v E) old = some o → NamedPlaces.GrowthFits o x q) :
+    ∃ o, contentValue (evalAll σ v E) old = some o ∧
+      NamedPlaces.Named σ l (E.projectionOf r).isSome
+        (headerOverlay σ (E.projectionOf r).isSome o x ty (h.placesOf r)) ty T el q := by
+  obtain ⟨o, start⟩ := backedge_present laws wf wi kept next part first last typed finish
+  have ok := (backedge_listed kept next part first last).1
+  have ends := backedge_differs laws wf wi formed kept next cover part first last typed start finish
+  exact ⟨o, start, NamedPlaces.Named.overlay laws ok ends (fits o start) ny nx⟩
 
 /-- An ordinary root's version is the content of the store, so no
 prefix is exempt from the comparison. -/

@@ -204,6 +204,7 @@ import Whitefoot.StateProof.CallWrites.Observed
 import Whitefoot.StateProof.CallWrites.Mixed
 import Whitefoot.StateProof.Header.Places
 import Whitefoot.StateProof.Header.NamedPlaces
+import Whitefoot.StateProof.Header.NamedOverlay
 import Whitefoot.StateProof.Header.Locations
 import Whitefoot.StateProof.Header.JoinedLocations
 import Whitefoot.StateProof.Header.SavedInput
