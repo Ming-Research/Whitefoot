@@ -173,7 +173,7 @@ theorem found_read (laws : StateLaws (R.setting src)) (well : st0.WellFormed = t
     exact acts_wellFormed laws wellDone formedMid
   have one : act.formedIn (st0.applyAll (done ++ mid)) = true := by
     simpa only [State.actsFormed, Bool.and_true] using formedAct
-  have way := along.step taken
+  have way := along.step taken fun _ => rfl
   obtain ⟨after, listed⟩ := edge
   have both := place_read laws wellMid runs (prior := out) reading one got fun w holds covers => by
     have there := there w holds covers
