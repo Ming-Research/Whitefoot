@@ -57,7 +57,7 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
   · next amp p hk =>
     have path := I.borrow a amp p ok hk
     split
-    · next run hr => exact gives_map (ih.run _ _ _ (path.run hr)) fun _ h => h.1
+    · next run hr => exact gives_map (ih.run _ _ _ (path.of_run hr)) fun _ h => h.1
     · refine gives_bind (ih.place _ _ path) fun ⟨as, q⟩ h => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
       dsimp only
@@ -136,7 +136,7 @@ theorem measure_walks (ih : Evaluations F rd A fuel) (name : String) (p b : Tree
   | elements | entries =>
     unfold measureActs
     split
-    · next run hr => exact gives_map (ih.run _ _ _ (path.run hr)) fun _ h => h.1.append (walks_one trivial)
+    · next run hr => exact gives_map (ih.run _ _ _ (path.of_run hr)) fun _ h => h.1.append (walks_one trivial)
     · refine gives_bind (ih.place _ _ path) fun ⟨_, _⟩ h => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
       exact gives_bind (gives_any _) fun _ _ => gives_some (h.1.append (walks_one trivial))
@@ -171,7 +171,7 @@ theorem place_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : S
       obtain ⟨⟨as, src⟩, run, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨bs, path⟩, tail, h⟩ := Option.bind_eq_some_iff.1 h
       cases h
-      obtain ⟨first, out⟩ := ih.run _ _ _ (within.run hb) _ run
+      obtain ⟨first, out⟩ := ih.run _ _ _ (within.of_run hb) _ run
       refine ⟨first.append (ih.steps _ _ _ more _ tail), fun _ _ e => by cases e, fun rp e => ?_⟩
       obtain ⟨⟨root, path⟩, got, eq⟩ := Option.map_eq_some_iff.1 e
       cases eq
