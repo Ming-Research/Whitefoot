@@ -610,13 +610,15 @@ theorem covered {m : M} (mem : m.members = members) (shape : traceShape m = true
   rcases atMember with own | ⟨pair, place⟩
   · exact .inl own
   · cases pair
-    refine .inr ⟨?_, ⟨.write, none, false, false⟩, List.mem_cons_self, rfl, fun _ => rfl,
-      .inl rfl⟩
-    intro z l entry _ _
-    rw [mem] at entry
-    simp only [members, List.mem_cons, List.not_mem_nil, or_false] at entry
-    rw [place]
-    rcases entry with eq | eq <;> cases eq <;> intro own <;> cases own
+    refine .inr ⟨?_, ?_⟩
+    · intro z l entry _ _
+      rw [mem] at entry
+      simp only [members, List.mem_cons, List.not_mem_nil, or_false] at entry
+      rw [place]
+      rcases entry with eq | eq <;> cases eq <;> intro own <;> cases own
+    · have binding : a.place.root.immutableB = false := by rw [place]; rfl
+      simp only [binding, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨⟨.write, none, false, false⟩, List.mem_cons_self, rfl, fun _ => rfl, .inl rfl⟩
 
 theorem soloCover {m : M} {s : StrandId} (cover : CoveredIn view den m)
     (i : Nat) (e : Event) (a : Access) (seen : m.trace[i]? = some e)

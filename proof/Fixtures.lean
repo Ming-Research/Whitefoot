@@ -413,8 +413,12 @@ import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
 import Fixtures.RangesBelow
+import Fixtures.CallReach
 import Fixtures.SiblingArguments
 import Fixtures.RowCover
+import Fixtures.MemberReads
+import Fixtures.MemberBounds
+import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts

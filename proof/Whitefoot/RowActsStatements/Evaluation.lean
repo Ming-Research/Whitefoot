@@ -6,7 +6,7 @@ See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md` for evaluat
 
 namespace Kernel
 
-/-! ## Evaluation (#2181, #2182, #2154) -/
+/-! ## Evaluation (#2200, #2182, #2154) -/
 
 /-- Only a direct borrow of a single place needs its target at the end
 of this walk. A stopped walk or a borrow of a run needs no such evidence. -/

@@ -104,7 +104,7 @@ theorem found_through_read (laws : StateLaws σ) {st : State σ} (well : st.Well
 /-! ## A read at a place its acts name -/
 
 /-- What a read of the value `u` at the place `p` takes of the state and the arrival,
-beside that `q` is the place there (`PlaceAt.Is`).
+beside that `q` names the place there (`PlaceAt.Names`).
 
 - `root`: below the referent of a parameter, whose version has the parts the contract
   names alone, what `FormalReadAt` says. Of another root there is nothing to ask.
@@ -116,6 +116,18 @@ structure ReadsAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : Place
     contentIn (evalAll σ v st) (st.canon ref) = some h ∧ (st.tyOf (st.canon ref)).bind σ.referent = some rty ∧
       SelectedSource σ st v a.store ref h rty ∧ TargetKept σ st v ref ∧
       ∀ ty, pathTy σ rty (q.path.canonical st.canon) = some ty → σ.typed u ty = true
+
+/-- The place an act at `q` names is `p`: where the acts know the root its path leads there,
+and else the one target the reference selects does. -/
+def _root_.Kernel.PlaceAt.Names (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p : Place) : Prop :=
+  (∀ r, q.root = some r → placeUnder σ st v r q.path = some p) ∧
+    (q.root = none → ∀ ref, q.through = some ref → ∃ t,
+      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+        throughPlace σ st v a.store ref t q.path = some p)
+
+theorem _root_.Kernel.PlaceAt.Is.names {q : PlaceAt} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {p : Place}
+    (is_ : q.Is st a v p) : q.Names st a v p :=
+  ⟨fun r root => (is_.1 r root).1, fun _ ref through => (is_.2 ref through).1⟩
 
 theorem throughPlace_supply {st : State σ} {v : SValuation} {batch : List (String × Option Held)}
     (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
@@ -131,7 +143,7 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     {a : ArrivalAt σ} {prior : SValuation → Prop} {q : PlaceAt} {name : String} {act : Act σ}
     (reading : q.reading name = some act) (formed : act.formedIn st = true) {p : Place} {u : Owned}
     (got : a.store.get? p = some (.owned u))
-    (each : ∀ v, prior v → CoversUnder σ st a v → q.Is st a v p ∧ ReadsAt st a v q p u) :
+    (each : ∀ v, prior v → CoversUnder σ st a v → q.Names st a v p ∧ ReadsAt st a v q p u) :
     ∃ last, ActsTaken σ st [act] a a prior last ∧
       ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.owned u) := by
   cases root : q.root with
@@ -140,7 +152,7 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     subst reading
     have all_ := fun v holds covers =>
       let ⟨is_, reads⟩ := each v holds covers
-      root_read_taken laws well formed covers (is_.1 r root).1 got
+      root_read_taken laws well formed covers (is_.1 r root) got
         (Option.some_get (by
           have formed := formed
           simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -163,7 +175,7 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
       have all_ := fun v holds covers =>
         let ⟨is_, reads⟩ := each v holds covers
         let ⟨valid, _, _, held, refers, selected, kept, fits⟩ := reads.through root ref through
-        found_through_read laws well runs covers formed valid held refers selected kept (is_.2 ref through).1 got fits
+        found_through_read laws well runs covers formed valid held refers selected kept (is_.2 root ref through) got fits
       refine ⟨_, taken_one fun v holds covers => ⟨[], fun _ _ => rfl, (all_ v holds covers).1⟩, fun w from_ => ?_⟩
       obtain ⟨v, batch, holds, covers, fresh, taken, _, same⟩ := from_
       obtain ⟨⟨_, _, _, t, p1, h, one, place, there, content⟩, value, isVal⟩ := all_ v holds covers
