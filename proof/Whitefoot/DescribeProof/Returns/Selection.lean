@@ -35,7 +35,8 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some ty →
       (st.applyAll before).readsTarget r = true →
-      SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held ty := by
+      SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held ty ∧
+        TargetKept (R.setting src) (st.applyAll before) v r := by
   have five := (InPlaceCalls.row_in_place h covered free so row (by intros _ _ eq; cases eq)
     ⟨k, before, info, after, at_.into⟩).1
   obtain ⟨_, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
@@ -53,7 +54,7 @@ theorem selection {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : 
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {a b : ArrivalAt σ}
     {value : Owned} (owned : result.held = .owned value)
     (initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
-      st.readsTarget r = true → SelectedSource σ st v a.store r e.held ty)
+      st.readsTarget r = true → SelectedSource σ st v a.store r e.held ty ∧ TargetKept σ st v r)
     (keeps : ∀ e ∈ params, info.readsThrough e.name → σ.refValid b.history e.root = true →
       ∀ ty, σ.referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt b.store p).isSome = true) →
       ∀ r, info.refs.lookup e.name = some r → st.readsTarget r = true →
@@ -73,7 +74,7 @@ theorem selection {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : 
   · rw [eq, owned] at shape
     exact False.elim shape
   rw [← name] at refs
-  obtain ⟨t, only, target⟩ := initial e he r ty refs referent reads
+  obtain ⟨t, only, target⟩ := (initial e he r ty refs referent reads).1
   refine ⟨e, ty, look, referent, t, only, ?_⟩
   cases atEntry with
   | true => exact target

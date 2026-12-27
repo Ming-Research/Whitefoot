@@ -75,7 +75,7 @@ def resolvesB (st : State σ) (v : SValuation) (s : Store) (ref : String) : Bool
   !(st.holdersOf ref).isEmpty ||
     match contentIn (evalAll σ v st) (st.canon ref), (st.tyOf (st.canon ref)).bind σ.referent,
         (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
-    | some h, some ty, [t] => targetAt σ st v s t h ty
+    | some h, some ty, [t] => targetAt σ st v s t h ty && decide (InputsKept st t.cond)
     | _, _, _ => false
 
 theorem resolvesB_sound {st : State σ} {v : SValuation} {s : Store} {ref : String} (h : resolvesB st v s ref = true) :
@@ -85,7 +85,13 @@ theorem resolvesB_sound {st : State σ} {v : SValuation} {s : Store} {ref : Stri
   rw [none_, content, type, Option.bind_some, referent] at h
   generalize one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = l at h
   match l, one, h with
-  | [t], one, h => exact ⟨t, one, h⟩
+  | [t], one, h =>
+    have h : (targetAt σ st v s t x ty && decide (InputsKept st t.cond)) = true := h
+    rw [Bool.and_eq_true, decide_eq_true_eq] at h
+    refine ⟨⟨t, one, h.1⟩, fun u other => ?_⟩
+    rw [one] at other
+    cases other
+    exact h.2
   | [], _, h => exact absurd h Bool.false_ne_true
   | _ :: _ :: _, _, h => exact absurd h Bool.false_ne_true
 

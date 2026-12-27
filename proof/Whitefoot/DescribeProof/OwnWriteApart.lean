@@ -158,7 +158,8 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
       FormalAt (R.setting src) (R.cells src) rt (w.callVal m f) fn.boundary o m.store f.act st
         { a with store := t } d ty t' u c x ∧
       captureContents t c = captureContents a.store c ∧
-      ∀ e ∈ heldPlaces c, ∀ q, a.place r = some q → e.root = q.root := by
+      (∀ e ∈ heldPlaces c, ∀ q, a.place r = some q → e.root = q.root) ∧
+      (d.parameter, t', BindMode.ref) ∈ body.params := by
   letI := R.bodyTypes src
   obtain ⟨q, place, agree⟩ := cover.2.2.2.1 (r, ver) mem
   dsimp only at place agree
@@ -194,7 +195,7 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
     | range b es ks => exact ⟨_, rfl, by simp only [rootSel, entry]⟩
   obtain ⟨u, shape, places⟩ := K.reach.referents d.parameter t' param x root
   refine ⟨ty, t', u, c, x, F.verTy, ⟨refParam_of (by rw [← K.node.params]; exact param), listed, read, cap, sel, root,
-    mode, ?_, ?_, fun q hq => (places q hq).2, fun q hq => ?_, fun y hy => ?_⟩, content, fun e he q' hq' => ?_⟩
+    mode, ?_, ?_, fun q hq => (places q hq).2, fun q hq => ?_, fun y hy => ?_⟩, content, fun e he q' hq' => ?_, param⟩
   · cases c with
     | owned => cases sel
     | ref q ks =>
@@ -244,8 +245,9 @@ theorem attributed_at {a b : ArrivalAt σ} {r : String} {d : FormalReads} (hd : 
 
 theorem protected_at {a b : ArrivalAt σ} {d : FormalReads} {c : Held} (capA : a.capture d = some c)
     (capB : b.capture d = some c) (inputs : b.inputs d = a.inputs d) (entry : b.entry = a.entry)
-    (content : captureContents b.store c = captureContents a.store c) (ver : String) (p : Place) :
-    protectedApart S b d ver p = protectedApart S a d ver p := by
+    (content : captureContents b.store c = captureContents a.store c) (ver : String) (p : Place)
+    (atCall : Bool := false) :
+    protectedApart S b d ver p (atCall := atCall) = protectedApart S a d ver p (atCall := atCall) := by
   unfold protectedApart
   rw [capA, capB]
   cases S.tyOf ver with
@@ -865,7 +867,7 @@ theorem write_apart (K : RowFacts R w permits src env start received m prior s f
     dsimp only
     cases hd0 : st.formal? r0 with
     | none =>
-      obtain ⟨ty, _, _, h, _, hty, F, _, under⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
+      obtain ⟨ty, _, _, h, _, hty, F, _, under, _⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
       obtain ⟨q, hq, _⟩ := cover.2.2.2.1 (r, ver) mem
       have hq : a.place r = some q := hq
       have ne : p0.root ≠ q.root := sep.roots r0 ⟨ver0, mem0⟩ ((Iterations.formal?_known wf r0).symm.trans hd0) p0 hp0 r

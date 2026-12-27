@@ -257,7 +257,8 @@ theorem passed_selection (h : DescribePremises w permits src env entryStart rece
     (given : ReturnArgs (R.setting src) (st.applyAll before) info v params) :
     ∀ e ∈ params, ∀ r rty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some rty →
       (st.applyAll before).readsTarget r = true →
-      SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held rty := by
+      SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held rty ∧
+        TargetKept (R.setting src) (st.applyAll before) v r := by
   intro e he r rty refs referent reads
   have formed := owed_formed h.accepts owed state
   obtain ⟨-, passes⟩ := EntryFrame.given formed given
@@ -311,8 +312,8 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
     rfl
   · obtain ⟨w, one, other⟩ := constants x ty k hk
     exact one.trans other.symm
-  · exact passed_selection h selects passed.state passed.owed passed.traced passed.taken.1 gives hv cov given
-      e he r rty refs referent reads
+  · exact (passed_selection h selects passed.state passed.owed passed.traced passed.taken.1 gives hv cov given
+      e he r rty refs referent reads).1
   · obtain ⟨p, at_, held, -⟩ := arrived.placed e he
     exact h.ownership.counted free m reach p e.held held
 
