@@ -620,11 +620,11 @@ theorem place_typed {p e : Tree} (mem : (q, e) ∈ typedExprs f)
 them. -/
 theorem written_place (none_ : ∀ t : Tree, m.written t = t) (held : m.held = []) {p : Tree} (is : p.prod = "place")
     (mem : (q, placeExpr p) ∈ typedExprs f) :
-    PlaceTyped rd (nameTy sp f q m rootTy) p (sp.exprTy f q (placeExpr p)) := by
+    PlaceTyped rd B p (sp.exprTy f q (placeExpr p)) := by
   have free : ∀ y, m.held.lookup y = none := fun y => by rw [held]; rfl
   cases measured : (measured? prm src p).isSome with
   | true =>
-    exact measured_place reads laws hf map mem measured (fun y => nameTy_scope (free y)) (fun y => w.scope (free y))
+    exact measured_place reads laws hf map mem measured (fun y => w.free y (free y)) (fun y => w.scope (free y))
       (fun e => (w.exprs e).trans (by rw [none_])) _
   | false =>
     refine place_typed reads laws hf map w mem (fun _ _ _ => by rw [none_]; exact mem) fun _ _ _ => ?_

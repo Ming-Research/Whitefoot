@@ -400,8 +400,8 @@ private def windowMatch := program "struct Window {\n  a: u64;\n  b: u64;\n  c: 
    "    }", "  }", "  let e = n;"]
 
 private def windowParams (i : Nat) : RowParams :=
-  { DeclaredPlaces.params with measure := fun _ step =>
-      if step.tokens.any (·.text == "len") then some (.word [i]) else none }
+  { DeclaredPlaces.params with
+    measure := fun _ s => if s.tokens.any (·.text == "len") then some (.word [i]) else none }
 
 private def windowGives (i : Nat) (expected : Int) : Bool :=
   (treeOf windowMatch).any fun tree =>
