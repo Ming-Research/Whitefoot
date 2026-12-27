@@ -70,6 +70,8 @@ structure Case where
   unlisted : List Nat := []
   /-- The pairs of paths the judges separate on no ground. -/
   believed : List (CodePath × CodePath) := []
+  /-- The path of the cell that the members of a run add to [PAR-4]. -/
+  sum : Option CodePath := none
   /-- The name of a constant, whose value is 3. -/
   const : Option String := none
 
@@ -171,7 +173,9 @@ def memberOf (x : Case) (pt : Pt) (i : Nat) : Member (Pt × CodePath) :=
       ((b.node i).callSite?).bind fun site => x.prog.fn? site.callee).any (·.boundary.waits)
     accesses := if x.unlisted.contains i then [] else
       (((x.prog[pt.1]?).bind (·.body)).map fun b => (nodeContributes x.prog b i).map fun a =>
-        { use := if a.write then .write else .read, place := some (pt, a.path) }).getD [] }
+        { use := if x.sum == some a.path then (if a.write then .opWrite 0 "+" true true else .cellRead 0 true)
+            else if a.write then .write else .read
+          place := some (pt, a.path) }).getD [] }
 
 /-- The reading of a case's sites. A place is a path at the point of its
 site. -/
@@ -195,7 +199,7 @@ def judges (x : Case) : Judges (Pt × CodePath) where
   separateWith := fun _ _ _ => .unproved
   steps := fun _ => { form := fun _ => .ok [], derive := fun _ => .ok [] }
   basis := fun _ _ => false
-  identity := fun _ _ => false
+  identity := fun cell row => x.sum.isSome && cell == 0 && row == "+"
   body := fun _ => []
   callees := []
   next := fun _ => []

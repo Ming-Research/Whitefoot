@@ -488,6 +488,35 @@ writes what the row names. -/
 def suppliedWithin : Case :=
   viaSupplied slots4 [into "window" fun w => appendTo w (.finish (.ret [.unit]))]
 
+/-- The body and the code of function `k`, `f(w)`: two members that overlap add
+to `w^`, and `f` reads `w^` once they have joined. -/
+def sumBody : List ViewsFixture.View :=
+  [node [1, 2, 3], node [3] adds, node [3] adds, node [4] [rd (par "w")], finished]
+where
+  adds : List PathAccess := [rd (par "w"), wr (par "w")]
+
+def sumCode (k : Nat) : List (ActId → Row Pt) :=
+  [into "w" fun w => .finish (.overlap [((k, 1), bound [("w", .ref w)]), ((k, 2), bound [("w", .ref w)])]
+      [{ cell := w, family := .op (u 0) fun a b => u (natOf (.owned a) + natOf (.owned b)) }] (k, 3)),
+    add, add, into "w" fun w => .read w fun _ => goTo (k, 4), leave, leave]
+where
+  add : ActId → Row Pt := into "w" fun w => .read w fun h => .write w (.owned (u (natOf h + 1))) (goTo (k, 5))
+
+/-- `main` calls that `f(&a)`, whose row is `row`. -/
+def sumsInto (row : EffRow) : Case :=
+  { oneArg "u64" (u 1) row sumBody (sumCode 1) with
+    inRun := [(1, 1), (1, 2)], ends := [(1, 5)], launches := [((1, 0), [1, 2])], sum := some (par "w") }
+
+/-- `main` calls `g(&a)`, which calls that `f(w)` and then reads `w^`. -/
+def sumsBelow : Case :=
+  let x := oneArg "u64" (u 1) [writesAll] [(callTo 2 [.ref [par "w"]], [1], []), node [2] [rd (par "w")], finished]
+    [into "w" fun w => call 2 [("w", .ref w)] (1, 1), into "w" fun w => .read w fun _ => goTo (1, 2), leave]
+  { x with
+    prog := x.prog ++ [{ name := fnName 2, boundary := bnd [refP "w" "u64"] [writesAll], body := bodyOf sumBody }]
+    code := x.code ++ [sumCode 2]
+    roots := x.roots ++ [[(.refParam "w", "u64")]]
+    inRun := [(2, 1), (2, 2)], ends := [(2, 5)], launches := [((2, 0), [1, 2])], sum := some (par "w") }
+
 /-- The programs that meet every premise, those of `ArgumentRuns` whose paths
 stay among them. The build's own `place_back` is apart: it reads the whole
 window (`suppliedAppend`). -/
@@ -497,7 +526,8 @@ def covering : List (String × Case) :=
     ("the same on a ring", appendsThenReads ring4 2), ("an append in a loop", appendsInLoop),
     ("a removal, then an append", takesThenAppends), ("a payload of a new variant", replacesVariant),
     ("a result returned into the parameter", resultInto), ("a host that writes through the parameter", hostWritesInto),
-    ("a guard that reads the parameter", guarded), ("a constant", readsConstant)]
+    ("a guard that reads the parameter", guarded), ("a constant", readsConstant),
+    ("a sum added into the parameter", sumsInto [writesAll]), ("the same, one call below", sumsBelow)]
 
 /- Where a row names a position, `CoverPositionsKeptAt` is listed: its check
 (`Case.coversPlain`) asks for no position. `values` gives each position one
