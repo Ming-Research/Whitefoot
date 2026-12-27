@@ -280,30 +280,29 @@ theorem return_reads (laws : StateLaws σ)
     unfold carriedAt
     simp [root]
 
-/-- A read chapter 9's boundary has of a contract through a parameter is one a
-clause of the contract makes. -/
-theorem contract_named {T K : Type} [ContractReads K] {b : Boundary T K} {x : String} {path : List String}
+/-- A read chapter 9's boundary has of a contract through a parameter is one of
+its contract reads. -/
+theorem contract_named {T K : Type} [TypeSys T] [ContractReads K] {b : Boundary T K} {x : String} {path : List String}
     (mem : path ∈ b.contractPaths x) :
-    ∃ k ∈ b.requires ++ b.ensures, ∃ rd ∈ ContractReads.reads k, rd.param = x := by
+    ∃ rd ∈ b.contractReads, rd.read.param = x := by
   unfold Boundary.contractPaths Boundary.contractSteps at mem
   obtain ⟨steps, mem, _⟩ := List.mem_map.1 mem
   obtain ⟨rd, hrd, kept⟩ := List.mem_filterMap.1 mem
-  obtain ⟨k, hk, hrd⟩ := List.mem_flatMap.1 hrd
   split at kept
   · rename_i is
-    exact ⟨k, hk, rd, hrd, beq_iff_eq.1 is⟩
+    exact ⟨rd, hrd, beq_iff_eq.1 is⟩
   · cases kept
 
-/-- Such a read is one a clause of chapter 9's boundary makes through the
+/-- Such a read is one of the contract reads of chapter 9's boundary through the
 parameter, where the two views of the call agree. -/
 theorem return_read_named (laws : StateLaws σ)
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info)
-    {T K : Type} [ContractReads K] {name : String} {sig : EntrySig σ} {tyOf : T → σ.Ty} {b : Boundary T K}
+    {T K : Type} [TypeSys T] [ContractReads K] {name : String} {sig : EntrySig σ} {tyOf : T → σ.Ty} {b : Boundary T K}
     (agree : CallViewsAgree name sig tyOf b) (contract : info.contract = sig.contract) (ctx : info.ctx = sig.ctx)
     {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ s.readUses)
     (selects : u.selection.isSome = true) {p : BoundaryParam T} (hp : p ∈ b.params) (mode : p.mode ≠ .owned)
     (named : p.name = u.root) :
-    ∃ k ∈ b.requires ++ b.ensures, ∃ rd ∈ ContractReads.reads k, rd.param = u.root := by
+    ∃ rd ∈ b.contractReads, rd.read.param = u.root := by
   have read := return_reads laws plain shape hs hu selects
   rw [contract, ctx] at read
   have path : (ReadUse.tokens σ (formalReads σ sig u.root) false u) ∈ sig.contractPaths u.root := by

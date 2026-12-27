@@ -27,6 +27,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::NodePath;
 
+use super::active_rules::ActiveRules;
+use super::calls::for_each_call;
 use super::model::{CheckedFunction, CheckedLoopId, CheckedNominal};
 
 /// One range judgment failure.
@@ -133,86 +135,17 @@ pub(crate) fn takes_part(
     let mut calls = false;
     for_each_call(
         function.body.as_deref().unwrap_or_default(),
-        &mut |callee, _| {
+        &mut |callee, _, _| {
             calls |= boundary(callee);
         },
     );
     calls
 }
 
-/// Visits every ordinary call in `statements` with its callee and its call
-/// node.
-pub(crate) fn for_each_call(
-    statements: &[super::model::CheckedStatement],
-    visit: &mut dyn FnMut(super::model::FunctionId, &crate::NodePath),
-) {
-    use super::model::{CheckedStatement, expression_children};
-    fn expression(
-        value: &super::model::CheckedExpression,
-        visit: &mut dyn FnMut(super::model::FunctionId, &crate::NodePath),
-    ) {
-        if let super::model::CheckedExpression::UserCall { function, call, .. } = value {
-            visit(*function, call);
-        }
-        for child in expression_children(value) {
-            expression(child, visit);
-        }
-    }
-    for statement in statements {
-        match statement {
-            CheckedStatement::Let { value, .. }
-            | CheckedStatement::DestructuringLet { value, .. }
-            | CheckedStatement::Set { value, .. }
-            | CheckedStatement::Evaluate { value, .. }
-            | CheckedStatement::DropExpression { value, .. }
-            | CheckedStatement::Return { value, .. }
-            | CheckedStatement::Give { value, .. } => expression(value, visit),
-            CheckedStatement::PropagateLet { scrutinee, .. } => expression(scrutinee, visit),
-            CheckedStatement::Match {
-                scrutinee, arms, ..
-            }
-            | CheckedStatement::ValueMatchLet {
-                scrutinee, arms, ..
-            } => {
-                expression(scrutinee, visit);
-                for arm in arms {
-                    for_each_call(&arm.body, visit);
-                }
-            }
-            CheckedStatement::Loop { body, .. } => for_each_call(body, visit),
-            CheckedStatement::CountedRange {
-                lower, upper, body, ..
-            } => {
-                expression(lower, visit);
-                expression(upper, visit);
-                for_each_call(body, visit);
-            }
-            CheckedStatement::Atomic {
-                targets,
-                guard,
-                body,
-                ..
-            } => {
-                for target in targets
-                    .iter()
-                    .flat_map(crate::semantic::CheckedTarget::expressions)
-                {
-                    expression(target, visit);
-                }
-                if let Some(guard) = guard {
-                    expression(guard, visit);
-                }
-                for_each_call(body, visit);
-            }
-            CheckedStatement::Proof(_)
-            | CheckedStatement::Break { .. }
-            | CheckedStatement::Continue { .. } => {}
-        }
-    }
-}
-
 /// Judges every selected function of a checked program, dense by function.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn judge_program(
+    _: ActiveRules,
     functions: &[&CheckedFunction],
     nominals: &[CheckedNominal],
     elements: &[super::model::CheckedType],
@@ -315,6 +248,7 @@ pub(crate) struct Certificates<'program> {
 
 impl<'program> Certificates<'program> {
     pub(crate) fn new(
+        _: ActiveRules,
         functions: &'program [CheckedFunction],
         nominals: &'program [CheckedNominal],
         elements: &'program [super::model::CheckedType],
@@ -359,7 +293,7 @@ pub(crate) fn ensures_something<'program>(
     callee: impl Fn(super::model::FunctionId) -> Option<&'program CheckedFunction>,
 ) -> bool {
     let mut found = false;
-    for_each_call(std::slice::from_ref(statement), &mut |function, _| {
+    for_each_call(std::slice::from_ref(statement), &mut |function, _, _| {
         found |= callee(function).is_none_or(|callee| {
             !callee.postconditions.is_empty() || !callee.range_facts.postconditions.is_empty()
         });

@@ -36,9 +36,8 @@ fn pull_level(edges: &[u64], previous: &[u64], output: &[u64], count: u64, level
     if distance == count {
       let first = vertex * 4_u64;
       let end = first + 4_u64;
-      invariant row_end: end <= covered {
-        use 4 times (vertex + 1_u64 <= count);
-      }
+      invariant row_pair: 2_u64 * vertex + 2_u64 <= 2_u64 * count;
+      invariant row_end: end <= covered;
       let neighbors = &edges^[first..end];
       let found = pull_distance(neighbors: neighbors, previous: previous, level: level);
       set result = found;
@@ -117,9 +116,8 @@ fn bfs_sparse(edges: &[u64]) -> result: Box<Array<u64>> reads(edges) contract {
       }
       let first = vertex * 4_u64;
       let end = first + 4_u64;
-      invariant row_end: end <= covered {
-        use 4 times (vertex + 1_u64 <= count);
-      }
+      invariant row_pair: 2_u64 * vertex + 2_u64 <= 2_u64 * count;
+      invariant row_end: end <= covered;
       for (slot in first..end) {
         let neighbor = edges^[slot];
         if neighbor < count {

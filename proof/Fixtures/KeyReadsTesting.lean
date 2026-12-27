@@ -51,8 +51,8 @@ private def keys (use : List (Ev T)) (between : List (Ev T) := []) (callees : Li
 /-- A callee that returns its last parameter. -/
 private def last (n : Nat) : Body T :=
   let names := ["p", "q"].take n
-  { params := names.map fun x => (x, "Option<u8>", .own), result := some "Option<u8>",
-    nodes := [nd [.ret (some (.leaf (bare (B (names.getD (n - 1) "p"))))) none] []] }
+  { params := names.map fun x => (x, "Option<u8>", .own), results := ["Option<u8>"],
+    nodes := [nd [.ret [.leaf (bare (B (names.getD (n - 1) "p")))] none] []] }
 
 /-- A callee that takes two references and a value and does nothing. -/
 private def idle : Body T :=
@@ -65,7 +65,7 @@ private def formed := keys [.formRef "e" one, .formRef "f" two]
 private def readBoth := keys [.read one, .init "x" (.leaf (bare two)), .scopeExit []]
 private def updated := keys [.update one 1 [] []] [] [last 1]
 private def updatedBy := keys [.update one 1 [.own (bare two)] []] [] [last 2]
-private def called := keys [.call 1 [.ref one, .own (bare one), .ref two] [] none false] [] [idle]
+private def called := keys [.call 1 [.ref one, .own (bare one), .ref two] [] [] false] [] [idle]
 
 #eval expectEq "several keys, and keys in the other events: rejections, premises, unrealized, exit"
   ([copied, swapped, formed, readBoth, updated, updatedBy, called].map runVerdict)
@@ -165,7 +165,7 @@ private def refused : List String := ["REF-2 at node 5"]
   ([[.read one], [.init "x" (.leaf (bare one))], [.test one 1], [.select (bare one) 1 [("b", 0)] []],
       [.formRef "e" one], [.assign two (.leaf (bare one))], [.assign one (.leaf (bare two))], [.swap one two],
       [.swap two one], [.update one 1 [] []], [.update two 1 [.own (bare one)] []],
-      [.call 1 [.own (bare one)] [] none false], [.call 1 [.ref one] [] none false]].map fun (use : List (Ev T)) =>
+      [.call 1 [.own (bare one)] [] [] false], [.call 1 [.ref one] [] [] false]].map fun (use : List (Ev T)) =>
     (rejectionsOf (keys use endK), rejectionsOf (keys use)))
   (List.replicate 13 (refused, []))
 -- The end of one key's reference says nothing of the other's.
@@ -200,7 +200,7 @@ private def resliced (readsKey : Bool) : Lowered :=
       nodes := [
         nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
         nd [.init "bytes" (.leaf (lit source))] [2],
-        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] none false] [3],
+        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] [] false] [3],
         nd [.scopeExit [["table", "bytes"]]] [4],
         nd [retStatus 0] []] },
     { params := [("m", "Map<u8>", .ref), ("k", "Range<u8>", .ref)],

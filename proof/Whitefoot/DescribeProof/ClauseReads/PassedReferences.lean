@@ -1,4 +1,3 @@
-import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.Others
 import Whitefoot.OwnProofs.PassedFits
@@ -14,10 +13,8 @@ row ended, from what chapter 7 gives over the call (`CallWrites.passed_kept`,
 `CallWrites.passed_fits`) at the machines of the execution
 (`DescribeProof.callee_path`).
 
-A frame is read in the activation its point saves, which only a member of an
-overlap site has. Chapter 7's relation of the code to the bodies admits no row
-that launches a site (`row_inOrder`), so no point of an execution within it
-saves one (`points_plain`), and each frame is read in its own activation.
+A frame ready to execute a row is read in its own activation
+(`Others.read_ready`). This identifies the caller across the call.
 -/
 
 namespace Kernel
@@ -28,74 +25,6 @@ open DescribeProof
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
-
-/-! ## No member runs -/
-
-/-- No row an execution runs launches an overlap site, where the code realizes
-chapter 7's bodies: no control of a node is a launch (`controlMatches`). -/
-theorem row_inOrder (h : OwnershipPremises w src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {s : StrandId}
-    {st : Strand SourcePt} {f : Frame SourcePt} {store : Store} {evs : List RowEvent}
-    {ms : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
-    (run : RunningFrame (R.started src start received) env m s st f) :
-    execRow st.reach (Code.rowAt (R.started src start received) f.point f.act) m.store [] ≠
-      .ok store evs (.overlap ms cells next) := by
-  intro row
-  obtain ⟨fn, j, _, real, _⟩ := (h.realizes free).2.2.2.2.1 m s st f run
-  rw [row] at real
-  unfold stepRealizes stepRealizesAt at real
-  split at real
-  · cases real
-  · try dsimp only at real
-    simp only [stepActs, Bool.and_eq_true] at real
-    exact absurd real.1.1.2 Bool.false_ne_true
-
-/-- No frame of an execution is at a point of a member. -/
-theorem points_plain (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
-    m.SettledIn fun pt : SourcePt => pt.caller = none := by
-  refine SourceStops.settled_of_run (c := R.started src start received) (env := env) ?_ ?_ reach
-  · show (R.code src).base.source.entryPt.caller = none
-    unfold Source.entryPt
-    split
-    · exact RowReasons.entryWith_caller _
-    · rfl
-  · intro m s st f store evs ctl run plain row
-    have settle := siteCode_rowsSettle (c := R.started src start received) h.accepts.contexts h.contexts.sites
-      (sitesFollow_of_formed h.contexts.sites) h.rows.texts
-    have good : (R.code src).Good f.point := by
-      obtain ⟨reach, _, found, _, _, _, frames⟩ := run
-      exact (SourceStops.settled settle reach st (List.mem_of_find?_eq_some found)).1 f
-        (by rw [frames]; exact List.mem_cons_self)
-    have here : execRow st.reach ((R.code src).rowAt f.point f.act) m.store [] = .ok store evs ctl := row
-    cases site : (R.code src).siteAt f.point with
-    | none =>
-      simp only [SiteCode.rowAt, site] at here
-      exact (RowReasons.sourceRowWith_ends (G := fun pt : SourcePt => pt.caller = none) (mk := fun q _ => q)
-        h.rows.texts (fun _ _ none_ => none_) posInfo plain
-        (SourceJoins.rows_stand (c := R.code src) h.accepts.contexts h.rows.texts good plain) f.act).exec here
-    | some s0 =>
-      simp only [SiteCode.rowAt, site, plain] at here
-      rcases siteRow_launches (R.code src).base.params (R.code src).base.source s0 f.act with
-        ⟨why, stop⟩ | ⟨_, ms, next, _, _, launch⟩
-      · rw [stop] at here
-        cases here
-      · rw [launch] at here
-        cases here
-        exact (row_inOrder h.ownership free run row).elim
-
-/-- A frame that executes a row next is read in its own activation. -/
-theorem ready_own (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
-    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) : f.readAct = f.act := by
-  obtain ⟨_, st, found, _, _, _, rest, frames⟩ := ready
-  have plain : f.point.caller = none :=
-    (points_plain h free reach st (List.mem_of_find?_eq_some found)).1 f (by rw [frames]; exact List.mem_cons_self)
-  show f.point.caller.getD f.act = f.act
-  rw [plain]
-  rfl
 
 /-! ## From the call to the callee's end -/
 
@@ -132,8 +61,8 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   have same : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro k l there g' now eq
-    rw [ready_own h free (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior)))) now,
-      ready_own h free reach₀ row.ready, eq]
+    rw [Others.read_ready h free (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior)))) now,
+      Others.read_ready h free reach₀ row.ready, eq]
   obtain ⟨n₁, step, path⟩ := callee_path ex row returns after frames waits same
   obtain ⟨owned₀, run₀⟩ := Others.owned_reached h free reach₀
   have owned₁ := (Others.owned_reached h free (reach₀.tail (s := .strand s) step)).1

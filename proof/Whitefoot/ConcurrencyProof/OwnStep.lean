@@ -42,6 +42,11 @@ theorem begin_strands {m n : Machine P} {y : StrandId} {o : ObjId} (ok : beginSt
     | (cases ok; done)
     | (cases ok; rw [Machine.emit_strands] <;> rfl)
 
+theorem begins_strands {m n : Machine P} {y : StrandId} {os : List ObjId}
+    (ok : beginStatements m y os = .ok n) : n.strands = m.strands :=
+  beginStatements_keeps (R := fun u => u.strands = m.strands)
+    (fun _ kept one => (begin_strands one).trans kept) rfl ok
+
 theorem close_strands {m n : Machine P} {y : StrandId} {hs : List ObjId} {h d : Place} {ps : List Pending}
     (ok : Kernel.close m y hs h d = .ok (n, ps)) : n.strands = m.strands := by
   simp only [Kernel.close] at ok
@@ -71,7 +76,7 @@ theorem complete_strands {y : StrandId} (os : List ObjId) :
         rw [← ok.1, ih h2, endHandle_strands h1, Machine.emit_strands]
 
 theorem reduceCell_strands {m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId}
-    {i : Nat} {cl : Cell} (ok : reduceCell m y r acts i cl = .ok n) : n.strands = m.strands := by
+    {cl : CellPart} (ok : reduceCell m y r acts cl = .ok n) : n.strands = m.strands := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -79,20 +84,10 @@ theorem reduceCell_strands {m n : Machine P} {y : StrandId} {r : StrandReach} {a
     | (rw [lifecycleWrite_strands ok, Machine.emit_strands])
     | (cases ok; exact Machine.emit_strands _ _ _)
 
-theorem reduceCells_strands {y : StrandId} {r : StrandReach} {acts : List ActId} (cells : List Cell) :
-    ∀ {m n : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n → n.strands = m.strands := by
-  induction cells with
-  | nil =>
-    intro m n i ok
-    simp only [reduceCells, Except.ok.injEq] at ok
-    rw [ok]
-  | cons cl cs ih =>
-    intro m n i ok
-    cases h1 : reduceCell m y r acts i cl with
-    | error e => simp [reduceCells, h1] at ok
-    | ok m1 =>
-      simp only [reduceCells, h1] at ok
-      rw [ih ok, reduceCell_strands h1]
+theorem reduceCells_strands {y : StrandId} {r : StrandReach} {acts : List ActId} (cells : List Cell)
+    {m n : Machine P} {i : Nat} (ok : reduceCells m y r acts i cells = .ok n) : n.strands = m.strands :=
+  reduceCells_keeps (R := fun n => n.strands = m.strands) ok (fun _ _ => Machine.emit_strands _ _ _)
+    (fun _ _ _ _ g first => (reduceCell_strands first).trans g)
 
 theorem joinResults_strands {y : StrandId} {r : StrandReach} (ids : List StrandId) :
     ∀ {m n : Machine P}, joinResults m y r ids = .ok n → n.strands = m.strands := by

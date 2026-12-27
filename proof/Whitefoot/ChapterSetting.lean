@@ -188,7 +188,10 @@ structure ChapterInput where
   /-- The order in which a release takes a map's entries (L4). -/
   order : EntryOrder
   /-- The type of each named const and const generic, and the integer it folds
-  to where it is one (`evalConsts`, L3). -/
+  to where it is one (`evalConsts`, L3). One table serves the whole program, so
+  each constant has a name of its own in it, which the source trees use: not
+  that of another function's const generic or another module's constant, nor
+  that of a binding it does not compete with [TYPE-6]. -/
   consts : String → Option (MT × Option Int)
   /-- What a function's effect row names below a parameter (L6). -/
   rowPaths : String → String → List RowRegion

@@ -1,6 +1,8 @@
 import Whitefoot.Realize
 import Whitefoot.OpTable
-import Whitefoot.SourceSites
+import Whitefoot.Rows
+import Whitefoot.Concurrency
+import Whitefoot.MemberRows
 import Whitefoot.ArrayRows
 
 /-!
@@ -93,15 +95,14 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "an atomic statement inside another",
      .exact "an atomic statement on an object every handle of which has ended",
      .exact "an atomic statement on no object",
+     .exact "an atomic statement naming two objects that may change more than once",
      .exact "a guard's word read of a place that is no live one-word cell's word",
      .exact "a guard's test reads a one-word cell at the point",
      .exact "a guard that writes, consumes or claims",
      .exact "a strand with no activation",
      .exact "a member entry without its site",
      .exact "no statement at a member's position",
-     .exact "a member with no call",
      .exact "a member that moves a part of a binding",
-     .exact "a member that is no call of a function of the source",
      .exact "a member that the next does not directly follow",
      .exact "a site in no function of the source",
      .exact "a member with no call of a function of the source",
@@ -178,9 +179,11 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a match with no scrutinee",
      .exact "a counted loop without two endpoints",
      .exact "a counted loop without a binding",
+     .exact MemberAt.whyTail,
      .exact "a break outside its loop",
      .exact "a continue outside its loop",
      .exact "an atomic statement whose block goes nowhere",
+     .exact "an atomic statement that names no handle",
      .exact "no row at this point",
      .exact "a call with no callee",
      .exact "an entry place waits for part L4",
@@ -203,9 +206,14 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a call statement's results with no release",
      .exact "a call statement's releases of another number of results",
      .exact "whether an atomic statement's handle is read-only waits for part L3",
-     -- A statement that names an object beside states that settle once: the
-     -- machine's statement holds one object (#1980).
-     .exact "an atomic statement naming other than one handle",
+     .exact "whether the state an atomic statement's handle names settles once waits for part L3",
+     -- The machine runs a statement that names states that settle once beside
+     -- its target; chapter 7's relation admits none (`controlMatches`, #2125).
+     -- It never writes a state beside the target, so a handle that could write
+     -- one has no row. The draft admits such a handle in the module that
+     -- declares the state's type, and no function of the host modules writes
+     -- one so.
+     .exact "an atomic statement that may write a settled state beside its target",
      .exact "a generic identity waits for part L3",
      .exact "an arm naming a const waits for part L3",
      .exact "a variant arm waits for part L3",

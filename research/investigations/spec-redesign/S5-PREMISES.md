@@ -1,10 +1,25 @@
 # Who gives each premise of the safety composition
 
+Each work writes only its own numbered note in `S5-PREMISES/`. To
+correct another note or this record, give its file, heading and the sentence
+or row to replace, then give the replacement in the correcting work's own
+note. The later correction takes precedence. Search the numbered notes for
+the premise or passage when reading its current account.
+
+For the premise and ownership tables, use the original columns under
+`New rows` or `Changed rows`. Start each row with the premise or item as
+this record spells it. To find an owner, read the `Owner` column, then the
+owner's note and any later correction. This record and its notes are
+deleted when item 516 merges.
+
 `chaptersGiveSafety` (`proof/Whitefoot/SafetyProof.lean`) proves SAFE-1 to
-SAFE-3 of one accepted program from `ChapterPremises`
-(`proof/Whitefoot/SafetyPremises.lean`) and four statements:
-`OwnershipStepsProgress`, which is proved, and `CallStepsProgress`,
-`StepStaysCovered` and `ChapterTwelveRaceFree`, which are open. This record says of each premise what gives it: a
+SAFE-3 of one accepted program from `ChapterPremises` and seven statements
+of the proof blocks. Those statements give ownership and call progress,
+state coverage, race freedom, typed event reads, and well-typed and formed
+row ends. [1879](S5-PREMISES/1879.md) records
+the premises of the composition, and [2066](S5-PREMISES/2066.md) records
+the proof of `CallStepsProgress`. The current statement inventory comes
+from `lake exe theorems`. This record says of each premise what gives it: a
 statement of the draft model (named with its status, proved or open), an item that
 owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
@@ -14,29 +29,6 @@ An item "owes" a premise when its result is a proof of it for the code and
 the views that the reader of item 762 gives (`Reader`, `Safety.lean`). Until
 then the safety of an accepted program is not proved; no premise here is a
 condition of acceptance.
-
-## Where changes are written
-
-This file is not edited any more; it is deleted, with the directory
-`S5-PREMISES/`, when item 516 merges. An item writes the rows and the text it
-changes or adds in a file of its own, `S5-PREMISES/<item>.md`.
-
-- A row goes in a table with the columns of the table it belongs to (`Premise`,
-  `What it says or what gives it`, `Owner`; or `Item`, `Owns`, `Leaves to`),
-  under `New rows` or `Changed rows`. It begins with the premise or item as
-  this file spells it.
-- Text goes in a section of the same file that names the heading and the first
-  words of the paragraph it replaces, or says that it is new.
-- What an item's file gives overrides this file. The current row or paragraph
-  is the one that no other file supersedes.
-- After merging main, an item searches this file and `S5-PREMISES/` for each
-  premise, item and paragraph its own file names. Where another item's file,
-  or an edit of this file newer than its own file, changed one, its file gives
-  the whole current row or paragraph and links the other. Two files that give
-  one row, neither linking the other, are not reconciled; the next item that
-  changes the row reconciles them.
-- To find who owes a premise, read the `Owner` column here, then that item's
-  file, then search `S5-PREMISES/` for the premise's name.
 
 ## How the work is divided
 
@@ -148,7 +140,7 @@ own and those of controls the relation does not admit.
 | `laws`: `theory_sound`, `theory_sup`, `sup_holds` | L9's theory step | #1205 |
 | `laws`: `row_facts`, `row_cmp`, `row_truth`, `row_query`, `row_facts_names`, `row_facts_stable`, `projection_row_slots` | L5's operation table | #1880 |
 | `laws`: `measure_facts_names`, `measure_facts_stable`, `measures`, `measure_inside`, `element_len` | L3's measures | #1880 |
-| `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl`, `steps_fields`, `steps_payloads` | L3's types and constants | #1880 |
+| `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `int_no_element`, `int_no_field`, `int_no_payload`, `same_ty`, `same_ty_refl`, `steps_fields`, `steps_payloads` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slots_beside`, `part_slots`, `lookup_reads`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
 | `sound` | `DerivesSound`: L9's composition | #1205 |
 | `ordered` | `SymCode.Ordered`: `piecesDescribe` gives it from the statements below. That each transfer is formed is a condition of acceptance (`unformedSteps`), and `codeFormed_of` gives `CodeFormed` from the two | #1881, from them |

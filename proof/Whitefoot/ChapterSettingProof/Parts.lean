@@ -227,6 +227,30 @@ theorem same_ty_refl (a : MT) : I.chapterSetting.sameTy a a = true := (MT.same_i
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
 
+theorem int_no_element (b : Nat) (s : Bool) : I.chapterSetting.element (I.chapterSetting.int b s) = none := by
+  have none_ : I.cells.elem (.int b s) = none := by
+    show L3.slotType I.inv (.int b s) = none
+    unfold L3.slotType elementType
+    generalize (rowOf I.inv (.int b s)).parts = parts
+    cases parts <;> rfl
+  show (if _ then none else (I.cells.elem (.int b s)).bind partMode) = none
+  rw [none_]
+  split <;> rfl
+
+theorem int_no_field (b : Nat) (s : Bool) (f : String) :
+    I.chapterSetting.field (I.chapterSetting.int b s) f = none := by
+  show (if (rowOf I.inv (.int b s)).parts == .payloadFieldsOwned then none else none) = none
+  split <;> rfl
+
+theorem int_no_payload (b : Nat) (s : Bool) (v f : String) :
+    I.chapterSetting.payloadField (I.chapterSetting.int b s) v f = none := rfl
+
+theorem referent_plain (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.range ty = none ∧ I.chapterSetting.variants ty = none := by
+  cases ty with
+  | ref r => exact ⟨rfl, rfl⟩
+  | _ => cases h
+
 theorem range_ordered (ty : MT) (lo hi : Int) (h : I.chapterSetting.range ty = some (lo, hi)) : lo ≤ hi := by
   have h' : MT.range ty = some (lo, hi) := h
   cases ty with

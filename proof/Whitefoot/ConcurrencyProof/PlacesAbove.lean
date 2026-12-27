@@ -789,7 +789,7 @@ theorem control (r : Row N env m u st f fs ctl) (run : Yields n (applyControl en
     · cases run
     · split at run
       · rename_i w begin
-        exact r.holds run (.quiet (.beginAtomic begin)) ⟨by simp [r.frames], by simp⟩
+        exact r.holds run (.quiet (.beginAll begin)) ⟨by simp [r.frames], by simp⟩
       · cases run
   | atomicEnd pt =>
     simp only [applyControl] at run
@@ -921,7 +921,7 @@ theorem joining (here : Present m st.id) (old : Places m) (active : st.completed
   have fits := ok.mode
   rw [mode] at fits
   obtain ⟨_, edges, targets⟩ := fits
-  have made := Lineage.join (N := N) old.roots ok.safe (fun cl hc => (targets cl hc).redirect ok.safe)
+  have made := Lineage.join (N := N) old.roots ok.safe targets
     (fun j _ t ht => by rw [← foundId ht]; exact (old.strands j t ht).result) reduced results
   refine resumes here old.roots active ok frames pending (hs := st.holding) (ro := st.readOnly) eq
     ⟨made.2.2.1, made.2.1, fun _ => made.1⟩ (fun i hi => ⟨by rw [mode]; exact hi, pending, edges i hi, by
@@ -972,11 +972,12 @@ theorem atomic (rows : RowsStayLocalIn c env last) {x : Strand P} (get : m.stran
           (List.mem_of_find?_eq_some get) (same.2.1.trans mode) (same.2.2.1.trans frames) len test).2
         have origin : st.origin = f.origin := by rw [Strand.origin, frames]
         refine resumes (ids := []) here old.roots active ok frames pending run
-          (.quiet (.emit m st.id (.atomicEffect o :: reads.map EvKind.access) ?_)) (fun _ h => by cases h)
+          (.quiet (.emit m st.id (h.effects o ++ reads.map EvKind.access) ?_)) (fun _ h => by cases h)
           (fun i hi => by rw [mode] at hi; cases hi)
         intro k hk
-        rcases List.mem_cons.mp hk with rfl | tail
-        · trivial
+        rcases List.mem_append.mp hk with taken | tail
+        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of taken
+          trivial
         · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp tail
           left
           have safe := ok.safe

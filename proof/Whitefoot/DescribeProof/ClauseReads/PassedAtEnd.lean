@@ -81,16 +81,18 @@ theorem call_sides (h : DescribePremises w permits src env start received) {made
       strand g) (stack : strand.frames = g :: callers)
     (row : (w.realized src env start received).result made strand g =
       .ok store events (.call entry passed dests resume)) :
+    letI := R.bodyTypes src
     ∃ fn j b node e fa ws cb boundary, w.nodeOf g.point = some (fn, j) ∧ (R.bodies src)[fn]? = some b ∧
       b.nodes[j]? = some node ∧ node.evs.getLast? = some e ∧ e.callee = some (fa, ws) ∧
       w.nodeOf entry = some (fa, 0) ∧ (R.bodies src)[fa]? = some cb ∧ (∃ a, EntryBindings cb store a passed) ∧
       boundaryOf (R.functions src) (w.views.name fa) = some boundary ∧ cb.params = boundary.bodyParams ∧
-      ∀ n p, boundary.params[n]? = some p → p.mode ≠ .owned → ∀ k ∈ boundary.requires ++ boundary.ensures,
-        ∀ rd ∈ ContractReads.reads k, rd.param = p.name → ∃ i, n = i + callOffset e ∧
+      ∀ n p, boundary.params[n]? = some p → p.mode ≠ .owned →
+        ∀ rd ∈ boundary.contractReads, rd.read.param = p.name → ∃ i, n = i + callOffset e ∧
           ∀ a, (w.realized src env start received).stateAt fn j = some a →
             CallWrites.ReadApart (ctxAt (R.cells src) (R.answers src fn) b j)
               (stateBeforeLast (ctxAt (R.cells src) (R.answers src fn) b j) a node.evs) cb (CallAccess.callActuals e)
               (callOffset e) i := by
+  letI := R.bodyTypes src
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of owned running row
   obtain ⟨_, fa, e, ws, _, _, enter, last, called, _⟩ := callEdge at'.atNode at'.control
   have ordinary := SharesKept.ordinary_of owned at' fun callee i eq => by
@@ -113,7 +115,7 @@ theorem call_sides (h : DescribePremises w permits src env start received) {made
   obtain ⟨f₉, v₉, n₉, o, site, boundary, view, makes, calls, named, params, distinct⟩ :=
     ViewsProof.call_view va caller at'.atNode (Ev.mem_of_getLast? last) arg called callee
   refine ⟨fn, j, b, node, e, fa, ws, cb, boundary, at'.point, caller, at'.atNode, last, called, enter, callee,
-    ⟨act, bound⟩, by rw [← named]; exact calls, params, fun n p hn pmode clause hclause rd hrd at_root => ?_⟩
+    ⟨act, bound⟩, by rw [← named]; exact calls, params, fun n p hn pmode rd hrd at_root => ?_⟩
   have inBody : cb.params[n]? = some (p.name, p.type, .ref) := by
     rw [params]
     unfold Boundary.bodyParams
@@ -121,7 +123,7 @@ theorem call_sides (h : DescribePremises w permits src env start received) {made
     simp [pmode]
   obtain ⟨_, _, i, _, position, _⟩ := call.atParam bound inBody
   have position : n = i + callOffset e := position
-  have found : boundary.params.findIdx? (·.name == rd.param) = some (i + callOffset e) := by
+  have found : boundary.params.findIdx? (·.name == rd.read.param) = some (i + callOffset e) := by
     have here := found_at (f := fun x : BoundaryParam R.BodyTy => x.name) distinct hn
     rw [at_root, ← position]
     exact here
@@ -134,7 +136,7 @@ theorem call_sides (h : DescribePremises w permits src env start received) {made
       rw [o_eq]
       exact h.paths.appended _ _)
     (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1)
-    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) hclause hrd found
+    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) hrd found
 
 /-- **A reference parameter that a return's clause reads through holds what the
 call passed, and is valid where the callee ended.** What it selects is of the
@@ -160,6 +162,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     refValid atEnd.trace (.binding k.act (entryName u.root)) = true ∧ v.counted ∧
       ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
         CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
+  letI := R.bodyTypes src
   have refers : ((R.setting src).referent ty).isSome = true := by rw [referent]; rfl
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
     fun x ty k h' => (h.reads.constants x ty k h').1
@@ -196,7 +199,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
     exact equations.parameter entered listed
   have agree := agreed decl declared (entry_formed h.reads code hf entered)
-  have inSig : (u.root, ty, ((R.setting src).referent ty).isSome) ∈ (decl.callSig f.name).params := by
+  have inSig : (u.root, ty, ((R.setting src).referent ty).isSome) ∈ (decl.sig f.name).params := by
     rw [ctx] at param
     exact List.mem_map.2 ⟨_, param, rfl⟩
   obtain ⟨p, hp, pname⟩ : ∃ p ∈ boundary.params, p.name = u.root := by
@@ -208,7 +211,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     have mode : ((R.setting src).referent ty).isSome = (p.mode != .owned) := agree.modes _ inSig p hp pname.symm
     rw [refers] at mode
     exact bne_iff_ne.1 mode.symm
-  obtain ⟨clause, hclause, rd, hrd, at_root⟩ :=
+  obtain ⟨rd, hrd, at_root⟩ :=
     return_read_named h.laws plain shape agree contract ctx hs hu selects hp pmode pname
   -- The parameter's position, and the reference bound there.
   obtain ⟨n, hn⟩ := List.mem_iff_getElem?.1 hp
@@ -217,7 +220,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     unfold Boundary.bodyParams
     rw [List.getElem?_map, hn]
     simp [pname, pmode]
-  obtain ⟨i, position, read⟩ := compared n p hn pmode clause hclause rd hrd (at_root.trans pname.symm)
+  obtain ⟨i, position, read⟩ := compared n p hn pmode rd hrd (at_root.trans pname.symm)
   obtain ⟨v', one, two, refers'⟩ := entry_pair bound.names bound.copies (List.mem_of_getElem? inBody)
   obtain rfl : v = v' := Option.some.inj ((bound.lookup given).symm.trans (bound.lookup one))
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'

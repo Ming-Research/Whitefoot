@@ -47,7 +47,7 @@ def object (t : T) (n : Nat) (v : Owned) : StartObject := ⟨.shared, n, v, rele
 
 /-- `main(x: u8)` returns the status `x`. -/
 def readsNumber : Lowered :=
-  { prog := [{ params := [("x", "u8", .own)], nodes := [nd [.ret (some (.agg false 0 [bare (B "x")])) none] []] }] }
+  { prog := [{ params := [("x", "u8", .own)], nodes := [nd [.ret [.agg false 0 [bare (B "x")]] none] []] }] }
 
 def number (n : Nat) : EntryStart := { args := [("x", .owned (.int 8 false n))] }
 
@@ -65,7 +65,7 @@ def writesThrough : Lowered :=
       nodes := [
         nd [.init "y" (.leaf (bare (via "r")))] [1],
         nd [.assign (via "r") (.leaf (lit (.int 8 false 9)))] [2],
-        nd [.ret (some (.agg false 0 [bare (B "y")])) none] []] }] }
+        nd [.ret [.agg false 0 [bare (B "y")]] none] []] }] }
 
 def oneByte : EntryStart := { args := passes "r" (lent "k"), caller := [("k", .int 8 false 4)] }
 
@@ -351,7 +351,7 @@ def ringAt (head : Owned) : Owned :=
 def oneRing (head : Owned) : EntryStart := { args := [("r", .owned (ringAt head))] }
 
 #guard exitOf (ran readsRing (oneRing (u 0))) == some 0
--- A head that is no `u64` is none of a ring's and stops the machine.
+-- A head that is no `u64` is no value of the ring and stops the machine.
 #guard !fitsTy cells "Ring<u64>" (ringAt (.int 8 false 0))
 #guard (ran readsRing (oneRing (.int 8 false 0))).ended.isNone
 theorem narrowHead_formed : (oneRing (.int 8 false 0)).Formed := formed_of_check (by decide +kernel)
@@ -366,7 +366,7 @@ example : ¬ StartFormed cells readsRing.prog[0]? (oneRing (.int 8 false 0)) := 
 def passesStatus : Lowered :=
   { prog := [
       { params := [("s", "Status", .own)],
-        nodes := [nd [.call 1 [.own (bare (B "s"))] [] none false] [1], nd [retStatus 0] []] },
+        nodes := [nd [.call 1 [.own (bare (B "s"))] [] [] false] [1], nd [retStatus 0] []] },
       { params := [("t", "Status", .own)], nodes := [nd [retUnit] []] }] }
 
 def oneStatus (heap : Bool) : EntryStart := { args := [("s", .owned (.agg heap 0 (.full (.int 8 false 3) .nil)))] }

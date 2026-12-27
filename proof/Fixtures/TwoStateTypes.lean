@@ -76,13 +76,13 @@ def branchMain : Body T :=
 /-- The started context sets the flag and returns its handle, so that it
 releases nothing while the root context runs beside it. -/
 def branchSet : Body T :=
-  { params := [("cell", "Shared<bool>", .own)], locals := [("w", "bool", .ref)], result := some "Shared<bool>"
+  { params := [("cell", "Shared<bool>", .own)], locals := [("w", "bool", .ref)], results := ["Shared<bool>"]
     nodes := [
       nd [.atomicBegin "w" (B "cell") []] [1],
       nd [.assign (via "w") (.leaf (lit (bool true))), .scopeExit []] [2],
       nd [.atomicEnd "w"] [3],
       nd [.scopeExit [["w"]]] [4],
-      nd [.ret (some (.leaf (mv (B "cell")))) none] []] }
+      nd [.ret [.leaf (mv (B "cell"))] none] []] }
 
 def branchTypes : Lowered :=
   { prog := [branchMain, branchSet],

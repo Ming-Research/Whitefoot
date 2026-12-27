@@ -55,7 +55,7 @@ private theorem lower_text : ∀ (fuel pos : Nat) (bs : Bytes) (ts : List Tok), 
         rcases List.mem_cons.mp ht with rfl | later
         · have sh : shape = .lower := sh
           subst sh
-          have first := ((L3.form_word form).2 rfl).1
+          have first := ((L3.form_word form).2.1 rfl).1
           have view := RenderInv.formAt_view pos b bs
           rw [form] at view
           cases view

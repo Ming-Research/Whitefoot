@@ -151,11 +151,27 @@ pub(crate) enum Rel {
 
 /// The components of a domain atom: its row, at its types, by the row's
 /// number in the problem, and the row's operands. Two atoms of one row are one
-/// where their operands agree at every solution [DER-1].
+/// where their operands agree at every solution [DER-1]. The equality of two
+/// values compared whole is an atom of a row of its own, [`WHOLE`], its two
+/// operands in either order, and holds where they are one value [REL-1].
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct DomainOf {
     pub(crate) row: u32,
     pub(crate) operands: Arc<[Lin]>,
+}
+
+/// The number of the row of whole equalities, which is no row of the
+/// operation table.
+const WHOLE: u32 = u32::MAX;
+
+impl DomainOf {
+    /// The two values of a whole equality; `None` for a row of the table.
+    pub(super) fn compared(&self) -> Option<(&Lin, &Lin)> {
+        match &self.operands[..] {
+            [left, right] if self.row == WHOLE => Some((left, right)),
+            _ => None,
+        }
+    }
 }
 
 /// One literal of a problem.
@@ -229,9 +245,31 @@ impl Literal {
         }
     }
 
+    /// The equality of two values compared whole, or where not `equal` its
+    /// negation [REL-1]; a constant literal where they are written as one.
+    pub(crate) fn whole(left: Lin, right: Lin, equal: bool) -> Self {
+        if left == right {
+            let one = Lin::constant(Num::ONE);
+            return if equal { Self::at_most(&Lin::default(), &one) } else { Self::at_most(&one, &Lin::default()) };
+        }
+        let mut operands = [left, right];
+        operands.sort_unstable();
+        Self::domain(WHOLE, operands, equal)
+    }
+
     /// The atoms of the expression, a domain atom's operands not among them.
     pub(crate) fn atoms(&self) -> impl Iterator<Item = AtomId> + '_ {
         self.lin.atoms()
+    }
+
+    /// Every atom the literal names, a domain atom's operands' among them:
+    /// what makes a join's choice near [DER-1].
+    pub(crate) fn names(&self) -> impl Iterator<Item = AtomId> + '_ {
+        let operands = match &self.rel {
+            Rel::Domain { atom, .. } => &atom.operands[..],
+            _ => &[],
+        };
+        self.lin.atoms().chain(operands.iter().flat_map(Lin::atoms))
     }
 
     /// Writes an equality or a disequality over the one of its expression

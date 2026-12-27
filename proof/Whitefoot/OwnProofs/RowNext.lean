@@ -403,13 +403,13 @@ theorem pendingHeld_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} 
     (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
     R.PendingHeld m g rest holes { f with point := n } ↔ R.PendingHeld m g rest holes f := by
   unfold Realized.PendingHeld
-  refine and_congr Iff.rfl ⟨fun h d hd => ?_, fun h d hd => ?_⟩
-  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
+  refine and_congr Iff.rfl (and_congr ⟨fun h i d hd => ?_, fun h i d hd => ?_⟩ Iff.rfl)
+  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h i d hd
     have h1' : R.nodeOf n = some (fa, ja) := h1
     rw [hk] at h1'
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
     exact ⟨fn, j, b, t, hj, h2, h3, h4⟩
-  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h d hd
+  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h i d hd
     rw [hj] at h1
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1)
     exact ⟨fn, k, b, t, hk, h2, h3, h4⟩
@@ -1032,8 +1032,8 @@ theorem outside_root {q : Place} (ho : outsideAct d.act q = true) :
 before it, or the binding is a reference parameter or an entry copy: the row
 passes a value parameter an owned value (`transferLeaves`). -/
 theorem refs {h : Held} (hh : d.store.root? (.binding d.act x) = some h) (ref : h.targets.isSome = true) :
-    d.m.store.root? (.binding d.act x) = some h ∨ (∃ t, d.c.body.decl? x = some (t, .ref)) ∨
-      ∃ y, x = entryName y := by
+    d.m.store.root? (.binding d.act x) = some h ∨
+      (∃ t, (x, t, .ref) ∈ d.c.body.params ∧ d.c.body.decl? x = some (t, .ref)) ∨ ∃ y, x = entryName y := by
   rcases (d.effects (.binding d.act x)).2 with ⟨same, _⟩ | ⟨empty, _⟩ | ⟨y, hy, eq, _⟩
   · exact .inl (same.symm.trans hh)
   · rw [hh] at empty
@@ -1046,7 +1046,7 @@ theorem refs {h : Held} (hh : d.store.root? (.binding d.act x) = some h) (ref : 
       subst y
       obtain ⟨decl, j, _, hj⟩ := d.param hp
       cases mode with
-      | ref => exact .inr (.inl ⟨ty, decl⟩)
+      | ref => exact .inr (.inl ⟨ty, hp, decl⟩)
       | own =>
         have pass := d.passed
         unfold transferLeaves at pass

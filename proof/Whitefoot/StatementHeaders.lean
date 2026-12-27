@@ -40,7 +40,8 @@ def HeadersReadOnly {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C 
     (node : Node Ty),
     Reaches R.code R.env (Machine.start R.code) m → m.ended = none → m.strand? s = some st →
     st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
-    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+    st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     h.readOnly = readOnlyStatement c node
 

@@ -301,7 +301,7 @@ end twins
 
 section running
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
-  {m n a₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P} {later : List (Strand P)}
+  {m n n' a₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 
 /-- A step of the run from the launch is one of the run `varied`, and the runs
@@ -316,13 +316,13 @@ theorem twin_step (h : Runner c env J T L n os o x st k) (first : (o.split n).2 
   exact twin_next (mf.sites o.site occ).2 occ starts legal pos.alone alone record step
 
 /-- Where an event of the member's step accesses a place: it keeps off the
-cells, it is the member's as a context tells them apart, and it is in no other
+cells and is under the copy of no part but one the join may combine, it is the member's as a context tells them apart, and it is in no other
 member of the site. -/
 theorem event_places (h : Runner c env J T L n os o x st k)
     (step : stepBy c (env.below (L + 1)).solo o.actual x.id = some a₁) (access : CopyAccesses o.site x.id a₁)
     {i : Nat} {e : Event} {a : Access} (le : o.actual.trace.size ≤ i) (found : a₁.trace[i]? = some e)
     (kind : e.kind = .access a) :
-    ReplayKeep.OnSite o.site x.id a.place ∧ Ordinary.Local n x.id a.place ∧
+    ReplayKeep.OnSite o.site (o.site.Uses c env) x.id a.place ∧ Ordinary.Local n x.id a.place ∧
       ∀ act name, a.place.root = .binding act name → ¬ x.id <+: act.1 → ∀ z ∈ o.ids, ¬ z <+: act.1 := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
   have occ := h.site.launch
@@ -345,7 +345,7 @@ theorem event_places (h : Runner c env J T L n os o x st k)
   obtain ⟨t, lookA, control, _⟩ := h.position.control
   have ok := PendingStep.soloRecord birth h.position.alone lookA
   obtain ⟨f, fs, framesT⟩ := List.exists_cons_of_ne_nil (ok.frames (control.2.1.symm.trans h.live))
-  refine ⟨fun j cl hj => access e (inDrop (Nat.le_trans grown le)) a kind j cl hj, ?_, ?_⟩
+  refine ⟨access.used h.starts more (inDrop (Nat.le_trans grown le)) kind, ?_, ?_⟩
   · have pre : Reaches c (env.below (L + 1)) (Machine.start c) o.site.start :=
       occ.1.tail (s := .strand o.site.starter.id) occ.2.2.2.2.2.2.2.1
     obtain ⟨state₀, compat⟩ := ChildLocal.launchState mf live n (fun _ ctx => ctx) pre occ.2.2.2.2.2.2.2.2
@@ -405,7 +405,7 @@ theorem event_facts (h : Runner c env J T L n os o x st k) {f : Frame P} {fs : L
     (kind : e.kind = .access a) (frozen : ∀ j, a.place.root = .frozen j → a.kind = .read)
     (word : ∀ j, a.place.root = .word j → a.kind = .read ∨ a.claim = true)
     (held : ∀ j, a.place.root = .state j → j ∈ x.reach.holding) :
-    ReplayKeep.OnSite o.site x.id a.place ∧ Ordinary.Local n x.id a.place ∧
+    ReplayKeep.OnSite o.site (o.site.Uses c env) x.id a.place ∧ Ordinary.Local n x.id a.place ∧
       (∀ act name, a.place.root = .binding act name → ¬ x.id <+: act.1 → ∀ z ∈ o.ids, ¬ z <+: act.1) ∧
       PlaceAgrees n.store o.actual.store a.place := by
   obtain ⟨site, loc, apart⟩ := event_places h step access le found kind
@@ -466,12 +466,12 @@ theorem event_facts (h : Runner c env J T L n os o x st k) {f : Frame P} {fs : L
 the member's own site send it there. -/
 theorem copy_under (h : Runner c env J T L n os o x st k)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect) {p : Place}
+      (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect) {p : Place}
     (plain : p.outsideCopies = true) (copy : (p.redirectBy x.reach.redirect).root.copyOf x.id) :
     ∃ i, i < o.site.cells.length ∧ (p.redirectBy x.reach.redirect).root = (copyPlace (x.id, 0) i).root := by
   rw [ReplayPlaces.redirectOf, layer] at copy ⊢
   cases own : (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)).find? (fun (x, _) => x.covers p) with
+      (cl.places, copyPlace (x.id, 0) i)).find? (fun (x, _) => x.covers p) with
   | some d =>
     obtain ⟨cell, target⟩ := d
     obtain ⟨i, hi, eq⟩ := ReplayPlaces.layerCells o.site x.id _ (List.mem_of_find?_eq_some own)
@@ -520,6 +520,79 @@ theorem copy_under (h : Runner c env J T L n os o x st k)
       | _ =>
         rw [root] at copy
         exact copy
+
+/-- Where the member's row and that of the run from the launch end in the same
+events and control, the step of the run accesses no place the member's own step
+does not, whether or not the inputs give the member its turn. -/
+theorem row_touches (h : Runner c env J T L n os o x st k) {f : Frame P} {fs : List (Frame P)}
+    (frames : x.frames = f :: fs) {above storeA : Store} {evs : List RowEvent} {ctl : Control P}
+    {accs accs' : List Access} {eff eff' e eA : List Effect} {mA : Machine P}
+    (up : applyControl (env.below (L + 1)) (ReplaySteps.rowMachine n x.id above evs)
+      { x with steps := x.steps + 1 } f fs ctl accs eff = .next n' e)
+    (lookA : o.actual.strand? x.id = some t) (control : MemberControl n o.actual x t)
+    (ctlA : applyControl (env.below (L + 1)).solo (ReplaySteps.rowMachine o.actual t.id storeA evs)
+      { t with steps := t.steps + 1 } f fs ctl accs' eff' = .next mA eA)
+    (now : ctl.waits = false) (notEnd : ∀ i, ctl ≠ .atomicEnd i) :
+    ∀ ev ∈ stepEvents o.actual (commit mA eA), ∀ a, ev.kind = .access a → a.place ∈ n'.touches := by
+  obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
+  obtain ⟨_, _, reach, _, _, _, _, _, memberX, memberT, toX, toT⟩ := control
+  have solo := ReplaySides.soloFacts mf h.position.birth h.stage.live h.position.alone
+  have named : t.id.isEmpty = false := by
+    rw [ReplaySteps.foundId lookA]
+    exact List.isEmpty_eq_false_iff.mpr solo.nonroot
+  have namedX : x.id.isEmpty = false := List.isEmpty_eq_false_iff.mpr solo.nonroot
+  have origin : x.id <+: f.origin := by
+    have own := ((state h).get h.look).owner.under
+    unfold Strand.origin at own
+    rw [frames] at own
+    exact own
+  have deep : ∀ i, (env.below (L + 1)).overlap f.origin i = false := by
+    intro i
+    obtain ⟨j, edge⟩ := h.waiter.members _ h.listed
+    have le := Lineage.lengthLe origin
+    rw [edge, List.length_append, h.waiter.level, List.length_singleton] at le
+    show (env.overlap f.origin i && decide (f.origin.length < L + 1)) = false
+    rw [decide_eq_false (Nat.not_lt.mpr le), Bool.and_false]
+  rw [MemberRowControl.asOrdered fun _ _ _ _ => deep _] at up
+  have recordN := (FrameStep.inv_reaches h.stage.reach (FrameStep.inv_start c)).record
+  have recordA := solo.frame.record
+  have recordR : (ReplaySteps.rowMachine n x.id above evs).record = true := by
+    unfold ReplaySteps.rowMachine
+    rw [Machine.noteClaims_record, Machine.emit_record]
+    exact recordN
+  have counts : (ReplaySteps.rowMachine o.actual t.id storeA evs).counts f.origin =
+      (ReplaySteps.rowMachine n x.id above evs).counts f.origin := by
+    rw [ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
+    exact (h.position.counts _ origin).symm
+  have reached : ({ t with steps := t.steps + 1 } : Strand P).reached =
+      ({ x with steps := x.steps + 1 } : Strand P).reached :=
+    funext fun p => congrArg (fun r : StrandReach => p.redirectBy r.redirect) reach.symm
+  have shown := MemberTakes.control_shown recordR now up
+  have fits : ∀ p ∈ MemberTakes.written (env.below (L + 1)).solo f fs ({ t with steps := t.steps + 1 } : Strand P).reached
+      ((ReplaySteps.rowMachine o.actual t.id storeA evs).counts f.origin) ctl,
+      MemberTakes.Seen (ReplaySteps.rowMachine n x.id above evs) n' p := by
+    rw [reached, counts]
+    intro p mem
+    rcases shown p mem with ⟨_, seen⟩ | ⟨seen, _⟩ <;> exact seen
+  have log := MemberTakes.control_log (s := { t with steps := t.steps + 1 })
+    (W := MemberTakes.Seen (ReplaySteps.rowMachine n x.id above evs) n')
+    (fun _ _ => rfl) now notEnd memberT toT named fits ctlA
+  obtain ⟨ys, eq, _⟩ := MemberTakes.control_log (s := { x with steps := x.steps + 1 }) (W := fun _ => True)
+    (fun _ _ => rfl) now notEnd memberX toX namedX (fun _ _ => trivial) up
+  have follows := MemberTakes.one_follows (e := eA) (e₂ := e) recordA recordN log ⟨ys, eq.symm⟩
+  intro ev he a kind
+  obtain ⟨ev', he', a', kind', same, _⟩ := follows ev he a kind
+  rw [← same]
+  exact Machine.touches_access (n := n') (List.mem_of_mem_drop he') kind'
+
+/-- An access under a part's copy at a place among those the site is compared at
+is under that of a part it is compared at. -/
+theorem held_at (h : Runner c env J T L n os o x st k) {ps : List Place} (held : o.Holds c env ps) {p : Place}
+    (site : ReplayKeep.OnSite o.site (o.site.Uses c (env.below (L + 1))) x.id p) (listed : p ∈ ps) :
+    ReplayKeep.OnSite o.site (· ∈ o.parts) x.id p :=
+  held_onSite site h.listed (held.mono fun q hq => by
+    rw [List.mem_singleton.mp hq]
+    exact listed)
 
 end running
 

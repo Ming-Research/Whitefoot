@@ -437,7 +437,7 @@ def concreteArg (s : String) : Bool :=
 /-- FN-3 on a declaration's generic list and on an interface's members: each
 bound's and group use's lookup; a group introduction names an interface, a
 binding being condition 3, and writes one fresh binder for each of its
-interface's header parameters, none a literal or a concrete type, and declares those binders and one function parameter per member,
+interface's header parameters, none a literal, a concrete type or a larger argument, and declares those binders and one function parameter per member,
 whose identities are hygienic (`DeclView.localDecls`); an interface's members have
 distinct names; and an interface's header holds no group introduction and no
 function parameter. Condition 8 reports the offending parameter, using the
@@ -458,7 +458,7 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
             let n := (i.header.generics.filter (·.kind != "interface")).length
             -- a type binder for each type parameter and a const binder for each const one
             let kinds := (i.header.generics.zip g.binders).any fun (h, b) => (h.kind == "") != Modules.isTypeId b
-            if g.binders.length != n || g.binders.any concreteArg || kinds then
+            if !g.others.isEmpty || g.binders.length != n || g.binders.any concreteArg || kinds then
               [(Modules.Stage.semantic, condRej "FN-3" 3 d.site [q.text, s!"{g.binders}", s!"{n} header parameters"])]
             else []
           | none =>
@@ -826,7 +826,7 @@ def refineActual (sc : NameScope) (site : Site) (name : String)
     (formal.paths ++ formal.reads) actual.reads
 
 -- spec FN-4 3647217b8e342a30
--- spec FN-4 c8e3557cf70cc29b
+-- spec FN-4 cae8a4fcb6b967c4
 -- spec FN-4 95d13577b33fbdcd
 /-- Each entry of a binding against its member's formal, the binding's
 written application put for the interface's header parameters. The formal's

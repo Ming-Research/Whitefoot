@@ -244,6 +244,13 @@ theorem Below.refl (s : Tree) : Below 0 s s := fun _ _ h => h
 theorem Below.le {d d' : Nat} {s n : Tree} (h : Below d s n) (le : d ≤ d') : Below d' s n :=
   fun m c mine => own_le (by omega) (h m c mine)
 
+/-- The call an expression among a statement's children is, is one of the
+statement's own. -/
+theorem expr_own {s e : Tree} {ck : List Tree} (mem : e ∈ s.kids) (kind : e.prod = "expr")
+    (kids : e.kids = [.node "call" ck]) : Tree.node "call" ck ∈ s.own :=
+  (((Below.refl s).kid mem (by simp [kind]) (.inr (by simp [kind]))).kid
+    (by rw [kids]; exact List.mem_singleton_self _) (by simp [Tree.prod]) (.inl (by simp [kind]))).own (by omega)
+
 /-! ## A part move's statement -/
 
 /-- Two calls with the same callee, marked alike. -/
@@ -317,7 +324,7 @@ private theorem call_inside {e : Tree} {ck' : List Tree} {ops : List Tree}
   · exact ⟨_, by assumption⟩
   · exact ⟨_, h⟩
 
-private theorem operands_call {e : Tree} {ck' : List Tree} {ops : List Tree}
+theorem operands_call {e : Tree} {ck' : List Tree} {ops : List Tree}
     (from' : ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e) (h : (withOperands e ops).kids = [.node "call" ck']) :
     ∃ ck, e.kids = [.node "call" ck] ∧ SameCall ck' ck := by
   obtain ⟨ck, kids⟩ := call_inside from' h
@@ -484,26 +491,35 @@ private theorem mem_refill {is : Tree → Bool} {x : Tree} : ∀ (ks ns : List T
       · exact (mem_refill ks (n :: ns) h).imp (List.mem_cons_of_mem _) id
 
 /-- Each child of the second row's binding statement has the production of a
-child of the statement, and a right side holds an expression of that child or
-the one the first row evaluates. -/
+child of the statement. A right side holds an expression of that child or the
+one the first row evaluates, and a call is the statement's or that
+expression's. -/
 private theorem moved_kids {s k : Tree} {es : List Tree} (prod : s.prod = "let_stmt")
     (mem : k ∈ (withRowExprs s es).kids) : ∃ k0 ∈ s.kids, k0.prod = k.prod ∧
-      ∀ e ∈ k.kids, k.prod = "ordinary_let_rhs" → e ∈ k0.kids ∨ e ∈ es := by
+      (∀ e ∈ k.kids, k.prod ∈ letRights → e ∈ k0.kids ∨ e ∈ es) ∧
+      (k.prod = "call" → k = k0 ∨ ∃ e ∈ es, k ∈ e.kids) := by
   simp only [withRowExprs, prod, Tree.kids, List.mem_map] at mem
   obtain ⟨k0, mem, eq⟩ := mem
   refine ⟨k0, mem, ?_⟩
   split at eq
   · rename_i call
     have call : k0.prod = "call" := by simpa using call
-    have same : k.prod = "call" := by
+    have both : k.prod = "call" ∧ (k = k0 ∨ ∃ e ∈ es, k ∈ e.kids) := by
       rw [← eq]
       cases found : (es.flatMap Tree.kids).find? (·.prod == "call") with
-      | none => simpa using call
-      | some n => simpa using List.find?_some found
-    exact ⟨call.trans same.symm, fun _ _ other => by rw [same] at other; simp at other⟩
+      | none => exact ⟨by simpa using call, .inl rfl⟩
+      | some n =>
+        obtain ⟨e, he, inside⟩ := List.mem_flatMap.1 (List.mem_of_find?_eq_some found)
+        exact ⟨by simpa using List.find?_some found, .inr ⟨e, he, inside⟩⟩
+    obtain ⟨same, from'⟩ := both
+    exact ⟨call.trans same.symm, fun _ _ other => by rw [same] at other; simp [letRights] at other, fun _ => from'⟩
   · split at eq
-    · rw [← eq]
-      exact ⟨rfl, fun e he _ => mem_refill _ _ he⟩
+    · rename_i right
+      rw [← eq]
+      refine ⟨rfl, fun e he _ => mem_refill _ _ he, fun call => ?_⟩
+      have call : k0.prod = "call" := call
+      rw [call] at right
+      simp [letRights] at right
     · split at eq
       · rename_i place
         have place : k0.prod = "place" := by simpa using place
@@ -512,9 +528,10 @@ private theorem moved_kids {s k : Tree} {es : List Tree} (prod : s.prod = "let_s
           cases found : (((es.flatMap Tree.kids).flatMap Tree.kids).find? (·.prod == "place")) with
           | none => simpa using place
           | some n => simpa using List.find?_some found
-        exact ⟨place.trans same.symm, fun _ _ other => by rw [same] at other; simp at other⟩
+        exact ⟨place.trans same.symm, fun _ _ other => by rw [same] at other; simp [letRights] at other,
+          fun other => by rw [same] at other; simp at other⟩
       · rw [eq]
-        exact ⟨rfl, fun e he _ => .inl he⟩
+        exact ⟨rfl, fun e he _ => .inl he, fun _ => .inl rfl⟩
 
 /-- The children of the expression a binding statement's row evaluates, but
 for a move it writes itself, are nodes of the statement. -/
@@ -577,25 +594,26 @@ theorem Carries.right {s s' k : Tree} (prod : s.prod = "let_stmt") (h : Carries 
     hasNode s.kids k.prod = true := by
   rcases h.single prod with rfl | ⟨e, ops, _, rfl, _⟩
   · exact List.any_eq_true.2 ⟨k, mem, by simp⟩
-  · obtain ⟨k0, inside, same, _⟩ := moved_kids prod mem
+  · obtain ⟨k0, inside, same, _, _⟩ := moved_kids prod mem
     exact List.any_eq_true.2 ⟨k0, inside, by simp [same]⟩
 
-/-- The marked call a `let` row evaluates is one its statement holds of its
-own. -/
-private theorem let_call {s s' rhs e : Tree} {ck : List Tree} (prod : s.prod = "let_stmt") (h : Carries scope s s')
-    (right : rhs ∈ s'.kids) (side : rhs.prod = "ordinary_let_rhs") (mem : e ∈ rhs.kids) (kind : e.prod = "expr")
+/-- The call a right side of a `let` row makes is one its statement holds of
+its own. -/
+theorem let_call {s s' rhs e : Tree} {ck : List Tree} (prod : s.prod = "let_stmt") (h : Carries scope s s')
+    (right : rhs ∈ s'.kids) (side : rhs.prod ∈ letRights) (mem : e ∈ rhs.kids) (kind : e.prod = "expr")
     (inner : e.kids = [.node "call" ck]) : ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := by
-  have direct : ∀ {k : Tree}, k ∈ s.kids → k.prod = "ordinary_let_rhs" → e ∈ k.kids →
+  have direct : ∀ {k : Tree}, k ∈ s.kids → k.prod ∈ letRights → e ∈ k.kids →
       ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := by
     intro k inside side mem
-    exact ⟨ck, ((((Below.refl s).kid inside (by simp [side]) (.inl (by simp [prod]))).kid mem
-      (by simp [kind]) (.inl (by simp [side]))).kid (by rw [inner]; exact List.mem_singleton_self _)
+    have plain : k.prod ≠ "stmt" := fun h => by rw [h] at side; simp [letRights] at side
+    exact ⟨ck, ((((Below.refl s).kid inside plain (.inl (by simp [prod]))).kid mem
+      (by simp [kind]) (.inr (by simp [kind]))).kid (by rw [inner]; exact List.mem_singleton_self _)
       (by simp [Tree.prod]) (.inl (by simp [kind]))).own (by omega), rfl, rfl⟩
   rcases h.single prod with rfl | ⟨e0, ops, rows, rfl, from'⟩
   · exact direct right side mem
-  · obtain ⟨k0, inside, same, holds⟩ := moved_kids prod right
+  · obtain ⟨k0, inside, same, holds, _⟩ := moved_kids prod right
     rcases holds e mem side with here | made
-    · exact direct inside (same.trans side) here
+    · exact direct inside (same ▸ side) here
     · obtain rfl := List.mem_singleton.1 made
       obtain ⟨ck0, kids, alike⟩ := operands_call from' inner
       exact ⟨ck0, (row_kids prod rows (by rw [kids]; exact List.mem_singleton_self _)
@@ -616,19 +634,21 @@ theorem let_start (accepts : sourceRejections prm src ty = []) {f : SourceFn} (h
     (spawnBinding? t).isSome = true ∧ Startable prm src f.name (.node "call" ck) := by
   have prod : t.stmt.prod = "let_stmt" := h.prod.symm.trans prod
   obtain ⟨inner, marked⟩ := spawnCall_shape call
-  obtain ⟨ck0, own, same⟩ := let_call prod h (List.mem_of_find?_eq_some right) (by simpa using List.find?_some right)
+  obtain ⟨ck0, own, same⟩ := let_call prod h (List.mem_of_find?_eq_some right)
+    (by
+      have side : rhs.prod = "ordinary_let_rhs" := by simpa using List.find?_some right
+      simp [side, letRights])
     (List.mem_of_find?_eq_some expr) (by simpa using List.find?_some expr) inner
   obtain ⟨stands, callee⟩ := placed accepts hf at' own (same.marked marked)
   refine ⟨stands.resolve_right fun whole => ?_, same.startable callee⟩
   simp [spawnStatement?, prod] at whole
 
-/-- The marked call an expression statement's row evaluates is its statement's,
-which starts it as a whole statement. -/
+/-- The call an expression statement's row evaluates is its statement's. -/
 private theorem whole_call {t s' c : Tree} {rest ck : List Tree} (h : Carries scope t.stmt s')
-    (prod : s'.prod = "expr_stmt") (kids : s'.kids = c :: rest) (call : spawnCall? (.node "expr" [c]) = some ck) :
+    (prod : s'.prod = "expr_stmt") (kids : s'.kids = c :: rest)
+    (inner : (Tree.node "expr" [c]).kids = [.node "call" ck]) :
     ∃ ck0 rest0, t.stmt.kids = .node "call" ck0 :: rest0 ∧ SameCall ck ck0 := by
   have kind : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
-  obtain ⟨inner, _⟩ := spawnCall_shape call
   obtain rfl : c = .node "call" ck := List.singleton_inj.1 inner
   rcases h with rfl | ⟨m, moved, rfl⟩
   · exact ⟨ck, rest, kids, rfl, rfl⟩
@@ -650,16 +670,23 @@ private theorem whole_call {t s' c : Tree} {rest ck : List Tree} (h : Carries sc
       exact ⟨ck0, rest0, rfl, alike⟩
 
 /-- An expression statement's row starts a call only where the statement is a
-starting call, so its function starts one as a whole statement. -/
+starting call. -/
+theorem whole_here {t s' c : Tree} {rest ck : List Tree} (h : Carries scope t.stmt s') (prod : s'.prod = "expr_stmt")
+    (kids : s'.kids = c :: rest) (call : spawnCall? (.node "expr" [c]) = some ck) :
+    (spawnStatement? t).isSome = true := by
+  have kind : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
+  obtain ⟨ck0, rest0, own, same⟩ := whole_call h prod kids (spawnCall_shape call).1
+  have marked : hasLeaf ck0 "spawn" = true := same.1.symm.trans (spawnCall_shape call).2
+  simp [spawnStatement?, kind, own, marked]
+
+/-- A function whose expression statement starts a call starts one as a whole
+statement. -/
 theorem whole_start {f : SourceFn} {pos : SPos} {t s' c : Tree} {rest ck : List Tree}
     (at' : stmtAt f.body pos = some t) (h : Carries scope t.stmt s') (prod : s'.prod = "expr_stmt")
     (kids : s'.kids = c :: rest) (call : spawnCall? (.node "expr" [c]) = some ck) : startsWhole f.body = true := by
-  have kind : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
-  obtain ⟨ck0, rest0, own, same⟩ := whole_call h prod kids call
-  have marked : hasLeaf ck0 "spawn" = true := same.1.symm.trans (spawnCall_shape call).2
   refine List.any_eq_true.2 ⟨pos, mem_bodyPositions at', ?_⟩
   rw [at']
-  simp [spawnStatement?, kind, own, marked]
+  exact whole_here h prod kids call
 
 /-- In an accepted source an expression statement's row starts a call whose
 callee a starting call may have. -/
@@ -668,11 +695,165 @@ theorem whole_startable (accepts : sourceRejections prm src ty = []) {f : Source
     (prod : s'.prod = "expr_stmt") (kids : s'.kids = c :: rest) (call : spawnCall? (.node "expr" [c]) = some ck) :
     Startable prm src f.name (.node "call" ck) := by
   have kind : t.stmt.prod = "expr_stmt" := h.prod.symm.trans prod
-  obtain ⟨ck0, rest0, own, same⟩ := whole_call h prod kids call
+  obtain ⟨ck0, rest0, own, same⟩ := whole_call h prod kids (spawnCall_shape call).1
   have mine : Tree.node "call" ck0 ∈ t.stmt.own :=
     ((Below.refl t.stmt).kid (by rw [own]; exact List.mem_cons_self) (by simp [Tree.prod])
       (.inl (by simp [kind]))).own (by omega)
   exact same.startable (placed accepts hf at' mine (same.marked (spawnCall_shape call).2)).2
+
+/-! ## The call of a row of another form -/
+
+/-- A call among the children of an expression with other operands is a call
+alike one of the expression's, or stands in the expression. -/
+private theorem inside_call {e : Tree} {ck ops : List Tree}
+    (from' : ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e) (mem : .node "call" ck ∈ (withOperands e ops).kids) :
+    (∃ ck0, .node "call" ck0 ∈ e.kids ∧ SameCall ck ck0) ∨
+      ∃ k ∈ e.kids, k.prod = "infix_tail" ∧ .node "call" ck ∈ k.kids := by
+  by_cases call : ∃ ck0, e.kids = [.node "call" ck0]
+  · obtain ⟨ck0, kids⟩ := call
+    cases e with
+    | leaf _ => simp [Tree.kids] at kids
+    | node p ks =>
+      obtain rfl : ks = [.node "call" ck0] := kids
+      obtain ⟨ck1, made, same⟩ := withOperands_call p ck0 ops
+      rw [made] at mem
+      obtain rfl : ck = ck1 := by simpa [Tree.kids] using mem
+      exact .inl ⟨ck0, List.mem_singleton_self _, same⟩
+  obtain ⟨r, eq⟩ : ∃ r, (withOperands e ops).kids = r := ⟨_, rfl⟩
+  rw [eq] at mem
+  unfold withOperands at eq
+  simp only [kids_node] at eq
+  split at eq
+  · rename_i x op y a b kids
+    subst eq
+    rcases List.mem_cons.1 mem with same | mem
+    · rcases from' _ List.mem_cons_self with atom | from'
+      · rw [← same] at atom
+        simp [Tree.prod] at atom
+      · rw [← same] at from'
+        simp only [operandsOf, kids] at from'
+        rcases List.mem_cons.1 from' with is | from'
+        · exact .inl ⟨ck, by rw [kids, ← is]; exact List.mem_cons_self, rfl, rfl⟩
+        · have is := List.mem_singleton.1 from'
+          exact .inr ⟨.node "infix_tail" [op, y], by rw [kids]; exact List.mem_cons_of_mem _ List.mem_cons_self, rfl,
+            by rw [is]; exact List.mem_cons_of_mem _ List.mem_cons_self⟩
+    · simp at mem
+  · rename_i kids
+    subst eq
+    have same := List.mem_singleton.1 mem
+    have here := from' _ List.mem_cons_self
+    rw [← same] at here
+    simp [operandsOf, kids, Tree.prod] at here
+  · subst eq
+    simp at mem
+  · exact absurd ⟨_, by assumption⟩ call
+  · rw [← eq] at mem
+    exact .inl ⟨ck, mem, rfl, rfl⟩
+
+/-- The call whose results a `let` row binds one by one is one its statement
+holds of its own. -/
+theorem tuple_call {s s' : Tree} {ck : List Tree} (prod : s.prod = "let_stmt") (h : Carries scope s s')
+    (mem : .node "call" ck ∈ s'.kids) : ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := by
+  have direct : .node "call" ck ∈ s.kids → ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := fun mem =>
+    ⟨ck, ((Below.refl s).kid mem (by simp [Tree.prod]) (.inl (by simp [prod]))).own (by omega), rfl, rfl⟩
+  rcases h.single prod with rfl | ⟨e0, ops, rows, rfl, from'⟩
+  · exact direct mem
+  · obtain ⟨k0, inside, _, _, calls⟩ := moved_kids prod mem
+    rcases calls rfl with rfl | ⟨e, he, mem⟩
+    · exact direct inside
+    · obtain rfl := List.mem_singleton.1 he
+      rcases inside_call from' mem with ⟨ck0, mem, alike⟩ | ⟨k, there, infix_, mem⟩
+      · exact ⟨ck0, (row_kids prod rows mem (by simp [Tree.prod]) (by simp [Tree.prod])).own (by omega), alike⟩
+      · exact ⟨ck, ((row_kids prod rows there (by simp [infix_]) (by simp [infix_])).kid mem (by simp [Tree.prod])
+          (.inl (by simp [infix_]))).own (by omega), rfl, rfl⟩
+
+/-- The statements whose rows evaluate their first expression. -/
+def firstKinds : List String := ["if_stmt", "match_stmt", "value_if", "value_match", "set_stmt", "give_stmt"]
+
+/-- The call the first expression of a row is, is one its statement holds of
+its own. -/
+theorem first_call {s s' e : Tree} {ck : List Tree} (kind : s.prod ∈ firstKinds) (h : Carries scope s s')
+    (expr : s'.kids.find? (·.prod == "expr") = some e) (kids : e.kids = [.node "call" ck]) :
+    ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := by
+  have prod : e.prod = "expr" := by simpa using List.find?_some expr
+  rcases h with rfl | ⟨m, moved, rfl⟩
+  · exact ⟨ck, expr_own (List.mem_of_find?_eq_some expr) prod kids, rfl, rfl⟩
+  · have shape : ∀ e0, rowExprs s = [e0] → s.kids.find? (·.prod == "expr") = some e0 := by
+      intro e0 rows
+      have toList : ∀ o : Option Tree, o.toList = [e0] → o = some e0 := by
+        rintro (_ | _) h
+        · cases h
+        · exact congrArg some (List.singleton_inj.1 h)
+      simp only [firstKinds, List.mem_cons, List.not_mem_nil, or_false] at kind
+      rcases kind with k | k | k | k | k | k <;> simp only [rowExprs, k] at rows <;>
+        first | exact toList _ rows | cases rows
+    have one : ∃ e0, rowExprs s = [e0] := by
+      have some_ := moved_rows moved
+      simp only [firstKinds, List.mem_cons, List.not_mem_nil, or_false] at kind
+      rcases kind with k | k | k | k | k | k <;> simp only [rowExprs, k] at some_ ⊢ <;>
+        first
+          | exact absurd rfl some_
+          | (cases found : s.kids.find? (·.prod == "expr") with
+             | none => rw [found] at some_; exact absurd rfl some_
+             | some e0 => exact ⟨e0, rfl⟩)
+    obtain ⟨e0, rows⟩ := one
+    obtain ⟨ops, stmt, from'⟩ := moved_shape moved rows
+    have refilled : ∀ l, (withRowExprs s l).kids = refill (·.prod == "expr") s.kids l := by
+      intro l
+      simp only [firstKinds, List.mem_cons, List.not_mem_nil, or_false] at kind
+      rcases kind with k | k | k | k | k | k <;> simp [withRowExprs, k, Tree.kids]
+    have mem := List.mem_of_find?_eq_some expr
+    rw [stmt, kids_node, refilled] at mem
+    rcases mem_refill _ _ mem with mem | made
+    · exact ⟨ck, expr_own mem prod kids, rfl, rfl⟩
+    · obtain rfl := List.mem_singleton.1 made
+      obtain ⟨ck0, inner, alike⟩ := operands_call from' kids
+      have first_ := shape e0 rows
+      exact ⟨ck0, expr_own (List.mem_of_find?_eq_some first_) (by simpa using List.find?_some first_) inner, alike⟩
+
+/-- The call an expression statement's row evaluates is one its statement
+holds of its own. -/
+theorem alone_call {s s' c : Tree} {rest ck : List Tree} (prod : s.prod = "expr_stmt") (h : Carries scope s s')
+    (kids : s'.kids = c :: rest) (inner : (Tree.node "expr" [c]).kids = [.node "call" ck]) :
+    ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := by
+  have one : s.stmt = s := by
+    unfold Tree.stmt
+    split
+    · simp [Tree.prod] at prod
+    · rfl
+  obtain ⟨ck0, rest0, own, same⟩ := whole_call (t := s) (by rw [one]; exact h) (h.prod.trans prod) kids inner
+  rw [one] at own
+  exact ⟨ck0, ((Below.refl s).kid (by rw [own]; exact List.mem_cons_self) (by simp [Tree.prod])
+    (.inl (by simp [prod]))).own (by omega), same⟩
+
+/-- The rows of a `let` statement have children of the statement's
+productions, in order. -/
+theorem Carries.sides {s s' : Tree} (prod : s.prod = "let_stmt") (h : Carries scope s s') :
+    s'.kids.map Tree.prod = s.kids.map Tree.prod := by
+  rcases h.single prod with rfl | ⟨e, ops, _, rfl, _⟩
+  · rfl
+  · simp only [kids_node, withRowExprs, prod, List.map_map]
+    refine List.map_congr_left fun k _ => ?_
+    simp only [Function.comp_apply]
+    split
+    · rename_i call
+      cases found : ([withOperands e ops].flatMap Tree.kids).find? (·.prod == "call") with
+      | none => rfl
+      | some n =>
+        have call : k.prod = "call" := by simpa using call
+        have same : n.prod = "call" := by simpa using List.find?_some found
+        exact same.trans call.symm
+    · split
+      · rfl
+      · split
+        · rename_i place
+          cases found : (([withOperands e ops].flatMap Tree.kids).flatMap Tree.kids).find? (·.prod == "place") with
+          | none => rfl
+          | some n =>
+            have place : k.prod = "place" := by simpa using place
+            have same : n.prod = "place" := by simpa using List.find?_some found
+            exact same.trans place.symm
+        · rfl
 
 /-! ## The one call a return evaluates -/
 
@@ -718,15 +899,16 @@ private theorem fold_exprs {H : Type} (F : List Tree × H → Tree → List Tree
     · obtain rfl := List.mem_singleton.1 hx
       exact same.trans (all a List.mem_cons_self)
 
-private theorem return_rows {s : Tree} (prod : s.prod = "return_stmt") :
+/-- A return's row evaluates its result expressions. -/
+theorem return_rows {s : Tree} (prod : s.prod = "return_stmt") :
     rowExprs s = s.kids.filter (·.prod == "expr") := by
   simp [rowExprs, prod]
 
-private theorem return_refill {s : Tree} (prod : s.prod = "return_stmt") (l : List Tree) :
+theorem return_refill {s : Tree} (prod : s.prod = "return_stmt") (l : List Tree) :
     (withRowExprs s l).kids = refill (·.prod == "expr") s.kids l := by
   simp [withRowExprs, prod, Tree.kids]
 
-private theorem moved_return {s e : Tree} {m : PartMove} (h : partMove? scope s = some m)
+theorem moved_return {s e : Tree} {m : PartMove} (h : partMove? scope s = some m)
     (prod : s.prod = "return_stmt") (one : m.stmt.kids.filter (·.prod == "expr") = [e]) :
     ∃ e0 ops, s.kids.filter (·.prod == "expr") = [e0] ∧ e = withOperands e0 ops ∧
       ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e0 := by

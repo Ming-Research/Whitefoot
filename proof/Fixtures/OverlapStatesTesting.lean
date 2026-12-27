@@ -46,13 +46,13 @@ def failuresOf {σ : StateSetting} [DecidableEq σ.Ty] (S : Subject σ) (entries
   S.failures ++ drifted S ++ rowFailures ms S.code ++ frameFailures ms ++
     if begun == entries then [] else [s!"the members begun are {begun}"]
 
-/-- A program under the sites the judgment derives, which are to be `sites`,
-with its statements' results kept and released. -/
+/-- A program under the sites of calls the judgment derives, which are to be
+`sites` whatever members they lie in, with its statements' results kept and released. -/
 def derived (what source : String) (sites : List SourceSite) (entries : List (String × SPos)) : List String :=
   match DeclaredPlaces.treeOf source with
   | none => [s!"{what}: the source has no tree"]
   | some tree =>
-    ((if (subject tree).code.sites == sites then [] else [s!"the sites are {reprStr (subject tree).code.sites}"]) ++
+    ((if (subject tree).code.sites.map ({ · with outer := [] }) == sites then [] else [s!"the sites are {reprStr (subject tree).code.sites}"]) ++
       failuresOf (subject tree) entries ++
       (failuresOf (subjectReleasing tree) entries).map ("released: " ++ ·)).map (s!"{what}: " ++ ·)
 

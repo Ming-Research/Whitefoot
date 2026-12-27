@@ -151,33 +151,33 @@ namespace Entry
 open RelProbe
 
 /-- `ReadsKeptApart`, decided. -/
-def readsKept {T K : Type} [ContractReads K] (callee : Boundary T K) (b : Body T) (args : List (String × Held))
-    (store : Store) (act : ActId) : Bool :=
-  (callee.requires ++ callee.ensures).all fun k => (ContractReads.reads k).all fun rd => args.all fun x =>
-    !(x.1 == entryName rd.param) || match x.2.targets with
+def readsKept {T K : Type} [TypeSys T] [ContractReads K] (callee : Boundary T K) (b : Body T)
+    (args : List (String × Held)) (store : Store) (act : ActId) : Bool :=
+  callee.contractReads.all fun rd => args.all fun x =>
+    !(x.1 == entryName rd.read.param) || match x.2.targets with
       | none => true
       | some ts => (writeEntryPlaces store b act).all fun c =>
         ts.all (fun q => !machineRel.properPrefix c q) && x.2.support.places.all fun q => !c.covers q
 
-theorem readsKept_iff {T K : Type} [ContractReads K] {callee : Boundary T K} {b : Body T} {args : List (String × Held)}
-    {store : Store} {act : ActId} :
+theorem readsKept_iff {T K : Type} [TypeSys T] [ContractReads K] {callee : Boundary T K} {b : Body T}
+    {args : List (String × Held)} {store : Store} {act : ActId} :
     readsKept callee b args store act = true ↔ ReadsKeptApart callee b args store act := by
   constructor
-  · intro h k hk rd hrd u ts given targets c hc
-    have here := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp h k hk) rd hrd) _ given
+  · intro h rd hrd u ts given targets c hc
+    have here := List.all_eq_true.mp (List.all_eq_true.mp h rd hrd) _ given
     simp only [beq_self_eq_true, Bool.not_true, Bool.false_or, targets] at here
     obtain ⟨above, covers⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp here c hc)
     exact ⟨fun q hq => by simpa using List.all_eq_true.mp above q hq,
       fun q hq => by simpa using List.all_eq_true.mp covers q hq⟩
   · intro h
-    refine List.all_eq_true.mpr fun k hk => List.all_eq_true.mpr fun rd hrd => List.all_eq_true.mpr fun x hx => ?_
-    by_cases same : x.1 = entryName rd.param
+    refine List.all_eq_true.mpr fun rd hrd => List.all_eq_true.mpr fun x hx => ?_
+    by_cases same : x.1 = entryName rd.read.param
     · cases targets : x.2.targets with
       | none => simp
       | some ts =>
         rw [Bool.or_eq_true]
         refine .inr (List.all_eq_true.mpr fun c hc => ?_)
-        obtain ⟨above, covers⟩ := h k hk rd hrd x.2 ts (by rw [← same]; exact hx) targets c hc
+        obtain ⟨above, covers⟩ := h rd hrd x.2 ts (by rw [← same]; exact hx) targets c hc
         exact Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun q hq => by rw [above q hq]; rfl,
           List.all_eq_true.mpr fun q hq => by rw [covers q hq]; rfl⟩
     · simp [same]
@@ -186,7 +186,7 @@ theorem readsKept_iff {T K : Type} [ContractReads K] {callee : Boundary T K} {b 
 whole programs does. -/
 theorem of_nothing {R : Reader} (w : Witness R) (src : SourceProgram) (received : ({} : EntryStart).Formed) :
     EntryReadsApart w src {} received := by
-  intro b _ callee _ k _ rd _ v ts given
+  intro b _ callee _ rd _ v ts given
   cases given
 
 /-- `f(x: &u64, v: &Array<u64>, i: u64) writes(v[i])` as an entry, whose

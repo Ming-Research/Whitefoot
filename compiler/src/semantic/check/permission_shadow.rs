@@ -29,7 +29,7 @@ impl Checker<'_, '_> {
         if !recording::active() {
             return;
         }
-        recording::spell(|node| self.spelling(node));
+        self.spell_permission_nodes();
         let mut verdicts = Vec::new();
         for (function, judged) in functions.iter().zip(ranges) {
             let loops = counted_loops(function.body.as_deref().unwrap_or_default());
@@ -52,6 +52,11 @@ impl Checker<'_, '_> {
             }
         }
         recording::record_old(verdicts);
+    }
+
+    /// Spells the nodes of this thread's group.
+    pub(super) fn spell_permission_nodes(&self) {
+        recording::spell(|node| self.spelling(node));
     }
 
     /// Records each adjacent pair's and counted loop's permission, each run,

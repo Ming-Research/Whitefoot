@@ -244,7 +244,7 @@ def readsAt (i : Nat) : Lowered :=
       params := [("r", "Range<u8>", .ref)], locals := [("y", "u8", .own)], row := [rowReads "r"],
       nodes := [
         nd [.init "y" (.leaf (bare (via "r" [.index "Range<u8>" i])))] [1],
-        nd [.ret (some (.agg false 0 [bare (B "y")])) none] []] }] }
+        nd [.ret [.agg false 0 [bare (B "y")]] none] []] }] }
 
 /-- Slot `i` of the caller's binding `k`. -/
 def slotOf (i : Nat) : Place := (lent "k").below [Layout.slots, i]

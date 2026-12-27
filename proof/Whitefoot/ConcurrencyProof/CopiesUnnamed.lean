@@ -98,18 +98,12 @@ private theorem passed {ctl : Control P} (h : ctl.outsideCopies = true) : ∀ x 
 
 private theorem initial_plain {cells : List Cell} :
     ∀ a ∈ ((List.range cells.length).zip cells).filterMap
-        (fun (i, cl) => cl.family.initialCopy.map fun h => (copyName i, h)), a.2.Plain := by
+        (fun (i, cl) => cl.initialCopy.map fun h => (copyName i, h)), a.2.Plain := by
   intro a ha
   obtain ⟨⟨i, cl⟩, _, e⟩ := List.mem_filterMap.mp ha
   obtain ⟨h, first, rfl⟩ := Option.map_eq_some_iff.mp e
-  cases family : cl.family with
-  | op identity combine =>
-    rw [family] at first
-    cases first
-    exact owned_plain _
-  | mark constant =>
-    rw [family] at first
-    cases first
+  obtain ⟨v, rfl⟩ := Cell.initial_owned first
+  exact owned_plain _
 
 private theorem launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P), m.Plain →
@@ -287,7 +281,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     all_goals first
       | (cases h; done)
       | (cases h
-         exact set (still hm (OwnStep.begin_strands (by assumption)) (.ofBegin (by assumption)))
+         exact set (still hm (OwnStep.begins_strands (by assumption)) (.ofBegins (by assumption)))
            ⟨result, True.intro⟩)
   | atomicEnd next =>
     simp only [applyControl] at h

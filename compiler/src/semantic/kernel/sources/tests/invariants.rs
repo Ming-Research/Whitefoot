@@ -27,7 +27,7 @@ use crate::semantic::kernel::relation::{
 };
 use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
-use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
+use crate::semantic::kernel::sources::obligations::{self, OwnKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Place, TypeSite};
 use crate::semantic::kernel::sources::{Answer, Claim, Drafted, ExitAnswer, Goal, Slot, Sources};
 use crate::semantic::kernel::state::facts::{ClauseName, ClauseRoot, Fact, relation_keys};
@@ -207,8 +207,7 @@ fn local_root(kept: &KeptForm, statement: usize) -> IrRootId {
 /// The goals of the carried set that answer no record of the active checker.
 fn unrecorded(sources: &Sources) -> impl Iterator<Item = &Drafted> {
     sources
-        .draft_only
-        .iter()
+        .drafted()
         .filter(|drafted| drafted.carried.as_ref().is_some_and(|carried| !sources.keys.contains(&carried.key)))
 }
 
@@ -507,7 +506,7 @@ fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
     assert!(
         unrecorded(&sources).next().is_none(),
         "a record owes each: {:?}",
-        sources.draft_only
+        sources.own_answers
     );
 
     let form = kept(&forms, "user");
@@ -604,9 +603,9 @@ fn a_generic_instance_carries_its_types_invariants() {
             _ => {
                 assert_eq!(owed, 0, "a type parameter carries nothing");
                 assert!(
-                    sources.draft_only.iter().all(|drafted| drafted.kind != DraftKind::CarriedInvariant),
+                    sources.drafted().all(|drafted| drafted.kind != OwnKind::CarriedInvariant),
                     "{:?}",
-                    sources.draft_only
+                    sources.own_answers
                 );
             }
         }
@@ -666,12 +665,11 @@ fn a_range_requirement_is_a_clause_at_the_call() {
         let (window, path) = state.window(call, 0).expect("a window").expect("one place");
         let before = state.value_at(at, window, &path).expect("a value").expect("cells holds a value");
         let drafted = sources
-            .draft_only
-            .iter()
-            .filter(|drafted| drafted.kind == DraftKind::RangeRequirement && drafted.point == at)
+            .drafted()
+            .filter(|drafted| drafted.kind == OwnKind::RangeRequirement && drafted.point == at)
             .collect::<Vec<_>>();
         let [drafted] = drafted.as_slice() else {
-            panic!("one range requirement at the call: {:?}", sources.draft_only);
+            panic!("one range requirement at the call: {:?}", sources.own_answers);
         };
         let Claim::Clause { roots, at: read_at, .. } = &drafted.answer.goal.claim else {
             panic!("a clause: {:?}", drafted.answer.goal);
@@ -685,7 +683,7 @@ fn a_range_requirement_is_a_clause_at_the_call() {
             Some(before),
             "the parameter stands for the referent before the call"
         );
-        assert!(sources.unrecorded.is_empty(), "{:?}", sources.unrecorded);
+        assert_eq!(sources.unanswered_own().count(), 0, "{:?}", sources.own_answers);
     });
 }
 
@@ -1079,8 +1077,7 @@ fn an_atomic_exit_owes_the_held_states_invariants() {
             "no record owes Leaf's invariant through Shelf's part"
         );
         let owed = sources
-            .draft_only
-            .iter()
+            .drafted()
             .filter_map(|goal| goal.carried.as_ref())
             .map(|carried| (carried.position, carried.key.role.clone()))
             .collect::<Vec<_>>();
@@ -1123,9 +1120,8 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
         };
         let sources = form.sources(&mut state, &mut watching).expect("the sources form");
         let drafted = sources
-            .draft_only
-            .iter()
-            .filter(|drafted| drafted.kind == DraftKind::RangeHeaderInvariant)
+            .drafted()
+            .filter(|drafted| drafted.kind == OwnKind::RangeHeaderInvariant)
             .map(|drafted| drafted.point)
             .collect::<Vec<_>>();
         assert_eq!(drafted, vec![base_at, next_at], "drafted at the base input, then at the next-header one");

@@ -1,16 +1,16 @@
-//! [OP-17, REL-6, PRF-1] The draft front end can use the new checker's
-//! answers for operation domains, subscript bounds, range formations,
+//! [OP-17, REL-6, PRF-1] Under the draft's rules the new checker's answers
+//! give every verdict: operation domains, subscript bounds, range formations,
 //! written call requirements and postconditions, loop header and local
 //! invariants, range clauses, local and separation certificates and the
-//! invariants a type carries. A function the new checker does not judge whole keeps the active
-//! verdict, or stops as unsupported where it owes an invariant that verdict
-//! does not judge. A postcondition no exit selects [REL-5] is judged in
+//! invariants a type carries. A function with something the new checker does
+//! not form or judge stops as unsupported, unless it rejects something else
+//! there. A postcondition no exit selects [REL-5] is judged in
 //! `variants`.
 
 use super::{MAIN, assert_accepted, cited_span, judge, rejected, span};
 use crate::{CompilationFailureKind, RuleSet};
-use crate::semantic::DraftKept as Kept;
 use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::semantic::withheld::unjudging;
 
 /// What the draft's acceptance did with each function of `source`, by name,
 /// with the check's result.
@@ -27,9 +27,9 @@ fn of<'d>(decisions: &'d [(String, Decision)], name: &str) -> Vec<&'d Decision> 
         .collect()
 }
 
-/// Cases the draft's rules accept: the active checker rejects each, and under the draft's rules the new checker decides the function
-/// that owes the obligation and accepts it. Every function that keeps the
-/// active verdict is printed with the record that kept it.
+/// Cases the draft's rules accept: the active checker rejects each, and under
+/// the draft's rules the new checker accepts the function that owes the
+/// obligation.
 #[test]
 fn the_new_checker_decides_the_ready_cases_under_the_draft_rules() {
     let cases = [
@@ -76,8 +76,7 @@ fn the_new_checker_decides_the_ready_cases_under_the_draft_rules() {
 /// run lengths and window capacities: a range parameter's length across a
 /// call that writes its elements, a loop cursor's length across a write of
 /// an element's field, and `place_back`'s requirement after `take_back`
-/// with no program read of the length. A loop cursor's function was kept
-/// at the active verdict before its length was a value of the reference.
+/// with no program read of the length.
 #[test]
 fn the_new_checker_decides_run_lengths_and_window_capacities() {
     let cases = [
@@ -329,11 +328,10 @@ fn a_function_with_a_local_invariant_is_decided_by_the_new_checker_under_the_dra
 }
 
 /// [FN-9, REL-6] The new checker judges the postcondition on the returned
-/// call's value. A function that keeps the active verdict keeps its rejection
-/// of a return with no admitted datum, and one with a separation certificate
-/// is decided [PAR-3].
+/// call's value, which the active rules have no datum for, also beside a
+/// separation certificate [PAR-3].
 #[test]
-fn a_returned_call_the_new_checker_does_not_judge_keeps_the_active_rejection() {
+fn a_returned_call_beside_a_separation_certificate_is_judged() {
     let certified = "fn bounded(n: u64) -> r: u64 pure contract {
   ensures r <= 5_u64;
 } {
@@ -361,23 +359,6 @@ fn forward(n: u64, out: &[u64]) -> r: u64 writes(out) contract {
 "
     .to_owned()
         + MAIN;
-    let source = certified
-        .replacen(
-            "  for (\n    k in 0_u64..n,\n    apart(i, j) {\n    }\n  ) {\n",
-            &format!("{UNLISTED}  for (k in 0_u64..n) {{\n"),
-            1,
-        );
-    assert!(!source.contains("apart"), "{source}");
-    let (active, active_cited) = rejected(&source, RuleSet::Active);
-    assert_eq!(active.kind_name(), Some("InvalidPostconditionReturn"), "{active}");
-    let ((draft, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
-    assert_eq!(draft.rule_id(), Some("FN-9"), "{draft}");
-    assert_eq!(draft.kind_name(), Some("InvalidPostconditionReturn"), "{draft}");
-    assert_eq!(cited, active_cited, "{draft}");
-    assert!(
-        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
-        "{decisions:?}"
-    );
     let (verdict, decisions) = decided(&certified);
     assert!(verdict.is_ok(), "{verdict:?}");
     assert_eq!(of(&decisions, "forward"), [&Decision::Decided { accepted: true }], "{decisions:?}");
@@ -622,35 +603,55 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
 }
 
-/// An equality of more parts than the new checker lists [OP-16], which leaves
-/// its function to the active verdict.
-const UNLISTED: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
-  let right = array_filled::<u8, 4097>(value: 1_u8);
-  let same = left == right;
-";
-
-/// A function that keeps the active verdict, with `parameters` and `before`
-/// its other parameters and its first statements.
-fn kept(parameters: &str, row: &str, before: &str) -> String {
-    format!(
-        "fn kept({parameters}, out: &[u64], count: u64) -> result: unit {row} {{
-{before}{UNLISTED}  for (k in 0_u64..count) {{
-    if k < out^.len {{
-      set out^[k] = k;
-    }}
-  }}
-  return unit;
-}}
-"
-    )
+/// Decision `unimplemented-source-stops-as-unsupported`: a function with a goal
+/// the new checker does not judge stops at the goal's clause, whether or not
+/// the goal holds. What the unjudged goal cannot mend is rejected: a goal
+/// elsewhere that the state refutes, and a postcondition no exit selects
+/// [REL-5]; a goal not proved that is not refuted may lack the fact. No source
+/// has such a goal, so the answer to the invariant `low` is taken away.
+#[test]
+fn a_function_with_a_goal_not_judged_stops_or_is_definitely_rejected() {
+    let probe = |head: &str, body: &str| format!("fn probe{head} -> r: unit pure {{\n{body}  return unit;\n}}\n{MAIN}");
+    let branch = "  if flag {\n    let m = 4_u64;\n    invariant low: m <= 5_u64;\n  }\n";
+    let probed = |source: &str| {
+        let (verdict, decisions) = unjudging("low:", || decided(source));
+        let made = decisions.into_iter().filter(|(function, _)| function == "probe").map(|(_, decision)| decision);
+        (verdict, made.collect::<Vec<_>>())
+    };
+    for (name, source, clause) in [
+        ("a goal that holds", probe("()", "  let n = 4_u64;\n  invariant low: n <= 5_u64;\n"), "invariant low: n <= 5_u64;"),
+        ("a goal that need not hold", probe("(n: u64)", "  invariant low: n <= 5_u64;\n"), "invariant low: n <= 5_u64;"),
+        (
+            "a goal not proved beside one not judged",
+            probe("(flag: Bool, n: u64)", &format!("  invariant high: n <= 5_u64;\n{branch}")),
+            "invariant low: m <= 5_u64;",
+        ),
+    ] {
+        let (verdict, made_of) = probed(&source);
+        let failure = verdict.expect_err(name);
+        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{name}: {failure}");
+        assert_eq!(&source[span(&failure)], clause, "{name}: {failure}");
+        assert_eq!(made_of, [Decision::Unsupported(crate::UnsupportedSemanticFeature::UnjudgedClause)], "{name}");
+    }
+    let refuted = probe("(flag: Bool)", &format!("  let k = 6_u64;\n  invariant high: k <= 5_u64;\n{branch}"));
+    let unselected = format!("fn probe() -> r: Option<u64> pure contract {{\n  ensures when Some(value: v): v <= 5_u64;\n}} {{\n  let n = 4_u64;\n  invariant low: n <= 5_u64;\n  return None<u64>();\n}}\n{MAIN}");
+    for (name, source, rule) in [("a goal refuted", refuted, "REL-6"), ("a postcondition no exit selects", unselected, "REL-5")] {
+        let (verdict, made_of) = probed(&source);
+        let failure = verdict.expect_err(name);
+        assert_eq!(failure.rule_id(), Some(rule), "{name}: {failure}");
+        assert_eq!(made_of, [Decision::Decided { accepted: false }], "{name}");
+    }
 }
 
-/// [REL-3, INV-2] A function that keeps the active verdict and owes an
-/// invariant no checker judges stops as unsupported: a type hands on a part
-/// that the function broke, or a generic struct's own value. One that owes an
-/// invariant the active checker records, or none, keeps its verdict.
+/// `kept`, with `parameters` and `row`, whose body is `body`.
+fn kept(parameters: &str, row: &str, body: &str) -> String {
+    format!("fn kept({parameters}) -> result: unit {row} {{\n{body}  return unit;\n}}\n")
+}
+
+/// [REL-3, INV-2] A function owes the invariant of a part it hands on, and a
+/// generic struct's own: one broken is rejected, one whole is accepted.
 #[test]
-fn an_invariant_neither_checker_judges_stops_as_unsupported() {
+fn an_invariant_of_a_value_handed_on_is_owed() {
     let leaf = "struct Leaf {
   v: u64;
   invariant small(leaf): leaf.v <= 9_u64;
@@ -679,44 +680,34 @@ fn take_leaf(leaf: Leaf) -> result: unit pure {
 }
 
 ";
-    let judged = |function: String| judge(&format!("{leaf}{function}{MAIN}"), RuleSet::Draft);
-    for (name, function) in [
+    for (name, function, rejection) in [
         (
             "a part broken before a call",
-            kept("pair: Pair", "writes(out)", "  set pair.leaf.v = 99_u64;\n  take(pair: pair);\n"),
+            kept("both: Pair", "pure", "  set both.leaf.v = 99_u64;\n  take(pair: both);\n"),
+            Some("REL-6"),
         ),
-        ("a part whole at a call", kept("pair: Pair", "writes(out)", "  take(pair: pair);\n")),
+        ("a part whole at a call", kept("both: Pair", "pure", "  take(pair: both);\n"), None),
         (
-            "a generic struct's own",
-            kept("below: Below<u8>", "writes(out)", "  set below.v = 99_u64;\n  take_below(below: below);\n"),
+            "a generic struct's own, broken",
+            kept("below: Below<u8>", "pure", "  set below.v = 99_u64;\n  take_below(below: below);\n"),
+            Some("REL-6"),
         ),
-        ("a written part at the exit", kept("cell: &Pair", "writes(cell), writes(out)", "  set cell^.leaf.v = 99_u64;\n")),
+        ("a generic struct's own, whole", kept("below: Below<u8>", "pure", "  take_below(below: below);\n"), None),
+        ("a written part at the exit", kept("cell: &Pair", "writes(cell)", "  set cell^.leaf.v = 99_u64;\n"), Some("REL-6")),
+        ("a struct's own, broken", kept("leaf: Leaf", "pure", "  set leaf.v = 99_u64;\n  take_leaf(leaf: leaf);\n"), Some("REL-6")),
+        ("a struct's own, whole", kept("leaf: Leaf", "pure", "  take_leaf(leaf: leaf);\n"), None),
     ] {
-        let (verdict, decisions) = decisions(|| judged(function));
-        let failure = verdict.expect_err(name);
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{name}: {failure}");
-        assert!(failure.to_string().contains("UnjudgedTypeInvariant"), "{name}: {failure}");
-        assert!(
-            matches!(of(&decisions, "kept")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
-            "{name}: {decisions:?}"
-        );
+        let (verdict, decisions) = decided(&format!("{leaf}{function}{MAIN}"));
+        let rule = verdict.as_ref().err().map(|failure| failure.rule_id());
+        assert_eq!(rule, rejection.map(Some), "{name}: {verdict:?}");
+        let accepted = rejection.is_none();
+        assert_eq!(of(&decisions, "kept"), [&Decision::Decided { accepted }], "{name}: {decisions:?}");
     }
-    for (name, function) in [
-        ("no invariant", kept("n: u64", "writes(out)", "")),
-        ("a recorded invariant", kept("leaf: Leaf", "writes(out)", "  take_leaf(leaf: leaf);\n")),
-    ] {
-        if let Err(failure) = judged(function) {
-            panic!("{name}: {failure}");
-        }
-    }
-    let broken = kept("leaf: Leaf", "writes(out)", "  set leaf.v = 99_u64;\n  take_leaf(leaf: leaf);\n");
-    let failure = judged(broken).expect_err("the active checker rejects it");
-    assert_eq!(failure.kind(), CompilationFailureKind::Source, "{failure}");
 }
 
-/// [REL-3] A type invariant inactive at a concrete instance is owed nowhere:
-/// a function that keeps the active verdict and hands on such a value keeps
-/// it, and a constant of the instance is judged without it.
+/// [REL-3] A type invariant inactive at a concrete instance is owed nowhere: a
+/// function that hands on such a value is accepted, and a constant of the
+/// instance is judged without it.
 #[test]
 fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
     let pair = "struct Pair<T> {
@@ -731,13 +722,10 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
 }
 
 ";
-    let function = kept("pair: Pair<Bool>", "writes(out)", "  take(pair: pair);\n");
-    let (verdict, decisions) = decisions(|| judge(&format!("{pair}{taken}{function}{MAIN}"), RuleSet::Draft));
+    let function = kept("both: Pair<Bool>", "pure", "  take(pair: both);\n");
+    let (verdict, decisions) = decided(&format!("{pair}{taken}{function}{MAIN}"));
     assert!(verdict.is_ok(), "{verdict:?}");
-    assert!(
-        matches!(of(&decisions, "kept")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
-        "{decisions:?}"
-    );
+    assert_eq!(of(&decisions, "kept"), [&Decision::Decided { accepted: true }], "{decisions:?}");
     let constant = "const turned: Pair<f32> = Pair<f32>(first: 2.0_f32, second: 1.0_f32);\n";
     let verdict = judge(&format!("{pair}{constant}{MAIN}"), RuleSet::Draft);
     assert!(verdict.is_ok(), "{verdict:?}");
@@ -831,12 +819,11 @@ struct Two {
     }
 }
 
-/// [REL-3, REL-6] A range clause of the function's own contract that the
-/// new formation cannot form, an equality of more parts than it lists,
-/// leaves the function the active verdict: a false postcondition is
-/// rejected, and a requirement is no fact the walk silently lacks.
+/// [REL-1, REL-3, REL-6] A range clause of the function's own contract may be
+/// guarded by an equality of arrays too long to list: a false postcondition is
+/// rejected, and a requirement is a fact of the body.
 #[test]
-fn a_range_clause_of_the_contract_that_is_not_formed_keeps_the_active_verdict() {
+fn a_range_clause_guarded_by_a_long_array_s_equality_is_judged() {
     let guarded = |clause: &str| {
         format!(
             "fn probe(rows: &[Array<u32, 5000>], marks: &[u64], row: Array<u32, 5000>) -> result: u64 pure contract {{
@@ -850,10 +837,7 @@ fn a_range_clause_of_the_contract_that_is_not_formed_keeps_the_active_verdict() 
     };
     for (clause, accepted) in [("ensures", false), ("requires", true)] {
         let (verdict, decisions) = decided(&guarded(clause));
-        assert!(
-            matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::Unformed, .. }]),
-            "{clause}: {decisions:?}"
-        );
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted }], "{clause}: {decisions:?}");
         assert_eq!(verdict.is_ok(), accepted, "{clause}: {verdict:?}");
     }
 }
@@ -1080,11 +1064,11 @@ fn a_later_requirement_is_moved_only_where_its_own_subscripts_are_proved_under_t
     }
 }
 
-/// [REL-4, OP-4] a subscript a postcondition or an invariant reads keeps its
-/// function's active verdict, cited at REL-6 with the relation's place and
-/// clause, and one the body evaluates is OP-4's.
+/// [REL-4, OP-4] a subscript a postcondition or an invariant reads is
+/// rejected at REL-6 with the relation's place and clause, and one the body
+/// evaluates at OP-4.
 #[test]
-fn a_kept_rejection_of_a_relation_s_subscript_cites_rel_6_under_the_draft_rules() {
+fn a_rejection_of_a_relation_s_subscript_cites_rel_6_under_the_draft_rules() {
     let probe = |contract: &str, body: &str| {
         format!(
             "fn probe(rows: &[Slots<u8, 8>], at: u64) -> result: u64 reads(rows){contract} {{\n{body}  return rows^.len;\n}}\n{MAIN}"

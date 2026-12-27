@@ -991,10 +991,10 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
 /// the walk forms with no state failure; every record of the kinds it
 /// answers is answered, a postcondition's once per exit and a loop header
 /// invariant's at its base input, or listed as an unsupported stop with
-/// why; it forms no goal with no record outside the draft-only table; no two
+/// why; each of the checker's own records is answered; no two
 /// obligations share a key; and every fact names only interned values and
 /// compares only integers. Invariant records are among those answered, and
-/// carried invariants among the draft-only goals [INV-2]. The one
+/// carried invariants among the checker's own [INV-2]. The one
 /// derivation's outcomes are printed by kind, and it answers postconditions
 /// at exits.
 #[test]
@@ -1002,7 +1002,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
     let mut runs = 0_usize;
     let mut answered = 0_usize;
     let mut invariants = 0_usize;
-    let mut draft_only = 0_usize;
+    let mut own = 0_usize;
     let mut carried = 0_usize;
     let mut unformed = 0_usize;
     let mut unsupported = std::collections::BTreeMap::<String, usize>::new();
@@ -1041,7 +1041,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                     Ok(audit) => {
                         answered += audit.answered;
                         invariants += audit.invariants;
-                        draft_only += audit.draft_only;
+                        own += audit.own;
                         carried += audit.carried;
                         unformed += audit.unformed;
                         for why in &audit.unsupported {
@@ -1076,7 +1076,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
     }
     assert!(
         defects.is_empty(),
-        "{} defects in {runs} runs ({answered} records answered, unsupported stops {unsupported:?}, {unformed} facts and unrecorded goals not formed), in {} kinds, the first 40 each with its count and first case:\n{}",
+        "{} defects in {runs} runs ({answered} records answered, unsupported stops {unsupported:?}, {unformed} facts and own goals not formed), in {} kinds, the first 40 each with its count and first case:\n{}",
         defects.len(),
         kinds.len(),
         kinds
@@ -1087,7 +1087,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
             .join("\n")
     );
     assert!(runs > 9000, "the corpus reaches functions: {runs} runs");
-    assert!(answered > 0 && draft_only > 0, "{answered} records answered, {draft_only} draft-only goals");
+    assert!(answered > 0 && own > 0, "{answered} shared records answered, {own} of the checker's own");
     assert!(
         invariants > 0 && carried > 0,
         "{invariants} invariant records answered, {carried} carried invariants owed with no record"
@@ -1320,8 +1320,10 @@ const TABLES_DIFFER: &[(&str, &str, &str)] = &[(
     "par2-pos-runtime-stride-range-helper.wf",
     "rows",
     "#480: each iteration fills its own run of `width` elements with one constant through a call. The new checker \
-     permits the loop because the writes mark their cells [PAR-4], and does not prove the runs of two iterations \
-     apart, so the cells count as shared; no split recombines a run a call marks, and the loop is lowered in order",
+     permits the loop because the writes mark their cells [PAR-4], and proves the runs of two iterations apart only \
+     from the ordered certificate `apart(a, b) { use width times (a + 1_u64 <= b); }` (decision apart-names-are-ordered), \
+     which the active rules refuse [RANGE-4]: the case takes it at the switch. Until then the cells count as shared; no \
+     split recombines a run a call marks, and the loop is lowered in order",
 )];
 
 /// How the tables of one function compare, in lines.

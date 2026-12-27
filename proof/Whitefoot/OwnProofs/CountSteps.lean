@@ -385,7 +385,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
     have no := List.find?_eq_none.mp done i hi
     simpa [at_] using no
   have step := hss
-  simp only [stepStrand, live, found, open_, more, idle, mode, done, reduceCells, Bool.false_eq_true,
+  simp only [stepStrand, live, found, open_, more, idle, mode, done, reduceCells_nil, Bool.false_eq_true,
     ↓reduceIte] at step
   split at step
   · rename_i M joined
@@ -546,6 +546,7 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
     Count R (fun _ => 0) m₂ hist' := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
+  have alone : hd.held o = [o] := (reached_inv1 reach.1 reach.2.2.1).1.held_alone found mode
   have mv : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
     have step := hss
     simp only [stepStrand, live, found, open_, more, idle, mode, Bool.false_eq_true, ↓reduceIte] at step
@@ -565,7 +566,7 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
           · cases step
             exact .setStrand _ _
           · cases step
-  rcases atomic_full live found open_ more idle mode frames hss with ⟨seen', strands⟩ | strands
+  rcases atomic_full live found open_ more idle mode frames alone hss with ⟨seen', strands⟩ | strands
   · refine count.same live nd mv mem rfl (by exact rfl) strands rfl rfl (by simp [kids, awaited, mode]) (fun q => ?_)
       (fun _ h => h) idle idle open_ (fun k hk => ⟨k, hk, rfl⟩) (fun i hi => by cases hi) back
       (fun a i link => by
@@ -586,7 +587,12 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
         · exact ⟨k, List.mem_cons_of_mem _ hk, rfl, hj⟩)
     · have marks := contains_one o q
       have here : mark st q = if ([] : List ObjId).contains q || o == q then 1 else 0 := by
-        simp only [mark, free, mode, Mode.begun]
+        simp only [mark, free, mode, Mode.begun, alone]
+        by_cases same : o = q
+        · subst same
+          simp
+        · have other : q ≠ o := fun e => same e.symm
+          simp [same, other]
       rw [here, ← marks]
       rfl
     · rw [frames] at hk

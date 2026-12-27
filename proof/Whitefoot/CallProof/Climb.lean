@@ -313,7 +313,8 @@ theorem Began.callee (run : RunTo c env ms p) {j n : Nat} {s : StrandId} {st : S
 /-- Activation `act` of function `f`, whose cover `cv` starts at parameter `x`,
 has a frame at turn `j`, before which nothing begun from it has a number. What
 was passed for the parameter lies strictly inside the storage at `w`, which is
-of no activation begun from it. -/
+of no activation begun from it. The parameter's argument is
+kept up to turn `n` (`ParamKept`). -/
 structure Passing (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n j : Nat)
     (act : ActId) (f : Fn T K) (x : String) (u : Sel) (w : Place) : Prop where
   le : j ≤ n
@@ -321,12 +322,13 @@ structure Passing (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (m
   known : ∀ t fn, t ≤ n → Began prog r c env ms t act fn → prog.fn? fn = some f
   after : ∀ t b, t ≤ n → BegunFrom c env ms n act b → FrameStep.Allocated (ms t) b → j ≤ t
   cover : ∃ v cv, (v, cv) ∈ comparedCovers f.boundary ∧ cv.root = .refParam x
+  kept : ParamKept (ms n) f.boundary x
   referent : rootSel (ms j).store act (.refParam x) = some u
   inside : Inside u w
   old : ∀ d i, w.root = .binding d i → ¬ BegunFrom c env ms n act d
   const : ∀ k, w.root ≠ .constant k
 
-omit [DecidableEq T] [TypeSys T] in
+omit [DecidableEq T] in
 /-- The activation a step at a call node at turn `j` began, where the storage
 is of an activation that had a number by then. -/
 theorem Passing.called {n j : Nat} (run : RunTo c env ms n) {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId}
@@ -334,7 +336,8 @@ theorem Passing.called {n j : Nat} (run : RunTo c env ms n) {s : StrandId} {st :
     (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (lt : j < n) (at₀ : AtNode prog r g.point gn k gf gb)
     (node : (gb.node k).callSite? = some site) (callee : prog.fn? site.callee = some f)
     (cover : ∃ v cv, (v, cv) ∈ comparedCovers f.boundary ∧ cv.root = .refParam x)
-    (referent : rootSel (ms (j + 1)).store act (.refParam x) = some u) (inside : Inside u w)
+    (kept : ParamKept (ms n) f.boundary x) (referent : rootSel (ms (j + 1)).store act (.refParam x) = some u)
+    (inside : Inside u w)
     (old : ∀ d i, w.root = .binding d i → FrameStep.Allocated (ms j) d) (const : ∀ k, w.root ≠ .constant k) :
     Passing prog r c env ms n (j + 1) act f x u w where
   le := lt
@@ -344,47 +347,23 @@ theorem Passing.called {n j : Nat} (run : RunTo c env ms n) {s : StrandId} {st :
     exact callee
   after _ _ le from_ al := begun_later run begins lt from_ le al
   cover := cover
+  kept := kept
   referent := referent
   inside := inside
   old d i root from_ := begun_after run begins lt from_ (old d i root)
   const := const
 
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-/-- The accesses a call shows are among those its node contributes. -/
-theorem call_contributes {gb : BodyView T} {k : Nat} {site : CallSite} {f : Fn T K} {e : CallEffect}
-    (node : (gb.node k).callSite? = some site) (callee : prog.fn? site.callee = some f)
-    (mem : e ∈ callAccesses f.boundary site.args) : e.access ∈ nodeContributes prog gb k := by
-  have found : boundaryOf prog site.callee = some f.boundary := by
-    unfold boundaryOf
-    rw [callee]
-    rfl
-  unfold nodeContributes
-  refine List.mem_append_right _ ?_
-  cases e' : gb.node k with
-  | call site' _ =>
-    rw [e'] at node
-    cases node
-    simp only [found]
-    exact List.mem_map.mpr ⟨e, mem, rfl⟩
-  | tail site' _ =>
-    rw [e'] at node
-    cases node
-    simp only [found]
-    exact List.mem_map.mpr ⟨e, mem, rfl⟩
-  | _ =>
-    rw [e'] at node
-    cases node
-
-omit [DecidableEq T] [TypeSys T] in
-theorem call_bound {gb : BodyView T} {k : Nat} {site : CallSite} (node : (gb.node k).callSite? = some site) :
-    k < gb.nodes.length := by
-  refine Nat.lt_of_not_le fun over => ?_
-  unfold BodyView.node at node
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none over] at node
-  cases node
-
 section
 variable {e : EntryCall T} {n j : Nat} {act : ActId} {f : Fn T K} {x : String} {u : Sel} {w : Place}
+
+/-- How the activation of a running frame began, and that its body reaches the
+frame's node. -/
+theorem Setting.known (H : Setting prog c r env e ms n) {t : Nat} {s : StrandId} {st : Strand P} {fr : Frame P}
+    {fn : String} {i : Nat} {fd : Fn T K} {bd : BodyView T} (le : t ≤ n) (run : RunningFrame c env (ms t) s st fr)
+    (at' : AtNode prog r fr.point fn i fd bd) : Began prog r c env ms t fr.act fn ∧ i ∈ reachableVertices bd := by
+  obtain ⟨began, _, _, there, reached⟩ := H.laid.began H.paths.selfTail (H.run.before le) run at'.site
+  obtain ⟨_, _, _, rfl⟩ := at'.same there
+  exact ⟨began, reached⟩
 
 /-- No written cover of a running frame of `a` names the storage, at any turn
 so far. -/
@@ -406,10 +385,7 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
     ¬ (r.states gn k).ReachesStorage (r.val (ms t) g) ((ms t).store.recall (ms n).store g.act) g.act
       (r.targets (ms t) g) a.path w := by
   intro reaches
-  have reached : k ∈ reachableVertices gb := by
-    obtain ⟨_, f', b', at', reached⟩ := H.laid.began H.paths.selfTail (H.run.before le) run at₀.site
-    obtain ⟨_, _, _, rfl⟩ := at₀.same at'
-    exact reached
+  have reached := (H.known le run at₀).2
   have after : j ≤ t := P'.after t _ le from_ (running_allocated run)
   obtain ⟨v, hv, roots⟩ := reaches_root (H.paths.rooted gn k a.path) reaches
   rw [rootSel_recall] at hv
@@ -446,19 +422,11 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
     (states : ∀ q, q ≤ n → PassedStatesHeldAt c env r ms q)
     (written : ∀ g ∈ prog, g.boundary.NamesNoSummary) (P' : Passing prog r c env ms n j act f x u w) {a : ActId}
     (h : BegunFrom c env ms n act a) : InUse c env ms n a → Spared prog r c env ms n w a := by
-  -- What a running frame's activation is, and where its body reaches.
-  have known : ∀ {t : Nat} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {fd : Fn T K}
-      {bd : BodyView T}, t ≤ n → RunningFrame c env (ms t) s st fr → AtNode prog r fr.point fn i fd bd →
-      Began prog r c env ms t fr.act fn ∧ i ∈ reachableVertices bd := by
-    intro t s st fr fn i fd bd le run at'
-    obtain ⟨began, _, _, there, reached⟩ := H.laid.began H.paths.selfTail (H.run.before le) run at'.site
-    obtain ⟨_, _, _, rfl⟩ := at'.same there
-    exact ⟨began, reached⟩
   induction h with
   | self =>
     intro used t s st fr fn i fd bd le run same at' names
     subst same
-    obtain ⟨began, reached⟩ := known le run at'
+    obtain ⟨began, reached⟩ := H.known le run at'
     have after : j ≤ t := P'.after t _ le .self (running_allocated run)
     obtain rfl : fd = f := Option.some.inj (at'.fn.symm.trans (P'.known t fn le began))
     have apart := H.apart began le used s st fr i fd bd run rfl at' reached
@@ -466,30 +434,31 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
     obtain ⟨l, hl⟩ := H.paths.covers _ fd bd i v cv at'.fn at'.body reached cover
       (cover_noSummary (written fd (List.mem_of_find?_eq_some at'.fn)) cover)
     obtain ⟨ts, rfl, _⟩ := H.paths.own _ fd bd i v cv x l at'.fn at'.body reached cover root hl
-    refine apart.spares ⟨cv, cover, root, hl⟩ (u := u) ?_ P'.inside names
+    refine apart.spares (fun w hw => .inl ⟨w, hw, rfl⟩) P'.kept ⟨cv, cover, root, hl⟩ (u := u) ?_ P'.inside names
     rw [rootSel_recall, referent_congr (refs.entries j t fr.act x after le P'.has (running_has run))]
     exact P'.referent
   | @step j' s' st' g next before begins lt ih =>
     intro used t s st fr fn i fd bd le run same at' names
     subst same
     have below := ih (InUse.before used begins lt)
-    obtain ⟨began, reached⟩ := known le run at'
+    obtain ⟨began, reached⟩ := H.known le run at'
     rcases began.how with first | ⟨_, _, st₀, _, gn, k, gf, gb, site, begins', at₀, reached₀, node, lt', rfl⟩ |
         ⟨_, _, st₀, _, k, gf, gb, begins', at₀, _, node, lt'⟩
     · exact begun_not_first H.run begins lt first
     · obtain ⟨rfl, rfl, rfl⟩ := begins_once H.run begins lt begins' (Nat.lt_of_lt_of_le lt' le)
       obtain ⟨_, ch, linked⟩ := H.linked begins' at₀ reached₀ node lt' le used run at' reached
       obtain ⟨e', he, write, ⟨y, paths, arg, start⟩, reaches⟩ := linked.names
+        (fun w hw => .inl ⟨w, hw, rfl⟩)
         (fun en hen paths arg l l' res res' => H.paths.called gn gf gb k site fd bd i paths (ch en.root) en l l' at₀.fn
           at₀.body reached₀ node at'.fn at'.body reached hen arg (linked.chosen en.root paths arg) res res') names
       refine H.unnamed states P' before below (Nat.le_of_lt lt) begins'.running at₀ (call_bound node)
-        (call_contributes node at'.fn he) write (fun o root => ?_) reaches
+        (call_contributes node (boundary_of at'.fn) he) write (fun o root => ?_) reaches
       exact H.paths.opened gn gf gb k site paths (ch y) o at₀.fn at₀.body reached₀ node (argument_mem arg)
         (linked.chosen y paths arg) (start.symm.trans root)
     · obtain ⟨rfl, rfl, rfl⟩ := begins_once H.run begins lt begins' (Nat.lt_of_lt_of_le lt' le)
       obtain rfl : gf = fd := Option.some.inj (at₀.fn.symm.trans at'.fn)
       obtain rfl : gb = bd := Option.some.inj (at₀.body.symm.trans at'.body)
-      obtain ⟨_, reached₀⟩ := known (Nat.le_of_lt lt) begins'.running at₀
+      obtain ⟨_, reached₀⟩ := H.known (Nat.le_of_lt lt) begins'.running at₀
       refine below j' s' st₀ g fn k gf gb (Nat.le_of_lt lt) begins'.running rfl at₀
         (names_transfer names (H.paths.cells _ _ _ _) ?_ (same_referents
           ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₀ g k begins' lt' at₀ node)))

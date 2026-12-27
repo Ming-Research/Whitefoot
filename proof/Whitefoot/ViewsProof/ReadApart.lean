@@ -20,10 +20,10 @@ namespace ViewsProof
 
 open CallAccess (callActuals)
 
-variable {T K : Type} [DecidableEq T] [ContractReads K] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
+variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
   {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- Where each reference argument has a path, there is a choice of one path for
 each reference parameter of a list. -/
 theorem choice_mem {callee : Boundary T K} {args : List CallArg}
@@ -46,41 +46,68 @@ omit [DecidableEq T] in
 /-- A contract's read through a reference argument, but of a range's captured
 length, is in the call's footprint at each path of the argument, its kept
 positions renamed as one choice of the other arguments' paths gives. -/
-theorem footprint_mem {callee : Boundary T K} {args : List CallArg} {k : K} {rd : FootRead} {i : Nat}
-    {paths : List CodePath} {q : CodePath} (hk : k ∈ callee.requires ++ callee.ensures)
-    (hrd : rd ∈ ContractReads.reads k) (free : rd.isCapturedLength callee.params = false)
-    (hi : callee.params.findIdx? (·.name == rd.param) = some i) (ha : args[i]? = some (.ref paths))
+theorem footprint_mem {callee : Boundary T K} {args : List CallArg} {rd : ContractRead} {i : Nat}
+    {paths : List CodePath} {q : CodePath} (hrd : rd ∈ callee.contractReads)
+    (free : rd.read.isCapturedLength callee.params = false)
+    (hi : callee.params.findIdx? (·.name == rd.read.param) = some i) (ha : args[i]? = some (.ref paths))
     (hq : q ∈ paths) (located : ∀ y paths, callee.argument args y = some (.ref paths) → ∃ p, p ∈ paths) :
     ∃ σ : Term → Term,
       ({ arg := i, declared := none,
          access := { write := false, path := { q with
-           steps := q.steps ++ keepOrWiden (rd.steps.map (FootStep.rename σ)) } } } : CallEffect) ∈
+           steps := q.steps ++ keepOrWiden (rd.read.steps.map (FootStep.rename σ)) } } } : CallEffect) ∈
         footprint callee args := by
   obtain ⟨c, hc⟩ := choice_mem located rd.others
-  refine ⟨positionAtCall false callee args ((rd.param, q) :: c), ?_⟩
+  refine ⟨if rd.ofType then typePositionAtCall false callee ((rd.read.param, q) :: c)
+    else positionAtCall false callee args ((rd.read.param, q) :: c), ?_⟩
   unfold footprint footprintAt
-  refine List.mem_flatMap.mpr ⟨k, hk, List.mem_flatMap.mpr
-    ⟨rd, List.mem_filter.mpr ⟨hrd, by simp [free]⟩, ?_⟩⟩
+  refine List.mem_flatMap.mpr ⟨rd, List.mem_filter.mpr ⟨hrd, by simp [free]⟩, ?_⟩
   simp only [hi, ha]
   exact List.mem_flatMap.mpr ⟨q, hq, List.mem_map.mpr ⟨c, hc, rfl⟩⟩
 
 omit [DecidableEq T] in
 /-- A range parameter whose captured length a contract reads is one
 `Boundary.cutRead` reads whole. -/
-theorem lengths_named {b : Boundary T K} {k : K} {rd : FootRead} (hk : k ∈ b.requires ++ b.ensures)
-    (hrd : rd ∈ ContractReads.reads k) (captured : rd.isCapturedLength b.params = true) :
-    rd.param ∈ b.lengthsNamed := by
+theorem lengths_named {b : Boundary T K} {rd : ContractRead} (hrd : rd ∈ b.contractReads)
+    (captured : rd.read.isCapturedLength b.params = true) : rd.read.param ∈ b.lengthsNamed := by
   have parts := captured
   unfold FootRead.isCapturedLength at parts
   obtain ⟨p, hp, both⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp parts).2
   obtain ⟨name, mode⟩ := Bool.and_eq_true_iff.mp both
-  have name : p.name = rd.param := beq_iff_eq.mp name
+  have name : p.name = rd.read.param := beq_iff_eq.mp name
   unfold Boundary.lengthsNamed
   refine List.mem_map.mpr ⟨p, List.mem_filter.mpr ⟨hp, ?_⟩, name⟩
-  exact Bool.and_eq_true_iff.mpr ⟨mode, List.any_eq_true.mpr ⟨k, hk, List.any_eq_true.mpr
-    ⟨rd, hrd, Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr name.symm, captured⟩⟩⟩⟩
+  exact Bool.and_eq_true_iff.mpr ⟨mode, List.any_eq_true.mpr
+    ⟨rd, hrd, Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr name.symm, captured⟩⟩⟩
 
-omit [ContractReads K] in
+omit [DecidableEq T] in
+/-- The boundary cut has the contract's reads: its row writes through the
+parameters the whole row does. -/
+theorem cutRead_contractReads (b : Boundary T K) : b.cutRead.contractReads = b.contractReads := by
+  have writes : ∀ x, (b.cutRead.row.any fun e => e.cat == .writes && e.root == x) =
+      b.row.any fun e => e.cat == .writes && e.root == x := by
+    intro x
+    have kept : (b.cut.row.any fun e => e.cat == .writes && e.root == x) =
+        b.row.any fun e => e.cat == .writes && e.root == x := by
+      unfold Boundary.cut
+      exact List.any_map.trans rfl
+    have none_ : ((b.lengthsNamed.map fun y => ({ cat := .reads, root := y, steps := [] } : Entry)).any
+        fun e => e.cat == .writes && e.root == x) = false := by
+      refine List.any_eq_false.mpr fun e he h => ?_
+      obtain ⟨y, _, rfl⟩ := List.mem_map.mp he
+      exact Bool.false_ne_true (Bool.and_eq_true_iff.mp h).1
+    unfold Boundary.cutRead
+    dsimp only
+    rw [List.any_append, kept, none_, Bool.or_false]
+  have same : ∀ requirement, b.cutRead.invariantReads requirement = b.invariantReads requirement := by
+    intro requirement
+    unfold Boundary.invariantReads
+    simp only [writes]
+    rfl
+  unfold Boundary.contractReads
+  simp only [same]
+  rfl
+
+omit [TypeSys T] [ContractReads K] in
 /-- Two paths judged disjoint both resolve, and the judgment is of their
 locations in that order. -/
 private theorem judged_of {o : OverlapAt T} {a b : CodePath} {l : Loc T} (h : o.disjoint a b = true)
@@ -92,7 +119,7 @@ private theorem judged_of {o : OverlapAt T} {a b : CodePath} {l : Loc T} (h : o.
     rw [ha, hb] at h
     exact ⟨m, rfl, beq_iff_eq.mp h⟩
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- An event that calls makes a call of chapter 9's, whose arguments are the
 event's from the callee's parameter `callOffset` on, with no reference argument
 before it. -/
@@ -150,8 +177,8 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
       ∃ l' ts, o.resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length)
     (written : callee.NamesNoSummary)
     (located : ∀ (i : Nat) (p : RPlace T), (callActuals e)[i]? = some (.ref p) → ∃ r, r ∈ resolve st p)
-    {k : K} (hk : k ∈ callee.requires ++ callee.ensures) {rd : FootRead} (hrd : rd ∈ ContractReads.reads k)
-    {j₀ : Nat} (at_ : callee.params.findIdx? (·.name == rd.param) = some (j₀ + callOffset e)) :
+    {rd : ContractRead} (hrd : rd ∈ callee.contractReads)
+    {j₀ : Nat} (at_ : callee.params.findIdx? (·.name == rd.read.param) = some (j₀ + callOffset e)) :
     CallWrites.ReadApart (ctxAt tc (pr fn) b j) st cb (callActuals e) (callOffset e) j₀ := by
   obtain ⟨args, hm, listed, later⟩ := made_args called (ctxAt tc (pr fn) b j)
   obtain ⟨f', v', n', o', site', callee', ca⟩ := call_at arg hm
@@ -164,7 +191,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
   have at' := node_at va hb hn view
   have cut := (coarse_at limit at'.listed at'.body at'.bound makes calls).1
   rw [← at'.answers] at cut
-  unfold cutCallOk at cut
+  unfold cutCallOk eff5Check at cut
   have proves : (ctxAt tc (pr fn) b j).proves = (o.withRow f.boundary).pr := at'.proves
   have cells : (o.withRow f.boundary).tc = tc := at'.cells
   have eff := ca.effects _ _ (CallWrites.called_row called body)
@@ -217,10 +244,10 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
       cases eq
       obtain ⟨q', hq', _⟩ := names r' hr'
       exact ⟨q', hq'⟩
-  cases captured : rd.isCapturedLength callee.params with
+  cases captured : rd.read.isCapturedLength callee.params with
   | true =>
-    have entry : ({ cat := .reads, root := rd.param, steps := [] } : Entry) ∈ callee.cutRead.row :=
-      List.mem_append_right _ (List.mem_map.mpr ⟨rd.param, lengths_named hk hrd captured, rfl⟩)
+    have entry : ({ cat := .reads, root := rd.read.param, steps := [] } : Entry) ∈ callee.cutRead.row :=
+      List.mem_append_right _ (List.mem_map.mpr ⟨rd.read.param, lengths_named hrd captured, rfl⟩)
     have whole : ({ arg := j₀ + callOffset e, declared := some [],
                     access := { write := false, path := q } } : CallEffect) ∈
         callAccesses callee.cutRead (site.args.map (CallArg.sparing (v.written n))) := by
@@ -236,7 +263,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
     exact judged
   | false =>
     obtain ⟨_, read⟩ := footprint_mem (callee := callee.cutRead) (args := site.args.map (CallArg.sparing (v.written n)))
-      hk hrd captured at_ spared hq paths_
+      (by rw [cutRead_contractReads]; exact hrd) captured at_ spared hq paths_
     obtain ⟨m, res, judged⟩ := apart (compared_apart cut (b := x) (by
       unfold comparedPairs
       dsimp only
@@ -246,12 +273,13 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
       rw [argx]
       dsimp only
       omega) (by rw [write, Bool.or_true]))
-    obtain ⟨r', ts, named, rfl, _⟩ := appends q _ m (kept_noSummary (written.2 k hk rd hrd)) res
+    obtain ⟨r', ts, named, rfl, _⟩ := appends q _ m (kept_noSummary (written.2 rd hrd)) res
     obtain rfl := Option.some.inj (resq.symm.trans named)
     exact ⟨ts, judged⟩
 
 /-! ## The call a node's last event makes -/
 
+omit [TypeSys T] in
 private theorem fold_state (c : Ctx T) (ok : AState T → Ev T → Bool) (evs : List (Ev T)) (z : Bool × AState T) :
     (evs.foldl (fun (acc : Bool × AState T) e => (acc.1 && ok acc.2 e, (evStep c acc.2 e).1)) z).2 =
       evs.foldl (fun s e => (evStep c s e).1) z.2 := by
@@ -259,6 +287,7 @@ private theorem fold_state (c : Ctx T) (ok : AState T → Ev T → Bool) (evs : 
   | nil => rfl
   | cons e evs ih => exact ih _
 
+omit [TypeSys T] in
 /-- A check of each event is one of a node's last event in the state before
 it. -/
 theorem last_checked {ok : Nat → Body T → Ctx T → AState T → Ev T → Bool} (all : programEvsAll tc pr bodies ok = true)
