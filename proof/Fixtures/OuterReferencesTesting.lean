@@ -111,24 +111,24 @@ def singleArm (edge : String) : Source :=
     "    set r = &a[1_u64];", "    match tag {", "      Only() => {", s!"        {edge};", "      }",
     "    }", "  }"]
 
-/-- The delivery is the only way past the initializer. -/
-def singleDelivery (index : Nat) : Source :=
-  oneVariant ["  let x = match tag {", "    Only() => {", "      set r = &a[1_u64];", "      give 0_u64;",
-    "    }", "  }", "  set r^ = 1_u64;", s!"  set a[{index}_u64] = 2_u64;"]
+/-- The delivery is the only way past the initializer. Use distinct roots
+to test permission independently of subscript obligations after a value
+match (#2208). -/
+def singleDelivery (other : String) : Source :=
+  oneVariant ["  let b = 0_u64;", "  let q = &a[0_u64];", "  let x = match tag {", "    Only() => {",
+    "      set r = &b;", "      give 0_u64;", "    }", "  }", "  set r^ = 1_u64;", s!"  set {other} = 2_u64;"]
 
-#eval show IO Unit from do
-  let src := singleDelivery 0
-  let some f := src.fn? "paint" | throw <| IO.userError "paint missing"
+/-- Check the selected element directly when the old and new targets
+are in the same array. No path past the match retains the old offset. -/
+def deliveredElement : Bool := Id.run do
+  let src := oneVariant ["  let x = match tag {", "    Only() => {", "      set r = &a[1_u64];",
+    "      give 0_u64;", "    }", "  }", "  set r^ = 1_u64;", "  set a[0_u64] = 2_u64;"]
+  let some f := src.fn? "paint" | return false
   let w := RefFlow.of (FnReads.of secondCaseParams src f)
-  let r := binderName "r" [1]
-  let site : SourceSite := { fn := "paint", first := [3], count := 2 }
-  let flags := (site.members secondCaseParams src).map fun ms =>
-    ms.map fun (entry : Member SitePlace × Bool) =>
-      (entry.2, entry.1.leaves, entry.1.mayWait, entry.1.accesses.map fun (a : FootAccess SitePlace) => a.place.isSome)
-  let aliasSrc := oneVariant ["  let q = &a[0_u64];", "  let x = match tag {", "    Only() => {",
-    "      set r = &a[1_u64];", "      give 0_u64;", "    }", "  }", "  set r^ = 1_u64;", "  set q^ = 2_u64;"]
-  IO.println s!"alias sites={reprStr (derived aliasSrc)}"
-  IO.println s!"delivery closed={w.closed} bindings={reprStr (w.at_ ([3], 0) r)} flags={reprStr flags}"
+  let [some target] := w.targets [3] (binderName "r" [1]) | return false
+  return target.place.root == .binding (binderName "a" [0]) && target.offsets == [.lit 1]
+
+#guard deliveredElement
 
 /-- Each arm on its own writes distinct elements. With a swap, only comparing
 one arm's target of x with the other arm's target of y finds an overlap. -/
@@ -140,8 +140,8 @@ def twoChoices (i j : Nat) : Source :=
 def questions : List (String × Source × Asked × Bool) := [
   ("the only match arm breaks", singleArm "break", .pair [2, 0, 0], true),
   ("the only match arm continues", singleArm "continue", .pair [2, 0, 0], false),
-  ("the only delivery replaces the old target", singleDelivery 0, .pair [3], true),
-  ("the only delivery reaches the new target", singleDelivery 1, .pair [3], false),
+  ("the only delivery replaces the old target", singleDelivery "q^", .pair [5], true),
+  ("the only delivery reaches the new target", singleDelivery "b", .pair [5], false),
   ("a rebinding on break never reaches the header", onEdge "break", .pair [2, 0, 0], true),
   ("a rebinding on continue reaches the next iteration", onEdge "continue", .pair [2, 0, 0], false),
   ("a rebinding on break reaches the loop exit", onEdge "break", .pair [3], false),
