@@ -1659,8 +1659,9 @@ is no root of the state; a write's state, and that of a run of a referent's
 storage, still has the parameters its referents' observations read
 (`State.formalsRooted`); a write below a referent root, and a reference formed
 there, are where the parameter still has what it was passed
-(`State.passedKept`); and a run of a range formal's root itself is a part of
-the run its reference names. No transfer checks the
+(`State.passedKept`); a run of a range formal's root itself is a part of
+the run its reference names; and a part of a run is of one whose place every path
+gives, and has its type [REF-4], as a slice is. No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
@@ -1696,7 +1697,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       | .plain | .formal _ | .saved _ | .element .. => false
       | .interval mode _ _ (some parent) =>
         let ts := st.targetsOf st.nodes.length parent
-        !ts.isEmpty && ts.all fun t =>
+        !ts.isEmpty && st.placesKnown parent && (st.tyOf (st.canon parent)).any (σ.sameTy ty) && ts.all fun t =>
           t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
       | _ => (st.formal? root).isNone || st.formalsRooted && ((st.projectionOf root).isNone || !path.isEmpty))
   | .refPart name ref path ty =>

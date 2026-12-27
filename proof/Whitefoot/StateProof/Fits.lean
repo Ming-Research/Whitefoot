@@ -582,14 +582,17 @@ theorem rangeAt_parts {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name 
       rootSource st a root = some source ∧
       runBase σ st v a ver p source (path.canonical st.canon) = some b ∧
       selectionAt tc a.store b baseTy (contentIn (evalAll σ v st)) (selector.canonical st.canon) = some g ∧
-      v.own name = some g := by
+      v.own name = some g ∧ ∃ target el, σ.referent ty = some target ∧ σ.element target = some el ∧
+        captureTyped σ target (selector.canonical st.canon).mode? a.store b g = true := by
   unfold rangeAt at h
   dsimp only [Id.run, pure, bind] at h
   split at h
   · next tc hcells =>
     split at h
-    · split at h
-      · split at h
+    · next target htarget =>
+      split at h
+      · next el hel =>
+        split at h
         · next ver hver =>
           split at h
           · next baseTy hbase =>
@@ -607,7 +610,7 @@ theorem rangeAt_parts {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name 
                         split at h
                         · simp only [Bool.and_eq_true] at h
                           exact ⟨tc, ver, baseTy, p, source, b, g, hcells, hver, hbase, hp, hsource, hb, hg,
-                            sameHeld_eq h.1.2⟩
+                            sameHeld_eq h.1.2, target, el, htarget, hel, h.1.1.2⟩
                         · cases h
                       · cases h
                     · cases h
@@ -652,7 +655,7 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     ∃ g, v.own name = some g ∧ RefTarget.fits
       ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none⟩
       σ v (evalAll σ v st) st.tyOf g = true := by
-  obtain ⟨tc, ver', baseTy, p, source, b, g, hcells, hver', hbase, hp, hsource, hb, hg, hown⟩ := rangeAt_parts h
+  obtain ⟨tc, ver', baseTy, p, source, b, g, hcells, hver', hbase, hp, hsource, hb, hg, hown, _⟩ := rangeAt_parts h
   rw [hver] at hver'
   cases hver'
   obtain ⟨b', es, ks, rfl, hrun⟩ := selectionAt_run hl hcells (fun hn => hval (canonical_parent hn) _ hbase) hg
