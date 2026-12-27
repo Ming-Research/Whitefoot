@@ -220,7 +220,7 @@ theorem does_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
     Does strand.reach Post (R.SiteReached src)
       (.read p fun o => .write (Place.binding f.readAct displacedName) o (.write p h next)) a.store acc :=
   past_displaced (x := displacedName) row along edge typed written spare unnamed unnamed' displaced_reserved
-    unnamed' ⟨stood.path, stood.valid, .refl _ _⟩ fun b out t acc along' left => rest b out t acc along' fun walk =>
+    unnamed' ⟨stood.path, stood.valid, stood.entries, .refl _ _⟩ fun b out t acc along' left => rest b out t acc along' fun walk =>
       { valid := (left walk).valid
         beside := ⟨fun r ne => (left walk).beside.root r fun y mem => ne y (by simpa using mem),
           fun c n ne => (left walk).beside.act c n fun y mem => ne y (by simpa using mem)⟩

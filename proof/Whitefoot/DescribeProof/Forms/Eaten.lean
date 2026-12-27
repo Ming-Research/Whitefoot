@@ -223,7 +223,7 @@ theorem consumed_comes {st : State σ} {root : String} {place : SPath} {ver : St
   have got : a.store.get? q = some held := (StateProof.get?_put_apart put off).symm.trans got
   simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
     beq_iff_eq] at after
-  rcases after.1.1 _ mem' q at_ with same | here
+  rcases after.1 _ mem' q at_ with same | here
   · exact (away (by rw [same])).elim
   rcases here held got with none_ | here
   · rw [none_] at refers

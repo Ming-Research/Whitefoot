@@ -340,7 +340,7 @@ theorem reference_match_takes
     valid := stood'.valid
     path := ⟨_, _, _, stood.path, stood'.path⟩
     is := fun w holds covers => is_ w holds covers exists_ used }
-  obtain ⟨arm, pat, atArm, atPat, patOf, says, before⟩ :=
+  obtain ⟨arm, pat, atArm, atPat, patOf, says, before, known⟩ :=
     selected_says patterns (fits v (reads.typed found got ty typed)) sel
   obtain ⟨⟨added, established⟩, atAdded⟩ := has k arm atArm
   obtain ⟨arm', zs, atArm', eq, binders, est, each⟩ := shape k _ atAdded
@@ -373,8 +373,8 @@ theorem reference_match_takes
   have variant : zs ≠ [] → t.shape = .upper ∧ ∃ tag', (R.params src).arm (R.source src) arm = some (tag', fields) ∧
       VariantRead (R.setting src) ty t.text tag' fields ∧ ∀ x ∈ armBinders arm, x.1 ∈ fields := by
     intro ne
-    obtain ⟨t', rest', tag', fields', kids', upper, arm_, variant, names⟩ := arms.binds arm (List.mem_of_getElem? atArm)
-      (by rw [binders]; intro nil; exact ne (List.map_eq_nil_iff.1 nil))
+    obtain ⟨t', rest', tag', fields', kids', upper, arm_, variant, names⟩ :=
+      arms.entered (List.mem_of_getElem? atArm) patOf known (by rw [binders]; intro nil; exact ne (List.map_eq_nil_iff.1 nil))
     cases kids.symm.trans kids'
     have eq : fields = fields' := by rw [isFields, arm_]; rfl
     subst eq

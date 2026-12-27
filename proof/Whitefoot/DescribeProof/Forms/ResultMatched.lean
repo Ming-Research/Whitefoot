@@ -102,8 +102,8 @@ theorem match_after_takes
     (fits : ∀ v, (R.setting src).typed v ty = true →
       SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty v)
     (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
-    (full : ∀ v, (R.setting src).typed v ty = true → ∀ step i, StepsTo (R.setting src) ty v step i →
-      ∃ u, (partsOf v)[i]? = some (some u))
+    (full : ∀ v, (R.setting src).typed v ty = true → ∀ heap tag parts, v = .agg heap tag parts →
+      ∀ step i, StepsTo (R.setting src) ty v step i → ∃ u, (partsOf v)[i]? = some (some u))
     (spares : Spares st0 f.readAct a (scrutineeName pos))
     (vacant : ∀ row t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row t acc →
       ∀ h, t.root? (.binding f.readAct (scrutineeName pos)) = some h → h.targets.isNone = true)
@@ -130,9 +130,9 @@ theorem match_after_takes
   | range base elems selectors => exact does_outside fun owner => absurd owner (by decide +kernel)
   | owned w =>
     have fitting := typed w got
-    refine value_dispatched row history self loops holds edges (fun m' is => .inl (Option.some.inj is).symm)
-      rootless_nil edge begun.along (aside := [hiddenName "result" pos]) past.path
-      (past.leaves free.reserved unnamed).beside past.valid type (slot _ got) (fits w fitting) arms (full w fitting)
+    refine value_dispatched row history self loops holds edges rootless_nil edge begun.along
+      (aside := [hiddenName "result" pos]) past.path (past.leaves free.reserved unnamed).beside past.valid
+      (fun m' is => .inl (Option.some.inj is).symm) type (slot _ got) (fits w fitting) arms (full w fitting)
       spares (fun z mem h there => ?_) (fun z mem => ?_) fresh stays quiet
     · rcases List.mem_cons.1 mem with rfl | mem
       · exact vacant _ _ _ past.path h there

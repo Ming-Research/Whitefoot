@@ -176,23 +176,26 @@ theorem headed_mem {α : Type} {l : List α} {i : Nat} {a : α} :
 
 /-- What a selection asks of the value it dispatches on: each variant arm's tag
 is that of its variant in the value's type, the value has a tag where an arm
-names a variant and is an integer where one names an integer, and an arm headed
-by the word `else` names no variant. -/
+the rows know names a variant and is an integer where one names an integer, and
+an arm headed by the word `else` names no variant. -/
 structure SelectsArm (σ : StateSetting) (prm : RowParams) (src : Source) (arms : List Tree) (ty : σ.Ty) (v : Owned) :
     Prop where
   variants : ∀ a ∈ arms, ∀ t rest, a.kids = .leaf t :: rest → t.shape = .upper → ∀ tag fields,
     prm.arm src a = some (tag, fields) → (σ.variants ty).bind (indexIn t.text) = some tag
-  tagged : ∀ a ∈ arms, ∀ t, patternOf prm src a = some (.variant t) → (tagOf v).isSome = true
+  tagged : ∀ a ∈ arms, ∀ t x, patternOf prm src a = some (.variant t) → prm.arm src a = some x →
+    (tagOf v).isSome = true
   integer : ∀ a ∈ arms, ∀ t, patternOf prm src a = some (.literal t) → (intOf v).isSome = true
   other : ∀ a ∈ arms, ∀ t rest, a.kids = .leaf t :: rest → t.text = "else" → t.shape ≠ .upper
 
 /-- The arm a row enters says what its edge states of the value, and for the
-`else` arm no arm before it does. -/
+`else` arm no arm before it does; the rows know the variant it names, if it names
+one. -/
 theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats : List ArmPattern} {ty : σ.Ty}
     {v : Owned} {k : Nat} (made : arms.mapM (patternOf prm src) = some pats) (fits : SelectsArm σ prm src arms ty v)
     (sel : selectArm prm src arms v = .ok k) :
     ∃ a p, arms[k]? = some a ∧ pats[k]? = some p ∧ patternOf prm src a = some p ∧ PatternSays σ ty v true p ∧
-      (p = .other → ∀ q ∈ pats.take k, PatternSays σ ty v false q) := by
+      (p = .other → ∀ q ∈ pats.take k, PatternSays σ ty v false q) ∧
+      ∀ name, p = .variant name → ∃ x, prm.arm src a = some x := by
   unfold selectArm at sel
   dsimp only at sel
   split at sel
@@ -231,7 +234,7 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
                 obtain ⟨names, variants, index⟩ := Option.bind_eq_some_iff.1
                   (fits.variants a there t rest kids (eq_of_beq upper) tag fields armed)
                 exact ⟨a, _, at_, patAt, pattern, ⟨names, tag, vt, variants, index, tags,
-                  by rw [← eq_of_beq same]; exact beq_self_eq_true _⟩, fun no => nomatch no⟩
+                  by rw [← eq_of_beq same]; exact beq_self_eq_true _⟩, (fun no => nomatch no), fun _ _ => ⟨_, armed⟩⟩
               · cases eq
         · rw [ite_eq_right upper] at eq known
           by_cases word : (t.text == "else") = true
@@ -253,7 +256,7 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
                   · rw [ite_eq_left same] at eq
                     cases eq
                     exact ⟨a, _, at_, patAt, pattern, ⟨bits, signed, x, z, rfl, value,
-                      decide_eq_true (Option.some.inj (eq_of_beq same)).symm⟩, fun no => nomatch no⟩
+                      decide_eq_true (Option.some.inj (eq_of_beq same)).symm⟩, (fun no => nomatch no), fun _ no => nomatch no⟩
                   · rw [ite_eq_right same] at eq
                     cases eq
               · cases known
@@ -271,7 +274,7 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
                   · rw [ite_eq_left same] at eq
                     cases eq
                     exact ⟨a, _, at_, patAt, pattern, ⟨bits, signed, x, z, rfl, value,
-                      decide_eq_true (Option.some.inj (eq_of_beq same)).symm⟩, fun no => nomatch no⟩
+                      decide_eq_true (Option.some.inj (eq_of_beq same)).symm⟩, (fun no => nomatch no), fun _ no => nomatch no⟩
                   · rw [ite_eq_right same] at eq
                     cases eq
               · cases known
@@ -299,7 +302,7 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
             rw [ite_eq_right upper, ite_eq_left (beq_iff_eq.2 word)] at pattern
             exact (Option.some.inj pattern).symm
       subst is
-      refine ⟨a, _, at_, patAt, pattern, trivial, fun _ q earlier => ?_⟩
+      refine ⟨a, _, at_, patAt, pattern, trivial, fun _ q earlier => ?_, fun _ no => nomatch no⟩
       obtain ⟨j, atq⟩ := List.getElem?_of_mem earlier
       rw [List.getElem?_take] at atq
       split at atq
@@ -320,10 +323,10 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
             by_cases upper : (t.shape == .upper) = true
             · rw [ite_eq_left upper] at away known
               cases known
-              obtain ⟨vt, tags⟩ := Option.isSome_iff_exists.1 (fits.tagged b there _ pattern)
               cases armed : prm.arm src b with
               | none => rw [armed] at away; cases away
               | some x =>
+                obtain ⟨vt, tags⟩ := Option.isSome_iff_exists.1 (fits.tagged b there _ x pattern armed)
                 obtain ⟨tag, fields⟩ := x
                 rw [armed, tags] at away
                 dsimp only at away
