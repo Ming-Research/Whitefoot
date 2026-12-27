@@ -226,7 +226,8 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
       obtain ⟨V, value⟩ := whole (List.map_eq_nil_iff.1 empty) none_
       rw [at_, Option.bind_some] at value
       exact ⟨V, base, value, typed⟩) place name).trans (congrArg (fun ks => some (Held.ref p ks)) keyed)
-    obtain ⟨nodes, content, direct⟩ := reference_added (v := v) (h := .ref p (rootKeys st a root)) laws well performs formed fresh refers
+    obtain ⟨nodes, content, direct⟩ := reference_added (v := v) (h := .ref p (rootKeys st a root)) laws well
+      performs formed fresh refers
       (fun _ eq => by cases eq) (by
         unfold nodeContent
         dsimp only
