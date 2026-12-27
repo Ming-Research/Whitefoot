@@ -1,4 +1,6 @@
+import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.EdgeArrivals
+import Whitefoot.DescribeProof.Forms.EdgeEnd
 
 /-!
 # From the caller's continuation to its next arrival (part L8, #2187)
@@ -33,6 +35,60 @@ structure TakenResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
     slotsAgree (R.setting src) S v (R.reading src m prior s f) f.readAct
       (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
         f.readAct) = true
+
+/-- When the machine has performed the result writes, its own trace
+accounts for the last binding of each remaining reference. A leaving
+postponed to the walk is of a name no reference selected. -/
+theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting src))}
+    {b : ArrivalAt (R.setting src)} {out : SValuation → Prop} {Z : Root → Prop}
+    (reads : ReadsTrace (R.setting src) (R.history src)) (history : b.history = R.history src m.trace)
+    (logged : ExitHistory.Logged m.store m.trace)
+    (same : SameOn Z b.store m.store) (constants : ∀ k, Z (.constant k))
+    (placed : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → Z p.root)
+    (whole : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → ∀ h, m.store.get? p = some h →
+      h.targets.isNone = false → p = .binding f.readAct r.1)
+    (within : ∀ x h, m.store.get? (Place.binding f.readAct x) = some h →
+      refValid m.trace (.binding f.readAct x) = true → ∀ q ∈ heldPlaces h, Z q.root)
+    (left : ∀ a ∈ gone, ∃ x, a = .leave x ∧ b.place x = some (.binding f.readAct x) ∧
+      Unreferred m.trace (.binding f.readAct x))
+    (versions : ∀ v, out v → CoversUnder (R.setting src) S b v →
+      versionsFollow (R.setting src) (S.applyAll gone) v b = true)
+    (slots : ∀ v, out v → CoversUnder (R.setting src) S b v →
+      slotsAgree (R.setting src) S v (R.reading src m prior s f) f.readAct
+        (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
+          f.readAct) = true) :
+    TakenResult R src m prior s f S gone b out := by
+  have refs : RefsLast S f.readAct m.trace b := by
+    intro r mem p place h held refers
+    have there : m.store.get? p = some h := (same.get? p.path (placed r mem p place)).trans held
+    obtain rfl := whole r mem p place h there refers
+    refine ⟨rfl, fun _ => ?_⟩
+    cases targets : h.targets with
+    | none => rw [targets] at refers; cases refers
+    | some ts =>
+      obtain ⟨i, _, last, _⟩ := logged (.binding f.readAct r.1) h ts there targets
+      exact ⟨i, by rw [targets]; exact last⟩
+  have valid : Reader.validAt S f.readAct m.trace [] b = true :=
+    leaves_first (fun _ _ => by rw [history]; exact (reads _ _).1)
+      fun _ mem => absurd (mem_ended.mp mem).1 List.not_mem_nil
+  have all : AllLeave gone := fun a mem => (left a mem).imp fun _ h => h.1
+  refine ⟨fun rest perm => leaves_chain reads rest valid refs ?_, ?_, sameOn_fewer same ?_, versions, slots⟩
+  · intro a mem
+    obtain ⟨x, eq, place, away⟩ := left a (perm.mem_iff.mp mem)
+    exact ⟨x, eq, place, .inr away⟩
+  · refine holds_of_same (a := b) (Z := Z) ⟨fun r hr => (same.root r hr).symm, fun a x hx => (same.act a x hx).symm⟩
+      fun r mem _ p place => ⟨placed r mem p place, ?_⟩
+    intro h there ok q hq
+    have refers : h.targets.isNone = false := by
+      cases h with
+      | owned _ => cases hq
+      | ref | range => rfl
+    obtain rfl := whole r mem p place h there refers
+    rw [history, (reads _ _).1] at ok
+    exact within r.1 h there ok q hq
+  · rintro _ (⟨k, rfl⟩ | ⟨r, mem, p, place, rfl⟩)
+    · exact constants k
+    · exact placed r (leaves_roots all r mem) p place
 
 /-- From either kind of return the walk starts at the point of the call,
 after the acts taking the result. Its last arrival agrees with the reading of

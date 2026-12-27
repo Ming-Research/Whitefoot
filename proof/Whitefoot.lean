@@ -1566,6 +1566,7 @@ import Whitefoot.DescribeProof.JoinStarts
 import Whitefoot.DescribeProof.JoinStore
 import Whitefoot.DescribeProof.ChildReturn
 import Whitefoot.DescribeProof.JoinWait
+import Whitefoot.DescribeProof.JoinWrite
 import Whitefoot.DescribeProof.RootTypes.Kept
 import Whitefoot.DescribeProof.RootTypes.Headers
 import Whitefoot.DescribeProof.RootTypes.Code

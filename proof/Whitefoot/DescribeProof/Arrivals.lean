@@ -219,6 +219,26 @@ private theorem dropped_kept : ∀ (acts : List ActId) (u : Store) {a : ActId}, 
     refine (dropped_kept acts (u.dropActivation act) fun mem => no (List.mem_cons_of_mem _ mem)).trans ?_
     simp [Store.dropActivation, ne]
 
+/-- Both kinds of join retire only the joined activations, after putting
+any results. Neither the drops nor the scope ends affect the caller. -/
+theorem retire_joined {ids : List StrandId} (notMine : s ∉ ids) (holding : List ObjId) (w : Machine P) :
+    SameOn (Readable s holding) w.store (dropped (ids.map fun i => (i, 0)) w.store) ∧
+    ∃ new : List Event, (w.emit s ((ids.map fun i => (i, 0)).flatMap (activationEnd w))).trace =
+      w.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s holding) e := by
+  obtain ⟨E, ending, endKinds⟩ := emit_appends w s ((ids.map fun i => (i, 0)).flatMap (activationEnd w))
+  refine ⟨⟨fun _ reads => dropped_reads w.store notMine reads, fun a _ (reads : a.1 = s) => ?_⟩,
+    E, ending, fun x hx => ?_⟩
+  · refine dropped_kept _ _ fun ended => ?_
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ended
+    have eq : i = s := reads
+    exact notMine (eq ▸ hi)
+  · obtain ⟨act, ha, kind⟩ := List.mem_flatMap.mp (endKinds x hx)
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
+    obtain ⟨roots, kind, all⟩ := OwedRetire.activationEnd_own kind
+    refine ExitOthers.evApart_scopeEnd kind fun r hr => ?_
+    obtain ⟨y, rfl⟩ := all r hr
+    exact OwedRetire.own_unread (s := i) rfl fun same => notMine (same ▸ hi)
+
 /-- Completing either kind of join makes the waiting strand ready at the
 successor. This uses only the strand record, independently of the results. -/
 theorem join_resumes (hfrom : R.StepFrom m s st m') (pend : st.pending = []) {ids : List StrandId} {next : P}
@@ -260,21 +280,15 @@ theorem join_ends (hfrom : R.StepFrom m s st m') (pend : st.pending = []) {ids :
   obtain ⟨w, results, stored, emitted⟩ := joining_writes live found running unspent pend mode raw
   have notMine : s ∉ ids := joined_frameless reach done found (by rw [frames]; exact List.cons_ne_nil _ _)
   obtain ⟨J, joined, joinKinds⟩ := emit_appends m s (ids.map EvKind.join)
-  obtain ⟨E, ending, endKinds⟩ := emit_appends w s ((ids.map fun i => (i, 0)).flatMap (activationEnd w))
+  obtain ⟨drops, E, ending, apart⟩ := retire_joined notMine st.holding w
   have untouched := joinResults_none ids results fun i hi => by
     rw [Machine.emit_strands]
     exact free i hi
-  refine ⟨z, hz, run, stack, owes, holds, active,
-    ⟨fun r reads => ?_, fun a y (reads : a.1 = s) => ?_⟩, J ++ E, ?_, fun x hx => ?_⟩
-  · show n.store.root? r = _
-    rw [stored, untouched, Machine.emit_store]
-    exact dropped_reads m.store notMine reads
-  · show a ∈ n.store.acts ↔ _
-    rw [stored, untouched, Machine.emit_store]
-    refine dropped_kept _ _ fun ended => ?_
-    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ended
-    have eq : i = s := reads
-    exact notMine (eq ▸ hi)
+  refine ⟨z, hz, run, stack, owes, holds, active, ?_, J ++ E, ?_, fun x hx => ?_⟩
+  · show SameOn _ _ n.store
+    rw [stored]
+    rw [show w.store = m.store by rw [untouched, Machine.emit_store]] at drops ⊢
+    exact drops
   · show n.trace = _
     rw [emitted, ending, untouched, joined]
     simp
@@ -283,12 +297,7 @@ theorem join_ends (hfrom : R.StepFrom m s st m') (pend : st.pending = []) {ids :
       obtain ⟨i, _, eq⟩ := List.mem_map.mp (joinKinds x hx)
       rw [← eq]
       exact True.intro
-    · obtain ⟨act, ha, kind⟩ := List.mem_flatMap.mp (endKinds x hx)
-      obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
-      obtain ⟨roots, kind, all⟩ := OwedRetire.activationEnd_own kind
-      refine ExitOthers.evApart_scopeEnd kind fun r hr => ?_
-      obtain ⟨y, rfl⟩ := all r hr
-      exact OwedRetire.own_unread (s := i) rfl fun same => notMine (same ▸ hi)
+    · exact apart x hx
 
 /-- The last event of the node at which a frame stands joins every context the
 activation started. -/

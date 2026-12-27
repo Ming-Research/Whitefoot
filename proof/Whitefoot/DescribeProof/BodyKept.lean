@@ -53,18 +53,13 @@ theorem kept_reads (kept : BodyKept R src prior s made earlier g store events c 
     ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p :=
   fun e he read p hp => kept_place kept running (leads e he read p hp).1 (leads e he read p hp).2
 
-/-- With the destinations the call left empty emptied, the arrival after the
-call holds what the machine's store does at each root of a state (`holdsAt`),
-where the roots are placed at roots the strand can read, and so are the places
-of the references they hold that count as valid. -/
-theorem kept_holds (kept : BodyKept R src prior s made earlier g store events c st info a1 args a2 params result atEnd h rs)
-    {under : Strand SourcePt} (running : atEnd.strand? s = some under) (T : State (R.setting src))
-    (placed : ∀ r ∈ T.roots, T.formal? r.1 = none → ∀ p, a2.place r.1 = some p →
-      KeptRoot s under.holding h.act p.root ∧
-        ∀ v, atEnd.store.get? p = some v → (R.setting src).refValid a2.history p.root = true →
-          ∀ q ∈ heldPlaces v, KeptRoot s under.holding h.act q.root) :
-    Reader.holdsAt T atEnd.store { a2 with store := a2.store.emptied (c.vacated store) } = true := by
-  have same := kept.kept under running
+/-- Agreement at the roots a caller can read suffices for both kinds of
+return. This includes the places selected by still valid references. -/
+theorem holds_of_same {σ : StateSetting} {T : State σ} {a : ArrivalAt σ} {u : Store} {Z : Root → Prop}
+    (same : StrandLocal.SameOn Z u a.store)
+    (placed : ∀ r ∈ T.roots, T.formal? r.1 = none → ∀ p, a.place r.1 = some p →
+      Z p.root ∧ ∀ v, u.get? p = some v → σ.refValid a.history p.root = true → ∀ q ∈ heldPlaces v, Z q.root) :
+    Reader.holdsAt T u a = true := by
   unfold Reader.holdsAt
   refine List.all_eq_true.2 fun r mem => ?_
   cases formal : T.formal? r.1 with
@@ -75,21 +70,34 @@ theorem kept_holds (kept : BodyKept R src prior s made earlier g store events c 
     rw [Option.all_eq_true]
     intro v there
     obtain ⟨root, leads⟩ := placed r mem formal p place
-    have at_ : (a2.store.emptied (c.vacated store)).get? p = atEnd.store.get? p := same.get? p.path root
+    have at_ : a.store.get? p = u.get? p := same.get? p.path root
     rw [Bool.and_eq_true]
     refine ⟨?_, ?_⟩
-    · show sameHeld ((a2.store.emptied (c.vacated store)).get? p) (some v) = true
+    · show sameHeld (a.store.get? p) (some v) = true
       rw [at_, there]
       exact FormsProof.sameHeld_self _
-    · cases valid : (R.setting src).refValid a2.history p.root with
+    · cases valid : σ.refValid a.history p.root with
       | false => rfl
       | true =>
         rw [Bool.not_true, Bool.false_or]
         refine List.all_eq_true.2 fun q hq => ?_
-        have eq : (a2.store.emptied (c.vacated store)).get? q = atEnd.store.get? q :=
+        have eq : a.store.get? q = u.get? q :=
           same.get? q.path (leads v there valid q hq)
         rw [eq]
         exact FormsProof.sameHeld_self _
+
+/-- With the destinations the call left empty emptied, the arrival after the
+call holds what the machine's store does at each root of a state (`holdsAt`),
+where the roots are placed at roots the strand can read, and so are the places
+of the references they hold that count as valid. -/
+theorem kept_holds (kept : BodyKept R src prior s made earlier g store events c st info a1 args a2 params result atEnd h rs)
+    {under : Strand SourcePt} (running : atEnd.strand? s = some under) (T : State (R.setting src))
+    (placed : ∀ r ∈ T.roots, T.formal? r.1 = none → ∀ p, a2.place r.1 = some p →
+      KeptRoot s under.holding h.act p.root ∧
+        ∀ v, atEnd.store.get? p = some v → (R.setting src).refValid a2.history p.root = true →
+          ∀ q ∈ heldPlaces v, KeptRoot s under.holding h.act q.root) :
+    Reader.holdsAt T atEnd.store { a2 with store := a2.store.emptied (c.vacated store) } = true :=
+  holds_of_same (a := { a2 with store := a2.store.emptied (c.vacated store) }) (kept.kept under running) placed
 
 end DescribeProof
 
