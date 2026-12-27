@@ -334,3 +334,9 @@ declarations. The complete prose replay command above exited 0 locally.
 ran the same command on `e6185010bc` and exited 0. The #2165 migration
 itself exited 1, reported `LEAN-L8.md` as an outside conflict and left it
 out of both application lists. It still exported `DescribeStatements/Common.lean`.
+
+[The projection preservation rerun](https://github.com/Ming-Research/Whitefoot/actions/runs/52051810808)
+ran on `41b5c7aa2f` and exited 0. The old tool accepted a tracked split
+destination and a cross-block `open Nat`. Both `generate` and `migrate`
+now exit 2 with a path or scope diagnostic and create no output directory.
+An `open Nat` inside a section wholly within a block is preserved.
