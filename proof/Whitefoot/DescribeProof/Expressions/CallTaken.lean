@@ -169,13 +169,6 @@ theorem sourceRow_join (five : pt.phase = 5) : Unevaluated (sourceRowOf prm src 
           show (if 5 = afterPartMove then 0 else 5) = 5
           decide
 
-theorem siteRow_quiet {z : SourceSite} : Unevaluated (siteRow prm src z act) := by
-  unfold Unevaluated siteRow
-  repeat' split
-  all_goals first
-    | exact .outside _
-    | exact .finish _ rfl
-
 end Quiet
 
 /-! ## What the proofs of a machine's rows take -/
@@ -483,24 +476,30 @@ theorem row_stmt (H : Known w permits src env start received m prior) (ready : R
   obtain ⟨pi, st, sc, read, row⟩ := at_.row
   refine ⟨pi, st, sc, read, ?_⟩
   rw [H.own ready found]
-  exact (SiteCode.rowAt_base site f.act).trans (row f.act)
+  refine Eq.trans ?_ (row f.act)
+  show (R.code src).rowAt f.point f.act = sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
+  simp only [SiteCode.rowAt, site, Others.ready_plain H.base H.free H.reach ready]
+  unfold SiteCode.plainRow
+  split
+  · rfl
+  · rcases at_.phase with phase | phase <;> simp [phase, afterPartMove, runLeavePhase]
 
 /-- A row that evaluates a call's arguments is at a point with no overlap site. -/
-theorem siteless (H : Known w permits src env start received m prior) (ready : Ready m s f) {r : StrandReach}
+theorem siteless {r : StrandReach}
     {t store : Store} {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow r (Code.rowAt (R.code src) f.point f.act) t [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) : (R.code src).siteAt f.point = none := by
   cases site : (R.code src).siteAt f.point with
   | none => rfl
   | some z =>
-    have row : Code.rowAt (R.code src) f.point f.act = siteRow (R.params src) (R.source src) z f.act := by
+    have row : Code.rowAt (R.code src) f.point f.act =
+        siteRow (R.params src) (R.source src) z f.point f.act := by
       show (R.code src).rowAt f.point f.act = _
-      simp only [SiteCode.rowAt, site, Others.ready_plain H.base H.free H.reach ready]
+      simp only [SiteCode.rowAt, site]
       rfl
     rw [row] at ran
-    have no := own_execRow_finishes r siteRow_quiet ran
-    rw [evaluates] at no
-    cases no
+    rcases own_execRow_finishes r (RowReasons.siteRow_controls site f.act) ran with
+      ⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩ <;> cases evaluates
 
 /-- The row of a point that makes a call does what a call's row does, where it
 evaluates the arguments of a function of the source and updates no place. -/
@@ -602,7 +601,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
     rw [is] at declared
     obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.1 declared
     exact ⟨rfl, rfl⟩
-  have leads := call_leads H ready found at_ (siteless H ready ran evaluates) call is plain
+  have leads := call_leads H ready found at_ (siteless ran evaluates) call is plain
   rw [← same.2] at leads sub
   have present : Present H ready found rd dc.args (Entered g) := by
     refine present_of_end H ready found ran ?_
@@ -631,7 +630,7 @@ theorem started_given (H : Known w permits src env start received m prior) (read
   obtain ⟨g, as, decl, is, declared, none_, read⟩ := start_read read
   obtain ⟨hg, ck, kids, sub⟩ := spawnOf_args is
   have made := given_of (sp := R.stateParams src) declared read
-  have leads := start_leads H ready found at_ (siteless H ready ran evaluates) call is plain
+  have leads := start_leads H ready found at_ (siteless ran evaluates) call is plain
   have listed := List.mem_append_right (R.symbolic src).continuations listed
   have present : Present H ready found rd as Started := by
     refine present_of_end H ready found ran ?_

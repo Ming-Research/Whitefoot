@@ -154,8 +154,9 @@ theorem stmtRow_operates {Q : Type} {mk : SourcePt → List Passed → Q} {info 
       | exact .inl ⟨_, rfl⟩
       | exact (no_place kind one (by assumption) at_).elim
       | exact absurd (show (0 == 1) = true by assumption) (by decide)
-      | (have eq := same (.tuple kind (by simp only [*, Option.map_some]) (by assumption))
-         simp only [eq, call, Option.bind_some, inst])
+      | (rename_i c pick
+         have eq := same (.tuple kind (by simp only [*, Option.map_some]) pick)
+         simp only [pick, Option.bind_some, eq, call, inst])
       | (have eq := same (.value kind (by assumption) (by assumption))
          simp only [eq, through, call, obj, inst])
       | (have eq := same (.bound kind (by assumption) (by assumption) (by assumption))

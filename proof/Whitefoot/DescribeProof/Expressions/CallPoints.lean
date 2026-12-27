@@ -237,6 +237,7 @@ structure At (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : SourceFn) (
   mem : fn ∈ (R.source src).fns
   found : (R.source src).fn? p.fn = some fn
   listed : (s, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn p
+  phase : p.phase = 0 ∨ p.phase = afterPartMove
   one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1
   row : ∃ pi : PosInfo, pi.stmt = s ∧ pi.scope = rd.names ∧
     statementRead fn p = some (s, rd.names, pi.fuel) ∧ ∀ act,
@@ -277,7 +278,8 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
       rw [edgeFn]
       exact found_fn reads hf
     exact .inr ⟨s, rd, fuel, written, ⟨hf, found, listed (by rw [SPt.of_plain caller]),
-      rowed_side (stmt_derived reads hf stands) rowed, row_at caller found edgeFn stands stage rowed named,
+      Or.imp (fun h => h.1) (fun h => h.1) rowed, rowed_side (stmt_derived reads hf stands) rowed,
+      row_at caller found edgeFn stands stage rowed named,
       fun e ck at_ call => call_inside reads hf stands stage rowed named at_ call,
       (fun _ at_ => by
         obtain ⟨m, atoms, back, _, kids⟩ := rowed_back reads hf stands stage rowed named at_

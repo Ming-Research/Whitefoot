@@ -71,7 +71,7 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
           ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
             params.map (·.held) = ws.map Held.owned := by
   obtain ⟨ck, kids, resolved⟩ := CallShape.operation_of declared runs
-  obtain ⟨pi, rfl, scope, stmt, row⟩ := row_stmt H ready found at_ (siteless H ready ran evaluates)
+  obtain ⟨pi, rfl, scope, stmt, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
   have ended := ran
   rw [row] at ended
   have ends := CallShape.operation_end at_.one call kids resolved ended
