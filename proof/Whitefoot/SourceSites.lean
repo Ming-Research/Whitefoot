@@ -175,7 +175,7 @@ def loopSite (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
   | some pi =>
     let site : SourceSite := { fn := f.name, first := q, form := loopForm pi.stmt, outer }
     if pi.stmt.prod == "for_stmt" && (enterWith f.body q 0).isSome &&
-        ((secondCaseBindings src f).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
+        ((secondCaseBindings src f prm).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
         sitePermitted prm src site then [site] else []
   | none => []
 

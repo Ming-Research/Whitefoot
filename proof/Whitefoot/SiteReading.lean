@@ -126,7 +126,7 @@ def declaredInside (m : SoloMember) (f : SourceFn) : List String :=
 
 def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
     (cells : List String := []) : MemberCtx :=
-  { prm, src, f, outer, member := m, tys := secondCaseBindings src f, inner := declaredInside m f, cells }
+  { prm, src, f, outer, member := m, tys := secondCaseBindings src f prm, inner := declaredInside m f, cells }
 
 /-- Whether a type is known to hold no shared handle. -/
 def handleFree : MT → Bool
@@ -652,8 +652,8 @@ def boundaries : List BNode :=
 
 /-- Whether the member writes nothing that owes an obligation [DER-1]: no
 operation but by a row whose Domain is always [OP-17], no subscript or payload,
-no proof, and no call but of such a row, of a construction or of a function of the
-source whose declaration has no requirement: a postcondition is the callee's
+no proof, and no call but of such a row, a prelude Bool constructor or a
+function of the source whose declaration has no requirement: a postcondition is the callee's
 to prove and no obligation of the call [CALL-6]. -/
 def owesNothing : Bool :=
   c.nodes.all fun (_, n) =>
@@ -666,7 +666,7 @@ def owesNothing : Bool :=
         | .function g => (c.src.fnDecl? g).any fun d =>
           !(d.kids.any fun k => k.prod == "contract_block" && hasNode k.kids "requires_clause")
         | .operation row => (callTargs n.kids).isEmpty && opRowTotal [] row []
-        | .construction _ _ => true
+        | .construction tag fields => boolConstruction c.src n tag fields
         | _ => false)
 
 /-- Whether every obligation of the member is proved: it owes none, or the one
