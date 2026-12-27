@@ -160,6 +160,43 @@ theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g 
     rw [hz]
     exact List.mem_cons_self)
 
+/-- The incoming holder can have a different version on a back edge.
+Only its type has to agree with the entering holder's type. The part
+specific to the edge is how the referent's version is computed. -/
+theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (empty : NoSuffix h) (describes : h.describesInput I = true)
+    (roots : ∀ r ev ty, E.rootVer r = some ev → E.tyOf ev = some ty →
+      ∃ ver, I.rootVer r = some ver ∧ I.tyOf ver = some ty)
+    (n : PlacesNamed I v a)
+    (transfer : ∀ x root g, NamedReference I v a x root g →
+      let B := headerBases E h
+      let S := headerSummaries E h
+      let w := h.atArrival E I a v (h.indexValues I v)
+      let memo := evalAll σ w S
+      let proj := B.projectionOf root
+      let ver := (B.rootVer root).getD ""
+      NamesHeld σ (I.locationsOf x) root proj (w.place root) (proj.bind (contentIn memo))
+        (S.tyOf ver) (I.tyOf x) g [contentValue memo ver]) :
+    HeaderPlaced σ E I h v a := by
+  have ok := headerFormed_of formed
+  apply headerPlaced laws wf formed empty describes
+  intro r ls hr p hp live t one x hx g hg
+  have check := List.all_eq_true.1 describes (r, ls) hr
+  dsimp only at check
+  rw [hx, Option.any_some] at check
+  simp only [Bool.and_eq_true] at check
+  obtain ⟨rt, hrt⟩ := (ok.typed r ls hr).1
+  obtain ⟨ev, first, typed⟩ := version_of_type hrt
+  obtain ⟨x', hx', ht⟩ := roots r ev rt first typed
+  have sameVer : x' = x := Option.some.inj (hx'.symm.trans hx)
+  subst x'
+  have type := ht.trans hrt.symm
+  have ref := ok.referent r ls hr
+  rw [← type] at ref
+  have step := transfer x t.root g (n r x hx check.1.1.1 ref p hp live t one g hg)
+  rw [type] at step
+  exact step
+
 /-- The first arrival needs the assertion on the input only. -/
 theorem entering_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true)
     (empty : NoSuffix h) (describes : h.describesInput E = true) (cover : CoversUnder σ E a v) (n : PlacesNamed E v a) :
@@ -168,21 +205,6 @@ theorem entering_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (formed
   have A : Arrived E E h nexts a a v v w :=
     ⟨laws, wf, formed, ⟨wf, rfl, fun rv hm => ⟨rv.2, hm, rfl⟩, fun _ _ _ _ => rfl⟩,
       fun _ ev _ first typed => ⟨ev, first, typed⟩, cover, .first h cover, describes, rfl⟩
-  apply headerPlaced laws wf formed empty describes
-  intro r ls hr p hp live t one x hx g hg
-  have check := List.all_eq_true.1 describes (r, ls) hr
-  dsimp only at check
-  rw [hx, Option.any_some] at check
-  simp only [Bool.and_eq_true] at check
-  obtain ⟨rt, hrt⟩ := (A.ok.typed r ls hr).1
-  obtain ⟨x', hx', ht⟩ := version_of_type hrt
-  have sameVer : x' = x := Option.some.inj (hx'.symm.trans hx)
-  subst x'
-  have type := ht.trans hrt.symm
-  have ref := A.ok.referent r ls hr
-  rw [← type] at ref
-  have step := named_entering A (n r x hx check.1.1.1 ref p hp live t one g hg)
-  rw [type] at step
-  exact step
+  exact placed_of_named laws wf formed empty describes A.roots n fun _ _ _ => named_entering A
 
 end Kernel.DescribeProof.SavedPlaces

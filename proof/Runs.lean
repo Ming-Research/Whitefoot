@@ -1683,7 +1683,7 @@ def headerPartChecks : List (List String × Nat × Nat × Nat) :=
       let missing := if omissions.isEmpty then
         [s!"the header parts, {what} probe: no place to remove"]
         else omissions.flatten
-      (problems ++ drift ++ gaps ++ missing, case_.headers, case_.listings, omissions.length)
+      (problems ++ drift ++ gaps ++ missing, case_.listedHeaders, case_.listings, omissions.length)
     | _ => (problems, 0, 0, 0)
 
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
