@@ -1510,6 +1510,7 @@ import Whitefoot.DescribeProof.Forms.ValueMatched
 import Whitefoot.DescribeProof.Forms.ResultMatched
 import Whitefoot.DescribeProof.Forms.ReferenceMatched
 import Whitefoot.DescribeProof.Forms.MatchTrees
+import Whitefoot.DescribeProof.Forms.MatchRows
 import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Closed

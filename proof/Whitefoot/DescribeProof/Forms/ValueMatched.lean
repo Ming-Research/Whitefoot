@@ -48,8 +48,10 @@ was taken from.
 
 - `binds`: an arm that binds reads its payloads in `%scrutinee`, to which no
   reference of the state goes (`spares`).
-- `vacant`, `apart`, `fresh`: the row's store holds no reference at `%scrutinee`
-  or `aside`, no root of the state is one of `aside`, and no binder is any. -/
+- `vacant`, `empty`: the row's store holds no reference at `aside`, and nothing at
+  `%scrutinee` where the row ends.
+- `apart`, `fresh`: no root of the state is one of `aside`, and no binder is one of
+  these or `%scrutinee`. -/
 theorem value_dispatched
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
     (history : ReadsTrace (R.setting src) (R.history src))
@@ -73,7 +75,9 @@ theorem value_dispatched
     (full : ∀ heap tag parts, w = .agg heap tag parts → ∀ step i, StepsTo (R.setting src) ty w step i →
       ∃ u, (partsOf w)[i]? = some (some u))
     (spares : Spares (st0.applyAll done) f.readAct a (scrutineeName pos))
-    (vacant : ∀ z ∈ scrutineeName pos :: aside, ∀ h, t.root? (.binding f.readAct z) = some h → h.targets.isNone = true)
+    (vacant : ∀ z ∈ aside, ∀ h, t.root? (.binding f.readAct z) = some h → h.targets.isNone = true)
+    (empty : ∀ t' events c, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t' events c →
+      t'.root? (.binding f.readAct (scrutineeName pos)) = none)
     (apart : ∀ z ∈ aside, z ≠ scrutineeName pos ∧ ¬ OpenName z ∧ ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ z)
     (fresh : ∀ z ∈ scrutineeName pos :: aside, ∀ (k : Nat) (a : Tree), (armsOf pi.stmt)[k]? = some a →
       ∀ x ∈ armBinders a, binderName x.2 (pos ++ [k]) ≠ z)
@@ -320,6 +324,34 @@ theorem value_dispatched
     rw [isBinder]
     simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, Binds.write]
   rw [written_] at path ⊢
+  refine does_writes_ended (z := .binding f.readAct (scrutineeName pos)) (fun x mem => ?_)
+    (fun t acc t' events c runs => ?_) (fun t acc why runs => ?_) fun t2 events2 c2 runs same => ?_
+  · obtain ⟨y, there, eq⟩ := List.mem_map.1 mem
+    obtain ⟨z, inside, eq'⟩ := List.mem_map.1 there
+    rw [← eq, ← eq', isBinder, row.plain]
+    intro is
+    have is : Root.binding f.readAct (binderName z.1.2 (pos ++ [k])) = .binding f.readAct (scrutineeName pos) := is
+    exact fresh _ List.mem_cons_self k arm atArm z.1 (by rw [add.binders]; exact List.mem_map_of_mem inside)
+      (Root.binding.inj is).2
+  · unfold goOn at runs
+    split at runs <;> simp only [execRow] at runs
+    · cases runs
+      rfl
+    · cases runs
+  · unfold goOn at runs
+    split at runs <;> simp only [execRow] at runs
+    · cases runs
+    · cases runs
+      exact normalExit_apart
+  have gone : t.root? (.binding f.readAct (scrutineeName pos)) = none :=
+    same.symm.trans (empty _ _ _ ((prefix_runs path).trans runs))
+  have vacant : ∀ z ∈ scrutineeName pos :: aside, ∀ h, t.root? (.binding f.readAct z) = some h →
+      h.targets.isNone = true := by
+    intro z mem h there
+    rcases List.mem_cons.1 mem with rfl | mem
+    · rw [gone] at there
+      cases there
+    · exact vacant z mem h there
   refine does_binds_beside row.atReads (aside := scrutineeName pos :: aside) (zs.map binder) (along1.step takenX) edgeD
     (fun r => (congrFun placed r).trans (places0 r)) (fun y mem => ?_) (fun y mem => ?_) path ?_ vacant aside2.valid
     fun c final t' acc' along2 places2 _ beside2 valid2 kept => ?_
@@ -400,7 +432,7 @@ is read through a reference (`dispatchedExpr`).
 
 - `noMove`, `noPlace`: the scrutinee moves no binding, and is a place only where
   its value has no tag.
-- `spares`, `vacant`: as for `value_dispatched`, of the store before the row. -/
+- `spares`, `empty`: as for `value_dispatched`. -/
 theorem value_match_takes
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (history : ReadsTrace (R.setting src) (R.history src))
@@ -423,8 +455,8 @@ theorem value_match_takes
       ∀ step i, StepsTo (R.setting src) ty v step i → ∃ u, (partsOf v)[i]? = some (some u))
     (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts → Along R src m prior s f st0 inputs acts b out →
       Spares (st0.applyAll acts) f.readAct b (scrutineeName pos))
-    (vacant : ∀ row t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row t acc →
-      ∀ h, t.root? (.binding f.readAct (scrutineeName pos)) = some h → h.targets.isNone = true)
+    (empty : ∀ t' events c, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t' events c →
+      t'.root? (.binding f.readAct (scrutineeName pos)) = none)
     (fresh : ∀ (k : Nat) (a : Tree), (armsOf pi.stmt)[k]? = some a →
       ∀ x ∈ armBinders a, binderName x.2 (pos ++ [k]) ≠ scrutineeName pos)
     (stays : ∀ k, leavesAtomic fn.body pos pos (leavePhase k) = false)
@@ -468,7 +500,7 @@ theorem value_match_takes
     refine value_dispatched row history self loops holds edges rootless edge along (aside := [])
       stood'.path (.refl _) stood'.valid (fun m' from_ => ?_) typed (fun u there covers => (says u there covers).1) (fits w fitting) arms
       (full w fitting) (spares acts b out edge rootless along)
-      (fun z mem => by rw [List.mem_singleton.1 mem]; exact vacant _ _ _ stood'.path) (fun _ mem => nomatch mem)
+      (fun _ mem => nomatch mem) empty (fun _ mem => nomatch mem)
       (fun z mem => by rw [List.mem_singleton.1 mem]; exact fresh) stays quiet
     rcases noPlace with noPlace | none_
     · rcases RootTypes.matched_from from_ with ⟨is, _, _⟩ | ⟨pl, _, _, ⟨w, kids⟩ | ⟨kids, place⟩, _⟩

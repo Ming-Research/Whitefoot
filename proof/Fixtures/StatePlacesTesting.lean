@@ -218,6 +218,7 @@ def readingProblems (exprTy : SourceFn → SPos → Tree → Option σ.Ty)
           | some _, none => [s!"no type of the value matched with {n.text}"]
           | _, _ => []
         | none => []
+      let scrutinee := if (armsOf s).isEmpty || matched.isSome then [] else ["no type of a scrutinee"]
       let integers := (armsOf s).flatMap fun arm => match firstLeaf? arm.kids with
         | some n => if n.shape == .upper || n.text == "else" then [] else match matched with
           | some t => if (σ.range t).isSome then [] else [s!"integer arm {n.text}"]
@@ -238,7 +239,7 @@ def readingProblems (exprTy : SourceFn → SPos → Tree → Option σ.Ty)
             else if ws.all (outcomeOk σ prm src t (resultTy f.name)) then [] else ["propagation"]
           | none => ["a propagation with no type"]
         | none => []
-      arms ++ integers ++ apart ++ passed
+      arms ++ scrutinee ++ integers ++ apart ++ passed
     lists ++ exprs ++ parts
 
 end Program
@@ -294,14 +295,16 @@ def parts? : Option (Source × List FnInfo × TypeDecls) :=
     (src, fnInfos tree src d, d)
 
 /-- The problems of the program where its types are declared to the setting as
-`declare` changes them; the rows are `prm`'s and keep the source's. -/
-def problemsAs (declare : TypeDecls → TypeDecls) (prm : RowParams := DeclaredPlaces.params) : List String :=
+`declare` changes them; the rows are `prm`'s and keep the source's. Where not
+`given`, no expression has a type. -/
+def problemsAs (declare : TypeDecls → TypeDecls) (prm : RowParams := DeclaredPlaces.params) (given : Bool := true) :
+    List String :=
   match parts? with
   | none => ["the text derives no tree"]
   | some (src, fis, d) =>
     let d := declare d
     let sp := sourceParams src fis d
-    readingProblems prm src (sourceStateSettingOf d) (samples d 5) sp.exprTy
+    readingProblems prm src (sourceStateSettingOf d) (samples d 5) (fun f pos e => if given then sp.exprTy f pos e else none)
       (fun f => (sp.declared f).map (·.resultTy))
       (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
 
@@ -357,6 +360,7 @@ def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSet
     (problemsWith rightMeasure rightSlot id fun _ => none) ["integer arm 0_u64"] ++
   unrefused "rows that know no field" (problemsAs id fieldless)
     ["arm field amount", "arm field spare", "destructured field left", "destructured field right"] ++
+  unrefused "a reader that types no expression" (problemsAs id DeclaredPlaces.params false) ["no type of a scrutinee"] ++
   unrefused "an array from its end"
     (problemsWith rightMeasure fun t w z => (rightSlot t w z).bind fun k => (rightMeasure t "len" w).map fun n => n.toNat - 1 - k)
     ["slot [1_u64]", "slot [2_u64]"]

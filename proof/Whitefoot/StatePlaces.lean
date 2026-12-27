@@ -215,6 +215,7 @@ def ReleasesEach (prm : RowParams) : Prop :=
 - `constructions`, `arms`, `destructured`: a constructed value has the tag and
   the order of fields its type has, and an arm or a destructuring reads the
   fields its variant or struct has, among them each one it binds [GRAM-8].
+- `matched`: the value a match dispatches on has a type.
 - `integers`: a match with an arm that names a literal or a constant is on a
   value of an integer type [GRAM-12].
 - `lists`: a result list's values are the fields of its one value, in order.
@@ -237,6 +238,9 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
     ((valueForm? x.2.stmt).getD x.2.stmt).kids.find? (·.prod == "expr") = some e →
     sp.exprTy f x.1 (dispatchedExpr e) = some t →
     VariantRead σ t n.text tag fields ∧ ∀ b ∈ armBinders arm, b.1 ∈ fields
+  matched : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, armsOf x.2 ≠ [] → ∀ e : Tree,
+    ((valueForm? x.2.stmt).getD x.2.stmt).kids.find? (·.prod == "expr") = some e →
+    (sp.exprTy f x.1 (dispatchedExpr e)).isSome = true
   integers : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ arm ∈ armsOf x.2, ∀ (n : Tok) (e : Tree) (t : σ.Ty),
     firstLeaf? arm.kids = some n → n.shape ≠ .upper → n.text ≠ "else" →
     ((valueForm? x.2.stmt).getD x.2.stmt).kids.find? (·.prod == "expr") = some e →
