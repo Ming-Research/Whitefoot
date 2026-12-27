@@ -1295,13 +1295,13 @@ private theorem finishOverlap {ms : List (P × List (String × Held))} {next : P
 variable {prm : RowParams} {src : Source}
 
 /-- A member's private references name plain bindings. -/
-private theorem inputs_plain {w : MemberAt} (names : ∀ x ∈ w.outer, PlainName x.1) : ArgsPlain w.inputs := by
+private theorem inputs_plain {w : MemberAt} (names : ∀ x ∈ w.outer, OpenName x.1) : ArgsPlain w.inputs := by
   intro a ha
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
-  exact ⟨plainName_append (by decide +kernel) (by decide +kernel) x.1, ref_plain (binding_plain (names x hx))⟩
+  exact ⟨plainName_append (by decide +kernel) (by decide +kernel) x.1, ref_plain (binding_open (names x hx))⟩
 
 private theorem outerNames_plain {inside : Option MemberAt} {act : ActId} {names : List String}
-    (h : NamesPlain names) : ∀ x ∈ outerNames inside act names, PlainName x.1 := by
+    (h : NamesOf OpenName names) : ∀ x ∈ outerNames inside act names, OpenName x.1 := by
   intro x hx
   obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hx
   exact h n hn
@@ -1327,7 +1327,7 @@ private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) 
     obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp (List.mem_filter.mp hn).1)
     try dsimp only at e
     split at e
-    · exact (SourceNames.scopeAt hf _).lookup e
+    · exact ((SourceNames.scopeAt hf _).lookup e).plain
     · cases e
 
 private theorem readRefs_plain (home : String → ActId) {k : List (String × Held) → Row SourcePt}
@@ -1362,7 +1362,7 @@ private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : 
               | (cases eq
                  exact args_append (inputs_plain (outerNames_plain (posInfo_plain hf (by assumption)).here))
                    (refs_plain pt))
-      · exact readRefs_plain _ (fun _ => .finish rfl rfl) _ _ (usedRefs_plain hf _)
+      · exact readRefs_plain _ (fun _ => .finish rfl rfl noValues) _ _ (usedRefs_plain hf _)
     · split
       · rename_i info _ _
         have hp := posInfo_plain hf info
@@ -1370,7 +1370,7 @@ private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : 
         obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
         intro a ha
         rcases List.mem_cons.mp ha with rfl | ha
-        · exact ⟨binder_plain (binder hp.stmt 0) _, owned_plain _⟩
+        · exact ⟨binder_plain (binder hp.stmt 0).plain _, owned_plain _⟩
         · exact args_append
             (inputs_plain (outerNames_plain fun x hx => hp.header x (List.mem_filter.mp hx).1)) (refs_plain pt) a ha
       · exact .outside _
@@ -1389,12 +1389,12 @@ private theorem plainRow_plain {c : SiteCode} (rd : ReaderNames c.base.params c.
       · exact .outside _
       · rename_i pi info
         have hp := posInfo_plain hf info
-        refine .read (binding_plain (binder_plain (binder hp.stmt 0) _)) fun _ _ =>
+        refine .read (binding_plain (binder_plain (binder hp.stmt 0).plain _)) fun _ _ =>
           .read (binding_plain (hidden _ _)) fun _ _ => ?_
         split
         · split
-          · exact readRefs_plain _ (fun _ => .finish rfl rfl) _ _ (usedRefs_plain hf _)
-          · exact .finish rfl rfl
+          · exact readRefs_plain _ (fun _ => .finish rfl rfl noValues) _ _ (usedRefs_plain hf _)
+          · exact .finish rfl rfl noValues
         · exact .outside _
     · split
       · exact plain_edge hf rd noNames fun _ no => nomatch no

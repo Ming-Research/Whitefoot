@@ -22,7 +22,8 @@ example : (Held.ref slot).places.all Place.outsideCopies = true := by decide +ke
 
 example : ¬ (Held.ref slot).Plain := by
   intro plain
-  exact (ref_place plain).named ([], 0) "#list0" rfl |>.apart "#list" (by decide +kernel) (by decide +kernel)
+  have opened := (ref_place plain).named ([], 0) "#list0" rfl
+  exact opened.apart "#list" (by decide +kernel) (by decide +kernel)
 
 #guard passed (.ref localPlace [localPlace]) == [("r", Held.ref localPlace [localPlace])]
 #guard passed (.ref (copyPlace ([], 0) 0)) == []
