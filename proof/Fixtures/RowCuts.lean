@@ -70,7 +70,7 @@ def ofStep (x : Both) (j : Nat := 0) (write : Bool := false) (row : Option EffRo
 
 /-- The guard's reads before filtering out the states the statement opens. -/
 private def guardReads (o : ObjId) (h : Atomic) (store : Store) : Option (List Access) := do
-  let .ok (_, reads) := evalTest [o] (h.test []) store [] | none
+  let .ok (_, reads) := evalTest (h.held o) (h.test []) store [] | none
   return reads
 
 -- Naming the cancellation twice holds it once and keeps both reads.
