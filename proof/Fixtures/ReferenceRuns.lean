@@ -1,4 +1,5 @@
 import Fixtures.FirstCaseReferences
+import Fixtures.OwnershipTesting
 
 /-!
 # The check of the table of the reference variables that hold a run
@@ -73,6 +74,67 @@ def eachEntryMatters : Bool :=
 
 -- What the entry starts with is among what is checked.
 #guard !referencesFormed bodies (runsOf table) [("given", .ref (Place.binding ([], 0) "v") [])]
+
+/-! ## Kinds at calls and updates [REF-1, REF-4, FN-1, OP-12] -/
+
+-- After a pop the self-tail call passes a page of one slot. Its temporary
+-- has the kind of parameter s, while the preceding one holds p itself [FN-10].
+private def tailKinds (fn : Nat) (x : String) : Option Bool :=
+  if fn == 1 && x == "s" then some false else none
+
+#guard
+  let b := (OwnTesting.tailPageAfterPop true).prog.getD 1 {}
+  bindingKind b (tailKinds 1) (tempName "arg" 1) == some .ref &&
+    bindingKind b (tailKinds 1) (tempName "arg" 2) == some (.run false)
+
+#guard referencesFormed (OwnTesting.tailPageAfterPop true).prog tailKinds []
+
+/-- In the programs of `OwnershipTesting`, the caller binds a page to `s`
+and passes a page to `part`, directly or through `s`. Each program has just
+one call site for `part`, so the ordinary call and the update must each
+check it even when the other is absent. -/
+private def pageKinds (part : Option Bool) (fn : Nat) (x : String) : Option Bool :=
+  if fn == 0 && x == "s" then some false
+  else if fn == 1 && x == "part" then part
+  else none
+
+#guard [false, true].all fun update =>
+  [OwnTesting.directPageArg update, OwnTesting.capturedPageArg update false].all fun l =>
+    referencesFormed l.prog (pageKinds (some false)) [] &&
+    !referencesFormed l.prog (pageKinds none) [] &&
+    !referencesFormed l.prog (pageKinds (some true)) []
+
+-- The selected segment has one element. The callee still receives a run.
+#guard referencesFormed OwnTesting.SegmentCall.program.prog
+  (fun fn x => if fn == 1 && x == "p" then some false else none) []
+#guard !referencesFormed OwnTesting.SegmentCall.program.prog (fun _ _ => none) []
+
+/-- The entry receives selected entries. Its callee's `es` is the single
+entry at offset zero, and `n` names the selection's length [TYPE-12, OP-4].
+The shared spelling must be looked up in the right function. -/
+private def projections : OwnProgram String := [
+  { params := [("es", "Entries<u8>", .ref)]
+    nodes := [{ evs := [.call 1 [.ref (at_ "es" [.deref, .index "Entries<u8>" 0]),
+      .ref (at_ "es" [.deref, .measure Layout.len])] [] [] false] }] },
+  { params := [("es", "Option<u8>", .ref), ("n", "u64", .ref)] }]
+
+private def projected (first second : Option Bool) : Bool :=
+  let m := Place.binding ([], 0) "map"
+  let keys := Place.binding ([], 0) "keys"
+  referencesFormed projections (fun fn x => if fn == 0 then some true else if x == "es" then first else second)
+    [("es", .range m.keyedBase [m.entry [97]] [keys])]
+
+#guard projected none none
+#guard !projected (some true) none
+#guard !projected none (some false)
+
+-- Empty selections keep the kind of their base even with no element to inspect.
+#guard
+  let m := Place.binding ([], 0) "map"
+  let emptyEntries := [("es", Held.range m.keyedBase [] [Place.binding ([], 0) "keys"])]
+  let prog : OwnProgram String := [{ params := [("es", "Entries<u8>", .ref)] }]
+  referencesFormed prog (fun _ _ => some true) emptyEntries &&
+    !referencesFormed prog (fun _ _ => some false) emptyEntries
 
 /-! ## A run that a wrong table is false of -/
 
