@@ -501,7 +501,8 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
         · exact ⟨rfl, n1, made :: earlier, sub1, Nat.lt_succ_self _, ⟨st1, f, callers, found1, mode1, frames1, rfl⟩,
             fun _ _ _ gt lt => absurd (Nat.lt_succ_iff.mp lt) (Nat.not_le_of_lt gt), rfl⟩
       exact reached_of_edge h free covered known parts' ex ready arrives left left.1 (List.suffix_refl _)
-        (.inl left.2.1) rfl rfl rfl edge moment (.row made earlier g strand store events _ inputs callRow) apart1 kept begun
+        (.inl left.2.1) rfl rfl rfl edge moment (.row made earlier g strand store events _ inputs callRow) apart1 kept
+        begun
   · cases ctl with
     | goto => exact absurd True.intro once
     | scopeExit => exact absurd True.intro once

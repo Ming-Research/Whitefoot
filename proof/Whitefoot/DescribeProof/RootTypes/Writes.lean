@@ -128,14 +128,14 @@ theorem flatten_wanted (hl : StateLaws σ) (I : State σ → Prop) : ∀ (ls : L
 
 /-- The first act of the pair gives no root a type and gives the value the
 second binds the type of its root, in each state `I` holds of. -/
-def Takes (C : String → σ.Ty → Prop) (I : State σ → Prop) (l : Act σ × Act σ) : Prop :=
+def TakesValue (C : String → σ.Ty → Prop) (I : State σ → Prop) (l : Act σ × Act σ) : Prop :=
   Formed.rooting l.1 = false ∧ ∃ x root name ver u, l.2 = .declare x root name ver ∧ C root u ∧
     ∀ t, WF t → I t → l.1.formedIn t = true → valueTy (t.perform l.1) name = some u
 
 theorem takes_values (hl : StateLaws σ) {I : State σ → Prop}
     (keep : ∀ t a, WF t → a.formedIn t = true → Formed.rooting a = false → I t → I (t.perform a)) :
     ∀ {ls : List (Act σ × Act σ)} {t : State σ}, WF t → I t → t.actsFormed (ls.map (·.1)) = true →
-      (∀ l ∈ ls, Takes C I l) → ∀ l ∈ ls, ∃ x root name ver u, l.2 = .declare x root name ver ∧ C root u ∧
+      (∀ l ∈ ls, TakesValue C I l) → ∀ l ∈ ls, ∃ x root name ver u, l.2 = .declare x root name ver ∧ C root u ∧
         valueTy (t.applyAll (ls.map (·.1))) name = some u
   | [], _, _, _, _, _, _, mem => by cases mem
   | l0 :: ls, t, w, i, hf, each, l, mem => by
@@ -167,7 +167,7 @@ acts between that give no root a type. -/
 theorem apart_wanted (hl : StateLaws σ) {I : State σ → Prop}
     (keep : ∀ t a, WF t → a.formedIn t = true → Formed.rooting a = false → I t → I (t.perform a))
     {ls : List (Act σ × Act σ)} {after : List (Act σ)} {t : State σ} (w : WF t) (i : I t) (quiet : Rootless after)
-    (each : ∀ l ∈ ls, Takes C I l) (hf : t.actsFormed (ls.map (·.1) ++ after ++ ls.map (·.2)) = true) :
+    (each : ∀ l ∈ ls, TakesValue C I l) (hf : t.actsFormed (ls.map (·.1) ++ after ++ ls.map (·.2)) = true) :
     AllWanted C t (ls.map (·.1) ++ after ++ ls.map (·.2)) := by
   obtain ⟨f1, f2⟩ := formed_append hf
   have w1 := applyAll_wf hl w f1
