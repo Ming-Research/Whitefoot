@@ -216,7 +216,7 @@ end ClauseReads
 /-- **The references a function's postconditions read are valid** in the machine
 after its last row, that of the activation the program starts with too. -/
 theorem returnedReferencesValid : ReturnedReferencesValid := by
-  intro _ formed _ _ _ _ R w permits src env start received h free m prior so
+  intro _ formed _ _ _ _ _ R w permits src env start received h free m prior so
   exact ClauseReads.returned_valid h (formed R src h.accepts h.reads) free so.execution
 
 end Kernel
