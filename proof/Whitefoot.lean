@@ -1535,6 +1535,7 @@ import Whitefoot.DescribeProof.Forms.EndedOwners
 import Whitefoot.DescribeProof.Forms.Holding
 import Whitefoot.DescribeProof.Forms.PartMoves
 import Whitefoot.DescribeProof.Forms.ListRows
+import Whitefoot.DescribeProof.Forms.ListArrival
 import Whitefoot.DescribeProof.Forms.PartsTaken
 import Whitefoot.DescribeProof.Forms.MovedRead
 import Whitefoot.DescribeProof.Forms.Edges

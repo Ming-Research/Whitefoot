@@ -1,0 +1,194 @@
+import Whitefoot.DescribeProof.Forms.ResultOrigin
+import Whitefoot.DescribeProof.Forms.ListRows
+
+/-!
+# The phase naming a returned value (#2122)
+
+The decoder accepts phase 20 for index zero and an odd phase for any
+expression. Only an incoming edge distinguishes the first expression
+from a later one and a held operand from a direct evaluation.
+-/
+
+namespace Kernel.FormsProof.ListStage
+
+open DescribeProof DescribeProof.Formed DescribeProof.RootTypes
+
+variable {σ : StateSetting} {prm : RowParams} {src : Source} {sp : SourceStateParams σ}
+  {fn : SourceFn} {pt : SourcePt} {s0 e : Tree} {es : List Tree} {i : Nat} {second : Bool}
+
+/-- Where a direct evaluation can be reached from another point. -/
+private def DirectAt (fn : SourceFn) (pos : SPos) (phase : Nat) : Prop :=
+  ∀ s, stmtAt fn.body pos = some s → s.stmt.prod = "return_stmt" → 20 ≤ phase →
+    phase ≠ 20 ∧ ((phase - 20) % 2 = 1 → ∃ a,
+      (s.stmt.kids.filter (·.prod == "expr"))[(phase - 20) / 2]? = some a ∧
+      (partMove? (scopeAt fn pos) (.node "return_stmt" [a])).isSome = true)
+
+private theorem small {pos : SPos} {phase : Nat} (lt : phase < 20) : DirectAt fn pos phase :=
+  fun _ _ _ le => absurd le (Nat.not_le_of_gt lt)
+
+private theorem ordinary {pos : SPos} {phase : Nat} (land : Lands fn.body pt pos phase) :
+    DirectAt fn pos phase := by
+  intro s stands ret late
+  exact (land.2.1 late (by simp [prodAt, stands, ret])).elim
+
+private theorem listed {rd : ActReads σ} {fuel : Nat}
+    (stands : stmtAt fn.body pt.pos = some s0)
+    (at_ : listStage? prm src fn.name s0.stmt pt.phase = some (es, i, second))
+    (names : rd.names = scopeAt fn pt.pos) :
+    To (DirectAt fn) (listEdges prm sp src fn pt rd fuel es i second) := by
+  have after : ∀ a, some ((pt.pos, afterListed es.length i), ([] : List Passed)) = some a →
+      DirectAt fn (throughCompletion fn.body pt.pos pt.phase a).1.1
+        (throughCompletion fn.body pt.pos pt.phase a).1.2 := by
+    intro a eq
+    cases eq
+    unfold throughCompletion
+    split
+    · exact small (by decide)
+    · change DirectAt fn pt.pos (afterListed es.length i)
+      unfold afterListed
+      split
+      · intro _ _ _ _
+        exact ⟨by omega, fun odd => by omega⟩
+      · exact small (by decide)
+  unfold listEdges
+  extract_lets nm value
+  have endValue : ∀ r t leaves, To (DirectAt fn) (value r t leaves) := by
+    intro r t leaves
+    simp only [value]
+    split
+    · split
+      · intro edge mem live
+        obtain ⟨edge', mem', rfl⟩ := List.mem_map.1 mem
+        exact to_mk after edge' mem' live
+      · exact to_nil
+    · exact to_nil
+    · split
+      · exact to_mk after
+      · exact to_nil
+  split
+  · exact to_nil
+  · next a item =>
+    split
+    · exact endValue _ _ _
+    · next move moves =>
+      split
+      · exact endValue _ _ _
+      · split
+        · refine to_mk fun target eq => ?_
+          cases eq
+          unfold throughCompletion
+          split
+          · exact small (by decide)
+          · change DirectAt fn pt.pos (20 + 2 * i + 1)
+            intro s found _ _
+            obtain rfl := Option.some.inj (found.symm.trans stands)
+            have exprs := (stage (s0 := s0) (pt := { pt with fn := fn.name }) at_).2.1
+            refine ⟨by omega, fun _ => ⟨a, ?_, ?_⟩⟩
+            · rw [exprs, show (20 + 2 * i + 1 - 20) / 2 = i by omega]
+              exact item
+            · rw [← names, moves]
+              rfl
+        · exact to_nil
+
+private theorem lands_direct (prm : RowParams) (sp : SourceStateParams σ) (src : Source) :
+    To (DirectAt fn) (symEdgesOf prm sp src fn pt) := by
+  unfold symEdgesOf
+  split
+  · exact to_nil
+  · next s hs =>
+    dsimp only
+    have prod : prodAt fn.body pt.pos = some s.stmt.prod := by simp [prodAt, hs]
+    split
+    · next es i second at_ => exact listed hs at_ rfl
+    · split
+      · intro edge mem live
+        exact ordinary (stmtEdges_land prm sp src s.stmt _ _ prod edge mem live)
+      · next move moves =>
+        have prod' : prodAt fn.body pt.pos = some move.stmt.prod := by rw [partMove_prod moves, prod]
+        split
+        · split
+          · intro edge mem _
+            cases List.mem_singleton.1 mem
+            exact small (by decide)
+          · exact to_nil
+        · split
+          · intro edge mem live
+            obtain ⟨edge', mem', rfl⟩ := List.mem_map.1 mem
+            have live' : edge'.exit = none := by split at live <;> exact live
+            have ok := ordinary (stmtEdges_land (pt := { pt with phase := 0 }) prm sp src move.stmt _ _ prod'
+              edge' mem' live')
+            split <;> exact ok
+          · intro edge mem live
+            exact ordinary (stmtEdges_land prm sp src move.stmt _ _ prod' edge mem live)
+
+variable {R : Reader} {program : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+  {st0 : State (R.setting program)} {inputs : SValuation → Prop}
+
+private theorem reached (h : Here R program m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts program) (reads : R.Reads program) (laws : StateLaws (R.setting program)) :
+    DirectAt fn f.point.pos f.point.phase := by
+  obtain ⟨settled, sig, entry, _, P, _⟩ := part_placed R program accepts reads laws h.mem
+  have ordered := (code_induction P.formed (fun _ _ => True) (fun _ _ _ _ _ => trivial)
+    (SPt.of f.point) st0 h.state).1
+  obtain ⟨i, mem⟩ := P.only _ ordered h.named
+  have back : ∀ e ∈ liveEdges (R.params program) (R.stateParams program) (R.source program) fn,
+      e.dst = f.point → DirectAt fn f.point.pos f.point.phase := by
+    intro edge member dst
+    obtain ⟨at_, live⟩ := live_edge member
+    rw [← dst]
+    exact lands_direct _ _ _ edge (edge_at _ _ _ _ at_).1 live
+  rcases machine_entry _ _ _ fn settled entry h.caller mem with
+    first | ⟨_, _, _, _, edge, he, dst, _⟩ | ⟨_, _, _, edge, he, dst, _⟩
+  · rw [first, entry_phase]
+    exact small (by decide)
+  · exact back edge he dst
+  · exact back edge he dst
+
+theorem direct_phase (h : Here R program m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts program) (reads : R.Reads program) (laws : StateLaws (R.setting program))
+    (at_ : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (item : es[i]? = some e) (none_ : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none) :
+    f.point.phase = (if i = 0 then 0 else 20 + 2 * i) := by
+  obtain ⟨ret, exprs, _, phase⟩ := stage (pt := f.point) (s0 := s0) at_
+  rcases phase with ⟨zero, rfl, _⟩ | later
+  · exact zero
+  obtain ⟨skip, odd⟩ := reached h accepts reads laws s0 h.stands ret (by omega)
+  cases second
+  · simp only [Bool.false_eq_true, ↓reduceIte] at later
+    split <;> omega
+  · simp only [↓reduceIte] at later
+    obtain ⟨a, found, moves⟩ := odd (by omega)
+    rw [exprs, show (f.point.phase - 20) / 2 = i by omega, item] at found
+    cases found
+    rw [none_] at moves
+    cases moves
+
+/-- The hidden slot names the value made by this row, including when the
+first expression of the list has its own holding row. -/
+theorem value_name (h : Here R program m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts program) (reads : R.Reads program) (laws : StateLaws (R.setting program))
+    (at_ : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (item : es[i]? = some e) {stmt value : Tree} {rd : ActReads (R.setting program)}
+    {written : Tree → Tree} {gone : List String}
+    (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
+      f.point.pos s0.stmt e second stmt rd written value gone) :
+    (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es)[i]? =
+      some (stageName f.point (if (objectOf (R.params program) (R.source program) e).isSome then "object" else "value")) := by
+  rw [listed_name _ _ _ _ item]
+  unfold stageName
+  cases form with
+  | direct none_ =>
+    have noMove : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none := none_
+    rw [noMove, direct_phase h accepts reads laws at_ item noMove]
+    rfl
+  | held move moves later =>
+    have moved : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move := moves
+    have phase := (stage (pt := f.point) (s0 := s0) at_).2.2.2
+    rw [later] at phase
+    rcases phase with ⟨_, _, bad⟩ | eq
+    · cases bad
+    · rw [moved, eq]
+      rfl
+
+end Kernel.FormsProof.ListStage
