@@ -167,7 +167,7 @@ theorem record_step {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   obtain rfl := Option.some.inj (record''.symm.trans record')
   rw [statementF, last, statementG] at took'
   rw [last, statementG] at opened'
-  exact ⟨r', record', entry', opened', took'⟩
+  exact ⟨_, record', entry', opened', took'⟩
 
 /-- The arrival after the step that took an edge is reached by the way of that
 edge. `n` is the machine whose reading the edge was taken from: the one that ran

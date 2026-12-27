@@ -74,8 +74,8 @@ theorem row_above (move : RowMove new ctl f fs gs md) (on : Above below callers 
   cases move with
   | next _ _ => exact .inl (on.swap rfl)
   | enter _ _ _ _ _ _ => exact .inl (on.swap rfl)
-  | call _ _ => exact .inl ((on.swap (f' := { f with point := _ }) rfl).cons _)
-  | inOrder _ _ => exact .inl ((on.swap (f' := { f with point := _ }) rfl).append _)
+  | @call _ resume _ _ _ _ _ => exact .inl ((on.swap (f' := { f with point := resume }) rfl).cons _)
+  | @inOrder _ _ n _ _ _ => exact .inl ((on.swap (f' := { f with point := n }) rfl).append _)
   | ret eq =>
     rcases on.head with ⟨own, rest⟩ | on
     · exact .inr ⟨own, rest, _, eq⟩
@@ -182,41 +182,41 @@ theorem return_leaves (running : n.strand? s = some under) (due : under.pending 
           ((h.dests.zip (rs.map Held.owned)).map fun x => .access { kind := .write, place := x.1 }) := by
   have sid : under.id = s := ExitOthers.strand_id running
   obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOf step running due mode frames row
-  rw [show ReplaySteps.rowMachine n under.id store events = n.afterRow under.id store events from rfl, sid] at control
-  obtain ⟨strands, puts⟩ := StepShares.return_store control straight
+  rw [show ReplaySteps.rowMachine n under.id store events = n.afterRow s store events by rw [sid]; rfl] at control
+  have puts := (StepShares.return_store control straight).2
   obtain ⟨y, wrote, rfl, _, sizes⟩ := applyControl_ret_cons control
   rw [StepShares.return_pairs (st := { under with steps := under.steps + 1 }) straight] at wrote
+  let M := n.afterRow s store events
+  let dropped := (M.emit s (activationEnd M h.act)).dropActivation h.act
+  change writePairs (((n.afterRow s store events).emit under.id
+    (activationEnd (n.afterRow s store events) h.act)).dropActivation h.act) under.id under.writes
+      (h.dests.zip (rs.map Held.owned)) = .ok y at wrote
+  rw [sid] at wrote
   have here : (n.afterRow s store events).record = true := (Machine.afterRow_record n s store events).trans record
   have same : y.strands = n.strands := by
     rw [writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands, Machine.afterRow_strands]
-  refine ⟨?_, ?_, sizes, n.afterRow s store events, (n.afterRow s store events).originOf s, _,
+  refine ⟨?_, ?_, sizes, M, M.originOf s, dropped.originOf s,
     Machine.afterRow_store n s store events, ?_⟩
   · rw [ExitOthers.commit_strand?]
-    refine FrameStep.strand?_setStrand_self y (y := under) sid ?_
+    refine FrameStep.strand?_setStrand_self y (st := { under with steps := under.steps + 1,
+      frames := below :: callers }) (y := under) sid ?_
     unfold Machine.strand?
     rw [same]
     exact running
   · rw [Machine.afterRow_store] at puts
     exact puts
-  · have trace := writes_trace _ (by
-      show (Machine.emit _ _ _).record = true
-      exact (Machine.emit_record _ _ _).trans here) (fun x hx => by
+  · have recorded : dropped.record = true := (Machine.emit_record M s (activationEnd M h.act)).trans here
+    have trace := writes_trace (h.dests.zip (rs.map Held.owned)) recorded (fun x hx => by
         obtain ⟨w, _, eq⟩ := List.mem_map.mp (List.of_mem_zip hx).2
         rw [← eq]
         rfl) wrote
-    show y.trace = _
-    rw [trace]
-    have ended : (((n.afterRow s store events).emit under.id
-        (activationEnd (n.afterRow s store events) h.act)).dropActivation h.act).trace =
-          Creation.appendEvents (n.afterRow s store events).trace s ((n.afterRow s store events).originOf s)
-            (activationEnd (n.afterRow s store events) h.act) := by
-      show (Machine.emit _ _ _).trace = _
+    have ended : dropped.trace = Creation.appendEvents M.trace s (M.originOf s) (activationEnd M h.act) := by
+      show (M.emit s (activationEnd M h.act)).trace = _
       unfold Machine.emit
-      rw [ite_eq_left here, sid]
+      rw [ite_eq_left (show M.record = true from here)]
       rfl
-    show Creation.appendEvents (((n.afterRow s store events).emit under.id
-        (activationEnd (n.afterRow s store events) h.act)).dropActivation h.act).trace under.id _ _ = _
-    rw [ended, sid]
+    rw [ended] at trace
+    exact trace
 
 end Step
 
@@ -375,9 +375,13 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
       mode frames0 row.row
     have strands := Strands.call_strands control
     have sid : strand.id = s := ExitOthers.strand_id row.running
-    refine ⟨_, strand_listed (newest_reached (execution_suffix (m :: prior) _ (made :: earlier) ex sub0)) ?_ sid,
-      ⟨[], _, rfl, rfl⟩⟩
-    show _ ∈ u.strands
+    let callee : Frame SourcePt :=
+      { point := entry, act := (g.origin, ((ReplaySteps.rowMachine made strand.id store events).counts g.origin).acts),
+        dests, origin := g.origin }
+    let waiting := { strand with steps := strand.steps + 1, frames := callee :: { g with point := resume } :: callers }
+    refine ⟨waiting, strand_listed (R := w.realized src env start received) (x := waiting)
+      (newest_reached (execution_suffix (m :: prior) _ (made :: earlier) ex sub0)) ?_ sid, ⟨[], callee, rfl, rfl⟩⟩
+    show waiting ∈ u.strands
     rw [strands, ReplaySteps.rowMachine_strands]
     exact List.mem_map.2 ⟨strand, List.mem_of_find?_eq_some row.running, by simp⟩
   -- The caller executes no row until the callee returned.
@@ -406,8 +410,10 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain rfl := Option.some.inj (running.symm.trans found)
   have sorted := order n ownedN under running
   rw [frames] at on sorted
-  have higher : g.act.2 < k.act.2 := above_top on sorted
-  obtain ⟨saved, rfl, rfl⟩ := above_next on sorted called
+  have higher := above_top on sorted
+  change g.act.2 < k.act.2 at higher
+  obtain ⟨saved, eqB, eqC⟩ := above_next on sorted called
+  subst b cs
   -- The next machine is the one the callee's return makes.
   obtain ⟨n1, sub1, from_, step⟩ := next_machine (m :: prior) n later ex subn (by
     have := before.length_le
@@ -437,10 +443,11 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (ExitHistory.recording ownedN) ran step).1
   have back : Ready n1 s ({ g with point := resume } : Frame SourcePt) :=
     ⟨live1, _, gone, activeN, dueN, modeN, _, rfl⟩
-  obtain ⟨rfl, rfl⟩ : n1 = m ∧ n :: later = prior := by
+  obtain ⟨newest, previous⟩ : n1 = m ∧ n :: later = prior := by
     rcases List.suffix_cons_iff.mp sub1 with eq | shorter
     · exact List.cons.inj eq
     · exact absurd back (waits n1 (n :: later) shorter (by simp only [List.length_cons]; omega))
+  subst m prior
   have same : f = { g with point := resume } := ready_frame ready back
   refine ⟨under, n, later, callers, store', events', rfl, running, frames, dueN, modeN, straight, saved, same, higher,
     ran, atEnd_, step, .inr ⟨made, earlier, g, strand, store, events, _, row, rfl, n1, n :: later, List.suffix_refl _,
@@ -463,7 +470,8 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
     have sorted := order x (good x reach).1 st found
     have named := read_own h free reach found (f := top) (by rw [at_]; exact List.mem_cons_self)
     rw [at_] at on sorted
-    have lt : g.act.2 < top.act.2 := above_top on sorted
+    have lt := above_top on sorted
+    change g.act.2 < top.act.2 at lt
     rw [← named, reads, ← own] at lt
     exact Nat.lt_irrefl _ lt
 
