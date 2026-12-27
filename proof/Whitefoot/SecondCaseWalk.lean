@@ -175,7 +175,7 @@ theorem secondCaseEnds : SecondCaseEnds := by
   exact h.1.2
 
 theorem secondCaseCovered : SecondCaseCovered := by
-  intro env ms ex x hx
+  intro env ms ex x hx _
   obtain ⟨i, m, s, f, hm, hr, rfl⟩ := mem_readyArrivals_of hx
   have hend : m.ended = none := by
     cases he : m.ended with

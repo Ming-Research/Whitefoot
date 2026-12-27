@@ -1430,6 +1430,7 @@ import Whitefoot.SafetyPremises.States
 import Whitefoot.SafetyPremises.Contexts
 import Whitefoot.SafetyPremises.Rows
 import Whitefoot.SafetyPremises.Composition
+import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.Start
@@ -1597,6 +1598,7 @@ import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.RowCalls
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.PointEdges
