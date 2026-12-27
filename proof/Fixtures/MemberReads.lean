@@ -56,4 +56,17 @@ def wordRun := run (code .word) takeAll 40
 #guard memberCoveredB site frozenMachine [0] (key 0)
 #guard memberCoveredB site frozenMachine [1] (key 1)
 
+-- A covering write in the view cannot make a non-owner's write to an
+-- immutable root possible. This includes the unresolved write.
+def broad : Sites := oneSite [{ accesses := [{ use := .write, place := none }] }, { accesses := [] }]
+def named : Sites :=
+  { oneSite [{ accesses := [wr ["value"]] }, { accesses := [] }] with
+    place := fun _ _ _ _ => some ⟨.frozen firstObject, []⟩ }
+
+#guard accessCoveredB broad frozenMachine [0] (key 0) { kind := .write, place := ⟨.binding ([], 0) "h", []⟩ }
+#guard !accessCoveredB broad frozenMachine [0] (key 0) { kind := .write, place := ⟨.constant "k", []⟩ }
+#guard !accessCoveredB named frozenMachine [0] (key 0) { kind := .consume, place := ⟨.frozen firstObject, []⟩ }
+#guard !accessCoveredB site frozenMachine [0] (key 0) (readAt (.frozen ([1], 0)))
+#guard accessCoveredB site frozenMachine [0] (key 0) { kind := .write, place := ⟨.frozen ([0], 0), []⟩ }
+
 end Probe.MemberReads

@@ -50,23 +50,29 @@ def witness (x : Case) : Option (List Taken) :=
     (pts.filter fun pt => pt.1 ≥ 2 || pt == (1, 1) || pt == (1, 2)) ==
       [(1, 1), (1, 2), (2, 0), (3, 0)]
 
-def check (size : Nat) : Option (List String × Bool × Bool × List Path) := do
+def check (size : Nat) : Option (List String × Bool × Bool × Bool × List (Path × Bool)) := do
   let x := pair size
   let h ← witness x
   let b ← (memberBegins (beginnings h)).find? fun p => p.2.index == 1
-  let last ← h.getLast?
+  let read ← h.find? fun t => t.frame?.any (·.2.point == (3, 0))
   let q : RPlace OwnFixture.T := ⟨.refParam "w", [.index LaunchCover.ring (.at 101)]⟩
-  let paths := ((Run.of h).made.filter fun y =>
-    y.strand == b.1.act.1 && y.access.place.root == .binding ([], 0) "a").map (·.access.place.path)
-  return (x.fails h ++ x.refused h, races last.after.trace,
-    LaunchCover.stands cells values b.1.before b.1.frame (.path q), paths)
+  let pt := b.1.frame.point
+  let [u] := ((x.reading.views pt).member b.2.index).accesses | none
+  guard (!u.own && !u.use.writes && u.use.cell?.isNone && (u.place.bind (x.reading.loc pt)) == some (.path q))
+  let seen := (Run.of h).made.filter fun y =>
+    y.strand == b.1.act.1 && y.access.place.root == .binding ([], 0) "a"
+  let hits := seen.map fun y => (y.access.place.path,
+    LaunchCover.covered cells values b.1.before b.1.frame [LaunchCover.reads q] true y.access)
+  return (x.fails h ++ x.refused h, races read.before.trace, races read.after.trace,
+    LaunchCover.stands cells values b.1.before b.1.frame (.path q), hits)
 
 -- The position check in ArgumentRuns reports any row with a position.
 -- Both calls here substitute each parameter's own symbol, with a fixed value.
 #eval expectEq "two indices within the ring" (check 5)
-  (some (["CoverPositionsKeptAt"], false, true, [[Layout.head], [Layout.cap], Layout.slotPath 4]))
+  (some (["CoverPositionsKeptAt"], false, false, true,
+    [([Layout.head], true), ([Layout.cap], true), (Layout.slotPath 4, true)]))
 #eval expectEq "different indices giving the same slot" (check 4)
-  (some (["RowUntouchedFromOutside", "CoverPositionsKeptAt"], true, false,
-    [[Layout.head], [Layout.cap], Layout.slotPath 0]))
+  (some (["RowUntouchedFromOutside", "CoverPositionsKeptAt"], false, true, false,
+    [([Layout.head], false), ([Layout.cap], false), (Layout.slotPath 0, false)]))
 
 end ArgumentRuns.MemberBounds
