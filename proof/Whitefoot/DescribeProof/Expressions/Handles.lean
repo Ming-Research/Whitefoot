@@ -229,7 +229,7 @@ theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm)
     found idle mode frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ gives later st a held row
   have result := (operands_taken places forms given fuel).1.places fuel (Nat.le_refl _) p (target_place member)
     walked fuel name acts at_ gives later st a held [] (fun _ => .outside "end of handle resolution")
-    ⟨row.1, row.2.2⟩ (given.namesPlaced row) ⟨safe, fun _ mem => by cases mem, row.2.1⟩
+    ⟨row.1, row.2.2⟩ (given.namesPlaced row) ⟨safe, (fun _ mem => by cases mem), row.2.1⟩
   obtain ⟨actual, ran, taken⟩ := result.taken
   rw [Walks.unique walk ran]
   cases actual with
