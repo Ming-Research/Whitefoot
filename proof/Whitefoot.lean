@@ -1370,6 +1370,7 @@ import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
 import Whitefoot.WriteActs
+import Whitefoot.PartReadsListed
 import Whitefoot.RegionReads
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
