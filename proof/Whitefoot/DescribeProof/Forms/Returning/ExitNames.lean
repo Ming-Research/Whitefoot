@@ -85,7 +85,7 @@ theorem exit_name {R : Reader} {src : SourceProgram} {pos : SPos}
     (gfn.symm.trans (name.symm.trans named))
   subst g
   have at_ : e.src.pos = pos := atPos.symm.trans here
-  subst pos
+  rw [← at_] at stands ⊢
   rcases symEdges_exit _ _ _ (pt := e.src) stands e edge with no | out
   · rw [exit] at no
     cases no
