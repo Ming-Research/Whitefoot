@@ -1229,3 +1229,57 @@ fn the_certificates_of_three_programs_reach_a_verdict() {
         ]
     );
 }
+
+/// [DIAG-3, OP-5] Lifting the first branch would redeclare x. The next
+/// condition in the same body still has a deletion, in either input mode.
+const MIXED_CONDITIONS: &str = "fn pick(n: u64) -> result: u64 pure contract {
+  requires n == 0_u64;
+} {
+  let a = if n == 0_u64 {
+    let x = 1_u64;
+    give x;
+  } else {
+    give 2_u64;
+  }
+  let x = a;
+  if n != 0_u64 {
+    return 3_u64;
+  }
+  return x;
+}
+";
+
+fn only_the_conflicting_binding_remains(outcome: &RedundantDeletion, index: usize) {
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection);
+    assert_eq!(outcome.rounds, 1);
+    let kept = MIXED_CONDITIONS.replace("  if n != 0_u64 {\n    return 3_u64;\n  }\n", "");
+    assert_eq!(text(&outcome.sources[index]), canonical(&with_main(&kept)));
+    assert_eq!(outcome.undeleted.len(), 1);
+    assert!(outcome.undeleted[0].ends_with(": if n == 0_u64"), "{:?}", outcome.undeleted);
+}
+
+#[test]
+fn a_decided_test_leaves_a_later_deletion_visible() {
+    let source = with_main(MIXED_CONDITIONS);
+    let outcome = one("pick.wf", source.as_bytes());
+    only_the_conflicting_binding_remains(&outcome, 0);
+    let again = one("pick.wf", &outcome.sources[0]);
+    assert_eq!(again.rounds, 0);
+    assert_eq!(again.undeleted, outcome.undeleted);
+    assert_eq!(again.sources, outcome.sources);
+}
+
+#[test]
+fn a_module_deletes_past_a_decided_test_in_the_same_function() {
+    let (graph, sources) = module_program(
+        "mixed-conditions",
+        &[
+            ("modules.wfg", "pkg: [std::process];\n\nentry main = pkg::main;\n"),
+            ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
+            ("main.wf", &with_main(MIXED_CONDITIONS)),
+        ],
+    );
+    let outcome = request(&graph, &inputs_of(&sources));
+    let index = sources.iter().position(|source| source.logical_path.ends_with("main.wf")).expect("main");
+    only_the_conflicting_binding_remains(&outcome, index);
+}
