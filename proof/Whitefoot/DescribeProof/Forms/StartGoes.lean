@@ -340,7 +340,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       constructor
       · intro rs eq
         cases eq
-      intro m1 st1 g step found on
+      intro m1 st1 g step _ found on
       have step := (stepBy_started (R.started src entryStart received) env m s).trans step
       have places := row.places along onEdge rootless
       have spent : Spent R src f strand gone := by

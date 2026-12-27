@@ -244,7 +244,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits}
             have eq : f.point = q := List.mem_singleton.mp mem
             rw [← eq]
             exact H.caller
-          rcases G.row row ordinary with code | ⟨header, _⟩
+          rcases G.executed row ordinary with code | ⟨header, _⟩
           · exact ⟨code, by rw [← code]; exact row⟩
           · omega
         obtain ⟨x', target', o, targets', refers⟩ := binding_since h free so.execution ready.1 left sub step

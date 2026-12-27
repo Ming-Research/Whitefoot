@@ -1,5 +1,4 @@
 import Whitefoot.DescribeProof.Since
-import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.DescribeProof.CallerRecords
@@ -246,6 +245,28 @@ theorem never_launches {w : Witness R} {permits : HostPermits}
   rw [row] at real
   exact PlainPoints.overlap_unrealized real
 
+/-- In a completed step the target of a jump is the next running point.
+For a return or a stop this condition holds vacuously. -/
+def PlainJump (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
+    (st : Strand SourcePt) : Prop :=
+  ∀ store events next, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+    .ok store events (.goto next) → next.caller = none
+
+theorem plainJump_step {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {st : Strand SourcePt} {m1 : Machine SourcePt} (ready : Ready m s f) (at_ : m.strand? s = some st)
+    (step : stepBy (R.code src) env m s = some m1) (live : m1.ended = none) : PlainJump R src m f st := by
+  intro store events next row
+  obtain ⟨st1, callers, found, mode, frames, pending, _⟩ := goto_step ready at_ row step
+  have reached := reach.tail (s := .strand s) (m'' := m1)
+    ((stepBy_started (R.started src entryStart received) env m s).trans step)
+  exact plainPoints_running (c := R.started src entryStart received) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free)
+    (s := s) (st := st1) (f := { f with point := next })
+    ⟨reached, live, found, pending, mode, callers, frames⟩
+
 /-- A run that needs references gathers them at the first point. Its only
 success goes to the launch point, and a failed read is not an operation. -/
 def Prepares (p : SourcePt) (row : Row SourcePt) : Prop :=
@@ -381,7 +402,22 @@ namespace Here
 variable {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {st0 : State (R.setting src)}
   {inputs : SValuation → Prop}
 
-theorem row (h : Here R src m prior s f strand fn s0 st0 inputs) :
+/-- Outside the two special phases, a row with an ordinary jump has
+the source's code or can only stop for a non-operation. -/
+theorem row (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (ph : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase) (jumps : PlainJump R src m f strand) :
+    Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act ∨
+    ∀ post site, Does strand.reach post site (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  rcases h.shape with source | ⟨_, prep⟩ | ⟨header, _⟩
+  · exact .inl source
+  · have does := prep strand.reach m.store
+    refine .inr fun _ _ => ⟨?_, fun why ran owner => (does.2 why ran owner).elim⟩
+    intro store events ctl ran
+    obtain ⟨refs, rfl⟩ := does.1 _ _ _ ran
+    cases jumps _ _ _ ran
+  · exact absurd header ph.1
+
+theorem executed (h : Here R src m prior s f strand fn s0 st0 inputs) :
     ∀ {store : Store} {events : List RowEvent} {ctl : Control SourcePt},
     execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl →
     (∀ q, ctl = .goto q → q.caller = none) →
@@ -403,32 +439,6 @@ theorem later (h : Here R src m prior s f strand fn s0 st0 inputs)
   · exact source
   · exact absurd phase first
   · exact absurd phase header
-
-/-- A step that goes to another row leaves a running frame there. In a
-realized execution this rules out the point that would launch a site. -/
-theorem ordinary (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env)
-    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
-    {m1 : Machine SourcePt} (step : stepBy (R.started src entryStart received) env m s = some m1)
-    {t : Store} {evs : List RowEvent} {q : SourcePt}
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t evs (.goto q)) :
-    q.caller = none := by
-  change execRow strand.reach (Code.rowAt (R.started src entryStart received) f.point f.act) m.store [] =
-    .ok t evs (.goto q) at ran
-  obtain ⟨st, rest, found, mode, frames, pending, _⟩ := goto_step h.ready h.at_ ran step
-  have live : m1.ended = none := by
-    obtain ⟨_, _, _, _, _, _, _, raw, rfl⟩ := row_step h.ready h.at_ ran step
-    simp only [applyControl] at raw
-    injection raw with eq _
-    subst eq
-    change (m.afterRow s t evs).ended = none
-    rw [Machine.afterRow, noteClaims_ended, emit_ended]
-    exact h.ready.1
-  exact plainPoints_running (c := R.started src entryStart received) (sourceJudged premises.accepts)
-    premises.contexts.sites (sitesFollow_of_formed premises.contexts.sites) premises.rows.texts premises.rows.once
-    (codeRealizes premises.accepts premises.ownership free) (s := s) (st := st) (f := { f with point := q })
-    ⟨Reaches.tail (s := StepSource.strand s) reach step, live, found, pending, mode, rest, frames⟩
 
 theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : strand.reach.redirect = [] := by
   unfold Strand.reach

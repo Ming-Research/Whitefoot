@@ -82,6 +82,7 @@ import Fixtures.DerivedSites
 import Fixtures.SiteCertificates
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
+import Fixtures.LaunchReferences
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
@@ -416,8 +417,12 @@ import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
 import Fixtures.RangesBelow
+import Fixtures.CallReach
 import Fixtures.SiblingArguments
 import Fixtures.RowCover
+import Fixtures.MemberReads
+import Fixtures.MemberBounds
+import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
@@ -429,6 +434,9 @@ import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.WordReferents
 import Fixtures.StoreWays
+import Fixtures.LedAlike
 import Fixtures.EndedTemporaries
+import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
+import Fixtures.KnownReferents

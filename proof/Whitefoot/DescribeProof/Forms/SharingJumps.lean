@@ -392,7 +392,7 @@ theorem later_sharing_row {w : Witness R} {permits : HostPermits}
       intro rs eq
       subst c
       rcases going.leads with ⟨eq | eq, _⟩ | ⟨_, eq⟩ <;> cases eq
-    · intro m1 st1 g step found on
+    · intro m1 st1 g step _ found on
       exact jumping_goes h free (newest_reached so.execution) others expressions writes H group jump ran
         ((stepBy_started (R.started src entryStart received) env m s).trans step) found on
   have source := H.later later (by omega)
@@ -433,7 +433,7 @@ theorem later_sharing_row {w : Witness R} {permits : HostPermits}
   refine does_finish fun _ => ⟨?_, ?_⟩
   · intro rs eq
     cases eq
-  intro m1 st1 g step found on
+  intro m1 st1 g step _ found on
   exact (completion_goes h covered free h.validity so described others H phase ran
     ((stepBy_started (R.started src entryStart received) env m s).trans step) found on).2
 
