@@ -1,10 +1,9 @@
 //! Repairs selected by a rejected lexical spelling, without changing its owner or span.
 
-use crate::diagnostic_repairs::{BOOLEAN_DISJUNCTION_FIX, DRAFT_DISJUNCTION_FIX, lowercase_name};
-use crate::{RuleSet, SourceIssueKind};
+use crate::diagnostic_repairs::{DISJUNCTION_FIX, lowercase_name};
+use crate::SourceIssueKind;
 
 pub(crate) fn raw_fix(
-    rules: RuleSet,
     bytes: &[u8],
     start: usize,
     kind: SourceIssueKind,
@@ -13,11 +12,7 @@ pub(crate) fn raw_fix(
         return None;
     }
     if bytes.get(start..)?.starts_with(b"||") {
-        let fix = match rules {
-            RuleSet::Active => BOOLEAN_DISJUNCTION_FIX,
-            RuleSet::Draft => DRAFT_DISJUNCTION_FIX,
-        };
-        return Some(fix.to_owned());
+        return Some(DISJUNCTION_FIX.to_owned());
     }
     if bytes.get(start) != Some(&b'_') {
         return None;

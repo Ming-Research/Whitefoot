@@ -1,6 +1,5 @@
-//! What lowering does with a table [PAR-1, PAR-2] of a kind the active
-//! checker never gives: a run over a statement form whose storage ends nothing
-//! describes, and a permitted loop no split describes.
+//! What lowering does with a table [PAR-1, PAR-2] of a kind the checker never gives: a run over a
+//! statement form whose storage ends nothing describes, and a permitted loop no split describes.
 
 use super::*;
 use crate::semantic::overlap::Split;

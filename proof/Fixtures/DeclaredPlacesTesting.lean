@@ -5,7 +5,7 @@ import Fixtures.DeclaredPlaces
 
 Programs beside those of `DeclaredPlaces.lean`, each where two of these forms
 meet, or where one of them meets a statement form no program there has. What a
-run should hold is read off the draft: a consumed part ends its whole owner
+run should hold is read off the specification: a consumed part ends its whole owner
 [WIN-3], an in-place update keeps it [OP-12], a match through a reference binds
 references to the payloads [OWN-13], and a loop's header lists every place a
 step before a next-header input may write [STATE-5].

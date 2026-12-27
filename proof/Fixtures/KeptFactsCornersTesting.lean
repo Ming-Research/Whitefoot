@@ -7,7 +7,7 @@ import Fixtures.KeptFactsTesting
 targets leads to elements, its arms change the container before they form it,
 calls nest and repeat, and range clauses read through a reference parameter in
 the forms a program writes. What each obligation should be is read from the
-draft specification alone: STATE-3 gives each target's root its new version
+specification alone: STATE-3 gives each target's root its new version
 under the condition that selects the target, and keeps every place disjoint
 from the changed one; STATE-5 does so at a header; REL-4 says where a read is
 defined; DER-1 derives. Beside each obligation that follows is a near one that

@@ -6,7 +6,7 @@ import Fixtures.DerivedObligations
 `DerivedObligations.lean` takes each form of a fact by itself. Here two or
 more meet in one state: a join and a field, a write under a subscript and a
 range fact, a condition and a range fact. What each obligation should be is
-read from the draft specification alone: DER-1's steps, STATE-3's and
+read from the specification alone: DER-1's steps, STATE-3's and
 STATE-4's versions, and REL-1's and REL-4's meaning of a relation. Beside each
 obligation that DER-1 derives is a near one that is false at some arrival, which
 must not be derived. The source text above a state is a sketch of it.

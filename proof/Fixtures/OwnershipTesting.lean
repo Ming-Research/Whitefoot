@@ -4,9 +4,9 @@ import Fixtures.OwnershipCounterexamples
 import Whitefoot.Sparse
 
 /-!
-# Tests of part L4's corrections and frame invariant against chapter 7 of the draft
+# Tests of part L4's corrections and frame invariant against chapter 7 of the specification
 
-Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives, and
+Each `#guard` states what a sentence of `spec/kernel-spec.md` gives, and
 the build fails where the model gives another answer. The unit guards judge
 the definitions part L4's first block corrected or added: the prefix
 judgment below two reference parameters [REF-1, REF-2], a window's shape
@@ -14,7 +14,7 @@ judgment below two reference parameters [REF-1, REF-2], a window's shape
 steps [EFF-1]. The program guards transcribe bodies as
 `Fixtures/OwnershipCases.lean` does and judge them under every premise of
 `RealizesProgram` the model decides (`OwnCounter.premisesHold`): bodies the
-draft accepts, whose lowered run must keep the frame invariant at every step,
+specification accepts, whose lowered run must keep the frame invariant at every step,
 and bodies that rebind a reference parameter to another parameter's target,
 whose writes and call arguments must be judged at the place the rebinding
 names, not at the parameter's own entry.
