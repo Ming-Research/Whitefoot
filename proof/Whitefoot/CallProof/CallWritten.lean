@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.OutsideKept
 import Whitefoot.CallProof.RowOutside
+import Whitefoot.CallProof.Unopened
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.ConcurrencyProof.HandleMoves
 import Whitefoot.ConcurrencyProof.LateSteps
@@ -191,7 +192,7 @@ structure CallTurns (w : Ongoing R) (prog : Prog T K) (r : Realization T P) (ms 
   numbered : ∀ d : ActId, d.1 = w.call.act.1 → d.2 < w.call.act.2 → FrameStep.Allocated (ms j) d
   counted : ∀ i, i ≤ p → MemberStands.Good R.code R.env (ms i)
   refers : ∀ d, w.chosen d → RefersTo (ms (j + 1)).store w.call.act d.root ∧ ¬ CopyRoot d.root
-  unopened : ∀ o, RefersTo (ms (j + 1)).store w.call.act (.state o) → ¬ OpenedUnder R.code R.env r ms p w.call.act e o
+  unopened : ∀ o, w.Old (.state o) → ¬ OpenedUnder R.code R.env r ms p w.call.act e o
 
 theorem CallTurns.run (F : CallTurns w prog r ms p j e) : RunTo R.code R.env ms p := F.premises.run
 
@@ -208,8 +209,8 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     (begun : Begun (calling R (ms j) s st g callers store resume args writes callee body pos) (ms (j + 1)) store args)
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s st.frames.length)
-    (unopened : ∀ o, RefersTo (ms (j + 1)).store (g.origin, ((ms j).counts g.origin).acts) (.state o) →
-      ¬ OpenedUnder R.code R.env r ms p (g.origin, ((ms j).counts g.origin).acts) e o)
+    {vm : ViewMap} (agree : RunsAgree vm R.nodeOf.node r R.val)
+    (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
     {under : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (endFrame : RunningFrame R.code R.env (ms e) s under fr)
     (act : fr.act = (g.origin, ((ms j).counts g.origin).acts)) (node : AtNode prog r fr.point fn i f b) :
@@ -228,7 +229,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
   have source := not_supplied premises.run premises.laid premises.paths starts (Nat.lt_trans after last)
     (Nat.le_of_lt last) endFrame act node
   refine ⟨premises, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, begun.under, deep, ?_, counted,
-    ?_, unopened⟩
+    ?_, unopened_of_begun premises agree waiting opens starts (Nat.lt_trans after last) begun (Nat.le_of_lt last)⟩
   · intro d same lt
     have eq : d.1 = g.origin := same
     obtain ⟨_, _, look, _, _, fs, frames⟩ := id running
@@ -307,9 +308,9 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
   have from_ : BegunFrom R.code R.env ms p w.call.act x :=
     (sorted F.run begins F.first gt (Nat.le_of_lt lt) y hy).actor act (F.framed gt le look) .self
   obtain ⟨d, hd, over⟩ := under
-  obtain ⟨refers, plain⟩ := F.refers d hd
+  have plain := (F.refers d hd).2
   have root : a.place.root = d.root := HandleOrder.covers_root over
-  rw [← root] at refers plain
+  rw [← root] at plain
   -- An object a waiting statement holds has a handle all through the call.
   have held : ∀ {o : ObjId}, a.place.root = .state o → ∀ {i : Nat}, j < i → i ≤ e → HeldLive.Counted (ms i) o := by
     intro o is i gt le
@@ -330,7 +331,7 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
       have old : b.1 = w.call.act.1 ∧ b.2 < w.call.act.2 := old
       exact F.numbered b old.1 old.2
     | state o =>
-      refine .inr ⟨o, rfl, fun op => F.unopened o (is ▸ refers) ?_, ?_⟩
+      refine .inr ⟨o, rfl, fun op => F.unopened o (is ▸ old) ?_, ?_⟩
       · obtain ⟨t₀, y, h, fn, i, S, le₀, rest⟩ := op
         exact ⟨t₀, y, h, fn, i, S, Nat.le_trans le₀ le, rest⟩
       · rintro ⟨t₀, s₁, st₁, x₁, le₀, step, ⟨ev, mem, is'⟩, look₁, act₁, from₁⟩

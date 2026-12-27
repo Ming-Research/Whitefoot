@@ -68,6 +68,67 @@ theorem member_calls_calm (laid : Laid prog c r env)
     rw [run_calm permits two (by rw [length]; exact launch.index)] at may
     cases may
 
+/-- Every function that the run identifies as the function of `a` is
+declared not to wait. -/
+def Calm (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n : Nat)
+    (a : ActId) : Prop :=
+  ∀ {t : Nat} {fn : String} {f : Fn T K}, t ≤ n → Began prog r c env ms t a fn → prog.fn? fn = some f →
+    f.boundary.waits = false
+
+/-- A call propagates the declaration by WAIT-1, a direct tail transfer
+and a newly launched member keep the same function. -/
+private theorem calm_step (laid : Laid prog c r env)
+    (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
+      facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
+    {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {next : ActId}
+    (begins' : BeginsAt c env (ms j) s st g (ms (j + 1)) next) (lt : j < n)
+    (prior : Calm prog r c env ms n g.act) : Calm prog r c env ms n next := by
+  intro t fn f le began found
+  rcases began.how with first | ⟨_, _, st₁, _, gn, k, gf, gb, site, begins₁, at₀, reached, node, lt', rfl⟩ |
+      ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, reached, node, lt'⟩
+  · exact absurd first (begun_not_first run begins' lt)
+  · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
+    have calm := prior (Nat.le_of_lt lt)
+      (laid.began self (run.before (Nat.le_of_lt lt)) begins₁.running at₀.site).1 at₀.fn
+    have ok := (laid.node at₀.fn at₀.body reached).2
+    cases form : gb.node k with
+    | call site' x =>
+      rw [form] at ok node
+      obtain rfl : site' = site := Option.some.inj node
+      cases waits : f.boundary.waits with
+      | false => rfl
+      | true => exact absurd (call_waits ok found waits) (by rw [calm]; exact Bool.false_ne_true)
+    | tail site' facts =>
+      have direct : facts.directSelf = true := by
+        rw [form] at ok
+        cases d : facts.directSelf with
+        | true => rfl
+        | false =>
+          exfalso
+          simp [nodeCheck, fn10Check, d] at ok
+      have eq := self gn gf gb k site' facts at₀.fn at₀.body form direct
+      rw [form] at node
+      obtain rfl : site' = site := Option.some.inj node
+      rw [eq, at₀.fn] at found
+      obtain rfl := Option.some.inj found
+      exact calm
+    | _ =>
+      rw [form] at node
+      cases node
+  · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
+    exact prior (Nat.le_of_lt lt)
+      (laid.began self (run.before (Nat.le_of_lt lt)) begins₁.running at₀.site).1 found
+
+/-- No descendant of a nonwaiting activation waits. -/
+theorem calm_below (laid : Laid prog c r env)
+    (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
+      facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
+    {A a : ActId} (h : BegunFrom c env ms n A a) (initial : Calm prog r c env ms n A) :
+    Calm prog r c env ms n a := by
+  induction h with
+  | self => exact initial
+  | step _ begins lt ih => exact calm_step laid self run begins lt ih
+
 /-- No activation begun below a member of a taken run is of a function that
 waits. -/
 theorem callee_waits_not (laid : Laid prog c r env)
@@ -83,45 +144,17 @@ theorem callee_waits_not (laid : Laid prog c r env)
   induction h with
   | self => exact fun no => absurd rfl no
   | @step j' s' st' g next before begins' lt ih =>
-    intro _ t fn f le began found
-    rcases began.how with first | ⟨_, _, st₁, _, gn, k, gf, gb, site, begins₁, at₀, reached, node, lt', rfl⟩ |
-        ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, reached, node, lt'⟩
-    · exact absurd first (begun_not_first run begins' lt)
-    · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
-      by_cases own : g.act = (y, 0)
-      · exact member_calls_calm laid self run launched reads begins lt begins₁ own at₀ node found
-      · have calm := ih own (Nat.le_of_lt lt)
-          (laid.began self (run.before (Nat.le_of_lt lt)) begins₁.running at₀.site).1 at₀.fn
-        have ok := (laid.node at₀.fn at₀.body reached).2
-        cases form : gb.node k with
-        | call site' x =>
-          rw [form] at ok node
-          obtain rfl : site' = site := Option.some.inj node
-          cases waits : f.boundary.waits with
-          | false => rfl
-          | true => exact absurd (call_waits ok found waits) (by rw [calm]; exact Bool.false_ne_true)
-        | tail site' facts =>
-          have direct : facts.directSelf = true := by
-            rw [form] at ok
-            cases d : facts.directSelf with
-            | true => rfl
-            | false =>
-              exfalso
-              simp [nodeCheck, fn10Check, d] at ok
-          have eq := self gn gf gb k site' facts at₀.fn at₀.body form direct
-          rw [form] at node
-          obtain rfl : site' = site := Option.some.inj node
-          rw [eq, at₀.fn] at found
-          obtain rfl := Option.some.inj found
-          exact calm
-        | _ =>
-          rw [form] at node
-          cases node
-    · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
-      have own : g.act ≠ (y, 0) := fun own =>
-        reads.calls j j' s₀ s' st₀ st₁ g₀ g y key next fn k gf gb begins lt begins₁ own at₀ node
-      exact ih own (Nat.le_of_lt lt)
-        (laid.began self (run.before (Nat.le_of_lt lt)) begins₁.running at₀.site).1 found
+    intro _
+    by_cases own : g.act = (y, 0)
+    · intro t fn f le began found
+      rcases began.how with first | ⟨_, _, st₁, _, gn, k, gf, gb, site, begins₁, at₀, reached, node, lt', rfl⟩ |
+          ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, reached, node, lt'⟩
+      · exact absurd first (begun_not_first run begins' lt)
+      · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
+        exact member_calls_calm laid self run launched reads begins lt begins₁ own at₀ node found
+      · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
+        exact (reads.calls j j' s₀ s' st₀ st₁ g₀ g y key next fn k gf gb begins lt begins₁ own at₀ node).elim
+    · exact calm_step laid self run begins' lt (ih own)
 
 /-- No activation begun below a member of a taken run runs a node at which its
 function has a state open. -/

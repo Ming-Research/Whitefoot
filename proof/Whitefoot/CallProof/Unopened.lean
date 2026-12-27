@@ -24,4 +24,54 @@ chapter 9's boundaries (#762). -/
 def WaitsDeclared (bodies : OwnProgram Ty) (prog : Prog T K) (vm : ViewMap) : Prop :=
   ∃ waits, WaitsFormed waits bodies ∧ ∀ k f, prog.fn? (vm.name k) = some f → waits k = f.boundary.waits
 
+variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [DecidableEq Ty]
+  {R : Realized C P Ty} {w : Ongoing R} {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j e : Nat}
+
+/-- No frame begun by a nonwaiting function has an open state. -/
+theorem Calm.unopened {c : C} {env : Env} {A : ActId} (calm : Calm prog r c env ms p A)
+    (M : RowPremises prog c r env ms p) (opens : OpensOnlyWhereWaiting prog r)
+    (le : e ≤ p) (o : ObjId) : ¬ OpenedUnder c env r ms p A e o := by
+  rintro ⟨t, y, h, fn, i, _, he, hy, hh, from_, site, _, a, ha, _⟩
+  have lt := Nat.le_trans he le
+  obtain ⟨gn, at_, began⟩ := (M.laid.frames_known M.paths.selfTail M.run t lt y hy).1 h hh
+  obtain ⟨rfl, f, b, hf, hb, hi⟩ := M.laid.at_site at_ site
+  have no := calm_below M.laid M.paths.selfTail M.run from_ calm lt began hf
+  rw [opens _ _ _ _ a hf hb hi (List.contains_iff_mem.mpr ha)] at no
+  cases no
+
+/-- At the first turn after a call, an open statement below the callee
+excludes waiting by the callee. This suffices throughout the call, including
+the stores before individual accesses within a row. -/
+theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Frame P}
+    {store : Store} {args : List (String × Held)}
+    (M : RowPremises prog R.code r R.env ms p) (agree : RunsAgree vm R.nodeOf.node r R.val)
+    (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
+    (starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) w.call.act) (lt : j < p)
+    (begun : Begun w (ms (j + 1)) store args) (le : e ≤ p) :
+    ∀ o, w.Old (.state o) → ¬ OpenedUnder R.code R.env r ms p w.call.act e o := by
+  intro o old
+  obtain ⟨_, x, hx, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R x := old
+  obtain ⟨waits, formed, declared⟩ := waiting
+  obtain ⟨y, h, ready, is⟩ := begun.running
+  obtain ⟨rest, stack⟩ := ready.2.2.2.2.2
+  obtain ⟨above, fr, shape, act, ⟨k, point⟩, _⟩ := begun.under.parts ready.2.2.1
+  have order := StackOrder.activationOrder begun.reached (List.mem_of_find?_eq_some ready.2.2.1)
+  rw [stack] at shape order
+  obtain ⟨below, _, _, only⟩ := front_order shape order
+  have same : h = fr := (only (is.trans act.symm)).2
+  subst fr
+  have shut : WaitingAbove.Above R waits h.point rest :=
+    WaitingAbove.at_top (WaitingAbove.waitingTracking formed R.facts) begun.reached ready stack
+  have first := (M.laid.began M.paths.selfTail (M.run.before (show j + 1 ≤ p from lt)) ready
+    (agree.1 _ _ _ point)).1
+  rw [is] at first
+  refine Calm.unopened ?_ M opens le o
+  intro t fn f bound began found
+  obtain rfl := Began.same M.run starts lt began bound first lt
+  cases waitsF : f.boundary.waits with
+  | false => rfl
+  | true =>
+    have closed := shut _ _ point ((declared _ _ found).trans waitsF) x (below x hx)
+    exact (StateHeld.closed_opened closed opened).elim
+
 end Kernel.CallProof
