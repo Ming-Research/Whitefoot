@@ -322,7 +322,7 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
       (contentIn (evalAll σ u S) (st.rangeSource root ref).ref) (S.tyOf (st.rangeSource root ref).ref) (some w)
         path).bind _ = _
     rw [ha']
-    have clear := writeAt_clear (partAt_unmapped (Option.any_some ▸ hpart : w.partAt q = true))
+    have clear := writeAt_clear (partAt_unmapped (show w.partAt q = true from hpart))
     cases wk <;>
       (show (if q.isEmpty = true then _ else (w.writeAt q _).map Held.owned) = _
        rw [clear])
