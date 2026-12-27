@@ -227,7 +227,8 @@ theorem placed_at (h : DescribePremises w permits src env entryStart received) (
       rw [named]
       exact Formed.found_fn h.reads hf
     obtain ⟨ver, has⟩ := rooted xmem
-    rcases root_open R src h.accepts h.reads h.laws hf named plain at' has (by rw [ref]; exact fun no => by cases no) with
+    rcases root_open R src h.accepts h.reads h.laws hf (pt := { f.point with caller := none })
+        named plain at' has (by rw [ref]; exact fun no => by cases no) with
       ⟨a, param, eq⟩ | ⟨b, ⟨t, a, target, stands', _, targets, eq⟩, o⟩
     · obtain rfl : z = a := by
         rw [eq, referentBinding_referentName] at ref
