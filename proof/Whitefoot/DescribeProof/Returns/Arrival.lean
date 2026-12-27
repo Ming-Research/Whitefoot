@@ -43,6 +43,7 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
     ∃ a2 : ArrivalAt (R.setting src), a1.sameBut a2 ∧ a2.history = R.history src atEnd.trace ∧
       (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding h.act) atEnd.store
         (a2.store.emptied ((Control.call entry passed dests resume).vacated store))) ∧
+      KeptOutside (fun _ => True) D a1.store a2.store ∧
       ∀ v, args v → CoversUnder (R.setting src) st a1 v →
         TakenAfter R src prior s made earlier g store events (.call entry passed dests resume)
           (callPlaces (R.setting src) st info v a1.store) a1 a2 (parameters h.act info passed) atEnd := by
@@ -53,7 +54,7 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
     intro x ty k _
     exact (replayed.apart (q := ⟨.constant x, []⟩) trivial
       fun d hd => ov_overlaps_of_root (mutableRoot d hd x)).symm
-  refine ⟨a2, same, rfl, ?_, ?_⟩
+  refine ⟨a2, same, rfl, ?_, replayed, ?_⟩
   · intro y look
     obtain rfl := Option.some.inj (look.symm.trans strand)
     exact kept
