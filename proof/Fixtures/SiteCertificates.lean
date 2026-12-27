@@ -103,29 +103,65 @@ def small : List String := ["  requires forall small(k in 0_u64..count): k < wor
 def limit (steps : List String) (before after : List String := []) : Source :=
   fill steps (guarded "i" ++ ["if words < 64_u64 {", "  let seen = a^[words];", "}"]) before after (clause := small)
 
+def bounds : List String := [
+  "struct Bounds {",
+  "  limit: u64;",
+  "  invariant (b): forall small(k in 0_u64..4_u64): k < b.limit;",
+  "}"]
+
 /-- At the higher iteration the instance gives `q < b.limit`, hence both
-writes miss the read at `mark`. No subscript of the invariant selects `q`. -/
-def typedLimit (steps : List String) : Source :=
-  readSource (.node "program" (judgedItems (linesBytes ([
-    "struct Bounds {",
-    "  limit: u64;",
-    "  invariant (b): forall small(k in 0_u64..4_u64): k < b.limit;",
-    "}",
-    "fn fill(a: &Array<u64, 8>, b: Bounds, mark: u64) -> result: unit writes(a) contract {",
-    "  requires b.limit == mark;",
-    "} {",
+writes miss the read at `mark`. No subscript of the invariant selects `q`.
+A return in the body bars overlap independently of the access judgment. -/
+def typedLimit (steps : List String) (extra : List String := []) (params : String := "")
+    (first clause : List String := []) (leave : Bool := false) (readMark : Bool := true)
+    (receiver : String := "b") (owner : String := "Bounds") : Source :=
+  readSource (.node "program" (judgedItems (linesBytes (bounds ++ extra ++ [
+    "fn fill(a: &Array<u64, 8>, b: " ++ owner ++ ", mark: u64" ++ params ++ ") -> result: unit writes(a) contract {",
+    "  requires " ++ receiver ++ ".limit == mark;"] ++ clause ++ [
+    "} {"] ++ first ++ [
     "  for (",
     "    i in 0_u64..4_u64,",
     "    apart(p, q) {"] ++ steps.map ("      " ++ ·) ++ [
     "    }",
     "  ) {",
-    "    set a^[i] = i;",
-    "    if mark < 8_u64 {",
-    "      let seen = a^[mark];",
-    "    }",
+    "    set a^[i] = i;"] ++
+    (if readMark then ["    if mark < 8_u64 {", "      let seen = a^[mark];", "    }"] else []) ++
+    (if leave then ["    if i == 2_u64 {", "      return unit;", "    }"] else []) ++ [
     "  }",
     "  return unit;",
     "}"]))))
+
+def byType : String := "use small(b, q);"
+
+def boxLimit (steps : List String) (first : List String := []) (leave : Bool := false) : Source :=
+  typedLimit steps ["struct Holder {", "  inner: Bounds;", "  other: u64;", "}"]
+    (first := first) (receiver := "b.inner") (owner := "Holder") (leave := leave)
+
+/-- The same written step over a concrete type that admits the comparison or
+one that does not. The containing function is never generic. -/
+def orderedLimit (steps : List String) (ty : String := "Bool") (leave : Bool := false)
+    (readMark : Bool := true) (first : List String := []) : Source :=
+  typedLimit steps ["struct Pair<T> {", "  first: T;", "  second: T;",
+    "  invariant ordered(pair): pair.first <= pair.second;", "}"]
+    (", pair: Pair<" ++ ty ++ ">") first (leave := leave) (readMark := readMark)
+
+def byOrder : String := "use ordered(pair);"
+
+/-- A call whose return type alone bounds the field. Where its argument is
+zero the requirement is immediate but gives no bound on `i`. Where it is
+`i`, only the loop's own header would establish the requirement. -/
+def callLimit (proved : Bool) : Source :=
+  let arg := if proved then "0_u64" else "i"
+  let stop := if proved then [] else ["if i == 9_u64 {", "  loop {", "  }", "}"]
+  fill [] (["let b = limited(k: " ++ arg ++ ");", "if i <= b.limit {",
+    "  if i < 64_u64 {", "    set a^[i] = i;", "  }", "}", "let seen = a^[10_u64];"] ++ stop)
+    (before := ["struct Limited {", "  limit: u64;", "  invariant low(b): b.limit < 10_u64;", "}",
+      "fn limited(k: u64) -> result: Limited pure contract {", "  requires k <= 9_u64;", "} {",
+      "  return Limited(limit: k);", "}"])
+    (header := if proved then [] else ["ten: i <= 9_u64"])
+
+def ambiguous : Source :=
+  typedLimit [byType] (clause := ["  requires forall small(j in 0_u64..4_u64): j < mark;"])
 
 /-- Check the lookup behind a rejection too: an unknown name and a missing
 argument both cite PRF-2. -/
@@ -144,6 +180,122 @@ def namedFailures (src : Source) : List (String × List String × Option Nat) :=
   unless got == [("small", ["type"], some 2)] do
     throw <| IO.userError s!"expected small by type with two arguments, got {reprStr got}"
 
+/-- See which steps actually contribute a relation and which are discharged
+by a held range fact. A successful lookup alone says neither. -/
+def checkedSteps (src : Source) : List (List Bool × String) :=
+  (certifiedOf src).filterMap fun loop => do
+    let l := loop.alone secondCaseParams src
+    let st ← l.state secondCaseParams src
+    let steps ← l.steps
+    let judge ← l.judge secondCaseParams src
+    match judge.form steps with
+    | .error e => return ([], e.describe)
+    | .ok formed =>
+      let held := formed.map fun step => (step.heldInstance (l.setting secondCaseParams src) st).isSome
+      match judge.derive formed with
+      | .error e => return (held, e.condition.tag)
+      | .ok stated => return (held, toString stated.length)
+
+def changedLimit (n : String) : Source :=
+  typedLimit [byType] (first := ["  set b.limit = " ++ n ++ ";"])
+
+def savedLimit : Source :=
+  typedLimit ["use small(saved, q);"] (first := ["  let saved = b;", "  set b.limit = 0_u64;"])
+
+def byPart : String := "use small(b.inner, q);"
+
+/-- The limits of two instances must be substituted independently, even
+when the name and field index coincide. -/
+def gauges : Source :=
+  typedLimit [byType, "use fits(short);", "use fits(long);"]
+    ["struct Gauge<T: Int, const n: u64> {", "  sample: T;", "  used: u64;",
+     "  invariant fits(g): g.used <= n;", "}"]
+    ", short: Gauge<u8, 3>, long: Gauge<u64, 8>"
+
+/-- Inspect the types read from the function, using the same setting as
+the certificate. Neither type is supplied to the reader by this fixture. -/
+def instanceInputs (src : Source) : Bool :=
+  let σ := siteStateSetting src
+  (certifiedOf src).any fun l =>
+    let ty := (l.scope src).ctx.rootTy .localInvariant []
+    let admits := fun (x : String) (bits : Nat) (n : Int) =>
+      (ty x).any fun t =>
+        (σ.field t "sample").any (fun (i, u) => i == 0 && σ.sameTy u (σ.int bits false)) &&
+        ((l.setting secondCaseParams src).declared t).any fun
+          | .rel "fits" _ (.cmp .le _ (.lit 64 false k)) => k == n
+          | _ => false
+    let accepts := fun (v : Owned) =>
+      (ty "b").any (typedHeld σ (.owned (.agg false 0 (.full v .nil))))
+    admits "short" 8 3 && admits "long" 64 8 &&
+      accepts (.int 64 false 4) && !accepts (.int 8 false 4)
+
+#eval show IO Unit from do
+  unless instanceInputs gauges do
+    throw <| IO.userError "expected Bounds(u64), Gauge<u8, 3> and Gauge<u64, 8> at their own instances"
+
+#eval show IO Unit from do
+  let checks : List (Source × List (String × List String × Option Nat)) := [
+    (ambiguous, [("small", ["lexical", "type"], none)]),
+    (boxLimit [byType], [("small", [], none)]),
+    (orderedLimit ["use ordered(pair, q);"], [("ordered", ["type"], some 1)])]
+  let errors := checks.filterMap fun (src, wanted) =>
+    let got := namedFailures src
+    if got == wanted then none else some s!"expected {reprStr wanted}, got {reprStr got}"
+  unless errors.isEmpty do throw <| IO.userError ("\n".intercalate errors)
+
+#eval show IO Unit from do
+  let checks := [
+    ("entry", typedLimit [byType], [true], "1"),
+    ("proved again", changedLimit "4_u64", [false], "1"),
+    ("broken", changedLimit "0_u64", [false], "not derived"),
+    ("copy", savedLimit, [true], "1"),
+    ("sibling", boxLimit [byPart] ["  set b.other = 0_u64;"], [true], "1"),
+    ("conditional", typedLimit [byType] (first := ["  if mark < 8_u64 {", "    set b.limit = 0_u64;", "  }"]),
+      [false], "not derived"),
+    ("inactive", orderedLimit [byType, byOrder], [true], "1"),
+    ("active", orderedLimit [byType, byOrder] "u64", [true, false], "2")]
+  let errors := checks.filterMap fun (what, src, held, result) =>
+    let got := checkedSteps src
+    if got == [(held, result)] then none else some s!"{what}: {reprStr got}"
+  unless errors.isEmpty do throw <| IO.userError ("\n".intercalate errors)
+
+/-- Writing an element in external storage, once at each index. The
+element itself contains an array, with or without a shared handle. -/
+def externalWrite (element : String) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes [
+    "struct Bundle {",
+    "  items: Array<" ++ element ++ ", 2>;",
+    "}",
+    "fn fill(a: &Array<Bundle, 4>, x: Bundle) -> result: unit writes(a) {",
+    "  for (",
+    "    i in 0_u64..4_u64,",
+    "    apart(p, q) {",
+    "    }",
+    "  ) {",
+    "    set a^[i] = x;",
+    "  }",
+    "  return unit;",
+    "}"])))
+
+/-- The two fields at each level share a descendant type. With no leaf
+invariant there is no output, regardless of how many paths reach it. -/
+def forkLimit (depth : Nat) (hasInvariant : Bool) : Source :=
+  let leaf := ["struct Fork0 {", "  value: u64;"] ++
+    (if hasInvariant then ["  invariant low(leaf): leaf.value < 9_u64;"] else []) ++ ["}"]
+  let forks := (List.range depth).flatMap fun i => [
+    "struct Fork" ++ toString (i + 1) ++ " {", s!"  left: Fork{i};", s!"  right: Fork{i};", "}"]
+  typedLimit [byType] (leaf ++ forks) (", tree: Fork" ++ toString depth)
+
+def carriedCount (src : Source) : Option Nat := do
+  let l ← (certifiedOf src).head?
+  let t ← (l.scope src).ctx.rootTy .localInvariant [] "tree"
+  return ((siteStateSetting src).carries t).length
+
+#eval show IO Unit from do
+  let sizes := [carriedCount (forkLimit 12 false), carriedCount (forkLimit 3 true)]
+  unless sizes == [some 0, some 8] do
+    throw <| IO.userError s!"expected zero and eight carried invariants, got {reprStr sizes}"
+
 /-- What is listed of a verdict, and whether the loop is a site. -/
 def outcome (src : Source) : List (String × Bool) :=
   (certifiedOf src).map fun l =>
@@ -154,6 +306,8 @@ def outcome (src : Source) : List (String × Bool) :=
      (sitesOf secondCaseParams src).any fun s => s.form == .certified && s.fn == l.f.name && s.first == l.loop)
 
 def expected : List (String × Source × List (String × Bool)) := [
+  ("an external write of an aggregate of integers", externalWrite "u64", [("holds", true)]),
+  ("an external write of an aggregate of handles", externalWrite "Shared<Bool>", [("holds", false)]),
   ("the binder's element", fill [] (guarded "i"), [("holds", true)]),
   ("one element", fill [] ["set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
   ("the next iteration's element",
@@ -245,6 +399,28 @@ def expected : List (String × Source × List (String × Bool)) := [
     typedLimit [], [("PAR-3: write a[i], read a[mark]", false)]),
   ("the type's range invariant needs its bound value",
     typedLimit ["use small(b);"], [("PRF-2", false)]),
+  ("a range step cannot permit a return", typedLimit [byType] (leave := true), [("holds", false)]),
+  ("the two lookups collide before counting arguments", ambiguous, [("PRF-2", false)]),
+  ("a carried invariant at the part", boxLimit [byPart], [("holds", true)]),
+  ("a carried invariant and an independent denial", boxLimit [byPart] (leave := true), [("holds", false)]),
+  ("the container does not declare its field's invariant", boxLimit [byType], [("PRF-2", false)]),
+  ("a written part with no new proof", boxLimit [byPart] ["  set b.inner.limit = 0_u64;"], [("PRF-1", false)]),
+  ("a copy retains the range fact", savedLimit, [("holds", true)]),
+  ("a new value loses it", changedLimit "0_u64", [("PRF-1", false)]),
+  ("a newly proved step cannot justify a read at a different value", changedLimit "4_u64",
+    [("PAR-3: write a[i], read a[mark]", false)]),
+  ("an inactive step adds nothing", orderedLimit [byOrder], [("PAR-3: write a[i], read a[mark]", false)]),
+  ("an inactive step beside a needed one", orderedLimit [byType, byOrder], [("holds", true)]),
+  ("a relation at an integer instance", orderedLimit [byType, byOrder] "u64", [("holds", true)]),
+  ("the same with a return", orderedLimit [byType, byOrder] "u64" true, [("holds", false)]),
+  ("a relation on a changed field", orderedLimit [byType, byOrder] "u64"
+    (first := ["  set pair.first = 1_u64;", "  set pair.second = 0_u64;"]), [("PRF-1", false)]),
+  ("a proved call's result type bounds the index", callLimit true, [("holds", true)]),
+  ("a call requiring the loop's own header gives no result invariant", callLimit false,
+    [("PAR-3: write a[i], read a[10]", false)]),
+  ("the certified loop's header is outside the step's scope",
+    fill ["use local_bound(q);"] (guarded "i") (header := ["forall local_bound(j in 0_u64..i): j < i"]),
+    [("PRF-2", false)]),
   ("the same without it", limit [], [("PAR-3: write a[i], read a[words]", false)]),
   ("the same step where the first element is read",
     fill ["use small(q);"] (guarded "i" ++ ["let seen = a^[0_u64];"]) (clause := small),
@@ -253,11 +429,24 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill (row ++ ["use was(q);"]) ("let o = words * i;" :: guarded "o") (first := ["  set a^[0_u64] = 5_u64;"])
       (clause := ["  requires forall was(k in 0_u64..64_u64): a^[k] == k;"]), [("holds", true)]),
   ("a step of a name that no lookup finds", fill ["use none_such(q);"] (guarded "i"), [("PRF-2", false)]),
-  ("a step on a value whose type may declare the name (#2149)", fill ["use small(a);"] (guarded "i"),
-    [("left out", false)]),
-  ("the same where a requirement also declares the name (#2149)", fill ["use small(a);"] (guarded "i") (clause := small),
-    [("left out", false)]),
+  ("no invariant declared on an array reference", fill ["use small(a);"] (guarded "i"),
+    [("PRF-2", false)]),
+  ("a reference supplied for an integer binder", fill ["use small(a);"] (guarded "i") (clause := small),
+    [("PRF-1", false)]),
   ("an element no fact bounds", fill [] ["set a^[i] = i;"], [("holds", false)])]
+
+/- Inactivity of the instance does not turn the written function into a
+concrete instantiation of a generic body. Keep the original step indices. -/
+#eval show IO Unit from do
+  let checks := [
+    (orderedLimit [byOrder] (readMark := false), "the certificate: redundant; delete its steps"),
+    (orderedLimit [byType, byOrder, byType], "step 2: repeated: step 0")]
+  for (src, wanted) in checks do
+    let got := (certifiedOf src).map fun l => l.verdict secondCaseParams src
+    unless got.any (fun
+      | .rejected r => r.rule == "PRF-1" && r.payload == wanted
+      | _ => false) do
+      throw <| IO.userError s!"expected {wanted}, got {reprStr got}"
 
 /-- The code of the loop that needs its step, with its derived sites. -/
 def rowCode : SiteCode :=
