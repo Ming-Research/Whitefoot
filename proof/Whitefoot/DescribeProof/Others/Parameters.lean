@@ -20,8 +20,12 @@ from a parameter of the caller (`row_leaves`); the entry's references are those 
 the start [PROG-3] (`start_pointed`). A frame below stays where it is, so its
 statement stays open and the strand holds the object until the activation has ended.
 
-The facts are of the activation a frame runs, not of the one it is read in: a call
-gives a member's callee its references as it gives any other activation.
+The facts are of the activation a frame runs, not of the one it is read in. The
+proof covers no member of an overlap site and nothing a member calls: the facts of
+chapter 7 it takes (`ExitHistory.frame_ids`, `ExitFacts.accessible`,
+`StateHeld.row_leaves`, the stack of atomic statements) are stated of executions
+that began no member. #1890 restates them; a call gives a member's callee its
+references as it gives any other activation.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
