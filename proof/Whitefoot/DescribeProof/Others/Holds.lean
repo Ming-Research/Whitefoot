@@ -770,7 +770,11 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
       · exact old y same
       · exact keeps
 
-/-- A strand's frames are of activations of its own origin. -/
+/-- A strand's frames are of activations of its own origin.
+
+It holds while no overlap site has begun its members, as `ExitHistory.frame_ids`
+is stated today. With #1890 the frames of a member and of what it calls are of the
+member's origin, on the stack of the strand that runs it. -/
 theorem act_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) {y : Strand SourcePt} (mem : y ∈ m.strands) :

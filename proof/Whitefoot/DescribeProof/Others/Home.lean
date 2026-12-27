@@ -3,9 +3,14 @@ import Whitefoot.DescribeProof.Others
 /-!
 # A frame of today's executions is read at home (part L8, #2021)
 
-Today's restriction to executions that began no member enters the proof of
-`OthersAndAtomic` here alone (`at_home`): each frame is at a point that saves no
-caller, so it is read in its own activation, whose origin is the strand's.
+In today's executions no overlap site has begun its members, so each frame is at a
+point that saves no caller and is read in its own activation (`at_home`).
+
+The proof of `OthersAndAtomic` takes the same restriction in a second form: that
+the origin of each frame's activation is the strand's own, which chapter 7's
+`ExitHistory.frame_ids` gives. `Holds.lean` (`keeps`, `act_own`),
+`Parameters.lean` (`given`), `Forms/Came.lean`, `Forms/Inside.lean` (`ready_id`,
+`binding_since`) and `others_kept` take it there. Both forms change with #1890.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
@@ -22,9 +27,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 It holds because `RealizesProgram` admits no node for an overlap site, so that no
 site has begun its members (`plainPoints`). #1890 lets it admit one. A member's
 points then save the caller, so they are not of this form; and the restriction
-reaches a member's callees too, which stand at points without a caller but in
-activations of the member's origin, so that the strand's name is no longer their
-origin. `Origins.placed_origin` says what holds of all of them. -/
+reaches a member's callees too: they stand at points without a caller, so this
+theorem holds of them, but their activations have the member's origin, so
+`ExitHistory.frame_ids` no longer gives the strand's own. `Origins.placed_origin` says what holds of all of them. -/
 theorem at_home {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m) {s : StrandId} {st : Strand SourcePt}

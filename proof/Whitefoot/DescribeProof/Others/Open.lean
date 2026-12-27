@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Formed.Arrivals
+import Whitefoot.DescribeProof.Formed.Targets
 
 /-!
 # The atomic statements open at a point
@@ -353,22 +353,6 @@ theorem stmtAt_below : ∀ (b : SPos) (body : List Tree) (j : Nat) (rest : SPos)
         | none => simp [hb]
         | some ss => simpa [hb] using stmtAt_below b ss j rest even'
 
-/-- An atomic statement has one block. -/
-theorem atomic_block {a : SPos} {k : Nat} {ss : List Tree} (atomic : AtomicAt body a)
-    (block : blockAt body (a ++ [k]) = some ss) : k = 0 := by
-  rw [blockAt_snoc] at block
-  unfold AtomicAt prodAt at atomic
-  cases eq : stmtAt body a with
-  | none => simp [eq] at atomic
-  | some s =>
-    simp only [eq, Option.map_some, Option.some.injEq] at atomic
-    simp only [eq, Option.bind_some] at block
-    have value : valueForm? s.stmt = none := by simp [valueForm?, atomic]
-    simp only [blocksOf, value, formBlocks, atomic] at block
-    cases k with
-    | zero => rfl
-    | succ k => simp at block
-
 /-- A statement inside an atomic statement is in its block. -/
 theorem Around.inBlock {a pos : SPos} {s : Tree} (h : Around body a pos) (at' : stmtAt body pos = some s) :
     a ++ [0] <+: pos.dropLast := by
@@ -386,7 +370,7 @@ theorem Around.inBlock {a pos : SPos} {s : Tree} (h : Around body a pos) (at' : 
     cases block : blockAt body (a ++ [k]) with
     | none => simp [block] at at'
     | some ss =>
-      cases atomic_block atomic block
+      cases atomic_block block atomic
       rw [shape, List.dropLast_append_cons]
       exact List.prefix_append _ _
 
