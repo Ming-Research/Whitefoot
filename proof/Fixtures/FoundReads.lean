@@ -1,3 +1,4 @@
+import Fixtures.ChapterSetting
 import Fixtures.EndedTemporaries
 import Fixtures.StoreWays
 
@@ -53,3 +54,74 @@ def through (zs : List Int) (valid : List Root) : Option Bool :=
 #guard through [1, 2] [rootOf "x"] == some false
 
 end FoundReads
+
+namespace FoundReads.RangeParameter
+
+open Kernel ChapterSettingCases
+
+/-! ## An interval taken from a range parameter [REF-4]
+
+The caller passes the first slot of an array as `part`. The callee takes
+`&part^[0..hi]` with a known root and a parent. This keeps the slot's
+physical path even though the formal version lists the elements directly. -/
+
+def base : Place := .binding ([], 0) "a"
+def store : Store := { roots := [(base.root, .owned array)], acts := [([], 0)] }
+def partTy : MT := .owned (.run false Ty.u8)
+def refTy : MT := .ref (.run false Ty.u8)
+def first : Held := .range base.run [base.below [Layout.slots, 0]]
+
+def endpoints (hi : Nat) (x : String) : Option Held :=
+  if x == "lo" then some (.owned (u64V 0)) else if x == "hi" then some (.owned (u64V hi)) else none
+
+def passed : Option Held :=
+  selectionAt input.cells.overModes store base (.owned arrayT) (endpoints 1) (.interval .contiguous "lo" "hi" none)
+
+def interval := Capture.interval .contiguous "lo" "hi" (some "&part")
+
+def selected (hi : Nat) : Option Held :=
+  selectionAt input.cells.overModes store base partTy (fun x => if x == "&part" then passed else endpoints hi x)
+    interval
+
+def before (hi : Nat) : State σ :=
+  let entry := entryRoots σ { fn := "take", params := [("part", refTy, true)], ranges := [("part", .contiguous)],
+    ctx := { params := [("part", refTy)] }, contract := { params := ["part"], result := "out", requires := [], ensures := [] } }
+  entry.applyAll [.lit "lo" (u64V 0) (.owned Ty.u64), .lit "hi" (u64V hi) (.owned Ty.u64)]
+
+def form : Act σ :=
+  .formRange "same" "size" "part^" [] refTy interval (.sub (.name "hi") (.name "lo"))
+
+#guard decide (passed = some first)
+#guard form.formedIn (before 0) && form.formedIn (before 1)
+#guard ((before 1).versionType "part^" []).any (MT.same partTy)
+#guard decide (selected 0 = some (.range base.run []))
+#guard decide (selected 1 = some first)
+
+/-- Even an empty interval cannot supply an owned value of the run type. -/
+theorem run_not_owned : ¬ ∃ w, σ.typed w partTy = true := by
+  rintro ⟨w, h⟩
+  exact Bool.false_ne_true h
+
+theorem empty_slots : TakesSlots σ (some partTy) (some refTy) (some (.range base.run [])) :=
+  ⟨partTy, MT.owned Ty.u8, base.run, [], [], rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
+
+/-- The slot at physical path `[Layout.slots, 0]` cannot have any of the
+formal version's paths `[k]`. This is the last conjunct of `ActTaken` for
+`.formRange`, with the actual result of the selector. -/
+theorem selected_not_slots : ¬ TakesSlots σ (some partTy) (some refTy) (some first) := by
+  rintro ⟨ty, _, b, es, ks, type, _, _, result, slots⟩
+  cases type
+  unfold first at result
+  cases result
+  obtain ⟨k, same⟩ := slots _ (.head _)
+  exact absurd (show (2 : Nat) = 1 from congrArg (fun p : Place => p.path.length) same) (by decide)
+
+theorem not_taken {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
+    (type : st.versionType "part^" [] = some partTy) (own : v.own "same" = some first) :
+    ¬ ActTaken σ st v a b form := by
+  intro taken
+  have slots := taken.2.2.2
+  rw [type, own] at slots
+  exact selected_not_slots slots
+
+end FoundReads.RangeParameter
