@@ -210,7 +210,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     all_goals first
       | (cases h; done)
       | (cases h
-         exact set (keep hm (OwnStep.begin_strands (by assumption))) ⟨hs, hk⟩)
+         exact set (keep hm (OwnStep.begins_strands (by assumption))) ⟨hs, hk⟩)
   | atomicEnd next =>
     simp only [applyControl] at h
     split at h
@@ -498,16 +498,24 @@ private theorem begin_reason {o : ObjId} (h : beginStatement m s o = .error why)
     | (cases h; done)
     | (cases h; decide +kernel)
 
-/-- A join is stuck for a write, or for a joined strand that has a place for
-its result and left none. -/
-private theorem reduce_reason {s : StrandId} {r : StrandReach} {acts : List ActId} {why : String} :
-    ∀ (i : Nat) (cells : List Cell) (m : Machine P), reduceCells m s r acts i cells = .error why →
-      RowFine why ∨ why ∈ reduceStops
-  | _, [], _, h => by cases h
-  | i, cl :: cells, m, h => by
-    unfold reduceCells at h
+private theorem begins_reason : ∀ {os : List ObjId} {m : Machine P}, beginStatements m s os = .error why →
+    why ∈ statementStops
+  | [], m, h => by simp [beginStatements] at h
+  | o :: os, m, h => by
+    simp only [beginStatements] at h
     split at h
-    · exact reduce_reason (i + 1) cells _ h
+    · cases h
+      exact begin_reason (by assumption)
+    · exact begins_reason h
+
+private theorem parts_reason {s : StrandId} {r : StrandReach} {acts : List ActId} {why : String} :
+    ∀ (cells : List CellPart) (m : Machine P), reduceParts m s r acts cells = .error why →
+      RowFine why ∨ why ∈ reduceStops
+  | [], _, h => by cases h
+  | cl :: cells, m, h => by
+    unfold reduceParts at h
+    split at h
+    · exact parts_reason cells _ h
     · rename_i failed
       cases h
       unfold reduceCell at failed
@@ -524,6 +532,8 @@ private theorem reduce_reason {s : StrandId} {r : StrandReach} {acts : List ActI
         · exact .inl (write_fine failed)
         · cases failed
 
+/-- A join is stuck for a write, or for a joined strand that has a place for
+its result and left none. -/
 private theorem results_reason {r : StrandReach} :
     ∀ {ids : List StrandId} {m : Machine P}, joinResults m s r ids = .error why → RowFine why ∨
       why = whyNoResult ∧ ∃ i ∈ ids, ∃ x, m.strand? i = some x ∧ x.resultTo.isSome = true ∧ x.result = none
@@ -623,7 +633,7 @@ private theorem control_reason {env : Env} {st : Strand P} {f : Frame P} {caller
     (h : applyControl env m st f callers ctl accs eff = .stop (.stuck why)) (hk : ctl.Settled G) :
     RowFine why ∨ (why = whyMemberHost ∧ st.member = true ∧ ctl.waits = true) ∨
       (why ∈ statementStops ∧ ∃ o hd n, ctl = .atomicBegin o hd n ∧
-        (st.reach.holding ≠ [] ∨ beginStatement m st.id o = .error why)) ∨
+        (st.reach.holding ≠ [] ∨ beginStatements m st.id (hd.held o) = .error why)) ∨
       (f.children ≠ [] ∧ ((why = whyReturnUnjoined ∧ ∃ rs, ctl = .ret rs) ∨
         (why = whyTailUnjoined ∧ ∃ e args rel, ctl = .tail e args rel))) ∨
       (why = whyNoContext ∧ ∃ d n, ctl = .joinOne d n ∧
@@ -641,7 +651,7 @@ private theorem control_reason {env : Env} {st : Strand P} {f : Frame P} {caller
       · cases h
       · rename_i failed
         cases h
-        exact .inr (.inr (.inl ⟨begin_reason failed, o, hd, n, rfl, .inr failed⟩))
+        exact .inr (.inr (.inl ⟨begins_reason failed, o, hd, n, rfl, .inr failed⟩))
   case joinOne d n =>
     simp only [applyControl] at h
     split at h
@@ -729,7 +739,7 @@ inductive MachineStop (c : C) (env : Env) (m : Machine P) (s : StrandId) (why : 
   | beginning {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
       {o : ObjId} {hd : Atomic} {n : P} : RunningFrame c env m s st f → st.frames = f :: callers →
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n) →
-      st.reach.holding ≠ [] ∨ beginStatement (m.afterRow st.id store evs) st.id o = .error why →
+      st.reach.holding ≠ [] ∨ beginStatements (m.afterRow st.id store evs) st.id (hd.held o) = .error why →
       why ∈ statementStops → MachineStop c env m s why
   | leaving {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
       {ctl : Control P} : RunningFrame c env m s st f → st.frames = f :: callers →
@@ -749,8 +759,8 @@ inductive MachineStop (c : C) (env : Env) (m : Machine P) (s : StrandId) (why : 
       st.mode = .joining ids cells next → why ∈ reduceStops → MachineStop c env m s why
   | guard {st : Strand P} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} : m.ended = none →
       m.strand? s = some st → st.pending = [] → st.mode = .atomic o hd seen next → hd.words = [] →
-      m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false →
-      evalTest [o] (hd.test (seen.map (·.1))) m.store [] = .error why → why ∈ guardStops → MachineStop c env m s why
+      (hd.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+      evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .error why → why ∈ guardStops → MachineStop c env m s why
 
 /-- What a strand of a reached machine is stuck for: a reason a row may give,
 or one the machine gives where `MachineStop` says. -/
@@ -796,7 +806,8 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
         rotate_left
         · rename_i failed
           cases h
-          exact (reduce_reason _ _ _ failed).imp id (.reducing hs eq)
+          unfold reduceCells at failed
+          exact (parts_reason _ _ failed).imp id (.reducing hs eq)
         rename_i reduced
         split at h
         · cases h

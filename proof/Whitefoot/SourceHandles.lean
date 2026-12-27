@@ -34,7 +34,8 @@ where:
   write of a taken member's view may reach a shared handle
   (`takenWritesNoHandle`).
 
-`siteCode_handleViews` gives both facts at one pair of views and places.
+`siteCode_handleViews` gives both facts at one pair of views and places. All
+three hold whatever the entry receives (`Started`).
 -/
 
 namespace Kernel
@@ -454,10 +455,10 @@ theorem siteMember_refs {prm : RowParams} {src : Source} {s : SourceSite} {f : S
 /-- A launch of a source's code hands its members no handle, whatever the
 views: it gives them references and, in a counted loop, a value of the binder,
 and each member's own rows read what they name. -/
-theorem siteCode_launchValuesCovered {Q : Type} (c : SiteCode) (env : Env) (J : Judges Q) (V : Views Q)
+theorem siteCode_launchValuesCovered {Q : Type} (c : Started SiteCode) (env : Env) (J : Judges Q) (V : Views Q)
     (den : Denotes Q) (m : Machine SourcePt) : LaunchValuesCovered c env J V den m := by
   intro _ _ _ _ _ _ _ _ _ _ entry arg _ _ _ _ _ row _ at_ given shared
-  obtain ⟨s, _, ⟨_, _, made⟩, _⟩ := SiteCode.launch_row row
+  obtain ⟨s, _, ⟨_, _, made⟩, _⟩ := SiteCode.launch_row (c := c.code) row
   have mem := List.mem_of_getElem? at_
   have loop : (∃ pi, ∃ inputs : List (String × Held), (∀ a ∈ inputs, a.2.targets.isSome = true) ∧
       ∃ v : Int, entry.2 = (loopBinder pi s.first, Held.owned (.int 64 false v)) :: inputs) → False := by
@@ -482,7 +483,7 @@ theorem siteCode_launchValuesCovered {Q : Type} (c : SiteCode) (env : Env) (J : 
     · exact SourcePt.refs_isRef _ a ha
 
 section Source
-variable {Q Ty : Type} {c : SiteCode} {env : Env} {J : Judges Q} {views : SourcePt → SiteView Q}
+variable {Q Ty : Type} {c : Started SiteCode} {env : Env} {J : Judges Q} {views : SourcePt → SiteView Q}
   {den : Machine SourcePt → Frame SourcePt → PlaceReading Q} {tc : TypeCells Ty} {typeOf : Q → Option Ty}
   {outside : Ty → Prop} {rootTy : Machine SourcePt → Root → Option Ty}
 
@@ -491,10 +492,11 @@ from every machine of an execution whose trace has no race. -/
 theorem siteCode_viewsTellHandles (answers : AnswersFollowTypes J tc typeOf outside)
     (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
-    (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c)
-    (read : ViewsHaveTheirMembers c J views) (cells : CellsStandForThemselves c env views den) :
+    (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c.code)
+    (read : ViewsHaveTheirMembers c.code J views) (cells : CellsStandForThemselves c env views den)
+    (positions : LaunchWordsApart c env J views den) :
     AfterRaceFree c env fun m => ViewsTellHandles c env J (viewsAt c views m) (denotesAt c env den m) m :=
-  viewsTellHandles answers writes handles permitted (siteCode_launchesFit formed read den cells)
+  viewsTellHandles answers writes handles permitted (siteCode_launchesFit formed read den cells positions)
 
 /-- Both facts `HandleViewsFaithful` asks of the views, at one pair of views
 and places, at every machine a race-free execution of a source's code
@@ -502,8 +504,9 @@ reaches. -/
 theorem siteCode_handleViews (answers : AnswersFollowTypes J tc typeOf outside)
     (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
-    (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c)
-    (read : ViewsHaveTheirMembers c J views) (cells : CellsStandForThemselves c env views den) {m : Machine SourcePt}
+    (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c.code)
+    (read : ViewsHaveTheirMembers c.code J views) (cells : CellsStandForThemselves c env views den)
+    (positions : LaunchWordsApart c env J views den) {m : Machine SourcePt}
     (reach : Reaches c env (Machine.start c) m) (free : ¬ Race m.trace) :
     ViewsTellHandles c env J (viewsAt c views m) (denotesAt c env den m) m ∧
       LaunchValuesCovered c env J (viewsAt c views m) (denotesAt c env den m) m := by
@@ -518,7 +521,7 @@ theorem siteCode_handleViews (answers : AnswersFollowTypes J tc typeOf outside)
     exact absurd (SerialSites.members_kept start (.step _ _ _ src first rest) _ member) List.not_mem_nil
   · have clean : ¬ Race w.trace := fun race =>
       free (race_of_prefix race (prefix_of_reaches before (.step _ _ _ src step (.refl _))))
-    exact siteCode_viewsTellHandles answers writes handles permitted formed read cells w m src before clean step
+    exact siteCode_viewsTellHandles answers writes handles permitted formed read cells positions w m src before clean step
 
 end Source
 

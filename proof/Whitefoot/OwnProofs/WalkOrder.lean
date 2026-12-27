@@ -137,6 +137,10 @@ theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o = .ok m
     | (cases h; done)
     | (cases h; rw [emit_walks]; rfl)
 
+theorem begins_walks {s : StrandId} {os : List ObjId} (h : beginStatements m s os = .ok m') :
+    m'.walks = m.walks :=
+  beginStatements_keeps (R := fun x => x.walks = m.walks) (fun _ kept one => (begin_walks one).trans kept) rfl h
+
 /-- An atomic statement's completion adds no record. -/
 theorem complete_walks {s : StrandId} :
     ∀ (os : List ObjId) {m₁ m₂ : Machine P} {ps : List Pending},
@@ -157,8 +161,8 @@ theorem complete_walks {s : StrandId} :
         rw [← h.1, complete_walks os h2, end_walks h1, emit_walks]
 
 /-- Reducing a join's cells adds no record. -/
-private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
-    (h : reduceCell m s r acts i c = .ok m') : m'.walks = m.walks := by
+private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} {c : CellPart}
+    (h : reduceCell m s r acts c = .ok m') : m'.walks = m.walks := by
   simp only [reduceCell] at h
   repeat' split at h
   all_goals first
@@ -166,16 +170,10 @@ private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} 
     | exact (write_walks h).trans (emit_walks _ _ _)
     | (cases h; exact emit_walks _ _ _)
 
-theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ (cs : List Cell) (i : Nat) (m₁ m₂ : Machine P),
-      reduceCells m₁ s r acts i cs = .ok m₂ → m₂.walks = m₁.walks
-  | [], _, _, _, h => by simp only [reduceCells] at h; cases h; rfl
-  | c :: cs, i, m₁, m₂, h => by
-    simp only [reduceCells] at h
-    split at h
-    · rename_i m₃ h₃
-      exact (cells_walks cs (i + 1) _ _ h).trans (cell_walks h₃)
-    · cases h
+theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} (cs : List Cell) (i : Nat)
+    (m₁ m₂ : Machine P) (h : reduceCells m₁ s r acts i cs = .ok m₂) : m₂.walks = m₁.walks :=
+  reduceCells_keeps (R := fun n => n.walks = m₁.walks) h (fun _ _ => emit_walks _ _ _)
+    (fun _ _ _ _ g first => (cell_walks first).trans g)
 
 /-- Writing the joined strands' results adds no record. -/
 theorem results_walks {s : StrandId} {r : StrandReach} :
@@ -271,7 +269,7 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     · split at h
       · rename_i m₂ hs
         cases h
-        simp [Machine.setStrand, begin_walks hs]
+        simp [Machine.setStrand, begins_walks hs]
       · cases h
   case atomicEnd =>
     simp only [applyControl] at h
@@ -453,14 +451,16 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     exact h.1
   refine reaches_invariant (fun m => ∀ o w, (o, w) ∈ m.walks →
       ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t)
-    (by simp [Machine.start]) ?_ hr
+    (by
+      intro o w hw
+      obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_walk_mem hw
+      obtain ⟨_, t, typed, _, walk⟩ := (StartState.realized hreal).objects i x get
+      exact ⟨t, .inl ⟨i, x, rfl, get, typed⟩, walk⟩) ?_ hr
   intro m m' s hrm ih hstep o w hw
   have oldRecord (mem : (o, w) ∈ m.walks) :
       ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m' o t ∧ w = releaseWalk R.tc t := by
-    obtain ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
-      run, result, point, hb, hn, share, key, step, tail⟩, eq⟩ := ih o w mem
-    exact ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
-      run, result, point, hb, hn, share, key, step, tail.tail hstep⟩, eq⟩
+    obtain ⟨t, made, eq⟩ := ih o w mem
+    exact ⟨t, made.later hstep, eq⟩
   cases s
   case host =>
     obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host hstep
@@ -482,7 +482,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     obtain ⟨fn, j, b, node, x, src, t, point, hb, hn, share, ht⟩ :=
       creates m s st f store evs _ _ _ _ _ hrun hex
     obtain ⟨key, same⟩ := Prod.mk.inj (List.mem_singleton.mp fresh)
-    exact ⟨t, ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
+    exact ⟨t, .inr ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
       hrun, hex, point, hb, hn, share, key, hstep, .refl _⟩, same.trans ht⟩
 
 end WalkOrder

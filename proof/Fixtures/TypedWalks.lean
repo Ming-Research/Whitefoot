@@ -116,8 +116,8 @@ def readings : List (SPos × Bool) :=
 
 /-- Where the reading gives a guard the truth type, as it does in its block,
 the acts give its value a node of that type. -/
-theorem truth {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (takes : ExpressionsTake R src env m prior) {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+theorem truth {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (takes : ExpressionsTake R src env start m prior) {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {callers : List (Frame SourcePt)} {o header seen next} (live : m.ended = none) (here : m.strand? s = some strand)
     (idle : strand.pending = []) (waits : strand.mode = .atomic o header seen next)
     (runs : strand.frames = f :: callers)
@@ -230,7 +230,7 @@ every bare place, `ExpressionsTake.places` would be false of `x`. -/
 theorem nowhere (named : q.root = some r) (gone : st.rootVer r = none) (a : ArrivalAt σ) (v : SValuation) (p : Place) :
     ¬ q.Is st a v p := by
   intro is
-  have found := is.1 r named
+  have found := (is.1 r named).1
   cases place : v.place r <;> simp [placeUnder, placeAtPath, place, gone] at found
 
 /-- The statement leaves it out. -/

@@ -48,6 +48,11 @@ The construct table's rows run on the draft model's machine, with operation valu
 The Lean proof that starts pass only values covers all code with overlap sites from a source, since the starting row is undefined if an argument evaluates to a reference.
 - rejected: an agent proposed proving the premise only for programs without `spawn`; the architect rejected it for the owner, because programs with both starts and overlap sites would need an extra premise until the model checks argument types.
 
+### decision the-machine-lists-states-beside-a-statements-target
+The Lean machine's atomic header lists the objects a statement names beside its target; the statement holds all of them and writes only the target's state.
+- rejected: an agent proposed one list of all the objects in place of the target; the architect rejected it for the owner, because dozens of Lean works under way would all have to change (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
+- rejected: an agent proposed a second field of the strand for the objects held beside; the architect rejected it for the owner, because a clause left out there raises no Lean error and the theorem then says nothing of a cancellation (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
+
 ### decision the-machine-overlaps-one-code
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
@@ -135,6 +140,14 @@ Part L5's `WindowRowFactsSound` speaks of an application its row's Operand types
 The Lean source format proof composes item readers' local obligations over derived files separately from the readers and their integration with execution and conformance.
 - rejected: an agent proposed leaving the conversion to the full conformance work and proving its format afterwards; the architect rejected it for the owner, because a missing field found during the proof could force changes to the conversion and the chapters already using it.
 - rejected: an agent proposed implementing the shared representation, all readers and the proof together; the architect rejected it for the owner, because every part would wait for the slowest proof and one review would span several chapters.
+
+### decision lean-instance-names-are-computed-from-the-instance
+In the Lean model an instance's name in the source the machine runs is computed from its function and actuals, and distinct instances are proved to have distinct names; the entry's instance is `main`.
+- rejected: an agent proposed numbering the instances by their place among those the program reaches; the architect rejected it for the owner, because parts that number them separately could disagree.
+
+### decision lean-group-arguments-beside-names-are-kept-apart
+The Lean record view keeps a group introduction's arguments that are not one name or literal apart from its binder names, each with its position, and FN-3's check refuses an introduction that has any.
+- rejected: an agent proposed replacing the binder names with the full written arguments; the architect rejected it for the owner, because the merged proofs that read the names would have to be proved again.
 
 ### decision lean-type-checks-erase-typing-results
 Chapter 6 erases derived calls, types and access uses before judging each module, while chapter 5 checks access on the typed records.
@@ -273,7 +286,7 @@ Part L4's `CallAliasing` covers each write during a call by a place its written 
 - replaced: selecting the call's written paths again in the store before each write was on main; the overseer changed it for the owner, because EFF-5 fixes their indices at the call, and no fact about descriptor words is then needed (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 
 ### decision l4-terminal-clause-counts-handles-left-in-states
-At the entry's return with a handle-free status, L4's release statement says the handles given are those ended and those left in the states of shared objects not released.
+At the entry's return with a handle-free status, L4 says the handles given are those ended and those left in the storage of the entry's caller or in the states of shared objects not released.
 - replaced: requiring that every handle has ended was on main; the overseer changed it for the owner, because an accepted program can store an object's handle in its own state, where it never ends, and the count still shows that only such cycles leak.
 - rejected: an agent proposed promising full release only for programs with no cycle at the end; the overseer rejected it for the owner, because one cycle would leave a program with no promise at all, not even for its other handles.
 - rejected: an agent proposed forbidding droppable shared types that can hold their own handle; the overseer rejected it for the owner, because shared lists and graphs accepted today would be refused, with a separate change to the specification and its verdicts.
@@ -533,6 +546,11 @@ The draft's machine carries each release's type walk, holds a range reference as
 ### decision lean-map-entries-have-stable-sparse-places
 Each byte sequence has a stable place in the Lean machine's sparse map, read as `None` without a write until set, so growth keeps references and nested maps use ordinary release.
 - rejected: an agent proposed a separate layer translating logical places to dense slots; the architect rejected it for the owner, because lookup, growth, reference transfer and release would each require a proof that the two layers agree.
+
+### decision lean-members-hold-one-sparse-copy-of-an-array
+Each member that accumulates elements of an array has one sparse copy in the Lean machine, where an element without a contribution reads as the identity, and the join combines only the others.
+- rejected: an agent proposed a copy for each element, made when a member first uses it; the architect rejected it for the owner, because a read could then change the store, and the many proofs that rest on reads leaving it unchanged would have to be done again.
+- rejected: an agent proposed leaving the machine as it was, listing only places known at the launch; the architect rejected it for the owner, because loops that choose their elements as they run, such as a histogram, would never have a proof of parallel safety.
 
 ### decision lean-references-carry-their-selecting-key-sets
 Lean references carry their targets and selecting key sets through aliases, projections and calls, so a write to a selecting set invalidates even an empty or unchanged selection.
@@ -809,7 +827,7 @@ Part L4 judges by TYPE-2 that no write may reach a measure, and its invariants l
 - rejected: an agent proposed a statement of its own, with an induction over every step, that no write lands on a descriptor word; the architect rejected it for the owner, because it repeats each block's proofs by kind of step, a form the owner refused for the release block.
 
 ### decision lean-arrivals-list-the-values-their-edges-make
-Each arrival of the Lean model's symbolic code lists its edge's values: a call's writes by reference, a run by name and state, a header's summaries by header and incoming state, others by root.
+Each Lean symbolic arrival lists its edge's values: a call's writes by reference, runs by name and state, in-place call results by state, header summaries by header and state, others by root.
 - replaced: the run fixture reading a loop header's values of its own from the header itself was on main; the architect changed it for the owner, because the symbolic code then gives them in one place, which the fixtures and part 4's proof read alike.
 - rejected: an agent proposed leaving arrivals unchanged, the fixtures and part 4 each finding from the state the binding each such value is in; the architect rejected it for the owner, because the inference would be written twice and could disagree, and part 4 would compute it in the kernel too.
 - rejected: an agent proposed listing a formed run by the root that holds it, as other values are; the architect rejected it for the owner, because the run would be read back from its binding and compared with itself, so a wrong capture would pass.
@@ -904,6 +922,15 @@ The Lean proof that sites' views tell where shared handles lie takes two premise
 ### decision derivation-soundness-takes-where-references-point
 The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.
 - rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
+
+### decision lean-code-carries-what-its-entry-receives
+A code of the Lean model carries what its entry receives, as it carries its named constants' values: the arguments, the caller's storage they reach and the objects their handles name.
+- rejected: an agent proposed a start as a parameter of every statement; the architect rejected it for the owner, because about 820 places would change and every running proof would have to follow at its merge, for the same theorems.
+- rejected: an agent proposed the arguments in the execution environment beside the host's outcomes; the architect rejected it for the owner, because about as much would change and the draft does not list the entry's arguments among the inputs of an execution.
+
+### decision lean-starts-may-hold-shared-objects
+An entry's arguments in the Lean model may hold handles of shared objects, which the implementation created before it calls the entry and whose handles are counted from the start.
+- rejected: an agent proposed starts with no shared object; the overseer rejected it for the owner, because the guarantees would say nothing of programs the checker accepts and a build can select as the entry, and no rule rejects them.
 
 ### decision lean-state-says-where-references-lead
 In the Lean state a reference to a run, or one a loop's header saved, has content only where it leads to the place the state records for it.

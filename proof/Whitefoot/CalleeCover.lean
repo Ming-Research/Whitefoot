@@ -155,12 +155,12 @@ tells of the statement that function is executing, or of storage of its own.
 alone from its launch and of each member it lies in, as `StatementsCovered` does.
 
 Owner: #2185. -/
-structure CalleeStatementsCovered (c : SiteCode) (env : Env) : Prop where
+structure CalleeStatementsCovered (c : Started SiteCode) (env : Env) : Prop where
   run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
       (now : StrandId → Option Begun),
     FollowedRuns c env (Machine.beginning? y f.act) (fun _ => True) (Machine.start c) (fun _ => none) m now →
     ¬ Race m.trace → (y, k) ∈ m.members → m.CalledBy y s f → stepBy c env m s = some m' →
-    CalleeCovers c m m' y f ((m.beginning? y f.act s).or (now s)) ∧ CalleeOperandCovers c m y s f
+    CalleeCovers c.code m m' y f ((m.beginning? y f.act s).or (now s)) ∧ CalleeOperandCovers c.code m y s f
   alone : AfterRaceFree c env fun m => ∀ (y z : StrandId) (k j : MemberKey) (start : Machine SourcePt)
       (f : Frame SourcePt) (now : StrandId → Option Begun),
     MemberStart c env m y k start → (z, j) ∈ start.members → z <+: y →
@@ -168,7 +168,7 @@ structure CalleeStatementsCovered (c : SiteCode) (env : Env) : Prop where
     ∀ (n n' : Machine SourcePt) (at_ : StrandId → Option Begun),
       FollowedRuns c env.solo (Machine.beginning? z f.act) (· = y) start now n at_ →
       n.CalledBy z y f → stepBy c env.solo n y = some n' →
-      CalleeCovers c n n' z f ((n.beginning? z f.act y).or (at_ y)) ∧ CalleeOperandCovers c n z y f
+      CalleeCovers c.code n n' z f ((n.beginning? z f.act y).or (at_ y)) ∧ CalleeOperandCovers c.code n z y f
 
 /-! ## A test of one step -/
 
@@ -227,12 +227,12 @@ theorem calleeAccessCovered_of_test {c : SiteCode} {m : Machine SourcePt} {y : S
 /-- Whether each access of the step from `m` to `m'` for member `y` passes. -/
 def calleeCoversTest (c : SiteCode) (m m' : Machine SourcePt) (y : StrandId) (f : Frame SourcePt)
     (now : Option Begun) : Bool :=
-  (stepAccesses m m' y).all (calleeAccessCovered c m y f now)
+  (memberStepAccesses m m' y).all (calleeAccessCovered c m y f now)
 
 theorem calleeCovers_of_test {c : SiteCode} {m m' : Machine SourcePt} {y : StrandId} {f : Frame SourcePt}
     {now : Option Begun} (h : calleeCoversTest c m m' y f now = true) : CalleeCovers c m m' y f now :=
   fun _ _ a from_ there kind program inside =>
-    calleeAccessCovered_of_test (List.all_eq_true.mp h a (mem_stepAccesses from_ there kind program inside))
+    calleeAccessCovered_of_test (List.all_eq_true.mp h a (mem_memberStepAccesses from_ there kind program inside))
 
 /-- Whether the operands of the statement of activation `f` whose row strand `s`
 runs next are as `CalleeOperandCovers` asks. -/

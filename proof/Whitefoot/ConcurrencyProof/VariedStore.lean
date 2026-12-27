@@ -486,8 +486,8 @@ theorem close (h : Goes a m) {hs : List ObjId} {p d : Place} {ps : List Pending}
   rename_i t _ _ _ _
   exact ((h.same (n := { m with store := t }) rfl rfl).emit _ _).endOne ok
 
-theorem reduceOne (h : Goes a m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Goes a n := by
+theorem reduceOne (h : Goes a m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Goes a n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok <;> try contradiction
@@ -498,14 +498,19 @@ theorem reduceOne (h : Goes a m) {r : StrandReach} {acts : List ActId} {i : Nat}
     · cases ok
       exact h.emit _ _
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, Goes a m → reduceCells m y r acts i cells = .ok n → Goes a n
-  | [], _, _, _, h, ok => by cases ok; exact h
-  | cl :: cs, m, n, i, h, ok => by
-    rw [reduceCells] at ok
+theorem reduceList {r : StrandReach} {acts : List ActId} :
+    ∀ {cells : List CellPart} {m n : Machine P}, Goes a m → reduceParts m y r acts cells = .ok n → Goes a n
+  | [], _, _, h, ok => by cases ok; exact h
+  | cl :: cs, m, n, h, ok => by
+    rw [reduceParts] at ok
     split at ok <;> try contradiction
     rename_i first
-    exact reduceAll (h.reduceOne first) ok
+    exact reduceList (h.reduceOne first) ok
+
+theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
+    (h : Goes a m) (ok : reduceCells m y r acts i cells = .ok n) : Goes a n := by
+  unfold reduceCells at ok
+  exact (h.emit y (familyReads acts i cells)).reduceList ok
 
 /-- A machine of the same record and trace, with more events. -/
 theorem logged {y : StrandId} {es : List EvKind} (rec : n.record = m.record) (tr : n.trace = m.trace) :

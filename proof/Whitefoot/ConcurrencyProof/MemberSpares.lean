@@ -140,7 +140,7 @@ theorem placed (zone : Zone c env last m p z sa.concerns sb.concerns k) (facts :
     (restB : Reaches c env ub last) (origin : ub.originOf sb.concerns = m.originOf sb.concerns)
     (alive : ∀ x, x ≠ sa.concerns → x ≠ sb.concerns → Active m x → Active ub x)
     (guarded : ∀ g, sb = .strand sb.concerns → ub.guardReads sb.concerns = some g →
-      ub.strand? sb.concerns = m.strand? sb.concerns ∧ Guarded w sb.concerns g.object ∧
+      ub.strand? sb.concerns = m.strand? sb.concerns ∧ (∀ i ∈ g.objects, Guarded w sb.concerns i) ∧
         ((w.store = ub.store ∧ Reaches c env ub w) ∨ ub = va)) :
     (drainedLabelOf ub vb sb).beforeEnd.Spares (drainedLabelOf ua va sa).toStepLabel ∧
       (drainedLabelOf ua va sa).Spares (drainedLabelOf ub vb sb).toStepLabel := by
@@ -268,7 +268,7 @@ theorem memberStepsSpare : MemberStepsSpare := by
     cases none
   have testedAt : ∀ {u v : Machine P} {g : GuardReads}, TakesStep c env u v b →
       b.source = .strand b.source.concerns → u.guardReads b.source.concerns = some g →
-      ∃ st h seen next t, Tested u v b.source.concerns g st h seen next t := by
+      ∃ st o h seen next t, Tested u v b.source.concerns g st o h seen next t := by
     intro u v g takes eq guard
     have step := takes.step
     rw [eq] at step
@@ -283,8 +283,8 @@ theorem memberStepsSpare : MemberStepsSpare := by
     refine placed zone facts handles running ta.strand tb.strand (.refl m) (.refl m) ta.step (.refl _) (.refl m)
       tb.step path rfl (fun _ _ _ h => h) ?_
     intro g eq guard
-    obtain ⟨st, h, seen, next, t, test⟩ := testedAt tb eq guard
-    exact ⟨rfl, ⟨⟨st, test.look, test.live, .inr (by simp [test.mode, Mode.begun])⟩, test.alone⟩,
+    obtain ⟨st, o, h, seen, next, t, test⟩ := testedAt tb eq guard
+    exact ⟨rfl, fun i named => ⟨⟨st, test.look, test.live, .inr (test.begun named)⟩, test.alone i named⟩,
       .inl ⟨rfl, .refl m⟩⟩
   · -- the outer step after the member's
     have reachV := reach.tail ta.step
@@ -333,10 +333,10 @@ theorem memberStepsSpare : MemberStepsSpare := by
     · rw [origin]
       simp only [Machine.originOf, kept, there]
     · intro g eq guard
-      obtain ⟨st, h, seen, next, t, test⟩ := testedAt tb eq guard
+      obtain ⟨st, o, h, seen, next, t, test⟩ := testedAt tb eq guard
       rcases clear with rfl | ⟨_, ⟨d, h, runs⟩⟩
-      · exact ⟨kept.trans there.symm, zone.back (.refl m) ta.step (.refl _) rfl ta.strand ⟨r, there⟩
-          ⟨⟨st, test.look, test.live, .inr (by simp [test.mode, Mode.begun])⟩, test.alone⟩, .inr rfl⟩
+      · exact ⟨kept.trans there.symm, fun i named => zone.back (.refl m) ta.step (.refl _) rfl ta.strand
+          ⟨r, there⟩ ⟨⟨st, test.look, test.live, .inr (test.begun named)⟩, test.alone i named⟩, .inr rfl⟩
       · obtain rfl : st = d := Option.some.inj (test.look.symm.trans h)
         have := test.mode
         rw [runs] at this
@@ -359,13 +359,13 @@ theorem memberStepsSpare : MemberStepsSpare := by
     refine placed zone facts handles running ta.strand tb.strand first runs ta.step (.refl _) (.refl m) tb.step path
       rfl (fun _ _ _ h => h) ?_
     intro g eq guard
-    obtain ⟨st, h, seen, next, t, test⟩ := testedAt tb eq guard
+    obtain ⟨st, o, h, seen, next, t, test⟩ := testedAt tb eq guard
     obtain ⟨X, strands, id, going, holds⟩ := test.after
     have here : vb.strand? b.source.concerns = some X := by
       show Strands.strandAt vb.strands _ = _
       rw [strands]
       exact Strands.strandAt_setL_self test.look ((foundId test.look).trans id.symm)
-    refine ⟨rfl, ⟨⟨X, here, going, holds⟩, ?_⟩, .inl ⟨test.store, first⟩⟩
+    refine ⟨rfl, fun i named => ⟨⟨X, here, going, holds i named⟩, ?_⟩, .inl ⟨test.store, first⟩⟩
     intro r hr owns
     rw [strands] at hr
     obtain ⟨y, old, eq⟩ := List.mem_map.mp hr
@@ -375,6 +375,6 @@ theorem memberStepsSpare : MemberStepsSpare := by
       exact eq ▸ id
     · rw [ite_eq_right same] at eq
       subst eq
-      exact test.alone y old owns
+      exact test.alone i named y old owns
 
 end Kernel

@@ -212,6 +212,17 @@ theorem begin (h : Vary V ks ls m n) {o : ObjId} (ok : beginStatement m s o = .o
   simp only [some_, ↓reduceIte]
   exact ⟨_, rfl, (h.setObj _ _).emit _ _⟩
 
+theorem begins : ∀ {os : List ObjId} {m n m' : Machine P}, Vary V ks ls m n →
+    beginStatements m s os = .ok m' → ∃ n', beginStatements n s os = .ok n' ∧ Vary V ks ls m' n'
+  | [], _, n, _, h, ok => by cases ok; exact ⟨n, rfl, h⟩
+  | o :: os, m, n, m', h, ok => by
+    rw [beginStatements] at ok
+    split at ok <;> try contradiction
+    rename_i first
+    obtain ⟨n₁, e₁, h₁⟩ := h.begin first
+    obtain ⟨n₂, e₂, h₂⟩ := begins h₁ ok
+    exact ⟨n₂, by rw [beginStatements, e₁]; exact e₂, h₂⟩
+
 theorem endOne (h : Vary V ks ls m n) {o : ObjId} {r : Option Place} {ps : List Pending}
     (ok : endHandle m s o r = .ok (m', ps)) : ∃ n', endHandle n s o r = .ok (n', ps) ∧ Vary V ks ls m' n' := by
   simp only [endHandle] at ok ⊢
@@ -352,12 +363,12 @@ theorem inOrder {o : StrandId} {site : Nat} : ∀ {ms : List (P × List (String 
     rw [inOrderMembers_cons, inOrderMembers_cons]
     exact ⟨later, by rw [same, h.counts]⟩
 
-theorem reduceOne (h : Vary V ks ls m n) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m s r acts i cl = .ok m') (rec : Open b m) (q : Quiet V b m') :
-    ∃ n', reduceCell n s r acts i cl = .ok n' ∧ Vary V ks ls m' n' := by
+theorem reduceOne (h : Vary V ks ls m n) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m s r acts cl = .ok m') (rec : Open b m) (q : Quiet V b m') :
+    ∃ n', reduceCell n s r acts cl = .ok n' ∧ Vary V ks ls m' n' := by
   have copy : ∀ {es : List EvKind}, Quiet V b (m.emit s es) →
-      (∀ a ∈ acts, EvKind.access { kind := .read, place := copyPlace a i } ∈ es) →
-      ∀ a ∈ acts, n.store.get? (copyPlace a i) = m.store.get? (copyPlace a i) :=
+      (∀ a ∈ acts, EvKind.access { kind := .read, place := cl.copy a } ∈ es) →
+      ∀ a ∈ acts, n.store.get? (cl.copy a) = m.store.get? (cl.copy a) :=
     fun q' among a ha => h.store.get (q'.new rec (among a ha))
   unfold reduceCell at ok ⊢
   dsimp only at ok ⊢
@@ -370,9 +381,9 @@ theorem reduceOne (h : Vary V ks ls m n) {r : StrandReach} {acts : List ActId} {
     rename_i whole
     have q' := q.back ((Goes.refl _).write ok) (rec.goes ((Goes.refl _).emit _ _))
     have free := q'.new rec List.mem_cons_self
-    have copies : acts.filterMap (fun a => match n.store.get? (copyPlace a i) with
+    have copies : acts.filterMap (fun a => match n.store.get? (cl.copy a) with
           | some (.owned w) => some w
-          | _ => none) = acts.filterMap (fun a => match m.store.get? (copyPlace a i) with
+          | _ => none) = acts.filterMap (fun a => match m.store.get? (cl.copy a) with
           | some (.owned w) => some w
           | _ => none) := by
       refine WinFacts.filterMap_congr_mem _ fun a ha => ?_
@@ -383,13 +394,13 @@ theorem reduceOne (h : Vary V ks ls m n) {r : StrandReach} {acts : List ActId} {
     exact ⟨n', (ite_eq_right whole).trans e', h'⟩
   | mark constant =>
     simp only [fam] at ok ⊢
-    have reads : ∀ a ∈ acts, EvKind.access { kind := .read, place := copyPlace a i } ∈
-        acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i } :=
+    have reads : ∀ a ∈ acts, EvKind.access { kind := .read, place := cl.copy a } ∈
+        acts.map fun a => EvKind.access { kind := .read, place := cl.copy a } :=
       fun a ha => List.mem_map.mpr ⟨a, ha, rfl⟩
     have marked : ∀ q' : Quiet V b (m.emit s (acts.map fun a =>
-          EvKind.access { kind := .read, place := copyPlace a i })),
-        (acts.any fun a => (n.store.get? (copyPlace a i)).isSome) =
-          acts.any fun a => (m.store.get? (copyPlace a i)).isSome := by
+          EvKind.access { kind := .read, place := cl.copy a })),
+        (acts.any fun a => (n.store.get? (cl.copy a)).isSome) =
+          acts.any fun a => (m.store.get? (cl.copy a)).isSome := by
       intro q'
       rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
       constructor
@@ -400,7 +411,7 @@ theorem reduceOne (h : Vary V ks ls m n) {r : StrandReach} {acts : List ActId} {
     split at ok
     · rename_i some_
       have open' : Open b (m.emit s (acts.map fun a =>
-          EvKind.access { kind := .read, place := copyPlace a i })) := rec.goes ((Goes.refl _).emit _ _)
+          EvKind.access { kind := .read, place := cl.copy a })) := rec.goes ((Goes.refl _).emit _ _)
       have q' := q.back ((Goes.refl _).write ok) open'
       rw [marked q', ite_eq_left some_]
       refine (h.emit _ _).write ok ?_
@@ -409,7 +420,7 @@ theorem reduceOne (h : Vary V ks ls m n) {r : StrandReach} {acts : List ActId} {
       cases ok
       rename_i t _ _
       exact Quiet.new (m := { m.emit s (acts.map fun a =>
-        EvKind.access { kind := .read, place := copyPlace a i }) with store := t }) q ⟨open'.record, open'.old⟩
+        EvKind.access { kind := .read, place := cl.copy a }) with store := t }) q ⟨open'.record, open'.old⟩
         (access_mem_ofWrite _ _ _)
     · rename_i none_
       cases ok
@@ -439,18 +450,28 @@ theorem _root_.Kernel.Varied.Quiet.writes {hs : List ObjId} : ∀ {ps : List (Pl
     · exact q'.write first rec
     · exact Quiet.writes q ok rec' x hx
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} : ∀ {cs : List Cell} {m n m' : Machine P} {i : Nat},
-    Vary V ks ls m n → reduceCells m s r acts i cs = .ok m' → Open b m → Quiet V b m' →
-      ∃ n', reduceCells n s r acts i cs = .ok n' ∧ Vary V ks ls m' n'
-  | [], _, n, _, _, h, ok, _, _ => by cases ok; exact ⟨n, rfl, h⟩
-  | cl :: cs, m, n, m', i, h, ok, rec, q => by
-    rw [reduceCells] at ok
+theorem reduceList {r : StrandReach} {acts : List ActId} : ∀ {cs : List CellPart} {m n m' : Machine P},
+    Vary V ks ls m n → reduceParts m s r acts cs = .ok m' → Open b m → Quiet V b m' →
+      ∃ n', reduceParts n s r acts cs = .ok n' ∧ Vary V ks ls m' n'
+  | [], _, n, _, h, ok, _, _ => by cases ok; exact ⟨n, rfl, h⟩
+  | cl :: cs, m, n, m', h, ok, rec, q => by
+    rw [reduceParts] at ok
     split at ok <;> try contradiction
     rename_i first
     have rec' := rec.goes ((Goes.refl _).reduceOne first)
-    obtain ⟨n₁, e₁, h₁⟩ := h.reduceOne first rec (q.back ((Goes.refl _).reduceAll ok) rec')
-    obtain ⟨n₂, e₂, h₂⟩ := reduceAll h₁ ok rec' q
-    exact ⟨n₂, by rw [reduceCells, e₁]; exact e₂, h₂⟩
+    obtain ⟨n₁, e₁, h₁⟩ := h.reduceOne first rec (q.back ((Goes.refl _).reduceList ok) rec')
+    obtain ⟨n₂, e₂, h₂⟩ := reduceList h₁ ok rec' q
+    exact ⟨n₂, by rw [reduceParts, e₁]; exact e₂, h₂⟩
+
+/-- The copies whose keys select the parts to combine belong to activations
+the join ends. None of the varied bindings is in one of them. -/
+theorem reduceAll {r : StrandReach} {acts : List ActId} {cs : List Cell} {i : Nat}
+    (h : Vary V ks ls m n) (ok : reduceCells m s r acts i cs = .ok m') (rec : Open b m)
+    (q : Quiet V b m') (gone : ∀ act ∈ acts, Away V act) :
+    ∃ n', reduceCells n s r acts i cs = .ok n' ∧ Vary V ks ls m' n' := by
+  unfold reduceCells at ok ⊢
+  rw [joinedParts_congr (fun a ha j => h.store.get (p := copyPlace a j) (gone a ha (copyName j))) cs i]
+  exact (h.emit s (familyReads acts i cs)).reduceList ok (rec.goes ((Goes.refl _).emit _ _)) q
 
 theorem results {r : StrandReach} : ∀ {ids : List StrandId} {m n m' : Machine P},
     Vary V ks ls m n → joinResults m s r ids = .ok m' → Open b m → Quiet V b m' →
@@ -742,7 +763,7 @@ theorem controlAlike {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
     split at ok <;> try contradiction
     rename_i m₁ made
     cases ok
-    obtain ⟨n₁, e₁, h₁⟩ := h.begin made
+    obtain ⟨n₁, e₁, h₁⟩ := h.begins made
     simp only [e₁]
     exact ⟨_, rfl, h₁.setStrand _⟩
   case atomicEnd next =>
@@ -1035,7 +1056,7 @@ theorem stepAlikeLoose [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : L
               exact (mem_drop.mp (less xs _ there)).2 rfl
             · exact ih _ mem there
         exact out _ _ mem
-      obtain ⟨n₂, e₂, h₂⟩ := (h.emit s (ids.map EvKind.join)).reduceAll reduced rec₁ quiet₂
+      obtain ⟨n₂, e₂, h₂⟩ := (h.emit s (ids.map EvKind.join)).reduceAll reduced rec₁ quiet₂ gone
       obtain ⟨n₃, e₃, h₃⟩ := h₂.results joined rec₂ quiet₃
       have ends : (ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd n₃) =
           (ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₃) := by
@@ -1065,7 +1086,7 @@ theorem stepAlikeLoose [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : L
         cases raw
         have free : ∀ a ∈ reads, V a.place.root = false := fun a ha =>
           Quiet.new (m := m) (y := st.id) quiet opened
-            (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨a, ha, rfl⟩))
+            (List.mem_append_right _ (List.mem_map.mpr ⟨a, ha, rfl⟩))
         simp only [h.store.test _ test free]
         exact ⟨_, rfl, (h.emit _ _).setStrand _⟩
       · simp at raw

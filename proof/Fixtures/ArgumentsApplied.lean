@@ -627,7 +627,9 @@ theorem runs_read (twice : Bool) : RunsRead (code twice) {} prog real judge read
   judged _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ taken := by cases taken
   listed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
   calls _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
-  opened _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  waits _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  opens _ _ _ _ _ _ _ _ yes := by cases (show false = true from yes)
+  passes _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
 
 theorem states_held (twice : Bool) : ∀ q, q ≤ 3 → PassedStatesHeldAt (code twice) {} real (ms twice) q := by
   intro p hp q act x u le _ hu y _ h _ _
@@ -775,7 +777,10 @@ theorem first_step {l : Loc FTy} {step : StepR FTy} {ts ss : List (StepR FTy)} {
 
 /-- The one storage a path passed steps through is the window. -/
 theorem storage_at {twice : Bool} {q : Nat} {act : ActId} {w : Place}
-    (h : real.ArgumentStorage (code twice) {} prog (ms twice) q act w) : w = v ([], 0) "a" := by
+    (h : real.ArgumentStorage (code twice) {} prog entryCall (ms twice) q act w) : w = v ([], 0) "a" := by
+  rcases h with h | ⟨_, paths, _, arg, _⟩
+  rotate_left
+  · cases (show CallArg.ref paths ∈ ([] : List CallArg) from arg)
   obtain ⟨j, s, st, g, gn, k, gf, gb, site, paths, a, _, begins, at₀, node, arg, mem, l, l', step, ts, res, _, _,
     through, _, sel⟩ := h
   obtain ⟨_, _, _, rfl⟩ := begins_at begins
@@ -799,7 +804,7 @@ theorem storage_at {twice : Bool} {q : Nat} {act : ActId} {w : Place}
   rfl
 
 theorem changes (twice : Bool) :
-    ∀ q, q < 3 → StorageChangesNamedAt (code twice) {} prog real (ms twice) q := by
+    ∀ q, q < 3 → StorageChangesNamedAt (code twice) {} prog real entryCall (ms twice) q := by
   intro q lt act w _ storage
   obtain rfl := storage_at storage
   exact .inl fun _ _ => keeps_of (window_kept twice q lt)

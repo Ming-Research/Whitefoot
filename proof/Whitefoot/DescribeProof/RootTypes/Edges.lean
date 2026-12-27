@@ -74,10 +74,10 @@ theorem made_good (h : Good (Passes q) C s acts) : AllGood C s (mkEdge f pt esta
   · have e : (none : Option (List (Act σ) × CallInfo σ)) = some x := e
     cases e
 
-theorem call_good {info : CallInfo σ} {after : List (Act σ)} (quiet : Rootless acts)
+theorem call_good {info : CallInfo σ} {after : List (Act σ)} {applies : Option String} (quiet : Rootless acts)
     (h : s.actsFormed acts = true → info.formedIn (s.applyAll acts) = true →
       Good (Passes q) C (callContinuation σ (s.applyAll acts) info) after) :
-    AllGood C s (mkEdge f pt established k q acts (some { info, after }) owns) := by
+    AllGood C s (mkEdge f pt established k q acts (some { info, after, applies }) owns) := by
   intro e he
   unfold mkEdge at he
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, rfl⟩ := List.mem_map.1 he
@@ -117,9 +117,9 @@ theorem ending_good {v : Option SymExit} (h : Good False C s acts) : AllGood C s
   exact ⟨fun _ => h.mono fun ne => ne rfl, fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ _ e => (nomatch e),
     fun _ e => (nomatch e)⟩
 
-theorem ending_call {v : Option SymExit} {info : CallInfo σ} {after : List (Act σ)} (quiet : Rootless acts)
-    (all : ∀ t, AllWanted C t after) : AllGood C s (v.toList.map fun x =>
-      ({ src := pt, k, dst := pt, passed := [], acts, call := some { info, after }, exit := some x } : SymEdge σ)) := by
+theorem ending_call {v : Option SymExit} {info : CallInfo σ} {after : List (Act σ)} {applies : Option String}
+    (quiet : Rootless acts) (all : ∀ t, AllWanted C t after) : AllGood C s (v.toList.map fun x =>
+      ({ src := pt, k, dst := pt, passed := [], acts, call := some { info, after, applies }, exit := some x } : SymEdge σ)) := by
   intro e he
   obtain ⟨x, _, rfl⟩ := List.mem_map.1 he
   refine ⟨fun e => (nomatch e), fun _ _ => silent_wanted (rootless_silent quiet), fun c e _ _ => ?_, fun _ c e => ?_,
@@ -139,10 +139,10 @@ theorem called_value (laws : StateLaws σ) (w : WF s) {info : CallInfo σ} (quie
     callContinuation_value laws (applyAll_wf laws w hf) hi⟩
 
 theorem named_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
-    {nm : String → String} {result site : String} {info : CallInfo σ} {after : List (Act σ)}
+    {nm : String → String} {result site : String} {info : CallInfo σ} {after : List (Act σ)} {applies : Option String}
     (h : callInfoOf rd fuel dc nm result site = some (acts, info))
     (good : ∀ t, WF t → valueTy t result = some dc.decl.resultTy → Good (Passes q) C t after) :
-    AllGood C s (mkEdge f pt established k q acts (some { info, after }) owns) := by
+    AllGood C s (mkEdge f pt established k q acts (some { info, after, applies }) owns) := by
   obtain ⟨r, ty⟩ := info_result h
   have quiet : Rootless acts := info_rootless (fun _ _ ⟨_, _⟩ e => atom_rootless e) h
   refine call_good quiet fun hf hi => ?_
@@ -297,19 +297,64 @@ theorem counted_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {B : St
   exact ⟨(declare_wanted hy c1).1, (declare_wanted (k1.value hz) c2).1,
     (declare_wanted (k2.value (k1.value hy)) c3).1, trivial⟩
 
-/-- An atomic statement's state and the reference to it. -/
-theorem atomic_good {after : List (Act σ)} {h root state n1 n2 n3 x binder ver : String}
-    {path : SPath} {sty rty : σ.Ty} (quiet : Rootless acts) (quiet' : Rootless after) (c1 : C state sty)
-    (c2 : C binder rty) : Good p C s (acts ++ [.read h root path, .atomic state n1 sty n2, .form n3 state [] rty none,
-      .declare x binder n3 ver] ++ after) := by
-  refine good_mid quiet (plain_cons rfl (plain_cons rfl (plain_cons rfl (plain_cons rfl plain_nil)))) quiet'
-    fun _ hc => ?_
-  obtain ⟨_, hc⟩ := formed_cons hc
-  obtain ⟨_, hc⟩ := formed_cons hc
-  obtain ⟨g, _⟩ := formed_cons hc
-  refine ⟨fun _ _ g => g.elim, fun r ty g => ?_, fun _ _ g => g.elim, declare_wanted (value_form g) c2⟩
-  obtain ⟨rfl, rfl⟩ := g
-  exact c1
+/-- The reads of an atomic statement's handles make no root. -/
+theorem reads_rootless {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
+    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel nm l = some acts → Rootless acts
+  | [], _, h => by
+    rw [handleReads] at h
+    obtain rfl := Option.some.inj h
+    exact rootless_nil
+  | (target, i) :: rest, _, h => by
+    rw [handleReads] at h
+    obtain ⟨⟨hacts, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
+    split at h
+    · obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain rfl := Option.some.inj h
+      exact rootless_append (place_rootless hp) (rootless_cons rfl (reads_rootless rest hr))
+    · cases h
+
+/-- The states an atomic statement takes as roots of its own and the
+references to them. -/
+theorem binds_wanted {sp : SourceStateParams σ} {rd : ActReads σ} {nm : Nat → String → String} :
+    ∀ (l : List ((Tree × String × String) × Nat)) {acts : List (Act σ)}, stateBinds sp rd nm l = some acts →
+      Plain acts ∧ ((∀ y ∈ l, ∃ hty sty rty, rd.exprTy (.node "expr" [.node "atom" [y.1.1]]) = some hty ∧
+        sp.stateOf hty = some sty ∧ sp.refOf sty = some rty ∧ C y.1.2.2 rty ∧ C (referentName y.1.2.2) sty) →
+        ∀ t : State σ, t.actsFormed acts = true → AllWanted C t acts)
+  | [], _, h => by
+    rw [stateBinds] at h
+    obtain rfl := Option.some.inj h
+    exact ⟨plain_nil, fun _ _ _ => trivial⟩
+  | ((target, x, binder), i) :: rest, _, h => by
+    rw [stateBinds] at h
+    obtain ⟨hty, e1, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨sty, e2, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨rty, e3, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
+    obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain rfl := Option.some.inj h
+    obtain ⟨plain, all⟩ := binds_wanted rest hr
+    refine ⟨plain_append (plain_cons rfl (plain_cons rfl (plain_cons rfl plain_nil))) plain, fun each t hf => ?_⟩
+    obtain ⟨f1, f2⟩ := formed_append hf
+    refine AllWanted.append.2 ⟨?_, all (fun y hy => each y (List.mem_cons_of_mem _ hy)) _ f2⟩
+    obtain ⟨hty', sty', rty', e1', e2', e3', c1, c2⟩ := each _ List.mem_cons_self
+    cases e1.symm.trans e1'
+    cases e2.symm.trans e2'
+    cases e3.symm.trans e3'
+    obtain ⟨_, hc⟩ := formed_cons f1
+    obtain ⟨g, _⟩ := formed_cons hc
+    refine ⟨fun r ty g => ?_, fun _ _ g => g.elim, declare_wanted (value_form g) c1⟩
+    obtain ⟨rfl, rfl⟩ := g
+    exact c2
+
+/-- Each binding an atomic statement makes is of one of its targets. -/
+theorem bound_target {s : Tree} {pos : SPos} {y : Tree × String × String}
+    (h : y ∈ ((atomicTargets s).map (·.2)).zip (atomicBindings s pos)) :
+    (y.2.1, y.1) ∈ atomicTargets s ∧ y.2.2 = binderName y.2.1 (pos ++ [0]) := by
+  unfold atomicBindings at h
+  rw [List.zip_map'] at h
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.1 h
+  exact ⟨hp, rfl⟩
 
 /-! ## The parts of a place -/
 

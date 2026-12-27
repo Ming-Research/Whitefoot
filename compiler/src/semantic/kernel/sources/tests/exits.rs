@@ -273,5 +273,5 @@ fn a_read_without_its_answer_or_its_record_is_a_defect() {
     let mut unrecorded = form.function.clone();
     unrecorded.obligations[read].exit = None;
     let (_, found) = defects(&unrecorded, &form.contracts, &|_| {});
-    assert!(found.iter().any(|defect| defect.contains("has no record")), "a goal with no record: {found:?}");
+    assert!(found.iter().any(|defect| defect.contains("has no record of the shared list")), "a goal with no record: {found:?}");
 }

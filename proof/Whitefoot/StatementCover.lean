@@ -135,20 +135,20 @@ def Machine.atStatement (m : Machine SourcePt) (y s : StrandId) : Bool :=
     | _ => false
 
 /-- The statement of member `y` each strand executes, by the point of its row. -/
-abbrev Executing := StrandId → Option SourcePt
+abbrev ExecutingStatements := StrandId → Option SourcePt
 
 /-- The statement strand `s` executes in its next step: that of the row it runs,
 or the one it has not finished. -/
-def Executing.next (now : Executing) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : Option SourcePt :=
+def ExecutingStatements.next (now : ExecutingStatements) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : Option SourcePt :=
   (m.ownRow? y s).or (now s)
 
 /-- After that step, a strand the step started executes the same statement. -/
-def Executing.after (now : Executing) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : Executing :=
+def ExecutingStatements.after (now : ExecutingStatements) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : ExecutingStatements :=
   stillExecuting now (now.next y m s) m s
 
 /-- An execution by the strands `who`, or by the host, with what each strand
 executes: what `row` says of the row a strand runs, until it runs another. -/
-inductive FollowedRuns {X : Type} (c : SiteCode) (env : Env) (row : Machine SourcePt → StrandId → Option X)
+inductive FollowedRuns {X : Type} (c : Started SiteCode) (env : Env) (row : Machine SourcePt → StrandId → Option X)
     (who : StrandId → Prop) (m : Machine SourcePt) (now : StrandId → Option X) :
     Machine SourcePt → (StrandId → Option X) → Prop
   | refl : FollowedRuns c env row who m now m now
@@ -161,8 +161,8 @@ inductive FollowedRuns {X : Type} (c : SiteCode) (env : Env) (row : Machine Sour
 
 /-- An execution by the strands `who`, or by the host, with the statement of
 member `y` that each strand executes. -/
-abbrev ExecutingRuns (c : SiteCode) (env : Env) (y : StrandId) (who : StrandId → Prop) (m : Machine SourcePt)
-    (now : Executing) : Machine SourcePt → Executing → Prop :=
+abbrev ExecutingRuns (c : Started SiteCode) (env : Env) (y : StrandId) (who : StrandId → Prop) (m : Machine SourcePt)
+    (now : ExecutingStatements) : Machine SourcePt → ExecutingStatements → Prop :=
   FollowedRuns c env (fun n s => n.ownRow? y s) who m now
 
 /-! ## The cover of a step -/
@@ -171,7 +171,7 @@ abbrev ExecutingRuns (c : SiteCode) (env : Env) (y : StrandId) (who : StrandId �
 under the cell [WAIT-2]. -/
 def Machine.standsFor {P : Type} (m : Machine P) (p : Place) : Place :=
   match m.strands.findSome? fun st => st.redirect.find? fun e => e.2.covers p with
-  | some (cell, copy) => ⟨cell.root, cell.path ++ p.path.drop copy.path.length⟩
+  | some (cell, copy) => cell.above (p.path.drop copy.path.length)
   | none => p
 
 /-- An access as one of the place it is of (`Machine.standsFor`). -/
@@ -239,21 +239,21 @@ order alike; `alone` of a member that runs alone from its launch, as
 `ObligationsSound` runs it, and of each member it lies in.
 
 Owners: #2185 for a member that is a call, #2144 for the others. -/
-structure StatementsCovered (c : SiteCode) (env : Env)
+structure StatementsCovered (c : Started SiteCode) (env : Env)
     (den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace) : Prop where
-  run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (now : Executing) (s : StrandId),
+  run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (now : ExecutingStatements) (s : StrandId),
     ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) m now → ¬ Race m.trace →
     (y, k) ∈ m.members → stepBy c env m s = some m' →
-    StatementCovers c (denotesAt c env den m') m m' y s k (now.next y m s) ∧
-      OperandCovers c (denotesAt c env den m') m y s k
+    StatementCovers c.code (denotesAt c env den m') m m' y s k (now.next y m s) ∧
+      OperandCovers c.code (denotesAt c env den m') m y s k
   alone : AfterRaceFree c env fun m => ∀ (y z : StrandId) (k j : MemberKey) (start : Machine SourcePt)
-      (now : Executing),
+      (now : ExecutingStatements),
     MemberStart c env m y k start → (z, j) ∈ start.members → z <+: y →
     ExecutingRuns c env z (fun _ => True) (Machine.start c) (fun _ => none) start now →
-    ∀ (n n' : Machine SourcePt) (at_ : Executing), ExecutingRuns c env.solo z (· = y) start now n at_ →
+    ∀ (n n' : Machine SourcePt) (at_ : ExecutingStatements), ExecutingRuns c env.solo z (· = y) start now n at_ →
       stepBy c env.solo n y = some n' →
-      StatementCovers c (denotesAt c env den m) n n' z y j (at_.next z n y) ∧
-        OperandCovers c (denotesAt c env den m) n z y j
+      StatementCovers c.code (denotesAt c env den m) n n' z y j (at_.next z n y) ∧
+        OperandCovers c.code (denotesAt c env den m) n z y j
 
 /-! ## A test of one step -/
 
@@ -303,7 +303,7 @@ def operandCoversTest (c : SiteCode) (stands : SitePlace → Option Place) (m : 
   | _, _, _ => true
 
 /-- The accesses the step from `m` to `m'` makes for member `y`. -/
-def stepAccesses (m m' : Machine SourcePt) (y : StrandId) : List Access :=
+def memberStepAccesses (m m' : Machine SourcePt) (y : StrandId) : List Access :=
   (List.range (m'.trace.size - m.trace.size)).filterMap fun j =>
     match m'.trace[m.trace.size + j]? with
     | some ⟨_, .access a, origin, _⟩ =>
@@ -313,11 +313,11 @@ def stepAccesses (m m' : Machine SourcePt) (y : StrandId) : List Access :=
 /-- Whether each of them passes `accessCoveredTest`. -/
 def statementCoversTest (c : SiteCode) (stands : SitePlace → Option Place) (m m' : Machine SourcePt)
     (y s : StrandId) (k : MemberKey) (pt : Option SourcePt) : Bool :=
-  (stepAccesses m m' y).all (accessCoveredTest c stands m y s k pt)
+  (memberStepAccesses m m' y).all (accessCoveredTest c stands m y s k pt)
 
-theorem mem_stepAccesses {m m' : Machine SourcePt} {y : StrandId} {i : Nat} {e : Event} {a : Access}
+theorem mem_memberStepAccesses {m m' : Machine SourcePt} {y : StrandId} {i : Nat} {e : Event} {a : Access}
     (from_ : m.trace.size ≤ i) (there : m'.trace[i]? = some e) (kind : e.kind = .access a)
-    (program : m'.objectReleaseAt i = false) (inside : y <+: e.origin) : a ∈ stepAccesses m m' y := by
+    (program : m'.objectReleaseAt i = false) (inside : y <+: e.origin) : a ∈ memberStepAccesses m m' y := by
   have below : i < m'.trace.size := (Array.getElem?_eq_some_iff.mp there).1
   have same : m.trace.size + (i - m.trace.size) = i := by omega
   refine List.mem_filterMap.mpr ⟨i - m.trace.size, List.mem_range.mpr (by omega), ?_⟩
@@ -332,7 +332,7 @@ theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Pl
     {y s : StrandId} {k : MemberKey} {pt : Option SourcePt} (h : statementCoversTest c stands m m' y s k pt = true) :
     StatementCovers c (testReading stands) m m' y s k pt := by
   intro i e a from_ there kind program inside
-  have ok := List.all_eq_true.mp h a (mem_stepAccesses from_ there kind program inside)
+  have ok := List.all_eq_true.mp h a (mem_memberStepAccesses from_ there kind program inside)
   unfold accessCoveredTest at ok
   simp only [Bool.or_eq_true, Bool.and_eq_true] at ok
   rcases ok with own | ⟨others, told⟩

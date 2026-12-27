@@ -477,7 +477,9 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
       rw [hfr']
       exact held.head (f' := { g with point := next }) rfl
     · have store : m₂.store = m.store := StackOrder.atomic_store hend hs hcomp hexh hp hmode hss
-      obtain ⟨st', hstr, hid, _, hcase⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
+      obtain ⟨st', hstr, hid, _, hcase⟩ :=
+        atomic_out hend hs hcomp hexh hp hmode hfr
+          ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
       refine still_clear (st := st) old mem hstr hid (by rw [store]; exact .refl) fun held => ?_
       rcases hcase with ⟨_, hfr', _⟩ | ⟨_, _, hfr', _⟩
       · rw [hfr']
@@ -496,7 +498,7 @@ theorem savedClear (reach : R.Reached m) (run : R.AgreedRun m) :
   induction run with
   | start _ _ =>
     intro _ y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     exact List.pairwise_singleton _ _
   | @step m m' src run step agree _ _ old =>

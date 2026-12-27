@@ -79,7 +79,7 @@ def otherTouches (c : SiteCode) (forced : List String) (m m' : Machine SourcePt)
           (x.plainAccesses q.pos n).any fun a => match a.use with
             | .callWrite j _ _ => j == i
             | _ => false
-    if (stepAccesses m m' y).any fun a => x.cells.zipIdx.any fun (r, i) =>
+    if (memberStepAccesses m m' y).any fun a => x.cells.zipIdx.any fun (r, i) =>
         ((ownerFor m y r).any fun act => (Place.binding act r).overlaps (m.standsFor a.place)) && !accumulates i r
     then [q.pos] else []
   | _, _ => []
@@ -104,7 +104,7 @@ instance : Append Found where
 /-- The statement of each member that each strand executes. -/
 abbrev Table := List (StrandId × List (StrandId × SourcePt))
 
-def Table.now (t : Table) (y : StrandId) : Executing := fun s => ((t.lookup y).getD []).lookup s
+def Table.now (t : Table) (y : StrandId) : ExecutingStatements := fun s => ((t.lookup y).getD []).lookup s
 
 def Table.after (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Table :=
   (m'.members.filter fun (y, _) => (m'.baseFrame? y).isSome).map fun (y, _) =>
@@ -115,7 +115,7 @@ def Table.after (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Table :=
 def judge (c : SiteCode) (forced : List String) (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Found :=
   (m.members.filter fun (y, _) => (m.baseFrame? y).isSome).foldl (init := {}) fun found (y, k) =>
     let pt := (t.now y).next y m s
-    let accs := stepAccesses m m' y
+    let accs := memberStepAccesses m m' y
     let outside := (accs.filter fun a => !ownRootB y (m.standsFor a.place).root).length
     let own := (m.ownRow? y s).isSome
     let bad := accs.filter fun a => !accessCoveredTest c (stands m y s pt) m y s k pt a

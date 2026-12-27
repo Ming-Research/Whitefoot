@@ -73,7 +73,7 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
       match when_ with
       | .row => b
       | .launch => { b with machine := (l.lookup y).getD b.machine }
-    let accs := stepAccesses m m' y
+    let accs := memberStepAccesses m m' y
     let bad := accs.filter fun a => !calleeAccessCovered c m y f now a
     let operand := if calleeOperandCoversTest c m y s f then [] else
       [s!"member {y}, activation {f.act}: an operand touches what the statement accumulates or storage told of nothing"]
