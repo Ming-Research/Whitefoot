@@ -461,6 +461,47 @@ def listed (from_ to_ : Nat) (full : List String) : Step :=
 #guard stepsOf handling gaveUp "give_up" [3] 22 (acts := unmade) ==
   [some { listed 22 17 ["#list0", "#list1"] with slots := false }]
 
+/-! ## The types of whole values kept between rows -/
+
+/-- For each occupied whole slot compare the content of its canonical name
+with the slot, then check that content at the node's type and at a wrong
+type. A missing node, type or content fails the comparison with the list
+of expected slots. A packed result's components have a different test. -/
+def slotTypes (prm : RowParams) (text fn : String) (pos : SPos) (phase : Nat) :
+    List (String × Bool × Bool × Bool) :=
+  (treeOf text).toList.flatMap fun tree =>
+    let σ := sourceStateSettingOf (typeDeclsOf tree)
+    let code : SourceCode := { source := readSource tree, params := prm }
+    let F : FactsSpec σ :=
+      { src := code.source, sym := symOf tree none prm, derives := srcDerives, hist := fun _ => ()
+        referent := referentBinding }
+    (RowActsInstances.Destructuring.carried code F).flatMap fun k =>
+      match readyAt F [] k with
+      | none => []
+      | some (_, f, a, v) =>
+        if f.point != { fn, pos, phase } then [] else
+        (stateAt F.sym F.derives (SPt.of f.point)).toList.flatMap fun st =>
+          let slots := hiddenSlots prm F.src F.sym (Code.rowAt code f.point f.act) f.point f.act
+          slots.filterMap fun (slot, x, part) => do
+            guard part.isNone
+            let h ← a.store.get? (Place.binding f.act slot)
+            let y := st.canon x
+            let value ← contentIn (evalAll σ v st) y
+            let ty ← st.tyOf y
+            return (slot, sameHeld (some h) (some value), typedHeld σ value ty,
+              typedHeld σ value (Whitefoot.Ty.int .u8))
+
+def checkedSlot (name : String) : String × Bool × Bool × Bool := (name, true, true, false)
+
+-- The two calls leave an Err and an Ok in the same slot.
+#guard slotTypes (releasing ["b"]) ofCall "go" [2] 1 ==
+  List.replicate 2 (checkedSlot (hiddenName "result" [2]))
+-- The first element keeps its type while the next row makes a handle.
+#guard slotTypes handling gaveUp "give_up" [3] 22 == [checkedSlot "#list0"]
+#guard slotTypes handling gaveUp "give_up" [3] 17 == [checkedSlot "#list0", checkedSlot "#list1"]
+-- Neither part of a packed pair is a whole value at the pair's type.
+#guard slotTypes (releasing ["s"]) HiddenSlots.listed "read_purse" [1] 4 == []
+
 /-! ## A match that takes its value, and a loop gone round -/
 
 /-- A match that moves its scrutinee, whose arm takes the payloads. -/
