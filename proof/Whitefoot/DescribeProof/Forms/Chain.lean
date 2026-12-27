@@ -30,10 +30,10 @@ variable {σ : StateSetting}
 inductive Legs (c : SrcCode σ) (H : Prop) (End : Option (String × Nat) → Prop) :
     SPt → List (Act σ) → List (Act σ) → SPt → Prop
   | last (p : SPt) (made gone : List (Act σ)) (d : SPt) (used : Option (String × Nat)) :
-      Enters c p (made ++ gone) d →
+      Transfers c p (made ++ gone) d →
       (∀ e eacts h, SymCode.into c d = .header e eacts h → H) → TakesInput c p (made ++ gone) d used → End used →
       Legs c H End p made gone d
-  | via (p : SPt) (made now later : List (Act σ)) (q d : SPt) : Enters c p (made ++ now) q →
+  | via (p : SPt) (made now later : List (Act σ)) (q d : SPt) : Transfers c p (made ++ now) q →
       (∀ e eacts h, SymCode.into c q = .header e eacts h → H) → (∀ j fork ins, SymCode.into c q ≠ .join j fork ins) →
       q.tag ≠ "" →
       (later = [] ∨ ∃ inv site, SymCode.into c q = .invariant p (made ++ now) inv site) →

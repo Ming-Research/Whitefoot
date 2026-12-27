@@ -23,15 +23,15 @@ variable {σ : StateSetting}
 /-! ## One transfer -/
 
 /-- The code has the acts `acts` from the point `p` at a transfer into `q`. -/
-inductive Enters (c : SrcCode σ) (p : SPt) (acts : List (Act σ)) (q : SPt) : Prop
-  | step : SymCode.into c q = .step p acts → Enters c p acts q
+inductive Transfers (c : SrcCode σ) (p : SPt) (acts : List (Act σ)) (q : SPt) : Prop
+  | step : SymCode.into c q = .step p acts → Transfers c p acts q
   | join (j : String) (fork : SPt) (inputs : List (SPt × List (Act σ))) (i : Nat) :
-      SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → Enters c p acts q
-  | headerEnter (h : HeaderInfo) : SymCode.into c q = .header p acts h → Enters c p acts q
+      SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → Transfers c p acts q
+  | headerEnter (h : HeaderInfo) : SymCode.into c q = .header p acts h → Transfers c p acts q
   | headerNext (e : SPt) (eacts : List (Act σ)) (h : HeaderInfo) :
-      SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q → Enters c p acts q
+      SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q → Transfers c p acts q
   | invariant (inv : LocalInvariant) (site : String) : SymCode.into c q = .invariant p acts inv site →
-      Enters c p acts q
+      Transfers c p acts q
 
 /-- Of the acts `all`, a transfer takes `now` and leaves `later`: the leaving of
 roots in scope before a statement of `f`. -/
@@ -61,10 +61,10 @@ later transfers by an invariant statement alone. It enters a loop's header only
 where `H`, and `End` holds of the join's input its last transfer takes. -/
 inductive Route (c : SrcCode σ) (f : SourceFn) (H : Prop) (End : Option (String × Nat) → Prop) :
     SPt → List (Act σ) → SPt → Prop
-  | last (p : SPt) (acts : List (Act σ)) (d : SPt) (used : Option (String × Nat)) : Enters c p acts d →
+  | last (p : SPt) (acts : List (Act σ)) (d : SPt) (used : Option (String × Nat)) : Transfers c p acts d →
       (∀ e eacts h, SymCode.into c d = .header e eacts h → H) → TakesInput c p acts d used → End used →
       Route c f H End p acts d
-  | via (p : SPt) (all now later : List (Act σ)) (q d : SPt) : Enters c p now q →
+  | via (p : SPt) (all now later : List (Act σ)) (q d : SPt) : Transfers c p now q →
       (∀ e eacts h, SymCode.into c q = .header e eacts h → H) → (∀ j fork ins, SymCode.into c q ≠ .join j fork ins) →
       q.tag ≠ "" → Spread f all now later →
       (later = [] ∨ ∃ inv site, SymCode.into c q = .invariant p now inv site) →

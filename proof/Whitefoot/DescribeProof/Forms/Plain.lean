@@ -123,9 +123,9 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
           refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope },
             { actReads prm sp src fn pt with
               names := m.names pt.pos ++ scopeAt fn pt.pos
-              exprTy := fun e => sp.exprTy fn pt.pos (m.written (s0.stmt.tokens.length * 4 + 8) e) },
+              exprTy := fun e => sp.exprTy fn pt.pos (m.written e) },
             s0.stmt.tokens.length * 4 + 8,
-            m.written (s0.stmt.tokens.length * 4 + 8), {
+            m.written, {
             row := fun act => ?_
             edges := ?_
             scope := by rw [scope]

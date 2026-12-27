@@ -207,7 +207,7 @@ def LoopsHave (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p q
 /-- A point the code enters from one with a state has a state. -/
 theorem enters_stated (stays : ∀ q, (∃ T, stateAt c derives q = some T) ∨ SymCode.into c q = .step q [])
     {p q : SPt} {acts : List (Act σ)} {st : State σ} (at_ : stateAt c derives p = some st)
-    (enters : Enters c p acts q) : ∃ T, stateAt c derives q = some T := by
+    (enters : Transfers c p acts q) : ∃ T, stateAt c derives q = some T := by
   refine (stays q).elim id fun alone => ?_
   cases enters with
   | step into =>
@@ -222,7 +222,7 @@ theorem enters_stated (stays : ∀ q, (∃ T, stateAt c derives q = some T) ∨ 
 /-- An arrival whose acts are taken goes over a transfer into a point that is no
 join as it is. -/
 theorem enters_arrives (formed : CodeFormed σ c derives) {p q : SPt} {acts : List (Act σ)} {st T : State σ}
-    (state : stateAt c derives q = some T) (enters : Enters c p acts q)
+    (state : stateAt c derives q = some T) (enters : Transfers c p acts q)
     (plain : ∀ j fork ins, SymCode.into c q ≠ .join j fork ins) (a : ArrivalAt σ) (out : SValuation → Prop) :
     ∃ after, Arriving c derives p acts st a out q a after := by
   cases enters with
@@ -241,7 +241,7 @@ def TookThere : Option (String × Nat) → (String → Option Nat) → (String �
   | some (j, i), before, after => after = fun x => if x == j then some i else before x
 
 theorem last_arrives (formed : CodeFormed σ c derives) {p q : SPt} {acts : List (Act σ)} {st T : State σ}
-    (state : stateAt c derives q = some T) (enters : Enters c p acts q) {used : Option (String × Nat)}
+    (state : stateAt c derives q = some T) (enters : Transfers c p acts q) {used : Option (String × Nat)}
     (takes : TakesInput c p acts q used) (a : ArrivalAt σ) (out : SValuation → Prop) :
     ∃ took after, TookThere used a.took took ∧ Arriving c derives p acts st a out q { a with took } after := by
   cases used with

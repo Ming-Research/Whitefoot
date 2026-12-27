@@ -108,7 +108,7 @@ leave a well formed state. -/
 theorem enters_wellFormed (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true) {p q : SPt} {acts : List (Act σ)}
     {st T : State σ} (at_ : stateAt c derives p = some st) (state : stateAt c derives q = some T)
-    (enters : Enters c p acts q) : st.actsFormed acts = true ∧ (st.applyAll acts).WellFormed = true := by
+    (enters : Transfers c p acts q) : st.actsFormed acts = true ∧ (st.applyAll acts).WellFormed = true := by
   suffices good : st.actsFormed acts = true from ⟨good, (FormsProof.Grows.acts laws (wf _ _ at_) good).two⟩
   obtain ⟨back, _, formedIn⟩ := formed_into formed state
   cases enters with
@@ -136,7 +136,7 @@ theorem enters_wellFormed (laws : StateLaws σ) (formed : CodeFormed σ c derive
 theorem enters_narrows (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true) {p q : SPt} {acts : List (Act σ)}
     {st T : State σ} (at_ : stateAt c derives p = some st) (state : stateAt c derives q = some T)
-    (enters : Enters c p acts q) : Narrows (st.applyAll acts) T := by
+    (enters : Transfers c p acts q) : Narrows (st.applyAll acts) T := by
   have two := (enters_wellFormed laws formed wf at_ state enters).2
   have whole := wf q T state
   obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made formed.1 state)
@@ -215,7 +215,7 @@ theorem enters_narrows (laws : StateLaws σ) (formed : CodeFormed σ c derives)
 by. -/
 theorem arriving_enters {p q : SPt} {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ}
     {out after : SValuation → Prop}
-    (goes : Arriving c derives p acts st a out q b after) : Enters c p acts q := by
+    (goes : Arriving c derives p acts st a out q b after) : Transfers c p acts q := by
   cases goes with
   | step into => exact .step into
   | join j fork inputs i into input => exact .join j fork inputs i into input
