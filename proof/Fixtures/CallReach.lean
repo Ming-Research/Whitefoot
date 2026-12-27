@@ -58,7 +58,7 @@ theorem shaped (steps : List (StepR T)) (one : ∃ s, steps = [s] ∧ (s.baseTy?
 theorem around {path : Path} (each : ∀ n < path.length, (ownedAt st (w.below (path.take n))).isSome = true) (c : Place)
     (l : Path) (some_ : l ≠ []) (covers : (c.below l).covers (w.below path) = true) : (ownedAt st c).isSome = true := by
   obtain ⟨root, more, eq⟩ := StateProof.covers_iff.1 covers
-  have root : c.root = w.root := root
+  have root : c.root = w.root := root.symm
   have eq : (c.path ++ l) ++ more = path := eq
   have shorter : c.path.length < path.length := by
     rw [← eq]

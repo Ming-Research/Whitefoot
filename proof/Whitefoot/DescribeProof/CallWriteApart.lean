@@ -71,15 +71,15 @@ end Formed
 theorem place_root {σ : StateSetting} (laws : StateLaws σ) {S : State σ} {a : ArrivalAt σ} {v : SValuation}
     (cover : CoversUnder σ S a v) {info : CallInfo σ} {r : String} {z : Place} (hz : (r, z) ∈ callPlaces σ S info v a.store) :
     ∃ ver p0, (r, ver) ∈ S.roots ∧ S.rootVer r = some ver ∧ a.place r = some p0 ∧ z.root = p0.root := by
-  obtain ⟨e, _, t, _, rfl, hz⟩ := mem_callPlaces.1 hz
+  obtain ⟨e, _, t, _, rfl, among⟩ := mem_callPlaces.1 hz
   cases hp : rowPlaces σ S v a.store e.1 t e.2 with
   | none =>
-    rw [hp] at hz
-    cases hz
+    rw [hp] at among
+    cases among
   | some ps =>
-    rw [hp] at hz
+    rw [hp] at among
     obtain ⟨_, _, _, _, _, _, _, hw, _, _, _, each⟩ := rowPlaces_spec hp
-    obtain ⟨q, path, _⟩ := each z hz
+    obtain ⟨q, path, _⟩ := each z among
     obtain ⟨ver, hver, _⟩ := Option.bind_eq_some_iff.1 hw
     have mem := mem_of_lookup _ hver
     obtain ⟨p0, hp0, agree⟩ := cover.2.2.2.1 (t.root, ver) mem

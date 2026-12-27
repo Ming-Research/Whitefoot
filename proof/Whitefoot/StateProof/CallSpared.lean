@@ -92,6 +92,7 @@ theorem path_measure {b : T} {ts : List (StepR T)} (h : PathTyped tc b ts) :
     | zero => rfl
     | succ k => cases hk
 
+omit [DecidableEq T] in
 /-- A measure ends a typed path. -/
 theorem from_measure {u : T} {x : Sel} {ts : List (StepR T)} (h : FromTyped tc u x ts) :
     ∀ k m, ts[k]? = some (.measure m) → k + 1 = ts.length := by
