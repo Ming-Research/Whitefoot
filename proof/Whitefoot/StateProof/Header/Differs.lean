@@ -203,10 +203,10 @@ theorem DiffersAt.at_ {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → 
 /-- The second of two contents that differ at the places of `N'`, with a part
 replaced by one that differs from the first content's there as `N` admits:
 the two then differ at the places of `N`, where every other place of `N'` is
-one. No value above the part is a map. -/
+one. A map above the part is at a place of `N`. -/
 theorem DiffersAt.refill : ∀ (q : Path) {N' N R : PlaceSet} {a b c : Owned} {v : Option Owned},
     DiffersAt N' R a b → (∀ s, N' s → N s ∨ tagsTo (some a) q <+: s) → b.setAt q v = some c →
-    b.unmapped q = true →
+    (∀ x r m, q = x ++ r → r ≠ [] → b.at? x = some (.keyed m) → N (tagsTo (some a) x)) →
     SlotDiffers (placesBelow N (tagsTo (some a) q)) (placesBelow R (tagsTo (some a) q)) (a.at? q) v →
       DiffersAt N R a c := by
   intro q
@@ -220,7 +220,7 @@ theorem DiffersAt.refill : ∀ (q : Path) {N' N R : PlaceSet} {a b c : Owned} {v
     have apart' : ¬ N' [] := fun n => (places [] n).elim apart fun h => by simp [tagsTo] at h
     cases b with
     | keyed m =>
-      exact absurd (by simp [Owned.at?]) (unmapped_iff.1 plain [] (i :: rest) rfl (List.cons_ne_nil _ _) m)
+      exact absurd (plain [] (i :: rest) m rfl (List.cons_ne_nil _ _) (by simp [Owned.at?])) apart
     | agg hp t qs =>
       rcases differs.to_agg with h | ⟨ps, rfl, room, one, kids⟩
       · exact absurd h apart'
@@ -279,17 +279,18 @@ theorem DiffersAt.refill : ∀ (q : Path) {N' N R : PlaceSet} {a b c : Owned} {v
           rw [at_cons, at_part, hu, Option.bind_some] at inner
           refine .inr (.inr ⟨u, c1, rfl, rfl, ih (kids i u c0 hu hc') (fun s m => ?_) hset ?_ inner⟩)
           · exact (places _ m).imp id fun h => (List.cons_prefix_cons.1 h).2
-          · refine unmapped_iff.2 fun x r e hr m hm => ?_
-            refine unmapped_iff.1 plain (i :: x) r (by rw [e]; rfl) hr m ?_
-            rw [at_cons, hc]
-            exact hm
+          · intro x r m e hr hm
+            have above := plain (i :: x) r m (by rw [e]; rfl) hr (by rw [at_cons, hc]; exact hm)
+            rw [tagsTo_agg, hu] at above
+            exact above
     | _ => simp [Owned.setAt] at set
 
 /-- A write at a place of `N`. -/
 theorem DiffersAt.write {a b c : Owned} {q : Path} {v : Option Owned} (h : DiffersAt N R a b)
     (named : N (tagsTo (some a) q)) (set : b.setAt q v = some c) (plain : b.unmapped q = true) :
     DiffersAt N R a c :=
-  h.refill q (fun _ => .inl) set plain (.inl (by simpa [placesBelow] using named))
+  h.refill q (fun _ => .inl) set (fun x r m e hr hm => absurd hm (unmapped_iff.1 plain x r e hr m))
+    (.inl (by simpa [placesBelow] using named))
 
 /-- A sequence made longer at a place of `R`, by vacant parts. -/
 theorem DiffersAt.grow {a b c : Owned} {q : Path} {hp : Bool} {t n : Nat} {ps : Parts}
@@ -299,7 +300,7 @@ theorem DiffersAt.grow {a b c : Owned} {q : Path} {hp : Bool} {t n : Nat} {ps : 
     DiffersAt N R a c := by
   rcases named with named | room
   · exact h.write named set plain
-  refine h.refill q (fun _ => .inl) set plain ?_
+  refine h.refill q (fun _ => .inl) set (fun x r m e hr hm => absurd hm (unmapped_iff.1 plain x r e hr m)) ?_
   rcases h.at_ closed q with h | ⟨_, h2⟩ | ⟨u, w, h1, h2, d⟩
   · exact .inl h
   · rw [at_] at h2
