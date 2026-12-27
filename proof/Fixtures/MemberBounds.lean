@@ -161,5 +161,6 @@ def outer (edit : Place → Row Probe.Pt) : Option (Path × Bool × Bool × Bool
 
 #print axioms Kernel.CallProof.StepsAlike.changed
 #print axioms Kernel.CallProof.StepsAlike.backToLaunch
+#print axioms Kernel.CallProof.Linked.readAt
 
 end ArgumentRuns.MemberBounds

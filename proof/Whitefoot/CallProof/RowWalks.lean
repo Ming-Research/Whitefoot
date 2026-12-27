@@ -437,6 +437,7 @@ private theorem changed_step {start : Option Sel} {ss : List (StepR T)} {y : Sel
           rw [h, walk_sees.foldl_none] at sel
           cases sel
 
+omit [DecidableEq T] in
 /-- A changed selection under a common base requires a write covering that
 base, or a change of length at a part or page. Ordinary indexing uses the
 captured offset even when the length changes. Bounds are a separate judgment. -/

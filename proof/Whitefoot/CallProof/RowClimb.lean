@@ -345,6 +345,45 @@ theorem RowPremises.refers_up (R : RowPremises prog c r env ms p) {q t e : Nat} 
     rw [root] at hv
     exact ⟨y, v, hv, over⟩
 
+/-- To exclude a competing write, even the weaker, read-only hit of the
+callee's entry suffices. Transfer that hit in the current store, with each
+frame's references recalled. This needs no history of previous writes or
+proof that a summary's target is writable in the current store. -/
+theorem Linked.readAt {gn : String} {k i : Nat} {gf f : Fn T K} {gb b : BodyView T} {site : CallSite}
+    {pt pt' : P} {ok : String → Prop} {ch : String → CodePath} {vg v : Valuation} {S s : Store}
+    {ga a : ActId} {tg to_ : Nat × String → Option Sel} {d : Place} {en : Entry} {w : Bool}
+    (L : Linked ok (r.states gn k) vg S ga tg f.boundary site.args (r.states site.callee i) v s a ch)
+    (paths : PathsResolveByStep prog r) (parts : PartsEndPaths prog r) (unnamed : f.boundary.NamesNoSummary)
+    (caller : AtNode prog r pt gn k gf gb) (rk : k ∈ reachableVertices gb) (node : (gb.node k).callSite? = some site)
+    (callee : AtNode prog r pt' site.callee i f b) (ri : i ∈ reachableVertices b)
+    (he : en ∈ f.boundary.row) (kept : ok en.root)
+    (hit : (r.states site.callee i).CoversDuring v s a to_ w ⟨.refParam en.root, en.steps⟩ d) :
+    (∃ ps, f.boundary.argument site.args en.root = some (.ref ps)) ∧
+      (r.states gn k).CoversDuring vg S ga tg false
+        { ch en.root with steps := (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args) } d := by
+  obtain ⟨ts, k₀, E⟩ := entry_at paths parts unnamed callee ri he
+  obtain ⟨u, hu, _⟩ := entry_root E hit
+  obtain ⟨⟨ps, arg⟩, roots, selects⟩ := L.passed _ _ en.root u (row_cover he) rfl hu
+  obtain ⟨l, u', res, held, target, sel, pre⟩ := selects kept
+  have mem := L.chosen _ _ arg
+  have plain := paths.passed gn gf gb k site ps _ l caller.fn caller.body rk node (argument_mem arg) mem res
+  obtain ⟨_, resolved⟩ := paths.called gn gf gb k site f b i ps _ en _ l caller.fn caller.body rk node
+    callee.fn callee.body ri he arg mem E.whole res
+  have ns := ViewsProof.subst_noSummary (callee := f.boundary) (args := site.args) (unnamed.1 en he)
+  obtain ⟨us, rfl, len, cuts⟩ := path_cuts paths ns res resolved
+  obtain ⟨_, l', us', res', eq, shapes, vals⟩ := L.steps _ _ _ en.root ts _ (.row en he) (row_cover he) rfl E.whole resolved
+  obtain rfl := Option.some.inj (res.symm.trans res')
+  obtain rfl := extend_inj eq
+  rw [List.length_map] at len
+  obtain rfl : k₀ = 0 := by
+    have shapesLen := from_length shapes
+    have entryLen := E.length
+    omega
+  exact ⟨⟨ps, arg⟩, hits_call (write := false) (p := ch en.root) (qs := en.steps.map (substStep f.boundary site.args))
+    L.cells hu roots pre sel plain (held_plain held) target (fun e => nomatch e) shapes vals E.plain
+    (List.length_map _) (.inr rfl) E.cuts (fun m _ => paths.cut gn k _ m _ res)
+    (fun m => by rw [Nat.zero_add]; exact cuts m) (covers_less (fun e => nomatch e) (ov_covers_refl _) hit)⟩
+
 variable {t n : Nat} {s : StrandId} {x : ActId} {a : Access}
 
 /-- A write that covered the access before it gives it its entry. -/
