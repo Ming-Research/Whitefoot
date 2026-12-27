@@ -614,7 +614,7 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
     all_goals first
       | (cases h; done)
       | (cases h
-         exact set (keep hm (OwnStep.begin_strands (by assumption))) (hst.fewer rfl all (old_drops rfl) hk))
+         exact set (keep hm (OwnStep.begins_strands (by assumption))) (hst.fewer rfl all (old_drops rfl) hk))
   | atomicEnd next =>
     simp only [applyControl] at h
     split at h

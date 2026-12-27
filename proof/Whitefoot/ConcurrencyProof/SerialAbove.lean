@@ -251,10 +251,11 @@ theorem strandAbove (h : Mover c env J T L m n os x)
         (b := { x with steps := x.steps + 1 }) h.like (by
           show ({ y with steps := 0 } : Strand P) = { x with steps := 0 }
           exact bare) (fun busy => by
-          obtain ⟨w, hw, test⟩ := List.any_eq_true.mp busy
+          obtain ⟨i, named, taken⟩ := List.any_eq_true.mp busy
+          obtain ⟨w, hw, test⟩ := List.any_eq_true.mp taken
           simp only [Bool.and_eq_true, bne_iff_ne] at test
           obtain ⟨v, hv, id, held⟩ := held_below b hw (List.contains_iff_mem.mp test.2)
-          refine List.any_eq_true.mpr ⟨v, hv, ?_⟩
+          refine List.any_eq_true.mpr ⟨i, named, List.any_eq_true.mpr ⟨v, hv, ?_⟩⟩
           simp only [Bool.and_eq_true, bne_iff_ne]
           exact ⟨by rw [id]; exact test.1, List.contains_iff_mem.mpr held⟩) (h.tested mode) h.live_roots waits
       rw [low] at stop
