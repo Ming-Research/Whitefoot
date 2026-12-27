@@ -991,6 +991,7 @@ import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.KeptPaths
 import Whitefoot.CallProof.CallReach
+import Whitefoot.CallProof.OutsideKept
 import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Answers
 import Whitefoot.CallProof.Widened
