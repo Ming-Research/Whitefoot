@@ -1,7 +1,4 @@
 //! TYPE-11 range sites, nested element identity and placed OP-10 writes.
-use super::with_semantics;
-use crate::SemanticOutcome;
-
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 const CONTEXT: &str = "struct Block {\n  entry_slot: u64;\n  owner: u64;\n  normal_y: i64;\n}\n\nenum Flow {\n  Open(block: u64);\n  Close(block: u64);\n}\n\nstruct Order {\n  payloads: Slots<Flow, 64>;\n}\n\nstruct Context {\n  orders: Slots<Order, 16>;\n  blocks: Slots<Block, 64>;\n  invariant(c): forall slot(b in 0_u64..c^.orders.len, k in 0_u64..c^.orders[b].payloads.len) when c^.orders[b].payloads[k].Open.block < c^.blocks.len: c^.blocks[c^.orders[b].payloads[k].Open.block].entry_slot == k, c^.blocks[c^.orders[b].payloads[k].Open.block].owner == b;\n}\n\n";

@@ -4,8 +4,7 @@ use crate::{
 };
 
 use super::super::model::{
-    CheckedExpression, CheckedIntegerOperation, CheckedNominalKind, CheckedStatement, CheckedType,
-    CheckedValue, IntegerType,
+    CheckedExpression, CheckedNominalKind, CheckedStatement, CheckedType, IntegerType,
 };
 
 use super::{assert_parse_rule, assert_rule, with_semantics};
