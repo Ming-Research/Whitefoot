@@ -1,0 +1,195 @@
+import Fixtures.RunSlots
+import Whitefoot.HeaderStatements
+
+/-!
+# The places a loop's saved reference holds, at each arrival at the header
+
+`SavedPlacesNamed` (`Whitefoot/HeaderStatements.lean`) says that each place of a
+reference a loop's header saved, where its location is no complete path, is one
+the location names in the header's version of the root (`HeaderPlaced`). Here it
+is decided at every arrival at a header, on entering the loop and in a further
+iteration, of runs of whole programs. What the arrival's state says is decided
+beside it (`coversB`), since the statement speaks only of arrivals it covers.
+
+The programs take a reference of a run, of a run of a run and of an element of
+one, and below a field; rebind or end what it was taken of before the header;
+exchange two; rebind at an offset a call returned, since no call returns a
+reference [REF-3]; rebind in the inner of two loops; and take one of a payload,
+also below a parameter whose variant the loop replaces.
+-/
+
+namespace SavedPlaces
+
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences RunSlots
+
+/-- One place of a saved reference at an arrival at its header. -/
+structure Place_ where
+  holder : String
+  loc : HeaderLoc
+  /-- Whether the arrival is over a back edge. -/
+  further : Bool := false
+  /-- Whether the reference is to a run. -/
+  ofRun : Bool
+  /-- Whether the root is what a reference parameter refers to. -/
+  ofParameter : Bool
+  covered : Bool := false
+  placed : Bool
+  deriving BEq, Repr
+
+/-- The places `HeaderPlaced` speaks of at an arrival. -/
+def placesAt {σ : StateSetting} (entering input : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) :
+    List Place_ :=
+  let w := h.atArrival entering input a v (h.indexValues input v)
+  let S := headerSummaries entering h
+  let memo := evalAll σ w S
+  h.summaries.flatMap fun x => (x.2.filter fun l => !l.plain).flatMap fun l =>
+    let t := h.target (headerBases entering h) x.1 l
+    if t.selected w memo then
+      match (a.place x.1).bind a.store.get? with
+      | none => []
+      | some g => (heldPlaces g).map fun q =>
+        { holder := x.1, loc := l
+          ofRun := match g with
+            | .range .. => true
+            | _ => false
+          ofParameter := t.projection.isSome || (S.formal? l.root).isSome
+          placed := t.placed σ l (w.place t.root) (t.projection.bind (contentIn memo)) (S.tyOf t.ver)
+            (contentValue memo t.ver)
+            (match g with
+              | .range .. => ((t.choice.bind S.tyOf).bind σ.referent).bind σ.element
+              | _ => (t.choice.bind S.tyOf).bind σ.referent) q }
+    else []
+
+/-- The places judged are all the statement speaks of. -/
+theorem headerPlaced_of {σ : StateSetting} {entering input : State σ} {h : HeaderInfo} {v : SValuation}
+    {a : ArrivalAt σ} (all : (placesAt entering input h v a).all (·.placed) = true) :
+    HeaderPlaced σ entering input h v a := by
+  intro w S memo r ls hr l hl plain t selected g hg q hq
+  have found := List.all_eq_true.1 all
+  simp only [placesAt, List.mem_flatMap, List.mem_filter] at found
+  refine found { holder := r, loc := l, ofRun := _, ofParameter := _, placed := _ }
+    ⟨(r, ls), hr, l, ⟨hl, by rw [plain]; rfl⟩, ?_⟩
+  rw [if_pos selected]
+  simp only [hg]
+  exact List.mem_map.2 ⟨q, hq, rfl⟩
+
+/-- The places judged at each arrival at a header along the run of a program's
+`main`. A control changes the header (`alter`), as nothing else of the run. -/
+def placesAlong (text : String) (alter : HeaderInfo → HeaderInfo := id) (prm : RowParams := DeclaredPlaces.params) :
+    Except String (List Place_) := do
+  let r ← followRun prm text
+  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) =>
+      show Except String (List Place_) from do
+    let some f := atPoint k.prev | return []
+    let some (k', g) := (r.carries.drop (i + 1)).findSome? (fun (k' : FactsCarry) =>
+      (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g) else none) | return []
+    let found ← (r.sym.arrive f.point g.point).mapM fun (x : Arrive (tracedOf r.d)) =>
+        show Except String (List Place_) from do
+      let some (h, (e, eacts), (p, acts)) := x.passes | return []
+      if h.summaries.isEmpty then return []
+      let at_ := s!"{f.point.fn} {f.point.pos} to {g.point.pos}"
+      if p != SPt.of f.point then .error s!"{at_}: the header follows {p.pos} {p.tag}"
+      let derives : State (tracedOf r.d) → Obligation → Bool := ObligationProblem.derives
+      let some est := stateAt r.sym derives e | .error s!"{at_}: no state on entering"
+      let st ← r.stateOf f
+      let some (b, w) := takeActsWith recorded (r.value k' g) st acts (r.read k f) (r.value k f)
+        | .error s!"{at_}: an act is not taken"
+      let input := st.applyAll acts
+      let covered := coversB input b w
+      return (placesAt (est.applyAll eacts) input (alter h) w b).map fun p => { p with further := p != e, covered }
+    return found.flatten
+  return found.flatten
+
+/-! ## Programs -/
+
+/-- A function `work` with these parameters and body, and `main`. -/
+def working (decls params row : String) (body main : List String) : String :=
+  program (decls ++ s!"fn work({params}) -> made: u64 {row} \{\n" ++ "".intercalate (lines body |>.map (· ++ "\n")) ++
+    "  return 3_u64;\n}\n\n") (lines main)
+
+def pairs := ["let c = Pair(left: 1_u64, right: 2_u64);", "let v = array_filled::<Pair, 4>(value: c);"]
+def pairReads := ["let e = v[0_u64].left;", "let g = e;"]
+
+def element := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
+  twice "i" ["set x^ = 9_u64;", "set x = &s^[i];"] ++ reads))
+def ofRunOfRun := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let r = &s^[1_u64..4_u64];", "let x = &r^[0_u64];"] ++
+  twice "i" ["set x^ = 9_u64;", "let t = &r^[1_u64..3_u64];", "set x = &t^[i];"] ++ reads))
+def runOfRun := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let r = &s^[1_u64..4_u64];"] ++
+  twice "i" ["set r^[0_u64] = 9_u64;", "set r = &s^[0_u64..2_u64];"] ++ reads))
+def fieldOf := program pairDecl (lines (pairs ++ ["let s = &v[0_u64..4_u64];", "let x = &s^[0_u64].left;"] ++
+  twice "i" ["set x^ = 9_u64;", "set x = &s^[i].left;"] ++ pairReads))
+def fieldOfElement := program pairDecl (lines (pairs ++
+  ["let s = &v[0_u64..4_u64];", "let y = &s^[0_u64];", "let x = &y^.right;"] ++
+  twice "i" ["set x^ = 9_u64;", "let z = &s^[i];", "set x = &z^.right;"] ++ pairReads))
+
+def sourceRebound := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
+  twice "i" ["set x^ = 9_u64;", "set s = &v[1_u64..3_u64];", "set x = &s^[0_u64];"] ++ reads))
+def reboundBefore := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &s^[0_u64];", "set s = &v[1_u64..1_u64];"] ++
+  twice "i" ["set x^ = 9_u64;", "set x = &v[i];"] ++ reads))
+def sourceEnded := program "" (lines ([four, "let x = &v[3_u64];"] ++
+  twice "i" ["set x^ = 9_u64;", "let s = &v[0_u64..3_u64];", "let t = &s^[1_u64..3_u64];", "set x = &t^[i];"] ++ reads))
+def exchanged := program "" (lines ([four, "let x = &v[0_u64..2_u64];", "let y = &v[2_u64..4_u64];"] ++
+  twice "i" ["set x^[0_u64] = 9_u64;", "let t = &x^[0_u64..2_u64];", "set x = &y^[0_u64..2_u64];", "set y = &t^[0_u64..2_u64];"] ++ reads))
+def exchangedElements := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &s^[0_u64];", "let y = &s^[3_u64];"] ++
+  twice "i" ["set x^ = 9_u64;", "let t = &x^;", "set x = &y^;", "set y = &t^;"] ++ reads))
+def offsetReturned := program "fn offset(count: u64) -> made: u64 pure {\n  return 1_u64;\n}\n\n"
+  (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
+    twice "i" ["set x^ = 9_u64;", "let k = offset(count: i);", "set x = &s^[k];"] ++ reads))
+def nested := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
+  twice "i" (twice "j" ["set x^ = 9_u64;", "set x = &s^[j];"] ++ ["set x = &s^[2_u64];"]) ++ reads))
+
+/-- An enum whose payloads hold arrays, and a record with one beside another array. -/
+def crateDecl := pairDecl ++ "enum Side {\n  None_();\n  Some_(cells: Array<Pair, 3>);\n}\n\n" ++
+  "struct Crate {\n  first: Array<Pair, 3>;\n  side: Side;\n}\n\n" ++
+  "fn fill(count: u64) -> made: Side pure {\n  if count == 0_u64 {\n    return None_();\n  }\n" ++
+  "  let c = Pair(left: count, right: 3_u64);\n  let v = array_filled::<Pair, 3>(value: c);\n  return Some_(cells: v);\n}\n\n"
+def crate (n : String) := ["let c = Pair(left: 1_u64, right: 2_u64);", "let v = array_filled::<Pair, 3>(value: c);",
+  s!"let w = fill(count: {n});", "let b = Crate(first: v, side: w);"]
+def inPayload (place : String) (some_ : List String) : List String :=
+  [s!"match {place} \{", "  None_() => {", "  }", "  Some_(cells: p) => {"] ++ lines (lines some_) ++ ["  }", "}"]
+def crateReads := ["let e = b.first[0_u64].left;", "let g = e;"]
+
+/-- The header's location is a prefix, whose other places are below a payload. -/
+def underPrefix := program crateDecl (lines (crate "5_u64" ++ ["let q = &b;", "let s = &b.first[0_u64..3_u64];", "let x = &s^[0_u64];"] ++
+  twice "i" (["set x^.left = 9_u64;"] ++ inPayload "q^.side" ["let t = &p^[0_u64..2_u64];", "set x = &t^[i];"]) ++ crateReads))
+/-- A field below a reference with such a location, saved by a second loop. -/
+def belowPrefix := program crateDecl (lines (crate "5_u64" ++ ["let q = &b;", "let s = &b.first[0_u64..3_u64];", "let x = &s^[0_u64];"] ++
+  twice "i" (["set x^.left = 9_u64;"] ++ inPayload "q^.side" ["let t = &p^[0_u64..2_u64];", "set x = &t^[i];"]) ++ ["let y = &x^.right;"] ++
+  twice "j" ["set y^ = 9_u64;", "set y = &x^.right;"] ++ crateReads))
+
+/-! Below parameters. -/
+
+def ofArray := working "" "part: &Array<u64, 4>" "writes(part)" (["let s = &part^[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
+  twice "i" ["set x^ = 9_u64;", "set x = &s^[i];"]) ([four, "work(part: &v);"] ++ reads)
+def ofRange := working "" "part: &[u64]" "writes(part)" (["let s = &part^[0_u64..3_u64];", "let x = &s^[0_u64];"] ++
+  twice "i" ["set x^ = 9_u64;", "set x = &s^[i];"]) ([four, "work(part: &v[1_u64..4_u64]);"] ++ reads)
+def runOfRange := working "" "part: &[u64]" "writes(part)" (["let s = &part^[0_u64..3_u64];"] ++
+  twice "i" ["set s^[0_u64] = 9_u64;", "set s = &part^[1_u64..2_u64];"]) ([four, "work(part: &v[1_u64..4_u64]);"] ++ reads)
+/-- The loop writes a field of an element through the reference it saved. -/
+def fieldWritten := working pairDecl "part: &Array<Pair, 4>" "writes(part)" (["let s = &part^[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
+  twice "i" ["set x^.left = 9_u64;", "set x = &s^[i];"]) (pairs ++ ["work(part: &v);"] ++ pairReads)
+/-- The loop gives an enum below the parameter another variant, and saves a
+reference into the new payload. -/
+def variantChanged := working crateDecl "part: &Crate" "writes(part)" (["let s = &part^.first[0_u64..3_u64];", "let x = &s^[0_u64];"] ++
+  twice "i" (["set part^.side = fill(count: 4_u64);"] ++
+    inPayload "part^.side" ["let t = &p^[0_u64..2_u64];", "set x = &t^[i];"]))
+  (crate "0_u64" ++ ["work(part: &b);"] ++ crateReads)
+
+def programs : List (String × String) :=
+  [("element", element), ("ofRunOfRun", ofRunOfRun), ("runOfRun", runOfRun), ("fieldOf", fieldOf), ("fieldOfElement", fieldOfElement),
+   ("sourceRebound", sourceRebound), ("reboundBefore", reboundBefore), ("sourceEnded", sourceEnded), ("exchanged", exchanged),
+   ("exchangedElements", exchangedElements), ("offsetReturned", offsetReturned), ("nested", nested), ("underPrefix", underPrefix),
+   ("belowPrefix", belowPrefix), ("ofArray", ofArray), ("ofRange", ofRange), ("runOfRange", runOfRange), ("fieldWritten", fieldWritten),
+   ("variantChanged", variantChanged)]
+
+#eval show IO Unit from do
+  let report := programs.map fun (what, text) =>
+    let bad := (DeclaredPlaces.problems what text ++ unfinished what text)
+    match placesAlong text with
+    | .error e => s!"{what}: ERROR {e}; {bad}"
+    | .ok ps => s!"{what}: {(ps.filter (!·.further)).length} entering, {(ps.filter (·.further)).length} further; " ++
+      s!"not placed {repr (ps.filter (!·.placed))}; not covered {(ps.filter (!·.covered)).length}; " ++
+      s!"locs {repr (ps.map (·.loc)).eraseDups}; {bad}"
+  throw (IO.userError ("\n".intercalate report))
+
+end SavedPlaces
