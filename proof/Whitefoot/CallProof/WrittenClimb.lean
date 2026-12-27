@@ -48,7 +48,8 @@ theorem during_from {many : Bool} {ts us : List (StepR T)} (h : SameFrom many ts
       | nil =>
         cases us with
         | nil =>
-          show (a.duringCall.shape = b.duringCall.shape ∨ many = true ∧ a.duringCall.bothSlice b.duringCall = true) ∧ True
+          show (a.duringCall.shape = b.duringCall.shape ∨ many = true ∧ a.duringCall.bothSlice b.duringCall = true) ∧
+            True
           refine ⟨?_, trivial⟩
           rcases here with shape | ⟨many, both⟩
           · exact .inl (by rw [during_shape, during_shape, shape])
