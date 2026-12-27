@@ -62,9 +62,7 @@ object the execution starts with has a type in chapter 7's view alone, and
 its handles reach the atomic statements through the bindings of both.
 
 `places` says that the types of values in places are the setting's step by step
-(`PlaceTypes`), and `points` that the two maps of the witness agree on the function
-a point is of: the body its node is in is the one chapter 9's function of that name
-is read as. -/
+(`PlaceTypes`). -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
@@ -74,7 +72,6 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
   places : ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf
-  points : ∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) → w.views.name k = p.fn
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
@@ -114,6 +111,14 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
       w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   entered : RaceFreeRuns (R.started src start received) env → EntriesRead w src env start received
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+
+/-- A point belongs to the function that chapter 9 names for its body. -/
+theorem DescribePremises.points {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (p : SourcePt) (k n : Nat)
+    (node : w.nodeOf.node p = some (k, n)) : w.views.name k = p.fn := by
+  obtain ⟨_, _, name, fn⟩ := h.callees.functions p k n node
+  exact name.symm.trans fn.symm
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/
