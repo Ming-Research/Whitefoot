@@ -280,7 +280,7 @@ theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
         ((leads isFormal path).symm.trans form), ?_⟩
       rintro ⟨params, was⟩
       obtain ⟨g, captured, there⟩ := typed_capture wS cover al params was hr formal hty valid kept
-      simp only [formalPlace, formal, hr, Option.bind_some, hty, captured] at form
+      simp [formalPlace, formal, hr, hty, captured] at form
       exact typed_selection laws ks form typed there
 
 /-! ## A reference to a part of what another refers to -/

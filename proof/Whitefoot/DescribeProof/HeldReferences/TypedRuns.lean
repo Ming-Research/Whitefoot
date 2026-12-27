@@ -96,4 +96,23 @@ theorem typed_formRange (laws : StateLaws σ) (wf : S.WellFormed = true)
   rw [List.mem_singleton.1 mem]
   cases sel <;> first | (cases selOk; done) | rfl
 
+/-- All acts preserving the arrival, including the ones that introduce
+a new reference name. -/
+theorem typed_quiet_act (laws : StateLaws σ) (wf : S.WellFormed = true) (params : FormalTypes S)
+    {act : Act σ} (formed : act.formedIn S = true) (quiet : act.quiet = true) (kept : ActKept S made act)
+    (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    (taken : ActTaken σ S v a b act) (output : ActOutput S act v w)
+    (coverT : CoversUnder σ (S.perform act) b w) :
+    TypedWith (S.perform act) w b (madeNext S made act) := by
+  cases act with
+  | read => exact typed_read laws wf formed lasts was taken output
+  | form => exact typed_form laws wf params formed cover lasts was taken output coverT
+  | refPart => exact typed_refPart laws wf formed kept cover lasts was taken output coverT
+  | slice => exact typed_slice laws wf formed lasts was taken output
+  | formRange => exact typed_formRange laws wf formed lasts was taken output
+  | _ =>
+    refine typed_quiet laws wf formed quiet lasts was taken output ?_
+    intro _ eq
+    cases eq
+
 end Kernel.DescribeProof.HeldReferences
