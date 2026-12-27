@@ -303,6 +303,13 @@ fn a_reference_parameter_element_write_is_an_admitted_element_map() {
 }
 
 #[test]
+fn runtime_width_rows_can_run_as_an_independent_map() {
+    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-runtime-stride-range-helper.wf");
+    let judged = permitted(source, "rows");
+    assert_eq!(judged.actualization, Some(LoopActualization::IndependentMap));
+}
+
+#[test]
 fn runtime_stride_sum_base_and_descendant_helper_calls_are_permitted() {
     let judged = permitted(RUNTIME_PARTITION_SOURCE.as_bytes(), "partition");
     assert_eq!(
