@@ -53,6 +53,23 @@ def entered : List (List (Bool × String)) :=
 #guard entered == [[(false, binderName "n" [0]), (true, hiddenName "lower" [1]), (true, hiddenName "upper" [1]),
   (false, hiddenName "lower" [1]), (true, binderName "i" [1, 0])]]
 
+/-- Whether that row leaves 0 in the lower capture and `upper` in the upper
+one. -/
+def captured (upper : Int) : List Bool :=
+  (treeOf counted).toList.flatMap fun tree =>
+    let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
+    (DeclaredPlaces.machines code).filterMap fun m => do
+      let f ← StatementInstances.atPoint m
+      guard (f.point.pos == [1] && f.point.phase == 0)
+      let strand ← m.strand? []
+      let .ok store _ _ := execRow strand.reach (Code.rowAt code f.point f.act) m.store [] | none
+      return [("lower", 0), ("upper", upper)].all fun (x, n) =>
+        sameHeld (store.get? (Place.binding f.act (hiddenName x [1]))) (some (.owned (.int 64 false n)))
+
+-- The upper capture has the value `n` had.
+#guard captured 2 == [true]
+#guard captured 0 == [false]
+
 /-! ## An operand that is moved and taken apart -/
 
 section Order
