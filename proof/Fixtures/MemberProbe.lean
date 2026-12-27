@@ -45,7 +45,7 @@ def movedOut (f : SourceFn) : List String :=
 releases each binding it leaves but the reference variables and those moved
 out: none of a program here holds a handle. -/
 def codeOf (source : Source) : SourceCodeK :=
-  { source, params := { secondCaseParams with
+  { source, params := { DerivedSites.params with
       release := fun pt act gone =>
         let kept := match source.fn? pt.fn with
           | some f => gone.filter (isReference f 8) ++ f.refParams.map entryName ++ movedOut f
@@ -289,6 +289,12 @@ def programs : List Program := [
       "  let z = 3_u64;", "  let v = q^;"],
     watch := [("q", [3], refToElement [0] 1), ("z", [5], u64V 3), ("v", [6], u64V 0)], every := true,
     sites := some [{ fn := "main", first := [4], count := 2 }] },
+  { name := "an unsigned sum saturates only at the join",
+    source := mainOf ("  let s = 250_u8;" :: times 2 ["    set s = s +sat 3_u8;"]),
+    watch := [("s", [0], .owned (.int 8 false 255))] },
+  { name := "exclusive or with the old Bool on the right",
+    source := mainOf ("  let b = 0_u64 == 0_u64;" :: times 3 ["    let bit = i == 1_u64;", "    set b = bxor(bit, b);"]),
+    watch := [("b", [0], .owned (.bool false))] },
   { name := "two declarations", source := mainOf ["  let x = 1_u64;", "  let y = 2_u64;"],
     watch := [("x", [0], u64V 1), ("y", [1], u64V 2)], every := true },
   { name := "two assignments",
@@ -341,6 +347,37 @@ def programs : List Program := [
       ["  let b = 0_u64;", "  let c = 0_u64;", "  put(s: &b, v: r^);", "  put(s: &c, v: r^);"]
       ["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}"],
     watch := [("a", [0], u64V 7)] },
+  { name := "iterations that add to one binding", source := summing [] [add], watch := [("s", [0], u64V 16)] },
+  { name := "a Bool marked True", source := markFound, watch := [("found", [0], .owned (.bool true))] },
+  { name := "and write their own element", source := summing [array "a" 4] [add, "    set a[i] = i;"],
+    watch := [("s", [1], u64V 16), ("a", [0], cells [0, 1, 2, 3])] },
+  { name := "the old value as the right operand", source := summing [] ["    set s = i +wrap s;"],
+    watch := [("s", [0], u64V 16)] },
+  { name := "a row written as a call",
+    source := summing [] ["    let k = i +wrap 4_u64;", "    set s = imin(s, k);"], watch := [("s", [0], u64V 4)] },
+  { name := "one mark", source := summing [] ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"],
+    watch := [("s", [0], u64V 7)] },
+  { name := "a mark no member makes", source := summing [] ["    if i == 9_u64 {", "      set s = 7_u64;", "    }"],
+    watch := [("s", [0], u64V 10)] },
+  { name := "two bindings, by two rows",
+    source := summing ["  let t = 1_u64;"] [add, "    set t = t *wrap 3_u64;"],
+    watch := [("s", [1], u64V 16), ("t", [0], u64V 81)] },
+  { name := "adjacent statements that add to one binding",
+    source := mainOf ["  let s = 1_u64;", "  set s = s +wrap 2_u64;", "  set s = 3_u64 +wrap s;"],
+    watch := [("s", [0], u64V 6)], every := true },
+  { name := "iterations of a loop inside an iteration", source := nested, watch := [("s", [0], u64V 16)] },
+  { name := "a callee's own binding of the same name",
+    source := mainWith twice ("  let s = 10_u64;" :: times 4 ["    let v = twice(k: i);", "    set s = s +wrap v;"]),
+    watch := [("s", [0], u64V 22)] },
+  { name := "a sum of what a reference parameter leads to", source := totalling, watch := [("t", [1], u64V 21)] },
+  { name := "a site beside a binding its member reads",
+    source := beside [addOne, "    set y = s;"] ["  set z = 2_u64;"],
+    watch := [("s", [1], u64V 2), ("y", [2], u64V 2), ("z", [3], u64V 2)] },
+  { name := "beside one its member writes otherwise",
+    source := beside [addOne, "    set s = z;"] ["  let k = 2_u64;"], watch := [("s", [1], u64V 5)] },
+  { name := "beside one its member reads through an outer reference",
+    source := beside [addOne, "    set y = r^;"] ["  if z == 5_u64 {", "    let k = 1_u64;", "  }"],
+    watch := [("s", [1], u64V 2), ("y", [2], u64V 2)] },
   { name := "a loop through an outer reference that is no parameter", source := through "r^[i]",
     watch := [("a", [0], cells [0, 1, 2])] },
   { name := "the element a reference was formed for, the offset's binding assigned since",
@@ -395,7 +432,7 @@ def differs (p : Program) (site : SourceSite) : Bool :=
     guard m.ended.isSome
     seen.values.mapM id
   let expected := p.watch.map fun (_, _, v) => v
-  !sitePermitted secondCaseParams p.source site && (ends {}).any (·.all (· == expected)) &&
+  !sitePermitted DerivedSites.params p.source site && (ends {}).any (·.all (· == expected)) &&
     (ends taking).any (·.any (· != expected))
 
 /-- Whether a site written by hand, which the judgment refuses, leaves some
@@ -412,7 +449,7 @@ def losesValidity (p : Program) (site : SourceSite) (overlapped : Bool) : Bool :
   | none => false
   | some (vs, ref) =>
     let same := fun (s : Seen × Machine SourcePt) => s.1.valid == vs.valid
-    !sitePermitted secondCaseParams p.source site && ref.ended.isSome && vs.values == p.watch.map (fun x => some x.2.2) &&
+    !sitePermitted DerivedSites.params p.source site && ref.ended.isSome && vs.values == p.watch.map (fun x => some x.2.2) &&
       [({} : Env), taking].all (fun env => (ends env).length == picks.length && (ends env).all (·.2.ended.isSome)) &&
       if overlapped then
         (ends {}).all same && (ends taking).any (!same ·) &&
@@ -421,13 +458,13 @@ def losesValidity (p : Program) (site : SourceSite) (overlapped : Bool) : Bool :
 
 /-- A branch on `x`, which is 0, beside a declaration, after a reference `r` is
 declared. -/
-def beside (name : String) (first : List String) (n : Nat) (body : List String) (watch : List Watched) :
+def branchBeside (name : String) (first : List String) (n : Nat) (body : List String) (watch : List Watched) :
     Program × SourceSite :=
   ({ name, source := mainOf (["  let x = 0_u64;", array "a" 3] ++ first ++ [s!"  if x == {n}_u64 \{"] ++ body ++
       ["  }", "  let z = 1_u64;"]), watch }, { fn := "main", first := [first.length + 2], count := 2 })
 
 def localTarget : Program × SourceSite :=
-  beside "a branch that rebinds a reference to its own binding" ["  let r = &x;"] 0
+  branchBeside "a branch that rebinds a reference to its own binding" ["  let r = &x;"] 0
     ["    let t = 1_u64;", "    set r = &t;"] [("r", [2], refTo "t" [3, 0, 0])]
 
 /-- Force the refused site on every schedule. The source leaves an invalid
@@ -456,11 +493,11 @@ def localStaysInside : Bool :=
 /-- The hand-backs that lose whether a reference is valid, each with whether
 only the overlap does. -/
 def invalid : List ((Program × SourceSite) × Bool) := [
-  (beside "a branch that rebinds a reference and then ends it" ["  let r = &x;"] 0
+  (branchBeside "a branch that rebinds a reference and then ends it" ["  let r = &x;"] 0
     ["    set r = &a[0_u64];", "  " ++ DerivedSites.refill]
     [("r", [2], refToElement [1] 0)], false),
   (localTarget, false),
-  (beside "a branch not taken, over a reference that ended" ["  let r = &a[0_u64];", DerivedSites.refill] 1
+  (branchBeside "a branch not taken, over a reference that ended" ["  let r = &a[0_u64];", DerivedSites.refill] 1
     ["    set r = &x;"] [("r", [2], refToElement [1] 0)], false),
   (({ name := "a reference to an element beside a write of the whole array",
       source := mainOf [array "a" 3, DerivedSites.refill, "  let r = &a[0_u64];"],
@@ -493,5 +530,34 @@ def controls : List (Program × SourceSite) := [
     (invalid.filter fun ((p, s), overlapped) => !losesValidity p s overlapped).map
       fun ((p, _), _) => s!"{p.name}: the site is permitted, or its references are as valid as the source's"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+/-- [PAR-1, PAR-2, WAIT-2] The upper bound is captured before either
+iteration marks it. Each iteration has its own run of two identical marks.
+When only the outer site is taken the inner statements write an initially
+unmarked copy in order. When only the inner site is taken they join into
+the original binding. Check that both levels actually ran as requested. -/
+def nestedMarks : Program :=
+  { name := "a loop that marks its upper bound twice per iteration",
+    source := mainOf ["  let s = 2_u64;", "  for (i in 0_u64..s) {",
+      "    set s = 7_u64;", "    set s = 7_u64;", "  }"],
+    watch := [("s", [0], u64V 7)] }
+
+#eval show IO Unit from do
+  let p := nestedMarks
+  let c := p.code
+  let ps := placesOf p.watch
+  let start := Machine.start c
+  let some (expected, ref) := reference p | throw <| IO.userError "no reference execution of the marks"
+  unless ref.ended.isSome && expected == p.watch.map (fun (_, _, v) => some v) do
+    throw <| IO.userError "the source must end with s equal to 7"
+  for (outer, inner) in [(true, false), (false, true), (true, true), (false, false)] do
+    let env : Env := { overlap := fun origin _ => if origin.isEmpty then outer else inner }
+    let some (ok, vs, m) := along c env.unordered (fun _ k => k - 1) (staysLocal c env.unordered)
+        ps fuel true (last ps [none] start) start
+      | throw <| IO.userError "nested marks ran out of steps"
+    let levels := m.members.map fun (_, k) => (k.origin.length, k.taken)
+    unless levels.count (0, outer) == 2 && levels.count (1, inner) == 4 && levels.length == 6 &&
+        ok && vs == expected && endsAlike (some ref) m && !racesE m.trace.toList do
+      throw <| IO.userError s!"marks, outer {outer}, inner {inner}: members {reprStr levels}, ended {m.ended.isSome}"
 
 end MemberProbe

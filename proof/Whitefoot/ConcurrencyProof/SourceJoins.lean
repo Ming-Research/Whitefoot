@@ -464,22 +464,28 @@ theorem control_onward {w : MemberAt} (hw : c.hasMember w = true) (role : pt.cal
   | close _ _ _ | input _ _ => exact h.elim
   | endExecution _ _ _ _ => exact ⟨trivial, trivial⟩
 
+/-- Acceptance reads nothing of what an assignment displaces. -/
+theorem marking_accepts (accepts : sourceRejections c.base.params c.base.source ty = []) :
+    sourceRejections c.marking.base.params c.marking.base.source ty = [] := accepts
+
 theorem member_onward (accepts : sourceRejections c.base.params c.base.source ty = []) (formed : SitesFormed c)
     (follow : SitesFollow c) (texts : ReaderTexts c.base.params c.base.source) {w : MemberAt}
     (role : pt.caller = some (.member w)) (steady : Steady c.base.source { pt with caller := none })
     (inside : c.InMember w pt) :
     RowFinishes (fun ctl => (siteOwing c.base.source).Keeps pt act ctl ∧ ctl.Onto c.Good)
-      (w.row act (c.plainRow { pt with caller := none } act)) := by
+      (w.row act (c.marking.plainRow { pt with caller := none } act)) := by
   obtain ⟨hw, near, within⟩ := inside
-  have straight : RowFinishes Control.Straight (c.plainRow { pt with caller := none } act) :=
-    c.plainRow_finishes _ act (sourceRowWith_straight _ _ _ _ _ _) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  have straight : RowFinishes Control.Straight (c.marking.plainRow { pt with caller := none } act) :=
+    c.marking.plainRow_finishes _ act (sourceRowWith_straight _ _ _ _ _ _) (fun _ => True.intro) fun _ _ _ _ => True.intro
   have still : ¬ (siteOwing c.base.source).starts { pt with caller := none } := by
     rintro ⟨f, t, fn, at', starts⟩
     have none_ := follow.startless w hw f (near.symm.trans fn) pt.pos t within at'
     unfold StartsContext at starts
     rw [none_.1, none_.2] at starts
     rcases starts with starts | starts <;> cases starts
-  refine w.row_finishes act (fun _ h => ?_) (finishes_and (plain_onward accepts formed follow texts steady) straight)
+  refine w.row_finishes act (fun _ h => ?_) (finishes_and
+    (plain_onward (c := c.marking) (marking_accepts accepts) formed ⟨follow.next, follow.startless⟩
+      (RowReasons.marking_texts texts) steady) straight)
   exact control_onward (q := { pt with caller := none }) hw role near near still h.1.1 h.1.2 h.2
 
 theorem memberCall_onward {caller : ActId} (called : pt.caller = some (.call caller))
@@ -771,8 +777,8 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
           let w := loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))
           .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
               (w.next { fn := s.fn, pos := first.1, phase := first.2 },
-                (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs))) []
-            (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+                (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs)))
+            (s.launchCells c.base.params c.base.source pt act) (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
         | _, _, _ => .outside whyNormalExit) := by
     split
     · rename_i into' _
@@ -985,30 +991,31 @@ private theorem contextReasons (accepts : sourceRejections c.code.base.params c.
     (once : ty.SettlesAsRows c.code.base.params c.code.base.source)
     (reach : Reaches c env (Machine.start c) m) (h : stepStrand c env m s = .stop (.stuck why))
     (owner : stuckOwner why = some .contexts) :
-    (MemberWaits c m s ∧ why = whyMemberHost) ∨ why ∈ statementStops ∨ why ∈ guardStops := by
+    (MemberWaits c m s ∧ why = whyMemberHost) ∨ why ∈ statementStops ∨ why ∈ guardStops ∨ why ∈ reduceStops := by
   have settle := siteCode_rowsSettle accepts formed follow texts once
   rcases SourceStops.stopped settle reach h with fine | stop
   · have text := context_text owner
     simp only [contextTexts, List.mem_append] at text
     have own : why ∉ machineStops := fine.2
     simp only [machineStops, List.mem_append, not_or] at own
-    rcases text with ((code | join) | statement) | guard
+    rcases text with (((code | join) | statement) | guard) | reduce
     · exact absurd code fine.1.2
-    · exact absurd join own.2
+    · exact absurd join own.2.1
     · exact absurd statement own.1.1
     · exact absurd guard own.1.2
+    · exact absurd reduce own.2.2
   · exact Owing.joined (kept accepts formed follow texts) settle reach stop
 
 /-- A strand of an execution of an accepted source's code stuck for a reason of
-chapter 12's is so for one of an atomic statement's beginning or of its guard,
-where it is no member that waits. -/
+chapter 12's is so for one of an atomic statement's beginning, of its guard or
+of a site's reduction, where it is no member that waits. -/
 theorem siteCode_contextStops (accepts : sourceRejections c.code.base.params c.code.base.source ty = [])
     (formed : SitesFormed c.code) (follow : SitesFollow c.code)
     (texts : ReaderTexts c.code.base.params c.code.base.source)
     (once : ty.SettlesAsRows c.code.base.params c.code.base.source)
     (reach : Reaches c env (Machine.start c) m) (free : ¬ MemberWaits c m s)
     (h : stepStrand c env m s = .stop (.stuck why)) (owner : stuckOwner why = some .contexts) :
-    why ∈ statementStops ∨ why ∈ guardStops :=
+    why ∈ statementStops ∨ why ∈ guardStops ∨ why ∈ reduceStops :=
   (contextReasons accepts formed follow texts once reach h owner).resolve_left fun member => free member.1
 
 /-- WAIT-3: each context an accepted source starts is joined where the rows
@@ -1021,10 +1028,13 @@ theorem siteCode_joinsDefined (accepts : sourceRejections c.code.base.params c.c
     JoinsAreDefined c env := by
   intro _ m s why reach stuck join
   have owner : ∀ w ∈ joinStops, stuckOwner w = some .contexts := by decide +kernel
-  have apart : ∀ w ∈ joinStops, w ≠ whyMemberHost ∧ w ∉ statementStops ∧ w ∉ guardStops := by decide +kernel
-  rcases contextReasons accepts formed follow texts once reach stuck (owner why join) with ⟨_, member⟩ | statement | guard
+  have apart : ∀ w ∈ joinStops, w ≠ whyMemberHost ∧ w ∉ statementStops ∧ w ∉ guardStops ∧
+      w ∉ reduceStops := by decide +kernel
+  rcases contextReasons accepts formed follow texts once reach stuck (owner why join) with ⟨_, member⟩ | statement |
+    guard | reduce
   · exact (apart why join).1 member
   · exact (apart why join).2.1 statement
-  · exact (apart why join).2.2 guard
+  · exact (apart why join).2.2.1 guard
+  · exact (apart why join).2.2.2 reduce
 
 end Kernel
