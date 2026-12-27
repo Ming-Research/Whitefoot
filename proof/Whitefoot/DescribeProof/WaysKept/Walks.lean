@@ -165,15 +165,43 @@ theorem walk_same {idx : String → Option Int} : ∀ (p : SPath) (a b : Owned) 
 
 /-! ## The place a path selects in two stores -/
 
+/-- The point at which the walk starts. An index on a captured range
+first selects a physical place in the capture and changes the type to
+the element type. That index is no longer part of the walk. -/
+inductive WalkStart (σ : StateSetting) (idx : String → Option Int) (ty : σ.Ty) :
+    Held → SPath → Place → σ.Ty → SPath → Prop
+  | ref (p : Place) (ks : List Place) (path : SPath) : WalkStart σ idx ty (.ref p ks) path p ty path
+  | range (b : RunBase) (es ks : List Place) (i : String) (rest : SPath) (z : Int) (el : σ.Ty) (p : Place) :
+      idx i = some z → 0 ≤ z → σ.element ty = some el → es[z.toNat]? = some p →
+      WalkStart σ idx ty (.range b es ks) (.index i :: rest) p el rest
+
+/-- A selection made by `targetAt` starts at the named root or at the
+source of an element capture. The latter traverses only its suffix. -/
+inductive SelectionSource (st : State σ) (v : SValuation) (tg : RefTarget) : σ.Ty → Held → SPath → Prop
+  | root (p : Place) (ver : String) (ty : σ.Ty) (parent : Held) :
+      v.place tg.root = some p → st.rootVer tg.root = some ver → st.isVer ver = true →
+      st.tyOf ver = some ty → parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent →
+      SelectionSource st v tg ty parent tg.path
+  | element (source : String) (below : SPath) (ty : σ.Ty) (parent : Held) :
+      tg.capture = .element source below → (st.tyOf source).bind σ.referent = some ty →
+      contentIn (evalAll σ v st) source = some parent → SelectionSource st v tg ty parent below
+
+/-- The starting place, type and remaining path belong to this very
+target and valuation. -/
+def WalkOrigin (st : State σ) (v : SValuation) (tg : RefTarget) (p : Place) (el : σ.Ty) (path : SPath) : Prop :=
+  ∃ baseTy parent full, SelectionSource st v tg baseTy parent full ∧
+    WalkStart σ (contentIndex (evalAll σ v st)) baseTy parent full p el path
+
 /-- `selectedPlace` finds the same place in two stores where, in the value the path's
 steps start in, they find the same part. -/
-theorem selected_same {s t : Store} {idx : String → Option Int} {ty : σ.Ty} {h : Held} {path : SPath} {q : Place}
+theorem selected_same_from {s t : Store} {idx : String → Option Int} {ty : σ.Ty} {h : Held} {path : SPath} {q : Place}
     (found : selectedPlace σ s idx ty h path = some q)
-    (same : ∀ (p : Place) (el tp : σ.Ty) (tail : SPath) (w : Owned) (r : Path), ownedAt s p = some w →
+    (same : ∀ (p : Place) (el tp : σ.Ty) (tail : SPath) (w : Owned) (r : Path),
+      WalkStart σ idx ty h path p el tail → ownedAt s p = some w →
       walkPath σ idx w el tail = some (r, tp) → q = p.below r → tail ≠ [] →
         ∃ w', ownedAt t p = some w' ∧ walkPath σ idx w' el tail = some (r, tp)) :
     selectedPlace σ t idx ty h path = some q := by
-  have under : ∀ (p : Place) (el : σ.Ty) (tail : SPath),
+  have under : ∀ (p : Place) (el : σ.Ty) (tail : SPath), WalkStart σ idx ty h path p el tail →
       (if tail.isEmpty then some p else do
         let w ← ownedAt s p
         let (r, _) ← walkPath σ idx w el tail
@@ -182,20 +210,20 @@ theorem selected_same {s t : Store} {idx : String → Option Int} {ty : σ.Ty} {
         let w ← ownedAt t p
         let (r, _) ← walkPath σ idx w el tail
         return (⟨p.root, p.path ++ r⟩ : Place)) = some q := by
-    intro p el tail h
+    intro p el tail start h
     cases tail with
     | nil => exact h
     | cons x xs =>
       simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h ⊢
       obtain ⟨w, here, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨r, tp⟩, walk, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨w', there, walk'⟩ := same p el tp (x :: xs) w r here walk (Option.some.inj h).symm (List.cons_ne_nil _ _)
+      obtain ⟨w', there, walk'⟩ := same p el tp (x :: xs) w r start here walk (Option.some.inj h).symm (List.cons_ne_nil _ _)
       simp only [there, walk', Option.bind_eq_bind, Option.bind_some]
       exact h
   unfold selectedPlace at found ⊢
   cases h with
   | owned _ => cases found
-  | ref p ks => exact under _ _ _ found
+  | ref p ks => exact under _ _ _ (.ref p ks path) found
   | range b es ks =>
     cases path with
     | nil => cases found
@@ -215,8 +243,19 @@ theorem selected_same {s t : Store} {idx : String → Option Int} {ty : σ.Ty} {
         | some x =>
           rw [hd] at found
           cases x with
-          | inl q' => exact under _ _ _ found
+          | inl q' =>
+            obtain ⟨e, at_, eq⟩ := Option.map_eq_some_iff.1 hd
+            cases eq
+            exact under _ _ _ (.range b es ks i rest z el e hz (of_guard_some hu) he at_) found
           | inr _ => cases found
+
+theorem selected_same {s t : Store} {idx : String → Option Int} {ty : σ.Ty} {h : Held} {path : SPath} {q : Place}
+    (found : selectedPlace σ s idx ty h path = some q)
+    (same : ∀ (p : Place) (el tp : σ.Ty) (tail : SPath) (w : Owned) (r : Path), ownedAt s p = some w →
+      walkPath σ idx w el tail = some (r, tp) → q = p.below r → tail ≠ [] →
+        ∃ w', ownedAt t p = some w' ∧ walkPath σ idx w' el tail = some (r, tp)) :
+    selectedPlace σ t idx ty h path = some q := by
+  exact selected_same_from found fun p el tp tail w r _ => same p el tp tail w r
 
 /-! ## The target a held reference has in two stores -/
 
@@ -259,9 +298,9 @@ theorem selected_under {s : Store} {idx : String → Option Int} {ty : σ.Ty} {g
 /-- A target a held reference has in a store it has in another where each path to a
 place at or above those it refers to selects that place too, and where such a place
 that holds a value holds one there. -/
-theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty : σ.Ty}
+theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty : σ.Ty}
     (selected : ∀ (ty' : σ.Ty) (g : Held) (path : SPath) (q : Place),
-      selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q → LiesAlong h q →
+      SelectionSource st v r ty' g path → selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q → LiesAlong h q →
         selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
     (owned : ∀ b : Place, LiesAlong h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
     (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
@@ -280,6 +319,7 @@ theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarg
   cases hb : parentIn (evalAll σ v st) (st.projectionOf r.root) p with
   | none => simp [targetAt, hp, hr, hv, hty, hb] at at_
   | some parent =>
+  have origin := SelectionSource.root (st := st) (v := v) (tg := r) p ver baseTy parent hp hr hv hty hb
   let known : Store → Option Place := fun S =>
     if r.path.isEmpty then some p else selectedPlace σ S (contentIndex (evalAll σ v st)) baseTy parent r.path
   let versioned : Place → Bool := fun q =>
@@ -293,7 +333,7 @@ theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarg
     simp only [known] at eq ⊢
     split at eq
     · next c => rw [ite_eq_left c]; exact eq
-    · next c => rw [ite_eq_right c]; exact selected _ _ _ _ eq reach
+    · next c => rw [ite_eq_right c]; exact selected _ _ _ _ origin eq reach
   have any : ∀ f : Place → Bool, (known s).any f = true → (∀ q0, f q0 = true → LiesAlong h q0) →
       (known t).any f = true := by
     intro f holds reach
@@ -325,7 +365,7 @@ theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarg
         intro S
         simp [targetAt, hp, hr, hv, hty, hb, plain]
       rw [eq, Bool.and_eq_true, beq_iff_eq] at at_ ⊢
-      exact ⟨at_.1, selected _ _ _ _ at_.2 (reach q (ov_covers_refl q))⟩
+      exact ⟨at_.1, selected _ _ _ _ origin at_.2 (reach q (ov_covers_refl q))⟩
     cases saved : r.capture.isSaved with
     | true =>
       have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty =
@@ -357,7 +397,8 @@ theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarg
           obtain ⟨⟨h1, h2⟩, h3, h4⟩ := at_
           obtain ⟨z, mem, cover⟩ := selected_under h2
           obtain rfl := List.mem_singleton.1 mem
-          exact ⟨⟨h1, selected _ _ _ _ h2 (reach q (ov_covers_refl q))⟩,
+          exact ⟨⟨h1, selected _ _ _ _ (.element source below sourceTy _ taken hs hg) h2
+            (reach q (ov_covers_refl q))⟩,
             any _ h3 (fun q0 above => reach q0 (ov_covers_trans above cover)), h4⟩
         | range b es ks' =>
           have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty = ((pathTy σ sourceTy below).any (σ.sameTy ty) &&
@@ -374,9 +415,18 @@ theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarg
             have := List.all_eq_true.1 holds.2 z mem
             simp only [Bool.and_eq_true] at this
             exact this.1
-          exact ⟨⟨h1, selected _ _ _ _ h2 (reach q (ov_covers_refl q))⟩,
+          exact ⟨⟨h1, selected _ _ _ _ (.element source below sourceTy _ taken hs hg) h2
+            (reach q (ov_covers_refl q))⟩,
             runs _ _ _ (fun q0 above => reach q0 (ov_covers_trans above (ov_covers_trans inside cover))) h3, h4⟩
       | _ => simp [targetAt, hp, hr, hv, hty, hb, taken, Capture.isSaved] at at_
+
+theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty : σ.Ty}
+    (selected : ∀ (ty' : σ.Ty) (g : Held) (path : SPath) (q : Place),
+      selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q → LiesAlong h q →
+        selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
+    (owned : ∀ b : Place, LiesAlong h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
+    (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
+  exact target_moves_from (fun baseTy parent path q _ => selected baseTy parent path q) owned at_
 
 end WaysKept
 end Kernel
