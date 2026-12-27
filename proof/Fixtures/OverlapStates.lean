@@ -682,6 +682,69 @@ def movedDiffers (view : Machine SourcePt → Machine SourcePt) : Option (List D
   (DeclaredPlaces.treeOf movedText).map fun tree =>
     { subject tree (some [{ fn := "main", first := [5], count := 2 }]) with view }.differs
 
+/-- The second conditional names the ended reference. The first gets a copy
+too, then starts two members of its own, neither of which names it. As in
+`movedText`, the sites are explicit and we ask only about the reading. -/
+def movedNested : String := text [] [DerivedSites.array "a" 3, "  let r = &a;", "  let b = move a;",
+  "  if 0_u64 == 0_u64 {", "    let x = 1_u64;", "    let y = 2_u64;", "  }",
+  "  if 0_u64 == 1_u64 {", "    let v = r^[0_u64];", "  }"]
+
+/-- Validity at the launch, at the two inner entries and on resuming the
+outer member. Read the actual machines, including the scope exit. -/
+def nestedValidity (c : SiteCode) : List (String × Bool) :=
+  let r := binderName "r" [1]
+  (inOrder c).filterMap fun m => do
+    let f ← (m.strand? []).bind (·.frames.head?)
+    let w ← f.point.inside
+    let where_ ←
+      if w.region == [3] && w.given.contains r then
+        if c.launchesRun f.point then some "before"
+        else if m.members.length == 4 then some "after" else none
+      else if f.point.phase == 0 && w.given.isEmpty then
+        if w.region == [3, 0, 0] then some "x" else if w.region == [3, 0, 1] then some "y" else none
+      else none
+    return (where_, refValid (m.asStatements c).trace (.binding ([], 0) r))
+
+#eval show IO Unit from do
+  let some tree := DeclaredPlaces.treeOf movedNested | throw (IO.userError "no tree for nested references")
+  let S := subject tree (some [{ fn := "main", first := [3], count := 2 },
+    { fn := "main", first := [3, 0, 0], count := 2 }])
+  let seen := nestedValidity S.code
+  unless whole S.code && seen.take 3 == [("before", false), ("x", false), ("y", false)] &&
+      !(seen.drop 3).isEmpty && (seen.drop 3).all (· == ("after", false)) do
+    throw (IO.userError s!"validity of r across the inner launch: {repr seen}, ended: {whole S.code}")
+
+/-- Both members are calls, and each reads the reference parameter. Only
+these two statements form a site, so no earlier member can affect the test. -/
+def callsReading : String :=
+  given "  let a = 7_u64;" "&u64) -> result: unit reads(r)"
+    ["  let b = 0_u64;", "  let c = 0_u64;", "  store(slot: &b, value: r^);", "  store(slot: &c, value: r^);"]
+
+#eval show IO Unit from do
+  let some tree := DeclaredPlaces.treeOf callsReading | throw (IO.userError "no tree for calls reading r")
+  let S := subject tree (some [{ fn := "f", first := [2], count := 2 }])
+  let ms := (inOrder S.code).map (Machine.asStatements S.code)
+  let sym := S.F.sym
+  let xs := arrivalsOf (sourceStateSettingOf (typeDeclsOf tree)) S.F.hist sym.joinOf sym.preds sym.opens S.F.referent ms
+  let roles := xs.filterMap fun (pt, _) => match pt.caller with
+    | some (.launch none refs none) => some (pt.pos, refs.map (·.1))
+    | some (.call _) => if pt.phase == 0 then some (pt.pos, []) else none
+    | none => none
+    | _ => some (pt.pos, ["unexpected member"])
+  unless whole S.code && roles == [([2], ["r"]), ([2], []), ([3], [])] do
+    throw (IO.userError s!"the launch and entries of two calls reading r: {repr roles}")
+
+-- The model itself holds a reference to a reference variable. It has a
+-- private input name, distinct from the copy the source reads.
+#eval show IO Unit from do
+  let some tree := DeclaredPlaces.treeOf throughInside | throw (IO.userError "no tree for the outer parameter")
+  let S := subject tree
+  let found := (inOrder S.code).any fun m => m.running.any fun (act, w) =>
+    w.fn == "f" && w.region == [0] && w.given.contains "r" && (m.store.root? (.binding act "r")).isSome &&
+      sameHeld (m.store.root? (.binding act "%arg.r")) (some (Held.ref (Place.binding w.base "r"))) &&
+      sameHeld (m.store.root? (.binding act "r")) (m.store.root? (.binding w.base "r"))
+  unless found do throw (IO.userError "no member holds both the private input and the copy of r")
+
 /-! ### A reference to a local of an ended block -/
 
 /-- The arrivals the edges of the source do not lead to in a reading of a
