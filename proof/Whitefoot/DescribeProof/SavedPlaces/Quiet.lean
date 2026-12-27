@@ -32,28 +32,72 @@ theorem incoming_shared (wf : S.WellFormed = true) (wt : T.WellFormed = true)
   exact List.filter_congr fun t ht => ClauseReads.selected_alike wf wf wt (fun _ h => h) sub keeps took
     (Extend.targetsOf_ok (Extend.wellFormed_iff.1 wf) _ _ t ht)
 
-theorem NamedReference.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
-    (quiet : Extend.Quiet S T) (keeps : KeepsInputs S u w) (place : w.place = u.place)
-    {x root : String} {g : Held} (hx : S.has x = true) (n : NamedReference S u a x root g) :
-    NamedReference T w a x root g := by
+/-- The current version can get a new name at a join even when the
+binding of the reference itself does not. Use the content of the chosen
+input, and keep the entry capture of a projected root. -/
+theorem NamedReference.carried (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S u w)
+    {x root : String} {g : Held} {b : ArrivalAt σ} (hx : S.has x = true)
+    (place : w.place root = u.place root) (formal : T.formal? root = S.formal? root)
+    (store : rootContent T b root = rootContent S a root)
+    (version : ∀ ev, S.rootVer root = some ev → ∃ y, T.rootVer root = some y ∧
+      T.tyOf y = T.tyOf ev ∧ contentIn (evalAll σ w T) y = contentIn (evalAll σ w T) ev)
+    (n : NamedReference S u a x root g) : NamedReference T w b x root g := by
   obtain ⟨ev, ver, names⟩ := n
+  obtain ⟨y, now, type, same⟩ := version ev ver
   have he : S.has ev = true := has_of_isVer (wf_rootVer wf (root, ev) (mem_of_lookup _ ver))
-  have sub := quiet.adds.nodes
-  have content : ∀ {y}, S.has y = true → contentIn (evalAll σ w T) y = contentIn (evalAll σ u S) y :=
+  have content : ∀ {z}, S.has z = true → contentIn (evalAll σ w T) z = contentIn (evalAll σ u S) z :=
     fun h => ClauseReads.content_shared wf wf wt (fun _ h => h) sub keeps h
+  have proj : T.projectionOf root = S.projectionOf root := by
+    unfold State.projectionOf
+    rw [formal]
   have parent : (S.projectionOf root).bind (contentIn (evalAll σ w T)) =
       (S.projectionOf root).bind (contentIn (evalAll σ u S)) := by
     cases hp : S.projectionOf root with
     | none => rfl
     | some c =>
-      obtain ⟨d, formal, _, rfl⟩ := projection_formal hp
-      exact content (has_of_isVal (wf_known wf (root, d) (known_of_formal formal)).2)
-  refine ⟨ev, (quiet.rootVer root).trans ver, ?_⟩
-  rw [Locations.locations_in wf wt sub hx, quiet.projectionOf, place, parent,
-    tyOf_cases wf wt sub (.inl he), tyOf_cases wf wt sub (.inl hx)]
-  unfold contentValue rootContent
-  rw [content he, quiet.formal?]
+      obtain ⟨d, found, _, rfl⟩ := projection_formal hp
+      exact content (has_of_isVal (wf_known wf (root, d) (known_of_formal found)).2)
+  refine ⟨y, now, ?_⟩
+  rw [Locations.locations_in wf wt sub hx, proj, place, parent, type,
+    tyOf_cases wf wt sub (.inl he), tyOf_cases wf wt sub (.inl hx), store]
+  unfold contentValue
+  rw [same, content he]
   exact names
+
+theorem NamedReference.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+    (quiet : Extend.Quiet S T) (keeps : KeepsInputs S u w) (place : w.place = u.place)
+    {x root : String} {g : Held} (hx : S.has x = true) (n : NamedReference S u a x root g) :
+    NamedReference T w a x root g := by
+  refine n.carried wf wt quiet.adds.nodes keeps hx (congrFun place root) (quiet.formal? root) ?_
+    (fun ev ver => ⟨ev, (quiet.rootVer root).trans ver, rfl, rfl⟩)
+  unfold rootContent
+  rw [quiet.formal?]
+
+/-- Renaming the holder needs only inclusion of its locations. Each
+place keeps its own witness even if the new name has other targets. -/
+theorem NamedReference.rename {x y root : String} {g : Held}
+    (type : S.tyOf y = S.tyOf x) (locs : S.locationsOf x ⊆ S.locationsOf y)
+    (n : NamedReference S u a x root g) : NamedReference S u a y root g := by
+  obtain ⟨ev, ver, names⟩ := n
+  refine ⟨ev, ver, ?_⟩
+  rw [type]
+  exact names.weaken locs (fun _ h => h)
+
+theorem NamedReference.copied (wf : S.WellFormed = true) {x y root : String} {g : Held}
+    (hx : S.has x = true) (hy : S.has y = true) (type : S.tyOf y = S.tyOf x)
+    (copy : S.targetsOf S.nodes.length y = S.targetsOf S.nodes.length x)
+    (n : NamedReference S u a x root g) : NamedReference S u a y root g := by
+  apply n.rename type
+  intro l hl
+  rw [Locations.locations_copy wf hy hx copy]
+  exact hl
+
+theorem NamedReference.joined (wf : S.WellFormed = true) {x y root j : String} {g : Held}
+    {ins : List String} {ty : σ.Ty} {i : Nat} (hx : S.has x = true) (type : S.tyOf y = S.tyOf x)
+    (node : (⟨y, .ver (.joined j ins), ty⟩ : SNode σ) ∈ S.nodes) (input : ins[i]? = some x)
+    (n : NamedReference S u a x root g) : NamedReference S u a y root g :=
+  n.rename type (Locations.locations_joined wf node hx input)
 
 theorem PlacesNamed.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (quiet : Extend.Quiet S T) (keeps : KeepsInputs S u w) (took : w.took = u.took)
