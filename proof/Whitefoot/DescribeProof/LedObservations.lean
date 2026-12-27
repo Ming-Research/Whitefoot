@@ -33,11 +33,12 @@ theorem part_at_head {idx i : String → Option Int} {s : SStep} {t : Observatio
     · exact PartAlike.field _ _ _
     · next vn f _ _ =>
       obtain ⟨rfl, rfl⟩ := next_
+      show ObservationStep.part σ x ty (.payload vn f) = ObservationStep.part σ y ty (.payload vn f)
       cases variants : σ.variants ty with
-      | none => simp [PartAlike, stepAt, ObservationStep.part, variants]
+      | none => simp only [ObservationStep.part, variants]
       | some vs =>
         cases field : σ.payloadField ty vn f with
-        | none => simp [PartAlike, stepAt, ObservationStep.part, variants, field]
+        | none => simp only [ObservationStep.part, variants, field]
         | some pair =>
           obtain ⟨k, el⟩ := pair
           exact PartAlike.payload (payload_named variants field same) vn f
