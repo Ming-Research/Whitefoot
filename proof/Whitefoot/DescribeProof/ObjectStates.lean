@@ -132,8 +132,7 @@ theorem brought (h : DescribePremises w permits src env start received) (covered
     (meets : StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
       (R.startOf src start).store start objectTy)
     {i : Nat} {x : StartObject} (get : start.objects[i]? = some x) (shared : x.kind = .shared)
-    (as_ : R.ownType src ty = some (objectTy i)) (formed : carriedUnformed (R.setting src) ty = []) :
-    R.StateMeets src m' ([], i) ty := by
+    (as_ : R.ownType src ty = some (objectTy i)) : R.StateMeets src m' ([], i) ty := by
   cases prior with
   | nil =>
     have initial : m' = Machine.start (R.started src start received) := so.execution
@@ -153,7 +152,7 @@ theorem brought (h : DescribePremises w permits src env start received) (covered
       rw [here]
       exact Option.some_ne_none _)
     have prev := (so.before _ (List.suffix_refl _)).2.brought m rfl objectTy
-      (fun n mem => waited n (List.mem_cons_of_mem _ mem)) meets i x ty get shared as_ formed
+      (fun n mem => waited n (List.mem_cons_of_mem _ mem)) meets i x ty get shared as_
     refine preserved h covered free so there as_ prev ?_
     intro n later s f st acts root ver u site sub wait edge atomic
     exact waited n (List.mem_cons_of_mem _ (sub.subset List.mem_cons_self)) s f i (Option.isSome_iff_exists.2 ⟨x, get⟩)
@@ -177,9 +176,9 @@ theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSele
     have eq : m = n := Option.some.inj (show some m = some n from mem)
     subst n
     exact made h covered free values so created listed at_ type as_ to_
-  · intro n mem objectTy waited meets i x ty get shared as_ formed_
+  · intro n mem objectTy waited meets i x ty get shared as_
     have eq : m = n := Option.some.inj (show some m = some n from mem)
     subst n
-    exact brought h covered free so waited meets get shared as_ formed_
+    exact brought h covered free so waited meets get shared as_
 
 end Kernel

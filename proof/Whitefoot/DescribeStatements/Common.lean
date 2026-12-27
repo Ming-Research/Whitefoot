@@ -724,9 +724,8 @@ that the reader's map gives the one type of chapter 7.
   of the start gives it, under which each state met its invariants at the
   start. Two typings of the start can differ on an object, and an atomic
   statement leaves a state of its own handle's type, so the typing is one each
-  statement that waited so far agrees with (`WaitedAs`). It is asked of the
-  types whose invariants are formed, as an atomic statement's is
-  (`State.atomicInvariant?`).
+  statement that waited so far agrees with (`WaitedAs`). The guarantee covers
+  every type mapped to that object's entry type.
 
 Neither names a premise or a machine after `ms`, so an induction on the
 execution can carry them. -/
@@ -742,7 +741,7 @@ structure ObjectStatesHold (src : SourceProgram) (env : Env) (start : EntryStart
     StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
       (R.startOf src start).store start objectTy →
     ∀ (i : Nat) (x : StartObject) (ty : (R.setting src).Ty), start.objects[i]? = some x → x.kind = .shared →
-      R.ownType src ty = some (objectTy i) → carriedUnformed (R.setting src) ty = [] → R.StateMeets src m ([], i) ty
+      R.ownType src ty = some (objectTy i) → R.StateMeets src m ([], i) ty
 
 /-! #### What a started call was given -/
 
