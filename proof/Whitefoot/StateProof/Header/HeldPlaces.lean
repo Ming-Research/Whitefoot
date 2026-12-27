@@ -67,7 +67,7 @@ theorem locations_direct (wf : S.WellFormed = true) (hx : S.has x = true)
     runLoc (directLoc t) t.capture.steps t.capture.mode? ∈ S.locations x := by
   refine (mem_locations wf hx).2 ⟨t, ht, ?_⟩
   cases h : t.capture with
-  | element .. => rw [h] at noParent; cases noParent
+  | element _ _ => rw [h] at noParent; cases noParent
   | saved l => exact absurd h (fresh l)
   | interval m a b y =>
     rw [h] at noParent
@@ -174,7 +174,7 @@ theorem NamesHeld.child (wf : S.WellFormed = true) (hx : S.has x = true)
   obtain ⟨d, hd, root, kind, q, T, u, el, path, hty, old, all⟩ := n p mem
   have h : Way d way rest := by
     cases g with
-    | range .. => exact .inl ⟨kind, step⟩
+    | range _ _ _ => exact .inl ⟨kind, step⟩
     | _ => exact .inr ⟨Option.isNone_iff_eq_none.1 (Option.isSome_eq_false_iff.1 kind), step⟩
   refine ⟨_, locations_child wf hx ht cap hd root, ?_, ?_, q ++ r, T, u, e,
     path_below apart path r, hty, type, ?_⟩
