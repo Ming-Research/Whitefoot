@@ -2725,8 +2725,11 @@ structure Refs (c : C) (env : Env) (m : Machine P) : Prop where
   plain : ∀ r h, m.store.root? r = some h → h.places ≠ [] → ∃ a i, r = .binding a i
   result : ∀ y ∈ m.strands, ∀ v, y.result = some v → v.targets = none
   host : ∀ y ∈ m.strands, HostValue y
-  /-- The storage of the entry's caller holds no reference. -/
-  lent : ∀ d i h, Lends c d → m.store.root? (.binding d i) = some h → h.places = []
+  /-- A binding reached through the entry's caller is itself the caller's.
+  No frame runs there, so a row can bind a reference there only to places
+  the caller could already name. -/
+  lent : ∀ d i h, Lends c d → m.store.root? (.binding d i) = some h →
+    ∀ p ∈ h.places, ∀ b j, p.root = .binding b j → Lends c b
 
 theorem deep_of {u : StrandId} {x : Strand P} {b : ActId} {ks : List StrandId} {A : List Key}
     (look : m.strand? u = some x) (suf : (b, ks) :: A <:+ keys x) : Deep m u A.length := by
@@ -2820,8 +2823,7 @@ theorem Refs.named (refs : Refs c env m) (reach : Reaches c env (Machine.start c
     have w := struct_reaches reach
     rcases refs.local reach look clear top loc b i root with gone | own | ⟨v, l, always⟩ | ⟨y, hy, _, owes⟩
     · rcases gone with lent | gone
-      · rw [refs.lent b i h lent found] at hp
-        cases hp
+      · exact .inl (.inl (refs.lent b i h lent found p hp d j hd))
       · exact absurd (w.inv.bound b i (by rw [found]; rfl)) gone.2
     · subst own
       exact refs.bind u x b ks A i h look (by rw [top]; exact List.suffix_refl _) found p hp d j hd
@@ -2900,11 +2902,21 @@ theorem Refs.start : Refs c env (Machine.start c : Machine P) := by
   · intro y hy k d w nx v h
     rw [one y hy] at h
     cases h
-  · intro d i h lent found
-    refine Classical.byContradiction fun ne => ?_
-    obtain ⟨p, hp⟩ := List.exists_mem_of_ne_nil _ ne
-    obtain ⟨x, e, _⟩ := argument _ h found p hp
-    exact lent.act_ne (Root.binding.inj e).1.symm
+  · intro d i h _ found p hp
+    obtain ⟨_, _, lends⟩ := argument _ h found p hp
+    exact lends
+
+/-- A reference handed back to `b` selects a binding of `b` or one a
+reference of `b` already selected before the row. -/
+private theorem handed_root {s : Store} {b d : ActId} {p : Place} {j : String}
+    (localAt : LocalTo [s] b [] p) (root : p.root = .binding d j) :
+    d = b ∨ ∃ i h, s.root? (.binding b i) = some h ∧ ∃ q ∈ h.places, q.root = .binding d j := by
+  rcases localAt d j root with own | ⟨_, he, _⟩ | ⟨t, ht, i, h, found, q, hq, cov⟩
+  · exact .inl own
+  · cases he
+  · cases List.mem_singleton.mp ht
+    simp only [Place.covers, Bool.and_eq_true, beq_iff_eq] at cov
+    exact .inr ⟨i, h, found, q, hq, cov.1.symm.trans root⟩
 
 /-- A step keeps the references in their frames' reach. -/
 theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c) m)
@@ -2951,12 +2963,9 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
         cases e'
         exact refs.named reach look (by rw [idle]; rfl) top named p hp d j hd
       · exact absurd (w.allocated hy owns) fresh
-      · rcases handed p hp d j hd with own | ⟨_, he, _⟩ | ⟨s, hs, name, h', found', q, hq, cov⟩
+      · rcases handed_root (handed p hp) hd with own | ⟨name, h', found', q, hq, root⟩
         · exact .inr (.inl own)
-        · cases he
-        · cases List.mem_singleton.mp hs
-          simp only [Place.covers, Bool.and_eq_true, beq_iff_eq] at cov
-          exact refs.bind u y b ks A name h' found suf found' q hq d j (cov.1.symm.trans hd)
+        · exact refs.bind u y b ks A name h' found suf found' q hq d j root
   -- A reference in an activation the step begins.
   have newBind : ∀ b i h, ¬ Allocated m b → n.store.root? (.binding b i) = some h → ∀ p ∈ h.places,
       ∃ a ks A, keys x = (a, ks) :: A ∧ x.pending = [] ∧ Sees c env m src.concerns A.length a p := by
@@ -3136,15 +3145,17 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
     · intro k d w nx v h
       rw [(born y hB).mode] at h
       cases h
-  · intro b i h lent held
-    refine Classical.byContradiction fun ne => ?_
+  · intro b i h lent held p hp d j hd
     obtain ⟨al, _, none'⟩ := lends_reaches reach lent
-    rcases feeds _ _ held ne with was | ⟨a, ks, A, b', i', top, _, er, own, _⟩
-    · exact ne (refs.lent b i h lent was)
+    rcases feeds _ _ held (fun e => by rw [e] at hp; cases hp) with was | ⟨a, ks, A, b', i', top, _, er, own, _⟩
+    · exact refs.lent b i h lent was p hp d j hd
     · cases er
-      rcases own with rfl | fresh
-      · exact none' x mem (List.mem_append_left _ (by rw [top]; exact List.mem_cons_self))
-      · exact fresh al
+      rcases own with rfl | fresh | handed
+      · exact (none' x mem (List.mem_append_left _ (by rw [top]; exact List.mem_cons_self))).elim
+      · exact absurd al fresh
+      · rcases handed_root (handed p hp) hd with rfl | ⟨name, h', found, q, hq, root⟩
+        · exact lent
+        · exact refs.lent b name h' lent found q hq d j root
 
 /-- Where each step names only its frame's places, every machine on the way
 has its references in their frames' reach. -/
