@@ -44,7 +44,7 @@ theorem PlacesNamed.joinWhole (take : Take j fork inputs i k S first J (v.atJoin
   obtain ⟨y, old, type, which⟩ := join_input take (rv := (r, x)) (mem_of_lookup _ ver)
   change S.rootVer r = some y at old
   change J.tyOf x = J.tyOf y at type
-  have hy := has_of_isVer (wf_rootVer wf (r, y) (mem_of_lookup _ old))
+  have hy : S.has y = true := has_of_isVer (wf_rootVer wf (r, y) (mem_of_lookup _ old))
   have present : J.has y = true := by
     obtain ⟨n, hn, eq⟩ := node_of_has hy
     rw [← eq]
