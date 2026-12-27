@@ -4,8 +4,8 @@ import Whitefoot.WalkTests
 /-!
 # Showing `EventReadsTyped` at one read of a run
 
-`EventReadsTyped` is open (#1925), so it needs evidence that its conditions
-are met where a program runs. `RowRead` and `GuardRead` say of one read of a
+`EventReadsTyped` is proved (`eventReadsTyped`). Its conditions are met where a
+program runs. `RowRead` and `GuardRead` say of one read of a
 row, and of one read of a guard, that every condition the statement takes
 holds there and that its conclusion does too. `row_read` and `guard_read`
 prove them, without the statement, at a machine a realized run reaches, from
@@ -77,7 +77,7 @@ theorem plainRefs_kinded {tc : TypeCells T} {b : Body T} {s : Store} {act : ActI
     RefsKinded tc b (fun _ => none) s act := by
   unfold plainRefs at ok
   obtain ⟨params, locals⟩ := Bool.and_eq_true_iff.mp ok
-  intro x κ h kind reference held
+  intro x κ h _ kind reference held _
   unfold bindingKind at kind
   by_cases arg : isArgName x = true
   · simp only [arg, ↓reduceIte, Option.bind_eq_some_iff, Option.map_eq_some_iff] at kind
@@ -424,9 +424,7 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
   obtain ⟨claims, sa', next, matched, held, _⟩ := d.next (a := x) (value := value) starts
   rw [index'] at next
   obtain rfl := Option.some.inj next
-  have refs : ∀ (row : Row P) (v : Store) (acc : List RowEvent),
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row v acc →
-        RefsKinded d.R.tc d.b (fun _ => none) v d.f.act := fun _ _ _ path => plain_at plain path
+  have refs : RowKinded d fun _ => none := fun _ _ _ _ _ _ _ path _ x _ => plain_at plain path x
   obtain ⟨pre, e, post, left, right, row₀, s₀, acc₀, trace, split, size, facts, inside, moves⟩ :=
     event_stands d partBoundariesHold transfers named refs ordinary index'
   refine ⟨site d (fun _ => none), rfl, rfl, entered d _ transfers named, answered d _, ordinary, pre, post, e, left, right,

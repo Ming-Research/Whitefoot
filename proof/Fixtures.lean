@@ -26,6 +26,7 @@ import Fixtures.FirstCaseTyped
 import Fixtures.EventReadCases
 import Fixtures.EventReads
 import Fixtures.FirstCaseReferences
+import Fixtures.ReferenceRuns
 import Fixtures.TypeStops
 import Fixtures.Dedup
 import Fixtures.MemberEnds
@@ -251,6 +252,7 @@ import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
+import Fixtures.ReturnReads
 import Fixtures.OverlapStatesTesting
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
@@ -367,6 +369,7 @@ import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
+import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
@@ -415,8 +418,12 @@ import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
 import Fixtures.RangesBelow
+import Fixtures.CallReach
 import Fixtures.SiblingArguments
 import Fixtures.RowCover
+import Fixtures.MemberReads
+import Fixtures.MemberBounds
+import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
@@ -428,8 +435,11 @@ import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.WordReferents
 import Fixtures.StoreWays
+import Fixtures.LedAlike
 import Fixtures.EndedTemporaries
+import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
+import Fixtures.KnownReferents
