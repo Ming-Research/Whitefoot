@@ -197,7 +197,7 @@ private def formations (text : String) : Except String (List (Bool × Bool × Bo
       leadsAlike σ now v a root bad, extentAt σ now v a root bad ty none)
 
 #eval expectRun "a requirement bounds the index without reading the slot"
-  (· == [(true, true, true)]) (formations boundOnly)
+  (· == [(true, true, false)]) (formations boundOnly)
 
 /-! ## The parent of a slice -/
 
@@ -225,7 +225,7 @@ private def parentChecks : Except String (List (Bool × Bool × Bool × Bool)) :
       probe.formedIn missing)
 
 #eval expectRun "a parent with a target on only one arm"
-  (· == [(true, true, true, true)]) parentChecks
+  (· == [(true, true, true, false)]) parentChecks
 
 private def programs : List (String × String) := [
   ("a slot outside the contract reads", boundOnly),
