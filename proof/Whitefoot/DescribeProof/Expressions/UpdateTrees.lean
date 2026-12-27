@@ -99,7 +99,7 @@ private theorem first_passed (atoms : HeldAtoms m.held)
   · next a' tail =>
     injection hit with eq
     subst a
-    rw [args_atoms (only_args atoms d hk (by decide)), List.filter_cons, is]
+    rw [args_atoms (only_args atoms d hk (by rfl)), List.filter_cons, is]
     exact ⟨none, _, rfl⟩
   · next tag x sep a' tail =>
     injection hit with eq
@@ -120,7 +120,7 @@ private theorem first_passed (atoms : HeldAtoms m.held)
     rw [written_node (p := "fieldinit") (by decide) (by decide)] at field
     obtain ⟨n, _, _, eq⟩ := fieldinit_shape field.self
     obtain rfl := written_word atoms (List.cons.inj eq).1
-    rw [args_inits (only_args atoms d hk (by decide))]
+    rw [args_inits (only_args atoms d hk (by rfl))]
     exact ⟨some n.text, _, rfl⟩
   · cases hit
 
@@ -142,7 +142,7 @@ private theorem target_tokens {s : Tree} {e : Tree} (expr : s.kids.find? (·.pro
       | some (.node "atom" [q]) | some (.node "atom" [.leaf _, q]) => q.tokens.map (·.text) == p.tokens.map (·.text)
       | _ => false) = true at update
     split at update
-    · next q hit => exact ⟨p, _, q, false, rfl, hit, rfl, rfl, eq_of_beq update⟩
+    · next q hit => exact ⟨p, _, q, false, rfl, hit, rfl, by cases q <;> rfl, eq_of_beq update⟩
     · next _ q hit => exact ⟨p, _, q, true, rfl, hit, rfl, rfl, eq_of_beq update⟩
     · cases update
 

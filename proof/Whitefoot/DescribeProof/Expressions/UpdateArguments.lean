@@ -108,7 +108,7 @@ theorem update_parts {a : Tree} (args : dc.args = (u.param, a) :: u.rest)
     · intro y mem r eq
       have ne : nm s!"argument {y.1}" ≠ nm s!"argument {u.param}" := fun same =>
         (List.nodup_cons.1 once).1 (List.mem_map.2 ⟨y, mem, names _ _ same⟩)
-      rwa [updated, if_neg (fun is => ne (eq_of_beq is))] at eq
+      rwa [updated, ite_eq_right (fun is => ne (eq_of_beq is))] at eq
 
 end Parts
 
