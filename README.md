@@ -1,9 +1,9 @@
 # Whitefoot
 
-> **`main` is changing to a redesigned specification.** The redesign is made
-> directly on `main`. The state of `main` before it, with specification v0.176,
-> is the git tag `pre-spec-redesign`; `main` can be reset to that tag. The text
-> below describes the language as that tag has it.
+> **[Specification v1.0](spec/log.md) marks the switch to the new checker.**
+> Whitefoot is still a research language. Future versions may change which
+> programs the compiler accepts. The tag `pre-spec-redesign` preserves v0.176
+> and its compiler.
 
 Whitefoot is a research systems programming language built around three
 properties:

@@ -1,6 +1,6 @@
 # Whitefoot
 
-> **`main` 正在换成重新设计的规范。** 重新设计直接在 `main` 上进行。换规范之前的 `main`（规范 v0.176）是 git 标签 `pre-spec-redesign`，`main` 可以重置到这个标签。下文描述的是该标签处的语言。
+> **从[规范 v1.0](spec/log.md) 起，编译器使用新检查器。** Whitefoot 仍是一门研究性质的语言，以后的版本可能改变哪些程序能通过检查。标签 `pre-spec-redesign` 保留了 v0.176 和当时的编译器。
 
 本文译自 [README.md](README.md)，如有出入，以英文版为准。文中链接的文档均为英文。
 
