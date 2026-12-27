@@ -138,6 +138,76 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
         named caller rfl following one ran hx cx
       exact ⟨_, _, _, l, .inr ⟨second, m, moved, rfl⟩, landed, places, next, more_leaves result (m.names pt.pos)⟩
 
+private theorem partition_tail {α : Type} (p : α → Bool) (xs ys : List α) (b : Bool)
+    (first : ∀ x ∈ xs, p x = false) (last : ∀ y ∈ ys, p y = b) :
+    ((xs ++ ys).partition p).2 ++ ((xs ++ ys).partition p).1 = xs ++ ys := by
+  rw [List.partition_eq_filter_filter]
+  simp only [List.filter_append]
+  have empty : xs.filter p = [] := List.filter_eq_nil_iff.mpr fun x hx => by simp [first x hx]
+  have full : xs.filter (fun x => !p x) = xs := List.filter_eq_self.mpr fun x hx => by simp [first x hx]
+  cases b
+  · have no : ys.filter p = [] := List.filter_eq_nil_iff.mpr fun y hy => by simp [last y hy]
+    have all : ys.filter (fun y => !p y) = ys := List.filter_eq_self.mpr fun y hy => by simp [last y hy]
+    simp [empty, full, no, all]
+  · have no : ys.filter (fun y => !p y) = [] := List.filter_eq_nil_iff.mpr fun y hy => by simp [last y hy]
+    simp [empty, full, no, List.filter_eq_self.mpr last]
+
+/-- The walk can defer scope ends without changing the order of the
+acts. In a tuple the temporary holding all results leaves after the
+last field is bound, before any of the statement's other scope ends. -/
+theorem EdgeLands.order {rd : ActReads σ} {fuel : Nat} {l : Landing}
+    (h : EdgeLands rd fuel f pt s l ed c) :
+    (walkLeaves ed c.after).2 ++ (walkLeaves ed c.after).1 = c.after := by
+  obtain ⟨first, gone, split, leaves, takes⟩ := h.takes
+  let p : Act σ → Bool := fun
+    | .leave _ => !ed.passed.isEmpty
+    | _ => false
+  have last : ∀ y ∈ gone, p y = !ed.passed.isEmpty := by
+    intro y hy
+    obtain ⟨_, rfl⟩ := leaves y hy
+    rfl
+  change (c.after.partition p).2 ++ (c.after.partition p).1 = c.after
+  rw [split]
+  cases l with
+  | bound =>
+    obtain ⟨_, rfl⟩ := takes
+    exact partition_tail p _ gone _ (by simp [p]) last
+  | held =>
+    change first = [] at takes
+    subst first
+    exact partition_tail p [] gone _ (by simp) last
+  | listed =>
+    obtain ⟨_, _, _, rfl⟩ := takes
+    rw [List.append_assoc _ [_] gone]
+    refine partition_tail p _ _ (!ed.passed.isEmpty) ?_ ?_
+    · intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · rfl
+      obtain ⟨_, _, hx⟩ := List.mem_flatMap.mp hx
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl <;> rfl
+    · intro y hy
+      rcases List.mem_cons.mp hy with rfl | hy
+      · rfl
+      exact last y hy
+  | updated =>
+    obtain ⟨_, _, _, _, _, _, put, made, rfl⟩ := takes
+    refine partition_tail p [put] gone _ ?_ last
+    intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    unfold updateActs at made
+    dsimp only at made
+    obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.mp made
+    dsimp only at made
+    split at made
+    all_goals
+      obtain ⟨⟨_, _⟩, eq, made⟩ := Option.bind_eq_some_iff.mp made
+      cases eq
+    all_goals
+      obtain ⟨⟨_, _⟩, _, eq⟩ := Option.bind_eq_some_iff.mp made
+      cases eq
+      rfl
+
 private theorem Landed.not_atomic {pos : SPos} {l : Landing} (h : Landed prm src f pos s l) :
     s.prod ≠ "atomic_stmt" := by
   intro kind
