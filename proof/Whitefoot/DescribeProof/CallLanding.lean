@@ -273,7 +273,16 @@ theorem next_point {o : Option Arrival} {fn : String} {c : Arrival → Arrival} 
     (o.map c).map (pointOf fn) = o.map (pointOf fn ∘ c) := by
   cases o <;> rfl
 
-theorem not_differ {m n : Nat} (h : ¬(m != n) = true) : m = n := by simpa using h
+theorem lands_tuple {c : Tree} {g : SourceFn} {as : List (String × Tree)} {o : Option SourcePt}
+    (kind : s.prod = "let_stmt") (form : (formOf s).map (·.2) = some "tuple")
+    (call : s.kids.find? (·.prod == "call") = some c)
+    (calls : callOf prm src (.node "expr" [c]) = some (g, as))
+    (length : ¬(((bindsAfter s).map fun x => Place.binding act (binderName x pos)).length != g.results.length) = true)
+    (next : (onward f pos).map (pointOf f.name) = o) :
+    RowFinishes (RowLands prm src f act pos s)
+      (callRow (fun q _ => q) prm src act scope fuel g as
+        ((bindsAfter s).map fun x => Place.binding act (binderName x pos)) o) :=
+  lands_callRow (.tuple kind form call calls) ⟨rfl, by simpa using length⟩ next
 
 /-- The name a row reads off a `let` is the one its landing has. -/
 local macro "same_word" : tactic => `(tactic| first
@@ -351,8 +360,8 @@ theorem stmtRow_lands (named : pt.fn = f.name) (caller : pt.caller = none)
     | (with_reducible apply RowFinishes.of_propagateCont <;> intro)
     | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)
        first
-         | exact lands_callRow (.tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption)
-             (by assumption)) ⟨rfl, by simpa using not_differ (by assumption)⟩ onto
+         | exact lands_tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption)
+             (by assumption) (by assumption) onto
          | exact lands_callRow (.value (by assumption) (by assumption)) rfl rfl
          | exact lands_bound (by assumption) (by assumption) (by same_word) onto
          | exact lands_callRow (.passed (by assumption) (by assumption)) rfl rfl
@@ -463,9 +472,9 @@ theorem info_result {value : String → Tree → Option (List (Act σ) × String
   rfl
 
 theorem as_made {est : List String} {k : Nat} {q : Option Arrival} {acts after : List (Act σ)} {info : CallInfo σ}
-    {owns : List (String × String)} (made : Making prm sp src s dc)
+    {applies : Option String} {owns : List (String × String)} (made : Making prm sp src s dc)
     (lands : dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧ l.Takes rd fuel pt.pos s info after) :
-    LandsAs prm sp src rd fuel f pt s (mkEdge f pt est k q acts (some { info, after }) owns) := by
+    LandsAs prm sp src rd fuel f pt s (mkEdge f pt est k q acts (some { info, after, applies }) owns) := by
   intro ed mem c is
   unfold mkEdge at mem
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, there, rfl⟩ := List.mem_map.1 mem
@@ -476,7 +485,6 @@ theorem as_made {est : List String} {k : Nat} {q : Option Arrival} {acts after :
   refine ⟨l, landed, ⟨a, next.trans at_, ?_, ?_⟩, _, _, rfl, fun x hx => ?_, takes⟩
   · show ({ fn := pt.fn, pos := pos, phase := phase } : SourcePt) = _
     rw [eq]
-    rfl
   · show passed = _
     rw [eq]
   · obtain ⟨root, _, eq⟩ := List.mem_map.1 hx
@@ -588,11 +596,11 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts owns, LandsAs prm sp src rd fuel f pt s (edge k q acts none owns) :=
     fun _ _ _ _ => as_quiet fun ed mem => (quiet_mk ed mem).1
-  have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after holder, Making prm sp src s dc →
+  have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src s dc →
       (dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧
         ∀ info : CallInfo σ, info.result = nm0 "result" → l.Takes rd fuel pt.pos s info after) →
-      LandsAs prm sp src rd fuel f pt s (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder made lands
+      LandsAs prm sp src rd fuel f pt s (callEdgeWith est k q dc after) := by
+    intro est k q dc after made lands
     simp only [callEdgeWith]
     split
     · rename_i given
@@ -600,15 +608,15 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       obtain ⟨l, landed, next, takes⟩ := lands enters
       exact ⟨l, landed, next, takes _ (info_result given)⟩
     · exact as_nil
-  have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after holder, Making prm sp src s dc →
+  have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src s dc →
       (dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧
         ∀ info : CallInfo σ, info.result = nm0 "result" → l.Takes rd fuel pt.pos s info after) →
-      LandsAs prm sp src rd fuel f pt s (callEdge k q dc after holder) :=
-    fun k q dc after holder => hWith [] k q dc after holder
-  have hAgain : ∀ (k : Nat) (dc : DeclaredCall σ) holder, Making prm sp src s dc →
+      LandsAs prm sp src rd fuel f pt s (callEdge k q dc after) :=
+    fun k q dc after => hWith [] k q dc after
+  have hAgain : ∀ (k : Nat) (dc : DeclaredCall σ), Making prm sp src s dc →
       Landed prm src f pt.pos s (CallLanding.again pt.pos) →
-      LandsAs prm sp src rd fuel f pt s (callEdge k again dc [] holder) :=
-    fun k dc holder made landed => hCall k _ dc _ holder made fun _ => ⟨_, landed, rfl, fun _ _ => rfl⟩
+      LandsAs prm sp src rd fuel f pt s (callEdge k again dc []) :=
+    fun k dc made landed => hCall k _ dc _ made fun _ => ⟨_, landed, rfl, fun _ _ => rfl⟩
   have hBranches : ∀ acts c, LandsAs prm sp src rd fuel f pt s (branches acts c) := by
     intro acts c
     simp only [branches]
@@ -633,9 +641,9 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     · refine as_flat ?_
       rintro ⟨_, _⟩
       exact hEdge _ _ _ _
-  have hReturningCall : ∀ (k : Nat) (dc : DeclaredCall σ) after holder, Making prm sp src s dc →
-      ¬ dc.enters = true → LandsAs prm sp src rd fuel f pt s (returningCall k dc after holder) := by
-    intro k dc after holder made none_
+  have hReturningCall : ∀ (k : Nat) (dc : DeclaredCall σ) after, Making prm sp src s dc →
+      ¬ dc.enters = true → LandsAs prm sp src rd fuel f pt s (returningCall k dc after) := by
+    intro k dc after made none_
     simp only [returningCall]
     split
     · split
@@ -644,7 +652,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       · exact as_nil
     · refine as_flat ?_
       rintro ⟨_, _⟩
-      exact hCall _ _ _ _ _ made fun h => absurd h none_
+      exact hCall _ _ _ _ made fun h => absurd h none_
   have hObject : ∀ q e name holder after, LandsAs prm sp src rd fuel f pt s (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
@@ -683,11 +691,11 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       LandsAs prm sp src rd fuel f pt s (edge k resume acts (some { info, after := [put] }) owns) :=
     fun _ _ _ _ _ _ _ made kind update given => as_made made fun _ =>
       ⟨_, .updated (kind_of kind (by decide) (by decide)).1 update, rfl, _, _, _, _, _, _, _, given, rfl⟩
-  have hListed : ∀ (k : Nat) (dc : DeclaredCall σ) acts holder, Making prm sp src s dc →
+  have hListed : ∀ (k : Nat) (dc : DeclaredCall σ) acts, Making prm sp src s dc →
       (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → listed = some acts →
-      LandsAs prm sp src rd fuel f pt s (callEdge k resume dc acts holder) := by
-    intro k dc acts holder made kind tuple is
-    refine hCall _ _ _ _ _ made fun _ => ?_
+      LandsAs prm sp src rd fuel f pt s (callEdge k resume dc acts) := by
+    intro k dc acts made kind tuple is
+    refine hCall _ _ _ _ made fun _ => ?_
     simp only [listed] at is
     obtain ⟨c, call, is⟩ := Option.bind_eq_some_iff.1 is
     obtain ⟨⟨g, as⟩, calls, is⟩ := Option.bind_eq_some_iff.1 is
@@ -703,10 +711,10 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
         exact congrArg some (eq_of_beq (show (x.2 == "tuple") = true from tuple))
     exact ⟨_, .tuple (kind_of kind (by decide) (by decide)).1 form call calls, rfl, fun info is =>
       ⟨nm "results", fun x => nm s!"result {x}", fun x => nm s!"version {x}", by rw [is]⟩⟩
-  have hBound : ∀ (k : Nat) (dc : DeclaredCall σ) q x root (ver : String) holder, Making prm sp src s dc →
+  have hBound : ∀ (k : Nat) (dc : DeclaredCall σ) q x root (ver : String), Making prm sp src s dc →
       (dc.enters = true → Landed prm src f pt.pos s (.bound x root q)) →
-      LandsAs prm sp src rd fuel f pt s (callEdge k q dc [Act.declare x root (nm0 "result") ver] holder) :=
-    fun _ _ _ _ _ ver _ made landed => hCall _ _ _ _ _ made fun enters =>
+      LandsAs prm sp src rd fuel f pt s (callEdge k q dc [Act.declare x root (nm0 "result") ver]) :=
+    fun _ _ _ _ _ ver made landed => hCall _ _ _ _ made fun enters =>
       ⟨_, landed enters, rfl, fun info is => ⟨ver, by rw [is]⟩⟩
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
     startEdge edge apart site listed
@@ -729,22 +737,22 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       | exact hApart _ rfl
       | exact hApart _ (by assumption)
       | exact hJoins _ _ _ _ _ (by assumption)
-      | exact hListed _ _ _ _ (by call_made) (by assumption) (by assumption) (by assumption)
+      | exact hListed _ _ _ (by call_made) (by assumption) (by assumption) rfl
       | exact hUpdate _ _ _ _ _ _ _ (by call_made) (by assumption) (by assumption) (by assumption)
-      | exact hAgain _ _ _ (by call_made) (by first
+      | exact hAgain _ _ (by call_made) (by first
           | exact land_passed (by assumption) (by assumption)
           | exact land_returned (by assumption)
           | exact land_assigned (by assumption) (by assumption)
           | exact land_again_tested (by assumption) (by decide))
-      | exact hReturningCall _ _ _ _ (by call_made) (by assumption)
-      | exact hCall _ _ _ _ _ (by call_made) fun h => absurd h (by assumption)
-      | exact hWith _ _ _ _ _ _ (by call_made) fun h => absurd h (by assumption)
-      | (refine hBound _ _ _ _ _ _ _ (by call_made) fun enters => ?_
+      | exact hReturningCall _ _ _ (by call_made) (by assumption)
+      | exact hCall _ _ _ _ (by call_made) fun h => absurd h (by assumption)
+      | exact hWith _ _ _ _ _ (by call_made) fun h => absurd h (by assumption)
+      | (refine hBound _ _ _ _ _ _ (by call_made) fun enters => ?_
          rw [ite_eq_left enters]
          with_unfolding_all first
            | exact land_bound (by assumption) (by assumption) (by assumption)
            | exact .given (kind_of (by assumption) (by decide) (by decide)).1 (by assumption))
-      | (refine hCall _ _ _ _ _ (by call_made) fun enters => ?_
+      | (refine hCall _ _ _ _ (by call_made) fun enters => ?_
          rw [ite_eq_left enters]
          with_unfolding_all
            obtain ⟨l, landed, goes, takes⟩ := land_alone (prm := prm) (sp := sp) (src := src) (rd := rd) (fuel := fuel)
