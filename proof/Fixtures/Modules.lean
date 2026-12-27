@@ -14,7 +14,7 @@ from those statements (`Program.typed`), never from the probe. The standard
 library is a fixture of its graph and of the part of `std::process` the
 cases name. A `#guard` checks that `check` gives each probe's expected
 verdict; `lake exe runs` checks each probe's expectation against the
-conformance manifest and the draft's rule maps, and each directory probe's
+conformance manifest and the specification's rule maps, and each directory probe's
 graph and record list against what the reader reads from the case.
 
 The sample follows the owner's choice for part L4 (#492): a reject and an
@@ -92,7 +92,7 @@ def probeFuel : Nat := 64
 def stdRows : List (List String × List (List String)) :=
   [(["time"], []), (["io"], [["time"]]), (["text"], []), (["fs"], [["io"], ["text"]]),
     (["net"], [["io"], ["time"]]), (["process"], [["io"], ["text"], ["fs"], ["time"]]),
-    (["snapshot"], [["time"]]), (["collections", "vector"], []), (["collections", "deque"], []),
+    (["collections", "vector"], []), (["collections", "deque"], []),
     (["collections", "slab"], []), (["collections", "hash_map"], []),
     (["collections", "priority_queue"], []), (["collections", "ordered_map"], [])]
 
@@ -190,7 +190,7 @@ inductive ProbeKind where
   | reject
   deriving Repr, BEq
 
-/-- A probe: a case's id and expected verdict in the draft's rules, its
+/-- A probe: a case's id and expected verdict in the specification's rules, its
 transcription, and the payload its rejection must carry when the probe
 names one. A graph-formation probe has no transcription: section A of
 `lake exe runs` judges it from its directory. -/

@@ -10,7 +10,7 @@ publishes at a type parameter, which read no one type's range, and the
 separate "when" clauses of `iand` and `ior` [OP-17]; the facts of `append`
 and `split_off` between windows of two shapes, each window's head kept only
 where it is a ring [OP-10], and page and key subscripts [OP-4]. Each expected
-result is read from the draft's rule or table row the comment names.
+result is read from the specification's rule or table row the comment names.
 -/
 
 namespace OpJudgmentCases

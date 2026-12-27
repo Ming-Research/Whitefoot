@@ -1,7 +1,6 @@
-//! [REF-1, PAR-1, PAR-2] what the read of a ring element's formation meets.
-//! The reference for each verdict is the draft's own sentence: a formation
-//! reads the place it names, so it overlaps exactly what a direct read of
-//! that place overlaps.
+//! [REF-1, PAR-1, PAR-2] what the read of a ring element's formation meets. The reference for each
+//! verdict is the specification's own sentence: a formation reads the place it names, so it
+//! overlaps exactly what a direct read of that place overlaps.
 
 use super::{after_loop, concrete, grants, kind, only_loop, report};
 

@@ -3,7 +3,7 @@ import Fixtures.Relations
 /-!
 # Corner probes of part L7's relation language
 
-`#guard`s that judge part L7 against chapter 10 of `spec/next/kernel-spec.md`
+`#guard`s that judge part L7 against chapter 10 of `spec/kernel-spec.md`
 at corners the probes of `Fixtures/Relations.lean` leave open: reads under the
 entry former in a conclusion and in what an exit owes, what a call owes, named
 consts at the places other than a requirement and a postcondition, the domain

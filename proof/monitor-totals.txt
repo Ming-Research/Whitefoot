@@ -6,6 +6,8 @@ eff2-pos-discharged-division-site-pure-row: arrivals 7; contents by entry 6; con
 
 eff3-pos-pure-fn: arrivals 6; contents by entry 2; contents by binding 1; contents by call 3; facts from a value's type 28; facts from a branch's condition 2
 
+ent3-neg-s4-scaled-requirement-chain: arrivals 1
+
 ent3-pos-s12-a-published-relation-reaches-a-let-binder: arrivals 8; contents by entry 2; contents by binding 5; contents by call 7; facts from a value's type 50; facts from a branch's condition 2; facts from a function's entry 1; facts from a call 4
 
 ent3-pos-s12-a-published-relation-reaches-a-set-target: arrivals 10; contents by entry 2; contents by binding 9; contents by call 7; facts from a value's type 70; facts from a branch's condition 2; facts from a function's entry 1; facts from a call 5
@@ -27,6 +29,8 @@ ent4-pos-offset-join: arrivals 1
 ent4-pos-offset-late-bound: arrivals 1
 
 ent4-pos-offset-loop: arrivals 1
+
+ent5-neg-offset-derived-only: arrivals 1
 
 ent5-pos-break-free-inner-return-kill: arrivals 6; contents by binding 7; contents by write 1; facts from a value's type 30; facts from an application of an operation table row 3
 
@@ -53,6 +57,16 @@ fn7-pos-single-main: arrivals 1
 fn8-pos-affine-requirement-images: arrivals 6; contents by entry 9; contents by binding 3; contents by call 2; facts from a value's type 57; facts from an application of an operation table row 3; facts from a branch's condition 1; facts from a function's entry 9
 
 fn8-pos-bounded-sum-result: arrivals 7; contents by entry 18; contents by binding 3; contents by call 3; facts from a value's type 106; facts from an application of an operation table row 3; facts from a branch's condition 2; facts from a function's entry 18; facts from a call 3
+
+fn9-neg-affine-composite-unit-coefficient: arrivals 1
+
+fn9-neg-affine-parameter-coefficient: arrivals 1
+
+fn9-neg-affine-two-parameter-terms: arrivals 1
+
+fn9-neg-return-call-result: arrivals 1
+
+fn9-neg-return-subscript-element: arrivals 1
 
 fn9-pos-affine-parameter-bound: arrivals 9; contents by entry 11; contents by binding 3; contents by write 1; contents by call 5; facts from a value's type 83; facts from an application of an operation table row 4; facts from a branch's condition 1; facts from a function's entry 12; facts from a call 6
 
@@ -92,6 +106,12 @@ gram4-pos-nested-ordinary-label-break: arrivals 31; contents by binding 82; cont
 
 gram6-pos-no-operators: arrivals 20; contents by binding 3; contents by write 4; contents by header 30; facts from a value's type 168; facts from a branch's condition 14
 
+inv1-neg-l0-join-missing: arrivals 1
+
+inv1-neg-l0-scaled: arrivals 1
+
+inv1-neg-l0-three-term: arrivals 1
+
 inv1-pos-break-free-inner-continue-outer: arrivals 10000001; repeated 9999993; contents by binding 1; contents by write 2; contents by header 4; facts from a value's type 30; facts from a loop header 6
 
 inv1-pos-grouping-node-count: arrivals 1
@@ -113,8 +133,6 @@ inv1-pos-ordinary-break-free-inner-return: arrivals 4; contents by binding 3; fa
 inv1-pos-sequential-guarded-steps: arrivals 1
 
 msr4-pos-quotient-bound-from-dividend-below-multiple: arrivals 26; contents by entry 20; contents by binding 5; contents by call 45; facts from a value's type 540; facts from a branch's condition 40; facts from a function's entry 30; facts from a call 45
-
-op1-pos-bool-enum-equality: arrivals 31; contents by binding 253; facts from a value's type 693; facts from a branch's condition 110
 
 op16-pos-equality-bool-parameters: arrivals 1
 
