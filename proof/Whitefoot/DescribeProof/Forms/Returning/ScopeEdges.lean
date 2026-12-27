@@ -195,7 +195,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
   have aStart : (RootTypes.rowStmt f pt.pos s0).prod = "let_stmt" → ∀ (rhs e : Tree) (x : SourceFn × List (String × Tree)),
       (RootTypes.rowStmt f pt.pos s0).kids.find? (·.prod == "ordinary_let_rhs") = some rhs →
       rhs.kids.find? (·.prod == "expr") = some e → spawnOf prm src e = some x → spawnBinding? s0 ≠ none :=
-    fun is _ _ _ right expr call => started_binds reads hf stands accepts is right expr call
+    fun is _ _ _ right expr call => started_binds hf stands accepts is right expr call
   have aField : (RootTypes.rowStmt f pt.pos s0).prod = "let_stmt" → ∀ k,
       formOf (RootTypes.rowStmt f pt.pos s0) = some (k, "destructure") → ∀ b ∈ bindsAfter (RootTypes.rowStmt f pt.pos s0),
       ∃ fld, (fld, b) ∈ (((RootTypes.rowStmt f pt.pos s0).kids.filter (·.prod == "fieldbind_list")).flatMap

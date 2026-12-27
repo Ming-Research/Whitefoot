@@ -367,7 +367,7 @@ theorem destructure_field (is : (RootTypes.rowStmt f pos s0).prod = "let_stmt") 
   dsimp only at mem
   rw [(row_binds reads hf stands).self, ite_eq_right (by rw [is]; decide), form] at mem
   have mem : b ∈ (match (RootTypes.rowStmt f pos s0).kids.find? (·.prod == "fieldbind_list") with
-      | some fl => (fl.kids.filter (·.prod == "fieldbind")).filterMap fun fb =>
+      | some (fl : Tree) => (fl.kids.filter (fun k : Tree => k.prod == "fieldbind")).filterMap fun (fb : Tree) =>
           match fb.kids with
           | [_, _, .leaf b] => some b.text
           | _ => none
@@ -388,7 +388,7 @@ theorem destructure_field (is : (RootTypes.rowStmt f pos s0).prod = "let_stmt") 
       have bare := lists fl0 (by rw [← prod, same]; exact isList)
       rwa [← same, bare]
     have derived := (((RootTypes.stmt_derived reads hf stands).kid written).kid hfb).self
-    obtain ⟨ks, node⟩ := RootTypes.node_of (eq_of_beq isb) (by decide)
+    obtain ⟨ks, node⟩ := RootTypes.node_of (x := fb) (q := "fieldbind") (eq_of_beq isb) (by decide)
     subst node
     obtain ⟨pr, hp, shape⟩ := derived
     have rhs : pr.rhs = .seq [.term .ident, .k ":", .term .ident] :=
@@ -512,6 +512,7 @@ theorem match_row (h : (testKind? (RootTypes.rowStmt f pos s0)).getD (RootTypes.
   obtain ⟨tk, rest, eq, _⟩ := _root_.Kernel.FormsProof.arm_kids (.ref hp shape)
   exact ⟨tk, rest, eq⟩
 
+omit reads in
 /-- A row that starts a call in a `let` is that of a statement which does. -/
 theorem started_binds {ty : SourceTyping} (accepts : sourceRejections prm src ty = [])
     (is : (RootTypes.rowStmt f pos s0).prod = "let_stmt") {rhs e : Tree}
@@ -627,21 +628,27 @@ theorem arm_acts {t : Tree} {v : String} {m : Option (Matched σ)} {pattern : Tr
     rfl
   refine ⟨(List.getElem?_eq_some_iff.1 ha).1, ?_⟩
   dsimp only at e
-  split at e
-  · cases e
-  · next none_ =>
-    cases e
-    refine ⟨off_cons nofun off, fun x hx => ?_⟩
-    rw [names, none_] at hx
-    cases hx
-  · obtain ⟨binds, hb, e⟩ := Option.map_eq_some_iff.1 e
+  cases m with
+  | none =>
+    cases none_ : armBinders a' with
+    | cons b bs =>
+      rw [none_] at e
+      cases e
+    | nil =>
+      rw [none_] at e
+      cases e
+      refine ⟨off_cons nofun off, fun x hx => ?_⟩
+      rw [names, none_] at hx
+      cases hx
+  | some mat =>
+    obtain ⟨hold, drop⟩ := holds mat rfl
+    obtain ⟨binds, hb, e⟩ := Option.map_eq_some_iff.1 e
     cases e
     unfold bindPayloads at hb
     split at hb
     · next tok rest b bs kids binders =>
       obtain ⟨takes, ht, hb⟩ := Option.bind_eq_some_iff.1 hb
       cases hb
-      obtain ⟨hold, drop⟩ := holds _ (by first | rfl | assumption)
       have each : ∀ y ∈ takes, y.1 ≠ .leave z ∧ y.2 ≠ .leave z := by
         refine gives_mapM (P := fun y : Act σ × Act σ => y.1 ≠ .leave z ∧ y.2 ≠ .leave z) _
           (fun ⟨_, _⟩ _ => ?_) takes ht
