@@ -29,6 +29,7 @@ structure MemberLaunch (c : C) (env : Env) (ms : Nat → Machine P) (n j : Nat) 
   choice : env.overlap g.origin ((ms j).counts g.origin).sites = true
   origin : key.origin = g.origin
   count : key.site = ((ms j).counts g.origin).sites
+  child : Lineage.Present (ms (j + 1)) y
   index : key.index < members.length
   id : y = g.origin ++ [((ms j).counts g.origin).started + key.index]
 
@@ -96,7 +97,7 @@ theorem member_launched (run : RunTo c env ms n) {y : StrandId} {key : MemberKey
       have child := left.childAt ok (ok.strands _ (List.mem_of_find?_eq_some here)).1
         (List.getElem?_eq_getElem lt)
       refine ⟨n, st, g, members, cells, next, ⟨Nat.lt_succ_self n, ⟨?_, step', ?_, ?_⟩, mem, taken⟩, site, choice,
-        by rw [key_], by rw [key_], by rw [key_]; exact lt, by rw [key_]; exact id_⟩
+        by rw [key_], by rw [key_], by rw [id_]; exact ⟨_, child⟩, by rw [key_]; exact lt, by rw [key_]; exact id_⟩
       · exact ⟨reach, live, here, pend, mode, callers, frames⟩
       · intro z hz h hh e
         have al := frame_allocated reach hz (mem_framed.mpr ⟨h, hh, e⟩)

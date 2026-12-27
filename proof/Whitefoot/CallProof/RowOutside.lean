@@ -580,7 +580,7 @@ theorem touch_source (run : RunTo c env ms p) (values : StartArgsAreValues (P :=
     ¬ OwnRelease (ms t') s' a' ∧
       (BegunFrom c env ms p A x' ∨
         t' < t ∧ ∃ v v', v ≠ v' ∧ Siblings (ms t') v v' ∧
-          (∃ y, (ms t').strand? s' = some y ∧ ∀ b ∈ framed y, BegunFrom c env ms t' (firstAct (P := P) c v) b) ∧
+          v <+: s' ∧ v' <+: s ∧ BegunFrom c env ms t' (firstAct (P := P) c v) x' ∧
           BegunFrom c env ms t' (firstAct (P := P) c v') A) := by
   have root : a.place.root = a'.place.root := HandleOrder.covers_root cov
   have le := Nat.le_of_lt lt
@@ -633,8 +633,23 @@ theorem touch_source (run : RunTo c env ms p) (values : StartArgsAreValues (P :=
       (fun b hb below => begun_at run le' ((sorted_ y hy).actor act hb (below.mono le')) (actor_allocated reach' hy act))
     rcases split with below | ⟨t₀, z, h, found, active, hh, below, ran, apart⟩
     · exact .inl (below.mono le')
-    rcases apart with ⟨v, v', ne, siblings, under, above⟩ | ⟨d, ne, context, sep⟩
-    · exact .inr ⟨less, v, v', ne, siblings, ⟨y, look, under⟩, above⟩
+    rcases apart with ⟨v, v', ne, siblings, under, under', _, above⟩ | ⟨d, ne, context, sep⟩
+    · have log := StrandTrace.logged reach'
+      rw [con] at under
+      obtain ⟨_, _, mv⟩ := StrandTrace.moves reach' step live
+      have activeY := mv.adds.active _ _ con.symm look
+      have writer := ran_actor run le' hy act
+      rw [foundId look] at writer
+      have outer := (under_first run' under y look activeY).trans writer.begun
+      obtain ⟨z', present, _⟩ := under_active (Invariants.Tree.reached reach') under' z found active
+      have there := (StrandTrace.growth reach' (run.reaches before le)).present v' ⟨z', present⟩
+      obtain ⟨reader, readerLook, actor⟩ := made.actor
+      have readerRan := ran_actor run le (List.mem_of_find?_eq_some readerLook) actor
+      rw [foundId readerLook] at readerRan
+      have owner := readerRan.owner (run.before le) ⟨reader, readerLook⟩
+      have pre' := chain (under'.pre log) (ran.owner run' ⟨z, found⟩).under
+      exact .inr ⟨less, v, v', ne, siblings, under.pre log,
+        owner.longest v' there (chain pre' (begun_prefix from_)), outer, above⟩
     exfalso
     have hz := List.mem_of_find?_eq_some found
     rw [con] at sep

@@ -2,6 +2,7 @@ import Whitefoot.CallProof.Launches
 import Whitefoot.CallProof.AccessCauses
 import Whitefoot.ConcurrencyProof.StrandTrace
 import Whitefoot.ContextParts
+import Whitefoot.ConcurrencyProof.RunningFrames
 
 /-!
 # Following the launch chosen for a trace access [PAR-1]
@@ -37,9 +38,68 @@ theorem turn_of_access (run : RunTo c env ms p) (seen : (ms p).trace[i]? = some 
 
 omit [Code C P] in
 theorem event_access (mem : e ∈ stepEvents m m') (kind : e.kind = .access a) :
-    ∃ n, (stepAccesses m m')[n]? = some (e.strand, a) := by
+    ∃ n : Nat, (stepAccesses m m')[n]? = some (e.strand, a) := by
   apply List.getElem?_of_mem
   exact List.mem_filterMap.mpr ⟨e, mem, by simp [kind]⟩
+
+/-- Even after the last frame returns, the pending drop identifies the
+activation whose releases the strand is carrying out. -/
+theorem active_actor (reach : Reaches c env (Machine.start c) m) {s : StrandId} {st : Strand P}
+    (look : m.strand? s = some st) (active : st.completed = false) : ∃ x, st.actor = some x := by
+  unfold Strand.actor
+  cases owes : st.pending.findSome? Pending.retires with
+  | some x => exact ⟨x, rfl⟩
+  | none =>
+    cases stack : st.frames with
+    | cons f fs => exact ⟨f.act, rfl⟩
+    | nil =>
+      rcases RunningFrames.framed reach s st look with done | frames | ⟨ps, x, pending⟩
+      · exact absurd (active.symm.trans done) Bool.false_ne_true
+      · exact absurd stack frames
+      · rw [pending, List.findSome?_append] at owes
+        cases h : ps.findSome? Pending.retires <;> rw [h] at owes <;> cases owes
+
+/-- The trace index supplies the event origin and the acting strand, including
+host production on behalf of that strand. -/
+theorem AtTurn.made (at_ : AtTurn ms t i e) (run : RunTo c env ms p) (lt : t < p) (kind : e.kind = .access a) :
+    ∃ n x st, MadeAt ms t n e.strand x a ∧ (ms t).strand? e.strand = some st ∧ st.origin = e.origin := by
+  obtain ⟨n, listed⟩ := event_access (StrandTrace.mem_events at_.fresh at_.seen) kind
+  obtain ⟨src, step⟩ := run.2 t lt
+  have reach := run.started (Nat.le_of_lt lt)
+  obtain ⟨same, live, _⟩ := cause reach step listed
+  obtain ⟨st, _, move⟩ := StrandTrace.moves reach step live
+  have look : (ms t).strand? e.strand = some st := same ▸ move.before
+  obtain ⟨x, actor⟩ := active_actor reach look (move.adds.active _ _ same.symm look)
+  have origin := (move.origins i e at_.fresh at_.seen (fun _ h => by rw [kind] at h; cases h)).2
+  exact ⟨n, x, st, ⟨listed, st, look, actor⟩, look, origin.symm⟩
+
+theorem AtTurn.endpoint (at_ : AtTurn ms t i e) (run : RunTo c env ms p) (lt : t < p) :
+    (ms p).trace[i]? = some e :=
+  (getElem?_of_prefix (prefix_of_reaches (run.started lt) (run.reaches lt (Nat.le_refl _)))
+    (StrandTrace.inside at_.seen)).trans at_.seen
+
+/-- A taken member is an actual strand. A trace event with an origin
+below it must have been made by a strand below it, after the launch. -/
+theorem MemberLaunch.before_access (run : RunTo c env ms p) {j : Nat} {st : Strand P} {g : Frame P}
+    {members : List (P × List (String × Held))} {cells : List Cell} {next : P} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (lt : t < p) (at_ : AtTurn ms t i e) (kind : e.kind = .access a) (under : y <+: e.origin) :
+    j < t ∧ y <+: e.strand := by
+  have reach := run.started (Nat.le_refl _)
+  have here := (StrandTrace.growth (run.started L.begins.lt) (run.reaches L.begins.lt (Nat.le_refl _))).present y L.child
+  have owner := (StrandTrace.logged reach).homes i e (at_.endpoint run lt)
+    (fun _ h => by rw [kind] at h; cases h)
+  have pre := owner.longest y here under
+  refine ⟨Nat.lt_of_not_ge ?_, pre⟩
+  intro le
+  obtain ⟨_, _, x, _, look, _⟩ := at_.made run lt kind
+  have then_ := run.started (Nat.le_of_lt lt)
+  have reserved := (FrameReach.struct_reaches then_).inv.ids x (List.mem_of_find?_eq_some look)
+  rw [Lineage.foundId look] at reserved
+  have used := (StrandTrace.growth then_ (run.reaches le (Nat.le_of_lt L.begins.lt))).reserved reserved
+  rw [L.id] at pre
+  have := used _ _ pre
+  omega
 
 /-- A cut in the trace inherited from the original path. -/
 structure TraceCut (m : Machine P) (before : Array Event) (s : StrandId) : Prop where
@@ -60,7 +120,8 @@ theorem TraceCut.earlier {before : Array Event} {s : StrandId} (cut : TraceCut m
     (one : e.kind = .access a) (two : d.kind = .access b) (lt : i < j) (ne : e.strand ≠ d.strand) :
     before[i]? = some e := by
   have old : i < before.size := by
-    by_contra h
+    apply Nat.lt_of_not_ge
+    intro h
     exact ne ((cut.suffix i e a (by omega) first one).trans (cut.suffix j d b (by omega) last two).symm)
   exact (getElem?_of_prefix cut.initial old).symm.trans first
 
@@ -124,10 +185,12 @@ theorem launch_index (run : RunTo c env ms p) {j : Nat} {st : Strand P} {g : Fra
     rw [ite_eq_left rfl] at later later'
     rw [← one] at later'
     rcases Nat.lt_trichotomy j t with h | h | h
-    · have := sites_rise (run.reaches h (Nat.le_of_lt bound)) g.origin
+    · have : ((ms (j + 1)).counts g.origin).sites ≤ ((ms t).counts g.origin).sites :=
+        sites_rise (run.reaches h (Nat.le_of_lt bound)) g.origin
       omega
     · exact h
-    · have := sites_rise (run.reaches h (Nat.le_of_lt lt)) g.origin
+    · have : ((ms (t + 1)).counts g.origin).sites ≤ ((ms j).counts g.origin).sites :=
+        sites_rise (run.reaches h (Nat.le_of_lt lt)) g.origin
       omega
   subst t
   exact ⟨rfl, (LaunchViews.atSite_unique (run.started (Nat.le_of_lt lt)) site L.site one).2⟩
