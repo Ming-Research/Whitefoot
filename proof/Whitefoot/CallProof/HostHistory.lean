@@ -118,6 +118,9 @@ theorem begin (h : Calm m n) {i : ObjId} (ok : beginStatement n y i = .ok u) : C
     · cases ok
   · cases ok
 
+theorem begins (h : Calm m n) {os : List ObjId} (ok : beginStatements n y os = .ok u) : Calm m u :=
+  beginStatements_keeps (R := fun u => Calm m u) (fun _ kept one => kept.begin one) h ok
+
 theorem ofOrigins (h : Calm m n) (strands : u.strands = n.strands) (origins : u.origins = n.origins) : Calm m u :=
   h.same strands fun _ => by unfold Machine.counts; rw [origins]
 
@@ -345,7 +348,7 @@ theorem quietControl {env : Env} {st : Strand P} {f : Frame P} {callers : List (
     · split at ok
       · rename_i hc
         cases ok
-        exact .inl ⟨(h.begin hc).set (by exact id), id⟩
+        exact .inl ⟨(h.begins hc).set (by exact id), id⟩
       · cases ok
   case atomicEnd =>
     split at ok

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Transfers
@@ -41,7 +42,7 @@ open StateProof.Extend (fresh_name wellFormed_iff)
 /-- What chapters 7 and 9 say at the node of the row of the frame `f`, which stands at
 the node `j` of the body `i`: chapter 9's function `fn` with its body `b`, node `n` and
 answers `o` there, each pair of places the function's row holds apart being apart in
-the machine's store. -/
+the machine's store, and the entries of one parameter that EFF-5 compares. -/
 structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
     (i j : Nat) (body : Body R.BodyTy) (fn : Fn R.BodyTy R.Clause) (b : BodyView R.BodyTy) (n : Nat)
     (o : OverlapAt R.BodyTy) : Prop where
@@ -52,6 +53,7 @@ structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machin
   lawful : LawfulCells (R.cells src)
   whole : letI := R.bodyTypes src; RowApartOn (fun _ => True) fn.boundary o (w.callVal m f) m.store f.act
   below : letI := R.bodyTypes src; RowRangesApartOn fn.boundary o (w.callVal m f) m.store f.act
+  own : letI := R.bodyTypes src; OwnEntriesApart fn.boundary o (w.callVal m f) m.store f.act
   params : body.params = fn.boundary.bodyParams
   eff2 : eff2Check (R.functions src) fn.boundary b = none
   bound : n < b.nodes.length
@@ -105,7 +107,7 @@ theorem nodeRow_of (h : DescribePremises w permits src env start received) (free
   obtain ⟨_, _, _, _, _, _, _, _, lawful⟩ := h.ownership.realizes free
   exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful,
     h.apart free m inOrder s st f _ _ fn running site hf, h.ranges free m inOrder s st f _ _ fn running site hf,
-    params, eff2, at_.bound⟩
+    h.own free m inOrder s st f _ _ fn running site hf, params, eff2, at_.bound⟩
 
 /-- A reference parameter of chapter 7's body is one of chapter 9's boundary. -/
 theorem refParam_of {T K : Type} {b : Boundary T K} {y : String} {t : T} (h : (y, t, BindMode.ref) ∈ b.bodyParams) :
@@ -156,7 +158,8 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
       FormalAt (R.setting src) (R.cells src) rt (w.callVal m f) fn.boundary o m.store f.act st
         { a with store := t } d ty t' u c x ∧
       captureContents t c = captureContents a.store c ∧
-      ∀ e ∈ heldPlaces c, ∀ q, a.place r = some q → e.root = q.root := by
+      (∀ e ∈ heldPlaces c, ∀ q, a.place r = some q → e.root = q.root) ∧
+      (d.parameter, t', BindMode.ref) ∈ body.params := by
   letI := R.bodyTypes src
   obtain ⟨q, place, agree⟩ := cover.2.2.2.1 (r, ver) mem
   dsimp only at place agree
@@ -173,7 +176,7 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
       exact same q place)) F.held
   obtain ⟨t', param, listed⟩ : ∃ t', (d.parameter, t', BindMode.ref) ∈ body.params ∧
       RegionReads.ParameterListed (R.setting src) (R.cells src) fn.boundary o d ty t' := by
-    obtain ⟨st0, before, after, _, edge, _, eq, _, _⟩ := on
+    obtain ⟨st0, _, before, after, _, edge, eq, _, _⟩ := on
     subst eq
     have edge : (SPt.of f.point, some st0, before ++ (acts ++ after)) ∈
         (R.symbolic src).transfers (R.derives src) := by
@@ -192,7 +195,7 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
     | range b es ks => exact ⟨_, rfl, by simp only [rootSel, entry]⟩
   obtain ⟨u, shape, places⟩ := K.reach.referents d.parameter t' param x root
   refine ⟨ty, t', u, c, x, F.verTy, ⟨refParam_of (by rw [← K.node.params]; exact param), listed, read, cap, sel, root,
-    mode, ?_, ?_, fun q hq => (places q hq).2, fun q hq => ?_, fun y hy => ?_⟩, content, fun e he q' hq' => ?_⟩
+    mode, ?_, ?_, fun q hq => (places q hq).2, fun q hq => ?_, fun y hy => ?_⟩, content, fun e he q' hq' => ?_, param⟩
   · cases c with
     | owned => cases sel
     | ref q ks =>
@@ -242,8 +245,9 @@ theorem attributed_at {a b : ArrivalAt σ} {r : String} {d : FormalReads} (hd : 
 
 theorem protected_at {a b : ArrivalAt σ} {d : FormalReads} {c : Held} (capA : a.capture d = some c)
     (capB : b.capture d = some c) (inputs : b.inputs d = a.inputs d) (entry : b.entry = a.entry)
-    (content : captureContents b.store c = captureContents a.store c) (ver : String) (p : Place) :
-    protectedApart S b d ver p = protectedApart S a d ver p := by
+    (content : captureContents b.store c = captureContents a.store c) (ver : String) (p : Place)
+    (atCall : Bool := false) :
+    protectedApart S b d ver p (atCall := atCall) = protectedApart S a d ver p (atCall := atCall) := by
   unfold protectedApart
   rw [capA, capB]
   cases S.tyOf ver with
@@ -536,6 +540,19 @@ theorem Trail.beside (T : Trail R w src m f fn.boundary o rt st a t D O) (laws :
   · exact T.off r d q old hd hq h
   · exact apart r d q old hd hq h
 
+/-- A state with the roots and the observed referents of this one keeps the trail, at an
+arrival with the same store and places. -/
+theorem Trail.along (T : Trail R w src m f fn.boundary o rt st a t D O) {st' : State (R.setting src)}
+    (from_ : RootsFrom st st') (wf : st.WellFormed = true) (wf' : st'.WellFormed = true) (store : a'.store = a.store)
+    (place : a'.place = a.place) : Trail R w src m f fn.boundary o rt st' a' t D O := by
+  refine ⟨T.wrote, fun r no => (congrArg (·.root? r) store).trans (T.same r no), T.since, fun r d q has hd hq => ?_⟩
+  rw [Iterations.formal?_known wf' r, from_.known] at hd
+  rw [place] at hq
+  rcases from_.roots r has with old | ⟨_, off⟩
+  · exact T.off r d q old ((Iterations.formal?_known wf r).trans hd) hq
+  · rw [off] at hd
+    cases hd
+
 /-- The store of the trail agrees with the arrival's at each referent. -/
 theorem Trail.at_ (T : Trail R w src m f fn.boundary o rt st a t D O) {r ver : String} (mem : (r, ver) ∈ st.roots)
     {d : FormalReads} (hd : st.formal? r = some d) :
@@ -573,8 +590,8 @@ theorem written_placed (K : RowFacts R w permits src env start received m prior 
       RowTail.addressTy_congr (by rw [root]; exact same p0 place) rfl
     rw [alike]
     exact K.reach.placed act st a held on v hv cover p c at_
-  refine ⟨typed, placed_of_attributed K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver
-    hty typed ?_⟩
+  refine ⟨typed, placed_of_attributed (step := true) K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver
+    hty ?_⟩
   rw [attributed_at (a := a) (b := { a with store := t }) hd F.held F.held rfl rfl content]
   exact attributed
 
@@ -638,13 +655,13 @@ theorem trail_act (K : RowFacts R w permits src env start received m prior s f i
 
 /-- The acts of an edge keep the roots apart and the trail. -/
 theorem trail_along (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
-    {st0 : State (R.setting src)} {inputs : SValuation → Prop} (state : R.stateAt src (SPt.of f.point) = some st0)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    {st0 : State (R.setting src)} {a0 : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (from_ : EdgeFrom R src m prior s f st0 a0 inputs)
     {S : State (R.setting src)} {acts : List (Act (R.setting src))} {a c : ArrivalAt (R.setting src)}
     {before out : SValuation → Prop} (taken : ActsTaken (R.setting src) S acts a c before out) :
     ∀ done post, S = st0.applyAll done →
       (SPt.of f.point, some st0, done ++ acts ++ post) ∈ (R.symbolic src).transfers (R.derives src) →
-      ActsTaken (R.setting src) st0 done (R.reading src m prior s f) a inputs before →
+      ActsTaken (R.setting src) st0 done a0 a inputs before →
       S.WellFormed = true → S.actsFormed acts = true → (∃ v, out v) → Separate S a →
       (∃ t D O, Trail R w src m f fn.boundary o rt S a t D O) →
       Separate (S.applyAll acts) c ∧ ∃ t D O, Trail R w src m f fn.boundary o rt (S.applyAll acts) c t D O := by
@@ -657,7 +674,7 @@ theorem trail_along (K : RowFacts R w permits src env start received m prior s f
     have wf' := (Identities.perform_ok laws wf formed.1).2
     obtain ⟨_, ⟨u, batch, hu, cover, fresh, one, _⟩, _⟩ := Identities.acts_keep laws rest wf' formed.2 v hv
     have on : OnEdge R src m prior s f [act] S a before :=
-      ⟨st0, done, acts ++ post, inputs, by simpa using edge, state, eq, stands, came⟩
+      ⟨st0, a0, done, acts ++ post, inputs, by simpa using edge, eq, from_, came⟩
     have grown : S.perform act = st0.applyAll (done ++ [act]) := by
       rw [State.applyAll_append, ← eq]
       rfl
@@ -665,6 +682,26 @@ theorem trail_along (K : RowFacts R w permits src env start received m prior s f
       (act_apart laws wf formed.1 one sep) (trail_act K on hu cover fresh one wf formed.1 sep T)
     rw [← eq]
     exact .cons S act [] a a1 a1 before _ here (.nil _ _ _)
+
+/-- The trail where the acts of an edge begin (`EdgeFrom`). After a call that the row
+makes in place it is that of the acts that evaluate the call's arguments: the arrival
+after the call has the same store. -/
+theorem trail_from (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    {st0 : State (R.setting src)} {a0 : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (from_ : EdgeFrom R src m prior s f st0 a0 inputs) (some_ : ∃ v, inputs v) :
+    ∃ t D O, Trail R w src m f fn.boundary o rt st0 a0 t D O := by
+  have start : ∀ S, Trail R w src m f fn.boundary o rt S (R.reading src m prior s f) m.store [] fun _ => False :=
+    fun _ => ⟨.none, fun _ _ => rfl, fun _ h => (by cases h), fun _ _ _ _ _ _ h => h⟩
+  cases from_ with
+  | point => exact ⟨_, _, _, start _⟩
+  | called q before after info S inputs args a1 targs own r into state stands taken =>
+    obtain ⟨edge, formed, grown, called, roots⟩ := call_continues K.known K.premises.accepts into state
+    obtain ⟨_, ⟨v, hv, _⟩, _⟩ := some_
+    obtain ⟨_, t, D, O, T⟩ := trail_along K (.point S inputs state stands) taken [] [] rfl (by simpa using edge)
+      (.nil _ _ _) (K.known.states _ _ state) formed ⟨v, hv⟩ (standing_apart K.known stands outside state)
+      ⟨_, _, _, start _⟩
+    exact ⟨t, D, O, T.along roots grown called rfl rfl⟩
 
 /-- The trail of an arrival part of the way along an edge, where the run admits a
 valuation. -/
@@ -675,15 +712,15 @@ theorem trail_on (K : RowFacts R w permits src env start received m prior s f i 
     st.WellFormed = true ∧ st.actsFormed acts = true ∧ Separate st a ∧
       ∃ t D O, Trail R w src m f fn.boundary o rt st a t D O := by
   have laws := K.premises.laws
-  obtain ⟨st0, before, after, inputs, edge, state, rfl, stands, came⟩ := on
+  obtain ⟨st0, a0, before, after, inputs, edge, rfl, from_, came⟩ := on
   have formed := transfers_formed R src K.premises.accepts K.premises.reads _ _ _ edge
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at formed
-  have wf0 := K.known.states _ _ state
-  have start : Trail R w src m f fn.boundary o rt st0 (R.reading src m prior s f) m.store [] fun _ => False :=
-    ⟨.none, fun _ _ => rfl, fun _ h => (by cases h), fun _ _ _ _ _ _ h => h⟩
+  obtain ⟨wf0, apart⟩ := begins_apart K.known K.premises.accepts outside from_
+  obtain ⟨w, hw⟩ := some_
+  obtain ⟨u, hu, _⟩ := Identities.acts_keep laws came wf0 formed.1.1 w hw
   exact ⟨FormsProof.acts_wellFormed laws wf0 formed.1.1, formed.1.2,
-    trail_along K state stands came [] (acts ++ after) rfl (by simpa using edge) (.nil _ _ _) wf0 formed.1.1 some_
-      (standing_apart K.known stands outside state) ⟨_, _, _, start⟩⟩
+    trail_along K from_ came [] (acts ++ after) rfl (by simpa using edge) (.nil _ _ _) wf0 formed.1.1 ⟨w, hw⟩
+      (apart ⟨u, hu⟩) (trail_from K outside from_ ⟨u, hu⟩)⟩
 
 /-! ## The places of the function's own roots -/
 
@@ -830,7 +867,7 @@ theorem write_apart (K : RowFacts R w permits src env start received m prior s f
     dsimp only
     cases hd0 : st.formal? r0 with
     | none =>
-      obtain ⟨ty, _, _, h, _, hty, F, _, under⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
+      obtain ⟨ty, _, _, h, _, hty, F, _, under, _⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
       obtain ⟨q, hq, _⟩ := cover.2.2.2.1 (r, ver) mem
       have hq : a.place r = some q := hq
       have ne : p0.root ≠ q.root := sep.roots r0 ⟨ver0, mem0⟩ ((Iterations.formal?_known wf r0).symm.trans hd0) p0 hp0 r

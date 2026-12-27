@@ -1,5 +1,6 @@
 import Whitefoot.DescribeStatements
 import Whitefoot.OwnProofs.StrandLocal
+import Whitefoot.RowActsStatements
 
 /-!
 # The parts of `EntriesAndReturns` (part L8)
@@ -25,12 +26,13 @@ proved.
   which `returnsGiveGuarantees` puts together: `CalleesGuarantee` (#2189) and
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
-- `InPlaceCallsDescribed` (#1995): all of it for a call that a row makes in
-  place, which enters no body.
+- `InPlaceCallsDescribed` (#2192): all of it for a call that a row makes in
+  place, which enters no body. What the call itself leaves its caller is proved
+  (`DescribeProof/InPlaceReturns.lean`, #1995).
 
 The last three owe that a call's writes are apart from what every other root
 reads (`PlaceApart`), and that each element a root looks up is found as it was
-(`lookupsKept`). `CallWritesApart` (#2178) says both once, for a call of each
+(`lookupsKept`). `CallWritesApart` says both once, for a call of each
 kind, and that the place an in-place update writes its result to is apart from
 what other roots read; they take it.
 
@@ -243,43 +245,51 @@ def WriteBackApart {σ : StateSetting} (st : State σ) (v : SValuation) (a : Arr
       attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p
   | _ => True
 
-/-- Each place a call's row writes (`callPlaces`) lies under a place the
-caller's own row declares it writes, and is apart from what every other root
-of the caller reads, in the store before the call and in the one after it, and
-each element another root looks up is found after the call where it was before
-it (`lookupsKept`), since a length the call writes takes no element from view
-or into it that EFF-5 was shown lies below it. It is EFF-5's judgment of the
-caller's own arguments and of this call. `PlaceApart` compares the length a
-window part or a page of another root lies by, and so does EFF-5, since an
-accepted row names that length, and the measures a row writes are lengths alone
-(`rowLengths`). It is one statement for a call that ran a body, a started call
-at its join and a call made in place.
-
-The place an act after the call writes the result to is no place of the call's
-row. It lies under what the caller's own row declares too, and is apart from
-what every other root reads, in the store after the call (`WriteBackApart`). -/
-def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+/-- At a single call and valuation, combine what holds at the arguments'
+arrival and what holds after the call. A write through a reference parameter
+lies under a write of the caller's row. A local write needs no row entry
+[EFF-2]. Both are apart from what other roots read. A window part or page
+has its length compared too (`rowLengths`). For an element looked up by
+length, `lookupsKept` asks that the lookup still gives the same answer.
+The acts after the call include writing back a result (`WriteBackApart`). -/
+def CallWriteApartWith (combine : Prop → Prop → Prop) (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ made earlier g strand store events c, CallRow R src prior s f.readAct made earlier g strand store events c →
     ∀ start before info after st inputs a1 args,
       ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-    (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
-      attributedWrite (st.applyAll before) a1 w.1 w.2 = true ∧
-        PlaceApart (st.applyAll before) a1 w.1 w.2 (atCall := true)) ∧
-    ∀ a2 params atEnd,
-      TakenAfter R src prior s made earlier g store events c
-        (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd →
+    combine
       (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
-        PlaceApart (st.applyAll before) a2 w.1 w.2 (atCall := true)) ∧
-      lookupsKept (st.applyAll before) a1 a2 (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true ∧
-      ∀ held first act rest, after = first ++ act :: rest → ∀ b out,
-        ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) first a2 b
-          (FromCall (st.applyAll before) info a1 a2 held args) out →
-        ∀ u, out u →
-          CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u →
-          WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b act
+        attributedWrite (st.applyAll before) a1 w.1 w.2 = true ∧
+          PlaceApart (st.applyAll before) a1 w.1 w.2 (atCall := true))
+      (∀ a2 params atEnd,
+        TakenAfter R src prior s made earlier g store events c
+          (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd →
+        (∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+          PlaceApart (st.applyAll before) a2 w.1 w.2 (atCall := true)) ∧
+        lookupsKept (st.applyAll before) a1 a2 (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true ∧
+        ∀ held first act rest, after = first ++ act :: rest → ∀ b out,
+          ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) first a2 b
+            (FromCall (st.applyAll before) info a1 a2 held args) out →
+          ∀ u, out u →
+            CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u →
+            WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b act)
+
+/-- Both conclusions for the same arguments, before and after the call. -/
+def CallWriteApart := CallWriteApartWith And
+
+/-- The first conclusion requires no return or store after the call. -/
+def CallWriteApartBefore := CallWriteApartWith (fun p _ => p)
+
+/-- What remains to show given the effects of the call in `TakenAfter`. -/
+def CallWriteApartAfter := CallWriteApartWith (fun _ q => q)
+
+/-- The caller's frame agrees with chapter 7, and the paths of its node
+reach the places written through its parameters. -/
+def CallWritesApartBefore : Prop := FramesAgree → ParametersReachStorage → OfEntries CallWriteApartBefore
+
+def CallWritesApartAfter : Prop := FramesAgree → ParametersReachStorage → OfEntries CallWriteApartAfter
 
 def CallWritesApart : Prop := OfEntries CallWriteApart
 
@@ -348,7 +358,7 @@ def RowPassesArguments (R : Reader) (src : SourceProgram) (env : Env) (start : E
     ∀ store events c args,
       execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
       c.passed = some args →
-    ∀ a1 values, ArgumentsGiven R src st before info (R.reading src m prior s f) inputs store events c a1 values →
+    ∀ a1 values, ArgumentsGiven R src m s f st before info (R.reading src m prior s f) inputs store events c a1 values →
       ArgumentsPassed R src st before info (R.reading src m prior s f) inputs store args a1 values
 
 def RowsPassArguments : Prop :=
@@ -360,12 +370,11 @@ contract select from the arguments are apart where one is written
 (`comparedApart`), in the store the activation begins in. The program's first
 activation is left out: it has this from the trusted base.
 
-EFF-5's judgment of the call says it of chapter 9's places
-(`DescribePremises.compared`), over the same boundary (`CallReading`).
-`comparedApart_of_apart` takes it to the places the states compare, where an
-effect chapter 9 compares chooses each of them (`chosen`). That is left to #2165,
-with a range whose end is past the window's length: chapter 9's path does not
-stand there, and the states still select the elements the window has. -/
+`entryArgumentsApart` (`DescribeProof/EntryArguments.lean`) proves it in that store,
+from what chapter 9 says there of the function's own row and contract
+(`DescribePremises.apart`, `ranges` and `own`). Of a range whose end is past the
+window's length, where chapter 9's path does not stand, `ranges` speaks of the
+elements the window has. -/
 def EntryComparedApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   prior ≠ [] → ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
@@ -390,7 +399,7 @@ def ReturnKeepsStore (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStar
       CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
     ∀ start before info after st inputs a1 args,
       ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-      ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
         (.call entry given dests resume) a1 args →
       ∃ a2 params result atEnd h rs,
         BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
@@ -458,7 +467,7 @@ def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
       ∃ start before info after,
         SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
         ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-          ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+          ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
             (.call entry given dests resume) a1 args →
         ∀ a2 params result atEnd h rs,
           BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
@@ -492,7 +501,7 @@ structure ReturnGivesGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ 
   body : BodyGuarantees R src m prior
   joined : JoinGuarantees R src m prior
 
-/-! ## Calls made in place (#1995) -/
+/-! ## Calls made in place (#2192) -/
 
 /-- What a call is that a row makes in place, of an operation's table row for
 one, and enters no body for.
@@ -517,7 +526,7 @@ structure InPlaceCallDescribed (R : Reader) (src : SourceProgram) (env : Env) (s
       c.evaluatesArguments = true ∧ ∃ start before info after,
         SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
         ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-          ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events c a1 args →
+          ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args →
           ∃ a2 params result atEnd,
             StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
               atEnd ∧
@@ -573,7 +582,7 @@ def BodyGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior :
     CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
   ∀ start before info after st inputs a1 args,
     ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-    ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+    ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry given dests resume) a1 args →
   ∀ a2 params result atEnd h rs,
     BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
@@ -615,7 +624,7 @@ def BodyGoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior 
     ∃ start before info after,
       SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
       ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-        ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+        ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
           (.call entry given dests resume) a1 args →
       ∀ a2 params result atEnd h rs,
         BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info

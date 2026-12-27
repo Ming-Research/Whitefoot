@@ -809,8 +809,9 @@ counts as valid the references this change of the store leaves valid
 (`historyAfter`). A write and the formation of a reference name the place the
 store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). A new root has a store root to itself, whose whole content its
-version gives. The elements a run is formed of are slots of what it is taken of
-(`TakesSlots`). A write through a reference no binding holds, such as one of the
+version gives. A run formed from storage selects slots of that storage
+(`TakesSlots`). One formed from a run selects elements of that run.
+A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still (`TemporaryResolves`):
 `referenceValid` asks of it only that it has a content, whatever was written since
 it was formed. A branch edge is taken where the
@@ -912,7 +913,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
-      TakesSlots σ (st.versionType root path) (some ty) (v.own name)
+      ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
+          contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
+        TakesSlots σ (st.versionType root path) (some ty) (v.own name))
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧

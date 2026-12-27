@@ -3,7 +3,7 @@ import Fixtures.SelectedReferences
 /-!
 # The inputs a run took, where it has gone on since
 
-`SelectedTargetsKept` (`Whitefoot/DescribeStatements.lean`) says that a state's joins
+`SelectedTargetsKept` (`Whitefoot/DescribeStatements/References.lean`) says that a state's joins
 record each input that a reference's selected target names, wherever the run went
 after the join. The runs of `SelectedReferences.lean` have a returning arm and nested
 joins. Here a run goes on past a loop's header, by a call whose body runs, by an

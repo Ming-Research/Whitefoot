@@ -217,7 +217,7 @@ def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     (seen : List (Held × Nat)) (next : P) (reads : List Access) (a : Access),
     (ms t).strand? s = some st → stepBy c env (ms t) s = some (ms (t + 1)) → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none → st.frames = fr :: rest →
-    evalTest [o] (h.test (seen.map (·.1))) (ms t).store [] = .ok (true, reads) → a ∈ reads →
+    evalTest (h.held o) (h.test (seen.map (·.1))) (ms t).store [] = .ok (true, reads) → a ∈ reads →
     (∀ fn i, r.site fr.point = some (fn, i) → PassedIn (r.states fn i).opened (ms t).store fr.act a.place) →
     ¬ CopyRoot a.place.root →
     ∃ q st₀ fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s st₀ fr ∧ AtNode prog r fr.point fn i f b ∧
@@ -358,7 +358,7 @@ that place, is made for one begun from it, and is no object's own release
 parameter of `A` refers to. `CallProof.untouched` proves it of an execution that
 took no permission (`TakesNoPermission`), one that started contexts included.
 Where one was taken the judgment of the run keeps the members' writes apart, and
-#2184 owes it. -/
+#2204 owes it. -/
 def RowUntouchedFromOutside [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (p j : Nat)
     (A : ActId) : Prop :=
   ∀ e t n s x a t' n' s' x' a', FirstRuns c env ms j A e → t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →
