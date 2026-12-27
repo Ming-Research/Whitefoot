@@ -245,6 +245,27 @@ def EntryVers (st : State σ) (ev : String → Option String) : Prop :=
   ∀ r ver, ev r = some ver → ver = entryVerName r ∧ st.isVer ver = true ∧
     ∀ cur, st.rootVer r = some cur → st.tyOf ver = st.tyOf cur
 
+/-- What a leg's version holds, and its type. -/
+theorem point_version (C : AroundPoint st s v a)
+    (hroots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
+      RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
+    {root tv lv : String} {pl : Place} {baseTy : σ.Ty} {b : Bool} (hp : v.place root = some pl)
+    (hr0 : st.rootVer root = some tv) (hb0 : st.tyOf tv = some baseTy)
+    (hlv : if b = true then lv = entryVerName root ∧ st.isVer lv = true ∧ st.tyOf lv = st.tyOf tv else lv = tv) :
+    VersionOf s (evalAll σ v s) a.entry (legStore a b) root lv pl b ∧ s.tyOf lv = some baseTy := by
+  cases b with
+  | true =>
+    obtain ⟨rfl, h3, h4⟩ : lv = entryVerName root ∧ st.isVer lv = true ∧ st.tyOf lv = st.tyOf tv := hlv
+    have hA := hroots _ _ hr0 _ hp
+    have hhas := has_of_isVer h3
+    exact ⟨version_entry hA (C.has C.grow hhas),
+      (C.tyOf C.grow (Grow.refl s) hhas).trans (h4.trans hb0)⟩
+  | false =>
+    have hv : lv = tv := hlv
+    subst hv
+    have hV := C.after _ _ hr0 _ hp
+    exact ⟨hV, (C.tyOf C.grow (Grow.refl s) (has_of_tyOf hb0)).trans hb0⟩
+
 theorem point_leg (C : AroundPoint st s v a)
     (hroots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
       RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
@@ -285,20 +306,7 @@ theorem point_leg (C : AroundPoint st s v a)
     subst htv
     have hst' := hst.trans h1
     have hself : t'.canon ref = ref := h2.canon_self C.wf' (h1.has href)
-    have hbs : s.tyOf tv' = some baseTy := (C.tyOf C.grow (Grow.refl s) (has_of_tyOf hb0)).trans hb0
-    have hversion : VersionOf s (evalAll σ v s) a.entry (legStore a b) tg'.root lv pl b ∧ s.tyOf lv = some baseTy := by
-      cases b with
-      | true =>
-        obtain ⟨rfl, h3, h4⟩ : lv = entryVerName tg'.root ∧ st.isVer lv = true ∧ st.tyOf lv = st.tyOf tv' := hlv
-        have hA := hroots _ _ hr0 _ hp
-        have hhas := has_of_isVer h3
-        exact ⟨version_entry hA (C.has C.grow hhas),
-          (C.tyOf C.grow (Grow.refl s) hhas).trans (h4.trans hb0)⟩
-      | false =>
-        have hv : lv = tv' := hlv
-        subst hv
-        have hV := C.after _ _ hr0 _ hp
-        exact ⟨hV, hbs⟩
+    have hversion := point_version C hroots hp hr0 hb0 hlv
     refine ⟨readKey_read C.wf' h2 fun y hy => C.has hst' (C.path_has hmem' y (List.mem_append_left _ hy)), ⟨?_⟩⟩
     exact
       { p := pl
@@ -511,17 +519,32 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
     obtain ⟨h1, range, h2, h3, h4, h5⟩ := mapAlternatives_value hl C.wf' (W := readW (legStore a) h)
       (P := fun b W' => b = false ∧ P W') ht hg hown
       (fun b => by
-        rcases F.leg b with h0 | ⟨W, hW, hin, htyped, _⟩
+        rcases F.leg b with h0 | ⟨W, hW, hin, htyped, hsel⟩
         · exact Or.inl (by rw [requested_eq hreq, h0])
         · have hWW : readW (legStore a) h b = W := by
             unfold readW
             rw [hW]
             rfl
           rw [hWW]
-          refine Or.inr ⟨hin, fun hnr => ?_⟩
-          rcases F.shape with ⟨q, ks, hq⟩ | ⟨b', es, ks, hq⟩
-          · exact inTypeRange_of_typedHeld (htyped q ks hq)
-          · exact absurd hq (hnr b' es ks))
+          refine Or.inr ⟨hin, fun hnr => ?_, fun hal u hu hs lv hlv hplain hproj hvr => ?_⟩
+          · rcases F.shape with ⟨q, ks, hq⟩ | ⟨b', es, ks, hq⟩
+            · exact inTypeRange_of_typedHeld (htyped q ks hq)
+            · exact absurd hq (hnr b' es ks)
+          · obtain ⟨tg, hf, hta⟩ := hsel (hread hal)
+            rw [htargets] at hu
+            have hu' : u ∈ (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st)) :=
+              List.mem_filter.2 ⟨hu, (C.selected hu).symm.trans hs⟩
+            rw [hf] at hu'
+            cases List.mem_singleton.1 hu'
+            obtain ⟨pl, tv, baseTy, hp, hr0, hb0, hSA⟩ := C.source hu hta
+            have hversion := point_version C hroots hp hr0 hb0 (b := b) (lv := lv) (by
+              cases b with
+              | true =>
+                obtain ⟨q1, q2, q3⟩ := hev _ _ hlv
+                exact ⟨q1, q2, q3 _ hr0⟩
+              | false => exact Option.some.inj ((show t.rootVer u.root = some lv from hlv).symm.trans
+                  ((hrootVer _).trans hr0)))
+            exact C.target_read hst hts hu hversion.1 hversion.2 hSA hW hplain hproj hvr)
       (fun hal => by
         obtain ⟨T, tg, hf, hmem, _, _⟩ := hsource (hread hal)
         rw [htargets, activeChoice_congr (v' := v) (memo' := evalAll σ v st) _ fun x hx => C.selected hx]

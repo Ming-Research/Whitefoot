@@ -406,17 +406,12 @@ namespace References
 
 def upto (z : Int) : Stated := all "k" (len (deref "q")) (le (.index (deref "q") (n "k")) (lit z))
 /-- `q: &[u64]` of a function whose row writes `q^`, and `set q^[i] = 1;`
-after a range fact over `q^`. The range fact is over the version before the
-write, of which the state does not say that it holds a value, so it is not
-derived again as a clause. One element is:
-the reference leads to a value of its type, whose parts apart from the written
-one are the earlier version's. -/
+after a range fact over `q^`. One element: the reference leads to a value of
+its type, whose parts apart from the written one are the earlier version's.
+`KeptFactsTesting.lean` asks for the range fact again. -/
 def st : St := (stateAtEntry stSetting { sig [("q", .ref (.arr u64), true), ("i", u64, false), ("j", u64, false)]
     [upto 5, .rel (lt (n "i") (len (deref "q"))), .rel (lt (n "j") (len (deref "q")))] with fn := "setSecond" }).applyAll
   [.read "vi" "i" [], .lit "one" (u 1) u64, .write "q^" [.index "vi"] (.value "one") "q1"]
--- #2071.
-#guard limit st (upto 5)
-#guard !derived st (upto 4)
 #guard derived st (.rel (le (.index (deref "q") (n "j")) (lit 5)))
 #guard !derived st (.rel (le (.index (deref "q") (n "j")) (lit 4)))
 #guard derived st (.rel (eq (.index (deref "q") (n "i")) (lit 1)))
@@ -431,10 +426,6 @@ def joined : St := ite ((stateAtEntry stSetting (sig [("m", u64, false), ("a", u
 def read (st : St) : St := st.applyAll [.read "vr" "r" [], .readThrough "vc" "vr" [], .declare "c" "c" "vc" "c0"]
 #guard derived (read joined) (.rel (le (n "c") (lit 4)))
 #guard !derived (read joined) (.rel (le (n "c") (lit 3)))
--- The same read written in the relation: the state's read map gives it a value
--- of its own, which nothing ties to `a` or `b` (#2071).
-#guard limit joined (.rel (le (deref "r") (lit 4)))
-#guard !derived joined (.rel (le (deref "r") (lit 3)))
 /-- On the edge where `x < 2` the first arm ran, and `r` refers to `a`
 [STATE-3, DER-1 steps 2 and 4]. -/
 def first : St := joined.applyAll [.read "vx" "x" [], .lit "two'" (u 2) u64, .row "f" "<" ["vx", "two'"] T.bool, .branch "f" true "if"]
@@ -657,92 +648,5 @@ def st : St := (stateAtEntry stSetting (sig [("x", u64, false), ("y", u64, false
 #guard !derived st (.rel (ge (.index (n "xs") (lit 8)) (lit 0)))
 
 end Combined
-
-/-! ## Facts after a write or a call that have no definition yet (#2071)
-
-A write or a call through a reference with two targets, one below a subscript
-and one through a captured range each leave every place they do not reach as it
-was [STATE-3], and the relations below read such places, or places of a formal
-whose own requirements say what they hold. The translation gives the version or
-the read no definition. -/
-
-namespace AfterWrites
-
-def limitDefined (st : St) (t : Term) : Bool :=
-  st.WellFormed && !ObligationProblem.derives st (.defined .localInvariant 0 t)
-def definedAt (st : St) (t : Term) : Bool := ObligationProblem.derives st (.defined .localInvariant 0 t)
-
-def call (callee p ref : String) (ty : T) : CallInfo stSetting :=
-  { callee, values := [], refs := [(p, ref)], ctx := { params := [(p, .ref ty)], written := [p] },
-    contract := { params := [p], result := "result", requires := [], ensures := [] },
-    result := "got", resultTy := u64, site := "call" }
-
-/-- `let r = if m < 10 { &w } else { &z };` with `w = (6, 7)` and `z = (6, 8)`. -/
-def two : St := ite ((stateAtEntry stSetting (sig [("m", u64, false)])).applyAll
-    ([.lit "six" (u 6) u64, .lit "seven" (u 7) u64, .lit "eight" (u 8) u64, .lit "zero" (u 0) u64,
-      .construct "v" 0 [(.field "lo", "six"), (.field "hi", "seven"), (.field "secret", "zero")] .pair,
-      .construct "v'" 0 [(.field "lo", "six"), (.field "hi", "eight"), (.field "secret", "zero")] .pair,
-      .declare "w" "w" "v" "w0", .declare "z" "z" "v'" "z0"] ++ small))
-  [.form "rw" "w" [] (.ref .pair) none, .declare "r" "r" "rw" "r1"]
-  [.form "rz" "z" [] (.ref .pair) none, .declare "r" "r" "rz" "r2"]
-#guard limit two (.rel (eq (lo (deref "r")) (lit 6)))
-#guard limit two (.rel (le (hi (deref "r")) (lit 8)))
-#guard !derived two (.rel (le (hi (deref "r")) (lit 7)))
-
-/-- `bump(p: r);`, which writes `p^.lo`. -/
-def twoCalled : St := callContinuation stSetting (two.applyAll [.read "vr" "r" []]) (call "bump" "p" "vr" .pair)
-#guard limit twoCalled (.rel (eq (hi (n "w")) (lit 7)))
-#guard limit twoCalled (.rel (eq (hi (n "z")) (lit 8)))
-#guard !derived twoCalled (.rel (eq (lo (n "w")) (lit 6)))
-
-/-- `bump(p: &ws[i]);`, with `i != j`. -/
-def below : St :=
-  let st := (stateAtEntry stSetting (sig [("ws", .arr .pair, false), ("i", u64, false), ("j", u64, false)]
-      [.rel (lt (n "i") (len (n "ws"))), .rel (lt (n "j") (len (n "ws"))), .rel (.cmp .ne (n "i") (n "j")),
-       .rel (eq (hi (at_ "ws" "i")) (lit 7)), .rel (eq (lo (at_ "ws" "j")) (lit 6)), .rel (eq (lo (at_ "ws" "i")) (lit 6)),
-       .rel (eq (len (n "ws")) (lit 9))])).applyAll [.read "vi" "i" [], .form "re" "ws" [.index "vi"] (.ref .pair) none]
-  callContinuation stSetting st (call "bump" "p" "re" .pair)
-#guard limit below (.rel (eq (hi (at_ "ws" "i")) (lit 7)))
-#guard limit below (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
-#guard limit below (.rel (eq (len (n "ws")) (lit 9)))
-#guard !derived below (.rel (eq (lo (at_ "ws" "i")) (lit 6)))
-
-/-- `let s = &xs[2..5];` where each element is at most 5, the length 9 and
-`k < 2`. -/
-def cut : St := (stateAtEntry stSetting (sig [("xs", .arr u64, false), ("k", u64, false)]
-    [.rel (eq (len (n "xs")) (lit 9)), all "a" (len (n "xs")) (le (at_ "xs" "a") (lit 5)), .rel (lt (n "k") (lit 2))])).applyAll
-  [.read "vk" "k" [], .lit "one" (u 1) u64, .lit "lo2" (u 2) u64, .lit "hi5" (u 5) u64,
-   .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) (.interval .contiguous "lo2" "hi5" none) (lit 3), .declare "s" "s" "rs" "s0"]
-def element (k : Nat) : Term := .index (n "xs") (lit k)
-#guard derived cut (.rel (le (element 1) (lit 5)))
-/-- `set s^[k] = 1;`. -/
-def through : St := cut.applyAll [.through "rs" [.index "vk"] (.value "one") "xs1"]
-#guard limit through (.rel (le (element 1) (lit 5)))
-#guard limit through (.rel (le (element 3) (lit 5)))
-#guard limit through (.rel (eq (len (n "xs")) (lit 9)))
-#guard !derived through (.rel (le (element 3) (lit 1)))
-/-- `setSecond(q: s);`, which writes all of `q^`. -/
-def ranged : St := callContinuation stSetting cut (call "setSecond" "q" "rs" (.arr u64))
-#guard limit ranged (.rel (le (element 1) (lit 5)))
-#guard limit ranged (.rel (eq (len (n "xs")) (lit 9)))
-#guard !derived ranged (.rel (le (element 3) (lit 5)))
-
-/-- A function of `v: &T`, or `v: &[u64]` where `range`, and `i`. -/
-def onRef (ty : T) (reqs : List Stated) (range := false) : St :=
-  stateAtEntry stSetting { sig [("v", .ref ty, true), ("i", u64, false)] reqs with
-    ranges := if range then [("v", .contiguous)] else [] }
-def payload : Term := .payload (deref "v") "Branch" "c"
-#guard limitDefined (onRef .insn [.rel (.isV (deref "v") false "Branch")]) payload
-#guard !definedAt (onRef .insn []) payload
-def inside : List Stated := [.rel (lt (n "i") (len (deref "v")))]
-#guard limitDefined (onRef (.arr u64) inside true) (.index (deref "v") (n "i"))
-#guard !definedAt (onRef (.arr u64) [] true) (.index (deref "v") (n "i"))
-#guard definedAt (onRef (.arr u64) inside) (.index (deref "v") (n "i"))
-def first (z : Int) : Stated := all "k" (lit 4) (le (.index (deref "v") (n "k")) (lit z))
-def four : St := onRef (.arr u64) [.rel (ge (len (deref "v")) (lit 4)), first 3]
-#guard limit four (first 3)
-#guard !derived four (first 2)
-
-end AfterWrites
 
 end DerivedObligationsTesting

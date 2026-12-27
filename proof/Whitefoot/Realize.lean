@@ -27,7 +27,13 @@ at the head [REF-1]; the variant a value of a type is, and the tags of the succe
 two variants. `supplied` gives the function a point belongs to when the build
 supplies that function's definition and no host module declares it, a
 prelude function [PRE-1]: such a point is at no node, since the function has
-no body. `inMember` gives the function a placed point belongs to when the
+no body. `operand` is the evaluation at a match or at the forwarding
+construct, of its scrutinee or its operand, as a row built around the
+dispatch it is given (`NodeRealized`); at any other point nothing reads it.
+It hands on the value and, for a scrutinee reached through a reference, the
+place where the value stays, which the references to its payloads name
+[OWN-13].
+`inMember` gives the function a placed point belongs to when the
 members of an overlapped run execute it, and `memberEnd` the function whose
 member ends at the point [WAIT-2]: such a point is at no node either, since
 where a member ends is no statement of the body (`MembersRealized`). A path's
@@ -45,6 +51,7 @@ structure Realization (T P : Type) where
   variantOf : T → Owned → Option String
   okTag : Nat
   errTag : Nat
+  operand : P → ActId → (Option Place × Held → Row P) → Row P := fun _ _ k => k (none, .owned .unit)
 
 variable {T K C P : Type}
 
@@ -74,6 +81,16 @@ def Realization.reachedAt [DecidableEq T] (r : Realization T P) (m : Machine P) 
   ((r.states fn i).reached write a).flatMap fun l =>
     ((l.select (r.states fn i).tc (r.val m fr) (formationStore m.store now fr.act l.root) fr.act
       (r.targets m fr)).map (Sel.accessed write)).getD []
+
+/-- Whether place `q` lies, for an access in the store `now`, under a place that
+each cut of path `a` reaches (`Realization.reachedAt`), the whole path and the
+bare root included. An entry of a row states an access by such a cut of its
+path [EFF-2]. That the whole path reaches a place over `q` does not give it of
+a shorter one: the number of a map's selected entries lies under none of the
+entries (`Layout.lengths`). -/
+def Realization.underEachCut [DecidableEq T] (r : Realization T P) (m : Machine P) (now : Store) (fr : Frame P)
+    (fn : String) (i : Nat) (write : Bool) (a : CodePath) (q : Place) : Prop :=
+  ∀ n ≤ a.steps.length, ∃ z ∈ r.reachedAt m now fr fn i write { a with steps := a.steps.take n }, z.covers q = true
 
 /-- Whether path `a` meets, at frame `fr` of machine `m` and node `i` of
 function `fn`, the conditions under which OWN-7's judgment speaks of its
@@ -188,11 +205,11 @@ consumption of a call's result each meet it. -/
 def Evaluates {α : Type} (ok : α → Prop) (ev : (α → Row P) → Row P) : Prop :=
   ∀ k, ReachesWith ok k (fun why => ¬ L6Stuck why) (ev k)
 
-/-- The operand evaluation hands `h` to its continuation in this execution.
+/-- The evaluation hands `a` to its continuation in this execution.
 The store and events at the handoff are the same for every continuation,
 including the dispatch the row actually runs [ERR-3]. -/
-def Passes (ev : (Held → Row P) → Row P) (reach : StrandReach) (store : Store) (h : Held) : Prop :=
-  ∃ middle events, ∀ k, execRow reach (ev k) store [] = execRow reach (k h) middle events
+def Passes {α : Type} (ev : (α → Row P) → Row P) (reach : StrandReach) (store : Store) (a : α) : Prop :=
+  ∃ middle events, ∀ k, execRow reach (ev k) store [] = execRow reach (k a) middle events
 
 /-- A row that writes the values `rs` to the places `qs`, one each in order,
 and then ends in `ctl`. -/
@@ -294,20 +311,30 @@ def NoArmFor (r : Realization T P) (t : T) (arms : List (List Label)) (hasElse :
   (why = whyNoArm ∧ ∃ v, h = .owned v ∧ armSelects (r.variantOf t v) v.intValue arms hasElse = false) ∨
     ¬ L6Stuck why
 
+/-- The evaluation of a match's scrutinee, of type `t`, and the selection it
+is handed to [ERR-2, GRAM-12], which steps to an arm in a row that ends in no
+control a node kind owns, or is not defined as `NoArmFor` admits. -/
+def MatchRow [Code C P] (c : C) (r : Realization T P) (pt : P) (act : ActId) (t : T)
+    (arms : List (List Label)) (hasElse : Bool) (ev : (Option Place × Held → Row P) → Row P)
+    (sel : Option Place × Held → Row P) : Prop :=
+  Code.rowAt c pt act = ev sel ∧ Evaluates (fun _ => True) ev ∧
+  ∀ x, RowEnds ownedByNoKind (NoArmFor r t arms hasElse x.2) (sel x)
+
 /-- What the row at node `i` of function `f`'s body does, for an activation
 `act`. At a call, what `hostCallEnds` or `sourceCallEnds` says for its
 callee. At a return, an evaluation of the returned values (`Evaluates`), one
 for each declared result, handed to a return continuation (`ReturnsWith`).
-At the forwarding construct, an evaluation of its operand handed to the
-construct's one dispatch (`propagateCont`) over `forwardOutcome` with the
+At the forwarding construct, the evaluation of its operand
+(`Realization.operand`) handed to the construct's one dispatch (`propagateCont`) over `forwardOutcome` with the
 enum's tags, whose success continuation writes the payload to a binding and
 goes on in a row that ends in no control another node kind owns, and whose
 failure continuation returns the failure through a return continuation. At
 the body's return sink, the taking of the places a return continuation
-wrote, one for each declared result, and their return. At a match, an
-evaluation of its scrutinee handed to a selection that steps to an arm in no
+wrote, one for each declared result, and their return. At a match, the
+evaluation of its scrutinee (`Realization.operand`) handed to a selection that steps to an arm in no
 control another node kind owns, or is not defined as `NoArmFor` admits: at a
-value no arm selects, or for reasons other parts' judgments exclude.
+value no arm selects, or for reasons other parts' judgments exclude
+(`MatchRow`).
 At a marked self-tail call, a transfer to the function's own entry. At the
 body's normal exit, no defined step. Every other row ends in no control
 another node kind owns (`ownedByNoKind`) and is not defined only for reasons
@@ -338,10 +365,9 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
       RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))),
           ctl = .tail e args rel ∧ r.entry f.name = some e) notL6 row
     | .propagate _ _ =>
-      ∃ ev onOk onErr, ForwardingRow c r f b pt act ev onOk onErr
+      ∃ onOk onErr, ForwardingRow c r f b pt act (fun k => r.operand pt act fun x => k x.2) onOk onErr
     | .matchOn t arms hasElse =>
-      ∃ (ev : (Held → Row P) → Row P) (sel : Held → Row P), row = ev sel ∧ Evaluates (fun _ => True) ev ∧
-        ∀ h, RowEnds ownedByNoKind (NoArmFor r t arms hasElse h) (sel h)
+      ∃ sel : Option Place × Held → Row P, MatchRow c r pt act t arms hasElse (r.operand pt act) sel
     | .other => RowEnds ownedByNoKind notL6 row
 
 /-- Where a call's results go [FN-1, OP-12, WAIT-3]: at a node that
@@ -378,6 +404,26 @@ start's. -/
 def Control.passed : Control P → Option (List (String × Held))
   | .call _ args _ _ | .start _ args _ _ _ => some args
   | _ => none
+
+/-- The places a call node's control leaves to be written after its row: the
+destination of each result of a call, which the callee's return writes; the
+binding a start names, which the join of its context writes [WAIT-3]; and a
+host call's destination and the places the host writes through the arguments
+[HOST-3]. An overlap site's join writes the cells its members accumulate,
+which may be places a reference names [PAR-4]; they are not among these, since
+the site is no call node (#1890). A creation, a further handle, an input and
+the join of one context write a binding of their own activation
+(`controlMatches`), which places no close at a node. A host call that ends the
+execution writes nothing at the destination it names. Unlike
+`Control.pendingDest`, which part L4 reads of its own nodes, this has the places
+of a host call. -/
+def Control.callWrites : Control P → List Place
+  | .call _ _ dests _ => dests
+  | .start _ _ dest _ _ => dest.toList
+  | .host _ _ _ dest writes _ => dest :: writes
+  | .goto _ | .ret _ | .tail _ _ _ | .join _ | .joinOne _ _ | .overlap _ _ _ | .create _ _ _ _ _
+  | .share _ _ _ | .close _ _ _ | .scopeExit _ _ _ | .atomicBegin _ _ _ | .atomicEnd _ | .input _ _
+  | .endExecution _ _ _ _ => []
 
 /-- The integer a call or a start passes for a by-value argument is the value
 of the name the argument has in the caller's paths [EFF-2, FN-1]: at a running
@@ -479,6 +525,16 @@ def RealizesCalls [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T 
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     NodeRealized c prog r f b pt act i) ∧
   DestinationsRealized c env prog r ∧ ValueArgsRealized c env prog r
+
+theorem RowEnds.weaken {ctl ctl' : Control P → Prop} {out : String → Prop} {row : Row P}
+    (sub : ∀ c, ctl c → ctl' c) (h : RowEnds ctl out row) : RowEnds ctl' out row := by
+  induction h with
+  | read p k _ ih => exact .read p k ih
+  | consume p k _ ih => exact .consume p k ih
+  | write p v n _ ih => exact .write p v n ih
+  | claim p u k _ ih => exact .claim p u k ih
+  | outside why h => exact .outside why h
+  | finish c h => exact .finish c (sub c h)
 
 /-- A row each of whose ends satisfies `ctl` ends, wherever it executes,
 in a control that satisfies it. -/
@@ -669,30 +725,42 @@ def operandType : NodeView T → Option T
   | .propagate _ t => some t
   | _ => none
 
-/-- Owed by part L3 [TYPE rules]: in every execution, the value the
-evaluation at a match or at the forwarding construct gives its dispatch is a
-value of its operand's type. The value is read off the evaluation the node's
-row is (`NodeRealized`), run in the frame's store with a continuation that
-ends in a control carrying what it is given, a held value, as the end of the
-execution carries its status; an evaluation ends in no control of its own
-(`Evaluates`), so it is the dispatched value whatever the evaluation's first
-access. -/
-def ValuesWellTyped [TypeSys T] [Code C P] (c : C) (prog : Prog T K) (r : Realization T P)
+/-- The value an evaluation hands its dispatch in this store is an owned value
+of type `t`, or the evaluation does not reach its dispatch, for a reason
+chapter 9's judgments do not exclude. Both are said of every dispatch, so
+the value is the one the row's own dispatch reads. -/
+def HandsTyped [DecidableEq T] (tc : TypeCells T) (t : T) (ev : (Option Place × Held → Row P) → Row P)
+    (reach : StrandReach) (store : Store) : Prop :=
+  (∃ q v, Passes ev reach store (q, .owned v) ∧ fitsTy tc t v = true) ∨
+  ∃ why, ¬ L6Stuck why ∧ ∀ k, execRow reach (ev k) store [] = .stuck why
+
+/-- Owed by part L3 [TYPE rules]: in every execution, where a strand runs its
+row next, the value the evaluation at a match or at the forwarding construct
+gives its dispatch is a value of its operand's type, as chapter 7 judges a
+type's values (`fitsTy`).
+The evaluation is the realization's (`Realization.operand`), which
+`NodeRealized` ties to the node's row. A premise over every reading of the
+row as an evaluation and a dispatch would be false wherever a run reaches
+such a node, since one reading ignores the row and hands on a value of its
+own (`Fixtures/DispatchValues.lean`). -/
+def ValuesWellTyped [DecidableEq T] [Code C P] (tc : TypeCells T) (c : C) (prog : Prog T K) (r : Realization T P)
     (env : Env) : Prop :=
-  ∀ (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
-    (t : T) (ev : (Held → Row P) → Row P) (k : Held → Row P) (s : Store) (evs : List RowEvent) (h : Held),
-    Reaches c env (Machine.start c) m → st ∈ m.strands → st.frames.head? = some fr →
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+    (b : BodyView T) (t : T),
+    Reaches c env (Machine.start c) m → m.ended = none → m.strand? s = some st → st.completed = false →
+    st.pending = [] →
+    st.mode = .run → st.frames.head? = some fr →
     r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
-    operandType (b.node i) = some t → Code.rowAt c fr.point fr.act = ev k → Evaluates (fun _ => True) ev →
-    execRow st.reach (ev fun x => .finish (.endExecution "" [] x)) m.store [] = .ok s evs (.endExecution "" [] h) →
-    ∃ v, h = .owned v ∧ TypeSys.values t v
+    i ≠ b.normalExit → i ≠ b.returnSink → operandType (b.node i) = some t →
+    HandsTyped tc t (r.operand fr.point fr.act) st.reach m.store
 
 /-- Owed by part L3 [TYPE rules, PRE-1]: a value of an integer type decodes
 to an integer in its range, a value of an enum type is one of its variants,
 and a value of the success-or-failure enum is its success or its failure
-variant with a payload. -/
-def TypeValuesExact [TypeSys T] (r : Realization T P) : Prop :=
-  ∀ (t : T) (v : Owned), TypeSys.values t v →
+variant with a payload. A type's values are those chapter 7's cells admit
+(`fitsTy`). `CellTypes.lean` proves it of cells that match the types. -/
+def TypeValuesExact [DecidableEq T] [TypeSys T] (tc : TypeCells T) (r : Realization T P) : Prop :=
+  ∀ (t : T) (v : Owned), fitsTy tc t v = true →
     (∀ lo hi, TypeSys.intRange t = some (lo, hi) →
       ∃ i, v.intValue = some i ∧ lo ≤ i ∧ i ≤ hi) ∧
     (∀ vs, TypeSys.variants t = some vs → ∃ n, r.variantOf t v = some n ∧ n ∈ vs) ∧
@@ -736,7 +804,9 @@ past its base's length may select, through a ring's slot map, the slot of
 another offset, so the verdict says nothing of a path without them. The
 node's whole answer is the state's with the function's row and requirements
 answering whether two different roots are apart (`(r.states fn i).withRow`,
-`rowApart`), which is true by this together with part L6's `RowApartSound`.
+`rowApart`). Part L6's `RowApartSound` gives the truth of that addition of
+every parameter where no parallel group's permission was taken, and of the
+parameters the row names otherwise.
 
 `resolvedOverlapAt` (`ViewsProof/Overlap.lean`) proves it of each machine at
 which the type cells are lawful, the state's answers are true
@@ -797,8 +867,8 @@ def CoverTargetsHeldAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Pr
 of a function's body executes (`RowEvent.accesses` of `execRow`), at a place
 the activation was passed (`PassedIn`), one of another activation or of the
 state of an object no atomic statement of its own names, lies under a machine
-place that a path the body exhibits (`exhibited`) reaches in the store the access is made in
-(`Realization.reachedAt`, `rowStoreBefore`), a write under a written path. The
+place that each cut of a path the body exhibits (`exhibited`) reaches in the store the access is made in
+(`Realization.underEachCut`, `rowStoreBefore`), a write under a written path. The
 store before the step would not do: a node that takes twice from a window
 takes the second element from below the place `last` names there
 (`Fixtures/ReadCover.lean`). -/
@@ -812,7 +882,7 @@ def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env)
       rowStoreBefore c m st fr n = some now → a.writes = write →
         PassedIn (r.states fn i).opened now fr.act a.place →
       ∃ e ∈ exhibited prog f.boundary b, (write = true → e.write = true) ∧
-        ∃ q ∈ r.reachedAt m now fr fn i write e.path, q.covers a.place = true
+        r.underEachCut m now fr fn i write e.path a.place
 
 /-- The write half of the effect-cover lemma [EFF-2] over chapter 9's view
 (`RowKindCovered`). `rowCover_of_views` (`ViewsProof/Written.lean`) proves both
@@ -829,13 +899,31 @@ def RowReadsCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog 
   RowKindCovered false c env prog r
 
 /-- The effect-cover lemma [EFF-2] over chapter 9's view: every access of a
-running frame's row at a place its activation was passed lies under a place a path
-the body exhibits reaches, a write under a written one. A control's writes are in
-neither half: the host's are `HostCallWithinRow`'s, and a return's write into
-an update's target is `CallRowComposes`'s. -/
+running frame's row at a place its activation was passed lies under a place each
+cut of a path the body exhibits reaches, a write under a written one. The places
+a call's control writes after its row are in neither half:
+`WrittenBackCoveredAt` speaks of them. -/
 def RowCoverHyp [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   RowWritesCovered c env prog r ∧ RowReadsCovered c env prog r
+
+/-- The effect cover of the places a call's control writes after its row
+(`Control.callWrites`) [EFF-2, OP-12, HOST-3], at machine `m`: each of them the
+calling activation was passed (`PassedIn`) lies under a place that each cut of
+a written path the body exhibits names at the calling step
+(`Realization.placesAt`). The place is the one the call names: a position that
+has another value when the callee returns, or when the host produces its
+outcome, names another. `writtenBackCovered` (`CallProof/RowComposes.lean`)
+proves it from chapter 9's judgment. -/
+def WrittenBackCoveredAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
+    (store : Store) (evs : List RowEvent) (ctl : Control P),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
+    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).opened m.store fr.act d →
+      ∃ e ∈ exhibited prog f.boundary b, e.write = true ∧ ∀ n ≤ e.path.steps.length,
+        ∃ q ∈ r.placesAt m fr fn i { e.path with steps := e.path.steps.take n }, q.covers d = true
 
 /-- Whether a call passes a named constant to no reference parameter its
 callee's row writes. -/

@@ -140,6 +140,7 @@ def sp (src : Source) : SourceStateParams setting where
     | some s => if s.stmt.prod == "invariant_stmt" then
         (RelRead.localInvariant s.stmt).map fun i => { i with rel := i.rel.measures rel (tyOf f.name) } else none
     | none => none
+  separation f q := (stmtAt f.body q).bind fun s => RelRead.separation s.stmt
   rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 /-! ### Whether each call is usable, and what the headers list -/

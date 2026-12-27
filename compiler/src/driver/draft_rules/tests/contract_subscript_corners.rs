@@ -5,7 +5,7 @@
 //! [EFF-5, OWN-7] which reads a call's writes meet. Each accepted program
 //! stands beside one that breaks the one fact it rests on.
 
-use super::{KEPT, MAIN, judge, span};
+use super::{MAIN, judge, span};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
@@ -46,6 +46,26 @@ pub(super) fn assert_verdicts(programs: &[(&str, String, Expected)]) {
         .filter_map(|(name, items, expected)| wrong(items, *expected).map(|text| format!("== {name}: {text}")))
         .collect::<Vec<_>>();
     assert!(found.is_empty(), "{} of {}:\n{}", found.len(), programs.len(), found.join("\n"));
+}
+
+/// [`assert_verdicts`] of programs written in any layout.
+pub(super) fn assert_programs(programs: Vec<(&str, String, Expected)>) {
+    let programs = programs
+        .into_iter()
+        .map(|(name, items, expected)| (name, laid_out(&items), expected))
+        .collect::<Vec<_>>();
+    assert_verdicts(&programs);
+}
+
+/// `items` in the one layout a program has [FORM-1].
+pub(super) fn laid_out(items: &str) -> String {
+    let rendered = crate::canonical_format(
+        &[crate::SourceInput::new("draft.wf", items.as_bytes())],
+        crate::FormatGrammar::Program,
+        crate::CompilerLimits::default(),
+    )
+    .unwrap_or_else(|failure| panic!("{failure}\n{items}"));
+    String::from_utf8(rendered[0].bytes.to_vec()).expect("text")
 }
 
 const FIXED: &str = "rows: &Array<Slots<u8, 8>, 4>, i: u64";
@@ -334,17 +354,28 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
         source
     };
     // With `a` its own reference parameter the call asks whether `probe`'s
-    // contract names the nested read, which the active rules that judge it
-    // here do not form; the draft accepts it, and the call stops.
+    // contract names the nested read.
     let passed_on = owned(source(nested, false, false, "0_u64", "5_u64"))
         .replace("probe(a: Array<", "probe(a: &Array<")
         .replace("a[rows^", "a^[rows^")
         .replace("mark(a: &a,", "mark(a: a,");
+    let named = "requires a^[rows^[0_u64].len].len";
+    assert!(passed_on.contains(named));
+    let another_row = passed_on.replace(named, "requires a^[rows^[1_u64].len].len");
+    // The row the contract speaks of is not the one the call passes.
+    let written_before = passed_on.replacen(
+        "  if rows^[5_u64].len < 8_u64 {",
+        "  if rows^[0_u64].len < 8_u64 {\n    place_back(window: &rows^[0_u64], value: 0_u8);\n  }\n  if rows^[5_u64].len < 8_u64 {",
+        1,
+    );
+    assert_ne!(written_before, passed_on);
     assert_verdicts(&[
         ("flat, a tested row", source(flat, false, true, "i", "5_u64"), Accepted),
         ("flat, a row a field selects, tested", source(flat, true, true, "at", "5_u64"), Accepted),
         ("two literal rows", source(nested, false, false, "0_u64", "5_u64"), Accepted),
-        ("two literal rows, the outer rows passed on", passed_on, Stops),
+        ("two literal rows, the outer rows passed on", passed_on, Accepted),
+        ("the contract names another row", another_row, Rejected("EFF-5", "")),
+        ("the row is written before the call", written_before, Stops),
         ("one literal row", source(nested, false, false, "0_u64", "0_u64"), Rejected("EFF-5", "")),
         ("a tested row", source(nested, false, true, "i", "5_u64"), Accepted),
         ("an untested row", source(nested, false, false, "i", "5_u64"), Rejected("EFF-5", "")),
@@ -512,22 +543,19 @@ fn a_type_invariant_s_nested_subscript_is_judged_by_the_draft_alone() {
 /// [REL-4, INV-1] a page's length below a nested selector is read in a local
 /// invariant with the value its selector has there: unbounded it is refused,
 /// and what held of the page selected before a write of the selector's row
-/// says nothing of the one selected after, also where an equality leaves the
-/// function to the active verdict.
+/// says nothing of the one selected after.
 #[test]
 fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
     let page = "p^.pages[b^[0_u64].len].len";
-    let source = |kept: bool, bound: &str, body: &str| {
-        let (head, writes, stays) = if kept { ("out: &[u64], ", "writes(out)", KEPT) } else { ("", "", "") };
-        let (read, grown) = if body.contains("place_back") { ("reads(p)", "writes(b)") } else { ("", "") };
-        let row = [read, writes, grown].into_iter().filter(|row| !row.is_empty()).collect::<Vec<_>>().join(", ");
+    let source = |bound: &str, body: &str| {
+        let row = if body.contains("place_back") { "reads(p), writes(b)" } else { "pure" };
         function(
             "probe",
-            &format!("{head}p: &Paged<u64>, b: &[Slots<u8, 8>]"),
+            "p: &Paged<u64>, b: &[Slots<u8, 8>]",
             "u64",
-            if row.is_empty() { "pure" } else { &row },
+            row,
             &format!("  requires 0_u64 < b^.len;\n{bound}"),
-            &format!("{stays}{body}  return 0_u64;\n"),
+            &format!("{body}  return 0_u64;\n"),
         )
     };
     let bound = "  requires b^[0_u64].len < p^.pages.len;\n";
@@ -540,24 +568,18 @@ fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
     let write = "      place_back(window: &b^[0_u64], value: 0_u8);\n";
     let wide = "  requires b^[0_u64].len < 8_u64;\n  requires 8_u64 < p^.pages.len;\n";
     let mut found = Vec::new();
-    for kept in [false, true] {
-        for (name, items, accepted) in [
-            ("bounded", source(kept, bound, &low), true),
-            ("unbounded", source(kept, "", &low), false),
-            ("read again after a write", source(kept, wide, &across(write)), false),
-        ] {
-            let verdict = judge(&format!("{items}{MAIN}"), RuleSet::Draft);
-            let right = match &verdict {
-                Ok(()) => accepted,
-                // A function the active verdict stands for may stop.
-                Err(failure) => {
-                    failure.kind() == CompilationFailureKind::Unsupported && kept
-                        || !accepted && matches!(failure.rule_id(), Some("REL-6" | "INV-1" | "OP-4"))
-                }
-            };
-            if !right {
-                found.push(format!("== {name}, kept {kept}: {}\n{items}", verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())));
-            }
+    for (name, items, accepted) in [
+        ("bounded", source(bound, &low), true),
+        ("unbounded", source("", &low), false),
+        ("read again after a write", source(wide, &across(write)), false),
+    ] {
+        let verdict = judge(&format!("{items}{MAIN}"), RuleSet::Draft);
+        let right = match &verdict {
+            Ok(()) => accepted,
+            Err(failure) => !accepted && failure.rule_id() == Some("REL-6"),
+        };
+        if !right {
+            found.push(format!("== {name}: {}\n{items}", verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())));
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));

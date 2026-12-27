@@ -30,7 +30,9 @@ activation's. The checks here run programs with sites in order to their end:
   members.
 
 The programs are the first overlap case, a site at the end of a conditional's
-arm, one that is a loop's body, and one in a function that a member calls.
+arm, one that is a loop's body, one that ends a scope, one that begins where the
+arms of a conditional join, and one in a function that a member calls. Each runs again with statements that release their calls'
+results.
 The controls read a member in its own activation, begin the second member in
 the store before the first, alter a state, and count a strand's activations by
 its own number alone: each is refused.
@@ -83,14 +85,14 @@ def uncovered {C : Type} [Code C SourcePt] (c : C) : List (SPos × Nat × String
 /-- The arrivals at members' entries and return points. -/
 def atMembers {C : Type} [Code C SourcePt] (c : C) : List (SPos × Nat) :=
   (arrivals c).filterMap fun (pt, _) =>
-    if pt.caller.isSome || pt.phase == memberReturnPhase then some (pt.pos, pt.phase) else none
+    if pt.caller.isSome then some (pt.pos, pt.phase) else none
 
 /-- Whether the run ends. -/
 def whole {C : Type} [Code C SourcePt] (c : C) : Bool := ((inOrder c).getLast?.bind (·.ended)).isSome
 
 -- The run is whole, and arrives at both members' entries and return points.
 #guard whole overlapCaseCode
-#guard atMembers overlapCaseCode == [([2], 0), ([2], 10), ([3], 0), ([3], 10)]
+#guard atMembers overlapCaseCode == [([2], 0), ([2], 3), ([3], 0), ([3], 3)]
 #guard uncovered overlapCaseCode == []
 #guard whole overlapCasePlainCode
 #guard atMembers overlapCasePlainCode == []
@@ -113,7 +115,7 @@ def answered : List (SPos × Nat) :=
       guard (missing st a).isEmpty
       return (f.point.pos, f.point.phase)
 
-#guard answered == [([2], 0), ([2], 10), ([3], 0), ([3], 10)]
+#guard answered == [([2], 0), ([2], 3), ([3], 0), ([3], 3)]
 
 /-- Whether every machine of a run took no group's permission (`NoneTaken`). -/
 def noneTaken (ms : List (Machine SourcePt)) : Bool := ms.all fun m => m.members.all fun x => !x.2.taken
@@ -122,6 +124,9 @@ def noneTaken (ms : List (Machine SourcePt)) : Bool := ms.all fun m => m.members
 -- nothing here is said of it.
 #guard noneTaken (inOrder overlapCaseCode)
 #guard !noneTaken (machines overlapCaseCode overlapTaken 60 [Machine.start overlapCaseCode])
+
+/-- Whether a member's return stands on the way along its statement's edge. -/
+def midCall (pt : SourcePt) : Bool := pt.caller.isSome && pt.phase == memberReturnPhase
 
 /-! ## Each step is its symbolic step -/
 
@@ -194,7 +199,7 @@ def Subject.arrive (S : Subject σ) (records : ArrivalState SourcePt) (m : Machi
   let visit := fun (w : Wit) =>
     ({ m, records, strand := a.strand, frame := a.frame, wit := w, launch, given } : Visit)
   let (w, problems) :=
-    if launch || pt.returnsMember || (k.wits.lookup act).isNone then (old, [])
+    if launch || midCall pt || (k.wits.lookup act).isNone then (old, [])
     else
       match S.F.sym.arrive old.last here, S.state (SPt.of pt) with
       | [x], some st =>
@@ -207,7 +212,7 @@ def Subject.arrive (S : Subject σ) (records : ArrivalState SourcePt) (m : Machi
       | es, st => ({ old with last := here },
           [s!"{es.length} edges from {old.last.pos}, {old.last.phase} to {pt.pos}, {pt.phase}, state {st.isSome}"])
   { k with
-    owed := if pt.returnsMember then owed else owed.filter (·.1 != act)
+    owed := if midCall pt then owed else owed.filter (·.1 != act)
     wits := (act, w) :: k.wits.filter (·.1 != act)
     visits := k.visits ++ [visit w]
     problems := k.problems ++ problems }
@@ -287,7 +292,7 @@ def Subject.stepsFrom (S : Subject σ) :
   | _, [] => []
   | lasts, x :: xs =>
     let key := recordKey x.strand x.frame
-    let ended := if x.frame.point.returnsMember then
+    let ended := if midCall x.frame.point then
         ((xs.find? fun y => recordKey y.strand y.frame == key).map (·.wit)).getD x.wit
       else x.wit
     let a := S.read x
@@ -302,7 +307,7 @@ def Subject.stepsFrom (S : Subject σ) :
       let value := (S.reach own x.given (SPt.of y.frame.point) (S.read y) v0 8 q).bind fun z =>
         (S.state q).bind fun st => if alike st z.1 a && coversB st a z.2 then some (placed z.2 a) else none
       { before := some y, here := x, value } ::
-        S.stepsFrom ((key, x, if x.frame.point.returnsMember then value.getD own else own) ::
+        S.stepsFrom ((key, x, if midCall x.frame.point then value.getD own else own) ::
           lasts.filter (·.1 != key)) xs
 
 def Subject.steps (S : Subject σ) : List Passed := S.stepsFrom [] S.run.visits
@@ -394,6 +399,17 @@ def armText : String := text [] ["  let left = 0_u64;", "  let right = 0_u64;", 
 def loopText : String := text [] ["  let left = 0_u64;", "  let right = 0_u64;", "  for (i in 0_u64..2_u64) {",
   "    store(slot: &left, value: i);", "    store(slot: &right, value: 5_u64);", "  }", "  let sum = left +wrap right;"]
 
+/-- A site that ends the scope of the bindings its members write. -/
+def scopeText : String := text [] ["  let one = 0_u64;", "  if one == 0_u64 {", "    let left = 0_u64;",
+  "    let right = 0_u64;", "    store(slot: &left, value: 3_u64);", "    store(slot: &right, value: 5_u64);", "  }",
+  "  let sum = one +wrap one;"]
+
+/-- A site whose first statement is at a join: at both of that member's points
+the record keeps the edge the join took. -/
+def joinText : String := text [] ["  let left = 0_u64;", "  let right = 0_u64;", "  if left == 0_u64 {",
+  "    set right = 1_u64;", "  }", "  store(slot: &left, value: 3_u64);", "  store(slot: &right, value: 5_u64);",
+  "  let sum = left +wrap right;"]
+
 /-- A site in a function that the members of another call. -/
 def nestedText : String := text ["fn both(out: &u64, first: u64) -> result: unit writes(out) {", "  let left = 0_u64;",
     "  let right = 0_u64;", "  store(slot: &left, value: first);", "  store(slot: &right, value: 5_u64);",
@@ -441,6 +457,8 @@ def bothFrom (p : SPos) : List (String × SPos × Nat) :=
     check "a site that ends an arm" armText (member "main" [2, 0, 0] ++ member "main" [2, 0, 1]) ++
     check "a site that is a loop's body" loopText
       (member "main" [2, 0, 0] ++ member "main" [2, 0, 1] ++ member "main" [2, 0, 0] ++ member "main" [2, 0, 1]) ++
+    check "a site that ends a scope" scopeText (member "main" [1, 0, 2] ++ member "main" [1, 0, 3]) ++
+    check "a site at a join" joinText (member "main" [3] ++ member "main" [4]) ++
     check "a site in a member's callee" nestedText (bothFrom [2] ++ bothFrom [3])
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
@@ -492,5 +510,31 @@ def controls : List String :=
 
 #eval show IO Unit from do
   unless controls.isEmpty do throw (IO.userError ("\n".intercalate controls))
+
+/-! ## Statements that release their results -/
+
+/-- The parameters that release a call statement's results. -/
+def releasing : RowParams := { DeclaredPlaces.params with discarded := fun _ g => some (g.resultTypes.map fun _ => firstCaseWalk) }
+
+/-- The subject of a tree under those parameters. -/
+def subjectReleasing (tree : Tree) : Subject (sourceStateSettingOf (typeDeclsOf tree)) :=
+  let src := readSource tree
+  let sym := DeclaredPlaces.symOf tree none releasing
+  { code := siteCodeOf { source := src, params := releasing },
+    F := { src, sym, derives := srcDerives, hist := fun _ => (), referent := referentBinding },
+    states := Kernel.statesOf sym srcDerives }
+
+def failuresReleasing (what source : String) : List String :=
+  match DeclaredPlaces.treeOf source with
+  | none => [s!"{what}: the source has no tree"]
+  | some tree =>
+    let S := subjectReleasing tree
+    (S.failures ++ (if (membersOf S.run.visits).isEmpty then ["no member is passed"] else [])).map (s!"{what}: " ++ ·)
+
+#eval show IO Unit from do
+  let bad := failuresReleasing "case" caseText ++ failuresReleasing "arm" armText ++ failuresReleasing "loop" loopText ++
+    failuresReleasing "nested" nestedText ++ failuresReleasing "scope" scopeText ++
+    failuresReleasing "join" joinText
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 end OverlapStatesProbe

@@ -1419,8 +1419,11 @@ def Parts.size : Parts → Nat
   | .vacant r => Parts.size r + 1
   | .full v r => Owned.size v + Parts.size r + 1
 
+/-- The nodes of the stored entries. A filled default counts as the largest,
+so that an absent entry is smaller than what holds it. -/
 def Sparse.size : Sparse → Nat
-  | .nil _ => 0
+  | .nil (.map _) => 0
+  | .nil (.filled _) => 4
   | .cell _ ps r => Parts.size ps + Sparse.size r + 1
 end
 
@@ -1445,7 +1448,7 @@ def slotsFitF (fit : Owned → List Path → Bool) (ps : List Path) : Nat → Pa
 /-- The implicit default is None, which the map case of fitsF checks once.
 Only a pending destination can exempt a stored entry or its payload. -/
 def Sparse.fits (fit : Owned → List Path → Bool) (holes : List Path) : Sparse → Nat → Bool
-  | .nil numbers, _ => !numbers
+  | .nil numbers, _ => decide (numbers = .map false)
   | .cell gap ps tail, start =>
     let below := pathsUnder holes (start + gap)
     (below.contains [] || (match ps with
@@ -1500,12 +1503,21 @@ def TypeCells.entryType (tc : TypeCells Ty) (e : Ty) : Bool :=
   | [[], _ :: _] => true
   | _ => false
 
-/-- Whether a value has the shape of type `t`, over the parts the derived
+/-- Whether the three words a storage or a key set starts with are values of
+the word's type [WIN-1, PRE-1]. -/
+def wordsFit (tc : TypeCells Ty) : Parts → Bool
+  | .full l (.full c (.full h _)) => tc.scalar tc.word l && tc.scalar tc.word c && tc.scalar tc.word h
+  | _ => false
+
+/-- Whether a value belongs to type `t`, over the parts the derived
 walk visits, but at the machine paths `ps` under it, which may hold anything
-or nothing: a primitive holds a scalar, a type that names an object a handle,
-a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
-initialized slots fit its element type, or a map whose entries do and whose
-lengths are as it was made with (`Layout.lengths`), an enum the payload fields of the
+or nothing: a primitive holds a scalar of its own type (`TypeCells.scalar`),
+a type that names an object a handle,
+a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose words are
+values of the word's type (`wordsFit`) and whose initialized slots fit its
+element type, or a map whose entries do and whose
+lengths are as it was made with (`Layout.lengths`), a key set its keys, with
+words of the word's type too, an enum the payload fields of the
 variant its discriminant selects, in place, since only a box is an allocation
 of its own [STOR-8], and a struct its fields, each part present and fitting
 its type. A map's element type is an entry's (`TypeCells.entryType`), so every
@@ -1519,9 +1531,9 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
   | n + 1, t, v, ps =>
     if ps.contains [] then true else
     match v with
-    | .int _ _ _ => tc.primitive t
-    | .float _ _ => tc.primitive t
-    | .unit => tc.primitive t
+    | .int _ _ _ => tc.primitive t && tc.scalar t v
+    | .float _ _ => tc.primitive t && tc.scalar t v
+    | .unit => tc.primitive t && tc.scalar t v
     | .handle _ => tc.handle t
     | .keyed _ => false
     | .agg heap tag parts =>
@@ -1531,31 +1543,31 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
          let sl := pathsUnder ps Layout.slots
          if tc.keyed t then
            match parts with
-           | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) (.full (.keyed (.nil true)) .nil)))) =>
+           | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) (.full (.keyed (.nil (.map true))) .nil)))) =>
              decide (0 ≤ cap) && tc.entryType e && fitsF tc n e (.agg false 0 .nil) [] &&
                Sparse.fits (fitsF tc n e) sl s 0
            | _ => false
          else windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
-           (match parts with
+           ((match parts with
             | .full _ (.full _ (.full _ (.full (.agg _ _ slots) _))) => slotsFitF (fitsF tc n e) sl 0 slots
-            | _ => false)
+            | _ => false) && wordsFit tc parts)
        | none =>
          match tc.variants t with
          | [] =>
            if tc.keySet t && (tc.fields t).isEmpty then
-             parts.wordsOnly && (Prelude.KeySet.ofOwned v).isSome
+             parts.wordsOnly && ((Prelude.KeySet.ofOwned v).isSome && wordsFit tc parts)
            else partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
          | vs =>
            !heap && match vs[tag]? with
            | some fs => partsFitF (fitsF tc n) ps 0 fs parts
            | none => false)
 
-/-- Whether a value has the shape of type `t` (`fitsF`): no value holds a
+/-- Whether a value belongs to type `t` (`fitsF`): no value holds a
 reference [EXEC-1], and a window's shape is its whole state [WIN-1]. -/
 def fitsTy (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
   fitsF tc (v.size + 1) t v []
 
-/-- Whether a value has the shape of type `t` but at the machine paths `ps`
+/-- Whether a value belongs to type `t` but at the machine paths `ps`
 under it, which may hold anything or nothing (`fitsF`): the parts of a value
 that a pending step will write. -/
 def fitsTyExcept (tc : TypeCells Ty) (t : Ty) (v : Owned) (ps : List Path) : Bool :=

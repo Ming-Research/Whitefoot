@@ -18,7 +18,7 @@ open ReadyArrivalsProof
 
 namespace DescribeProof
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-! ## Runs that read the execution are runs -/
 
@@ -36,12 +36,22 @@ theorem traced_run {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (h : R.Traced src s act ms p a inputs) :
     R.Run src p a inputs := by
   induction h with
-  | entry ms p sig a into arrival _ => exact .entry p sig a into arrival
+  | entry ms p sig a into arrival _ _ => exact .entry p sig a into arrival
   | along ms p q a b before after _ _ run _ => exact run
   | returned ms p q a b before after a1 args a2 _ back _ ih => exact return_run ih back
   | later m ms p a inputs _ ih => exact ih
   | settles m prior f a inputs _ _ _ keeps _ took ih =>
     exact .others _ a _ inputs ih keeps.1 keeps.2.1 took keeps.2.2
+
+/-- A way whose arrivals meet one condition is a way under any weaker one. -/
+theorem stepWay_mono {passes more : SPt → ArrivalAt (R.setting src) → Prop} (weaker : ∀ p a, passes p a → more p a)
+    {p q : SPt} {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
+    (way : R.StepWay src passes p a before q b after) : R.StepWay src more p a before q b after := by
+  induction way with
+  | here p a inputs tag holds => exact .here p a inputs tag (weaker _ _ holds)
+  | last p q a b before after step holds => exact .last p q a b before after step (weaker _ _ holds)
+  | more p q r a b d before here after step holds tag _ ih =>
+    exact .more p q r a b d before here after step (weaker _ _ holds) tag ih
 
 /-- A run that reads an execution reads every longer one. -/
 theorem traced_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
@@ -55,8 +65,8 @@ theorem traced_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.se
 /-- An execution up to a machine took no group's permission where it took none
 up to a later one. -/
 theorem noneTaken_before {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: m0 :: before)) (none_ : NoneTaken m) : NoneTaken m0 := by
-  have ex' : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: before) := ex
+    (ex : Execution (R.started src start received) env (m :: m0 :: before)) (none_ : NoneTaken m) : NoneTaken m0 := by
+  have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧ Execution (R.started src start received) env (m0 :: before) := ex
   obtain ⟨⟨from_, step⟩, earlier⟩ := ex'
   have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
   have grow := members_of_reaches reach ((Reaches.refl m0).tail step)

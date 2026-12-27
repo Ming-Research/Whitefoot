@@ -101,13 +101,17 @@ variable {I : ChapterInput}
 /-- What the program's records owe the laws: its inventory is the prelude's,
 the hosts' and its own declarations; no enum declares a variant twice, and no
 struct or variant a field [TYPE-6]; and a constant's name holds none of the
-characters the names of a state's symbols have. -/
+characters the names of a state's symbols have. A row leaves in its windows what
+its record's effect row does not write (`RowKeeps`): the setting takes `rowOp`,
+`rowStored`, `rowRefs` and the written entries as inputs, so this is owed where
+they are filled. -/
 structure Lawful (I : ChapterInput) : Prop where
   program : L3.ProgramInventory I.inv
   variantNames : ∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup
   fieldNames : ∀ id d, I.inv.find? id = some d →
     (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup
   constNames : ∀ x, (I.consts x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
+  rowKeeps : RowKeeps I.chapterSetting
 
 /-! ## Which types have which parts -/
 
@@ -222,6 +226,30 @@ theorem same_ty_refl (a : MT) : I.chapterSetting.sameTy a a = true := (MT.same_i
 
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
+
+theorem int_no_element (b : Nat) (s : Bool) : I.chapterSetting.element (I.chapterSetting.int b s) = none := by
+  have none_ : I.cells.elem (.int b s) = none := by
+    show L3.slotType I.inv (.int b s) = none
+    unfold L3.slotType elementType
+    generalize (rowOf I.inv (.int b s)).parts = parts
+    cases parts <;> rfl
+  show (if _ then none else (I.cells.elem (.int b s)).bind partMode) = none
+  rw [none_]
+  split <;> rfl
+
+theorem int_no_field (b : Nat) (s : Bool) (f : String) :
+    I.chapterSetting.field (I.chapterSetting.int b s) f = none := by
+  show (if (rowOf I.inv (.int b s)).parts == .payloadFieldsOwned then none else none) = none
+  split <;> rfl
+
+theorem int_no_payload (b : Nat) (s : Bool) (v f : String) :
+    I.chapterSetting.payloadField (I.chapterSetting.int b s) v f = none := rfl
+
+theorem referent_plain (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.range ty = none ∧ I.chapterSetting.variants ty = none := by
+  cases ty with
+  | ref r => exact ⟨rfl, rfl⟩
+  | _ => cases h
 
 theorem range_ordered (ty : MT) (lo hi : Int) (h : I.chapterSetting.range ty = some (lo, hi)) : lo ≤ hi := by
   have h' : MT.range ty = some (lo, hi) := h

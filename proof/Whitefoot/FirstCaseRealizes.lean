@@ -31,7 +31,8 @@ namespace Kernel
 /-- The first case's type property table is lawful [TYPE-12]. -/
 theorem firstCaseCells_lawful : LawfulCells firstCaseCells := by
   refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
-    fun _ _ => rfl, fun _ h => False.elim (Bool.false_ne_true h), ?_, by decide, fun _ _ => ⟨rfl, rfl⟩⟩
+    fun _ _ => rfl, fun _ h => False.elim (Bool.false_ne_true h), ?_, by decide, fun _ _ => ⟨rfl, rfl⟩,
+    fun v => by simp [firstCaseCells]⟩
   intro t h
   refine ⟨?_, rfl⟩
   simp only [firstCaseCells, Bool.or_eq_true, beq_iff_eq] at h ⊢
@@ -40,7 +41,7 @@ theorem firstCaseCells_lawful : LawfulCells firstCaseCells := by
 /-- A step that creates an object and realizes its node ends the node with a
 sharing. -/
 theorem share_of_created {P Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {nodeOf : NodeMap P Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {before : Nat → Option Store} {frames : List (Frame P)} {store : Store}
     {evs : List RowEvent} {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
     (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs (.create k w v d n)) = true) :
@@ -113,7 +114,8 @@ def FirstCaseRealizes : Prop :=
 
 theorem firstCase_realizes : FirstCaseRealizes := by
   intro env
-  refine realizes_of_walk firstCase_static (by decide +kernel) firstCase_creationsWalk firstCaseCells_lawful
+  refine realizes_of_walk firstCase_static (by decide +kernel)
+    (.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel)) firstCase_creationsWalk firstCaseCells_lawful
     firstCase_rebound firstCaseIns_eq firstCase_walk firstCaseNode_realized ?_ env
   -- The program asks for no separation, so no answer needs a ground.
   intro m _ _ _ _ _ _ fn j _ p q h

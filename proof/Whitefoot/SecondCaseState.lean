@@ -377,6 +377,7 @@ def secondCaseStateParams (src : Source) : SourceStateParams secondCaseStateSett
   stateOf := fun _ => none
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  separation _ _ := none
   rowReading := secondCaseRowReading
 
 /-- Part L8's symbolic code of a source under the rows' parameters: the

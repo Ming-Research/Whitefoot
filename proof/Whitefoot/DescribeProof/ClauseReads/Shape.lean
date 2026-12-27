@@ -255,9 +255,7 @@ theorem available_range (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u 
     {es ks : List Place} (root : f.lookup u.root = some e) (valid : σ.refValid f.history e.root = true)
     (referent : σ.referent e.ty = some ty) (held : e.held = .range b es ks) (distinct : es.Nodup)
     (covered : ∀ p ∈ es, b.covers p = true) (element : σ.element ty = some el)
-    (whole : ∀ p ∈ es, ((if atEntry then f.entry else f.now).get? p).isSome =
-      (ownedAt (if atEntry then f.entry else f.now) p).isSome)
-    (typed : ∀ p ∈ es, ∀ w, ownedAt (if atEntry then f.entry else f.now) p = some w → σ.typed w el = true)
+    (typed : ∀ p ∈ es, ∃ w, ownedAt (if atEntry then f.entry else f.now) p = some w ∧ σ.typed w el = true)
     (counted : inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) :
     u.available σ f := by
   unfold ReadUse.available
@@ -266,12 +264,17 @@ theorem available_range (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u 
   · rw [held]
     rfl
   · rw [held]
-    exact ⟨distinct, covered, whole, by rw [element]; rfl, counted⟩
+    exact ⟨distinct, covered, ⟨el, element, fun p hp => by
+      obtain ⟨w, hw, ht⟩ := typed p hp
+      exact ⟨w, hw, typedHeld_of_typed laws ht⟩⟩, counted⟩
   · rw [held]
     refine observed_under laws ⟨el, _, element, rfl, fun i x hx => ?_⟩
     rw [projectRange_get] at hx
     obtain ⟨p, hp, hx⟩ := Option.bind_eq_some_iff.mp hx
-    exact typed p (List.mem_of_getElem? hp) x hx
+    obtain ⟨w, hw, ht⟩ := typed p (List.mem_of_getElem? hp)
+    rw [hw] at hx
+    cases hx
+    exact ht
 
 end StateProof
 end Kernel

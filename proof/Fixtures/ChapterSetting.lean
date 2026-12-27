@@ -31,6 +31,7 @@ def input : ChapterInput where
   rowWrites _ := []
   rowOp _ := none
   rowStored _ _ := none
+  rowRefs _ := []
   component f := [f]
   Carried := Unit
   carries _ := []
@@ -50,7 +51,8 @@ theorem input_lawful : input.Lawful := by
     subst eq
     exact of_decide_eq_true (List.all_eq_true.1 every e (List.mem_of_find?_eq_some he))
   refine ⟨⟨own.map fun (n, d) => (bundleModule, n, d), rfl⟩, fun id d h => (found id d h).1,
-    fun id d h => (found id d h).2, fun x h => ?_⟩
+    fun id d h => (found id d h).2, fun x h => ?_,
+    fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)⟩
   by_cases name : x = "limit"
   · subst name
     decide +kernel
@@ -261,6 +263,12 @@ def keys : Owned := Prelude.KeySet.owned { capacity := 4, bytes := 64, keys := [
 
 #guard typed keySetTy keys && measures keySetTy keys == [some 2, none, none, none, some 64]
 #guard ["len", "bytes"].all fun m => σ.measure (.owned keySetTy) m keys == Prelude.KeySet.measure keys m
+
+/-! ## The cells over modes judge a scalar as the type's cells do -/
+
+#guard fitsTy input.cells.overModes (.owned Ty.u8) (byte 5) && !fitsTy input.cells.overModes (.owned Ty.u8) (byte 256)
+#guard !fitsTy input.cells.overModes (.owned Ty.u8) (.int 16 false 5)
+#guard !fitsTy input.cells.overModes (.ref (.one Ty.u8)) (byte 5)
 
 /-! ## Two values that hold the same variants and integers (`equal_values`) -/
 

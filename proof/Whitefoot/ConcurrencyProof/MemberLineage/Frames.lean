@@ -66,7 +66,7 @@ theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
   let t := { resumeWith st (top :: rest) with pending := ps }
   change n = commit ((w.setCounts o { counts with acts := counts.acts + 1 }).setStrand t) eff at run
   have q : Quiet Any st.origin [] v w :=
-    .emit _ _ _ (bindKinds _ _ (.inl r.origin.symm))
+    .emit _ _ _ (bindKinds _ _ argsOk (.inl r.origin.symm))
   have pre := r.quiet.store r.turn.state.roots
   have init := bind (a := a) pre.1 argsOk
   have post := q.store init.1

@@ -20,6 +20,7 @@ import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowPrefixes
 import Whitefoot.OwnProofs.SlotOfFit
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.Store
@@ -89,6 +90,14 @@ private theorem fold_bind_other (act : ActId) (r : Root) (args : List (String ×
 theorem bindArgs_other (s : Store) (act : ActId) (args : List (String × Held)) (r : Root)
     (h : ∀ x, r ≠ .binding act x) : (bindArgs s act args).root? r = s.root? r := by
   exact fold_bind_other act r args (s.beginActivation act) (fun x _ => h x)
+
+/-- Binding the arguments leaves every other name of the new activation as it
+was. -/
+theorem bindArgs_unnamed (s : Store) (act : ActId) (args : List (String × Held)) {x : String}
+    (h : x ∉ args.map Prod.fst) : (bindArgs s act args).root? (.binding act x) = s.root? (.binding act x) :=
+  fold_bind_other act _ args (s.beginActivation act) fun y hy eq => by
+    cases eq
+    exact h hy
 
 /-- The fold that binds a parameter or entry copy leaves its own argument
 there, since no later binding has the same name. -/
@@ -310,20 +319,6 @@ theorem entry_holder {b : Body Ty} {h : Holder Ty}
     · exact ha _ (List.mem_filter.mp hm).1
     · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
 
-theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
-    (∃ t, (x, t, BindMode.own) ∈ b.params) ∨
-      ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) := by
-  rcases List.mem_append.mp hx with hp | hs
-  · obtain ⟨⟨y, t, mode⟩, hm, rfl⟩ := List.mem_map.mp hp
-    cases mode with
-    | own => exact .inl ⟨t, hm⟩
-    | ref => exact .inr ⟨y, t, hm, .inl rfl⟩
-  · obtain ⟨⟨y, t, mode⟩, hm, rfl⟩ := List.mem_map.mp hs
-    obtain ⟨hp, hm⟩ := List.mem_filter.mp hm
-    have he : mode = .ref := beq_iff_eq.mp hm
-    subst mode
-    exact .inr ⟨y, t, hp, .inr rfl⟩
-
 /-- Neither an ordinary parameter nor a saved entry copy can be
 mistaken for an argument temporary of a self transfer. -/
 theorem bound_not_arg [DecidableEq Ty] {prog : OwnProgram Ty} {b : Body Ty}
@@ -398,7 +393,7 @@ private theorem root (h : EntryBindings b store act args) {r : Root}
     · simp [ha] at he
   | _ => cases he
 
-private theorem temporary (h : EntryBindings b store act args) (i : Nat) :
+theorem temporary (h : EntryBindings b store act args) (i : Nat) :
     (bindArgs store act args).root? (.binding act (tempName "arg" i)) = none := by
   cases he : (bindArgs store act args).root? (.binding act (tempName "arg" i)) with
   | none => rfl
@@ -493,41 +488,6 @@ theorem bindArgs_exists (store : Store) (act : ActId) (args : List (String × He
 
 section
 variable [DecidableEq Ty]
-
-structure TargetAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
-    (t : Ty) (q : Place) : Prop where
-  present : store.placeExists q = true
-  fits : holdsFitExcept tc store t q [] = true
-  typed : typedAt tc store rt t q = true
-
-/-- The descriptor word a reference argument selects: it exists, holds a
-value of the word's type and is a word of a storage that is a part of its
-root. -/
-structure WordAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
-    (t : Ty) (q : Place) : Prop where
-  present : store.placeExists q = true
-  fits : holdsFitExcept tc store t q [] = true
-  word : wordTyped tc store rt t q = true
-
-def ReferenceAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
-    (t : Ty) : Held → Prop
-  | .owned _ => False
-  | .ref q _ => TargetAt tc store rt t q ∨ WordAt tc store rt t q
-  | .range base es _ =>
-    rangeHeldOk (base.root, .range base es) = true ∧
-      ∃ e, tc.elem t = some e ∧ ∀ q ∈ es, TargetAt tc store rt e q
-
-structure ArgumentValues (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
-    (b : Body Ty) (args : List (String × Held)) : Prop where
-  owned : ∀ x t, (x, t, BindMode.own) ∈ b.params →
-    ∃ v, (x, Held.owned v) ∈ args ∧ fitsTy tc t v = true
-  reference : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
-    ∀ v, (x, v) ∈ args → ReferenceAt tc store rt t v ∧
-      (v.base.isNone || (tc.rangeElem? t).isSome) = true
-  selectors : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args → selectorRootsLive store v = true
-  /-- What a parameter the row writes receives is no descriptor word. -/
-  parts : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.writesParam x = true →
-    ∀ q ks, (x, Held.ref q ks) ∈ args → TargetAt tc store rt t q
 
 variable {tc : TypeCells Ty} {store : Store} {act : ActId} {rt rt' : Root → Option Ty}
   {b : Body Ty} {args : List (String × Held)} {t : Ty} {v : Held}
@@ -627,6 +587,48 @@ private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
   | range base es =>
     obtain ⟨hw, e, he, hs⟩ := hr
     exact ⟨hw, e, he, fun q hq => (hs q hq).bind ha args ht⟩
+
+/-- What an argument selects before it is bound, from what it selects after. -/
+private theorem TargetAt.unbind {q : Place} (h : TargetAt tc (bindArgs store act args) rt t q)
+    (ho : ∀ x, q.root ≠ .binding act x) : TargetAt tc store rt t q := by
+  refine ⟨(bindArgs_exists store act args ho).symm.trans h.present, ?_, ?_⟩
+  · simpa only [holdsFitExcept, bindArgs_get store act args ho] using h.fits
+  · have hg := bindArgs_get store act args (q := ⟨q.root, []⟩) ho
+    have hq := h.typed
+    unfold typedAt at hq ⊢
+    cases he : q.root <;> rw [he] at hg hq <;> simpa only [typeUnder, hg] using hq
+
+private theorem WordAt.unbind {q : Place} (h : WordAt tc (bindArgs store act args) rt t q)
+    (ho : ∀ x, q.root ≠ .binding act x) : WordAt tc store rt t q := by
+  refine ⟨(bindArgs_exists store act args ho).symm.trans h.present, ?_, ?_⟩
+  · simpa only [holdsFitExcept, bindArgs_get store act args ho] using h.fits
+  · rw [← wordTyped_congr (rt := rt) (rt' := rt) rfl (bindArgs_get store act args (q := ⟨q.root, []⟩) ho)]
+    exact h.word
+
+/-- What a call passes, read in the store before it binds its arguments. -/
+theorem ArgumentValues.unbind (h : ArgumentValues tc (bindArgs store act args) rt b args)
+    (out : ∀ x v, (x, v) ∈ args → ∀ q, q ∈ v.targets.getD [] ∨ q ∈ v.support.places →
+      ∀ y, q.root ≠ .binding act y) : ArgumentValues tc store rt b args := by
+  refine ⟨h.owned, ?_, ?_, fun x t hp written q ks hx =>
+    (h.parts x t hp written q ks hx).unbind (out x _ hx q (.inl (List.mem_singleton_self _)))⟩
+  · intro x t hp v hv
+    obtain ⟨hr, hk⟩ := h.reference x t hp v hv
+    refine ⟨?_, hk⟩
+    cases v with
+    | owned _ => exact False.elim hr
+    | ref q =>
+      have away := out x _ hv q (.inl (List.mem_singleton_self _))
+      rcases hr with part | word
+      · exact Or.inl (part.unbind away)
+      · exact Or.inr (word.unbind away)
+    | range base es =>
+      obtain ⟨hw, e, he, hs⟩ := hr
+      exact ⟨hw, e, he, fun q hq => (hs q hq).unbind (out x _ hv q (.inl hq))⟩
+  · intro x t hp v hv
+    refine List.all_eq_true.mpr fun q hq => ?_
+    have live := List.all_eq_true.mp (h.selectors x t hp v hv) q hq
+    rw [bindArgs_get store act args (out x v hv q (.inr (List.mem_append_right _ hq)))] at live
+    exact live
 
 private theorem ReferenceAt.present (h : ReferenceAt tc store rt t v) :
     (v.targets.getD []).all store.placeExists = true := by
@@ -2553,19 +2555,24 @@ private theorem EarlierSources.trans {a a' : AState Ty} (h : EarlierSources sa a
     fun x => (h'.targets x).trans (h.targets x)⟩
 
 private theorem earlier_call (c : Ctx Ty) (sa : AState Ty) (written : List (Arg Ty)) (ws : List (RPlace Ty)) :
-    EarlierSources sa (callStep c sa written ws none).1 :=
+    EarlierSources sa (callStep c sa written ws []).1 :=
   ((earlier_sources c sa written).trans (earlier_writes c _ ws)).trans (earlier_windows c _ ws)
 
-private theorem survivesCall {g : Holder Ty} {ws : List (RPlace Ty)} {dest : Option String}
+private theorem survivesCall {g : Holder Ty} {ws : List (RPlace Ty)} {dest : List String}
     (hg : g ∈ (callStep c sa written ws dest).1.holders) (hv : g.invalid = none) :
     g ∈ sa.holders ∧ ∀ p ∈ ws, PassedWrite c sa p g := by
   let input := (written.foldl (checkActual c) (sa, [])).1
   let output := ws.foldl (writeEffect c) input
   have after : g ∈ output.holders := by
     have prev := earlier_windows c output ws
-    cases dest with
-    | none => exact prev.valid g hg hv
-    | some name => exact (prev.write c (wholeOf name)).valid g hg hv
+    have bound : ∀ z ∈ (callStep c sa written ws dest).1.holders, z.invalid = none →
+        z ∈ ((windowChanges c ws).foldl (callWindow c) output).holders :=
+      Joins.fold_inv (xs := dest) (f := fun s x => (writeEffect c s (wholeOf x)).bind x)
+        (fun s : AState Ty => ∀ z ∈ s.holders, z.invalid = none →
+          z ∈ ((windowChanges c ws).foldl (callWindow c) output).holders)
+        (fun _ mem _ => mem)
+        (fun s kept x _ z mem valid => kept z (((EarlierSources.refl s).write c (wholeOf x)).valid z mem valid) valid)
+    exact prev.valid g (bound g hg hv) hv
   have args : EarlierSources sa input := earlier_sources c sa written
   refine ⟨args.valid g ((earlier_writes c input ws).valid g after hv) hv, ?_⟩
   intro p hp structural
@@ -2594,14 +2601,14 @@ theorem survivesEvent {g : Holder Ty} {ws : List (RPlace Ty)} {e : Ev Ty} {fn : 
     split at hg
     · rename_i rejected
       simp [rejected] at ok
-    · cases h : callStep c sa args writes none with
+    · cases h : callStep c sa args writes [] with
       | mk a rs =>
         simp only [h] at hg
         have before : g ∈ a.holders := by
           split at hg
           · exact hg
           · exact ((EarlierSources.refl a).write c p).valid g hg hv
-        exact survivesCall (c := c) (sa := sa) (written := args) (dest := none)
+        exact survivesCall (c := c) (sa := sa) (written := args) (dest := [])
           (by rw [h]; exact before) hv
   | _ => cases hc
 
@@ -2620,16 +2627,16 @@ theorem survivesUpdate {g : Holder Ty} {p : RPlace Ty} {fn : Nat}
     (ok : (evStep c sa (.update p fn written ws)).2 = [])
     (hg : g ∈ (evStep c sa (.update p fn written ws)).1.holders) (hv : g.invalid = none) :
     g ∈ sa.holders ∧ PassedWrite c sa p g := by
-  have same : resolve (callStep c sa written ws none).1 p = resolve sa p := (earlier_call c sa written ws).resolve_eq p
+  have same : resolve (callStep c sa written ws []).1 p = resolve sa p := (earlier_call c sa written ws).resolve_eq p
   have survives := survivesEvent (e := .update p fn written ws) (fn := fn) (ws := ws) rfl ok hg hv
   refine ⟨survives.1, ?_⟩
-  have after : g ∈ (writeEffect c (callStep c sa written ws none).1 p).holders := by
+  have after : g ∈ (writeEffect c (callStep c sa written ws []).1 p).holders := by
     simp only [evStep] at hg ok
     split at hg
     · rename_i rejected
       simp [rejected] at ok
     · rename_i allowed
-      cases h : callStep c sa written ws none with
+      cases h : callStep c sa written ws [] with
       | mk a rs =>
         simp only [h] at hg
         split at hg
@@ -2691,17 +2698,17 @@ private theorem actual_formed {acc : AState Ty × List OwnRejection}
       rw [List.take_succ_cons, List.foldl_cons]
       exact ih (acc := checkActual c acc a) (i := i) h hi
 
-theorem call_actuals {ws : List (RPlace Ty)} {dest : Option String}
+theorem call_actuals {ws : List (RPlace Ty)} {dest : List String}
     (h : (callStep c sa written ws dest).2 = []) :
     (written.foldl (checkActual c) (sa, [])).2 = [] := by
   unfold callStep at h
-  cases dest <;> exact (List.append_eq_nil_iff.mp h).1
+  exact (List.append_eq_nil_iff.mp h).1
 
 theorem update_actuals {target : RPlace Ty} {f : Nat} {ws : List (RPlace Ty)}
     (h : (evStep c sa (.update target f written ws)).2 = []) :
     (written.foldl (checkActual c) (sa, [])).2 = [] := by
-  apply call_actuals (ws := ws) (dest := none)
-  cases he : callStep c sa written ws none with
+  apply call_actuals (ws := ws) (dest := [])
+  cases he : callStep c sa written ws [] with
   | mk s rs =>
     simp only [evStep, he] at h
     split at h
@@ -3757,23 +3764,23 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
     (nd : l.known.hasDeref = false) {y : String} (root : l.root = .binding y) (own : c.body.isOwn y = true) :
     y ∈ (evStep c sa (.update p fn written ws)).1.live := by
   have earlier := earlier_call c sa written ws
-  have targets : LiveTargets.TargetsLive (callStep c sa written ws none).1 :=
-    (LiveTargets.TrackedLive.call live.tracked c written ws none).all
-  have again : accessRejection c (callStep c sa written ws none).1 p = none := by
+  have targets : LiveTargets.TargetsLive (callStep c sa written ws []).1 :=
+    (LiveTargets.TrackedLive.call live.tracked c written ws []).all
+  have again : accessRejection c (callStep c sa written ws []).1 p = none := by
     simp only [evStep] at ok
     split at ok
     · cases ok
     · split at ok
       · simp at ok
       · assumption
-  have step : (evStep c sa (.update p fn written ws)).1 = writeEffect c (callStep c sa written ws none).1 p := by
+  have step : (evStep c sa (.update p fn written ws)).1 = writeEffect c (callStep c sa written ws []).1 p := by
     simp only [evStep] at ok ⊢
     split at ok
     · cases ok
     · simp only [again]
   rw [step]
   refine writeKeepsLive ?_ c p
-  generalize (callStep c sa written ws none).1 = a at earlier targets again
+  generalize (callStep c sa written ws []).1 = a at earlier targets again
   rw [← earlier.resolve_eq p] at loc
   have parts : namesPart p = false := by
     cases h : namesPart p with
@@ -3823,7 +3830,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
 
 private theorem callKeepsLive {name : String} (hl : name ∈ sa.live)
     (hn : ∀ q, Arg.own (.use q .move) ∈ written → ownRoot c q ≠ some name)
-    (ws : List (RPlace Ty)) (dest : Option String) :
+    (ws : List (RPlace Ty)) (dest : List String) :
     name ∈ (callStep c sa written ws dest).1.live := by
   let input := (written.foldl (checkActual c) (sa, [])).1
   let output := ws.foldl (writeEffect c) input
@@ -3835,15 +3842,14 @@ private theorem callKeepsLive {name : String} (hl : name ∈ sa.live)
     rintro s h ⟨x, w, k⟩ _
     simp only [callWindow, endWindowRefs]
     exact Joins.fold_inv (fun s : AState Ty => name ∈ s.live) h (fun _ h' _ _ => h')
-  cases dest with
-  | none => exact windowLive
-  | some x =>
-    have after := writeKeepsLive windowLive c (wholeOf x)
-    change name ∈ ((writeEffect c ((windowChanges c ws).foldl (callWindow c) output) (wholeOf x)).bind x).live
-    simp only [AState.bind]
-    split
-    · exact after
-    · exact List.mem_append_left _ after
+  refine Joins.fold_inv (xs := dest) (f := fun s x => (writeEffect c s (wholeOf x)).bind x)
+    (fun s : AState Ty => name ∈ s.live) windowLive ?_
+  intro s h x _
+  have after := writeKeepsLive h c (wholeOf x)
+  simp only [AState.bind]
+  split
+  · exact after
+  · exact List.mem_append_left _ after
 
 /-- A proper part of a moved argument cannot be passed as a
 reference, even when a cover hides its depth. -/
@@ -3860,12 +3866,12 @@ theorem localArgumentLive {e : Ev Ty} {fn : Nat} {ws : List (RPlace Ty)}
   cases e with
   | call _ _ writes dest _ => exact callKeepsLive live hn writes dest
   | update target _ args writes =>
-    have h := callKeepsLive live hn writes none
+    have h := callKeepsLive live hn writes []
     simp only [evStep]
     split
     · exact live
-    · change name ∈ (callStep c (stateBeforeLast c sa es) args writes none).1.live at h
-      cases eq : callStep c (stateBeforeLast c sa es) args writes none with
+    · change name ∈ (callStep c (stateBeforeLast c sa es) args writes []).1.live at h
+      cases eq : callStep c (stateBeforeLast c sa es) args writes [] with
       | mk a rs =>
         rw [eq] at h
         split
@@ -4084,44 +4090,36 @@ theorem Realized.StepFrom.realizesRow {rest : List (Frame P)} {ctl : Control P} 
   rw [hr] at hreal
   exact hreal
 
-/-- A declared result is present by the typing of the return event and
-the control match. Its value then has the shape checked by `retFits`. -/
-theorem Realized.StepFrom.returnValue {rest : List (Frame P)} {r : List Owned}
-    {fn j : Nat} {b : Body Ty} {t : Ty}
+/-- The values a return carries, where its function declares results, are one
+for each in order, by the typing of the return event and the control match,
+and each has the shape checked by `retFits`. -/
+theorem Realized.StepFrom.returnValues {rest : List (Frame P)} {r : List Owned}
+    {fn j : Nat} {b : Body Ty}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: rest) (hr : R.result m st f = .ok store evs (.ret r))
-    (hnode : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
-    (hresult : b.result = some t) :
-    ∃ v, r = [v] ∧ fitsTy R.tc t v = true := by
+    (hnode : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) (declared : b.results ≠ []) :
+    r.length = b.results.length ∧ ∀ x ∈ r.zip b.results, fitsTy R.tc x.2 x.1 = true := by
   obtain ⟨c, a, node, hat, ha, hl⟩ := stepRealizes_ok (h.realizesRow hp hm hs hr hnode)
   obtain ⟨b', hb', _, hn, hc⟩ := nodeAt?_some hat
   rw [hb] at hb'
   cases hb'
   simp only [stepActs, Bool.and_eq_true] at ha
   have hctl := ha.2
-  match r with
-  | [v] =>
-    have hfit := (stepLeaves_parts hl).retFits
-    exact ⟨v, rfl, by simpa [retFits, hc, hresult] using hfit⟩
-  | _ :: _ :: _ =>
-    unfold controlMatches at hctl
+  constructor
+  · unfold controlMatches at hctl
     generalize nodeReleases c a node.evs = z at hctl
     obtain ⟨rels, ends⟩ := z
-    cases he : node.evs.getLast? with
-    | none => simp [he] at hctl
-    | some ev =>
-      cases ev <;> simp [he] at hctl
-      cases ‹Option (Src Ty)› <;> simp at hctl
-  | [] =>
-    unfold controlMatches at hctl
-    generalize nodeReleases c a node.evs = z at hctl
-    obtain ⟨rels, ends⟩ := z
-    cases he : node.evs.getLast? with
-    | none => simp [he] at hctl
-    | some ev =>
+    have hk := (Bool.and_eq_true_iff.mp hctl).2
+    split at hk
+    · rename_i ss _ he
       have ht := typed_last_event h.1.1.2.2.2.1 hb hn he
-      cases ev <;> simp [he] at hctl
-      cases ‹Option (Src Ty)› <;> simp [evTyped, hresult] at ht hctl
+      have some_ : b.results.isEmpty = false := by simpa using declared
+      simp only [evTyped, some_, Bool.false_and, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at ht
+      exact (beq_iff_eq.mp hk).trans ht.1
+    · cases hk
+  · have hfit := (stepLeaves_parts hl).retFits
+    rw [hc] at hfit
+    exact fun x mem => List.all_eq_true.mp hfit x mem
 
 /-- A successful step with a defined row commits exactly the result of
 its control, after the row's writes and its recorded events. -/

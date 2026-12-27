@@ -56,11 +56,19 @@ theorem keyed_empty {s : Store} {q : Place} {m : Sparse} (get : s.get? q = some 
   cases h : m.find? Layout.len with
   | none =>
     cases kind : m.numbers with
-    | false => simp [Owned.at?, Sparse.get, Sparse.unpack, Sparse.absent, h, kind] at word
-    | true =>
-      simp [Owned.at?, Sparse.get, Sparse.unpack, Sparse.absent, h, kind] at word
-      exact word.symm
-  | some ps => cases ps <;> simp [Owned.at?, Sparse.get, Sparse.unpack, h] at word
+    | map b =>
+      cases b with
+      | false => simp [Owned.at?, Sparse.get, Sparse.unpack, Sparse.absent, h, kind] at word
+      | true =>
+        simp [Owned.at?, Sparse.get, Sparse.unpack, Sparse.absent, h, kind] at word
+        exact word.symm
+    | filled w => simp [Owned.at?, Sparse.get, Sparse.unpack, Sparse.absent, h, kind] at word
+  | some ps =>
+    by_cases empty : ps = .nil
+    · subst empty
+      simp [Owned.at?, Sparse.get, Sparse.unpack, h] at word
+    rcases Sparse.present_cases m.numbers ps with eq | ⟨eq, _⟩ <;>
+      simp [Owned.at?, Sparse.get, Sparse.unpack_present empty, eq, h] at word
 
 end Static
 
@@ -225,7 +233,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
   have mem₂ : itsAccess d pre .consume (b.extend [.part t .last]) ∈ accs d pre (.pop b x) := by rw [shape]; simp
   have valid : ∀ y, holderOf d.context b = some y → FirstEvent.Valid (d.after pre).holders y := ready.1
   -- the store the element was taken from
-  obtain ⟨row₂, s₂, acc₂, path₂, a, same, _, held₂, ⟨E⟩⟩ := emptied_at I (gone := []) shape reads (by omega) (by simp)
+  obtain ⟨row₂, s₂, acc₂, path₂, a, _, same, _, held₂, ⟨E⟩⟩ := emptied_at I (gone := []) shape reads (by omega) (by simp)
     (fun i s low high _ _ => absurd high (by omega)) (fun path a size _ matched held =>
       (last_itself (I.recut path) (bare_usable (I.recut path) shape size reads ready parts named) (I.under mem₂) matched
         held).2)
@@ -330,7 +338,8 @@ theorem pop_goes (I : Inside d pre post (.pop b x)) (eq : accs d pre (.pop b x) 
   obtain ⟨ready, parts, named, t, ty, typed⟩ := pop_ready I
   have whole := eq
   rw [pop_shape ty] at whole
-  rcases resolve_split I ready parts named (l₀ := []) rfl (by simp) whole eq count T with go | ⟨l, rfl, rest⟩
+  rcases resolve_split I ready parts named (l₀ := []) rfl (by simp) whole eq count (T.handles I eq count) with
+    go | ⟨l, rfl, rest⟩
   · exact go
   have quiet : ∀ {xs : List (SAccess Ty)}, (∀ s ∈ xs, s.kind = .read) →
       ∀ s ∈ resolveAccesses d.widths d.context (d.after pre) b ++ xs, s.kind = .read := by

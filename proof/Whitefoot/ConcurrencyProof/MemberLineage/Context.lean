@@ -43,7 +43,7 @@ theorem Executing.start {entry pt : P} {args : List (String × Held)} {dest : Op
     intro kind hk
     rcases List.mem_cons.mp hk with rfl | tail
     · exact ⟨⟨counts.started, congrArg (· ++ [counts.started]) r.origin.symm⟩, trivial⟩
-    · exact bindKinds _ _
+    · exact bindKinds _ _ argsOk
         (.inr ⟨⟨counts.started, congrArg (· ++ [counts.started]) r.origin.symm⟩, trivial⟩) kind tail
   have post := q.store init.1
   have fresh : Fresh f.origin (m.counts f.origin).started 1 x :=

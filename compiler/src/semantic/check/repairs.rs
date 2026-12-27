@@ -42,6 +42,7 @@ use super::super::model::{
     CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
 };
 use super::super::overlap::recognize::visit_read_bindings;
+use super::super::kernel::relation::{Conjoined, Oversized};
 use super::super::places::{CapturedTerm, CapturedValue};
 use crate::NodePath;
 use crate::diagnostic_repairs::SeparationForm;
@@ -58,12 +59,15 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
 
 /// [REL-5] a written form the draft's rules do not form, by how it fails
 /// the rule's condition: each sentence names the source change at the
-/// refused form that lets the relation form. A relation of too many nodes,
-/// which the active rules accept, has none yet (#480).
-pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> Option<&'static str> {
+/// refused form that lets the relation form. Of a relation of too many nodes
+/// this is the sentence for a value; [`relation_too_large`] chooses where the
+/// relation may combine others or stand in a contract.
+pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> &'static str {
     use super::super::RelationRefusal;
-    Some(match reason {
-        RelationRefusal::TooManyNodes => return None,
+    match reason {
+        RelationRefusal::TooManyNodes => {
+            "where the value over the limit adds one value to itself, write the sum as one product by a constant, such as `4_u64 * x` for `x + x + x + x`"
+        }
         RelationRefusal::BareTruth => {
             "name the truth value the relation states: write it followed by `is True`, or by `is False` for its negation"
         }
@@ -98,6 +102,9 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
         RelationRefusal::NotAnEqualityType => {
             "compare with `==` or `!=` only two values of one equality type, whose parts are integers and variant tags, and compare an integer field of other values on its own"
         }
+        RelationRefusal::BinderOperand => {
+            "apply the operation to an element the range variable selects, such as `v^[k]`, or compare the range variable itself: it has no integer type, so it is no operand of an operation"
+        }
         RelationRefusal::BinderUnread => {
             "read the invariant's binder in its relation, such as a field of it, or delete an invariant that states nothing about the type's values"
         }
@@ -107,8 +114,42 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
         RelationRefusal::ConflictingVariants => {
             "read one variant of an element in a conclusion with its guards, and state each other variant in a conclusion of its own"
         }
+    }
+}
+
+/// [REL-2, REL-5] a relation of too many nodes, by what of it is over the
+/// count and the place that states it. Another truth combination than a
+/// conjunction has none where no parameter can carry its value.
+pub(super) const fn relation_too_large(form: Oversized, place: super::super::RelationPlace) -> Option<&'static str> {
+    use super::super::RelationPlace;
+    let contract = matches!(place, RelationPlace::Requirement | RelationPlace::Postcondition);
+    Some(match form {
+        Oversized::Value if contract => {
+            "where the value over the limit adds one value to itself, write the sum as one product by a constant, such as `4_u64 * x` for `x + x + x + x`; where it reads only the parameters, take it as a parameter of its own, which the caller computes"
+        }
+        Oversized::Value => relation_not_formed(super::super::RelationRefusal::TooManyNodes),
+        Oversized::Conjunction(Conjoined::Guard) => "write each conjunct as a guard of its own, separated by commas",
+        Oversized::Conjunction(Conjoined::Conclusion) => {
+            "write each conjunct as a conclusion of its own, separated by commas"
+        }
+        Oversized::Conjunction(Conjoined::Relation) => match place {
+            RelationPlace::Requirement | RelationPlace::Postcondition => "write each conjunct as a clause of its own",
+            RelationPlace::TypeInvariant => {
+                "where each conjunct reads the invariant's binder, write each as an invariant of its own"
+            }
+            RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant => {
+                "write each conjunct as an invariant of its own"
+            }
+        },
+        Oversized::Truth if contract => {
+            "where the truth value over the limit reads only the parameters, take it as a `Bool` parameter, which the caller computes, and write `is True` after its name"
+        }
+        Oversized::Truth => return None,
     })
 }
+
+/// [TYPE-7] an expression uses a run whole.
+pub(super) const RUN_READ_WHOLE: &str = "write `let q = r;` to alias the reference, `&r^[i]` to borrow one element, or `&r^[a..b]` to borrow a subrange";
 
 /// [REF-4] a relation's range step over a base that is no run of elements.
 pub(super) const RANGE_STEP_OVER_NO_RUN: &str = "delete the range step: a relation reads the value itself, or a field, an element or a measure its type has";
@@ -123,6 +164,26 @@ pub(in crate::semantic) fn fresh_repair_name(stem: &str, taken: impl Fn(&str) ->
         .chain((1_u32..).map(|suffix| format!("{stem}{suffix}")))
         .find(|name| !taken(name))
         .expect("an unbounded candidate sequence has a free name")
+}
+
+/// Whether a declaration of `role`, wherever it stands, keeps its spelling
+/// from a name suggested inside a function [TYPE-6].
+pub(in crate::semantic) const fn keeps_its_name(role: crate::DeclarationRole) -> bool {
+    use crate::DeclarationRole as Role;
+    matches!(
+        role,
+        Role::Function
+            | Role::Struct
+            | Role::Enum
+            | Role::Variant
+            | Role::Interface
+            | Role::NamedConst
+            | Role::GenericType
+            | Role::ConstGeneric
+            | Role::Invariant
+            | Role::RangeFact
+            | Role::Alias
+    )
 }
 
 /// The executable builder's signature route does not reject checked source.
@@ -1466,7 +1527,7 @@ pub(super) fn bounds_after_kill(
 
 /// [DIAG-1] an optional header transport which the ordinary join withheld.
 pub(super) fn lost_header_relation(
-    note: &crate::semantic::entailment::LostHeaderRelationNote,
+    note: &crate::semantic::explanations::LostHeaderRelationNote,
     line: u64,
     calls: &[KillingCall],
     clauses: &[Option<String>],
@@ -1693,10 +1754,10 @@ pub(super) fn loop_invariant_formation(name: &str) -> String {
 /// it: the length of a run the binder itself selects has no name there.
 pub(super) fn counted_element_invariant(
     name: &str,
-    element: &crate::semantic::entailment::CountedElementRelation,
+    element: &crate::semantic::explanations::CountedElementRelation,
     extent: Option<&str>,
 ) -> String {
-    let crate::semantic::entailment::CountedElementRelation {
+    let crate::semantic::explanations::CountedElementRelation {
         binder_name,
         lower,
         variable,
@@ -2019,6 +2080,55 @@ pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> Str
 /// name.
 pub(super) const UNNAMED_SUPPLIED_READ: &str = "state the clause that reads this place in the formal's contract, or remove it from the supplied function's contract";
 
+/// [REL-6] a supplied function requires what the formal's requirements do not
+/// give. `written` is its clause, quoted; `instance` is it over the formal's
+/// parameters.
+pub(super) fn unmet_supplied_requirement(instance: Option<&str>, formal: &str, supplied: &str, written: &str) -> String {
+    let added = instance.map_or_else(
+        || format!("a requirement that gives {written}"),
+        |instance| format!("`requires {instance};`"),
+    );
+    format!(
+        "add {added} to the contract of the formal `{formal}`, which each call through it then establishes; or weaken or remove {written} in the contract of the supplied `{supplied}`"
+    )
+}
+
+/// [REL-6] a formal promises what the supplied function's contract and row do
+/// not give.
+pub(super) fn unmet_formal_promise(formal: &str, supplied: &str, written: &str) -> String {
+    format!(
+        "state in the contract of the supplied `{supplied}` a postcondition from which {written} follows, and make its body establish it; or weaken or remove {written} in the contract of the formal `{formal}`"
+    )
+}
+
+/// [REL-4, REL-6] a formal's postcondition reads an element that need not be
+/// there once the supplied function has returned.
+pub(super) fn unbounded_bound_read(bound: &str, formal: &str, supplied: &str, written: &str) -> String {
+    let established = |bound: &str| {
+        format!(
+            "state in the contract of the supplied `{supplied}` a postcondition that gives {bound}, and make its body establish it"
+        )
+    };
+    if bound.contains(crate::diagnostic_repairs::DESCRIBED_OPEN) {
+        return format!(
+            "{}; or remove the read from {written} in the contract of the formal `{formal}`",
+            established(bound)
+        );
+    }
+    format!(
+        "add `requires {bound};` to the contract of the formal `{formal}`, where the supplied function leaves both sides as they were; or {}",
+        established(&format!("`{bound}`"))
+    )
+}
+
+/// [REL-4, REL-6] the same of a read in a range clause's ranges, under a
+/// variable an earlier range binds: no clause outside can name the variable.
+pub(super) fn unbounded_range_read(bound: &str, formal: &str, supplied: &str, written: &str) -> String {
+    format!(
+        "add to the contract of the formal `{formal}` a requirement on the ends of the variable's range from which `{bound}` follows, where the supplied function leaves what it reads as it was; or state such a relation as a postcondition of the supplied `{supplied}`, and make its body establish it; or remove the read from the ranges of {written}"
+    )
+}
+
 /// [EFF-5] a call reads, in a contract, a place below one reference parameter
 /// of the enclosing function that this function does not name, beside a write
 /// through another.
@@ -2096,7 +2206,7 @@ pub(in crate::semantic) fn certificate_repair(
         Alternative::MoveToJoin => PENDING_SPAWN.to_owned(),
         Alternative::FormStep { step, reason } => format!(
             "in the step `{step}`, {}",
-            relation_not_formed(*reason).expect("a reason with no repair offers no form-step")
+            relation_not_formed(*reason)
         ),
         Alternative::DeleteStep { step } => format!("delete the step `{step}`"),
         Alternative::BindUnsigned { multiplicity } => format!(

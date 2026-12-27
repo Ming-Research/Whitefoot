@@ -562,7 +562,7 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
         split at step
         · rename_i m₄ h₄
           cases step
-          simp only [reduceCells] at h₃
+          simp only [reduceCells_nil] at h₃
           cases h₃
           exact h.join s ids st.reach h₄
         · cases step
@@ -580,9 +580,15 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
 private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept m := by
   refine reach.invariant Kept ?_ ?_
   · refine ⟨rfl, ?_⟩
-    intro r x ts hx ht
-    obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some hx
-    simp [Held.targets] at ht
+    have plain : Logged (StartState.before (P := P) R.code) (StartState.prepared (P := P) R.code).trace := by
+      intro r x ts hx ht
+      rw [StartState.before_plain (EntryStart.mem_of_lookup hx)] at ht
+      cases ht
+    have bound := plain.args (s := []) (a := (StartState.prepared (P := P) R.code).originOf [])
+      (Code.entryStart (P := P) R.code).act (Code.entryStart (P := P) R.code).args
+    rw [StartState.store_eq, StartState.trace_eq]
+    simp only [Machine.emit, show (StartState.prepared (P := P) R.code).record = true from rfl, ↓reduceIte]
+    exact bound
   intro x y src hr _ h step
   have path := hr.2.2.1
   cases src with
@@ -635,6 +641,15 @@ theorem recordedBefore {d : RowRun C P Ty} (x : RowAccess d) :
   obtain ⟨_, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
   exact (recordedAt d.reached).upto x.path fun b y hb claim =>
     Option.isNone_iff_eq_none.mp (d.claims b (some y) (by rw [whole]; simp [hb]) claim)
+
+/-- The same after the records of a row that is still to run on and has made no
+claim that writes a reference. -/
+theorem recordedCut {K : Machine P → Prop} (reach : R.ReachedWith K m) (s : StrandId) {r : StrandReach}
+    {start row : Row P} {u : Store} {es : List RowEvent} (path : RowPrefix r start m.store row u es)
+    (claims : ∀ acc w, RowEvent.access acc (some w) ∈ es → acc.claim = true → w.targets = none) :
+    Logged u (m.afterRow s u es).trace := by
+  rw [RowKept.trace_after _ (recording reach)]
+  exact (recordedAt reach).upto path claims
 
 theorem recordsAt (reach : R.Reached m) (act : ActId) (state : AState Ty) :
     records m.store m.trace act state (accessible act) := by

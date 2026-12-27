@@ -137,6 +137,7 @@ def deepReading (field below : Option MT) : SourceStateParams shelves where
   stateOf := fun _ => none
   headerInvariants := fun _ _ => []
   localInvariant := fun _ _ => none
+  separation := fun _ _ => none
   rowReading := fun _ _ _ => none
 
 /-- Whether the reading's types are those the source fixes. -/

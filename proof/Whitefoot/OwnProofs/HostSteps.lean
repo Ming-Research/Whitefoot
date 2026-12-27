@@ -67,9 +67,10 @@ theorem input_value (h : d.R.StepFrom d.m d.strand d.st m') {dest : Place} {n : 
   simp only [controlValuesFit, last] at fit
   exact HostCalls.ownedFits_owned fit
 
+/-- An input binds the value it reads. -/
 theorem input_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {dest : Place} {n : P}
-    (ctl : d.ctl = .input dest n) : d.R.AllAgree m' := by
+    (ctl : d.ctl = .input dest n) : d.R.AllAgree m' ∧ d.R.LeftWith m' d.f := by
   have pend := d.running.2.2.2.1
   have res := d.ran
   have goes := control_edge d
@@ -132,10 +133,16 @@ theorem input_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fram
 /-! ## A host call that waits -/
 
 /-- A host call that waits leaves the store and the trace of its row, but for
-the call's own event, and its frame at the node the call goes on at. -/
+the call's own event, and its frame at the node the call goes on at. The frame
+agrees with the state its row's node leaves but at the place of the outcome. -/
 theorem waiting_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {name : String} {args : List Owned} {dest : Place}
-    {writes : List Place} {n : P} (ctl : d.ctl = .host name args true dest writes n) : d.R.AllAgree m' := by
+    {writes : List Place} {n : P} (ctl : d.ctl = .host name args true dest writes n) :
+    d.R.AllAgree m' ∧ m'.store = d.store ∧
+      m'.strand? d.strand =
+        some (HostCalls.waiting d.st d.f callers (d.m.counts d.f.origin).hostCalls dest writes n none) ∧
+      frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act [dest] []
+        d.output = true := by
   have after := after_row d rowEventsAgreeShared
   have below := waits_after_row d frames waits
   have goes := control_edge d
@@ -162,13 +169,19 @@ theorem waiting_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fr
     rw [eq]
     exact (Machine.emit_store _ _ _).trans (Machine.afterRow_store d.m d.strand d.store d.events)
   have found := acting_found h eq strands rfl
-  refine allAgree_of_others otherStrandsAgree h found (fun _ => ?_)
-    (fun _ t x old new => none_started h eq strands rfl t x old new)
+  have here : m'.strand? d.strand =
+      some (HostCalls.waiting d.st d.f callers (d.m.counts d.f.origin).hostCalls dest writes n none) := by
+    rw [found]
+    simp only [HostCalls.waiting, Machine.afterRow_counts]
+  have top : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+      [dest] [] d.output = true := by
+    rw [stored]
+    exact ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after
+  refine ⟨allAgree_of_others otherStrandsAgree h found (fun _ => ?_)
+    (fun _ t x old new => none_started h eq strands rfl t x old new), stored, here, top⟩
   show d.R.StackAgrees m' [dest] (pendingPlaces d.st.pending) _
   rw [d.running.2.2.2.1] at found ⊢
-  refine advance d h frames (cs := d.f.children) goes.2 found rfl ?_ ?_
-  · rw [stored]
-    exact ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after
+  refine advance d h frames (cs := d.f.children) goes.2 found rfl top ?_
   · exact waits_inert d (n := rowMachine d)
       (stored.trans (Machine.afterRow_store d.m d.strand d.store d.events).symm) event below
 
@@ -196,7 +209,8 @@ theorem endExecutionStepShares : EndExecutionStepShares := by
 
 theorem inputStepAgrees : InputStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs dest n h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl => input_agrees d h frames waits ctl
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+    (input_agrees d h frames waits ctl).1
 
 theorem inputStepShares : InputStepShares := by
   intro C P Ty _ _ R m m' s st f callers store evs dest n hfrom hp hm hfr hres
@@ -228,9 +242,9 @@ theorem inputStepShares : InputStepShares := by
 
 theorem hostCallStepAgrees : HostCallStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs name args waits dest writes n h hp hm hfr hres
-  refine ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames below ctl => ?_
+  refine ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames below ctl => ?_
   cases waits with
-  | true => exact waiting_agrees d h frames below ctl
+  | true => exact (waiting_agrees d h frames below ctl).1
   | false => exact HostSites.now_agrees h frames below ctl
 
 theorem hostCallStepShares : HostCallStepShares := by
@@ -271,12 +285,19 @@ theorem hostResumeShares : HostResumeShares := by
 
 theorem stepsKeepStates : StepsKeepStates := by
   intro C P Ty _ _ R m m' src reach after history step
-  exact OpenStates.steps_fit reach after history step
-    (fun s st f callers store evs name args waits d ws n from_ run stack res =>
-      HostSites.call_fits from_ run stack res)
-    (fun s st from_ owes waits => HostSites.resume_fits from_ owes waits) fun s eq => by
-      subst eq
-      exact HostSites.production_fits reach history step
+  constructor
+  · exact OpenStates.steps_fit reach after history step
+      (fun s st f callers store evs name args waits d ws n from_ run stack res =>
+        HostSites.call_fits from_ run stack res)
+      (fun s st from_ owes waits => HostSites.resume_fits from_ owes waits) fun s eq => by
+        subst eq
+        exact HostSites.production_fits reach history step
+  · exact ReturnPlaces.steps_kept reach after history step
+      (fun s st f callers store evs name args waits d ws n from_ run stack res =>
+        HostSites.call_lent from_ run stack res)
+      (fun s st from_ owes waits => HostSites.resume_lent from_ owes waits) fun s eq => by
+        subst eq
+        exact HostSites.production_lent reach history step
 
 theorem hostStepsAgree : HostStepsAgree := by
   intro C P Ty _ _ R m m' src reach history hsrc hstep

@@ -98,6 +98,7 @@ def arrayCells : TypeCells T where
   segmented _ := false
   handle _ := false
   primitive _ := false
+  scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := u64
 
@@ -184,7 +185,6 @@ instance : SymCode Code Unit cx where
   into _ _ := .entry (sigOf [])
   order _ := []
   nextInputs _ _ := []
-  formed _ _ := none
 
 -- `SymRun.entry` gives a run at the point for every arrival whose entry
 -- store is its store: the signature has no parameter and no requirement.
@@ -202,7 +202,6 @@ instance : SymCode Listed Unit cx where
   into _ _ := .entry (sigOf [])
   order _ := [()]
   nextInputs _ _ := []
-  formed _ _ := none
 
 #guard SymCode.orderedOn Listed.only [()]
 #guard (stateAt Listed.only never ()).isSome
@@ -595,7 +594,7 @@ def a : ArrivalAt cx :=
 def v : SValuation := val a []
 
 #guard covers entering a v
-#guard (headerRejection never h none entering []).isNone
+#guard (headerRejection never h entering []).isNone
 #guard contentBad hdr a v
 #guard !summaryHolds entering h v a
 
@@ -703,7 +702,7 @@ def base : List (String × Owned) := [("entry lo", u 5), ("entry hi", u 9)]
 #guard covers entering a0 (val a0 base)
 #guard covers hdr a0 (val a0 base [("L i value", o 5)])
 #guard covers input a1 (val a1 base)
-#guard (headerRejection never h none entering [input]).isNone
+#guard (headerRejection never h entering [input]).isNone
 #guard factBad hdr a1 (val a1 base [("L i value", o 0)])
 #guard !contentBad hdr a1 (val a1 base [("L i value", o 0)])
 #guard !nextBinder entering h a0 a1
@@ -1223,7 +1222,7 @@ def v1 : SValuation := val a1 [("entry x", u 3)]
 #guard covers entering a0 v0
 #guard covers hdr a0 v0
 #guard covers ({} : Cx) a1 v1
-#guard (headerRejection never h none entering [({} : Cx)]).isNone
+#guard (headerRejection never h entering [({} : Cx)]).isNone
 #guard factBad hdr a1 v1 && !contentBad hdr a1 v1
 #guard !tookKept entering a0 a1
 
@@ -1625,7 +1624,7 @@ def vI (a : ArrivalAt cxI) (own : List (String × Held)) : SValuation :=
   { base := fun x => [("entry x", u 4)].lookup x, own := fun x => own.lookup x, took := a.took, place := a.place }
 def probsAt (st : CxI) (a : ArrivalAt cxI) (v : SValuation) : List String := (checkCovers cxI st a v (fun _ => "")).problems
 
-#guard (headerRejection derivesI h none entering [input]).isNone
+#guard (headerRejection derivesI h entering [input]).isNone
 #guard (probsAt entering a0 (vI a0 [])).isEmpty
 #guard (probsAt hdr a0 (vI a0 [("L x", o 4)])).isEmpty
 #guard (probsAt input a1 (vI a1 [])).isEmpty
@@ -1639,7 +1638,7 @@ def input3 : CxI := entering.applyAll [.lit "three" (u 3) u64, .write "x" [] (.v
 def a3 : ArrivalAt cxI := { a0 with store := storeOf [("x", o 3)] }
 
 #guard h.formedIn entering [input3]
-#guard (headerRejection derivesI h none entering [input3]).isNone
+#guard (headerRejection derivesI h entering [input3]).isNone
 #guard (probsAt hdr a3 (vI a3 [("L x", o 3)])).isEmpty
 
 end InvariantRoots
@@ -2447,7 +2446,7 @@ def v : SValuation :=
 def fails (st : State two) : List String := (checkCovers two st a v (fun _ => "")).problems
 
 #guard (entering i64).WellFormed && (fails (entering i64)).isEmpty
-#guard (headerRejection deriveLen h none (entering i64) []).isNone
+#guard (headerRejection deriveLen h (entering i64) []).isNone
 #guard frameReads two (pointFrame two (baseBatchState (entering i64) h) v a)
   ((baseBatchState (entering i64) h).readsFor h.stated)
 #guard (fails (headerValues two deriveLen (entering i64) h)).isEmpty
@@ -3680,7 +3679,7 @@ open ConsumedInvariant (entered st a v aKept vKept)
 def h : HeaderInfo :=
   { name := "L", writes := [], invariants := [.rel "bounded" (.cmp .le (n "s") (lit 18446744073709551615))] }
 
-#guard h.formedIn st [] && (headerRejection derives h none st []).isNone
+#guard h.formedIn st [] && (headerRejection derives h st []).isNone
 #guard covered st a v
 #guard !covered (header stSetting derives st h) a v
 #guard (problems (header stSetting derives st h) a v).any (·.startsWith "the fact v s1:type")
@@ -3903,7 +3902,7 @@ def st : Cx := entering.applyAll [.write "hi" [] .consumed "hi1"]
 def a : ArrivalAt cx := { a0 with store := storeOf [("lo", o 5), ("i", o 5)] }
 def v : SValuation := val a base [("L i value", o 5)]
 
-#guard st.WellFormed && h.formedIn st [] && (headerRejection never h none st []).isNone
+#guard st.WellFormed && h.formedIn st [] && (headerRejection never h st []).isNone
 #guard covers st a v && !covers (header cx never st h) a v
 #guard (probs (header cx never st h) a v).any (·.startsWith "the fact v hi1:type")
 #guard !frameReads cx (pointFrame cx st v a) (st.valueReads h.endpoints)
@@ -3925,7 +3924,7 @@ def h : HeaderInfo := { ConsumedHeader.h with writes := [("s", { path := [] })] 
 def hdr := header stSetting derives entered h
 def kept := witness aKept [("entry s", u 3)] [("L s", o 3)]
 
-#guard h.formedIn entered [st] && (headerRejection derives h none entered [st]).isNone
+#guard h.formedIn entered [st] && (headerRejection derives h entered [st]).isNone
 #guard covered entered aKept vKept && covered hdr aKept kept
 #guard covered st a v && !covered hdr a v
 #guard (problems hdr a v).any (·.endsWith "names a value with no content")
@@ -5701,7 +5700,15 @@ private theorem frame_kept (r : Bool) : (a r).sameBut (left r) := by
 
 example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
-    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_⟩
+    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves⟩
+  case resolves =>
+    intro none_ h t ty content type referent
+    cases r <;> first
+      | exact absurd (congrArg List.length none_) (by decide +kernel)
+      | (obtain rfl : Held.ref (slot 1) = h := Option.some.inj (show some (Held.ref (slot 1)) = some h from content)
+         obtain rfl : T.ref u64 = t := Option.some.inj (show some (T.ref u64) = some t from type)
+         obtain rfl : u64 = ty := Option.some.inj (show some u64 = some ty from referent)
+         exact ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, rfl, rfl⟩)
   · cases r <;> exact List.mem_cons_self
   all_goals cases r <;> first | rfl | exact ⟨rfl, rfl⟩
 
@@ -5732,7 +5739,8 @@ def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path :
     (some (.owned (.agg false 1 (Parts.ofList [some (u 2), some (u 2), some (u 0), some (projV [3, 9])]))))
   sameHeld (wrong.get? (slot 0)) (s.get? (slot 0)) &&
     sameHeld (wrong.get? (slot 1)) (some (o 9)) &&
-    !ancestorsKept s wrong (slot 1) && ancestorsKept s (left false).store (slot 1)
+    !ancestorsKept [("q^", slot 1)] s wrong ("q^", slot 1) &&
+    ancestorsKept [("q^", slot 1)] s (left false).store ("q^", slot 1)
 
 example (r : Bool) :
     CallReturned stSetting (before r) nested (v r) (a r) (left r) (nestedArgs r)
@@ -5992,9 +6000,11 @@ def reads := (callReadMap stSetting before info).2
 def answered := (v [("answer", o 0)]).supply (reads.batch stSetting frame)
 #guard (usesOf info).all fun u => u.selection == none || (u.mapped reads).isSome
 #guard after.facts.any (·.id == "look postcondition 0") && covered after a answered
--- The fact is of the value read: with 2 there it does not hold.
-#guard (reads.deref "q").any fun key =>
-  !covered after a (answered.supply [(key, some (.owned (pairV 2 0 0)))])
+-- The fact is of the value read, which is that of `s`: one that says 2 of it
+-- does not hold.
+#guard reads.inputs.isEmpty && !covered (callContinuation stSetting before
+  { info with contract := { info.contract with
+      ensures := [{ route := none, body := .rel (.cmp .eq (.field (deref "q") "lo") (lit 2)) }] } }) a answered
 
 end JoinedReference
 
@@ -6362,9 +6372,11 @@ def mapped (k : Nat) : Option Int :=
 #guard before.WellFormed && info.formedIn before && [0, 1].all fun k => covers before a (v k)
 #guard (before.singleTarget "r").any fun t =>
   targetAt cx before (v 0) a.store t (range 0) (T.arr u64) && !targetAt cx before (v 1) a.store t (range 1) (T.arr u64)
--- Why the elements must be the path's: the other row is read at entry.
+-- Why the elements must be the path's: the other row changed since the entry.
+-- The state gives the range none of its content.
 #guard evalInt cx.toRelSetting (frame 0) element == some 3 && mapped 0 == some 3
-#guard evalInt cx.toRelSetting (frame 1) element == some 6 && mapped 1 == some 5
+#guard evalInt cx.toRelSetting (frame 1) element == some 6 &&
+  (contentIn (evalAll cx (v 1) before) "r").isNone && mapped 1 != some 5
 
 end RangeElsewhere
 
@@ -6721,7 +6733,6 @@ instance : SymCode Graph Point cx where
     | .cycle => [.start]
     | .complete => [.start, .arm, .merge]
   nextInputs _ _ := []
-  formed _ _ := none
 
 def points : List Point := [.start, .arm, .merge]
 #guard (stateAt Graph.cycle never Point.start).isSome && (stateAt Graph.cycle never Point.merge).isNone
@@ -6825,7 +6836,7 @@ end MovingIndex
 /-! ## ValuesForCovered: a constant the two stores hold at different values
 
 A formal's version agrees with the store at the positions its contract
-observes, each evaluated in the activation's entry store. `positionsKept`
+observes, each evaluated in the activation's entry store. `State.depKept`
 takes a named constant as such a position, and the clause reads the constant
 in the store at the point. Where the entry store holds 0 for `N` and the
 store at the point 1, the version agrees at position 0 alone, and the read at
@@ -6876,7 +6887,7 @@ The slot `p^[deref q]` reads depends on the referent of `q`. The version of
 that referent agrees with the store at what the formal of `q` observes
 alone. In the state below, which `State.WellFormed` admits, the formal
 observes nothing, so the referent moves from 0 to 1 under its entry version.
-`positionsKept` asked only that the root still have that version, so the
+`State.depKept` asked only that the root still have that version, so the
 read took slot 0 of the version of `p^` and gave 7 where the arrival holds 9.
 It now asks that the formal observe the read. A formal that `formalReads`
 gives observes every read of its parameter in the contract, the one of the
@@ -6913,7 +6924,7 @@ another place. Both formals below list each read of the clause, and the one of
 clause reads the constant `N`, 0 in both stores. So that formal compares
 position 1 of `q^`, the clause reads position 0, and position 0 moves from 0
 to 1 under the entry version of `q^`. The read gave 7 where the arrival
-holds 9 while `positionsKept` did not compare the parameter lists. Formals
+holds 9 while `State.depKept` did not compare the parameter lists. Formals
 of one signature have one parameter list. -/
 
 namespace ForeignParameters
@@ -6963,7 +6974,7 @@ The state gives that version no path, so it maps no read of `q^`. The formal
 of `q` lists the read of the index `q^[0]` and observes nothing there, so slot
 0 of `q^` moves from 0 to 1 under its entry version. The value mapped for
 `p^`, read at the index's value 1, gave 7 where the arrival holds 9 while
-`positionsKept` did not compare the two types. A state built by `entryRoots`
+`State.depKept` did not compare the two types. A state built by `entryRoots`
 gives these nodes one type. -/
 
 namespace ForeignReferent
@@ -7197,11 +7208,12 @@ open EqualExtents
 def temp := operands.perform (formSlice left 1)
 def original := witnessFor [slot 0] 1
 def other := witnessFor [slot 1] 1
--- Coverage alone cannot tell which length-one range the preceding
--- act formed. The declaration observes that difference.
-#guard covers temp machine original && covers temp machine other
+-- The state gives a length-one range the element its act formed it of, and
+-- no content where the values hold another, wherever the frame's reference is.
+#guard covers temp machine original && !covers temp machine other
 #guard realizesSlice left [slot 0] 1 && !realizesSlice left [slot 1] 1
-#guard !covers (named left) (withBinding 7) original && covers (named left) (withBinding 7) other
+#guard !covers (named left) (withBinding 7) original && !covers (named left) (withBinding 7) other
+#guard covers (named right) (withBinding 7) other
 
 example : ActOutput operands (formSlice left 1) original original :=
   ⟨fun _ _ => rfl, fun _ _ => rfl⟩
@@ -8263,8 +8275,7 @@ def update : Act cx := .through "viaR" [] (.value "zero") "put"
   covers joined (visit i) w && joined.bindingsApart ["r"] && joined.readsTarget "J r" &&
     es.map (·.root) == [if i == 0 then "x" else "y"] &&
     es.all (fun t => targetAt cx joined w (visit i).store t (.ref (pl t.root)) u64) &&
-    frameReads cx f [deref "r"] && mapped.2.inputs.length == 1 &&
-    (mapped.2.deref "r").any fun key => sameHeld (w.own key) (some (o (if i == 0 then 3 else 7)))
+    frameReads cx f [deref "r"] && mapped.2.inputs.isEmpty
 def reads (i : Nat) : Bool :=
   let (st, m) := mapped
   let memo := evalAll cx (supplied i) st
@@ -8422,20 +8433,20 @@ example (st input : Cx) (here : ArrivalAt cx) (out : SValuation → Prop)
 -- Use the edge's witness both for the inner batch and for the
 -- constraint passed to the next point. The input may be a back edge.
 example (piece : HeaderCoversEveryIteration) (σ : StateSetting) (derives : State σ → Obligation → Bool)
-    (entering input : State σ) (loop : HeaderInfo) (formed : Option Failure) (nexts : List (State σ))
+    (entering input : State σ) (loop : HeaderInfo) (nexts : List (State σ))
     (here : ArrivalAt σ) (out : SValuation → Prop) (v : SValuation)
     (sound : DerivesSound σ derives) (laws : StateLaws σ)
     (wf : entering.WellFormed = true) (wn : ∀ s ∈ nexts, s.WellFormed = true)
     (valid : loop.formedIn entering nexts = true)
     (apart : (headerValues σ derives entering loop).bindingsApart
       (loop.stated.flatMap Stated.names).eraseDups = true)
-    (accepted : headerRejection derives loop formed entering nexts = none)
+    (accepted : headerRejection derives loop entering nexts = none)
     (arrived : HeaderArrival σ entering loop nexts input here v)
     (reached : out v) (covered : CoversUnder σ input here v)
     (reads : ReadsAvailable σ (headerValues σ derives entering loop) here loop.stated
       (FromHeader entering input loop here out)) :
     ∃ w, CoversUnder σ (header σ derives entering loop) here w ∧ FromHeader entering input loop here out w := by
-  obtain ⟨w, hw, kept, selected, owns, _⟩ := piece σ derives entering loop formed nexts here sound laws
+  obtain ⟨w, hw, kept, selected, owns, _⟩ := piece σ derives entering loop nexts here sound laws
     wf wn valid apart accepted input v out reached arrived reads
   exact ⟨w, hw, v, reached, covered, kept, selected, owns⟩
 
@@ -10077,7 +10088,7 @@ def formed {σ : StateSetting} (st : State σ) (root : String) (place : SPath) (
 `written` gives, and `sameBut` by its construction. -/
 def taken {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (root : String) (place : SPath)
     (x ver : String) : Bool :=
-  formalValid st a root && (written st a v root place x).any fun (p, a') =>
+  formalValid st a root && leadsAlike σ st v a root place && (written st a v root place x).any fun (p, a') =>
     constantsKept σ.toRelSetting a.store a'.store && attributedWrite st a root p true && placeApart st a root p &&
       storeTyped σ (st.perform (.write root place (.value x) ver)) a'
 
@@ -10395,16 +10406,16 @@ it that lacks the premise and whose returned store no input of the versions
 covers. -/
 namespace CallWriteGaps
 
-/-- One entry of the row: it has one selected target, its places resolve
-before the call, and each is attributed, apart from what the other roots read
-before the call and, where `later` says so, after it, and below kept
-ancestors. -/
+/-- One entry of the row of a call that writes the places `written`: it has one
+selected target, its places resolve before the call, and each is attributed,
+apart from what the other roots read before the call and, where `later` says
+so, after it, and below kept ancestors. -/
 def entryReturned {σ : StateSetting} (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) (later : Bool)
-    (w : String × RowRegion) : Bool :=
+    (written : List (String × Place)) (w : String × RowRegion) : Bool :=
   match (st.targetsOf st.nodes.length w.1).filter (RefTarget.selected v (evalAll σ v st)) with
   | [t] => (rowPlaces σ st v a.store w.1 t w.2).any fun qs => qs.all fun q =>
       attributedWrite st a t.root q && placeApart st a t.root q (atCall := true) &&
-        (!later || placeApart st a' t.root q (atCall := true)) && ancestorsKept a.store a'.store q
+        (!later || placeApart st a' t.root q (atCall := true)) && ancestorsKept written a.store a'.store (t.root, q)
   | _ => false
 
 /-- The premises of `CallReturned` for a call with no clauses, but for the
@@ -10415,7 +10426,7 @@ call. -/
 def returned {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ)
     (later : Bool := true) : Bool :=
   info.formedIn st && st.WellFormed && WriteGaps.coveredBy st a v &&
-    (callWrites σ info st.canon).all (entryReturned st v a a' later) &&
+    (callWrites σ info st.canon).all (entryReturned st v a a' later (callPlaces σ st info v a.store)) &&
     shownAlike σ st v a a' (callPlaces σ st info v a.store) && lookupsKept st a a' (callPlaces σ st info v a.store) &&
     info.returnClauses.isEmpty && storeTyped σ st a' && constantsKept σ.toRelSetting a.entry a.store
 
@@ -10426,12 +10437,14 @@ def placesOf {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValu
     (st.singleTarget w.1).bind fun t => rowPlaces σ st v a.store w.1 t w.2
 
 /-- The word layout of `IndexSupport`, whose word 0 is the length, with the
-slots of all elements and of the window part `last`. -/
+slots of all elements and of the window parts `last` and `filled` [WIN-2]. A
+call that runs a body reads its row's `last` as `filled`. -/
 def layout (rows : List (String × RowRegion)) : StateSetting :=
   { IndexSupport.layout with
     rowWrites := fun _ => rows
     rowSlots := fun ty w sel idx => if sel == .window "last" then
         (IndexSupport.lengthWord w).bind fun n => if 0 < n then some [n.toNat] else none
+      else if sel == .window "filled" then (IndexSupport.lengthWord w).map fun n => (List.range n.toNat).map (· + 1)
       else WriteGaps.everySlot IndexSupport.layout.toRelSetting ty w sel idx }
 
 def arrival {rows : List (String × RowRegion)} (w : Owned) : ArrivalAt (layout rows) :=
@@ -10544,7 +10557,8 @@ def two (w r : RowRegion) : Bool :=
 -- A write of the length and a use of the window's last slot. The lookup of the
 -- slot reads the length, and a measure overlaps no slot [WIN-2].
 #guard two len.2 last.2
--- The row of the prelude's `take_back`.
+-- A row of the parts the prelude's `take_back` declares, in a function that
+-- runs a body.
 #guard premises [last, len] && compared [last, len] && compared [last]
 
 end Length
@@ -10822,8 +10836,9 @@ theorem not_from {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a a' 
 
 end AfterCall
 
-/-! The row of the prelude's `place_back` in a function that observes the next
-slot itself. The call fills the slot after the last element and grows the
+/-! A call of the prelude's `place_back`, an operation table row, whose `next`
+is the one slot, in a function that observes that slot itself. The function's
+own row declares `next`, which covers every free slot of a call it makes. The call fills the slot after the last element and grows the
 length, so the next slot is another one after it, vacant in the version and
 in the store. Where the version has a value there, the return is refused. -/
 namespace Appended
@@ -10832,8 +10847,11 @@ def rows : List (String × RowRegion) :=
   [("p", { path := [], selection := .window "next" }), ("p", { path := [], selection := .measure "len" })]
 def env : StateSetting :=
   { layout rows with
+    rowOp := fun f => if f == "append" then some "place_back" else none
     rowSlots := fun ty w sel idx => if sel == .window "next" then
         (IndexSupport.lengthWord w).map fun n => [n.toNat + 1]
+      else if sel == .window "free" then
+        (IndexSupport.lengthWord w).map fun n => w.partNumbers.filter (n.toNat < ·)
       else (layout rows).rowSlots ty w sel idx }
 def info : CallInfo env :=
   { callee := "append", values := [], refs := [("p", "&p")], ctx := { params := [("p", T.ref (T.arr u64))] },

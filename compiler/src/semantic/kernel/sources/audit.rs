@@ -2,18 +2,19 @@
 //! this block's kinds answered, a postcondition's once per exit, a
 //! subscript's a postcondition reads at its own exit and a loop header
 //! invariant's at least at its base input, or, except for a postcondition's
-//! subscript, listed as an unsupported stop; no judgment of places and no
-//! goal with no record outside
-//! [`DRAFT_ONLY_KINDS`]; one key per obligation; and every fact naming only
-//! values the state interned, comparing only integers.
+//! subscript, listed as an unsupported stop; no judgment of places without a
+//! record; each of the checker's own records answered; one key per obligation; and every fact naming only
+//! values the state interned, comparing integers and the whole values that
+//! an equality does not list the parts of.
 
 use std::collections::{HashMap, HashSet};
 
-use super::obligations::{self, DRAFT_ONLY_KINDS, DraftKind, ExitRecords, ObligationKey, RecordKind};
-use super::separations;
+use super::obligations::{self, ExitRecords, ObligationKey, OwnKind, RecordKind};
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
+use super::{own, separations};
 use crate::NodePath;
 use crate::semantic::kernel::invariant::boundary;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, RangeClause, Read, Relation};
 use crate::semantic::kernel::state::facts::{Fact, Instance};
 use crate::semantic::kernel::state::values::ValueId;
@@ -36,10 +37,10 @@ pub(crate) struct Audit {
     pub(crate) invariants: usize,
     /// How many of them were questions about places [EFF-5, REF-2, OP-11].
     pub(crate) separations: usize,
-    /// How many draft-only goals were carried invariants'.
+    /// How many of the checker's own records were carried invariants'.
     pub(crate) carried: usize,
-    /// How many draft-only goals the walk formed.
-    pub(crate) draft_only: usize,
+    /// How many of the checker's own records the walk judged.
+    pub(crate) own: usize,
     /// How many facts a source could not form, and goals owed with no
     /// record that the walk could not form or does not judge yet.
     pub(crate) unformed: usize,
@@ -120,20 +121,27 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             .defects
             .push(format!("the judgment {judgment} of places at {site:?} has no record"));
     }
-    for drafted in &sources.unrecorded {
-        audit.defects.push(format!(
-            "a {:?} goal in block {} has no record",
-            drafted.kind, drafted.point.block.0
-        ));
+    for (record, why) in sources.unanswered_own() {
+        match why {
+            Some(why) => audit.unsupported.push(why.clone()),
+            None => audit.defects.push(format!(
+                "the {:?} record in block {} is not answered",
+                record.kind, record.key.point.block.0
+            )),
+        }
     }
-    for drafted in &sources.draft_only {
-        if !DRAFT_ONLY_KINDS.contains(&drafted.kind) {
-            audit.defects.push(format!("a {:?} goal is listed as draft-only", drafted.kind));
+    for drafted in sources.drafted() {
+        // The shared list has a record of every obligation of the other kinds.
+        if own::stands_for(drafted.kind, drafted.carried.as_ref().map(|carried| carried.position)).is_none() {
+            audit.defects.push(format!(
+                "a {:?} goal in block {} has no record of the shared list",
+                drafted.kind, drafted.point.block.0
+            ));
         }
         // The goal of a requirement's ranges is the one clause that states
         // ranges alone [REL-4].
         match (drafted.kind, &drafted.answer.goal.claim) {
-            (DraftKind::RangeEndpoints, Claim::Clause { clause, at, .. }) => {
+            (OwnKind::RangeEndpoints, Claim::Clause { clause, at, .. }) => {
                 check_read(state, *at, &mut audit.defects);
                 if !clause.conclusions.is_empty() || clause.endpoints.is_empty() {
                     audit.defects.push("a goal of a requirement's ranges states other than their reads".to_owned());
@@ -142,30 +150,14 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             (_, claim) => check_claim(state, claim, &mut audit.defects),
         }
     }
-    audit.draft_only = sources.draft_only.len();
+    audit.own = sources.drafted().count();
     audit.carried = sources
-        .draft_only
-        .iter()
-        .filter(|drafted| drafted.kind == DraftKind::CarriedInvariant)
+        .drafted()
+        .filter(|drafted| drafted.kind == OwnKind::CarriedInvariant)
         .count();
     audit.unformed = sources.unformed.len();
-    for slot in &sources.answers {
-        match slot {
-            Slot::One(answer) => check_claim(state, &answer.goal.claim, &mut audit.defects),
-            Slot::Exits(exits) => {
-                for exit in exits {
-                    if let ExitAnswer::Judged { answer, .. } = exit {
-                        check_claim(state, &answer.goal.claim, &mut audit.defects);
-                    }
-                }
-            }
-            Slot::Inputs(inputs) => {
-                for (_, answer) in inputs {
-                    check_claim(state, &answer.goal.claim, &mut audit.defects);
-                }
-            }
-            Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => {}
-        }
+    for answer in sources.answers.iter().flat_map(Slot::answers) {
+        check_claim(state, &answer.goal.claim, &mut audit.defects);
     }
     if sources.keys.len() != function.obligations.len() {
         audit.defects.push(format!(
@@ -195,8 +187,7 @@ fn carried_records(function: &CheckedFunction, sources: &Sources) -> Vec<String>
         .map(|record| format!("the type invariant of record {record} is not owed at its site"))
         .collect::<Vec<_>>();
     let members = sources
-        .draft_only
-        .iter()
+        .drafted()
         .filter_map(|goal| Some((&goal.carried.as_ref()?.key, goal.answer.order)))
         .collect::<HashSet<_>>();
     for ((record, key), slot) in function.obligations.iter().zip(&sources.keys).zip(&sources.answers) {
@@ -255,14 +246,14 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
         }
     }
     let mut drafted = HashSet::new();
-    for goal in &sources.draft_only {
+    for goal in sources.drafted() {
         match &goal.carried {
             Some(carried) => {
                 if keys.contains(&carried.key) || !drafted.insert((&carried.key, &carried.exit)) {
                     defects.push(format!("two goals or a goal and another record share the key {carried:?}"));
                 }
             }
-            None if goal.kind == DraftKind::CarriedInvariant => {
+            None if goal.kind == OwnKind::CarriedInvariant => {
                 defects.push("a carried invariant's goal has no identity".to_owned());
             }
             None => {}
@@ -345,6 +336,25 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
                     && !matches!(ty, CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_))
                 {
                     defects.push(format!("a comparison reads a value of type {ty:?}"));
+                }
+            }
+        }
+        Relation::Atom(Atom::Whole(atom)) => {
+            for operand in atom.operands() {
+                let value = match operand.terms.as_slice() {
+                    [(value, coefficient)] if *coefficient == Num::ONE && operand.constant.is_zero() => *value,
+                    _ => {
+                        defects.push(format!("a whole equality compares {operand:?}, which is no one value"));
+                        continue;
+                    }
+                };
+                // Only an array is compared whole, but where the parts are
+                // past the ceiling [REL-1, DER-2].
+                if let Some(ty) = state.type_of(value)
+                    && !atom.unlisted()
+                    && !matches!(ty, CheckedType::Array { .. })
+                {
+                    defects.push(format!("a whole equality compares a value of type {ty:?}"));
                 }
             }
         }

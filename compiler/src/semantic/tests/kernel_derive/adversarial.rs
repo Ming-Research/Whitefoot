@@ -68,7 +68,7 @@ pub(super) fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Op
                 CompareOp::Ne => sum != 0,
             }
         }
-        Relation::Atom(Atom::Domain(_)) => return None,
+        Relation::Atom(Atom::Domain(_) | Atom::Whole(_)) => return None,
     })
 }
 

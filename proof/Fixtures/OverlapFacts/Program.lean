@@ -59,6 +59,7 @@ def stateParams : SourceStateParams setting where
   stateOf := fun _ => none
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  separation _ _ := none
   rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 def sym : SrcCode setting := srcCode params stateParams storedSource

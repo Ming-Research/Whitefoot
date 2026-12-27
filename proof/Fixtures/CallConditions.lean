@@ -102,20 +102,21 @@ namespace TwoKinds
 
 inductive Letter where
   | one
+  deriving DecidableEq
 
 instance : TypeSys Letter where
-  values _ x := x = .int 8 false 5
   intRange _ := none
   variants _ := some ["A"]
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 def cells : TypeCells Letter :=
   { copy := fun _ => true, dropStatus := fun _ => .allowed, fields := fun _ => [], variants := fun _ => [],
     elem := fun _ => none, window := fun _ => false, subscript := fun _ => ⟨true, false, fun _ _ i => i⟩,
     rangeKind := fun _ => none, pageSize := fun _ => 1, segmentExtent := fun _ _ _ => none,
-    segmented := fun _ => false, handle := fun _ => false, primitive := fun _ => false,
-    releaseAction := fun _ => false, word := .one }
+    segmented := fun _ => false, handle := fun _ => false, primitive := fun _ => true,
+    scalar := fun _ x => x == .int 8 false 5, releaseAction := fun _ => false, word := .one }
 
 def reading : Realization Letter Pt :=
   { site := fun _ => none, entry := fun _ => none,
@@ -124,7 +125,7 @@ def reading : Realization Letter Pt :=
 
 def arms : List (List Label) := [[.variant "A"], [.int 5]]
 
-theorem exact_ : TypeValuesExact reading := by
+theorem exact_ : TypeValuesExact cells reading := by
   intro t x _
   refine ⟨fun lo hi h => ?_, fun vs h => ?_, fun s e h => ?_⟩
   · cases h
@@ -133,6 +134,7 @@ theorem exact_ : TypeValuesExact reading := by
   · cases h
 
 #guard (err2Check Letter.one arms false).isNone
+#guard fitsTy cells Letter.one (.int 8 false 5)
 #guard armsSelecting (reading.variantOf .one (.int 8 false 5)) (Owned.int 8 false 5).intValue arms false == 2
 
 example : ¬ LabelsOfType Letter.one arms := by
@@ -140,9 +142,9 @@ example : ¬ LabelsOfType Letter.one arms := by
   have int : (some ["A"] : Option (List String)) = none ∧ _ := kinds (.int 5) (by decide)
   cases int.1
 
-example (v : Owned) (typed : TypeSys.values Letter.one v) :
+example (v : Owned) (typed : fitsTy cells Letter.one v = true) :
     armsSelecting (reading.variantOf .one v) v.intValue [[.variant "A"]] false = 1 :=
-  matchSelectsExactlyOne Letter Pt reading .one _ false v exact_
+  matchSelectsExactlyOne Letter Pt cells reading .one _ false v exact_
     (fun l mem => by rw [List.mem_singleton.mp (show l ∈ [Label.variant "A"] from mem)]; rfl) (by decide +kernel) typed
 
 end TwoKinds

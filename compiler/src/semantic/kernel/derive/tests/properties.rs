@@ -105,6 +105,9 @@ impl Renaming {
             lin: self.lin(&literal.lin),
             rel: match &literal.rel {
                 Rel::Domain { atom, positive } => {
+                    if let Some((left, right)) = atom.compared() {
+                        return Literal::whole(self.lin(left), self.lin(right), *positive);
+                    }
                     let operands = atom.operands.iter().map(|operand| self.lin(operand)).collect::<Vec<_>>();
                     Literal::domain(atom.row, operands, *positive).rel
                 }
@@ -347,6 +350,7 @@ pub(super) fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: b
         choices,
         rules,
         named: Vec::new(),
+        unlisted: false,
     }
 }
 
@@ -402,6 +406,7 @@ fn reordered(stream: &mut Stream, problem: &Problem) -> Problem {
             })
             .collect(),
         named: Vec::new(),
+        unlisted: false,
     };
     shuffle(stream, &mut other.given);
     shuffle(stream, &mut other.choices);
@@ -481,6 +486,7 @@ fn a_value_read_from_two_versions_gives_one_outcome_in_every_order() {
             conclusions: vec![Literal::at_most(&x(chosen), &x(y))],
         }],
         named: Vec::new(),
+        unlisted: false,
     };
     let mut unnamed = problem.clone();
     unnamed.choices.remove(0);
@@ -554,6 +560,7 @@ fn an_open_outcome_names_a_join_only_a_trial_decides() {
         ],
         rules: Vec::new(),
         named: Vec::new(),
+        unlisted: false,
     };
     assert_eq!(problem.decide().0, Verdict::Open { undecided: vec![7] });
 }

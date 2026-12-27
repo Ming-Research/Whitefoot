@@ -183,9 +183,10 @@ theorem node_ends (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalE
     | propagate mode t =>
       have len := one mode t node
       rw [node] at h back
-      obtain ⟨ev, onOk, onErr, row, evaluates, ⟨dest, rest, writes, ends⟩, ret, same, returns⟩ := h
+      obtain ⟨onOk, onErr, row, evaluates, ⟨dest, rest, writes, ends⟩, ret, same, returns⟩ := h
       rw [row]
-      refine reaches_ends (evaluates _) (fun _ h => .inl h) fun x _ => propagate_ends ?_ ?_ ?_ ?_ x
+      refine reaches_ends (evaluates (propagateCont (forwardOutcome r.okTag r.errTag) onOk onErr)) (fun _ h => .inl h)
+        fun x _ => propagate_ends ?_ ?_ ?_ ?_ x
       · intro y
         rw [writes]
         exact .write _ _ _ (ends_mono (fun k h => back rfl k (.inr h)) (fun _ h => .inl h) ends)
@@ -197,9 +198,9 @@ theorem node_ends (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalE
       · exact .inr (.inr ⟨rfl, mode, t, rfl⟩)
     | matchOn t arms hasElse =>
       rw [node] at h back
-      obtain ⟨ev, sel, row, evaluates, ends⟩ := h
+      obtain ⟨sel, row, evaluates, ends⟩ := h
       rw [row]
-      refine reaches_ends (evaluates _) (fun _ h => .inl h) fun x _ => ?_
+      refine reaches_ends (evaluates sel) (fun _ h => .inl h) fun x _ => ?_
       refine ends_mono (fun k h => back rfl k (.inr h)) (fun why h => ?_) (ends x)
       rcases h with ⟨e, _⟩ | other
       · exact .inr (.inl ⟨e, t, arms, hasElse, rfl⟩)
@@ -207,6 +208,37 @@ theorem node_ends (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalE
     | other =>
       rw [node] at h calm back
       exact calm (fun k h => back rfl k (.inr h)) h
+
+/-- The row at a match: the return sink's, or the realization's evaluation and
+a selection. -/
+theorem node_match {t : T} {arms : List (List Label)} {hasElse : Bool} (h : NodeRealized c prog r f b pt act i)
+    (ni : i ≠ b.normalExit) (node : b.node i = .matchOn t arms hasElse) :
+    Calm (fun _ => True) (Code.rowAt c pt act) ∨
+      i ≠ b.returnSink ∧ ∃ sel, MatchRow c r pt act t arms hasElse (r.operand pt act) sel := by
+  unfold NodeRealized at h
+  simp only [ite_eq_right ni] at h
+  by_cases sink : i = b.returnSink
+  · rw [ite_eq_left sink] at h
+    obtain ⟨qs, _, takes⟩ := h
+    exact .inl (ends_mono (fun _ _ => trivial) (fun _ h => h) (takes_ends _ _ _ _ takes))
+  · rw [ite_eq_right sink, node] at h
+    exact .inr ⟨sink, h⟩
+
+/-- The row at a forwarding construct: the return sink's, or a forwarding row
+of the realization's evaluation. -/
+theorem node_forward {mode : PassMode} {t : T} (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalExit)
+    (node : b.node i = .propagate mode t) :
+    Calm (fun _ => True) (Code.rowAt c pt act) ∨
+      i ≠ b.returnSink ∧
+        ∃ onOk onErr, ForwardingRow c r f b pt act (fun k => r.operand pt act fun x => k x.2) onOk onErr := by
+  unfold NodeRealized at h
+  simp only [ite_eq_right ni] at h
+  by_cases sink : i = b.returnSink
+  · rw [ite_eq_left sink] at h
+    obtain ⟨qs, _, takes⟩ := h
+    exact .inl (ends_mono (fun _ _ => trivial) (fun _ h => h) (takes_ends _ _ _ _ takes))
+  · rw [ite_eq_right sink, node] at h
+    exact .inr ⟨sink, h⟩
 
 section Accepted
 variable [DecidableEq T] [TypeSys T] [ContractReads K]
@@ -222,6 +254,18 @@ theorem forwards_one {self : Boundary T K} {st : OverlapAt T} {mode : PassMode} 
   · rename_i e
     rw [e]
     rfl
+  · simp at h
+
+/-- The operand of an accepted forwarding construct is of the
+success-or-failure enum [ERR-3]. -/
+theorem forwards_parts {self : Boundary T K} {st : OverlapAt T} {mode : PassMode} {t : T}
+    (h : nodeCheck prog self st i (.propagate mode t) = none) : ∃ s e, TypeSys.resultParts t = some (s, e) := by
+  simp only [nodeCheck, Option.map_eq_none_iff] at h
+  unfold err3Check at h
+  dsimp only at h
+  split at h
+  · rename_i parts _
+    exact ⟨_, _, parts⟩
   · simp at h
 
 /-- A call an accepted body makes of a waiting function is in a waiting

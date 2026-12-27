@@ -150,99 +150,6 @@ theorem settle_pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bo
   obtain ⟨_, _, h⟩ := settle_eq_runPass tc pr b n extra
   rw [h]
 
-theorem entry_empty (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
-    (hp : b.params = []) (hn : 0 < b.nodes.length) :
-    (analyzeBody tc pr b).pass.ins[0]? = some (some ({} : AState Ty)) := by
-  change (settle tc pr b (summaryFuel b) []).1.ins[0]? = _
-  rw [settle_pass, (recorded tc pr b _ hn).before]
-  simp [input, passInput, entryState, hp, ctxAt, enterHolders]
-
-/-- The entry's frame agrees with the empty state in a store whose roots are
-all named constants' values, as the start's are (`Machine.start`): no root is
-a binding of the entry's activation. -/
-theorem empty_agrees (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option Ty)
-    (b : Body Ty) (hp : b.params = []) {s : Store}
-    (hc : ∀ e ∈ s.roots, ∃ x v, e = ((Root.constant x : Root), (Held.owned v : Held))) :
-    frameAgrees tc val s #[] rt b ([], 0) [] [] {} = true := by
-  have hb : ∀ a x, s.root? (.binding a x) = none := by
-    intro a x
-    unfold Store.root?
-    cases hf : s.roots.find? (·.1 == .binding a x) with
-    | none => rfl
-    | some e =>
-      obtain ⟨y, v, rfl⟩ := hc e (List.mem_of_find?_eq_some hf)
-      have := List.find?_some hf
-      simp at this
-  have hacts : ∀ act, s.activationRoots act = [] := by
-    intro act
-    unfold Store.activationRoots
-    generalize s.roots = xs at hc ⊢
-    induction xs with
-    | nil => rfl
-    | cons e xs ih =>
-      obtain ⟨y, v, rfl⟩ := hc e (by simp)
-      simpa [List.filterMap_cons] using ih (fun e' he => hc e' (List.mem_cons_of_mem _ he))
-  have hpo : passedRefsOutside s ([], 0) = true := by
-    unfold passedRefsOutside
-    rw [List.all_eq_true]
-    intro e he
-    obtain ⟨y, v, rfl⟩ := hc e he
-    rfl
-  have hrw : rangesWellFormed s = true := by
-    unfold rangesWellFormed
-    rw [List.all_eq_true]
-    intro e he
-    obtain ⟨y, v, rfl⟩ := hc e he
-    rfl
-  have hr : rowsApartHeld s b ([], 0) = true := by
-    simp [rowsApartHeld, List.all_eq_true, hp, hb]
-  simp [frameAgrees, hr, fitsIn, liveFit, entryTargetsFit, temporariesFit, ownersLive,
-    refsTyped, entriesTyped, heldWellFormed, hpo, hrw, hacts, hp]
-
-end Joins
-
-theorem startAgrees : StartAgrees := by
-  intro C P Ty code dec R hr
-  have he : R.nodeOf (Code.entry R.code) = some (0, 0) := hr.2.2.2.2.2.2.2.2.2.1
-  have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.1
-  let f : Frame P := { point := Code.entry R.code, act := ([], 0), origin := [] }
-  let st : Strand P := { id := [], frames := [f] }
-  have hrun : RunningFrame R.code R.env (Machine.start R.code) [] st f :=
-    ⟨.refl _, rfl, rfl, rfl, rfl, [], rfl⟩
-  obtain ⟨fn, j, hpoint, hs⟩ := realizes_at hr hrun
-  change R.nodeOf (Code.entry R.code) = _ at hpoint
-  rw [he] at hpoint
-  cases hpoint
-  unfold stepRealizes stepRealizesAt at hs
-  cases ha : nodeAt? R.tc R.prog R.pr 0 0 with
-  | none => rw [ha] at hs; contradiction
-  | some triple =>
-    unfold nodeAt? at ha
-    cases hb : R.prog[0]? with
-    | none => simp [hb] at ha
-    | some b =>
-      have hem : b.params = [] := by simpa [entryTakesNothing, hb] using hp
-      have hn : 0 < b.nodes.length := by
-        cases h : b.nodes with
-        | nil => simp [hb, h] at ha
-        | cons => simp
-      have hin := Realized.stateAt_of (R := R) hb (Joins.entry_empty R.tc (R.pr 0) b hem hn)
-      refine ⟨rfl, ?_⟩
-      intro _ s strand hst
-      have hx : strand ∈ [st] := List.mem_of_find?_eq_some (show [st].find? (·.id == s) = _ from hst)
-      have heq := List.mem_singleton.mp hx
-      subst strand
-      have hc : ∀ e ∈ (Machine.start R.code : Machine P).store.roots,
-          ∃ x v, e = ((Root.constant x : Root), (Held.owned v : Held)) := by
-        intro ⟨r, h⟩ hm
-        obtain ⟨x, v, _, rfl, rfl⟩ := Machine.start_root_mem hm
-        exact ⟨x, v, rfl⟩
-      exact ⟨⟨0, 0, b, {}, he, hb, hin, Joins.empty_agrees _ _ _ b hem hc⟩, trivial⟩
-
-namespace Joins
-
-variable {Ty : Type} [DecidableEq Ty]
-
 /-! ## What a shorter anchor still selects -/
 
 def Under (o : Option Sel) (q : Place) : Prop := ∃ p, ovCell o p ∧ p.covers q = true
@@ -893,7 +800,7 @@ theorem Good.window (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty) (k
   exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem Good.call (ha : Good allow a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
-    (d : Option String) : Good allow (callStep c a args ws d).1 := by
+    (d : List String) : Good allow (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : Good allow z.1 := by
@@ -907,11 +814,9 @@ theorem Good.call (ha : Good allow a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : 
   | mk s rs =>
     have hw : Good allow (ws.foldl (writeEffect c) s) :=
       fold_inv (Good allow) (show Good allow s from hz) (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv (Good allow) hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply Good.bind
-      apply Good.write
-      exact fold_inv (Good allow) hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv (Good allow) (fold_inv (Good allow) hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem Good.pop (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     Good allow (popStep c a p x).1 := by
@@ -1051,7 +956,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
@@ -1105,7 +1010,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     apply fold_inv (Good allow) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
   | scopeExit => exact (ha.invalidate _ _ _).exit _

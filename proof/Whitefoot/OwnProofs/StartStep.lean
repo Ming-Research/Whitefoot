@@ -69,11 +69,11 @@ theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = 
     exact h.agrees (sub g hg) agree
   · intro g hg above ha
     exact waitsHeldAt_local (R := R) h.same h.distinct h.distinct' (h.own g (sub g hg)) (h.own above ha)
-  · rintro g hg above ha rest hs more ⟨⟨fn, j, b, a, hn, hb, hst, free⟩, ready⟩
-    refine ⟨⟨fn, j, b, a, hn, hb, hst, fun z hz valid v hv => free z hz valid v ?_⟩, fun p hp => ?_⟩
+  · rintro g hg above ha rest hs more ⟨⟨fn, j, b, a, hn, hb, hst, free⟩, ready, distinct⟩
+    refine ⟨⟨fn, j, b, a, hn, hb, hst, fun z hz valid v hv => free z hz valid v ?_⟩, fun i p hp => ?_, distinct⟩
     · rw [← h.same.root _ (h.own g (sub g hg) z.name)]
       exact hv
-    · obtain ⟨fa, ja, b', t, h1, h2, h3, position⟩ := ready p hp
+    · obtain ⟨fa, ja, b', t, h1, h2, h3, position⟩ := ready i p hp
       refine ⟨fa, ja, b', t, h1, h2, h3, ?_⟩
       have mine : ∀ w ∈ g :: rest, w ∈ frames := by
         intro w hw
@@ -84,7 +84,7 @@ theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = 
       have types : R.rootTy (g :: rest) y.store = R.rootTy (g :: rest) x.store :=
         stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h.same (g :: rest)
           (fun w hw => .of_all (h.own w (mine w hw)))
-      rw [types, ExitOthers.pendingPosition_same h.same (dests above ha p hp)]
+      rw [types, ExitOthers.pendingPosition_same h.same (dests above ha p (List.mem_of_getElem? hp))]
       exact position
 
 end Reads
@@ -332,7 +332,7 @@ theorem start_machine (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fra
 theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers)
-    (ctl : d.ctl = .start entry args dest n walk) : d.R.AllAgree m' := by
+    (ctl : d.ctl = .start entry args dest n walk) : d.R.AllAgree m' ∧ d.R.LeftWith m' d.f := by
   have pend := d.running.2.2.2.1
   have live := d.running.2.1
   have next := h.next_reached
@@ -455,12 +455,14 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have top : d.f ∈ d.st.frames := by
     rw [frames]
     exact List.mem_cons_self
-  refine allAgree_of_others others h found (fun _ => ?_) (fun live' t x old now => ?_)
+  have left : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+      [] [] d.output = true := by
+    rw [reads.types (R := d.R)]
+    exact reads.agrees top (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events after)
+  refine ⟨allAgree_of_others others h found (fun _ => ?_) (fun live' t x old now => ?_), left_with d left⟩
   · -- the starting strand
     rw [Strand.awaited_run (xmode.trans d.running.2.2.2.2.1), xpend, pend]
-    refine advance d h frames goes.2.2 found xframes ?_ ?_
-    · rw [reads.types (R := d.R)]
-      exact reads.agrees top (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events after)
+    refine advance d h frames goes.2.2 found xframes left ?_
     · have between : (d.R.valuedAt d.m).SuspendedAgree
           ({ rowMachine d with trace := m'.trace } : Machine P) d.st.frames [] d.f callers :=
         waits_inert d (n := rowMachine d) rfl events below
@@ -511,7 +513,7 @@ open RowControl
 theorem startStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     StartStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs entry args dest n walk h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
-    start_agrees d row others h frames waits ctl
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+    (start_agrees d row others h frames waits ctl).1
 
 end Kernel

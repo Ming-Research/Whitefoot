@@ -157,9 +157,9 @@ theorem slot_exists (law : LawfulCells tc) {q : Place} {t : Ty} {L : List Place}
   obtain ⟨v, hg, hf⟩ := holdsFit_get fit no
   simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte] at hf
   cases v with
-  | int _ _ _ => have f : tc.primitive t = true := hf; simp [f] at np
-  | float _ _ => have f : tc.primitive t = true := hf; simp [f] at np
-  | unit => have f : tc.primitive t = true := hf; simp [f] at np
+  | int _ _ _ => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp hf).1; simp [f] at np
+  | float _ _ => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp hf).1; simp [f] at np
+  | unit => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp hf).1; simp [f] at np
   | handle _ => have f : tc.handle t = true := hf; simp [f] at np
   | keyed _ => cases (show false = true from hf)
   | agg heap tag parts =>
@@ -397,10 +397,9 @@ omit [DecidableEq Ty] in
 /-- The length of selected entries is good where it exists. -/
 theorem Good.of_length (law : LawfulCells tc) {K : List Place} {q : Place}
     (len : RowEdit.lengthPlace tc s rt q = true) (there : s.placeExists q = true) : Good tc s rt K q := by
-  obtain ⟨_, n, _, _, _, _, value⟩ := lengthPlace_iff.mp len
-  have prim : tc.primitive tc.word = true := law.word_primitive
+  obtain ⟨_, n, _, _, _, ⟨_, small⟩, value⟩ := lengthPlace_iff.mp len
   exact ⟨fun u ty => (nomatch (RowEdit.wordPos_untyped (lengthPlace_word len)).symm.trans ty),
-    fun _ => ⟨there, holdsFit_mk (k := 1) value (by simp [fitsF, prim])⟩, .inl (by simp [Store.holds, value])⟩
+    fun _ => ⟨there, holdsFit_mk (k := 1) value (number_fits law small _)⟩, .inl (by simp [Store.holds, value])⟩
 
 /-- No step starts at the length of selected entries. -/
 theorem length_last {q d : Place} {a : StepR Ty} {z : Sel} (len : RowEdit.lengthPlace tc s rt q = true)

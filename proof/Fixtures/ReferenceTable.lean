@@ -93,7 +93,7 @@ private inductive Change where
   deriving BEq, Repr
 
 private def rowCall (p : RPlace T) (parts : List WinPart) : Ev T :=
-  .call 1 [.ref p] (parts.map (fun w => p.extend [.part "Slots<u64>" w]) ++ [p.extend [.measure Layout.len]]) none false
+  .call 1 [.ref p] (parts.map (fun w => p.extend [.part "Slots<u64>" w]) ++ [p.extend [.measure Layout.len]]) [] false
 
 private def Change.event (p : RPlace T) : Change → Ev T
   | .write => .assign p (.leaf (lit (strct [u 0])))
@@ -186,9 +186,9 @@ private def ends (target : RPlace T) (e : String → Ev T) (here there : String)
 #guard ends inside (fun x => .update (B x) 1 [] []) "x" "y"
 #guard ends inside (fun x => .swap (B x) (B "z")) "x" "y"
 #guard ends inside (fun x => .swap (B "z") (B x)) "x" "y"
-#guard ends inside (fun x => .call 1 [.ref (B x)] [B x] none false) "x" "y"
-#guard ends inside (fun x => .call 1 [.own (mv (B x))] [] none false) "x" "y"
-#guard ends inside (fun x => .call 1 [] [] (some x) false) "x" "y"
+#guard ends inside (fun x => .call 1 [.ref (B x)] [B x] [] false) "x" "y"
+#guard ends inside (fun x => .call 1 [.own (mv (B x))] [] [] false) "x" "y"
+#guard ends inside (fun x => .call 1 [] [] [x] false) "x" "y"
 #guard ends inside (fun x => .destructure (mv (B x)) [("f0", 0), ("f1", 1)] []) "x" "y"
 #guard ends inside (fun x => .share "h" (.leaf (mv (B x))) "Deep") "x" "y"
 #guard ends inside (fun x => .start 1 [mv (B x)] none) "x" "y"
@@ -213,8 +213,8 @@ private def uses (owner other : String) (path : List (StepR T)) (e : Ev T) (r : 
 #guard uses "x" "y" [.field 0] (.assign (via "r" [.field 0]) value)
 #guard uses "x" "y" [.field 0] (.update (via "r") 1 [] [])
 #guard uses "x" "y" [.field 0] (.swap (via "r") (at_ "z" [.field 0]))
-#guard uses "x" "y" [.field 0] (.call 1 [.ref (via "r")] [] none false)
-#guard uses "x" "y" [.field 1] (.ret (some (.leaf (bare (via "r")))) none)
+#guard uses "x" "y" [.field 0] (.call 1 [.ref (via "r")] [] [] false)
+#guard uses "x" "y" [.field 1] (.ret [.leaf (bare (via "r"))] none)
 -- A range is formed only over a base of a type that has one.
 #guard uses "shelf" "shelf2" [.field 0] (.formRange "slice" (via "kept") 10 11) (r := "kept")
 #guard uses "ks" "ks2" [.field 0] (.formEntries "found" (B "m") (via "r") 1)

@@ -190,13 +190,10 @@ declared a read only a contract makes [EFF-2], or a guard the facts decide [OP-5
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `type5-neg-index-offset-type` | `renumbered` | reject OP-4 | in the ledger since item 2079 |
 
-### 4.2 New cases (18)
+### 4.2 New cases (14)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `fn4-neg-an-actual-guaranteeing-less-than-the-formal` | `new-case` | reject REL-6 | the active front end refuses the formal's range clause at [RANGE-1]; waits for the switch (item 480) |
-| `fn4-neg-an-actual-requiring-more-than-the-formal` | `new-case` | reject REL-6 | the active front end refuses the formal's range clause at [RANGE-1]; waits for the switch (item 480) |
-| `fn4-pos-a-range-guarantee-bound-to-a-function-formal` | `new-case` | accept | the active front end refuses the formal's range clause at [RANGE-1], and the new checker stops at `Unsupported::FormalContract`; waits for the switch (item 480) |
 | `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | in the ledger since item 2079 |
 | `inv1-neg-loop-range-invariant-name-after-loop` | `new-case` | reject PRF-2 | in the ledger since item 2079 |
 | `inv1-neg-loop-range-invariant-name-before-loop` | `new-case` | reject PRF-2 | in the ledger since item 2079 |
@@ -208,7 +205,6 @@ declared a read only a contract makes [EFF-2], or a guard the facts decide [OP-5
 | `rel1-pos-a-variant-requirement` | `new-case` | accept | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | `new-case` | reject REL-6 | the active grammar takes only atoms as range bounds and refuses `index + 1_u64` at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-a-routed-postcondition-reads-one-element` | `new-case` | accept | the active grammar refuses the affine range bound at [GRAM-5]; waits for the switch (item 480) |
-| `type11-neg-shared-close-function-actual` | `new-case` | reject REL-6 | a function formal's contract stops as `Unsupported::FormalContract`; waits for #1955 |
 | `type2-neg-a-range-length-assigned` | `new-case` | reject TYPE-2 | in the ledger since item 2079 |
 | `type7-neg-a-reference-as-a-range-endpoint` | `new-case` | reject TYPE-7 | in the ledger since item 2079 |
 | `type7-neg-a-reference-as-a-subscript-offset` | `new-case` | reject TYPE-7 | in the ledger since item 2079 |
@@ -286,7 +282,7 @@ and the first rule HOLD-1 retires whole.
 Chapter 11 retires a decimal multiplicity, a bare name and a multiplied name as steps: `proof_use` has two productions
 left, `use NAME(values);` and `use [MULT times] (comparison);` (chapter 4, in GRAM-4's fence). A source that writes
 one stops at the step's token [GRAM-4], and the record CHAPTER-11.md lists 34 conformance cases that write one. The
-command that finds them, run over `tests/conformance/cases`, names 36 cases: 22 whose first rule is FN, INV or PRF
+command that finds them, run over `tests/conformance/cases`, named 36 cases then: 22 whose first rule is FN, INV or PRF
 (this item's), the two `gram4-neg-*` cases (T8's, which already reject at GRAM-4) and 12 of other families.
 
 ```sh
@@ -306,7 +302,7 @@ replacement after a certificate) without a case, so each case was decided by wha
 
 | Case | What it asks | Decision | Entry | Replacement |
 | --- | --- | --- | --- | --- |
-| `fn8-neg-grow-vector-free-after-push` | the wrapper's published postcondition at the free operation's requirement | (a) | removed, `tightened`, ledger | `fn8-neg-grow-vector-free-after-wrapped-push`: the same module without `fill`, whose steps are the only retired spellings and which nothing calls (ledger, reject REL-6, reached through FN-8's map) |
+| `fn8-neg-grow-vector-free-after-push` | the wrapper's published postcondition at the free operation's requirement | (a) | reject REL-6, `renumbered`, ledger | none since item 2146: its function `fill` states local invariants in place of the retired steps |
 | `inv1-neg-forward-proof-name` | a name used before its declaration | (a) | removed, `tightened`, ledger | `inv1-neg-loop-range-invariant-name-before-loop`: a loop range invariant's name is in its header's scope, so a step before the loop finds no `kept` (ledger, reject PRF-2) |
 | `inv1-neg-header-name-after-loop` | a header invariant's name used after its loop | (a) | removed, `tightened`, ledger | `inv1-neg-loop-range-invariant-name-after-loop` (ledger, reject PRF-2) |
 | `prf1-neg-certificate-redundant-after-l0-header` | a certificate over a target the header decides | (a) | removed, `tightened`, ledger | `prf1-neg-certificate-redundant-after-header-bound` (ledger, reject PRF-1; the ground is the basis, DER-3) |
@@ -340,10 +336,10 @@ Fourteen more cases of other families write a retired step; item 1944 gave them 
 | `inv1-pos-scaled-operation-and-mode-proof-names` | t5: removed | proof-only names `cvt` and `checked` beside a `cvt` call, with scaled certificates | (c): the scaled targets are linear (certificate-free they are accepted), and I found no rule of the new specification that reserves an operation name against an invariant's label (REL-5 asks only that names in one header be distinct), so no name is at stake in the new spelling; what stands is that the scaled bounds hold beside the `cvt` call, which `inv1-pos-scaled-operation-and-mode-proof-names-without-steps` asks (run 0) |
 | `op5-neg-redundant-explicit-use-published` | t5: removed | the test after a certificate that states its comparison is redundant | (a): the target, once derived, is a fact [STATE-2] that decides the test [OP-5]; the case's own target is linear in facts the state holds, so the basis decides it and its steps in the new spelling would be redundant [PRF-1] before the test is judged. `op5-neg-test-after-a-needed-certificate` asks the question with a target the basis does not decide (reject OP-5) |
 | `op5-pos-redundant-comparison-not-l0` | t5: removed | a certificate the old automatic layer did not decide, and a later test of its target | (a): the target is a weighted sum of bounds the state holds, so the basis decides it [DER-3] and the certificate is redundant: `prf1-neg-certificate-redundant-by-weighted-bounds` (reject PRF-1) |
-| `mod6-pos-grow-vector-boundary` | ready t8: removed | the boundary of a generic push through a supplied function, run to 17 | (a): in `fill`, `use counted;` and `use 2 times (index < half);` restate the header's facts, which the basis already has; and `use (2_u64 * half <= count);` restates what the `/` row gives when `half` is bound [OP-17, STATE-2], a fact of the state too. So the certificate is redundant whole, and `mod6-pos-grow-vector-boundary-no-steps` states the invariant without steps (run 17). Both are ready lines, since the compiler still keeps the active verdict of `fill`, which rejects the invariant without steps |
-| `msr4-neg-shift-quotient-amount-replaced`, `-multiplier-not-one`, `-other-amount`, `msr4-neg-wrapping-shift-quotient-bound`, `msr4-pos-shift-quotient-digit-stored-as-byte` | t1: removed | MSR-4's shift quotient and the power atom; the step `use 10 times remainder_bound` is incidental | (a): the certificate's target is proved by the one derivation from the definitions, so the question stands with the block replaced by `;`: four `*-without-steps` cases reject at the conversion's domain [OP-17], and `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` runs |
-| `wait3-neg-joined-target-before-step` | t8: removed | the target forms before a step is judged | (a): `wait3-neg-joined-target-before-step-comparison-step` writes `use (a >= 0_u8);` (reject PRF-1) |
-| `wait3-neg-pending-target-before-step` | t8: removed | the same, at a pending read | (a): `wait3-neg-pending-target-before-step-comparison-step` (reject REL-5) |
+| `mod6-pos-grow-vector-boundary` | ledger t8 since item 2146: run 17 | the boundary of a generic push through a supplied function, run to 17 | (a): `fill` states the bound as local invariants without steps, each following from the header's facts and from what the `/` row gives when `half` is bound [OP-17, STATE-2], which both rule sets accept |
+| `msr4-neg-shift-quotient-amount-replaced`, `-multiplier-not-one`, `-other-amount`, `msr4-neg-wrapping-shift-quotient-bound`, `msr4-pos-shift-quotient-digit-stored-as-byte` | t1 since item 2146: the four reject OP-17, the last runs to 0 | MSR-4's shift quotient and the power atom | (a): the sources state the header's bound two, four and eight times over as local invariants, which both rule sets accept; `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` keeps the program without them, which only the basis decides |
+| `wait3-neg-joined-target-before-step` | t8 since item 2146: reject PRF-1 | the target forms before a step is judged | (a): the step is `use (a >= 0_u8);`, redundant in both languages |
+| `wait3-neg-pending-target-before-step` | t8 since item 2146: reject REL-5 | the same, at a pending read | (a): the step is `use (a >= 0_u8);` |
 | `gram4-neg-multiplied-use-relation-bare`, `gram4-neg-typed-multiplicity` | none | the retired spellings themselves | they already reject at GRAM-4; the kept id is the rule's |
 
 ## 10. Other cases of other families that these rules change

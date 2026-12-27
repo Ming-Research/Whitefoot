@@ -81,11 +81,13 @@ inductive Arg (Ty : Type) where
   binder takes its payload field, and `cov` lists the fields its final `..`
   covers [OWN-13].
 - `destructure l bs cov`: a struct destructuring with the same shape.
-- `call f args writes dest tail`: a call of function `f`; `writes` are its
+- `call f args writes dests tail`: a call of function `f`; `writes` are its
   effect row's written paths with the actual paths substituted [EFF-5], which
-  may name a window's parts as a built-in operation's row does; `tail` marks
-  a guaranteed self-tail transfer [FN-10].
-- `ret s r`: a return of a value, or of a reference `r` [REF-3].
+  may name a window's parts as a built-in operation's row does; `dests` are
+  the bindings that take its results, one for each in order, or none [FN-1];
+  `tail` marks a guaranteed self-tail transfer [FN-10].
+- `ret ss r`: a return of a value for each result, in order [FN-1], or of a
+  reference `r` [REF-3].
 - `storeRef r into`: a reference stored into an aggregate [REF-3].
 - `pop b x`: a window operation that removes the last element of `b` into
   `x` [OP-10].
@@ -130,9 +132,9 @@ inductive Ev (Ty : Type) where
   | selectRef (p : RPlace Ty) (v : Nat) (binders : List (String × Nat))
   | select (l : Leaf Ty) (v : Nat) (binders : List (String × Nat)) (covered : List Nat)
   | destructure (l : Leaf Ty) (binders : List (String × Nat)) (covered : List Nat)
-  | call (f : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
+  | call (f : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dests : List String)
       (tail : Bool)
-  | ret (s : Option (Src Ty)) (r : Option (RPlace Ty))
+  | ret (ss : List (Src Ty)) (r : Option (RPlace Ty))
   | storeRef (r : String) (into : RPlace Ty)
   | pop (base : RPlace Ty) (x : String)
   | share (x : String) (s : Src Ty) (t : Ty)
@@ -148,8 +150,8 @@ inductive Ev (Ty : Type) where
   | atomicEnd (x : String)
 
 /-- A place that a relation written in the body reads [REL-3], or a step of a
-local invariant's certificate [PRF-1], and where in
-its node the relation is judged. A read of a binding is written
+local invariant's certificate or of a loop's separation certificate [PRF-1,
+PAR-3], and where in its node the relation or the step is judged. A read of a binding is written
 `⟨.binding x, []⟩`, and one through a reference variable `⟨.binding r, [.deref]⟩`
 with the steps that name its keys.
 
@@ -165,7 +167,8 @@ structure ClauseRead (Ty : Type) where
 /-- A node of the structural graph: its events, its forward successors, the
 loop head its backedge returns to, if any, at a counted loop's head the
 counted binder, and what the loop's invariants and the local invariants judged
-at the node read, the steps of a local invariant's certificate included. A read of a relation is no event: it does nothing when the
+at the node read, the steps of a local invariant's certificate included, and
+at a counted loop's head the steps of its separation certificate. A read of a relation is no event: it does nothing when the
 program runs. The reads leave out what is no binding of the body's own (a
 named constant, a clause's bound variable) and the loop's counted binder. An
 entry's and a return's clauses read what a caller passed, whatever the body
@@ -217,8 +220,8 @@ structure HostSig where
 /-- A function body: its parameters and its other bindings with their types
 and modes (a reference variable's type is its referent's), the named
 constants it reads, the binding each captured symbol is read from at its
-formation, its nodes, node 0 its entry, and its signature's result type, if
-it declares one, and effect row [EFF-1], facts of the signature its callers
+formation, its nodes, node 0 its entry, and its signature's result types,
+in order [FN-1], and effect row [EFF-1], facts of the signature its callers
 read. -/
 structure Body (Ty : Type) where
   params : List (String × Ty × BindMode) := []
@@ -226,7 +229,7 @@ structure Body (Ty : Type) where
   consts : List (String × Ty) := []
   syms : List (Sym × String) := []
   nodes : List (Node Ty) := []
-  result : Option Ty := none
+  results : List Ty := []
   row : List RowEntry := []
   /-- The nodes whose call applies a window row itself [OP-17] and not a
   function, a row that has no event of its own as an end take has (`Ev.pop`):

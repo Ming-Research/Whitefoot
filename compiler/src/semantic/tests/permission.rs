@@ -23,12 +23,13 @@
 
 use crate::{SemanticOutcome, SemanticRule};
 
+use super::super::active_rules::ActiveRules;
 use super::super::entailment::{DerivationNode, RangeSeparationOrdering};
 use super::super::permission::{
     ConflictKind, Denial, ExitKind, FootprintHalf, FunctionPermissions,
     PermissionMetadata, PermissionPair, PermissionRun, PermissionVerdict,
 };
-use super::super::overlap::storage::PairSide;
+use super::super::overlap::storage::{ConflictEnd, PairSide, StoragePlace};
 use super::super::places::ResolvedPlace;
 use super::{assert_rule_kind, with_semantics};
 
@@ -258,7 +259,15 @@ fn main() -> status: std::process::ExitStatus pure {
         )
         .expect("the RHS writes an owner that the following call borrows");
     assert_eq!(release.releasing, PairSide::First);
-    assert_eq!(release.released.place, release.borrowed.place);
+    // The place the end of a conflict was found at among a statement's.
+    let place = |ends: &[StoragePlace], end: &ConflictEnd| {
+        let found = ends.iter().find(|found| ConflictEnd::from(*found) == *end);
+        found.expect("the end is one of the statement's").place.clone()
+    };
+    assert_eq!(
+        place(&pair.first.storage_effects.released, &release.released),
+        place(&pair.second.storage_effects.borrowed, &release.borrowed)
+    );
     let consume = &pair_of(&table, "pair", "ignore", "consume").second;
     let borrow = pair
         .first
@@ -269,7 +278,10 @@ fn main() -> status: std::process::ExitStatus pure {
         )
         .expect("the RHS borrows the owner that consume releases");
     assert_eq!(borrow.releasing, PairSide::Second);
-    assert_eq!(borrow.released.place, borrow.borrowed.place);
+    assert_eq!(
+        place(&consume.storage_effects.released, &borrow.released),
+        place(&pair.first.storage_effects.borrowed, &borrow.borrowed)
+    );
 }
 
 #[test]
@@ -406,6 +418,7 @@ fn main() -> status: std::process::ExitStatus pure {
             let signatures = signatures_of(functions);
             // No loop here is certified, so nothing is asked.
             let (table, _) = analyze_permission(
+                ActiveRules::of(crate::RuleSet::Active).expect("the active rules"),
                 functions,
                 &signatures,
                 &NoHandles,

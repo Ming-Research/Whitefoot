@@ -1084,7 +1084,7 @@ proof already read:
   Until #1918 `resultsLandDead` asked for a primitive type, which [OP-12]
   does not.
 
-`fitsF` keeps its definition; its docstring now states the convention.
+`fitsF` kept its definition; its docstring states the convention.
 
 Routes weighed. Each was not taken for the reason given:
 
@@ -1274,7 +1274,8 @@ two such bindings that name one object are declared alike. The induction is
 over the run's steps (`reaches_invariant`), following the step cases of
 `hold_step`:
 
-* the start's store holds only constants;
+* a reference of the start's store is an argument of the entry, and none
+  selects an object's state (`StartState.no_state`);
 * a step leaves each frame's activation at a node of the same function, or
   pushes a frame whose activation no store root had (a call's next count, by
   `PlaceFrame.Bounds.number`; a start's child, by `Bounds.child`) and whose
@@ -2147,12 +2148,14 @@ no place one side selects covers the base of a range the other selects
 (item 922's question `apart-base`, option 1; "Block D's part 5" below). `RowApartSound`
 (proved, `rowApartSound`) concludes that stronger meaning. Part L6 answers `.apart` at a node of a function
 by `rowApart` (item 494's `Whitefoot/Calls.lean`), and `ProvesHolds`' `.apart`
-case is true by `RowApartSound`. That statement's premise
+case is true by `RowApartSound` where no parallel group's permission was taken.
+Where members overlap, that statement speaks of the parameters the row names
+([S5-PREMISES/2095.md](S5-PREMISES/2095.md)). Its premise
 `EntryCallMade` asks that the start be an ordinary call whose arguments EFF-5
 accepts, and `ArgumentsStillSelectAt` that its paths, as those of any other
-call, still select what was passed. The
-entry takes no parameter here (`entryTakesNothing`), so that call passes
-nothing and has no pair to compare. The fixtures' `pr` answers `.apart` from a
+call, still select what was passed. For the rows chapter 9 reads,
+`EntryRealized` asks the same of the entry's own arguments
+(`rowsApartHeld`). The fixtures' `pr` answers `.apart` from a
 finite list per function, and `apartOffRow` checks each listed pair names
 places under entries of two different parameters of the function's row, one
 of them a `writes` entry, the only pairs every caller compared. The same
@@ -2398,14 +2401,29 @@ statements read of code:
   - after the step the activation's values fit their types as conjuncts 1, 3
     and 4 of the invariant say (`fitsAfter`, `fitsIn`), but at the place the
     step's control writes later (`Control.pendingDest`);
-  - a return carries a value exactly where its node's return has one
-    (`controlMatches`), and the value fits the function's declared result
-    type (`Body.result`, `retFits`);
+  - a return carries one value for each source its node's return has
+    (`controlMatches`), and each value fits the declared result of its place
+    in the list (`Body.results`, `retFits`);
 - every creation carries the derived walk of its type as a function
   (`CreationsWalkTheirType`), which the fixtures' lowering is proved to meet
   (`lowering_creationsWalkTheirType` in `proof/Fixtures/LoweringWalks.lean`,
   through `RowFinishes`: every control a row can finish with);
-- the entry takes no parameter (`entryTakesNothing`);
+- the entry's arguments are what a caller of its function establishes
+  (`EntryRealized`): they fit the declared types, the places its row writes
+  are apart from what the other arguments reach and are no named constant's,
+  and each object of the start is a shared one with the walk of its state's
+  type. [S5-PREMISES/1824.md](S5-PREMISES/1824.md) says who gives each part.
+  `NodeMap.caller` and `NodeMap.object` give the types of the caller's
+  bindings and of those objects, which no body declares. Objects of the other
+  kinds are left out because this part speaks of none: `controlMatches` lets a
+  run create shared objects only, `ExitFacts.accessible` is false of a frozen
+  object's root and of a word, and `stackRootTy` types neither. The caller's
+  bindings belong to activation 0 and the entry then runs in activation 1, so
+  that a reference selects only an older activation's bindings, as after any
+  call. A changed order of ages would change what `accessible` and `RootBelow`
+  say in merged statements, and a kind of root for the caller's storage would
+  change every proof that takes a root by cases;
+- the entry has at most one result (`entryReturnsOne`);
 - each step carries the captured symbols of a frame's valid references
   (`CapturesKept`). A frame waiting throughout keeps every symbol. For a
   first frame or a caller newly waiting, `CapturesCarried` relates the
@@ -2540,9 +2558,9 @@ both option 1, `StartsWalkTheirType` since item 1798, and
 `ReturnedCopiesOwnNothing` since item 1918). A sixth,
 `HostValuesHoldNoHandle`, says that no value passed to or from the host holds a
 handle ([#1876](LEAN-L4/1876.md)); the declarations of the host functions a
-program calls owe it. The independent count `Realized.CountHandles` also takes
-the first three and this one, which must be supplied before race freedom is
-available.
+program calls owe it. The independent count `Realized.CountHandles` takes the
+first three and the sixth, and what it takes must be supplied before race
+freedom is available.
 The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
 row and in an exit walk respectively.
 
@@ -2639,7 +2657,7 @@ rule already says.
 | `missingField`: a struct of one part where its type has two, then a field move | `ReleaseFixedPerEdge` | as above; the scope exit released a place holding no value | `fitsAfter` |
 | `windowRead holeBelowLen`: a slot below `len` holding no value | `NoHoleObserved` | as above | `fitsAfter`; `NoHoleObserved` no longer waits for chapter 8 |
 | `windowRead lenPastCap`: `len` 5 of capacity 2, every slot full | `NoHoleObserved` | `windowShaped` did not bound `len` by the capacity | `windowShaped` requires `len <= cap`, as WIN-1's "exactly `len` of the `cap` slots" and appendix B's `injective` cell say |
-| `entryParam`: the entry takes a parameter | `ConsumedNotReused` | `Machine.start` binds no binding, only named constants' roots (item 1116), so the parameter the judgment holds live held no value | `RealizesProgram` takes an entry with no parameter (`entryTakesNothing`); an entry that takes arguments [PROG-3] is covered once the machine's start binds them |
+| `entryParam`: the entry takes a parameter | `ConsumedNotReused` | `Machine.start` binds no binding, only named constants' roots (item 1116), so the parameter the judgment holds live held no value | `Machine.start` binds what the code says its entry receives (`Code.entryStart`), and `RealizesProgram` asks that it be what a caller of the entry's function establishes (`EntryRealized`) [PROG-3]; this code gives no argument, so it does not meet that |
 | `returnsMoved`: the frame the ending return leaves behind | `ConsumedNotReused` | the return that ends the execution leaves its frame at the return's node, where the judgment holds the moved binding live | a running frame is one of an execution that has not ended (`RunningFrame`) |
 | `narrowWalk`: a creation's walk equal to the derived walk at the created value only | `ReleaseWalkOrder` | `controlMatches` compared the walk at one value | `CreationsWalkTheirType`, a conjunct of `RealizesProgram` [STOR-3] |
 | `ringFrame`: ring offsets `0` and `cap`, ranges `[0,1)` and `[cap,cap+1)`, and offsets below a `len` past the capacity | `OverlapSound` | the slot map `(head + i) mod cap` sends an offset past `len` to the slot of an offset below it, and the judgment separates on order facts alone | `OverlapSound` reads lawful subscript cells (`LawfulSubscripts`, the form of part L3's `SlotMapInjective`, now within `LawfulCells`, a conjunct of `RealizesProgram`) and speaks of places whose subscripts and ranges are within their bases' `len` in the store, under the run's values of their symbols (`boundsHold`, which item 815 put in place of the state's answers, `boundedIn`, at the owner's word), through storage of WIN-1's shape (`shapedAlong`) |
@@ -9218,8 +9236,9 @@ alongside the five guards above.
   is accepted. Changing the word type to `Pair` still passed typing,
   though the integer 1 fails `fitsTy` for that type. This is a test of
   the abstract interface, not a source program. `windowShapedExcept`
-  represents the three descriptor words as integers, `fitsF` checks an
-  integer by `tc.primitive`, and `LawfulCells` gives no primitive-word
+  represents the three descriptor words as integers, `fitsF` checked an
+  integer by `tc.primitive` alone then ([LEAN-L4/1879.md](LEAN-L4/1879.md)
+  says what it asks now), and `LawfulCells` gave no primitive-word
   law (#1637 has since added one, `LawfulCells.word_primitive`). Call typing
   requires that fact where a measure is passed by reference.
 
@@ -10447,7 +10466,10 @@ event (firstUpdate's `entry` and `holder` premises). `ownerSlot` and
 waiting frame whose live binding holds E's root agrees with holes that do not
 cover E, since `waitsHeld` keeps each place the frame above writes apart from
 its protected destinations, and its `liveFit` counts the slot filled through
-`windowShapedExcept`; the root frame writes nothing (`entryTakesNothing`). The
+`windowShapedExcept`. The first frame of a strand reaches such a place only in
+the storage of the entry's caller, which no frame runs; there
+`ReturnPlaces.callerFit` (`CallerShaped.lean`) gives at every machine a value
+of the binding's type, filled but where a call's result is awaited. The
 holder machinery the plan first cited does not carry this over the row's
 accesses: `RowEdit.classified` classifies an access against a selection's
 storage steps, and `RowKept.fit_place` exempts every reached entry target. The
@@ -10621,8 +10643,8 @@ waiting frames. So `coverHeld` (`Interface.lean`) no longer admits a
 constant-rooted write of the frame above outright: a write of the waiting
 frame must cover it (064577512). `waitsAtCall` proves the arm through
 `Cover.constantSelected`. `writesNotConstant` inducts down `SuspendedAgree`
-to the root frame, which writes nothing (`StackBelow.bottomWrites`), so no
-frame writes a constant. `RowContext.updateNotConstant` gives it for the
+to the strand's first frame, which writes only in the storage of the entry's
+caller (`StackBelow.first`), so no frame writes a constant. `RowContext.updateNotConstant` gives it for the
 update's destination. This is `const-writes-carried`, option 1. The merged
 keepers of `waitsHeld` needed no change.
 
@@ -10892,10 +10914,11 @@ whole run before the other.
   reaches, from the realization, `ProvesHolds`, the constants, the three
   facts of the rows `countHandles` takes, that no value passed to or from the
   host holds a handle (`HostValuesHoldNoHandle`) and, since #1943, which
-  functions wait and the fit of the states' contents. Since #1952 it also takes that the rows
-  keep the types of the handles they hand on (`RowsKeepHandleTypes`) and that no
-  literal holds a handle (`literalsWithoutHandles`), which the count alone does
-  not ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
+  functions wait and the fit of the states' contents. Since #1952 it also takes
+  that the rows keep the types of the handles they hand on
+  (`RowsKeepHandleTypes`) and that no literal holds a handle
+  (`literalsWithoutHandles`), which the count alone does not
+  ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
   `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
 - **Why the induction is on a measure.** `PassedFacts` speaks of
@@ -11618,12 +11641,12 @@ the strand clears its holding. The chosen premise leaves these
 transitions unchanged, and a provider of a lowering owes no separate proof
 of it: it follows from the realization, `ProvesHolds`, the constants, the three
 facts of the rows' handles, `HostValuesHoldNoHandle` and, since #1943, which
-functions wait
-(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`).
-Since #1952 ([its record](LEAN-L4/1952.md)) the provider also owes that its
-rows keep the types of the handles they hand on (`RowsKeepHandleTypes`), and the
-program that no literal holds a handle (`literalsWithoutHandles`). It
-only protects the objects of unfinished statements. The release and counting statements still need their own
+functions wait (`WaitsFormed`) and the fit of the states' contents
+(`StateContentsFit`). Since #1952 ([its record](LEAN-L4/1952.md)) the provider
+also owes that its rows keep the types of the handles they hand on
+(`RowsKeepHandleTypes`), and the program that no literal holds a handle
+(`literalsWithoutHandles`). It only protects the objects of unfinished
+statements. The release and counting statements still need their own
 stronger inputs.
 
 ### The premise on the objects of statements
@@ -11812,10 +11835,10 @@ reference's key sets lie outside the activation, as proved for each
 self-tail argument temporary by `TailSelectorsOutside` [FN-10].
 
 `startAgrees` uses `realizes_at` on the initial machine to obtain the entry
-body and its first node. By `entryTakesNothing` the body has no parameters.
-Even at a loop head, `enterHolders` maps an empty list there. The empty
-state agrees with the initial store and trace without any restriction on
-the body's effect row.
+body and its first node. The start's store is that of the entry's caller with
+the arguments bound as a call binds them (`StartStore.lean`), so the entry
+state agrees with it by the facts a call's entry uses, of which
+`EntryRealized` gives the premises.
 
 `edgeKeepsAgreement` uses the following facts in `OwnProofs/Joins.lean`.
 
@@ -16082,9 +16105,10 @@ in a step of its own (`discardPhase`), where the parameters give the releases
   (REF-1), so after one the parameter's own binding no longer gives the target
   the first two rules speak of.
 - **Several results.** The rows give one value for each declared result, as
-  chapter 9 asks. Chapter 7's bodies name at most one result and
-  `controlMatches` compares a return's values with it, so a function with
-  several results realizes no body. #1891 owns this.
+  chapter 9 asks. Chapter 7's bodies list the results, and `controlMatches`
+  compares a return's values and a call's destinations with them in order
+  ([#1891](LEAN-L4/1891.md)). The entry has at most one (`entryReturnsOne`,
+  #2017).
 
 **What stays open.** Every other program (#1225), the constructs
 `controlMatches` does not admit (#1876, #1889, #1890), and bodies read off
@@ -16214,7 +16238,9 @@ an attempt is defined.
 - `programPlacesNamed`: a place an event names or its guard reads is rooted at
   a binding or a constant, and the binding a captured subscript is read from is
   live, or is the valid reference a map's key is read through, before the event
-  and after the event's earlier accesses. The analysis
+  and after the event's earlier accesses. An offset's or endpoint's binding is
+  no reference variable: a subscript read through one is a read of its own.
+  The analysis
   judges a place's own root and the reference a key is read through, a guard's
   places included, and not a subscript's binding. Without this the first access
   of a place, or a guard's read, can be of a dead binding (`guardSubscript` in

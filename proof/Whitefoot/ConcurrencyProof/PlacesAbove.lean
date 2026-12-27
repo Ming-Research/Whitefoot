@@ -131,9 +131,9 @@ theorem binds (m : Machine P) (a : ActId) {args : List (String × Held)} (ok : A
     Soft N o ids m { m with store := bindArgs m.store a args } :=
   ⟨rfl, .same rfl, fun r => (bind r ok).1⟩
 
-theorem names (m : Machine P) (s : StrandId) (a : ActId) (args : List (String × Held)) (near : a.1 = o) :
-    Soft N o [] m (m.emit s (bindEvents a args)) :=
-  quiet (.emit _ _ _ (bindKinds _ _ (.inl near)))
+theorem names (m : Machine P) (s : StrandId) (a : ActId) (args : List (String × Held)) (ok : Args a.1 args)
+    (near : a.1 = o) : Soft N o [] m (m.emit s (bindEvents a args)) :=
+  quiet (.emit _ _ _ (bindKinds _ _ ok (.inl near)))
 
 end Soft
 
@@ -347,7 +347,7 @@ theorem call {entry pt : P} {args : List (String × Held)} {dests : List Place}
   have eq := run
   simp only [applyControl, Yields] at eq
   have args_ : Args f.origin args := fun d hd => r.ops.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
-  refine r.leave eq (((Soft.binds u (f.origin, (u.counts f.origin).acts) args_).trans (.names _ st.id (f.origin, _) args rfl)).trans
+  refine r.leave eq (((Soft.binds u (f.origin, (u.counts f.origin).acts) args_).trans (.names _ st.id (f.origin, _) args args_ rfl)).trans
     (.counts _ _ _)) rfl ⟨r.ok.result, r.ok.redirects, ?_, r.noPending, ?_⟩ (fun i hi => ?_) (fun h => r.open_ h)
   · intro g hg
     rcases List.mem_cons.mp hg with rfl | later
@@ -373,7 +373,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rel : List (Place × (O
   · cases eq
   simp only [Yields] at eq
   have args_ : Args f.origin args := fun d hd => r.ops.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
-  refine r.leave eq (((Soft.binds u (f.origin, (u.counts f.origin).acts) args_).trans (.names _ st.id (f.origin, _) args rfl)).trans
+  refine r.leave eq (((Soft.binds u (f.origin, (u.counts f.origin).acts) args_).trans (.names _ st.id (f.origin, _) args args_ rfl)).trans
     (.counts _ _ _)) rfl ⟨r.ok.result, r.ok.redirects, ?_, ?_, ?_⟩ (fun i hi => ?_) (fun h => r.open_ h)
   · intro g hg
     rcases List.mem_cons.mp hg with rfl | later
@@ -541,7 +541,7 @@ theorem start {entry pt : P} {args : List (String × Held)} {dest : Option Place
     intro kind hk
     rcases List.mem_cons.mp hk with rfl | tail
     · exact ⟨⟨_, rfl⟩, r.anew 1 x fresh⟩
-    · exact bindKinds _ _ (.inr ⟨⟨_, rfl⟩, r.anew 1 x fresh⟩) kind tail
+    · exact bindKinds _ _ argsOk (.inr ⟨⟨_, rfl⟩, r.anew 1 x fresh⟩) kind tail
   have pre := (r.quiet.store r.roots).1
   have childOk : Above child := by
     refine ⟨⟨?_, fun _ h => (by cases h)⟩, fun _ h => (by cases h), ?_, none_owed, trivial⟩
@@ -660,7 +660,11 @@ theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell
         intro k hk
         obtain ⟨⟨g, _, args⟩, mem, h⟩ := List.mem_flatMap.mp hk
         obtain ⟨⟨act, _⟩, fresh⟩ := all g (List.of_mem_zip mem).1
-        exact bindKinds g.act args (.inr ⟨by rw [act]; exact fresh.child, by
+        have passed : Args g.act.1 args := by
+          obtain ⟨i, id⟩ := fresh.child
+          rw [act]
+          exact (inputs _ (List.of_mem_zip mem).2).extend ⟨[i], id.symm⟩
+        exact bindKinds g.act args passed (.inr ⟨by rw [act]; exact fresh.child, by
           rw [act]
           exact r.anew entries.length g.origin (by rw [← base]; exact fresh)⟩) k h
       have made : Soft N f.origin [] (siteStep u f.origin) v := ⟨strands, alloc.trace, fun _ => alloc.roots⟩
@@ -917,7 +921,7 @@ theorem joining (here : Present m st.id) (old : Places m) (active : st.completed
   have fits := ok.mode
   rw [mode] at fits
   obtain ⟨_, edges, targets⟩ := fits
-  have made := Lineage.join (N := N) old.roots ok.safe (fun cl hc => (targets cl hc).redirect ok.safe)
+  have made := Lineage.join (N := N) old.roots ok.safe targets
     (fun j _ t ht => by rw [← foundId ht]; exact (old.strands j t ht).result) reduced results
   refine resumes here old.roots active ok frames pending (hs := st.holding) (ro := st.readOnly) eq
     ⟨made.2.2.1, made.2.1, fun _ => made.1⟩ (fun i hi => ⟨by rw [mode]; exact hi, pending, edges i hi, by
@@ -1187,15 +1191,18 @@ theorem Named.near {src : StepSource} (named : Named m n src.concerns)
 
 theorem atStart (c : C) : Places (Machine.start c : Machine P) ∧ Tended (Machine.start c : Machine P) := by
   have only : ∀ x (st : Strand P), (Machine.start c : Machine P).strand? x = some st →
-      x = [] ∧ st = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } := by
+      x = [] ∧ st = { id := [], frames :=
+        [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] } := by
     intro x st h
     have mem := List.mem_of_find?_eq_some h
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨(foundId h).symm, rfl⟩
   refine ⟨⟨?_, fun x st h => ?_⟩, ⟨fun x st h _ ne => absurd (only x st h).1 ne, fun x st h done => ?_⟩⟩
-  · rintro ⟨r, h⟩ mem
-    obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root_mem mem
-    exact .owned _ _
+  · intro d hd q hq
+    obtain ⟨x, e, _, admits⟩ := Machine.start_selects (r := d.1) (h := d.2) hd hq
+    refine ⟨_, x, e, fun a n root => ?_⟩
+    rw [(EntryStart.admits_binding admits root).1]
+    exact List.nil_prefix
   · obtain ⟨_, rfl⟩ := only x st h
     refine ⟨⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩, fun _ h => (by cases h), ?_, none_owed, trivial⟩
     intro g hg
@@ -1211,7 +1218,7 @@ theorem along (rows : RowsStayLocalIn c env last) (reach : Reaches c env (Machin
   refine reaches_invariant (c := c) (env := env)
     (fun m : Machine P => Reaches c env m last → (Places m ∧ Tended m) ∧ ∀ e ∈ m.trace.toList, StrandOrder.Near e)
     ?_ ?_ reach
-  · exact fun _ => ⟨atStart c, fun e he => by cases he⟩
+  · exact fun _ => ⟨atStart c, fun _ he acc kind => absurd kind (Machine.start_event_access he acc)⟩
   · intro a b src before ih step rest
     obtain ⟨⟨places, tended⟩, old⟩ := ih (.step _ _ _ _ step rest)
     obtain ⟨facts, named⟩ := one rows before places tended step rest

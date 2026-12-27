@@ -605,6 +605,13 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
   have jumpNext : ∀ {est own first},
       RowFinishes (Onward src pt0 act) (edge (fun q _ => q) prm info f act pt.pos pt.phase est pi.next first own) :=
     edge_ fun a h => ⟨(after h).1, .inl (after h).2⟩
+  have jumpResume : pi.stmt.prod = "expr_stmt" → ∀ {est own first}, RowFinishes (Onward src pt0 act)
+      (edge (fun q _ => q) prm info f act pt.pos pt.phase est (pi.next.map (stmtContinuation info f pt.pos)) first own) := by
+    intro prod est own first
+    refine edge_ fun a h => ?_
+    obtain ⟨b, found, eq⟩ := Option.map_eq_some_iff.1 h
+    subst eq
+    exact ⟨continues (after found).1, .inr (by rw [← C.prod, prod]; decide)⟩
   have tests : ∀ {k a}, testEdge f.body pt.pos pi.stmt pi.next k = some a →
       Goes f.body pt.pos a.1 ∧ leavesAtomic f.body pt.pos a.1.1 a.1.2 = false := by
     intro k a h
@@ -743,6 +750,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     | (with_reducible show RowFinishes _ (edge _ _ _ _ _ _ _ _ _ _ _)
        first
          | exact jumpNext
+         | exact jumpResume (by assumption)
          | exact jumpEnter
          | exact jumpGive (by assumption) (by assumption)
          | exact jumpBreak (by assumption) (by assumption)

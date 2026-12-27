@@ -543,8 +543,8 @@ private theorem lifeAdvance {o : ObjId} {r : Option Place} {qs : List Pending}
       cases h
       exact ⟨((a.trans (emit _ _)).trans (storeChange _ _ _)).trans (emit _ _), by simp⟩
 
-private theorem reduceAdvance {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (h : reduceCell m s r acts i cl = .ok n) : Advances s m n := by
+private theorem reduceAdvance {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (h : reduceCell m s r acts cl = .ok n) : Advances s m n := by
   unfold reduceCell at h
   dsimp only at h
   split at h
@@ -556,14 +556,8 @@ private theorem reduceAdvance {r : StrandReach} {acts : List ActId} {i : Nat} {c
     · cases h; exact emit _ _
 
 private theorem reducesAdvance {r : StrandReach} {acts : List ActId} {i : Nat} {cells : List Cell}
-    (h : reduceCells m s r acts i cells = .ok n) : Advances s m n := by
-  induction cells generalizing m i with
-  | nil => rw [reduceCells] at h; cases h; exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at h
-    split at h
-    · next v a => exact (reduceAdvance a).trans (ih h)
-    · contradiction
+    (h : reduceCells m s r acts i cells = .ok n) : Advances s m n :=
+  reduceCells_keeps (R := Advances s m) h (fun _ _ => emit _ _) (fun _ _ _ _ g first => g.trans (reduceAdvance first))
 
 private theorem resultsAdvance {r : StrandReach} {ids : List StrandId}
     (h : joinResults m s r ids = .ok n) : Advances s m n := by
@@ -1277,22 +1271,24 @@ private theorem free (keys : List (StrandId × MemberKey)) :
 private theorem reachable (r : Reaches c env (Machine.start c) m) : Inv (basic []) m := by
   refine along r ?_ (.refl _) (fun _ src _ _ _ => free _ src)
   have root : ∀ t ∈ (Machine.start c : Machine P).strands,
-      t = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } := by
-    simp [Machine.start]
+      t = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart c).act, origin := [] }] } := by
+    simp [Machine.start, Machine.startAt]
   refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro t ht
     rw [root t ht]
     exact boundRoot _
   · intro e he
-    simp [Machine.start] at he
+    rw [(Machine.start_event he).1]
+    exact ⟨boundRoot _, trivial⟩
   · intro x hx
-    simp [Machine.start] at hx
+    obtain ⟨_, _, _, _, _, lt⟩ := Machine.start_objects_mem (b := x.2) hx
+    exact lt
   · intro x hx
     simp [basic] at hx
   · intro x hx
-    simp [Machine.start] at hx
+    simp [Machine.start, Machine.startAt] at hx
   · intro t _ k hk
-    simp [Machine.start] at hk
+    simp [Machine.start, Machine.startAt] at hk
   · intro t ht
     rw [root t ht]
     exact .cons _ _ rfl (fun p hp => by simp at hp) .nil

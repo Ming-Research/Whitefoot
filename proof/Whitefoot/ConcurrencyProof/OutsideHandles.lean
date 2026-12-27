@@ -144,7 +144,7 @@ theorem no_write {e : Event} (he : e ∈ stepEvents u v) {a : Access} (kind : e.
   cases rel : v.objectReleaseAt i with
   | false =>
     obtain ⟨_, a', hw, own, wr, at_⟩ :=
-      (h.given.facts.faithful.covered i e a y k record kind rel listed h.taken.2 inside).resolve_left far
+      ((h.given.facts.faithful.covered i e a y k record kind rel listed h.taken.2 inside).ofWrite writes).resolve_left far
     have covers : CoversWrite den k a' a := ⟨own, wr writes, at_⟩
     by_cases tells : a'.defines = true ∨ J.holdsHandle a'.place = false
     · have no := h.given.tells u v src y k i e a h.reach h.step (.refl _) h.taken.1 h.taken.2 inside le record

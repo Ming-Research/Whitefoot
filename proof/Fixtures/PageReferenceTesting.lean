@@ -65,9 +65,9 @@ def ending (at' : Nat) : List (Node T) :=
   [nd [.scopeExit [["w", "v", "go", "held", "other"]]] [at' + 1], nd [retStatus 0] []]
 
 /-- A take on `w`, one on `v`, and one call that may do both. -/
-def takeW : Ev T := .call 1 [.ref (B "w")] (takes (B "w")) none false
-def takeV : Ev T := .call 1 [.ref (B "v")] (takes (B "v")) none false
-def takeBoth : Ev T := .call 1 [.ref (B "w"), .ref (B "v")] (takes (B "w") ++ takes (B "v")) none false
+def takeW : Ev T := .call 1 [.ref (B "w")] (takes (B "w")) [] false
+def takeV : Ev T := .call 1 [.ref (B "v")] (takes (B "v")) [] false
+def takeBoth : Ev T := .call 1 [.ref (B "w"), .ref (B "v")] (takes (B "w") ++ takes (B "v")) [] false
 
 def readHeld : Ev T := .read (via "held" [elem 9])
 def readOther : Ev T := .read (via "other" [elem 9])
@@ -171,7 +171,7 @@ def isHeader : Sym → Bool | .header .. => true | _ => false
 def placing (parts : List WinPart) (direct : Bool := false) : Lowered :=
   let L := body ([nd [.formRef "held" (at_ "w" [page 1])] [2],
     nd [.call 1 [.ref (B "w")] (parts.map (fun p => at_ "w" [.part "Paged<u64>" p]) ++ [at_ "w" [.measure Layout.len]])
-      none false] [3],
+      [] false] [3],
     nd [readHeld] [4]] ++ ending 4)
   { L with prog := L.prog.map fun b => { b with rowCalls := if direct then [2] else [] } }
 #eval expect "a function's insertion keeps a page proved filled" (placing [.filled, .next]) (rules (placing [.filled, .next])) []
@@ -190,7 +190,7 @@ def nested (t : T) (formed called : List (StepR T)) (w heldTy : T) (read : List 
     nodes := [
       nd [.formRef "held" (via "x" formed)] [1],
       nd [.call 1 [.ref (via "x" called)]
-        [via "x" (called ++ [.part w .last]), via "x" (called ++ [.measure Layout.len])] none false] [2],
+        [via "x" (called ++ [.part w .last]), via "x" (called ++ [.measure Layout.len])] [] false] [2],
       nd [.read (via "held" read)] [3],
       nd [.scopeExit [["x", "held"]]] [4],
       nd [retUnit] []] },
@@ -422,7 +422,7 @@ def cursorTake (place : RPlace T) (heldTy : T) (read : RPlace T) : Lowered := { 
       nd [.formRef "cursor" (via "cursor" [.field 1, .field 0])] [] (some 2),
       nd [.formRef "held" place] [5],
       nd [.call 1 [.ref (via "cursor" [.field 0])]
-        [via "cursor" [.field 0, .part "Slots<u64>" .last], via "cursor" [.field 0, .measure Layout.len]] none false] [6],
+        [via "cursor" [.field 0, .part "Slots<u64>" .last], via "cursor" [.field 0, .measure Layout.len]] [] false] [6],
       nd [.read read] [7],
       nd [.scopeExit [["root", "go", "cursor", "held"]]] [8],
       nd [retStatus 0] []] },

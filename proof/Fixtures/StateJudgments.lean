@@ -8,7 +8,7 @@ import Whitefoot.StateJudgments
 
 For each list `stateRejections` joins, a program whose one missing fact
 refuses exactly that obligation, and the same program with the fact, which
-nothing refuses. A program's lists are compared all seven at once, so a
+nothing refuses. A program's lists are compared all eight at once, so a
 refusal that another judgment gives fails the check too. The derivation is
 the one derivation (`ObligationProblem.derives`).
 
@@ -34,6 +34,7 @@ structure Refusals where
   invariant : Nat := 0
   typeInvariant : Nat := 0
   entry : Nat := 0
+  formation : Nat := 0
   deriving DecidableEq, Repr
 
 /-- A program, the invariants of its types, the handles its scope ends
@@ -65,7 +66,8 @@ def refusalsOf {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) (c
     exit := (exitRejections sp src c derives).length
     invariant := (invariantRejections c derives).length
     typeInvariant := (typeInvariantRejections c derives).length
-    entry := (entryRejections c derives).length }
+    entry := (entryRejections c derives).length
+    formation := (formationRejections src c derives).length }
 
 /-- What differs from what a program names, and each point from which its
 code does not go on. -/
@@ -132,6 +134,13 @@ def runPartWritten : String := "pick(v: &Array<u64, 4>) -> r: u64 reads(v), writ
     | .slice .. => true
     | _ => false
 
+/-- A loop whose invariant binds the variable `x`, in a function with a
+parameter `k`. -/
+def counted (x : String) : String :=
+  fnProgram "count(k: u64) -> r: u64 pure" []
+    ["for (", "  i in 0_u64..2_u64,", s!"  invariant forall low({x} in 0_u64..2_u64): {x} <= 2_u64", ") {",
+     "  let t = 1_u64;", "}", "return k;"]
+
 /-- A run up to `hi` of the array a reference bound again names, whose place
 the code does not know: formed from the reference's value as `resliced`'s, it
 has the four elements of the array to select among [REF-4]. -/
@@ -188,6 +197,26 @@ def functions : List Judged :=
     (decls := pairOnly) (invariants := smallLeft) ++
   withAndWithout "a requirement's read" u64s ["requires i <= 3_u64"] ["return 0_u64;"] { entry := 1 }
     (always := ["requires v^[i] <= 3_u64"]) ++
+  -- Only a postcondition reads a parameter at entry by the former [MSR-3].
+  -- REL-1 admits no product of two names, though this one is derived.
+  [{ what := "a product of two names", refused := { formation := 1 },
+     text := fnProgram "both(a: u64, b: u64) -> r: u64 pure" [] ["invariant same: a * b <= a * b;", "return a;"] },
+   { what := "an invariant statement's entry former", refused := { formation := 1 },
+     text := fnProgram "reset(p: &u64) -> r: u64 writes(p)" ["requires p^ <= 3_u64"]
+      ["invariant kept: entry(p)^ <= 3_u64;", "set p^ = 1_u64;", "return 0_u64;"] },
+   { what := "the same without the former",
+     text := fnProgram "reset(p: &u64) -> r: u64 writes(p)" ["requires p^ <= 3_u64"]
+      ["invariant kept: p^ <= 3_u64;", "set p^ = 1_u64;", "return 0_u64;"] },
+   { what := "a loop's entry former", refused := { formation := 1 },
+     text := fnProgram "reset(p: &u64) -> r: u64 writes(p)" ["requires p^ <= 3_u64"]
+      ["for (", "  i in 0_u64..2_u64,", "  invariant kept: entry(p)^ <= 3_u64", ") {", "  set p^ = 1_u64;", "}", "return 0_u64;"] },
+   { what := "a loop's invariant on its counter and a parameter",
+     text := fnProgram "reset(p: &u64) -> r: u64 writes(p)" ["requires p^ <= 3_u64"]
+      ["for (", "  i in 0_u64..2_u64,", "  invariant low: i <= 2_u64,", "  invariant kept: p^ <= 3_u64", ") {", "  set p^ = 1_u64;", "}",
+       "return 0_u64;"] },
+   -- A bound variable may not have the name of a binding in scope [TYPE-6].
+   { what := "a bound variable with a parameter's name", refused := { formation := 1 }, text := counted "k" },
+   { what := "a bound variable with a name of its own", text := counted "j" }] ++
   -- A requirement after the read does not define it [REL-4].
   [{ what := "a requirement's read before its bound", refused := { entry := 1 },
      text := fnProgram u64s ["requires v^[i] <= 3_u64", "requires i <= 3_u64"] ["return 0_u64;"] }]

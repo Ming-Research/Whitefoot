@@ -347,7 +347,7 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (Loc
   | .call _ args _ _ _ => args.flatMap fun
     | .own l => leafSiblings c l
     | .ref _ => []
-  | .ret s _ => ((s.map Src.leaves).getD []).flatMap (leafSiblings c)
+  | .ret ss _ => (ss.flatMap Src.leaves).flatMap (leafSiblings c)
   | .share _ s _ => s.leaves.flatMap (leafSiblings c)
   | .update _ _ args _ => args.flatMap fun
     | .own l => leafSiblings c l
@@ -433,7 +433,7 @@ def evAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty
       | .ref p => resolveAccesses kw c st p) ++
     (if tail then (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩
      else [])
-  | .ret s _ => ((s.map Src.leaves).getD []).flatMap (leafAccesses kw c st)
+  | .ret ss _ => (ss.flatMap Src.leaves).flatMap (leafAccesses kw c st)
   | .storeRef _ _ => []
   | .pop b x =>
     let ls := resolve st b
@@ -576,7 +576,7 @@ def ownOperands (args : List (Arg Ty)) : List (Leaf Ty) :=
 /-- The operands an event uses as values. -/
 def Ev.operands : Ev Ty → List (Leaf Ty)
   | .init _ s | .assign _ s | .share _ s _ => s.leaves
-  | .ret (some s) _ => s.leaves
+  | .ret ss _ => ss.flatMap Src.leaves
   | .select l .. | .destructure l .. => [l]
   | .call _ args .. | .update _ _ args _ => ownOperands args
   | .start _ args _ => args
@@ -601,7 +601,7 @@ def RPlace.wholeBinding (p : RPlace Ty) : Option String :=
 
 /-- The bindings an event writes whole with a value: an initialization's, a
 creation's, a further handle's and an end take's binding, the binders of an
-own-place selection or a destructuring, a call's destination, a joined binding,
+own-place selection or a destructuring, a call's destinations, a joined binding,
 an input's binding, and a target of an assignment, an exchange or an atomic
 update written with no step. A formation, a selection through a reference, an atomic statement's
 begin and a transfer write a reference variable's binding with a reference; no
@@ -609,7 +609,7 @@ other event writes a binding whole. -/
 def Ev.valueWrites : Ev Ty → List String
   | .init x _ | .share x _ _ | .pop _ x | .handle x _ => [x]
   | .select _ _ bs _ | .destructure _ bs _ => bs.map (·.1)
-  | .call _ _ _ (some d) _ => [d]
+  | .call _ _ _ ds _ => ds
   | .assign p _ | .update p _ _ _ => p.wholeBinding.toList
   | .swap p q => p.wholeBinding.toList ++ q.wholeBinding.toList
   | .joinOne x | .input x _ => [x]
@@ -795,7 +795,9 @@ or disjoint. The first is the part of
 a write [EXEC-3], that a run needs: an argument consuming a place another
 argument reads or names leaves that argument, or the callee through it, a
 place that holds no value, an update's target included, whose old value its
-first argument takes [OP-12]. The second is [OP-11]'s exclusion of a possible
+first argument takes [OP-12]. It also compares a reference argument whose
+parameter the callee's row does not name, which EFF-5 does not; #2047 takes
+that out. The second is [OP-11]'s exclusion of a possible
 ancestor exchanged with its descendant: a first write above the second target
 would remove the place the second write goes to. It is a premise of `RealizesProgram`. Where
 chapter 9's view describes the same program (`ViewsAgree`), the first follows
@@ -872,8 +874,8 @@ def Ev.names : Ev Ty → List String
   | .selectRef p _ bs => p.root.name?.toList ++ bs.map (·.1)
   | .select l _ bs _ => l.names ++ bs.map (·.1)
   | .destructure l bs _ => l.names ++ bs.map (·.1)
-  | .call _ args ws dest _ => args.flatMap Arg.names ++ (ws.flatMap fun q => q.root.name?.toList) ++ dest.toList
-  | .ret s r => ((s.map Src.leaves).getD []).flatMap Leaf.names ++ ((r.map fun q => q.root.name?.toList).getD [])
+  | .call _ args ws dests _ => args.flatMap Arg.names ++ (ws.flatMap fun q => q.root.name?.toList) ++ dests
+  | .ret ss r => (ss.flatMap Src.leaves).flatMap Leaf.names ++ ((r.map fun q => q.root.name?.toList).getD [])
   | .storeRef r into => r :: into.root.name?.toList
   | .pop b x => x :: b.root.name?.toList
   | .share x s _ => x :: s.leaves.flatMap Leaf.names
@@ -961,16 +963,18 @@ def fieldStepTyped (tc : TypeCells Ty) (t : Ty) (s : StepR Ty) : Bool :=
 
 /-- Whether `path` leads from a value of type `t` to one of its descriptor
 words, which a program may read and take a reference to, and never write
-[TYPE-2]: `len`, `cap` or `head` of a storage [MSR-1], a number of a map, which
-is the length of as many of its entries (`Layout.lengths`), or `len` or `bytes`
+[TYPE-2]: `len`, `cap` or `head` of a storage [MSR-1], but of no map, whose row
+gives it no measure [TYPE-12]; a number of a map that is a `u64`, which is the
+length of as many of its entries (`Layout.lengths`); or `len` or `bytes`
 of a key set, whose third word is its allocation and no measure. A key set has
 no elements and shows no fields. -/
 def wordPath (tc : TypeCells Ty) (t : Ty) : Path → Bool
   | [i] => !(tc.primitive t || tc.handle t) &&
-      (((tc.elem t).isSome && decide (i < Layout.slots)) ||
+      ((!tc.keyed t && (tc.elem t).isSome && decide (i < Layout.slots)) ||
         ((tc.elem t).isNone && tc.keySet t && (tc.fields t).isEmpty && (tc.variants t).isEmpty &&
           decide (i < 2)))
-  | [i, _] => !(tc.primitive t || tc.handle t) && (tc.elem t).isSome && tc.keyed t && i == Layout.lengths
+  | [i, n] => !(tc.primitive t || tc.handle t) && (tc.elem t).isSome && tc.keyed t && i == Layout.lengths &&
+      decide (n < 2 ^ 64)
   | _ => false
 
 /-- A measure step at a place of type `t`: one of its descriptor words, and
@@ -1142,7 +1146,7 @@ def Leaf.lit? : Leaf Ty → Option Owned
 element type `e` give a value of `t`'s shape [WIN-1]. The model writes such
 an aggregate where a source program calls a window's constructor, which the
 specification gives no syntax: literal descriptor words `len`, `cap` and
-`head`, at most `cap` filled offsets (`filledEnd`), literal parts after the
+`head` of the word's type (`wordsFit`), at most `cap` filled offsets (`filledEnd`), literal parts after the
 slots of `t`'s kind (`afterSlots`), and slots that are either one literal,
 the whole value then of `t`'s shape (`fitsTy`), or a struct of `cap` fields
 of type `e`, every one of its `cap` slots then holding a value, so the
@@ -1152,7 +1156,8 @@ def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf 
     let after := rest.filterMap Leaf.lit?
     let filled := (offsets 0 (filledEnd tc t len.toNat cap.toNat)).map
       ((tc.subscript t).slot head.toNat cap.toNat)
-    after.length == rest.length && afterSlots tc t len cap (Parts.ofList (after.map some)) &&
+    after.length == rest.length && wordsFit tc (Parts.ofList ([.int w₁ s₁ len, .int w₂ s₂ cap, .int w₃ s₃ head].map some)) &&
+      afterSlots tc t len cap (Parts.ofList (after.map some)) &&
       decide (filledEnd tc t len.toNat cap.toNat ≤ cap.toNat) &&
       match sl with
       | .lit v =>
@@ -1193,6 +1198,11 @@ def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
       | some fs => parts.length == fs.length && (parts.zip fs).all fun (l, f) => leafTyped tc b f l
       | none => false
 
+/-- Whether the bindings `ds` take values of the types `ts`: distinct own-mode
+bindings, one for each type, in order [FN-1, TYPE-5]. -/
+def resultsTyped (b : Body Ty) (ds : List String) (ts : List Ty) : Bool :=
+  decide ds.Nodup && decide (ds.map b.decl? = ts.map fun t => some (t, BindMode.own))
+
 /-- Whether `t` is the read-only handle type `shared_read` gives of an object
 whose writable handle has type `h`: `SharedRead<T>` for `Shared<T>`
 [SHARE-1]. -/
@@ -1210,12 +1220,13 @@ theorem further_handle {tc : TypeCells Ty} {t h : Ty} (handle : tc.handle h = tr
 
 /-- Whether an event of function `fn`, whose body is `b`, is typed as its
 callee's signature says: a call's arguments (`argsTyped`), a call's
-destination of the callee's result type, a self-tail call and its transfer
+destinations, where it has any, one for each of the callee's results in order
+(`resultsTyped`), a self-tail call and its transfer
 naming the function itself, and the call no destination, since nothing
 returns to it [FN-10], a transfer moving every parameter, an update's
-target with matching field layout and the type of the callee's result
-and first parameter, and a return
-of a value wherever the function declares a result; and as the reference
+target with matching field layout and the type of the callee's one result
+and first parameter, and, where the function declares results, a return of
+one value for each, in order and of its type (`srcTyped`) [FN-1]; and as the reference
 variables it binds are declared: a formation's place of the variable's type,
 or a range of its element type (`tyAgrees`), and each binder of a selection
 through a reference of its payload field's type [TYPE-8], with distinct
@@ -1235,8 +1246,9 @@ places of one type [OP-11]. An end take names its window and implicitly selects
 the last filled slot, as in `evAccesses` [WIN-2, OP-10, OP-17], and its binding
 has the window's element type. A starting
 call passes one argument for each parameter of its callee, every one a value
-parameter; its binding, for a binding statement, is an own-mode binding of
-its callee's result type; and, as a whole statement, its callee's result type
+parameter; its callee has at most one result, since only a destructuring binding
+takes several [FN-1]; its binding, for a binding statement, is an own-mode
+binding of that result's type; and, as a whole statement, its callee's result type
 has the drop property [WAIT-3]. Whether it is a waiting call [WAIT-1] is
 part L6's. What an initialization, an assignment or a creation writes is a
 value of its destination's declared type (`srcTyped`) [TYPE-5, SET-1,
@@ -1258,24 +1270,21 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
     match b.placeTy tc p with
     | some t => srcTyped tc b t s
     | none => true
-  | .call f args _ dest tail =>
+  | .call f args _ dests tail =>
     match prog[f]? with
     | some cb =>
       argsTyped tc b cb args 0 && (!tail || f == fn) &&
-        (match dest with
-         | some d =>
-           (match b.decl? d, cb.result with
-            | some (t, .own), some r => t == r
-            | _, _ => false) && !tail
-         | none => true)
+        (dests.isEmpty || (resultsTyped b dests cb.results && !tail))
     | none => false
   | .update p f args _ =>
     match prog[f]?, b.placeTy tc p with
     | some cb, some tp =>
-      argumentLayoutTyped tc b p && cb.result == some tp &&
+      argumentLayoutTyped tc b p && cb.results == [tp] &&
         ((cb.params[0]?).map (·.2.1)) == some tp && argsTyped tc b cb args 1
     | _, _ => false
-  | .ret s _ => b.result.isNone || s.isSome
+  | .ret ss _ =>
+    (b.results.isEmpty && decide (ss.length ≤ 1)) ||
+      (ss.length == b.results.length && (ss.zip b.results).all fun (s, t) => srcTyped tc b t s)
   | .transfer f n => f == fn && n == b.params.length
   | .formRef r p =>
     match b.decl? r, b.placeTy tc p with
@@ -1330,14 +1339,14 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
     match prog[f]? with
     | some cb =>
       args.length == cb.params.length && cb.params.all (·.2.2 == .own) &&
-        (match dest, cb.result with
-         | some d, some r =>
+        (match dest, cb.results with
+         | some d, [r] =>
            (match b.decl? d with
             | some (t, .own) => t == r
             | _ => false)
-         | some _, none => false
-         | none, some r => tc.drop r
-         | none, none => true)
+         | none, [r] => tc.drop r
+         | none, [] => true
+         | _, _ => false)
     | none => false
   | .swap p q =>
     match b.placeTy tc p, b.placeTy tc q with
@@ -1375,11 +1384,12 @@ its conditions on calls, updates, starts, transfers and returns from the
 written calls (`CallsRead`): GRAM-8 (L2's `namesFailures`) gives one argument
 per parameter, L3's typing [TYPE-5] the arguments' modes and types and the
 destinations' types, L5's `judgeOp12` that an update's first argument is also
-its destination [OP-12], and L6's `returnCheck` and `fn10Check` the return and
-self-transfer conditions [FN-1, FN-10]. The written formations and selections
-through a reference (`FormationsRead`) give the types of the references they
-bind [TYPE-8, OWN-13]. The rest is `otherEventsTyped`
-(`ViewsTyped.lean`), of L3's typing: the types and layouts along slot
+its destination [OP-12], and L6's `returnCheck` and `fn10Check` the number of
+values a return gives and the self-transfer conditions [FN-1, FN-10]. The
+written formations and selections through a reference (`FormationsRead`) give
+the types of the references they bind [TYPE-8, OWN-13]. The rest is
+`otherEventsTyped` (`ViewsTyped.lean`), of L3's typing: that each value a
+return gives has the type its result declares, the types and layouts along slot
 paths and the types of an owned selection's and a destructuring's binders and
 of created handles, and the variant an owned selection names or the struct a
 destructuring reads with the fields its binders and `..` name [OWN-13]. A formation or a selection at a parameter's target, as a slot
@@ -1524,9 +1534,10 @@ def scopesClosed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
 /-- Whether every result a control writes, other than an update's, lands on a
 place that owns nothing, which part L2's construct table owes, since
 realization does not judge which values a step overwrites: the binding a
-creation or a further handle writes its handle to, the binding an input's value goes to, the destination of a call
-that is no self-tail call, and the binding a join writes a joined strand's
-result to, is not live before the event or is of a primitive type. An update's target, which its callee's return writes,
+creation or a further handle writes its handle to, the binding an input's
+value goes to, each destination of a call that is no self-tail call, and the
+binding a join writes a joined strand's result to, is not live before the
+event or is of a primitive type. An update's target, which its callee's return writes,
 asks nothing here: its first argument consumes it unless its type has copy
 (`targetConsumed`), and what a copied target holds is checked where the
 control leaves (`pendingFit`) [OP-12]. -/
@@ -1538,7 +1549,7 @@ def resultsLandDead (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
       | none => false
     match e with
     | .share x _ _ | .handle x _ => !st.live.contains x || primitive x
-    | .call _ _ _ (some d) false => !st.live.contains d || primitive d
+    | .call _ _ _ ds false => ds.all fun d => !st.live.contains d || primitive d
     | .joinOne x | .input x _ => !st.live.contains x || primitive x
     | _ => true
 
@@ -1684,15 +1695,15 @@ def writesUncovered (row : List RowEntry) : Bool :=
 
 /-- Whether the host functions of a program have the form of one and no
 statement starts one: such a body has no node, since a host module has no
-implementation record, declares a result type, since the host produces a
-value for every call that completes [HOST-2], and has a row whose `writes`
+implementation record, declares one result type, since the host produces one
+outcome for every call that completes [HOST-2], and has a row whose `writes`
 entries name places apart from each other (`writesUncovered`), so that the
 order in which the host writes them does not matter. No accepted program starts
 a host function: [WAIT-3] starts a function that waits and takes values alone,
 and every host function that waits takes a reference [PRE-2]. -/
 def hostsFormed (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
-    (b.host.isNone || (b.nodes.isEmpty && (b.result.isSome && writesUncovered b.row))) &&
+    (b.host.isNone || (b.nodes.isEmpty && (b.results.length == 1 && writesUncovered b.row))) &&
       b.nodes.all fun node => node.evs.all fun
         | .start f _ _ => (prog[f]?).all fun cb => cb.host.isNone
         | _ => true
@@ -1900,8 +1911,8 @@ no part of a realized step (`parameterStateApart`). L4's
 `RowStep` stops before positions and window parts. L6's `comparedCovers`
 also includes contract reads and finer paths, so `apartGround_of_views`
 takes that the row alone holds the two places apart (`RowAloneSeparates`,
-#1891) and what the store owes to the covering entries (`CutEntriesApart`,
-#1891 and #814). -/
+#2018) and what the store owes to the covering entries (`CutEntriesApart`,
+#2018 and #814). -/
 def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (b : Body Ty)
     (val : Valuation) (st : Store) (act : ActId) (p q : RPlace Ty) : Bool :=
   let row := b.row
@@ -2120,17 +2131,36 @@ def releasesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
       releasesMatch tc val st act ls rs
   | _, _ => false
 
-/-- The walk a start takes from the resolved callee's result type. A bound
-start delivers its result to the starter [WAIT-3]. -/
+/-- Where the points of a code stand in a program's bodies, with what no body
+declares: the types of the bindings of the entry's caller that the start holds
+(`EntryStart.caller`), by name, and of the states of the objects that exist
+before the entry starts, by number [PROG-3]. -/
+structure NodeMap (P Ty : Type) where
+  node : P → Option (Nat × Nat)
+  caller : String → Option Ty := fun _ => none
+  object : Nat → Option Ty := fun _ => none
+
+instance {P Ty : Type} : CoeFun (NodeMap P Ty) fun _ => P → Option (Nat × Nat) := ⟨NodeMap.node⟩
+
+/-- A map of the points alone, for an entry that receives nothing. -/
+instance {P Ty : Type} : Coe (P → Option (Nat × Nat)) (NodeMap P Ty) := ⟨fun f => { node := f }⟩
+
+/-- The type of a root of the entry's caller. -/
+def NodeMap.callerTy {P Ty : Type} (nodeOf : NodeMap P Ty) : Root → Option Ty
+  | .binding a x => if a = ([], 0) then nodeOf.caller x else none
+  | _ => none
+
+/-- The walk a start takes from the type of the resolved callee's one result
+(`evTyped`). A bound start delivers its result to the starter [WAIT-3]. -/
 def startResultWalk (tc : TypeCells Ty) (callee : Option (Body Ty)) (bound : Bool) :
     Option (Owned → List ObjId) :=
-  if bound then none else (callee.bind Body.result).map (releaseWalk tc)
+  if bound then none else (callee.bind (·.results.head?)).map (releaseWalk tc)
 
 /-- The local result-release contract of a start [WAIT-3]. It compares
 the walk as a function. `controlMatches` checks the entry, destination
 and presence of the walk. -/
 def StartWalkAgrees {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty)
-    (nodeOf : P → Option (Nat × Nat)) : Control P → Prop
+    (nodeOf : NodeMap P Ty) : Control P → Prop
   | .start entry _ dest _ walk =>
     ∀ fn, nodeOf entry = some (fn, 0) →
       walk = startResultWalk tc prog[fn]? dest.isSome
@@ -2143,8 +2173,8 @@ def hostCallee (prog : OwnProgram Ty) (f : Nat) (name : String) (waits : Bool) :
 
 /-- The control a node's events end with, going on at a successor of the
 node or at the loop head its backedge returns to; a call binds the names
-`Body.boundNames` gives, and a return carries a value exactly where its
-node's returns one. A starting call starts a strand at its callee's entry,
+`Body.boundNames` gives and has one destination for each of its event's
+bindings, and a return carries as many values as its node's returns. A starting call starts a strand at its callee's entry,
 binding the callee's parameters and naming its binding, if any, as the place
 the joined result goes to; a join of every started strand, or of the one
 whose result goes to a binding, joins there [WAIT-3]. A further handle names
@@ -2168,7 +2198,7 @@ exit and a `goto` names the last event it ends; those two go on only after an
 event that goes on (`Ev.goesOn`), and a `goto` only where no binding leaves scope, so a step cannot leave out the start, join, call,
 return, creation, further handle or atomic begin or end its node ends with,
 or the end of a scope. -/
-def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Valuation) (st0 : AState Ty) (evs : List (Ev Ty)) (store : Store) (act : ActId)
     (ctl : Control P) : Bool :=
   let next := fun (p : P) => match nodeOf p with
@@ -2188,9 +2218,9 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
     let params := fun (f : Nat) => ((prog[f]?).map Body.boundNames).getD []
     rels.isEmpty &&
     (match evs.getLast? with
-     | some (.call f _ _ d false) =>
+     | some (.call f _ _ ds false) =>
        nodeOf entry == some (f, 0) && args.map (·.1) == params f &&
-         dests == (d.map (Place.binding act)).toList && next resume
+         dests == ds.map (Place.binding act) && next resume
      | some (.update p f _ _) =>
        nodeOf entry == some (f, 0) && args.map (·.1) == params f && next resume &&
          (match dests with
@@ -2201,7 +2231,7 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
   | .ret r =>
     rels.isEmpty &&
     (match evs.getLast? with
-     | some (.ret s _) => r.length == s.toList.length
+     | some (.ret ss _) => r.length == ss.length
      | _ => false)
   | .create .shared w v dest n =>
     rels.isEmpty &&
@@ -2252,12 +2282,12 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
   | .endExecution name _ _ dest =>
     rels.isEmpty &&
     (match evs.getLast? with
-     | some (.call f _ _ d false) => hostCallee prog f name true && dest == d.map (Place.binding act)
+     | some (.call f _ _ ds false) => hostCallee prog f name true && dest.toList == ds.map (Place.binding act)
      | _ => false)
   | .host name _ waits dest _ n =>
     rels.isEmpty &&
     (match evs.getLast? with
-     | some (.call f _ _ (some x) false) =>
+     | some (.call f _ _ [x] false) =>
        hostCallee prog f name waits && dest == Place.binding act x && next n
      | some (.update p f _ _) =>
        hostCallee prog f name waits && next n &&
@@ -2446,14 +2476,15 @@ def boundSoFar (act : ActId) (prior : List RowEvent) : List (String × Option Se
     | _ => acc) []
 
 /-- A binding takes its type from its frame's own-mode declaration, whose
-point `nodeOf` maps to a node of a body of the program, a constant from its
-declaration. For an object, search the stack for a statement binding that
+point `nodeOf` maps to a node of a body of the program, one of the entry's
+caller, which no frame of the stack runs, from `nodeOf` (`NodeMap.callerTy`),
+and a constant from its declaration. For an object, search the stack for a statement binding that
 still stores a reference to its whole state and take that binding's declared
 type [SHARE-2]. A record can outlast its scope, so a match does not establish
 that the strand still holds the object. At each begin, `beginAtType` checks
 every matching declaration against the creation, including declarations in
 callers and closed scopes. -/
-def stackRootTy {P : Type} (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P))
+def stackRootTy {P : Type} (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (frames : List (Frame P))
     (store : Store) : Root → Option Ty
   | .binding a x =>
     match frames.find? (·.act == a) with
@@ -2461,7 +2492,7 @@ def stackRootTy {P : Type} (prog : OwnProgram Ty) (nodeOf : P → Option (Nat ×
       match ((nodeOf h.point).bind fun (fn, _) => prog[fn]?).bind fun b => b.decl? x with
       | some (t, .own) => some t
       | _ => none
-    | none => none
+    | none => nodeOf.callerTy (.binding a x)
   | .state o =>
     frames.findSome? fun h =>
       ((nodeOf h.point).bind fun (fn, _) => prog[fn]?).bind fun b =>
@@ -2537,12 +2568,13 @@ def wordPos (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place
     (addressTy tc s rt ⟨q.root, q.path.take n⟩).any fun t => wordPath tc t (q.path.drop n)
 
 /-- Whether a place is the length of as many selected entries of a map as the
-number there says: place `n` of the map's table of numbers, holding `n`. -/
+number there says: place `n` of the map's table of numbers, holding `n`, which
+is a `u64`. -/
 def lengthPlace (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Bool :=
   match q.path.reverse with
   | n :: i :: above =>
     i == Layout.lengths && (storageAt tc s rt ⟨q.root, above.reverse⟩).any tc.keyed &&
-      s.get? q == some (.owned (.int 64 false n))
+      decide (n < 2 ^ 64) && s.get? q == some (.owned (.int 64 false n))
   | _ => false
 
 /-- What a reference to `want` may select: a part of that type, or a
@@ -3467,12 +3499,12 @@ def fitsAfter (c : Ctx Ty) (store : Store) (act : ActId) (st0 : AState Ty) (evs 
     (holes : List Place) : Bool :=
   fitsIn c.tc store c.body act holes (evs.foldl (fun s e => (evStep c s e).1) st0)
 
-/-- Whether a return's value is of the shape of the function's declared result
-type, where it declares one. -/
+/-- Whether each value a return carries is of the shape of the function's
+result type at its place [FN-1]. -/
 def retFits {P : Type} (c : Ctx Ty) (ctl : Control P) : Bool :=
-  match ctl, c.body.result with
-  | .ret [v], some t => fitsTy c.tc t v
-  | _, _ => true
+  match ctl with
+  | .ret vs => (vs.zip c.body.results).all fun (v, t) => fitsTy c.tc t v
+  | _ => true
 
 /-- The context, the analysis's state on entry and the node that a step of
 a frame at node `j` of function `fn` is judged against. -/
@@ -3506,7 +3538,7 @@ Each access is at the written place of its node's access as the step
 resolves it then (`accessesHeld`), and at a place its locations select
 (`accessesMatch`), each in the store `before` gives for it, the store the
 accesses before it leave. -/
-def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (frames : List (Frame P)) (val : Valuation) (st : Store) (act : ActId) (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
     (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
   let capturesRef := fun (q : Place) =>
@@ -3541,16 +3573,16 @@ written earlier in this row, where the destination is exempt from
 `fitsAfter`. A vacant place needs no value to fit. -/
 def pendingFit (c : Ctx Ty) (store : Store) (st : AState Ty) (es : List (Ev Ty))
     (dests : List Place) : Bool :=
-  let fit := fun t => !c.tc.primitive t ||
-    dests.all fun q =>
+  let fit := fun t (ds : List Place) => !c.tc.primitive t ||
+    ds.all fun q =>
       match store.get? q with
       | none => true
       | some (.owned v) => fitsTy c.tc t v
       | _ => false
+  let bound := fun x ds => !(stateBeforeLast c st es).live.contains x || (c.body.decl? x).any fun d => fit d.1 ds
   match es.getLast? with
-  | some (.call _ _ _ (some x) false) | some (.share x _ _) | some (.handle x _) | some (.joinOne x)
-  | some (.input x _) =>
-    !(stateBeforeLast c st es).live.contains x || (c.body.decl? x).any fun d => fit d.1
+  | some (.call _ _ _ xs false) => (xs.zip dests).all fun (x, q) => bound x [q]
+  | some (.share x _ _) | some (.handle x _) | some (.joinOne x) | some (.input x _) => bound x dests
   | some (.update p ..) =>
     targetConsumed c p || (c.body.placeTy c.tc p).any fun t =>
       dests.all fun q =>
@@ -3618,9 +3650,10 @@ def leftAt (before : Nat → Option Store) (accs : List Access) (n : Nat) : Opti
   s.get? a.place
 
 /-- The length a range reference captured: the number of its elements, a
-`u64` [REF-4]. -/
+`u64` [REF-4]. A number that no `u64` holds is no value of the word, so a row
+that reads it is not realized. -/
 def capturedCount : Held → Option Held
-  | .range _ es _ => some (.owned (.int 64 false es.length))
+  | .range _ es _ => if es.length < 2 ^ 64 then some (.owned (.int 64 false es.length)) else none
   | _ => none
 
 /-- What a use gives of the value its last access found: the value, or where
@@ -3641,10 +3674,21 @@ def leafValue (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → 
     givenBy (m == .bare && lengthOmitted kw c p) (foundAt before accs (n + (leafAccesses kw c st (.use p m)).length - 1))
 
 omit [DecidableEq Ty] in
-theorem capturedCount_some {h v : Held} (e : capturedCount h = some v) : ∃ n, v = .owned (.int 64 false n) := by
+theorem capturedCount_bound {h v : Held} (e : capturedCount h = some v) :
+    ∃ n : Nat, n < 2 ^ 64 ∧ v = .owned (.int 64 false n) := by
   cases h with
-  | range base es ks => exact ⟨_, (Option.some.inj e).symm⟩
+  | range base es ks =>
+    have e : (if es.length < 2 ^ 64 then some (Held.owned (.int 64 false es.length)) else none) = some v := e
+    split at e
+    · rename_i bound
+      exact ⟨_, bound, (Option.some.inj e).symm⟩
+    · cases e
   | _ => cases e
+
+omit [DecidableEq Ty] in
+theorem capturedCount_some {h v : Held} (e : capturedCount h = some v) : ∃ n, v = .owned (.int 64 false n) := by
+  obtain ⟨n, _, eq⟩ := capturedCount_bound e
+  exact ⟨n, eq⟩
 
 omit [DecidableEq Ty] in
 /-- A use makes the access at its place after those that resolve it, and gives
@@ -4019,7 +4063,7 @@ def Body.refsOutsideState (b : Body Ty) (act : ActId) (a : AState Ty) (s : Store
 its node that `nodes` gives, holds no reference into state
 (`Body.refsOutsideState`). A frame at no node fails. -/
 def callersOutsideState {P : Type} (nodes : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty))
-    (nodeOf : P → Option (Nat × Nat)) (callers : List (Frame P)) (s : Store) : Bool :=
+    (nodeOf : NodeMap P Ty) (callers : List (Frame P)) (s : Store) : Bool :=
   callers.all fun g =>
     match (nodeOf g.point).bind fun (fn, j) => nodes fn j with
     | some (c, a, _) => c.body.refsOutsideState g.act a s
@@ -4066,7 +4110,7 @@ def atomicSelectors (c : Ctx Ty) (entry : Store) (act : ActId) (a : AState Ty) (
 with the node and the state on entry to it given and `nodes` giving the same
 for the frames below. A row without a result makes no claim. -/
 def rowOutsideState {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty))
-    (nodes : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)) (nodeOf : P → Option (Nat × Nat))
+    (nodes : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)) (nodeOf : NodeMap P Ty)
     (st : Store) (act : ActId) (frames : List (Frame P)) (res : RowResult P) : Bool :=
   match at?, res with
   | some (c, a, node), .ok store _ _ =>
@@ -4085,7 +4129,7 @@ def rowStateFit {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (st :
 /-- `stepRealizes` with the node and the state on entry to it given: what
 `stepRealizes` asks once `nodeAt?` has given them. -/
 def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (val : Valuation)
-    (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (st : Store) (act : ActId)
+    (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (fn : Nat) (st : Store) (act : ActId)
     (before : Nat → Option Store) (frames : List (Frame P)) (res : RowResult P) : Bool :=
   match at? with
   | none => false
@@ -4103,7 +4147,7 @@ the sources of reference formations agree with the node (`rowSources`). An
 undefined step makes no access. Where the frames of the strand may name state
 is a fact of the machines passed (`MachineFacts.outsideState`). -/
 def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : OwnProgram Ty)
-    (nodeOf : P → Option (Nat × Nat)) (pr : Nat → Nat → Query Ty → Bool) (fn j : Nat) (st : Store)
+    (nodeOf : NodeMap P Ty) (pr : Nat → Nat → Query Ty → Bool) (fn j : Nat) (st : Store)
     (act : ActId) (before : Nat → Option Store) (frames : List (Frame P)) (res : RowResult P) : Bool :=
   stepRealizesAt (nodeAt? tc prog pr fn j) val prog nodeOf fn st act before frames res
 
@@ -4131,13 +4175,282 @@ runs an atomic statement (`Ev.concurrent`). -/
 def OwnProgram.sequential (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => !node.evs.any Ev.concurrent
 
-/-- Whether the entry function takes no parameter. The machine starts the
-entry with no binding (`Machine.start`), so the statements of this part speak
-of such an entry; an entry that takes arguments [PROG-3] is covered once the
-machine's start binds them. -/
-def entryTakesNothing (prog : OwnProgram Ty) : Bool :=
+/-- Whether a place lies outside activation `act`: its root is no binding of
+`act`. -/
+def outsideAct (act : ActId) (q : Place) : Bool :=
+  match q.root with
+  | .binding a _ => a != act
+  | _ => true
+
+/-- A concrete write must miss the other entry's selection. Even if a
+projection has no place, the reached parameter still needs typed targets.
+Do not allow replacing a proper ancestor of any such target [REF-2]. -/
+def rowApartFrom (w : Place) (h : Option Held) (path : RowPath) : Bool :=
+  match h, path.steps with
+  | some (.range _ es _), _ :: _ => es.all fun z => !machineRel.properPrefix w z
+  | _, _ => (heldRowPlaces path h).all fun z => !w.overlaps z
+
+/-- Whether, in activation `act` of body `b`, the places two different
+reference parameters' entries of `b`'s effect row select are apart where one
+entry writes: each `writes` entry of a parameter, read below the target that
+parameter was passed on entry (`entryName`), selects no place that overlaps
+one an entry of another parameter selects below its own. A projection
+from captured elements also protects each slot from a write strictly
+above it, even though it selects no storage. Between a
+self-tail call and its transfer, the same holds of the targets the argument
+temporaries pass the next activation, against `b`'s own row. Every call
+compared these entries, substituted with its arguments, before it was made
+(`refArgsApart`) [EFF-5]. -/
+def rowsApartHeld (store : Store) (b : Body Ty) (act : ActId) : Bool :=
+  let held := fun (x : String) => store.root? (.binding act x)
+  let roots := fun (x : String) => entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList
+  b.row.all fun e =>
+    e.cat != .writes ||
+      b.row.all fun e' =>
+        e'.path.param == e.path.param ||
+          ((roots e.path.param).zip (roots e'.path.param)).all fun (r, r') =>
+            (heldRowPlaces e.path (held r)).all fun w => rowApartFrom w (held r') e'.path
+
+/-- The type of the part at place `q` under place `a` of type `t`, read from
+the value `a` holds (`typeAtPath`); `a` itself is of type `t` and is read for
+no value. -/
+def typeUnder (tc : TypeCells Ty) (store : Store) (t : Ty) (a q : Place) : Option Ty :=
+  if !a.covers q then none else
+  let s := q.path.drop a.path.length
+  if s.isEmpty then some t else
+  match store.get? a with
+  | some (.owned v) => typeAtPath tc t v s
+  | _ => none
+
+/-- Whether place `q` is a part of type `want` of the root it lies under: a
+place of a named constant, which no step writes (`Access.admitted`) and whose
+value's type the constants premise gives (`constantsHeld`); or a place under a
+root of declared type `t` (`rootTy`) whose part at `q`'s path has type `want`
+(`typeUnder`). A root itself is read for no value: while the callee of an
+atomic update of a whole binding runs, the binding holds none. -/
+def typedAt (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (want : Ty) (q : Place) : Bool :=
+  match q.root with
+  | .constant _ => true
+  | r =>
+    match rootTy r with
+    | some t => typeUnder tc store t ⟨r, []⟩ q == some want
+    | none => false
+
+/-- Whether place `q` is a descriptor word, of the type `want`, of a part of
+the root it lies under (`wordPath`). No part of a type is a word, so
+`typedAt` holds of none outside a constant. -/
+def wordTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (want : Ty) (q : Place) : Bool :=
+  want == tc.word && (rootTy q.root).any fun t =>
+    (List.range q.path.length).any fun n =>
+      (typeUnder tc store t ⟨q.root, []⟩ ⟨q.root, q.path.take n⟩).any fun u =>
+        wordPath tc u (q.path.drop n)
+
+/-- What a reference argument for the parameter `x` of type `t` may select: a
+part of that type, or a placed descriptor word where the row of `b` does not
+write through `x`. -/
+def argPlaced (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty)
+    (x : String) (t : Ty) (z : Sel) : Bool :=
+  RowEdit.selectionTyped tc store rootTy t z || (!b.writesParam x && RowEdit.selectionPlaced tc store rootTy t z)
+
+/-- The key set `q` selected the entries an argument of the activation
+reaches: a parameter's entry binding holds it. -/
+def EntryKey (s : Store) (b : Body Ty) (act : ActId) (q : Place) : Prop :=
+  ∃ x ∈ b.params, ∃ e, s.root? (.binding act (entryName x.1)) = some e ∧ q ∈ e.selectors
+
+/-- A key set that selected the entries an argument reaches lies outside the
+activation, and no place a `writes` entry of the row selects covers it: the
+call that began the activation compared each such key set, as a read of the
+argument, with every write of the call [EFF-5]. -/
+def entryKeysApart (s : Store) (b : Body Ty) (act : ActId) : Prop :=
+  ∀ q, EntryKey s b act q → outsideAct act q = true ∧
+    ∀ e ∈ b.row, e.cat = .writes →
+      ∀ p ∈ heldRowPlaces e.path (s.root? (.binding act (entryName e.path.param))), p.covers q = false
+
+/-- The places the `writes` entries of body `b`'s row select in activation
+`act`, below the targets its entry bindings (`entryName`) and its argument
+temporaries hold: what a step of the activation may write outside it, and
+what, between a self-tail call and its transfer, the next activation may. -/
+def writeEntryPlaces (store : Store) (b : Body Ty) (act : ActId) : List Place :=
+  b.row.flatMap fun e =>
+    if e.cat == .writes then
+      let names := entryName e.path.param ::
+        ((b.params.findIdx? (·.1 == e.path.param)).map (tempName "arg")).toList
+      names.flatMap fun x => heldRowPlaces e.path (store.root? (.binding act x))
+    else []
+
+/-- What a place a reference argument selects is as the call is made: it
+exists, holds a value of type `t` and has that type in the root it lies
+under. -/
+structure TargetAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
+    (t : Ty) (q : Place) : Prop where
+  present : store.placeExists q = true
+  fits : holdsFitExcept tc store t q [] = true
+  typed : typedAt tc store rt t q = true
+
+/-- The descriptor word a reference argument selects: it exists, holds a
+value of the word's type and is a word of a storage that is a part of its
+root. -/
+structure WordAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
+    (t : Ty) (q : Place) : Prop where
+  present : store.placeExists q = true
+  fits : holdsFitExcept tc store t q [] = true
+  word : wordTyped tc store rt t q = true
+
+/-- What a reference argument for a parameter of type `t` selects: such a
+place or word, or distinct slots of one storage, each such a place of the
+element type. -/
+def ReferenceAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
+    (t : Ty) : Held → Prop
+  | .owned _ => False
+  | .ref q _ => TargetAt tc store rt t q ∨ WordAt tc store rt t q
+  | .range base es _ =>
+    rangeHeldOk (base.root, .range base es) = true ∧
+      ∃ e, tc.elem t = some e ∧ ∀ q ∈ es, TargetAt tc store rt e q
+
+/-- What a call passes the parameters of body `b`: a value of the type of
+each value parameter, and to each reference parameter a reference of its
+type, whose key sets hold values. -/
+structure ArgumentValues (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
+    (b : Body Ty) (args : List (String × Held)) : Prop where
+  owned : ∀ x t, (x, t, BindMode.own) ∈ b.params →
+    ∃ v, (x, Held.owned v) ∈ args ∧ fitsTy tc t v = true
+  reference : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+    ∀ v, (x, v) ∈ args → ReferenceAt tc store rt t v ∧
+      (v.base.isNone || (tc.rangeElem? t).isSome) = true
+  selectors : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args → selectorRootsLive store v = true
+  /-- What a parameter the row writes receives is no descriptor word. -/
+  parts : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.writesParam x = true →
+    ∀ q ks, (x, Held.ref q ks) ∈ args → TargetAt tc store rt t q
+
+/-- What the call of the entry passes body `b` in store `s`, which holds the
+arguments: they are named as a call names them, with the reference each
+reference parameter takes kept a second time (`entriesPaired`), have the
+parameters' types, and meet what a call checks of them: a place one of them
+writes is apart from what another reaches (`rowsApartHeld`) and from the key
+sets the arguments depend on (`entryKeysApart`), and is no named
+constant's [EFF-5, CONST-2]. -/
+structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
+    (args : List (String × Held)) : Prop where
+  names : args.map Prod.fst = b.boundNames
+  copies : entriesPaired b args = true
+  selections : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args →
+    ∃ z, v.sel? = some z ∧ argPlaced tc s rt b x t z = true
+  values : ArgumentValues tc s rt b args
+  apart : rowsApartHeld s b act = true
+  keys : entryKeysApart s b act
+  constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x
+
+/-! ## The types of the objects handles name -/
+
+mutual
+/-- The paths of the handles a value is or holds, in the order `Owned.handles`
+gives them. -/
+def Owned.handlePaths : Owned → List Path
+  | .handle _ => [[]]
+  | .agg _ _ ps => Parts.handlePaths 0 ps
+  | .keyed s => Sparse.handlePaths 0 s
+  | _ => []
+
+/-- The paths of the handles parts hold, the first part being part `i`. -/
+def Parts.handlePaths : Nat → Parts → List Path
+  | _, .nil => []
+  | i, .vacant r => Parts.handlePaths (i + 1) r
+  | i, .full v r => (Owned.handlePaths v).map (i :: ·) ++ Parts.handlePaths (i + 1) r
+
+/-- The paths of the handles a map's entries hold, counted from index `i`. -/
+def Sparse.handlePaths : Nat → Sparse → List Path
+  | _, .nil _ => []
+  | i, .cell gap ps r => (Parts.handlePaths 0 ps).map ((i + gap) :: ·) ++ Sparse.handlePaths (i + gap + 1) r
+end
+
+/-- The object of each handle a value of type `t` is or holds at a part of a
+handle type, with the type of the state that type names. Where the handle
+names an object of another type, its own creation says so and not this list. -/
+def typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) (v : Owned) : List (ObjId × Ty) :=
+  v.handlePaths.filterMap fun l =>
+    match v.at? l, typeAtPath tc t v l with
+    | some (.handle o), some e => if tc.handle e then (tc.state e).map (o, ·) else none
+    | _, _ => none
+
+/-- `typedHandles` of a value a place holds. A reference holds none. -/
+def Held.typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Held → List (ObjId × Ty)
+  | .owned v => Kernel.typedHandles tc t v
+  | _ => []
+
+/-- The typed handles of a call's arguments, each at its parameter's type. -/
+def handlesPassed (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (args : List (String × Held)) :
+    List (ObjId × Ty) :=
+  ((paramTys prog f).zip args).flatMap fun (t, _, h) => h.typedHandles tc t
+
+/-- Object `o` exists before the entry starts, and `nodeOf` gives its state
+type `t`. -/
+abbrev StartedAs {C P : Type} [Code C P] (c : C) (nodeOf : NodeMap P Ty) (o : ObjId) (t : Ty) : Prop :=
+  ∃ i x, o = ([], i) ∧ (Code.entryStart (P := P) c).objects[i]? = some x ∧ nodeOf.object i = some t
+
+/-- What the implementation establishes as it calls the entry, as every
+caller does [PROG-3]: each binding of the entry's caller has a type and a
+value of it; each object is a shared one, the only kind of object the
+statements of this part speak of, with a state of its type and the walk of
+that type [STOR-3]; each handle the caller's bindings, the objects' states and
+the arguments hold names one of these objects, whose state has the type the
+handle's type names (`StartedAs`) [OWN-13]; the binding's name is none the
+machine gives a binding of its own (`machineName`), which the implementation
+is free to choose, since no rule observes it; and the arguments meet what a
+call of the entry's function checks (`EntryArguments`). -/
+structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
+    (nodeOf : NodeMap P Ty) : Prop where
+  typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
+  caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
+  named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
+  objects : ∀ i x, (Code.entryStart c).objects[i]? = some x →
+    x.kind = .shared ∧ ∃ t, nodeOf.object i = some t ∧ fitsTy tc t x.value = true ∧ x.walk = releaseWalk tc t
+  heldByCaller : ∀ x t v, nodeOf.caller x = some t → (x, v) ∈ (Code.entryStart c).caller →
+    ∀ o u, (o, u) ∈ typedHandles tc t v → StartedAs c nodeOf o u
+  heldByObjects : ∀ i t x, nodeOf.object i = some t → (Code.entryStart c).objects[i]? = some x →
+    ∀ o u, (o, u) ∈ typedHandles tc t x.value → StartedAs c nodeOf o u
+  heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → StartedAs c nodeOf o u
+  args : ∀ b, prog[0]? = some b → EntryArguments tc (Machine.start c).store
+    (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
+
+/-- An entry with no parameter that receives nothing meets it. -/
+theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} (start : Code.entryStart c = {}) (untyped : ∀ x, nodeOf.caller x = none)
+    (params : prog[0]?.all (·.params.isEmpty) = true) (rows : rowsOnRefParams prog = true) :
+    EntryRealized c tc prog nodeOf where
+  typed x t h := by rw [untyped x] at h; cases h
+  caller x v h := by rw [start] at h; cases h
+  named x v h := by rw [start] at h; cases h
+  objects i x h := by rw [start] at h; simp at h
+  heldByCaller x t v h := by rw [untyped x] at h; cases h
+  heldByObjects i t x _ h := by rw [start] at h; simp at h
+  heldByArgs o u h := by rw [start] at h; simp [handlesPassed] at h
+  args b hb := by
+    have none : b.params = [] := by simpa [hb] using params
+    have row : b.row = [] := by
+      have all := List.all_eq_true.mp rows b (List.mem_of_getElem? hb)
+      cases h : b.row with
+      | nil => rfl
+      | cons e es => simp [h, none] at all
+    rw [start]
+    refine ⟨?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+    · simp [Body.boundNames, none]
+    · simp [entriesPaired, none]
+    · intro x t h; rw [none] at h; cases h
+    · intro x t h; rw [none] at h; cases h
+    · intro x t h; rw [none] at h; cases h
+    · intro x t h; rw [none] at h; cases h
+    · intro x t h; rw [none] at h; cases h
+    · simp [rowsApartHeld, row]
+    · rintro q ⟨x, h, _⟩; rw [none] at h; cases h
+    · intro q h; simp [writeEntryPlaces, row] at h
+
+/-- Whether the entry function has at most one result. The machine ends an
+execution with one value (`Machine.ended`), so the statements of this part
+speak of such an entry; an entry with several results [PROG-3] is covered once
+the machine's end carries them. -/
+def entryReturnsOne (prog : OwnProgram Ty) : Bool :=
   match prog[0]? with
-  | some b => b.params.isEmpty
+  | some b => decide (b.results.length ≤ 1)
   | none => true
 
 /-- Every creation a step of a running frame makes carries, as a function,
@@ -4146,7 +4459,7 @@ walk the object's end of life applies to whatever state the object then
 holds. A function is no value a step can compare, so this is a premise of its
 own beside `stepRealizes`, which compares the walk at the created value. -/
 def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) : Prop :=
+    (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
     (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     RunningFrame c env m s st f →
@@ -4173,7 +4486,7 @@ def controlValuesFit {P : Type} (env : Env) (c : Ctx Ty) (val : Valuation) (prog
     | some e =>
       match e.callee.bind (fun x => prog[x.1]?), hostPassed c val store f.act e args with
       | some cb, some hs =>
-        cb.result.any (ownedFits c.tc · (env.inputs.hostOutcome f.origin k)) &&
+        cb.results.head?.any (ownedFits c.tc · (env.inputs.hostOutcome f.origin k)) &&
           ((hostWriteTargets c.tc cb hs).zip (env.inputs.hostWrites f.origin k)).all fun ((_, t), v) =>
             t.any (ownedFits c.tc · v)
       | _, _ => true
@@ -4188,7 +4501,7 @@ follows from what the host and the inputs of an execution promise
 no handle to a program's object is no part of it: a handle's type asks for a
 handle. -/
 def HostValuesFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
     (ctl : Control P) (fn j : Nat) (b : Body Ty) (node : Node Ty),
@@ -4199,10 +4512,13 @@ def HostValuesFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty
       (val m f) prog node store m f ctl = true
 
 /-- A creation that actually ran in this environment, identified by the
-origin and its count before the step [EXEC-2]. The continuation rules out
-creations on a branch that cannot lead to the machine in question. -/
+origin and its count before the step [EXEC-2], or one of an object that
+exists before the entry starts, whose state's type `nodeOf` gives. The
+continuation rules out creations on a branch that cannot lead to the machine
+in question. -/
 def CreatedAs {C P : Type} [Code C P] (c : C) (env : Env) (prog : OwnProgram Ty)
-    (nodeOf : P → Option (Nat × Nat)) (m : Machine P) (o : ObjId) (t : Ty) : Prop :=
+    (nodeOf : NodeMap P Ty) (m : Machine P) (o : ObjId) (t : Ty) : Prop :=
+  StartedAs c nodeOf o t ∨
   ∃ (before next : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (store : Store) (es : List RowEvent) (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place)
     (n : P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty),
@@ -4212,6 +4528,18 @@ def CreatedAs {C P : Type} [Code C P] (c : C) (env : Env) (prog : OwnProgram Ty)
     node.evs.getLast? = some (.share x src t) ∧
     o = (f.origin, (before.counts f.origin).creations) ∧ stepBy c env before s = some next ∧
     Reaches c env next m
+
+omit [DecidableEq Ty] in
+/-- A further step of the execution keeps what an object was created as. -/
+theorem CreatedAs.later {C P : Type} [Code C P] {c : C} {env : Env} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} {m m' : Machine P} {o : ObjId} {t : Ty} {src : StepSource}
+    (h : CreatedAs c env prog nodeOf m o t) (step : stepAt c env m src = some m') :
+    CreatedAs c env prog nodeOf m' o t := by
+  rcases h with start | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row,
+    point, body, hnode, share, key, taken, path⟩
+  · exact .inl start
+  · exact .inr ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row, point, body,
+      hnode, share, key, taken, path.tail step⟩
 
 /-- At a begin, take the actual control's object and the bindings in
 the store left by this row. The object need not be available yet. -/
@@ -4225,7 +4553,7 @@ def beginCapture {C P : Type} [Code C P] (c : C) (m : Machine P) (st : Strand P)
   | _, _, _ => none
 
 /-- The statement at the top frame's point. -/
-def statementAt {P : Type} (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (f : Frame P) :
+def statementAt {P : Type} (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (f : Frame P) :
     Option (Body Ty × String × RPlace Ty) := do
   let (fn, j) ← nodeOf f.point
   let b ← prog[fn]?
@@ -4235,7 +4563,7 @@ def statementAt {P : Type} (prog : OwnProgram Ty) (nodeOf : P → Option (Nat ×
 
 /-- Check the handle, the new binding and all declarations available to
 `stackRootTy`. A representation or a release walk can fit several types. -/
-def beginAtType {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def beginAtType {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (frames : List (Frame P)) (f : Frame P) (store : Store) (o : ObjId) (t : Ty) : Bool :=
   match statementAt prog nodeOf f with
   | none => false
@@ -4250,7 +4578,7 @@ def beginAtType {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : 
 tests that are false and attempts that read the words again [SHARE-3].
 Another holder can still be restoring the state while this strand waits. -/
 def guardStateFit {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty)
-    (nodeOf : P → Option (Nat × Nat)) (m : Machine P) (st : Strand P) : Bool :=
+    (nodeOf : NodeMap P Ty) (m : Machine P) (st : Strand P) : Bool :=
   match st.pending, st.mode with
   | [], .atomic o h seen _ =>
     (h.words[seen.length]?).isSome || m.strands.any (fun x => x.id != st.id && x.holding.contains o) ||
@@ -4326,7 +4654,7 @@ production of an outcome is such a step too: it forms no reference, so it owes
 what another strand's step does. It holds where the code gives each formation
 its own symbols. -/
 def CapturesKept {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
   ∀ (m m' : Machine P) (src : StepSource) (t t' : StrandId) (st st' : Strand P) (g g' : Frame P),
     Reaches c env (Machine.start c) m → src ≠ .terminate → stepAt c env m src = some m' →
@@ -4375,8 +4703,9 @@ No primitive type is a handle [TYPE-1], so a primitive value owns
 nothing where a binding stays live or is overwritten (`scopesClosed`,
 `resultsLandDead`), and none is a key set [PRE-1], so an ordinary store to a
 primitive leaf writes no key set. A descriptor word's type is primitive
-[WIN-1], so the integer a read of a storage's `len` finds is of the read's
-type. A window's slot map is injective and a window is no run of segments
+[WIN-1] and its values are the `u64`s, so the integer a read of a storage's
+`len` finds is of the read's type, and one less than a positive `len` is a
+length. A window's slot map is injective and a window is no run of segments
 [WIN-1], so taking the last element empties exactly the slot that lowering
 `len` gives up. Part L3, which models the table, discharges these facts. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
@@ -4393,7 +4722,8 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
     OrderedExtents (tc.segmentExtent t)) ∧
   (∀ t, tc.primitive t = true → tc.handle t = false ∧ tc.keySet t = false) ∧
   tc.primitive tc.word = true ∧
-  (∀ t, tc.window t = true → (tc.subscript t).injective = true ∧ tc.segmented t = false)
+  (∀ t, tc.window t = true → (tc.subscript t).injective = true ∧ tc.segmented t = false) ∧
+  ∀ v, tc.scalar tc.word v = v.isInt 64 false
 
 omit [DecidableEq Ty] in
 /-- A slot edit preserves both the extent of each segment and which indices have one. -/
@@ -4458,7 +4788,12 @@ omit [DecidableEq Ty] in
 [WIN-1]. -/
 theorem LawfulCells.window_slots {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
     (ht : tc.window t = true) : (tc.subscript t).injective = true ∧ tc.segmented t = false :=
-  h.2.2.2.2.2.2.2 t ht
+  h.2.2.2.2.2.2.2.1 t ht
+
+omit [DecidableEq Ty] in
+/-- The values of a descriptor word's type are the `u64`s [WIN-1]. -/
+theorem LawfulCells.word_scalar {tc : TypeCells Ty} (h : LawfulCells tc) (v : Owned) :
+    tc.scalar tc.word v = v.isInt 64 false := h.2.2.2.2.2.2.2.2 v
 
 /-- At one machine, every object a strand's atomic statement holds or has
 begun on lives: the statement counts as one of its object's handles until it
@@ -4527,7 +4862,7 @@ statement's binding declares wherever a guard is about to read it or a row
 hands it back [SHARE-2, SHARE-3]. The facts are independent of frame agreement
 and of the selection of any holder. -/
 structure StatesFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (m : Machine P) : Prop where
   /-- A guard about to be tested reads a whole state of its statement's type
   (`guardStateFit`). -/
@@ -4543,7 +4878,7 @@ structure StatesFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
 created with wherever a statement is about to read it or hand it back
 (`StatesFit`), where a begin names its object at that type. -/
 structure ContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (m : Machine P) : Prop extends StatesFit c env tc pr prog nodeOf m where
   /-- A begin names an object some creation made, at each type a creation on a
   path to `m` made it with (`beginAtType`). Key membership is required even
@@ -4557,7 +4892,7 @@ strand names state, and a row of a frame passed a state of its caller's
 reaches that state through no statement of its own (`rowOutsideState`)
 [SHARE-2, WAIT-1]. -/
 def OutsideState {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), RunningFrame c env m s st f →
     nodeOf f.point = some (fn, j) →
@@ -4569,7 +4904,7 @@ the realization, which speaks of rows alone: the facts about shared objects no
 single row shows. A fact added here reaches every such proof, and
 `reached_of_realizes` owes it at the start and after each step. -/
 structure MachineFacts {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (m : Machine P) : Prop where
   /-- The objects atomic statements hold or have begun on live. -/
   statementsLive : m.statementsLive
@@ -4584,7 +4919,7 @@ structure MachineFacts {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCel
 machine, so these facts and those that rest on them at the machines before
 are proved in one induction over the run (`reached_of_realizes`). -/
 def PassedFacts {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (m : Machine P) : Prop :=
   ∀ m₀ : Machine P, Reaches c env (Machine.start c) m₀ → Reaches c env m₀ m →
     MachineFacts c env tc pr prog nodeOf m₀
@@ -4609,7 +4944,9 @@ agreement (`viewsAgree`). `RealizesRest` (`ViewsStatements.lean`) is what is
 left. Calls bind distinct names and source
 names avoid the machine's bindings (`namesFormed`). That the program writes no
 measure is the judgment's [TYPE-2] (`writesMeasure`). Its entry is node 0 of
-the entry function, which takes no parameter (`entryTakesNothing`).
+the entry function. What its execution starts with is what a caller of that
+function establishes (`EntryRealized`), and the function has at most one
+result (`entryReturnsOne`).
 Every step of a running frame, of whichever strand, realizes the frame's node
 under the valuation `val` gives the run's captured symbols there and, where it
 joins every strand its frame started, joins none a binding statement started
@@ -4634,12 +4971,13 @@ realized program whose rows keep the handles, whose waiting is formed
 (`RowsKeepHandleTypes`), whose literals hold none (`literalsWithoutHandles`) and
 whose states' contents fit (`StatesFit`). -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
   accepted tc pr prog = true ∧ programFormed tc pr prog = true ∧ programArgsApart tc pr prog = true ∧
   callsTyped tc prog = true ∧ tailArgsFromParams tc pr prog = true ∧
   rowsCover tc pr prog = true ∧ writesFromRows prog = true ∧ refArgsApart tc pr prog = true ∧
-  namesFormed prog = true ∧ nodeOf (Code.entry c) = some (0, 0) ∧ entryTakesNothing prog = true ∧
+  namesFormed prog = true ∧ nodeOf (Code.entry c) = some (0, 0) ∧
+  (EntryRealized c tc prog nodeOf ∧ entryReturnsOne prog = true) ∧
   (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
@@ -4656,9 +4994,11 @@ the run's valuation. No fact of the state names an identity a loop head gives
 a value inside a key set (`Sym.keyed`), so an answer about one holds of every
 value it may have (`KeyVals`). Parts L8 and L9 discharge it. Its `apart` case is
 answered by the node's function's effect row and requirements (part L6's
-`rowApart`) and is true by part L6's statement `RowApartSound`. -/
+`rowApart`). Part L6's statement `RowApartSound` gives it where no parallel
+group's permission was taken (`NoneTaken`). Where members overlap, that
+statement speaks only of parameters the row names, and this case asks more. -/
 def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
     RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
@@ -4698,7 +5038,8 @@ theorem constantsHeld_start {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) 
       rw [hg] at hc
       simp at hc
     | some w =>
-      obtain ⟨x, v, hx, hr, hw⟩ := Machine.start_root?_some (h := w) hg
+      obtain ⟨x, v, hx, hr, hw⟩ := (Machine.start_root?_some (h := w) hg).resolve_left
+        fun held => held.ne_constant cn rfl
       cases hr
       subst hw
       rw [hg] at hc
@@ -4723,7 +5064,7 @@ constants (`constantsHeld`), so every store it reaches does
 the facts about shared objects (`MachineFacts`), which `reached_of_realizes`
 proves. -/
 def RunPremises {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop :=
   RealizesProgram c env tc pr prog nodeOf val ∧ ProvesHolds c env tc pr nodeOf val ∧
     Reaches c env (Machine.start c) m ∧ m.record = true ∧ ¬ Race m.trace ∧
