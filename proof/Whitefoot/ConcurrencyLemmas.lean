@@ -130,7 +130,7 @@ def EvKind.objectUse : EvKind → Option (ObjId × Bool)
   | .start _ => none
   | .join _ => none
   | .atomicBegin o => some (o, true)
-  | .atomicEffect o => some (o, false)
+  | .atomicEffect o _ => some (o, false)
   | .atomicEnd o => some (o, false)
   | .close o => some (o, false)
   | .handleEnd o => some (o, false)
@@ -261,12 +261,12 @@ def StepCountsFromEvents : Prop :=
       m'.hostDone = m.hostDone + (stepEvents m m').countP Event.host ∧
       m'.ends = m.ends + (stepEvents m m').countP Event.ending
 
-/-- What the test of a begun atomic statement's guard reads: the statement's
-object, which no other strand may hold; the one-word cells whose words the
-guard has read, whose counts of claims say whether it reads them again; and
-the places the test reads [SHARE-3]. -/
+/-- What the test of a begun atomic statement's guard reads: the objects the
+statement names, none of which another strand may hold; the one-word cells
+whose words the guard has read, whose counts of claims say whether it reads
+them again; and the places the test reads [SHARE-3]. -/
 structure GuardReads where
-  object : ObjId
+  objects : List ObjId
   words : List Place
   reads : List Access
   deriving DecidableEq
@@ -283,8 +283,8 @@ def Machine.guardReads {P : Type} (m : Machine P) (s : StrandId) : Option GuardR
     match st.pending, st.mode with
     | [], .atomic o h seen _ =>
       if h.words.length ≤ seen.length then
-        some { object := o, words := h.words,
-               reads := match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+        some { objects := h.held o, words := h.words,
+               reads := match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
                  | .ok (_, reads) => reads
                  | .error _ => [] }
       else none
@@ -327,9 +327,9 @@ left scope [REF-2]; of each object its events name, what the event reads of
 its record: the count of claims at an access of its word, whether it has a
 handle left where the event only adds one, and its kind, life, handles and
 release walk at every other use; what the test of a guard reads
-(`Machine.guardReads`): whether another strand holds the statement's object,
-the counts of claims of the guard's words and the places the test reads; and,
-at each place of the order of host effects that the step's host effects take,
+(`Machine.guardReads`): whether another strand holds each of the statement's
+objects, the counts of claims of the guard's words and the places the test
+reads; and, at each place of the order of host effects that the step's host effects take,
 one for each of its host events, whether the host's termination has come
 [HOST-2] (`terminatesBy`), which a host effect reads and the termination
 takes. -/
@@ -356,8 +356,8 @@ structure ReadsAgree {P : Type} (env : Env) (m n m' : Machine P) (s : StrandId) 
     (n.obj? o).map (fun x => (x.kind, x.live, x.handles)) =
       (m.obj? o).map (fun x => (x.kind, x.live, x.handles)) ∧ n.walk? o = m.walk? o
   guard : ∀ g, m.guardReads s = some g →
-    ((∃ x ∈ n.strands, x.id ≠ s ∧ g.object ∈ x.holding) ↔
-      (∃ x ∈ m.strands, x.id ≠ s ∧ g.object ∈ x.holding)) ∧
+    (∀ i ∈ g.objects, (∃ x ∈ n.strands, x.id ≠ s ∧ i ∈ x.holding) ↔
+      (∃ x ∈ m.strands, x.id ≠ s ∧ i ∈ x.holding)) ∧
     (∀ p ∈ g.words, ∀ w, p.root = .word w →
       (n.obj? w).map (·.claims) = (m.obj? w).map (·.claims)) ∧
     ∀ a ∈ g.reads, n.store.placeExists a.place = m.store.placeExists a.place ∧
@@ -474,9 +474,9 @@ def HeldObjectsLive : Prop :=
       ∃ ob, m.obj? o = some ob ∧ ob.live = true
 
 /-- #1629. Run alone from its actual launch, a member that has not completed
-reaches only live objects through a statement: the object its own atomic
-statement holds, or the one its starter's statement holds, which counts as
-one of the object's handles until it completes [SHARE-2, SHARE-3, EXEC-2]. -/
+reaches only live objects through a statement: those its own atomic statement
+holds, or those its starter's statement holds, which counts as one handle of
+each until it completes [SHARE-2, SHARE-3, EXEC-2]. -/
 def SoloHeldObjectsLive : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m → m.ended = none →
@@ -624,15 +624,18 @@ structure StepOn {C P : Type} [Code C P] (c : C) (env : Env) (m m₀ m₁ : Mach
   after : Reaches c env m₁ m
 
 /-- Event `k` is a leading use of the step from `m₀` to `m₁`: a use that ends
-no handle and that no creation of the step comes before. What another strand
+no handle and that neither a creation nor a completion on an object of the step
+comes before. What another strand
 does after the step is ordered after these uses. The others are not: the
 completion of an atomic statement is ordered before the next statement on the
 object, but the end of the statement's handle, which follows it in the step, is
-not; and what follows a creation is ordered after the creation, which is the
+not, nor is the completion on the next object the statement names; and what
+follows a creation is ordered after the creation, which is the
 use another strand's order starts from. -/
 def LeadingUse {P : Type} (m₀ m₁ : Machine P) (k : Nat) : Prop :=
   m₀.trace.size ≤ k ∧ ∃ e, m₁.trace[k]? = some e ∧ e.kind.isUse = true ∧ (∀ o, e.kind ≠ .handleEnd o) ∧
-    ∀ (l : Nat) (d : Event), m₀.trace.size ≤ l → l < k → m₁.trace[l]? = some d → ∀ o, d.kind ≠ .create o
+    ∀ (l : Nat) (d : Event), m₀.trace.size ≤ l → l < k → m₁.trace[l]? = some d →
+      ∀ o, d.kind ≠ .create o ∧ d.kind ≠ .atomicEnd o
 
 /-- Of two conflicting accesses under a root of the class `R`, the later of
 which the step from `m` to `m'` made, the earlier happens before the later
@@ -879,11 +882,11 @@ theorem StepLabel.Alike.trans {x y z : StepLabel} (h₁ : x.Alike y) (h₂ : y.A
 
 /-- Whether an event leaves what a guard's test read as it was: it claims none
 of the guard's words, is neither the point nor the completion of a statement
-on the guard's object, and writes or consumes no place that overlaps one the
-test read. A handle of the object may be added or end: the test reads neither
-count. -/
+on any of the guard's objects, and writes or consumes no place that overlaps
+one the test read. A handle of such an object may be added or end: the test
+reads neither count. -/
 def GuardReads.Keeps (g : GuardReads) (e : Event) : Prop :=
-  e.kind ≠ .atomicEffect g.object ∧ e.kind ≠ .atomicEnd g.object ∧
+  (∀ i ∈ g.objects, (∀ point, e.kind ≠ .atomicEffect i point) ∧ e.kind ≠ .atomicEnd i) ∧
     ∀ a, e.kind = .access a →
       (a.claim = true → ∀ p ∈ g.words, p.root ≠ a.place.root) ∧
       (a.writes = true → ∀ b ∈ g.reads, a.overlaps b = false)
@@ -1041,8 +1044,8 @@ theorem StepLabel.Spares.congr {x x' y y' : StepLabel} (hx : x.Alike x') (hy : y
   rw [← hx.1]
   refine ⟨fun k => hs (al.kind k (by simp)), fun k => hj (al.kind k (by simp)), al.ending.trans hend, ?_, ?_, ?_⟩
   · intro g eq
-    obtain ⟨h1, h2, h3⟩ := hg g (hx.2.2.1.trans eq)
-    exact ⟨fun k => h1 (al.kind k (by simp)), fun k => h2 (al.kind k (by simp)),
+    obtain ⟨h1, h3⟩ := hg g (hx.2.2.1.trans eq)
+    exact ⟨fun i mem => ⟨fun point k => (h1 i mem).1 point (al.kind k (by simp)), fun k => (h1 i mem).2 (al.kind k (by simp))⟩,
       fun a k => h3 a (al.kind k (by simp))⟩
   · exact fun act ha name n => hn act ((hx.2.2.2 act).mpr ha) name (al.names n)
   · intro f' hf' rs' k' r mem n
@@ -2296,8 +2299,8 @@ def Pending.onStack (b : MemberSite P) (z : StrandId) : Pending → Pending
 
 /-- The child still runs, as strand `t` at `u`. Its frames sit above the
 suffix on the starter, which keeps every other part of its record but the
-mode, the queue, the object its own statement holds and the steps. The two
-reach the same object and the same places but the child's copies, and their
+mode, the queue, the objects its own statement holds and the steps. The two
+reach the same objects and the same places but the child's copies, and their
 queues agree but for the cleanup of objects older than the replay, each step
 the child owes standing for one the starter owes (`Pending.onStack`). The
 child's activations are the starter's above the suffix, every other
