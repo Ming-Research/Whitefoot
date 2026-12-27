@@ -189,32 +189,32 @@ row's store `t` differs from the arrival's at the bindings `aside`, each of
 which is no root of the state or holds no reference in the arrival. -/
 theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {aside : List String} {next : Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop} :
-    ∀ (ys : List Binds) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    ∀ (ys : List PartBinding) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
       {t : Store} {acc : List RowEvent}, Along R src m prior s f st0 inputs done a held →
-      OnEdge R src f st0 (done ++ ys.map Binds.act) → (∀ r, a.place r = (R.reading src m prior s f).place r) →
+      OnEdge R src f st0 (done ++ ys.map PartBinding.act) → (∀ r, a.place r = (R.reading src m prior s f).place r) →
       (∀ y ∈ ys, referentBinding y.root = none ∧ y.root ∉ aside) →
       (∀ y ∈ ys, ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
         contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon y.name) =
           some y.value ∧ ValueTyped (st0.applyAll done) w y.name) →
       RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-        (writeAll (ys.map (Binds.write f.readAct)) next) t acc →
+        (writeAll (ys.map (PartBinding.write f.readAct)) next) t acc →
       Beside f.readAct aside a.store t →
       (∀ z ∈ aside, (∀ r ∈ (st0.applyAll done).roots, r.1 ≠ z) ∨
         ∀ h, a.store.root? (.binding f.readAct z) = some h → h.targets.isNone = true) →
       ValidAs m s f.readAct acc (st0.applyAll done) a →
-      (∀ b out t acc, Along R src m prior s f st0 inputs (done ++ ys.map Binds.act) b out →
+      (∀ b out t acc, Along R src m prior s f st0 inputs (done ++ ys.map PartBinding.act) b out →
         (∀ r, b.place r = (R.reading src m prior s f).place r) →
         RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next t acc →
-        Beside f.readAct aside b.store t → ValidAs m s f.readAct acc (st0.applyAll (done ++ ys.map Binds.act)) b →
+        Beside f.readAct aside b.store t → ValidAs m s f.readAct acc (st0.applyAll (done ++ ys.map PartBinding.act)) b →
         (∀ z ∈ aside, b.store.root? (.binding f.readAct z) = a.store.root? (.binding f.readAct z)) →
         Does strand.reach Post (R.SiteReached src) next t acc) →
-      Does strand.reach Post (R.SiteReached src) (writeAll (ys.map (Binds.write f.readAct)) next) t acc
+      Does strand.reach Post (R.SiteReached src) (writeAll (ys.map (PartBinding.write f.readAct)) next) t acc
   | [], done, a, held, t, acc, along, _, places, _, _, path, beside, _, valid, rest => by
-    have same : done ++ ([] : List Binds).map Binds.act = done := List.append_nil _
+    have same : done ++ ([] : List PartBinding).map PartBinding.act = done := List.append_nil _
     rw [same] at rest
     exact rest a held t acc along places path beside valid fun _ _ => rfl
   | y :: ys, done, a, held, t, acc, along, edge, places, own, values, path, beside, vacant, valid, rest => by
-    have all_ : done ++ (y :: ys).map Binds.act = done ++ [y.act] ++ ys.map Binds.act := by simp
+    have all_ : done ++ (y :: ys).map PartBinding.act = done ++ [y.act] ++ ys.map PartBinding.act := by simp
     rw [all_] at edge rest
     have one := edge.before
     have at_ : a.place y.root = some (Place.binding f.readAct y.root) :=
@@ -228,10 +228,10 @@ theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 st
       rw [← eq, ownership_owns.2.2.2] at owner
       cases owner
     have path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-        (.write (Place.binding f.readAct y.root) y.value (writeAll (ys.map (Binds.write f.readAct)) next)) t
+        (.write (Place.binding f.readAct y.root) y.value (writeAll (ys.map (PartBinding.write f.readAct)) next)) t
         acc := path
     show Does strand.reach Post (R.SiteReached src)
-      (.write (Place.binding f.readAct y.root) y.value (writeAll (ys.map (Binds.write f.readAct)) next)) t acc
+      (.write (Place.binding f.readAct y.root) y.value (writeAll (ys.map (PartBinding.write f.readAct)) next)) t acc
     cases hd : ({ kind := .write, place := Place.binding f.readAct y.root } : Access).defined t
         strand.reach.writeHolding with
     | false =>
@@ -242,11 +242,11 @@ theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 st
       have hp : t.put (Place.binding f.readAct y.root) (some y.value) =
           some (t.setRoot (.binding f.readAct y.root) (some y.value)) := rfl
       have move : RowAdvance strand.reach (.write (Place.binding f.readAct y.root) y.value
-            (writeAll (ys.map (Binds.write f.readAct)) next)) t
+            (writeAll (ys.map (PartBinding.write f.readAct)) next)) t
           { kind := .write, place := Place.binding f.readAct y.root }
           (RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct y.root }
             (Place.binding f.readAct y.root) y.value)
-          (writeAll (ys.map (Binds.write f.readAct)) next)
+          (writeAll (ys.map (PartBinding.write f.readAct)) next)
           (t.setRoot (.binding f.readAct y.root) (some y.value)) := .write (by rw [same]) hd hp
       have quiet : (y.act : Act (R.setting src)).writes = true → False := fun no => by cases no
       obtain ⟨b, out, taken, store, placed, left⟩ := row.writes.takes s f strand row.ready row.at_

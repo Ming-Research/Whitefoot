@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Since
+import Whitefoot.DescribeProof.SiteTargets
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.DescribeProof.CallerRecords
@@ -11,9 +13,10 @@ import Whitefoot.DescribeProof.PointEdges
 
 `Described` gives a symbolic run at each point where a strand executes a row
 next. `Here` is what a row and the edges of its point take of that: the
-statement at the point, the state there, the run, and that the row is the
-source's, since no row of an accepted program begins an overlap site
-(`never_launches`). `here_of` gives it. The point has an edge (`point_edge`),
+statement at the point, the state there and the run. Away from a loop
+header or the exit of a run, its row is the source's unless the point
+prepares a launch. A preparation can neither finish a step at a plain
+point nor stop for an operation (`never_launches`, `launch_reads`). `here_of` gives it. The point has an edge (`point_edge`),
 and the code then has a transfer for each edge of it (`Here.listed`).
 -/
 
@@ -45,6 +48,44 @@ theorem never_launches {w : Witness R} {permits : HostPermits}
   rw [row] at real
   exact PlainPoints.overlap_unrealized real
 
+/-- In a completed step the target of a jump is the next running point.
+For a return or a stop this condition holds vacuously. -/
+def PlainJump (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
+    (st : Strand SourcePt) : Prop :=
+  ∀ store events next, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+    .ok store events (.goto next) → next.caller = none
+
+theorem plainJump_step {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {st : Strand SourcePt} {m1 : Machine SourcePt} (ready : Ready m s f) (at_ : m.strand? s = some st)
+    (step : stepBy (R.code src) env m s = some m1) (live : m1.ended = none) : PlainJump R src m f st := by
+  intro store events next row
+  obtain ⟨st1, callers, found, mode, frames, pending, _⟩ := goto_step ready at_ row step
+  have reached := reach.tail (s := .strand s) (m'' := m1)
+    ((stepBy_started (R.started src entryStart received) env m s).trans step)
+  exact plainPoints_running (c := R.started src entryStart received) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free)
+    (s := s) (st := st1) (f := { f with point := next })
+    ⟨reached, live, found, pending, mode, callers, frames⟩
+
+/-- Reading the inputs of a launch can only stop at an ordinary read.
+A successful row would jump to the launch point. -/
+theorem launch_reads {r : StrandReach} {store : Store} {home : String → ActId}
+    {next : List (String × Held) → SourcePt} {why : String}
+    (names : List String) (seen : List (String × Held)) (events : List RowEvent)
+    (stopped : execRow r (readRefs home names seen fun xs => .finish (.goto (next xs))) store events =
+      .stuck why) : stuckOwner why ≠ some .operations := by
+  induction names generalizing seen events with
+  | nil => simp [readRefs, execRow] at stopped
+  | cons n names ih =>
+    simp only [readRefs, execRow] at stopped
+    split at stopped
+    · exact ih _ _ stopped
+    · cases stopped
+      decide +kernel
+
 variable (R src m prior s f) in
 /-- The strand executes the row of the statement `s0` of the function `fn`
 next, in the state `st0`, and `inputs` are the valuations of a run that stands
@@ -69,9 +110,10 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
   follows : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs
   slots : R.SlotsHold src f (R.reading src m prior s f) inputs
   started : R.StartedHold src (m :: prior) s f inputs
-  row : Code.rowAt (R.code src) f.point f.act =
+  row : (f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase) → PlainJump R src m f strand →
+    Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act ∨
-    Code.rowAt (R.code src) f.point f.act = .outside whyNormalExit
+    ∀ post site, Does strand.reach post site (Code.rowAt (R.code src) f.point f.act) m.store []
 
 theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
@@ -97,33 +139,44 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     formed := fun acts => DescribeProof.transfers_formed R src h.accepts h.reads _ _ _
     admits := ⟨v, holds, covers⟩
     row := ?_ }⟩
-  show (R.code src).rowAt f.point f.act = _ ∨ (R.code src).rowAt f.point f.act = _
+  intro ph jumps
   cases site : (R.code src).siteAt f.point with
-  | none => exact .inl (SiteCode.rowAt_base site f.act)
+  | none =>
+    left
+    show (R.code src).rowAt f.point f.act = _
+    simp only [SiteCode.rowAt, site, caller]
+    exact SiteTargets.plainRow_source (beq_eq_false_iff_ne.2 ph.1) (beq_eq_false_iff_ne.2 ph.2)
   | some z =>
-    have row : (R.code src).rowAt f.point f.act = siteRow (R.params src) (R.source src) z f.act := by
-      simp only [SiteCode.rowAt, site, caller]
-      rfl
-    obtain ⟨_, _, g, fnz, entries⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
-    obtain ⟨ms, all, _⟩ := RowReasons.mapM_ok_each (entries f.act)
-    have launch : z.positions.mapM (siteMember (R.params src) (R.source src) z g f.act) = .ok ms := all
+    have form : z.form = .run := by
+      have is := List.find?_some site
+      cases kind : z.form <;> simp [caller, kind] at is ⊢
+    have row : Code.rowAt (R.code src) f.point f.act =
+        siteRow (R.code src).base.params (R.code src).base.source z f.point f.act := by
+      show (R.code src).rowAt f.point f.act = _
+      simp only [SiteCode.rowAt, site]
+    obtain ⟨g, fnz, _, sound⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
+    simp only [form] at sound
+    obtain ⟨ms, launch, _⟩ := RowReasons.mapM_ok_each (sound.2.2.1 f.point.inside f.act f.point.refs)
     right
-    rw [row]
-    unfold siteRow at row ⊢
-    simp only [show (R.source src).fn? z.fn = some g from fnz, launch] at row ⊢
-    cases next : z.positions.getLast?.bind (fun p => (followingWith g.body p).map (p, ·)) with
-    | none => rfl
-    | some x =>
-      simp only [next] at row
-      have ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
-          .ok m.store [] (.overlap ms []
-            { fn := z.fn
-              pos := (stmtContinuation posInfo g x.1 x.2).1.1
-              phase := (stmtContinuation posInfo g x.1 x.2).1.2 }) := by
-        show execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] = _
-        rw [row]
-        rfl
-      exact absurd ran (never_launches h free reach running at_ owes mode frames)
+    intro post reason
+    constructor
+    · intro store events ctl ran
+      have run := ran
+      rw [row] at run
+      rcases own_execRow_finishes _ (RowReasons.siteRow_controls site f.act) run with
+        ⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩
+      · exact absurd ran (never_launches h free reach running at_ owes mode frames)
+      · have bad := jumps _ _ _ ran
+        cases bad
+    · intro why stopped owner
+      rw [row] at stopped
+      simp only [siteRow, fnz, form, launch] at stopped
+      split at stopped
+      · split at stopped
+        · cases stopped
+          exact absurd owner normalExit_apart
+        · cases stopped
+      · exact absurd owner (launch_reads _ _ _ stopped)
 
 namespace Here
 

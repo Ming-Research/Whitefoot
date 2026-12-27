@@ -262,16 +262,18 @@ theorem acts_comes (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} 
     {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a b prior out) (wf : st.WellFormed = true)
     (formed : st.actsFormed acts = true) (some_ : ∃ v, prior v ∧ CoversUnder σ st a v) (eating : Eating acts) :
     Comes st a (st.applyAll acts) b := by
-  induction taken with
-  | nil => exact comes_same rfl
-  | cons st act acts a a' a'' prior out here rest ih =>
+  induction acts generalizing st a prior with
+  | nil =>
+    cases taken
+    exact comes_same rfl
+  | cons act acts ih =>
+    obtain ⟨_, _, head, rest⟩ := taken_split [act] taken
     simp only [State.actsFormed, Bool.and_eq_true] at formed
-    obtain ⟨v, holds, covers⟩ := some_
-    obtain ⟨batch, fresh, one⟩ := here v holds covers
-    obtain ⟨w, covered, output⟩ := act_covered laws wf formed.1 (coversUnder_supply batch fresh covers) one
+    obtain ⟨v, holds, covers⟩ := id some_
+    obtain ⟨_, _, one⟩ := prepare_one head v holds covers
+    obtain ⟨wf', admitted⟩ := acts_covered laws head wf (by simp [State.actsFormed, formed.1]) some_
     exact (act_comes laws wf formed.1 (eating act List.mem_cons_self) one).trans
-      (ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2 formed.2
-        ⟨w, ⟨v, batch, holds, covers, fresh, one, output⟩, covered⟩ fun x mem => eating x (List.mem_cons_of_mem _ mem))
+      (ih rest wf' formed.2 admitted fun x mem => eating x (List.mem_cons_of_mem _ mem))
 
 /-! ## The records -/
 

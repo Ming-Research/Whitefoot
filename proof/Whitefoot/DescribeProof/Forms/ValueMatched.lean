@@ -18,8 +18,8 @@ namespace FormsProof
 open DescribeProof DescribeProof.Formed StateProof.Extend StateProof.ValueActs
 
 /-- Binders declared under other names give no root the name `z`. -/
-theorem binds_apart {σ : StateSetting} {z : String} : ∀ (ys : List Binds) {st : State σ}, (∀ y ∈ ys, y.root ≠ z) →
-    (∀ r ∈ st.roots, r.1 ≠ z) → ∀ r ∈ (st.applyAll (ys.map Binds.act)).roots, r.1 ≠ z
+theorem binds_apart {σ : StateSetting} {z : String} : ∀ (ys : List PartBinding) {st : State σ}, (∀ y ∈ ys, y.root ≠ z) →
+    (∀ r ∈ st.roots, r.1 ≠ z) → ∀ r ∈ (st.applyAll (ys.map PartBinding.act)).roots, r.1 ≠ z
   | [], _, _, off => off
   | y :: ys, st, apart, off => by
     refine binds_apart ys (st := st.perform y.act) (fun x mem => apart x (List.mem_cons_of_mem _ mem)) fun r mem => ?_
@@ -35,7 +35,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos} {phase : Nat}
-  {caller : Option ActId} {acc : List RowEvent} {done : List (Act (R.setting src))}
+  {caller : Option SiteCaller} {acc : List RowEvent} {done : List (Act (R.setting src))}
 
 /-- The binding only the acts have that holds the value of a match. -/
 abbrev scrutineeName (pos : SPos) : String := binderName "%scrutinee" pos
@@ -239,14 +239,14 @@ theorem value_dispatched
   obtain ⟨part, isPart⟩ : ∃ part : (String × String) × Act (R.setting src) × Act (R.setting src) →
       PartTaken (R.setting src), part = fun z =>
         ⟨.payload t'.text z.1.1, (fields.findIdx? (· == z.1.1)).getD 0, payName z, z.2.1⟩ := ⟨_, rfl⟩
-  obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
+  obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → PartBinding,
       binder = fun z => ⟨z.1.2, binderName z.1.2 (pos ++ [k]), payName z, verName z,
         .owned ((((partsOf (.agg heap tg parts))[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD (.agg heap tg parts))⟩ :=
     ⟨_, rfl⟩
   have readsAre : (zs.map part).map PartTaken.act = zs.map (·.2.1) := by
     rw [List.map_map, isPart]
     rfl
-  have declares : (zs.map binder).map Binds.act = zs.map (·.2.2) := by
+  have declares : (zs.map binder).map PartBinding.act = zs.map (·.2.2) := by
     rw [List.map_map]
     refine List.map_congr_left fun z mem => ?_
     rw [(readOf z mem).2, isBinder]
@@ -254,7 +254,7 @@ theorem value_dispatched
   obtain ⟨holds_, isHolds⟩ : ∃ holds_ : Act (R.setting src),
       holds_ = .declare (scrutineeName pos) (scrutineeName pos) v s!"{v} held" := ⟨_, rfl⟩
   have regroup : done ++ added = done ++ [said] ++ [holds_] ++ (zs.map part).map PartTaken.act ++
-      (zs.map binder).map Binds.act ++ [.leave (scrutineeName pos)] := by
+      (zs.map binder).map PartBinding.act ++ [.leave (scrutineeName pos)] := by
     rw [steps, readsAre, declares, isHold, isDrop, isHolds]
     simp [Matched.value]
   rw [regroup] at member
@@ -266,19 +266,19 @@ theorem value_dispatched
   have crossH : Within [holds_] ∧ DescribeProof.Formed.Plain [holds_] := by
     rw [isHolds]
     exact ⟨within_one rfl, plain_cons rfl plain_nil⟩
-  have crossD : Within ((zs.map binder).map (Binds.act (σ := R.setting src))) ∧
-      DescribeProof.Formed.Plain ((zs.map binder).map (Binds.act (σ := R.setting src))) := by
+  have crossD : Within ((zs.map binder).map (PartBinding.act (σ := R.setting src))) ∧
+      DescribeProof.Formed.Plain ((zs.map binder).map (PartBinding.act (σ := R.setting src))) := by
     constructor <;>
     · intro act mem
       obtain ⟨y, _, eq⟩ := List.mem_map.1 mem
       rw [← eq]
       rfl
   have plain_ : DescribeProof.Formed.Plain (done ++ [said] ++ [holds_] ++ (zs.map part).map PartTaken.act ++
-      (zs.map binder).map Binds.act) :=
+      (zs.map binder).map PartBinding.act) :=
     plain_append (plain_append (plain_append (rootless_append rootless rootlessS).plain crossH.2) rootlessX.plain)
       crossD.2
   have within_ : Within (done ++ [said] ++ [holds_] ++ (zs.map part).map PartTaken.act ++
-      (zs.map binder).map Binds.act) :=
+      (zs.map binder).map PartBinding.act) :=
     within_append (within_append (within_append (rootless_append rootless rootlessS).within crossH.1) rootlessX.within)
       crossD.1
   have edgeD := onEdge_upto (fun e mem => row.listed e (member e mem)) (some1 _) plain_
@@ -311,7 +311,7 @@ theorem value_dispatched
         exact payloads j _ (named_at at_)
   -- The row writes the binders, each with the payload of its field.
   have written_ : armWrites (R.params src) (R.source src) f.readAct pos k (some arm) none (.agg heap tg parts) =
-      (zs.map binder).map (Binds.write f.readAct) := by
+      (zs.map binder).map (PartBinding.write f.readAct) := by
     rw [armWrites_held kids arm_, add.binders, List.filterMap_map, List.map_map]
     refine filterMap_map fun z mem => ?_
     obtain ⟨i, at_⟩ := index z mem
@@ -319,7 +319,7 @@ theorem value_dispatched
     have index1 : (part z).index = (fields.findIdx? (· == z.1.1)).getD 0 := by rw [isPart]
     rw [index1, at_, Option.getD_some] at has
     rw [isBinder]
-    simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, Binds.write]
+    simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, PartBinding.write]
   rw [written_] at path ⊢
   -- No root of the state is one of the bindings the row's store differs at.
   have away : ∀ z ∈ aside, ∀ r ∈ (st0.applyAll (done ++ [said] ++ [holds_] ++ (zs.map part).map PartTaken.act)).roots,

@@ -31,7 +31,7 @@ theorem slot_scrutinee (pos : SPos) : hiddenName "result" pos ≠ binderName "%s
 section Shape
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn} {name : String}
-  {pos : SPos} {caller : Option ActId} {rd : ActReads σ} {fuel : Nat} {act : ActId} {pi : PosInfo}
+  {pos : SPos} {caller : Option SiteCaller} {rd : ActReads σ} {fuel : Nat} {act : ActId} {pi : PosInfo}
 
 /-- The edges of a match at its phase 1: the value is the call's result. -/
 theorem resumed_edges {s : Tree} (test : (testKind? s).getD s.prod = "match_stmt") :
@@ -73,7 +73,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
-  {caller : Option ActId} {acc : List RowEvent}
+  {caller : Option SiteCaller} {acc : List RowEvent}
 
 /-- A match whose scrutinee's value a call returned goes on by the edge of its
 arm.

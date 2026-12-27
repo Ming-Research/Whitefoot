@@ -1,4 +1,3 @@
-import Fixtures.FirstCaseCorners
 import Fixtures.HiddenSlots
 import Fixtures.SelectedReferences
 
@@ -11,8 +10,8 @@ each step from a point that is asked for the check takes the acts of the edge
 and decides each clause of that statement. The steps are those at which the
 machine changes a place no act names: a hidden slot is taken or filled, a
 displaced value is kept for its release, an object or a context is made, a
-release is owed. The last two programs take a value whose parts the row goes on
-to bind, and go round a loop.
+release is owed. The other programs take a value whose parts the row goes on
+to bind, go round a loop and dispatch on a length.
 
 As in `StatementInstances.lean`, the acts are taken under the valuation of one
 arrival, which has the values of the names they make from the activation's next
@@ -552,15 +551,46 @@ def measuredThrough : String := program "" ["  let k = 0_u64;", "  let items = a
   "  }", "  let m = match r^.len {", "    4_u64 => {", "      give 5_u64;", "    }", "    else => {", "      give 6_u64;",
   "    }", "  }", "  let e = k;"]
 
-#eval [["  let items = array_filled::<u64, 3>(value: 6_u64);", "  let e = 1_u64;"],
-  ["  let k = 0_u64;", "  match k {", "    3_u64 => {", "    }", "    else => {", "    }", "  }", "  let e = k;"],
-  ["  let k = 0_u64;", "  let r = &k;", "  match r^ {", "    3_u64 => {", "    }", "    else => {", "    }", "  }", "  let e = k;"]].map
-    fun ls => (treeOf (program "" ls)).isSome
-#eval (treeOf measuredThrough).isSome
-#eval (treeOf measuredThrough).toList.map fun tree =>
-  FirstCaseCorners.shown (some (Kernel.run ({ source := readSource tree, params := DeclaredPlaces.params } : SourceCode) {} 900))
-#eval stepsOf DeclaredPlaces.params measuredThrough "main" [3] 0
-#eval stepsOf DeclaredPlaces.params measuredThrough "main" [4] 0
-#eval stepsOf DeclaredPlaces.params measuredThrough "main" [5] 0
+-- StatementInstances.takeAct has no case that executes measureAt or
+-- measureThrough. Check the edges' order and the result of execution separately.
+private def measuredArms (prm : RowParams) (text : String) (pos : SPos) : List Nat :=
+  (treeOf text).toList.flatMap fun tree =>
+    let src := readSource tree
+    (src.fn? "main").toList.flatMap fun fn =>
+      (symEdgesOf prm (declaredParams tree none) src fn { fn := "main", pos }).filterMap fun edge =>
+        let relevant := edge.acts.filter fun
+          | .measureAt .. | .measureThrough .. | .arm .. => true
+          | _ => false
+        match relevant with
+        | [.measureAt x _ _ "len", .arm y _ k _]
+        | [.measureThrough x _ _ "len", .arm y _ k _] => if x == y then some k else none
+        | _ => none
+
+#guard [[3], [4], [5]].all fun pos => measuredArms DeclaredPlaces.params measuredThrough pos == [0, 1]
+#guard endHolds measuredThrough "e" [6] 1
+#guard endHolds measuredThrough "n" [4] 5
+#guard endHolds measuredThrough "m" [5] 6
+
+-- A window stores its length, capacity and head in three distinct words,
+-- as in MissingStepsTesting. Reading the capacity would enter the other arm.
+private def windowMatch := program "struct Window {\n  a: u64;\n  b: u64;\n  c: u64;\n  cells: Array<u64, 3>;\n}\n\n"
+  ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let w = Window(a: 2_u64, b: 3_u64, c: 1_u64, cells: v);",
+   "  let n = match w.len {", "    2_u64 => {", "      give 5_u64;", "    }", "    else => {", "      give 6_u64;",
+   "    }", "  }", "  let e = n;"]
+
+private def windowParams (i : Nat) : RowParams :=
+  { DeclaredPlaces.params with
+    measure := fun _ s => if s.tokens.any (·.text == "len") then some (.word [i]) else none }
+
+private def windowGives (i : Nat) (expected : Int) : Bool :=
+  (treeOf windowMatch).any fun tree =>
+    (machines { source := readSource tree, params := windowParams i }).any fun m =>
+      match m.store.get? (Place.binding ([], 0) (binderName "e" [3])) with
+      | some (.owned (.int 64 false z)) => z == expected
+      | _ => false
+
+#guard measuredArms (windowParams 0) windowMatch [2] == [0, 1]
+#guard windowGives 0 5
+#guard windowGives 1 6
 
 end EdgesTaken

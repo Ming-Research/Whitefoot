@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Forms.Walks
+import Whitefoot.DescribeProof.History
 
 /-!
 # A row and its acts go through a read together (part L8, #2033)
@@ -21,20 +22,6 @@ open Others OtherSteps
 
 /-! ## Validity after reads -/
 
-/-- An event that changes no store, binds nothing and completes no atomic
-statement leaves each reference as valid as it was. -/
-theorem valid_after_quiet {t : History} {r : Root} {e : Event} (none_ : invEvOf (fun _ => none) e = none)
-    (quiet : Unbinding e) (stays : ∀ o, e.kind ≠ .atomicEnd o) : refValid (t.push e) r = refValid t r := by
-  have same : lastBind (t.push e) r = lastBind t r := last_unbinding quiet
-  rw [Bool.eq_iff_iff]
-  constructor
-  · exact valid_before same
-  · intro valid
-    obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-    refine Creation.valid_push last valid e same (fun ev h => ?_) (Creation.completes_none stays)
-    rw [none_] at h
-    cases h
-
 /-- The record is that of a read. -/
 def _root_.Kernel.RowEvent.IsRead : RowEvent → Prop
   | .access a _ => a.kind = .read
@@ -47,7 +34,7 @@ theorem valid_after_reads (s o : StrandId) (r : Root) : ∀ (evs : List RowEvent
     have kind : a.kind = .read := reads _ List.mem_cons_self
     rw [List.map_cons, Creation.append_cons,
       valid_after_reads s o r rest _ fun e h => reads e (List.mem_cons_of_mem _ h)]
-    exact valid_after_quiet (by simp [RowEvent.toEvKind, invEvOf, kind]) (fun _ _ _ h => nomatch h)
+    exact valid_after_quiet (fun _ _ _ h => nomatch h) (by simp [RowEvent.toEvKind, invEvOf, kind])
       fun _ h => nomatch h
   | .refBind _ _ _ :: _, _, reads => (reads _ List.mem_cons_self).elim
 

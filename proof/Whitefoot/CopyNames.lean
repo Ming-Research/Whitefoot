@@ -110,6 +110,22 @@ theorem binding_plain {act : ActId} {x : String} (h : PlainName x) :
 structure Place.Open (p : Place) : Prop where
   named : ∀ act x, p.root = .binding act x → OpenName x
 
+/-- The executable test at a launch uses the same reserved starts as the
+proof about references in the store. -/
+def Place.isOpen (p : Place) : Bool :=
+  match p.root with
+  | .binding _ x => decide (OpenName x)
+  | _ => true
+
+theorem Place.isOpen_iff {p : Place} : p.isOpen = true ↔ p.Open := by
+  obtain ⟨root, path⟩ := p
+  cases root with
+  | binding a x =>
+    change decide (OpenName x) = true ↔ _
+    rw [decide_eq_true_eq]
+    exact ⟨fun h => ⟨fun _ _ eq => by cases eq; exact h⟩, fun h => h.named a x rfl⟩
+  | _ => exact ⟨fun _ => ⟨fun _ _ eq => by cases eq⟩, fun _ => rfl⟩
+
 theorem Place.open_of_root {p q : Place} (e : q.root = p.root) (h : p.Open) : q.Open :=
   ⟨fun act x is => h.named act x (e.symm.trans is)⟩
 
@@ -167,6 +183,13 @@ theorem ref_plain_keys {q : Place} {ks : List Place} (h : q.Open)
 theorem ref_place {q : Place} {ks : List Place} (h : (Held.ref q ks).Plain) : q.Open :=
   h q (ref_places.mpr (.inl rfl))
 
+theorem keys_plain {h : Held} (plain : h.Plain) : ∀ p ∈ h.selectors, p.Open := by
+  intro p hp
+  cases h with
+  | owned v => cases hp
+  | ref q ks => exact plain p (ref_places.mpr (.inr hp))
+  | range b es ks => exact plain p (range_places.mpr (.inr (.inr hp)))
+
 theorem cut_plain {b : RunBase} {es ks : List Place} (h : (Held.range b es ks).Plain) (i j : Nat) :
     (Held.range b ((es.drop i).take j) ks).Plain := by
   intro p hp
@@ -174,14 +197,14 @@ theorem cut_plain {b : RunBase} {es ks : List Place} (h : (Held.range b es ks).P
   · exact h p (range_places.mpr (.inl (List.mem_of_mem_drop (List.mem_of_mem_take hp))))
   · exact h p (range_places.mpr (.inr hp))
 
-theorem slots_plain {q : Place} (h : q.Open) (sub : Subscript) (hd cap : Nat) (offs : List Nat) :
-    (Held.range q.run (slotPlaces sub q hd cap offs)).Plain := by
+theorem slots_plain {q : Place} {ks : List Place} (h : (Held.ref q ks).Plain) (sub : Subscript) (hd cap : Nat)
+    (offs : List Nat) : (Held.range q.run (slotPlaces sub q hd cap offs) ks).Plain := by
   intro p hp
   rcases range_places.mp hp with hp | rfl | hp
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
-    exact Place.open_of_root (p := q) rfl h
-  · exact h
-  · cases hp
+    exact Place.open_of_root (p := q) rfl (ref_place h)
+  · exact ref_place h
+  · exact keys_plain h p hp
 
 theorem deref_plain {h : Held} {sel : DerefSel} {q : Place}
     (e : derefStep h sel = some (.inl q)) (plain : h.Plain) : q.Open := by

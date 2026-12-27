@@ -186,9 +186,9 @@ says of it, read its parts and end the binding that is moved. The row goes on
 with the value, where each name has what it stands for. -/
 theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {near : Nat} (reads : PlaceReads R src m prior s f st0 inputs strand fn rd near written) {p : Tree} {tag : String}
-    {acts : List (Act (R.setting src))} {q : PlaceAt} {place : Place}
+    {acts : List (Act (R.setting src))} {q : PlaceAt} {place : KeyedPlace}
     (found : Found R src m prior s f st0 inputs strand fn rd near written p tag acts q place done b held acc)
-    {v : Owned} (got : b.store.get? place = some (.owned v)) {name : String} {value : Act (R.setting src)}
+    {v : Owned} (got : b.store.get? place.place = some (.owned v)) {name : String} {value : Act (R.setting src)}
     (whole : q.reading name = some value) {mid : List (Act (R.setting src))} (rootlessM : Rootless mid)
     (quietM : ∀ act ∈ mid, act.quiet = true)
     (between : ∀ first, Along R src m prior s f st0 inputs (done ++ [value]) b first →
@@ -203,7 +203,7 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
     (plain : moved = true → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
     (edge : OnEdge R src f st0 (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) {k : Held → Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop}
-    (stood : Stood R src m s f st0 strand (taking moved place k) acc done b)
+    (stood : Stood R src m s f st0 strand (taking moved place.place k) acc done b)
     (rest : ∀ c out acc,
       Along R src m prior s f st0 inputs (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends) c out →
       Stood R src m s f st0 strand (k (.owned v)) acc (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends) c →
@@ -218,7 +218,7 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
             ((st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)).canon y.name) = some (.owned u) ∧
           ValueTyped (st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) w y.name) →
       Does strand.reach Post (R.SiteReached src) (k (.owned v)) c.store acc) :
-    Does strand.reach Post (R.SiteReached src) (taking moved place k) b.store acc := by
+    Does strand.reach Post (R.SiteReached src) (taking moved place.place k) b.store acc := by
   have along_ : ∀ {xs ys : List (Act (R.setting src))}, OnEdge R src f st0 (xs ++ ys) →
       (st0.applyAll xs).WellFormed = true ∧ (st0.applyAll xs).actsFormed ys = true := by
     intro xs ys on
@@ -296,7 +296,7 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
         rw [← eq]
         exact reading_quiet (each y inside)
   rw [← State.applyAll_append] at quiet
-  have stood1 : Stood R src m s f st0 strand (taking moved place k) acc
+  have stood1 : Stood R src m s f st0 strand (taking moved place.place k) acc
       (done ++ value :: (mid ++ xs.map PartTaken.act)) b :=
     ⟨stood.path, fun r mem => stood.valid r (by rw [← quiet.roots]; exact mem),
       fun r mem => stood.entries r (by rw [← quiet.roots]; exact mem)⟩
@@ -313,7 +313,7 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
       (by
         obtain ⟨after, mem⟩ := edgeR.before
         exact row.formed _ after mem) found.along.admits
-    have at_ : b.place root = some place := by
+    have at_ : b.place root = some place.place := by
       have is := ((found.is w0 holds0 covers0).1 root atRoot).1
       rw [empty] at is
       exact whole_at covers0 plain0 is
@@ -343,9 +343,9 @@ end the binding that is moved. The row goes on with the value, where each name
 has what it stands for. -/
 theorem does_parts (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (reads : PlaceReads R src m prior s f st0 inputs strand fn rd fuel written) {p : Tree} {tag : String}
-    {acts : List (Act (R.setting src))} {q : PlaceAt} {place : Place}
+    {acts : List (Act (R.setting src))} {q : PlaceAt} {place : KeyedPlace}
     (found : Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc)
-    {v : Owned} (got : b.store.get? place = some (.owned v)) {name : String} {value : Act (R.setting src)}
+    {v : Owned} (got : b.store.get? place.place = some (.owned v)) {name : String} {value : Act (R.setting src)}
     (whole : q.reading name = some value) {xs : List (PartTaken (R.setting src))}
     (each : ∀ y ∈ xs, q.partRead y.name y.step = some y.act)
     (type : xs ≠ [] → ∃ t, rd.exprTy (placeExpr p) = some t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
@@ -353,7 +353,7 @@ theorem does_parts (row : AtReads R src env entryStart m prior s f st0 strand fn
     (plain : moved = true → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
     (edge : OnEdge R src f st0 (done ++ value :: xs.map PartTaken.act ++ ends)) {k : Held → Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop}
-    (stood : Stood R src m s f st0 strand (taking moved place k) acc done b)
+    (stood : Stood R src m s f st0 strand (taking moved place.place k) acc done b)
     (rest : ∀ c out acc, Along R src m prior s f st0 inputs (done ++ value :: xs.map PartTaken.act ++ ends) c out →
       Stood R src m s f st0 strand (k (.owned v)) acc (done ++ value :: xs.map PartTaken.act ++ ends) c →
       c.place = b.place →
@@ -367,7 +367,7 @@ theorem does_parts (row : AtReads R src env entryStart m prior s f st0 strand fn
             ((st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)).canon y.name) = some (.owned u) ∧
           ValueTyped (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)) w y.name) →
       Does strand.reach Post (R.SiteReached src) (k (.owned v)) c.store acc) :
-    Does strand.reach Post (R.SiteReached src) (taking moved place k) b.store acc :=
+    Does strand.reach Post (R.SiteReached src) (taking moved place.place k) b.store acc :=
   does_parts_between row reads found got whole (mid := []) rootless_nil (fun _ mem => nomatch mem)
     (fun first _ _ => ⟨first, .nil _ _ _⟩) each type ended plain edge stood rest
 

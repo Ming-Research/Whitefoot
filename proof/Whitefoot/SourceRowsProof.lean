@@ -1,4 +1,5 @@
 import Whitefoot.SourceSites
+import Whitefoot.MemberRowsProof
 import Whitefoot.Determinism
 import Whitefoot.OwnProofs.Store
 
@@ -61,10 +62,10 @@ namespace OperandRelation
 
 variable {R : Row P → Row P' → Prop}
 
-theorem runBase (rel : OperandRelation R) (held : Bool) (p : Place) (k : Held → Row P) (l : Held → Row P')
+theorem runBase (rel : OperandRelation R) (held : Bool) (p : KeyedPlace) (k : Held → Row P) (l : Held → Row P')
     (hk : ∀ h, R (k h) (l h)) : R (withRunBase held p k) (withRunBase held p l) := by
   cases held with
-  | true => exact rel.read p hk
+  | true => exact rel.read p.place hk
   | false => exact hk _
 
 theorem run (rel : OperandRelation R) (sub? : Option Subscript) (base lo hi : Held) (k : Held → Row P)
@@ -92,15 +93,15 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k : Held → Row P) (l : Held → Row P'), (∀ h, R (k h) (l h)) →
       R (withAtom prm src act scope fuel n k) (withAtom prm src act scope fuel n l)) ∧
-    (∀ n (k : Place → Row P) (l : Place → Row P'), (∀ q, R (k q) (l q)) →
+    (∀ n (k : KeyedPlace → Row P) (l : KeyedPlace → Row P'), (∀ q, R (k q) (l q)) →
       R (withPlace prm src act scope fuel n k) (withPlace prm src act scope fuel n l)) ∧
-    (∀ p ss (k : Place → Row P) (l : Place → Row P'), (∀ q, R (k q) (l q)) →
+    (∀ p ss (k : KeyedPlace → Row P) (l : KeyedPlace → Row P'), (∀ q, R (k q) (l q)) →
       R (withSteps prm src act scope fuel p ss k) (withSteps prm src act scope fuel p ss l)) ∧
     (∀ r (k : Held → Row P) (l : Held → Row P'), (∀ h, R (k h) (l h)) →
       R (withRunOf prm src act scope fuel r k) (withRunOf prm src act scope fuel r l)) ∧
-    (∀ h s ss (k : Place → Row P) (l : Place → Row P'), (∀ q, R (k q) (l q)) →
+    (∀ h s ss (k : KeyedPlace → Row P) (l : KeyedPlace → Row P'), (∀ q, R (k q) (l q)) →
       R (withRangeStep prm src act scope fuel h s ss k) (withRangeStep prm src act scope fuel h s ss l)) ∧
-    (∀ h ss (k : Place → Row P) (l : Place → Row P'), (∀ q, R (k q) (l q)) →
+    (∀ h ss (k : KeyedPlace → Row P) (l : KeyedPlace → Row P'), (∀ q, R (k q) (l q)) →
       R (withElement prm src act scope fuel h ss k) (withElement prm src act scope fuel h ss l)) := by
   induction fuel with
   | zero =>
@@ -113,7 +114,7 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
       rw [withAtom, withAtom]
       split
       · split <;> first | exact hk _ | exact rel.outside _
-      · exact place _ _ _ fun q => rel.consume q false hk
+      · exact place _ _ _ fun q => rel.consume q.place false hk
       · rename_i p _
         cases runBorrow? p with
         | none =>
@@ -122,7 +123,7 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
           · split
             · exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun q ks => hk (.ref q ks))
             · exact rel.outside _
-          · exact place _ _ _ fun q => hk (.ref q)
+          · exact place _ _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ _ hk
       · repeat' first
           | exact rel.outside _
@@ -214,7 +215,7 @@ theorem of_withAtom {n : Tree} {k : Held → Row P} (hk : ∀ h, RowFinishes Q (
     RowFinishes Q (withAtom prm src act scope fuel n k) :=
   ((firstRow Q).operands prm src act scope fuel).1 n k k hk
 
-theorem of_withPlace {n : Tree} {k : Place → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
+theorem of_withPlace {n : Tree} {k : KeyedPlace → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
     RowFinishes Q (withPlace prm src act scope fuel n k) :=
   ((firstRow Q).operands prm src act scope fuel).2.1 n k k hk
 
@@ -231,7 +232,7 @@ theorem of_withHandles {ps : List Tree} {k : List ObjId → Row P} (hk : ∀ os,
     · exact ih fun os => hk (_ :: os)
     · exact .outside _
 
-theorem of_withSteps {p : Place} {ss : List Tree} {k : Place → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
+theorem of_withSteps {p : KeyedPlace} {ss : List Tree} {k : KeyedPlace → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
     RowFinishes Q (withSteps prm src act scope fuel p ss k) :=
   ((firstRow Q).operands prm src act scope fuel).2.2.1 p ss k k hk
 
@@ -790,43 +791,138 @@ theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : R
     exact (congrArg Atomic.words eq).trans (atomicHeaderBy_words info prm src pt act)
   all_goals exact True.intro
 
-theorem siteRow_finishes (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) :
-    RowFinishes Control.Plain (siteRow prm src s act) := by
+theorem readRefs_finishes {Q : Control SourcePt → Prop} (home : String → ActId)
+    {k : List (String × Held) → Row SourcePt} (rest : ∀ refs, RowFinishes Q (k refs)) :
+    ∀ (names : List String) (read : List (String × Held)), RowFinishes Q (readRefs home names read k)
+  | [], read => rest read
+  | _ :: names, _ => .read _ _ fun _ => readRefs_finishes home rest names _
+
+/-- The header of a counted loop that is a site only goes on. -/
+theorem loopHeaderRow_finishes {Q : Control SourcePt → Prop} (goes : ∀ q, Q (.goto q)) (f : SourceFn)
+    (pt : SourcePt) (act : ActId) : RowFinishes Q (loopHeaderRow f pt act) := by
+  unfold loopHeaderRow
+  split
+  · exact .outside _
+  · refine .read _ _ fun _ => .read _ _ fun _ => ?_
+    split
+    · split
+      · exact readRefs_finishes _ (fun _ => .finish _ (goes _)) _ _
+      · exact .finish _ (goes _)
+    · exact .outside _
+
+/-- An edge that owes nothing of its own goes on, or ends scopes with the
+releases the reader gives. -/
+theorem edge_finishes {Q : Control SourcePt → Prop} {prm : RowParams} {f : SourceFn} {act : ActId} {pos : SPos}
+    {phase : Nat} {target : Option Arrival} (goes : ∀ q, Q (.goto q))
+    (exits : ∀ ends rel q, (∀ e ∈ rel, ∃ pt gone, e ∈ prm.release pt act gone) → Q (.scopeExit ends rel q)) :
+    RowFinishes Q (edge (fun q _ => q) prm posInfo f act pos phase [] target) := by
+  unfold edge
+  split
+  · exact .outside _
+  · dsimp only
+    split
+    · exact .finish _ (goes _)
+    · refine .finish _ (exits _ _ _ fun e he => ?_)
+      first
+        | exact ⟨_, _, he⟩
+        | (subst_vars; exact ⟨_, _, he⟩)
+
+theorem SiteCode.plainRow_finishes {Q : Control SourcePt → Prop} (c : SiteCode) (pt : SourcePt) (act : ActId)
+    (source : RowFinishes Q (sourceRowOf c.base.params c.base.source posInfo pt act)) (goes : ∀ q, Q (.goto q))
+    (exits : ∀ ends rel q, (∀ e ∈ rel, ∃ pt gone, e ∈ c.base.params.release pt act gone) →
+      Q (.scopeExit ends rel q)) : RowFinishes Q (c.plainRow pt act) := by
+  unfold SiteCode.plainRow
+  split
+  · exact source
+  · split
+    · exact loopHeaderRow_finishes goes _ _ _
+    · split
+      · exact edge_finishes goes exits
+      · exact source
+
+theorem siteRow_finishes (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    RowFinishes Control.Plain (siteRow prm src s pt act) := by
   unfold siteRow
+  dsimp only
   repeat' first
     | exact .outside _
     | exact .finish _ rfl
+    | exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
     | split
 
-private theorem memberCallRow_finishes (prm : RowParams) (src : Source) (pt : SourcePt) (caller : ActId) :
-    RowFinishes Control.Plain (memberCallRow prm src pt caller) := by
+theorem memberCallRow_finishes {Q : Control SourcePt → Prop} (prm : RowParams) (src : Source) (pt : SourcePt)
+    (caller : ActId) (calls : ∀ e as dests q, q.caller = some (.call caller) → Q (.call e as dests q)) :
+    RowFinishes Q (memberCallRow prm src pt caller) := by
   unfold memberCallRow
-  repeat' first
-    | exact .outside _
-    | exact .finish _ True.intro
-    | (unfold callRow; apply RowFinishes.of_withArgs; intro)
-    | split
+  split
+  · exact .outside _
+  · split
+    · split
+      · exact .outside _
+      · split
+        · unfold callRow
+          apply RowFinishes.of_withArgs
+          intro args
+          split
+          · rename_i resumed
+            obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp resumed
+            exact .finish _ (calls _ _ _ _ rfl)
+          · exact .outside _
+        · exact .outside _
+    · exact .outside _
+
+theorem MemberAt.control_plainEnds (w : MemberAt) (own : ActId) {c : Control SourcePt} (h : c.Plain) :
+    (w.control own c).Plain := by
+  cases c with
+  | start e as dest q walk =>
+    intro a ha
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
+    obtain ⟨v, eq⟩ := h b hb
+    refine ⟨v, ?_⟩
+    show w.held own b.2 = _
+    rw [eq]
+    rfl
+  | overlap ms cells q =>
+    have none : cells = [] := h
+    subst none
+    rfl
+  | _ => exact True.intro
 
 theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.Plain (Code.rowAt c pt act) := by
-  change RowFinishes Control.Plain (c.rowAt pt act)
-  unfold SiteCode.rowAt
-  repeat' first
-    | exact siteRow_finishes _ _ _ _
-    | exact memberCallRow_finishes _ _ _ _
-    | exact sourceRowWith_finishes _ _ _ _ _ _
-    | exact .finish _ True.intro
-    | split
+  have source : ∀ q, RowFinishes Control.Plain (sourceRowOf c.base.params c.base.source posInfo q act) :=
+    fun _ => sourceRowWith_finishes _ _ _ _ _ _
+  have plain : ∀ q, RowFinishes Control.Plain (c.plainRow q act) := fun q =>
+    c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  exact c.rowAt_cases pt act (fun _ _ => siteRow_finishes _ _ _ _ _) (source pt) (fun _ => plain pt)
+    (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
+    fun w _ _ => w.row_finishes act (fun _ => w.control_plainEnds act) (plain _)
+
+theorem MemberAt.control_namesNoWord (w : MemberAt) (own : ActId) {c : Control SourcePt} (h : c.NamesNoWord) :
+    (w.control own c).NamesNoWord := by
+  cases c with
+  | atomicBegin o header q =>
+    have none : header.words = [] := h
+    show header.words.map _ = []
+    rw [none]
+    rfl
+  | _ => exact True.intro
 
 theorem SiteCode.rowAt_namesNoWord (c : SiteCode) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.NamesNoWord (Code.rowAt c pt act) := by
-  change RowFinishes Control.NamesNoWord (c.rowAt pt act)
-  unfold SiteCode.rowAt siteRow memberCallRow
+  have source : ∀ q, RowFinishes Control.NamesNoWord (sourceRowOf c.base.params c.base.source posInfo q act) :=
+    fun _ => sourceRowWith_namesNoWord _ _ _ _ _ _
+  have plain : ∀ q, RowFinishes Control.NamesNoWord (c.plainRow q act) := fun q =>
+    c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  refine c.rowAt_cases pt act (fun s _ => ?_) (source pt) (fun _ => plain pt)
+    (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
+    fun w _ _ => w.row_finishes act (fun _ => w.control_namesNoWord act) (plain _)
+  unfold siteRow
+  dsimp only
   repeat' first
     | exact .outside _
     | exact .finish _ True.intro
-    | exact sourceRowWith_namesNoWord _ _ _ _ _ _
-    | (unfold callRow; apply RowFinishes.of_withArgs; intro)
+    | exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
     | split
 
 /-! ## The premises about the code: of part L12, and of `InputsDetermineContexts` -/

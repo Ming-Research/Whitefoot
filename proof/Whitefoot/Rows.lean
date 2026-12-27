@@ -210,16 +210,48 @@ the body is the block at `[]`, and block `k` of the statement at `q` is at
 `q ++ [k]`. -/
 abbrev SPos := List Nat
 
+/-- Where a member of an overlap site stands that runs its own rows: the
+function, the statement it is or the loop body it is one iteration of, and the
+activation each binding declared outside it belongs to, and those of them that
+are reference variables whose value the launch gave the member, which it reads
+in its own activation. -/
+structure MemberAt where
+  fn : String
+  region : SPos
+  outer : List (String × ActId)
+  given : List String
+  deriving DecidableEq, Repr, Inhabited
+
+/-- For messages: the places a held reference names, or that it is a value. -/
+instance : Repr Held where
+  reprPrec h _ := match h.targets with
+    | some places => repr places
+    | none => "a value"
+
+/-- What ties a point to the activation that reached an overlap site. A call
+that is a member evaluates its operands in that activation (`call`). Any other
+member runs the rows of its region in an activation of its own (`member`). The
+point that launches members (`launch`) holds what the launch gives them: for a
+counted loop the range its header read, none for a run, and the values read of
+the reference variables declared outside the site that its members name.
+`inside` is the member the site itself stands in, if any. -/
+inductive SiteCaller where
+  | call (act : ActId)
+  | member (w : MemberAt)
+  | launch (range : Option (Int × Int)) (refs : List (String × Held)) (inside : Option MemberAt)
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A point of a source's code: a function, a statement's position and a
 phase. -/
 structure SourcePt where
   fn : String
   pos : SPos
   phase : Nat := 0
-  /-- At a member's entry and return, the activation that reached the site,
-  whose statement the member is: its operands resolve there. Ordinary source
-  points have no saved caller. -/
-  caller : Option ActId := none
+  /-- At the entry and return of a member that is a call, the activation that
+  reached the site, whose statement the member is: its operands resolve there.
+  At any other member's points, the member. Ordinary source points have no
+  saved caller. -/
+  caller : Option SiteCaller := none
   deriving DecidableEq, Repr, Inhabited
 
 /-- Phase after the call of an overlap member, which is no phase of the
@@ -228,28 +260,41 @@ member returns to the machine, which resumes the site only after all the members
 returned. -/
 def memberReturnPhase : Nat := 10
 
+/-- The activation that reached the site a point's member is of, where the
+member is a call, evaluated in that activation. -/
+def SourcePt.callAct? (pt : SourcePt) : Option ActId :=
+  match pt.caller with
+  | some (.call a) => some a
+  | _ => none
+
 /-- The phase at which a call statement that received its results ends their
-bindings (`RowParams.discarded`). An overlap member receives none, and returns
-at the statement's point of that phase. -/
+bindings (`RowParams.discarded`). An overlap member that is a call receives
+none, and returns at the statement's point of that phase. -/
 def discardPhase : Nat := 3
 
-/-- Whether a point is where an overlap member returns, its call made: past its
-statement's call, or, where the statement releases its results, at the release. -/
+/-- Whether a point is where an overlap member that is a call returns, its call
+made: past its statement's call, or, where the statement releases its results,
+at the release. -/
 def SourcePt.returnsMember (pt : SourcePt) : Bool :=
-  pt.caller.isSome && (pt.phase == memberReturnPhase || pt.phase == discardPhase)
+  pt.callAct?.isSome && (pt.phase == memberReturnPhase || pt.phase == discardPhase)
 
-/-- A member's points are the caller's statement, read in the caller. -/
+/-- The points of a member that is a call are the caller's statement, read in
+the caller. Any other member runs the points of its statements in an activation
+of its own; what chapter 11 says of an arrival there, whose names of outer
+bindings are of other activations, is #2117's. -/
 instance : PointReading SourcePt where
-  act pt own := pt.caller.getD own
-  statement pt := if pt.caller.isSome then
+  act pt own := pt.callAct?.getD own
+  statement pt := if pt.callAct?.isSome then
       { pt with phase := if pt.phase == discardPhase then discardPhase else 0, caller := none }
-    else pt
+    else { pt with caller := none }
 
 /-- A point that is no member's is read in its frame's own activation, as
 itself. -/
 theorem SourcePt.reading_plain {pt : SourcePt} (h : pt.caller = none) :
     (∀ own, PointReading.act pt own = own) ∧ PointReading.statement pt = pt ∧ pt.returnsMember = false := by
-  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, h]
+  obtain ⟨fn, pos, phase, caller⟩ := pt
+  cases h
+  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, SourcePt.callAct?]
 
 /-- What a call of a function with no source body does on the machine: it
 enters the supplied definition at a point, which the code that links the
@@ -1404,10 +1449,24 @@ def withEntriesLength {Q : Type} (k : Place → List Place → Row Q) (h : Held)
   | .range ⟨m, true⟩ es keys => k (m.below [Layout.lengths, es.length]) keys
   | _ => .outside "a length of a value that is no reference to selected entries"
 
+/-- A place an expression names and the key sets the choice of it depends on:
+those of the reference it is reached through, and none where no reference leads
+to it. A reference formed of the place carries them [REF-2]. -/
+structure KeyedPlace where
+  place : Place
+  keys : List Place := []
+
+/-- The place at a path below, reached the same way. -/
+def KeyedPlace.below (q : KeyedPlace) (path : Path) : KeyedPlace :=
+  { q with place := { q.place with path := q.place.path ++ path } }
+
+/-- The reference formed of the place. -/
+def KeyedPlace.borrowed (q : KeyedPlace) : Held := .ref q.place q.keys
+
 /-- Go on from what a run is taken of: the reference a place holds, or the
 place itself. -/
-def withRunBase {Q : Type} (held : Bool) (p : Place) (k : Held → Row Q) : Row Q :=
-  if held then .read p k else k (.ref p)
+def withRunBase {Q : Type} (held : Bool) (p : KeyedPlace) (k : Held → Row Q) : Row Q :=
+  if held then .read p.place k else k p.borrowed
 
 /-- Go on from the elements `lo` up to `hi`, `hi` excluded: of the storage a
 place holds, whose slots its subscript cell gives; or of another run, whose
@@ -1421,10 +1480,10 @@ def withRun {Q : Type} (sub? : Option Subscript) (base lo hi : Held) (k : Held �
       | .range b es keys =>
         if es.length < hi.toNat then .outside "a run past the elements of the run it is taken of"
         else k (.range b ((es.drop lo.toNat).take (hi.toNat - lo.toNat)) keys)
-      | .ref q _ =>
+      | .ref q keys =>
         match sub? with
         | some sub =>
-          let select := fun h c => k (.range (Place.run q) (slotPlaces sub q h c (offsets lo.toNat hi.toNat)))
+          let select := fun h c => k (.range (Place.run q) (slotPlaces sub q h c (offsets lo.toNat hi.toNat)) keys)
           if sub.reads then
             .read { q with path := q.path ++ [Layout.head] } fun
               | .owned (.int 64 false h) =>
@@ -1460,7 +1519,7 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
       match literalValue t with
       | .ok v => k (.owned v)
       | .error why => .outside why
-    | [.leaf _, p] => withPlace prm src act scope fuel p fun q => .consume q k
+    | [.leaf _, p] => withPlace prm src act scope fuel p fun q => .consume q.place k
     | [.node "borrow_expr" [_, p]] =>
       match runBorrow? p with
       | some run => withRunOf prm src act scope fuel run k
@@ -1469,26 +1528,27 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
         | some (b, .entries) =>
           match referentHolder? b with
           | some holder =>
-            withPlace prm src act scope fuel holder fun q => .read q (withEntriesLength fun p keys => k (.ref p keys))
+            withPlace prm src act scope fuel holder fun q =>
+              .read q.place (withEntriesLength fun p keys => k (.ref p keys))
           | none => .outside "a length of a place that selects no entries"
-        | _ => withPlace prm src act scope fuel p fun q => k (.ref q)
+        | _ => withPlace prm src act scope fuel p fun q => k q.borrowed
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => withPlace prm src act scope fuel b fun _ => k (.owned (.int 64 false n))
-      | some (b, .word path) => withPlace prm src act scope fuel b fun q => .read { q with path := q.path ++ path } k
+      | some (b, .word path) => withPlace prm src act scope fuel b fun q => .read (q.below path).place k
       | some (b, .elements) =>
         match runBorrow? b with
         | some run => withRunOf prm src act scope fuel run (withCount k)
         | none =>
           match referentHolder? b with
-          | some holder => withPlace prm src act scope fuel holder fun q => .read q (withCount k)
+          | some holder => withPlace prm src act scope fuel holder fun q => .read q.place (withCount k)
           | none => .outside "a length of a place that is no run"
       | some (b, .entries) =>
         match referentHolder? b with
         | some holder =>
-          withPlace prm src act scope fuel holder fun q => .read q (withEntriesLength fun p _ => .read p k)
+          withPlace prm src act scope fuel holder fun q => .read q.place (withEntriesLength fun p _ => .read p k)
         | none => .outside "a length of a place that selects no entries"
-      | none => withPlace prm src act scope fuel p fun q => .read q k
+      | none => withPlace prm src act scope fuel p fun q => .read q.place k
     | _ => .outside "an atom of no form"
 
 /-- Go on from the run of elements a borrow or a length's base names, a range
@@ -1504,13 +1564,13 @@ def withRunOf {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
 -- spec TABLE.construct ebcf12c817770310
 /-- Go on from the place a `place` node names: its base binding, then each
 step, base before offset [GRAM-13]. -/
-def withPlace {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Tree → (Place → Row Q) → Row Q
+def withPlace {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Tree → (KeyedPlace → Row Q) → Row Q
   | 0, _, _ => .outside "a place nested deeper than its tokens"
   | fuel + 1, n, k =>
     match n.kids with
     | .node "pbase" [.leaf x] :: steps =>
       match List.lookup x.text scope with
-      | some r => withSteps prm src act scope fuel (Place.binding act r) steps k
+      | some r => withSteps prm src act scope fuel { place := Place.binding act r } steps k
       | none => .outside s!"the name {x.text} is not in scope"
     | _ => .outside "an entry place waits for part L4"
 
@@ -1523,29 +1583,29 @@ def withPlace {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
 /-- Go on from a place extended by its steps: a field or payload field,
 whose path step part L4 gives; a subscript, whose offset atom is evaluated
 after its base; and a referent step,
-which reads the reference its place holds, through a range reference only
-as the base of a subscript [GRAM-13, REF-4]. A range step selects no one
+which reads the reference its place holds, whose key sets what it leads to has,
+through a range reference only as the base of a subscript [GRAM-13, REF-4]. A range step selects no one
 place: a subscript goes on from the run it forms (`withRangeStep`), and only
 a borrow or a length may end in one (`withRunOf`). -/
-def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Place → List Tree → (Place → Row Q) → Row Q
+def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → KeyedPlace → List Tree → (KeyedPlace → Row Q) → Row Q
   | 0, _, _, _ => .outside "a place nested deeper than its tokens"
   | _ + 1, p, [], k => k p
   | fuel + 1, p, s :: rest, k =>
     match s.kids with
     | [.leaf _, .leaf _] =>
       match prm.step src s with
-      | some i => withSteps prm src act scope fuel { p with path := p.path ++ [i] } rest k
+      | some i => withSteps prm src act scope fuel (p.below [i]) rest k
       | none => .outside "a field place waits for part L4"
     | [.leaf _, .leaf _, .leaf _, .leaf _] =>
       match prm.step src s with
-      | some i => withSteps prm src act scope fuel { p with path := p.path ++ [i] } rest k
+      | some i => withSteps prm src act scope fuel (p.below [i]) rest k
       | none => .outside "a payload field place waits for part L4"
     | [.leaf _] =>
-      .read p fun h =>
+      .read p.place fun h =>
         match h, rest with
         | .ref _ _, _ =>
           match derefStep h .whole with
-          | some (.inl q) => withSteps prm src act scope fuel q rest k
+          | some (.inl q) => withSteps prm src act scope fuel { place := q, keys := h.selectors } rest k
           | _ => .outside "a referent step of a value that is no reference"
         | .range _ _ _, s' :: more =>
           if hasNode s'.kids "range_tail" then withRangeStep prm src act scope fuel h s' more k
@@ -1553,13 +1613,15 @@ def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
         | .range _ _ _, [] => .outside "a range reference's referent read whole"
         | .owned _, _ => .outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
-      if hasNode more "range_tail" then withRangeStep prm src act scope fuel (.ref p) s rest k
+      if hasNode more "range_tail" then withRangeStep prm src act scope fuel p.borrowed s rest k
       else
         withAtom prm src act scope fuel a fun h =>
           match h with
           | .owned (.int 64 false i) =>
             match prm.subscript src s with
-            | some sub => withSlot sub p i.toNat fun q => withSteps prm src act scope fuel q rest k
+            | some sub =>
+              withSlot sub p.place i.toNat fun q =>
+                withSteps prm src act scope fuel { place := q, keys := p.keys } rest k
             | none => .outside "a subscript waits for part L4"
           | _ => .outside "a subscript offset that is no u64"
     | _ => .outside "a place step of no form"
@@ -1567,7 +1629,7 @@ def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
 /-- Go on from the steps after a range step over a base: a place, or a range
 reference. The step forms its run as a borrow does [REF-4], and the next step
 is a subscript of that run [OP-4]. -/
-def withRangeStep {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Held → Tree → List Tree → (Place → Row Q) → Row Q
+def withRangeStep {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Held → Tree → List Tree → (KeyedPlace → Row Q) → Row Q
   | 0, _, _, _, _ => .outside "a place nested deeper than its tokens"
   | fuel + 1, base, s, rest, k =>
     match rangeEnds? s with
@@ -1578,7 +1640,7 @@ def withRangeStep {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (sco
 
 /-- Go on from a place's steps after a run of elements: the first is a
 subscript, which selects the element at its offset [REF-4]. -/
-def withElement {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Held → List Tree → (Place → Row Q) → Row Q
+def withElement {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Held → List Tree → (KeyedPlace → Row Q) → Row Q
   | 0, _, _, _ => .outside "a place nested deeper than its tokens"
   | _ + 1, _, [], _ => .outside "a run of elements outside a borrow"
   | fuel + 1, run, s :: rest, k =>
@@ -1591,7 +1653,7 @@ def withElement {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope
           match i with
           | .owned (.int 64 false n) =>
             match derefStep run (.index n.toNat) with
-            | some (.inl q) => withSteps prm src act scope fuel q rest k
+            | some (.inl q) => withSteps prm src act scope fuel { place := q, keys := run.selectors } rest k
             | _ => .outside "a subscript past the elements of a range reference"
           | _ => .outside "a subscript offset that is no u64"
     | _ => .outside "a range reference's referent read by a step other than a subscript"
@@ -1928,7 +1990,7 @@ result replaces there with no point between [OP-12]. -/
 def takeUpdated {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (fuel : Nat) (place : Tree) (moves : Bool) (enter : Place → Held → Row Q) : Row Q :=
   withPlace prm src act scope fuel place fun q =>
-    if moves then .consume q (enter q) true else .read q (enter q)
+    if moves then .consume q.place (enter q.place) true else .read q.place (enter q.place)
 
 /-- Take the updated place's value (`takeUpdated`) and evaluate the other
 arguments, then enter the callee, whose return writes its result at that
@@ -2151,7 +2213,7 @@ def withHandles {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope
   | [], k => k []
   | p :: ps, k =>
     withPlace prm src act scope fuel p fun q =>
-      .read q fun h =>
+      .read q.place fun h =>
         match h with
         | .owned (.handle o) => withHandles prm src act scope fuel ps fun os => k (o :: os)
         | _ => .outside "an atomic statement's handle place that holds no handle"
@@ -2366,7 +2428,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
   -- The value of a match enters its arm, which binds each payload it
   -- names: its value, or a reference to its place where the value
   -- stays at `through`, selected through a reference [OWN-13].
-  let dispatch : Option Place → Held → Row Q := fun through h =>
+  let dispatch : Option KeyedPlace → Held → Row Q := fun through h =>
     match h with
     | .owned v =>
       let arms := armsOf s
@@ -2381,7 +2443,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
                 (fields.findIdx? (· == fld)).bind fun i =>
                   ((partsOf v)[i]?.bind id).map fun pv =>
                     (Place.binding act (binderName b (pt.pos ++ [k])), match through with
-                      | some q => Held.ref { q with path := q.path ++ [i] }
+                      | some q => (q.below [i]).borrowed
                       | none => Held.owned pv)
             | _ => []
           | _, _ => []
@@ -2391,7 +2453,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     match scrutineeThrough? e with
     | some p =>
       if (measured? prm src p).isSome then withExpr prm src act scope fuel (dispatchedExpr e) (dispatch none)
-      else withPlace prm src act scope fuel p fun q => .read q (dispatch (some q))
+      else withPlace prm src act scope fuel p fun q => .read q.place (dispatch (some q))
     | none => evalThen e (dispatch none)
   -- A return whose scopes owe a release holds its values in places of its
   -- own, ends the scopes with their releases, and then, at phase 4, takes
@@ -2508,7 +2570,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       | none => .outside "a destructuring of no place"
       | some p =>
         withPlace prm src act scope fuel p fun q =>
-          take q fun h =>
+          take q.place fun h =>
             match h, prm.callee src ty with
             | .owned v, .construction _ fields =>
               let fbs : List (String × String) := match s.kids.find? (·.prod == "fieldbind_list") with
@@ -2569,7 +2631,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     let target := s.kids.find? (·.prod == "place")
     let store : Held → Row Q := fun h =>
       match target with
-      | some p => withPlace prm src act scope fuel p fun q => assign q h fun rel =>
+      | some p => withPlace prm src act scope fuel p fun q => assign q.place h fun rel =>
           edge mk prm info f act pt.pos pt.phase (if pt.phase == 1 then taken else []) next rel
       | none => .outside "an assignment with no target"
     match updateOf prm src s with

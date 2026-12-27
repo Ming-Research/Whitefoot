@@ -40,6 +40,9 @@ theorem taken_split {st : State σ} (xs : List (Act σ)) {ys : List (Act σ)} {a
     | cons _ _ _ _ a' _ _ _ here rest =>
       obtain ⟨b, mid, one, two⟩ := ih rest
       exact ⟨b, mid, .cons st x xs a a' b prior mid here one, two⟩
+    | known _ _ _ _ a' _ _ y h _ value here rest =>
+      obtain ⟨b, mid, one, two⟩ := ih rest
+      exact ⟨b, mid, .known st x xs a a' b prior y h mid value here one, two⟩
 
 /-- One act, taken under every valuation admitted so far. -/
 theorem taken_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : SValuation → Prop}
@@ -55,6 +58,25 @@ theorem from_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior out 
   | cons _ _ _ _ _ _ _ _ _ rest =>
     cases rest
     exact fun _ admitted => admitted
+  | known _ _ _ _ _ _ _ _ _ _ _ _ rest =>
+    cases rest
+    exact fun _ admitted => admitted.1
+
+/-- Even when a run knows a particular content after an act, the act
+has to run from every valuation admitted before it. -/
+theorem prepare_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    (h : ActsTaken σ st [act] a b prior out) :
+    ∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
+      (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a b act := by
+  cases h with
+  | cons _ _ _ _ _ _ _ _ here rest =>
+    cases rest
+    exact here
+  | known _ _ _ _ _ _ _ _ _ _ _ here rest =>
+    cases rest
+    intro v holds covers
+    obtain ⟨batch, fresh, one, _⟩ := here v holds covers
+    exact ⟨batch, fresh, one⟩
 
 /-! ### The places the acts leave alone -/
 
@@ -110,6 +132,13 @@ theorem acts_back {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {p
     obtain ⟨⟨w, from_, _⟩, entry', took', place'⟩ := ih some_
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
     obtain ⟨batch, _, one⟩ := here v holds covers
+    obtain ⟨entry, took, place⟩ := act_keeps one
+    exact ⟨⟨v, holds, covers⟩, entry'.trans entry, took'.trans took, fun r off =>
+      (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans (place r (off act List.mem_cons_self))⟩
+  | known st act acts a a' a'' prior x h out _ here rest ih =>
+    obtain ⟨⟨w, from_, _⟩, entry', took', place'⟩ := ih some_
+    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_.1
+    obtain ⟨batch, _, one, _⟩ := here v holds covers
     obtain ⟨entry, took, place⟩ := act_keeps one
     exact ⟨⟨v, holds, covers⟩, entry'.trans entry, took'.trans took, fun r off =>
       (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans (place r (off act List.mem_cons_self))⟩
@@ -394,14 +423,16 @@ theorem does_place_near (expressions : ExpressionsTake R src env entryStart m pr
     {later : List (Act (R.setting src))} (edge : OnEdge R src f st0 (done ++ acts ++ later))
     (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
       OnEdge R src f st0 (done ++ acts ++ [act]))
-    {k : Place → Row SourcePt}
+    {k : KeyedPlace → Row SourcePt}
     (stood : Stood R src m s f st0 strand (withPlace (R.params src) (R.source src) f.readAct rd.names near p k) acc done a)
     (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
+      (∃ events, Walks (Q := SourcePt) strand.reach a.store
+        (withPlace (R.params src) (R.source src) f.readAct rd.names near p) (.gives b.store events h)) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
-        b.store.placeExists h = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h) →
+        b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
+          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names near p k)
       a.store acc := by
@@ -421,7 +452,7 @@ theorem does_place_near (expressions : ExpressionsTake R src env entryStart m pr
   have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
   exact rest h b out (acc ++ events) along' taken
     ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2.1 stood.valid,
-      by rw [State.applyAll_append]; exact left.2.2 stood.entries⟩
+      by rw [State.applyAll_append]; exact left.2.2 stood.entries⟩ ⟨events, walk⟩
     (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
@@ -467,18 +498,19 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
     {later : List (Act (R.setting src))} (edge : OnEdge R src f st0 (done ++ acts ++ later))
     (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
       OnEdge R src f st0 (done ++ acts ++ [act]))
-    {k : Place → Row SourcePt}
+    {k : KeyedPlace → Row SourcePt}
     (stood : Stood R src m s f st0 strand (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc done a)
     (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
-        b.store.placeExists h = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h) →
+        b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
+          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
       a.store acc :=
-  does_place_near expressions ready at_ fn_ reads (Nat.le_refl _) inside place gives along edge uses stood rest
+  does_place_near expressions ready at_ fn_ reads (Nat.le_refl _) inside place gives along edge uses stood
+    fun h b out acc along taken stood _ => rest h b out acc along taken stood
 
 /-- A write whose act names its place, where the store has one there, and its
 content, which has the place's type. What follows is given the act taken by

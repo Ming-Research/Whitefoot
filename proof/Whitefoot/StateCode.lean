@@ -442,14 +442,15 @@ def selectorPlaces {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place) (t
   | _ => none
 
 /-- The run a single selector captures. Its indices are local to that
-formation. -/
+formation. It depends on the key sets of the run it is a part of, and
+otherwise on `keys`, those the place itself is reached with. -/
 def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
-    (ty : Ty) (get : String → Option Held) (selector : Capture) : Option Held :=
+    (ty : Ty) (get : String → Option Held) (selector : Capture) (keys : List Place := []) : Option Held :=
   match selectorPlaces tc s base ty get selector with
   | some (.elems b es) =>
     some (.range b es (match selector with
       | .interval _ _ _ (some parent) => ((get parent).map Held.selectors).getD []
-      | _ => []))
+      | _ => keys))
   | _ => none
 
 /-- The run of the elements from the offset `lo` up to `hi` of what the
@@ -533,7 +534,7 @@ def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List Strin
 A run's parent still held as a temporary (`rangeAt`) can instead have its
 capture in the valuation alone. The live binding in the history must have captured
 that base and those elements in order. -/
-private def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (memo : List (String × Option Held)) (ref : String) (allowTemporary : Bool) : Bool :=
   let x := st.canon ref
   let held := contentIn memo x
@@ -587,6 +588,12 @@ def rootSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : St
     guard (σ.refValid a.history binding.root)
     a.capture d
 
+/-- The key sets a reference formed of a root's place depends on: those of the
+reference the root's paths are selected through, and none for an ordinary root,
+which no reference leads to [REF-2]. -/
+def rootKeys {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : List Place :=
+  ((rootSource st a root).map Held.selectors).getD []
+
 /-- The place a run's selector applies to at an arrival: the root's, or the one
 the path selects from what the root's paths are selected through. -/
 def runBase (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ver : String) (p : Place)
@@ -613,7 +620,7 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   if !selector.parent?.all (validReferenceSource st a memo · true) then return false
   let some source := rootSource st a root | return false
   let some b := runBase σ st v a ver p source path | return false
-  let some h := selectionAt tc a.store b baseTy (contentIn memo) selector
+  let some h := selectionAt tc a.store b baseTy (contentIn memo) selector source.selectors
     | return false
   let some (.inr n) := derefStep h .len | return false
   let f := frameOf σ st memo a.entry a.store a.history
@@ -776,11 +783,28 @@ def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held)
   ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
     run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
 
+/-- The state's joins record each join input that a target's conditions name, where they
+record the join at all. A read through a reference passes over an input that no record of
+its join has (`State.readTargets`). -/
+def InputsKept {σ : StateSetting} (st : State σ) (c : Cond) : Prop :=
+  ∀ w ∈ c, (∀ e ∈ st.joins, e.2.1 ≠ w.join) ∨ ∃ e ∈ st.joins, e.2.1 = w.join ∧ w.input ∈ e.2.2
+
+instance {σ : StateSetting} (st : State σ) (c : Cond) : Decidable (InputsKept st c) := by
+  unfold InputsKept
+  infer_instance
+
+/-- A read through the reference finds the one target its paths select: the state
+records the inputs under which it is selected. -/
+def TargetKept (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) : Prop :=
+  ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] → InputsKept st t.cond
+
 /-- A reference value that no binding of the state holds resolves in the store as one of
-a binding does (`SelectedSource`). -/
+a binding does (`SelectedSource`), and a read through it finds its target
+(`TargetKept`). -/
 def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) : Prop :=
   st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
-    st.tyOf (st.canon ref) = some t → σ.referent t = some ty → SelectedSource σ st v s ref h ty
+    st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
+      SelectedSource σ st v s ref h ty ∧ TargetKept σ st v ref
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
@@ -792,8 +816,9 @@ counts as valid the references this change of the store leaves valid
 (`historyAfter`). A write and the formation of a reference name the place the
 store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). A new root has a store root to itself, whose whole content its
-version gives. The elements a run is formed of are slots of what it is taken of
-(`TakesSlots`). A write through a reference no binding holds, such as one of the
+version gives. A run formed from storage selects slots of that storage
+(`TakesSlots`). One formed from a run selects elements of that run.
+A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still (`TemporaryResolves`):
 `referenceValid` asks of it only that it has a content, whatever was written since
 it was formed. A branch edge is taken where the
@@ -881,12 +906,16 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
       formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true ∧
       (extent.isNone || st.versionRead root path ||
-        independentRead σ st v a (st.formationTarget name) root path) = true
+        independentRead σ st v a (st.formationTarget name) root path) = true ∧
+      (contentIn (evalAll σ v (st.perform (.form name root path ty extent))) name).map Held.selectors =
+        some (rootKeys st a root)
   | .refPart name ref path ty =>
     a' = a ∧ NewNodesTaken σ st v (.refPart name ref path ty) ∧
       referenceValid st a v ref = true ∧
       ∃ t p, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-        throughPlace σ st v a.store ref t path = some p
+        throughPlace σ st v a.store ref t path = some p ∧
+        (contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
+          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors
   | .slice name len ref mode lo hi ty e =>
     a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true ∧
@@ -894,9 +923,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         TakesSlots σ ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name))
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
-      (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
-      TakesSlots σ (st.versionType root path) (some ty) (v.own name)
+      ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
+          contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
+        TakesSlots σ (st.versionType root path) (some ty) (v.own name))
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
@@ -941,9 +971,22 @@ def FromAct {σ : StateSetting} (st : State σ) (act : Act σ) (a a' : ArrivalAt
     (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧
     ActTaken σ st (v.supply batch) a a' act ∧ ActOutput st act (v.supply batch) w
 
+/-- The constraint after an act of which the run knows more: that the value `x`
+the state then has is `h`. -/
+def FromKnown {σ : StateSetting} (st : State σ) (act : Act σ) (a a' : ArrivalAt σ)
+    (prior : SValuation → Prop) (x : String) (h : Held) (w : SValuation) : Prop :=
+  FromAct st act a a' prior w ∧ contentIn (evalAll σ w (st.perform act)) x = some h
+
 /-- Every compatible incoming witness can be prepared with fresh
 inputs for this act. Its successor must respect that act's evidence.
-The empty list passes on exactly the incoming constraint. -/
+The empty list passes on exactly the incoming constraint.
+
+A run may know the content of a value its act makes (`known`), as a run past a
+call knows the result the call returned (`FromCall`). An object's creation and
+its share name the handle by a value of its own (`Act.own`), whose content the
+act leaves open: without this constructor the acts after it would have to hold of
+each handle, and the declaration of the root that holds the one the row made
+holds of that one alone. -/
 inductive ActsTaken (σ : StateSetting) : State σ → List (Act σ) → ArrivalAt σ → ArrivalAt σ →
     (SValuation → Prop) → (SValuation → Prop) → Prop
   | nil (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) :
@@ -953,6 +996,14 @@ inductive ActsTaken (σ : StateSetting) : State σ → List (Act σ) → Arrival
       (∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
         (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a a' act) →
       ActsTaken σ (st.perform act) acts a' a'' (FromAct st act a a' prior) out →
+      ActsTaken σ st (act :: acts) a a'' prior out
+  | known (st : State σ) (act : Act σ) (acts : List (Act σ)) (a a' a'' : ArrivalAt σ)
+      (prior : SValuation → Prop) (x : String) (h : Held) (out : SValuation → Prop) :
+      (st.perform act).isVal x = true →
+      (∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
+        (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a a' act ∧
+          contentIn (evalAll σ (v.supply batch) (st.perform act)) x = some h) →
+      ActsTaken σ (st.perform act) acts a' a'' (FromKnown st act a a' prior x h) out →
       ActsTaken σ st (act :: acts) a a'' prior out
 
 /-- The frame of a function's entry arrival: each parameter by its name,

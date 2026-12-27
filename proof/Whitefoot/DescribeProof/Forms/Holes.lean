@@ -397,8 +397,8 @@ theorem beside_atom (n : Tree) {k : Held → Row P} {s t : Store} (holed : Holed
   beside heldMark_names ((Paired.operands.operands prm src act scope fuel).1 n k (fun h => .finish (heldMark h))
     fun h => Paired.here h) holed clear walk acc
 
-theorem beside_place (n : Tree) {k : Place → Row P} {s t : Store} (holed : Holed taken s t)
-    (clear : Clear r (withPlace prm src act scope fuel n k) s taken) {fin : WalkEnd Place}
+theorem beside_place (n : Tree) {k : KeyedPlace → Row P} {s t : Store} (holed : Holed taken s t)
+    (clear : Clear r (withPlace prm src act scope fuel n k) s taken) {fin : WalkEnd KeyedPlace}
     (walk : Walks (Q := P) r t (withPlace prm src act scope fuel n) fin) (acc : List RowEvent) :
     (∃ why, execRow r (withPlace prm src act scope fuel n k) s acc = .stuck why ∧
       (stuckOwner why = some .operations → fin = .stops why)) ∨

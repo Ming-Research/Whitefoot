@@ -11,12 +11,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 (`ContextParts.lean`, part L12).
 
 - `own7`, `facts` and `apart`: what the judges separate, OWN-7's judgment
-  separates at the launch (#762); there the cells are lawful, the state's
-  answers true and the references well formed (`LaunchFactsHold`: #762 for the
-  state, #2088 and #1881 for its answers, #2118 for them at a launch in an
-  execution that has already overlapped members, whose states need not cover it,
-  #814 for the references, #1967 for the induction that gives them of each
-  launching machine); and two places of
+  separates at the launch (#762); there the cells are lawful, the answers true
+  of the values the two members compute, and the references well formed
+  (`LaunchFactsHold`: #762 for the state, #2088 and #1881 for its answers,
+  #2118 for them at a launch in an execution that has already overlapped
+  members, whose states need not cover it, #814 for the references, #1967 for
+  the induction that gives them of each launching machine); and two places of
   different roots the state answers apart are apart as the calls reach them
   (`WidenedApartHolds`, #2018). `launchesSeparate` proves from the three that
   what the judges separate is apart.
@@ -24,12 +24,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   view is, a `head`, `cap` or boundary, which no program writes [TYPE-2]
   (`WritesSpareWords`, #762). `launchWordsApart` proves from it and the three
   above that no member writes what another reads to find a place.
-- `covered`: the views cover what their members access: an access lies under a
-  listed place, or reads a word that says where one is (`FootAccess.Covers`),
-  both read by `launchDenotes`, as in `launchesSeparate`. `rowCoveredFromStart`
-  proves what a call accesses to lie under its callee's row, in the store in which
-  the callee first runs. The rest, up to the places of the launch, is #2184's;
-  `S5-PREMISES/2158.md` has the premises.
+- `covered`: outside the member's own storage, only reads of external constants
+  and frozen values need no entry. Other program accesses require a listed
+  cover, including position words (`FootAccess.Covers`), read by `launchDenotes`.
+  `rowCoveredFromStart` uses the store in which the callee first runs. For call
+  members #2204 owes exclusion of outside writes and coverage at launch
+  (`S5-PREMISES/2184.md`).
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).
@@ -39,11 +39,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   #762), no literal of the bodies holds a handle (#762) and the states'
   contents fit (`StateContentsFit`, #1953); #827 proves the liveness of held
   objects from that count.
-- `sites` and `views`: the reader's sites are of call statements, and the view
-  it gives of each has their members (#762). With them the launches fit their
-  views (`siteCode_launchesFit`), and no member's first frame makes a
-  self-tail transfer (`firstFramesMakeNoTail`); and no join stands between two
-  members of a site (`sitesFollow_of_formed`).
+- `sites` and `views`: the reader's sites are of statements and counted loops
+  of the source, none of which starts a context, and the view it gives of each
+  has their members (#762). With them the launches fit their views
+  (`siteCode_launchesFit`), and no member's first frame makes a self-tail
+  transfer (`firstFramesMakeNoTail`); and no join stands between two members of
+  a run (`sitesFollow_of_formed`).
 - `names`: no name of the source, and none of a parameter of an instance the
   reader gives of a function with no source body, is one the machine keeps for
   a member's copy of a cell, the source has none of the construct table's

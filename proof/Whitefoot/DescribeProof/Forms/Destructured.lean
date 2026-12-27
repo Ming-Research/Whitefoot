@@ -121,7 +121,7 @@ def BindsPart {σ : StateSetting} (pos : SPos) (q : PlaceAt) (z : (String × Str
     z.2.2 = .declare z.1.2 (binderName z.1.2 pos) (firstName pos s!"field {z.1.2}") (firstName pos s!"version {z.1.2}")
 
 theorem apart_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
-    {name : String} {pos : SPos} {caller : Option ActId} {stmt : Tree} {rd : ActReads σ} {fuel : Nat}
+    {name : String} {pos : SPos} {caller : Option SiteCaller} {stmt : Tree} {rd : ActReads σ} {fuel : Nat}
     {k : String}
     (kind : stmt.prod = "let_stmt") (test : testKind? stmt = none) (form : formOf stmt = some (k, "destructure"))
     {p : Tree} (target : stmt.kids.find? (·.prod == "place") = some p) :
@@ -203,12 +203,12 @@ def fieldWrites (act : ActId) (pos : SPos) (fields : List String) (v : Owned) (b
 /-- The row finds the place, takes its value and binds the fields. It stops
 there on a value that is a reference and on a type that is no struct. -/
 theorem apart_row {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn} {pi : PosInfo} {name : String}
-    {pos : SPos} {caller : Option ActId} {k : String} (kind : pi.stmt.prod = "let_stmt")
+    {pos : SPos} {caller : Option SiteCaller} {k : String} (kind : pi.stmt.prod = "let_stmt")
     (form : formOf pi.stmt = some (k, "destructure")) {p : Tree}
     (target : pi.stmt.kids.find? (·.prod == "place") = some p) (one : OneList pi.stmt.kids) :
     ∃ onward : Held → Row SourcePt,
       stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
-        withPlace prm src act pi.scope pi.fuel p (fun q => taking (hasLeaf pi.stmt.kids "move") q onward) ∧
+        withPlace prm src act pi.scope pi.fuel p (fun q => taking (hasLeaf pi.stmt.kids "move") q.place onward) ∧
       ∀ h, (∃ v tag fields, h = .owned v ∧
           prm.callee src (namedType pi.fuel pi.stmt.kids) = .construction tag fields ∧
           onward h = writeAll (fieldWrites act pos fields v (fieldsBound pi.stmt.kids))
@@ -257,7 +257,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
-  {caller : Option ActId} {acc : List RowEvent}
+  {caller : Option SiteCaller} {acc : List RowEvent}
 
 /-- A destructuring's row goes on by the edge of its point. -/
 theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
@@ -319,10 +319,10 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
   revert stood
   rw [edges, steps, row.scope, fuels]
   intro stood
-  refine does_place row.expressions row.ready row.at_ row.fn_ row.reads within place gives begun.along
+  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within place gives begun.along
     (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood
-    fun h b out acc' along taken stood' is => ?_
+    fun h b out acc' along taken stood' walk is => ?_
   rw [List.nil_append] at along stood' is
   refine does_taking_known row.plain fun content got exists_ => ?_
   rcases goes content with ⟨v, tag, fields, rfl, type, writes⟩ | ⟨why, outside, other⟩
@@ -336,7 +336,7 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
     gives
     along
     valid := stood'.valid
-    path := ⟨_, _, _, stood.path, stood'.path⟩
+    path := ⟨_, _, _, stood.path, stood'.path, walk⟩
     is := fun w holds covers => is w holds covers exists_ used }
   -- Each bound field has an index among the type's fields.
   have index : ∀ z ∈ zs, ∃ i, fields.findIdx? (· == z.1.1) = some i := by
@@ -379,17 +379,17 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
   · rw [readsAre]
     intro c last acc'' along' stood'' same _ values
     -- The binders written, each with the part of its field.
-    obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
+    obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → PartBinding,
         binder = fun z => ⟨z.1.2, binderName z.1.2 pos, firstName pos s!"field {z.1.2}",
           firstName pos s!"version {z.1.2}",
           .owned ((((partsOf v)[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD v)⟩ := ⟨_, rfl⟩
-    have declared : (zs.map binder).map Binds.act = zs.map (·.2.2) := by
+    have declared : (zs.map binder).map PartBinding.act = zs.map (·.2.2) := by
       rw [List.map_map]
       refine List.map_congr_left fun z mem => ?_
       rw [(each z mem).2, isBinder]
       rfl
     have written_ : fieldWrites f.readAct pos fields v (fieldsBound pi.stmt.kids) =
-        (zs.map binder).map (Binds.write f.readAct) := by
+        (zs.map binder).map (PartBinding.write f.readAct) := by
       unfold fieldWrites
       rw [listed, List.filterMap_map, List.map_map]
       refine filterMap_map fun z mem => ?_
@@ -399,7 +399,7 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
       dsimp only at has
       rw [at_, Option.getD_some] at has
       rw [isBinder]
-      simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, Binds.write]
+      simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq, PartBinding.write]
     rw [writes, written_] at stood'' ⊢
     have places : ∀ r, c.place r = (R.reading src m prior s f).place r := fun r =>
       (congrFun same r).trans (row.places along (edgeV.before) rootlessA r)

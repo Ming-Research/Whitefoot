@@ -166,36 +166,42 @@ structure MemberStatement (prm : RowParams) (src : Source) (s : SourceSite) (f :
   call : ∃ c rest, s0.stmt.kids = c :: rest ∧ (callOf prm src (.node "expr" [c])).isSome = true
   leads : s.leadsOn f p = true
 
-theorem member_statement {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {act : ActId} {p : SPos}
-    {e : SourcePt × List (String × Held)} (h : siteMember prm src s f act p = .ok e) :
+/-- A member launched as a call read in the activation that reached the site
+is of such a statement. -/
+theorem member_statement {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {inside : Option MemberAt}
+    {act : ActId} {refs : List (String × Held)} {p : SPos} {e : SourcePt × List (String × Held)}
+    (h : siteMember prm src s f inside act refs p = .ok e) (read : e.1.callAct?.isSome = true) :
     ∃ s0, MemberStatement prm src s f p s0 := by
   unfold siteMember at h
-  cases info : posInfo f p with
-  | none =>
-    rw [info] at h
-    cases h
-  | some pi =>
+  split at h
+  · cases h
+  · rename_i pi info
     obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.1 info
     subst eq
-    simp only [info] at h
-    cases kids : s0.stmt.kids with
-    | nil => simp [kids] at h
-    | cons c rest =>
-      simp only [kids] at h
-      cases whole : partMove? (scopeAt f p) s0.stmt with
-      | some _ =>
-        simp only [whole] at h
-        cases h
-      | none =>
-        simp only [whole] at h
+    split at h
+    · cases h
+    · rename_i whole
+      split at h
+      · cases h
+      · rename_i leads
         split at h
         · rename_i call
-          rw [Bool.and_eq_true] at call
-          split at h
-          · rename_i leads
-            exact ⟨s0, at_, beq_iff_eq.1 call.1, whole, ⟨c, rest, kids, call.2⟩, leads⟩
-          · cases h
+          have call := (Bool.and_eq_true_iff.1 call).2
+          unfold callStatement at call
+          obtain ⟨kind, called⟩ := Bool.and_eq_true_iff.1 call
+          have called : (s0.stmt.kids.head?.bind fun c => callOf prm src (.node "expr" [c])).isSome = true := called
+          cases kids : s0.stmt.kids with
+          | nil =>
+            rw [kids] at called
+            cases called
+          | cons c rest =>
+            rw [kids] at called
+            exact ⟨s0, at_, beq_iff_eq.1 kind, whole, ⟨c, rest, kids, called⟩, by simpa using leads⟩
         · cases h
+          unfold MemberAt.next at read
+          split at read
+          · split at read <;> cases read
+          · cases read
 
 private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except String β} {b : β}
     (h : (x >>= k) = .ok b) : ∃ a, x = .ok a ∧ k a = .ok b := by
@@ -318,9 +324,10 @@ theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s :
       · exact release_closed phase member.kind e he
     exact some_ (by simp [opens_closed closed])
 
-/-- No join is at a member's point. -/
+/-- No join is at a point of a member read in the activation that reached its
+site. -/
 theorem joinOf_member {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
-    (member : pt.caller.isSome = true) : (R.symbolic src).joinOf pt = none := by
+    (member : pt.callAct?.isSome = true) : (R.symbolic src).joinOf pt = none := by
   have joins : (R.symbolic src).joins = (R.source src).fns.flatMap fun f => (partOf R src f).joins := by
     change ((R.source src).fns.map (partOf R src)).flatMap (·.joins) = _
     rw [List.flatMap_map]
@@ -359,7 +366,8 @@ theorem joinOf_member {R : Reader} {src : SourceProgram} (reads : R.Reads src) {
       exact (live_arrives _ _ _ g e he).2.2.1
     · cases goes
   have same : y.1 = pt := same
-  rw [← same, at_, target] at member
+  rw [← same, at_] at member
+  simp only [SourcePt.callAct?, target] at member
   cases member
 
 end SiteEdges

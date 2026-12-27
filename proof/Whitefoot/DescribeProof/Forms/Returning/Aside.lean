@@ -97,30 +97,27 @@ theorem declare_aside {st : State σ} {a b : ArrivalAt σ} {y root x ver : Strin
     (same : ∀ r ∈ st.roots, σ.refValid h (.binding act r.1) = σ.refValid a.history (.binding act r.1)) :
     ActsTaken σ st [.declare y root x ver] a { b with history := h } prior
       (FromAct st (.declare y root x ver) a { b with history := h } prior) := by
-  cases taken with
-  | cons _ _ _ _ _ _ _ _ here done_ =>
-    cases done_
-    refine taken_one fun v holds covers => ?_
-    obtain ⟨batch, fresh, p, place, put, entry, took, others, constants, placement, typed, _, whole⟩ := here v holds covers
-    rw [at_] at place
-    cases place
-    refine ⟨batch, fresh, _, at_, put, entry, took, others, constants, placement, typed, ?_, whole⟩
-    have content := value v holds covers
-    rw [← evalAll_supply v st batch fresh] at content
-    unfold historyAfter
-    rw [content, Bool.and_eq_true]
-    refine ⟨?_, rfl⟩
-    simp only [validAfter, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true, beq_iff_eq]
-    intro r mem q at'
-    refine .inr fun held got => ?_
-    cases refers : held.targets.isNone with
-    | true => exact .inl rfl
-    | false =>
-      obtain ⟨own, off⟩ := spares r mem q at' held got refers
-      have ended : held.endedBy (.write (Place.binding act root)) = false := (spared_ends off).1
-      refine .inr ?_
-      show σ.refValid h q.root = (σ.refValid a.history q.root && !held.endedBy (.write (Place.binding act root)))
-      rw [ended, own, same r mem, Bool.not_false, Bool.and_true]
+  refine taken_one fun v holds covers => ?_
+  obtain ⟨batch, fresh, p, place, put, entry, took, others, constants, placement, typed, _, whole⟩ := prepare_one taken v holds covers
+  rw [at_] at place
+  cases place
+  refine ⟨batch, fresh, _, at_, put, entry, took, others, constants, placement, typed, ?_, whole⟩
+  have content := value v holds covers
+  rw [← evalAll_supply v st batch fresh] at content
+  unfold historyAfter
+  rw [content, Bool.and_eq_true]
+  refine ⟨?_, rfl⟩
+  simp only [validAfter, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true, beq_iff_eq]
+  intro r mem q at'
+  refine .inr fun held got => ?_
+  cases refers : held.targets.isNone with
+  | true => exact .inl rfl
+  | false =>
+    obtain ⟨own, off⟩ := spares r mem q at' held got refers
+    have ended : held.endedBy (.write (Place.binding act root)) = false := (spared_ends off).1
+    refine .inr ?_
+    show σ.refValid h q.root = (σ.refValid a.history q.root && !held.endedBy (.write (Place.binding act root)))
+    rw [ended, own, same r mem, Bool.not_false, Bool.and_true]
 
 /-- After such a binding its references spare it still. -/
 theorem spares_declared {st : State σ} {a b : ArrivalAt σ} {act : ActId} {y root x ver : String} {w : Owned}

@@ -235,14 +235,18 @@ theorem acts_apart (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} 
     {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a b prior out) :
     st.WellFormed = true → st.actsFormed acts = true → (∃ w, out w) →
       b.entry = a.entry ∧ (Separate st a → Separate (st.applyAll acts) b) := by
-  induction taken with
-  | nil => exact fun _ _ _ => ⟨rfl, id⟩
-  | cons st act acts a a' a'' prior out _ rest ih =>
+  induction acts generalizing st a prior with
+  | nil =>
+    cases taken
+    exact fun _ _ _ => ⟨rfl, id⟩
+  | cons act acts ih =>
+    obtain ⟨_, _, head, rest⟩ := FormsProof.taken_split [act] taken
     intro wf formed ⟨w, hw⟩
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have wf' := (Identities.perform_ok laws wf formed.1).2
-    obtain ⟨_, ⟨_, _, _, _, _, one, _⟩, _⟩ := Identities.acts_keep laws rest wf' formed.2 w hw
-    obtain ⟨entry, separate⟩ := ih wf' formed.2 ⟨w, hw⟩
+    obtain ⟨u, admitted, _⟩ := Identities.acts_keep laws rest wf' formed.2 w hw
+    obtain ⟨_, _, _, _, _, one, _⟩ := FormsProof.from_one head u admitted
+    obtain ⟨entry, separate⟩ := ih rest wf' formed.2 ⟨w, hw⟩
     exact ⟨entry.trans (FormsProof.act_keeps one).1, fun h => separate (act_apart laws wf formed.1 one h)⟩
 
 /-! ## Transfers -/

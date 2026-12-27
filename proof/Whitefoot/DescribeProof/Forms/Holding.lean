@@ -349,7 +349,7 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
       have walk : ∀ k : Held → Row SourcePt, withAtom (R.params src) (R.source src) f.readAct rd.names (n + 1)
           (.node ap [.leaf w, .node "place" (.node "pbase" [.leaf y] :: steps)]) k =
             withPlace (R.params src) (R.source src) f.readAct rd.names n
-              (.node "place" (.node "pbase" [.leaf y] :: steps)) fun q => .consume q k := by
+              (.node "place" (.node "pbase" [.leaf y] :: steps)) fun q => .consume q.place k := by
         intro k
         simp only [withAtom, Tree.kids]
       rw [walk] at ahead ⊢

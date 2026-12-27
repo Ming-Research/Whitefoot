@@ -118,11 +118,12 @@ theorem leaves_first
 
 /-- A root leaves scope: the next arrival has as its history the trace with the
 ends of all that have left. The root is a binding whose end the row has on this
-way, or one the trace refers to nowhere, as those that only acts have. -/
+way, or one no valid reference of the trace selects a place of, as those that only acts
+have. -/
 theorem leave_step {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {root : String}
     (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
     (place : a.place root = some (.binding act root))
-    (known : Root.binding act root ∈ ends ∨ Unreferred t (.binding act root)) :
+    (known : Root.binding act root ∈ ends ∨ Unselected t (.binding act root)) :
     ∃ h, historyLeft st a { a with history := h } root = true ∧
       Reader.validAt (st.leave root) act t ends { a with history := h } = true ∧
       RefsLast (st.leave root) act t { a with history := h } := by
@@ -152,7 +153,6 @@ theorem leave_step {hist : Array Event → σ.History} (reads : ReadsTrace σ hi
     | false => rfl
     | true =>
       obtain ⟨i, last⟩ := last was
-      obtain ⟨old, at_, is⟩ := last_event last
       rw [Bool.true_and, Bool.true_and, ← Bool.not_or]
       congr 1
       rw [Bool.eq_iff_iff, Bool.or_eq_true, ended_scope, ended_scope, ended_scope]
@@ -173,7 +173,7 @@ theorem leave_step {hist : Array Event → σ.History} (reads : ReadsTrace σ hi
           · refine ⟨q, sel, mem_ended.2 ⟨by rw [mine]; exact known, fun x hx eq => ?_⟩⟩
             rw [mine] at eq
             exact (mem_leave.1 hx).2 (Root.binding.inj eq).2.symm
-          · exact absurd mine (known i old at_ _ _ _ is q sel)
+          · exact absurd mine (known _ _ _ _ last was q sel)
 
 end Leaves
 

@@ -158,53 +158,50 @@ theorem Lagging.settle {hist : Array Event → (R.setting src).History} (reads :
     (more : ActsTaken (R.setting src) (st0.applyAll done) [.write c [] .consumed ver] a b held out) :
     ∃ out', ActsTaken (R.setting src) (st0.applyAll done) [.write c [] .consumed ver] a
       { b with history := hist (tracedBy m s acc') } held out' := by
-  cases more with
-  | cons _ _ _ _ _ _ _ _ here rest =>
-    cases rest
-    refine ⟨_, taken_one fun v holds covers => ?_⟩
-    obtain ⟨batch, fresh, p, h, formal, place, gives, put, same, attributed, apart, typed, after, alike⟩ := here v holds covers
-    have is : p = Place.binding f.readAct c := by
-      rw [whole_place (coversUnder_supply batch fresh covers) plain known at_] at place
-      exact (Option.some.inj place).symm
-    subst is
-    refine ⟨batch, fresh, _, h, formal, place, gives, put, same, attributed, apart, typed, ?_, alike⟩
-    simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
-      beq_iff_eq] at after ⊢
-    have gives : h = none := gives
-    subst gives
-    refine ⟨fun r mem q at' => ?_, .inr fun _ no => nomatch no⟩
-    rcases after.1 r mem q at' with same | after
-    · exact .inl same
-    refine .inr fun held got => ?_
-    rcases after held got with owned | after
-    · exact .inl owned
-    cases refers : held.targets.isNone with
-    | true => exact .inl rfl
-    | false =>
-      refine .inr (Eq.trans ?_ after)
-      have ne : q.root ≠ .binding f.readAct c := by
-        intro same
-        have root := root_of_reference got refers
-        rw [same, whole] at root
-        cases root
-        cases refers
-      have got' : b.store.get? q = some held := by rw [store, Store.get?_setRoot_other _ _ ne]; exact got
-      obtain ⟨r', mem', eq⟩ := roots r mem
-      have at' : b.place r'.1 = some q := by rw [placed, eq]; exact at'
-      have root := lag.placed r' mem' q at' held got' refers
-      show (R.setting src).refValid (hist (tracedBy m s acc')) q.root = (R.setting src).refValid b.history q.root
-      rw [(reads _ _).1, Bool.eq_iff_iff]
-      constructor
-      · intro valid
-        have kept := List.all_eq_true.1 lag.valid r' mem'
-        have kept : (!Kernel.refValid (tracedBy m s acc') (.binding f.readAct r'.1) ||
-          (R.setting src).refValid b.history (.binding f.readAct r'.1)) = true := kept
-        rw [← root, valid] at kept
-        exact kept
-      · intro valid
-        rcases lag.exact r' mem' q at' held got' refers valid with valid | ⟨_, no, _⟩
-        · exact valid
-        · cases no
+  refine ⟨_, taken_one fun v holds covers => ?_⟩
+  obtain ⟨batch, fresh, p, h, formal, place, gives, put, same, attributed, apart, typed, after, alike⟩ := prepare_one more v holds covers
+  have is : p = Place.binding f.readAct c := by
+    rw [whole_place (coversUnder_supply batch fresh covers) plain known at_] at place
+    exact (Option.some.inj place).symm
+  subst is
+  refine ⟨batch, fresh, _, h, formal, place, gives, put, same, attributed, apart, typed, ?_, alike⟩
+  simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
+    beq_iff_eq] at after ⊢
+  have gives : h = none := gives
+  subst gives
+  refine ⟨fun r mem q at' => ?_, .inr fun _ no => nomatch no⟩
+  rcases after.1 r mem q at' with same | after
+  · exact .inl same
+  refine .inr fun held got => ?_
+  rcases after held got with owned | after
+  · exact .inl owned
+  cases refers : held.targets.isNone with
+  | true => exact .inl rfl
+  | false =>
+    refine .inr (Eq.trans ?_ after)
+    have ne : q.root ≠ .binding f.readAct c := by
+      intro same
+      have root := root_of_reference got refers
+      rw [same, whole] at root
+      cases root
+      cases refers
+    have got' : b.store.get? q = some held := by rw [store, Store.get?_setRoot_other _ _ ne]; exact got
+    obtain ⟨r', mem', eq⟩ := roots r mem
+    have at' : b.place r'.1 = some q := by rw [placed, eq]; exact at'
+    have root := lag.placed r' mem' q at' held got' refers
+    show (R.setting src).refValid (hist (tracedBy m s acc')) q.root = (R.setting src).refValid b.history q.root
+    rw [(reads _ _).1, Bool.eq_iff_iff]
+    constructor
+    · intro valid
+      have kept := List.all_eq_true.1 lag.valid r' mem'
+      have kept : (!Kernel.refValid (tracedBy m s acc') (.binding f.readAct r'.1) ||
+        (R.setting src).refValid b.history (.binding f.readAct r'.1)) = true := kept
+      rw [← root, valid] at kept
+      exact kept
+    · intro valid
+      rcases lag.exact r' mem' q at' held got' refers valid with valid | ⟨_, no, _⟩
+      · exact valid
+      · cases no
 
 /-- The owners end, one after another, and the arrival has caught up with the
 store and the trace. -/

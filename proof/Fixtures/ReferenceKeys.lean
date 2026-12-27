@@ -1,0 +1,156 @@
+import Fixtures.RowActsInstances
+import Whitefoot.Realizes
+
+/-!
+# The key sets of a reference formed through another
+
+A reference formed through `r^` depends on what `r` depends on, so it carries
+the key sets of `r` [REF-2], and one formed of a place no reference leads to
+carries none (`pathSelectors`). Each part takes one such formation on both
+sides: the row's own evaluation of the borrow, and the act that gives the
+state its reference. The last part says which references have a root the source knows,
+whose keys the act takes from the root (`rootKeys`): one through a parameter that is
+never assigned, and none formed below a subscript or through one that is assigned.
+-/
+
+namespace ReferenceKeys
+
+open Kernel
+
+/-! ## The row -/
+
+namespace Rows
+
+open ArrayLayoutProbe Fixture
+
+def text : String :=
+  "fn pick(p: &Array<u64, 2>, v: &[u64], i: u64) -> result: u64 reads(p), reads(v) {\n" ++
+    "  let a = &p^;\n  let b = &p^[i];\n  let c = &p^[0_u64..i];\n  let d = &v^[i];\n  let e = &v^[0_u64..i];\n" ++
+    "  let f = &p^[0_u64..i][0_u64];\n  let g = &v^[0_u64..i][0_u64];\n  let h = &i;\n  return i;\n}\n"
+
+def source : Option Source :=
+  match judgeRecord .source (bytesOf text) with
+  | .derived tree _ => some (readSource tree)
+  | _ => none
+
+def keys : List Place := [Place.binding act "k"]
+def table : Place := Place.binding act "a"
+
+/-- `p` refers to the words of `table`, and `v` to its two elements, both
+under one key. -/
+def entering : Store :=
+  [("p", Held.ref table keys), ("v", .range table.run [table.below [Layout.slots, 1], table.below [Layout.slots, 0]] keys),
+    ("i", .owned (u64V 1))].foldl (fun s x => s.setRoot (.binding act x.1) (some x.2)) ArrayLayoutProbe.store
+
+/-- The key sets of the reference the borrow of `pick`'s `n`-th statement
+gives. -/
+def formed (n : Nat) : Option (List Place) := do
+  let src ← source
+  let f ← src.fn? "pick"
+  let s ← stmtAt f.body [n]
+  let b ← s.stmt.own.find? fun t => t.prod == "atom" && t.kids.any (·.prod == "borrow_expr")
+  let row (ks : List Place) : Row SourcePt := withAtom Fixture.params src act (scopeAt f [n]) 60 b fun h =>
+    .outside (if h.targets.isSome && h.selectors == ks then "same" else "other")
+  let gives (ks : List Place) := match execRow {} (row ks) entering [] with | .stuck why => why == "same" | _ => false
+  [[], keys].find? gives
+
+/-- The key sets the ownership walk records for a reference formed through the
+binding `r`, or of the binding itself. -/
+def recorded (r : String) (through : Bool) : List Place :=
+  pathSelectors entering act (fun _ => none) (⟨.binding r, if through then [.deref] else []⟩ : RPlace String)
+
+#guard recorded "p" true == keys && recorded "v" true == keys && recorded "i" false == []
+#guard (List.range 8).map formed == (List.replicate 7 (some keys)) ++ [some []]
+
+end Rows
+
+/-! ## The acts -/
+
+namespace Acts
+
+open StateCounter RelProbe StateProbe
+
+def keys : List Place := [pl "k"]
+def pairs : Owned := .fullArray [pairV 1 2 3, pairV 4 5 6]
+
+/-- `f(p: &Pair)`, where `p` refers to `d` under the key `k`. -/
+def entry : Cx := entryRoots cx (sigOf [("p", .ref .pair, true)])
+def arrival : ArrivalAt cx :=
+  { arriveCx [("p", .ref (pl "d") keys), ("d", .owned (pairV 3 7 9))] (places := [(referentName "p", "d")]) with
+    history := [rootOf "p"] }
+def valuation (own : List (String × Held) := []) : SValuation :=
+  val arrival [(entryVerName (referentName "p"), pairV 3 7 9)] (("&p", .ref (pl "d") keys) :: own)
+
+/-- Whether `act` is taken at the arrival with `h` the value of `x`. -/
+def taken (st : Cx) (a : ArrivalAt cx) (v : SValuation) (act : Act cx) (x : String) (h : Held) : Bool :=
+  (StatementInstances.takeActs { v with own := fun y => if y = x then some h else v.own y } st [act] a v).isSome
+
+def field : Place := (pl "d").below [0]
+#guard covers entry arrival (valuation)
+
+/-- `&p^.lo`. -/
+def part : Act cx := .form "r" (referentName "p") [.field "lo"] (.ref u64) none
+#guard taken entry arrival (valuation) part "r" (.ref field keys)
+#guard !taken entry arrival (valuation) part "r" (.ref field [])
+
+/-- `&x.lo`, of a variable. -/
+def owner : Cx := ({} : Cx).applyAll [.lit "X" (pairV 3 7 9) .pair, .declare "x" "x" "X" "x0"]
+def owned : ArrivalAt cx := arriveCx [("x", .owned (pairV 3 7 9))]
+def direct : Act cx := .form "r" "x" [.field "lo"] (.ref u64) none
+#guard taken owner owned (val owned []) direct "r" (.ref ((pl "x").below [0]) [])
+#guard !taken owner owned (val owned []) direct "r" (.ref ((pl "x").below [0]) keys)
+
+/-- `&q^.lo`, where `q` is a reference to `x`. -/
+def holding : Cx := owner.perform (.form "q" "x" [] (.ref .pair) none)
+def below : Act cx := .refPart "r" "q" [.field "lo"] (.ref u64)
+def refers (held : List Place) : SValuation := val owned [] [("q", .ref (pl "x") held)]
+#guard taken holding owned (refers keys) below "r" (.ref ((pl "x").below [0]) keys)
+#guard !taken holding owned (refers keys) below "r" (.ref ((pl "x").below [0]) [])
+
+/-- `&p^[1..3]`, where `p` refers to one array, `d`, under `held`. -/
+def arrays : Cx := (entryRoots cx (sigOf [("p", .ref (.arr u64), true)])).applyAll
+  [.lit "one" (u 1) u64, .lit "three" (u 3) u64]
+def cut (held run : List Place) : Bool :=
+  let words := arrV [10, 11, 12, 13]
+  let a : ArrivalAt cx :=
+    { arriveCx [("p", .ref (pl "d") held), ("d", .owned words)] (places := [(referentName "p", "d")]) with
+      history := [rootOf "p"] }
+  let elements := [(pl "d").below [Layout.slots, 1], (pl "d").below [Layout.slots, 2]]
+  let v := val a [(entryVerName (referentName "p"), words)]
+    [("&p", .ref (pl "d") held), ("r", .range (pl "d").run elements run)]
+  rangeAt cx arrays v a "r" (referentName "p") [] (.ref (.arr u64)) (.interval .contiguous "one" "three" none) (lit 2)
+#guard cut keys keys && cut [] []
+#guard !cut keys [] && !cut [] keys
+
+end Acts
+
+/-! ## The roots the source knows -/
+
+namespace Roots
+
+open Fixture
+
+def text : String :=
+  "fn known(p: &Array<u64, 2>) -> result: u64 reads(p) {\n  let a = &p^;\n  let b = &a^;\n  let c = &b^[0_u64];\n" ++
+    "  let d = &c^;\n  return 0_u64;\n}\n\n" ++
+  "fn assigned(p: &Array<u64, 2>, q: &Array<u64, 2>) -> result: u64 reads(p), reads(q) {\n  let a = &p^;\n" ++
+    "  set p = q;\n  let b = &a^;\n  let c = &q^;\n  return 0_u64;\n}\n\n" ++
+  "fn selected(i: u64) -> result: u64 pure {\n  let x = array_filled::<u64, 2>(value: 1_u64);\n  let a = &x[i];\n" ++
+    "  let b = &a^;\n  let c = &x;\n  return 0_u64;\n}\n"
+
+/-- The root the source knows for each named binding at the end of a function. -/
+def roots (fn : String) (names : List String) : Option (List (Option String)) := do
+  let .derived tree _ := judgeRecord .source (bytesOf text) | none
+  let f ← (readSource tree).fn? fn
+  let pos := [f.body.length - 1]
+  names.mapM fun x => ((scopeAt f pos).lookup x).map (referentAt f pos)
+
+#guard roots "known" ["p", "a", "b", "c", "d"] ==
+  some [some (referentName "p"), some (referentName "p"), some (referentName "p"), none, none]
+#guard roots "assigned" ["p", "a", "b", "q", "c"] ==
+  some [none, none, none, some (referentName "q"), some (referentName "q")]
+#guard (roots "selected" ["a", "b", "c"]).map (·.map Option.isSome) == some [false, false, true]
+
+end Roots
+
+end ReferenceKeys

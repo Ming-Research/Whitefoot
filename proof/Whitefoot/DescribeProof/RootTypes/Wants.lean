@@ -199,14 +199,16 @@ structure Clean (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f 
   kind : Kinds f r
   slot : ¬Slot r
 
-/-- What a point wants of the type of a root. -/
+/-- What a point wants of the type of a root. A slot is of a move whose first
+row has acts, so its parts are places that have types (`MovesParts`). -/
 structure Want (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat)
     (r : String) (ty : σ.Ty) : Prop where
   binding : r ∈ bindingRoots f → Fixed prm sp src f r ty
   referent : ∀ b ∈ bindingRoots f, r = referentName b → ∃ t, Fixed prm sp src f b t ∧ σ.referent t = some ty
   kind : ¬Slot r → Kinds f r
   slot : Slot r → ∃ m ∈ slotsAt prm src f pos phase, ∃ x ∈ m.held, r = binderName x.1 pos ∧
-    ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty)
+    ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty) ∧
+    MovesParts σ prm src f pos m
 
 theorem Clean.want {r : String} {ty : σ.Ty} (h : Clean prm sp src f r ty) (pos : SPos) (phase : Nat) :
     Want prm sp src f pos phase r ty := ⟨h.binding, h.referent, fun _ => h.kind, fun s => absurd s h.slot⟩
@@ -247,7 +249,7 @@ theorem roots_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
   · obtain ⟨ty, ht, want⟩ := at_ hv
     have number := held_numbered reads hf hm
     obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
-    obtain ⟨m', hm', x', hx', e, is⟩ := want.slot ⟨i, pos, by rw [number i x hi]⟩
+    obtain ⟨m', hm', x', hx', e, is, _⟩ := want.slot ⟨i, pos, by rw [number i x hi]⟩
     cases held_one (slots_held hm') hm
     cases number.one hx' hx (binder_name e).symm
     rw [ht, is mem]

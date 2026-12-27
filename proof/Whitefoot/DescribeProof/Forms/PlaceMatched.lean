@@ -142,7 +142,7 @@ theorem scrutinee_row {act : ActId} {scope : List (String × String)} {near : Na
     (is : ScrutineeOf c moved (.node "place" ps)) (measured : measured? prm src (.node "place" ps) = none)
     (k : Held → Row SourcePt) :
     withExpr prm src act scope (near + 1) c k =
-      withPlace prm src act scope near (.node "place" ps) fun q => taking moved q k := by
+      withPlace prm src act scope near (.node "place" ps) fun q => taking moved q.place k := by
   rcases is with ⟨rfl, w, kids⟩ | ⟨rfl, kids⟩
   · unfold withExpr
     rw [kids]
@@ -185,7 +185,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
-  {caller : Option ActId} {acc : List RowEvent}
+  {caller : Option SiteCaller} {acc : List RowEvent}
 
 set_option maxHeartbeats 1000000 in
 /-- The row of a match on a place of its own goes on by the edge of the arm it
@@ -330,7 +330,7 @@ theorem place_match_takes
   refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_succ near) within rfl place
     begun.along (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood
-    fun h b out acc' along taken stood' is_ => ?_
+    fun h b out acc' along taken stood' walk is_ => ?_
   rw [List.nil_append] at along stood' is_
   refine does_taking_known row.plain fun content got exists_ => ?_
   cases content with
@@ -350,7 +350,7 @@ theorem place_match_takes
     gives := place
     along
     valid := stood'.valid
-    path := ⟨_, _, _, stood.path, stood'.path⟩
+    path := ⟨_, _, _, stood.path, stood'.path, walk⟩
     is := fun w holds covers => is_ w holds covers exists_ used }
   have readsN := reads near rfl
   obtain ⟨arm, pat, atArm, atPat, patOf, says, before, known⟩ :=
@@ -463,17 +463,17 @@ theorem place_match_takes
       exact payloads j _ (named_at at_)
   · intro c last acc'' along' stood'' same _ values
     -- The binders written, each with the payload of its field.
-    obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
+    obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → PartBinding,
         binder = fun z => ⟨z.1.2, binderName z.1.2 (pos ++ [k]), armName pos k s!"payload {z.1.2}",
           armName pos k s!"version {z.1.2}",
           .owned ((((partsOf v)[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD v)⟩ := ⟨_, rfl⟩
-    have declares : (zs.map binder).map Binds.act = zs.map (·.2.2) := by
+    have declares : (zs.map binder).map PartBinding.act = zs.map (·.2.2) := by
       rw [List.map_map]
       refine List.map_congr_left fun z mem => ?_
       rw [(readOf z mem).2, isBinder]
       rfl
     have written_ : armWrites (R.params src) (R.source src) f.readAct pos k (some arm) none v =
-        (zs.map binder).map (Binds.write f.readAct) := by
+        (zs.map binder).map (PartBinding.write f.readAct) := by
       by_cases bare : zs = []
       · rw [armWrites_bare (by rw [binders, bare]; rfl), bare]
         rfl
@@ -487,7 +487,7 @@ theorem place_match_takes
         rw [at_, Option.getD_some] at has
         rw [isBinder]
         simp only [Function.comp_apply, at_, Option.bind_some, Option.getD_some, has, Option.map_some, id_eq,
-          Binds.write]
+          PartBinding.write]
     rw [onward, written_] at stood'' ⊢
     have places : ∀ r, c.place r = (R.reading src m prior s f).place r := fun r =>
       (congrFun same r).trans (row.places along edgeV.before rootlessA r)

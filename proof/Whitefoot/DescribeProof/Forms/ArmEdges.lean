@@ -387,7 +387,7 @@ theorem armed_at {s : Tree} {pos : SPos} {nm : String → String} {after : List 
           exact ⟨m', t, rest, rfl, kids, h, d, each⟩
 
 /-- The edges of a match on an expression, or none where it has no acts. -/
-theorem matched_edges {fn : SourceFn} {name : String} {pos : SPos} {caller : Option ActId} {s : Tree} {rd : ActReads σ}
+theorem matched_edges {fn : SourceFn} {name : String} {pos : SPos} {caller : Option SiteCaller} {s : Tree} {rd : ActReads σ}
     {fuel : Nat} (test : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some c)
     (declared : declaredCall? prm sp src c = none) :
@@ -416,7 +416,7 @@ end Edges
 /-- The binders the row writes for the arm it enters: the payloads themselves,
 or, for a value that stays at `through`, references to them. -/
 def armWrites (prm : RowParams) (src : Source) (act : ActId) (pos : SPos) (k : Nat) (arm : Option Tree)
-    (through : Option Place) (v : Owned) : List (Place × Held) :=
+    (through : Option KeyedPlace) (v : Owned) : List (Place × Held) :=
   match arm, (arm.bind fun a => firstLeaf? a.kids) with
   | some a, some _ =>
     match prm.arm src a with
@@ -425,14 +425,14 @@ def armWrites (prm : RowParams) (src : Source) (act : ActId) (pos : SPos) (k : N
         (fields.findIdx? (· == fld)).bind fun i =>
           ((partsOf v)[i]?.bind id).map fun pv =>
             (Place.binding act (binderName b (pos ++ [k])), match through with
-              | some q => Held.ref { q with path := q.path ++ [i] }
+              | some q => (q.below [i]).borrowed
               | none => Held.owned pv)
     | _ => []
   | _, _ => []
 
 /-- An arm without binders has nothing written. -/
 theorem armWrites_bare {prm : RowParams} {src : Source} {act : ActId} {pos : SPos} {k : Nat} {a : Tree}
-    {through : Option Place} {v : Owned} (none_ : armBinders a = []) :
+    {through : Option KeyedPlace} {v : Owned} (none_ : armBinders a = []) :
     armWrites prm src act pos k (some a) through v = [] := by
   simp only [armWrites, Option.bind_some]
   cases firstLeaf? a.kids <;> simp [none_] <;> split <;> rfl
@@ -448,7 +448,7 @@ theorem armWrites_held {prm : RowParams} {src : Source} {act : ActId} {pos : SPo
 
 /-- What the row of the match `s` does with its scrutinee's value. -/
 def dispatched (prm : RowParams) (src : Source) (act : ActId) (fn : SourceFn) (P : SourcePt) (s : Tree)
-    (taken : List String) (next : Option Arrival) (through : Option Place) (h : Held) : Row SourcePt :=
+    (taken : List String) (next : Option Arrival) (through : Option KeyedPlace) (h : Held) : Row SourcePt :=
   match h with
   | .owned v =>
     match selectArm prm src (armsOf s) v with
@@ -462,7 +462,7 @@ def dispatched (prm : RowParams) (src : Source) (act : ActId) (fn : SourceFn) (P
 section Row
 
 variable {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn} {pi : PosInfo} {name : String} {pos : SPos}
-  {caller : Option ActId} {c : Tree}
+  {caller : Option SiteCaller} {c : Tree}
 
 /-- The row of a match on an expression that ends no row. -/
 theorem match_row (kind : pi.stmt.prod = "match_stmt") (expr : pi.stmt.kids.find? (·.prod == "expr") = some c)
@@ -502,7 +502,7 @@ theorem through_match_row (kind : pi.stmt.prod = "match_stmt")
     (expr : pi.stmt.kids.find? (·.prod == "expr") = some c) {p : Tree} (through : scrutineeThrough? c = some p)
     (measured : (measured? prm src p).isSome = false) :
     stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
-      withPlace prm src act pi.scope pi.fuel p fun q => .read q
+      withPlace prm src act pi.scope pi.fuel p fun q => .read q.place
         (dispatched prm src act fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next (some q)) := by
   simp only [stmtRow, early0, kind, expr, through, measured, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true,
     ↓reduceIte] <;> rfl
@@ -513,7 +513,7 @@ theorem through_value_match_row (kind : pi.stmt.prod = "let_stmt") (bound : form
     (expr : w.kids.find? (·.prod == "expr") = some c) {p : Tree} (through : scrutineeThrough? c = some p)
     (measured : (measured? prm src p).isSome = false) :
     stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
-      withPlace prm src act pi.scope pi.fuel p fun q => .read q
+      withPlace prm src act pi.scope pi.fuel p fun q => .read q.place
         (dispatched prm src act fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next (some q)) := by
   have other : ("value_match" == "value_if") = false := by decide
   simp only [stmtRow, early0, kind, bound, form, test, other, expr, through, measured, BEq.rfl, Nat.reduceBEq,

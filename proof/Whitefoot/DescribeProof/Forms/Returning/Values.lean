@@ -284,11 +284,14 @@ theorem gives_back (h : Here R src m prior s f strand fn s0 st0 inputs) (laws : 
   -- The row.
   have row : execRow strand.reach (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo f.point f.act fn pi)
       m.store [] = .ok store events (.ret rs) := by
-    rcases h.row with row | row
+    have jumps : PlainJump R src m f strand := by
+      intro _ _ _ jump
+      rw [ran] at jump
+      cases jump
+    rcases h.row (by rw [four]; decide) jumps with row | blocked
     · rw [row, read.row] at ran
       exact ran
-    · rw [row] at ran
-      cases ran
+    · exact False.elim ((blocked (fun _ _ _ => False) False).1 _ _ _ ran)
   rw [back_row four, zip_own] at row
   obtain ⟨hs, t1, more, gave, len, got, away, accesses⟩ := takes_held h.reach_plain _ (fun p mem => by
     obtain ⟨i, _, rfl⟩ := List.mem_map.1 mem

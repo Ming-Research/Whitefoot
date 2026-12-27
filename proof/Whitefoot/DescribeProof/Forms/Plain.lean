@@ -130,7 +130,7 @@ theorem moved_row {pm : PartMove} (caller : pt.caller = none) (fn_ : src.fn? pt.
     refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨pm, ?_, rfl⟩))
     unfold heldMoves
     rw [stands]
-    simp [← named, listed, moved]
+    simp [SPt.of_plain caller, ← named, listed, moved]
   · unfold pointGroup
     simp only [fn_, Option.bind_some, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
 
