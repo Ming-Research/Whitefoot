@@ -473,8 +473,10 @@ theorem in_word (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {s 
 /-- The names a counted loop's captures have. -/
 def captureWords : List String := ["#lower", "#upper"]
 
-theorem binding_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (h : r ∈ bindingRoots f) :
-    r ∈ f.params ∨ ∃ x q, r = binderName x q ∧ (Word x ∨ x ∈ captureWords) := by
+theorem binding_root_by {P : String → Prop}
+    (word : ∀ {s x}, Wrote s x → Each Derived s → P x)
+    (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (h : r ∈ bindingRoots f) :
+    r ∈ f.params ∨ ∃ x q, r = binderName x q ∧ (P x ∨ x ∈ captureWords) := by
   unfold bindingRoots at h
   rcases List.mem_append.1 h with h | h
   · exact .inl h
@@ -484,10 +486,10 @@ theorem binding_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
       rcases List.mem_append.1 h with h | h
       · rcases List.mem_append.1 h with h | h
         · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
-          exact .inr ⟨x, _, rfl, .inl (after_word reads hf hs x hx)⟩
+          exact .inr ⟨x, _, rfl, .inl (word (after_wrote x hx) (stmt_derived reads hf hs))⟩
         · obtain ⟨k, _, h⟩ := List.mem_flatMap.1 h
           obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
-          exact .inr ⟨x, _, rfl, .inl (in_word reads hf hs x hx)⟩
+          exact .inr ⟨x, _, rfl, .inl (word (in_wrote x hx) (stmt_derived reads hf hs))⟩
       · split at h
         · unfold countedCaptures at h
           simp only [List.mem_cons, List.not_mem_nil, or_false] at h
@@ -496,6 +498,10 @@ theorem binding_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
           · exact .inr ⟨"#lower", _, rfl, .inr (by decide)⟩
         · cases h
     · cases h
+
+theorem binding_root (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String} (h : r ∈ bindingRoots f) :
+    r ∈ f.params ∨ ∃ x q, r = binderName x q ∧ (Word x ∨ x ∈ captureWords) :=
+  binding_root_by (P := Word) (fun wrote d => wrote.free d) reads hf h
 
 theorem param_char (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {p : String} (hp : p ∈ f.params) {c : Char}
     (no : isLowerCont c.toNat = false) : c ∉ p.toList := fun hc => by

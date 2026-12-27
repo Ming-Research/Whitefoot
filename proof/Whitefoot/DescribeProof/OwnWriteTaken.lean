@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.DescribeProof.OwnWriteHistory
+import Whitefoot.DescribeProof.RootTypes.Proved
 import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.SyntaxProof.ReferentOperand
 
@@ -225,6 +226,38 @@ theorem change_older (laws : StateLaws (R.setting src)) (wf : st.WellFormed = tr
     · exact ⟨r.2, (List.mem_filter.1 mem).1⟩
   | _ => exact at_.elim
 
+/-- The state places no root at a saved parameter of this activation, and the
+bindings whose validity the next state reads have other names too. -/
+theorem saved_apart (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
+    (placed : RootsPlaced R src m prior s f a) :
+    (∀ r ∈ (st.perform act).roots, ∀ x, r.1 ≠ entryName x) ∧
+      ∀ r ∈ st.roots, ∀ q, a.place r.1 = some q → ∀ x, Root.binding f.readAct (entryName x) ≠ q.root := by
+  obtain ⟨st0, _, before, after, _, edge, rfl, _, _⟩ := on
+  have free := RootTypes.transfer_off_entry R src K.premises.accepts K.premises.reads K.premises.laws
+    (before ++ [act]) after edge
+  rw [State.applyAll_append] at free
+  refine ⟨free, ?_⟩
+  rw [List.append_assoc] at edge
+  have old := RootTypes.transfer_off_entry R src K.premises.accepts K.premises.reads K.premises.laws
+    before ([act] ++ after) edge
+  intro r mem q hq x
+  have apart : Root.binding f.readAct (entryName x) ≠ (Place.binding f.readAct r.1).root :=
+    fun eq => old r mem x (Root.binding.inj eq).2.symm
+  cases ref : referentBinding r.1 with
+  | none =>
+    rw [value_place placed ref] at hq
+    cases hq
+    exact apart
+  | some y =>
+    rcases state_place K.reach outside placed ref hq with ⟨_, eq⟩ | eq | out
+    · rw [eq]
+      exact nofun
+    · rw [eq]
+      exact apart
+    · exact FormalsApart.own_apart (r := entryName x) out
+
 /-- The act is taken into the store with the change, and the arrival after it has the
 validity the row's records leave, once what the state then observes is typed. -/
 theorem change_taken (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
@@ -249,6 +282,9 @@ theorem change_taken (K : RowFacts R w permits src env start received m prior s 
   let now : Root → Bool :=
     Kernel.refValid (m.emit s ((acc ++ changeRecords p h).map RowEvent.toEvKind)).trace
   let roots : List Root := (st.perform act).roots.map fun r => .binding f.readAct r.1
+  let saved : List Root := (st.perform act).roots.map fun r => .binding f.readAct (entryName r.1)
+  have saved_mem : ∀ r ∈ (st.perform act).roots, Root.binding f.readAct (entryName r.1) ∈ saved :=
+    fun r mem => List.mem_map.2 ⟨r, mem, rfl⟩
   have among : ∀ r ∈ (st.perform act).roots, Root.binding f.readAct r.1 ∈ roots :=
     fun r mem => List.mem_map.2 ⟨r, mem, rfl⟩
   by_cases some_ : ∃ v, held v ∧ CoversUnder (R.setting src) st a v
@@ -256,7 +292,22 @@ theorem change_taken (K : RowFacts R w permits src env start received m prior s 
     have placed := placed v0 hv0 cover0
     obtain ⟨wf, formed, _, _⟩ := trail_on K outside on ⟨v0, hv0⟩
     simp only [State.actsFormed, Bool.and_true] at formed
-    obtain ⟨H, after, chosen⟩ := history_chosen reads st a p h now roots
+    have record := recording K.premises free reach ready found
+    obtain ⟨names, places⟩ := saved_apart K outside on placed
+    have off : ∀ r ∈ roots, r ∉ saved := by
+      intro r mem inSaved
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.1 mem
+      obtain ⟨x, _, eq⟩ := List.mem_map.1 inSaved
+      exact names y hy x.1 (Root.binding.inj eq).2.symm
+    have apart : ∀ r ∈ st.roots, ∀ q, a.place r.1 = some q → q.root ∉ saved := by
+      intro r mem q hq inSaved
+      obtain ⟨x, _, eq⟩ := List.mem_map.1 inSaved
+      exact places r mem q hq x.1 eq
+    obtain ⟨H, after, chosen, entries⟩ := history_chosen reads st a p h now roots saved off apart
+      (fun x value refers whole => by
+        unfold now
+        rw [emit_more record]
+        exact change_here value refers whole)
     refine ⟨{ a with store := store, history := H }, _, FormsProof.taken_here fun v hv cover => ?_, rfl, rfl,
       fun t row keeps => ?_⟩
     · obtain ⟨at_, stands⟩ := written v hv cover
@@ -264,16 +315,18 @@ theorem change_taken (K : RowFacts R w permits src env start received m prior s 
         (fun own value => by
           obtain ⟨t, row⟩ := makes own
           exact makes_no_constant row value) rfl rfl rfl rfl (typed v hv cover _ rfl rfl rfl) (after _ rfl)
-    · exact validOn_of_change (recording K.premises free reach ready found) (t := t) put keeps
+    · exact validOn_of_change record (t := t) put keeps
         (makes_recorded K.premises free reach ready found row)
         (change_older K.premises.laws wf formed placed cover0 (written v0 hv0 cover0).1 put) valid
-        fun r mem => chosen _ (among r mem)
-  · obtain ⟨T, holds⟩ := FormsProof.trace_of_valid now roots
+        (fun r mem => entries _ (saved_mem r mem)) fun r mem => chosen _ (among r mem)
+  · obtain ⟨T, holds⟩ := FormsProof.trace_of_valid now (roots ++ saved)
     have same : ∀ r ∈ (st.perform act).roots,
         (R.setting src).refValid (R.history src T) (.binding f.readAct r.1) = now (.binding f.readAct r.1) :=
-      fun r mem => (reads T _).1.trans (holds _ (among r mem))
+      fun r mem => (reads T _).1.trans (holds _ (List.mem_append_left _ (among r mem)))
     refine ⟨{ a with store := store, history := R.history src T }, _,
-      FormsProof.taken_here fun v hv cover => (some_ ⟨v, hv, cover⟩).elim, rfl, rfl, fun t _ _ => ⟨?_, fun _ => same⟩⟩
+      FormsProof.taken_here fun v hv cover => (some_ ⟨v, hv, cover⟩).elim, rfl, rfl,
+      fun t _ _ => ⟨?_, (fun _ => same), fun _ r mem =>
+        (reads T _).1.trans (holds _ (List.mem_append_right _ (saved_mem r mem)))⟩⟩
     unfold ValidWith keepsValid
     refine List.all_eq_true.mpr fun r mem => ?_
     have same := same r mem

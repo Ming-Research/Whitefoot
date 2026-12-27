@@ -434,7 +434,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
             cases tys
             exact ⟨rfl, rfl⟩
           obtain ⟨rfl, rfl⟩ := same
-          have state := want_referent reads hf b.typed e4
+          have state := want_referent reads hf b.root b.typed e4
           refine hEdge _ _ _ _ (atomic_good (place_rootless hp) ?_ state (b.clean reads hf))
           split at guard_
           · obtain ⟨⟨_, _⟩, made, e⟩ := Option.map_eq_some_iff.1 guard_

@@ -27,7 +27,7 @@ theorem root_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
     exact absurd mem (by decide +kernel)
   have word : ∀ {x : String} {q pos : SPos}, x ≠ "#" ++ "result" → binderName x q ≠ hiddenName "result" pos :=
     fun ne e => ne (binder_name e)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, rfl⟩ | ⟨w, hw, q, rfl⟩
+  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
   · refine ⟨keyed _ _, fun pos => word fun e => ?_⟩
     have e := congrArg String.toList e
     rw [held_chars, show ("#" ++ "result").toList = '#' :: 'r' :: ['e', 's', 'u', 'l', 't'] by decide +kernel] at e

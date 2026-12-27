@@ -180,7 +180,7 @@ def goneAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase :
 
 /-- What the roots that are no slot are: bindings, what the bindings refer to,
 and the machine's own. -/
-def Kinds (f : SourceFn) (r : String) : Prop := r ∈ bindingRoots f ∨ (∃ b, r = referentName b) ∨ Machine r
+def Kinds (f : SourceFn) (r : String) : Prop := r ∈ bindingRoots f ∨ (∃ b ∈ bindingRoots f, r = referentName b) ∨ Machine r
 
 theorem slots_held {phase : Nat} {m : PartMove} (h : m ∈ slotsAt prm src f pos phase) :
     m ∈ heldMoves prm src f pos phase := by
@@ -263,8 +263,9 @@ theorem want_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
 
 /-- A binding's referent is to have the type the binding refers to. -/
 theorem want_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {b : String} {t : σ.Ty}
-    (fixed : Fixed prm sp src f b t) (h : σ.referent t = some ty) : Clean prm sp src f (referentName b) ty := by
-  refine ⟨fun hb => absurd rfl (binding_no_referent reads hf hb b), fun b' _ e => ?_, .inr (.inl ⟨b, rfl⟩),
+    (bound_ : b ∈ bindingRoots f) (fixed : Fixed prm sp src f b t) (h : σ.referent t = some ty) :
+    Clean prm sp src f (referentName b) ty := by
+  refine ⟨fun hb => absurd rfl (binding_no_referent reads hf hb b), fun b' _ e => ?_, .inr (.inl ⟨b, bound_, rfl⟩),
     fun s => absurd rfl (slot_no_referent s)⟩
   have same : some b = some b' := by rw [← referentBinding_referentName b, e, referentBinding_referentName]
   cases same
@@ -296,6 +297,6 @@ theorem want_entry (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     exact (show rootTy p.1 = some t from h).trans (show some p.2.1 = some t from e).symm
   rcases h with ⟨rfl, rfl⟩ | ⟨_, rfl, refers⟩
   · exact want_binding reads hf param typed
-  · exact want_referent reads hf typed refers
+  · exact want_referent reads hf param typed refers
 
 end Kernel.DescribeProof.RootTypes

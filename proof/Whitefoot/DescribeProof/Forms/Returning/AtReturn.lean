@@ -19,7 +19,7 @@ namespace Kernel.FormsProof
 
 open DescribeProof
 open DescribeProof.RootTypes (part_placed param_binder binding_root binder_chars binder_name binder_no_referent
-  Slot Kinds held_chars captureWords machineWords)
+  Slot Kinds held_chars captureWords machineWords param_char)
 
 private theorem scope_keeps (keeps : Tree → SPos → List (String × String)) {x : String × String} :
     ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
@@ -151,7 +151,7 @@ theorem Here.list_off (h : Here R src m prior s f strand fn s0 st0 inputs)
     refine free '@' (by decide +kernel) (by decide) ?_
     rw [eq, binder_chars]
     exact List.mem_append_right _ List.mem_cons_self
-  rcases h.root_kind premises has with ⟨_, _, eq⟩ | bind | ⟨y, eq⟩ | ⟨_, _, _, eq⟩
+  rcases h.root_kind premises has with ⟨_, _, eq⟩ | bind | ⟨y, _, eq⟩ | ⟨_, _, _, eq⟩
   · exact apart _ _ eq
   · rcases binding_root premises.reads h.mem bind with param | ⟨_, _, eq, _⟩
     · refine param_char premises.reads h.mem param (c := '#') (by decide) ?_
@@ -185,7 +185,7 @@ theorem Here.return_off (h : Here R src m prior s f strand fn s0 st0 inputs)
       · cases mem
   subst x
   have second : ∀ y : String, word = y → y.toList[1]? = some 'r' := fun y eq => by rw [← eq, chars] <;> rfl
-  rcases h.root_kind premises has with ⟨n, _, eq⟩ | bind | ⟨y, eq⟩ | ⟨w', hw, _, eq⟩
+  rcases h.root_kind premises has with ⟨n, _, eq⟩ | bind | ⟨y, _, eq⟩ | ⟨w', hw, _, eq⟩
   · have bad := second _ (binder_name eq)
     rw [held_chars] at bad
     exact absurd bad (by simp)

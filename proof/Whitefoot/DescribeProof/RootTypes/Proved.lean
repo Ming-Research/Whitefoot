@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.RootTypes.Arrive
 import Whitefoot.DescribeProof.RootTypes.Placed
 import Whitefoot.DescribeProof.RootTypes.Rowed
 import Whitefoot.SourceRootTypes
+import Whitefoot.StateProof.ExitView
 
 /-!
 # The roots of a state have the source's types (#2031)
@@ -215,6 +216,64 @@ theorem sourceRootsTyped : SourceRootsTyped := by
 
 /-! ## The names of the roots -/
 
+/-- A state root cannot be the binding at which the machine saves a
+parameter's incoming reference. The lexer excludes the leading dollar sign
+from source words, and the keys of binders and referents preserve that fact. -/
+theorem off_entry (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    {r : String} (kind : Slot r ∨ Kinds f r) (x : String) : r ≠ entryName x := by
+  have keyed : ∀ (y : String) q, y.toList.head? ≠ some '$' → (binderName y q).toList.head? ≠ some '$' := by
+    intro y q free
+    rw [binder_chars]
+    cases eq : y.toList with
+    | nil => exact (by decide : some '@' ≠ some '$')
+    | cons c cs => rw [eq] at free; exact free
+  have word : ∀ {s y}, Wrote s y → Each Derived s → y.toList.head? ≠ some '$' := by
+    rintro s y ⟨u, below, t, ht, rfl⟩ d
+    exact shaped_reserved (((d.below below).kid ht).self : t.shaped = true) (.inr rfl)
+  have binding : ∀ y ∈ bindingRoots f, y.toList.head? ≠ some '$' := by
+    intro y mem
+    rcases binding_root_by (P := fun z => z.toList.head? ≠ some '$') word reads hf mem with
+      param | ⟨w, q, rfl, hw⟩
+    · intro eq
+      obtain ⟨_, head⟩ := List.head?_eq_some_iff.mp eq
+      exact param_char reads hf param (c := '$') (by decide) (by rw [head]; exact List.mem_cons_self)
+    · apply keyed
+      rcases hw with free | capture
+      · exact free
+      · exact (show ∀ w ∈ captureWords, w.toList.head? ≠ some '$' by decide +kernel) w capture
+  have free : r.toList.head? ≠ some '$' := by
+    rcases kind with ⟨n, q, rfl⟩ | mem | ⟨y, mem, rfl⟩ | ⟨w, hw, q, rfl⟩
+    · exact keyed _ _ (by rw [held_chars]; exact (by decide : some '#' ≠ some '$'))
+    · exact binding r mem
+    · have first := binding y mem
+      rw [referentName, String.toList_append]
+      cases eq : y.toList with
+      | nil => decide +kernel
+      | cons c cs => rw [eq] at first; exact first
+    · exact keyed _ _ (by rw [machine_first _ hw]; decide)
+  intro eq
+  apply free
+  rw [eq]
+  show ("$in" ++ x).toList.head? = _
+  simp [show "$in".toList = ['$', 'i', 'n'] by decide]
+
+/-- On either side of an act, the state has no saved entry binding as a root. -/
+theorem transfer_off_entry (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) {p : SPt} {st : State (R.setting src)}
+    (pre post : List (Act (R.setting src)))
+    (mem : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) :
+    ∀ r ∈ (st.applyAll pre).roots, ∀ x, r.1 ≠ entryName x := by
+  obtain ⟨g, hg, part⟩ := transfers_parts R src mem
+  obtain ⟨_, along⟩ := (part_coded R src accepts reads laws hg).2 _ part
+  obtain ⟨wf, typed⟩ := along st rfl (transfers_formed R src accepts reads p st _ mem) pre post rfl
+  intro r found x
+  refine off_entry reads hg ?_ x
+  by_cases slot : Slot r.1
+  · exact .inl slot
+  obtain ⟨ver, hv⟩ := Option.isSome_iff_exists.1 (ExitProof.lookup_isSome_of_mem (b := r.2) found)
+  obtain ⟨ty, ht⟩ := Writes.version_typed wf (r := r.1) hv
+  exact .inr ((typed r.1 ty (rootTyOf_some (st := st.applyAll pre) (r := r.1) hv ht)).kind slot)
+
 /-- A root of a state at a point: a binding, a reference's referent, a root the
 machine makes for itself, or the slot of a value a part move holds there. -/
 def Named (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) (r : String) : Prop :=
@@ -231,7 +290,8 @@ theorem want_named {pos : SPos} {phase : Nat} {st : State σ} (w : WF st) (typed
     exact .inr (.inr (.inr ⟨m, slots_held hm, x, hx, e⟩))
   · rcases want.kind slot with h | h | h
     · exact .inl h
-    · exact .inr (.inl h)
+    · obtain ⟨b, _, eq⟩ := h
+      exact .inr (.inl ⟨b, eq⟩)
     · exact .inr (.inr (.inl h))
 
 /-- Each root of the state before a row of an accepted program, and of each

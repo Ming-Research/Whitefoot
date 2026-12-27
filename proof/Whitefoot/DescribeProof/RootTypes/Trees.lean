@@ -51,30 +51,46 @@ def Fit : Tree → Prop
 
 /-! ## Words -/
 
-theorem no_form (pos : Nat) (bs : Bytes) : ∃ r s e w, formAt pos (35 :: bs) = .defect r s e w := by
-  have two : asciiText (35 :: bs.take 1) ∉ compoundPunct := fun mem => by
-    have heads : ∀ s ∈ compoundPunct, s.toList.head? ≠ some '#' := by decide +kernel
+theorem no_form (pos : Nat) (bs : Bytes) {c : Char} (reserved : c = '#' ∨ c = '$') :
+    ∃ r s e w, formAt pos (c.toNat :: bs) = .defect r s e w := by
+  have two : asciiText (c.toNat :: bs.take 1) ∉ compoundPunct := fun mem => by
+    have heads : ∀ s ∈ compoundPunct, s.toList.head? ≠ some c := by
+      rcases reserved with rfl | rfl <;> decide +kernel
     refine heads _ mem ?_
-    cases bs <;> simp [asciiText]
-  have one : asciiText [35] ∉ singlePunct := by decide +kernel
-  unfold formAt
-  simp [utf8Length, isControl, isLowerByte, isUpperByte, isDigitByte, two, one]
+    rcases reserved with rfl | rfl <;> cases bs <;> simp [asciiText]
+  have one : asciiText [c.toNat] ∉ singlePunct := by rcases reserved with rfl | rfl <;> decide +kernel
+  rcases reserved with rfl | rfl
+  · change asciiText (35 :: bs.take 1) ∉ compoundPunct at two
+    change asciiText [35] ∉ singlePunct at one
+    change ∃ r s e w, formAt pos (35 :: bs) = .defect r s e w
+    unfold formAt
+    simp [utf8Length, isControl, isLowerByte, isUpperByte, isDigitByte, two, one]
+  · change asciiText (36 :: bs.take 1) ∉ compoundPunct at two
+    change asciiText [36] ∉ singlePunct at one
+    change ∃ r s e w, formAt pos (36 :: bs) = .defect r s e w
+    unfold formAt
+    simp [utf8Length, isControl, isLowerByte, isUpperByte, isDigitByte, two, one]
 
-theorem shaped_head {t : Tok} (h : t.shaped = true) : t.text.toList.head? ≠ some '#' := fun head => by
+theorem shaped_reserved {t : Tok} (h : t.shaped = true) {c : Char} (reserved : c = '#' ∨ c = '$') :
+    t.text.toList.head? ≠ some c := fun head => by
   cases hl : t.text.toList with
   | nil => rw [hl] at head; cases head
-  | cons c cs =>
+  | cons d cs =>
     rw [hl] at head
-    cases head
-    have bytes : bytesOf t.text = 35 :: cs.map Char.toNat := by
+    have eq : d = c := Option.some.inj head
+    subst d
+    have bytes : bytesOf t.text = c.toNat :: cs.map Char.toNat := by
       unfold bytesOf
       rw [hl]
       rfl
-    obtain ⟨r, s, e, w, no⟩ := no_form 0 (cs.map Char.toNat)
+    obtain ⟨r, s, e, w, no⟩ := no_form 0 (cs.map Char.toNat) reserved
     unfold Tok.shaped formSegment at h
     rw [bytes] at h
     simp only [formTokens, no] at h
     cases h
+
+theorem shaped_head {t : Tok} (h : t.shaped = true) : t.text.toList.head? ≠ some '#' :=
+  shaped_reserved h (.inl rfl)
 
 /-! ## Derivations -/
 
