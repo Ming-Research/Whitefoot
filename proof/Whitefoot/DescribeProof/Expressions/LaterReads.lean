@@ -114,14 +114,14 @@ theorem reads_later {S T : State σ} {v w : SValuation} (h : Later S T v w) {a :
       T.tyOf (T.canon ref) = some t → σ.referent t = some ty → T.readsTarget ref = true →
       SelectedSource σ T w a.store ref held ty ∧ TargetKept σ T w ref) : ReadsAt T a w q p u := by
   refine ⟨there.root, fun root ref through => ?_⟩
-  obtain ⟨t, _, place⟩ := is_.2 ref through
+  obtain ⟨t, _, place⟩ := (is_.2 ref through).1
   obtain ⟨held, _, content, _⟩ := through_held place
   have known := known_of_content content
   have has_ : S.has (S.canon ref) = true := by
     obtain ⟨n, mem, name⟩ := node_of_content content
     rw [← name]
     exact has_of_mem mem
-  obtain ⟨t', _, place'⟩ := (is_later h is_).2 ref through
+  obtain ⟨t', _, place'⟩ := ((is_later h is_).2 ref through).1
   obtain ⟨held', rty, content', refers⟩ := through_held place'
   obtain ⟨valid, temporary⟩ := found root ref through
   obtain ⟨reads, fits⟩ := there.through root ref through

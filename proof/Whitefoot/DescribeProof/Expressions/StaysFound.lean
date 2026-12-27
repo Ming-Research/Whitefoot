@@ -470,27 +470,6 @@ theorem throughPlace_later (h : Later S T v w) {s : Store} {ref : String} {t : R
       exact source) (targetPath _ below)]
     exact place
 
-/-- A place its acts name in a state is what they name later. -/
-theorem is_later (h : Later S T v w) {q : PlaceAt} {a : ArrivalAt σ} {p : Place} (is_ : q.Is S a v p) :
-    q.Is T a w p := by
-  refine ⟨fun root at_ => placeUnder_later h (is_.1 root at_), fun ref through => ?_⟩
-  obtain ⟨t, one, place⟩ := is_.2 ref through
-  have inside : t ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) := by
-    rw [one]
-    exact List.mem_singleton_self t
-  have ok := targetsOf_ok (wellFormed_iff.1 h.before) _ _ t (List.mem_filter.1 inside).1
-  have held : ∃ x, contentIn (evalAll σ v S) (S.canon ref) = some x := by
-    unfold throughPlace at place
-    obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
-    obtain ⟨x, content, _⟩ := Option.bind_eq_some_iff.1 place
-    exact ⟨x, content⟩
-  obtain ⟨x, content⟩ := held
-  have has_ : S.has (S.canon ref) = true := by
-    obtain ⟨n, mem, name⟩ := node_of_content content
-    rw [← name]
-    exact has_of_mem mem
-  exact ⟨t, by rw [filter_later h (known_of_content content) has_]; exact one, throughPlace_later h ok place⟩
-
 /-! ## A reference in the later state -/
 
 theorem targets_canon {st : State σ} (n : Nat) {x : String} (h : st.canon (st.canon x) = st.canon x) :
@@ -589,6 +568,29 @@ theorem resolves_later (h : Later S T v w) {ref : String} (known : Known S ref) 
   rw [h.names ref known, h.type has_] at type
   obtain ⟨selected, kept⟩ := resolves unheld held t ty content type refers
   exact ⟨source_later h known has_ selected, kept_later h known has_ kept⟩
+
+/-- A place its acts name in a state is what they name later. -/
+theorem is_later (h : Later S T v w) {q : PlaceAt} {a : ArrivalAt σ} {p : Place} (is_ : q.Is S a v p) :
+    q.Is T a w p := by
+  refine ⟨fun root at_ => ⟨placeUnder_later h (is_.1 root at_).1, (is_.1 root at_).2⟩, fun ref through => ?_⟩
+  obtain ⟨⟨t, one, place⟩, valid, resolves⟩ := is_.2 ref through
+  have inside : t ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) := by
+    rw [one]
+    exact List.mem_singleton_self t
+  have ok := targetsOf_ok (wellFormed_iff.1 h.before) _ _ t (List.mem_filter.1 inside).1
+  have held : ∃ x, contentIn (evalAll σ v S) (S.canon ref) = some x := by
+    unfold throughPlace at place
+    obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
+    obtain ⟨x, content, _⟩ := Option.bind_eq_some_iff.1 place
+    exact ⟨x, content⟩
+  obtain ⟨x, content⟩ := held
+  have has_ : S.has (S.canon ref) = true := by
+    obtain ⟨n, mem, name⟩ := node_of_content content
+    rw [← name]
+    exact has_of_mem mem
+  have known := known_of_content content
+  exact ⟨⟨t, by rw [filter_later h known has_]; exact one, throughPlace_later h ok place⟩,
+    valid_later h known has_ valid, resolves_later h known has_ resolves⟩
 
 end Later
 
