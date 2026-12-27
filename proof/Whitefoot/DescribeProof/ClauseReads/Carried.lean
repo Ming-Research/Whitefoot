@@ -194,10 +194,16 @@ theorem carried_met (laws : StateLaws σ) {derives : State σ → Obligation →
     · rw [e]
       exact ⟨nrt_congr imgB (nrt_root rfl rfl (by simp [alone, RelFrame.lookup]) found), n, imgB⟩
     · have e' : (binder == y) = false := by simpa using Ne.symm e
-      refine ⟨nrt_congr (imgO y e) (nrt_same ⟨rfl, rfl, rfl⟩ rfl ?_), y, imgO y e⟩
+      refine ⟨nrt_congr (imgO y e) (nrt_same (F1 := alone)
+        (F2 := viewFrame σ st (st.bindOperand "the value" "the value's version" x).1 v a (fun _ => root) bs)
+        ⟨rfl, rfl, rfl⟩ rfl ?_), y, imgO y e⟩
       rw [hidden y (hy.resolve_left e)]
       simp [alone, RelFrame.lookup, e']
-  refine (ValueFrames.holds_values (f := alone) ⟨rfl, rfl, kept, fun _ _ _ _ => rfl⟩ (fun en mem => ?_) s).mp here
+  let later : RelFrame σ.toRelSetting :=
+    { entry := a.store, now := a.store, history, roots := [{ name := binder, root, held := .owned w, ty }] }
+  have same : StateProof.StableFrame alone later :=
+    { roots := rfl, bound := rfl, entry := kept, now := fun _ _ _ _ => rfl }
+  refine (ValueFrames.holds_values same (fun en mem => ?_) s).mp here
   rw [List.mem_singleton.1 mem]
   exact ⟨w, rfl⟩
 
