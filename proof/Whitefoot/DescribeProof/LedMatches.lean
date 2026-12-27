@@ -166,11 +166,11 @@ def offsetAt (st : State σ) (v : SValuation) (i : String) : Option Int :=
 /-- A literal or a read of an entry parameter can be compared by node
 alone. Only the node of this particular offset has to survive between
 the check and the cut. -/
-theorem direct_position {st check : State σ} {v : SValuation} {i : String} {t : Term} {z : Int}
+theorem direct_index {st check : State σ} {v : SValuation} {i : String} {t : Term} {z : Int}
     (well : st.WellFormed = true) (entry : Store) (d : FormalReads)
     (node : check.node? (check.canon i) = st.node? (st.canon i))
     (offset : offsetAt st v i = some z) (same : check.positionMatches i t = true) :
-    SameStep (offsetAt st v) (keptStep (frozenIndex st entry (evalAll σ v st) d) t) (.index i) := by
+    ∀ k, frozenIndex st entry (evalAll σ v st) d t = some k → offsetAt st v i = some k := by
   have canon : st.canon (st.canon i) = st.canon i := by
     cases h : contentIn (evalAll σ v st) (st.canon i) with
     | none => simp [offsetAt, contentIndex, contentValue, h] at offset
@@ -179,11 +179,9 @@ theorem direct_position {st check : State σ} {v : SValuation} {i : String} {t :
     unfold State.positionMatches at same ⊢
     rw [canon, ← node]
     exact same
-  have step := sameStep_kept (matchIndex_agrees st st entry (evalAll σ v st) d) matched
+  intro k value
   have index := matchIndex_of_content (st := st) (v := v) well canon rfl offset
-  cases h : keptStep (frozenIndex st entry (evalAll σ v st) d) t <;>
-    rw [h] at step <;> simp only [SameStep] at step ⊢
-  exact offset.trans (index.symm.trans step)
+  exact offset.trans (index.symm.trans (matchIndex_agrees st st entry (evalAll σ v st) d _ _ matched k value))
 
 theorem walk_canonical (st : State σ) (v : SValuation) :
     ∀ (path : SPath) (x : Owned) (ty : σ.Ty),

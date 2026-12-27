@@ -1,0 +1,140 @@
+import Whitefoot.DescribeProof.LedMatches
+
+/-!
+# Length observations across a cut of the acts (part L8, #2191)
+
+A bound may have been checked before the rest of a place's offsets
+were evaluated. Use the observation named there on the two contents
+now being compared. Only the nodes of the offsets on the path to the
+base have to agree between the two states.
+-/
+
+namespace Kernel.LedAlike
+
+open StateProof
+
+variable {σ : StateSetting}
+
+/-- Extend the actual offsets on the path to an interpretation for all
+the position comparisons of the earlier state. -/
+theorem path_indices {st check : State σ} {v : SValuation} {path : SPath}
+    (well : st.WellFormed = true) (entry : Store) (d : FormalReads)
+    (nodes : ∀ i ∈ path.subscripts, check.node? (check.canon i) = st.node? (st.canon i))
+    (offsets : ∀ i ∈ path.subscripts, ∃ z, offsetAt st v i = some z) :
+    ∃ idx, IndexAgrees check (frozenIndex st entry (evalAll σ v st) d) idx ∧
+      ∀ i ∈ path.subscripts, idx i = offsetAt st v i := by
+  refine ⟨fun i => if i ∈ path.subscripts then offsetAt st v i else matchIndex check (evalAll σ v st) i,
+    ?_, fun i mem => if_pos mem⟩
+  intro i t matches_ z value
+  split
+  · next mem =>
+    obtain ⟨k, offset⟩ := offsets i mem
+    exact direct_index well entry d (nodes i mem) offset matches_ z value
+  · exact matchIndex_agrees check st entry (evalAll σ v st) d _ _ matches_ z value
+
+/-- A whole observation identifies the child itself. A measure
+observation identifies just the measure, even below a run element. -/
+theorem known_at_walk (laws : StateLaws σ) {st check : State σ} {v : SValuation} {a : ArrivalAt σ}
+    {d : FormalReads} {root ver m : String} {ty el u : σ.Ty} {V W X x y : Owned} {q : Path}
+    {first front : SPath} {n : Int}
+    (well : st.WellFormed = true) (covers : CoversUnder σ st a v) (formal : st.formal? root = some d)
+    (at_ : st.rootVer root = some ver) (typed : st.tyOf ver = some ty)
+    (value : contentValue (evalAll σ v st) ver = some V)
+    (capture : a.capture d = contentIn (evalAll σ v st) d.capture)
+    (start : WalkStart st v a d ty V first el W X)
+    (walkX : walkPath σ (offsetAt st v) X el front = some (q, u))
+    (atX : X.at? q = some x) (atW : W.at? q = some y)
+    (before : check.formal? root = some d)
+    (nodes : ∀ i ∈ (first ++ front).subscripts, check.node? (check.canon i) = st.node? (st.canon i)) :
+    (check.versionRead root (first ++ front) = true → y = x) ∧
+    (check.measureKnown root (first ++ front) m = true → σ.measure u m x = some n →
+      σ.measure u m y = some n) := by
+  obtain ⟨_, _, agrees⟩ := covers.2.2.2.1 (root, ver) (mem_of_lookup _ at_)
+  dsimp only at agrees
+  unfold RootAgreement at agrees
+  rw [formal] at agrees
+  obtain ⟨_, _, parts⟩ := Iterations.formalParts_of laws agrees
+  cases typed.symm.trans parts.verTy
+  have held := capture.trans parts.capture
+  have offsets := walk_indexed _ X el _ walkX
+  obtain ⟨idx, index, same⟩ := path_indices (v := v) well a.entry d nodes (by
+    cases start with
+    | plain .. => exact offsets
+    | run _ _ offset _ _ _ _ _ =>
+      intro i mem
+      change i ∈ _ :: front.subscripts at mem
+      rcases List.mem_cons.1 mem with rfl | rest
+      · exact ⟨_, offset⟩
+      · exact offsets i rest)
+  have tail : ∀ i ∈ front.subscripts, offsetAt st v i = idx i := by
+    intro i mem
+    apply Eq.symm
+    apply same
+    unfold SPath.subscripts at mem ⊢
+    rw [List.filterMap_append, List.mem_append]
+    exact Or.inr mem
+  rw [walkPath_congr X el front tail] at walkX
+  constructor
+  · intro read
+    obtain ⟨o, member, follows⟩ := versionRead_follows index before read
+    obtain ⟨equal, each⟩ := region_agrees member parts.agree parts.typed
+    rw [value] at equal
+    cases start with
+    | plain mode cap actual =>
+      cases held.symm.trans cap
+      rw [captureContents, actual, mode] at equal each
+      obtain ⟨_, rfl, _, found⟩ := follows_walk follows [] _ _ _ _ _ _ equal each walkX atX
+      exact Option.some.inj (atW.symm.trans found)
+    | @run b es ks name z place el W X mode cap offset low picked element child actual =>
+      cases held.symm.trans cap
+      rw [captureContents, mode] at equal each
+      have inside : z.toNat < (projectRange a.store es).partCount := by
+        rw [projectRange_count]
+        exact (List.getElem?_eq_some_iff.1 picked).1
+      have first_ : (projectRange a.store es).at? [z.toNat] = some X := by
+        rw [projectRange_get, picked, Option.bind_some, actual]
+      obtain ⟨_, _, rfl, found, _, part⟩ := follows_slot follows
+        ((same name List.mem_cons_self).trans offset) low element inside first_ equal each walkX atX
+      cases child.symm.trans found
+      exact Option.some.inj (atW.symm.trans part)
+  · intro known measured
+    obtain ⟨o, member, along⟩ := measureKnown_along index before known
+    obtain ⟨equal, each⟩ := region_agrees member parts.agree parts.typed
+    rw [value] at equal
+    cases start with
+    | plain mode cap actual =>
+      cases held.symm.trans cap
+      rw [captureContents, actual, mode] at equal each
+      obtain ⟨_, _, rfl, _, found, result⟩ := measure_walk along equal each walkX atX measured
+      cases atW.symm.trans found
+      exact result
+    | @run b es ks name z place el W X mode cap offset low picked element child actual =>
+      cases held.symm.trans cap
+      rw [captureContents, mode] at equal each
+      have inside : z.toNat < (projectRange a.store es).partCount := by
+        rw [projectRange_count]
+        exact (List.getElem?_eq_some_iff.1 picked).1
+      have first_ : (projectRange a.store es).at? [z.toNat] = some X := by
+        rw [projectRange_get, picked, Option.bind_some, actual]
+      cases along with
+      | @cons s _ o _ step down =>
+        rw [List.cons_append] at equal each
+        cases s <;> simp only [SameStep] at step
+        · cases ((same name List.mem_cons_self).trans offset).symm.trans step
+          rw [observe_slot _ z _ [] ty el _ element, ite_eq_left ⟨low, inside⟩] at equal each
+          rw [observe_slot _ z _ [] ty el V element] at equal
+          by_cases room : 0 ≤ z ∧ z.toNat < V.partCount
+          · rw [ite_eq_left room] at equal
+            dsimp only at equal each
+            rw [first_] at equal each
+            rw [child] at equal
+            obtain ⟨_, _, rfl, _, found, result⟩ := measure_walk down (List.cons.inj equal).2
+              (fun p h => each p (List.mem_cons_of_mem _ h)) walkX atX measured
+            cases atW.symm.trans found
+            exact result
+          · rw [ite_eq_right room] at equal
+            exact nomatch congrArg ObservedPart.number (List.cons.inj equal).1
+        · rw [observe_missing] at each
+          exact nomatch each _ List.mem_cons_self
+
+end Kernel.LedAlike
