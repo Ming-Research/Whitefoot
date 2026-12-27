@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Returning.WrittenSlots
 import Whitefoot.DescribeProof.Forms.Returning.Group
 import Whitefoot.DescribeProof.Forms.Returning.Later
 import Whitefoot.DescribeProof.Forms.Carrying
@@ -53,27 +54,6 @@ theorem Here.quiet_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact ⟨r, rfl⟩
   rw [going.acts, State.applyAll_append, leaves_content leaves]
   exact eq
-
-private theorem after_jump {prm : RowParams} {act : ActId} {pos : SPos} {phase dst : Nat}
-    {r : StrandReach} {t t' : Store} {events : List RowEvent} {c : Control SourcePt}
-    (stands : stmtAt fn.body pos = some s0) (release : ReleasesLeaving prm act)
-    (ran : execRow r (edge (fun q _ => q) prm posInfo fn act pos phase [] (some ((pos, dst), []))) t [] =
-      .ok t' events c) :
-    ∀ root v, (storeAfterReleases t' c).root? root = some v → t.root? root = some v := by
-  unfold edge at ran
-  rw [Option.map_some, stays_here stands] at ran
-  dsimp only [List.nil_append] at ran
-  split at ran
-  · cases ran
-    exact fun _ _ got => got
-  · cases ran
-    intro root v
-    refine saved_before _ ?_
-    intro p mem
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem
-    obtain ⟨_, _, eq⟩ := release _ _ x hx
-    rw [eq]
-    rfl
 
 theorem Here.past_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)

@@ -592,6 +592,16 @@ theorem row_begins {d : SourcePt} (reads : R.Reads src) (plain : d.caller = none
     rw [plainRow_source (beq_eq_false_iff_ne.2 ph.1) (beq_eq_false_iff_ne.2 ph.2)]
     exact own
 
+/-- The next statement starts without slots from the preceding statement. -/
+theorem came_slots (reads : R.Reads src) {d : SourcePt} (plain : d.caller = none)
+    (fn' : (R.source src).fn? d.fn = some fn) (came : Came fn.body (d.pos, d.phase)) (act : ActId) :
+    hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) d act) d act = [] := by
+  refine SitePlaces.no_slots ?_ (row_begins reads plain (by
+    unfold runLeavePhase
+    rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega)
+    (fresh_begins (fun g hg => reads_unhashed reads hg) plain (came_fresh fn' came) act))
+  rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+
 /-- No hidden slot is listed where an edge of a plain statement goes. -/
 theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ : (R.source src).fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0)
@@ -602,11 +612,7 @@ theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ 
   obtain ⟨sameFn, plain, lands⟩ := landed
   have fn' : (R.source src).fn? e.dst.fn = some fn := by rw [sameFn]; exact fn_
   rcases lands with came | ⟨here, zero, late⟩
-  · refine SitePlaces.no_slots ?_ (row_begins reads plain (by
-      unfold runLeavePhase
-      rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega)
-      (fresh_begins (fun g hg => reads_unhashed reads hg) plain (came_fresh fn' came) act))
-    rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+  · exact came_slots reads plain fn' came act
   · obtain ⟨ret, passed, moved⟩ := first zero
     have here : e.dst.pos = pt.pos := here
     have late : leavePhase 0 ≤ e.dst.phase ∨ e.dst.phase = 12 := late

@@ -304,13 +304,21 @@ theorem leaving_append (fn : SourceFn) (pos : SPos) (phase : Nat) (pos' : SPos) 
   · rw [ite_eq_right own, ite_eq_right own, List.append_assoc, List.filter_append]
     rfl
 
+variable (R src m prior s f st0 inputs done a held) in
+/-- Keep the actual prefix and arrival when the next row will use a value
+already present there. -/
+def WentBy (r : StrandReach) (es : List (SymEdge (R.setting src))) (t : Store) (events : List RowEvent)
+    (c : Control SourcePt) : Prop :=
+  ∃ e ∈ es, e.call = none ∧ e.exit = none ∧ e.opens = [] ∧ ∃ own extra roots aside,
+    Going R src m prior s f st0 inputs r e t events c done own extra roots aside a held
+
 /-- The end of a row: it goes on by one edge of the point, which begins with the
 acts taken and the leaving of the roots `extra`. `first` are the releases the
 statement itself owes, of owners that do not leave scope (`away`), and `left`
 says what the row leaves once they are done. A root the acts taken let leave is
 in scope before no statement (`early`) and no parameter's referent
 (`leaves`). -/
-theorem does_edge_past {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : SourceFn} {pt : SourcePt} {act : ActId}
+theorem does_edge_by {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : SourceFn} {pt : SourcePt} {act : ActId}
     {hidden established extra aside : List String} {k : Nat} {target : Option Arrival} {owns : List (String × String)}
     {es : List (SymEdge (R.setting src))} {t : Store} {first : List (Place × (Owned → List ObjId))}
     {acc : List RowEvent} (named : pt.fn = fn.name) (here : act = f.readAct)
@@ -327,7 +335,7 @@ theorem does_edge_past {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : S
     (along : Along R src m prior s f st0 inputs done a held)
     (left : RowLeaves m s f.readAct acc t (st0.applyAll done) a extra aside (owedConsumes r [] first))
     (made : ∀ e ∈ mkEdge fn pt established k target (done ++ extra.map Act.leave) none owns, e ∈ es) :
-    Does r (Went R src m prior s f st0 inputs r es) Site
+    Does r (WentBy R src m prior s f st0 inputs done a held r es) Site
       (edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase (hidden ++ established) target first) t acc := by
   subst here
   unfold edge
@@ -368,10 +376,10 @@ theorem does_edge_past {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : S
       · exact fun same => off (List.mem_append_right _ (same ▸ hn))
     have went : ∀ c, Leads mine gone { fn := fn.name, pos, phase } c →
         leftOwed r (st0.applyAll e.acts) f.readAct c = owedConsumes r [] first →
-        Went R src m prior s f st0 inputs r es t acc c := by
+        WentBy R src m prior s f st0 inputs done a held r es t acc c := by
       intro c leads same
-      refine ⟨e, mem, by rw [he], by rw [he], DescribeProof.Formed.opens_leaves unopened acts, done, mine, extra, gone,
-        aside, a, held, {
+      refine ⟨e, mem, by rw [he], by rw [he], DescribeProof.Formed.opens_leaves unopened acts, mine, extra, gone,
+        aside, {
         acts, early, leaves, along, places
         extras := only
         bound := fun root mem => ?_
@@ -395,6 +403,34 @@ theorem does_edge_past {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : S
       rfl
     · refine does_finish (went _ (.inr ⟨_, rfl⟩) ?_)
       exact owed _ (released _ _)
+
+/-- Forget which arrival supplied the values when only the edge is needed. -/
+theorem does_edge_past {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : SourceFn} {pt : SourcePt} {act : ActId}
+    {hidden established extra aside : List String} {k : Nat} {target : Option Arrival} {owns : List (String × String)}
+    {es : List (SymEdge (R.setting src))} {t : Store} {first : List (Place × (Owned → List ObjId))}
+    {acc : List RowEvent} (named : pt.fn = fn.name) (here : act = f.readAct)
+    (released : ReleasesLeaving prm act)
+    (own : ∀ x ∈ hidden, ¬ OpenName x ∧ ∀ y ∈ (st0.applyAll done).roots, y.1 ≠ x)
+    (away : ∀ x ∈ first, ∀ q ph, ∀ n ∈ leavingRootsBy posInfo fn pt.pos pt.phase q ph (hidden ++ established),
+      x.1.root ≠ .binding act n)
+    (bound : ∀ q ph, ∀ x ∈ leavingRootsBy posInfo fn pt.pos pt.phase q ph established, referentBinding x = none)
+    (only : ∀ x ∈ extra, ActsOnly x)
+    (early : ∀ root, .leave root ∈ done → ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ pos, root ∉ rootsBefore fn pos)
+    (leaves : ∀ pre root post, done = pre ++ .leave root :: post → (st0.applyAll pre).formal? root = none)
+    (unopened : ∀ act ∈ done, DescribeProof.Formed.opening act = false)
+    (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
+    (along : Along R src m prior s f st0 inputs done a held)
+    (left : RowLeaves m s f.readAct acc t (st0.applyAll done) a extra aside (owedConsumes r [] first))
+    (made : ∀ e ∈ mkEdge fn pt established k target (done ++ extra.map Act.leave) none owns, e ∈ es) :
+    Does r (Went R src m prior s f st0 inputs r es) Site
+      (edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase (hidden ++ established) target first) t acc := by
+  have byEdge := does_edge_by (Site := Site) (pt := pt) (hidden := hidden) (established := established)
+    (extra := extra) (first := first) (aside := aside) named here released own away bound only early leaves unopened
+    places along left made
+  refine ⟨?_, byEdge.2⟩
+  intro t' events c ran
+  obtain ⟨e, mem, call, exit, opens, mine, more, roots, names, going⟩ := byEdge.1 t' events c ran
+  exact ⟨e, mem, call, exit, opens, done, mine, more, roots, names, a, held, going⟩
 
 /-- The same where no act taken lets a root leave. -/
 theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : SourceFn} {pt : SourcePt} {act : ActId}

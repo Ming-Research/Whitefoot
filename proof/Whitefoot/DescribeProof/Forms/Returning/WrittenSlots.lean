@@ -22,7 +22,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {c : Control SourcePt} {pos : SPos} {done made rest : List (Act (R.setting src))}
   {a b : ArrivalAt (R.setting src)} {e : SymEdge (R.setting src)}
 
-theorem Here.written_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
+theorem Here.written_go (h : Here R src m prior s f strand fn s0 st0 inputs)
     (reads : R.Reads src) (laws : StateLaws (R.setting src)) (stands : stmtAt fn.body pos = some s0)
     {hs : List Held} (count : hs.length = fn.results.length)
     (writes : SlotWrites f.readAct (((List.range fn.results.length).zip hs).map fun q =>
@@ -33,15 +33,15 @@ theorem Here.written_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
         ReturnContents (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) hs)
     (taken : ActsTaken (R.setting src) (st0.applyAll done) rest a b held out)
     (split_ : made = done ++ rest) (formed : st0.actsFormed made = true)
+    {es : List (SymEdge (R.setting src))} (mem : e ∈ es)
+    (call : e.call = none) (exit : e.exit = none) (opens : e.opens = [])
     (plain : e.dst.caller = none) (name : e.dst.fn = fn.name) (same : e.dst.pos = pos)
     (to_ : ReturnTarget e.dst.phase)
     (store : ∀ r v, (storeAfterReleases t c).root? r = some v → t.root? r = some v)
     {own extra roots aside : List String}
     (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside b out) :
-    ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) b v →
-      slotsAgree (R.setting src) (st0.applyAll e.acts) v { b with store := storeAfterReleases t c } f.readAct
-        (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
-          f.readAct) = true := by
+    WentWithSlots R src m prior s f st0 inputs strand.reach es t events c := by
+  refine ⟨e, mem, call, exit, opens, plain, made, own, extra, roots, aside, b, out, going, ?_⟩
   intro w hw covers
   have found : (R.source src).fn? e.dst.fn = some fn := by rw [name]; exact found_fn reads h.mem
   apply returned_agree found (ReturnTarget.late to_)
@@ -64,5 +64,49 @@ theorem Here.written_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
   refine saved_content (fun z hz => ?_) kept
   rw [going.acts, State.applyAll_append, leaves_content leaves, split_, State.applyAll_append]
   exact hz
+
+theorem after_jump {prm : RowParams} {act : ActId} {pos : SPos} {phase dst : Nat}
+    {names : List String} {acc : List RowEvent} {r : StrandReach} {t t' : Store} {events : List RowEvent} {c : Control SourcePt}
+    (stands : stmtAt fn.body pos = some s0) (release : ReleasesLeaving prm act)
+    (ran : execRow r (edge (fun q _ => q) prm posInfo fn act pos phase names (some ((pos, dst), []))) t acc =
+      .ok t' events c) :
+    ∀ root v, (storeAfterReleases t' c).root? root = some v → t.root? root = some v := by
+  unfold edge at ran
+  rw [Option.map_some, stays_here stands] at ran
+  dsimp only [List.nil_append] at ran
+  split at ran
+  · cases ran
+    exact fun _ _ got => got
+  · cases ran
+    intro root v
+    refine saved_before _ ?_
+    intro p mem
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨_, _, eq⟩ := release _ _ x hx
+    rw [eq]
+    rfl
+
+/-- A successful propagation continues at the next statement. -/
+theorem Here.following_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (reads : R.Reads src) (stands : stmtAt fn.body pos = some s0)
+    {name : String} {phase : Nat} {q : Arrival} {acts : List (Act (R.setting src))}
+    (named : name = fn.name) (next : followingWith fn.body pos = some q)
+    (went : Went R src m prior s f st0 inputs strand.reach
+      (mkEdge fn ⟨name, pos, phase, none⟩ [] 0 (some q) acts none []) t events c)
+    (more : List (SymEdge (R.setting src))) :
+    WentWithSlots R src m prior s f st0 inputs strand.reach
+      (mkEdge fn ⟨name, pos, phase, none⟩ [] 0 (some q) acts none [] ++ more) t events c := by
+  obtain ⟨e, mem, call, exit, opens, made, own, extra, roots, aside, a, out, going⟩ := went
+  obtain ⟨⟨p, ph⟩, passed⟩ := q
+  have at_ := mem
+  simp only [mkEdge, Option.map_some, stays stands (.inl next), Option.toList_some, List.map_cons,
+    List.map_nil, List.mem_singleton] at at_
+  subst e
+  refine ⟨_, List.mem_append_left _ mem, call, exit, opens, rfl, made, own, extra, roots, aside, a, out, going, ?_⟩
+  intro v _ _
+  have found : (R.source src).fn? name = some fn := by rw [named]; exact found_fn reads h.mem
+  have empty := came_slots reads (d := ⟨name, p, ph, none⟩) rfl found (following_came next) f.act
+  rw [h.own, empty]
+  rfl
 
 end Kernel.FormsProof
