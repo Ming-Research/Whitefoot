@@ -178,7 +178,8 @@ theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
     (taken : ActTaken σ S u a b (.form name root path t extent)) (output : ActOutput S (.form name root path t extent) u w)
     (coverT : CoversUnder σ (S.perform (.form name root path t extent)) b w) :
-    Tracked σ (S.perform (.form name root path t extent)) w a.store (Reached σ a.store A) name := by
+    Follows σ (S.perform (.form name root path t extent)) w a.store (Reached σ a.store A)
+      ((S.perform (.form name root path t extent)).canon name) := by
   have wf := wellFormed_iff.1 wS
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -241,7 +242,8 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (taken : ActTaken σ S u a b (.refPart name ref path t))
     (output : ActOutput S (.refPart name ref path t) u w)
     (coverT : CoversUnder σ (S.perform (.refPart name ref path t)) b w) (made : Tracked σ S u a.store A (S.canon ref)) :
-    Tracked σ (S.perform (.refPart name ref path t)) w a.store (Reached σ a.store A) name := by
+    Follows σ (S.perform (.refPart name ref path t)) w a.store (Reached σ a.store A)
+      ((S.perform (.refPart name ref path t)).canon name) := by
   have wf := wellFormed_iff.1 wS
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -396,7 +398,8 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     (output : ActOutput S (.slice name len ref mode lo hi t e) u w)
     (coverT : CoversUnder σ (S.perform (.slice name len ref mode lo hi t e)) b w)
     (made : Tracked σ S u a.store A (S.canon ref)) :
-    Tracked σ (S.perform (.slice name len ref mode lo hi t e)) w a.store (Reached σ a.store A) name := by
+    Follows σ (S.perform (.slice name len ref mode lo hi t e)) w a.store (Reached σ a.store A)
+      ((S.perform (.slice name len ref mode lo hi t e)).canon name) := by
   have wf := wellFormed_iff.1 wS
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -568,7 +571,8 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     (output : ActOutput S (.formRange name len root path t sel e) u w)
     (coverT : CoversUnder σ (S.perform (.formRange name len root path t sel e)) b w)
     (made : ∀ mode lo hi ref, sel = .interval mode lo hi (some ref) → Tracked σ S u a.store A (S.canon ref)) :
-    Tracked σ (S.perform (.formRange name len root path t sel e)) w a.store (Reached σ a.store A) name := by
+    Follows σ (S.perform (.formRange name len root path t sel e)) w a.store (Reached σ a.store A)
+      ((S.perform (.formRange name len root path t sel e)).canon name) := by
   have wf := wellFormed_iff.1 wS
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'

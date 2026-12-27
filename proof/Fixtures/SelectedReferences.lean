@@ -36,7 +36,7 @@ def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a
     guard (st.canon ref == ref)
     let h ← contentIn memo ref
     let ty ← (st.tyOf ref).bind σ.referent
-    guard (st.readsTarget ref)
+    guard (st.readsTarget ref || st.placesKnown ref)
     let valid := heldReferenceValid st a v ref
     guard (valid || !source.has ref)
     let selects := match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v memo) with
@@ -53,7 +53,7 @@ def versions {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
   let memo := evalAll σ v st
   st.roots.filterMap fun (root, ver) => do
     let ty ← (st.tyOf ver).bind σ.referent
-    guard (st.readsTarget ver)
+    guard (st.readsTarget ver || st.placesKnown ver)
     let p ← a.place root
     guard (σ.refValid a.history p.root)
     let h ← contentIn memo ver

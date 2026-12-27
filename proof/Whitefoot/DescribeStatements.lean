@@ -1539,8 +1539,8 @@ def SubscriptsCounted (σ : StateSetting) (st : State σ) (v : SValuation) (s : 
       contentIn (evalAll σ v st) x = some (.owned (.int 64 false z)) ∧
       typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true
 
-/-- Along a run of an activation, each live reference whose target the state
-reads has exactly one selected target, and it resolves to the place the
+/-- Along a run of an activation, each live reference whose places the state
+knows has exactly one selected target, and it resolves to the place the
 reference holds (`SelectedSource`): at a point, and after some of the acts of
 one of its edges. Every path has to give the reference a known place
 (`placesKnown`): after a join that only one arm bound a root before, the state
@@ -1576,26 +1576,26 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySta
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
     (∀ ref h t ty, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon ref) = some h →
       (st.applyAll pre).tyOf ((st.applyAll pre).canon ref) = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).readsTarget ref = true → (st.applyAll pre).placesKnown ref = true →
+      (st.applyAll pre).placesKnown ref = true →
       LiveReference st a inputs pre a1 out v ref →
       SelectedSource (R.setting src) (st.applyAll pre) v a1.store ref h ty) ∧
     (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      (st.applyAll pre).placesKnown ver = true →
       SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
     (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      (st.applyAll pre).placesKnown ver = true →
       RunInSlots (R.setting src) (st.applyAll pre) v ver h) ∧
     (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      (st.applyAll pre).placesKnown ver = true →
       SubscriptsCounted (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
     ∀ root ver, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).placesKnown ver = true →
       ∃ h, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h
