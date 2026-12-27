@@ -67,7 +67,8 @@ theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : Takin
       rcases StepReasons.stop_operations stop owner with
         ⟨f, st, ready, at_, row⟩ | ⟨st, o, header, seen, next, at_, active, owes, mode, _, free, test⟩
       · exact (each _).stops described s f st why ready rfl at_ row owner
-      · exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode free test owner }
+      · exact (each .sharing).guards rfl (Stops.stuck_at stop).1 described s st o header seen next why
+          at_ active owes mode free test owner }
 
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
   intro covered formed typed ways references referents alike writes expressions others started parts
