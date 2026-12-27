@@ -78,8 +78,10 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
       unfold clauseReads
       rw [clauses]
     generalize h : formalReads σ other p.1 = a at req post ⊢
-    have base : a = { formalReads σ sig p.1 with mode := other.ranges.lookup p.1,
-        requirements := a.requirements, postconditions := a.postconditions } := by
+    have base : a = { formalReads σ sig p.1 with
+        mode := other.ranges.lookup p.1
+        requirements := a.requirements
+        postconditions := a.postconditions } := by
       rw [← h]
       simp only [formalReads, same, name, contract]
     rw [req, post] at base
