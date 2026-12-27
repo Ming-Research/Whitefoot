@@ -203,9 +203,9 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
         obtain ⟨_, _, _, use, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
         cases Option.some.inj (e.symm.trans hq)
         cases Option.some.inj (e'.symm.trans hr)
-        obtain ⟨t, there⟩ := stands.resolve_left use
+        obtain ⟨t, there, found⟩ := stands.resolve_left use
         obtain ⟨_, part⟩ := chosenA.parts x hx
-        exact chosenD.words t _ there ht _ _ part) back pair
+        exact chosenD.words t _ there found _ _ part) back pair
       have h := ov_apart_of_covers h cd ca
       simpa only [Place.overlaps, Bool.or_comm] using h
   · -- The first reads a word; the second writes.
@@ -218,9 +218,9 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
         obtain ⟨_, _, use, _, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
         cases Option.some.inj (e.symm.trans hq)
         cases Option.some.inj (e'.symm.trans hr)
-        obtain ⟨x, there⟩ := stands.resolve_left use
+        obtain ⟨x, there, found⟩ := stands.resolve_left use
         obtain ⟨_, part⟩ := chosenD.parts t ht
-        exact chosenA.words x _ there hx _ _ part) pair back
+        exact chosenA.words x _ there found _ _ part) pair back
       exact ov_apart_of_covers h ca cd
     · rw [wd] at rd
       cases rd
