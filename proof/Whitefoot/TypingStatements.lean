@@ -21,7 +21,7 @@ run.
 
 `SourceTyped` and `SourceFormed` are what a program owes them. Both are read
 of the source and the views, and speak of no run. That a reached row's reads
-give what the walk takes is part L4's: `EventReadsTyped` (#1925).
+give what the walk takes is part L4's (`readsTyped_of`).
 -/
 
 namespace Kernel
@@ -155,7 +155,7 @@ def TypedRowsEnd : Prop :=
 
 /-- Every read of a row an execution reaches, and of the guard a strand
 evaluates once no other holds an object it names, gives a value of the kind chapter
-7's view gives its place. It follows from `EventReadsTyped` (`readsTyped_of`). -/
+7's view gives its place (`readsTyped_of`). -/
 def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
     (runs : Nat → String → Option Bool) : Prop :=

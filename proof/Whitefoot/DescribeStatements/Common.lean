@@ -3,6 +3,7 @@ import Whitefoot.StateCallsAgree
 import Whitefoot.ComparedCalls
 import Whitefoot.RowWalks
 import Whitefoot.SourceRootTypes
+import Whitefoot.ViewsProof.Targets
 import Whitefoot.LedPlaces
 import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
