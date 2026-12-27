@@ -121,6 +121,7 @@ private theorem stmtRow_unwritten (mk : SourcePt → List Passed → P) (prm : R
     | (refine .apart ?_; apply RowFinishes.of_propagateCont <;> intro)
     | (refine .apart ?_; apply RowFinishes.of_takeHeld; intro)
     | (refine .apart ?_; apply RowFinishes.of_takeOne; intro)
+    | (refine .apart ?_; apply RowFinishes.of_withHandles; intro)
     | (refine .apart ?_; apply RowFinishes.of_writeAll)
     | (refine .apart ?_; apply RowFinishes.write)
     | (refine .apart ?_; apply RowFinishes.of_withExpr; intro)
