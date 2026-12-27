@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.GuardWalks
+import Whitefoot.DescribeProof.Expressions.FoundPlaces
+import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.Forms.Plain
@@ -213,7 +215,63 @@ theorem single_handle_walked {fn : SourceFn} {pos : SPos} {s0 p : Tree} {x : Str
     rw [kind]
     decide
   · simp [Listed.nestedIn, Tree.prod]
-  · decide
+  · rfl
+
+/-- The read immediately after the walk uses the entire path it computed. -/
+private theorem handle_in_use {σ : StateSetting} {st : State σ} {q : PlaceAt} {r name : String}
+    (root : q.root = some r) (formed : (Act.read name r q.path : Act σ).formedIn st = true) :
+    q.InUse st [.read name r q.path] := by
+  refine ⟨fun _ r' eq => ?_, .inr ⟨_, List.mem_singleton.2 rfl, ⟨.root r, q.path⟩,
+    by simp [PlaceAt.paths, root], [], by simp [Act.place?]⟩,
+    fun none_ => absurd (root.symm.trans none_) (by simp)⟩
+  rw [root] at eq
+  cases eq
+  cases now : st.rootVer r with
+  | some _ => rfl
+  | none => simp [Act.formedIn, State.capturePath, State.versionType, now] at formed
+
+/-- Repeating the walk at the waiting frame accounts for all the handle
+acts. The root of a direct read cannot be a formal referent. -/
+theorem handle_taken {env : Env} {start : EntryStart} (expressions : ExpressionsTake R src env start m prior)
+    (laws : StateLaws (R.setting src)) (trace : ReadsTrace (R.setting src) (R.history src))
+    (live : m.ended = none) {strand : Strand SourcePt} {callers : List (Frame SourcePt)}
+    {o : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
+    (found : m.strand? s = some strand) (idle : strand.pending = [])
+    (mode : strand.mode = .atomic o header seen next) (frames : strand.frames = f :: callers)
+    {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn)
+    {tree p : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {x name r : String}
+    (reads : (tree, rd, fuel, f.point.pos, id) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    (target : (x, p) ∈ atomicTargets tree) (inside : Walked fn f.point.pos id p)
+    {acts : List (Act (R.setting src))} {q : PlaceAt}
+    (gives : placeActs rd name fuel p = some (acts, q)) (root : q.root = some r) (direct : q.through = none)
+    {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (along : Along R src m prior s f st inputs [] (R.reading src m prior s f) inputs)
+    (edge : OnEdge R src f st (acts ++ [.read name r q.path]))
+    (well : (st.applyAll acts).WellFormed = true) (known : ReferentsKnown (st.applyAll acts))
+    (formed : (Act.read name r q.path : Act (R.setting src)).formedIn (st.applyAll acts) = true)
+    {events : List RowEvent} {place : Place}
+    (walk : Walks (Q := SourcePt) strand.reach m.store
+      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) (.gives m.store events place))
+    (exists_ : m.store.placeExists place = true) (handle : m.store.get? place = some (.owned (.handle o))) :
+    ∃ a out, Along R src m prior s f st inputs (acts ++ [.read name r q.path]) a out ∧
+      a.store = m.store ∧ ValidOn m s f.readAct [] events st (R.reading src m prior s f) (st.applyAll acts) a := by
+  have row := waiting_inRow trace along.state along.stands along.admits strand edge
+  obtain ⟨a, held, taken, store, valid, names⟩ :=
+    expressions.handles live s f strand callers o header seen next found idle mode frames fn fn_ tree rd fuel
+      f.point.pos id reads x p target inside name acts q gives _ _ _ _ row _ walk
+  have read := taken_one (st := st.applyAll acts) (a := a) (b := a) (prior := held)
+    (act := .read name r q.path) fun v holds covers => by
+      obtain ⟨at_, own⟩ := (names v holds covers (by rw [store]; exact exists_) (handle_in_use root formed)).1 r root
+      have type := formed
+      simp only [Act.formedIn, Bool.and_eq_true] at type
+      have capture := type.1.2
+      unfold State.capturePath at capture
+      rw [Bool.and_eq_true] at capture
+      exact (root_read_taken laws well formed covers at_ (by rw [store]; exact handle)
+        (Option.some_get capture.1).symm (fun d formal => by rw [known.own (own direct)] at formal; cases formal)).1
+  have reached : Along R src m prior s f st inputs acts a held := by
+    simpa only [List.nil_append] using along.step (acts := acts) taken (places_stay taken (Formed.place_rootless gives))
+  exact ⟨a, _, reached.step read (fun _ => rfl), store, valid⟩
 
 private theorem guard_truth {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {fn : SourceFn} {pos : SPos} {s0 g : Tree} (types : TypesRead source prm sp) (mem : fn ∈ source.fns)
