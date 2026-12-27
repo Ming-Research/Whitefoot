@@ -99,9 +99,9 @@ theorem accessCovered_of_accessCoveredB {S : SitesOf Q} {m : Machine P} {y : Str
       have hy'' : ownRootB y' a.place.root = true := hy'
       simp [ho, hs, hy''] at hx
     by_cases imm : a.place.root.immutableB = true
-    · rw [if_pos imm] at cover ⊢
+    · rw [ite_eq_left imm] at cover ⊢
       simpa using cover
-    rw [if_neg imm] at cover ⊢
+    rw [ite_eq_right imm] at cover ⊢
     simp only [List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true] at cover
     obtain ⟨u, hu, ⟨hnown, hw⟩, hcov⟩ := cover
     refine ⟨u, hu, ?_, ?_, ?_⟩
