@@ -201,8 +201,8 @@ theorem through_same {st : State σ} {ref : String} {targets : List RefTarget} {
     (st.writeThrough ref targets place wk ver region).known = st.known ∧
       ∀ r, F.Whole r → (st.writeThrough ref targets place wk ver region).rootVer r = st.rootVer r := by
   rw [writeThrough_eq]
-  refine fold_keeps (P := fun T => T.known = st.known ∧ ∀ r, F.Whole r → T.rootVer r = st.rootVer r) _ _
-    ⟨rfl, fun _ _ => rfl⟩ fun s hs a ha => ?_
+  refine fold_keeps (P := fun T : State σ => T.known = st.known ∧ ∀ r, F.Whole r → T.rootVer r = st.rootVer r)
+    _ _ ⟨rfl, fun _ _ => rfl⟩ fun s hs a ha => ?_
   obtain ⟨t, i⟩ := a
   have ne : ∀ r, F.Whole r → r ≠ t.root := fun r hr e => off t (zipped_mem ha) (e ▸ hr)
   unfold throughStep
@@ -247,14 +247,14 @@ theorem calm_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st
     | write root place wk ver =>
       have ne : ∀ r, F.Whole r → r ≠ root := fun r hr e => (show ¬ F.Whole root from calm) (e ▸ hr)
       refine ⟨nodes, ?_, fun r hr => ?_⟩
-      · show (st.write root place wk ver).known = st.known
+      · show (st.write root (place.canonical st.canon) (st.canonWrite wk) ver).known = st.known
         unfold State.write
         split
         · split
           · exact addNode_known _ _ _ _
           · rfl
         · rfl
-      · show (st.write root place wk ver).rootVer r = st.rootVer r
+      · show (st.write root (place.canonical st.canon) (st.canonWrite wk) ver).rootVer r = st.rootVer r
         unfold State.write
         split
         · split
@@ -286,7 +286,8 @@ theorem calm_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st
         rw [addNode_known]
         exact known_stays g away
       · refine (HeaderSummary.rootVer_of_roots grown.roots r).trans ?_
-        exact (setRoot_rootVer_ne _ _ fun e => off (e ▸ hr)).trans (addNode_rootVer _ _ _ _ _)
+        have ne : r ≠ root := fun e => off (e ▸ hr)
+        exact (setRoot_rootVer_ne _ _ ne).trans (addNode_rootVer _ _ _ _ _)
     | leave root =>
       obtain ⟨off, away⟩ : ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root := calm
       refine ⟨nodes, known_stays g away, fun r hr => ?_⟩
@@ -354,6 +355,7 @@ theorem read_ref (hl : StateLaws σ) {st : State σ} (w : WF st) {v y vy x : Str
   have t1 : st.tyOf vy = some ty := Extend.tyOf_of_node? h1
   have t2 : st.tyOf x = some ty := Extend.tyOf_of_node? h2
   have older : st.olderRead ty st.nodes.length vy [] = some x := by
+    show StateProof.olderRead st vy [] ty = some x
     rw [olderRead_whole]
     unfold State.olderAt
     simp [h1, t2, hl.same_ty_refl]
@@ -539,8 +541,8 @@ theorem Walks.good (hl : StateLaws σ) (S : F.Sound) {as : List (Act σ)} (h : W
     cases pre with
     | nil => exact ⟨w, g⟩
     | cons b pre =>
-      obtain ⟨rfl, e⟩ := List.cons.inj e
-      exact ih (RootTypes.perform_wf hl w h1) (calm_good hl S w g c h1) h2 pre post e
+      obtain ⟨rfl, rest⟩ := List.cons.inj e
+      exact ih (RootTypes.perform_wf hl w h1) (calm_good hl S w g c h1) h2 pre post rest
   | @pair b d as c p _ ih =>
     intro st w g hf pre post e
     obtain ⟨h1, h2⟩ :=
@@ -552,12 +554,12 @@ theorem Walks.good (hl : StateLaws σ) (S : F.Sound) {as : List (Act σ)} (h : W
     cases pre with
     | nil => exact ⟨w, g⟩
     | cons b' pre =>
-      obtain ⟨rfl, e⟩ := List.cons.inj e
+      obtain ⟨rfl, rest⟩ := List.cons.inj e
       cases pre with
       | nil => exact ⟨w1, calm_good hl S w g c h1⟩
       | cons d' pre =>
-        obtain ⟨rfl, e⟩ := List.cons.inj e
-        exact ih (RootTypes.perform_wf hl w1 h2) (pair_good hl S w g c p h1 h2) h3 pre post e
+        obtain ⟨rfl, last⟩ := List.cons.inj rest
+        exact ih (RootTypes.perform_wf hl w1 h2) (pair_good hl S w g c p h1 h2) h3 pre post last
 
 theorem Walks.done (hl : StateLaws σ) (S : F.Sound) {as : List (Act σ)} (h : Walks F as) {st : State σ} (w : WF st)
     (g : Good F st) (hf : st.actsFormed as = true) : WF (st.applyAll as) ∧ Good F (st.applyAll as) :=
