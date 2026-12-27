@@ -6,7 +6,7 @@ See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md` for evaluat
 
 namespace Kernel
 
-/-! ## Evaluation (#2181, #2182, #2154) -/
+/-! ## Evaluation (#2200, #2182, #2154) -/
 
 /-- Each walk takes its acts. A walk of a strand's row is one the row came to
 stand before, with the records `acc` (`RowPrefix`), and the complete values the

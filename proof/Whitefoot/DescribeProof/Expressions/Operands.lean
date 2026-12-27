@@ -123,7 +123,7 @@ end Motive
 
 /-! ## The two steps -/
 
-/-- The step for places (#2181): the atoms inside a place, a run or a measure
+/-- The step for places (#2200): the atoms inside a place, a run or a measure
 are walked with less fuel. -/
 def PlacesStep : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)

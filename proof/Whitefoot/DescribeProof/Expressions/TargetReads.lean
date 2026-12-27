@@ -214,6 +214,141 @@ def RunsListed (σ : StateSetting) (st : State σ) : Prop :=
     ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
       (σ.slot ty V z).map (σ.toRelSetting.slotPath ty) = some [z.toNat]
 
+/-- A path through a reference leads where the path from what the reference holds does. -/
+theorem selected_through {st : State σ} {v : SValuation} {S : Store} {ref : String} {t : RefTarget} {path : SPath}
+    {q : Place} {h : Held} {rty : σ.Ty} (held : contentIn (evalAll σ v st) (st.canon ref) = some h)
+    (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty)
+    (place : throughPlace σ st v S ref t path = some q) :
+    selectedPlace σ S (contentIndex (evalAll σ v st)) rty h (path.canonical st.canon) = some q := by
+  unfold throughPlace at place
+  obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
+  obtain ⟨h', is_, place⟩ := Option.bind_eq_some_iff.1 place
+  rw [held] at is_
+  cases is_
+  obtain ⟨ty', is_, place⟩ := Option.bind_eq_some_iff.1 place
+  rw [refers] at is_
+  cases is_
+  obtain ⟨p1, selected, place⟩ := Option.bind_eq_some_iff.1 place
+  have last : p1 = q := by
+    dsimp only at place
+    split at place
+    all_goals
+      obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
+      obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
+      exact Option.some.inj place
+  rw [← last]
+  exact selected
+
+/-- What an address below a reference starts from is the same by the reference's own name. -/
+theorem source_canon {st : State σ} (well : st.WellFormed = true) {v : SValuation} {ref : String} {h : Held}
+    {root : String} {c : Capture} (held : contentIn (evalAll σ v st) (st.canon ref) = some h) :
+    st.rangeSource root (c.source (st.canon ref)) = st.rangeSource root (c.source ref) := by
+  have refHas : st.has (st.canon ref) = true := by
+    obtain ⟨n, mem, name⟩ := node_of_content held
+    rw [← name]
+    exact has_of_mem mem
+  cases c <;> simp only [Capture.source, State.rangeSource, canon_of_has well refHas]
+
+/-- The version of a target that is not a plain place, at the address of what the store holds
+below the reference, holds the same, where the version may be read along the target's path. -/
+theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} (covers : CoversUnder σ st a v) {ref : String} {t : RefTarget} {path : SPath} {q : Place}
+    {k : Path} {u : Owned} {h : Held} {rty : σ.Ty} (operands : ∀ y ∈ t.path.subscripts ++ t.operands, st.has y = true)
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some h) (resolves : targetAt σ st v a.store t h rty = true)
+    (other : t.capture ≠ .plain) (known : st.versionRead t.root t.path = true) (owned : ownedAt a.store q = some u)
+    (address : (st.rangeSource t.root (t.capture.source ref)).address σ (contentIndex (evalAll σ v st)) (v.place t.root)
+      ((st.projectionOf t.root).bind (contentIn (evalAll σ v st)))
+      (contentIn (evalAll σ v st) (st.canon (t.capture.source ref))) (st.tyOf (st.canon (t.capture.source ref)))
+      ((st.rootVer t.root).bind (contentValue (evalAll σ v st))) path = some (q, k)) :
+    ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V ∧ V.at? k = some u := by
+  obtain ⟨p, ver, baseTy, here, at_, _, typed, source⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
+    (tyOf := st.tyOf) resolves (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+  obtain ⟨p', there, agrees⟩ := covers.2.2.2.1 (t.root, ver) (StateProof.mem_of_lookup _ at_)
+  dsimp only at there agrees
+  have same : p' = p := by
+    rw [covers.2.1, there] at here
+    exact Option.some.inj here
+  subst same
+  have holds := versionOf_of_agreement laws agrees
+  have fixed : ∀ y ∈ t.path.subscripts, st.canon y = y ∧ st.node? y = st.node? y := fun y inside =>
+    ⟨canon_of_has well (operands y (List.mem_append_left _ inside)), rfl⟩
+  have source_ : (st.rangeSource t.root (t.capture.source ref)) =
+      ⟨t.root, st.canon (t.capture.source ref), st.projectionOf t.root⟩ := rfl
+  rw [source_] at address
+  rw [at_, Option.bind_some] at address ⊢
+  obtain ⟨V, value⟩ := address_version address
+  rw [value] at address
+  refine ⟨V, value, ?_⟩
+  have refersBase : ∀ c, st.projectionOf t.root = some c → (st.tyOf c).bind σ.referent = some baseTy := fun c projection =>
+    (formal_base laws well agrees projection typed).2
+  refine address_held address owned fun g e is_ among w k0 whole path0 => ?_
+  have run : ∀ (target : σ.Ty) (b : Place) (es : List Place),
+      RunAt (evalAll σ v st) a.store (st.projectionOf t.root) p' baseTy target t b es → e ∈ es → V.at? k0 = some w := by
+    intro target b es run mem
+    obtain ⟨V', value', each⟩ := run_held (t := st) well holds typed rfl (.inr known) fixed run
+      (st.canon (t.capture.source ref))
+    rw [value] at value'
+    cases value'
+    obtain ⟨k1, path1, content, _⟩ := each e mem
+    rw [here, path1] at path0
+    cases path0
+    rw [content]
+    exact whole
+  have below : PlaceBelow (evalAll σ v st) a.store (st.projectionOf t.root) p' baseTy t e → V.at? k0 = some w := by
+    rintro ⟨parent, isParent, ⟨q0, known0, cover⟩, inside⟩
+    obtain ⟨V', k1, value', path1, content⟩ := saved_place (t := st) (ref := st.canon (t.capture.source ref)) well holds
+      typed rfl (.inr known) fixed refersBase isParent known0 cover (inside _) whole
+    rw [value] at value'
+    cases value'
+    rw [here, path1] at path0
+    cases path0
+    exact content
+  cases h with
+  | owned _ => exact source.elim
+  | range b es ks =>
+    have isSource : t.capture.source ref = ref := by
+      have isRun := source.1
+      cases capture : t.capture <;> first
+        | rfl
+        | (rw [capture] at isRun; simp [Capture.isRun, Capture.mode?] at isRun)
+    rw [isSource, held] at is_
+    cases is_
+    rcases among with ⟨_, same⟩ | ⟨_, _, _, same, mem⟩
+    · cases same
+    · cases same
+      exact run _ _ _ source.2 mem
+  | ref q0 ks =>
+    rcases source with ⟨plain, _⟩ | ⟨saved, _, below'⟩ | ⟨par, below_, g', ty', capture, content, _, _, _, either⟩
+    · exact absurd plain other
+    · have isSource : t.capture.source ref = ref := by
+        cases capture : t.capture <;> first
+          | rfl
+          | (rw [capture] at saved; simp [Capture.isSaved] at saved)
+      rw [isSource, held] at is_
+      cases is_
+      rcases among with ⟨_, same⟩ | ⟨_, _, _, same, _⟩
+      · cases same
+        exact below below'
+      · cases same
+    · have isSource : t.capture.source ref = par := by rw [capture]; rfl
+      have parHas : st.has par = true := operands par (List.mem_append_right _ (by
+        unfold RefTarget.operands Capture.operands
+        rw [capture]
+        simp [Capture.parent?]))
+      rw [isSource, canon_of_has well parHas, content] at is_
+      cases is_
+      rcases either with ⟨b, es, ks', same, run', _⟩ | ⟨q', ks', same, below'⟩
+      · subst same
+        rcases among with ⟨_, same⟩ | ⟨_, _, _, same, mem⟩
+        · cases same
+        · cases same
+          exact run _ _ _ run' mem
+      · subst same
+        rcases among with ⟨_, same⟩ | ⟨_, _, _, same, _⟩
+        · cases same
+          exact below below'
+        · cases same
+
 /-- What the version a read through a reference takes holds along the read's path: what
 the store holds at the place the reference and the path lead to, or, where the read is
 of a measure and the state knows that alone, a value with that measure. -/
@@ -233,25 +368,8 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     rw [got]
   obtain ⟨p, ver, baseTy, here, at_, _, typed, source⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
     (tyOf := st.tyOf) resolves (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
-  have selected : selectedPlace σ a.store (contentIndex (evalAll σ v st)) rty h (path.canonical st.canon) = some q := by
-    unfold throughPlace at place
-    obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
-    obtain ⟨h', is_, place⟩ := Option.bind_eq_some_iff.1 place
-    rw [held] at is_
-    cases is_
-    obtain ⟨ty', is_, place⟩ := Option.bind_eq_some_iff.1 place
-    rw [refers] at is_
-    cases is_
-    obtain ⟨p1, selected, place⟩ := Option.bind_eq_some_iff.1 place
-    have last : p1 = q := by
-      dsimp only at place
-      split at place
-      all_goals
-        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
-        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
-        exact Option.some.inj place
-    rw [← last]
-    exact selected
+  have selected : selectedPlace σ a.store (contentIndex (evalAll σ v st)) rty h (path.canonical st.canon) = some q :=
+    selected_through held refers place
   have agreement := covers.2.2.2.1 (t.root, ver) (StateProof.mem_of_lookup _ at_)
   obtain ⟨p', there, agrees⟩ := agreement
   dsimp only at there agrees
@@ -381,97 +499,19 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     refine ⟨u, ?_, .inl rfl⟩
     show (st.rangeSource t.root (t.capture.source ref)).read σ v (evalAll σ v st) st.tyOf ver
       (t.capture.below ++ path.canonical st.canon) = some (.owned u)
-    have refHas : st.has (st.canon ref) = true := by
-      obtain ⟨n, mem, name⟩ := node_of_content held
-      rw [← name]
-      exact has_of_mem mem
-    have sameSource : st.rangeSource t.root (t.capture.source (st.canon ref)) =
-        st.rangeSource t.root (t.capture.source ref) := by
-      cases capture : t.capture <;>
-        simp only [Capture.source, State.rangeSource, canon_of_has well refHas]
     rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, k, address⟩
     · exact absurd (by simpa using plain) other
-    rw [sameSource] at address
+    rw [source_canon well held] at address
     have address := (rangeAddress_spec address).1
+    obtain ⟨V', value', part⟩ := saved_held laws well covers operands held resolves other known owned address
     have source_ : (st.rangeSource t.root (t.capture.source ref)) =
         ⟨t.root, st.canon (t.capture.source ref), st.projectionOf t.root⟩ := rfl
     rw [source_] at address ⊢
     dsimp only at address
-    rw [at_, Option.bind_some] at address
-    obtain ⟨V, value⟩ := address_version address
-    rw [value] at address
-    have refersBase : ∀ c, st.projectionOf t.root = some c → (st.tyOf c).bind σ.referent = some baseTy := fun c projection =>
-      (formal_base laws well agrees projection typed).2
-    have part : V.at? k = some u := by
-      refine address_held address owned fun g e is_ among w k0 whole path0 => ?_
-      have run : ∀ (target : σ.Ty) (b : Place) (es : List Place),
-          RunAt (evalAll σ v st) a.store (st.projectionOf t.root) p' baseTy target t b es → e ∈ es → V.at? k0 = some w := by
-        intro target b es run mem
-        obtain ⟨V', value', each⟩ := run_held (t := st) well holds typed rfl (.inr known) fixed run
-          (st.canon (t.capture.source ref))
-        rw [value] at value'
-        cases value'
-        obtain ⟨k1, path1, content, _⟩ := each e mem
-        rw [here, path1] at path0
-        cases path0
-        rw [content]
-        exact whole
-      have below : PlaceBelow (evalAll σ v st) a.store (st.projectionOf t.root) p' baseTy t e → V.at? k0 = some w := by
-        rintro ⟨parent, isParent, ⟨q0, known0, cover⟩, inside⟩
-        obtain ⟨V', k1, value', path1, content⟩ := saved_place (t := st) (ref := st.canon (t.capture.source ref)) well holds
-          typed rfl (.inr known) fixed refersBase isParent known0 cover (inside _) whole
-        rw [value] at value'
-        cases value'
-        rw [here, path1] at path0
-        cases path0
-        exact content
-      cases h with
-      | owned _ => exact source.elim
-      | range b es ks =>
-        have isSource : t.capture.source ref = ref := by
-          have isRun := source.1
-          cases capture : t.capture <;> first
-            | rfl
-            | (rw [capture] at isRun; simp [Capture.isRun, Capture.mode?] at isRun)
-        rw [isSource, held] at is_
-        cases is_
-        rcases among with ⟨_, same⟩ | ⟨_, _, _, same, mem⟩
-        · cases same
-        · cases same
-          exact run _ _ _ source.2 mem
-      | ref q0 ks =>
-        rcases source with ⟨plain, _⟩ | ⟨saved, _, below'⟩ | ⟨par, below_, g', ty', capture, content, _, _, _, either⟩
-        · exact absurd plain other
-        · have isSource : t.capture.source ref = ref := by
-            cases capture : t.capture <;> first
-              | rfl
-              | (rw [capture] at saved; simp [Capture.isSaved] at saved)
-          rw [isSource, held] at is_
-          cases is_
-          rcases among with ⟨_, same⟩ | ⟨_, _, _, same, _⟩
-          · cases same
-            exact below below'
-          · cases same
-        · have isSource : t.capture.source ref = par := by rw [capture]; rfl
-          have parHas : st.has par = true := operands par (List.mem_append_right _ (by
-            unfold RefTarget.operands Capture.operands
-            rw [capture]
-            simp [Capture.parent?]))
-          rw [isSource, canon_of_has well parHas, content] at is_
-          cases is_
-          rcases either with ⟨b, es, ks', same, run', _⟩ | ⟨q', ks', same, below'⟩
-          · subst same
-            rcases among with ⟨_, same⟩ | ⟨_, _, _, same, mem⟩
-            · cases same
-            · cases same
-              exact run _ _ _ run' mem
-          · subst same
-            rcases among with ⟨_, same⟩ | ⟨_, _, _, same, _⟩
-            · cases same
-              exact below below'
-            · cases same
+    rw [at_, Option.bind_some] at address value'
+    rw [value'] at address
     unfold RangeSource.read
-    simp only [value, Option.bind_eq_bind, Option.bind_some, address, part, Option.map_some]
+    simp only [value', Option.bind_eq_bind, Option.bind_some, address, part, Option.map_some]
 
 /-- What the version a read through a reference takes holds along the read's
 path is what the store holds at the place the reference and the path lead to. -/

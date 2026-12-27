@@ -95,8 +95,8 @@ its paths in the store. -/
 def rowSays (self : Boundary FTy Clause) (o : OverlapAt FTy) (val : Valuation) (st : Store) : Bool × Bool :=
   let pairs := (covers self o).flatMap fun p => (covers self o).filterMap fun q =>
     if rowApart self o p q || rowApart self o q p then some (p, q) else none
-  (!pairs.isEmpty, pairs.all fun (p, q) => (stands o val st q).all fun y =>
-    ((stands o val st p).all fun x => RangesBelow.apart x y) &&
+  (!pairs.isEmpty, pairs.all fun (p, q) => [p, p.duringCall].all fun p => [q, q.duringCall].all fun q =>
+    (stands o val st q).all fun y => ((stands o val st p).all fun x => RangesBelow.apart x y) &&
       (List.range (p.steps.length + 1)).all fun k => (stands o val st (p.take k)).all fun z => !y.holds z.storage)
 
 /-- The values of the positions `i` and `j`. -/

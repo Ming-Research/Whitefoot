@@ -196,7 +196,8 @@ theorem _root_.Kernel.CoversApart.spares {ok : String → Prop} (H : CoversApart
   · have write : (k || true) = true := Bool.or_true _
     rcases names with ⟨X, hX, there⟩ | ⟨ts', t, p, rfl, last, hW⟩
     · obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
-      have clear : X.holds u.storage = false := H.around k true x y xs ts cx cy same kx ky write 0 u X start hX
+      have clear : X.holds u.storage = false := (H.reached k true x y xs ts _ _ cx cy
+        (.inl rfl) (.inl rfl) same kx ky write X hX).2 0 u start
       rw [ov_holds_iff.mpr ⟨q, hq, ov_covers_trans cov inside.2⟩] at clear
       cases clear
     · refine inside.within ((H.removed k true x y xs ts' t p cx cy same kx ky write last w hW).1 0 u ?_ start)
@@ -333,7 +334,7 @@ theorem Linked.names (L : Linked ok og vg S ga tg callee args o v s a ch) (named
   subst name
   obtain ⟨l', hl'⟩ := called en he paths arg _ _ res hl
   rw [← path] at hl'
-  obtain ⟨us, rfl, shapes, _, go⟩ := go l' hl'
+  obtain ⟨us, rfl, shapes, _, go, _⟩ := go l' hl'
   refine ⟨e, in_.resolve_right fun h => ?_, write, ⟨en.root, paths, arg, start⟩, ?_⟩
   · rw [write] at h
     cases h.1

@@ -14,9 +14,9 @@ value is the run the selector gives there.
 - `lengthOf_taken`: the length of a run a reference names.
 
 What the store selects, and that each element holds a value of its type, are the row's
-to give (`selects`, `captured`). That the elements are slots of the storage the run is
-taken of (`TakesSlots`) follows from the selector, but for a part of a run, whose
-elements are those of the run (`slots`).
+to give (`selects`, `captured`). For storage the selector gives `TakesSlots`.
+For a part of another run, `selectionAt_run` gives the parent and the sublist
+of its elements. Their physical paths can differ from those of the version.
 -/
 
 namespace Kernel
@@ -220,7 +220,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       Act σ).formedIn st = true) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc) {target base el : σ.Ty}
     (refers : σ.referent ty = some target) (elements : σ.element target = some el)
     (type : st.versionType root path = some base) (element : σ.element base = some el)
-    (holds : ∃ w, σ.typed w base = true) {p b : Place} {source : Held} (at_ : a.place root = some p)
+    (holds : parent = none → ∃ w, σ.typed w base = true) {p b : Place} {source : Held} (at_ : a.place root = some p)
     (from_ : rootSource st a root = some source)
     (leads : ∀ ver, st.rootVer root = some ver →
       runBase σ st v a ver p source (path.canonical st.canon) = some b) {r : RunBase} {es ks : List Place}
@@ -228,7 +228,6 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) source.selectors = some (.range r es ks))
     (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
     (parentValid : ∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true)
-    (slots : parent ≠ none → ∀ e ∈ es, ∃ k, e = r.below (σ.toRelSetting.slotPath base k))
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (own : v.own name = some (.range r es ks)) :
     ActTaken σ st v a a (.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo))) ∧
@@ -248,7 +247,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     exact pathType
   have run : ∃ r' es' ks', (Held.range r es ks) = .range r' es' ks' ∧
       SelectedRun σ (evalAll σ v st) b base (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) r' es' :=
-    selectionAt_run laws cells (fun _ => holds) selects
+    selectionAt_run laws cells (fun h => holds (Option.map_eq_none_iff.mp h)) selects
   obtain ⟨_, _, _, same, run⟩ := run
   cases same
   obtain ⟨l, u, lower, upper, count⟩ := selected_count run
@@ -279,10 +278,10 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
   obtain ⟨g, own', fits⟩ := rangeAt_fits laws covers atVer (fun none_ => by
       cases parent with
       | none => exact ends
-      | some x => cases none_) (fun _ bt type' => by
+      | some x => cases none_) (fun none_ bt type' => by
       rw [here] at type'
       cases type'
-      exact holds) ranged
+      exact holds none_) ranged
   rw [own] at own'
   cases own'
   obtain ⟨nodes, content, isVal⟩ := run_formed laws well (e := st.canonTerm (.sub (.name hi) (.name lo)))
@@ -291,13 +290,16 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       show st.formRange name len root path ty _ _ = _
       unfold State.formRange
       rw [atVer]) formed fresh freshLen (bne_iff_ne.1 apart) refers (List.find?_cons_of_pos rfl) rfl own fits counted
-  refine ⟨⟨rfl, nodes, ranged, base, el, r, es, ks, type, element, ?_, own, ?_⟩, content, isVal⟩
+  refine ⟨⟨rfl, nodes, ranged, fun noRun => ?_⟩, content, isVal⟩
+  refine ⟨base, el, r, es, ks, type, element, ?_, own, ?_⟩
   · rw [Option.bind_some, refers, Option.bind_some]
     exact elements
-  · intro e inside
-    cases parent with
-    | some x => exact slots (fun none_ => by cases none_) e inside
+  · cases parent with
+    | some x =>
+      obtain ⟨es', ks', _, _, held, _⟩ := run
+      exact (noRun (st.canon x) r es' ks' rfl held).elim
     | none =>
+      intro e inside
       obtain ⟨b', es', select, rfl, rfl⟩ : ∃ b' es', selectorPlaces tc a.store b base (contentIn (evalAll σ v st))
           (.interval mode (st.canon lo) (st.canon hi) none) = some (.elems b' es') ∧ b' = r ∧ es' = es := by
         have selects' := selects
@@ -311,7 +313,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       obtain ⟨j, _, rfl⟩ := List.mem_map.1 inside
       refine ⟨j, ?_⟩
       unfold RelSetting.slotPath
-      rw [show σ.slotsPath base = [Layout.slots] from (laws.run_slots tc base cells).1 (.inl kind) holds]
+      rw [show σ.slotsPath base = [Layout.slots] from (laws.run_slots tc base cells).1 (.inl kind) (holds rfl)]
       rfl
 
 /-! ## A run of what a reference refers to -/
