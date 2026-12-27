@@ -220,5 +220,24 @@ example : writesAlike (OwnFixture.strct [u 9, u 2]) (vacant 1) [1] = false := by
 example : writesAlike (OwnFixture.strct [u 9]) (vacant 0) [0] = false := by decide
 example : writesAlike (vacant 0) (vacant 0) [2] = false := by decide
 
+/-! Clearing a field must leave the parent tag and the activation
+alone. Comparing the sibling and the empty field misses both errors. -/
+private def afterMove (tag : Nat) (acts : List ActId) : Store :=
+  { roots := [(BodyReturns.other "p", .owned (vacant tag))], acts }
+
+private def movedChecks (s : Store) : Bool × Bool × Bool :=
+  (sameHeld (s.get? count) (pair.get? count), (s.get? token).isNone,
+    BodyReturns.keptB [] [] ([], 1) s (pair.emptied [token]))
+
+#eval StartedArguments.expect "whole root after an in-place move"
+  ([afterMove 0 pair.acts, afterMove 1 pair.acts, afterMove 0 []].map movedChecks)
+  [(true, true, true), (true, true, false), (true, true, false)]
+
+example : (pair.root? count.root).map Held.shape ≠
+    ((afterMove 1 pair.acts).root? count.root).map Held.shape := by
+  change some (HeldShape.agg false 0 2) ≠ some (HeldShape.agg false 1 2)
+  intro eq
+  cases eq
+
 end Beside
 end ReturnedStores

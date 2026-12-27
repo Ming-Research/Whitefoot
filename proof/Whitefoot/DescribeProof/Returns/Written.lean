@@ -21,8 +21,11 @@ private theorem actual_ref {w : String × RowRegion} (act : info.actualWrite st.
   obtain ⟨r, ref, rest⟩ := Option.bind_eq_some_iff.mp act
   obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
   obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
-  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp rest
-  exact ⟨r, ref, congrArg Prod.fst (Option.some.inj eq).symm⟩
+  refine ⟨r, ref, ?_⟩
+  cases sel : w.2.selection <;> rw [sel] at rest
+  all_goals
+    repeat obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+    exact congrArg Prod.fst (Option.some.inj rest).symm
 
 /-- No key in the reference arguments is left over after pairing the
 parameters with the actuals. Each parameter has a distinct key. -/
