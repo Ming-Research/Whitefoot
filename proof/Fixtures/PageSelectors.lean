@@ -314,8 +314,8 @@ theorem silent : (src.fns.all fun f => (typedExprs f).all (silentPlace f)) = tru
 /-- The rows and the setting select the same places of the function. -/
 theorem places_read : PlacesRead src prm reading := by
   refine PlacesRead.of_places (rootTy := fun _ => rootTy) pageTypes
-    (fun f hf => gives_of_givesB (List.all_eq_true.mp typingFacts.expressions f hf)) ?_ (by decide +kernel)
-    (by decide +kernel) (by decide +kernel)
+    (fun f hf => gives_of_givesB (List.all_eq_true.mp typingFacts.expressions f hf)) ?_ (fun _ _ _ => rfl)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (fun _ act _ => releases_whole (l := []) (fun _ => rfl) act) (fun _ _ _ => rfl)
   intro f hf x hx p hp b held steps base
   have h := List.all_eq_true.mp (List.all_eq_true.mp silent f hf) x hx

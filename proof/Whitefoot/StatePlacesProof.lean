@@ -151,6 +151,7 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
     {rootTy : SourceFn → String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty} (pages : PageTypes pageTy)
     (types : ∀ f ∈ src.fns, AllGiven (typeEquations prm sp src f (rootTy f) pageTy))
     (places : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f (rootTy f) x.1 p)
+    (measures : ∀ s how, prm.measure src s = some how → prm.step src s = none)
     (noConstruction : (src.fns.all fun f => (typedExprs f).all fun x => !constructs prm src x.2) = true)
     (noParts : (src.fns.all fun f => (statementsOf f).all fun x =>
       (armsOf x.2).isEmpty && !hasNode x.2.stmt.kids "fieldbind_list" && (propagated? x.2.stmt).isNone) = true)
@@ -160,6 +161,7 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
     (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
     PlacesRead src prm sp where
   places f hf := ⟨rootTy f, pageTy, pages, types f hf, places f hf⟩
+  measures := measures
   constructions := by
     intro f hf x hx ck tag names t hk hr
     have h := List.all_eq_true.mp (List.all_eq_true.mp noConstruction f hf) x hx
@@ -208,8 +210,8 @@ theorem PlacesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePa
       (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act))
     (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
     PlacesRead src prm sp := by
-  refine PlacesRead.of_places PageTypes.none types (fun f hf x hx p hp => ?_) facts.noConstruction facts.noParts
-    facts.single releases remains
+  refine PlacesRead.of_places PageTypes.none types (fun f hf x hx p hp => ?_)
+    (fun s _ _ => fields s) facts.noConstruction facts.noParts facts.single releases remains
   have h := List.all_eq_true.mp (List.all_eq_true.mp facts.places f hf) x hx
   unfold exprPlaceRead at h
   rw [hp] at h
