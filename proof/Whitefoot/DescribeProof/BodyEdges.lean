@@ -130,6 +130,9 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
     | some y =>
       simp only [cx, Option.some.injEq] at called
       subst c
+      have plain : ({ pt with phase := 0 } : SourcePt) = { fn := pt.fn, pos := pt.pos } := by
+        simp only [caller]
+      rw [← plain] at ran
       obtain ⟨l, landed, places, next, result⟩ := statement_lands (pt := { pt with phase := 0 })
         (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope })
         named caller rfl following one ran hx cx
