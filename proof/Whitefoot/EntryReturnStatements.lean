@@ -1,5 +1,6 @@
 import Whitefoot.DescribeStatements
 import Whitefoot.OwnProofs.StrandLocal
+import Whitefoot.RowActsStatements
 
 /-!
 # The parts of `EntriesAndReturns` (part L8)
@@ -281,12 +282,16 @@ def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
           CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u →
           WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b act
 
-def CallWritesApart : Prop := OfEntries CallWriteApart
+/-- `CallWriteApart` of each machine of an execution whose machines so far are
+described. That a place the call writes lies under a path chapter 9 has for the row
+is what `ParametersReachStorage` says of the row's node, and the frames agree with
+chapter 7's analysis there (`FramesAgree`). -/
+def CallWritesApart : Prop := FramesAgree → ParametersReachStorage → OfEntries CallWriteApart
 
-/-- A part that speaks of the store after a call takes `CallWritesApart` as
+/-- A part that speaks of the store after a call takes `CallWriteApart` as
 well. -/
 def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart)
-    (_ : Machine SourcePt) (_ : List (Machine SourcePt)), Prop) : Prop := CallWritesApart → OfEntries S
+    (_ : Machine SourcePt) (_ : List (Machine SourcePt)), Prop) : Prop := OfEntries CallWriteApart → OfEntries S
 
 /-! ## Entries (#1992) -/
 

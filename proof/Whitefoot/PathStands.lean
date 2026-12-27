@@ -1,4 +1,5 @@
 import Whitefoot.Interfaces
+import Whitefoot.Realizes
 import Whitefoot.State
 
 /-!
@@ -8,7 +9,8 @@ A state reads a store part by part, and chapter 9 names places by paths. These s
 one path what both ask of the store: that each step meets its bounds and its shape
 (`StandsFrom`), that the values it takes payloads of hold their variants
 (`VariantsHeld`), and that the windows it counts slots in fit their types
-(`FitsAlong`).
+(`FitsAlong`). `CallReaches` says all of it of a path a call writes, read as the call
+reaches it.
 -/
 
 namespace Kernel
@@ -43,5 +45,31 @@ def FitsAlong (tc : TypeCells T) (val : Valuation) (st : Store) (Fit : T → Own
 def StandsFrom [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (x : Sel) (ts : List (StepR T))
     (y : Sel) : Prop :=
   stepsHeld tc val st x ts = true ∧ walkFrom tc val st (some x) ts = some y
+
+/-! ## A place a call writes -/
+
+/-- Each measure a path takes is of one value, and of no range, whose length lies in no
+place of the range. -/
+def MeasuresOne (tc : TypeCells T) (val : Valuation) (st : Store) (x : Sel) (ts : List (StepR T)) : Prop :=
+  ∀ i m, ts[i]? = some (.measure m) → ∃ c, walkFrom tc val st (some x) (ts.take i) = some (.one c)
+
+/-- The place has a type, or it is the length of a window that has one: a call may write
+a length, which has no type of its own. -/
+def CallWritable (tc : TypeCells T) (rt : Root → Option T) (st : Store) (p : Place) : Prop :=
+  (RowEdit.addressTy tc st rt p).isSome = true ∨
+    ∃ c b e, RowEdit.addressTy tc st rt c = some b ∧ tc.elem b = some e ∧ p = c.below [Layout.len]
+
+/-- The path `ts` from the selection `x` leads to the place `p`, where a window's end
+stands for every slot a call's removals or appends reach (`stepsDuringCall`): the path
+stands so in the store, `p` lies at or under a place it selects, each measure it takes is
+of one value, `p` can be written by a call, and each value around `p` is there. -/
+structure CallReaches [DecidableEq T] (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (st : Store)
+    (Fit : T → Owned → Prop) (x : Sel) (ts : List (StepR T)) (p : Place) : Prop where
+  stands : ∃ X, StandsFrom tc val st x (stepsDuringCall ts) X ∧ ∃ q ∈ X.places, q.covers p = true
+  variants : VariantsHeld tc val st x (stepsDuringCall ts)
+  fits : FitsAlong tc val st Fit x (stepsDuringCall ts)
+  measures : MeasuresOne tc val st x (stepsDuringCall ts)
+  writable : CallWritable tc rt st p
+  around : ∀ c l, l ≠ [] → (c.below l).covers p = true → (ownedAt st c).isSome = true
 
 end Kernel

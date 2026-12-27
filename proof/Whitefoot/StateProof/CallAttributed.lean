@@ -434,11 +434,6 @@ theorem region_index {row : RowRegion} {eval : Term → Option Int} {z : Int}
 
 /-! ## What lies under a beginning of the path -/
 
-/-- Each measure a path takes is of one value, and of no range, whose length lies in no
-place of the range. -/
-def MeasuresOne (tc : TypeCells T) (val : Valuation) (st : Store) (x : Sel) (ts : List (StepR T)) : Prop :=
-  ∀ i m, ts[i]? = some (.measure m) → ∃ c, walkFrom tc val st (some x) (ts.take i) = some (.one c)
-
 /-- `OwnEntry.stands_over` of a path that may take a measure of a window. -/
 theorem stands_within : ∀ {ts : List (StepR T)} {x z : Sel}, StandsFrom tc val st x ts z → .deref ∉ ts →
     MeasuresOne tc val st x ts → ∀ e ∈ z.places, ∃ c ∈ x.places, c.covers e = true

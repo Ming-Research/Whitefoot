@@ -8,7 +8,8 @@ import Whitefoot.DescribeProof.StartedCalls
 
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
-take, `WaysKept`, `ReferencesSelect`, `RowsPassArguments`,
+take, `FramesAgree` and `ParametersReachStorage`, which that one takes,
+`WaysKept`, `ReferencesSelect`, `RowsPassArguments`,
 `EntryArgumentsApart`, `ReturnedReferencesValid` and `StartedCallsPrecede`. The
 first arrival of an activation reads the machine it arrives in
 (`first_reading`). An activation that arrives again after a point that makes a
@@ -282,17 +283,19 @@ theorem returnsGiveGuarantees (reach : JoinsReachTheirStarts) (callees : Callees
 
 open DescribeProof in
 /-- Entries and returns, from the four parts, that a call's writes are apart
-from what other roots read, that the ways to what references select are kept,
+from what other roots read with what that takes of the views, that the ways to what references select are kept,
 the target each reference selects, what a row passes the function it enters and
 that those arguments are apart, the references valid at a return, and what the
 code has of the calls that are started. -/
 theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (passed : RowsPassArguments)
-    (apart : EntryArgumentsApart) (entries : EntriesDescribed) (writes : CallWritesApart)
+    (apart : EntryArgumentsApart) (entries : EntriesDescribed) (frames : FramesAgree)
+    (reach : ParametersReachStorage) (writes : CallWritesApart)
     (store : ReturnsKeepStore) (returned : ReturnedReferencesValid)
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
     EntriesAndReturns := by
   intro covered formed typed others rows reads parts R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h
+  have writes := writes frames reach
   have ways := ways covered formed typed
   exact entersAndReturns known so (reads covered formed R w permits src env start received h free m prior so)
     (fun p a inputs run => by

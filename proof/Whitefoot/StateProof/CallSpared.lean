@@ -190,11 +190,6 @@ theorem length_spared {rt : Root → Option T} {s t : Store} {D : List Place} {x
 
 /-! ## A call's write -/
 
-/-- The place has a type, or it is the length of a window that has one. -/
-def CallWritable (tc : TypeCells T) (rt : Root → Option T) (st : Store) (p : Place) : Prop :=
-  (RowEdit.addressTy tc st rt p).isSome = true ∨
-    ∃ c b e, RowEdit.addressTy tc st rt c = some b ∧ tc.elem b = some e ∧ p = c.below [Layout.len]
-
 omit [DecidableEq T] in
 /-- A call's write that each observed part of a parameter spares, but for the lengths
 elements and segments are looked up by, leaves the parameter protected. -/

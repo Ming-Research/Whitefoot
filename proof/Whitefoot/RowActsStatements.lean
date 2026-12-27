@@ -543,6 +543,12 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
 - `reached`: a write through a reference to storage of the parameter `d` lies under
   a path the node contributes to write at that parameter, which stands in the store
   before the write.
+- `called`: so does each place a call of the row writes of the parameter's storage
+  (`callPlaces`), where the arguments are evaluated, with the path read as the call
+  reaches it (`CallReaches`). The state finds there the places of each entry of the
+  function's row that goes the way of a beginning of the path, read so too
+  (`RowRegion.reached`). A call of a function of the source, of a library and of the
+  host are alike in it, since each writes what its row says through what it is passed.
 - `owned`: what is written through a reference is an owned value, since no reference
   refers to a place for another [TYPE-8].
 - `rooted`: a state that an act declares a binding in has the parameters its
@@ -592,6 +598,23 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
             VariantsHeld (R.cells src) (w.callVal m f) a.store x l.known.steps ∧
             FitsAlong (R.cells src) (w.callVal m f) a.store (RegionReads.Shaped (R.cells src)) x l.known.steps ∧
             ∃ z ∈ X.places, z.covers p = true
+  called : ∀ start before info after st0 a held,
+    SymCode.into (R.symbolic src) start = .continuation (SPt.of f.point) before info after →
+    R.stateAt src (SPt.of f.point) = some st0 → OnEdge R src m prior s f [] (st0.applyAll before) a held → ∀ v,
+    held v → CoversUnder (R.setting src) (st0.applyAll before) a v →
+      ∀ z ∈ callPlaces (R.setting src) (st0.applyAll before) info v a.store, ∀ d,
+        (st0.applyAll before).formal? z.1 = some d →
+        ∃ y ∈ nodeContributes (R.functions src) b n, y.write = true ∧ y.path.root = .refParam d.parameter ∧
+          o.stepwise y.path = true ∧
+          ∃ l x, o.resolve y.path = some l ∧ rootSel m.store f.act (.refParam d.parameter) = some x ∧
+            CallReaches (R.cells src) rt (w.callVal m f) a.store (RegionReads.Shaped (R.cells src)) x l.known.steps z.2 ∧
+            ∀ ver ty t h k, (st0.applyAll before).rootVer z.1 = some ver → (st0.applyAll before).tyOf ver = some ty →
+              (d.parameter, t, BindMode.ref) ∈ body.params → a.capture d = some h → ∀ row ∈ d.writes,
+              let eval := frozenIndex (st0.applyAll before) a.entry (a.inputs d) d
+              RegionReads.Goes (R.setting src) (R.cells src) d (fun x => eval (.name x)) (w.callVal m f) ty t
+                (row.region eval) (l.known.steps.take k) →
+              (row.reached.places (R.setting src) (fun x => eval (.name x)) ty h
+                (captureContents a.store h)).isSome = true
   owned : ∀ ref path what ver st a held, OnEdge R src m prior s f [.through ref path what ver] st a held → ∀ v,
     held v → CoversUnder (R.setting src) st a v → ∀ p h, WrittenAt st v a p (some h) (.through ref path what ver) →
       ∃ x, h = .owned x
