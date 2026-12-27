@@ -315,8 +315,7 @@ theorem states_clear {fn : String}
     · unfold transfer at made
       obtain ⟨s, rule, rfl⟩ := Option.map_eq_some_iff.1 made
       refine (stores_readMeasures s).clear ?_
-      rcases each p hp with W | none_
-      swap
+      rcases (each p hp).symm with none_ | W
       · rw [none_] at rule
         obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 rule
         exact look p t ht
@@ -389,19 +388,19 @@ theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) {
           obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hl
           rw [same, eq_of_beq (List.mem_filter.1 hm).2]
           exact here
-        have seen2 : ∀ p ps s, st.locationsIn known n p seen' = (ps, s) → ∀ e ∈ s, ∀ l ∈ e.2, A l.root := by
-          intro p ps s made
-          have h := (ih p seen' h2).2
-          rwa [made] at h
         dsimp only
         split
         · refine ⟨more _ fun l hl => ?_, h2⟩
           obtain ⟨choice, _, hk⟩ := Option.bind_eq_some_iff.1 (Option.mem_toList.1 hl)
           exact saved choice l hk
-        · split
-          exact ⟨more _ (mapped _ _ fun l => by dsimp only; split <;> rfl), seen2 _ _ _ (by assumption)⟩
-        · split
-          exact ⟨more _ (mapped _ _ fun l => by dsimp only; split <;> rfl), seen2 _ _ _ (by assumption)⟩
+        · refine ⟨more _ (mapped _ _ ?_), (ih _ seen' h2).2⟩
+          intro l
+          dsimp only
+          split <;> rfl
+        · refine ⟨more _ (mapped _ _ ?_), (ih _ seen' h2).2⟩
+          intro l
+          dsimp only
+          split <;> rfl
         · refine ⟨more _ fun l hl => ?_, h2⟩
           rw [List.mem_singleton.1 hl]
           split <;> exact here
@@ -518,7 +517,7 @@ theorem round_avoids {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) (gone 
           obtain ⟨v, _, hl⟩ := List.mem_flatMap.1 hl
           have clear := locations_clear (inputs_clear W all H st hst) saved (st.nodes.length + 1) v []
             fun _ h => by cases h
-          exact joinLoc_clear old (clear.1 l hl)
+          exact joinLoc_clear (A := fun r => ¬ F.Whole r) (l := l) old (clear.1 l hl)
   exact ⟨A.writes, fun y hy => (each y hy).1, fun y hy => (each y hy).2, A.binder⟩
 
 theorem rounds_avoid {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) (gone : List (SPt × String)) :
