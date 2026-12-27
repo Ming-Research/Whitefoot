@@ -1,7 +1,9 @@
 import Fixtures.Examples
 import Fixtures.OwnershipCounterexamples
+import Whitefoot.MemberKinds
 import Whitefoot.OverlapCase
 import Whitefoot.OwnProofs.Common
+import Whitefoot.WalkTests
 
 /-!
 # The controls no node of a realized program ends with
@@ -157,6 +159,47 @@ end
 
 #guard (firstRefused plain three 8 (Machine.start plain)).isNone
 #guard [calls true, calls false, takesInput, ends].all fun c => (firstRefused c three 8 (Machine.start c)).isNone
+
+/-! ## The boundary of the in-order ownership statements -/
+
+private def takesFirstSite (m : Machine SourcePt) : Bool :=
+  m.members.isEmpty &&
+    match stepAt overlapCaseCode overlapTaken m (.strand []) with
+    | none => false
+    | some n => n.members.any (·.2.taken)
+
+/-- The launch itself is still in the part of the execution that chapter 7
+must cover. Its successor under the parallel choice is outside it. -/
+theorem firstTaken :
+    ∃ m n, Reaches overlapCaseCode overlapTaken (Machine.start overlapCaseCode) m ∧
+      NoneTaken m ∧ stepAt overlapCaseCode overlapTaken m (.strand []) = some n ∧ ¬ NoneTaken n := by
+  have found : anyWithin overlapCaseCode overlapTaken takesFirstSite 8 (Machine.start overlapCaseCode) = true := by
+    decide +kernel
+  obtain ⟨m, path, test⟩ := anyWithin_reaches found
+  unfold takesFirstSite at test
+  obtain ⟨empty, test⟩ := Bool.and_eq_true_iff.mp test
+  split at test
+  · cases test
+  · rename_i n step
+    obtain ⟨x, mem, taken⟩ := List.any_eq_true.mp test
+    refine ⟨m, n, path, ?_, step, fun all => Bool.false_ne_true ((all x mem).symm.trans taken)⟩
+    simp [NoneTaken, List.isEmpty_iff.mp empty]
+
+/-- In order, each call and its empty return read the starter, even while
+another member is queued above it. -/
+private def readsStarter (pos : SPos) (returning : Bool) (m : Machine SourcePt) : Bool :=
+  match (m.strand? []).map (·.frames) with
+  | some (f :: rest) =>
+    f.point.pos == pos && f.point.returnsMember == returning &&
+      rest.getLast?.any fun starter =>
+        starter.point.fn == "main" && f.act != starter.act && f.readAct == starter.act &&
+          m.members.any (fun x => x.1 == f.origin && !x.2.taken)
+  | _ => false
+
+#guard [[2], [3]].all fun pos => [false, true].all fun returning =>
+  anyWithin overlapCaseCode {} (readsStarter pos returning) 20 (Machine.start overlapCaseCode)
+
+/-! ## Host termination and release -/
 
 /-- A shared object is created and a host call then ends the execution: no
 scope exit releases the handle, as [EXEC-8] states. -/
