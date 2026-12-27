@@ -96,7 +96,7 @@ structure Renewed (σ : StateSetting) (S T : State σ) (w : SValuation) (a b : A
     Tracked σ T w b.store B ver
   refers : ∀ t, T.tyOf ver = some t → (σ.referent t).isSome = true → T.placesKnown ver = true →
     ∀ x, contentIn (evalAll σ w T) ver ≠ some (.owned x)
-  clean : ∀ t, (T.formal? r).isSome = true → T.tyOf ver = some t → (σ.referent t).isSome = true →
+  clean : ∀ t, (T.formal? r).isSome = true ∨ (referentBinding r).isSome = true → T.tyOf ver = some t → (σ.referent t).isSome = true →
     T.placesKnown ver = false
   plain : ∀ n old y, T.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))
   older : (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver ∧ b.place r = a.place r ∧ T.formal? r = S.formal? r) ∨
@@ -119,8 +119,9 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
   have hasS : ∀ {r ver}, (r, ver) ∈ S.roots → S.has ver = true := fun mem => has_of_isVer (wf_rootVer wS _ mem)
   have typeS : ∀ {r ver}, (r, ver) ∈ S.roots → T.tyOf ver = S.tyOf ver := fun mem =>
     tyOf_cases wS c.wf c.sub (.inl (hasS mem))
-  have clean : ∀ r ver t, (r, ver) ∈ T.roots → (T.formal? r).isSome = true → T.tyOf ver = some t →
-      (σ.referent t).isSome = true → T.placesKnown ver = false := by
+  have clean : ∀ r ver t, (r, ver) ∈ T.roots →
+      (T.formal? r).isSome = true ∨ (referentBinding r).isSome = true → T.tyOf ver = some t →
+        (σ.referent t).isSome = true → T.placesKnown ver = false := by
     intro r ver t mem formal typed ref
     rcases roots r ver mem with ⟨old, _, same, _⟩ | new
     · rw [known_in wS c.wf c.sub (hasS old)]
@@ -158,7 +159,7 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
       rw [placeS, c.entry] at captured
       exact captured
     have memS := mem_of_lookup _ enteredS
-    have ordinary := al.own r d formalS
+    have ordinary := (al.own r d formalS).1
     obtain ⟨here, there⟩ := ordinary_held cover memS ordinary at_
     have content : contentIn (evalAll σ u S) (entryVerName d.parameter) = some h := by
       rw [← there (hasS memS)]
@@ -182,7 +183,7 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
     cases formal : T.formal? r with
     | some d =>
       intro h t ty _ typed ref known
-      rw [clean r ver t mem (by rw [formal]; rfl) typed (by rw [ref]; rfl)] at known
+      rw [clean r ver t mem (.inl (by rw [formal]; rfl)) typed (by rw [ref]; rfl)] at known
       cases known
     | none =>
       rcases roots r ver mem with ⟨old, place, same, _⟩ | new
@@ -216,7 +217,8 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
       exact al.plain r ver n old y here node
     · exact new.plain n old y node
   · intro r d formal
-    have none_ := al.own r d (formals r d formal)
+    obtain ⟨none_, plain⟩ := al.own r d (formals r d formal)
+    refine ⟨?_, plain⟩
     cases here : T.formal? d.parameter with
     | none => rfl
     | some d' =>

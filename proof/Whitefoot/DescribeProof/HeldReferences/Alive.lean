@@ -342,10 +342,11 @@ through, and each valid reference it holds is settled among them.
   that still. It may be a word where the row writes nothing through it.
 - `held`: the reference a valid binding holds, where each path gives it a known place.
 - `refers`: the version of a binding of a reference type holds a reference, valid or not.
-- `clean`: no referent root's version is itself such a reference [REF-1].
+- `clean`: no version of a referent root, or of a shared object's state, is itself such a
+  reference [REF-1].
 - `plain`: a root's version is no write of a value to a whole older one, which only a write
   through a reference makes, for another version to choose [STATE-3].
-- `own`: a parameter's binding is no referent root.
+- `own`: a parameter's binding is no referent root, nor has the name of one.
 - `apart`: no parameter was passed a reference into a binding of a reference type. -/
 structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :
     Prop where
@@ -361,10 +362,11 @@ structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriva
     Tracked σ st v a.store A ver
   refers : ∀ r ver t, (r, ver) ∈ st.roots → st.tyOf ver = some t → (σ.referent t).isSome = true →
     st.placesKnown ver = true → ∀ w, contentIn (evalAll σ v st) ver ≠ some (.owned w)
-  clean : ∀ r ver t, (r, ver) ∈ st.roots → (st.formal? r).isSome = true → st.tyOf ver = some t →
-    (σ.referent t).isSome = true → st.placesKnown ver = false
+  clean : ∀ r ver t, (r, ver) ∈ st.roots →
+    (st.formal? r).isSome = true ∨ (referentBinding r).isSome = true → st.tyOf ver = some t →
+      (σ.referent t).isSome = true → st.placesKnown ver = false
   plain : ∀ r ver n old y, (r, ver) ∈ st.roots → st.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))
-  own : ∀ r d, st.formal? r = some d → st.formal? d.parameter = none
+  own : ∀ r d, st.formal? r = some d → st.formal? d.parameter = none ∧ referentBinding d.parameter = none
   apart : ∀ r ver t r' ver' p p', (r, ver) ∈ st.roots → st.formal? r = none → st.tyOf ver = some t →
     (σ.referent t).isSome = true → (r', ver') ∈ st.roots → (st.formal? r').isSome = true → a.place r = some p →
     a.place r' = some p' → p.root ≠ p'.root

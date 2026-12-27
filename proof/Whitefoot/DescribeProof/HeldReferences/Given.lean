@@ -203,7 +203,7 @@ theorem root_spots {st : State σ} (wf : st.WellFormed = true) {v : SValuation} 
     have capt : a.capture d = some h := by
       unfold ArrivalAt.capture
       rw [at0]
-      exact ((ordinary_held cover memP (al.own root d formal) at0).2 (has_of_isVer (wf_rootVer wf _ memP))).trans entryContent
+      exact ((ordinary_held cover memP (al.own root d formal).1 at0).2 (has_of_isVer (wf_rootVer wf _ memP))).trans entryContent
     have spots := al.passed root ver d p0 h baseTy mem formal entered at0 refValid capt hty
     have each : ∀ y ∈ h.typedPlaces baseTy,
         Placed σ a.store A y ∧ (Wordlike σ a.store A y.1 → ReadOnly st root) := fun y my =>

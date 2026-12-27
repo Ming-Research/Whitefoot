@@ -117,7 +117,7 @@ def Bound (σ : StateSetting) (T : State σ) (w : SValuation) (s : Store) (B : P
     Prop :=
   (∀ n old y, T.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))) ∧
   (T.placesKnown ver = false ∨ ∀ t, T.tyOf ver = some t → (σ.referent t).isSome = true →
-    T.formal? r = none ∧ Tracked σ T w s B ver ∧ ∀ x, contentIn (evalAll σ w T) ver ≠ some (.owned x))
+    (T.formal? r = none ∧ referentBinding r = none) ∧ Tracked σ T w s B ver ∧ ∀ x, contentIn (evalAll σ w T) ver ≠ some (.owned x))
 
 theorem valid_kept {st : State σ} {a b : ArrivalAt σ} {skip : String → Place → Bool} {ev : InvEv Place Root}
     (hist : validAfter st a b skip ev = true) {r ver : String} (mem : (r, ver) ∈ st.roots) {q : Place}
@@ -208,8 +208,8 @@ theorem alive_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = tr
       · intro t formal typed' ref
         rcases bound with none_ | some_
         · exact none_
-        · rw [(some_ t typed' ref).1] at formal
-          cases formal
+        · rw [(some_ t typed' ref).1.1, (some_ t typed' ref).1.2] at formal
+          rcases formal with formal | formal <;> cases formal
 
 end HeldReferences
 end DescribeProof

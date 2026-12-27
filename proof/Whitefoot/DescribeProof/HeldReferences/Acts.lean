@@ -22,12 +22,14 @@ variable {σ : StateSetting}
 /-! ## One act -/
 
 /-- What the code of an edge says of an act beside what `Act.formedIn` asks: no act writes
-an effect or reads a constant, and none has a parameter's root leave. -/
+an effect or reads a constant, none has a parameter's root leave, and none declares a root
+of a referent's name. -/
 def Coded (S : State σ) : Act σ → Prop
   | .write _ _ w _ => w ≠ .effect
   | .through _ _ w _ => w ≠ .effect
   | .constant .. => False
   | .leave root => S.formal? root = none
+  | .declare _ root .. => referentBinding root = none
   | _ => True
 
 /-- What `State.temporariesKept` asks of an act, where `made` are the references the acts
@@ -97,18 +99,20 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
     refine none_ rfl (alive_write laws wS formed coded cover al taken output coverT fun x t eq typed refers => ?_)
     subst eq
     have isRef : ((S.tyOf (S.canon x)).bind σ.referent).isSome = true := by rw [typed]; exact refers
-    have whole : (((S.tyOf (S.canon x)).bind σ.referent).isNone || place.isEmpty && (S.formal? root).isNone &&
-        (S.targetsOf S.nodes.length x).all (·.root != root)) = true := kept.whole
+    have whole : (((S.tyOf (S.canon x)).bind σ.referent).isNone ||
+        place.isEmpty && ((S.formal? root).isNone && (referentBinding root).isNone) &&
+          (S.targetsOf S.nodes.length x).all (·.root != root)) = true := kept.whole
     have whole := (Bool.or_eq_true_iff.1 whole).resolve_left fun no => by
       rw [Option.isNone_iff_eq_none.1 no] at isRef
       cases isRef
-    rw [Bool.and_eq_true, Bool.and_eq_true] at whole
-    exact ⟨List.isEmpty_iff.1 whole.1.1, Option.isNone_iff_eq_none.1 whole.1.2,
+    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at whole
+    exact ⟨List.isEmpty_iff.1 whole.1.1, Option.isNone_iff_eq_none.1 whole.1.2.1,
+      Option.isNone_iff_eq_none.1 whole.1.2.2,
       fun t mem => bne_iff_ne.1 (List.all_eq_true.1 whole.2 t mem), tracked _ (kept.binds x rfl isRef)⟩
   | through ref place wk ver => exact none_ rfl (alive_through laws wS formed coded cover al taken output coverT)
   | declare x root y ver =>
     exact none_ rfl (alive_declare laws wS formed cover al taken output coverT fun t typed refers =>
-      tracked _ (kept.binds y rfl (by rw [typed]; exact refers)))
+      tracked _ (kept.binds y rfl (by rw [typed]; exact refers))) coded)
   | atomic root ver ty site => exact none_ rfl (alive_atomic laws wS formed cover al taken output coverT)
   | leave root =>
     exact none_ rfl (alive_leave wS formed coded cover al taken output coverT
