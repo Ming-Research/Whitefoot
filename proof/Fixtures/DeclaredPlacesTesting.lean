@@ -1,4 +1,5 @@
 import Fixtures.DeclaredPlaces
+import Whitefoot.StateTypes
 
 /-!
 # More runs of constructions, moved parts, updates and matches through references (#1730)
@@ -187,7 +188,16 @@ private def lengthField := program ("struct Row {\n  used: u64;\n  cells: Array<
       if s.tokens.any (·.text == "len") then some ((params.measure src s).isSome, (params.step src s).isSome) else none
   lengths.contains (true, false) && lengths.contains (false, true) && lengths.all fun (m, f) => m != f
 
+/-- The constant length of an array is a readonly field [TYPE-12, MSR-1].
+Its reference reads the length, independently of the array's element values. -/
+private def arrayLength := program "" [
+  "  let v = array_filled::<u64, 3>(value: 6_u64);",
+  "  let n = &v.len;",
+  "  let x = n^;",
+  "  let y = x;"]
+
 private def values : List Trial := [
+  { what := "borrow the readonly length of an array", text := arrayLength, holds := [("x", [2], 3)] },
   { what := "field named as a measure, borrowed", text := lengthField,
     holds := [("x", [2], 7), ("y", [5], 7), ("z", [6], 3), ("e", [7], 7)] },
   { what := "copy field updated through a reference", text := updateCopyThrough, holds := [("x", [3], 8), ("y", [4], 3)] },
