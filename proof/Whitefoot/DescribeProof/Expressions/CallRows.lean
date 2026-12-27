@@ -15,7 +15,7 @@ with the row's store (`arguments_done`), or an argument stops the row, for a
 reason of an operation's only where an act of that argument is an undefined site
 of the edge.
 
-`arguments_given` is of a row that ends right after its arguments, as that of a
+`Done.passes` is of a row that ends right after its arguments, as that of a
 call into a body or of a start does: the values it passes are what the names of
 the call stand for.
 -/

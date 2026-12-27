@@ -78,29 +78,6 @@ theorem instance_call {who : String} {marked : Option String} {t : CallTarget} {
       · cases h
   · cases h
 
-theorem instance_spawn {who : String} {marked : Option String} {t : CallTarget} {ts : List Tree}
-    (h : instanceOf? prm src who marked e = some (t, ts)) : spawnOf prm src e = none := by
-  cases spawn : spawnOf prm src e with
-  | none => rfl
-  | some x =>
-    obtain ⟨g, as⟩ := x
-    obtain ⟨ck, call⟩ := SourceStarts.spawnOf_marked spawn
-    obtain ⟨kids, _⟩ := SourceStarts.spawnCall_shape call
-    unfold instanceOf? at h
-    split at h
-    · next ck' kids' =>
-      obtain rfl : ck = ck' := by
-        rw [kids] at kids'
-        simpa using kids'
-      split at h
-      · cases h
-      · split at h
-        · next n callee =>
-          unfold spawnOf at spawn
-          simp [call, callee] at spawn
-        · cases h
-    · cases h
-
 theorem through_call {p : Tree} (h : scrutineeThrough? e = some p) : callOf prm src e = none := by
   unfold scrutineeThrough? at h
   unfold callOf
