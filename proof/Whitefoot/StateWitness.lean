@@ -137,18 +137,22 @@ def Wit.withRuns {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ
 /-- The witness with the result of a call that a row makes in place: what the
 operation gives of the contents the call's arguments have under the valuation
 `value` reads, and not what a root the edge gives it to holds: a check then
-compares the two. -/
+compares the two. It has no content where the operation gives nothing of them,
+or one has none. -/
 def Wit.withApplied {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ)) (value : Wit → SValuation)
     (x : Arrive σ) : Wit :=
-  let given := do
-    let (result, row, args, input) ← x.applied
-    let st := (← state input.1).applyAll input.2
-    let memo := evalAll σ (value w) st
-    let ws ← args.mapM fun arg => contentValue memo (st.canon arg)
-    return (result, ← σ.apply row ws)
-  match given with
-  | some (result, o) => { w with own := (result, .owned o) :: w.own.filter fun p => p.1 != result }
+  match x.applied with
   | none => w
+  | some (result, row, args, input) =>
+    let given := do
+      let st := (← state input.1).applyAll input.2
+      let memo := evalAll σ (value w) st
+      let ws ← args.mapM fun arg => contentValue memo (st.canon arg)
+      σ.apply row ws
+    let own := w.own.filter fun p => p.1 != result
+    match given with
+    | some o => { w with own := (result, .owned o) :: own }
+    | none => { w with own }
 
 /-- What the header an edge passes takes from the arrival for its summaries:
 each holder's reference, the choice of its root and the value of each opaque

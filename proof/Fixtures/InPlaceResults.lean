@@ -125,6 +125,26 @@ def unread : List String := ["failure", "dropped", "returned", "returned, with a
   let unfound := (programs.filter fun x => (mistaken x.2).isEmpty).map (·.1)
   unless unfound == unread do throw (IO.userError s!"{unfound}")
 
+/-- The names a witness that holds an earlier result `r` has values for after an
+edge that makes the call `applied`, where the states are `state`. -/
+def keptNames (state : SPt → Option (State sourceStateSetting)) (applied : Option (String × List String)) :
+    List String :=
+  let pt : SourcePt := { fn := "main", pos := [] }
+  let w : Wit := { last := pt, own := [("r", .owned (.int 64 false 1)), ("k", .owned (.int 64 false 2))] }
+  let x : Arrive sourceStateSetting :=
+    { src := pt, choice := none, applied := applied.map fun (row, args) => ("r", row, args, (SPt.of pt, [])) }
+  let value : Wit → SValuation := fun w =>
+    { base := fun n => w.base.lookup n, own := fun n => w.own.lookup n, took := fun _ => none, place := fun _ => none }
+  (w.withApplied state value x).own.map (·.1)
+
+-- An edge passed again whose call now gives nothing leaves no result of the time before: the point has no state, an
+-- argument has no content, or the operation gives nothing of its operands. An edge that makes no such call changes no
+-- value.
+#guard keptNames (fun _ => none) (some ("+wrap", [])) == ["k"]
+#guard keptNames (fun _ => some {}) (some ("+wrap", ["k"])) == ["k"]
+#guard keptNames (fun _ => some {}) (some ("+wrap", [])) == ["k"]
+#guard keptNames (fun _ => some {}) none == ["r", "k"]
+
 /-- The run of each program ends, so what is found of it is of its code's states. -/
 def ends (text : String) : Bool :=
   !(failures text).any fun x => (x.splitOn "the run does not end").length > 1

@@ -38,8 +38,9 @@ def statementRead (f : SourceFn) (pt : SourcePt) : Option (Tree × List (String 
     | none => (pi.stmt, pi.scope, pi.fuel)
     | some m => (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
 
-/-- The signature of a declared function, as a call of it reads it: a parameter
-is a reference where its type has a referent (`CallInfo.sig`). -/
+/-- The signature of a declared function, as a call of it reads it
+(`CallInfo.sig`) and is compared by (`callCompared`): a parameter is a
+reference where its type has a referent. -/
 def DeclaredFn.sig (d : DeclaredFn σ) (fn : String) : EntrySig σ :=
   { fn, contract := d.contract, ctx := d.ctx,
     params := d.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
