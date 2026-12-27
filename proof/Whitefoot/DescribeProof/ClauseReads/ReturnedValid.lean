@@ -100,8 +100,8 @@ private theorem returned_of (h : DescribePremises w permits src env start receiv
     refValid (n.afterRow W.call.strand store evs).trace (.binding k.act (entryName x)) = true ∧
       ∀ q ks, held = .ref q ks → (n₁.store.get? q).isSome = true ∧ (store.get? q).isSome = true := by
   letI := R.bodyTypes src
-  have path := Realized.run_passesAbove.mpr (R := w.realized src env start received) path
-  have running := Realized.run_running.mpr (R := w.realized src env start received) running
+  have path := (Realized.run_passesAbove (R := w.realized src env start received)).mpr path
+  have running := (Realized.run_running (R := w.realized src env start received)).mpr running
   -- The function the activation runs, in the three views.
   have body : (R.bodies src)[W.call.fn]? = some W.body := begun.under.body
   obtain ⟨j, point⟩ := begun.point path reach running res ours

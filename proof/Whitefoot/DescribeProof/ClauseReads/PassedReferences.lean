@@ -64,7 +64,7 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
     rw [Others.read_ready h free (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior)))) now,
       Others.read_ready h free reach₀ row.ready, eq]
   obtain ⟨n₁, step, path⟩ := callee_path ex row returns after frames waits same
-  have path := Realized.run_passesAbove.mpr (R := w.realized src env start received) path
+  have path := (Realized.run_passesAbove (R := w.realized src env start received)).mpr path
   obtain ⟨owned₀, run₀⟩ := Others.owned_reached h free reach₀
   have owned₁ := (Others.owned_reached h free (reach₀.tail (s := .strand s) step)).1
   have ownedₙ := (Others.owned_reached h free reachₙ).1
@@ -75,7 +75,7 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
   obtain rfl := Option.some.inj (returns.running.symm.trans foundₙ)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
-  have running := Realized.run_running.mpr (R := w.realized src env start received) (f := k)
+  have running := (Realized.run_running (R := w.realized src env start received) (m := n) (s := s) (st := stₙ) (f := k)).mpr
     ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
     returns.running frames waits

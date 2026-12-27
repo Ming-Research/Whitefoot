@@ -93,7 +93,7 @@ theorem call_sides (h : DescribePremises w permits src env start received) {made
               (stateBeforeLast (ctxAt (R.cells src) (R.answers src fn) b j) a node.evs) cb (CallAccess.callActuals e)
               (callOffset e) i := by
   letI := R.bodyTypes src
-  have running := Realized.run_running.mpr (R := w.realized src env start received) running
+  have running := (Realized.run_running (R := w.realized src env start received)).mpr running
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of owned running row
   obtain ⟨_, fa, e, ws, _, _, enter, last, called, _⟩ := callEdge at'.atNode at'.control
   have ordinary := SharesKept.ordinary_of owned at' fun callee i eq => by

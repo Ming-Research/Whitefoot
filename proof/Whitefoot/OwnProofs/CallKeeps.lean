@@ -660,11 +660,11 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
           | nil => cases hk
           | cons u up =>
             obtain ⟨eq, tail⟩ := List.cons.inj shape
-            have prev := t.saved sh.st (by rw [same]; exact sh.found) (sh.f :: up) (by rw [sh.frames, tail])
+            have prev := t.saved sh.st (by rw [same]; exact sh.found) (sh.f :: up) (by rw [sh.frames, tail]; rfl)
             rcases List.mem_cons.mp hk with rfl | hk
             · exact prev sh.f List.mem_cons_self d (by rw [← eq] at hd; exact hd)
             · exact prev k (List.mem_cons_of_mem _ hk) d hd
-        · exact t.saved y ((sh.others same).trans hy) up shape k hk d hd
+        · exact t.saved y ((sh.others same).symm.trans hy) up shape k hk d hd
       · intro y hy k d ws p u mode
         by_cases same : w.call.strand = sid
         · rw [same] at hy
@@ -672,7 +672,7 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
           have eq : sh.st.mode = .host k d ws p u := mode
           rw [sh.mode] at eq
           cases eq
-        · exact t.hosts y ((sh.others same).trans hy) k d ws p u mode
+        · exact t.hosts y ((sh.others same).symm.trans hy) k d ws p u mode
     | honest step =>
       cases src with
       | strand s =>
