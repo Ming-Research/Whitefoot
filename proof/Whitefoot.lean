@@ -1373,6 +1373,9 @@ import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.OwnProofs.MemberFrames
+import Whitefoot.OwnProofs.MemberRows
+import Whitefoot.OwnProofs.MemberStack
+import Whitefoot.OwnProofs.MemberMachines
 import Whitefoot.TargetLayout
 import Whitefoot.StartTyped
 import Whitefoot.OwnTypes

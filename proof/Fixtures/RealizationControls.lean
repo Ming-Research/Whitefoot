@@ -3,6 +3,7 @@ import Fixtures.OwnershipCounterexamples
 import Whitefoot.MemberKinds
 import Whitefoot.OverlapCase
 import Whitefoot.OwnProofs.Common
+import Whitefoot.OwnProofs.MemberStack
 import Whitefoot.WalkTests
 
 /-!
@@ -276,7 +277,7 @@ private def check (d : Change) (j : Nat) (ending : Bool) (m : Machine SourcePt) 
   let .ok store _ ctl := execRow st.reach row m.store [] | none
   let b := body (if d == .otherCallee then 2 else 1)
   let node ← b.nodes[j]?
-  let wrongBody := fun (p : SourcePt) => if p.pos == [3] then some (1, 2) else layout p
+  let wrongBody := fun (p : SourcePt) => (if p.pos == [3] then (some (1, 2)) else layout p)
   let nodes := if d == .otherBody then { layout with node := wrongBody } else layout
   let c : Ctx String := { tc := firstCaseCells, pr := fun _ _ => false, body := b, node := j }
   let k := (m.counts f.origin).started
@@ -293,6 +294,34 @@ private def sees (env : Env) (j : Nat) (ending : Bool) (d : Change) : Bool :=
 #guard [1, 2].all fun j => sees {} j false .unchanged && sees {} (j + 1) true .unchanged
 #guard sees {} 1 false .otherCallee
 #guard sees {} 2 true .valueReturned
+
+/-- At both members, the induction sees just the starter. Its point keeps
+the member's row and the number of frames hidden behind it. At the empty
+return the node is the input of the following statement. -/
+private def represented (pos : SPos) (j behind : Nat) (ending : Bool) (m : Machine SourcePt) : Bool :=
+  match m.strand? [] with
+  | none => false
+  | some st =>
+    match st.frames, InOrder.stack layout st.frames with
+    | f :: rest, [g] =>
+      f.point.pos == pos && f.point.returnsMember == ending && f.act != g.act &&
+      g.act == f.readAct && g.origin == f.origin && (InOrder.original g).act == f.act &&
+      (InOrder.original g).point == f.point && (InOrder.behind g.point).length == behind &&
+      rest.length == behind && (InOrder.nodes layout) g.point == some (0, j) &&
+      match g.point with
+      | .member .. =>
+        !ending && match execRow st.reach (Code.rowAt (InOrder.Program.mk overlapCaseCode) g.point g.act) m.store [] with
+        | .ok _ _ (.call (.own entry) _ [] (.returning resume a _)) =>
+          entry.fn == "store" && resume.returnsMember && a == f.act
+        | _ => false
+      | .returning .. => ending
+      | _ => false
+    | _, _ => false
+
+#guard [false, true].all fun ending =>
+  let step := if ending then 1 else 0
+  anyWithin overlapCaseCode {} (represented [2] (1 + step) 2 ending) 20 (Machine.start overlapCaseCode) &&
+    anyWithin overlapCaseCode {} (represented [3] (2 + step) 1 ending) 20 (Machine.start overlapCaseCode)
 
 end Group
 
