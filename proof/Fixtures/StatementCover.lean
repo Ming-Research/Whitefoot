@@ -101,7 +101,7 @@ instance : Append Found where
 /-- The statement of each member that each strand executes. -/
 abbrev Table := List (StrandId × List (StrandId × SourcePt))
 
-def Table.now (t : Table) (y : StrandId) : Executing := fun s => ((t.lookup y).getD []).lookup s
+def Table.now (t : Table) (y : StrandId) : ExecutingStatements := fun s => ((t.lookup y).getD []).lookup s
 
 def Table.after (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Table :=
   (m'.members.filter fun (y, _) => (m'.baseFrame? y).isSome).map fun (y, _) =>

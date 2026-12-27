@@ -125,26 +125,26 @@ def Machine.atStatement (m : Machine SourcePt) (y s : StrandId) : Bool :=
     | _ => false
 
 /-- The statement of member `y` each strand executes, by the point of its row. -/
-abbrev Executing := StrandId → Option SourcePt
+abbrev ExecutingStatements := StrandId → Option SourcePt
 
 /-- The statement strand `s` executes in its next step: that of the row it runs,
 or the one it has not finished. -/
-def Executing.next (now : Executing) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : Option SourcePt :=
+def ExecutingStatements.next (now : ExecutingStatements) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : Option SourcePt :=
   (m.ownRow? y s).or (now s)
 
 /-- After that step, a strand the step started executes the same statement. -/
-def Executing.after (now : Executing) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : Executing := fun x =>
+def ExecutingStatements.after (now : ExecutingStatements) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : ExecutingStatements := fun x =>
   if x = s ∨ (m.strand? x).isNone then now.next y m s else now x
 
 /-- An execution by the strands `who`, or by the host, with the statement of
 member `y` that each strand executes. -/
 inductive ExecutingRuns (c : Started SiteCode) (env : Env) (y : StrandId) (who : StrandId → Prop) (m : Machine SourcePt)
-    (now : Executing) : Machine SourcePt → Executing → Prop
+    (now : ExecutingStatements) : Machine SourcePt → ExecutingStatements → Prop
   | refl : ExecutingRuns c env y who m now m now
-  | step {n n' : Machine SourcePt} {at_ : Executing} (s : StrandId) :
+  | step {n n' : Machine SourcePt} {at_ : ExecutingStatements} (s : StrandId) :
       ExecutingRuns c env y who m now n at_ → who s → stepBy c env n s = some n' →
       ExecutingRuns c env y who m now n' (at_.after y n s)
-  | host {n n' : Machine SourcePt} {at_ : Executing} (src : StepSource) :
+  | host {n n' : Machine SourcePt} {at_ : ExecutingStatements} (src : StepSource) :
       ExecutingRuns c env y who m now n at_ → (∀ s, src ≠ .strand s) → stepAt c env n src = some n' →
       ExecutingRuns c env y who m now n' at_
 
@@ -217,16 +217,16 @@ order alike; `alone` of a member that runs alone from its launch, as
 Owners: #2185 for a member that is a call, #2144 for the others. -/
 structure StatementsCovered (c : Started SiteCode) (env : Env)
     (den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace) : Prop where
-  run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (now : Executing) (s : StrandId),
+  run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (now : ExecutingStatements) (s : StrandId),
     ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) m now → ¬ Race m.trace →
     (y, k) ∈ m.members → stepBy c env m s = some m' →
     StatementCovers c.code (denotesAt c env den m') m m' y s k (now.next y m s) ∧
       OperandCovers c.code (denotesAt c env den m') m y s k
   alone : AfterRaceFree c env fun m => ∀ (y z : StrandId) (k j : MemberKey) (start : Machine SourcePt)
-      (now : Executing),
+      (now : ExecutingStatements),
     MemberStart c env m y k start → (z, j) ∈ start.members → z <+: y →
     ExecutingRuns c env z (fun _ => True) (Machine.start c) (fun _ => none) start now →
-    ∀ (n n' : Machine SourcePt) (at_ : Executing), ExecutingRuns c env.solo z (· = y) start now n at_ →
+    ∀ (n n' : Machine SourcePt) (at_ : ExecutingStatements), ExecutingRuns c env.solo z (· = y) start now n at_ →
       stepBy c env.solo n y = some n' →
       StatementCovers c.code (denotesAt c env den m) n n' z y j (at_.next z n y) ∧
         OperandCovers c.code (denotesAt c env den m) n z y j
