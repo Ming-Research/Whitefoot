@@ -236,12 +236,12 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
           reached_after known reads callRow at_ kept.toStoreKept goes (placesOf closed) tookOf⟩
       · by_cases join : ∃ dest next, c = .joinOne dest next
         · obtain ⟨dest, next, rfl⟩ := join
-          obtain ⟨closed, start, before, info, after, st, inputs', a1, args, at_, a2, params, result, atEnd, kept,
-            goes⟩ :=
+          obtain ⟨closed, start, before, info, after, st, inputs', a1, args, at_, a2, params, result, atEnd, _, _, _,
+            _, _, _, kept, goes⟩ :=
             guarantees.joined s f ready arrives made earlier g strand store_ events dest next callRow call'
           rw [here] at closed
           exact ⟨start, before, info, after, at_.into,
-            reached_after known reads callRow at_ kept goes (placesOf closed) tookOf⟩
+            reached_after known reads callRow at_ kept.toStoreKept goes (placesOf closed) tookOf⟩
         · by_cases hosted : ∃ fn passed waits dest writes next, c = .host fn passed waits dest writes next
           · obtain ⟨fn, passed, waits, dest, writes, next, rfl⟩ := hosted
             obtain ⟨start, before, info, after, into, goes⟩ :=
@@ -262,7 +262,38 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
             exact ⟨start, before, info, after, into,
               reached_after known reads callRow at_ kept goes (placesOf closed) tookOf⟩
 
+/-- The two halves of what a returned call guarantees. -/
+theorem returnGives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (callee : CalleeGuarantees R src env entryStart m prior) (on : ReturnGoesOn R src env entryStart m prior) :
+    ReturnGivesGuarantees R src env entryStart m prior := by
+  constructor
+  · intro s f ready arrives made earlier g strand store events entry given dests resume row call
+    obtain ⟨start, before, info, after, into, goes⟩ :=
+      on.body s f ready arrives made earlier g strand store events entry given dests resume row call
+    refine ⟨start, before, info, after, into, fun st inputs a1 args at_ taken a2 params result atEnd h rs kept => ?_⟩
+    exact ⟨callee.body s f ready arrives made earlier g strand store events entry given dests resume row start before
+      info after st inputs a1 args at_ taken a2 params result atEnd h rs kept,
+      goes st inputs a1 args at_ taken a2 params result atEnd h rs kept⟩
+  · intro s f ready arrives made earlier g strand store events dest next row call
+    obtain ⟨closed, start, before, info, after, st, inputs, a1, args, at_, a2, params, result, atEnd, t, under, n, later,
+      h, rs, kept, goes⟩ := on.joined s f ready arrives made earlier g strand store events dest next row call
+    exact ⟨closed, start, before, info, after, st, inputs, a1, args, at_, a2, params, result, atEnd, t, under, n, later,
+      h, rs, kept, callee.joined s f ready arrives made earlier g strand store events dest next row start before info
+        after st inputs a1 args at_ a2 params result atEnd t under n later h rs kept, goes⟩
+
 end DescribeProof
+
+/-- What returned calls guarantee, from what their callees guarantee, the way on
+from the return, and that a join is in the reach of its start. -/
+theorem returnsGiveGuarantees (reach : JoinsReachTheirStarts) (callees : CalleesGuarantee) (on : ReturnsGoOn) :
+    ReturnsGiveGuarantees := by
+  intro returned suppliedReads closed inPlace parts writes covered formed typed others rows ways references reads R w
+    permits src env start received h free m prior so
+  exact DescribeProof.returnGives
+    (callees reach returned suppliedReads closed inPlace writes covered formed typed others rows ways references reads R
+      w permits src env start received h free m prior so)
+    (on callees reach returned suppliedReads closed inPlace parts writes covered formed typed others rows ways references
+      reads R w permits src env start received h free m prior so)
 
 open DescribeProof in
 /-- Entries and returns, from the four parts, that a call's writes are apart
@@ -276,7 +307,7 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (store : ReturnsKeepStore) (returned : ReturnedReferencesValid)
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
     EntriesAndReturns := by
-  intro covered formed typed others rows reads R w permits src env start received h free m prior so
+  intro covered formed typed others rows reads parts R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h
   have ways := ways covered formed typed
   exact entersAndReturns known h.contexts.sites so (reads covered formed R w permits src env start received h free m prior so)
@@ -289,8 +320,8 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
       so)
     (store writes covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
-    (guarantees returned suppliedReads closed writes covered formed typed others rows ways references reads R w permits src env start received h free m
-      prior so)
+    (guarantees returned suppliedReads closed inPlace parts writes covered formed typed others rows ways references reads
+      R w permits src env start received h free m prior so)
     (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h
       free m prior so).1
     (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h
