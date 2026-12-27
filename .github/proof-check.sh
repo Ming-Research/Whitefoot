@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The six stages that check the Lean models of the specification, `proof/`,
+# The five stages that check the Lean model of the specification, `proof/`,
 # in the order proof.yml and the fast workflow's check `proof` both run them,
 # so that the list is written once:
 #
@@ -159,7 +159,7 @@
 # `proof-build-part`, which is `lake build --wfail` of those targets, held to a
 # scaled row of its own by that estimate, and leaves no record of the sources:
 # the last machine puts the products together, records what they hold and runs
-# the six stages over all of them.
+# the five stages over all of them.
 #
 # .github/proof-sources.pl holds the reading of sources, imports and timings,
 # the division of a build, and the workflows' choice of the kept directory.
@@ -286,7 +286,6 @@ stages=(
     "proof-coverage lake exe coverage"
     "$build_label lake build --wfail"
     "proof-theorems lake exe theorems"
-    "proof-conformance lake exe conformance"
     "proof-runs lake exe runs"
     "proof-syntax lake exe syntax"
 )

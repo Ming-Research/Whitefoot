@@ -4,7 +4,7 @@
 //! contract. The two headers are compared as normalized token streams: every
 //! resolved name becomes its target identity, so a type written through an
 //! alias, through a qualified path or directly is one token; generic and
-//! contract-local binders, a range clause's variables and an FN-9 route's
+//! contract-local binders, a range clause's variables and an REL-3 route's
 //! binder among them, become their ordinal of declaration, which renames them
 //! consistently, also where a generic names the suffix of `0_T` or `1_T`; a
 //! use of a contract `define` of one atom becomes that atom, so the erased
@@ -71,7 +71,7 @@ impl Atoms {
 /// The byte range and source of one terminal, the key records are read by.
 type Coordinate = (u32, u64);
 
-/// What one binder ordinal belongs to. An FN-9 route binder is no
+/// What one binder ordinal belongs to. An REL-3 route binder is no
 /// declaration, so the coordinate of its `fieldbind` candidate names it.
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 enum BinderKey {
@@ -102,7 +102,7 @@ struct Tables<'a> {
     direct: Vec<Vec<usize>>,
     uses: HashMap<Coordinate, &'a LexicalUseRecord>,
     declarations: HashMap<Coordinate, &'a DeclarationRecord>,
-    /// The `fieldbind` candidates of the FN-9 routes.
+    /// The `fieldbind` candidates of the REL-3 routes.
     route_binders: HashSet<Coordinate>,
     /// Each use of such a candidate, by the candidate's coordinate.
     route_uses: HashMap<Coordinate, Coordinate>,
@@ -183,10 +183,7 @@ pub(super) fn check_correspondence<'a>(
         );
         if expected != written {
             issues.push(ResolutionIssue {
-                rule: classified
-                    .source_bundle()
-                    .rule_set()
-                    .select(ResolutionRule::Mod7, ResolutionRule::Mod15),
+                rule: ResolutionRule::Mod15,
                 origin: declarations[*definition].origin().clone(),
                 kind: ResolutionIssueKind::Correspondence {
                     spelling: declarations[*definition].spelling().to_owned(),
@@ -221,7 +218,7 @@ impl Tables<'_> {
         Ok(tokens)
     }
 
-    /// Records one contract `define` [FN-8]. A `define` whose expression is
+    /// Records one contract `define` [REL-3]. A `define` whose expression is
     /// one atom is erased sharing: a use compares as that atom, or as that
     /// place under the use's suffixes, so writing it in place instead
     /// corresponds. A `define` of a compound expression can only be named,
@@ -259,8 +256,8 @@ impl Tables<'_> {
         Ok(())
     }
 
-    /// The atom that is all a definition's `expression` writes: an `expr` of
-    /// one child, or the draft's `relation` of one affine factor.
+    /// The atom that is all a definition's `expression` writes: an `expr` of one child, or the
+    /// specification's `relation` of one affine factor.
     fn sole_atom(&self, expression: NodeId) -> Result<Option<NodeId>, ResolutionCompilerFailure> {
         let mut node = expression;
         loop {
@@ -661,7 +658,7 @@ mod tests {
     }
 
     /// Whether the module whose interface and definition have these two
-    /// headers is refused for their difference [MOD-7], and how many tokens
+    /// headers is refused for their difference [MOD-15], and how many tokens
     /// were compared.
     fn compared(interface: &[String], definition: &[String]) -> (bool, usize) {
         let limits = CompilerLimits::default();
@@ -698,10 +695,10 @@ mod tests {
             .and_then(|failure| failure.rule_id());
         let tokens = counted::take();
         assert!(tokens > 0, "the two headers are compared: {refused:?}");
-        (refused == Some("MOD-7"), tokens)
+        (refused == Some("MOD-15"), tokens)
     }
 
-    /// [MOD-7] each definition of a chain, an element at the one before it
+    /// [MOD-15] each definition of a chain, an element at the one before it
     /// taken twice, adds the same few tokens to the comparison.
     #[test]
     fn a_chain_of_definitions_adds_the_same_tokens_at_each() {
@@ -722,7 +719,7 @@ mod tests {
         }
     }
 
-    /// [MOD-7] a use of a definition compares as its atom, however far down a
+    /// [MOD-15] a use of a definition compares as its atom, however far down a
     /// chain it stands: the atom written in place of one use corresponds, and
     /// a chain whose first definition differs does not.
     #[test]

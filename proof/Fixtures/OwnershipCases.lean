@@ -3,8 +3,7 @@ import Fixtures.Lowering
 /-!
 # Conformance cases of chapter 7, transcribed for the model of part L4
 
-Each case is a conformance case, of the manifest or new in the draft's
-ledger, written as the bodies chapter 7 judges: its functions' structural
+Each case is a conformance case, written as the bodies chapter 7 judges: its functions' structural
 graphs and the events of their nodes. A transcription
 keeps every binding, place, consumption, reference, assignment, call and
 scope exit of the case, writes a call of a built-in that only builds a value
@@ -16,7 +15,7 @@ body that releases its parameter at its end. A probe has no manifest case: it
 puts one conclusion of a statement to the machine.
 
 `lake exe runs` checks each case's record, its kind and the rule the model
-gives, against its case in the overlay `check-spec-next.py --overlay` writes
+gives, against its case in the manifest
 (`RunChecks/Ownership.lean`); the `#guard`s here check that the model gives each case the
 verdict its record states, that the header summaries of each case's bodies
 settle, and that the lowered code of each runs as the record says.
@@ -26,13 +25,13 @@ namespace OwnFixture
 
 open Kernel
 
-/-- A transcribed case: the manifest case, its kind under the draft
+/-- A transcribed case: the manifest case, its kind under the specification
 (`accept`, a run case included, or `reject`), the rules the manifest case
 cites, the rule of the first rejection the model gives, and its program. -/
 structure Case where
   id : Option String
   kind : String
-  oldRules : List String := []
+  rules : List String := []
   modelRule : Option String
   low : Lowered
 
@@ -79,7 +78,7 @@ def apartBoth (fn : Nat) (p q : RPlace T) : List (Nat × Query T) := [(fn, .apar
 def viewMove : Case where
   id := some "view1-neg-a-move-of-a-shared-view"
   kind := "reject"
-  oldRules := ["OWN-1", "REF-1"]
+  rules := ["OWN-1", "REF-1"]
   modelRule := some "OWN-1"
   low := { prog := [{
     locals := [("count", "u64", .own), ("window", "u64", .ref), ("taken", "u64", .own)],
@@ -94,7 +93,7 @@ def viewMove : Case where
 def moveOfCopy : Case where
   id := some "own1-neg-move-of-copy"
   kind := "reject"
-  oldRules := ["OWN-1", "FORM-1"]
+  rules := ["OWN-16", "FORM-1"]
   modelRule := some "OWN-16"
   low := { prog := [{
     locals := [("flag", "bool", .own), ("dup", "bool", .own)],
@@ -108,7 +107,7 @@ def moveOfCopy : Case where
 def useAfterRelease : Case where
   id := some "own1-neg-use-after-release"
   kind := "reject"
-  oldRules := ["OWN-1", "PRE-1"]
+  rules := ["OWN-17", "PRE-1"]
   modelRule := some "OWN-17"
   low := { prog := [{
       locals := [("released", "Box<Slots<u8>>", .own), ("remaining", "u64", .own)],
@@ -124,7 +123,7 @@ def useAfterRelease : Case where
 def carriedOwner : Case where
   id := some "continue-neg-carried-owner"
   kind := "reject"
-  oldRules := ["OWN-11"]
+  rules := ["OWN-11"]
   modelRule := some "OWN-11"
   low := { prog := [{
       locals := [("owned", "Box<u64>", .own), ("i", "u64", .own)],
@@ -144,7 +143,7 @@ def carriedOwner : Case where
 def branchesDisagree : Case where
   id := some "liv1-neg-branches-disagree-on-liveness"
   kind := "reject"
-  oldRules := ["LIV-1", "OWN-1"]
+  rules := ["LIV-1", "OWN-1", "OWN-17"]
   modelRule := some "LIV-1"
   low := { prog := [{
       locals := [("c", "Slots<u8>", .own), ("flag", "u64", .own), ("taken", "u64", .own),
@@ -187,7 +186,7 @@ the case's `Token` is the fixtures' `Ticket`. -/
 def partiallyConsumed : Case where
   id := some "prov6-neg-linear-value-partially-consumed"
   kind := "reject"
-  oldRules := ["PROV-6", "OWN-1", "WIN-3"]
+  rules := ["PROV-7", "OWN-1", "WIN-3"]
   modelRule := some "PROV-7"
   low := { prog := [{
     locals := [("run", "Slots<u8>", .own), ("tickets", "Slots<Ticket>", .own), ("chunk", "Chunk", .own),
@@ -204,7 +203,7 @@ def partiallyConsumed : Case where
 def slotMove : Case where
   id := some "win3-neg-move-out-of-window-slot"
   kind := "reject"
-  oldRules := ["WIN-3", "OWN-1"]
+  rules := ["WIN-3", "OWN-1"]
   modelRule := some "WIN-3"
   low := { prog := [{
     locals := [("r", "Slots<Box<u64>>", .own), ("taken", "Box<u64>", .own)],
@@ -219,7 +218,7 @@ def slotMove : Case where
 def overwriteLinear : Case where
   id := some "win3-neg-overwrite-linear-place"
   kind := "reject"
-  oldRules := ["WIN-3", "PROV-6", "SET-1"]
+  rules := ["WIN-4", "PROV-6", "SET-1"]
   modelRule := some "WIN-4"
   low := { prog := [{
     locals := [("first", "Ticket", .own), ("second", "Ticket", .own), ("v", "u64", .own)],
@@ -235,7 +234,7 @@ def overwriteLinear : Case where
 def refToRef : Case where
   id := some "ref1-neg-reference-to-reference-variable"
   kind := "reject"
-  oldRules := ["REF-1"]
+  rules := ["REF-1"]
   modelRule := some "REF-1"
   low := { prog := [{
     locals := [("a", "u64", .own), ("p", "u64", .ref), ("q", "u64", .ref), ("seen", "u64", .own)],
@@ -251,7 +250,7 @@ def refToRef : Case where
 def useAfterMove : Case where
   id := some "ref2-neg-use-after-move"
   kind := "reject"
-  oldRules := ["REF-2", "OWN-1"]
+  rules := ["REF-2", "OWN-1"]
   modelRule := some "REF-2"
   low := { prog := [{
     locals := [("values", "Array<u64>", .own), ("v", "Owner", .own), ("p", "u64", .ref),
@@ -269,7 +268,7 @@ def useAfterMove : Case where
 def dangle : Case where
   id := some "reject-own10-dangle"
   kind := "reject"
-  oldRules := ["REF-3", "FN-1"]
+  rules := ["REF-3", "FN-1"]
   modelRule := some "REF-3"
   low := { prog := [
     { nodes := [nd [retStatus 0] []] },
@@ -279,7 +278,7 @@ def dangle : Case where
 def pagedRangeBound : Case where
   id := some "ref4-neg-paged-range-bound"
   kind := "reject"
-  oldRules := ["REF-4"]
+  rules := ["REF-4", "TYPE-12"]
   modelRule := some "REF-4"
   low := { prog := [
     { nodes := [nd [retStatus 0] []] },
@@ -298,7 +297,7 @@ STOR-3]. -/
 def releaseBox : Case where
   id := some "pre1-pos-release-box"
   kind := "accept"
-  oldRules := ["PRE-1", "PROV-6", "OWN-1", "STOR-3"]
+  rules := ["PRE-1", "PROV-6", "OWN-1", "STOR-3"]
   modelRule := none
   low := { prog := [{
       locals := [("released", "Box<Slots<u8>>", .own)],
@@ -313,7 +312,7 @@ def releaseBox : Case where
 def affineCall : Case where
   id := some "own1-pos-explicit-affine-call"
   kind := "accept"
-  oldRules := ["OWN-1", "FN-1"]
+  rules := ["OWN-1", "OWN-16", "FN-1"]
   modelRule := none
   low := { prog := [{
       locals := [("b", "Slots<u8>", .own)],
@@ -329,6 +328,7 @@ def affineCall : Case where
 def revives : Case where
   id := some "own17-pos-a-whole-assignment-revives-a-dead-binding"
   kind := "accept"
+  rules := ["OWN-17", "SET-1", "OWN-1"]
   modelRule := none
   low := { prog := [{
       locals := [("token", "Token", .own), ("first", "u64", .own), ("second", "u64", .own)],
@@ -350,7 +350,7 @@ the body clears, so the run takes one iteration. -/
 def loopRestores : Case where
   id := some "liv1-pos-loop-moves-and-restores-an-outer-binding"
   kind := "accept"
-  oldRules := ["LIV-1", "OWN-11", "SET-1"]
+  rules := ["LIV-1", "OWN-11", "SET-1"]
   modelRule := none
   low := { prog := [{
       locals := [("c", "Slots<u8>", .own), ("i", "u64", .own), ("more", "bool", .own),
@@ -376,7 +376,7 @@ def loopRestores : Case where
 def setReleasesOld : Case where
   id := some "win3-pos-affine-set-target-releases-old-value"
   kind := "accept"
-  oldRules := ["WIN-3", "SET-1"]
+  rules := ["WIN-4", "SET-1"]
   modelRule := none
   low := { prog := [{
     locals := [("left", "Cell", .own), ("right", "Cell", .own)],
@@ -392,7 +392,7 @@ PROV-7]. -/
 def fieldMove : Case where
   id := some "type10-pos-owned-bytes-field-test-undecided"
   kind := "accept"
-  oldRules := ["TYPE-10", "WIN-3"]
+  rules := ["TYPE-10", "WIN-3"]
   modelRule := none
   low := { prog := [{
     locals := [("value", "Box<u64>", .own), ("holder", "Holder", .own), ("recovered", "Box<u64>", .own),
@@ -406,11 +406,11 @@ def fieldMove : Case where
       nd [retStatus 42] []] }] }
 
 /-- A write of `a[1]` keeps a reference to `a[1]` valid, and it reads the new
-content [REF-2]; SKELETON's F5, first half. The case is the ledger's, whose
-manifest twin also tests a value the basis decides [OP-5]. -/
+content [REF-2]. -/
 def contentWrite : Case where
   id := some "ref2-pos-content-write-keeps-validity-test-deleted"
   kind := "accept"
+  rules := ["REF-2", "REF-1", "SET-1"]
   modelRule := none
   low := { prog := [{
     locals := [("a", "Array<u64>", .own), ("p", "u64", .ref), ("seen", "u64", .own)],
@@ -426,7 +426,7 @@ def contentWrite : Case where
 def arrayView : Case where
   id := some "view1-pos-array-view-domain-1"
   kind := "accept"
-  oldRules := ["REF-4", "SET-1", "OP-4"]
+  rules := ["REF-4", "SET-1", "OP-4"]
   modelRule := none
   low := {
     prog := [{
@@ -444,7 +444,7 @@ def arrayView : Case where
 def twoReads : Case where
   id := some "x-borrow-two-shared-reads-run"
   kind := "accept"
-  oldRules := ["REF-1", "TYPE-7", "EFF-5"]
+  rules := ["REF-1", "TYPE-7", "EFF-5"]
   modelRule := none
   low := { prog := [{
     locals := [("a", "u64", .own), ("s1", "u64", .ref), ("s2", "u64", .ref), ("sum", "u64", .own)],
@@ -462,7 +462,7 @@ scope at its return. -/
 def indexResult : Case where
   id := some "ref3-pos-index-result"
   kind := "accept"
-  oldRules := ["REF-3", "REF-4", "EFF-1"]
+  rules := ["REF-3", "REF-4", "EFF-1"]
   modelRule := none
   low := {
     prog := [{
@@ -486,7 +486,7 @@ its row, so `frame` is reached by no entry. -/
 def disjointFields : Case where
   id := some "eff5-pos-contract-disjoint-fields"
   kind := "accept"
-  oldRules := ["EFF-5", "OWN-7", "EFF-2", "FN-8", "FN-9"]
+  rules := ["EFF-5", "OWN-7", "EFF-2", "REL-2", "REL-3", "REL-1"]
   modelRule := none
   low := { prog := [{
       locals := [("object", "Pair", .own)],
@@ -505,7 +505,7 @@ def disjointFields : Case where
 def disjointIndexWrite : Case where
   id := some "ent5-pos-disjoint-symbolic-index-write"
   kind := "accept"
-  oldRules := ["ENT-5", "OWN-7", "OP-4"]
+  rules := ["OWN-7", "OP-4", "STATE-3"]
   modelRule := none
   low := {
     prog := [
@@ -525,7 +525,7 @@ left out, and its count is the Bool `more`, so the transfer runs once. -/
 def selfTransfer : Case where
   id := some "fn10-pos-self-transfer"
   kind := "accept"
-  oldRules := ["FN-10", "FN-6", "STOR-3", "REF-1"]
+  rules := ["FN-10", "FN-6", "STOR-3", "REF-1"]
   modelRule := none
   low := { prog := [{
       locals := [("left", "Box<u64>", .own), ("right", "Box<u64>", .own), ("seen", "u64", .own)],
@@ -560,7 +560,7 @@ the first element in place of the sum. -/
 def selfTransferRange : Case where
   id := some "fn10-pos-self-transfer"
   kind := "accept"
-  oldRules := ["FN-10", "FN-6", "STOR-3", "REF-1"]
+  rules := ["FN-10", "FN-6", "STOR-3", "REF-1"]
   modelRule := none
   low := {
     prog := [{
@@ -1021,7 +1021,7 @@ they leave, and the test of `front`, which passes, is left out. -/
 def swapSamePlace : Case where
   id := some "op11-pos-swap-same-place-admission"
   kind := "accept"
-  oldRules := ["OP-11", "EFF-5", "EFF-1"]
+  rules := ["OP-11", "EFF-5", "EFF-1"]
   modelRule := none
   low := {
     prog := [{
