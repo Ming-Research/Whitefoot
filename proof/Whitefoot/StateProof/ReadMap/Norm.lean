@@ -382,7 +382,8 @@ theorem evalRel_nf (f : RelFrame σ) {V : List String} :
     cases ht : t.isRead with
     | true =>
       simp only [nf]
-      rw [evalRel_bare_read f t ht, evalRel_bare_read f t.norm (isRead_normAt false t ht)]
+      rw [evalRel_bare_read f t (Term.isOperand_of_isRead ht),
+        evalRel_bare_read f t.norm (Term.isOperand_of_isRead (isRead_normAt false t ht))]
     | false =>
       cases t with
       | row q tys args =>
