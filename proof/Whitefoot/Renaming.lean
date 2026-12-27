@@ -162,7 +162,8 @@ def Test.rename (r : Renaming) : Test → Test
 
 def Atomic.rename (r : Renaming) (a : Atomic) : Atomic :=
   { readOnly := a.readOnly, words := a.words.map (Place.rename r),
-    test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r }
+    test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r,
+    beside := a.beside.map r.obj }
 
 def Family.rename (r : Renaming) : Family → Family
   | .op identity combine =>
