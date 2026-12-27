@@ -201,7 +201,7 @@ theorem storage_runs (cs : List RangeStep) : shapeStorage (cs.map .run) = [] := 
   | nil => rfl
   | cons c cs ih =>
     unfold shapeStorage at ih ⊢
-    simpa using ih
+    simp
 
 /-- A subscript stands for any, whatever its name. -/
 theorem wild_star : ∀ (P : SPath) (projected : Bool) (o : Option Owned) (ty : σ.Ty),
