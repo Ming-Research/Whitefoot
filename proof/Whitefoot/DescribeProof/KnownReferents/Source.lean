@@ -19,7 +19,7 @@ open RootTypes (FromLet Introduces source_of empty_below stmt_same stmt_derived 
 open StateProof
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
-  {bound : List (String × Owned)} {f : SourceFn} {r R : String} {q : SPos} {s : Tree}
+  {consts : List (String × Owned)} {f : SourceFn} {r R : String} {q : SPos} {s : Tree}
 
 /-! ## Following the chain of copies -/
 
@@ -41,28 +41,29 @@ theorem within_more (f : SourceFn) : ∀ (n : Nat) (q : SPos) (r : String) (p : 
     rw [show (guard (!rebindsRoot f (fnPositions f) r) : Option Unit) = some () by simp [guard, stable]]
     simp only [Option.bind_eq_bind, Option.bind_some]
     split at h
-    · next root static => rw [static]; exact h
-    · next static =>
-      rw [static]
-      obtain ⟨⟨pos, place, payload⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
-      simp only [found, Option.bind_eq_bind, Option.bind_some]
+    · exact h
+    · obtain ⟨⟨pos, place, payload⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
+      simp only [found, Option.bind_some]
       dsimp only at h
       split at h
       · next y steps kids =>
-        rw [kids]
         obtain ⟨base, named, h⟩ := Option.bind_eq_some_iff.1 h
-        simp only [named, Option.bind_eq_bind, Option.bind_some]
+        simp only [named, Option.bind_some]
         cases steps with
         | nil => exact h
         | cons a rest =>
           dsimp only at h ⊢
-          split at h
-          · next ref =>
+          cases ref : isReferentStep a with
+          | false =>
+            rw [ref] at h
+            exact h
+          | true =>
+            rw [ref, if_pos rfl] at h
+            rw [if_pos rfl]
             obtain ⟨pair, got, h⟩ := Option.bind_eq_some_iff.1 h
             obtain ⟨above, earlier, rfl⟩ := Option.map_eq_some_iff.1 got
-            simp only [ref, ↓reduceIte, ih _ _ _ earlier, Option.map_some, Option.bind_eq_bind, Option.bind_some]
+            simp only [ih _ _ _ earlier, Option.map_some, Option.bind_some]
             exact h
-          · next no => rw [ite_eq_right no]; exact h
       · cases h
 
 /-- A whole root found partway through the search is also the answer of the
@@ -212,7 +213,7 @@ theorem origin_within (f : SourceFn) : ∀ {n : Nat}, n ≤ (fnPositions f).leng
             subst last
             have le' := Nat.le_trans (Nat.le_succ n) le
             exact ⟨.inr ⟨q, s, p, hs, local_ no, y, b, hb,
-              .inr ⟨a, hk, ref, within_points le' earlier bare whole⟩⟩, (ih le' _ _ _ earlier bare whole).2⟩
+              .inr ⟨a, hk, ref, within_points (p := above) le' earlier bare whole⟩⟩, (ih le' q b above earlier bare whole).2⟩
           · obtain ⟨_, start, found⟩ := Option.bind_eq_some_iff.1 found
             cases start
             obtain ⟨_, wild, found⟩ := Option.bind_eq_some_iff.1 found
@@ -283,7 +284,7 @@ theorem AtStmt.unique (keys : (bindingRoots f).Nodup) {p : SPos} (a : AtStmt f r
     · exact List.mem_append_left _ (List.mem_append_right _
         (List.mem_flatMap.2 ⟨k, List.mem_range.2 lt, List.mem_map.2 ⟨y, inside, eq.symm⟩⟩))
 
-variable (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 
 include reads hf in
 theorem AtStmt.localName (h : AtStmt f r q) : r ∉ f.params := by
@@ -387,7 +388,7 @@ theorem no_counted (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "for_stmt
   have blocks : 0 < (blocksOf s).length := by simp [blocksOf, valueForm?, formBlocks, is]
   have site : AtStmt f (binderName x (q ++ [0])) q :=
     ⟨s, x, hs, .inr ⟨0, blocks, by rw [binds]; exact List.mem_cons_self, rfl⟩⟩
-  rcases Points.localOrigin reads hf h site hs with ⟨bad, _⟩ | ⟨_, ⟨bad, _⟩, _⟩ <;> rw [is] at bad <;> cases bad
+  rcases Points.localOrigin reads hf h site hs with ⟨bad, _⟩ | ⟨_, ⟨bad, _⟩, _⟩ <;> rw [is] at bad <;> exact absurd bad (by decide)
 
 include reads hf in
 theorem source_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) : Enters (sourceFixes sp f) sig := by

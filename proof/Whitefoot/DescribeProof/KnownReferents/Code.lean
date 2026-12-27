@@ -395,11 +395,9 @@ theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) {
           exact saved choice l hk
         · refine ⟨more _ (mapped _ _ ?_), (ih _ seen' h2).2⟩
           intro l
-          dsimp only
           split <;> rfl
         · refine ⟨more _ (mapped _ _ ?_), (ih _ seen' h2).2⟩
           intro l
-          dsimp only
           split <;> rfl
         · refine ⟨more _ fun l hl => ?_, h2⟩
           rw [List.mem_singleton.1 hl]
