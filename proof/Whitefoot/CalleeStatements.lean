@@ -635,14 +635,9 @@ theorem Judges.Accepts.body {prm : RowParams} {src : Source} {J : Judges SitePla
       | false =>
         rw [among] at follows
         exact absurd rfl follows
-    have use : ∀ u, (match a.place, a.use with
-        | none, _ => some .other
-        | _, .opWrite _ row old clean => some (.op row old clean)
-        | _, .cellRead _ old => some (.oldRead old)
-        | _, .callWrite _ h y => some (.call h y)
-        | _, .markWrite .. => some .other
-        | some q, u => if u.writes && q.place.root == .refParam x.param then some .other else none : Option BodyUse) = some u → u.accumulates J :=
+    have use : ∀ u, BodyUse.ofAccess x.param a = some u → u.accumulates J :=
       fun u made => uses u (List.mem_filterMap.mpr ⟨a, ha, made⟩)
+    unfold BodyUse.ofAccess at use
     cases place : a.place with
     | none =>
       rw [place] at use

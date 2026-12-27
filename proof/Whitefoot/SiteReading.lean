@@ -1234,14 +1234,24 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
 
 /-! ## What a callee does with a reference parameter's referent -/
 
+/-- Through a call [PAR-4] restricts reads and writes of the entire referent.
+An access of a sibling part is neither an accumulation nor a read of an old
+value. The reading here resolves no measure of a referent. -/
+def BodyUse.ofAccess (param : String) (a : FootAccess SitePlace) : Option BodyUse :=
+  match a.place, a.use with
+  | none, _ => some .other
+  | _, .opWrite _ row old clean => some (.op row old clean)
+  | _, .cellRead _ old => some (.oldRead old)
+  | _, .callWrite _ h y => some (.call h y)
+  | _, .markWrite .. => some .other
+  | some q, _ => if q.place.root == .refParam param then some .other else none
+
 /-- What the body of the function named `g` does with the part `x` of what a
 reference parameter leads to [PAR-4]. Its other parameters hold nothing of it: a
 call that also gives a reference to the cell under another one tells that one's
 entries of the row as reads or writes of the cell. A write of a constant counts
-as another use (#2157), and so does one below the parameter beside that part,
-since the call's one write is told of the cell alone, and so does everything of a body that this file does not
-follow: one with an access of no place, one that gives `x` another referent, and
-one that a tail transfer leaves. -/
+as another use (#2157), as does an access with no place, a rebinding of the
+parameter or a tail transfer out of the body. -/
 def bodyUses (prm : RowParams) (src : Source) (g : String) (x : ParamPart) : List BodyUse :=
   match src.fn? g with
   | none => [.other]
@@ -1249,14 +1259,6 @@ def bodyUses (prm : RowParams) (src : Source) (g : String) (x : ParamPart) : Lis
     let c := MemberCtx.body prm src f x
     if !f.refParams.contains x.param || rebindsRoot f (fnPositions f) x.param ||
         c.nodes.any (fun (_, n) => n.prod == "call" && hasLeaf n.kids "musttail") then [.other]
-    else
-      c.view.accesses.filterMap fun a =>
-        match a.place, a.use with
-        | none, _ => some .other
-        | _, .opWrite _ row old clean => some (.op row old clean)
-        | _, .cellRead _ old => some (.oldRead old)
-        | _, .callWrite _ h y => some (.call h y)
-        | _, .markWrite .. => some .other
-        | some q, u => if u.writes && q.place.root == .refParam x.param then some .other else none
+    else c.view.accesses.filterMap (BodyUse.ofAccess x.param)
 
 end Kernel
