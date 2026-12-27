@@ -1,0 +1,59 @@
+import Fixtures.ArgumentRuns
+import Fixtures.ConcurrencyPremises
+
+/-! # Reads of roots outside the caller's storage [EXEC-2, EFF-2, PAR-1]
+
+Two members call functions. The first reads a constant, the second reads
+through a handle the starter owns. Only the read of the handle is in a row.
+Changing the object to a one-word cell tests a boundary that bars overlap.
+-/
+
+namespace Probe.MemberReads
+
+open Kernel Probe.Concurrency Probe.ConcurrencyPremises
+open ArgumentRuns (CaseCode call into leave)
+
+def code (kind : ObjKind) : CaseCode :=
+  ⟨Dedup.Rows.ofFns [
+    [fun a => .finish (.create kind Owned.handles (u8 0) (v a "h") (0, 1)),
+     fun a => .finish (.overlap [((1, 0), []), ((2, 0), [("p", .ref (v a "h"))])] [] (0, 2)),
+     fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (0, 3)), ArgumentRuns.exit],
+    [fun _ => call 3 [] (1, 1), leave],
+    [into "p" fun p => call 4 [("p", .ref p)] (2, 1), leave],
+    [fun _ => .read ⟨.constant "k", []⟩ fun _ => .finish (.ret [])],
+    [into "p" fun p => .read p (handleOf fun o => .read ⟨kind.root o, []⟩ fun _ => .finish (.ret []))]],
+   some "k"⟩
+
+def site : Sites := oneSite [{ accesses := [] }, { accesses := [rd ["h"]] }]
+
+def key (i : Nat) : MemberKey := ⟨[], 0, i, true⟩
+
+def readAt (r : Root) : Access := { kind := .read, place := ⟨r, []⟩ }
+
+def observed (m : Machine Pt) (i : Nat) (r : Root) : Bool :=
+  m.members.contains ([i], key i) && m.trace.toList.any fun e =>
+    e.origin == [i] && e.kind == .access (readAt r)
+
+def frozenRun := run (code .frozen) takeAll 40
+def frozenMachine := machineOf frozenRun
+
+#guard exitOf frozenRun == some 0
+#guard observed frozenMachine 0 (.constant "k")
+#guard observed frozenMachine 1 (.binding ([], 0) "h")
+#guard observed frozenMachine 1 (.frozen firstObject)
+#guard wordCallsIn pathJudges site.view frozenMachine
+#guard !accessCoveredB site frozenMachine [0] (key 0) (readAt (.binding ([], 0) "h"))
+#guard !accessCoveredB site frozenMachine [0] (key 0) { kind := .write, place := ⟨.constant "k", []⟩ }
+#guard !accessCoveredB site frozenMachine [1] (key 1) { kind := .consume, place := ⟨.frozen firstObject, []⟩ }
+
+-- A call whose view hides the external cell fails the word check.
+def wordRun := run (code .word) takeAll 40
+#guard exitOf wordRun == some 0
+#guard observed (machineOf wordRun) 1 (.word firstObject)
+#guard !wordCallsIn pathJudges site.view (machineOf wordRun)
+#guard !accessCoveredB site (machineOf wordRun) [1] (key 1) (readAt (.word firstObject))
+
+#guard memberCoveredB site frozenMachine [0] (key 0)
+#guard memberCoveredB site frozenMachine [1] (key 1)
+
+end Probe.MemberReads
