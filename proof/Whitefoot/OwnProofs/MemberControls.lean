@@ -149,6 +149,28 @@ def speaks (n : NodeMap P Ty) (f : Frame P) (rest : List (Frame P)) : Prop :=
     f.act ≠ f.readAct ∧ f.dests = [] ∧ f.children = [] ∧ n.memberEnd f.point = none ∧
       ∃ g gs, stack n rest = g :: gs ∧ f.readAct = g.act
 
+omit [DecidableEq Ty] in
+/-- The empty return exposes the next statement without changing the
+starter's activation, destinations, children or ownership state. Only
+the point and origin of the speaking frame change. -/
+theorem returning_stack {f below : Frame P} {rest : List (Frame P)} {r : Row P}
+    {g : Frame (Point P)} {gs : List (Frame (Point P))}
+    (endRow : MemberControl.ends n f below r = true) (ds : f.dests = []) (cs : f.children = [])
+    (tail : stack n (below :: rest) = g :: gs) (act : g.act = below.readAct)
+    (node : nodes n g.point = n below.point) :
+    let pt := Point.returning f.point f.act (expand g)
+    stack n (f :: below :: rest) = { g with point := pt, origin := f.origin } :: gs ∧
+      nodes n pt = nodes n g.point := by
+  obtain ⟨_, absent, diff, same, p, state, after, _⟩ := MemberControl.handover endRow
+  have resume : n.memberEnd f.point = some p := by
+    simpa [NodeMap.stateNode, absent] using state
+  have reads := same.trans act.symm
+  constructor
+  · change push n f (stack n (below :: rest)) = _
+    rw [tail, member_push n f g gs diff reads ds cs]
+    simp only [represent, resume, Option.isSome_some, ↓reduceIte, reads]
+  · exact resume.trans (node.trans after).symm
+
 variable {C : Type} [Code C P]
 
 omit [DecidableEq Ty] in
