@@ -276,7 +276,7 @@ theorem edge_start {m : Machine SourcePt} {ms : List (Machine SourcePt)} {s : St
   cases origin with
   | point st inputs state standing =>
     obtain ⟨wf, g⟩ := D.at_point state hf fn
-    exact ⟨wf, g, stands inputs standing st state f hf fn⟩
+    exact ⟨wf, g, stands _ standing st state f hf fn⟩
   | called q before after info st inputs args a1 targs own r into state standing taken _ _ =>
     obtain ⟨mem, formed, callOk⟩ := call_formed_at D.accepts D.reads into state
     obtain ⟨wf, g, held⟩ := D.acted (stands inputs standing) state hf fn (D.listed mem hf fn) formed taken
