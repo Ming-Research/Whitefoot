@@ -921,7 +921,7 @@ def body (prm : RowParams) (src : Source) (f : SourceFn) (x : ParamPart) : Membe
   let m : SoloMember := .statement [] []
   let tys := siteBindings src f
   let ty := match tys.lookup x.param with
-    | some (.ref (.one u)) => (stepsTy src (.owned u) x.steps).bind cellTy?
+    | some (.ref (.one u)) => (siteTyBelow src (.owned u) x.steps).bind cellTy?
     | _ => none
   withCells { prm, src, f, outer := [], member := m, tys, inner := declaredInside m f }
     [{ x.shape with ty }]

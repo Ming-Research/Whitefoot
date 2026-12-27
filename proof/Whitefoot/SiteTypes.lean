@@ -71,12 +71,12 @@ def fieldSteps (src : Source) (t : MT) : List (SStep × MT) :=
     (siteTyOf src x.2).map fun u => (SStep.field x.1, .owned u)
 
 /-- The type of the places below one of type `t` by steps of these forms. -/
-def stepsTy (src : Source) : MT → List CellStep → Option MT
+def siteTyBelow (src : Source) : MT → List CellStep → Option MT
   | t, [] => some t
   | t, .field i :: rest =>
     (((structOf? t).bind (structFields src)).bind (·[i]?)).bind fun x =>
-      (siteTyOf src x.2).bind fun u => stepsTy src (.owned u) rest
-  | t, _ :: rest => (arrayOf? t).bind fun x => stepsTy src (.owned x.1) rest
+      (siteTyOf src x.2).bind fun u => siteTyBelow src (.owned u) rest
+  | t, _ :: rest => (arrayOf? t).bind fun x => siteTyBelow src (.owned x.1) rest
 
 /-- The most fields below one another in a value of a type. -/
 def fieldDepth (src : Source) : Nat → MT → Nat
