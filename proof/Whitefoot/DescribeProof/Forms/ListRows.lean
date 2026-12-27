@@ -18,6 +18,9 @@ variable {σ : StateSetting} {prm : RowParams} {src : Source} {sp : SourceStateP
   {fn : SourceFn} {pt : SourcePt} {s0 e value stmt : Tree} {es : List Tree} {i : Nat}
   {second : Bool} {rd : ActReads σ} {written : Tree → Tree} {gone : List String}
 
+/-- Use the same separation of position, phase and tag as `listEdges`. -/
+def stageName (pt : SourcePt) (tag : String) := s!"{pt.pos}.{pt.phase} {tag}"
+
 /-- The two ways a stage reaches its value. A stage holding operands
 on its first row is handled by `stage_first`. -/
 inductive ValueRow (base : ActReads σ) (pos : SPos) (s e : Tree) (second : Bool) :
@@ -72,7 +75,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {ak : Lis
     (object : objectOf (R.params program) (R.source program) value = some (op, [.node "atom" ak]))
     (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn)
     (name : (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es)[i]? =
-      some s!"{f.point.pos}.{f.point.phase} object")
+      some (stageName f.point "object"))
     (typed : ∀ ty, rd.exprTy value = some ty → ∀ obj, typedHeld (R.setting program) (.owned (.handle obj)) ty = true)
     (left : ∀ z ∈ gone, (R.reading program m prior s f).place z = some (.binding f.readAct z) ∧ st0.formal? z = none)
     (spent : ∀ t evs ctl, execRow strand.reach (Code.rowAt (R.code program) f.point f.act) m.store [] = .ok t evs ctl →
@@ -99,9 +102,9 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {ak : Lis
     dsimp only [base]
     cases form with
     | direct none_ =>
-      simp only [item, none_, call, instance_, object, fuels, here.caller]
+      simp only [item, none_, call, instance_, object, fuels, fuel, here.caller]
     | held move moves later =>
-      simp only [item, moves, later, ↓reduceIte, call, instance_, object, fuels, here.caller]
+      simp only [item, moves, later, ↓reduceIte, call, instance_, object, fuels, fuel, here.caller]
   have stages : symEdgesOf (R.params program) (R.stateParams program) (R.source program) fn f.point =
       listEdges (R.params program) (R.stateParams program) (R.source program) fn f.point base fuel es i second := by
     unfold symEdgesOf
@@ -117,9 +120,9 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {ak : Lis
     (by rw [stmtEq]; exact is) (by rw [stmtEq]; exact statement_grown premises.reads here.mem here.stands) from_
     (by unfold afterListed leavePhase; split <;> omega)
   have made : ∃ acts y ty,
-      atomActs rd s!"{f.point.pos}.{f.point.phase} argument" fuel (.node "atom" ak) = some (acts, y) ∧
+      atomActs rd (stageName f.point "argument") fuel (.node "atom" ak) = some (acts, y) ∧
       rd.exprTy value = some ty ∧
-      edge.acts = (acts ++ [.own s!"{f.point.pos}.{f.point.phase} object" ty]) ++ gone.map .leave ∧
+      edge.acts = (acts ++ [.own (stageName f.point "object") ty]) ++ gone.map .leave ∧
       edge.dst = { f.point with phase := afterListed es.length i } ∧ edge.call = none ∧ edge.exit = none := by
     unfold listEdges at mem
     dsimp only [base] at mem
