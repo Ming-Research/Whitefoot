@@ -219,7 +219,8 @@ def unformed (t : Trial) (change : ∀ {σ : StateSetting}, List (SPt × List Na
   (treeOf t.text).map fun tree =>
     let c := symOf tree
     let out := leavingOut c srcDerives
-    let c := { c with table := c.table.map fun (q, i) => (q, change out q i) }
+    let c := { c with table := c.table.map fun (x : SPt × Into (sourceStateSettingOf (typeDeclsOf tree)) SPt) =>
+      (x.1, change out x.1 x.2) }
     let states := Kernel.statesOf c srcDerives
     (c.order.filter fun p => !SymCode.formedAt c srcDerives (fun q => states.lookup q) p).map fun (p : SPt) => (p.pos, p.phase)
 
