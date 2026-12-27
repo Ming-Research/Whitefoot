@@ -33,8 +33,9 @@ theorem return_fields {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨(pos, s0),
     List.mem_filterMap.2 ⟨pos, here, by rw [stands]; rfl⟩, ?_⟩))
   simp only [kind, beq_self_eq_true, ↓reduceIte, exprs, decl, Option.map_some]
-  split
-  · next _ eq => exact absurd (by rw [eq]; rfl) many
+  rcases es with _ | ⟨a, _ | ⟨b, rest⟩⟩
+  · simp at pair
+  · exact absurd rfl many
   · exact List.mem_map.2 ⟨(e, r), pair, rfl⟩
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
