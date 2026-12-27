@@ -66,6 +66,17 @@ theorem selected_count {memo : List (String × Option Held)} {b : Place} {ty : �
     show ((min (u.toNat - l.toNat) (es'.length - l.toNat) : Nat) : Int) = u - l
     omega
 
+theorem lookup_renamed {f : String → Term} {x : String} :
+    ∀ (xs : List String), x ∈ xs → (xs.map fun y => (y, f y)).lookup x = some (f x)
+  | y :: ys, inside => by
+    rw [List.map_cons, List.lookup_cons]
+    by_cases same : x = y
+    · subst same
+      simp
+    · have other : (x == y) = false := by simpa using same
+      rw [other]
+      exact lookup_renamed ys ((List.mem_cons.1 inside).resolve_left same)
+
 /-- The extent an act carries, one endpoint's name less the other's, has the difference
 of their values. -/
 theorem extent_value {st : State σ} (well : st.WellFormed = true) {v : SValuation} {lo hi : String} {l u : Int}
@@ -84,19 +95,18 @@ theorem extent_value {st : State σ} (well : st.WellFormed = true) {v : SValuati
     rw [evalVal_node well mem kind content entry now history]
     rfl
   have term : st.canonTerm (.sub (.name hi) (.name lo)) = .sub (.name (st.canon hi)) (.name (st.canon lo)) := by
+    have renamed : ∀ x ∈ (Term.sub (.name hi) (.name lo)).names,
+        Term.substMany ((Term.sub (.name hi) (.name lo)).names.map fun x => (x, .name (st.canon x))) (.name x) =
+          .name (st.canon x) := by
+      intro x listed
+      rw [Term.substMany, lookup_renamed _ listed]
+    have names : ∀ x, x = hi ∨ x = lo → x ∈ (Term.sub (.name hi) (.name lo)).names := by
+      intro x either
+      unfold Term.names
+      rw [List.mem_eraseDups]
+      rcases either with rfl | rfl <;> simp [Term.reads, Term.root?]
     unfold State.canonTerm
-    show Term.sub (Term.substMany [(hi, .name (st.canon hi)), (lo, .name (st.canon lo))] (.name hi))
-      (Term.substMany [(hi, .name (st.canon hi)), (lo, .name (st.canon lo))] (.name lo)) = _
-    have first : Term.substMany [(hi, .name (st.canon hi)), (lo, .name (st.canon lo))] (.name hi) =
-        .name (st.canon hi) := by
-      simp [Term.substMany]
-    have second : Term.substMany [(hi, .name (st.canon hi)), (lo, .name (st.canon lo))] (.name lo) =
-        .name (st.canon lo) := by
-      by_cases same : lo = hi
-      · subst same
-        simp [Term.substMany]
-      · simp [Term.substMany, List.lookup_cons, same]
-    rw [first, second]
+    rw [Term.substMany, renamed hi (names hi (.inl rfl)), renamed lo (names lo (.inr rfl))]
   rw [term]
   unfold evalInt
   rw [evalVal, value isUpper upper, value isLower lower]
@@ -263,7 +273,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     dsimp only [Id.run, pure, bind]
     simp only [cells, refers, elements, atVer, here, inCells, at_, Capture.canonical, Capture.parent?, Capture.mode?, valid,
       from_, based, selects, derefStep, own, sameEl, captured, extent, count, sameHeld, Held.same, Bool.not_true,
-      Bool.false_eq_true, ite_false, Bool.true_and, Bool.and_true, beq_self_eq_true, decide_true]
+      Bool.false_eq_true, ite_false, Bool.and_true, beq_self_eq_true]
   obtain ⟨g, own', fits⟩ := rangeAt_fits laws covers atVer (fun none_ => by
       cases parent with
       | none => exact ends
@@ -291,9 +301,9 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
         have selects' := selects
         unfold selectionAt at selects'
         split at selects'
-        · next b' es' select =>
+        · next picks =>
           cases selects'
-          exact ⟨_, _, select, rfl, rfl⟩
+          exact ⟨_, _, picks, rfl, rfl⟩
         · cases selects'
       obtain ⟨rfl, kind, _, _, _, _, _, _, rfl⟩ := interval_run laws cells select
       obtain ⟨j, _, rfl⟩ := List.mem_map.1 inside
@@ -376,11 +386,11 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
         rw [whole, based] at selects
         simp only [Option.bind_eq_bind, Option.bind_some] at selects
         split at selects
-        · next b' es'' ks'' select =>
-          unfold selectionAt at select
-          split at select
-          · next b'' es''' select => exact (interval_run laws cells select).2.1
-          · cases select
+        · next formed =>
+          unfold selectionAt at formed
+          split at formed
+          · next picks => exact (interval_run laws cells picks).2.1
+          · cases formed
         · cases selects
       rw [spread] at inside
       obtain ⟨j, _, rfl⟩ := List.mem_map.1 inside
