@@ -476,11 +476,11 @@ theorem made_edge {est : List String} {k : Nat} {q : Option Arrival} {acts after
   intro ed mem
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem
   unfold mkEdge at hx
-  obtain ⟨_, _, rfl⟩ := List.mem_map.1 hx
-  refine ⟨⟨acts, v, name, ty, _, rd, fuel, nm, a, rfl, ?_, value⟩, rfl, rfl⟩
-  dsimp only
+  obtain ⟨⟨⟨pos, phase⟩, passed⟩, _, rfl⟩ := List.mem_map.1 hx
+  let leaves : List (Act σ) := (leavingRootsBy posInfo f pt.pos pt.phase pos phase est).map Act.leave
+  refine ⟨⟨acts, v, name, ty, after ++ leaves, rd, fuel, nm, a, rfl, ?_, value⟩, rfl, rfl⟩
+  show acts ++ [Act.own name ty] ++ after ++ leaves = acts ++ Act.own name ty :: (after ++ leaves)
   simp only [List.append_assoc, List.cons_append, List.nil_append]
-  rfl
 
 /-- Close `RowCall` from the facts the edges' dispatch leaves. -/
 local macro "edge_evaluates" : tactic => `(tactic| first
@@ -564,29 +564,32 @@ theorem stmtEdges_made {s e : Tree} {rd : ActReads σ} {fuel : Nat} (zero : pt.p
   have only : ∀ {e'}, RowCall s e' → Makes prm src e' := fun h => by
     rw [← rowCall_same one at_ h]
     exact makes
-  have noCall : ∀ {e' dc}, declaredCall? prm sp src e' = some dc → ¬ RowCall s e' := fun found h => by
+  have noCall : ∀ {e' dc}, declaredCall? prm sp src e' = some dc → RowCall s e' → False := fun found h => by
     rw [(only h).undeclared] at found
     cases found
-  have noStart : ∀ {e' x}, spawnOf prm src e' = some x → ¬ RowCall s e' := fun found h => by
+  have noStart : ∀ {e' x}, spawnOf prm src e' = some x → RowCall s e' → False := fun found h => by
     rw [(only h).unspawned] at found
     cases found
-  have noValue : ∀ {e' nm x}, exprActs prm sp src rd σ.truth fuel nm e' = some x → ¬ RowCall s e' := fun found h => by
-    rw [(only h).unread] at found
-    cases found
-  have noMatch : ∀ {e' nm x}, exprActs prm sp src rd σ.truth fuel nm (dispatchedExpr e') = some x → ¬ RowCall s e' :=
+  have noValue : ∀ {e' nm x}, exprActs prm sp src rd σ.truth fuel nm e' = some x → RowCall s e' → False :=
+    fun found h => by
+      rw [(only h).unread] at found
+      cases found
+  have noMatch : ∀ {e' nm x}, exprActs prm sp src rd σ.truth fuel nm (dispatchedExpr e') = some x →
+      RowCall s e' → False :=
     fun found h => by
       rw [(only h).dispatched, (only h).unread] at found
       cases found
   have noTuple : (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ {dc},
-      ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src (.node "expr" [c])) ≠ some dc := by
+      ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src (.node "expr" [c])) = some dc → False := by
     intro kind tuple dc found
     obtain ⟨c, call, declared⟩ := Option.bind_eq_some_iff.1 found
     exact noCall declared (call_tuple kind tuple call)
   have noPhase : ∀ {n}, pt.phase = n → n = 0 := fun h => h.symm.trans zero
   have kinds : ∀ {k}, (testKind? s).getD s.prod = k → k ≠ "if_stmt" → k ≠ "match_stmt" →
       k ∈ ["let_stmt", "set_stmt", "give_stmt", "expr_stmt", "return_stmt"] := fun h a b => call_kinds at_ h a b
-  have single : (testKind? s).getD s.prod = "return_stmt" → ∃ x, s.kids.filter (·.prod == "expr") = [x] := fun h =>
-    call_exprs at_ (kind_of h (by decide) (by decide)).1
+  have single : (testKind? s).getD s.prod = "return_stmt" → (∀ e, s.kids.filter (·.prod == "expr") = [e] → False) →
+      False := fun h none_ =>
+    (call_exprs at_ (kind_of h (by decide) (by decide)).1).elim none_
   have whole : (testKind? s).getD s.prod = "let_stmt" → ∀ p, s.kids.find? (·.prod == "place") = some p → False := by
     intro kind p place
     have kind := (kind_of kind (by decide) (by decide)).1
@@ -632,14 +635,7 @@ theorem stmtEdges_made {s e : Tree} {rd : ActReads σ} {fuel : Nat} (zero : pt.p
       | exact (noValue (by assumption) (by edge_evaluates)).elim
       | exact (noMatch (by assumption) (by edge_evaluates)).elim
       | exact (noTuple (by assumption) (by assumption) (by assumption)).elim
-      | (exfalso
-         obtain ⟨x, eq⟩ := single (by assumption)
-         first
-           | exact (‹∀ e, List.filter (fun t : Tree => t.prod == "expr") s.kids = [e] → False›) x eq
-           | (have other : ∀ e, List.filter (fun t : Tree => t.prod == "expr") s.kids = [e] → False := by
-                with_unfolding_all assumption
-              exact other x eq)
-           | grind)
+      | exact (single (by assumption) (by assumption)).elim
       | split
       | (dsimp only)
 
@@ -715,8 +711,9 @@ theorem symEdges_made {s0 e : Tree} (derived : Each RootTypes.Derived s0.stmt)
         stmtEdges_made (pt := { pt with phase := 0 }) rfl one call makes x hx
       simp only [called]
       refine ⟨⟨acts, v, name, ty, rest ++ (m.names pt.pos).map fun (_, r) => .leave r, rd, fuel, nm, a, object, ?_,
-        value⟩, called, exit⟩
-      simp only [eq, List.append_assoc, List.cons_append]
+        value⟩, rfl, exit⟩
+      rw [eq]
+      exact List.append_assoc acts (Act.own name ty :: rest) _
   · simp only [stage]
     exact listEdges_made listed makes
 
@@ -725,6 +722,8 @@ end Edges
 /-! ## The code's list -/
 
 section Source
+
+open _root_.Kernel.DescribeProof.Formed (liveEdges partOf)
 
 variable {R : Reader} {src : SourceProgram}
 
@@ -767,7 +766,7 @@ theorem created_listed (H : FormsProof.Here R src m prior s f strand fn s0 st0 i
       (st0.applyAll acts).tyOf ((st0.applyAll acts).canon x) = some ty := by
   obtain ⟨g, hg, named, t0, stands, e, he, from_⟩ := Formed.point_edge accepts reads H.caller H.state
   obtain rfl : g = fn := Formed.same_of_nodup_map reads.functionKeys g hg fn H.mem (named.symm.trans H.named)
-  have own := (CallEdges.edge_from he).1
+  have own := (Formed.edge_from he).1
   rw [from_] at own
   have ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo f.point f.act) m.store [] =
       .ok store evs (.create kind walk v dest next) := by

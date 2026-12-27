@@ -171,7 +171,7 @@ theorem row_passes (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     obtain ⟨e, enters, placed⟩ := fired
     exact (placed_given accepts reads caller hf named stands (enters p) placed).passes
   | joinOne dest next =>
-    obtain ⟨g, hg, _, s1, stands', e0, he0, at0⟩ := Formed.point_edge accepts reads caller state
+    obtain ⟨g, hg, _, s1, stands', e0, he0, at0⟩ := point_edge accepts reads caller state
     rw [← at0] at stands' fired
     have passes := edge_continues reads hg he0 (symEdges_joined stands' fired _ (edge_from he0).1)
     rw [at0] at passes

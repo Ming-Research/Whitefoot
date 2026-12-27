@@ -850,18 +850,6 @@ theorem owed_edge (reads : R.Reads src) {p : SPt} {before : List (Act (R.setting
     obtain ⟨e, he, at_, started⟩ := starts_edge (starts ▸ h)
     exact ⟨f, hf, e, .inl he, at_, .inr ⟨listed, started⟩⟩
 
-/-- A reached edge is one of its own point's. -/
-theorem edge_from {f : SourceFn} {e : SymEdge (R.setting src)}
-    (h : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f ∨
-      e ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f) :
-    e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f e.src ∧ e.src.fn = f.name ∧
-      e.src.caller = none := by
-  rcases h with h | h <;>
-    · have mem := (List.mem_filter.1 h).1
-      rw [fnEdges_eq] at mem
-      obtain ⟨here, named, caller, _⟩ := edge_at _ _ _ f (List.mem_filter.1 mem).1
-      exact ⟨here, named, caller⟩
-
 end Source
 
 end Kernel.DescribeProof.CallEdges

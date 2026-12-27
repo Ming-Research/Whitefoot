@@ -103,7 +103,7 @@ theorem stateName_fresh (laws : StateLaws σ) (st : State σ) : st.fresh (stateN
 theorem state_read_formed (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {root ver : String}
     (own : st.formal? root = none) (at_ : st.rootVer root = some ver) :
     (Act.read (σ := σ) (stateName st) root []).formedIn st = true := by
-  have version := roots_isVer wf (root, ver) (StateProof.mem_of_lookup _ at_)
+  have version := StateProof.Extend.root_isVer (StateProof.Extend.wellFormed_iff.1 wf) at_
   have type : (st.versionType root []).isSome = true := by
     unfold State.versionType
     rw [at_, Option.bind_some]
@@ -184,7 +184,7 @@ theorem left_met (laws : StateLaws σ) {derives : State σ → Obligation → Bo
     (by simp only [State.actsFormed, formed, Bool.and_true]) ⟨v, rfl, covers⟩
   obtain ⟨typed, type', names⟩ := state_read_typed laws wf formed own at_ covers place there type
   exact ClauseReads.carried_met laws sound plain wf' covers' folds stand kept
-    (fun x hx => by rw [show _ = st.names from names]; exact apart x hx)
+    (fun x hx => (congrArg (List.lookup x) names).trans (apart x hx))
     ⟨content v' out, ty, type', typed⟩ type' carriers (judged bare) history r
 
 end LeftStates
