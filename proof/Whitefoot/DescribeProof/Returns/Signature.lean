@@ -88,7 +88,12 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
     exact base
   dsimp only
   rw [d]
-  simp only [frozenIndex, types]
+  -- Regions also receive the evaluator as a function, without a term.
+  have eval : frozenIndex (entryRoots σ other) = frozenIndex (entryRoots σ sig) := by
+    funext store memo reads t
+    unfold frozenIndex
+    rw [types]
+  rw [eval]
   rfl
 
 /-- The comparison of a source function at entry also holds with
