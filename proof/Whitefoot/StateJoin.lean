@@ -1300,8 +1300,8 @@ def HeaderInfo.overlayRoots (h : HeaderInfo) : List String :=
   (h.writes.map (·.1)).eraseDups.filter fun r => !h.summaries.any (·.1 == r)
 
 /-- The step a run's selection adds to a location's shape. A formal's run
-starts at its own referent root, and a saved reference's shape is its
-header's (`HeaderInfo.locOf`). -/
+starts at its own referent root, and a saved reference's shape is the one its
+capture has. -/
 def Capture.steps : Capture → List RangeStep
   | .interval .. => [.range]
   | .page .. => [.page]
@@ -1337,7 +1337,7 @@ def HeaderInfo.target {σ : StateSetting} (h : HeaderInfo) (bases : State σ) (r
     root := l.root
     ver := (bases.rootVer l.root).getD ""
     path := h.indexPath r l.root l.path
-    capture := if l.plain then .plain else .saved l.mode
+    capture := if l.plain then .plain else .saved l
     projection := bases.projectionOf l.root
     choice := some (h.choiceName r l.root) }
 

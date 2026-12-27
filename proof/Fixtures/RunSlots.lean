@@ -7,7 +7,7 @@ import Whitefoot.ChapterSetting
 
 The third clause of `SelectsReferences` (`Whitefoot/DescribeStatements.lean`)
 says that each element of a run a root's version holds lies in a slot of the
-storage the selected target's path names (`RunInSlots`). Here it is decided at
+storage the selected target's path names below its root (`RunInSlots`). Here it is decided at
 each point of real runs, of runs taken of another reference, saved by a loop's
 header and by the header of a loop after it, and empty.
 
@@ -18,7 +18,12 @@ ring's elements begin.
 The fourth clause says that each subscript on the path of the selected target is
 a value of `u64` (`SubscriptsCounted`), and is decided of the same roots of runs
 with a literal, a loop's binder and a header's own subscript, below a parameter
-and below a run.
+and below a run. Of the same targets it is decided that a path below a
+parameter's referent leads to one place in the version and in the store
+(`leadsAlike`), and that the header's own target gives its holder the reference
+the store has (`RefTarget.given`), as `HeadersLedAlike`
+(`Whitefoot/HeaderStatements.lean`) says; `StoreWays.lean` has a state that
+covers an arrival where a path does not lead to one place.
 
 The fifth says that a root whose reference has only known places holds a value,
 also once its use has ended. It is decided of every such root of runs that move
@@ -65,9 +70,11 @@ def heldRuns {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
       let selected : List RefTarget := (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo)
       return selected.map fun (t : RefTarget) =>
         let base := (st.rootVer t.root).bind st.tyOf
-        let past := t.past σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) base
+        let below := { t with projection := st.projectionOf t.root }
+        let parent := below.projection.bind (contentIn memo)
+        let past := below.past σ (contentIndex memo) (v.place t.root) parent base
         let slotted := fun (es : List Place) => es.all fun q =>
-          t.inSlot σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) base q
+          below.inSlot σ (contentIndex memo) (v.place t.root) parent base q
         { size := es.length, saved := t.capture.isSaved
           ofReference := match t.capture with
             | .interval _ _ _ (some _) => true
@@ -166,6 +173,11 @@ structure HeldPath where
   counted : Bool
   /-- Whether the same numbers would count at another width. -/
   narrow : Bool
+  /-- Whether the target gives the place by its path. -/
+  plain : Bool
+  led : Bool
+  /-- Whether the target alone gives the reference the place holds. -/
+  gives : Bool
   deriving BEq, Repr
 
 /-- The paths the fourth clause of `SelectsReferences` speaks of at an arrival. -/
@@ -178,6 +190,10 @@ def heldPaths {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriv
       let p ← a.place root
       guard (σ.refValid a.history p.root)
       let h ← contentIn memo ver
+      -- The value the version holds, whose own input has the selectors.
+      let value := match (st.node? ver).map (·.kind) with
+        | some (.ver (.value x)) => x
+        | _ => ver
       let selected : List RefTarget := (st.targetsOf st.nodes.length ver).filter fun t =>
         t.selected v memo && targetAt σ st v a.store t h ty
       return selected.map fun (t : RefTarget) =>
@@ -191,7 +207,9 @@ def heldPaths {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriv
           ofRun := match t.capture with
             | .element .. => true
             | _ => false
-          counted := counts 64, narrow := counts 32 }
+          counted := counts 64, narrow := counts 32, plain := t.capture == .plain
+          led := leadsAlike σ st v a t.root t.path
+          gives := sameHeld (some h) (t.given σ v memo st.tyOf value) }
     found.getD []
 
 def pathsAlong (text : String) : Except String (List HeldPath) := do
@@ -212,18 +230,30 @@ def ofParameter := program ("fn work(part: &Array<u64, 4>) -> made: u64 writes(p
     "  return 3_u64;\n}\n\n")
   (lines ([four, "work(part: &v);"] ++ reads))
 
+/-- The same where the loop writes the elements of two parameters, so the
+header's versions of both take them from the store. -/
+def acrossParameters := program ("fn work(part: &Array<u64, 4>, other: &Array<u64, 4>) -> made: u64 " ++
+    "writes(part), writes(other) {\n" ++
+    "".intercalate (lines (["let r = &part^[1_u64];"] ++
+      twice "i" ["set other^[i] = 8_u64;", "set r^ = 9_u64;", "set r = &part^[i];"]) |>.map (· ++ "\n")) ++
+    "  return 3_u64;\n}\n\n")
+  (lines ([four, "let w = array_filled::<u64, 4>(value: 2_u64);", "work(part: &v, other: &w);"] ++ reads))
+
 /-- An element of a run of an array that is itself an element. -/
 def belowRun := program "" (lines ([four, "let w = array_filled::<Array<u64, 4>, 2>(value: v);", "let k = 1_u64;",
   "let s = &w[k][0_u64..3_u64];", "let r = &s^[1_u64];", "set r^ = 9_u64;", "let e = w[k][1_u64];", "let g = e;"]))
 
 def expectCounted (what text : String) (seen : List (HeldPath → Bool)) : IO Unit :=
-  expectRun what (fun ps => ps.all (fun p => p.counted && (p.subscripts == 0 || !p.narrow)) &&
+  expectRun what (fun ps => ps.all (fun p => p.counted && p.led && (p.subscripts == 0 || !p.narrow)) &&
     seen.all fun f => ps.any f) (pathsAlong text)
 
 #eval expectCounted "written" written
   [fun p => p.subscripts == 1 && !p.ofHeader, fun p => p.subscripts == 1 && p.ofHeader]
 #eval expectCounted "ofParameter" ofParameter
-  [fun p => p.ofParameter && p.subscripts == 1 && !p.ofHeader, fun p => p.ofParameter && p.subscripts == 1 && p.ofHeader]
+  [fun p => p.ofParameter && p.subscripts == 1 && !p.ofHeader,
+   fun p => p.ofParameter && p.subscripts == 1 && p.ofHeader && p.gives]
+#eval expectCounted "acrossParameters" acrossParameters
+  [fun p => p.ofParameter && p.subscripts == 1 && p.ofHeader && p.plain && p.gives]
 #eval expectCounted "belowRun" belowRun [fun p => p.ofRun && p.subscripts == 1, fun p => !p.ofRun && p.subscripts == 1]
 
 /-- The entry of a map under a key is no element: a type with keys has none, so
@@ -299,7 +329,7 @@ open Kernel RelProbe StateProbe HeaderFactsTesting
 abbrev ring : StateSetting := Windows.setting .ring (Windows.readsOf .ring)
 
 /-- What a header saved of the whole of `w`. -/
-def target : RefTarget := { cond := [], root := "w", ver := "w0", path := [], capture := .saved (some .contiguous) }
+def target : RefTarget := { cond := [], root := "w", ver := "w0", path := [], capture := .saved { root := "w", steps := [], mode := some .contiguous } }
 def slot (k : Nat) : Place := (pl "w").below [Layout.slots, k]
 def within (q : Place) : Bool :=
   target.inSlot ring (fun _ => none) (some (pl "w")) none (some (T.arr u64)) q

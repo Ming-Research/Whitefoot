@@ -136,7 +136,7 @@ theorem Binds.together {st : State σ} {x : String} {q : SPos} {e : SymEdge σ} 
 
 /-! ## The arrival at the header -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- The edge that enters a counted loop is its loop statement's own, which binds
 the loop's binder. -/
@@ -181,8 +181,7 @@ theorem header_binds (reads : R.Reads src) (accepts : R.Accepts src) (laws : Sta
 
 /-- On entering a counted loop its binder holds what its lower endpoint does. -/
 theorem binder_enters (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received) {q p : SPt}
-    {acts : List (Act (R.setting src))} {i : HeaderInfo}
+    (h : DescribePremises w permits src env start received) {q p : SPt} {acts : List (Act (R.setting src))} {i : HeaderInfo}
     {st : State (R.setting src)} {a a' : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .header p acts i) (state : R.stateAt src p = some st)
     (run : R.Run src p a inputs) (taken : ActsTaken (R.setting src) st acts a a' inputs out) :

@@ -185,6 +185,7 @@ import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.SavedNames
 import Whitefoot.StateProof.Header.SavedPaths
 import Whitefoot.StateProof.Header.Summaries
+import Whitefoot.StateProof.Header.SummaryInputs
 import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
@@ -1468,6 +1469,8 @@ import Whitefoot.DescribeProof.HeldReferences.Settle
 import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
+import Whitefoot.DescribeProof.Headers.Chain
+import Whitefoot.DescribeProof.Headers.Entries
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
 import Whitefoot.DescribeProof.ReferencesSelect.Leads

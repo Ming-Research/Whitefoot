@@ -571,14 +571,12 @@ def elementOf (r : String) : HeaderLoc := { root := r, steps := [.place (.index 
 
 /-- The locations of the reference the root `x` holds, one for each root it
 names. -/
-def locationsOf (st : Cx) (x : String) (outer : List HeaderInfo := []) : List HeaderLoc :=
-  ((st.rootVer x).toList.flatMap (st.locations fun c => outer.findSome? (·.locOf c))).foldl joinLoc []
+def locationsOf (st : Cx) (x : String) : List HeaderLoc :=
+  ((st.rootVer x).toList.flatMap st.locations).foldl joinLoc []
 
 /-- Whether a next input adds nothing to the locations a header has. -/
-def settledAt (h : HeaderInfo) (input : Cx) (outer : List HeaderInfo := []) : Bool :=
-  h.summaries.all fun (x, ls) =>
-    ((input.rootVer x).toList.flatMap (input.locations fun c => (h :: outer).findSome? (·.locOf c))).foldl
-      joinLoc ls == ls
+def settledAt (h : HeaderInfo) (input : Cx) : Bool :=
+  h.summaries.all fun (x, ls) => ((input.rootVer x).toList.flatMap input.locations).foldl joinLoc ls == ls
 
 namespace Summary
 
@@ -2507,6 +2505,14 @@ def supplied (h : HeaderInfo) : SValuation := h.withSummaries pointers a v
 -- An ordinary root that holds the same reference is summarized.
 #guard (summary "q").formedIn pointers [pointers] && summaryAgreement cxF pointers (summary "q") (supplied (summary "q")) a
 #guard (problems (header cxF neverF pointers (summary "q")) (supplied (summary "q"))).isEmpty
+
+-- A reference that has ended may have been formed through a map's key, and
+-- keeps the key's place. A value that is no reference is none.
+def ended (x : Held) : ArrivalAt cxF :=
+  { a with store := storeOf [("s", .ref (pl "t")), ("p", .range (pl "s").run []), ("t", o 1), ("q", x)] }
+def agrees (x : Held) : Bool :=
+  summaryAgreement cxF pointers (summary "q") ((summary "q").withSummaries pointers (ended x) v) (ended x)
+#guard agrees (.ref (pl "t")) && agrees (.ref (pl "t") [pl "s"]) && !agrees (o 1)
 
 end FormalSummary
 
@@ -7828,7 +7834,7 @@ def later := h.withSummaries back (visit finish) arrived
 -- The header has no endpoint of its own for the run: its target names the
 -- saved reference alone.
 #guard (hdr.targetsOf hdr.nodes.length "H r").map (fun t => (t.root, t.path, t.capture, t.operands)) ==
-  [("xs", [], .saved (some .contiguous), [h.choiceName "r" "xs"])]
+  [("xs", [], .saved (runOf "xs"), [h.choiceName "r" "xs"])]
 #guard settledAt h back
 
 end ReboundRange
@@ -7849,7 +7855,7 @@ def acts : List (Act cx) :=
    cut "deeper" (childOf "viaP"), .declare "r" "r" "p" "r0"]
 def seed := operands.applyAll acts
 def locs (names : List String) : List HeaderLoc :=
-  (names.flatMap (seed.locations fun _ => none)).foldl joinLoc []
+  (names.flatMap seed.locations).foldl joinLoc []
 def info (names : List String) : HeaderInfo :=
   { name := "H", writes := [("r", { path := [] })], summaries := [("r", locs names)] }
 def runs (n : Nat) : HeaderLoc := { runOf "xs" with steps := List.replicate n (.run .range) }
@@ -7883,7 +7889,7 @@ def later := h.withSummaries back a first
 def again := cut "again" (childOf (h.summaryName "r"))
 def innerSeed := hdr.applyAll [again, .write "r" [] (.value "again") "inner r"]
 def inner : HeaderInfo :=
-  { name := "I", writes := [], summaries := [("r", locationsOf innerSeed "r" [h])] }
+  { name := "I", writes := [], summaries := [("r", locationsOf innerSeed "r")] }
 def innerInput (w : SValuation) :=
   inner.withSummaries innerSeed a (w.supply [("again", some held), ("again len", some (o 1))])
 #guard again.formedIn hdr && inner.formedIn innerSeed [] &&
@@ -8071,7 +8077,7 @@ def step (w : SValuation) := loop.withSummaries edge a (SelfSlice.keepInput w)
 def selected (w : SValuation) := SameAddress.chosen headState "I r" w
 
 #guard innerSeed.WellFormed && loop.formedIn innerSeed [edge] && headState.actsFormed body && edge.WellFormed &&
-  settledAt loop edge [h]
+  settledAt loop edge
 #guard [first, later, deepest].all fun w =>
   let v := start w
   let input := SelfSlice.keepInput v
@@ -8118,7 +8124,7 @@ def a2 := layer a1.1 "B"
 def a3 := layer a2.1 "C"
 def st := a3.1.applyAll [.read "parent" "r" [],
   SlicePositions.cut "last" (slice "i0" "i0" (some "parent")) 0]
-def seen := (st.locationsIn (fun _ => none) (st.nodes.length + 1) "last" []).2
+def seen := (st.locationsIn (st.nodes.length + 1) "last" []).2
 
 #guard a1.2 && a2.2 && a3.2 && st.WellFormed
 -- The two upper bounds differ, but both arms give one shape. Each join
@@ -8126,7 +8132,7 @@ def seen := (st.locationsIn (fun _ => none) (st.nodes.length + 1) "last" []).2
 -- once.
 #guard noRepeat (seen.map (·.1)) && seen.map (·.2.length) == seen.map fun _ => 1
 #guard ["A r", "B r", "C r", "last"].zipIdx.all fun (x, i) =>
-  st.locations (fun _ => none) x == [SlicePositions.runs (i + 2)]
+  st.locations x == [SlicePositions.runs (i + 2)]
 
 end SharedParents
 

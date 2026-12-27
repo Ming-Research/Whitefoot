@@ -260,22 +260,102 @@ def srcCode (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) : SrcCode (
 /-- What fails of the headers' summaries in the final states [REF-1]: each
 holder of a header whose reference, in the entering input or a next-header
 input that is not contradictory, has no location, or one that would change
-the header's. The locations below a header's own reference are those the
-headers of its function give. A function whose headers' summaries did not
+the header's. A function whose headers' summaries did not
 settle is reported too. -/
 def summaryGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
   let headers := c.table.filterMap fun (q, i) => match i with
     | .header e acts h => some (q, (e, acts), h)
     | _ => none
   c.unsettled.map (s!"{·}: its headers' summaries do not settle") ++ headers.flatMap fun (q, entering, h) =>
-    let known := fun choice => headers.findSome? fun (p, _, g) => if p.fn == q.fn then g.locOf choice else none
     let inputs := (entering :: (c.nexts.lookup q).getD []).filterMap fun (p, acts) =>
       (states p).map (·.applyAll acts)
     (inputs.filter fun st => !basisContradictory σ st).flatMap fun st =>
       h.summaries.filterMap fun (r, ls) =>
-        let given := (st.rootVer r).toList.flatMap (st.locations known)
+        let given := (st.rootVer r).toList.flatMap st.locations
         if !given.isEmpty && given.foldl joinLoc ls == ls then none
         else some s!"{q.fn} at {q.pos}: the header does not describe an input's {r}"
+
+/-- A path with every subscript standing for any offset [STATE-5]. -/
+def anyOffsets (p : SPath) : SPath :=
+  p.map fun | .index _ => .index "*" | s => s
+
+/-- Whether the listed place `c` takes in the place `d`: `d` is at or below
+`c`, or is the same measure's word. Below a known prefix any value may have
+`c`'s own path. -/
+def takesIn (c d : ChangedPlace) : Bool :=
+  let own := fun (p : SPath) (e : ChangedPlace) =>
+    let p := anyOffsets p
+    let q := anyOffsets e.path
+    if c.word.isNone then p.isPrefixOf q else p == q && c.word == e.word
+  match c.above, d.above with
+  | none, none => own c.path d
+  | none, some R => c.word.isNone && (anyOffsets c.path).isPrefixOf (anyOffsets R)
+  | some R, none => (anyOffsets R).isPrefixOf (anyOffsets d.path) &&
+      (List.range (d.path.length + 1)).any fun k => R.length ≤ k && own c.path { d with path := d.path.drop k }
+  | some R, some R' => (anyOffsets R).isPrefixOf (anyOffsets R') && own c.path { d with above := none }
+
+/-- The versions between a root's version `start` at a next-header input and
+the entering one `stop`, followed through the nodes `newer` than the entering
+state's, and what each writes that no place of `listed` takes in. `places`
+gives the places a row's entry has below a reference value. A row that keeps
+places of its window writes the whole window and then puts back what the row
+gives, so its own writes are passed over for the places it changes. -/
+def unlistedWrites {σ : StateSetting} (newer : List (SNode σ)) (listed : List ChangedPlace)
+    (places : String → String → RowRegion → Option (List ChangedPlace)) (start stop : String) : List String :=
+  let covered := fun (what : String) (cs : Option (List ChangedPlace)) =>
+    match cs with
+    | none => [s!"{what} at an unknown place"]
+    | some cs => (cs.filter fun d => !listed.any (takesIn · d)).map fun d => s!"{what} at {repr d}"
+  let keeps := fun (c : TableCall) => σ.rowChanges c.callee != σ.rowWrites c.callee
+  let (reached, _, out) := newer.foldl (fun (acc : List String × List TableTarget × List String) n =>
+    let (reached, over, out) := acc
+    if !reached.contains n.name then acc else
+    match n.kind with
+    | .ver (.write old p _) => (old :: reached, over, out ++ covered s!"{n.name}: a write" (some [{ path := p }]))
+    | .ver (.slots old src p _) =>
+      (old :: reached, over, out ++ covered s!"{n.name}: a write through a reference" (places src.root src.ref { path := p }))
+    | .ver (.region old before src row) =>
+      (old :: reached, over, if over.any (fun t => t.src == src && t.before == before) then out
+        else out ++ covered s!"{n.name}: a call's write" (places src.root src.ref row))
+    | .ver (.stored old c _ t) =>
+      if keeps c then
+        (old :: reached, t :: over, out ++ (σ.rowChanges c.callee).flatMap fun (_, row) =>
+          covered s!"{n.name}: a row's change" (places t.src.root t.src.ref row))
+      else (old :: reached, over, out)
+    | .ver (.cond _ _ a b) => (a :: b :: reached, over, out)
+    | .ver (.joined _ ins) => (ins ++ reached, over, out)
+    | .ver (.header e cs _) => (e :: reached, over, out ++ covered s!"{n.name}: an inner loop" (some cs))
+    | .ver (.value _) => (reached, over, out ++ [s!"{n.name}: a new value"])
+    | _ => (reached, over, out ++ [s!"{n.name}: another version"])) ([start], [], [])
+  out ++ ((reached.filter fun x => x != stop && !newer.any (·.name == x)).map fun x =>
+    s!"the older version {x} is not {stop}")
+
+/-- What each next-header input's versions write that the header does not
+list [STATE-5], for every root the header does not list whole. -/
+def writeGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
+  let headers := c.table.filterMap fun (q, i) => match i with
+    | .header e acts h => some (q, (e, acts), h)
+    | _ => none
+  headers.flatMap fun (q, (e, acts), h) =>
+    match (states e).map (·.applyAll acts) with
+    | none => []
+    | some entering =>
+      ((c.nexts.lookup q).getD []).flatMap fun (p, acts) =>
+        match (states p).map (·.applyAll acts) with
+        | none => []
+        | some st =>
+          let newer := st.nodes.take (st.nodes.length - entering.nodes.length)
+          let places := fun (root ref : String) (row : RowRegion) =>
+            let ls := (st.locations ref).filter (·.root == root)
+            if ls.isEmpty then none else ls.mapM fun l => (l.changed row).map (·.2)
+          entering.roots.flatMap fun (r, stop) =>
+            let listed := (h.writes.filter (·.1 == r)).map (·.2)
+            if listed.any (·.whole) || h.summaries.any (·.1 == r) || (h.counted.map (·.root)) == some r then [] else
+            match st.rootVer r with
+            | none => []
+            | some start => (unlistedWrites newer listed places start stop).map fun why =>
+              let kind := if entering.known.any (·.1 == r) then "parameter" else "binding"
+              s!"{q.fn} at {q.pos}: the header does not list for the {kind} {r} what the input from {p.pos} has, {why}"
 
 instance : Hashable SourcePt := ⟨fun p => hash (SPt.of p)⟩
 
