@@ -254,6 +254,18 @@ array's value holds its elements. -/
 def refToElement (p : SPos) (i : Nat) : Held := .ref { Place.binding ([], 0) (binderName "a" p) with path := [3, i] }
 
 def programs : List Program := [
+  -- The read/read control for DerivedSites.copyBeside [PAR-1].
+  { name := "two members copy one reference across an independent declaration",
+    source := mainOf (words ++ ["  let r = &x;", "  let q = r;", "  let z = 2_u64;", "  let t = r;"]),
+    watch := [("q", [3], .ref (Place.binding ([], 0) (binderName "x" [0]))),
+      ("t", [5], .ref (Place.binding ([], 0) (binderName "x" [0])))], among := [([3], 3, .run)] },
+  -- Replacement ends r. Forming the same path again restores validity [REF-2],
+  -- and the concurrent content write must be visible through it [PAR-1].
+  { name := "a reference formed again at the same path after replacement",
+    source := mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a = array_filled::<u64, 3>(value: 1_u64);",
+      "  set r = &a[0_u64];", "  set a[0_u64] = 7_u64;", "  let v = r^;"],
+    watch := [("r", [1], .ref { Place.binding ([], 0) (binderName "a" [0]) with path := [3, 0] }),
+      ("v", [5], u64V 7)], among := [([3], 2, .run)], every := true },
   { name := "a reference declared beside a write of what another names",
     source := mainOf (oneTwo ++ ["  let r = &x;", "  set y = 5_u64;", "  let v = r^;"]),
     watch := [("r", [2], refTo "x" [0]), ("y", [1], u64V 5), ("v", [4], u64V 1)], every := true },

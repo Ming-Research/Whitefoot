@@ -113,6 +113,15 @@ def refill : String := "  set a = array_filled::<u64, 3>(value: 1_u64);"
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 
+-- Copying the name reads the variable [PAR-1], even across a third member.
+-- Ask about the whole run so a shorter run cannot hide the conflict.
+def copyBeside (first last : String) : Bool :=
+  sitePermitted secondCaseParams (mainOf (words ++ ["  let r = &x;", first, "  let z = 2_u64;", last]))
+    { fn := "main", first := [3], count := 3 }
+
+#guard !copyBeside "  let q = r;" "  set r = &y;"
+#guard !copyBeside "  set r = &y;" "  let q = r;"
+
 def expected : List (String × Source × List Listed) := [
   ("each iteration writes its own element", mainOf (array "a" 3 :: times 3 ["    set a[i] = i;"]), [([1], 1, .loop)]),
   ("each iteration writes one element", mainOf (array "a" 3 :: times 3 ["    set a[0_u64] = i;"]), []),
