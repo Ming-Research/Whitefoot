@@ -1,6 +1,8 @@
 # From the comparison to a single check
 
-This is the review index for the switch. The earlier trial's patch and
+The [rule-by-rule comparison](RULES.md) covers the old judgments and
+their destinations, including the [six changes after the draft](RULES.md#changes-after-the-draft).
+The earlier trial's patch and
 failure tables in this directory describe a different build.
 The reference for this index is main at `475c392c98`. Its
 `spec/next/rules/` lists each old rule and line part, where its judgment
