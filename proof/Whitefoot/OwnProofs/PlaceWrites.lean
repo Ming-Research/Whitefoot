@@ -216,7 +216,10 @@ theorem part_entry (I : Inside d pre post e) {p : RPlace Ty}
         have decl : d.context.body.decl? y = some (T, .own) := decl
         simp [Body.isOwn, decl]
       exact own y (by simp [ownRoot, root, owned, plain none_])
-  · rcases origin with ⟨x, at_⟩ | ⟨x, _, at_⟩ | ⟨x, z, through, hz, q, hq, at_⟩
+  · rcases origin with ⟨x, at_⟩ | ⟨x, _, at_⟩ | ⟨x, z, through, hz, q, hq, at_⟩ | inside
+    rotate_right
+    · rw [show W.root = .state o from root] at inside
+      cases inside
     · cases at_.symm.trans root
     · cases at_.symm.trans root
     · obtain ⟨_, src⟩ := state_src I.ordinary I.path₁ I.S I.B refs (valid x through) hz hq
@@ -229,7 +232,7 @@ variable {I : Inside d pre post e} {b : AState Ty} {gone left' : List String} {K
 /-- What the access that writes the place itself matches: the type at its
 address is the place's. -/
 theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option KeyRead}
-    (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩) :
+    (nf : acc.place.root.isFrozen = false) (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩) :
     (∀ i, p.steps.getLast? ≠ some (.measure i)) ∧ ∃ t, d.b.placeTy d.R.tc p = some t ∧
       RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
   obtain ⟨kind, l, hl, _⟩ := RowOwners.match_loc T.matched
@@ -240,6 +243,7 @@ theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bo
   split at held
   · have typed := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2
     have write : acc.kind = .write := kind
+    rw [RowEdit.editTyped_root (RowEdit.writtenTy_of nf)] at typed
     unfold RowEdit.editTyped at typed
     rw [ite_eq_right (by simp [write])] at typed
     split at typed
@@ -264,7 +268,7 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
   have under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true :=
     I.under inside
   obtain ⟨⟨origin, there, _⟩, full, _⟩ := U.itself (I.under inside) T.matched T.held (by simp)
-  obtain ⟨_, t, ty, address⟩ := address kept T
+  obtain ⟨_, t, ty, address⟩ := address kept (I.unfrozen T.matched (by simp) under) T
   have direct := Usable.plain T.held
   refine advance T.starts T.plain there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd
@@ -379,10 +383,11 @@ theorem after_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Read
 
 /-! ## Assignments -/
 
-/-- An event writes through no descriptor word. -/
+/-- An event writes through no place in a frozen value. -/
 theorem Inside.outsideFrozen (I : Inside d pre post e) : writesFrozen d.R.prog (d.after pre) e = false :=
   frozenUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
 
+/-- An event writes through no descriptor word. -/
 theorem Inside.unmeasured (I : Inside d pre post e) : writesMeasure d.R.prog (d.after pre) e = false :=
   measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
 

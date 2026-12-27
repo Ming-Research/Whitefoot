@@ -165,7 +165,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
           rw [eq]
           exact sameRoot (q := c) cover
         rcases Bool.or_eq_true_iff.mp typedX with typedX | word
-        · exact (no_slots eq address el (CallFill.address_of_typed fixed (RowEdit.address_some (q := c) (congrArg Place.root eq) address) typedX)).elim
+        · exact (no_slots eq address el (CallFill.address_of_typed fixed (RowEdit.address_some (q := c) (by simp only [eq, Place.below]) address) typedX)).elim
         · exact (word_slots fixed eq address el word).elim
     · intro h mem c t e cover eq address el w held
       rcases List.mem_append.mp mem with pending | old
@@ -179,7 +179,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
         have fixed : ∀ k, h.root ≠ .constant k := by
           rw [eq]
           exact sameRoot (q := c) cover
-        exact (no_slots eq address el (CallFill.address_of_typed fixed (RowEdit.address_some (q := c) (congrArg Place.root eq) address) typedH)).elim
+        exact (no_slots eq address el (CallFill.address_of_typed fixed (RowEdit.address_some (q := c) (by simp only [eq, Place.below]) address) typedH)).elim
     · intro h mem
       rcases List.mem_append.mp mem with entry | old
       · exact List.mem_append_right _ entry
@@ -234,7 +234,7 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
       exact word_fit law path (project law fitE (address_of_placed ncE typedE addressC over) addressC over
         (fun n _ => holds _ (ov_covers_iff.mpr ⟨rfl, List.take_prefix _ _⟩)) (.inl (holds c (ov_covers_refl c))))
     · rcases Bool.or_eq_true_iff.mp typedE with typed | wordE
-      · have address := CallFill.address_of_typed ncE (RowEdit.address_some rfl addressC) typed
+      · have address := CallFill.address_of_typed ncE (RowEdit.address_some (q := c) rfl addressC) typed
         rw [RowEdit.word_untyped path addressC] at address
         cases address
       · obtain rfl := wordTyped_ty wordE

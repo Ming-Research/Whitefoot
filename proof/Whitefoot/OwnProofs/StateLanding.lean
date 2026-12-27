@@ -1564,7 +1564,7 @@ theorem crossed_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev
   cases cut : beforeContent steps with
   | none => simp [cut] at cross
   | some front =>
-    obtain ⟨rest, rfl⟩ := FrozenLocations.beforeContent_split cut
+    obtain ⟨rest, rfl⟩ := RowTail.beforeContent_split cut
     obtain ⟨tail, holder, written⟩ := RowTail.cut_steps nd
     simp only [cut, Option.bind_some] at cross
     split at cross
@@ -2331,7 +2331,7 @@ theorem selector_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre 
     cases cut : beforeContent steps with
     | none => simp [cut] at cross
     | some front =>
-      obtain ⟨rest, rfl⟩ := FrozenLocations.beforeContent_split cut
+      obtain ⟨rest, rfl⟩ := RowTail.beforeContent_split cut
       obtain ⟨_, holder, written⟩ := RowTail.cut_steps nd
       simp only [cut, Option.bind_some] at cross
       split at cross

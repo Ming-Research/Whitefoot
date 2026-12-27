@@ -504,6 +504,7 @@ private theorem lookup_mem {β : Type} {xs : List (String × β)} {k : String} {
     · obtain ⟨k'', hm⟩ := ih h
       exact ⟨k'', List.mem_cons_of_mem _ hm⟩
 
+omit [DecidableEq Ty] in
 /-- A resolution in a closed store, after earlier bindings whose selections are
 bounded, selects places at most as new as the activation where each step does. -/
 private theorem resolve_with {step : Sel → StepR Ty → Option Sel} {b : Body Ty} {now : Store} {act : ActId}

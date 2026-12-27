@@ -548,6 +548,7 @@ theorem Here.fresh_closed (H : Here d pre e post s prior) {x : RowAccess d.toRow
       obtain ⟨_, x1, hd, hx, _⟩ := H.holder (List.mem_of_find?_eq_some found) ok
       exact ⟨x1, by rw [refs _ _ hd]; exact hx⟩) (fun n _ => (before.1 n).symm) fresh mem nf).2
 
+omit [DecidableEq Ty] in
 /-- The value of a place in a frozen object's value fits the place's type,
 where the whole value fits the object's. -/
 theorem frozen_value {tc : TypeCells Ty} (law : LawfulCells tc) {u : Store} {rt : Root → Option Ty} {o : ObjId}
@@ -916,7 +917,9 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       · exact edit_placed edit (fun i h => last ⟨i, h⟩) ty
     obtain ⟨T, hT⟩ := placed.rooted
     rw [root] at hT
-    obtain ⟨r, value, fit⟩ := d.contents x.path _ o T hT
+    have whole := hT
+    unfold RowRun.typesAfter RowEdit.writtenTy at whole
+    obtain ⟨r, value, fit⟩ := d.contents x.path _ o T whole
     exact frozen_value (RowEditAccess.lawful d) hT value fit root placed (by rw [bef]; exact hv)
   | false =>
   have fresh := H.fresh_closed (by rw [bef]; exact M.refs) (M.restricts.back ready) fresh mem nf

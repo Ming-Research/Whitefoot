@@ -74,6 +74,11 @@ theorem Good.within [DecidableEq Ty] (law : LawfulCells tc) {o : ObjId} {T : Ty}
   exact ⟨there, word_fit law path (project law whole ta ty (ov_covers_iff.mpr ⟨root, List.nil_prefix⟩)
     (fun n lt => prior n (Nat.le_of_lt lt)) (.inl hy))⟩
 
+/-- A place good with no hole is good whatever is exempt. -/
+theorem Good.weaken {K : List Place} {q : Place} (h : Good tc s rt [] q) : Good tc s rt K q :=
+  ⟨fun u hu => ⟨(h.part u hu).1, holdsFit_mono (by simp) (h.part u hu).2⟩,
+    fun hw => ⟨(h.word hw).1, holdsFit_mono (by simp) (h.word hw).2⟩, h.occ⟩
+
 /-! ## Parts that exist -/
 
 theorem partsFit_length {F : Ty → Owned → List Path → Bool} {ps : List Path} :

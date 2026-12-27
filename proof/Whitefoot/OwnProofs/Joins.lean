@@ -1170,9 +1170,9 @@ theorem PathFacts.extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : PathFacts all
     exact ⟨hd, hr, fun hm => (List.mem_append.mp hm).elim hl.suffix (fun h => hs _ h rfl),
       hl.knownParts, PartFree.append hl.suffixParts hp⟩
 
-theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
+theorem Good.resolve_placed (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     (hd : (!(writtenSteps c p).2.contains .deref) = true)
-    (hn : allow p.root) (hok : accessRejection c a p = none) : Paths allow (Kernel.resolve a p) := by
+    (hn : allow p.root) (hok : placeRejection c a p = none) : Paths allow (Kernel.resolve a p) := by
   have nd : ∀ s ∈ (writtenSteps c p).2, s ≠ .deref := by
     intro s hs e
     subst s
@@ -1180,7 +1180,7 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
   have parts : PartFree p.steps := by
     intro t part hm
     have named : namesPart p = true := List.any_eq_true.mpr ⟨.part t part, hm, rfl⟩
-    simp [accessRejection, placeRejection, named] at hok
+    simp [placeRejection, named] at hok
   unfold Kernel.resolve
   split
   · rename_i r rest hr he
@@ -1198,8 +1198,7 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
         (parts.subset (by rw [he]; intro _ hm; exact List.mem_cons_of_mem _ hm))
     · rename_i hg
       by_cases h : c.body.isRef r = true
-      · replace hok := access_placed hok
-        unfold placeRejection at hok
+      · unfold placeRejection at hok
         split at hok
         · contradiction
         · simp [holderOf, hr, he, h, hg] at hok
@@ -1214,6 +1213,11 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     intro l hl
     rw [List.mem_singleton.mp hl]
     exact ⟨by simpa [Resolved, Loc.known, writtenSteps, hh] using nd, hn, trivial, parts, trivial⟩
+
+theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
+    (hd : (!(writtenSteps c p).2.contains .deref) = true)
+    (hn : allow p.root) (hok : accessRejection c a p = none) : Paths allow (Kernel.resolve a p) :=
+  ha.resolve_placed hd hn (access_placed hok)
 
 omit [DecidableEq Ty] in
 /-- A place resolves to locations at its own root or at that of a location of

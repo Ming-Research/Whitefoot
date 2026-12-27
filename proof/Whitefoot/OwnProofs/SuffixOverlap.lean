@@ -140,9 +140,6 @@ private theorem base_depth {p : RunBase} (hp : p ∈ sel.base?) : p.path.length 
 
 /-! ## Selections in a frozen object's value -/
 
-/-- Whether a selection lies in the value of a frozen object [SHARE-1]. -/
-def Sel.inFrozen (x : Sel) : Bool := x.storage.root.isFrozen
-
 theorem ov_place_frozen {p : Place} (hs : SibsO (some sel)) (hp : p ∈ sel.places) :
     p.root.isFrozen = sel.inFrozen := by
   cases sel with

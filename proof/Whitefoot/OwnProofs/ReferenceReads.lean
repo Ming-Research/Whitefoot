@@ -35,13 +35,14 @@ theorem reference_not_placed (at_ : acc.place = Place.binding act r) (untyped : 
       obtain ⟨q, _, _, eq, there, _⟩ := RowShape.fresh_measure last fresh mem
       rw [at_] at eq
       have root : q.root = .binding act r := (congrArg Place.root eq).symm
+      rw [RowEdit.address_root (RowEdit.writtenTy_of (by rw [root]; rfl))] at there
       simp [RowEdit.addressTy, root, untyped] at there
     · unfold RowEdit.editTyped at typed
       rw [ite_eq_left (by rw [read]; rfl)] at typed
       split at typed
       · exact last ⟨_, ‹_›⟩
       · obtain ⟨t, _, there⟩ := any_witness typed
-        rw [at_] at there
+        rw [at_, RowEdit.selectionPlaced_root (z := .one (Place.binding act r)) (RowEdit.writtenTy_of rfl)] at there
         simp [RowEdit.selectionPlaced, RowEdit.selectionTyped, RowEdit.addressTy, RowEdit.wordPos, Place.binding,
           untyped] at there
   · cases held
@@ -143,7 +144,8 @@ theorem reference_named {kw : ReadWidths} {dests : List Place}
             unfold keyHeld at held
             dsimp only at held
             rw [at_] at held
-            cases fresh : RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace x) with
+            cases fresh : RowEdit.fresh c val entry s (RowEdit.writtenTy c val entry s rt act (boundSoFar act prior)
+                (boundSelectors act prior) (keyPlace x)) act (boundSoFar act prior) (keyPlace x) with
             | none => simp [fresh] at held
             | some z =>
               cases z with

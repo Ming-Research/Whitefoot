@@ -2616,7 +2616,9 @@ def RowTailSelections : Prop :=
           d.snapshot (offset args) = some source ∧
           resolveFormation d.context val source d.f.act [] p = some x ∧
           d.snapshot (d.captures (pre ++ [call])).accesses = some prepared ∧
-          prepared.root? (.binding d.f.act (tempName "arg" i)) = some v
+          prepared.root? (.binding d.f.act (tempName "arg" i)) = some v ∧
+          (∀ k ∈ v.selectors, k ∈ formedSelectors d.R.tc d.b val s d.f.act p) ∧
+          RowEdit.fresh d.context val s s (d.typesIn now a p) d.f.act [] p = some x ∧ rt now = rt s
 
 /-- Part 5c4c1. The same cut may witness several event boundaries. -/
 def RowPrefixPositions : Prop :=

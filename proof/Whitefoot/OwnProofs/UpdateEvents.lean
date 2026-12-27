@@ -239,15 +239,18 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
     exact no
   obtain ⟨_, m, hm, conc⟩ := RowOwners.match_loc T.matched
   rcases at_ with res | ⟨kind, nw, rfl⟩
-  · have bytes : ∀ k z, KeyRef d.context q k → RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store
-        (d.R.rootTy d.st.frames d.store) d.f.act (boundSoFar d.f.act d.events) (keyPlace k) = some z →
+  · have agree : ∀ (o : RPlace Ty) r, r.isFrozen = false → d.written o r = d.R.rootTy d.st.frames d.store r :=
+      fun _ _ nf => RowEdit.writtenTy_of nf
+    have bytes : ∀ k z, KeyRef d.context q k → RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store
+        (d.written (keyPlace k)) d.f.act (boundSoFar d.f.act d.events) (keyPlace k) = some z →
         acc.place ∈ z.places → sa.locs = resolve (d.after pre) (keyPlace k) → a.place.covers acc.place = false := by
       intro k z ref fresh within locs
       have validk : ∀ y, holderOf d.context (keyPlace k) = some y → FirstEvent.Valid (d.after pre).holders y := by
         intro y hy
         obtain rfl := Option.some.inj (ref.holder.symm.trans hy)
         exact U.valid k (.inr ref)
-      exact E.prefix_beside reach hT validp (.inl ⟨k, rfl⟩) validk (key_outlives I take (by rw [hx]; simp) hq ref) fresh
+      exact E.prefix_beside reach hT validp (.inl ⟨k, rfl⟩) validk (key_outlives I take (by rw [hx]; simp) hq ref)
+        (agree (keyPlace k)) fresh
         within fun cover => E.off (U.key_placed ref (locs ▸ hm)) (I.under mem m hm) conc cover
     refine U.resolves res mem T (fun byte => only ?_) fun k z ref fresh within locs =>
       only (bytes k z ref fresh within locs)
@@ -271,7 +274,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
     simp only [accessHeld] at held
     split at held
     · rename_i sel fresh
-      exact E.place_beside reach hT validp named.root valid apart fresh
+      exact E.place_beside reach hT validp named.root valid apart (fun _ nf => RowEdit.writtenTy_of nf) fresh
         (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
         fun cover => E.off (U.located hm (Usable.plain T.held)) (I.under mem m hm) conc cover
     · cases held

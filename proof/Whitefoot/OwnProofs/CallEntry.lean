@@ -899,7 +899,7 @@ structure SelectedArgument (c : Ctx Ty) (val : Valuation) (store : Store)
   location : ∃ ts l, v.targets = some ts ∧ l ∈ resolve sa p ∧
     argLocHolds c.tc val store act l ts v.base = true
   formed : resolveFormation c val store act [] p = v.sel?
-  keys : v.selectors = pathSelectors store act (fun _ => none) p
+  keys : v.selectors = formedSelectors c.tc c.body val store act p
   walk : ArgumentWalk c val store act p v
 
 structure TypedArgument (c : Ctx Ty) (t : Ty) (p : RPlace Ty) : Prop where
@@ -1240,7 +1240,7 @@ word. -/
 def PlacedAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty) (t : Ty) (sel : Sel) : Prop :=
   SelectionAt tc store rt t sel ∨ ∃ q, sel = .one q ∧ WordAt tc store rt t q
 
-private theorem PlacedAt.reference {tc : TypeCells Ty} {rt : Root → Option Ty}
+theorem PlacedAt.reference {tc : TypeCells Ty} {rt : Root → Option Ty}
     {t : Ty} {sel : Sel} {v : Held} (h : PlacedAt tc store rt t sel)
     (hv : v.sel? = some sel) : ReferenceAt tc store rt t v := by
   cases v with
@@ -1883,19 +1883,19 @@ section
 variable {rt : Root → Option Ty} {p : RPlace Ty} {t u w : Ty} {v : Held}
   {n : Nat} {sel sel' : Sel} {sa' : AState Ty}
 
-/-- Each measure `p` takes of selected entries is at a place that holds a
-value of the word's type. -/
+/-- Each measure `p` takes of selected entries outside every frozen value is at a
+place that holds a value of the word's type. -/
 def LengthsPlaced (c : Ctx Ty) (val : Valuation) (store : Store) (rt : Root → Option Ty) (act : ActId)
     (p : RPlace Ty) : Prop :=
   ∀ (n i : Nat) b es, p.steps[n]? = some (.measure i) →
-    concretize c.tc val store act (p.take n) = some (.elems b es) →
+    concretize c.tc val store act (p.take n) = some (.elems b es) → b.root.isFrozen = false →
     PlacedAt c.tc store rt c.tc.word (.one (b.below [Layout.lengths, es.length]))
 
 /-- A measure of an argument's part is one of its descriptor words, which
 holds a value of the word's type [MSR-1]. -/
 private theorem TypedArgument.measureAt {q : Place} {i : Nat} (ht : TypedArgument c t p) (hl : LawfulCells c.tc)
     (hs : p.steps[n]? = some (.measure i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
-    (h : TargetAt c.tc store rt u q) : PlacedAt c.tc store rt c.tc.word (.one (q.below [i])) := by
+    (nf : q.root.isFrozen = false) (h : TargetAt c.tc store rt u q) : PlacedAt c.tc store rt c.tc.word (.one (q.below [i])) := by
   have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
   simp only [hs, hp.type, Option.any_some, Bool.and_eq_true] at hm
   obtain ⟨_, get, fits⟩ := RowHeldFit.word_value hl hm.1 h.fits rfl
@@ -1906,12 +1906,13 @@ private theorem TypedArgument.measureAt {q : Place} {i : Nat} (ht : TypedArgumen
   · obtain ⟨k, root⟩ := const
     exact Or.inl ⟨there, holds, by simp [typedAt, Place.below, root]⟩
   · exact Or.inr ⟨_, rfl, there, holds,
-      wordTyped_of_storage hm.1 h.typed (fun k root => const ⟨k, root⟩) sorry⟩
+      wordTyped_of_storage hm.1 h.typed (fun k root => const ⟨k, root⟩)
+        (RowEdit.typedAt_some (fun k root => const ⟨k, root⟩) nf h.typed)⟩
 
 /-- No step leaves a descriptor word, whose type has no parts [TYPE-2]. -/
 private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc) (hs : p.steps[n]? = some s)
-    (hnd : s ≠ .deref) (hp : ArgumentPoint c val store act (p.take n) c.tc.word (.one q))
+    (hnd : s ≠ .deref) (plain : s ≠ .content) (hp : ArgumentPoint c val store act (p.take n) c.tc.word (.one q))
     (hw : stepTy c.tc c.tc.word s = some w) : False := by
   have prim : c.tc.primitive c.tc.word = true := hl.word_primitive
   have no (h : c.tc.primitive c.tc.word = false) : False := by
@@ -1924,17 +1925,17 @@ private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgu
   | measure i =>
     have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
     simp [hs, hp.type, prim, wordPath] at hm
-  | content => sorry
+  | content => exact plain rfl
   | _ => exact no (hp.elemBase ht.layout hs rfl).1
 
-/-- Follow one step other than a measure below the argument's own root or
-captured target. Only a step out of a single place can need a storage
+/-- Follow one step other than a measure or one into a frozen value below the
+argument's own root or captured target. Only a step out of a single place can need a storage
 descriptor. -/
 private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc)
     (part : ∀ i, s ≠ .measure i)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
-    (hsel : selectorRejection c p = none) (hs : p.steps[n]? = some s) (hnd : s ≠ .deref)
+    (hsel : selectorRejection c p = none) (hs : p.steps[n]? = some s) (hnd : s ≠ .deref) (plain : s ≠ .content)
     (hp : ArgumentPoint c val store act (p.take n) u sel)
     (hw : stepTy c.tc u s = some w)
     (hx : selStep c.tc val store sel s = some sel')
@@ -1960,7 +1961,7 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
       subst sel'
       exact ht.payloadAt arg hs hp hw h
   | measure i => exact (part i rfl).elim
-  | content => sorry
+  | content => exact (plain rfl).elim
   | index a k =>
     cases sel with
     | elems b es => exact SelectionAt.offset h hw hx
@@ -2035,15 +2036,16 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
         subst sel'
         exact TargetAt.interval h hl hinj he hd (by simp [filledEnd, htseg])
 
-/-- Follow one step of an argument, a measure included. The length of
+/-- Follow one step of an argument to a selection outside every frozen value, a
+measure included. The length of
 selected entries is where `lengths` finds it. -/
 private theorem TypedArgument.follow {s : StepR Ty} (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
-    (hsel : selectorRejection c p = none) (hs : p.steps[n]? = some s) (hnd : s ≠ .deref)
+    (hsel : selectorRejection c p = none) (hs : p.steps[n]? = some s) (hnd : s ≠ .deref) (plain : s ≠ .content)
     (hp : ArgumentPoint c val store act (p.take n) u sel)
     (hw : stepTy c.tc u s = some w)
-    (hx : selStep c.tc val store sel s = some sel')
+    (hx : selStep c.tc val store sel s = some sel') (out : sel'.inFrozen = false)
     (lengths : LengthsPlaced c val store rt act p)
     (h : PlacedAt c.tc store rt u sel) : PlacedAt c.tc store rt w sel' := by
   rcases h with h | ⟨q, rfl, word⟩
@@ -2056,15 +2058,15 @@ private theorem TypedArgument.follow {s : StepR Ty} (ht : TypedArgument c t p)
         simp only [selStep] at hx
         split at hx
         · obtain rfl := Option.some.inj hx
-          exact lengths n i b es hs hp.selection
+          exact lengths n i b es hs hp.selection out
         · cases hx
       | one q =>
         have eq : Sel.one (q.below [i]) = sel' := Option.some.inj hx
         subst sel'
-        exact ht.measureAt hl hs hp h
-    · exact Or.inl (ht.advance arg hl (fun i eq => measure ⟨i, eq⟩) hnp hr hsel hs hnd hp hw hx h)
+        exact ht.measureAt hl hs hp out h
+    · exact Or.inl (ht.advance arg hl (fun i eq => measure ⟨i, eq⟩) hnp hr hsel hs hnd plain hp hw hx h)
   · obtain rfl := wordTyped_ty word.word
-    exact (ht.wordEnd arg hl hs hnd hp hw).elim
+    exact (ht.wordEnd arg hl hs hnd plain hp hw).elim
 
 omit [DecidableEq Ty] in
 /-- The same sequence of typed prefixes drives a reference argument
@@ -2103,24 +2105,59 @@ private theorem ArgumentPoint.propagate {target : Sel}
   rw [show p.take p.steps.length = p by simp [RPlace.take]]
   exact finish
 
+omit [DecidableEq Ty] in
+/-- What a written path selects shares its base. -/
+private theorem ArgumentPoint.sibs {u : Ty} (h : ArgumentPoint c val store act p u sel)
+    (wf : rangesWellFormed store = true) : SibsO (some sel) := by
+  have walk := ov_sibs_fold (tc := c.tc) (val := val) wf p.steps (ov_root_sibs (act := act) wf p.root).1
+  have ends : p.steps.foldl (ovStep c.tc val store) (rootSel store act p.root) = some sel := h.selection
+  rwa [ends] at walk
+
+omit [DecidableEq Ty] in
+/-- A step that selects outside every frozen value starts outside and enters
+none. -/
+private theorem step_unfrozen {tc : TypeCells Ty} {x y : Sel} {a : StepR Ty} (sibs : SibsO (some x))
+    (h : selStep tc val store x a = some y) (ha : a ≠ .deref) (out : y.inFrozen = false) :
+    x.inFrozen = false ∧ a ≠ .content := by
+  have plain : a ≠ .content := by
+    rintro rfl
+    obtain ⟨o, rfl⟩ := RowTail.selStep_enters h
+    exact Bool.noConfusion (show true = false from out)
+  refine ⟨?_, plain⟩
+  have below : RowTail.under x.storage.root x := by
+    cases x with
+    | one q => exact rfl
+    | elems b es =>
+      exact ⟨rfl, fun e he => by
+        obtain ⟨k, rfl⟩ := sibs e he
+        rfl⟩
+  have root : (RowTail.anchor y).root = x.storage.root :=
+    RowTail.under_anchor (RowTail.selStep_under below ha plain h)
+  have side : (RowTail.anchor y).root.isFrozen = y.inFrozen := by cases y <;> rfl
+  rw [root] at side
+  exact side.trans out
+
 /-- The start skips exactly the referent step, if present. All later
-prefixes are typed in the same store in which the call takes its arguments. -/
+prefixes are typed in the same store in which the call takes its arguments.
+The argument selects outside every frozen value, and so does each prefix. -/
 private theorem TypedArgument.fromBase (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
     (hsel : selectorRejection c p = none) (lengths : LengthsPlaced c val store rt act p)
+    (wf : rangesWellFormed store = true) (out : ∀ x, v.sel? = some x → x.inFrozen = false)
     (start : Nat) (hlen : start ≤ p.steps.length)
-    (hbase : ∀ u sel, ArgumentPoint c val store act (p.take start) u sel →
+    (hbase : ∀ u sel, ArgumentPoint c val store act (p.take start) u sel → sel.inFrozen = false →
       PlacedAt c.tc store rt u sel)
     (hnd : ∀ n s, start ≤ n → p.steps[n]? = some s → s ≠ .deref) :
     ReferenceAt c.tc store rt t v := by
   obtain ⟨u, htype, ha⟩ := ht.result
   obtain ⟨sel, hv, hs⟩ := arg.concrete
   have finish : ArgumentPoint c val store act p u sel := ⟨htype, hs⟩
-  have result := finish.propagate (PlacedAt c.tc store rt) start hlen hbase
-    (fun lo step point ty pick prev =>
-      ht.follow arg hl hnp hr hsel step (hnd _ _ lo step) point ty pick lengths prev)
-  exact ReferenceAt.forParameter (result.reference hv) arg ha
+  have result := finish.propagate (fun u x => x.inFrozen = false → PlacedAt c.tc store rt u x) start hlen hbase
+    (fun lo step point ty pick prev side => by
+      obtain ⟨before, plain⟩ := step_unfrozen (point.sibs wf) pick (hnd _ _ lo step) side
+      exact ht.follow arg hl hnp hr hsel step (hnd _ _ lo step) plain point ty pick side lengths (prev before))
+  exact ReferenceAt.forParameter ((result (out sel hv)).reference hv) arg ha
 
 /-- A copy retains the old value at its destination. For the type
 walk only the ancestors of that destination matter, even if an
@@ -2183,7 +2220,7 @@ private theorem CopyAt.advance {s : StepR Ty}
     (hs : p.steps[n]? = some s) (hnd : s ≠ .deref)
     (hp : ArgumentPoint c val store act (p.take n) u sel)
     (hw : stepTy c.tc u s = some w)
-    (hx : selStep c.tc val store sel s = some sel')
+    (hx : selStep c.tc val store sel s = some sel') (nf : d.root.isFrozen = false)
     (h : CopyAt c.tc store rt d u sel) : CopyAt c.tc store rt d w sel' := by
   cases s with
   | deref => exact (hnd rfl).elim
@@ -2192,7 +2229,11 @@ private theorem CopyAt.advance {s : StepR Ty}
     rw [hnp] at bad
     contradiction
   | measure i => exact (List.any_eq_false.mp kept _ (List.mem_of_getElem? hs) rfl).elim
-  | content => sorry
+  | content =>
+    obtain ⟨o, rfl⟩ := RowTail.selStep_enters hx
+    intro under
+    rw [(ov_covers_iff.mp under).1] at nf
+    cases nf
   | field i =>
     cases sel with
     | elems _ _ => cases hx
@@ -2309,7 +2350,7 @@ private theorem CopyAt.advance {s : StepR Ty}
         subst sel'
         exact CopyAt.slots read h (ov_slotsOf_slotPlaces _ _ _ _ _) (hp.elemBase layout hs rfl)
 
-theorem copiedPosition (read : store.get? d = some (.owned old))
+theorem copiedPosition (read : store.get? d = some (.owned old)) (nf : d.root.isFrozen = false)
     (there : (∀ k, d.root ≠ .constant k) → ∃ e, RowEdit.addressTy c.tc store rt d = some e)
     (ty : c.body.placeTy c.tc p = some t)
     (layout : argumentLayoutTyped c.tc c.body p = true)
@@ -2325,7 +2366,7 @@ theorem copiedPosition (read : store.get? d = some (.owned old))
     ⟨ty, concretize_of_resolvePlace pick⟩
   have result := finish.propagate (CopyAt c.tc store rt d) start hlen hbase
     (fun lo step point a b prev =>
-      CopyAt.advance read there layout tags kept hnp step (hnd _ _ lo step) point a b prev)
+      CopyAt.advance read there layout tags kept hnp step (hnd _ _ lo step) point a b nf prev)
   exact result (ov_covers_refl _)
 
 end
@@ -2504,20 +2545,20 @@ private theorem earlier_writes (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace T
   Joins.fold_inv (EarlierSources a) (.refl a) (fun _ h p _ => h.write c p)
 
 /-- A structural write tests every resolution against every possible target
-and every key set a holder depends on. A holder that survives that fold passed
-each test. -/
+and every location a holder's key sets and handles are selected at. A holder that
+survives that fold passed each test. -/
 theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
     (hg : g ∈ (writeEffect c sa p).holders) (hv : g.invalid = none)
     (structural : ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false) :
     ∀ w ∈ resolve sa p, (∀ l ∈ g.targets, mayProperPrefixAt c w l = false) ∧
-      ∀ k ∈ g.dependencies, mayPrefixOrSelf c.tc c.proves w k.selector = false := by
+      ∀ k ∈ g.supports, mayPrefixOrSelf c.tc c.proves w k = false := by
   simp only [writeEffect, structural, Bool.false_eq_true, ↓reduceIte] at hg
   let step := fun (s : AState Ty) w =>
     s.invalidate c (.write w) "a write of a proper prefix of its path"
   refine (Joins.fold_back (f := step) (init := sa) (xs := resolve sa p)
     (fun s => g ∈ s.holders)
     (fun w => (∀ l ∈ g.targets, mayProperPrefixAt c w l = false) ∧
-      ∀ k ∈ g.dependencies, mayPrefixOrSelf c.tc c.proves w k.selector = false) ?_ hg).2
+      ∀ k ∈ g.supports, mayPrefixOrSelf c.tc c.proves w k = false) ?_ hg).2
   intro s w mem
   simp only [step, AState.invalidate] at mem
   obtain ⟨y, hy, eq⟩ := List.mem_map.mp mem
@@ -2531,14 +2572,14 @@ theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
     obtain ⟨miss, keys⟩ := Bool.or_eq_false_iff.mp kept
     refine ⟨hy, fun l hl => ?_, fun k hk => ?_⟩
     · simpa [invalidates, staticRel] using List.any_eq_false.mp miss l hl
-    · simpa [invalidates, staticRel] using List.any_eq_false.mp keys _ (Holder.selector_supports hk)
+    · simpa [invalidates, staticRel] using List.any_eq_false.mp keys k hk
 
 /-- Keep the distinction between a primitive store and a structural
 write when reading the caller's validity test. -/
 private def PassedWrite (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (g : Holder Ty) : Prop :=
   ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false →
     ∀ w ∈ resolve a p, (∀ l ∈ g.targets, mayProperPrefixAt c w l = false) ∧
-      ∀ k ∈ g.dependencies, mayPrefixOrSelf c.tc c.proves w k.selector = false
+      ∀ k ∈ g.supports, mayPrefixOrSelf c.tc c.proves w k = false
 
 private abbrev callWindow (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
   fun s (x, w, k) => endWindowRefs c s x w fun xl t =>
@@ -2726,7 +2767,7 @@ structure CheckedCall (c : Ctx Ty) (val : Valuation) (st store : Store) (act : A
   rest : argsMatch c val store act sa ((b.params.map (·.2.1)).drop off) written
     (((args.take b.params.length).map Prod.snd).drop off) = true
 
-private theorem CheckedCall.formation (h : CheckedCall c val st store act sa b args written off)
+theorem CheckedCall.formation (h : CheckedCall c val st store act sa b args written off)
     {i : Nat} {p : RPlace Ty} (hi : written[i]? = some (.ref p)) :
     let s := ((written.take i).foldl (checkActual c) (sa, [])).1
     namesPart p = false ∧ accessRejection c s p = none ∧
@@ -2764,8 +2805,25 @@ private inductive ArgumentOrigin (b : Body Ty) (a : AState Ty) : RPlace Ty → P
       (hd : b.consts.find? (·.1 == x) = some (x, t)) (hn : .deref ∉ xs) :
       ArgumentOrigin b a ⟨.constant x, xs⟩
 
+omit [DecidableEq Ty] in
+/-- A place without a referent step stands on no reference's key sets but a
+parameter's. -/
+theorem direct_selectors {r : SRoot} {xs : List (StepR Ty)} (nd : .deref ∉ xs)
+    (named : ∀ x, r ≠ .refParam x) : pathSelectors store act (fun _ => none) ⟨r, xs⟩ = [] := by
+  cases r with
+  | refParam x => exact absurd rfl (named x)
+  | binding x =>
+    cases xs with
+    | nil => rfl
+    | cons a _ =>
+      cases a with
+      | deref => exact absurd List.mem_cons_self nd
+      | _ => rfl
+  | _ => cases xs <;> rfl
+
 /-- Match the source check to the actual argument and carry that
-same selection to the boundary used by the overlap comparison. -/
+same selection to the boundary used by the overlap comparison, with the checks
+of its steps and each key set and handle it records. -/
 theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
     {pre : List (Ev Ty)} {prior : List RowEvent} {i j k : Nat} {p : RPlace Ty} {v : Held}
     {s now : Store} {z : Sel} {rt : Root → Option Ty}
@@ -2774,11 +2832,14 @@ theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
     (fresh : RowEdit.fresh d.context val d.m.store now rt d.f.act (d.captures pre).refs p = some z)
     (arg : SelectedArgument d.context val store d.f.act sa p v) :
     v.sel? = some z ∧ resolveFormation d.context val s d.f.act [] p = v.sel? ∧
-      ArgumentWalk d.context val s d.f.act p v ∧ CallReplay.LengthsHeld d.R.tc val s rt d.f.act p := by
+      ArgumentWalk d.context val s d.f.act p v ∧ CallReplay.LengthsHeld d.R.tc val s rt d.f.act p ∧
+      RowEdit.fresh d.context val s s rt d.f.act [] p = some z ∧
+      ∀ k ∈ v.selectors, k ∈ formedSelectors d.R.tc d.b val s d.f.act p := by
+  have nd := RowBinding.fresh_suffix fresh
   obtain ⟨y, held, _⟩ := arg.walk.concrete
   have last := arg.formed.trans held
   have result : z = y ∧ resolveFormation d.context val s d.f.act [] p = some y ∧
-      CallReplay.Checked d.R.tc val s rt d.f.act p y := by
+      CallReplay.Checked d.R.tc val s rt d.f.act p y ∧ CallReplay.Replayed d val rt s store p y := by
     cases origin with
     | own x _ xs _ _ nd =>
       exact eval.direct (p := ⟨.binding x, xs⟩) (x := .one (Place.binding d.f.act x))
@@ -2788,8 +2849,37 @@ theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
         law nd (fun _ => rfl) fresh last
     | holder g _ xs hd _ _ nd _ =>
       exact eval.through (name := g.name) law cut (by simp [Body.isRef, hd]) nd fresh last
-  obtain ⟨rfl, formed, checked⟩ := result
-  exact ⟨held, formed.trans held.symm, ArgumentWalk.of_checked checked held, checked.lengths⟩
+  obtain ⟨rfl, formed, checked, x, atCall, atCut, walk, back⟩ := result
+  refine ⟨held, formed.trans held.symm, ArgumentWalk.of_checked checked held, checked.lengths, ?_, fun k hk => ?_⟩
+  · unfold RowEdit.fresh
+    rw [RowTail.resolve_split, RowTail.start_same, atCut]
+    exact walk
+  rw [arg.keys] at hk
+  rcases List.mem_append.mp hk with own | crossed
+  · refine List.mem_append_left _ ?_
+    cases origin with
+    | own _ _ _ _ _ plain | constant _ _ _ _ plain =>
+      rw [direct_selectors plain (fun _ eq => by cases eq)] at own
+      cases own
+    | holder g _ xs _ _ _ _ _ =>
+      change k ∈ ((store.root? (.binding d.f.act g.name)).map Held.selectors).getD [] at own
+      cases stored : store.root? (.binding d.f.act g.name) with
+      | none =>
+        simp [stored] at own
+      | some h =>
+        rw [stored] at own
+        have ref : h.sel? ≠ none := by
+          cases h with
+          | owned => simp [Held.selectors] at own
+          | ref | range => simp [Held.sel?]
+        have middle := eval.last.reference (fun a lo hi => (eval.following a lo hi).imp_right And.right) stored ref
+        have before := eval.first.reference (fun a lo hi => (eval.preceding a lo hi).imp_right CallReplay.Clear.put)
+          middle ref
+        show k ∈ ((s.root? (.binding d.f.act g.name)).map Held.selectors).getD []
+        rw [before]
+        exact own
+  · exact List.mem_append_right _ (RowTail.crossed_back nd atCall atCut
+      (fun front rest q cut => back front (.content :: rest) q cut) crossed)
 
 private theorem no_referent {xs : List (StepR Ty)} (hn : (!xs.contains .deref) = true) :
     .deref ∉ xs := by
@@ -2998,7 +3088,8 @@ theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b args writte
 
 /-- The store at a call need only supply the origins used by its actuals.
 A reference starts with the value of the holder at the call, including
-when an earlier event in this node rebound it. -/
+when an earlier event in this node rebound it. Of one into a frozen value
+nothing is asked at the declared types, which leave that value out. -/
 structure ArgumentRoots (c : Ctx Ty) (store : Store) (rt : Root → Option Ty)
     (act : ActId) (sa : AState Ty) (written : List (Arg Ty)) : Prop where
   own : ∀ (i : Nat) x u xs, written[i]? = some (.ref ⟨.binding x, xs⟩) →
@@ -3007,7 +3098,7 @@ structure ArgumentRoots (c : Ctx Ty) (store : Store) (rt : Root → Option Ty)
   holder : ∀ (i : Nat) (g : Holder Ty) u xs, written[i]? = some (.ref ⟨.binding g.name, .deref :: xs⟩) →
     c.body.decl? g.name = some (u, .ref) → g ∈ sa.holders → g.invalid = none → .deref ∉ xs →
     ∃ v sel, store.root? (.binding act g.name) = some v ∧ v.sel? = some sel ∧
-      PlacedAt c.tc store rt u sel
+      (sel.inFrozen = false → PlacedAt c.tc store rt u sel)
 
 omit [DecidableEq Ty] in
 /-- Resolution may replace the initial dereference by a path or a
@@ -3039,13 +3130,14 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
     {i : Nat} {p : RPlace Ty} {t : Ty} {v : Held}
     (hi : written[i]? = some (.ref p)) (ht : TypedArgument c t p)
     (arg : SelectedArgument c val store act sa p v)
-    (replayed : ArgumentWalk c val before act p v) (lengths : LengthsPlaced c val before rt act p) :
+    (replayed : ArgumentWalk c val before act p v) (lengths : LengthsPlaced c val before rt act p)
+    (wf : rangesWellFormed before = true) (out : ∀ x, v.sel? = some x → x.inFrozen = false) :
     ReferenceAt c.tc before rt t v := by
   obtain ⟨hnp, _, hr, hsel⟩ := h.formation hi
   cases h.origin hi ht arg with
   | own x u xs hd live hn =>
-    refine ht.fromBase replayed hl hnp hr hsel lengths 0 (Nat.zero_le _) ?_ ?_
-    · intro w sel hp
+    refine ht.fromBase replayed hl hnp hr hsel lengths wf out 0 (Nat.zero_le _) ?_ ?_
+    · intro w sel hp _
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one (Place.binding act x) = sel := Option.some.inj hp.selection
       subst w sel
@@ -3054,8 +3146,8 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
       subst s
       exact hn (List.mem_of_getElem? hs)
   | constant x u xs hd hn =>
-    refine ht.fromBase replayed hl hnp hr hsel lengths 0 (Nat.zero_le _) ?_ ?_
-    · intro w sel hp
+    refine ht.fromBase replayed hl hnp hr hsel lengths wf out 0 (Nat.zero_le _) ?_ ?_
+    · intro w sel hp _
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one ⟨.constant x, []⟩ = sel := Option.some.inj hp.selection
       subst w sel
@@ -3069,8 +3161,8 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
       subst s
       exact hn (List.mem_of_getElem? hs)
   | holder g u xs hd hg hv hn _ =>
-    refine ht.fromBase replayed hl hnp hr hsel lengths 1 (by simp) ?_ ?_
-    · intro w sel hp
+    refine ht.fromBase replayed hl hnp hr hsel lengths wf out 1 (by simp) ?_ ?_
+    · intro w sel hp side
       have eq : u = w := by
         simpa [Body.placeTy, RPlace.take, hd, stepsTy, stepTy] using hp.type
       subst w
@@ -3085,7 +3177,7 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
             Store.get?_root, hz] at e
           exact Option.some.inj (hs.symm.trans e)
       subst sel
-      exact ready
+      exact ready side
     · intro n s low hs he
       subst s
       cases n with
@@ -3106,7 +3198,8 @@ theorem CheckedCall.values (h : CheckedCall c val st store act sa b args written
       b.params[i + off]? = some (name, t, BindMode.ref) → b.writesParam name = true →
       TypedArgument c t p → SelectedArgument c val store act sa p (.ref q ks) →
       TargetAt c.tc store rt t q)
-    (keys : ∀ (i : Nat) p t v, written[i]? = some (.ref p) →
+    (keys : ∀ (i : Nat) name p t v, written[i]? = some (.ref p) →
+      b.params[i + off]? = some (name, t, BindMode.ref) →
       TypedArgument c t p → SelectedArgument c val store act sa p v → selectorRootsLive store v = true) :
     ArgumentValues c.tc store rt b args := by
   refine ⟨?_, ?_, ?_, ?_⟩
@@ -3122,10 +3215,10 @@ theorem CheckedCall.values (h : CheckedCall c val st store act sa b args written
     exact ⟨refs i x p t v ha (eq ▸ hk) ht hs, kind⟩
   · intro x t hp v hv
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
-    obtain ⟨w, hm, i, p, _, ha, ht, hs, _⟩ := h.atParam hb hk
+    obtain ⟨w, hm, i, p, eq, ha, ht, hs, _⟩ := h.atParam hb hk
     have he := Option.some.inj ((hb.lookup hm).symm.trans (hb.lookup hv))
     subst w
-    exact keys i p t v ha ht hs
+    exact keys i x p t v ha (eq ▸ hk) ht hs
   · intro x t hp written q ks hv
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
     obtain ⟨w, hm, i, p, eq, ha, ht, hs, _⟩ := h.atParam hb hk
@@ -3138,7 +3231,8 @@ argument's are: a value parameter's is owned, and an entry copy is its
 parameter's reference. -/
 theorem CheckedCall.passedKeys (h : CheckedCall c val st store act sa b args written off)
     (hb : EntryBindings b store fresh args)
-    (keys : ∀ (i : Nat) p v t, written[i]? = some (.ref p) →
+    (keys : ∀ (i : Nat) name p v t, written[i]? = some (.ref p) →
+      b.params[i + off]? = some (name, t, BindMode.ref) →
       TypedArgument c t p → SelectedArgument c val store act sa p v → selectorRootsLive store v = true) :
     ∀ n v, (n, v) ∈ args → selectorRootsLive store v = true := by
   intro n v hv
@@ -3154,9 +3248,9 @@ theorem CheckedCall.passedKeys (h : CheckedCall c val st store act sa b args wri
     have hm : (n, w) ∈ args := he.elim (fun e => e.symm ▸ hw) (fun e => e.symm ▸ hc)
     rw [Option.some.inj ((hb.lookup hv).symm.trans (hb.lookup hm))]
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
-    obtain ⟨w', hm', i, p, _, ha, ht, hs, _⟩ := h.atParam hb hk
+    obtain ⟨w', hm', i, p, eq, ha, ht, hs, _⟩ := h.atParam hb hk
     rw [Option.some.inj ((hb.lookup hw).symm.trans (hb.lookup hm'))]
-    exact keys i p w' t ha ht hs
+    exact keys i y p w' t ha (eq ▸ hk) ht hs
 
 /-- A substituted row keeps the position in the written argument list,
 even on an update where the first parameter has no written argument. -/
@@ -3304,6 +3398,42 @@ theorem ArgumentOrigin.ready {p : RPlace Ty} (origin : ArgumentOrigin c.body sa 
       simp [holderOf, Body.isRef, hd]
     simp [writtenSteps, hh, nd, found, hv]
 
+/-- An argument starts outside every frozen value, or at what a valid reference
+holds. -/
+theorem ArgumentOrigin.starts {p : RPlace Ty} (origin : ArgumentOrigin c.body sa p) {st : Store} {act : ActId}
+    {x : Sel} (start : RowTail.startSel c st act [] p = some x) :
+    (∀ q ∈ x.places, q.root.isFrozen = false) ∨
+      ∃ g ∈ sa.holders, g.invalid = none ∧ (st.root? (.binding act g.name)).bind Held.sel? = some x := by
+  cases origin with
+  | own y _ xs _ _ nd =>
+    refine .inl fun q hq => ?_
+    have hh : holderOf c ⟨.binding y, xs⟩ = none := by
+      cases xs with
+      | nil => rfl
+      | cons a _ =>
+        cases a with
+        | deref => exact (nd List.mem_cons_self).elim
+        | _ => rfl
+    unfold RowTail.startSel at start
+    rw [hh] at start
+    obtain rfl := Option.some.inj start
+    rw [List.mem_singleton.mp hq]
+    rfl
+  | constant y _ xs _ _ =>
+    refine .inl fun q hq => ?_
+    have hh : holderOf c ⟨.constant y, xs⟩ = none := rfl
+    unfold RowTail.startSel at start
+    rw [hh] at start
+    obtain rfl := Option.some.inj start
+    rw [List.mem_singleton.mp hq]
+    rfl
+  | holder g _ xs hd hg hv _ _ =>
+    have hh : holderOf c ⟨.binding g.name, .deref :: xs⟩ = some g.name := by
+      simp [holderOf, Body.isRef, hd]
+    unfold RowTail.startSel at start
+    rw [hh] at start
+    exact .inr ⟨g, hg, hv, start⟩
+
 /-- Compare the argument itself when the update takes its old value. -/
 theorem RowActual.baseOperand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
     {u : Store} {G : TargetMap} {rt : Root → Option Ty}
@@ -3449,8 +3579,9 @@ private theorem argumentSources_at {before : Nat → Option Store} {rt : Store �
     (h : argumentSources c val st rt act before s n ts xs = true)
     (hi : xs[i]? = some (.ref p)) (ht : ts[i]? = some t) :
     ∃ now x, before (n + (earlierAccesses (keyWidths val) c s.input xs i).length) = some now ∧
-      RowEdit.fresh c val st now (rt now) act s.refs p = some x ∧
-      RowEdit.selectionPlaced c.tc now (rt now) t x = true := by
+      RowEdit.fresh c val st now (RowEdit.writtenTy c val st now (rt now) act s.refs s.selectors p) act s.refs p =
+        some x ∧
+      RowEdit.selectionPlaced c.tc now (RowEdit.writtenTy c val st now (rt now) act s.refs s.selectors p) t x = true := by
   induction xs generalizing i n ts with
   | nil => simp at hi
   | cons a xs ih =>
@@ -3463,7 +3594,7 @@ private theorem argumentSources_at {before : Nat → Option Store} {rt : Store �
         subst a u
         rw [argumentSources] at h
         obtain ⟨now, snap, source⟩ := any_witness (Bool.and_eq_true_iff.mp h).1
-        unfold sourceTyped at source
+        simp only [sourceTyped] at source
         obtain ⟨x, fresh, ty⟩ := any_witness source
         exact ⟨now, x, by simpa [earlierAccesses] using snap, fresh, placed_of_source ty⟩
       | succ i =>
@@ -3490,9 +3621,9 @@ theorem RowWhole.referenceSource [Code C P] (d : RowWhole C P Ty)
     let s := d.captures d.node.evs.dropLast
     let n := argumentStart d.widths d.context s e + (earlierAccesses d.widths d.context s.input (callActuals e) i).length
     ∃ now x, d.snapshot n = some now ∧
-      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now)
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.typesIn now s p)
         d.f.act s.refs p = some x ∧
-      RowEdit.selectionPlaced d.R.tc now (d.R.rootTy d.st.frames now) t x = true := by
+      RowEdit.selectionPlaced d.R.tc now (d.typesIn now s p) t x = true := by
   let s := d.captures d.node.evs.dropLast
   have source := d.event_source_checks (pre := d.node.evs.dropLast) (post := []) (split_last last)
   have check : argumentSources d.context (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames)

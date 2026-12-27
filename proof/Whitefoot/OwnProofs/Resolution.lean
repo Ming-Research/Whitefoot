@@ -257,6 +257,63 @@ theorem call_arguments {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Optio
   unfold callStep at h
   cases d <;> exact (List.append_eq_nil_iff.mp h).1
 
+/-- A place that is ready and names no window's part is one the state accepts. -/
+theorem Ready.placed (h : Ready c a p) (parts : namesPart p = false) : placeRejection c a p = none := by
+  cases hh : holderOf c p with
+  | some r =>
+    obtain ⟨g, found, valid⟩ := h.1 r hh
+    simp [placeRejection, parts, hh, found, valid]
+  | none =>
+    cases ho : ownRoot c p with
+    | none => simp [placeRejection, parts, hh, deadUseRejection, ho]
+    | some x => simp [placeRejection, parts, hh, deadUseRejection, ho, h.2 x ho]
+
+/-- A reference operand names no window's part. -/
+theorem argument_parts (c : Ctx Ty) : ∀ (args : List (Arg Ty)) (z : Acc Ty), (args.foldl (argStep c) z).2 = [] →
+    ∀ p, Arg.ref p ∈ args → namesPart p = false
+  | [], _, _, _, mem => absurd mem List.not_mem_nil
+  | x :: xs, z, h, p, mem => by
+    have clean := ((operands c argPlace (argStep c) (argument c) xs (argStep c z x)).2 h).1
+    rcases List.mem_cons.mp mem with rfl | later
+    · have formed : formationRejection c z.1 p = none := by simpa using (List.append_eq_nil_iff.mp clean).2
+      unfold formationRejection at formed
+      split at formed
+      · cases formed
+      split at formed
+      · cases formed
+      have placed := access_placed (by assumption)
+      cases hn : namesPart p with
+      | false => rfl
+      | true => simp [placeRejection, hn] at placed
+    · exact argument_parts c xs _ h p later
+
+/-- What the state before an accepted call gives of its reference arguments. -/
+theorem ref_ready {e : Ev Ty} (clean : (evStep c a e).2 = []) (mem : p ∈ e.refArgs) :
+    Ready c a p ∧ namesPart p = false := by
+  have call {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String} (h : (callStep c a args ws d).2 = [])
+      (mem : Arg.ref p ∈ args) : Ready c a p ∧ namesPart p = false := by
+    refine ⟨call_arguments h p (List.mem_filterMap.mpr ⟨_, mem, rfl⟩), argument_parts c args (a, []) ?_ p mem⟩
+    unfold callStep at h
+    cases d <;> exact (List.append_eq_nil_iff.mp h).1
+  have written {args : List (Arg Ty)} (mem : p ∈ args.filterMap fun
+      | .ref p => some p
+      | .own _ => none) : Arg.ref p ∈ args := by
+    obtain ⟨x, hx, eq⟩ := List.mem_filterMap.mp mem
+    cases x with
+    | own => cases eq
+    | ref => cases eq; exact hx
+  cases e with
+  | call fn args ws dest tail => exact call (d := dest) clean (written mem)
+  | update q f args ws =>
+    simp only [evStep] at clean
+    split at clean
+    · contradiction
+    · refine call (ws := ws) (d := none) ?_ (written mem)
+      split at clean
+      · simp at clean
+      · exact clean
+  | _ => cases mem
+
 /-- A recorded write comes from one of the reference operands. Both
 ordinary calls and updates use this substitution, at different offsets. -/
 theorem write_ready {cb : Body Ty} {args : List (Arg Ty)} {off : Nat}

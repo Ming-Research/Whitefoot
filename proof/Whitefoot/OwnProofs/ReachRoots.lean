@@ -189,6 +189,29 @@ theorem prefix_frozen {P : Type} {r : StrandReach} {start row : Row P} {es : Lis
   | entry => rfl
   | step _ move ih => exact (advance_frozen move).trans ih
 
+/-- The frozen values fit what their handles name in another store with the same
+frozen values and the same declared types, where each root with a type holds
+what it did. -/
+theorem fits_moved (same : u.frozenRoots = s.frozenRoots)
+    (roots : ∀ r, (rt r).isSome = true → u.root? r = s.root? r) (types : rt' = rt) (fits : FrozenFits tc rt s) :
+    FrozenFits tc rt' u := by
+  subst types
+  intro hs o T top
+  have heads : ∀ q ∈ hs, handleHead tc u rt' q = handleHead tc s rt' q := by
+    intro q _
+    cases typed : rt' q.root with
+    | some t => exact handleHead_root (roots _ (by rw [typed]; rfl)) rfl
+    | none =>
+      have none_ : ∀ w : Store, handleHead tc w rt' q = none := fun w => by
+        unfold handleHead addressTy
+        rw [typed]
+        simp only [Option.bind_none]
+        split <;> first | rfl | (rename_i h; cases h)
+      rw [none_, none_]
+  rw [reachTy_kept same heads fun _ => rfl] at top
+  obtain ⟨v, value, fit⟩ := fits hs o T top
+  exact ⟨v, (frozen_root same o).trans value, fit⟩
+
 variable [DecidableEq Ty] {want : Ty} {q : Place}
 
 theorem typedAt_root (h : rt' q.root = rt q.root) : typedAt tc s rt' want q = typedAt tc s rt want q := by
@@ -392,6 +415,12 @@ theorem RowRun.typesAfter_extend (d : RowRun C P Ty) (s : Store) (prior : List R
     {ss : List (StepR Ty)} (nd : .deref ∉ ss) (nc : .content ∉ ss) :
     d.typesAfter s prior (p.extend ss) = d.typesAfter s prior p :=
   RowEdit.writtenTy_extend _ _ _ _ _ _ _ _ _ nd nc
+
+/-- `RowRun.typesAfter_of` of the types themselves. -/
+theorem RowEdit.writtenTy_of {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
+    {refs : List (String × Option Sel)} {prior : String → Option (List Place)} {p : RPlace Ty} {r : Root}
+    (nf : r.isFrozen = false) : RowEdit.writtenTy c val entry now rt act refs prior p r = rt r :=
+  RowEdit.reachTy_of nf
 
 /-- Outside the frozen values, a written place is judged at the declared types. -/
 theorem RowRun.typesAfter_of (d : RowRun C P Ty) {s : Store} {prior : List RowEvent} {p : RPlace Ty} {r : Root}

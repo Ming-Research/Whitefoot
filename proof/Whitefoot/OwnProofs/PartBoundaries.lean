@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.CutRow
 import Whitefoot.OwnProofs.EntryKeySets
+import Whitefoot.OwnProofs.ExitGuards
 import Whitefoot.OwnProofs.RowBoundary
 
 /-!
@@ -17,6 +18,58 @@ nothing `Boundary` asks reads them (`Standing.boundary`).
 -/
 
 namespace Kernel
+
+namespace EventCut
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPart C P Ty}
+
+/-- A root that is none of the running activation's bindings `gone`. -/
+def Off (d : RowPart C P Ty) (gone : List String) (R : Root) : Prop := ∀ y ∈ gone, R ≠ .binding d.f.act y
+
+/-- An atomic statement's binding is a reference variable. -/
+theorem binder_ref (d : RowPart C P Ty) {x : String} (atomic : x ∈ d.b.atomicBinders) : d.b.isRef x = true := by
+  obtain ⟨node, hn, p, g, mem⟩ := Guards.mem_atomicBinders atomic
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body hn mem).1
+  simp only [evTyped] at typed
+  split at typed
+  · rename_i _ _ found _
+    simp [Body.isRef, found]
+  · cases typed
+
+/-- The declared types of the stack's roots are the same in two stores that
+agree but at bindings of the running activation that are no reference
+variables. -/
+theorem types_since {gone : List String} {s u : Store} (plain : ∀ y ∈ gone, d.b.isRef y = false)
+    (same : ∀ R, Off d gone R → u.root? R = s.root? R) :
+    d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames s := by
+  have unique := framesDistinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running
+  funext r
+  cases r <;> try rfl
+  case state o =>
+    unfold Realized.rootTy stackRootTy
+    apply RowTail.findSome_congr
+    intro g hg
+    cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with
+    | none => rfl
+    | some b =>
+      simp only [Option.bind_some]
+      have eq : b.atomicBinders.find? (fun x => u.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) =
+          b.atomicBinders.find? (fun x => s.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) := by
+        apply RowTail.find_congr
+        intro x atomic
+        rw [same (.binding g.act x)]
+        intro y mem eq
+        obtain ⟨act, name⟩ := Root.binding.inj eq
+        have frame := unique g hg act
+        subst g
+        have body : b = d.b := by simpa [d.point, d.body] using hb.symm
+        subst b
+        have ref := binder_ref d atomic
+        rw [name, plain y mem] at ref
+        cases ref
+      rw [eq]
+
+end EventCut
+
 namespace CutRow
 
 open AttemptsRealized RowOwners StrandLocal
@@ -270,6 +323,67 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
   have goes := h.goes mem
   cases x <;> first | (simp at begins; done) | simp [Ev.endsStep] at goes
 
+/-- Between the accesses of the row that stands for the cut the values of the
+frozen objects fit the types their handles name: up to `N` it has the stores of
+the row itself, and later accesses write argument temporaries. -/
+theorem contents {row : Row P} {s : Store} {es : List RowEvent}
+    (path : RowPrefix d.st.reach h.start d.m.store row s es) :
+    FrozenFits d.R.tc (d.R.rootTy d.st.frames s) s := by
+  have early : ∀ {row : Row P} {s : Store} {es : List RowEvent}, RowPrefix d.st.reach h.start d.m.store row s es →
+      (RowEvent.accesses es).length ≤ h.N → FrozenFits d.R.tc (d.R.rootTy d.st.frames s) s :=
+    fun path le => d.reached.known.frozen.2 _ _ _ d.running _ _
+      ((h.kept.same _ le).symm.trans path.storeBefore)
+  have within : ∀ {row : Row P} {s : Store} {es : List RowEvent}, RowPrefix d.st.reach h.start d.m.store row s es →
+      (RowEvent.accesses es).length ≤ (RowEvent.accesses h.events).length →
+      FrozenFits d.R.tc (d.R.rootTy d.st.frames s) s := by
+    intro row s es path
+    induction path with
+    | entry => exact fun _ => early .entry (Nat.zero_le _)
+    | @step row s acc a added next t path move ih =>
+      intro le
+      have count := count_step acc move
+      by_cases low : (RowEvent.accesses (acc ++ added)).length ≤ h.N
+      · exact early (.step path move) low
+      obtain ⟨rest, eq⟩ := RowPrefix.prefix_of_le d.f.point (.step path move) h.path le
+      obtain ⟨v, tail, starts⟩ := move.starts
+      rw [starts, List.append_assoc, List.cons_append] at eq
+      obtain ⟨sa, u, static, _, matched, _⟩ := h.access eq.symm
+      obtain ⟨j, rfl⟩ := h.late _ sa (by omega) static
+      have at_ : a.place = Place.binding d.f.act (tempName "arg" j) := PlaceReads.at_binding matched rfl
+      have machine : machineName (tempName "arg" j) = true := Creation.argument_machine j
+      have plain : ∀ y ∈ [tempName "arg" j], d.b.isRef y = false := by
+        intro y hy
+        rw [List.mem_singleton.mp hy]
+        cases ref : d.b.isRef (tempName "arg" j) with
+        | false => rfl
+        | true =>
+          obtain ⟨t, decl⟩ := RowTail.isRef_decl ref
+          have user := Creation.declared_name (names_formed (d := d)) d.body decl
+          rw [machine] at user
+          cases user
+      have same : ∀ R, EventCut.Off d [tempName "arg" j] R → t.root? R = s.root? R := fun R off =>
+        RowTail.advance_root move R fun _ eq =>
+          off _ (List.mem_singleton_self _) (eq.symm.trans (congrArg Place.root at_))
+      refine RowEdit.fits_moved (RowEdit.advance_frozen move) (fun r typed => same r fun y hy eq => ?_)
+        (EventCut.types_since plain same) (ih (by omega))
+      rw [eq, List.mem_singleton.mp hy] at typed
+      obtain ⟨T, ty⟩ := Option.isSome_iff_exists.mp typed
+      have user := Creation.declared_name (names_formed (d := d)) d.body (own_of_type ty)
+      rw [machine] at user
+      cases user
+  by_cases le : (RowEvent.accesses es).length ≤ (RowEvent.accesses h.events).length
+  · exact within path le
+  exfalso
+  obtain ⟨k, more⟩ : ∃ k, (RowEvent.accesses es).length = (RowEvent.accesses h.events).length + (k + 1) :=
+    ⟨(RowEvent.accesses es).length - (RowEvent.accesses h.events).length - 1, by omega⟩
+  have there := h.path.beforeAccess d.f.point (k + 1)
+  have here := path.beforeAccess d.f.point 0
+  rw [Nat.add_zero, more, there] at here
+  simp only [Row.beforeAccess, execRow, RowResult.ok.injEq] at here
+  have same := congrArg (fun l => (RowEvent.accesses l).length) here.2.1
+  dsimp only at same
+  omega
+
 /-- The row that makes the accesses made at the boundary and ends there. -/
 @[reducible] def row : RowContext C P Ty where
   R := d.R
@@ -317,7 +431,7 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
   agrees := d.agrees
   shared := d.shared
   history := d.history
-  contents := fun path => sorry
+  contents := h.contents
 
 /-! ## From the row that stands for a cut to the cut -/
 
@@ -416,6 +530,13 @@ theorem outside : passedRefsOutside h.store d.f.act = true := by
     (show (passedRefsOutside h.store d.f.act && rangesWellFormed h.store) = true from formed)).1
 
 include h in
+/-- Its store holds range references whose elements are slots of their bases. -/
+theorem ranges : rangesWellFormed h.store = true := by
+  obtain ⟨_, _, formed⟩ := rowPrefixReferences C P Ty h.row (rowPrefixBindings C P Ty h.row).1
+  exact (Bool.and_eq_true_iff.mp
+    (show (passedRefsOutside h.store d.f.act && rangesWellFormed h.store) = true from formed)).2
+
+include h in
 /-- What the row that stands for the cut has at its end, the cut has. -/
 theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
   have sound := h.sound
@@ -478,7 +599,40 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
     rw [← old]
     exact (holdsFitExcept_congr same (fun j eq => by cases eq)).symm
   · intro g mem valid
-    obtain ⟨w, selected, ⟨keysLive, _⟩, fit, slots⟩ := sound.selected g (by rw [state]; exact mem) valid
+    have own : ∀ {t : Ty} {m : BindMode}, d.b.decl? g.name = some (t, m) → Lasting d.f.act (.binding d.f.act g.name) :=
+      fun decl => named_lasting d (RowTail.decl_not_machine h.row.toRowRun decl)
+    rcases sound.selected g (by rw [state]; exact mem) valid with
+      ⟨w, selected, ⟨keysLive, _⟩, fit, slots⟩ | ⟨held, frozen, ⟨keysLive, _⟩, fit⟩
+    rotate_left
+    · right
+      obtain ⟨t, decl⟩ := RowTail.isRef_decl frozen.ref
+      obtain ⟨z, eq, into⟩ := RowBinding.frozen_start frozen.inside
+      have ranges : rangesWellFormed h.store = true := h.ranges
+      have sibs := RowBinding.stored_sibs (ks := held.selectors) ranges (by rw [← eq]; exact frozen.root)
+      have inside : ∀ q ∈ held.targets.getD [], q.root.isFrozen = true := by
+        intro q hq
+        rw [eq] at hq
+        exact (ov_place_frozen sibs (by cases z <;> exact hq)).trans into
+      have lasting : ∀ q ∈ held.targets.getD [], Lasting d.f.act q.root := by
+        intro q hq j at_
+        have frozen := inside q hq
+        rw [at_] at frozen
+        cases frozen
+      refine ⟨held, (same.root _ (own decl)).symm.trans frozen.root, frozen.inside, frozen.ref, fun q hq =>
+        ⟨inside q hq, ?_⟩, ?_, ?_⟩
+      · rw [← same.placeExists q.path (lasting q hq)]
+        exact List.all_eq_true.mp frozen.existsAt q hq
+      · refine (heldFits_same (fun sel some_ q hq => ?_) (h.keys keysLive)).symm.trans fit
+        refine RowTail.get_congr (same.root _ (lasting q ?_))
+        have here : z = sel := by
+          rw [eq] at some_
+          cases z <;> exact Option.some.inj some_
+        rw [eq, here]
+        cases sel <;> exact hq
+      · refine List.all_eq_true.mpr fun q hq => ?_
+        rw [← h.keys keysLive q hq]
+        exact List.all_eq_true.mp keysLive q hq
+    left
     have known := selected.2.2
     have qualified := selected.2.1
     have typed := selected.typed
@@ -517,8 +671,17 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
           obtain ⟨z, some_⟩ := RowComparison.present encl
           rw [concretize, none_, RowTail.foldl_none] at some_
           cases some_
+    have out : ∀ q, q ∈ w.targets ∨ w.held.base.map RunBase.toPlace = some q → q.root.isFrozen = false := by
+      intro q hq
+      rcases hq with hq | hq
+      · obtain ⟨T, root⟩ := (targetsTyped q hq).rooted
+        exact Realized.unfrozen_of_type root
+      · obtain ⟨b, base, rfl⟩ := Option.map_eq_some_iff.mp hq
+        obtain ⟨T, storage⟩ := baseTyped b base
+        obtain ⟨T', root⟩ := RowFormedStep.PlaceAt.rooted (.inl (RowEdit.storage_facts storage).1)
+        exact Realized.unfrozen_of_type root
     obtain ⟨known', holds'⟩ := RowBinding.known_eq (u := d.store) (s := h.store)
-      (fun r ty => (h.typed_same ty).symm) start resolved sorry known holds
+      (fun r ty => (h.typed_same ty).symm) start resolved out known holds
     refine ⟨w, selectedIn_iff.mpr ⟨stored, selected.places, selected.member, holds', ?_, ?_, ?_, ?_⟩, ?_, known', ?_,
       fun q hq asked => h.filled (slots q hq asked)⟩
     · refine List.all_eq_true.mpr fun q hq => ?_
@@ -675,7 +838,7 @@ theorem open_at {l : Place} (mem : l ∈ (d.b.openState d.j d.m.store d.f.act).t
 
 include h in
 /-- What `RowPart.Boundary` says of each place a valid reference selects: it
-exists and is a part of a type `v` or a word (`PlaceAt`). In a live binding, at
+exists, and it holds a value in a frozen object's or is a part of a type `v` or a word (`PlaceAt`). In a live binding, at
 or under a reached entry target or the open state, or in a constant it fits
 `v`. Elsewhere outside the activation it fits `v` but at the reached entry
 targets and the open state that lie strictly below it. A slot is filled
@@ -683,18 +846,31 @@ besides, where its storage's shape leaves it open. -/
 theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none)
     {held : Held} {ts : List Place} (stored : d.store.root? (.binding d.f.act g.name) = some held)
     (targets : held.targets = some ts) {q : Place} (hq : q ∈ ts) :
-    d.store.placeExists q = true ∧
+    d.store.placeExists q = true ∧ (q.root.isFrozen = true ∧ d.store.holds q = true ∨
       ∃ v, RowFormedStep.PlaceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) v q ∧
         (holdsFitExcept d.R.tc d.store v q [] = true ∨
           outsideAct d.f.act q = true ∧ (∀ c, q.root ≠ .constant c) ∧
             (∀ l ∈ rowEntryTargets d.m.store d.b d.f.act d.j, l.covers q = false) ∧
-            holdsFitExcept d.R.tc d.store v q (rowEntryTargets d.m.store d.b d.f.act d.j) = true) := by
-  obtain ⟨w, selected, qualified, _, _, slots⟩ := B.held g mem valid
+            holdsFitExcept d.R.tc d.store v q (rowEntryTargets d.m.store d.b d.f.act d.j) = true)) := by
+  rcases B.held g mem valid with
+    ⟨w, selected, qualified, _, _, slots⟩ | ⟨held', root, inside, ref, present, fits, _⟩
+  rotate_left
+  · have same : held' = held := Option.some.inj (root.symm.trans stored)
+    subst same
+    have hq' : q ∈ held'.targets.getD [] := by rw [targets]; exact hq
+    refine ⟨(present q hq').2, .inl ⟨(present q hq').1, ?_⟩⟩
+    obtain ⟨t, decl⟩ := RowTail.isRef_decl ref
+    obtain ⟨z, eq, _⟩ := RowBinding.frozen_start inside
+    have chosen : held'.sel? = some z := by rw [eq]; cases z <;> rfl
+    unfold heldFits at fits
+    simp only [decl, chosen, Bool.and_eq_true] at fits
+    obtain ⟨v, _, each⟩ := RowFormedStep.selFits_iff.mp fits.1
+    exact RowHeldFit.holds_of_fit (each q (by rw [eq] at hq'; cases z <;> exact hq')) rfl
   obtain ⟨root, places, _, _, exist, _, _, outFit⟩ := selectedIn_iff.mp selected
   obtain rfl : held = w.held := Option.some.inj (stored.symm.trans root)
   obtain rfl : ts = w.targets := Option.some.inj (targets.symm.trans places)
   have there := List.all_eq_true.mp exist q hq
-  refine ⟨there, ?_⟩
+  refine ⟨there, .inr ?_⟩
   have placed := (RowEditAccess.targets_typed (h := g) places qualified).1 q hq
   have above := RowHeldFit.ancestors there
   have law : LawfulCells d.R.tc := by
@@ -744,6 +920,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
           holdsFitExcept d.R.tc d.store v q (rowEntryTargets d.m.store d.b d.f.act d.j) = true) :=
     fun ⟨v, here, fit⟩ => ⟨v, here, .inl fit⟩
   obtain ⟨T, hT⟩ := placed.rooted
+  have unfrozen : q.root.isFrozen = false := Realized.unfrozen_of_type hT
   cases out : outsideAct d.f.act q with
   | false =>
     obtain ⟨x, hroot⟩ : ∃ x, q.root = .binding d.f.act x := by
@@ -760,7 +937,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
       rw [h.types]
       exact hT
     have mem' : g ∈ (h.row.captures pre).input.holders := by rw [h.state]; exact mem
-    obtain ⟨w', selected', _⟩ := h.sound.selected g mem' valid
+    obtain ⟨w', selected', _⟩ := h.sound.holds h.row.finalBoundary mem' valid
     have user : machineName g.name = false := by
       obtain ⟨t, decl⟩ := RowEditClass.qualified_ref qualified
       exact RowTail.decl_not_machine h.row.toRowRun decl
@@ -820,7 +997,8 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
       rcases List.mem_append.mp among with entry | opened
       · obtain ⟨t, whole_, typed⟩ := h.entry_at entry
         have free : ∀ c, l.root ≠ .constant c := fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩
-        rcases RowShape.placeAt_of_typed free sorry typed with part | ⟨eq, atWord⟩
+        rcases RowShape.placeAt_of_typed free
+          (by rw [← (ov_covers_iff.mp cover).1]; exact unfrozen) typed with part | ⟨eq, atWord⟩
         · exact inside (under whole_ part cover occ)
         -- nothing a reference selects lies below a descriptor word
         by_cases same : l = q
@@ -845,7 +1023,8 @@ include h in
 theorem holds_value (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none)
     {held : Held} {ts : List Place} (stored : d.store.root? (.binding d.f.act g.name) = some held)
     (targets : held.targets = some ts) {q : Place} (hq : q ∈ ts) : d.store.holds q = true := by
-  obtain ⟨_, _, _, fit | ⟨_, _, off, fit⟩⟩ := h.holder_fit B mem valid stored targets hq
+  obtain ⟨_, ⟨_, full⟩ | ⟨_, _, fit | ⟨_, _, off, fit⟩⟩⟩ := h.holder_fit B mem valid stored targets hq
+  · exact full
   · exact RowHeldFit.holds_of_fit fit rfl
   · refine RowHeldFit.holds_of_fit fit (Bool.eq_false_iff.mpr fun exempt => ?_)
     obtain ⟨l, among, cover⟩ := RowHeldFit.covers_of_exempt exempt

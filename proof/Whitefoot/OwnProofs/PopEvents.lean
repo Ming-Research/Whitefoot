@@ -89,9 +89,14 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
   have placed : Placed d.context [] l :=
     U.operands.placed I.good U.dead U.ready U.no_state plain (q := b.extend [.part t .last]) rfl through hl
   have ground := ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
-    (W := acc.place) (by simp) (.inr ⟨l, placed, _, under l hl, stores⟩)
-  obtain ⟨T, _, address⟩ := consume_address kind held
-  have rooted : ∃ u, d.R.rootTy d.st.frames d.store acc.place.root = some u := by
+    (W := acc.place) (by simp) (.inr (.inr ⟨l, placed, _, under l hl, stores⟩))
+  have nf : acc.place.root.isFrozen = false := I.unfrozen matched (by simp) under
+  obtain ⟨T, _, address⟩ := consume_address nf kind held
+  -- the types the access is judged at
+  have agree : d.written (b.extend [.part t .last]) acc.place.root = d.R.rootTy d.st.frames d.store acc.place.root :=
+    RowEdit.writtenTy_of nf
+  rw [← RowEdit.address_root agree] at address
+  have rooted : ∃ u, d.written (b.extend [.part t .last]) acc.place.root = some u := by
     obtain ⟨u, top, _⟩ := Option.bind_eq_some_iff.mp address
     exact ⟨u, top⟩
   simp only [accessHeld] at held
@@ -102,9 +107,9 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
     last_base fresh (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
   have direct := RowTail.fresh_noDeref first
   -- no typed place holds the length of selected entries
-  have typed : ∀ {Z : Place} {U : Ty}, RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) Z = some U →
-      RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) Z = false := by
-    intro Z U ty
+  have typed : ∀ {rt : Root → Option Ty} {Z : Place} {U : Ty}, RowEdit.addressTy d.R.tc d.store rt Z = some U →
+      RowEdit.lengthPlace d.R.tc d.store rt Z = false := by
+    intro rt Z U ty
     refine Bool.eq_false_iff.mpr fun len => ?_
     rw [RowEdit.wordPos_untyped (lengthPlace_word len)] at ty
     cases ty
@@ -125,19 +130,25 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
     have above : q.covers acc.place = true := by
       rw [at_]
       exact ov_covers_below _ _
-    have start := start_good ground plain U.named.root begin_
-    have walk := walk_way (W := acc.place) (law d) (gone := []) (by simp) _ no
+    have start := start_good (rt' := d.written (b.extend [.part t .last])) (law d) ground ⟨_, rfl⟩ plain U.named.root begin_
+    have content : ∀ o, (⟨.frozen o, []⟩ : Place).covers acc.place = true → FormedFit.Good d.R.tc d.store
+        (d.written (b.extend [.part t .last])) [] ⟨.frozen o, []⟩ := fun o over => by
+      rw [(ov_covers_iff.mp over).1] at nf
+      cases nf
+    have walk := walk_way (W := acc.place) (law d) (gone := []) (by simp)
+      (fun _ => content_good (law d) d.contents ⟨_, rfl⟩) _ no
       (fun z hz over => start.2 z hz over (typed address)) first rooted
     have walk := (walk q (List.mem_singleton_self q)).resolve_right (by
       rw [typed (RowEdit.storage_facts base).1]
       simp)
     have origin : OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) b acc.place.root := by
-      obtain ⟨y, hy, over⟩ := fresh_reach _ z direct first q (Sel.places_reach (List.mem_singleton_self q)) sorry
+      obtain ⟨y, hy, over⟩ := fresh_reach _ z direct first q (Sel.places_reach (List.mem_singleton_self q))
+        (by rw [← (ov_covers_iff.mp above).1]; exact nf)
       rw [(ov_covers_iff.mp above).1, (ov_covers_iff.mp over).1]
       exact start.1 y hy
-    have way := way_step (W := acc.place) (d := acc.place) (gone := []) (law d) (by simp) parent bound shape one
+    have way := way_step (W := acc.place) (d := acc.place) (gone := []) (law d) (by simp) content parent bound shape one
       (by simp) (List.mem_singleton_self _) (ov_covers_refl _) walk
-    have good : FormedFit.Good d.R.tc d.store (d.R.rootTy d.st.frames d.store) [] acc.place := by
+    have good : FormedFit.Good d.R.tc d.store (d.written (b.extend [.part t .last])) [] acc.place := by
       rcases way with good | ⟨Z, _, _, _, over, ne, low⟩
       · exact good
       · exact (ne (covers_antisymm over low)).elim
@@ -243,14 +254,18 @@ theorem length_goes (eq : accs d pre (.pop b x) =
   case h_2 => cases held
   rename_i sel fresh
   have off : ∀ R, Off d [] R := fun _ _ h => by cases h
+  have nf : acc.place.root.isFrozen = false := I.unfrozen T.matched (by simp) (I.under mem)
+  have agree : ∀ r, r.isFrozen = false →
+      d.written (b.extend [.measure Layout.len]) r = d.R.rootTy d.st.frames d.store r := fun _ nf => RowEdit.writtenTy_of nf
   rcases word_base fresh (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1) with
-    ⟨q₁, first, at_, _⟩ | ⟨_, base, es, first⟩
+    ⟨q₁, first, at_, _⟩ | ⟨_, base, es, first, at_⟩
   rotate_left
   · -- the element taken was in one window, not in a range
-    cases reach₂.same (E.reaches_under named.root valid first (R := base.root)
-      (fun _ h => (RowTail.under_anchor h).symm) (off _))
+    cases reach₂.same (E.reaches_under named.root valid agree first (R := base.root)
+      (fun _ h => (RowTail.under_anchor h).symm) (by rw [← at_]; exact nf) (off _))
   obtain rfl : q = q₁ := Sel.one.inj
-    (reach₂.same (E.reaches named.root valid first (List.mem_singleton_self _) (off _)))
+    (reach₂.same (E.reaches named.root valid agree first (List.mem_singleton_self _)
+      (by rw [at_] at nf; exact nf) (off _)))
   have beside : a.place.covers acc.place = false := by
     have apart := FitEdit.word_apart (p := q) (W := a.place) (j := k) (i := Layout.len) (by
       rw [taken]

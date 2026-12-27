@@ -1701,11 +1701,6 @@ theorem ov_step_deep {o : Option Sel} (ho : DeepO o) (s : StepR Ty) : DeepO (ovS
     rw [hp] at ht
     cases ht
 
-/-- The place from which the selection's next step takes a part or a slot. -/
-def Sel.storage : Sel → Place
-  | .one q => q
-  | .elems q _ => q
-
 /-- A step other than a referent or a content step lands strictly below the
 storage, also when selecting among the slots of a previously captured range. -/
 theorem ov_below_step {sel : Sel} (ho : SibsO (some sel)) {s : StepR Ty} (hs : s ≠ .deref) (hc : s ≠ .content) :

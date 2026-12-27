@@ -2462,6 +2462,14 @@ def rangeHeldOk : Root × Held → Bool
   | (_, .range b es _) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
   | _ => true
 
+/-- The place from which the selection's next step takes a part or a slot. -/
+def Sel.storage : Sel → Place
+  | .one q => q
+  | .elems q _ => q
+
+/-- Whether a selection lies in the value of a frozen object [SHARE-1]. -/
+def Sel.inFrozen (x : Sel) : Bool := x.storage.root.isFrozen
+
 /-- A captured selection has the same distinct slots as a stored range. -/
 def Sel.wellFormed : Sel → Bool
   | .one _ => true
@@ -4426,17 +4434,19 @@ def OutsideState {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
 each frozen object whose type handles give (`reachTy`) is there and fits that
 type, whatever the places of the handles. -/
 def FrozenFits (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store) : Prop :=
-  ∀ (hs : List Place) (o : ObjId) (T : Ty), reachTy tc s rt hs (.frozen o) = some T →
+  ∀ (hs : List Place) (o : ObjId) (T : Ty), RowEdit.reachTy tc s rt hs (.frozen o) = some T →
     ∃ v, s.root? (.frozen o) = some (.owned v) ∧ fitsTy tc T v = true
 
-/-- Between the accesses of a row of machine `m` the value of a frozen object
-fits the type each stored handle of it names, which is the type the object was
+/-- In the store of machine `m`, seen from any strand, and between the accesses
+of a row of it, the value of a frozen object fits the type each stored handle of it names, which is the type the object was
 created at [SHARE-1, SHARE-3]: no access writes the value, and an object with a
 handle lives. -/
 def FrozenContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (m : Machine P) : Prop :=
+  (∀ (s : StrandId) (st : Strand P), m.strand? s = some st →
+    FrozenFits tc (stackRootTy prog nodeOf st.frames m.store) m.store) ∧
   ∀ (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
-    ∀ n u, rowStoreBefore c m st f n = some u → FrozenFits tc (stackRootTy prog nodeOf st.frames) u
+    ∀ n u, rowStoreBefore c m st f n = some u → FrozenFits tc (stackRootTy prog nodeOf st.frames u) u
 
 /-- What a proof about a run may take of a machine the run has passed, beside
 the realization, which speaks of rows alone: the facts about shared objects no

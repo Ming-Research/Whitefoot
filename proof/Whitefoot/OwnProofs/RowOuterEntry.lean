@@ -724,7 +724,7 @@ theorem length_traced (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {
     cases no
   have top : (RowKept.startTy d e.root).isSome = true := by
     obtain ⟨z, ws, t, same, _, address⟩ := wordPos_iff.mp word
-    exact RowEdit.address_some ((ov_covers_iff.mp under).1.trans (congrArg Place.root same)) (q := z) address
+    exact RowEdit.address_some ((ov_covers_iff.mp under).1.trans (by simp only [same, Place.below])) (q := z) address
   rcases RowHeldFit.placed_position nc top now with ⟨t, address⟩ | target
   · exact (above e t address under).elim
   · obtain ⟨z, ws, t, rfl, path, address⟩ := wordPos_iff.mp target
@@ -906,7 +906,7 @@ theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
     refine ⟨fun q hq nf => ?_, fun o used => formed_named d ih split before (fun ev h => pref.subset h) bound place
       fresh o ((recordSel_uses pick).mpr used)⟩
     rw [← recordSel_places pick] at hq
-    exact formed_traced d ih split before (fun ev h => pref.subset h) bound place (fun _ => d.toRowRun.typesIn_of) fresh q hq nf
+    exact formed_traced d ih split before (fun ev h => pref.subset h) bound (fun _ => d.toRowRun.typesIn_of) place fresh q hq nf
 
 /-- What a reference variable valid at an event boundary selects there is
 traced: its last record of the row, or what it held valid on entry. -/
@@ -939,7 +939,7 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
   cases nf : q.root.isFrozen with
-  | true => exact filled_frozen d.toRowContext (by rw [(ov_covers_iff.mp qe).1.symm]; exact nf)
+  | true => exact filled_frozen d (by rw [(ov_covers_iff.mp qe).1]; exact nf)
   | false =>
   rcases target_traced d d.finalBoundary final valid selected.root selected.places q hq nf with h1 | ⟨c, hc⟩ | ⟨z, hz, zc⟩ |
     ⟨⟨o, ho⟩, hb⟩ | src | ⟨free, _⟩

@@ -1147,7 +1147,7 @@ agreement and sharing. -/
   toRowContext := {
     toRowRun := s.toStepRow.whole.toRowRun, reached := s.reached, apart := s.apart, agrees := s.agrees,
     shared := s.shared, history := s.history
-    contents := fun path => s.reached.known.frozen _ _ _ s.running _ _ path.storeBefore }
+    contents := fun path => s.reached.known.frozen.2 _ _ _ s.running _ _ path.storeBefore }
   full := rfl
   starts := rfl
 

@@ -106,22 +106,6 @@ theorem past {r : SRoot} {front rest : List (StepR Ty)} (nd : .deref ∉ rest)
     obtain ⟨x, hx⟩ := inner z hz
     exact (step_congr step fun q hq => by subst hq; rw [show q.root = .frozen x from hx]; exact frozen x).2
 
-omit [DecidableEq Ty] in
-theorem beforeContent_split : ∀ {steps front : List (StepR Ty)}, beforeContent steps = some front →
-    ∃ rest, steps = front ++ .content :: rest
-  | [], _, h => by cases h
-  | a :: steps, front, h => by
-    by_cases hc : a = .content
-    · subst hc
-      cases h
-      exact ⟨steps, rfl⟩
-    · have step : beforeContent (a :: steps) = (beforeContent steps).map (a :: ·) := by
-        cases a <;> first | rfl | exact absurd rfl hc
-      rw [step] at h
-      obtain ⟨tail, ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨rest, eq⟩ := beforeContent_split ht
-      exact ⟨rest, by rw [eq]; rfl⟩
-
 /-- A path that holds with one place and no base selects that place. -/
 theorem one_of_path {p : RPlace Ty} {q : Place} (h : locHolds tc val s act (.path p) [q] none = true) :
     concretize tc val s act p = some (.one q) := by

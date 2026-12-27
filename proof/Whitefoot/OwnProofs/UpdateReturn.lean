@@ -188,6 +188,7 @@ theorem chain : Chain (around q) tc rt s t :=
     edit := .inr ⟨_, h.put⟩
     wf := h.ranges
     fixed := h.fixed
+    unfrozen := h.unfrozen
     protect := fun _ kept => kept
     clear := fun _ apart => apart
     under := fun _ _ _ => ⟨q, List.mem_singleton_self _, ov_covers_refl q, ty, h.typed⟩

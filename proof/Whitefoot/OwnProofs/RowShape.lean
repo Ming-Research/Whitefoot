@@ -819,7 +819,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     exact Option.some.inj (h.symm.trans (nth 4 shorten rfl))
   obtain ⟨_, _, _, operand4⟩ := x4.positions.2 _ _ _ ev4
   obtain ⟨_, _, mem4, fresh4, edit4⟩ := operand4 _ rfl
-  have nf4 : x4.access.place.root.isFrozen = false := x4.unfrozen (by rw [kind_eq ev4]; decide)
+  have nf4 : x4.access.place.root.isFrozen = false := x4.unfrozen (by rw [kind_eq ev4]; exact fun h => by cases h)
   have last : StepR.deref ∉ [(StepR.part t .last : StepR Ty)] := by simp
   have ready4 : FirstEvent.Ready d.context (d.captures pre).input (p.extend [.part t .last]) := by
     unfold FirstEvent.Ready

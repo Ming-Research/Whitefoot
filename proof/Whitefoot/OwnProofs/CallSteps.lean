@@ -86,12 +86,29 @@ private theorem Realized.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body T
           subst eq
           exact ⟨y, ty, rfl, rfl, de, rfl⟩
 
+/-- A place outside every frozen value covers nothing a reference into one
+selects. -/
+private theorem frozen_clear {x : Held} {dest : Place} (nf : dest.root.isFrozen = false)
+    (into : x.intoFrozen = true) : x.selectsInside dest = false := by
+  have away : ∀ q : Place, q.root.isFrozen = true → dest.covers q = false := by
+    intro q inside
+    refine Bool.eq_false_iff.mpr fun cover => ?_
+    rw [(ov_covers_iff.mp cover).1, nf] at inside
+    cases inside
+  cases x with
+  | owned => rfl
+  | ref q _ =>
+    have no := away q into
+    simp [Held.selectsInside, no]
+  | range b _ _ => exact away b into
+
 /-- The last boundary is the store returned by the row, including
 the records of the final access. Its surviving holders therefore have
-the physical types of their declarations in that store. -/
+the physical types of their declarations in that store, or select in a frozen
+value. -/
 private theorem RowDone.qualifiedAfter (d : RowDone C P Ty) :
     ∀ y ∈ d.output.holders, y.invalid = none →
-      ∀ v, d.store.root? (.binding d.f.act y.name) = some v →
+      ∀ v, d.store.root? (.binding d.f.act y.name) = some v → v.intoFrozen = true ∨
         v.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b y = true := by
   obtain ⟨G, shared⟩ := d.shares
   have witnesses := RowShares.rowBoundaryWitnesses C P Ty d G shared
@@ -106,10 +123,12 @@ private theorem RowDone.qualifiedAfter (d : RowDone C P Ty) :
     simp only [Joins.output, eq, d.atNode, Option.getD_some, Joins.passEvents_fst, RowRun.context]
   intro y hy hv v hv'
   rw [final] at hy
-  obtain ⟨w, hw⟩ := witnesses _ _ _ cut y hy hv
+  rcases witnesses _ _ _ cut y hy hv with ⟨w, root, into, _⟩ | ⟨w, hw⟩
+  · rw [Option.some.inj (hv'.symm.trans root)]
+    exact .inl into
   have same := Option.some.inj (hv'.symm.trans hw.1.1)
   rw [same]
-  exact hw.1.2.2.2.2.1
+  exact .inr hw.1.2.2.2.2.1
 
 private theorem clearOfComparison {x : Held} {left right : Sel} {dest : Place}
     (mem : dest ∈ left.places) (nf : dest.root.isFrozen = false) (held : x.sel? = some right)
@@ -164,7 +183,9 @@ private theorem RowDone.updateClear (d : RowDone C P Ty)
       x.selectsInside dest = false := by
   intro z hz hv x found
   cases prim : d.R.tc.primitive t with
-  | true => exact RowEditAccess.primitive_clear addr prim (d.qualifiedAfter z hz hv x found)
+  | true =>
+    exact (d.qualifiedAfter z hz hv x found).elim (frozen_clear (Realized.unfrozen_of_address addr))
+      (RowEditAccess.primitive_clear addr prim)
   | false =>
     rw [out] at hz
     obtain ⟨live, passed⟩ := survivesUpdate ok hz hv
@@ -177,7 +198,7 @@ private theorem RowDone.updateClear (d : RowDone C P Ty)
       cases side : right.inFrozen with
       | true =>
         have ranges := (Bool.and_eq_true_iff.mp facts.held).2
-        exact (RowComparison.beside_frozen nf (RowComparison.stored_sibs ranges held) side).noProper
+        exact RowComparison.noProper (RowComparison.beside_frozen nf (RowComparison.stored_sibs ranges held) side)
       | false =>
         obtain ⟨r, hr, other⟩ := located side
         have whole := RowComparison.noProper_at facts (d.grounded · ·) roots chosen other ((passed (by
@@ -192,7 +213,7 @@ private theorem RowDone.updateClear (d : RowDone C P Ty)
       have after : (d.store.root? (.binding d.f.act z.name)).bind Held.sel? = some y := by
         rw [found]; exact sel
       have before := RowDone.holderBefore (d := d) last callee cut after
-      exact clearOfComparison (List.mem_singleton_self dest) nf (sel.trans (before.symm.trans held)) test
+      exact clearOfComparison (left := .one dest) (List.mem_singleton_self dest) nf (sel.trans (before.symm.trans held)) test
 
 /-- No reference the caller holds valid at its resume node selects
 strictly inside the result binding. For a primitive the physical route
@@ -213,7 +234,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
     (ho : R.outAt fn j = some o)
     (decl : b.decl? name = some (t, .own)) (point : R.nodeOf f.point = some (fn, j))
     (qualified : R.tc.primitive t = true → ∀ y ∈ o.holders, y.invalid = none →
-      ∀ v, store.root? (.binding f.act y.name) = some v →
+      ∀ v, store.root? (.binding f.act y.name) = some v → v.intoFrozen = true ∨
         v.qualified R.tc store (R.rootTy st.frames store) b y = true)
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] o = true)
@@ -236,7 +257,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
   case true =>
     have root : R.rootTy st.frames store (.binding f.act name) = some t := by
       simp [Realized.rootTy, stackRootTy, hs, point, hb, decl]
-    refine RowEditAccess.primitive_clear ?_ np (qualified np y0 hy0 vy x hx0)
+    refine (qualified np y0 hy0 vy x hx0).elim (frozen_clear rfl) (RowEditAccess.primitive_clear ?_ np)
     simp [RowEdit.addressTy, Place.binding, root, RowEdit.route]
   obtain ⟨x', ts, hx', ht, locs, _, _, _⟩ := holder_of_frameAgrees hag hy0 vy
   obtain rfl := Option.some.inj (hx0.symm.trans hx')
@@ -300,7 +321,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
       node.evs store f.act (.call entry args dests resume) = true)
     (qualified : ∀ y ∈ o.holders, y.invalid = none → ∀ v, store.root? (.binding f.act y.name) = some v →
-      v.qualified R.tc store (R.rootTy st.frames store) b y = true)
+      v.intoFrozen = true ∨ v.qualified R.tc store (R.rootTy st.frames store) b y = true)
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] o = true) :
     let row := m.afterRow st.id store evs
@@ -322,7 +343,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     obtain ⟨y, t, _, rfl, decl, result⟩ := site d hd
     refine ⟨fa, 0, cb, t, hen, hcb, result, ?_⟩
     simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, Realized.rootTy,
-      stackRootTy, hk, hb, decl, ov_covers_refl]
+      stackRootTy, hk, hb, decl, ov_covers_refl, Root.isFrozen]
 
 /-- The saved position is checked in the calling store. Binding
 arguments changes only the fresh activation, and a resume point
@@ -559,7 +580,8 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
     rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
     · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,
-        Bool.and_eq_true_iff.mpr ⟨slotB, CallFill.last_of_get read.read⟩⟩
+        Bool.and_eq_true_iff.mpr ⟨slotB, Bool.and_eq_true_iff.mpr ⟨CallFill.last_of_get read.read,
+          by simp [Realized.unfrozen_of_address addrB]⟩⟩⟩
     · exact posT
   have sameT : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = mid.root? r :=
     fun r hr => call.writtenRoot (d := ctx) he hc snapshot r (fun y _ _ => hr y)

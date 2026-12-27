@@ -770,12 +770,13 @@ private theorem partTy_setAt {v v' : Owned} {l : Path} {w : Option Owned}
       rfl
     | _ => simp [Owned.setAt] at h
 
-private def partAt (tc : TypeCells Ty) (s : Store) (q : Place) (t : Ty) (i : Nat) : Option Ty :=
+/-- The type of part `i` of the value of type `t` at `q`, where the store holds one. -/
+def partAt (tc : TypeCells Ty) (s : Store) (q : Place) (t : Ty) (i : Nat) : Option Ty :=
   match s.get? q with
   | some (.owned v) => partTy tc t v i
   | _ => none
 
-private theorem partAt_put {p q : Place} {w : Option Held} (put : s.put p w = some u)
+theorem partAt_put {p q : Place} {w : Option Held} (put : s.put p w = some u)
     (safe : p.covers q = false) (t : Ty) (i : Nat) :
     partAt tc u q t i = partAt tc s q t i := by
   rcases put_at_uncovered put safe with eq | ⟨_, _, _, _, before, after, _, hn, edit⟩

@@ -671,7 +671,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
     simp only [Option.isSome_none, Bool.false_or, he, hts]
     simp only [hvy, hn, Option.isSome_none, Bool.false_or, he, hts] at hr
     rcases Bool.or_eq_true_iff.mp hr with frozen | hr
-    · exact Bool.or_eq_true_iff.mpr (.inl (by rw [hn]; exact frozen))
+    · exact Bool.or_eq_true_iff.mpr (.inl frozen)
     obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
     obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
     obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw

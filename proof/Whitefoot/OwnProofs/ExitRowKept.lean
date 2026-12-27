@@ -61,7 +61,7 @@ theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acce
         rotate_left
         · obtain ⟨b, n, t, rfl, storage, _⟩ := lengthPlace_iff.mp len
           obtain ⟨ht, _⟩ := RowEdit.storage_facts storage
-          have ht := x.typed_under nr (p := ⟨root, ys ++ [.measure i]⟩)
+          have ht := x.typed_under nr (p := ⟨root, ys ++ [(StepR.measure i : StepR Ty)]⟩)
             (show b.root = x.access.place.root by
               rw [show x.access.place = b.below [Layout.lengths, n] by
                 simpa [Sel.places] using List.contains_iff_mem.mp mem]
@@ -75,7 +75,7 @@ theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acce
         obtain ⟨t, ht, _⟩ := measure_word fits
         have place : x.access.place = q.below [i] := by
           simpa [Sel.places] using List.contains_iff_mem.mp mem
-        have ht := x.typed_under nr (p := ⟨root, ys ++ [.measure i]⟩)
+        have ht := x.typed_under nr (p := ⟨root, ys ++ [(StepR.measure i : StepR Ty)]⟩)
           (show q.root = x.access.place.root by rw [place]; rfl) ht
         have hrt : d.R.rootTy d.st.frames x.before q.root ≠ none := by
           intro hn

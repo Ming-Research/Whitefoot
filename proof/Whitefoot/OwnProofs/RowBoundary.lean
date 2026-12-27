@@ -409,6 +409,12 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       intro q hq
       rw [write]
       exact RowLastBinding.get?_setRoot_other _ _ _ (apart q hq)
+    have untouched : sel.places.all (outsideAct d.f.act) = true → ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by
+      intro outs q hq
+      have o := List.all_eq_true.mp outs q hq
+      rw [write]
+      refine RowLastBinding.get?_setRoot_other _ _ _ (fun root => ?_)
+      simp [outsideAct, root] at o
     refine ⟨?_, fun _ out => ?_, fun into => ?_⟩
     · rw [heldEq]
       unfold KeySetsHeld selectorRootsLive at keys ⊢
@@ -416,12 +422,6 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       refine ⟨List.all_eq_true.mpr fun q hq => ?_, keys.2⟩
       rw [sameKeys q hq]
       exact List.all_eq_true.mp keys.1 q hq
-    have untouched : sel.places.all (outsideAct d.f.act) = true → ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by
-      intro outs q hq
-      have o := List.all_eq_true.mp outs q hq
-      rw [write]
-      refine RowLastBinding.get?_setRoot_other _ _ _ (fun root => ?_)
-      simp [outsideAct, root] at o
     · have outs : sel.places.all (outsideAct d.f.act) = true := by
         rw [← same]
         exact out

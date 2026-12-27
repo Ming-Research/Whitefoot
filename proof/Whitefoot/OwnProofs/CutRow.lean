@@ -367,7 +367,7 @@ theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess T
             cases r <;> simp [Root.isFrozen] at nf
             exact ⟨_, rfl⟩
           | false =>
-            rw [show _ = d.R.rootTy d.st.frames s r from RowEdit.reachTy_of nf] at ty
+            rw [RowEdit.writtenTy_of (r := r) nf] at ty
             exact clean r (.inr ⟨s, t', ty⟩) v get
         · exact (measure_below last fresh mem).elim
     · cases held

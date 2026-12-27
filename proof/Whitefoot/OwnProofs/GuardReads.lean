@@ -68,13 +68,31 @@ theorem binding_exists (roots : RootsExist s) {x : String} (h : s.holds (Place.b
   simpa [Store.placeExists, Place.binding] using there
 
 /-- A valid reference variable of a frame that agrees holds a selection whose
-places exist and fit. -/
-theorem holder_good (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
+places exist and hold values, which fit outside every frozen value. -/
+theorem holder_good (closed : RowEdit.ClosedTypes rt) (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
     (shared : frameShared tc val s rt b act G a) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) :
     ∃ v sel, s.root? (.binding act z.name) = some v ∧ v.sel? = some sel ∧ v.targets = some sel.places ∧
       ∀ d ∈ sel.places, s.placeExists d = true ∧ s.holds d = true ∧ Sound tc s rt [] d := by
   obtain ⟨v, ts, root, targets, _, exist, _, fits⟩ := holder_of_frameAgrees agree mem valid
-  obtain ⟨⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩, _⟩ := SharesKept.holder_of_frame shared mem valid
+  rcases (SharesKept.holder_of_frame shared mem valid).1 with
+    ⟨held, known, inside, ref⟩ | ⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩
+  · obtain rfl : held = v := Option.some.inj (known.symm.trans root)
+    obtain ⟨t, decl⟩ := RowTail.isRef_decl ref
+    obtain ⟨sel, eq, side⟩ := RowBinding.frozen_start inside
+    have selects : held.sel? = some sel := by rw [eq]; cases sel <;> rfl
+    simp only [heldFits, decl, Bool.and_eq_true] at fits
+    rw [selects] at fits
+    obtain ⟨u, _, fit⟩ := RowFormedStep.selFits_iff.mp fits.1
+    have places := (RowFormedStep.held_parts selects).1
+    obtain rfl := Option.some.inj (targets.symm.trans places)
+    have sibs := RowBinding.stored_sibs (ks := held.selectors) (ExitOthers.rangesWellFormed_of_frameAgrees agree)
+      (by rw [← eq]; exact root)
+    refine ⟨held, sel, root, selects, places, fun d hd => ⟨List.all_eq_true.mp exist d hd,
+      holds_of_holdsFitExcept_nil (fit d hd), fun ⟨T, ty⟩ => ?_⟩⟩
+    have frozen := (ov_place_frozen sibs hd).trans side
+    cases hr : d.root <;> simp [hr, Root.isFrozen] at frozen
+    rw [hr, closed] at ty
+    cases ty
   have same : w.held = v := Option.some.inj (known.symm.trans root)
   rw [same] at qualified
   obtain ⟨t, sel, decl, selects, placed⟩ := qualified_placed qualified
@@ -170,7 +188,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
     have name : z.name = y := by simpa using List.find?_some found
     rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with old | new
     · have old : z ∈ a.holders := (List.mem_filter.mp old).1
-      obtain ⟨v, sel, root, selects, places, good⟩ := holder_good agree shared old valid
+      obtain ⟨v, sel, root, selects, places, good⟩ := holder_good (fun _ => rfl) agree shared old valid
       refine ⟨v, sel, name ▸ root, selects, good, fun d hd => ?_⟩
       have all := ((stateRootsHeld C P Ty R m s st reach live hs f top).2 fn j b a point body state).1 z old valid
         v sel.places root places
@@ -226,7 +244,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
     rcases Bool.or_eq_true_iff.mp hy with alive | valid
     · exact there y (List.contains_iff_mem.mp alive)
     · obtain ⟨z, found, ok⟩ := any_witness valid
-      obtain ⟨v, _, root, _⟩ := holder_good agree shared (List.mem_of_find?_eq_some found)
+      obtain ⟨v, _, root, _⟩ := holder_good (fun _ => rfl) agree shared (List.mem_of_find?_eq_some found)
         (Option.isNone_iff_eq_none.mp ok)
       have name : z.name = y := by simpa using List.find?_some found
       rw [name] at root
@@ -285,7 +303,14 @@ theorem guardReadsDefined : GuardReadsDefined := by
         have hy : b.syms.find? (·.1 == i) = some y := hy
         rw [hy] at alive
         have alive : a.readable y.2 = true := alive
-        exact readable y.2 alive }, ?_, ?_, ?_, valid⟩
+        exact readable y.2 alive
+      frozen := fun y through z hz d hd _ => by
+        obtain ⟨v, sel, root, selects, good⟩ := holds y (ready.1 y through)
+        have hz : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := hz
+        rw [root, Option.bind_some, selects] at hz
+        obtain rfl := Option.some.inj hz
+        exact ⟨(good.1 d hd).1, (good.1 d hd).2.1⟩
+      contents := reach.known.frozen.1 s st hs }, ?_, ?_, ?_, valid⟩
     · cases parts : namesPart q with
       | false => rfl
       | true => simp [accessRejection, placeRejection, parts] at ok
@@ -330,9 +355,12 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have admits : ({ kind := .read, place := q } : Access).admitted [o] = true := by
     unfold Access.admitted
     dsimp only
-    rcases origin with ⟨y, root⟩ | ⟨y, _, root⟩ | ⟨y, z, through, selects, d, hd, root⟩
+    rcases origin with ⟨y, root⟩ | ⟨y, _, root⟩ | ⟨y, z, through, selects, d, hd, root⟩ | inside
     · simp [root]
     · simp [root]
+    rotate_left
+    · cases at_ : q.root <;> simp [at_, Root.isFrozen] at inside
+      simp
     · obtain ⟨v, sel, bound, selected, good⟩ := holds y (valid y through)
       have selects : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := selects
       rw [bound, Option.bind_some, selected] at selects
