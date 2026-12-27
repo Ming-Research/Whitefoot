@@ -361,7 +361,7 @@ private def waitingCaller (pos : SPos) (m : Machine SourcePt) : Bool := Id.run d
   let caller : Frame SourcePt := { point := Code.entry overlapCaseCode, act := ([], 7), origin := [] }
   let below := rest ++ [caller]
   let [g, h] := InOrder.stack layout (f :: below) | return false
-  let some (a, hidden) := InOrder.saved f below | return false
+  let some (a, hidden) := InOrder.saved layout f below | return false
   return a == f.act && h.act == caller.act && hidden.length == rest.length &&
     hidden.map Frame.act == (InOrder.behind g.point).map Frame.act
 

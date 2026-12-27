@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.MemberStack
+import Whitefoot.OwnProofs.MemberMachines
 
 /-!
 # The edges read by the ownership induction
@@ -105,8 +105,9 @@ variable [PointReading P] [DecidableEq Ty]
 
 /-- The continuation of an ordinary call stays in its own frame. A call
 made by a member saves the frames the empty return will expose. -/
-def saved (f : Frame P) (rest : List (Frame P)) : Option (ActId × List (Frame P)) :=
-  if f.readAct == f.act then none else some (f.act, rest)
+def saved (n : NodeMap P Ty) (f : Frame P) (rest : List (Frame P)) : Option (ActId × List (Frame P)) :=
+  if f.readAct == f.act then none else
+    some (f.act, ((stack n rest).head?.map expand).getD [])
 
 /-- Check the machine's control before reading the row in the starter.
 In particular, a launch cannot become a goto just by naming a valid first
@@ -118,7 +119,7 @@ def checkedRow (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (n : NodeMap P Ty)
     | .stuck _ => true
     | .ok _ _ ctl => (MemberControl.read c.body fn n f rest started node ctl).isSome
   allowed && stepRealizesAt (some (c, a, node)) val prog (nodes n) fn st f.readAct before
-    (stack n (f :: rest)) (result (control (saved f rest)) res)
+    (stack n (f :: rest)) (result (control (saved n f rest)) res)
 
 /-- At a defined row the control checked in the induction is the one
 the source check follows. The two checks also agree on a wrong callee. -/
@@ -134,12 +135,71 @@ theorem checked_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {val : Va
   simp only [result, stepRealizesAt, stepActs, Bool.and_eq_true] at acts
   have matched := acts.1.1.2
   by_cases eq : f.readAct = f.act
-  · rw [show saved f rest = none by simp [saved, eq],
+  · rw [show saved n f rest = none by simp [saved, eq],
       starter_matches c fn prog val a node.evs store f.readAct eq read] at matched
     exact matched
-  · rw [show saved f rest = some (f.act, rest) by simp [saved, eq],
+  · rw [show saved n f rest = some (f.act, ((stack n rest).head?.map expand).getD []) by simp [saved, eq],
       member_matches c fn prog val a node.evs store f.readAct eq read] at matched
     exact matched
+
+/-- A statement runs in its own frame or speaks for the frame underneath
+it. A member's private activation carries no destination or children. -/
+def speaks (n : NodeMap P Ty) (f : Frame P) (rest : List (Frame P)) : Prop :=
+  f.readAct = f.act ∨
+    f.act ≠ f.readAct ∧ f.dests = [] ∧ f.children = [] ∧ n.memberEnd f.point = none ∧
+      ∃ g gs, stack n rest = g :: gs ∧ f.readAct = g.act
+
+variable {C : Type} [Code C P]
+
+omit [DecidableEq Ty] in
+/-- The speaking frame is the head used by the induction. It recovers
+the executing frame for the valuation and the original activation for
+row lookup, even when frames wait below the starter. -/
+theorem speaking_head (code : C) {f : Frame P} {rest : List (Frame P)}
+    (ok : speaks n f rest) :
+    ∃ g gs, stack n (f :: rest) = g :: gs ∧ original g = f ∧ g.act = f.readAct ∧
+      nodes n g.point = n f.point ∧
+      Code.rowAt (Program.mk code) g.point g.act =
+        row (control (saved n f rest)) (Code.rowAt code f.point f.act) := by
+  rw [show stack n (f :: rest) = push n f (stack n rest) from rfl]
+  rcases ok with same | ⟨different, ds, cs, entry, g, gs, tail, same⟩
+  · refine ⟨own f, _, own_push n f _ same, rfl, same.symm, rfl, ?_⟩
+    rw [show saved n f rest = none by simp [saved, same]]
+    rfl
+  · rw [tail, member_push n f g gs different same ds cs]
+    refine ⟨represent n f g, gs, rfl, ?_, rfl, ?_, ?_⟩
+    · exact (List.cons.inj (expand_represent n f g ds cs)).1
+    · simp only [represent, entry, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      rfl
+    · have keep : saved n f rest = some (f.act, expand g) := by
+        simp [saved, different.symm, tail]
+      rw [keep]
+      simp only [represent, entry, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      rfl
+
+/-- The entire row check transfers to the induction, including the stores
+before individual accesses and the values assigned to captured indices. -/
+theorem projected_row (clock : Numbering) (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (rest : List (Frame P)) (fn j : Nat) (c : Ctx Ty) (a : AState Ty) (node : Node Ty)
+    (frames : st.frames = f :: rest) (top : speaks R.nodeOf f rest)
+    (atNode : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node))
+    (ok : checkedRow c fn R.prog R.nodeOf (R.val m f) a node m.store (rowStoreBefore R.code m st f)
+      f rest (m.counts f.origin).started (R.result m st f) = true) :
+    let u := project clock R.nodeOf m
+    let t := strand Point.own (stack R.nodeOf) clock.number st
+    ∃ g gs, t.frames = g :: gs ∧ original g = f ∧ g.act = f.readAct ∧ nodes R.nodeOf g.point = R.nodeOf f.point ∧
+      stepRealizes R.tc (valuation clock R.val u g) R.prog (nodes R.nodeOf) R.pr fn j u.store g.act
+        (rowStoreBefore (Program.mk R.code) u t g) t.frames
+        (execRow t.reach (Code.rowAt (Program.mk R.code) g.point g.act) u.store []) = true := by
+  intro u t
+  obtain ⟨g, gs, shape, orig, act, pointEq, code⟩ := speaking_head R.code top
+  have stackEq : t.frames = stack R.nodeOf (f :: rest) := congrArg (stack R.nodeOf) frames
+  refine ⟨g, gs, stackEq.trans shape, orig, act, pointEq, ?_⟩
+  have reads := before R.code m u st t f g rfl rfl _ code
+  unfold stepRealizes
+  have values : valuation clock R.val u g = R.val m (original g) := valuation_project clock R.nodeOf R.val m g
+  rw [atNode, reads, code, exec, act, stackEq, values, orig]
+  exact (Bool.and_eq_true_iff.mp ok).2
 
 end
 
