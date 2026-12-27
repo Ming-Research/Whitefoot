@@ -49,12 +49,12 @@ write list is empty. Both forms compute the same overlay. -/
 theorem next_value (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true) (next : I ∈ nexts) (inputs : HeaderInputs σ E h a v w)
     (first : E.rootVer r = some old) (typed : E.tyOf old = some ty)
-    (unsummed : h.summaries.any (·.1 == r) = false) (uncounted : h.counted.map (·.root) ≠ some r)
+    (unsummed : h.summaries.any (·.1 == r) = false)
     {bv : String} (base : (headerBases E h).rootVer r = some bv)
     (summed : (headerSummaries E h).rootVer r = some bv) :
     let z := contentValue (evalAll σ w (headerSummaries E h)) bv
     z = ownedOf (rootContent I a r) ∨
-      (h.takesPart r = true ∧ ∀ o x, contentValue (evalAll σ v E) old = some o →
+      ((h.counted.map (·.root) = some r ∨ h.takesPart r = true) ∧ ∀ o x, contentValue (evalAll σ v E) old = some o →
         rootContent I a r = some (.owned x) →
         z = some (headerOverlay σ (E.projectionOf r).isSome o x ty (h.placesOf r))) := by
   have ext := headerExtends σ (fun _ _ => false) laws E h nexts wf formed
@@ -77,7 +77,10 @@ theorem next_value (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.Well
   | false =>
     right
     refine ⟨?_, fun o x start held => ?_⟩
-    · unfold HeaderInfo.takesPart
+    · by_cases uncounted : h.counted.map (·.root) = some r
+      · exact .inl uncounted
+      right
+      unfold HeaderInfo.takesPart
       rw [unsummed, bne_iff_ne.2 uncounted]
       simp only [Bool.not_false, Bool.true_and, Bool.not_eq_true', List.any_eq_false]
       intro c hc both
@@ -92,11 +95,84 @@ theorem next_value (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.Well
       · exact .inl ⟨same, alt.resolve_left (by simp [unsummed])⟩
       · exact .inr ⟨node, own.trans (agree.symm.trans held)⟩
 
+/-- A counted binding is an ordinary root. It cannot be one of
+the parameter referents, even in the input of a later iteration. -/
+theorem counter_plain (formed : h.formedIn E nexts = true) {b : Counted} (hb : h.counted = some b) :
+    E.formal? b.root = none := by
+  cases hf : E.formal? b.root with
+  | none => rfl
+  | some d =>
+    exact ((Extend.headerOk_of formed).binder b hb (b.root, d) (known_of_formal hf) rfl).elim
+
+/-- The lower endpoint is read on entry. The entering binder has
+that endpoint's value, even if a later iteration changes the binder. -/
+theorem counter_first (laws : StateLaws σ) (formed : h.formedIn E nexts = true)
+    (cover : CoversUnder σ E a v) (binder : BinderHolds σ h E a false)
+    (reads : ReadsHeld σ E a (E.valueReads h.endpoints))
+    (first : E.rootVer r = some old) (counted : h.counted.map (·.root) = some r) :
+    ∃ o, contentValue (evalAll σ v E) old = some o := by
+  obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.1 counted
+  obtain ⟨rl, _, vl, _, _, ok⟩ := HeaderBinder.countedOk_of laws formed hb
+  obtain ⟨pl, hpl, _, check⟩ := HeaderBinder.plain_agrees cover (formal?_of_name ok.nameLower) ok.verLower
+  have hr := reads v cover
+  rw [show h.endpoints = [b.lower, b.upper] by unfold HeaderInfo.endpoints; rw [hb]; rfl] at hr
+  have held := heldAt_of_readsHeld cover (constant_none_of_bindingsApart ok.apart) hr
+  obtain ⟨dl, hgl⟩ := HeaderBinder.heldAt_content held List.mem_cons_self ok.nameLower ok.verLower hpl
+  obtain ⟨_, _, _, rfl⟩ := HeaderBinder.int_of_range ok.range (check _ _ hgl ok.tyLower)
+  obtain ⟨p, q, hp, hq, same⟩ := binder b hb
+  have eq : a.place rl = some q := by simpa [ok.nameLower] using hq
+  obtain rfl := Option.some.inj (hpl.symm.trans eq)
+  obtain ⟨p', hp', agree, _⟩ := HeaderBinder.plain_agrees cover (counter_plain formed hb) first
+  obtain rfl := Option.some.inj (hp.symm.trans hp')
+  exact ⟨_, contentValue_of (agree.symm.trans (same.trans hgl))⟩
+
+/-- The counter is an integer, so a held place on it has empty
+path. Any occupied version names that same place. -/
+theorem counter_held (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (next : I ∈ nexts) (cover : CoversUnder σ I a v)
+    (first : E.rootVer r = some old) (typed : E.tyOf old = some ty)
+    (last : I.rootVer r = some now) (current : I.tyOf now = some ty)
+    (counted : h.counted.map (·.root) = some r) {o : Owned}
+    (present : contentValue (evalAll σ v E) old = some o)
+    {locs : List HeaderLoc} {base : Option Place} {parent : Option Held}
+    {refTy : Option σ.Ty} {g : Held} {z : Option Owned}
+    (n : NamesHeld σ locs r (E.projectionOf r) base parent (some ty) refTy g
+      [contentValue (evalAll σ v I) now, ownedOf (rootContent I a r)])
+    (made : ∀ o x, contentValue (evalAll σ v E) old = some o → rootContent I a r = some (.owned x) →
+      z = some (headerOverlay σ (E.projectionOf r).isSome o x ty (h.placesOf r))) :
+    NamesHeld σ locs r (E.projectionOf r) base parent (some ty) refTy g [z] := by
+  obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.1 counted
+  obtain ⟨_, _, _, _, _, ok⟩ := HeaderBinder.countedOk_of laws formed hb
+  have range := ok.range
+  rw [← ok.root ty (HeaderBinder.type_of_version (Extend.wellFormed_iff.1 wf) first typed)] at range
+  have formal := (formal_known wf wi ((headerParts_of laws formed).known I next) b.root).trans (counter_plain formed hb)
+  obtain ⟨p, hp, actual, check⟩ := HeaderBinder.plain_agrees cover formal last
+  intro place mem
+  obtain ⟨d, hd, root, mode, q, T, t, el, path, ht, he, all⟩ := n place mem
+  obtain ⟨y, value, named⟩ := all _ List.mem_cons_self
+  have stored := actual.trans (contentValue_some value)
+  obtain ⟨_, _, _, kind⟩ := HeaderBinder.int_of_range range (check _ _ stored current)
+  have here : rootContent I a b.root = some (.owned y) := by
+    simp only [rootContent, formal, hp, Option.bind_some, stored]
+  have empty : q = [] := by
+    cases q with
+    | nil => rfl
+    | cons i s =>
+      obtain ⟨_, _, _, eq, _⟩ := named.stands [] i s rfl
+      cases kind
+      cases eq
+  subst q
+  refine ⟨d, hd, root, mode, [], T, t, el, path, ht, he, fun c hc => ?_⟩
+  rw [List.mem_singleton.1 hc]
+  refine ⟨_, made o y present here, named.kept ?_ rfl⟩
+  intro u i s eq
+  cases u <;> cases eq
+
 /-- The two obligations specific to a back edge. The counter has a
 separate version, and a window can grow at a listed measure. -/
 structure NextPaths (E I : State σ) (h : HeaderInfo) (a : ArrivalAt σ) (v : SValuation) : Prop where
   counter : ∀ r old, E.rootVer r = some old → h.counted.map (·.root) = some r →
-    ∀ x g, NamedReference I v a x r g → ∀ p ∈ heldPlaces g, False
+    ∃ o, contentValue (evalAll σ v E) old = some o
   growth : ∀ r old ty, E.rootVer r = some old → E.tyOf old = some ty → h.takesPart r = true →
     ∀ d, I.formal? r = some d → ∀ x g, NamedReference I v a x r g → ∀ p ∈ heldPlaces g, ∀ q,
     RangeSource.versionPath ⟨r, "", E.projectionOf r, []⟩ (v.place r)
@@ -113,7 +189,6 @@ theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
   by_cases has : ∃ p, p ∈ heldPlaces g
   case neg => exact fun p hp => (has ⟨p, hp⟩).elim
   obtain ⟨p, hp⟩ := has
-  have away : h.counted.map (·.root) ≠ some root := fun eq => paths.counter root ev first eq x g ref p hp
   obtain ⟨ty, typed⟩ := HeaderInvariants.root_typed (Extend.wellFormed_iff.1 wf) first
   obtain ⟨now, last, current⟩ := next_types laws formed next root ev ty first typed
   obtain ⟨ver, at_, named⟩ := ref
@@ -148,10 +223,13 @@ theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
   rw [ip, current] at named
   dsimp only
   rw [base, Option.getD_some, type, proj, parent, place]
-  rcases next_value laws wf wi formed next inputs first typed unsummed away base summed with whole | ⟨part, made⟩
+  rcases next_value laws wf wi formed next inputs first typed unsummed base summed with whole | ⟨part, made⟩
   · rw [whole]
     exact named.weaken (fun _ hm => hm) (by simp)
-  · exact partial_held laws wf wi formed kept next cover part first last typed
+  · rcases part with counted | part
+    · obtain ⟨o, present⟩ := paths.counter root ev first counted
+      exact counter_held laws wf wi formed next cover first typed last current counted present named made
+    exact partial_held laws wf wi formed kept next cover part first last typed
       (fun d hd => paths.growth root ev ty first typed part d hd x g original) named made
 
 end Kernel.DescribeProof.SavedPlaces
