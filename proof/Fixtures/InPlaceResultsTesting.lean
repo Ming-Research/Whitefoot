@@ -16,7 +16,8 @@ deliver a value [GIVE-1]. In each program here:
 - the three statements hold at every call made in place that
   `InPlaceMoments.seen` takes apart, of which there are as many as written
   beside the program;
-- a witness that computes the results by another operation is found.
+- a witness that computes the results by another operation is found, but where no
+  arrival reads a result (`unread`).
 -/
 
 namespace InPlaceResultsTesting
@@ -130,8 +131,10 @@ def programs : List Program := [
       "    set n = narrowed::<u64, u32>(a: k);", "    set k = 8589934598_u64;", "  }", "  let z = n;"] }]
 
 /-- The programs whose code reads no result of a call made in place at an
-arrival. -/
-def unread : List String := ["dropped in a loop"]
+arrival: one drops it, the other's returns take it out of their activation, as
+in `InPlaceResults.unread`. What the operation gives there is compared at the
+row (`Moment.given`), and with the value written by hand. -/
+def unread : List String := ["dropped in a loop", "one function called twice"]
 
 /-- What is wrong of a program, the first of each kind. -/
 def Program.problems (p : Program) : List String :=
