@@ -1,5 +1,6 @@
 import Whitefoot.ExchangeOf
 import Whitefoot.Judgments
+import Whitefoot.MemberKinds
 import Whitefoot.ViewsTyped
 
 /-!
@@ -11,7 +12,8 @@ views agree (`ViewsAgree`), both chapters accept, the program is within the
 limit of what is proved (`coarseCallsOk`, `RowAloneSeparates`) and the source
 was read as typing judged it (`ViewPremises`). `RealizesRest` is what is left
 for the run and the code. `ViewsCoverWrites` and `ViewsCoverReads` are the
-two halves of the effect cover chapter 9 takes of part L4 (`RowCoverHyp`),
+two halves of the effect cover chapter 9 takes of part L4 (`RowCoverHyp`)
+up to the first taken launch (`NoneTaken`, #2118 owes both thereafter),
 and `ViewsOverlapSound` its overlap answers. `GuardReadsCovered`
 (`ViewsProof/Guarded.lean`) says what `ViewsCoverReads` does of an atomic
 statement's guard, whose reads are accesses of no row, and
@@ -94,7 +96,8 @@ def ViewsCoverWrites : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
     ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
-    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowWritesCovered R.code R.env prog r
+    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
+    ∀ m, NoneTaken m → RowKindCoveredAt true R.code R.env prog r m
 
 /-- The read half: each read of a step at a place its activation was passed
 lies under each cut of a path of chapter 9's body, or is of a descriptor word
@@ -103,7 +106,8 @@ def ViewsCoverReads : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
     ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
-    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowReadsCovered R.code R.env prog r
+    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
+    ∀ m, NoneTaken m → RowKindCoveredAt false R.code R.env prog r m
 
 /-- Two paths chapter 9 holds disjoint select places that share no storage, at
 each machine whose cells are lawful, whose state answers truly and whose

@@ -1,3 +1,4 @@
+import Whitefoot.MemberKinds
 import Whitefoot.ViewsProof.Covered
 
 /-!
@@ -262,13 +263,12 @@ theorem exhibited_cut {prog : Prog T K} {self : Boundary T K} {v : BodyView T} {
     rw [cut, List.take_take, Nat.min_eq_left len']
   simp only [steps, root]
 
-/-- One half of `RowCoverHyp`, from the views' agreement on the program and on
-the run. -/
+/-- One half of `RowCoverHyp` at a machine reached without taking a site. -/
 theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
-    RowKindCovered write R.code R.env prog r := by
-  intro m s st fr fn i f v store evs ctl run site hf hv result n a now at_ before kind passed
+    ∀ m, NoneTaken m → RowKindCoveredAt write R.code R.env prog r m := by
+  intro m _noneTaken s st fr fn i f v store evs ctl run site hf hv result n a now at_ before kind passed
   obtain ⟨bound, y, hy, written, x, root, covers⟩ :=
     access_covered va runs real run site hf hv result at_ before passed
   rw [kind] at written covers
@@ -304,11 +304,12 @@ theorem entry_states {prog : Prog T K} {self : Boundary T K} {v : BodyView T} (e
     exact beq_iff_eq.mp cat
   · rw [← List.prefix_iff_eq_take.mp pre, root]
 
-/-- The effect cover chapter 9 takes of part L4. -/
+/-- Both halves of the effect cover up to the first taken launch. -/
 theorem rowCover_of_views {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
-    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : RowCoverHyp R.code R.env prog r :=
-  ⟨rowKind_of_views true va runs real, rowKind_of_views false va runs real⟩
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (m : Machine P) (none_ : NoneTaken m) :
+    RowKindCoveredAt true R.code R.env prog r m ∧ RowKindCoveredAt false R.code R.env prog r m :=
+  ⟨rowKind_of_views true va runs real m none_, rowKind_of_views false va runs real m none_⟩
 
 /-- EFF-2: what each cut of a path a body exhibits says, an entry of an accepted
 function's declared row says, a `writes` entry of a written path. -/

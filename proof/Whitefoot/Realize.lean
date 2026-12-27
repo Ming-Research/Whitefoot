@@ -863,7 +863,7 @@ def CoverTargetsHeldAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Pr
     a ∈ b.pathsAt i → (r.states fn i).resolve a = some l →
     l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = true
 
-/-- Whether each access of one kind that the row of a running frame at a node
+/-- Whether each access of one kind at machine `m` that the row of a running frame at a node
 of a function's body executes (`RowEvent.accesses` of `execRow`), at a place
 the activation was passed (`PassedIn`), one of another activation or of the
 state of an object no atomic statement of its own names, lies under a machine
@@ -872,9 +872,9 @@ place that each cut of a path the body exhibits (`exhibited`) reaches in the sto
 store before the step would not do: a node that takes twice from a window
 takes the second element from below the place `last` names there
 (`Fixtures/ReadCover.lean`). -/
-def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+def RowKindCoveredAt [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
@@ -884,9 +884,12 @@ def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env)
       ∃ e ∈ exhibited prog f.boundary b, (write = true → e.write = true) ∧
         r.underEachCut m now fr fn i write e.path a.place
 
-/-- The write half of the effect-cover lemma [EFF-2] over chapter 9's view
-(`RowKindCovered`). `rowCover_of_views` (`ViewsProof/Written.lean`) proves both
-halves from the two views' agreement and part L4's accesses. -/
+/-- The cover at every machine, including those reached after taking a site. -/
+def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) : Prop :=
+  ∀ m, RowKindCoveredAt write c env prog r m
+
+/-- The write half of the effect-cover lemma [EFF-2] over chapter 9's view. -/
 def RowWritesCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   RowKindCovered true c env prog r
@@ -902,7 +905,9 @@ def RowReadsCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog 
 running frame's row at a place its activation was passed lies under a place each
 cut of a path the body exhibits reaches, a write under a written one. The places
 a call's control writes after its row are in neither half:
-`WrittenBackCoveredAt` speaks of them. -/
+`WrittenBackCoveredAt` speaks of them. Both halves are needed throughout the
+execution. `rowCover_of_views` gives them up to and including the first launch
+that takes a site's permission. #2118 owes them after that launch. -/
 def RowCoverHyp [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   RowWritesCovered c env prog r ∧ RowReadsCovered c env prog r

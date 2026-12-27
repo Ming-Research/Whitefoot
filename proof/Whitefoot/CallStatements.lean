@@ -71,12 +71,13 @@ lies under the function's declared row:
   [OP-12] and an argument's referent may be under the caller's own reference
   parameters.
 
-The two covers of what the body exhibits are premises, each proved of every
-program that meets its own (`rowCover_of_views`, `writtenBackCovered`). They
+The two covers of what the body exhibits are premises. `rowCover_of_views`
+gives the first through the first taken launch (#2118 owes the rest).
+`writtenBackCovered` gives the second. They
 speak of each cut of an exhibited path, and an entry that states the path is one
 of these.
 
-The cells an overlap site's join writes are not spoken of [PAR-4] (#1890). The
+The cells an overlap site's join writes are not spoken of [PAR-4] (#2118). The
 reads of a waiting guard are not a step of a running frame:
 `GuardReadsDeclared` speaks of them. -/
 def CallRowComposes : Prop :=
