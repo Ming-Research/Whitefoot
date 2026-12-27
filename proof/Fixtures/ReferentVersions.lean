@@ -57,7 +57,12 @@ def ownWritesB (st : State σ) (v : SValuation) (a : ArrivalAt σ) (r : String) 
     | some w, some V, some ty => d.writes.all fun row =>
         let path := row.path.takeWhile fun | .field _ | .payload .. => true | _ => false
         if d.mode.isSome then w == V else
-          let part := fun (x : Owned) => (walkPath σ (fun _ => none) x ty path).bind fun (q, _) => x.at? q
+          let part : Owned → Option Owned := fun x => do
+            let (q, t) ← walkPath σ (fun _ => none) x ty path
+            let y ← x.at? q
+            if let .measure m := row.selection then
+              if path.length == row.path.length then return ← y.at? (← σ.measurePath t y m)
+            return y
           part w == part V
     | _, _, _ => false
   | _, _ => true
@@ -461,7 +466,7 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
 
-private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) : Except String Unit := do
+private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected : Nat := 1) : Except String Unit := do
   let some l := p.linked | throw "missing link"
   let some decl := l.src.fn? fn | throw s!"missing {fn}"
   let c := p.sym l
@@ -470,11 +475,13 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) : Except S
     let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding (some k.records) [] f k.prev
     (a, witnessValuation l.src a f.act f.point ((k.wits.lookup f.act).getD { last := f.point }))
   let history := recordedWith (σ := p.setting) ValidityDigest.step
-  let mut changed := false
+  let mut changed := 0
+  let mut headers := 0
   for (k, i) in ks.zipIdx do
     let some f := atPoint k.prev | continue
     if f.point.fn != fn then continue
     let some st := Kernel.stateAt c p.derives (SPt.of f.point) | throw "missing state"
+    if let .header .. := SymCode.into c (SPt.of f.point) then headers := headers + 1
     let (a, v) := read k f
     let check := fun (ss : List Seen) => ss.all fun s =>
       s.ended.isEmpty && s.unheld.isEmpty && s.unlike.isEmpty && s.selected.all id
@@ -503,12 +510,56 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) : Except S
     if p.setting.rowOp call.info.callee == some op then
       unless writes.any (fun (r, _) => (before.formal? r).isSome && !ownWritesB before w returned r) do
         throw s!"{op} did not distinguish the old version"
-      changed := true
-  unless changed do throw s!"no change by {op}"
+      changed := changed + 1
+  unless changed == expected do throw s!"{changed} changes by {op}, expected {expected}"
+  if expected > 1 && headers ≤ expected then throw s!"only {headers} header visits"
 
 #eval show IO Unit from do
   for p in [takingStates, takingWhole] do
     if let .error why := linkedCuts p "f" "take_back" then throw (IO.userError s!"{p.what}: {why}")
+
+/-- The first removal shifts 7 to the front. The second must return it.
+The length test is repeated after each trip around the loop. -/
+private def draining : SuppliedCallStates.Prog :=
+  let elem := Kernel.Ty.int 64 false
+  let win := Kernel.Ty.prelude "Slots" [elem] [.lit 4]
+  let stack := SuppliedCallStates.ownTy "Stack"
+  let put : CallForms.Pick := ("place_back", [win, elem], [])
+  { what := "remove through a window beside its owner's count"
+    text := FirstCaseCorners.textOf [
+      "struct Stack {", "  slots: Slots<u64, 4>;", "  count: u64;", "}", "",
+      "fn drain(p: &Slots<u64, 4>, q: &Stack) -> made: u64 writes(p), writes(q.count) {",
+      "  loop {",
+      "    if p^.len == 0_u64 {", "      break;", "    }",
+      "    let x = remove_at(window: p, index: 0_u64);",
+      "    set q^.count = x;",
+      "  }",
+      "  return p^.len;", "}", "",
+      "fn main() -> status: std::process::ExitStatus pure {",
+      "  let w = slots_new::<u64, 4>();",
+      "  place_back(window: &w, value: 3_u64);",
+      "  place_back(window: &w, value: 7_u64);",
+      "  let s = Stack(slots: move w, count: 0_u64);",
+      "  let n = drain(p: &s.slots, q: &s);",
+      "  if n == 0_u64 {", "    if s.count == 7_u64 {",
+      "      return std::process::exit_status(code: 7_u8);", "    }", "  }",
+      "  return std::process::exit_status(code: 1_u8);", "}"]
+    picks := [("remove_at", [win, elem], []), ("slots_new", [elem], [.lit 4]), put, put]
+    own := [("Stack", SuppliedCallStates.record [("slots", win), ("count", elem)])]
+    tys := [("w", .owned win), ("s", .owned stack), ("p", .ref (.one win)), ("q", .ref (.one stack)),
+            ("x", .owned elem), ("n", .owned elem)]
+    through := [("drain", ["p"])]
+    parts := [("drain", [("q", { path := [.field "count"] })])]
+    typed := takingStates.typed
+    env := SuppliedCallStates.ends 0 7 }
+
+#eval SuppliedCallStates.report "window loop" [draining]
+
+#eval show IO Unit from do
+  let bad := CallForms.check (draining.linked.map (·.code)) draining.env 7
+    [("std::process::exit_status", [CallForms.codeV 7])]
+  FirstCaseCorners.expectNone draining.what bad
+  if let .error why := linkedCuts draining "drain" "remove_at" 2 then throw (IO.userError why)
 
 /-! ## Instances that fail
 
