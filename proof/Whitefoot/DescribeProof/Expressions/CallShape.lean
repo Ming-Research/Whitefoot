@@ -115,7 +115,7 @@ theorem tail_call {ts : List Tree} (h : tailArgs prm src f e = some ts) : callOf
   split at h
   · next ck kids =>
     split at h
-    · next marked => simp [kids, marked]
+    · next marked => simp [marked]
     · cases h
   · cases h
 

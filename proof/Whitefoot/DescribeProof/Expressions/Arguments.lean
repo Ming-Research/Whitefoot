@@ -227,9 +227,9 @@ theorem return_args (laws : StateLaws σ) {ps : List (Part σ)} {hs : List Held}
       rw [flag] at kind
       cases h with
       | owned w => cases kind
-      | ref q ks => exact ⟨_, ⟨typed, .inr ⟨_, rty, found, content, node, refers, .inl ⟨q, ks, rfl⟩⟩⟩, passed⟩
+      | ref q ks => exact ⟨_, ⟨typed, .inr ⟨_, rty, found, content, node, rfl, .inl ⟨q, ks, rfl⟩⟩⟩, passed⟩
       | range b es ks =>
-        exact ⟨_, ⟨typed, .inr ⟨_, rty, found, content, node, refers, .inr ⟨b, es, ks, rfl⟩⟩⟩, passed⟩
+        exact ⟨_, ⟨typed, .inr ⟨_, rty, found, content, node, rfl, .inr ⟨b, es, ks, rfl⟩⟩⟩, passed⟩
   obtain ⟨params, same, all⟩ := entries_of (P := fun x ty h => (typedHeld σ h ty = true ∧
       ((∃ y w, info.values.lookup x = some y ∧ h = .owned w ∧
           contentIn (evalAll σ v st) (st.canon y) = some h ∧ st.tyOf (st.canon y) = some ty) ∨

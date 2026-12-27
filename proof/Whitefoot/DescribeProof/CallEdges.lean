@@ -612,10 +612,12 @@ def Rowed (f : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
     pt.phase = afterPartMove ∧ ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ s = m.stmt
 
 /-- The names of `rd` are those the point's row reads its statement's trees by:
-the scope's, and before them those of the values a part move holds. -/
-def NamedAt (f : SourceFn) (pt : SourcePt) (s0 : Tree) (rd : ActReads σ) : Prop :=
-  partMove? (scopeAt f pt.pos) s0.stmt = none ∧ rd.names = scopeAt f pt.pos ∨
-    ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ rd.names = m.names pt.pos ++ scopeAt f pt.pos
+the scope's, and before them those of the values a part move holds. `written`
+gives the tree the source wrote for one of these trees. -/
+def NamedAt (f : SourceFn) (pt : SourcePt) (s0 : Tree) (rd : ActReads σ) (written : Tree → Tree) : Prop :=
+  partMove? (scopeAt f pt.pos) s0.stmt = none ∧ rd.names = scopeAt f pt.pos ∧ written = id ∨
+    ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ rd.names = m.names pt.pos ++ scopeAt f pt.pos ∧
+      written = m.written
 
 /-- An edge with a call or a start is of the row that evaluates its arguments,
 but for the join that binds a start's result, and evaluates them by what the
@@ -623,8 +625,8 @@ point's walks read names by (`rowReads`). -/
 theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed : SymEdge σ}
     (h : ed ∈ symEdgesOf prm sp src f pt) (has : ed.call ≠ none ∨ ed.start ≠ none) :
     (pt.phase = 5 ∧ ed.start = none) ∨ (listStage? prm src f.name s0.stmt pt.phase = none ∧
-      ∃ s rd fuel, Rowed f pt s0 s ∧ (NamedAt f pt s0 rd ∧ ∃ written, (SPt.of pt).phase = pt.phase →
-          (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) ∧
+      ∃ s rd fuel, Rowed f pt s0 s ∧ (∃ written, NamedAt f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
+          (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt)) ∧
         ∃ x : SymEdge σ, Sited prm sp src rd fuel s 0 x ∧ x.start = ed.start ∧
         x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts)) := by
   have off : ∀ {rd : ActReads σ} {fuel : Nat} {s : Tree} {ph : Nat} {x : SymEdge σ}, Sited prm sp src rd fuel s ph x →
@@ -640,14 +642,14 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         | some c => exact (sited.1 c called).elim (fun h => .inr ⟨h, rfl⟩) fun h => .inl h.1
       · exact absurd started has
   have give : ∀ {s : Tree} {rd : ActReads σ} {fuel : Nat} {x : SymEdge σ}, Sited prm sp src rd fuel s 0 x →
-      Rowed f pt s0 s → NamedAt f pt s0 rd →
-      (∃ written, (SPt.of pt).phase = pt.phase → (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) →
+      ∀ {written : Tree → Tree}, Rowed f pt s0 s → NamedAt f pt s0 rd written →
+      ((SPt.of pt).phase = pt.phase → (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) →
       x.start = ed.start ∧ x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts) →
-      ∃ s rd fuel, Rowed f pt s0 s ∧ (NamedAt f pt s0 rd ∧ ∃ written, (SPt.of pt).phase = pt.phase →
-          (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) ∧
+      ∃ s rd fuel, Rowed f pt s0 s ∧ (∃ written, NamedAt f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
+          (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt)) ∧
         ∃ x : SymEdge σ, Sited prm sp src rd fuel s 0 x ∧ x.start = ed.start ∧
         x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts) :=
-    fun sited rowed named listed same => ⟨_, _, _, rowed, ⟨named, listed⟩, _, sited, same⟩
+    fun sited rowed named listed same => ⟨_, _, _, rowed, ⟨_, named, listed⟩, _, sited, same⟩
   unfold symEdgesOf at h
   simp only [stands] at h
   cases stage : listStage? prm src f.name s0.stmt pt.phase with
@@ -664,7 +666,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
       have sited := stmtEdges_sited ed h
       rcases off sited has with zero | five
       · rw [zero] at sited
-        refine .inr ⟨rfl, give sited (.inl ⟨zero, moved, rfl⟩) (.inl ⟨moved, rfl⟩) ⟨id, fun _ => ?_⟩
+        refine .inr ⟨rfl, give sited (.inl ⟨zero, moved, rfl⟩) (.inl ⟨moved, rfl, rfl⟩) (fun _ => ?_)
           ⟨rfl, rfl, fun _ => rfl⟩⟩
         unfold rowReads
         rw [stands]
@@ -682,8 +684,8 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         · rename_i eleven
           obtain ⟨x, hx, eq⟩ := List.mem_map.1 h
           have sited := stmtEdges_sited x hx
-          refine .inr ⟨rfl, give sited (.inr ⟨by simpa using eleven, m, moved, rfl⟩) (.inr ⟨m, moved, rfl⟩)
-            ⟨m.written, fun phase => ?_⟩ ?_⟩
+          refine .inr ⟨rfl, give sited (.inr ⟨by simpa using eleven, m, moved, rfl⟩) (.inr ⟨m, moved, rfl, rfl⟩)
+            (fun phase => ?_) ?_⟩
           · unfold rowReads
             rw [stands]
             refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
@@ -859,6 +861,38 @@ theorem symbolic_starts (R : Reader) (src : SourceProgram) :
   change ((R.source src).fns.map (partOf R src)).flatMap (·.starts) = _
   rw [List.flatMap_map]
 
+/-- A continuation's call is of an edge of the point it goes on from. -/
+theorem continuation_edge (reads : R.Reads src) {p q : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after) :
+    ∃ f ∈ (R.source src).fns, ∃ e, (e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f ∨
+        e ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f) ∧ p = SPt.of e.src ∧
+      before = e.acts ∧ ∃ c, e.call = some c ∧ info = c.info := by
+  have into : (((R.symbolic src).table.find? (·.1 == q)).map (·.2)).getD (.step q []) =
+    .continuation p before info after := into
+  cases found : (R.symbolic src).table.find? (·.1 == q) with
+  | none =>
+    rw [found] at into
+    cases into
+  | some x =>
+    rw [found] at into
+    have hx := List.mem_of_find?_eq_some found
+    rw [symbolic_table] at hx
+    obtain ⟨f, hf, hx⟩ := List.mem_flatMap.1 hx
+    obtain ⟨settled, sig, entry, table, _⟩ := part_built R src reads f hf
+    obtain ⟨e, he, at_, acts, c, called, given⟩ := table_call entry (table ▸ hx) into
+    exact ⟨f, hf, e, he, at_, acts, c, called, given⟩
+
+/-- A start the code lists is of an edge of its point. -/
+theorem start_edge {p : SPt} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (h : (p, before, info) ∈ (R.symbolic src).starts) :
+    ∃ f ∈ (R.source src).fns, ∃ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f,
+      p = SPt.of e.src ∧ e.start = some (before, info) := by
+  rw [symbolic_starts] at h
+  obtain ⟨f, hf, h⟩ := List.mem_flatMap.1 h
+  obtain ⟨settled, starts⟩ := part_starts R src f
+  obtain ⟨e, he, at_, started⟩ := starts_edge (starts ▸ h)
+  exact ⟨f, hf, e, he, at_, started⟩
+
 /-- What the code says of a call it lists: an edge of the point has it. -/
 theorem owed_edge (reads : R.Reads src) {p : SPt} {before : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (h : (p, before, info) ∈ (R.symbolic src).owedCalls) :
@@ -871,26 +905,15 @@ theorem owed_edge (reads : R.Reads src) {p : SPt} {before : List (Act (R.setting
   rcases List.mem_append.1 h with h | h
   · obtain ⟨mem, phase⟩ := List.mem_filter.1 h
     unfold SrcCode.continuations at mem
-    obtain ⟨q, hq, made⟩ := List.mem_filterMap.1 mem
+    obtain ⟨q, _, made⟩ := List.mem_filterMap.1 mem
     split at made
     · rename_i p' before' info' after into
       cases made
-      have hq : q ∈ topo (R.symbolic src).table := hq
-      obtain ⟨⟨_, i⟩, hx, rfl⟩ := List.mem_map.1 ((topo_spec _ (table_nodup R src reads)).2.1 q hq)
-      have same := into_entry (table_nodup R src reads) hx
-      have is : i = _ := same.symm.trans into
-      rw [symbolic_table] at hx
-      obtain ⟨f, hf, hx⟩ := List.mem_flatMap.1 hx
-      obtain ⟨settled, sig, entry, table, _⟩ := part_built R src reads f hf
-      obtain ⟨e, he, at_, acts, c, called, given⟩ := table_call entry (table ▸ hx) is
-      exact ⟨f, hf, e, he, at_, .inl ⟨⟨_, after, into⟩, by simpa using phase, acts, c, called, given⟩⟩
+      obtain ⟨f, hf, e, he, at_, acts, called⟩ := continuation_edge reads into
+      exact ⟨f, hf, e, he, at_, .inl ⟨⟨_, after, into⟩, by simpa using phase, acts, called⟩⟩
     · cases made
-  · have listed := h
-    rw [symbolic_starts] at h
-    obtain ⟨f, hf, h⟩ := List.mem_flatMap.1 h
-    obtain ⟨settled, starts⟩ := part_starts R src f
-    obtain ⟨e, he, at_, started⟩ := starts_edge (starts ▸ h)
-    exact ⟨f, hf, e, .inl he, at_, .inr ⟨listed, started⟩⟩
+  · obtain ⟨f, hf, e, he, at_, started⟩ := start_edge h
+    exact ⟨f, hf, e, .inl he, at_, .inr ⟨h, started⟩⟩
 
 end Source
 
