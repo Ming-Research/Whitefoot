@@ -225,11 +225,13 @@ theorem own (H : Known w permits src env start received m prior) (ready : Ready 
   obtain rfl := Option.some.inj (found'.symm.trans found)
   exact Others.read_own H.base H.free H.reach found (by rw [frames]; exact List.mem_cons_self)
 
-/-- The premises of the operands' walk along the strand's own row. -/
-theorem operands (H : Known w permits src env start received m prior) (ready : Ready m s f)
-    (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written) :
-    OperandPremises env start received m prior s f
-      (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True) fn rd f.point.pos written where
+/-- The first read of an update and the walk after a take use the same
+premises as the ordinary arguments. -/
+theorem for_walk (H : Known w permits src env start received m prior)
+    (at_ : At R src f.point fn tree rd fuel written) {E : Prop}
+    (K : Walking (R.setting src) SourcePt f.readAct E)
+    (on : ∀ {acts st a held}, K.Edge acts st a held → OnEdge R src m prior s f acts st a held) :
+    OperandPremises env start received m prior s f K fn rd f.point.pos written where
   premises := ⟨w, permits, H.base⟩
   free := H.free
   so := H.so
@@ -244,27 +246,50 @@ theorem operands (H : Known w permits src env start received m prior) (ready : R
   keys := H.keys
   fn_ := at_.found
   reads := ⟨tree, fuel, at_.listed⟩
-  edge := fun e => e.on
+  edge := on
+
+/-- The premises of the operands' walk along the strand's own row. -/
+theorem operands (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written) :
+    OperandPremises env start received m prior s f
+      (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True) fn rd f.point.pos written :=
+  H.for_walk at_ _ fun e => e.on
 
 end Known
 
 /-! ## The row evaluates the arguments first -/
 
+/-- The only difference a call may leave between its argument store and
+the store of the acts is at a destination that was taken. -/
+def Agrees (t store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
+  ∀ q : Place,
+    (match c with
+      | .call _ _ dests _ => ∀ d ∈ dests, store.get? d = none → d.overlaps q = false
+      | _ => ∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
+    t.get? q = store.get? q
+
+/-- Reading an update's old value leaves it in the symbolic store, while
+a move empties the row's destination. -/
+theorem agrees_of_take {q : Place} {t store : Store} (same : SameOff q t store) {events : List RowEvent}
+    {entry resume : SourcePt} {args : List (String × Held)} :
+    Agrees t store events (.call entry args [q] resume) :=
+  fun z off => same.holds z (off q List.mem_cons_self same.empty)
+
 /-- How a row that evaluates the arguments `as` first ends: each had a value, the
-acts before the call are taken to an arrival with the store it ended with, and
+acts before the call are taken to an arrival with a store agreeing where required, and
 what it ended with and the values are `Q`'s. -/
 def Ends (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
-    (f : Frame SourcePt) (strand : Strand SourcePt) (st : State (R.setting src)) (inputs : SValuation → Prop)
+    (f : Frame SourcePt) (st : State (R.setting src)) (inputs : SValuation → Prop)
     (rd : ActReads (R.setting src)) (before : List (Act (R.setting src))) (info : CallInfo (R.setting src))
     (as : List (String × Tree)) (Q : List (String × Held) → Control SourcePt → Prop) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) : Prop :=
   ∃ (value : String → Tree → Option (List (Act (R.setting src)) × String)) (nm : String → String)
-    (ps : List (Part (R.setting src))) (b : ArrivalAt (R.setting src)) (out : SValuation → Prop) (fuel : Nat)
+    (ps : List (Part (R.setting src))) (b : ArrivalAt (R.setting src)) (out : SValuation → Prop)
     (args : List (String × Held)),
     Made value nm info.ctx.params as ps ∧ before = ps.flatMap (·.2.1) ∧
       info.values = (ps.filterMap fun p => if p.2.2.2 then none else some (p.1, p.2.2.1)) ∧
       info.refs = (ps.filterMap fun p => if p.2.2.2 then some (p.1, p.2.2.1) else none) ∧
-      Done R src m prior s f strand st inputs rd fuel as ps b out events args ∧ store = b.store ∧ Q args c
+      Captured R src m prior s f st inputs rd as ps b out args ∧ Agrees b.store store events c ∧ Q args c
 
 /-- The row evaluates the arguments `as`, then ends as `Q` says or stops for a
 reason of the source's. -/
@@ -316,7 +341,7 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
     (leads : CallShape.Leads (Evaluates R src strand.reach rd f.readAct dc.args Q)
       (Code.rowAt (R.code src) f.point f.act))
     (present : Present H ready found rd dc.args Q) :
-    FormsProof.Does strand.reach (Ends R src m prior s f strand st inputs rd before info dc.args Q)
+    FormsProof.Does strand.reach (Ends R src m prior s f st inputs rd before info dc.args Q)
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   rcases leads with ⟨fuel', fin, row, rest⟩ | ⟨why, row, owner⟩
   · obtain ⟨ps, made, rfl, values, refs⟩ := info_made read
@@ -330,7 +355,11 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
     obtain ⟨ok, stops⟩ := rest args b.store own
     refine ⟨fun t' events c eq => ?_, stops⟩
     obtain ⟨rfl, rfl, q⟩ := ok t' events c eq
-    exact ⟨_, _, ps, b, out, fuel', args, made, rfl, values, refs, done, rfl, q⟩
+    refine ⟨_, _, ps, b, out, args, made, rfl, values, refs,
+      ⟨done.along, done.entry, done.took, done.place, ?_⟩, fun _ _ => rfl, q⟩
+    intro v holds covers
+    obtain ⟨hs, eq, says⟩ := done.stands v holds covers
+    exact ⟨hs, eq, _, says⟩
   · rw [row]
     exact FormsProof.does_outside fun is => absurd is owner
 
@@ -344,7 +373,7 @@ theorem arguments_given (H : Known w permits src env start received m prior)
     {g : SourceFn} (hg : g ∈ (R.source src).fns) (given : CallEdges.Given (R.stateParams src) before info)
     (callee : info.callee = g.name) {as : List (String × Tree)} {store : Store} {events : List RowEvent}
     {c : Control SourcePt} {Q : List (String × Held) → Control SourcePt → Prop}
-    (ends : Ends R src m prior s f strand st inputs rd before info as Q store events c)
+    (ends : Ends R src m prior s f st inputs rd before info as Q store events c)
     (enters : ∀ args, Q args c →
       ((∃ entry dests resume, c = .call entry (boundArgs g.refParams args) dests resume) ∨
         ∃ entry dest next walk, c = .start entry args dest next walk) ∧
@@ -352,7 +381,7 @@ theorem arguments_given (H : Known w permits src env start received m prior)
       (∀ b ∈ args, b.2.targets.isSome = true → g.refParams.contains b.1 = true) ∧
         ∀ b ∈ args, b.2.targets.isSome = false → (b.1 ∈ info.refs.map (·.1)) → g.refParams.contains b.1 = false)) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
-  obtain ⟨value, nm, ps, b, out, fuel', args, made, rfl, values, refs, done, rfl, q⟩ := ends
+  obtain ⟨value, nm, ps, b, out, args, made, rfl, values, refs, done, agrees, q⟩ := ends
   obtain ⟨sig, entry, _, params, flag⟩ := H.base.reads.entry g hg
   have entered := EntryRows.entered_signature H.base.accepts H.base.reads hg entry given callee
   have inParams : ∀ p ∈ ps, ∃ x ∈ sig.params, x.1 = p.1 ∧ p.2.2.2 = g.refParams.contains p.1 := by
@@ -373,7 +402,7 @@ theorem arguments_given (H : Known w permits src env start received m prior)
     refine param_plain H.base.reads hg ?_
     rw [← params, ← is]
     exact List.mem_map.2 ⟨y, hy, rfl⟩
-  refine ⟨b, out, done.along.taken, done.entry, done.place, done.took, fun _ _ => rfl, ?_⟩
+  refine ⟨b, out, done.along.taken, done.entry, done.place, done.took, agrees, ?_⟩
   obtain ⟨shape, kindsOf⟩ := enters args q
   have pass : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll (ps.flatMap (·.2.1))) b v →
       ∃ params, ReturnArgs (R.setting src) (st.applyAll (ps.flatMap (·.2.1))) info v params ∧

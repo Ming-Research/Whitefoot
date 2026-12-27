@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.OwnProofs.CutRowEvents
@@ -209,11 +210,31 @@ end EventCut
 
 namespace DescribeProof
 
-/-- The stores have the same activations and hold the same at every place apart
-from `q`. -/
+private theorem not_above_consumed {s t : Store} {p q : Place} (put : s.put p none = some t)
+    (exists_ : t.placeExists q = true) : p.covers q = true → q.path.length ≤ p.path.length := by
+  intro covers
+  apply Nat.le_of_not_lt
+  intro lt
+  obtain ⟨root, more, eq⟩ := ov_covers_iff.mp covers
+  unfold Store.placeExists at exists_
+  have held := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp exists_).1).2
+    p.path.length (List.mem_range.mpr lt)
+  have same : (⟨q.root, q.path.take p.path.length⟩ : Place) = p := by
+    rw [root, ← eq, List.take_left]
+  rw [same, Store.holds, StateProof.get?_put_self put] at held
+  cases held
+
+/-- Taking a value cannot create a place for a reference passed later. -/
+theorem before_consume {s t : Store} {p q : Place} (put : s.put p none = some t)
+    (exists_ : t.placeExists q = true) : s.placeExists q = true :=
+  (PlaceFrame.put_exists_of_not_above put (not_above_consumed put exists_)).symm.trans exists_
+
+/-- The row's store `u` is empty at the target. The other store `t` agrees
+off it and includes every place still present in `u`, even an empty one. -/
 structure SameOff (q : Place) (t u : Store) : Prop where
-  acts : t.acts = u.acts
+  empty : u.get? q = none
   holds : ∀ z, q.overlaps z = false → t.get? z = u.get? z
+  places : ∀ z, u.placeExists z = true → t.placeExists z = true
 
 /-- What a store holds above a part taken, before and after. -/
 theorem put_above {s t : Store} {r : Root} {pre : Path} {i : Nat} {rest : Path}
@@ -265,43 +286,19 @@ theorem put_same {s t s' t' : Store} {p z : Place} (hs : s.put p none = some s')
         obtain rfl := Option.some.inj set'
         rw [after, after']
 
-theorem SameOff.put {q p : Place} {s t s' t' : Store} (same : SameOff q s t) (hs : s.put p none = some s')
-    (ht : t.put p none = some t') : SameOff q s' t' where
-  acts := by rw [FrameStep.put_acts hs, FrameStep.put_acts ht, same.acts]
-  holds := fun z apart => put_same hs ht (same.holds z apart)
+theorem SameOff.put {q p : Place} {s t s' t' : Store} (same : SameOff q s t) (apart : q.overlaps p = false)
+    (hs : s.put p none = some s') (ht : t.put p none = some t') : SameOff q s' t' where
+  empty := (StateProof.get?_put_apart ht ((StateProof.overlaps_comm p q).trans apart)).trans same.empty
+  holds := fun z off => put_same hs ht (same.holds z off)
+  places := fun z there => by
+    rw [PlaceFrame.put_exists_of_not_above hs (not_above_consumed ht there)]
+    exact same.places z (before_consume ht there)
 
 /-- The take of a place leaves a store the same off it. -/
 theorem SameOff.of_put {q : Place} {s s' : Store} (h : s.put q none = some s') : SameOff q s s' where
-  acts := (FrameStep.put_acts h).symm
+  empty := StateProof.get?_put_self h
   holds := fun _ apart => (StateProof.get?_put_apart h apart).symm
-
-/-- A place that holds a value in both stores exists in one where it does in the
-other. -/
-theorem SameOff.exists_ {q p : Place} {t u : Store} {x : Held} (same : SameOff q t u) (apart : q.overlaps p = false)
-    (there : u.get? p = some x) (ex : u.placeExists p = true) : t.placeExists p = true := by
-  have root : u.rootExists p.root = true := FrameStep.placeExists_root ex
-  have root : t.rootExists p.root = true := by
-    revert root
-    unfold Store.rootExists
-    rw [same.acts]
-    exact id
-  have there : t.get? p = some x := (same.holds p apart).trans there
-  cases x with
-  | owned v => exact (rel_placeExists_of_root root there).1
-  | _ =>
-    -- a reference is what a whole root holds
-    obtain ⟨r, path⟩ := p
-    cases path with
-    | nil => simp [Store.placeExists, root]
-    | cons i rest =>
-      exfalso
-      unfold Store.get? at there
-      dsimp only at there
-      split at there
-      all_goals first
-        | exact List.cons_ne_nil i rest (by assumption)
-        | (obtain ⟨_, _, no⟩ := Option.map_eq_some_iff.1 there; cases no; done)
-        | (cases there; done)
+  places := fun _ => before_consume h
 
 /-- An access a row makes from one of the stores, apart from `q`, is defined in
 the other. -/
@@ -310,7 +307,7 @@ theorem SameOff.defined {q : Place} {t u : Store} {x : Held} {a : Access} {hs : 
     a.defined t hs = true := by
   unfold Access.defined at ok ⊢
   simp only [Bool.and_eq_true] at ok ⊢
-  refine ⟨⟨same.exists_ apart there ok.1.1, ?_⟩, ok.2⟩
+  refine ⟨⟨same.places _ ok.1.1, ?_⟩, ok.2⟩
   rw [Bool.or_eq_true]
   exact .inr (by unfold Store.holds; rw [same.holds _ apart, there]; rfl)
 
@@ -379,7 +376,7 @@ theorem row_same_off {P : Type} {r : StrandReach} {start : Row P} {initial : Sto
         obtain ⟨t', ht⟩ := FirstAccess.put_none (s := t) (q := p.redirectBy r.redirect)
           (by unfold Store.holds; rw [there']; rfl)
         rw [same.defined off there ok, there', hu, ht]
-        exact ih x (path.step (.consume rfl ok there hu)) (took.more _) (same.put ht hu)
+        exact ih x (path.step (.consume rfl ok there hu)) (took.more _) (same.put off ht hu)
   | write p v next _ =>
     intro t u acc path took _
     exact absurd rfl (apart path took rfl).2

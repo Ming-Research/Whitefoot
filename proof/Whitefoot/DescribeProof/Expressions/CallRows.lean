@@ -3,7 +3,7 @@ import Whitefoot.DescribeProof.Expressions.OwnNames
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Transfers
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.DescribeProof.Expressions.MovedTarget
 import Whitefoot.SourceRowsProof
 
 /-!
@@ -17,7 +17,7 @@ with the row's store (`arguments_done`), or an argument stops the row, for a
 reason of an operation's only where an act of that argument is an undefined site
 of the edge.
 
-`Done.passes` is of a row that ends right after its arguments, as that of a
+`Captured.passes` is of a row that ends right after its arguments, as that of a
 call into a body or of a start does: the values it passes are what the names of
 the call stand for.
 -/
@@ -68,21 +68,6 @@ end Typed
 /-! ## A place passed by reference existed when borrowed -/
 
 section Presence
-
-private theorem before_consume {s t : Store} {p q : Place} (put : s.put p none = some t)
-    (exists_ : t.placeExists q = true) : s.placeExists q = true := by
-  refine (PlaceFrame.put_exists_of_not_above put (q := q) ?_).symm.trans exists_
-  intro covers
-  apply Nat.le_of_not_lt
-  intro lt
-  obtain ⟨root, more, eq⟩ := ov_covers_iff.mp covers
-  unfold Store.placeExists at exists_
-  have held := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp exists_).1).2
-    p.path.length (List.mem_range.mpr lt)
-  have same : (⟨q.root, q.path.take p.path.length⟩ : Place) = p := by
-    rw [root, ← eq, List.take_left]
-  rw [same, Store.holds, get?_put_self put] at held
-  cases held
 
 private def Needed (r : StrandReach) (u : Store) (evs : List RowEvent) (c : Control SourcePt)
     (p : Place) (row : Row SourcePt) : Prop :=
@@ -149,6 +134,21 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
   {ready : Ready m s f} {found : m.strand? s = some strand} {plain : strand.reach.redirect = []}
   {writes : WritesTake R src env start m prior}
+
+/-- The names after argument evaluation stand for the values passed. An update
+can read its first operand where the written argument moves it. -/
+structure Captured (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src))
+    (inputs : SValuation → Prop) (rd : ActReads (R.setting src)) (as : List (String × Tree))
+    (ps : List (Part (R.setting src))) (b : ArrivalAt (R.setting src)) (out : SValuation → Prop)
+    (args : List (String × Held)) : Prop where
+  along : FormsProof.Along R src m prior s f st0 inputs (ps.flatMap (·.2.1)) b out
+  entry : b.entry = (R.reading src m prior s f).entry
+  took : b.took = (R.reading src m prior s f).took
+  place : b.place = (R.reading src m prior s f).place
+  stands : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) b v →
+    ∃ hs, args = (as.map (·.1)).zip hs ∧ ∃ ns,
+      OperandsStand rd (st0.applyAll (ps.flatMap (·.2.1))) v ns (ps.map (·.2.2.1)) hs
 
 /-- What is after the arguments of a row, from the arrival `b` their acts are
 taken to: the row has `b`'s store there, the records `own` and the values
@@ -240,10 +240,10 @@ theorem zip_name {α β γ : Type} (g : α → β) {xs : List α} {hs : List γ}
 /-- Where each value is of the kind its parameter asks, the values the row has
 for the arguments are those the call's names stand for in the frame it returns
 to. -/
-theorem Done.passes (laws : StateLaws (R.setting src)) {info : CallInfo (R.setting src)} {fuel : Nat}
+theorem Captured.passes (laws : StateLaws (R.setting src)) {info : CallInfo (R.setting src)}
     {as : List (String × Tree)} {ps : List (Part (R.setting src))} {b : ArrivalAt (R.setting src)}
-    {out : SValuation → Prop} {own : List RowEvent} {args : List (String × Held)}
-    (done : Done R src m prior s f strand st0 inputs rd fuel as ps b out own args)
+    {out : SValuation → Prop} {args : List (String × Held)}
+    (done : Captured R src m prior s f st0 inputs rd as ps b out args)
     {value : String → Tree → Option (List (Act (R.setting src)) × String)} {nm : String → String}
     (made : Made value nm info.ctx.params as ps)
     (values : info.values = ps.filterMap fun p => if p.2.2.2 then none else some (p.1, p.2.2.1))
@@ -255,7 +255,7 @@ theorem Done.passes (laws : StateLaws (R.setting src)) {info : CallInfo (R.setti
       ∃ params, ReturnArgs (R.setting src) (st0.applyAll (ps.flatMap (·.2.1))) info v params ∧
         ∀ e ∈ params, (e.name, e.held) ∈ args := by
   intro v holds covers
-  obtain ⟨hs, rfl, stands⟩ := done.stands v holds covers
+  obtain ⟨hs, rfl, _, stands⟩ := done.stands v holds covers
   obtain ⟨len, each⟩ := stands_each stands
   rw [← made.names] at kinds ⊢
   refine return_args laws values refs formed (by rw [len, List.length_map]) (fun p h mem => ?_) fun p h mem => ?_

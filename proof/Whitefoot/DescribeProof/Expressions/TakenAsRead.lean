@@ -13,7 +13,7 @@ walk of the target is the one of an atom that reads the place, but for its last
 access. `takingWalk` walks such an atom: it stands beside an arrival where the
 row stands before the same accesses, or before the take that the read is for
 (`Seen`). So what the induction over atoms says of a read (`PlacesTo.reads`)
-holds of the target the row takes (`target_moved`).
+holds of the target the row takes (`target_read`).
 
 What the row takes there is an owned value (`taken_owned`), so after the take
 its store still has each reference and each complete value it had elsewhere,
@@ -303,6 +303,7 @@ inductive Seen {P : Type} : Row P → Row P → Prop
   | read (p : Place) {k l : Held → Row P} : (∀ h, Seen (k h) (l h)) → Seen (.read p k) (.read p l)
   | consume (p : Place) (mark : Bool) {k l : Held → Row P} : (∀ h, Seen (k h) (l h)) →
       Seen (.consume p k mark) (.consume p l mark)
+  | done (row : Row P) : Seen row (.outside "")
   | taken (p : Place) (k : Held → Row P) : Seen (.consume p k true) (.read p fun _ => .outside "")
 
 theorem Seen.operands {P : Type} : OperandRelation (P := P) (P' := P) Seen where
@@ -453,15 +454,52 @@ def takingWalk (h : DescribePremises w permits src env start received)
 
 variable {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
-/-- The record of an update's target taken at the place `p`, which held `x`. -/
-abbrev targetTaken (r : StrandReach) (p : Place) (x : Held) : RowEvent :=
-  .access { kind := .consume, place := p.redirectBy r.redirect, updateTarget := true } (some x)
+/-- At the last access both ways of passing the old value perform the
+same read for the acts. A move also empties the target in the row. -/
+private theorem target_step (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    {moves : Bool} {p : Place} {k : Held → Row SourcePt} {u : Store} {acc : List RowEvent}
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (if moves then .consume p k true else .read p k) u acc) :
+    ∃ y t a v, Walks (Q := SourcePt) strand.reach u (fun k => .read p k)
+        (.gives u [.access { kind := .read, place := p.redirectBy strand.reach.redirect } none] y) ∧
+      RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k y) t (acc ++ [.access a v]) ∧
+      KeepsComplete t u ∧ (u = t ∨ Took p (acc ++ [.access a v]) ∧ SameOff p u t) := by
+  cases moves with
+  | false =>
+    obtain ⟨added, next, t, step⟩ : ∃ added next t, RowAdvance strand.reach (.read p k) u
+        { kind := .read, place := p.redirectBy strand.reach.redirect } added next t :=
+      row_goes h free reach ready found (row := .read p k) path
+    cases step with
+    | read _ defined holds =>
+      refine ⟨_, u, _, none, ?_, .step path (.read rfl defined holds), FormsProof.keepsComplete_refl _, .inl rfl⟩
+      intro k' acc'
+      simp [execRow, defined, holds]
+  | true =>
+    have path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.consume p k true) u acc := path
+    obtain ⟨y, t, there, put, step⟩ := row_consumes h free reach ready found path
+    have owned := row_takes_owned h free reach ready found path there
+    refine ⟨y, t, _, some y, read_where_takes step there, .step path step,
+      KeepsComplete.of_consume put fun v get => ?_, .inr ⟨?_, ?_⟩⟩
+    · obtain rfl := Option.some.inj (there.symm.trans get)
+      exact owned
+    · unfold Took
+      rw [RowEvent.accesses_append]
+      refine ⟨{ kind := .consume, place := p.redirectBy strand.reach.redirect, updateTarget := true },
+        List.mem_append_right _ List.mem_cons_self, rfl, rfl, ?_⟩
+      change p.redirectBy strand.reach.redirect = p
+      rw [plain]
+      rfl
+    · have eq : p.redirectBy strand.reach.redirect = p := by rw [plain]; rfl
+      rw [eq] at put
+      exact SameOff.of_put put
 
-/-- A row that takes the target of an update stops while it finds the place, as
-the acts that read the target do, or takes the value `x` they name, which is an
-owned one, and goes on beside the arrival of the read with nothing left at the
-target. -/
-theorem target_moved {h : DescribePremises w permits src env start received}
+/-- A row stops while finding the target, or passes the value its read
+names. The remaining row starts at a cut that records whether it took the
+target and how its store compares to the arrival's. -/
+theorem target_read {h : DescribePremises w permits src env start received}
     {free : RaceFreeRuns (R.started src start received) env}
     {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
     {ready : Ready m s f} {found : m.strand? s = some strand} {plain : strand.reach.redirect = []}
@@ -472,25 +510,20 @@ theorem target_moved {h : DescribePremises w permits src env start received}
     (gives : atomActs rd name fuel' (.node "atom" [p]) = some (acts, x)) {later : List (Act (R.setting src))}
     {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
     (edge : EdgeOf R src m prior s f (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
-    {enter : Place → Held → Row SourcePt}
+    {enter : Place → Held → Row SourcePt} {moves : Bool}
     (row : RowAt R src m s f strand True (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun z =>
-      .consume z.place (enter z.place) true) acc st b) :
+      if moves then .consume z.place (enter z.place) true else .read z.place (enter z.place)) acc st b) :
     (∃ why, Walks (Q := SourcePt) strand.reach b.store
         (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) (.stops why) ∧
       WalkTaken (α := Held) st acts b held (fun _ _ => True) (fun _ _ _ => True) [] (.stops why)) ∨
-    ∃ (evs : List RowEvent) (z : KeyedPlace) (y : Held) (t : Store) (b1 : ArrivalAt (R.setting src))
+    ∃ (own : List RowEvent) (p' : Place) (y : Held) (t : Store) (b1 : ArrivalAt (R.setting src))
         (out : SValuation → Prop),
-      Walks (Q := SourcePt) strand.reach b.store (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p)
-        (.gives b1.store evs z) ∧
       ActsTaken (R.setting src) st acts b b1 held out ∧
       (∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) b1 v →
         StandsFor rd (st.applyAll acts) (placeExpr p) x v y) ∧
-      b1.store.put (z.place.redirectBy strand.reach.redirect) none = some t ∧
-      RowAdvance strand.reach (.consume z.place (enter z.place) true) b1.store
-        { kind := .consume, place := z.place.redirectBy strand.reach.redirect, updateTarget := true }
-        [targetTaken strand.reach z.place y] (enter z.place y) t ∧
-      RowAt R src m s f strand False (enter z.place y)
-        (acc ++ evs ++ [targetTaken strand.reach z.place y]) (st.applyAll acts) b1 := by
+      RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (enter p' y) t own ∧
+      (b1.store = t ∨ Took p' own ∧ SameOff p' b1.store t) ∧
+      RowAt R src m s f strand False (enter p' y) own (st.applyAll acts) b1 := by
   obtain ⟨ps, rfl⟩ := RootTypes.node_of is (by decide)
   have walkEq : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
       (.node "atom" [.node "place" ps]) : (Held → Row SourcePt) → Row SourcePt) = fun k =>
@@ -500,7 +533,10 @@ theorem target_moved {h : DescribePremises w permits src env start received}
     (fun _ => .outside "") edge placed (by
       rw [walkEq]
       refine ⟨row.valid, .inr ⟨_, ?_, row⟩⟩
-      exact (Seen.operands.operands _ _ _ _ _).2.1 _ _ _ fun z => .taken z.place (enter z.place))
+      refine (Seen.operands.operands _ _ _ _ _).2.1 _ _ _ fun z => ?_
+      cases moves
+      · exact .read _ fun _ => .done _
+      · exact .taken z.place (enter z.place))
   have here := here.resolve_left fun missing => missing.1 rfl
   rw [walkEq] at here
   have asWalk : ∀ {e : WalkEnd Held} {W : (Held → Row SourcePt) → Row SourcePt},
@@ -523,10 +559,9 @@ theorem target_moved {h : DescribePremises w permits src env start received}
       cases Walks.unique walk whole
   | gives s1 evs z =>
     have path := FormsProof.prefix_after path (pass _)
-    obtain ⟨y, t, there, put, step⟩ := row_consumes h free reach ready found path
-    have owned := row_takes_owned h free reach ready found path there
-    have whole := Walks.bind (V := fun (z : KeyedPlace) (k : Held → Row SourcePt) => .read z.place k) one
-      (read_where_takes step there)
+    obtain ⟨y, t, a, v, read, rest, keeps, off⟩ :=
+      target_step h free reach ready found plain (moves := moves) (p := z.place) (k := enter z.place) path
+    have whole := Walks.bind (V := fun (z : KeyedPlace) (k : Held → Row SourcePt) => .read z.place k) one read
     cases here with
     | stops _ walk _ =>
       have walk := asWalk walk
@@ -537,17 +572,14 @@ theorem target_moved {h : DescribePremises w permits src env start received}
       have ends := Walks.unique walk whole
       simp only [WalkEnd.after, WalkEnd.gives.injEq] at ends
       obtain ⟨rfl, rfl, rfl⟩ := ends
-      refine .inr ⟨evs, z, _, t, b1, out, one, taken, value, put, step, ⟨t, .step path step,
-        KeepsComplete.of_consume put fun v get => ?_, False.elim⟩, ?_⟩
-      · obtain rfl := Option.some.inj (there.symm.trans get)
-        exact owned
-      · have valid := left.1
-        rw [← List.append_assoc] at valid
-        refine validWith_more (fun e mem => ⟨_, _, List.mem_singleton.mp mem⟩)
-          ((validWith_reads fun e mem => ?_).mp valid)
-        rw [List.mem_singleton] at mem
-        subst mem
-        rfl
+      refine .inr ⟨_, z.place, _, t, b1, out, taken, value, rest, off, ⟨t, rest, keeps, False.elim⟩, ?_⟩
+      have valid := left.1
+      rw [← List.append_assoc] at valid
+      refine validWith_more (fun e mem => ⟨_, _, List.mem_singleton.mp mem⟩)
+        ((validWith_reads fun e mem => ?_).mp valid)
+      rw [List.mem_singleton] at mem
+      subst mem
+      rfl
 
 end Rows
 

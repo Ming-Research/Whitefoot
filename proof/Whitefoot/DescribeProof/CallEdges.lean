@@ -75,13 +75,14 @@ def ReadBy (prm : RowParams) (src : Source) (rd : ActReads σ) (fuel : Nat) (s :
   (s.prod = "set_stmt" → updateOf prm src s = none) ∧
       (∃ nm result site, callInfoOf rd fuel dc nm result site = some (acts, info)) ∨
     ∃ u nm result site ver write, s.prod = "set_stmt" ∧ updateOf prm src s = some u ∧
-      updateActs rd fuel dc u nm result site ver = some (acts, info, write)
+      updateActs rd fuel dc u nm result site ver = some (acts, info, write) ∧
+      ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y
 
 theorem ReadBy.given {prm : RowParams} {src : Source} {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat}
     {s : Tree} {dc : DeclaredCall σ} {acts : List (Act σ)} {info : CallInfo σ}
     (h : ReadBy prm src rd fuel s dc acts info) (declared : sp.declared dc.callee = some dc.decl) :
     GivenBy sp dc acts info := by
-  rcases h with ⟨_, _, _, _, made⟩ | ⟨_, _, _, _, _, _, _, _, made⟩
+  rcases h with ⟨_, _, _, _, made⟩ | ⟨_, _, _, _, _, _, _, _, made, _⟩
   · exact given_of declared made
   · exact given_update declared made
 
@@ -301,14 +302,21 @@ theorem make_assigned (kind : (testKind? s).getD s.prod = "set_stmt") (expr : s.
     (h : declaredCall? prm sp src e = some dc) (none_ : updateOf prm src s = none) : Placing prm sp src s dc :=
   ⟨⟨e, .assigned (kind_of kind (by decide) (by decide)).1 expr, h⟩, fun _ => none_⟩
 
+private theorem argument_names (pt : SourcePt) (x y : String)
+    (eq : s!"{pt.pos}.{pt.phase} {s!"argument {x}"}" = s!"{pt.pos}.{pt.phase} {s!"argument {y}"}") : x = y := by
+  have chars := congrArg String.toList eq
+  simp only [String.toList_append, List.append_cancel_left_eq] at chars
+  exact String.toList_injective chars
+
 theorem make_update {u : UpdateCall} {nm : String → String} {result site ver : String}
     {acts : List (Act σ)} {info : CallInfo σ} {write : Act σ} (kind : (testKind? s).getD s.prod = "set_stmt")
     (expr : s.kids.find? (·.prod == "expr") = some e) (h : declaredCall? prm sp src e = some dc)
     (is : updateOf prm src s = some u)
-    (given : updateActs rd fuel dc u nm result site ver = some (acts, info, write)) :
+    (given : updateActs rd fuel dc u nm result site ver = some (acts, info, write))
+    (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y) :
     ∃ dc, Making prm sp src s dc ∧ ReadBy prm src rd fuel s dc acts info :=
   have kind := (kind_of kind (by decide) (by decide)).1
-  ⟨dc, ⟨e, .assigned kind expr, h⟩, .inr ⟨u, nm, result, site, ver, write, kind, is, given⟩⟩
+  ⟨dc, ⟨e, .assigned kind expr, h⟩, .inr ⟨u, nm, result, site, ver, write, kind, is, given, names⟩⟩
 
 theorem make_given (kind : (testKind? s).getD s.prod = "give_stmt") (expr : s.kids.find? (·.prod == "expr") = some e)
     (h : declaredCall? prm sp src e = some dc) : Placing prm sp src s dc :=
@@ -554,7 +562,7 @@ theorem stmtEdges_sited {s : Tree} :
          exact hWith _ _ _ _ _ (by making))
       | exact (hUpdate _ _ _ _ _ _ (make_update (by assumption)
           (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption)
-          (by assumption))).sited
+          (by assumption) (argument_names pt))).sited
           (by assumption)
       | exact hStart _ _ (by assumption)
           (.alone (kind_of (by assumption) (by decide) (by decide)).1 (by assumption))
