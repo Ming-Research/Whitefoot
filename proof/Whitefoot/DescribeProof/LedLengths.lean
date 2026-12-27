@@ -178,4 +178,60 @@ theorem slot_at_walk (laws : StateLaws σ) {st check : State σ} {v : SValuation
   exact slot_bounded laws sound formed covered folds whole subs offset rooted type₀ leads element plain single
     typedW typedX read (fun h => (known h len).trans len.symm) bounded
 
+/-- The facts about the checking state used at one step. The version
+names at the two cuts need not agree. -/
+structure CheckedAt (derives : State σ → Obligation → Bool) (st : State σ) (v : SValuation)
+    (a : ArrivalAt σ) (root : String) (d : FormalReads) (ty : σ.Ty) (path : SPath) (step : SStep)
+    (check : State σ) (u : SValuation) (b : ArrivalAt σ) : Prop where
+  well : check.WellFormed = true
+  covers : CoversUnder σ check b u
+  folds : StoresFold b
+  formal : check.formal? root = some d
+  version : ∃ ver, check.rootVer root = some ver ∧ check.tyOf ver = some ty
+  nodes : ∀ i ∈ path.subscripts, check.node? (check.canon i) = st.node? (st.canon i)
+  subs : path.subscripts.all check.readsVal = true
+  operand : ∀ i, step = .index i → ∀ z, offsetAt st v i = some z →
+    ∃ bits sign, OperandHolds σ check u i (.owned (.int bits sign z))
+  listed : check.partListed derives root path step = true
+  bound : ∀ i, step = .index i → Bounded derives check root path i
+  positions : ∀ s ∈ path ++ [step],
+    Positions (offsetAt st v) (frozenIndex st a.entry (evalAll σ v st) d) (check.isPosition derives d) s
+
+/-- Once the offsets up to a step are available, either its type and
+bound settle the part or the listed observation settles it. -/
+theorem part_at_walk (laws : StateLaws σ) {st check : State σ} {v v₀ : SValuation} {a a₀ : ArrivalAt σ}
+    {d : FormalReads} {root ver : String} {ty el u : σ.Ty} {V W X x y : Owned} {q : Path}
+    {first front : SPath} {s : SStep} {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    (well : st.WellFormed = true) (covers : CoversUnder σ st a v) (formal : st.formal? root = some d)
+    (at_ : st.rootVer root = some ver) (typed : st.tyOf ver = some ty)
+    (value : contentValue (evalAll σ v st) ver = some V)
+    (capture : a.capture d = contentIn (evalAll σ v st) d.capture)
+    (start : WalkStart st v a d ty V first el W X)
+    (walkX : walkPath σ (offsetAt st v) X el front = some (q, u))
+    (walkW : walkPath σ (offsetAt st v) W el front = some (q, u))
+    (atX : X.at? q = some x) (atW : W.at? q = some y)
+    (typedW : σ.typed y u = true) (typedX : σ.typed x u = true)
+    (checked : CheckedAt derives st v a root d ty (first ++ front) s check v₀ a₀) :
+    PartAlike σ (offsetAt st v) u y x s := by
+  obtain ⟨_, rooted, type₀⟩ := checked.version
+  have leads : pathTy σ ty (first ++ front) = some u := by
+    have rest := Writes.walk_type walkX
+    cases start with
+    | plain _ _ _ => exact rest
+    | run _ _ _ _ _ elTy _ _ => simp only [List.singleton_append, pathTy, elTy, Option.bind_some, rest]
+  have whole : first ++ front ≠ [] ∨ check.projectionOf root = none := by
+    cases start with
+    | plain mode _ _ => right; rw [projection_of_formal checked.formal, mode]; rfl
+    | run => left; simp
+  refine checked_part laws checked.formal rooted type₀ leads whole checked.listed typedW typedX ?_ ?_
+  · intro i is_ t element plain single z offset
+    obtain ⟨_, _, operand⟩ := checked.operand i is_ z offset
+    exact slot_at_walk laws sound well covers formal at_ typed value capture start walkX atX atW
+      checked.formal checked.nodes checked.well checked.covers checked.folds whole checked.subs operand
+      rooted type₀ element plain single typedW typedX (checked.bound i is_)
+  · intro n mem names
+    exact part_from_region laws covers formal at_ typed value capture start walkX walkW atX atW mem names
+      (fun step inside => checked.positions step (List.mem_append_left _ inside))
+      (checked.positions s (List.mem_append_right _ List.mem_cons_self))
+
 end Kernel.LedAlike
