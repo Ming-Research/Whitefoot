@@ -24,8 +24,8 @@ def mainOf (body : List String) : Source :=
 its form. -/
 abbrev Listed := SPos × Nat × SiteForm
 
-/-- The second case's parameters, with the operations `imin` and `imax` and the
-prelude's `True` resolved, which that case names nowhere. -/
+/-- Extend the second case's resolution to `imin`, `imax`, the prelude's Boolean
+constructors and the struct of the invariant example. -/
 def params : RowParams :=
   { secondCaseParams with
     callee := fun src path =>
@@ -33,6 +33,8 @@ def params : RowParams :=
       | ["imin"] => .operation "imin"
       | ["imax"] => .operation "imax"
       | ["True"] => .construction 1 []
+      | ["False"] => .construction 0 []
+      | ["Index"] => .construction 0 ["value"]
       | _ => secondCaseParams.callee src path }
 
 def derived (src : Source) : List Listed :=
@@ -88,6 +90,32 @@ def summing (before body : List String) : Source := mainOf (before ++ ["  let s 
 /-- Each iteration adds its number to `s`. -/
 def add : String := "    set s = s +wrap i;"
 
+def markFound : Source :=
+  mainOf ("  let found = False();" :: times 2 ["    set found = True();"])
+
+/-- Only the return of `settled` establishes the invariant of `Index`.
+The conditional must discharge its obligations without that return. -/
+def afterSettled (rhs : String) : Source :=
+  programOf ["struct Index {", "  value: u64;", "  invariant bounded(index): index.value < 4_u64;", "}",
+    "fn settled(value: u64) -> result: unit pure contract {", "  ensures value < 4_u64;", "} {",
+    "  if value < 4_u64 {", "    return unit;", "  }", "  loop {", "  }", "}",
+    "fn example(x: u64, flag: Bool) -> result: unit pure {",
+    "  let one = settled(value: x);", "  if flag {", s!"    let idx = {rhs};", "  }", "  return unit;", "}"]
+
+def constructsIndex : Source := afterSettled "Index(value: x)"
+
+#eval show IO Unit from do
+  let some f := constructsIndex.fn? "example" | throw <| IO.userError "missing example"
+  let m := SoloMember.statement [0] [1]
+  let c := MemberCtx.of params constructsIndex f [] m
+  let reasons := m.unproved params constructsIndex f (soloCode params constructsIndex f [m])
+  unless !c.owesNothing && reasons.contains "an invariant or a certificate" && !c.proved do
+    throw <| IO.userError s!"Index invariant missed: shortcut {c.owesNothing}, reasons {reasons}, proved {c.proved}"
+
+-- A resolver that does not know the initializer cannot supply its type.
+#guard (sitesOf { params with callee := fun src path =>
+  if path == ["False"] then .unresolved "unknown initializer" else params.callee src path } markFound).isEmpty
+
 /-- A function whose own binding has the name of the cell. -/
 def twice : List String :=
   ["fn twice(k: u64) -> result: u64 pure {", "  let s = k;", "  set s = s +wrap k;", "  return s;", "}"]
@@ -130,6 +158,8 @@ def expected : List (String × Source × List Listed) := [
   ("an offset each iteration computes alike",
     mainOf (array "a" 3 :: times 3 ["    let k = i - i;", "    set a[k] = i;"]), []),
   ("a bound only an earlier member establishes", bounded [], []),
+  ("a construction relying on an earlier member's postcondition", constructsIndex, []),
+  ("the same conditional without the construction", afterSettled "x", [lets]),
   ("the same bound before the run", bounded ["  if 3_u64 <= k {", "    return unit;", "  }"], [([1], 2, .run)]),
   ("a member whose obligation needs its inner loop's invariant (#2138)", held noted "j", [([0], 2, .run)]),
   ("a member whose inner loop states an invariant nothing needs (#2138)", held noted "q",
@@ -189,6 +219,7 @@ def expected : List (String × Source × List Listed) := [
   ("the old value as the right operand", summing [] ["    set s = i +wrap s;"], [([1], 1, .loop)]),
   ("a row written as a call", summing [] ["    let k = i +wrap 4_u64;", "    set s = imin(s, k);"], [([1], 1, .loop)]),
   ("one mark", summing [] ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"], [([1], 1, .loop)]),
+  ("a Bool initialized by False", markFound, [([1], 1, .loop)]),
   ("a mark that is a construction with no field",
     mainOf ("  let b = 0_u64 == 1_u64;" :: times 4 ["    if i == 2_u64 {", "      set b = True();", "    }"]),
     [([1], 1, .loop)]),
@@ -243,6 +274,7 @@ def rebound : Source :=
     ["  let a = 7_u64;", "  total(r: &a, p: &a);"]
 
 def listed : List (String × Source × List (SPos × List (String × String))) := [
+  ("a Bool marked True", markFound, [([1], [cell "found" 0 "variant 1"])]),
   ("iterations that add to one binding", summing [] [add], [([1], [cell "s" 0 "+wrap u64"])]),
   ("two bindings", summing ["  let t = 1_u64;"] [add, "    set t = t *wrap 3_u64;"],
     [([0], []), ([2], [cell "s" 1 "+wrap u64", cell "t" 0 "*wrap u64"]),
