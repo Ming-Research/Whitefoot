@@ -114,7 +114,7 @@ theorem born (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.va
         · refine .inr ⟨m0, m, before, s, List.suffix_refl _, was, there, step, st, f, store, es, k, w, v, d, n, run, row,
             Classical.byContradiction fun other => walk ?_⟩
           unfold Machine.walk? at bare ⊢
-          rw [added, FrameObjects.find?_new, bare, Option.none_or, if_neg fun e => other e.symm]
+          rw [added, FrameObjects.find?_new, bare, Option.none_or, ite_eq_right fun e => other e.symm]
     · rcases born real before m0 earlier was with start | ⟨n, n', later, s, sub, rest⟩
       · exact .inl start
       · exact .inr ⟨n, n', later, s, sub.trans (List.suffix_cons _ _), rest⟩
