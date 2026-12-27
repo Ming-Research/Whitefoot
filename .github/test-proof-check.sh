@@ -1641,26 +1641,23 @@ fast_room() {
     cp "$sources" "$runner/proof-start.pl"
     printf 'echo "asked $*"\n[ %s != 0 ] || echo machines=%s >> "$GITHUB_OUTPUT"\nexit %s\n' "$2" "$3" "$2" > "$runner/proof-room.sh"
     : > "$runner/output"
-    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY=$4 REQUESTED_COMMIT=${requested_commit:-$(git rev-parse HEAD)} \
+    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY=$4 REQUEST_WORK=${request_work-} \
+        GITHUB_ACTOR=${request_actor-'ming-research-app[bot]'} \
         bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
     [ "$(cat "$runner/output")" = "$5" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
     [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$6" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
     if [ -n "$7" ]; then want="asked $7 30 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
-fast_room 'a large build with no trial ref' 0 6 '' room=true '[0,1,2,3]' 81
+request_work=480 fast_room 'the switch request' 0 6 '' room=true '[0,1,2,3]' 84
+# Even at a switch trial tip, only the requesting work gets priority.
+git update-ref refs/remotes/origin/wf-try/work-480-26e0fade/call/18 HEAD
+request_work=481 fast_room 'another work at a switch tip' 0 3 '' room=true '[0,1,2]' 81
+request_work=0480 fast_room 'a noncanonical number' 0 6 '' room=true '[0,1,2,3]' 81
+request_actor=someone request_work=480 fast_room 'a manual dispatch' 0 6 '' room=true '[0,1,2,3]' 81
+fast_room 'no work supplied' 0 6 '' room=true '[0,1,2,3]' 81
 fast_room 'a large build without room' 1 6 '' '' '[0,1,2,3]' 81
 fast_room 'nothing to divide' 0 6 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
-switch_trial=refs/remotes/origin/wf-try/work-480-26e0fade/call
-git update-ref "$switch_trial/17" HEAD^
-git update-ref "$switch_trial-extra/18" HEAD
-fast_room 'an ancestor and a similar ref' 0 3 '' room=true '[0,1,2]' 81
-git update-ref -d "$switch_trial-extra/18"
-git update-ref "$switch_trial/18" HEAD
-fast_room 'the exact switch tip' 0 6 '' room=true '[0,1,2,3]' 84
-requested_commit=$(git rev-parse HEAD^) fast_room 'another commit requested' 0 6 '' room=true '[0,1,2,3]' 81
-git update-ref refs/remotes/origin/wf-try/work-481-26e0fade/call/18 HEAD
-fast_room 'two works share the tip' 0 6 '' room=true '[0,1,2,3]' 81
 git reset -q --hard "$before_kinds"
 rm -r .github proof/whitefoot-times
 
