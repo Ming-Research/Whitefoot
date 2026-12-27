@@ -284,7 +284,7 @@ def productsAfter (src : Source) (st : State (siteStateSetting src)) (acts : Lis
 back edge cannot supply a product missing on the first visit. -/
 def productsInto (src : Source) (states : List (SPt × State (siteStateSetting src)))
     (available : List (SPt × HeldProducts)) (into : Into (siteStateSetting src) SPt) : HeldProducts :=
-  let incoming := into.edges.map fun (q, acts) =>
+  let incoming : List HeldProducts := into.edges.map fun (q, acts) =>
     match states.lookup q with
     | none => []
     | some st =>
@@ -295,7 +295,7 @@ def productsInto (src : Source) (states : List (SPt × State (siteStateSetting s
       | _ => made
   match incoming with
   | [] => []
-  | first :: rest => first.filter fun (x, y, _) => rest.all fun arm => arm.hasPair x y
+  | first :: rest => first.filter fun (x, y, _) => rest.all fun arm => HeldProducts.hasPair arm x y
 
 /-- What part L10 reads at a local invariant's certificate of a source, `made`
 being the products the state has. No
