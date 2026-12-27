@@ -1654,6 +1654,9 @@ import Whitefoot.DescribeProof.KnownReferents.Arms
 import Whitefoot.DescribeProof.KnownReferents.Children
 import Whitefoot.DescribeProof.KnownReferents.Destructure
 import Whitefoot.DescribeProof.KnownReferents.Row
+import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
+import Whitefoot.DescribeProof.KnownReferents.Headers
+import Whitefoot.DescribeProof.KnownReferents.Functions
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof

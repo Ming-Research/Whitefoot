@@ -10,13 +10,13 @@ a fixed reference, and each field gets a fresh local binding.
 
 namespace Kernel.DescribeProof.KnownReferents
 
-open RootTypes (Root Own stmt_derived root_of found_prod)
+open RootTypes (Own stmt_derived root_of)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {consts : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove} {rd : ActReads σ}
   {s s0 p v : Tree}
 
-theorem moved_operand (R : Root s0.stmt) (is : s0.stmt.prod = "let_stmt")
+theorem moved_operand (R : RootTypes.Root s0.stmt) (is : s0.stmt.prod = "let_stmt")
     (mem : p ∈ s0.stmt.kids) (place : p.prod = "place") (move : hasLeaf s0.stmt.kids "move" = true) :
     Tree.node "expr" [.node "atom" [wordLeaf "move", p]] ∈ rowExprs s0.stmt := by
   have some_ : ∃ e, e ∈ rowExprs s0.stmt := by
@@ -35,7 +35,8 @@ theorem moved_operand (R : Root s0.stmt) (is : s0.stmt.prod = "let_stmt")
       have no := List.findSome?_eq_none_iff.1 found p mem
       simp [select, place, move, letRights] at no
   obtain ⟨e, he⟩ := some_
-  rwa [RootTypes.place_operand R is mem place he] at he
+  rw [RootTypes.place_operand R is mem place he] at he
+  exact he
 
 theorem move_leaf (kids : s.kids = s0.stmt.kids.map fun k => if k.prod == "place" then v else k)
     (kind : v.prod = "place") (move : hasLeaf s.kids "move" = true) : hasLeaf s0.stmt.kids "move" = true := by
@@ -70,7 +71,7 @@ theorem taken_apart (reads : StateReading src prm sp consts) (hf : f ∈ src.fns
         exact stmt_seen reads hf hs (by rw [is]; decide) (by rw [is]; decide)
           ((Own.self (by rw [is]; decide)).kid R mem (by rw [place]; decide))
       cases move : hasLeaf s.kids "move" with
-      | false => exact read_input reads hf names seen (same.trans place)
+      | false => exact read_input reads hf names seen (by rw [same]; exact place)
       | true =>
         have listed : (q, s0) ∈ statementsOf f := List.mem_filterMap.2 ⟨q, mem_bodyPositions hs, by rw [hs]; rfl⟩
         have checked := List.all_eq_true.1 (Bool.and_eq_true_iff.1 (reads.known.used f hf)).2 _ listed
