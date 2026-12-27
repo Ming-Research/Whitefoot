@@ -19,7 +19,10 @@ private theorem runs_here {σ : StateSetting} {prm : RowParams} {sp : SourceStat
     (declared : declaredCall? prm sp src e = some dc) (none_ : callOf prm src e = none) :
     dc.enters = false := by
   unfold declaredCall? at declared
-  rw [none_] at declared
+  split at declared
+  · rename_i _ _ entered
+    rw [none_] at entered
+    cases entered
   split at declared
   · split at declared
     · cases declared
