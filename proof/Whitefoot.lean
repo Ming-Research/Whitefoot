@@ -1533,6 +1533,10 @@ import Whitefoot.DescribeProof.Headers.Chain
 import Whitefoot.DescribeProof.Headers.Entries
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
+import Whitefoot.DescribeProof.ReferencesSelect.Halves
+import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
+import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
+import Whitefoot.DescribeProof.ReferencesSelect.JoinRecords
 import Whitefoot.DescribeProof.ReferencesSelect.Leads
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.Walks
