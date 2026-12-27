@@ -207,7 +207,8 @@ theorem single_target {w : Witness R} {permits : HostPermits} (h : DescribePremi
   rcases H.row with code | code
   · rw [code] at row
     obtain ⟨_, _, ⟨x, target, targets, _⟩, _⟩ :=
-      binds_ran H.reach_plain (atomicRow_binds H.fn_ H.caller H.stands kind zero) row alone
+      binds_ran H.reach_plain (atomicRow_binds H.fn_ H.caller H.stands kind zero) row
+        (by rintro _ _ _ eq; cases eq; exact alone)
     exact ⟨x, target, targets⟩
   · rw [code] at row
     cases row

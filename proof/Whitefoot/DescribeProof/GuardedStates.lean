@@ -106,7 +106,8 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     rcases H.row with code | code
     · rw [code] at row
       obtain ⟨_, _, ⟨z, target, targets, rfl, _⟩, written⟩ :=
-        binds_writes plain (atomicRow_binds H.fn_ H.caller H.stands kind phase) row alone
+        binds_writes plain (atomicRow_binds H.fn_ H.caller H.stands kind phase) row
+          (by rintro _ _ _ eq; cases eq; exact alone)
       exact ⟨z, target, targets, written⟩
     · rw [code] at row
       cases row

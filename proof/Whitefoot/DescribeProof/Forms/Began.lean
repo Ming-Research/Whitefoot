@@ -7,8 +7,9 @@ import Whitefoot.OwnProofs.ExitHoldWait
 /-!
 # How an activation comes into the block of an atomic statement (part L8, #2123)
 
-The row of an atomic statement binds the reference to the state of the object it
-begins on (`atomicRow_binds`), and the strand then waits (`begins_after`). Until it
+The row of an atomic statement binds the reference to the state of its
+target when the header names no object beside it (`atomicRow_binds`,
+`binds_ran`), and the strand then waits (`begins_after`). Until it
 comes to the block, what it can read stays the same (`begin_since`): a step of the
 wait writes nothing, and the other sources write elsewhere.
 
@@ -28,38 +29,20 @@ open CallProof Others StrandLocal
 
 section Rows
 
-/-- Chapter 7 still checks this restriction on a realized begin (#2125). -/
-def Alone {P : Type} : Control P → Prop
-  | .atomicBegin _ hd _ => hd.beside = []
-  | _ => True
-
-theorem writes_finish {P : Type} {r : StrandReach} {c ctl : Control P} {s' : Store} {evs : List RowEvent}
-    (ws : List (Place × Held)) {s : Store} {acc : List RowEvent}
-    (ran : execRow r (writeAll ws (.finish c)) s acc = .ok s' evs ctl) : ctl = c := by
-  induction ws generalizing s acc with
-  | nil =>
-    rw [writeAll, execRow] at ran
-    cases ran
-    rfl
-  | cons w ws ih =>
-    obtain ⟨p, v⟩ := w
-    rw [writeAll, execRow] at ran
-    split at ran
-    · exact ih ran
-    · cases ran
-
-/-- A row that ends by a write and a control `Q` relates whenever its begin is realized. -/
+/-- A row that ends by a write and a control `Q` relates, or begins a
+statement naming another object beside the target. -/
 inductive Binds {P : Type} (Q : Place → Held → Control P → Prop) : Row P → Prop
   | read (p : Place) (k : Held → Row P) : (∀ h, Binds Q (k h)) → Binds Q (.read p k)
   | consume (p : Place) {mark : Bool} (k : Held → Row P) : (∀ h, Binds Q (k h)) → Binds Q (.consume p k mark)
   | write (p : Place) (v : Held) (c : Control P) : Q p v c → Binds Q (.write p v (.finish c))
-  | beside (ws : List (Place × Held)) (o : ObjId) (hd : Atomic) (next : P) :
-      hd.beside ≠ [] → Binds Q (writeAll ws (.finish (.atomicBegin o hd next)))
+  | several (writes : List (Place × Held)) (o : ObjId) (hd : Atomic) (n : P) :
+      hd.beside ≠ [] → Binds Q (writeAll writes (.finish (.atomicBegin o hd n)))
   | outside (why : String) : Binds Q (.outside why)
 
 theorem binds_ran {P : Type} {Q : Place → Held → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
     {row : Row P} (h : Binds Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
-      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl → Alone ctl →
+      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl →
+      (∀ o hd n, ctl = .atomicBegin o hd n → hd.beside = []) →
       ∃ p v, Q p v ctl ∧ ∃ s1 : Store, s1.put p (some v) = some s' := by
   induction h with
   | read p k _ ih =>
@@ -74,10 +57,11 @@ theorem binds_ran {P : Type} {Q : Place → Held → Control P → Prop} {r : St
     split at ran
     · exact ih _ ran
     · cases ran
-  | beside ws o hd next many =>
+  | several writes o hd n many =>
     intro s acc s' evs ctl ran alone
-    obtain rfl := writes_finish ws ran
-    exact absurd alone many
+    have ends : RowFinishes (fun c => c = .atomicBegin o hd n) (writeAll writes (.finish (.atomicBegin o hd n))) :=
+      .of_writeAll (.finish _ rfl)
+    exact absurd (alone o hd n (own_execRow_finishes r ends ran)) many
   | write p v c q =>
     intro s acc s' evs ctl ran _
     simp only [execRow] at ran
@@ -106,24 +90,23 @@ theorem bindsRow {P : Type} (Q : Place → Held → Control P → Prop) :
 
 variable {prm : RowParams} {src : Source} {act : ActId} {p : SourcePt} {f : SourceFn} {t : Tree}
 
-theorem binds_handles {P : Type} {Q : Place → Held → Control P → Prop} {scope : List (String × String)}
-    {fuel : Nat} {ps : List Tree} {k : List ObjId → Row P}
-    (hk : ∀ os, os.length = ps.length → Binds Q (k os)) :
+/-- Each handle read contributes exactly one object, including another
+handle for an object already named. -/
+private theorem binds_handles {P : Type} {Q : Place → Held → Control P → Prop}
+    {scope : List (String × String)} {fuel : Nat} {ps : List Tree} {k : List ObjId → Row P}
+    (hk : ∀ os : List ObjId, os.length = ps.length → Binds Q (k os)) :
     Binds Q (withHandles prm src act scope fuel ps k) := by
   induction ps generalizing k with
-  | nil =>
-    rw [withHandles]
-    exact hk [] rfl
-  | cons e ps ih =>
+  | nil => exact hk [] rfl
+  | cons p ps ih =>
     rw [withHandles]
     refine ((bindsRow _).operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun q =>
       .read _ _ fun h => ?_
     split
-    · exact ih fun os len => hk (_ :: os) (by simp [len])
+    · exact ih fun os len => hk (_ :: os) (congrArg Nat.succ len)
     · exact .outside _
 
-/-- The row of an atomic statement binds the reference to the state of the object it
-begins on. -/
+/-- A begin with nothing beside the target writes just its binding. -/
 theorem atomicRow_binds (fn : src.fn? p.fn = some f) (plain : p.caller = none) (at' : stmtAt f.body p.pos = some t)
     (kind : t.stmt.prod = "atomic_stmt") (phase : p.phase = 0) :
     Binds (fun q v ctl => ∃ x target, atomicTargets t.stmt = [(x, target)] ∧
@@ -141,30 +124,28 @@ theorem atomicRow_binds (fn : src.fn? p.fn = some f) (plain : p.caller = none) (
   split
   · exact .outside _
   · exact .outside _
-  · rename_i k readOnly entry _ _
+  · rename_i k ro entry _ _
     refine binds_handles fun os len => ?_
+    rw [List.length_map] at len
     split
-    · rename_i o atK
-      by_cases empty : os.eraseIdx k = []
-      · cases os with
-        | nil => simp at atK
-        | cons a rest =>
+    · rename_i o found
+      cases os with
+      | nil => simp at found
+      | cons a rest =>
+        cases rest with
+        | cons b bs =>
+          refine .several _ _ _ _ ?_
+          change (a :: b :: bs).eraseIdx k ≠ []
+          cases k <;> exact List.cons_ne_nil _ _
+        | nil =>
           cases k with
-          | succ k => simp at empty
+          | succ k => simp at found
           | zero =>
-            have nil : rest = [] := empty
-            subst rest
-            cases targets : atomicTargets pi.stmt with
-            | nil => simp [targets] at len
-            | cons y ys =>
-              obtain ⟨x, target⟩ := y
-              have nil : ys = [] := by simpa [targets] using len.symm
-              subst ys
-              obtain rfl : a = o := Option.some.inj atK
-              refine .write _ _ _ ⟨x, target, ?_, rfl, _, _, _, rfl, rfl⟩
-              rw [← stmt]
-              exact targets
-      · exact .beside _ _ _ _ empty
+            change some a = some o at found
+            obtain rfl := Option.some.inj found
+            obtain ⟨⟨x, target⟩, targets⟩ := List.length_eq_one_iff.mp len.symm
+            rw [targets]
+            exact .write _ _ _ ⟨x, target, by rw [← stmt]; exact targets, rfl, _, _, _, rfl, rfl⟩
     · exact .outside _
 
 end Rows
@@ -203,11 +184,11 @@ theorem begins_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store
 theorem ran_alone {n n1 : Machine P} {g : Frame P} {store : Store} {events : List RowEvent}
     {ctl : Control P} (ready : Ready n s g) (running : n.strand? s = some st)
     (row : execRow st.reach (Code.rowAt R.code g.point g.act) n.store [] = .ok store events ctl)
-    (step : stepBy R.code R.env n s = some n1) (after : R.Reached n1) : Alone ctl := by
-  cases ctl <;> try exact True.intro
-  case atomicBegin o hd next =>
-    obtain ⟨_, z, _, found, _, _, mode, _⟩ := begins_after ready running row step
-    exact ((reached_strands after.1 after.2.2.1).2.2 z (List.mem_of_find?_eq_some found)).alone _ _ _ _ mode
+    (step : stepBy R.code R.env n s = some n1) (after : R.Reached n1) :
+    ∀ o hd next, ctl = .atomicBegin o hd next → hd.beside = [] := by
+  rintro o hd next rfl
+  obtain ⟨_, z, _, found, _, _, mode, _⟩ := begins_after ready running row step
+  exact ((reached_strands after.1 after.2.2.1).2.2 z (List.mem_of_find?_eq_some found)).alone _ _ _ _ mode
 
 /-- From the machine `x`, at which a strand waits at an atomic statement, to a later
 one before which its activation came to no row: it waits still, or runs in the
