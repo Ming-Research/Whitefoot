@@ -141,6 +141,13 @@ private def waited := SelectedReferences.waiting ("fn later(r: &Array<u64, 3>) -
     "  let cell = shared_new::<u64>(value: 3_u64);\n  atomic value = &cell {\n    set value^ = 5_u64;\n  }\n" ++
     "  let s = &r^[2_u64];\n  return 3_u64;\n}\n\n") (runs ++ ["  let e = later(r: &v);"])
 
+-- The atomic fixture provides object creation and release. Its operation table
+-- and place steps alone do not include array_filled or array subscripts.
+private def waitedParams : RowParams :=
+  { LeavingAtomic.withVariants [("later", binderName "cell" [0])] with
+    operation := DeclaredPlaces.params.operation
+    subscript := DeclaredPlaces.params.subscript }
+
 private def checkEdge (text fn : String) (pos : SPos) (prm : RowParams := DeclaredPlaces.params) : List String :=
   let edges := edgesOf text fn pos prm
   problems fn text none prm ++ (if ledBelow edges then [] else [s!"{fn} at {pos}: {repr edges}"])
@@ -149,7 +156,7 @@ private def checkEdge (text fn : String) (pos : SPos) (prm : RowParams := Declar
   let bad := checkEdge fixedArray "fixed" [0] ++ checkEdge otherLength "both" [1] ++
     checkEdge otherIndex "indexed" [0] ++ checkEdge otherIndex "indexed" [1] ++ checkEdge nested "grid" [0] ++
     checkEdge payload "bind" [0] ++ checkEdge beside "beside" [1] ++ checkEdge called "inner" [0] ++
-    checkEdge called "outer" [1] ++ checkEdge waited "later" [2] (LeavingAtomic.withVariants [("later", binderName "cell" [0])])
+    checkEdge called "outer" [1] ++ checkEdge waited "later" [2] waitedParams
   unless bad.isEmpty do throw (IO.userError ("paths below a parameter:\n" ++ "\n".intercalate bad))
 
 -- Compare the state judgments separately from the paths a run visits.
@@ -169,13 +176,18 @@ private def checkEdge (text fn : String) (pos : SPos) (prm : RowParams := Declar
     let text := called.replace "inner(p: q," ("inner(p: " ++ actual ++ ",")
     let some tree := treeOf text | throw (IO.userError text)
     let c := symOf tree none (StateJudgmentsProbe.paramsFor [])
-    for e in subscriptRejections c srcDerives ++ rangeRejections c srcDerives do
-      let why := match e.fault with
-        | .noState => "no state"
-        | .unread what => what
-        | .obligation _ => "not derived"
-        | _ => "another refusal"
-      IO.println s!"{actual}: {e.point.fn} {e.point.pos} phase {e.point.phase}: {why}"
+    for (p, start, acts) in c.transfers srcDerives do
+      if p.fn == "outer" && p.pos == [1] then
+        let some st := start | throw (IO.userError "no state after the call")
+        for (act, n) in acts.zipIdx do
+          let some place := act.place? | continue
+          if place.path.subscripts.isEmpty then continue
+          let before := acts.take n
+          let check := fun view => (judgeSubscripts srcDerives view before place).isEmpty
+          let without := fun source => check { st with facts := st.facts.filter (·.source != source) }
+          let unread := (st.facts.filter fun f => !st.readsValues f.stated).map (·.id)
+          IO.println (s!"{actual}: formed {st.WellFormed}, unread {unread}, derived {check st}, " ++
+            s!"without formation {without .formation}, without call {without .call}")
 
 /-! ## The acts of `StoreWays.lean` -/
 

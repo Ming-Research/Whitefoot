@@ -89,7 +89,8 @@ theorem placed_of_version_read (laws : StateLaws σ) {st : State σ} (well : st.
     have fits : σ.typed V base = true := based V value
     have inside := walk_inside laws fits steps walk
     dsimp only
-    rw [not_empty (a := []) steps, contentValue_some value, typed]
+    have nonempty : path.isEmpty = false := not_empty (a := []) steps
+    rw [nonempty, contentValue_some value, typed]
     dsimp only
     rw [intIn_eq, walk, same]
     simp only [Bool.false_eq_true, ↓reduceIte, Option.bind_some, inside]
@@ -105,7 +106,7 @@ theorem placed_of_version_read (laws : StateLaws σ) {st : State σ} (well : st.
       unfold State.rangeSource
       rw [projection, canon_of_has well has_]
     have captured : contentIn (evalAll σ v st) d.capture = some parent := isParent
-    simp only [source, rangeAddress, at_, Option.bind_eq_bind, Option.bind_some, value, captured, address, Option.any_some, inside,
+    simp only [source, rangeAddress, at_, Option.bind_some, value, captured, address, Option.any_some, inside,
       ↓reduceIte, Option.map_some]
 
 /-- A plain target of a formed read has a readable path with canonical offsets. -/
