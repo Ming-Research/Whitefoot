@@ -535,9 +535,17 @@ def copyInside : Bool := Id.run do
     times 2 ["    let x = q;", "    let y = x;", "    set y^ = i;"])
   let some f := src.fn? "main" | return false
   let c := MemberCtx.of params src f [] (.iteration [5])
-  let atWrite := fun r => (c.flow.targets [5, 0, 2] r).map fun t => t.bind c.fromOutside
-  let [some q] := atWrite (binderName "q" [3]) | return false
-  return (q.offsets.any (· matches .captured ..)) && atWrite (binderName "y" [5, 0, 1]) == [some q]
+  let p := [5, 0, 2]
+  let atWrite := fun x => c.placesAt p (.node "place" [.node "pbase" [wordLeaf x], .node "psuffix" [wordLeaf "^"]])
+  let [some q] := atWrite "q" | return false
+  let [some y] := atWrite "y" | return false
+  let holder := binderName "q" [3]
+  -- The launch table must be the function's. At the write it records y's
+  -- own binding, while the view through y still gets the offset from q.
+  let localName := binderName "y" [5, 0, 1]
+  let [some bound] := c.flow.targets p localName | return false
+  return q.offsets == [.captured (binderName "k" [1]) [2] holder] &&
+    y.toTargetPlace == q.toTargetPlace && bound == q.toTargetPlace.heldBy localName
 
 #guard copyInside
 

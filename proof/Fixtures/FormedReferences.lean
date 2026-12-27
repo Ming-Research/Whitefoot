@@ -171,6 +171,11 @@ def narrowing : Source :=
   turning ["  let r = &a[0_u64..6_u64];"] (over "r" "set r^[i] = i;" ++
     ["    if 5_u64 <= r^.len {", "      set r = &r^[1_u64..5_u64];", "    }"])
 
+/-- The member copies the range after launch. Only r can supply its lower
+endpoint when the loop is launched. -/
+def copiedRange : Source :=
+  six (["  let k = 1_u64;", "  let r = &a[k..3_u64];"] ++ times 2 ["    let q = r;", "    set q^[i] = i;"])
+
 def cases : List Case := [
   { what := "a copy of a reference rebound since", source := copied, site := run [6] 2, name := "q", array := ("a", [0]),
     slots := [1], numbers := [[some 1]] },
@@ -196,7 +201,9 @@ def cases : List Case := [
     source := kept, site := loop [5, 0, 0, 0, 0, 0, 0], turn := 2, name := "q", array := ("a", [0]),
     slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
   { what := "a part of its own target that a round takes", source := narrowing, site := loop [3, 0, 0, 0, 0], turn := 1,
-    name := "r", array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] }]
+    name := "r", array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
+  { what := "the outside range copied by each iteration", source := copiedRange, site := loop [3], name := "r",
+    array := ("a", [0]), slots := [1, 2], numbers := [[some 1, some 3]] }]
 
 #eval show IO Unit from do
   let problems := cases.flatMap Case.wrong
