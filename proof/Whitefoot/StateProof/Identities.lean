@@ -61,6 +61,15 @@ theorem acts_keep (hl : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a 
     have h1 := hout.1 n hn
     rw [evalAll_supply v st batch hfresh] at h1
     exact h1.trans (keeps_down hw hw' hs hk n hn)
+  | known st act acts a a' a'' prior y g out _ _ _ ih =>
+    intro hw hf w ho
+    simp only [State.actsFormed, Bool.and_eq_true] at hf
+    obtain ⟨hs, hw'⟩ := perform_ok hl hw hf.1
+    obtain ⟨u, ⟨⟨v, batch, hv, _, hfresh, _, hout⟩, _⟩, hk⟩ := ih hw' hf.2 w ho
+    refine ⟨v, hv, fun n hn => ?_⟩
+    have h1 := hout.1 n hn
+    rw [evalAll_supply v st batch hfresh] at h1
+    exact h1.trans (keeps_down hw hw' hs hk n hn)
 
 theorem keeps_atJoin {st : State σ} {j : String} (hj : st.namesJoin j = false) (v : SValuation) (a : ArrivalAt σ)
     (i : Nat) : KeepsInputs st v (v.atJoin st a j i) := by

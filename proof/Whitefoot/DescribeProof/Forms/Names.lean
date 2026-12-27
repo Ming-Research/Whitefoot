@@ -318,6 +318,18 @@ theorem value_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} 
       rw [act_names laws wf formed.1 (named act List.mem_cons_self) (known_of_content before)]
     rw [canon, ← eq, content_sub w wf wf' extends_.1.1 n mem, ← keeps n mem, eq]
     exact before
+  | known st act acts a a' a'' prior y g out _ here rest ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨extends_, wf'⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1
+    refine ih wf' formed.2 (fun act' mem => named act' (List.mem_cons_of_mem _ mem)) fun w from_ _ => ?_
+    obtain ⟨v, holds, covers, keeps⟩ := fromAct_keeps from_.1
+    have before := value v holds covers
+    obtain ⟨n, mem, eq⟩ := node_of_content before
+    have canon : (st.perform act).canon x = st.canon x := by
+      unfold State.canon
+      rw [act_names laws wf formed.1 (named act List.mem_cons_self) (known_of_content before)]
+    rw [canon, ← eq, content_sub w wf wf' extends_.1.1 n mem, ← keeps n mem, eq]
+    exact before
 
 /-- So it is over the acts of an evaluation. -/
 theorem rootless_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}

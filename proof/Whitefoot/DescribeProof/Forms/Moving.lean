@@ -355,19 +355,16 @@ theorem does_ahead_declare (row : AtReads R src env entryStart m prior s f st0 s
     have fresh : FreshPlacement (st0.applyAll done) a (Place.binding f.readAct root) ∧
         historyAfter (st0.applyAll done) a b (Place.binding f.readAct root) (some h)
           (.write (Place.binding f.readAct root)) = true := by
-      cases more with
-      | cons _ _ _ _ _ _ _ _ here done_ =>
-        cases done_
-        obtain ⟨batch, _, p, place', put', _, _, _, _, fresh, _, hist⟩ := here v holds covers
-        rw [placed, at_] at place'
-        cases place'
-        rw [store] at put'
-        have value := congrArg (·.bind fun t => t.root? (.binding f.readAct root)) put'
-        rw [show a.store.put (Place.binding f.readAct root) _ = some (a.store.setRoot (.binding f.readAct root) _) from rfl]
-          at value
-        simp only [Option.bind_some, Store.root?_setRoot_self] at value
-        rw [value] at hist
-        exact ⟨fresh, hist.1⟩
+      obtain ⟨batch, _, p, place', put', _, _, _, _, fresh, _, hist⟩ := prepare_one more v holds covers
+      rw [placed, at_] at place'
+      cases place'
+      rw [store] at put'
+      have value := congrArg (·.bind fun t => t.root? (.binding f.readAct root)) put'
+      rw [show a.store.put (Place.binding f.readAct root) _ = some (a.store.setRoot (.binding f.readAct root) _) from rfl]
+        at value
+      simp only [Option.bind_some, Store.root?_setRoot_self] at value
+      rw [value] at hist
+      exact ⟨fresh, hist.1⟩
     obtain ⟨fresh, hist⟩ := fresh
     have off : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → q.root ≠ .binding f.readAct root := by
       intro r mem q at_ same

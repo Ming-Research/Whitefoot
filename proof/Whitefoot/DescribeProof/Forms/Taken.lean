@@ -40,6 +40,9 @@ theorem taken_split {st : State σ} (xs : List (Act σ)) {ys : List (Act σ)} {a
     | cons _ _ _ _ a' _ _ _ here rest =>
       obtain ⟨b, mid, one, two⟩ := ih rest
       exact ⟨b, mid, .cons st x xs a a' b prior mid here one, two⟩
+    | known _ _ _ _ a' _ _ y h _ value here rest =>
+      obtain ⟨b, mid, one, two⟩ := ih rest
+      exact ⟨b, mid, .known st x xs a a' b prior y h mid value here one, two⟩
 
 /-- One act, taken under every valuation admitted so far. -/
 theorem taken_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : SValuation → Prop}
@@ -47,6 +50,33 @@ theorem taken_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : S
       (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a b act) :
     ActsTaken σ st [act] a b prior (FromAct st act a b prior) :=
   .cons st act [] a b b prior _ here (.nil _ b _)
+
+/-- What is admitted after one act is admitted by the act. -/
+theorem from_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    (h : ActsTaken σ st [act] a b prior out) : ∀ w, out w → FromAct st act a b prior w := by
+  cases h with
+  | cons _ _ _ _ _ _ _ _ _ rest =>
+    cases rest
+    exact fun _ admitted => admitted
+  | known _ _ _ _ _ _ _ _ _ _ _ _ rest =>
+    cases rest
+    exact fun _ admitted => admitted.1
+
+/-- Even when a run knows a particular content after an act, the act
+has to run from every valuation admitted before it. -/
+theorem prepare_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    (h : ActsTaken σ st [act] a b prior out) :
+    ∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
+      (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a b act := by
+  cases h with
+  | cons _ _ _ _ _ _ _ _ here rest =>
+    cases rest
+    exact here
+  | known _ _ _ _ _ _ _ _ _ _ _ here rest =>
+    cases rest
+    intro v holds covers
+    obtain ⟨batch, fresh, one, _⟩ := here v holds covers
+    exact ⟨batch, fresh, one⟩
 
 /-! ### The places the acts leave alone -/
 
@@ -102,6 +132,13 @@ theorem acts_back {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {p
     obtain ⟨⟨w, from_, _⟩, entry', took', place'⟩ := ih some_
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
     obtain ⟨batch, _, one⟩ := here v holds covers
+    obtain ⟨entry, took, place⟩ := act_keeps one
+    exact ⟨⟨v, holds, covers⟩, entry'.trans entry, took'.trans took, fun r off =>
+      (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans (place r (off act List.mem_cons_self))⟩
+  | known st act acts a a' a'' prior x h out _ here rest ih =>
+    obtain ⟨⟨w, from_, _⟩, entry', took', place'⟩ := ih some_
+    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_.1
+    obtain ⟨batch, _, one, _⟩ := here v holds covers
     obtain ⟨entry, took, place⟩ := act_keeps one
     exact ⟨⟨v, holds, covers⟩, entry'.trans entry, took'.trans took, fun r off =>
       (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans (place r (off act List.mem_cons_self))⟩
