@@ -112,9 +112,11 @@ def outcome (src : Source) : List (String × Bool) :=
       | .rejected r => if r.rule == "PAR-3" then "PAR-3: " ++ "; ".intercalate (pairNamed src l r) else r.rule,
      (sitesOf secondCaseParams src).any fun s => s.form == .certified && s.fn == l.f.name && s.first == l.loop)
 
+-- Give the inner join its own destination. If both branches end at the
+-- write there is only one join, with three inputs.
 def nestedSum : Source :=
   fill [] ["if i < 2_u64 {", "  if i == 0_u64 {", "    let t = i +wrap 1_u64;", "    let u = t;", "  }",
-    "}", "set a^[0_u64] = i;"] (range := "3_u64")
+    "  let v = i;", "}", "set a^[0_u64] = i;"] (range := "3_u64")
 
 -- Keep the comparisons, including both choices on each side. Merely
 -- dropping the row after a join would also pass the rejection below.

@@ -129,9 +129,11 @@ def expected : List (String × Source × List Listed) := [
     mainOf (array "a" 6 :: times 3 ["    let k = i * 2_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("an offset each iteration computes alike",
     mainOf (array "a" 3 :: times 3 ["    let k = i - i;", "    set a[k] = i;"]), []),
+  -- The branch and the write can run together within one iteration.
+  -- The writes of different iterations still conflict.
   ("a wrapping sum in one arm cannot make the writes after it mutually exclusive",
     mainOf (array "a" 2 :: times 2 ["    if i == 0_u64 {", "      let t = i +wrap 1_u64;",
-      "      let u = t;", "    }", "    set a[0_u64] = i;"]), []),
+      "      let u = t;", "    }", "    set a[0_u64] = i;"]), [([1, 0, 0], 2, .run)]),
   ("a bound only an earlier member establishes", bounded [], []),
   ("the same bound before the run", bounded unlessBelow, [([1], 2, .run)]),
   ("a member whose obligation needs its inner loop's invariant", held (noted "j <= q") "j",
