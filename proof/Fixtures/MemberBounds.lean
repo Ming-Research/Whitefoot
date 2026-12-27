@@ -1,5 +1,6 @@
 import Fixtures.LaunchCover
 import Fixtures.RowCover
+import Whitefoot.SourceSiblings
 
 /-!
 # Bounds at a call member's launch [OP-4, PAR-1]
@@ -164,3 +165,39 @@ def outer (edit : Place → Row Probe.Pt) : Option (Path × Bool × Bool × Bool
 #print axioms Kernel.CallProof.Linked.readAt
 
 end ArgumentRuns.MemberBounds
+
+section
+open Kernel Kernel.CallProof
+
+variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+
+-- A read need not supply an induction hypothesis, even within one step.
+example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
+    {env : Env} {ms : Nat → Machine P} {p t n : Nat} {s : StrandId} {x : ActId} {a : Access}
+    (R : RowPremises prog c r env ms p) (lt : t < p) (made : MadeAt ms t n s x a)
+    (named : ¬ OwnRelease (ms t) s a)
+    (earlier : ∀ t' n', Precedes t' n' t n → ∀ s' x' a', MadeAt ms t' n' s' x' a' →
+      a'.writes = true → ¬ OwnRelease (ms t') s' a' →
+      ∀ j s₀ st₀ g A, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p →
+        ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x' → PassedTo c env r ms p A t' a'.place →
+        Claim prog c r env ms t' j A a'.writes a'.place) :
+    Reading prog c r env ms p t n s x a :=
+  ⟨R, lt, made, named, earlier⟩
+
+-- Other sites may be loops. Only this point has to launch a run.
+example {Q : Type} {c : Started SiteCode} {env : Env} {prog : Prog T K}
+    {r : Realization T SourcePt} {J : Judges Q} {R : RunReading SourcePt Q T} {m : Machine SourcePt}
+    (read : ViewsHaveTheirMembers c.code J R.views)
+    (states : ∀ pt s fn i f b, c.code.siteAt pt = some s → AtNode prog r pt fn i f b →
+      R.states pt = (r.states fn i).withRow f.boundary)
+    {y st g members cells next fn i f b}
+    (running : RunningFrame c env m y st g) (site : AtSite c m st g members cells next)
+    (taken : env.overlap g.origin (m.counts g.origin).sites = true) (node : AtNode prog r g.point fn i f b)
+    (form : ∀ s, c.code.siteAt g.point = some s → s.form = .run) :
+    (∃ xs, R.views g.point = .run xs ∧ xs.length = members.length ∧
+      ∀ cell, J.accOf .statements xs cell = none) ∧
+    R.states g.point = (r.states fn i).withRow f.boundary :=
+  runsViewedAt read (fun _ s _ _ _ _ here _ => form s here) states
+    y st g members cells next fn i f b running site taken node
+
+end
