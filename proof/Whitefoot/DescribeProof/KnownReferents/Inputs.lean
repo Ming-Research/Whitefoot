@@ -52,7 +52,7 @@ theorem measure_base {prm : RowParams} {src : Source} {how : MeasureRead} (h : m
     · next u v hk =>
       cases last
       obtain ⟨ks, e⟩ := List.getLast?_eq_some_iff.1 hl
-      refine ⟨s, ?_, show isReferentStep s = false by rw [isReferentStep, hk]; rfl⟩
+      refine ⟨s, ?_, show isReferentStep s = false by rw [isReferentStep, hk]⟩
       rw [Tree.kids, e, List.dropLast_concat]
     · cases last
   · cases last
@@ -87,7 +87,7 @@ theorem PathInput.of_run (h : PathInput F rd A bare p) (found : runBorrow? p = s
     obtain ⟨tail, ht, found⟩ := Option.bind_eq_some_iff.1 found
     split at found
     · next dots hi =>
-      refine ⟨h.base eq (by rw [isReferentStep, hk]; rfl), fun x steps kids => ?_⟩
+      refine ⟨h.base eq (by rw [isReferentStep, hk]), fun x steps kids => ?_⟩
       rw [kids, List.cons_append] at eq
       have ends := ((h x _ eq).2 last (List.mem_append_right _ List.mem_cons_self) o lo rest hk).2 dots hi ht
       cases found
