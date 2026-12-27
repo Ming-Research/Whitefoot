@@ -432,6 +432,7 @@ landing `l` does, and the acts after the call take the result as `l` has it,
 before the roots the edge ends. -/
 structure EdgeLands (rd : ActReads σ) (fuel : Nat) (f : SourceFn) (pt : SourcePt) (s : Tree) (l : Landing)
     (ed : SymEdge σ) (c : SymCall σ) : Prop where
+  continues : ed.exit = none
   goes : ∃ q, l.next = some q ∧ ed.dst = pointOf pt.fn (throughCompletion f.body pt.pos pt.phase q) ∧
     ed.passed = (throughCompletion f.body pt.pos pt.phase q).2
   takes : ∃ first gone, c.after = first ++ gone ∧ (∀ x ∈ gone, ∃ root, x = .leave root) ∧
@@ -483,7 +484,7 @@ theorem as_made {est : List String} {k : Nat} {q : Option Arrival} {acts after :
   refine .inr ⟨dc, made, fun enters => ?_⟩
   obtain ⟨l, landed, next, takes⟩ := lands enters
   obtain ⟨a, at_, eq⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 there)
-  refine ⟨l, landed, ⟨a, next.trans at_, ?_, ?_⟩, _, _, rfl, fun x hx => ?_, takes⟩
+  refine ⟨l, landed, rfl, ⟨a, next.trans at_, ?_, ?_⟩, _, _, rfl, fun x hx => ?_, takes⟩
   · show ({ fn := pt.fn, pos := pos, phase := phase } : SourcePt) = _
     rw [eq]
   · show passed = _

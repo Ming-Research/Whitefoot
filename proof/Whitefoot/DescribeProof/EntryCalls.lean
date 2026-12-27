@@ -374,11 +374,11 @@ section Callee
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {marked : Bool} {e : Tree}
   {entry : SourcePt}
 
-/-- An expression that calls a declared function as the rows enter it enters
-that function. -/
-theorem enters_declared (enters : Enters prm src marked e entry) {dc : DeclaredCall σ}
+/-- When the row enters a frame, the declaration at that expression
+calls the same source body, so its result has a continuation. -/
+theorem enters_body (enters : Enters prm src marked e entry) {dc : DeclaredCall σ}
     (h : declaredCall? prm sp src e = some dc) :
-    marked = false ∧ ∃ g ∈ src.fns, entry = entryOf g ∧ dc.callee = g.name := by
+    dc.enters = true ∧ marked = false ∧ ∃ g ∈ src.fns, entry = entryOf g ∧ dc.callee = g.name := by
   obtain ⟨ck, n, kids, mark, resolved⟩ := enters
   unfold declaredCall? at h
   split at h
@@ -397,7 +397,7 @@ theorem enters_declared (enters : Enters prm src marked e entry) {dc : DeclaredC
         rcases resolved with ⟨callee, g', found, at_⟩ | callee
         · simp only [callee, found, Option.map_some, Option.some.injEq, Prod.mk.injEq] at call
           obtain rfl := call.1
-          exact ⟨mark.symm.trans plain, g', List.mem_of_find?_eq_some found, at_, rfl⟩
+          exact ⟨rfl, mark.symm.trans plain, g', List.mem_of_find?_eq_some found, at_, rfl⟩
         · simp [callee] at call
     · cases call
   · rename_i none_
@@ -414,6 +414,13 @@ theorem enters_declared (enters : Enters prm src marked e entry) {dc : DeclaredC
         · simp [callOf, kids, tail, plain, callee, found] at none_
         · simp [callee] at h
     · cases h
+
+/-- An expression that calls a declared function as the rows enter it enters
+that function. -/
+theorem enters_declared (enters : Enters prm src marked e entry) {dc : DeclaredCall σ}
+    (h : declaredCall? prm sp src e = some dc) :
+    marked = false ∧ ∃ g ∈ src.fns, entry = entryOf g ∧ dc.callee = g.name := by
+  exact (enters_body enters h).2
 
 /-- An expression that starts a function of the source enters that function. -/
 theorem enters_spawned (enters : Enters prm src marked e entry) {g : SourceFn} {as : List (String × Tree)}
