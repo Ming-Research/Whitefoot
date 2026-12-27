@@ -20,6 +20,96 @@ view writes overlaps a word another member reads to find a place
 
 namespace Kernel
 
+/-! ## Two valuations that agree on a location's symbols -/
+
+section Symbols
+variable {T : Type}
+
+theorem StepR.duringCall_syms (s : StepR T) : s.duringCall.syms = s.syms := by cases s <;> rfl
+
+theorem stepsDuringCall_syms :
+    ∀ ss : List (StepR T), (stepsDuringCall ss).flatMap StepR.syms = ss.flatMap StepR.syms
+  | [] => rfl
+  | [s] => by simp only [stepsDuringCall, List.flatMap_cons, List.flatMap_nil, StepR.duringCall_syms]
+  | s :: t :: ss => congrArg (s.syms ++ ·) (stepsDuringCall_syms (t :: ss))
+
+/-- A location has during a call the symbols it has before. -/
+theorem Loc.duringCall_syms (l : Loc T) : l.duringCall.syms = l.syms := by
+  cases l with
+  | path p => exact stepsDuringCall_syms p.steps
+  | cover a t suffix measured => exact congrArg (a.steps.flatMap StepR.syms ++ ·) (stepsDuringCall_syms suffix)
+
+variable [DecidableEq T] {tc : TypeCells T} {v w : Valuation} {st : Store} {act : ActId}
+  {targets : Nat × String → Option Sel}
+
+omit [DecidableEq T] in
+theorem stepBound_congr (sel : Sel) (s : StepR T) (h : ∀ i ∈ s.syms, v i = w i) :
+    sel.stepBound tc v st s = sel.stepBound tc w st s := by
+  cases s with
+  | index t i | segment t i | page t i => simp only [Sel.stepBound, h i (by simp [StepR.syms])]
+  | range t lo hi => simp only [Sel.stepBound, h hi (by simp [StepR.syms])]
+  | _ => rfl
+
+theorem stepsHeld_congr : ∀ (ss : List (StepR T)) (sel : Sel), (∀ i ∈ ss.flatMap StepR.syms, v i = w i) →
+    stepsHeld tc v st sel ss = stepsHeld tc w st sel ss
+  | [], _, _ => rfl
+  | s :: ss, sel, h => by
+    have here : ∀ i ∈ s.syms, v i = w i := fun i hi => h i (List.mem_flatMap.mpr ⟨s, List.mem_cons_self, hi⟩)
+    have rest : ∀ i ∈ ss.flatMap StepR.syms, v i = w i := fun i hi => by
+      obtain ⟨s', hs', hi'⟩ := List.mem_flatMap.mp hi
+      exact h i (List.mem_flatMap.mpr ⟨s', List.mem_cons_of_mem _ hs', hi'⟩)
+    simp only [stepsHeld, stepBound_congr sel s here, stepShaped_congr sel s here, selStep_congr sel s here]
+    cases selStep tc w st sel s with
+    | none => rfl
+    | some x => simp only [stepsHeld_congr ss x rest]
+
+theorem RPlace.heldAt_congr (p : RPlace T) (h : ∀ i ∈ p.steps.flatMap StepR.syms, v i = w i) :
+    p.heldAt tc v st act = p.heldAt tc w st act := by
+  unfold RPlace.heldAt boundsHold
+  rw [boundedIn_holds_congr p h, shapedAlong_congr p h]
+
+theorem Loc.heldAt_congr (l : Loc T) (h : ∀ i ∈ l.syms, v i = w i) :
+    l.heldAt tc v st act targets = l.heldAt tc w st act targets := by
+  cases l with
+  | path p => exact p.heldAt_congr h
+  | cover a t suffix measured =>
+    have anchor : a.heldAt tc v st act = a.heldAt tc w st act :=
+      a.heldAt_congr fun i hi => h i (List.mem_append.mpr (.inl hi))
+    have below : (fun sel => stepsHeld tc v st sel suffix) = fun sel => stepsHeld tc w st sel suffix :=
+      funext fun sel => stepsHeld_congr suffix sel fun i hi => h i (List.mem_append.mpr (.inr hi))
+    show (a.heldAt tc v st act && !suffix.contains .deref &&
+        (targets t).all fun sel => stepsHeld tc v st sel suffix) =
+      (a.heldAt tc w st act && !suffix.contains .deref && (targets t).all fun sel => stepsHeld tc w st sel suffix)
+    rw [anchor, below]
+
+theorem Loc.targetHeld_congr (l : Loc T) (h : ∀ i ∈ l.syms, v i = w i) :
+    l.targetHeld tc v st act targets = l.targetHeld tc w st act targets := by
+  cases l with
+  | path p => rfl
+  | cover a t suffix measured =>
+    have anchor : concretize tc v st act a = concretize tc w st act a :=
+      concretize_congr a fun i hi => h i (List.mem_append.mpr (.inl hi))
+    have within : concretizesB tc v st act (.cover a t [] measured) =
+        concretizesB tc w st act (.cover a t [] measured) := by
+      funext q
+      simp only [concretizesB, anchor]
+    have cover : ∀ ts base, locSelects tc v st act (.cover a t [] measured) ts base =
+        locSelects tc w st act (.cover a t [] measured) ts base := by
+      intro ts base
+      simp only [locSelects, within, anchor]
+    simp only [Loc.targetHeld, cover]
+
+theorem Loc.select_congr (l : Loc T) (h : ∀ i ∈ l.syms, v i = w i) :
+    l.select tc v st act targets = l.select tc w st act targets := by
+  cases l with
+  | path p => exact concretize_congr p h
+  | cover a t suffix measured =>
+    exact foldl_selStep_congr suffix _ fun i hi => h i (List.mem_append.mpr (.inr hi))
+
+end Symbols
+
+/-! ## The theorem -/
+
 variable {C P Q T : Type} [Code C P] [DecidableEq T] {env : Env} {J : Judges Q}
 
 /-- What two places select at a launch is apart, each read under its own
@@ -33,26 +123,38 @@ private theorem selected_apart {r : LaunchReading P Q T} {m₀ : Machine P} {f :
     (ey : l'.duringCall.select (r.cells f.point) v' (r.store m₀ f) f.act (r.targets m₀ f) = some y) :
     x.Apart y := by
   have compared : r.Compared J m₀ f p q ask l l' v v' := ⟨k, k', pair, hv, hv'⟩
-  obtain ⟨left, right⟩ := F.joins _ _ _ _ _ _ _ compared
-  refine ViewsProof.locationsApart_duringCall (val := r.joined v v') (targets := r.targets m₀ f) F.cells
+  have left : ∀ s ∈ l.duringCall.syms, (r.joined p q v v' ∘ r.side p q false) s = v s := by
+    rw [Loc.duringCall_syms]
+    exact (F.joins _ _ _ _ _ _ _ compared).1
+  have right : ∀ s ∈ l'.duringCall.syms, (r.joined p q v v' ∘ r.side p q true) s = v' s := by
+    rw [Loc.duringCall_syms]
+    exact (F.joins _ _ _ _ _ _ _ compared).2
+  refine ViewsProof.locationsApart_duringCall (val := r.joined p q v v') (targets := r.targets m₀ f) F.cells
     (F.answers _ _ _ _ _ _ _ compared) F.references (own7 _ _ _ _ _ _ _ pair) (fun answered => ?_) ?_ ?_ ?_ ?_
     (x := x) (y := y) ?_ ?_
-  · by_cases same : comparedPaths (l.mapSyms (r.side false)).duringCall (l'.mapSyms (r.side true)).duringCall =
-        comparedPaths (l.mapSyms (r.side false)) (l'.mapSyms (r.side true))
+  · by_cases same :
+        comparedPaths (l.mapSyms (r.side p q false)).duringCall (l'.mapSyms (r.side p q true)).duringCall =
+          comparedPaths (l.mapSyms (r.side p q false)) (l'.mapSyms (r.side p q true))
     · rw [same]
       exact F.apart _ _ _ _ _ _ _ compared answered sl sl'
     · exact widened _ _ _ _ _ _ _ compared answered same sl sl'
-  · rw [Loc.duringCall_mapSyms, Loc.heldAt_mapSyms, left]
+  · rw [Loc.duringCall_mapSyms, Loc.heldAt_mapSyms,
+      Loc.heldAt_congr (v := r.joined p q v v' ∘ r.side p q false) (w := v) _ left]
     exact sl.held
-  · rw [Loc.duringCall_mapSyms, Loc.heldAt_mapSyms, right]
+  · rw [Loc.duringCall_mapSyms, Loc.heldAt_mapSyms,
+      Loc.heldAt_congr (v := r.joined p q v v' ∘ r.side p q true) (w := v') _ right]
     exact sl'.held
-  · rw [Loc.duringCall_mapSyms, Loc.targetHeld_mapSyms, left]
+  · rw [Loc.duringCall_mapSyms, Loc.targetHeld_mapSyms,
+      Loc.targetHeld_congr (v := r.joined p q v v' ∘ r.side p q false) (w := v) _ left]
     exact sl.target
-  · rw [Loc.duringCall_mapSyms, Loc.targetHeld_mapSyms, right]
+  · rw [Loc.duringCall_mapSyms, Loc.targetHeld_mapSyms,
+      Loc.targetHeld_congr (v := r.joined p q v v' ∘ r.side p q true) (w := v') _ right]
     exact sl'.target
-  · rw [Loc.duringCall_mapSyms, Loc.select_mapSyms, left]
+  · rw [Loc.duringCall_mapSyms, Loc.select_mapSyms,
+      Loc.select_congr (v := r.joined p q v v' ∘ r.side p q false) (w := v) _ left]
     exact ex
-  · rw [Loc.duringCall_mapSyms, Loc.select_mapSyms, right]
+  · rw [Loc.duringCall_mapSyms, Loc.select_mapSyms,
+      Loc.select_congr (v := r.joined p q v v' ∘ r.side p q true) (w := v') _ right]
     exact ey
 
 private theorem launching_of {c : C} {m m₀ : Machine P} {f : Frame P} {o : StrandId} {n : Nat}
