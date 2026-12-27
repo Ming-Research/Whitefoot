@@ -113,7 +113,7 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
   | read name root path =>
     exact one rfl formed rfl taken output coverT (named_read laws wS formed cover al taken output coverT)
   | form name root path t extent =>
-    exact one rfl formed rfl taken output coverT (named_form laws wS formed cover al taken output coverT)
+    exact one rfl formed rfl taken output coverT (named_form laws wS formed cover al taken output coverT).1
   | refPart name ref path t =>
     exact one rfl formed rfl taken output coverT (named_refPart laws wS formed cover taken output coverT
       (divided laws wS kept cover al tracked rfl fun held => referenceValid_held taken.2.2.1 held)).1

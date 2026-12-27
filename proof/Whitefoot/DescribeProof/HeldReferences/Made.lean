@@ -155,6 +155,13 @@ theorem made_quiet (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
   exact made_tracked wS wT.wellFormed q.adds.nodes q.roots q.formal? output.1 (by rw [coverT.1, cover.1])
     (by rw [coverT.2.1, cover.2.1]) node (output.2 name isVal).symm ok one settled
 
+/-- The assertion of `TypesReferents` at one arrival, also used at the
+origin of the transfer after an operation. -/
+def TypedAt (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
+  ∀ r ver p h t ty, (r, ver) ∈ S.roots → a.place r = some p → σ.refValid a.history p.root = true →
+    contentIn (evalAll σ v S) ver = some h → S.tyOf ver = some t → σ.referent t = some ty →
+    S.placesKnown ver = true → ReferentThere σ a.store ty h
+
 /-- A temporary can become a binding, or supply a parent for a slice,
 before the next act that can end a reference. -/
 def TypedName (S : State σ) (v : SValuation) (s : Store) (x : String) : Prop :=

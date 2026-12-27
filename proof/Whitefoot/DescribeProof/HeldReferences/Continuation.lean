@@ -19,13 +19,6 @@ open StateProof StateProof.Extend StateProof.Growing
 
 variable {σ : StateSetting}
 
-/-- The assertion of `TypesReferents` at one arrival, also used at the
-origin of the transfer after an operation. -/
-def TypedAt (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
-  ∀ r ver p h t ty, (r, ver) ∈ S.roots → a.place r = some p → σ.refValid a.history p.root = true →
-    contentIn (evalAll σ v S) ver = some h → S.tyOf ver = some t → σ.referent t = some ty →
-    S.placesKnown ver = true → ReferentThere σ a.store ty h
-
 /-- Only validity can change when the same store is read with another
 history. The parameter whose capture is used is itself a binding. -/
 theorem alive_history {S : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Place → σ.Ty → Prop}

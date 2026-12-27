@@ -117,6 +117,21 @@ theorem typed_read (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tru
     (read_origin laws wf formed cover al taken output).2 h t ty content typed ref known
   exact was.1 root ver p h t ty (mem_of_lookup _ hr) at_ valid value typeV ref knownV
 
+theorem typed_form (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) (params : FormalTypes S)
+    {made : List String} {name root : String} {path : SPath} {t : σ.Ty} {extent : Option Term}
+    (formed : (Act.form name root path t extent : Act σ).formedIn S = true)
+    {a b : ArrivalAt σ} {v w : SValuation} (cover : CoversUnder σ S a v)
+    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    (taken : ActTaken σ S v a b (.form name root path t extent))
+    (output : ActOutput S (.form name root path t extent) v w)
+    (coverT : CoversUnder σ (S.perform (.form name root path t extent)) b w) :
+    TypedWith (S.perform (.form name root path t extent)) w b (madeNext S made (.form name root path t extent)) := by
+  refine typed_quiet laws wf formed rfl lasts was taken output ?_
+  intro x hx
+  obtain rfl : name = x := Option.some.inj hx
+  obtain ⟨_, al, _⟩ := lasts
+  exact (named_form laws wf formed cover al taken output coverT).2 ⟨params, was.1⟩
+
 theorem typed_holder (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     {a : ArrivalAt σ} {v : SValuation} (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop}
     (al : Alive σ S v a A) (was : TypedAt S v a) {ref : String}
