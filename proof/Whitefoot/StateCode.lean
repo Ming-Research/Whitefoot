@@ -1,4 +1,5 @@
 import Whitefoot.StateCall
+import Whitefoot.TypeSteps
 import Whitefoot.Interpreter
 import Whitefoot.Realizes
 import Whitefoot.Interface.Relations
@@ -1945,11 +1946,13 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → w.at? q = some w' → σ.typed w' ty' = true
   /-- A value's type says of each part only that it is of the part's type, so a
   value with a part replaced by another of that type is of its type still
-  [TYPE-12] (L3). Without it a write through one reference to a part of what
-  another refers to could leave no value of the type there
-  (`Fixtures/ReferentTypes.lean`). -/
-  part_replaced : ∀ (idx : String → Option Int) (w w' w'' : Owned) (ty ty' : σ.Ty) (path : SPath) (q : Path),
-    σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → σ.typed w' ty' = true →
+  [TYPE-12] (L3). The part is any that steps of the type lead to, a slot no offset
+  selects included, for a reference may refer to an element that a later length
+  leaves out. Without it a write through one reference to a part of what another
+  refers to could leave no value of the type there (`Fixtures/ReferentTypes.lean`,
+  `Fixtures/ReplacedSlots.lean`). -/
+  part_replaced : ∀ (w w' w'' : Owned) (ty ty' : σ.Ty) (q : Path),
+    σ.typed w ty = true → TypeLeads σ (tagsIn w) ty q ty' → (w.at? q).isSome = true → σ.typed w' ty' = true →
     w.setAt q (some w') = some w'' → σ.typed w'' ty = true
   measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
@@ -2063,6 +2066,11 @@ structure StateLaws (σ : StateSetting) : Prop where
   each slot an offset selects [TYPE-12] (L3). -/
   part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
+  /-- What a value of a type holds in a slot is one of the type's elements, whether
+  or not an offset selects the slot: a row's selector may name one that none does,
+  as `next` of a window [TYPE-12, WIN-2] (L3). -/
+  slots_typed : ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.element ty = some el →
+    a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
   /-- In a value of a type whose subscript selects one element, each offset
   below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
   segments counts segments, each of which may be empty. -/
