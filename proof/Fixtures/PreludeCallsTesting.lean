@@ -2,7 +2,7 @@ import Whitefoot.Prelude.Supplied
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
 
-/-! # Supplied storage, key-set and scan calls against the draft's rules
+/-! # Supplied storage, key-set and scan calls against the specification's rules
 
 Each run links one PRE-1 function, calls it from a caller's bindings and
 compares what the call leaves with OP-10, OP-11, OP-13 and PRE-1. A window is

@@ -158,7 +158,7 @@ caller's state, where a binding of that name would be read for the constant.
 TYPE-6 refuses such a binding only beside a constant live where it is declared.
 It accepts one beside another function's const generic or another module's
 constant of its spelling, so the reader has to give those constants names no
-binding has (`ChapterInput.consts`), or this refuses a program the draft
+binding has (`ChapterInput.consts`), or this refuses a program the specification
 accepts. The same is asked of a start, which writes nothing: WAIT-3 passes every
 argument by value. -/
 def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt × String) :=

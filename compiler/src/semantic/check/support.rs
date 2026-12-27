@@ -97,7 +97,7 @@ impl<'unit> DeclarationInventory<'unit> {
             let record = self
                 .resolved
                 .postconditions()
-                .get(context.record)
+                .get(context)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let mut uses = record
                 .provisional_uses
@@ -125,7 +125,7 @@ impl<'unit> DeclarationInventory<'unit> {
         node: NodeId,
         roles: &[LexicalUseRole],
     ) -> Option<crate::semantic::kernel::relation::PendingRead> {
-        let (_, join) = context.pending_reads?.get(&node)?;
+        let join = context.pending_reads?.get(&node)?;
         let usage = self.resolved_use_at_roles(context, node, roles).ok()?;
         let crate::ResolvedTarget::Source { declaration, .. } = usage.target() else { return None };
         let declaration = self.resolved.declaration(declaration)?;
@@ -152,34 +152,16 @@ impl<'unit> DeclarationInventory<'unit> {
         roles: &[LexicalUseRole],
     ) -> Result<&'unit crate::LexicalUseRecord, CheckStop> {
         let usage = self.resolved_use_at_roles(check_context, node, roles)?;
-        if let Some((rule, join)) = check_context
-            .pending_reads
-            .and_then(|reads| reads.get(&node))
-        {
-            let (coordinate, declared_at) = if self.rule_set() == crate::RuleSet::Draft {
-                let pending = self.pending_read(check_context, node, roles)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                (pending.read.coordinate(), Some(pending.declaration))
-            } else {
-                (self.tree.coordinate(node)?, None)
-            };
-            return self.issue_at(
-                *rule,
-                node,
-                coordinate,
-                SemanticIssueKind::PendingSpawnResult {
-                    binding: usage.spelling().to_owned(),
-                    declared_at,
-                    join: join.clone(),
-                    mechanical_fix: super::repairs::PENDING_SPAWN,
-                },
-            );
+        // A relation's formation and a certificate judge such a read themselves
+        // [REL-5, PRF-1], and no other judgment meets one.
+        if check_context.pending_reads.is_some_and(|reads| reads.contains_key(&node)) {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
         Ok(usage)
     }
 
     /// Lookup for inspecting a declaration before forming an operand.
-    /// Only formation checks the operand's availability [INV-1].
+    /// Only formation checks the operand's availability [REL-5].
     pub(super) fn resolved_use_at_roles(
         &self,
         check_context: &CheckContext<'_>,
@@ -191,7 +173,7 @@ impl<'unit> DeclarationInventory<'unit> {
             let record = self
                 .resolved
                 .postconditions()
-                .get(context.record)
+                .get(context)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             if let Some(usage) = record
                 .provisional_uses
@@ -226,19 +208,11 @@ impl<'unit> DeclarationInventory<'unit> {
             .find(|usage| usage.role() == role)
             .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
     }
-    /// The rule a rejection cites: `active` under the active specification,
-    /// `draft` where the draft states the failed condition in another rule.
-    pub(super) fn cited(&self, active: SemanticRule, draft: SemanticRule) -> SemanticRule {
-        self.rule_set().select(active, draft)
-    }
-    /// `issue`, an active rejection of how a relation is written: under the
-    /// draft's rules it cites [REL-5] with the relation's place and
-    /// `condition`, the ordinal of the condition it fails. A value a
+    /// `issue`, a rejection of how a relation is written, citing [REL-5] with
+    /// the relation's place and `condition`, the ordinal of the condition it
+    /// fails. A value a
     /// certificate step writes is the step's to form [PRF-1].
     pub(super) fn unformed(&self, issue: SemanticIssue, condition: u32) -> SemanticIssue {
-        if self.rule_set() == crate::RuleSet::Active {
-            return issue;
-        }
         let SemanticLocation::SourceNode(path, _) = &issue.location;
         let mut at = self.tree.node_with_path(path);
         let mut place = None;
@@ -268,34 +242,36 @@ impl<'unit> DeclarationInventory<'unit> {
             stop => stop,
         })
     }
+    /// The rejection `kind` at `node` of a type invariant whose struct may not
+    /// declare it [REL-5].
+    pub(super) fn misplaced_invariant<T>(&self, node: NodeId, kind: SemanticIssueKind) -> Result<T, CheckStop> {
+        self.formed(self.issue_node(SemanticRule::Rel5, node, kind), 4)
+    }
+
     /// Whether the reference `value` holds is no implicit read [TYPE-7] where a
     /// value is required: it names a run, or it is formed there by `&`, and
     /// condition 1 judges a reference binding alone.
     pub(super) fn is_no_implicit_read(&self, value: &super::TypedExpression) -> bool {
         self.names_run(value.mode)
-            || self.rule_set() == crate::RuleSet::Draft
-                && value.reference_value
+            || value.reference_value
                 && !matches!(value.expression, crate::semantic::model::CheckedExpression::Binding { .. })
     }
     /// Whether a reference of `mode` is judged as naming a run and no one
     /// value: a position that requires a value of its element type is then no
-    /// implicit read [TYPE-7], and `^` gives no such value. The active rules'
-    /// judgments do not tell the two apart outside a call's arguments.
+    /// implicit read [TYPE-7], and `^` gives no such value.
     pub(super) fn names_run(&self, mode: crate::semantic::model::CheckedMode) -> bool {
-        self.rule_set() == crate::RuleSet::Draft && mode.is_range()
+        mode.is_range()
     }
-    /// The draft's [TYPE-7] condition 1 at a position that takes an owned
+    /// [TYPE-7] condition 1 at a position that takes an owned
     /// value of type `required`: a reference variable that names one is an
-    /// implicit read, not a value of another type. The active specification refuses each as every other
-    /// wrong operand there.
+    /// implicit read, not a value of another type.
     pub(super) fn reject_reference_operand(
         &self,
         node: NodeId,
         value: &super::TypedExpression,
         required: crate::semantic::model::CheckedType,
     ) -> Result<(), CheckStop> {
-        if self.rule_set() != crate::RuleSet::Draft
-            || !value.reference_value
+        if !value.reference_value
             || self.is_no_implicit_read(value)
             || value.expression.ty() != required
         {
@@ -312,11 +288,11 @@ impl<'unit> DeclarationInventory<'unit> {
         )
     }
     /// The rule that judges the argument list written at `node` for a
-    /// nominal's parameters: [TYPE-5], and under the draft [FN-2] where a
+    /// nominal's parameters: [TYPE-5], and [FN-2] where a
     /// type writes the list and not a construction.
     pub(super) fn nominal_argument_rule(&self, node: NodeId) -> Result<SemanticRule, CheckStop> {
         Ok(if self.tree.production(node)? == crate::Production::Type {
-            self.cited(SemanticRule::Type5, SemanticRule::Fn2)
+            SemanticRule::Fn2
         } else {
             SemanticRule::Type5
         })
@@ -333,6 +309,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 location: SemanticLocation::SourceNode(path.clone(), coordinate),
                 kind,
                 request: None,
+                further: Vec::new(),
                 unformed: None,
             }),
             _ => CheckStop::Compiler(SemanticCompilerFailure::InvalidCanonicalTree),
@@ -359,6 +336,7 @@ impl<'unit> DeclarationInventory<'unit> {
             location: SemanticLocation::SourceNode(path, coordinate),
             kind,
             request: None,
+            further: Vec::new(),
             unformed: None,
         }))
     }

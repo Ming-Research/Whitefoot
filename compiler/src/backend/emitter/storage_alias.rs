@@ -1,6 +1,6 @@
 //! Exact source types and paths select storage accesses [TYPE-5, OP-4,
-//! REF-1, STOR-1]; primitive reinterpretation does not cast references
-//! [OP-6, OP-8]. Variant replacement invalidates payload references [REF-2].
+//! REF-1, TYPE-12]; primitive reinterpretation does not cast references
+//! [OP-17]. Variant replacement invalidates payload references [REF-2].
 //! Runtime descriptors are Box-only [TYPE-9], and their words are readonly
 //! to source stores [TYPE-2, TYPE-10]. Constant-capacity descriptors
 //! can be nested inside an element, so they receive no control-word tag.

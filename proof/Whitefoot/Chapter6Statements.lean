@@ -3,7 +3,7 @@ import Whitefoot.TypeProof.Execution
 /-!
 # The statements of chapter 6's rules
 
-The consequences chapter 6 of the draft states of its name resolution,
+The consequences chapter 6 of the specification states of its name resolution,
 declarations, generics, typing and assignment, and the agreement of each
 computed judgment with its definition, each written as a closed `Prop`.
 `lake exe theorems`
