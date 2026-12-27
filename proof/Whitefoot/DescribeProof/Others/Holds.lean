@@ -635,11 +635,18 @@ private theorem header_turns (staged : Staged src p) (phase : p.phase = 2) (fn :
   · refine .read _ _ fun _ => .read _ _ fun _ => ?_
     split
     · split
-      · exact readRefs_finishes _ (fun _ => .finish _ (moves _ rfl rfl
-          (by show loopLaunchPhase ≠ 7; decide) (by show loopLaunchPhase ≠ 12; decide)
-          (by show loopLaunchPhase ≠ 13; decide))) _ _
-      · exact .finish _ (moves _ rfl rfl (by show leavePhase 1 ≠ 7; decide)
-          (by show leavePhase 1 ≠ 12; decide) (by show leavePhase 1 ≠ 13; decide))
+      · refine readRefs_finishes _ ?_ _ _
+        intro refs
+        refine .finish _ ?_
+        refine moves _ ?_ ?_ ?_ ?_ ?_
+        · rfl
+        · rfl
+        all_goals change loopLaunchPhase ≠ _; decide
+      · refine .finish _ ?_
+        refine moves _ ?_ ?_ ?_ ?_ ?_
+        · rfl
+        · rfl
+        all_goals change leavePhase 1 ≠ _; decide
     · exact .outside _
 
 /-- Where the controls of the row a strand executes next lead. -/
