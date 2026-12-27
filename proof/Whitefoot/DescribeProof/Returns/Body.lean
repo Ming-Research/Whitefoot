@@ -1,6 +1,8 @@
+import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.Returns.Reads
 import Whitefoot.DescribeProof.Returns.Selection
+import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Returns.Written
 
@@ -65,8 +67,8 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
             (R.setting src).referent = some ty →
           ∃ qs, rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs)
     (shown : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      shownAlike (R.setting src) (st.applyAll before) v a1 a2
-        (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true)
+      PartialObservations (st.applyAll before) v a1 a2
+        (callPlaces (R.setting src) (st.applyAll before) info v a1.store))
     (slots : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ e ∈ parameters k.act info passed, info.readsThrough e.name → (R.setting src).refValid a2.history e.root = true →
         ∀ ty, (R.setting src).referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt a2.store p).isSome = true) →
@@ -125,7 +127,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨qs, places⟩ := resolve v hv cov x hx e he t ty only target held tp
     exact ⟨t, qs, only, places⟩
   refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
-    checked one (shown v hv cov) typed (fun x ty z hz => (folds x ty z hz).1) ?_ available
+    checked one (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown v hv cov)) typed (fun x ty z hz => (folds x ty z hz).1) ?_ available
   intro cl tag hc use mem
   refine selection (a := a1) (b := a2) owned (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
   intro e he read valid ty referent present r refs used t only target

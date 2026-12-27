@@ -1592,6 +1592,7 @@ import Whitefoot.DescribeProof.Returns.Parameters
 import Whitefoot.DescribeProof.Returns.Reads
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Selection
+import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Returns.Turns
 import Whitefoot.DescribeProof.Returns.Written
