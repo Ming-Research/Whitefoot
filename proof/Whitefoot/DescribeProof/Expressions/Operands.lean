@@ -45,6 +45,13 @@ theorem NamesPlaced.after {σ : StateSetting} {names : List (String × String)} 
 
 /-! ## What the induction takes -/
 
+/-- The two modes in which #2199 supplies parameter validity. A handle
+can be evaluated while another strand holds the object. -/
+def EvaluatingFrame (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  Ready m s f ∨ (m.ended = none ∧ ∃ strand callers o header seen next,
+    m.strand? s = some strand ∧ strand.pending = [] ∧ strand.mode = .atomic o header seen next ∧
+    strand.frames = f :: callers)
+
 /-- What each case may use, whatever walks: the premises `ExpressionsTakeActs`
 has, at the machine `m`, but for what the walker takes itself (`rowWalking`
 has the writes); and that `rd`, with the position `q` its types are read at and
@@ -70,6 +77,11 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
   reads : ∃ tree fuel, (tree, rd, fuel, q, written) ∈
     rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
   /-- What the walker says is next on its edge is so of the frame's point. -/
+  active : EvaluatingFrame m s f
+  /-- A guard checks the trace at the empty prefix. A row and a handle
+  use the events of the walk up to this cut. -/
+  inRow : ∀ {acts st a held row acc}, K.Edge acts st a held → K.Stands row acc st a →
+    ∃ recorded, InRow R src m prior s f recorded acts st a held
   edge : ∀ {acts st a held}, K.Edge acts st a held → OnEdge R src m prior s f acts st a held
 
 /-! ## What a fuel gives -/

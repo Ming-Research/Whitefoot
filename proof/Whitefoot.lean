@@ -1654,9 +1654,15 @@ import Whitefoot.DescribeProof.Expressions.UpdateArguments
 import Whitefoot.DescribeProof.Expressions.UpdateGiven
 import Whitefoot.DescribeProof.Expressions.Calls
 import Whitefoot.DescribeProof.Expressions.AtomShapes
+import Whitefoot.DescribeProof.Expressions.BindingKeys
 import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.DescribeProof.Expressions.Constructions
 import Whitefoot.DescribeProof.Expressions.Values
+import Whitefoot.DescribeProof.Expressions.BorrowStores
+import Whitefoot.DescribeProof.Expressions.Taken
+import Whitefoot.DescribeProof.Expressions.GuardSite
+import Whitefoot.DescribeProof.Expressions.Guards
+import Whitefoot.DescribeProof.Expressions.Handles
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations

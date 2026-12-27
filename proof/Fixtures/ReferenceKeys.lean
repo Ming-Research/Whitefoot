@@ -172,6 +172,40 @@ def refers (held : List Place) : SValuation := val owned [] [("q", .ref (pl "x")
 #guard taken holding owned (refers keys) below "r" (.ref ((pl "x").below [0]) keys)
 #guard !taken holding owned (refers keys) below "r" (.ref ((pl "x").below [0]) [])
 
+/-- Give the result name the right place in every case. Only the selectors
+differ. The negative cases use the judgment, independently of takeAct. -/
+def fieldValue (at_ : Place) (ks : List Place) : String × Held := ("r", .ref at_ ks)
+
+def ownField := (pl "x").below [0]
+def onVariable (ks : List Place) := val owned [] [fieldValue ownField ks]
+def onParameter (ks : List Place) := valuation [fieldValue field ks]
+def onReference (ks : List Place) := val owned [] [("q", .ref (pl "x") keys), fieldValue ownField ks]
+
+open StatementInstances (newNodesB_sound)
+
+theorem direct_taken : ActTaken cx owner (onVariable []) owned owned direct := by
+  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+
+theorem parameter_taken : ActTaken cx entry (onParameter keys) arrival arrival part := by
+  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+
+def target : RefTarget := { cond := [], root := "x", ver := "x0", path := [] }
+
+theorem projected_taken : ActTaken cx holding (onReference keys) owned owned below := by
+  refine ⟨rfl, newNodesB_sound ?_, ?_, target, ownField, ?_, ?_, ?_⟩ <;> decide +kernel
+
+theorem direct_rejects_added : ¬ ActTaken cx owner (onVariable keys) owned owned direct := by
+  rintro ⟨_, _, _, _, _, same⟩
+  exact absurd same (by decide +kernel)
+
+theorem parameter_rejects_lost : ¬ ActTaken cx entry (onParameter []) arrival arrival part := by
+  rintro ⟨_, _, _, _, _, same⟩
+  exact absurd same (by decide +kernel)
+
+theorem projected_rejects_lost : ¬ ActTaken cx holding (onReference []) owned owned below := by
+  rintro ⟨_, _, _, _, _, _, _, same⟩
+  exact absurd same (by decide +kernel)
+
 /-- `&p^[1..3]`, where `p` refers to one array, `d`, under `held`. -/
 def arrays : Cx := (entryRoots cx (sigOf [("p", .ref (.arr u64), true)])).applyAll
   [.lit "one" (u 1) u64, .lit "three" (u 3) u64]
@@ -186,6 +220,66 @@ def cut (held run : List Place) : Bool :=
   rangeAt cx arrays v a "r" (referentName "p") [] (.ref (.arr u64)) (.interval .contiguous "one" "three" none) (lit 2)
 #guard cut keys keys && cut [] []
 #guard !cut keys [] && !cut [] keys
+
+/-! ## A slice of a keyed range, its element and a field of that element -/
+
+namespace Slice
+
+def ty := T.ref (T.arr T.pair)
+def slot (i : Nat) := (pl "d").below [Layout.slots, i]
+def parent : Held := .range (pl "d").run [slot 0, slot 1] keys
+def child (ks : List Place) : Held := .range (pl "d").run [slot 1] ks
+
+def start : ArrivalAt cx :=
+  { arriveCx [("p", .ref (pl "d") keys), ("d", .owned pairs)] (places := [(referentName "p", "d")]) with
+    history := [rootOf "p"] }
+def input (ks : List Place) :=
+  val start [(entryVerName (referentName "p"), pairs)]
+    [("&p", .ref (pl "d") keys), ("r", parent), ("s", child ks)]
+def base : Cx := (entryRoots cx (sigOf [("p", ty, true)])).applyAll
+  [.lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
+    .formRange "r" "size" (referentName "p") [] ty (.interval .contiguous "i0" "i2" none) (lit 2)]
+def slice : Act cx := .slice "s" "length" "r" .contiguous "i1" "i2" ty (.sub (.name "i2") (.name "i1"))
+def element : Act cx := .refPart "e" "s" [.index "i0"] (.ref .pair)
+def lo : Act cx := .refPart "lo" "e" [.field "lo"] (.ref u64)
+def sliced := base.perform slice
+def selected := sliced.perform element
+
+#guard base.actsFormed [slice, element, lo]
+#guard sameHeld (runPartOf arrayCells start.store (some (.arr .pair)) .contiguous
+  (contentIn (evalAll cx (input keys) base)) "r" "i1" "i2") (some (child keys))
+
+theorem slice_taken : ActTaken cx base (input keys) start start slice := by
+  refine ⟨rfl, newNodesB_sound (by decide +kernel), by decide +kernel, fun noParent => ?_⟩
+  exact (noParent (pl "d").run [slot 0, slot 1] keys (by decide +kernel)).elim
+
+theorem slice_rejects_lost : ¬ ActTaken cx base (input []) start start slice := by
+  rintro ⟨_, _, same, _⟩
+  exact absurd same (by decide +kernel)
+
+def sliceTarget : RefTarget :=
+  { cond := [], root := referentName "p", ver := entryVerName (referentName "p"), path := [],
+    capture := .interval .contiguous "i1" "i2" (some "r") }
+
+def elementTarget : RefTarget := { sliceTarget with capture := .element "s" [.index "i0"] }
+
+theorem element_taken : ActTaken cx sliced (input keys) start start element := by
+  refine ⟨rfl, newNodesB_sound ?_, ?_, sliceTarget, slot 1, ?_, ?_, ?_⟩ <;> decide +kernel
+
+/-- No input for either result name supplies these keys. The state follows
+the recorded parent of the element when the field extends its path. -/
+theorem field_taken : ActTaken cx selected (input keys) start start lo := by
+  refine ⟨rfl, newNodesB_sound ?_, ?_, elementTarget, (slot 1).below [0], ?_, ?_, ?_⟩ <;> decide +kernel
+
+def result (ks : List Place) :=
+  let st := selected.perform lo
+  contentIn (evalAll cx (input ks) st) "lo"
+
+#guard sameHeld (result keys) (some (.ref ((slot 1).below [0]) keys))
+#guard !sameHeld (result keys) (some (.ref ((slot 1).below [0]) []))
+#guard sameHeld (result []) (some (.ref ((slot 1).below [0]) []))
+
+end Slice
 
 end Acts
 

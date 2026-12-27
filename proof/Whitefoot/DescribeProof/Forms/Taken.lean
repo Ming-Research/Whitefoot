@@ -316,6 +316,14 @@ theorem walked {α : Type} {leaves : List RowEvent → ArrivalAt (R.setting src)
       rw [State.applyAll_append]
       exact fun v holds covers => (undefined v holds covers act p mem place).later done
 
+/-- A statement that uses the reference returned by an expression supplies
+its target in the store at that use. This concerns no earlier stop. -/
+def RowBorrowPresent (R : Reader) (src : SourceProgram) (strand : Strand SourcePt) (f : Frame SourcePt)
+    (rd : ActReads (R.setting src)) (fuel : Nat) (e : Tree) (t : Store) : Prop :=
+  borrowedOutright e ≠ none → ∀ u events p keys, Walks (Q := SourcePt) strand.reach t
+    (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) (.gives u events (.ref p keys)) →
+      u.placeExists p = true
+
 /-- An expression of the statement, evaluated: its acts are taken, and the name
 they give its value has it, one of its type where the reading types the
 expression. -/
@@ -328,6 +336,7 @@ theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
     {k : Held → Row SourcePt}
     (stood : Stood R src m s f st0 strand (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc done a)
+    (present : RowBorrowPresent R src strand f rd fuel e a.store)
     (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
@@ -341,8 +350,11 @@ theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (
     f.readAct rd.names fuel e a.store
   obtain ⟨node, walks⟩ := expressions.values s f strand ready at_ fn fn_ tree rd fuel pos w reads e inside name acts x
     gives _ a held acc (along.inRow stood.valid.validWith edge)
+  have target : BorrowAtEnd e fin := by
+    rintro borrow t events p keys rfl
+    exact present borrow t events p keys walk
   obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.expr_rootless gives) edge (fun ne => absurd rfl ne)
-    (walks ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
+    (walks ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk target)
   refine does_walk walk (fun t' events h eq => ?_) stop
   obtain ⟨b, out, along', taken, store, left, says⟩ := value t' events h eq
   subst eq

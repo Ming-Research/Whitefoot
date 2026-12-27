@@ -322,6 +322,7 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       Stood R src m s f st0 strand next acc done b → Spare m s f (st0.applyAll done) acc b)
     (fits : ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done))
     (unnamed : ∀ done, OnEdge R src f st0 done → ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ displacedName)
+    (present : RowBorrowPresent R src strand f rd fuel e a.store)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
@@ -355,7 +356,7 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
         row.fuels, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
       intro stood
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
-        edge_.before stood ?_
+        edge_.before stood present ?_
       intro h b out acc along _ stood value
       refine does_target row within place writes along edge_
         (fun v holds covers => ⟨(value v holds covers).1, (value v holds covers).2 given⟩) stood fun q act before c last acc along' stood eq written => ?_
@@ -401,6 +402,7 @@ theorem give_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (library : instanceOf? (R.params src) (R.source src) name none e = none)
+    (present : RowBorrowPresent R src strand f rd fuel e a.store)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
@@ -426,7 +428,7 @@ theorem give_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     intro stood
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
-      edge_.before stood ?_
+      edge_.before stood present ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
       (fun _ => declares along (expr_rootless gives) (binder_own _ _) fun v holds covers =>
@@ -530,7 +532,16 @@ theorem condition_takes {P : SourcePt} (row : AtRow R src env entryStart m prior
   have stood := begun.stood
   rw [steps] at stood
   rw [edges, steps]
-  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
+  -- A reference does not choose a branch. No later operation can stop here.
+  by_cases ref : ∃ t events p keys, Walks (Q := SourcePt) strand.reach a.store
+      (withExpr (R.params src) (R.source src) f.readAct rd.names fuel c) (.gives t events (.ref p keys))
+  · obtain ⟨_, _, _, _, walk⟩ := ref
+    refine does_walk walk ?_ (fun _ eq => nomatch eq)
+    intro _ _ _ eq
+    cases eq
+    exact does_outside (fun owner => absurd owner (by decide +kernel))
+  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood
+    (fun _ t events p keys walk => (ref ⟨t, events, p, keys, walk⟩).elim) ?_
   intro h b out acc along _ stood value
   exact does_branch stays (fun _ mem => mem) typed along stood.valid fun v holds covers => (value v holds covers).1
 
