@@ -176,13 +176,14 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
     {env : Env} {ms : Nat → Machine P} {p t n : Nat} {s : StrandId} {x : ActId} {a : Access}
     (R : RowPremises prog c r env ms p) (lt : t < p) (made : MadeAt ms t n s x a)
     (named : ¬ OwnRelease (ms t) s a)
+    (outside : OutsideAt c env r ms p t n x a)
     (earlier : ∀ t' n', Precedes t' n' t n → ∀ s' x' a', MadeAt ms t' n' s' x' a' →
       a'.writes = true → ¬ OwnRelease (ms t') s' a' →
       ∀ j s₀ st₀ g A, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p →
         ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x' → PassedTo c env r ms p A t' a'.place →
         Claim prog c r env ms t' j A a'.writes a'.place) :
     Reading prog c r env ms p t n s x a :=
-  ⟨R, lt, made, named, earlier⟩
+  ⟨R, lt, made, named, outside, earlier⟩
 
 -- Other sites may be loops. Only this point has to launch a run.
 example {Q : Type} {c : Started SiteCode} {env : Env} {prog : Prog T K}
@@ -191,13 +192,14 @@ example {Q : Type} {c : Started SiteCode} {env : Env} {prog : Prog T K}
     (states : ∀ pt s fn i f b, c.code.siteAt pt = some s → AtNode prog r pt fn i f b →
       R.states pt = (r.states fn i).withRow f.boundary)
     {y st g members cells next fn i f b}
-    (running : RunningFrame c env m y st g) (site : AtSite c m st g members cells next)
-    (taken : env.overlap g.origin (m.counts g.origin).sites = true) (node : AtNode prog r g.point fn i f b)
+    (_running : RunningFrame c env m y st g) (site : AtSite c m st g members cells next)
+    (_taken : env.overlap g.origin (m.counts g.origin).sites = true) (node : AtNode prog r g.point fn i f b)
     (form : ∀ s, c.code.siteAt g.point = some s → s.form = .run) :
     (∃ xs, R.views g.point = .run xs ∧ xs.length = members.length ∧
       ∀ cell, J.accOf .statements xs cell = none) ∧
-    R.states g.point = (r.states fn i).withRow f.boundary :=
-  runsViewedAt read (fun _ s _ _ _ _ here _ => form s here) states
-    y st g members cells next fn i f b running site taken node
+    R.states g.point = (r.states fn i).withRow f.boundary := by
+  obtain ⟨_, _, row⟩ := site.2.2.2.2
+  obtain ⟨s, here, _⟩ := SiteCode.launch_row (c := c.code) row
+  exact ⟨runViewAt (R := R) read site form, states g.point s fn i f b here node⟩
 
 end

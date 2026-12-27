@@ -338,30 +338,69 @@ theorem Reading.climb (F : Reading prog c r env ms p t n s x a) {A y : ActId} (a
     exact fun below passed h => ih ((BegunFrom.step .self begins lt).trans below) passed
       (F.rise begins lt below (passed.under above) h)
 
-/-- The two claims hold of an access where the first does of those before it. -/
-theorem RowPremises.both (R : RowPremises prog c r env ms p) (lt : t < p)
-    (before : ∀ t' n', Precedes t' n' t n → Done prog c r env ms p t' n') (made : MadeAt ms t n s x a)
-    (named : ¬ OwnRelease (ms t) s a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} {A : ActId}
+/-- Both claims follow from earlier writes and local exclusion. -/
+theorem Reading.both (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} {A : ActId}
     (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A) (ltj : j < p) (no : ¬ SuppliedRun r ms p A)
     (from_ : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place) :
     Claim prog c r env ms t j A a.writes a.place ∧ NodeClaim prog c r env ms p t s x j A a.writes a.place := by
-  have F : Reading prog c r env ms p t n s x a := ⟨R, lt, made, named, before⟩
   rcases F.climb from_ .self passed (F.over_base (passed.under from_)) j s₀ st₀ g begins ltj with both | ⟨supplied, _⟩
   · exact both
   · exact absurd supplied no
 
-theorem RowPremises.done (R : RowPremises prog c r env ms p) : ∀ t, t < p → ∀ n, Done prog c r env ms p t n := by
+theorem Reading.row (F : Reading prog c r env ms p t n s x a) : RowAtAccess prog c r env ms p t x a :=
+  fun _ _ _ _ _ begins lt no from_ passed => (F.both begins lt no from_ passed).1
+
+/-- Only earlier program writes and consumptions contribute to the next
+comparison. `listed` records what each enclosing launch says of that access. -/
+def EarlierWrites (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
+    (p t n : Nat) (listed : Nat → Nat → StrandId → ActId → Access → Prop) : Prop :=
+  ∀ t' n', Precedes t' n' t n → ∀ s' x' a', MadeAt ms t' n' s' x' a' →
+    a'.writes = true → ¬ OwnRelease (ms t') s' a' →
+    RowAtAccess prog c r env ms p t' x' a' ∧ listed t' n' s' x' a'
+
+/-- Establish exclusion first, then use the row and node proofs for the
+actual mode. The result applies to reads as well as writes. -/
+theorem RowPremises.induct (R : RowPremises prog c r env ms p)
+    (listed : Nat → Nat → StrandId → ActId → Access → Prop)
+    (step : ∀ t n s x a, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+      EarlierWrites prog c r env ms p t n listed →
+      OutsideAt c env r ms p t n x a ∧ (Reading prog c r env ms p t n s x a → listed t n s x a)) :
+    ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+      Reading prog c r env ms p t n s x a ∧ listed t n s x a := by
   intro t
   induction t using Nat.strongRecOn with
   | _ t earlier =>
     intro lt n
     induction n using Nat.strongRecOn with
     | _ n first =>
-      intro s x a made named j s₀ st₀ g A begins ltj no from_ passed
-      refine (R.both lt (fun t' n' pre => ?_) made named begins ltj no from_ passed).1
-      rcases pre with less | ⟨rfl, less⟩
-      · exact earlier t' less (Nat.lt_trans less lt) n'
-      · exact first n' less
+      intro s x a made named
+      have history : EarlierWrites prog c r env ms p t n listed := by
+        intro t' n' pre s' x' a' made' _ named'
+        rcases pre with less | ⟨rfl, less⟩
+        · obtain ⟨F, h⟩ := earlier t' less (Nat.lt_trans less lt) n' s' x' a' made' named'
+          exact ⟨F.row, h⟩
+        · obtain ⟨F, h⟩ := first n' less s' x' a' made' named'
+          exact ⟨F.row, h⟩
+      obtain ⟨outside, finish⟩ := step t n s x a lt made named history
+      have F : Reading prog c r env ms p t n s x a :=
+        ⟨R, lt, made, named, outside, fun i k pre y b u h w no => (history i k pre y b u h w no).1⟩
+      exact ⟨F, finish F⟩
+
+theorem RowPremises.reading (R : RowPremises prog c r env ms p)
+    (outside : ∀ j s st g A, BeginsAt c env (ms j) s st g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
+      RowUntouchedFromOutside c env r ms p j A)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a) :
+    Reading prog c r env ms p t n s x a := by
+  refine (R.induct (fun _ _ _ _ _ => True) ?_ t lt n s x a made named).1
+  intro i k y b u hi h no _
+  refine ⟨?_, fun _ => trivial⟩
+  intro j s₀ st g A begins hj ordinary e i' k' y' b' u' first from_ passed refers
+  exact outside j s₀ st g A begins hj ordinary e i k y b u i' k' y' b' u' first hi h from_ passed refers no
+
+theorem RowPremises.done (R : RowPremises prog c r env ms p)
+    (outside : ∀ j s st g A, BeginsAt c env (ms j) s st g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
+      RowUntouchedFromOutside c env r ms p j A) : ∀ t, t < p → ∀ n, Done prog c r env ms p t n :=
+  fun _ lt _ _ _ _ made named => (R.reading outside lt made named).row
 
 section
 variable (run : RunTo c env ms p) (accepted : Accepted prog r.states)
@@ -386,18 +425,17 @@ activation was passed, is in a destination of its results or lies under an entry
 of its function's row read in the store it first runs in [EFF-2, EFF-5]. -/
 theorem rowCoveredFromStart : RowCoveredFromStart c env prog r ms p := by
   have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized, structural, members, confined⟩, paths, unnamed,
-    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing, outside⟩
+    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named
-  exact R.done t lt n s x a made named j s₀ st₀ g A begins ltj no from_ told
+  exact R.done outside t lt n s x a made named j s₀ st₀ g A begins ltj no from_ told
 
 /-- Each such access in no destination lies under a path of the node that the
 activation, or one that runs its function for it, executes [EFF-2]. -/
 theorem nodesCoverAccesses : NodesCoverAccesses c env prog r ms p := by
   have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized, structural, members, confined⟩, paths, unnamed,
-    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing, outside⟩
+    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named other
-  rcases (R.both lt (fun t' n' pre => R.done t' (by unfold Precedes at pre; omega) n') made named begins ltj no from_
-    told).2 with res | red | node
+  rcases ((R.reading outside lt made named).both begins ltj no from_ told).2 with res | red | node
   · exact .inl res
   · exact absurd red other
   · exact .inr node

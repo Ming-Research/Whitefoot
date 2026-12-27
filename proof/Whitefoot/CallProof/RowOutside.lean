@@ -564,15 +564,24 @@ theorem used_here (run : RunTo c env ms p) {t n : Nat} (lt : t < p) {s : StrandI
       exact here hb (from'.trans below)
     · exact here (by rw [e]; exact List.mem_cons_self) from'
 
-/-- In an execution that took no permission, no write from outside an
-activation reaches the storage its parameters refer to, from the turn it first
-runs a row to the last access for it or for one begun from it. -/
-theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P) c)
+/-- A program write reaching a passed place is either made for the
+activation or comes from a sibling at a strictly earlier turn. Even in
+the latter case the write is not an end-of-life release. -/
+theorem touch_source (run : RunTo c env ms p) (values : StartArgsAreValues (P := P) c)
     (rows : RowsStayLocalIn c env (ms p)) (states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q)
-    (counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m) (none_ : TakesNoPermission c env ms p) {j : Nat}
-    {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A) :
-    RowUntouchedFromOutside c env r ms p j A := by
-  intro e t n s x a t' n' s' x' a' first lt made from_ passed refers no after pre made' writes cov
+    (counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m) {j : Nat}
+    {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A)
+    {e t n t' n' : Nat} {s s' : StrandId} {x x' : ActId} {a a' : Access}
+    (first : FirstRuns c env ms j A e) (lt : t < p) (made : MadeAt ms t n s x a)
+    (from_ : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place)
+    (refers : RefersTo (ms e).store A a.place.root) (no : ¬ OwnRelease (ms t) s a) (after : e ≤ t')
+    (pre : Precedes t' n' t n) (made' : MadeAt ms t' n' s' x' a') (writes : a'.writes = true)
+    (cov : a'.place.covers a.place = true) :
+    ¬ OwnRelease (ms t') s' a' ∧
+      (BegunFrom c env ms p A x' ∨
+        t' < t ∧ ∃ v v', v ≠ v' ∧ Siblings (ms t') v v' ∧
+          (∃ y, (ms t').strand? s' = some y ∧ ∀ b ∈ framed y, BegunFrom c env ms t' (firstAct (P := P) c v) b) ∧
+          BegunFrom c env ms t' (firstAct (P := P) c v') A) := by
   have root : a.place.root = a'.place.root := HandleOrder.covers_root cov
   have le := Nat.le_of_lt lt
   have before : t' ≤ t := by
@@ -606,7 +615,8 @@ theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P)
     intro o z b is hz ran hb below
     have held := holds_passed run' after (states t' le') has (is ▸ refers) hz ran hb below
     exact ⟨held, good.reached (strand?_of_nodup w.nd hz) (framed_active reach' hz hb) held⟩
-  have mine : BegunFrom c env ms p A x' := by
+  constructor
+  case right =>
     by_cases same : t' = t
     · subst same
       obtain ⟨con', _⟩ := cause reach' step made.listed
@@ -614,7 +624,7 @@ theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P)
       rw [← con', con, look] at look₂
       obtain rfl := Option.some.inj look₂
       obtain rfl := Option.some.inj (act.symm.trans act₂)
-      exact from_
+      exact .inl from_
     have less : t' < t := by omega
     have split := standing_of run' used
       (fun z hz f rest frames b hb below => begun_at run le' ((sorted_ z hz).top (framed_cons frames) hb (below.mono le'))
@@ -622,15 +632,11 @@ theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P)
       live step (con.symm ▸ look) (by have := ran_actor run le' hy act; rwa [foundId look, ← con] at this)
       (fun b hb below => begun_at run le' ((sorted_ y hy).actor act hb (below.mono le')) (actor_allocated reach' hy act))
     rcases split with below | ⟨t₀, z, h, found, active, hh, below, ran, apart⟩
-    · exact below.mono le'
+    · exact .inl (below.mono le')
+    rcases apart with ⟨v, v', ne, siblings, under, above⟩ | ⟨d, ne, context, sep⟩
+    · exact .inr ⟨less, v, v', ne, siblings, ⟨y, look, under⟩, above⟩
     exfalso
     have hz := List.mem_of_find?_eq_some found
-    obtain ⟨d, ne, context, sep⟩ : ∃ d, d ≠ [] ∧ IsContext (ms t') d ∧ ¬ (d <+: src.concerns ↔ d <+: t₀) := by
-      rcases apart with ⟨v, v', _, ⟨k, k', mem, _, taken, _⟩, _⟩ | sep
-      · obtain ⟨i, st, g, members, cells, next, L⟩ := member_launched run' mem taken
-        have no := none_ i st g members cells next (Nat.lt_trans L.begins.lt lt') L.site
-        exact absurd (no.symm.trans L.choice) Bool.false_ne_true
-      · exact sep
     rw [con] at sep
     have side : d <+: t₀ ↔ d <+: A.1 := owner_context (ran.owner run' ⟨z, found⟩) context
     rcases passed.kind with ⟨b, i, is⟩ | ⟨o, is⟩
@@ -662,7 +668,6 @@ theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P)
       | over owes _ =>
         obtain ⟨_, _, _, look₂, over⟩ := owes
         exact MemberObjects.not_zero count (over.zero reach' (List.mem_of_find?_eq_some look₂))
-  refine ⟨mine, ?_⟩
   rintro ⟨_, ⟨k, o, eq, zero⟩, _⟩
   have is : a.place.root = k.root o := by rw [root, eq]
   have is' : a.place.root = .state o := by
@@ -677,6 +682,23 @@ theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P)
   obtain ⟨z', hz', ran, b, hb', below'⟩ := home run' below z hz ((placed run' t' (Nat.le_refl _) z hz).ran _ hb)
     ⟨_, hb, below⟩
   exact MemberObjects.not_zero (keeps is' hz' ran hb' below').2 zero
+
+/-- In an execution that took no permission, no write from outside an
+activation reaches the storage its parameters refer to, from the turn it first
+runs a row to the last access for it or for one begun from it. -/
+theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P) c)
+    (rows : RowsStayLocalIn c env (ms p)) (states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q)
+    (counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m) (none_ : TakesNoPermission c env ms p) {j : Nat}
+    {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A) :
+    RowUntouchedFromOutside c env r ms p j A := by
+  intro e t n s x a t' n' s' x' a' first lt made from_ passed refers no after pre made' writes cov
+  obtain ⟨named, mine | ⟨less, _, _, _, ⟨_, _, mem, _, taken, _⟩, _⟩⟩ :=
+    touch_source run values rows states counted begins first lt made from_ passed refers no after pre made' writes cov
+  · exact ⟨mine, named⟩
+  · have lt' := Nat.lt_trans less lt
+    obtain ⟨i, st, g, members, cells, next, L⟩ := member_launched (run.before (Nat.le_of_lt lt')) mem taken
+    have no := none_ i st g members cells next (Nat.lt_trans L.begins.lt lt') L.site
+    exact absurd (no.symm.trans L.choice) Bool.false_ne_true
 
 end
 end CallProof
