@@ -3,6 +3,7 @@ import Whitefoot.Delivery
 import Whitefoot.Example
 import Whitefoot.Prelude.Cancellation
 import Whitefoot.Prelude.Records
+import Whitefoot.StateReading
 
 /-!
 `lake exe syntax`, run from this directory, checks the model of the
@@ -370,6 +371,11 @@ private def cancellationMatches (lines : List String) : Bool := Id.run do
   return bodies == "\n" ++ "\n".intercalate Prelude.cancellationLines ++ "\n" &&
     (record.splitOn ("\n".intercalate Prelude.cancellationTypeLines)).length == 2
 
+/-- What `referencesCopied` refuses in a function. -/
+def refusedIn (f : SourceFn) : List String :=
+  ((typedExprs f ++ (statementsOf f).flatMap fun x => (rowExprs x.2.stmt).map (x.1, ·)).filter fun x =>
+    !copiesReferences f x.1 x.2).map (fun x => s!"{f.name} {x.1} `{" ".intercalate (x.2.tokens.map (·.text))}`") |>.eraseDups
+
 def main : IO UInt32 := do
   let mut problems : Array String := #[]
   -- 1. The fences.
@@ -409,6 +415,12 @@ def main : IO UInt32 := do
     let mut uncompared : Array String := #[]
     let mut differences : Array String := #[]
     let mut byKind : Array (String × Nat × Nat) := #[]
+    let mut trialRead := 0
+    let mut trialFns := 0
+    let mut trialKnown := 0
+    let mut trialKnownFns := 0
+    let mut trialRefs := 0
+    let mut trialUnread := 0
     for c in cases do
       let id := c.id
       let source := c.source
@@ -417,6 +429,24 @@ def main : IO UInt32 := do
       let records ← caseRecords source
       let judged := judgeCase records
       compared := compared + 1
+      let trees := records.filterMap fun (_, kind, bs) => match kind, judgeRecord kind bs with
+        | .source, .derived t _ => some t
+        | _, _ => none
+      let fns := trees.flatMap fun t => (readSource t).fns
+      let accepted := expect == "accept" || expect == "run"
+      let refs := fns.map fun f => (bindingRoots f).countP (knownReference f)
+      let refused := fns.flatMap refusedIn
+      if accepted then
+        if !refused.isEmpty || fns.any (fun f => !referencesCopied f) then problems := problems.push s!"reference use in {id}"
+        if trees.length == (records.filter fun r => match r.2.1 with | .source => true | _ => false).length then
+          trialRead := trialRead + 1
+        else trialUnread := trialUnread + 1
+        trialFns := trialFns + fns.length
+        trialRefs := trialRefs + refs.sum
+        trialKnownFns := trialKnownFns + refs.countP (· != 0)
+        if refs.sum != 0 then trialKnown := trialKnown + 1
+      if !refused.isEmpty then
+        IO.println s!"TRIAL {expect} {rejections} {id}: {refused.take 4}"
       if rejections.any contextRules.contains && judged.units.isEmpty then
         uncompared := uncompared.push id
       let difference := compareCase expect rejections judged
@@ -429,6 +459,9 @@ def main : IO UInt32 := do
       let (seen, differs) := (byKind.find? (·.1 == k)).map (·.2) |>.getD (0, 0)
       let differs' := if difference.isSome then differs + 1 else differs
       byKind := (byKind.filter (·.1 != k)).push (k, seen + 1, differs')
+    if trialUnread != 0 || trialRead == 0 then problems := problems.push "incomplete reference scan"
+    IO.println (s!"TRIAL accepted cases read {trialRead}, not read {trialUnread}, functions {trialFns}; " ++
+      s!"with a known reference: cases {trialKnown}, functions {trialKnownFns}, references {trialRefs}")
     for d in differences do
       IO.println d
     for (k, seen, differs) in byKind do
