@@ -11,7 +11,7 @@ not be refused for it. Those of `SummaryCover.lean` and
 `ReboundReferences.lean` bind a reference again in few steps. Here the reference
 goes through several slices, elements of an array of structs or of arrays,
 parameters, nested loops that exchange references, joins and value selections,
-payloads of several variants, `continue` to an outer loop and an atomic
+payloads of several variants, the nodes of a list, `continue` to an outer loop and an atomic
 statement's state.
 
 What each run holds is worked out by hand from the draft: a rebinding writes no
@@ -153,6 +153,27 @@ private def variants : List Trial := [
         "    match c^ {", "      Missing() => {", "      }", "      Taken(amount: g, spare: s) => {", "        set x = s;", "      }", "    }", "  }", "}"]) ++
       ["let e = d.Nested.inner.Taken.spare;", "let o = d.Nested.pair.left;"]) } ]
 
+/-! A cursor that goes down a list it does not know the length of. The
+fixture's types have no box, so the tail lies in the node itself, which the
+language refuses of a declared type; the steps down to a node are those of a
+boxed one but for the field that unboxes it. -/
+
+private def chainDecl := "enum Chain {\n  End();\n  Next(stamp: u64, tail: Chain);\n}\n\n"
+private def chain := ["let z = End();", "let y = Next(stamp: 3_u64, tail: z);", "let w = Next(stamp: 2_u64, tail: y);",
+  "let c = Next(stamp: 1_u64, tail: w);"]
+private def descend (before : List String) := loop 2 "i" (before ++
+  ["match x^ {", "  End() => {", "  }", "  Next(stamp: s, tail: r) => {", "    set s^ = 9_u64;", "    set x = r;", "  }", "}"])
+private def readChain := ["let e = c.Next.stamp;", "let o = c.Next.tail.Next.stamp;", "let u = c.Next.tail.Next.tail.Next.stamp;"]
+
+private def descents : List Trial := [
+  { what := "a cursor down a list", holds := [("e", 6, 9), ("o", 7, 9), ("u", 8, 3)]
+    text := main chainDecl (chain ++ ["let x = &c;"] ++ descend [] ++ readChain) },
+  { what := "a cursor and the node before it", holds := [("e", 8, 9), ("o", 9, 7), ("u", 10, 3)]
+    text := main chainDecl (chain ++ ["let x = &c;", "let a = &c;"] ++ descend ["set a = x;"] ++ ["set a^.Next.stamp = 7_u64;"] ++ readChain) },
+  { what := "a cursor down a parameter", holds := [("e", 5, 9), ("o", 6, 9), ("u", 7, 3)]
+    text := main (chainDecl ++ fn "list: &Chain) -> made: u64 writes(list)" (["let x = list;"] ++ descend []))
+      (chain ++ ["work(list: &c);"] ++ readChain) } ]
+
 /-! Arms no run takes, whose input the final states leave out [STATE-4] and the
 settling pass, which derives nothing, does not. -/
 
@@ -204,6 +225,7 @@ private def report (what : String) (ts : List Trial) (controlled : Bool := true)
 #eval report "parameters" parameters
 #eval report "flows" flows
 #eval report "variants" variants
+#eval report "descents" descents
 #eval report "arms never taken" untaken (controlled := false)
 
 end DeclaredPlaces.SummaryCoverTesting
