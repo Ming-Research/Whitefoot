@@ -87,4 +87,60 @@ theorem comparison_at_call {R : Reader} {src : SourceProgram} {st : State (R.set
   unfold comparedApart
   rw [comparison_same sig held constants]
 
+/-- The comparison uses a parameter's name, type and value. The name
+of the binding that holds the value is local to each frame. -/
+theorem comparison_rebind (sig : EntrySig σ) (root : RootEntry σ.toRelSetting → Root) :
+    comparisonParts σ sig s (params.map fun e => { e with root := root e }) =
+      comparisonParts σ sig s params := by
+  unfold comparisonParts
+  dsimp only
+  congr 1
+  apply listMapM_congr
+  rintro ⟨r, d⟩ _
+  dsimp only
+  rw [List.find?_map, List.map_map]
+  simp only [Function.comp_def]
+  cases params.find? (fun e => e.name == d.parameter) <;> rfl
+
+private def installed (a : ArrivalAt σ) (e : RootEntry σ.toRelSetting) : Root :=
+  ((a.place e.name).map Place.root).getD e.root
+
+private theorem frame_params (a : ArrivalAt σ) (xs : List (RootEntry σ.toRelSetting))
+    (placed : ∀ e ∈ xs, ∃ p, a.place e.name = some p ∧ a.store.get? p = some e.held) :
+    (xs.filterMap fun e => match a.place e.name with
+      | some p => (a.store.get? p).map fun h =>
+          (⟨e.name, p.root, h, e.ty⟩ : RootEntry σ.toRelSetting)
+      | none => none) = xs.map fun e => { e with root := installed a e } := by
+  induction xs with
+  | nil => rfl
+  | cons e xs ih =>
+    obtain ⟨p, at_, held⟩ := placed e List.mem_cons_self
+    rw [List.filterMap_cons, List.map_cons, at_]
+    simp only [held, Option.map_some]
+    rw [ih fun b hb => placed b (List.mem_cons_of_mem _ hb)]
+    simp only [installed, at_, Option.map_some, Option.getD_some]
+
+/-- Use the same ordered parameters at entry and return, even when a
+parameter has both an ordinary binding and a saved entry copy. -/
+theorem compared_at_entry {sig : EntrySig σ} {info : CallInfo σ} {a : ArrivalAt σ}
+    {st : State σ} {v : SValuation} (entered : EntryFrame.Entered sig info)
+    (args : ReturnArgs σ st info v params) (arrived : EntryFrame.Arrived params sig a)
+    (compared : comparedApart σ sig a.entry (entryFrame σ sig a).roots = true) :
+    comparedApart σ sig a.store params = true := by
+  have eq : (entryFrame σ sig a).roots = params.map fun e => { e with root := installed a e } := by
+    have order : sig.params = params.map fun e => (e.name, e.ty, (σ.referent e.ty).isSome) := by
+      rw [← entered.same]
+      unfold CallInfo.sig
+      dsimp only
+      rw [← args.1, List.map_map]
+      rfl
+    unfold entryFrame
+    dsimp only
+    rw [order, List.filterMap_map]
+    exact frame_params a params fun e he => by
+      obtain ⟨p, place, value, _⟩ := arrived.placed e he
+      exact ⟨p, place, value⟩
+  unfold comparedApart at compared ⊢
+  rwa [arrived.same, eq, comparison_rebind] at compared
+
 end Kernel.DescribeProof.Returns
