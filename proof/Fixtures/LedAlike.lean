@@ -200,8 +200,8 @@ open Kernel RelProbe StateProbe
 
 def formal : FormalReads :=
   { StateCounter.ExitParameterContent.range with
-    requirements := [{ scope := [], root := "p", selection := some false,
-      term := .measure (.deref (.name "p")) "len" }] }
+    requirements := [
+      { scope := [], root := "p", selection := some false, term := .measure (.deref (.name "p")) "len" }] }
 
 def projected : St :=
   { nodes := [{ name := "i", kind := .val (.lit (u 0)), ty := u64 },
