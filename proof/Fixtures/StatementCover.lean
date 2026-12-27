@@ -176,6 +176,14 @@ inductive Later where
   deriving BEq
 
 def shown : List (String × Source × Later) := [
+  ("a histogram", AccumulatedPlaces.histogram [AccumulatedPlaces.addOne], .any),
+  ("a histogram through a parameter",
+    AccumulatedPlaces.referred ["    set h^[k] = h^[k] +wrap 1_u64;"], .any),
+  ("a field read beside an accumulated field",
+    AccumulatedPlaces.tally ["    set s.count = s.count +wrap 1_u64;", "    let o = s.other;"], .any),
+  ("two fixed elements with separate operations",
+    mainOf (array "h" 4 :: times 4 ["    set h[0_u64] = h[0_u64] +wrap 1_u64;",
+      "    set h[1_u64] = h[1_u64] *wrap 3_u64;"]), .any),
   ("an iteration passes its computed element to a call",
     AccumulatedPlaces.histogram ["    add(p: &h[k], v: i);"] AccumulatedForms.adder, .outside),
   ("the old value of a sum is released", summing [] [add], .some),

@@ -371,6 +371,22 @@ def binderChanged : Bool :=
     let before : HeldState := [(t, .old [.value j []])]
     (c.after 0 false [1, 0, 1] before).held t == .varied
 
+/-- Isolate the check of two cell roots. The control deliberately omits
+both writes from the interface. It is not an accepted source. The reader
+must not list the pair on the strength of distinct parameter names. -/
+def pairOfTargets (row : String) (apart : Bool) : Bool :=
+  let src := pour row (times 4 ["    set a^[0_u64] = a^[0_u64] +wrap i;",
+    "    set b^[0_u64] = b^[0_u64] +wrap i;"])
+  let site : SourceSite := { fn := "pour", first := [0], form := .loop }
+  let cells := site.cells DerivedSites.params src
+  let names := cells.map told
+  sitePermitted DerivedSites.params src site == apart &&
+    (if apart then names.length == 2 && names.contains "a^[0]" && names.contains "b^[0]" else names.isEmpty)
+
+#eval show IO Unit from do
+  unless pairOfTargets "writes(a), writes(b)" true do throw <| IO.userError "two cells separated by the row"
+  unless pairOfTargets "reads(a), reads(b)" false do throw <| IO.userError "two cells without a separating write"
+
 /-! ## Launches and executions -/
 
 /-- Show the path that selects an element in storage. Every subscript goes
