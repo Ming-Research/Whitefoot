@@ -481,7 +481,6 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
     let some f := atPoint k.prev | continue
     if f.point.fn != fn then continue
     let some st := Kernel.stateAt c p.derives (SPt.of f.point) | throw "missing state"
-    if let .header .. := SymCode.into c (SPt.of f.point) then headers := headers + 1
     let (a, v) := read k f
     let check := fun (ss : List Seen) => ss.all fun s =>
       s.ended.isEmpty && s.unheld.isEmpty && s.unlike.isEmpty && s.selected.all id
@@ -489,11 +488,21 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
     let rest := ks.drop (i + 1)
     let some (later, g, j) := rest.zipIdx.findSome? (fun (next, j) =>
       (atPoint next.prev).bind fun g => if g.act == f.act then some (next, g, j) else none) | continue
-    let (_, u) := read later g
+    let (arrival, u) := read later g
     let [edge] := (symEdgesOf l.prm (p.stateParams l) l.src decl f.point).filter
         (fun e => e.dst == g.point) | throw s!"expected one edge at {f.point.pos}"
     let (ss, before, b, w) ← cuts history fn u st a v edge.acts
     unless check ss do throw s!"before call at {f.point.pos}"
+    -- A header is passed on an edge, between two machine points.
+    for passed in edge.passed do
+      let .header pos := passed | continue
+      let h : SPt := { fn, pos, tag := "header" }
+      let .header .. := SymCode.into c h | throw s!"missing header at {pos}"
+      let some hs := Kernel.stateAt c p.derives h | throw s!"missing header state at {pos}"
+      let (atHeader, values, _) ← ArrivalMoments.walk history c p.derives (arrival.store, arrival.history)
+        u arrival.took (SPt.of f.point) a v (edge.passed.length + 2) h
+      unless check [seenOf hs values atHeader []] do throw s!"disagreement at header {pos}"
+      headers := headers + 1
     let some call := edge.call | continue
     let some (last, callee) := (rest.take j).reverse.findSome? (fun t => (atPoint t.prev).map (t.prev, ·))
       | throw "missing call frame"

@@ -1,5 +1,7 @@
 import Whitefoot.DescribeProof.ReferentVersions.Entry
 import Whitefoot.DescribeProof.VersionsKept
+import Whitefoot.DescribeProof.RootTypes.Kept
+import Whitefoot.DescribeProof.RootsFrom
 
 /-!
 # The versions kept by a join and by transfers that keep the roots (#2199)
@@ -68,25 +70,103 @@ theorem AtFormals.joined (before : AtFormals st v P) (joined : JoinedContents st
   rw [value]
   exact holds
 
-/-- The state after reading measures, adding an invariant, or any other
-extension that keeps the roots and the formals. -/
-theorem AtFormals.kept (before : AtFormals st v P) (well : st.WellFormed = true) (after : T.WellFormed = true)
-    (sub : ∀ n ∈ st.nodes, n ∈ T.nodes) (roots : T.roots = st.roots) (known : T.known = st.known)
+/-- A scope change can remove a formal. Only the surviving formals need
+their old versions. -/
+theorem AtFormals.surviving (before : AtFormals st v P) (well : st.WellFormed = true) (after : T.WellFormed = true)
+    (sub : ∀ n ∈ st.nodes, n ∈ T.nodes)
+    (same : ∀ r d, T.formal? r = some d → st.formal? r = some d ∧ T.rootVer r = st.rootVer r)
     (keeps : KeepsInputs st v w) : AtFormals T w P := by
-  intro r d formal
-  rw [JoinCovered.formal_same well after known r] at formal
+  intro r d current
+  obtain ⟨formal, eq⟩ := same r d current
   obtain ⟨ver, ty, h, root, type, capture, holds⟩ := before r d formal
   obtain ⟨entry, cap⟩ := wf_known well (r, d) (known_of_formal formal)
   have hv := wf_rootVer well (r, ver) (mem_of_lookup _ root)
   refine ⟨ver, ty, h, ?_, ?_, ?_, ?_⟩
-  · unfold State.rootVer
-    rw [roots]
-    exact root
+  · exact eq.trans root
   · exact (tyOf_cases well after sub (.inl (has_of_isVer entry))).trans type
   · exact (content_carried well after sub keeps (has_of_isVal cap)).trans capture
   · unfold contentValue
     rw [content_carried well after sub keeps (has_of_isVer hv)]
     exact holds
+
+theorem AtFormals.kept (before : AtFormals st v P) (well : st.WellFormed = true) (after : T.WellFormed = true)
+    (sub : ∀ n ∈ st.nodes, n ∈ T.nodes) (roots : T.roots = st.roots) (known : T.known = st.known)
+    (keeps : KeepsInputs st v w) : AtFormals T w P :=
+  before.surviving well after sub (fun r _ h =>
+    ⟨(JoinCovered.formal_same well after known r).symm.trans h, HeaderSummary.rootVer_of_roots roots r⟩) keeps
+
+open DescribeProof.RootsMade DescribeProof.RootTypes
+
+private theorem filtered {r root : String} {d : FormalReads}
+    (current : (st.known.filter (·.1 != root)).lookup r = some d) :
+    r ≠ root ∧ st.known.lookup r = some d := by
+  have ne : r ≠ root := by
+    intro eq
+    subst r
+    have off : (st.known.filter (·.1 != root)).lookup root = none :=
+      lookup_off _ fun e mem => by simpa using (List.mem_filter.1 mem).2
+    rw [off] at current
+    cases current
+  exact ⟨ne, (StateProof.lookup_filter_ne root r ne _).symm.trans current⟩
+
+/-- Installing a new binding, opening an atomic state, leaving scope
+and reading a constant never change the contents of a surviving formal.
+This result concerns the version alone. Agreement with the new store
+also needs separation from the binding that was placed. -/
+theorem AtFormals.binding (before : AtFormals st v P) (laws : StateLaws σ)
+    (well : st.WellFormed = true) {act : Act σ} (formed : act.formedIn st = true)
+    (binding : (match act with
+      | .constant .. | .declare .. | .atomic .. | .leave .. => true
+      | _ => false) = true)
+    (output : ActOutput st act v w) : AtFormals (st.perform act) w P := by
+  obtain ⟨sub, wf⟩ := Identities.perform_ok laws well formed
+  refine before.surviving well wf sub ?_ output.1
+  intro r d current
+  have known := current
+  rw [Iterations.formal?_known wf r] at known
+  rw [Iterations.formal?_known well r]
+  cases act with
+  | leave root =>
+    obtain ⟨ne, old⟩ := filtered (st := st) (root := root) known
+    exact ⟨old, StateProof.lookup_filter_ne root r ne st.roots⟩
+  | declare x root y ver =>
+    obtain ⟨_, _, _, roots, _, _, ks, names⟩ := declare_state formed
+    have ne : r ≠ root := by
+      intro eq
+      subst r
+      unfold State.formal? at current
+      rw [names] at current
+      simp at current
+    rw [ks] at known
+    exact ⟨known, (HeaderSummary.rootVer_of_roots (st := st.setRoot root ver) roots r).trans
+      (setRoot_rootVer_ne _ _ ne)⟩
+  | atomic root ver ty site =>
+    rw [(atomic_from st root ver ty site).1] at known
+    obtain ⟨ne, old⟩ := filtered (st := st) (root := root) known
+    have grow := atomic_grows st root ver ty site
+    refine ⟨old, ?_⟩
+    change (st.atomicEntry root ver ty site).rootVer r = _
+    rw [HeaderSummary.rootVer_of_roots grow.roots]
+    exact (setRoot_rootVer_ne (st.addNode ver (.ver .base) ty) ver ne).trans (addNode_rootVer _ _ _ _ _)
+  | constant name k =>
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    change (st.constRead name k).known.lookup r = some d at known
+    rw [(constRead_from laws well (name := name) formed.2).known] at known
+    obtain ⟨_, _, _, _, none_, _⟩ := ValueActs.constantFormed_spec formed.2
+    have ne : r ≠ State.constRootName k := by
+      intro eq
+      subst r
+      rw [known_off well none_] at known
+      cases known
+    refine ⟨known, ?_⟩
+    change (st.constRead name k).rootVer r = _
+    rw [HeaderSummary.rootVer_of_roots (constant_grows st name k).roots]
+    unfold State.constRoot
+    dsimp only
+    split
+    · rw [setRoot_rootVer_ne _ _ ne, addNode_rootVer]
+    · rfl
+  | _ => cases binding
 
 /-- A quiet act leaves even the history unchanged. In particular a
 measure read cannot end a capture between two cuts. -/
