@@ -548,7 +548,7 @@ def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List Strin
 A run's parent still held as a temporary (`rangeAt`) can instead have its
 capture in the valuation alone. The live binding in the history must have captured
 that base and those elements in order. -/
-private def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (memo : List (String × Option Held)) (ref : String) (allowTemporary : Bool) : Bool :=
   let x := st.canon ref
   let held := contentIn memo x
@@ -791,11 +791,28 @@ def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held)
   ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
     run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
 
+/-- The state's joins record each join input that a target's conditions name, where they
+record the join at all. A read through a reference passes over an input that no record of
+its join has (`State.readTargets`). -/
+def InputsKept {σ : StateSetting} (st : State σ) (c : Cond) : Prop :=
+  ∀ w ∈ c, (∀ e ∈ st.joins, e.2.1 ≠ w.join) ∨ ∃ e ∈ st.joins, e.2.1 = w.join ∧ w.input ∈ e.2.2
+
+instance {σ : StateSetting} (st : State σ) (c : Cond) : Decidable (InputsKept st c) := by
+  unfold InputsKept
+  infer_instance
+
+/-- A read through the reference finds the one target its paths select: the state
+records the inputs under which it is selected. -/
+def TargetKept (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) : Prop :=
+  ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] → InputsKept st t.cond
+
 /-- A reference value that no binding of the state holds resolves in the store as one of
-a binding does (`SelectedSource`). -/
+a binding does (`SelectedSource`), and a read through it finds its target
+(`TargetKept`). -/
 def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) : Prop :=
   st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
-    st.tyOf (st.canon ref) = some t → σ.referent t = some ty → SelectedSource σ st v s ref h ty
+    st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
+      SelectedSource σ st v s ref h ty ∧ TargetKept σ st v ref
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
@@ -807,8 +824,9 @@ counts as valid the references this change of the store leaves valid
 (`historyAfter`). A write and the formation of a reference name the place the
 store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). A new root has a store root to itself, whose whole content its
-version gives. The elements a run is formed of are slots of what it is taken of
-(`TakesSlots`). A write through a reference no binding holds, such as one of the
+version gives. A run formed from storage selects slots of that storage
+(`TakesSlots`). One formed from a run selects elements of that run.
+A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still (`TemporaryResolves`):
 `referenceValid` asks of it only that it has a content, whatever was written since
 it was formed. A branch edge is taken where the
@@ -909,9 +927,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         TakesSlots σ ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name))
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
-      (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
-      TakesSlots σ (st.versionType root path) (some ty) (v.own name)
+      ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
+          contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
+        TakesSlots σ (st.versionType root path) (some ty) (v.own name))
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧

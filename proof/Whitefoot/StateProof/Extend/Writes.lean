@@ -53,7 +53,7 @@ theorem Rooted.writeSource {st T : State σ} (h : Rooted st T) (locs : String �
 
 theorem addNode_rooted (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) :
     Rooted st (st.addNode name k ty) :=
-  ⟨(addNode_quiet st name k ty).adds, addNode_names st name k ty, addNode_known st name k ty,
+  ⟨addNode_adds st name k ty, addNode_names st name k ty, addNode_known st name k ty,
     addNode_aliases st name k ty⟩
 
 theorem setRoot_rooted (st : State σ) (r ver : String) : Rooted st (st.setRoot r ver) :=
@@ -243,7 +243,7 @@ theorem addNode_version_inv {st s : State σ} (h : ThroughInv st s) {name : Stri
       exact hy
     rcases h.new y hy' with h' | h'
     · exact Or.inl h'
-    · exact Or.inr (h1.1.adds.kept.isVer h')
+    · exact Or.inr (h1.1.kept.isVer h')
 
 theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {place : SPath} {wk : WriteKind}
     {ver : String} {region : State.ThroughSource} {t : RefTarget} {i : Nat} (ht : TargetOk s t)
