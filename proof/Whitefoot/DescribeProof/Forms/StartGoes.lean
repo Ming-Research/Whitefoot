@@ -337,7 +337,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       have ran' := ran
       rw [source, open_.row, ← H.own, shape] at ran'
       obtain ⟨hs, a, out, entry, walk, along, rfl, valid, stand, owned, rfl⟩ := does.ok ran'
-      refine ⟨fun _ eq => nomatch eq, ?_⟩
+      refine ⟨fun _ eq => by cases eq, ?_⟩
       intro m1 st1 g step found on
       have step := (stepBy_started (R.started src entryStart received) env m s).trans step
       have places := row.places along onEdge rootless

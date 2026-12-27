@@ -351,7 +351,7 @@ theorem jumping_goes {w : Witness R} {permits : HostPermits}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
     (on : st1.goesOn = some g) :
-    match c with
+    match (generalizing := false) c with
     | .scopeExit names rel _ =>
       let gone := names.map (Root.binding f.act)
       R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach t events gone rel) gone
@@ -409,6 +409,7 @@ theorem later_sharing_row {w : Witness R} {permits : HostPermits}
     have at5 : f.point = ⟨f.point.fn, f.point.pos, 5, f.point.caller⟩ := by rw [← join]
     rw [at5] at row
     simp only [stmtRow, early5, ↓reduceIte] at row
+    rw [← at5] at row
     unfold SharingRow
     split at row
     · rw [row]
@@ -435,7 +436,7 @@ theorem later_sharing_row {w : Witness R} {permits : HostPermits}
       .ok m.store [] (.atomicEnd n) := by rw [finish]; rfl
   unfold SharingRow
   rw [finish]
-  refine does_finish fun _ => ⟨fun _ eq => nomatch eq, ?_⟩
+  refine does_finish fun _ => ⟨fun _ eq => by cases eq, ?_⟩
   intro m1 st1 g step found on
   exact (completion_goes h covered free h.validity so described others H phase ran
     ((stepBy_started (R.started src entryStart received) env m s).trans step) found on).2
