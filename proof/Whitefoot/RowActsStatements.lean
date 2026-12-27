@@ -1,4 +1,5 @@
 import Whitefoot.DescribeStatements
+import Whitefoot.KnownReferents
 import Whitefoot.PathStands
 
 /-!
@@ -15,7 +16,7 @@ proved.
 - `ReferencesSelect` (`DescribeStatements.lean`, #2161): one reference.
 - `ReferentsLedAlike` (#2191): that a subscript below a parameter's referent leads to
   one slot in the version and in the store.
-- `RootKeysKept`: that a reference to a root the source knows has the key sets the
+- `RootKeysKept` (#2201): that a reference to a root the source knows has the key sets the
   root is reached under.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
   versions still follow the store after an act that changes it.
@@ -735,23 +736,30 @@ root no reference leads to. Such a binding refers to the whole of the root, by a
 references formed of whole places, none of which the source assigns again
 (`referentWithin`), and a reference that a key set chose is of a part [PRE-1, REF-2]. The
 acts form a reference below the root without the binding, and the row forms it through
-the binding, with the key sets the binding holds. -/
+the binding, with the key sets the binding holds.
+
+The prefix ends just before the binding read, where its version is present
+and the parameter supplying a formal root is valid. For a target evaluated
+after a call in this row, the prefix starts at the continuation (`EdgeFrom.called`)
+with the inputs and history left by the call. -/
 def KeepsRootKeys (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
-  ∀ s act pt (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act (SPt.of pt) a inputs →
-    ∀ st acts pre post, (SPt.of pt, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-      R.stateAt src (SPt.of pt) = some st → acts = pre ++ post →
+  ∀ s f st a inputs, EdgeFrom R src m prior s f st a inputs →
+    ∀ acts pre post, (SPt.of f.point, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      acts = pre ++ post →
     ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-    ∀ fn, (R.source src).fn? pt.fn = some fn → ∀ tree rd fuel q w,
-      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn pt →
+    ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ tree rd fuel q w,
+      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
     ∀ r root p h, rd.referent r = some root → a1.place r = some p →
       (R.setting src).refValid a1.history p.root = true → a1.store.get? p = some h →
+      ((st.applyAll pre).rootVer r).isSome = true → formalValid (st.applyAll pre) a1 root = true →
       h.selectors = rootKeys (st.applyAll pre) a1 root
 
+/-- #2201 proves the equality at both origins using the known referents of #2193. -/
 def RootKeysKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed KeepsRootKeys
+    ReferentsKnown → EveryDescribed KeepsRootKeys
 
 /-- An expression that moves a binding or exchanges two places writes, and one
 that reads through a reference reads at its target. A read has the type of its
@@ -759,10 +767,10 @@ root's version, which is the source's (`SourceRootsTyped`), and where the code
 does not know the root, the type of the reference's referent, which is what the
 store has there (`ReferentsTyped`). A subscript below a parameter's referent leads to
 one slot in the version and in the store (`ReferentsLedAlike`). A reference formed below
-one whose root the source knows has the key sets of that one (`RootKeysKept`). -/
+one whose root the source knows has the key sets of that one (`KeepsRootKeys`). -/
 def ExpressionsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       OthersAndAtomic → EveryDescribed ExpressionsTake
 
 /-! ## The forms of a statement -/
@@ -915,7 +923,7 @@ the arrival has the complete values the row can read at a walk
 does not change it (`FollowsAfter`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed StepsTakeEdges
 
@@ -926,7 +934,7 @@ passes the joins, headers and invariant statements between, its arrivals agreein
 with the moment (`Moment`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       FormsReachEdges → EveryDescribed ArrivalsReached
 
@@ -934,7 +942,7 @@ def EdgesReachArrivals : Prop :=
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed FormsTake
 
