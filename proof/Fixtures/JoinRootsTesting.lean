@@ -2,19 +2,20 @@ import Fixtures.DeclaredPlaces
 import Fixtures.EmptyBlocks
 
 /-!
-# Accepted programs at the joins and headers whose roots are compared (#2026)
+# Roots at joins and headers of source programs (#2026)
 
 `Into.formedIn` asks that every input of a join has each root the join's state
 has, an input the basis leaves out among them [STATE-4], and that the state on
 entering a counted loop has its binder's root. A program refused by either is
-one no theorem speaks of, and no proof would show it. The programs here are ones
-the draft accepts: every way to a join agrees on what is live [LIV-1], a body
+one no theorem speaks of, and no proof would show it. The cases exercise
+the draft's rules: every way to a join agrees on what is live [LIV-1], a body
 that consumes an outer binding makes it again [OWN-11], a counted binder is made
 before the header [GRAM-13], and a block's own bindings end with it.
 
 Each program's code covers a run, and the run reaches the value written
 beside it, worked out by hand. One marked `out` has a join with an input left
-out. `report` checks formation and flow at every point. Where two ways
+out. `report` checks symbolic formation and flow at every point. These checks
+do not decide source name resolution or ownership. Where two ways
 merge before meeting the third, we also test the roots directly.
 -/
 
@@ -31,7 +32,10 @@ structure Trial where
   out : Bool := true
 
 /-- The declarations each program has. -/
-def decls : String := burnDecl ++ choiceDecl ++
+def decls : String := burnDecl ++
+  "enum Choice {\n  Missing();\n  Taken(amount: u64, spare: u64);\n}\n\n" ++
+  "fn choose(count: u64) -> made: Choice pure {\n  if count == 0_u64 {\n    return Choice::Missing();\n  }\n" ++
+  "  return Choice::Taken(amount: count, spare: 2_u64);\n}\n\n" ++
   "fn raise(old: Token) -> made: Token pure {\n  let n = old.number +wrap 1_u64;\n" ++
   "  return Token(number: n, mark: 6_u64);\n}\n\n" ++
   "fn renew(old: Token) -> made: Token pure waits {\n  return move old;\n}\n\n" ++
@@ -80,13 +84,15 @@ def report (ts : List Trial) : IO Unit := do
 
 /-! ## What an arm left out does before the join -/
 
-/-- A conditional inside another, whose own first arm contradicts it, and
-`e` read from `n` after both. -/
-def inside (what : String) (dead live : List String) (e : Int) (pre post : List String := []) (last : String := "n") :
-    Trial where
+/-- The inner first arm contradicts the outer test. If both inner arms
+consume `s`, the outer false edge must consume it too [OWN-17, LIV-1]. -/
+def inside (what : String) (dead live : List String) (e : Int) (pre post : List String := []) (last : String := "n")
+    (consumeElse : Bool := false) : Trial where
   what
   body := pre ++ ["  if k >= 3_u64 {", "    if k < 2_u64 {"] ++ dead.map ("      " ++ ·) ++ ["    } else {"] ++
-    live.map ("      " ++ ·) ++ ["    }", "  }"] ++ post ++ [s!"  let e = {last};"]
+    live.map ("      " ++ ·) ++ ["    }"] ++
+    (if consumeElse then ["  } else {", "    burn(old: move s.token);"] else []) ++
+    ["  }"] ++ post ++ [s!"  let e = {last};"]
   e
 
 def arms : List Trial := [
@@ -100,9 +106,9 @@ def arms : List Trial := [
     ["burn(old: move s.token);", "set s = make_purse(first: 9_u64);"] 9 (last := "s.token.number"),
   inside "an owner taken apart in one arm and moved from in the other"
     ["let Purse(count: c, token: t) = move s;", "burn(old: move t);", "set n = c;"]
-    ["burn(old: move s.token);", "set n = 1_u64;"] 1,
+    ["burn(old: move s.token);", "set n = 1_u64;"] 1 (consumeElse := true),
   inside "the same, the other way round" ["burn(old: move s.token);", "set n = 1_u64;"]
-    ["let Purse(count: c, token: t) = move s;", "burn(old: move t);", "set n = c;"] 8,
+    ["let Purse(count: c, token: t) = move s;", "burn(old: move t);", "set n = c;"] 8 (consumeElse := true),
   inside "a reference bound again in the arm left out" ["set r = &q;"] ["set n = 1_u64;"] 1
     (pre := ["  let q = 9_u64;", "  let r = &n;"]) (last := "r^"),
   inside "a reference bound again in the arm that stays" ["set n = 1_u64;"] ["set r = &q;"] 9
@@ -212,10 +218,10 @@ def loops : List Trial := [
   { what := "the endpoint written in the body", out := false, e := 7
     body := ["  for (i in 0_u64..k) {", "    set k = 1_u64;", "    set n = i;", "  }", "  let e = n;"] },
   { what := "a match with one arm", out := false, e := 4
-    body := ["  let o = One(v: 4_u64);", "  match o {", "    One(v: x) => {", "      set n = x;", "    }", "  }",
+    body := ["  let o = Only::One(v: 4_u64);", "  match o {", "    One(v: x) => {", "      set n = x;", "    }", "  }",
       "  let e = n;"] },
   { what := "a match with one arm that binds nothing", out := false, e := 0
-    body := ["  let o = One(v: 4_u64);", "  match o {", "    One(..) => {", "    }", "  }", "  let e = n;"] }]
+    body := ["  let o = Only::One(v: 4_u64);", "  match o {", "    One(..) => {", "    }", "  }", "  let e = n;"] }]
 
 #eval report loops
 
