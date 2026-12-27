@@ -231,7 +231,7 @@ theorem kids_back {m m' : Machine P} {src : StepSource} (reach : Reaches c env (
             · rw [← frames] at held
               exact absurd held (old x listed)
             · exact absurd start' start
-          · obtain ⟨_, _, _, k, _, single, ⟨_, none_⟩, _⟩ := born
+          · obtain ⟨_, _, _, k, _, single, ⟨_, none_, _⟩, _⟩ := born
             obtain ⟨k', mem, _, kid⟩ := held
             rw [single] at mem
             obtain rfl := List.mem_singleton.1 mem
@@ -244,7 +244,7 @@ theorem kids_back {m m' : Machine P} {src : StepSource} (reach : Reaches c env (
         · exact absurd held (old y there)
         · exact absurd (move_kids move (fun mode f rest frames own => head ⟨mode, f, rest, frames, own⟩) held)
             (old x listed)
-        · obtain ⟨_, _, _, k, _, single, ⟨_, none_⟩, _⟩ := born
+        · obtain ⟨_, _, _, k, _, single, ⟨_, none_, _⟩, _⟩ := born
           obtain ⟨k', mem, _, kid⟩ := held
           rw [single] at mem
           obtain rfl := List.mem_singleton.1 mem

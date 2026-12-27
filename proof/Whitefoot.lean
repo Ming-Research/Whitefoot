@@ -1392,6 +1392,7 @@ import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.ExitReads
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.Continued
+import Whitefoot.DescribeProof.AfterReturn
 import Whitefoot.DescribeProof.ClauseReads.InPlace
 import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.DescribeProof.ClauseReads.Uses
