@@ -32,7 +32,10 @@ which #814 needs for `ParametersReach.called`.
 `regions` says that the regions a state reads of a parameter are the paths
 chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing
-(`AllSelectionsEnd`; #2090 takes the condition away). `entries` says what `regions`
+(`AllSelectionsEnd`; #2090 takes the condition away). `parts` says that the row or the
+contract names what chooses the slot of a ring's subscript and the payload of a value
+(`PartReadsListed`; #2170), without which a parameter's version and the store can lead
+a path to two places. `entries` says what `regions`
 does of the regions a caller compares at a function's entry (`EntryRegionsListed`;
 #2170), and `entered` what an activation finds of them there (`EntriesRead`; #814).
 `runs` says that a point is one node in the views of chapters 7 and 9, which read one
@@ -77,6 +80,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node
       (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src))
+  parts : PartReadsListed (R.derives src) ((R.symbolic src).transfers (R.derives src))
   entries : letI := R.bodyTypes src
     RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
       ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))

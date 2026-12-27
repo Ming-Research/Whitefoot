@@ -1,6 +1,8 @@
 import Whitefoot.DescribeProof.Expressions.KnownMeasures
+import Whitefoot.DescribeProof.Expressions.PartReads
 import Whitefoot.DescribeProof.Expressions.TargetReads
 import Whitefoot.ObligationProblem.ZoneProof
+import Whitefoot.RelProofs
 import Whitefoot.StateProof.Frozen
 
 /-!
@@ -78,6 +80,26 @@ theorem walk_present (laws : StateLaws σ) {idx : String → Option Int} : ∀ {
       exact ⟨u, by rw [rel_at?_append, here]; exact below, fits⟩
     · exact ⟨c, here, inner⟩
 
+/-- The last step of a nonempty walk selects a part of an aggregate, as
+`placeAtPath` requires even where the value at the place is present. -/
+theorem walk_inside (laws : StateLaws σ) {idx : String → Option Int} {path : SPath}
+    {w : Owned} {ty t : σ.Ty} {q : Path} (typed : σ.typed w ty = true) (steps : path ≠ [])
+    (walk : walkPath σ idx w ty path = some (q, t)) : w.partAt q = true := by
+  induction path generalizing w ty t q with
+  | nil => exact absurd rfl steps
+  | cons s path ih =>
+    obtain ⟨o, p, el, _, part, rest⟩ := walk_uncons walk
+    have inside := laws.part_inside ty el w o p typed part
+    rcases rest with ⟨c, r, here, tail, rfl⟩ | ⟨_, rfl, _⟩
+    · by_cases empty : path = []
+      · subst path
+        simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at tail
+        rw [← tail.1, List.append_nil]
+        exact inside
+      · have inner := ObligationProblem.part_typed laws typed part here
+        exact FormsProof.partAt_below here (ih inner empty tail) (walk_ne_nil empty tail)
+    · exact inside
+
 /-- A path leads to one place in two values of one type, or to none in both, where each
 of its steps takes one part of what the steps before it lead to. -/
 theorem walk_alike (laws : StateLaws σ) {idx : String → Option Int} : ∀ {path : SPath} {x y : Owned} {ty : σ.Ty},
@@ -116,6 +138,38 @@ theorem walk_alike (laws : StateLaws σ) {idx : String → Option Int} : ∀ {pa
           exact atX
         · rw [rel_at?_append, hereY]
           exact atY]
+
+/-- Below a reference to one place, agreement of the walks gives agreement of
+the two places. A successful walk in the store has a value at its end, so
+the test for existence keeps it. -/
+theorem plain_path (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+    {root ver : String} {d : FormalReads} {p : Place} {ks : List Place} {base : σ.Ty}
+    {V X : Owned} {path : SPath} (steps : path ≠ []) (formal : st.formal? root = some d)
+    (plain : st.projectionOf root = none) (at_ : st.rootVer root = some ver)
+    (typed : st.tyOf ver = some base) (placed : v.place root = some p)
+    (capture : a.capture d = some (.ref p ks)) (exists_ : a.store.rootExists p.root = true)
+    (version : contentValue (evalAll σ v st) ver = some V) (actual : ownedAt a.store p = some X)
+    (typedV : σ.typed V base = true) (typedX : σ.typed X base = true)
+    (alike : walkPath σ (contentIndex (evalAll σ v st)) V base (path.canonical st.canon) =
+      walkPath σ (contentIndex (evalAll σ v st)) X base (path.canonical st.canon)) :
+    placeUnder σ st v root path = (formalPlace σ st v a root path).filter a.store.placeExists := by
+  have some_ : path.canonical st.canon ≠ [] := by simpa [SPath.canonical] using steps
+  have nonempty : (path.canonical st.canon).isEmpty = false := FormsProof.not_empty (a := []) some_
+  unfold placeUnder placeAtPath formalPlace
+  rw [placed, at_, formal]
+  simp only [plain, nonempty, Bool.false_eq_true, ↓reduceIte, Growing.contentValue_some version,
+    typed, ValueActs.intIn_eq, Option.bind_eq_bind, Option.bind_some, capture, selectedPlace, actual]
+  rw [alike]
+  cases walk : walkPath σ (contentIndex (evalAll σ v st)) X base (path.canonical st.canon) with
+  | none => rfl
+  | some e =>
+    obtain ⟨q, t⟩ := e
+    have inside := walk_inside laws typedV some_ (alike.trans walk)
+    obtain ⟨u, here, _⟩ := walk_present laws typedX walk
+    have held : ownedAt a.store ⟨p.root, p.path ++ q⟩ = some u := by
+      rw [ownedAt_suffix, actual, Option.bind_some, here]
+    have present := (rel_placeExists_of_root (p := ⟨p.root, p.path ++ q⟩) exists_ (ownedAt_get held)).1
+    simp only [Option.bind_some, Option.pure_def, inside, ↓reduceIte, Option.filter, present]
 
 /-! ## A subscript that selects by its offset -/
 

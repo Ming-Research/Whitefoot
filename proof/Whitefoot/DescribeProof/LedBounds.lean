@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.FoundMeasures
 import Whitefoot.DescribeProof.LedAlike
+import Whitefoot.DescribeProof.Operations
 import Whitefoot.StateProof.JudgedViews
 
 /-!
@@ -388,6 +389,34 @@ def Bounded (derives : State σ → Obligation → Bool) (st : State σ) (root :
   ∃ view len, st.lengthAt ⟨.root root, path⟩ = some (view, len) ∧
     askRel derives (view.bindOperand "the offset" "the offset's version" i).1
       (.cmp .lt (view.bindOperand "the offset" "the offset's version" i).2 len) = []
+
+/-- The two judgments of a step are about the same state. No later offset's
+evaluation is needed for either one. -/
+theorem step_checked {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    (listed : PartReadsListed derives (c.transfers derives)) (accepted : subscriptRejections c derives = [])
+    {p : SPt} {st : State σ} {pre post : List (Act σ)} {act : Act σ}
+    (transfer : (p, some st, pre ++ act :: post) ∈ c.transfers derives)
+    {root : String} {front tail : SPath} {s : SStep}
+    (place : act.place? = some ⟨.root root, front ++ s :: tail⟩) :
+    let path : ActPath := ⟨.root root, front ++ s :: tail⟩
+    let before := st.applyAll (evaluating (path.namesTo (front.length + 1)) pre)
+    before.partListed derives root front s = true ∧ ∀ i, s = .index i → Bounded derives before root front i := by
+  have each := listed p st _ transfer pre act post rfl
+  unfold Act.partsListed at each
+  rw [place] at each
+  have atStep : (s, front.length) ∈ (front ++ s :: tail).zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?]
+    simp
+  dsimp only at each ⊢
+  constructor
+  · have one := List.all_eq_true.1 each _ atStep
+    dsimp only at one
+    rw [List.take_left] at one
+    exact one
+  · rintro i rfl
+    obtain ⟨⟨view, len⟩, made, asked⟩ :=
+      DescribeProof.subscript_at (front := front) (tl := tail) accepted transfer place
+    exact ⟨view, len, made, asked⟩
 
 /-- A subscript whose bound is derived selects one slot in the value `V` the version has at
 its base and in the value `X` the store has there. The offset is below the length of both:

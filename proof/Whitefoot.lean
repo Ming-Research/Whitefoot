@@ -1384,6 +1384,7 @@ import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
 import Whitefoot.WriteActs
+import Whitefoot.PartReadsListed
 import Whitefoot.RegionReads
 import Whitefoot.EntryRegions
 import Whitefoot.LaunchViewsProof
@@ -1470,6 +1471,8 @@ import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.LedAlike
 import Whitefoot.DescribeProof.LedBounds
+import Whitefoot.DescribeProof.LedParts
+import Whitefoot.DescribeProof.LedReads
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Runs
