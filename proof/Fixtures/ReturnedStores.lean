@@ -1,0 +1,95 @@
+import Fixtures.BodyReturns
+import Fixtures.RowCover
+
+/-!
+# The caller's store while a function writes a window and when it returns
+
+Read the outer call's row once in the store the callee began in. At every
+turn reconstruct the caller's window from its initial value, taking just
+the covered words and slots from the machine. At the return compare all the
+caller's roots (`BodyKept.kept`), before the control writes the results.
+-/
+
+namespace ReturnedStores
+
+open Kernel ArgumentRuns
+open Probe (v)
+open Probe.Calls (ent)
+open OwnFixture (u)
+open ViewsFixture (par rd wr refP fnName bnd callTo)
+
+/-- All these windows have eight slots. An empty slot is compared too. -/
+def parts (w : Place) : List Place :=
+  [lenOfWindow w, w.below [Layout.cap], w.below [Layout.head]] ++ (List.range 8).map (slot w)
+
+/-- Compare the window at every turn, then all the kept roots at the end.
+A missing call, missing return or failed store update gives no verdict. -/
+def compareRun (x : Case) (steps : List Taken) (omit : Place → Place → Bool) : Option (Bool × Bool) := do
+  let h := Run.of steps
+  let b ← h.begun.head?
+  let w := v b.frame.act "a"
+  let (last, st, store) ← steps.zipIdx.findSome? fun (t, i) => do
+    let (st, f) ← t.frame?
+    guard (f.act == b.act)
+    let .ok store _ (.ret _) := execRow st.reach (Code.rowAt x.rows f.point f.act) t.before.store [] | none
+    return (i, st, store)
+  let written := (parts w).filter fun p =>
+    x.rowCovers h last b.act b.after.store true p && !omit w p
+  let take := fun (s : Store) => written.foldlM (fun (t : Store) p => t.put p (s.get? p)) b.after.store
+  let through ← ((h.machines.take (last + 1)).drop b.index).mapM fun m => do
+    let taken ← take m.store
+    return sameHeld (taken.get? w) (m.store.get? w)
+  let taken ← take store
+  return (through.all id, BodyReturns.keptB st.id st.holding b.act store taken)
+
+/-- The control reads the same execution with one group of writes left out. -/
+def check (label : String) (x : Case) (omit : Place → Place → Bool) (atEnd : Bool := false) : IO Unit := do
+  let runs := x.runs
+  StartedArguments.expect label (runs.map fun h => compareRun x h (fun _ _ => false)) [some (true, true)]
+  StartedArguments.expect (label ++ " with a narrower row") (runs.map fun h => compareRun x h omit) [some (false, atEnd)]
+
+/-- Both calls write through the same reference. The nested call writes the
+slot the outer one just appended. `last` in the outer call's entry store would
+only cover slots zero through three. -/
+def nestedLast : Case :=
+  let x := oneArg slots4.ty slots4.held [writesLen, writesNext, writesLast]
+    [node [1] (appends (par "w")), (callTo 2 [.ref [par "w"]], [2], []), finished]
+    [into "w" fun w => appendTo w (goTo (1, 1)),
+      into "w" fun w => call 2 [("w", .ref w)] (1, 2), leave]
+  { x with
+    prog := x.prog ++ [{ name := fnName 2, boundary := bnd [refP "w" slots4.ty]
+        [ent .reads "w" [.measure "len"], writesLast],
+      body := bodyOf [node [1] [rd (lenPath (par "w")), wr (partPath (par "w") .last)], finished] }]
+    roots := x.roots ++ [[(.refParam "w", slots4.ty)]]
+    code := x.code ++ [[into "w" fun w => .read (lenOfWindow w) fun n =>
+      .write (slot w (OwnFixture.natOf n - 1)) (.owned (u 9)) (goTo (2, 1)), leave]] }
+
+/-- Two successive appends and a removal. Comparing just the final store
+would miss that a second free slot became occupied. -/
+def twiceThenTake : Case :=
+  oneArg slots4.ty slots4.held [writesNext, writesLast, writesLen]
+    [node [1] (appends (par "w")), node [2] (appends (par "w")), node [3] (takes (par "w")), finished]
+    [into "w" fun w => appendTo w (goTo (1, 1)), into "w" fun w => appendTo w (goTo (1, 2)),
+      into "w" fun w => takeFrom w (goTo (1, 3)), leave]
+
+#eval check "nested append" passedOn (fun w p => p == slot w 4)
+#eval check "nested write through last" nestedLast (fun w p => p == slot w 4)
+#eval check "the second free slot" twiceThenTake (fun w p => p == slot w 5) true
+
+/-- An indexed write to the new first element after a removal. In the ring
+the old first slot was six, and in the linear window it was zero. -/
+def writeFirst (x : Case) (k : Nat) (row : EffRow) : Case :=
+  let code := x.code.zipIdx.map fun (rows, i) =>
+    if i == 1 then rows.set 1 (into "w" fun w => .write (slot w k) (.owned (u 9)) (goTo (1, 2))) else rows
+  let prog := x.prog.zipIdx.map fun (f, i) =>
+    if i == 1 then { f with boundary := { f.boundary with row },
+      body := bodyOf [node [1] (row.map fun e => wr (par "w" e.steps)), node [2] [wr (elem "zero")], finished] }
+    else f
+  { x with code, prog }
+
+#eval check "ring after take_front" (writeFirst takesFrontWhole 7 [writesAll])
+  (fun w p => p == slot w 7)
+#eval check "slots after remove_at" (writeFirst removesFirst 0 [ent .writes "w" [.part .filled], writesLen])
+  (fun w p => p == slot w 1)
+
+end ReturnedStores
