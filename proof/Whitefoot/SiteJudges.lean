@@ -120,21 +120,18 @@ structure Merged (σ : StateSetting) where
 its name, with whether the relations are all of it (`resultRels`). -/
 abbrev Results := List (String × List Rel × Bool)
 
-/-- A state with what the operation table says of the results of the rows that a
-member has in its state `here`, which `results` lists, `names` giving the names its
-values have in `st`. -/
-def addResults {σ : StateSetting} (results : Results) (names : String → Option String) (st : State σ) : State σ :=
-  results.foldl (init := st) fun st (n, rels, _) =>
-    match names n with
-    | none => st
-    | some v =>
-      let id := s!"{v} result "
-      if st.facts.any (·.id == id ++ "0") then st
-      else
+/-- Publish a row's extra comparisons on the same paths as the type facts
+`applyRow` published when it made the value. A join keeps nodes even from
+discarded inputs. Only the surviving facts carry the choices of all enclosing
+joins. Add the comparisons before `mergeSide` so it renames those choices too. -/
+def addResults {σ : StateSetting} (results : Results) (here : State σ) : State σ :=
+  results.foldl (init := here) fun st (n, rels, _) =>
+    if rels.isEmpty then st
+    else
+      let paths := here.facts.filter fun f => f.source == .type && f.id == s!"{n}:type0"
+      paths.zipIdx.foldl (init := st) fun st (f, k) =>
         rels.zipIdx.foldl (init := st) fun st (r, i) =>
-          match r.names.mapM fun x => (names x).map fun y => (x, Term.name y) with
-          | some moved => st.addFact (id ++ toString i) [] (.rel (r.substMany moved)) .row
-          | none => st
+          st.addFact s!"{n} result {k} {i}" f.cond (.rel r) .row f.route
 
 /-- The state of the launch `launch` with the states `a` of the first member and
 `b` of the second (`mergeSide`), and what the operation table says of the results
@@ -144,9 +141,8 @@ def merge {σ : StateSetting} (launch : State σ × Option (String × String)) (
   let own := match launch.2 with
     | some (v, ver) => [v, ver]
     | none => []
-  let (st, first) := mergeSide launch.1 own (sideTag false) launch.1 a
-  let (st, second) := mergeSide launch.1 own (sideTag true) st b
-  let st := addResults (results true) second (addResults (results false) first st)
+  let (st, first) := mergeSide launch.1 own (sideTag false) launch.1 (addResults (results false) a)
+  let (st, second) := mergeSide launch.1 own (sideTag true) st (addResults (results true) b)
   { state := st, names := fun side => if side then second else first, binder := launch.2.map (·.1) }
 
 /-- The state of two iterations with their order: `lower` says that the second's
@@ -201,6 +197,18 @@ def pair : SitePair :=
 
 variable (prm : RowParams) (src : Source)
 
+/-- State on the edge from the counted test into the body. Take just its
+binder act, before any local proof on the edge or any scope exit. The first
+statement need not have a machine point [PRF-1]. -/
+def begins (states : List (SPt × State (siteStateSetting src))) : Option (State (siteStateSetting src)) := do
+  let test : SourcePt := { fn := l.f.name, pos := l.loop, phase := 2 }
+  let st ← states.lookup (SPt.of test)
+  let act ← (symEdgesOf prm (siteStateParams src) src l.f test).findSome? fun e =>
+    e.acts.find? fun
+      | .binder _ _ true _ => true
+      | _ => false
+  return (st.perform act).readMeasures
+
 /-- The products the body forms of the binder and a value the launch has, with
 the domain derived where the body begins [PRF-1]: each as the row's name and
 its operands, true for the binder. -/
@@ -209,7 +217,7 @@ def products : List (String × List (String × Bool)) :=
   match s.launch prm src with
   | some (st, some (binder, ver)) =>
     let states := s.states prm src false
-    let begins := states.lookup { fn := l.f.name, pos := l.loop ++ [0, 0] }
+    let begins := l.begins prm src states
     let shared := SitePair.shares (st, some (binder, ver))
     ((states.filter fun x => (SoloMember.iteration l.loop).holds l.f.name x.1).flatMap fun (_, here) =>
       here.nodes.filterMap fun n =>
@@ -672,9 +680,9 @@ def state : Option (State (siteStateSetting src)) := do
   let r := (l.pair.key false).of prm src l.f
   let launch ← r.launch.get
   let (binder, _) ← launch.2
-  let pt : SPt := { fn := l.f.name, pos := l.loop ++ [0, 0] }
-  let begins ← r.states.get.lookup pt
-  l.named src r.products.get binder ((SitePair.merge launch (fun _ => r.resultsOf pt) begins begins).ordered false)
+  let begins ← l.begins prm src r.states.get
+  let results := resultsAt r.states.get { fn := l.f.name, pos := l.loop, phase := 2 }
+  l.named src r.products.get binder ((SitePair.merge launch (fun _ => results) begins begins).ordered false)
 
 /-- What part L10 reads at a certificate of a source: the products of `state`,
 one value two names of it read, and the instance a range fact has where the state
@@ -860,16 +868,33 @@ obligation the iteration does not derive by itself [PAR-1]. -/
 def alone : CertifiedAt :=
   { l with withheld := (SoloMember.iteration l.loop).withheld src l.f.name (soloCode prm src l.f l.path) }
 
+/-- Points whose states can contribute to the certificate. Entering an
+outer member can skip preceding statements. The header uses no back edge
+and an invariant after the loop cannot contribute to its entry. -/
+def beforeHeader {σ : StateSetting} (c : SrcCode σ) : List SPt :=
+  let header : SPt := { fn := l.f.name, pos := l.loop, tag := "header" }
+  c.order.reverse.foldl (init := [header]) fun seen p =>
+    if seen.contains p then (SymCode.into c p).incoming ++ seen else seen
+
+/-- A local invariant that did not read has no point in the code. Check
+whether its edge leads to the header, including the edge into the function. -/
+def passedBefore (before : List SPt) : List Passed :=
+  let (entry, start) := entryWith l.f
+  (if before.contains (SPt.of entry) then start else []) ++
+    ((fnEdges prm (siteStateParams src) src l.f).2.flatMap fun e =>
+      if before.contains (SPt.of e.src) && before.contains (SPt.of e.dst) then e.passed else [])
+
 /-- What of the source this reading does not follow that the draft's state of two
 iterations may hold a fact of:
 
 - a point of the iteration that is not followed (`SoloMember.gaps`), an operation
   whose domain nothing reads, or a run of elements whose ends the iteration does
   not derive to lie in their base, whose reference no value can stand for;
-- an invariant that does not read, or one outside the iteration that is not
-  derived where it stands, though the source may be accepted: this reading derives
-  no local one whose steps name a range fact or a type's invariant;
-- a local invariant inside it that is not derived and has such a step.
+- an invariant that does not read, or one reaching the header that is
+  not derived even in source order. A local proof that fails only because
+  the outer member is judged alone gives no fact and is no obligation;
+- a local invariant inside it that is not derived and has a step naming a
+  range fact or a type's invariant.
 
 An invariant inside the iteration that is read and that the iteration does not
 derive is no fact of the draft's state either [PAR-1]. -/
@@ -879,8 +904,10 @@ def unfollowed : List String :=
   let c := withheldCode prm src l.f l.path l.withheld
   let states := statesOf c derives
   let mine := m.holds l.f.name
-  let order := soloCode prm src l.f l.outer
+  let order := siteSym prm src l.f
   let ordered := Thunk.mk fun _ => statesOf order derives
+  let before := Thunk.mk fun _ => l.beforeHeader c
+  let passed := Thunk.mk fun _ => l.passedBefore prm src before.get
   let unreadRows := (rowRejections (siteStateParams src) c derives).filter fun x => mine x.point &&
     match x.fault with
     | .operation _ | .obligation _ => false
@@ -890,9 +917,9 @@ def unfollowed : List String :=
   let headers := (fnPositions l.f).filter fun q => q != l.loop && !(siteHeaderInvariants src l.f q).isEmpty
   let inside := fun (p : SPos) => m.region.isPrefixOf p
   let refused := fun (c : SrcCode (siteStateSetting src)) (states : List (SPt × State (siteStateSetting src)))
-      (p : SPos) => c.table.any fun (_, i) =>
+      (p : SPos) => c.table.any fun (at_, i) =>
     match i with
-    | .invariant q acts inv site => site == s!"invariant {p}" &&
+    | .invariant q acts inv site => site == s!"invariant {p}" && (inside p || before.get.contains at_) &&
         !((states.lookup q).any fun st => (owedAtInvariant inv).all (derives (st.applyAll acts)))
     | _ => false
   let named := fun (i : LocalInvariant) => (i.certificate.getD []).any fun
@@ -905,18 +932,20 @@ def unfollowed : List String :=
       match i with
       | .header e acts h =>
         let nexts := ((order.nexts.lookup p).getD []).map fun (q, acts) => after (ordered.get.lookup q) acts
-        if inside p.pos || p.pos == l.loop || h.invariants.isEmpty then none
+        if inside p.pos || p.pos == l.loop || h.invariants.isEmpty || !before.get.contains p then none
         else if (after (ordered.get.lookup e) acts).any fun st =>
           nexts.all (·.isSome) && (headerRejection derives h st (nexts.filterMap id)).isNone then none
         else some s!"an invariant of the header at {p.pos}"
       | _ => none
-  m.gaps prm src l.f c states ++ unreadRows.map (fun x => s!"an operation at {x.point.pos}") ++
+  m.gaps prm src l.f c states ++ l.withheld.unread.map (s!"an unread row at {·}") ++
+    unreadRows.map (fun x => s!"an operation at {x.point.pos}") ++
     ((rangeRejections c derives).filter fun x => mine x.point).map (fun x => s!"a run of elements at {x.point.pos}") ++
-    (headers.filter fun q => (siteHeaderInvariants src l.f q).any (·.isNone)).map
+    (headers.filter fun q => (siteHeaderInvariants src l.f q).any (·.isNone) &&
+      (inside q || before.get.contains { fn := l.f.name, pos := q, tag := "header" })).map
       (s!"an invariant of the header at {·}") ++
     failed ++
     (written.filter fun (p, i) => match i with
-      | none => true
+      | none => inside p || passed.get.contains (.invariant p)
       | some i => if inside p then named i && refused c states p else refused order ordered.get p).map
       (s!"an invariant at {·.1}")
 
