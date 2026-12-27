@@ -106,6 +106,10 @@ def aliased (before after : List String) : Source :=
 /-- An assignment of all of `a`. -/
 def refill : String := "  set a = array_filled::<u64, 3>(value: 1_u64);"
 
+-- The longest run starting at the declaration of r already includes the
+-- refill. Judge the refill and the branch alone as well.
+#guard !sitePermitted secondCaseParams (aliased [refill] []) { fn := "main", first := [3], count := 2 }
+
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 

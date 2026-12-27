@@ -378,11 +378,13 @@ def differs (p : Program) (site : SourceSite) : Bool :=
   let c : SiteCode := ⟨codeOf p.source, [site]⟩
   let ps := p.watching
   let start := Machine.start c
-  let ends := fun (env : Env) => picks.map fun pick =>
-    (along c env.unordered pick (fun _ => true) ps fuel true (last ps ps.none start) start).map (·.2.1.values)
-  let expected := some (p.watch.map fun (_, _, v) => some v)
-  !sitePermitted secondCaseParams p.source site && (ends {}).all (· == expected) && (ends taking).any (· != expected) &&
-    (ends taking).all (·.isSome)
+  let ends (env : Env) : Option (List (List Held)) := picks.mapM fun pick => do
+    let (_, seen, m) ← along c env.unordered pick (fun _ => true) ps fuel true (last ps ps.none start) start
+    guard m.ended.isSome
+    seen.values.mapM id
+  let expected := p.watch.map fun (_, _, v) => v
+  !sitePermitted secondCaseParams p.source site && (ends {}).any (·.all (· == expected)) &&
+    (ends taking).any (·.any (· != expected))
 
 /-- Whether a site written by hand, which the judgment refuses, leaves some
 reference valid where the source's is not, or the other way round: under each
