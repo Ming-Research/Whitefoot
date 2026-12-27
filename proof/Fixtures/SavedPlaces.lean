@@ -36,42 +36,51 @@ structure Place_ where
   placed : Bool
   deriving BEq, Repr
 
+/-- What `HeaderPlaced` says of the place `q` of the reference `g` that the
+holder `r` has, where the header's target `t` of the location `l` is selected. -/
+def judge {σ : StateSetting} (S : State σ) (w : SValuation) (r : String) (l : HeaderLoc) (t : RefTarget) (g : Held)
+    (q : Place) : Place_ :=
+  let memo := evalAll σ w S
+  { holder := r, loc := l
+    ofRun := match g with
+      | .range .. => true
+      | _ => false
+    ofParameter := t.projection.isSome || (S.formal? l.root).isSome
+    placed := t.placed σ l (w.place t.root) (t.projection.bind (contentIn memo)) (S.tyOf t.ver)
+      (contentValue memo t.ver)
+      (match g with
+        | .range .. => ((t.choice.bind S.tyOf).bind σ.referent).bind σ.element
+        | _ => (t.choice.bind S.tyOf).bind σ.referent) q }
+
 /-- The places `HeaderPlaced` speaks of at an arrival. -/
 def placesAt {σ : StateSetting} (entering input : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) :
     List Place_ :=
   let w := h.atArrival entering input a v (h.indexValues input v)
   let S := headerSummaries entering h
-  let memo := evalAll σ w S
   h.summaries.flatMap fun x => (x.2.filter fun l => !l.plain).flatMap fun l =>
     let t := h.target (headerBases entering h) x.1 l
-    if t.selected w memo then
+    if t.selected w (evalAll σ w S) = true then
       match (a.place x.1).bind a.store.get? with
       | none => []
-      | some g => (heldPlaces g).map fun q =>
-        { holder := x.1, loc := l
-          ofRun := match g with
-            | .range .. => true
-            | _ => false
-          ofParameter := t.projection.isSome || (S.formal? l.root).isSome
-          placed := t.placed σ l (w.place t.root) (t.projection.bind (contentIn memo)) (S.tyOf t.ver)
-            (contentValue memo t.ver)
-            (match g with
-              | .range .. => ((t.choice.bind S.tyOf).bind σ.referent).bind σ.element
-              | _ => (t.choice.bind S.tyOf).bind σ.referent) q }
+      | some g => (heldPlaces g).map (judge S w x.1 l t g)
     else []
 
 /-- The places judged are all the statement speaks of. -/
 theorem headerPlaced_of {σ : StateSetting} {entering input : State σ} {h : HeaderInfo} {v : SValuation}
     {a : ArrivalAt σ} (all : (placesAt entering input h v a).all (·.placed) = true) :
     HeaderPlaced σ entering input h v a := by
-  intro w S memo r ls hr l hl plain t selected g hg q hq
-  have found := List.all_eq_true.1 all
-  simp only [placesAt, List.mem_flatMap, List.mem_filter] at found
-  refine found { holder := r, loc := l, ofRun := _, ofParameter := _, placed := _ }
-    ⟨(r, ls), hr, l, ⟨hl, by rw [plain]; rfl⟩, ?_⟩
-  rw [if_pos selected]
-  simp only [hg]
-  exact List.mem_map.2 ⟨q, hq, rfl⟩
+  intro r ls hr l hl plain
+  show (h.target (headerBases entering h) r l).selected (h.atArrival entering input a v (h.indexValues input v))
+    (evalAll σ (h.atArrival entering input a v (h.indexValues input v)) (headerSummaries entering h)) = true → _
+  intro selected g hg q hq
+  have found := List.all_eq_true.1 all (judge (headerSummaries entering h)
+    (h.atArrival entering input a v (h.indexValues input v)) r l (h.target (headerBases entering h) r l) g q) (by
+      simp only [placesAt]
+      refine List.mem_flatMap.2 ⟨(r, ls), hr, List.mem_flatMap.2 ⟨l, List.mem_filter.2 ⟨hl, by rw [plain]; rfl⟩, ?_⟩⟩
+      dsimp only
+      rw [if_pos selected, hg]
+      exact List.mem_map.2 ⟨q, hq, rfl⟩)
+  cases g <;> exact found
 
 /-- The places judged at each arrival at a header along the run of a program's
 `main`. A control changes the header (`alter`), as nothing else of the run. -/
@@ -96,7 +105,7 @@ def placesAlong (text : String) (alter : HeaderInfo → HeaderInfo := id) (prm :
         | .error s!"{at_}: an act is not taken"
       let input := st.applyAll acts
       let covered := coversB input b w
-      return (placesAt (est.applyAll eacts) input (alter h) w b).map fun p => { p with further := p != e, covered }
+      return (placesAt (est.applyAll eacts) input (alter h) w b).map fun x => { x with further := p != e, covered }
     return found.flatten
   return found.flatten
 
