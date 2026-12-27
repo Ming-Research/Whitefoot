@@ -180,14 +180,15 @@ def WriteActsListed {σ : StateSetting} {Ty : Type}
 /-- The steps chapter 9 has for an entry of a row. A segment is written as an
 element, and no path selects every element by a step. -/
 def RowRegion.code (r : RowRegion) : Option (List RStep) :=
-  (match r.selection with
+  let selected : Option (List RStep) := match r.selection with
     | .whole => some []
     | .measure m => some [.measure m]
     | .interval lo hi => some [.range lo hi]
     | .page i => some [.page i]
     | .segment i => some [.index i]
     | .window p => (windowPart? p).map fun w => [.part w]
-    | .all => none).map fun steps => r.path.map SStep.code ++ steps ++ r.suffix.map SStep.code
+    | .all => none
+  selected.map fun steps => r.path.map SStep.code ++ steps ++ r.suffix.map SStep.code
 
 /-- `StepR.duringCall` of a step of a path of the source. -/
 def RStep.duringCall : RStep → RStep
@@ -206,7 +207,7 @@ def CallInfo.writesListed {σ : StateSetting} (info : CallInfo σ) (st : State �
       | none => true
       | some d => row.code.any fun steps => (st.targetSteps t []).all fun (known, whole) =>
           contributed.any fun p => p.root == .refParam d.parameter &&
-            { p with steps := p.steps.map RStep.duringCall }.isAt
+            ({ p with steps := p.steps.map RStep.duringCall } : CodePath).isAt
               ((if whole then known ++ steps else known).map RStep.duringCall) whole
 
 /-- The calls of a symbolic code: the point of each, the state the call is made
