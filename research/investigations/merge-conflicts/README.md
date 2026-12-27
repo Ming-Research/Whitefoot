@@ -100,6 +100,93 @@ From a checkout with main's history, run
 to check the baseline before comparing splits. It replays four recorded
 merges from their parents and requires a conflict in each selected path.
 All five Lean files named in #2057 and the shared L8 notes occur in the
-sample. Use these commits with candidate layouts to distinguish conflicts
-within a block from conflicts between blocks. Remove the baseline script
-once the layout comparison records its reproducible cases and results.
+sample. Keep the baseline until the migration trial covers these cases.
+
+### Which boundaries separate the edits
+
+The source for the proposed layout is `ffb1849141`. These are Git text
+previews, before generating Lean modules. They say nothing about whether
+two branches' changes typecheck together or how many merges will conflict.
+
+For a merge below take its first and second parents as left and right.
+For a pair take the two commits as given. To see the lines on each side
+of a conflict in one path, set `left`, `right` and `file` and use
+
+```sh
+base=$(git merge-base "$left" "$right")
+git merge-file -p --diff3 --object-id $(git rev-parse "$left:$file" "$base:$file" "$right:$file")
+```
+
+For a slice, take the indicated lines from each `git show "$rev:$file"`
+with `sed -n` into three scratch files and use `git merge-file -p` on
+them in left, base, right order. Read Git's exit code before filtering
+the output. A positive conflict count is distinct from a command error.
+
+| Merge | What both parents changed in the selected paths |
+| --- | --- |
+| `019a76df54` | `DescribeStatements` has both the list of owners and edits to `ArgumentsGiven` itself. The `StatePremises` comment in `SafetyPremises` and three passages of `LEAN-L8.md` name the owners of different parts of a call together. |
+| `f6a3f59e63` | The comment and fields of `DescribePremises` and the comment and declaration of `WritesTake` in `RowActsStatements`. |
+| `6bb5c9ec3a` | The construction of `PiecesAt` inside `piecesDescribe` in `DescribeProof/Compose`. |
+| `51b452c723` | `ContextPremises` and `ContextPremises.faithful` in `SafetyPremises` and `SafetyProof`, both in chapter 12. |
+
+Moving an intact structure or theorem keeps the overlapping lines in
+each of these cases. In particular, taking just the composition in
+`6bb5c9ec3a` (from line 377, 377, 381 respectively to the end) still
+gives exit 1 on the `enters` field. For `baafb3ca1e` and `8c678f6f92`
+the first section alone (30–208, 30–208, 30–209) gives exit 1 inside
+`reached_traced`. Both edit the same `refine`. A change to how those proofs
+are written would go beyond moving declarations.
+
+### Independent additions at one insertion point
+
+In `proof/Whitefoot/DescribeStatements.lean`, #2030
+(`a320c424db`) and #2165 (`48668984f8`) both added declarations after
+`ComparedCallsApart` and before the comment on `DescribePremises`.
+The base is `ffb1849141`. Each row below is a separate three-way preview
+of source ranges, inclusive, before adding namespace wrappers.
+
+| Contents | Left | Base | Right | Git exit |
+| --- | --- | --- | --- | --- |
+| Everything before the piece 1 heading | 1–1279 | 1–1193 | 1–1222 | 1 |
+| Shared definitions through the call comparisons and entry reading | 1–1116 | 1–1115 | 1–1134 | 0 |
+| Premises, including the helpers for the callee and its arguments | 1117–1279 | 1116–1193 | 1135–1222 | 0 |
+
+The last two rows partition the first. The first output of the pair
+keeps both `ViewsProof.Targets` and `EntryRegions` imports and `EntriesRead`.
+The second keeps `CalleesNamed`, `ReferentProper`, `PassedProper`,
+`ReadsKeptApart`, `EntryReadsApart` and both sets of new fields, including
+`entryReads` and `entered`. Neither side's helpers can be moved to a module
+that imports `DescribePremises`, which uses them. A heading or the nearest
+old declaration alone cannot tell which side of this cut an addition takes.
+
+Other edits to allow for in migration are visible with
+`git diff ffb1849141...<commit> -- proof/Whitefoot`. In `8c678f6f92`
+`Held.typedPlaces` leaves `DescribeStatements` for `TypeSteps`. In
+`baafb3ca1e` `StartTyped.callerPlain` leaves `SafetyProof` for `StartTyped`
+and the row statements gain `Reader.EdgeTakenBy` beside `Reader.EdgeTaken`.
+Restoring a missing section from main would duplicate declarations.
+
+### Shared prose
+
+In `research/investigations/spec-redesign/LEAN-L8.md`, the merge of
+`ffb1849141` and #2181 (`b4a42e5436`) from `2e2f32c60a` gives exit 2.
+Each conflict spans adjacent lines in one paragraph. Taking lines 532
+and 2389 together on all three sides gives exit 0 and keeps #2200 for
+the row. Lines 533 and 2388 together give exit 0 and keep #2192 and the
+account of #1995 for the call. These slices identify the information
+to move. Each block needs complete prose of its own. The call record
+can also hold the assignments repeated at lines 207 and 3141.
+
+The list in `DescribeStatements` has the same problem within one line.
+In `baafb3ca1e` and `b4a42e5436` line 31 adds the owners of statement
+forms on one side and changes an evaluation owner on the other. The
+same pair also changes `EdgesReachArrivals` and `FormsTakeActs` on both
+sides, so separating the lists alone cannot make that entire merge clean.
+
+In `9a87f33e10` the parents both replaced the `entryTakesNothing` bullet
+in `LEAN-L4.md`, one describing the arguments and one adding the limit on
+results. The merged text has distinct bullets for `EntryRealized` and
+`entryReturnsOne`. L4, L8 and `S5-PREMISES.md` already direct new work
+to its own note. The diffs of #2030 and #2165 from `ffb1849141` both
+change `S5-PREMISES/2180.md` as well as their own notes. Corrections
+need to identify the older sentence from the correcting item's note.
