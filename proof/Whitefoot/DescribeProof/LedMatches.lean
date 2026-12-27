@@ -160,6 +160,28 @@ split the same path the symbolic judgment inspected. -/
 def offsetAt (st : State σ) (v : SValuation) (i : String) : Option Int :=
   contentIndex (evalAll σ v st) (st.canon i)
 
+/-- A literal or a read of an entry parameter can be compared by node
+alone. Only the node of this particular offset has to survive between
+the check and the cut. -/
+theorem direct_position {st check : State σ} {v : SValuation} {i : String} {t : Term} {z : Int}
+    (well : st.WellFormed = true) (entry : Store) (d : FormalReads)
+    (node : check.node? (check.canon i) = st.node? (st.canon i))
+    (offset : offsetAt st v i = some z) (same : check.positionMatches i t = true) :
+    SameStep (offsetAt st v) (keptStep (frozenIndex st entry (evalAll σ v st) d) t) (.index i) := by
+  have canon : st.canon (st.canon i) = st.canon i := by
+    cases h : contentIn (evalAll σ v st) (st.canon i) with
+    | none => simp [offsetAt, contentIndex, contentValue, h] at offset
+    | some c => exact Growing.canon_of_has well (Iterations.has_of_content h)
+  have matched : st.positionMatches (st.canon i) t = true := by
+    unfold State.positionMatches at same ⊢
+    rw [canon, ← node]
+    exact same
+  have step := sameStep_kept (matchIndex_agrees st st entry (evalAll σ v st) d) matched
+  have index := matchIndex_of_content (st := st) (v := v) well canon rfl offset
+  cases h : keptStep (frozenIndex st entry (evalAll σ v st) d) t <;>
+    rw [h] at step <;> simp only [SameStep] at step ⊢
+  exact offset.trans (index.symm.trans step)
+
 theorem walk_canonical (st : State σ) (v : SValuation) :
     ∀ (path : SPath) (x : Owned) (ty : σ.Ty),
       walkPath σ (contentIndex (evalAll σ v st)) x ty (path.canonical st.canon) =
