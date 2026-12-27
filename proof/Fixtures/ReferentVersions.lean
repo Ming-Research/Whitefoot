@@ -9,8 +9,8 @@ version of the referent, so the version is to have a content of its type there
 and the parameter is to be valid (`ReferentHeld`, `Whitefoot/RowActsStatements.lean`),
 whether or not the function's contract names the referent. Programs are run
 whole here, and before and after each act of each edge the function under test
-takes, both are decided of the parameters. A call is an act of no edge: what it
-leaves is read at the arrival after it.
+takes, both are decided of the parameters. For a call to another function,
+the acts after it start with the store and trace of the callee's return.
 
 `OwnWrites` is decided beside them: at each place the function's row writes of a
 parameter the version is what the store holds. `versionsFollow` lets the two
@@ -70,7 +70,7 @@ structure Seen where
   unheld : List String
   /-- Those whose version is not the store where the row writes. -/
   unlike : List String
-  /-- The references, held in no root, that an act to come goes through. -/
+  /-- The holders read by the remaining acts to reach a place through a reference. -/
   through : List String
   deriving BEq, Repr
 
@@ -81,18 +81,47 @@ def goesFrom (r : String) (below : Bool) (act : Act σ) : Bool :=
   | _ => false
 
 def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Act σ)) : Seen :=
-  let formals := (st.roots.map (·.1)).filter fun r => (st.formal? r).isSome
+  let formals := st.known.map (·.1)
   let named := formals.filter fun r => later.any (goesFrom r false)
   { below := formals.filter fun r => later.any (goesFrom r true)
     named
     ended := named.filter fun r => !formalValid st a r
     unheld := formals.filter fun r => !contentB st v r
     unlike := formals.filter fun r => !ownWritesB st v a r
-    through := later.filterMap fun act => match act.place? with
-      | some ⟨.through ref, _⟩ => some ref
+    through := later.zipIdx.filterMap fun (act, i) => match act with
+      | .read name holder [] =>
+        if (later.drop (i + 1)).any (fun next => match next.place? with
+            | some ⟨.through ref, _⟩ => ref == name
+            | _ => false) then some holder else none
       | _ => none }
 
 end Check
+
+/-- The state, arrival and valuation after the last act, and what was seen
+at every cut, including the one before the first act. -/
+def cuts {d : TypeDecls} (edge : String) (later : SValuation) (st : State (tracedOf d))
+    (a : ArrivalAt (tracedOf d)) (v : SValuation) (acts : List (Act (tracedOf d))) :
+    Except String (List Seen × State (tracedOf d) × ArrivalAt (tracedOf d) × SValuation) := do
+  let mut now := st
+  let mut b := a
+  let mut w := v
+  let mut passed := [seenOf st v a acts]
+  for (act, i) in acts.zipIdx do
+    let some (next, u) := takeActsWith recorded later now [act] b w
+      | throw s!"{edge}: act {i + 1} of {acts.length} is not taken"
+    now := now.perform act
+    b := next
+    w := u
+    passed := seenOf now w b (acts.drop (i + 1)) :: passed
+  return (passed.reverse, now, b, w)
+
+/-- The callee's last row, before the caller starts its continuation. -/
+def returnedAt (r : Followed) (between : List FactsCarry) : Option (Machine SourcePt) := do
+  let (k, f) ← between.reverse.findSome? fun k => (atPoint k.prev).map (k, ·)
+  let strand ← k.prev.strand? []
+  let code : SourceCode := { source := r.src, params := r.prm }
+  let .ok store events (.ret _) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+  return k.prev.afterRow [] store events
 
 /-- Along the run of a program, what is seen before and after each act of each
 edge the function `fn` takes, by the edge. The arrival after a call, a join or a
@@ -109,16 +138,21 @@ def seen (fn text : String) : Except String (List (String × List Seen)) := do
     let a := r.read k f
     let v := r.value k f
     let here := [(at_, [seenOf st v a []])]
-    let some (k', g) := (r.carries.drop (i + 1)).findSome? (fun (k' : FactsCarry) =>
-      (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g) else none) | return here
+    let rest := r.carries.drop (i + 1)
+    let some (k', g, j) := rest.zipIdx.findSome? (fun (k', j) =>
+      (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g, j) else none) | return here
     let edges := (symEdgesOf r.prm r.params r.src def_ f.point).filter fun (e : SymEdge (tracedOf r.d)) => e.dst == g.point
+    if edges.isEmpty then throw s!"{at_}: no edge to {g.point.pos} {g.point.phase}"
     let along ← edges.mapM fun (e : SymEdge (tracedOf r.d)) => do
       let edge := s!"{at_} to {g.point.pos} {g.point.phase}"
-      let passed ← (List.range (e.acts.length + 1)).mapM fun n =>
-        match takeActsWith recorded (r.value k' g) st (e.acts.take n) a v with
-        | none => Except.error s!"{edge}: act {n} of {e.acts.length} is not taken"
-        | some (b, w) => .ok (seenOf (st.applyAll (e.acts.take n)) w b (e.acts.drop n))
-      return (edge, passed)
+      let later := r.value k' g
+      let (passed, before, b, w) ← cuts edge later st a v e.acts
+      let some c := e.call | return (edge, passed)
+      let some last := returnedAt r (rest.take j) | throw s!"{edge}: no return from {c.info.callee}"
+      let atReturn := { b with store := last.store, history := last.trace }
+      let (after, _) ← cuts (edge ++ " after return") later (callContinuation (tracedOf r.d) before c.info)
+        atReturn (placed (renewed before w later) atReturn) c.after
+      return (edge, passed ++ after)
     return here ++ along
   return found.flatten
 
@@ -140,7 +174,7 @@ def report (what fn text : String) (ok : List (String × List Seen) → Bool := 
 private def pair := ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let t = Pair(left: 3_u64, right: 4_u64);"]
 
 /-- A program with `fn f` of these parameters, row and body, which `main` calls
-with `args` and then reads `s`. -/
+with `args` and then reads the result. -/
 private def calling (decls params row : String) (body : List String) (setup : List String) (args : String) : String :=
   program (decls ++ s!"fn f({params}) -> made: u64 {row} \{\n" ++ "".intercalate (body.map ("  " ++ · ++ "\n")) ++ "}\n\n")
     (setup ++ [s!"  let e = f({args});", "  let g = e;"])
@@ -255,7 +289,8 @@ valid itself. -/
 
 #eval show IO Unit from do
   let bad := report "copied, then assigned" "f" copiedThenAssigned fun ss =>
-    ss.any (·.2.any fun s => !s.through.isEmpty) && ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty)
+    (ss.flatMap fun edge => edge.2.flatMap (·.through)).count (binderName "a" [0]) == 2 &&
+      ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty && s.unlike.isEmpty)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ## Instances that fail
@@ -269,7 +304,7 @@ inductive Missing
   | content
   /-- Its content is of another type. -/
   | type
-  /-- The parameter's binding, as where no reference is valid. -/
+  /-- The parameter's binding has gone out of scope. -/
   | parameter
   /-- The store has another value where the row writes. -/
   | store
@@ -294,18 +329,20 @@ def atStart (text : String) (missing : Missing) : Option (Bool × Bool × Bool) 
         | .type => { v with base := fun _ => some .unit }
         | _ => v
       let a ← match missing with
-        | .parameter => some { a with place := fun x => if x == d.parameter then none else a.place x }
+        | .parameter => do
+          let p ← a.place d.parameter
+          pure { a with history := a.history.push ⟨[], .scopeEnd [p.root], [], false⟩ }
         | .store => do
           let .ref p _ ← a.capture d | none
           let s ← a.store.put (p.below [0]) (some (.owned (.int 64 false 7)))
-          return { a with store := s }
+          pure { a with store := s }
         | _ => some a
       return (formalValid st a root, contentB st v root, ownWritesB st v a root)
 
 #guard atStart (oneArm 1) .nothing == some (true, true, true)
 #guard atStart (oneArm 1) .content == some (true, false, false)
 #guard atStart (oneArm 1) .type == some (true, false, false)
-#guard (atStart (oneArm 1) .parameter).any fun s => !s.1 && s.2.1
+#guard atStart (oneArm 1) .parameter == some (false, true, true)
 #guard atStart (oneArm 1) .store == some (true, true, false)
 
 end ReferentVersions

@@ -1,4 +1,5 @@
 import Fixtures.CallPremisesTesting
+import Fixtures.Calls
 import Fixtures.OwnershipCases
 import Whitefoot.ViewsAgree
 
@@ -59,6 +60,86 @@ def alike (op : String) (vals : List Int) (ws posts : List Owned) (out : Owned :
 #guard leaves "append" [] [slots [5] 5, slots [8, 9] 3] [slots [7] 5, slots [8, 9] 3]
   [slots [7, 8, 9] 5, slots [] 3] == [false, true]
 
+/-! ## A window inside another parameter
+
+The caller receives `p: &s.slots` and `q: &s`. It calls either `place_back`
+or a function with that same row, then writes `q^.count`. Their two versions
+must agree with the store on the window and on the count respectively.
+In particular `q^` still has the old window. The header takes the same
+changes together on the back edge. -/
+
+namespace Inside
+
+def setting : StateSetting :=
+  { formals with
+    toRelSetting := { formals.toRelSetting with
+      field := fun ty name => match ty, name with
+        | T.pair, "slots" => some (0, list)
+        | T.pair, "count" => some (1, u64)
+        | _, _ => none }
+    typed := fun w ty => match ty with
+      | T.pair => (w.at? [0]).any (formals.typed · list) && (w.at? [1]).any (formals.typed · u64)
+      | _ => formals.typed w ty
+    rowWrites := fun fn => if fn == "outer" then
+        formals.rowWrites "in place_back" ++ [("q", { path := [.field "count"] })]
+      else formals.rowWrites fn }
+
+def stack (w : Owned) (n : Int) : Owned := .agg false 0 (.full w (.full (u n) .nil))
+def old := slots [7, 8] 3
+def post := slots [7, 8, 4] 3
+def start : State setting :=
+  let sig : EntrySig setting :=
+    { fn := "outer", params := [("p", T.ref list, true), ("q", T.ref T.pair, true)]
+      ctx := { params := [("p", T.ref list), ("q", T.ref T.pair)] }
+      contract := { params := ["p", "q"], result := "out", ensures := [], requires := [] } }
+  (entryRoots setting sig).applyAll [.lit "v0" (u 4) u64, .lit "three" (u 3) u64]
+
+def store (w : Owned) (n : Int) : Store :=
+  storeOf [("s", .owned (stack w n)), ("p", .ref ((pl "s").below [0])), ("q", .ref (pl "s"))]
+
+def atStack (w : Owned) (n : Int) : ArrivalAt setting :=
+  { store := store w n, entry := store old 2, history := [rootOf "p", rootOf "q"], took := fun _ => none,
+    place := fun x => some (if x == "p^" then (pl "s").below [0] else if x == "q^" then pl "s" else pl x) }
+
+def values : SValuation :=
+  let v := valued "place_back" [old] [old] [post] .unit
+  { v with
+    base := fun x => [(entryVerName "p^", old), (entryVerName "q^", stack old 2)].lookup x
+    own := fun x => if x == "L p^" then some (.owned post)
+      else if x == "L q^" then some (.owned (stack post 3)) else v.own x
+    place := (atStack old 2).place }
+
+def call (table : Bool) : CallInfo setting :=
+  let formal := if table then "w" else "p"
+  { callee := if table then "place_back" else "in place_back", site := "call", result := "called"
+    resultTy := resultOf "place_back", refs := [(formal, "&p")], values := [("v", "v0")]
+    ctx := { params := [(formal, T.ref list), ("v", u64)] }
+    contract := { params := [formal, "v"], result := "result", requires := [], ensures := [] } }
+
+def after (table : Bool) : State setting :=
+  (callValued setting start (call table)).perform (.write "q^" [.field "count"] (.value "three") "counted")
+
+def loop (table : Bool) : HeaderInfo :=
+  let parts := (callChanges setting (call table)).filterMap fun (_, row) => row.changed []
+  { name := "L", writes := parts.map (fun c => ("p^", c)) ++ [("q^", { path := [.field "count"] })] }
+
+def agrees (st : State setting) : Bool :=
+  let memo := evalAll setting values st
+  let version := fun r => (st.rootVer r).bind (contentValue memo)
+  version "p^" == some post && version "q^" == some (stack old 3) &&
+    WriteGaps.coveredBy st (atStack post 3) values
+
+#guard (judged "place_back" [4] [old] [old] [post]).premises
+#guard [true, false].all fun table =>
+  CallWriteGaps.returned start (call table) values (atStack old 2) (atStack post 2)
+#guard [true, false].all fun table => agrees (after table)
+#guard [true, false].all fun table => agrees (header setting (fun _ _ => false) start (loop table))
+-- Taking the length alone from the new window misses its new element.
+#guard !agrees (header setting (fun _ _ => false) start { loop true with
+  writes := (loop true).writes.filter fun x => x.1 != "p^" || x.2.word.isSome })
+
+end Inside
+
 end ReferentVersionsTesting
 
 end StateCounter
@@ -105,16 +186,18 @@ def judgedBy (low : Lowered) : List String × Bool :=
 
 /-! ## A window lengthened through one parameter beside an element through another
 
-`f(p: &s, q: &s.slots[0])` writes `p.next` and `p.len`, as `place_back` does. The rows
+`f(p: &s.slots, q: &s.slots[0])` writes `p.next` and `p.len`, as `place_back` does. The rows
 compared in `cutCallOk` end before a window part, so the call is outside of what is
 proved, though the slot is another. -/
 
 /-- `cutCallOk` of the call, `f` reading what `q` refers to where `named`. -/
 def besidePlacing (named : Bool) : Bool :=
   cutCallOk (Probe.Calls.bnd [Probe.Calls.refP "p", Probe.Calls.refP "q"]
-      ((if named then [Probe.Calls.ent .reads "q" []] else []) ++ [Probe.Calls.ent .writes "p" [.index "i"]]))
-    (Probe.Calls.overlapAt [("a", "b"), ("b", "a")]) []
-    { callee := "f", args := [.ref [Probe.Calls.loc "x"], .ref [Probe.Calls.loc "x" [.index "b"]]] }
+      ((if named then [Probe.Calls.ent .reads "q" []] else []) ++
+        [Probe.Calls.ent .writes "p" [.part .next], Probe.Calls.ent .writes "p" [.measure "len"]]))
+    (Probe.Calls.overlapAt []) []
+    { callee := "f", args := [.ref [Probe.Calls.loc "s" [.field "slots"]],
+      .ref [Probe.Calls.loc "s" [.field "slots", .index "0"]]] }
 
 #guard !besidePlacing true
 #guard besidePlacing false
