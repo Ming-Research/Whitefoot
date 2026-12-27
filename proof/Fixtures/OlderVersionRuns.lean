@@ -71,19 +71,21 @@ def judged (ofReference : Bool) (lo hi : Nat) : Option (List Bool × List Bool) 
 
 /-- Ask REF-4 in exactly the state before taking the run. The fixture
 array type has no fixed length, and the signature has no lower bound on
-it. The setting of StoreWays has no arithmetic theory, so check the
-refusal of the upper bound by the measure it mentions, independently
-of what is derived about the two endpoints. -/
+it. A direct read gets its own value with no bound on its length.
+Through `a`, the place is outside the region observed by the parameter,
+so `refReadAt` cannot supply the base of the measure. -/
 def missingUpper (via : Bool) : Bool :=
   let acts := bound via 2 4
   let before := start.applyAll (acts.dropLast.dropLast)
   let parent := if via then some "a" else none
   let faults := judgeRange (ObligationProblem.derives (σ := σ)) before "r^" [] (.interval .contiguous "lo" "hi" parent)
-  faults.any fun
-    | .obligation (.entails [] (.rel (.cmp .le _ (.measure _ "len")))) => true
-    | _ => false
+  faults.any fun fault => match via, fault with
+    | false, .obligation (.entails [] (.rel (.cmp .le _ (.measure _ "len")))) => true
+    | true, .unread "the length a run is formed in" => true
+    | _, _ => false
 
-#guard missingUpper false && missingUpper true
+#guard missingUpper false
+#guard missingUpper true
 
 open DeclaredPlaces Fixture
 
