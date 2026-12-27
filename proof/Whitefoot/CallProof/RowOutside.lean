@@ -657,7 +657,7 @@ theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P)
         have beside := holders_beside reach' hy hz (mv.adds.active _ _ rfl (con.symm ▸ look)) active holds held context
         rw [foundId look, foundId found] at beside
         exact sep beside
-      | test _ _ reads _ =>
+      | test _ _ _ reads _ =>
         simp [Access.writes, reads] at writes
       | over owes _ =>
         obtain ⟨_, _, _, look₂, over⟩ := owes
