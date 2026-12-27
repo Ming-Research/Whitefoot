@@ -69,10 +69,10 @@ theorem starter_matches [PointReading P] {f : Frame P} {rest : List (Frame P)} {
 /-- At a member the only possible control is a call with no destination.
 Its argument names, callee and edge are checked exactly as at the source
 point, including when the source check rejects one of them. -/
-theorem member_matches [PointReading P] {f : Frame P} {rest : List (Frame P)} {k : Nat} {node : Node Ty}
+theorem member_matches [PointReading P] {f : Frame P} {rest hidden : List (Frame P)} {k : Nat} {node : Node Ty}
     {ctl seen : Control P} (member : f.readAct ≠ f.act)
     (ok : MemberControl.read c.body fn n f rest k node ctl = some seen) :
-    controlMatches c fn prog (nodes n) val a evs store act (control (some (f.act, rest)) ctl) =
+    controlMatches c fn prog (nodes n) val a evs store act (control (some (f.act, hidden)) ctl) =
     controlMatches c fn prog n val a evs store act seen := by
   have different : (f.readAct == f.act) = false := beq_eq_false_iff_ne.mpr member
   cases ctl with
@@ -94,7 +94,7 @@ theorem member_matches [PointReading P] {f : Frame P} {rest : List (Frame P)} {k
         · rename_i valid
           cases ok
           have edge := (resume_node (Bool.and_eq_true_iff.mp valid).2).1
-          exact call_matches c fn prog val a evs store act entry args f.act (g :: gs) edge
+          exact call_matches c fn prog val a evs store act entry args f.act hidden edge
         · cases ok
   | _ => simp [MemberControl.read, different] at ok
 
