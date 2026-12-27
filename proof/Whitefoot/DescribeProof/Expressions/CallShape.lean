@@ -115,16 +115,23 @@ theorem tail_call {ts : List Tree} (h : tailArgs prm src f e = some ts) : callOf
   split at h
   · next ck kids =>
     split at h
-    · next marked =>
-      split
-      · next ck' kids' =>
-        obtain rfl : ck = ck' := by
-          rw [kids] at kids'
-          simpa using kids'
-        simp [marked]
-      · rfl
+    · next marked => simp [kids, marked]
     · cases h
   · cases h
+
+theorem let_form {k x : String} (kind : s.prod = "let_stmt") (h : formOf s = some (k, x)) :
+    x = "tuple" ∨ x = "destructure" := by
+  cases s with
+  | leaf _ => cases h
+  | node p kids =>
+    have kind : p = "let_stmt" := kind
+    subst kind
+    simp only [formOf] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; exact .inl rfl)
+      | (cases h; exact .inr rfl)
+      | cases h
 
 theorem target_expr {who : String} {u : TargetUpdate} (h : targetUpdateOf? prm src who s = some u) :
     ∃ e, s.kids.find? (·.prod == "expr") = some e ∧ callOf prm src e = none := by
@@ -220,6 +227,7 @@ theorem stmtRow_calls (one : pi.stmt.prod = "let_stmt" → (RootTypes.among letP
       | exact leads_none same call (.value kind (by assumption) (by assumption)) (through_call (by assumption))
       | exact leads_none same call (.bound kind (by assumption) (by assumption) (by assumption)) (by assumption)
       | exact leads_none same call (.passed kind (by assumption) (by assumption) (by assumption)) (by assumption)
+      | exact absurd (show (0 == 1) = true by assumption) (by decide)
       | split
       | dsimp only
   · cases at_ with
@@ -313,13 +321,8 @@ theorem stmtRow_starts (one : pi.stmt.prod = "let_stmt" → (RootTypes.among let
     | some x =>
       obtain ⟨k, form'⟩ := x
       rw [shape] at tuple
-      have notTuple : form' ≠ "tuple" := by simpa using tuple
-      by_cases apart : form' = "destructure"
-      · subst apart
-        simp only [stmtRow, Formed.early0, kind, shape, place, ↓reduceIte]
-        stops
-      · simp only [stmtRow, Formed.early0, kind, shape, form, right, expr, call, spawn, notTuple, apart,
-          Nat.reduceBEq, Bool.false_eq_true, imp_self, implies_true, ↓reduceIte]
-        exact .inl ⟨_, _, rfl⟩
+      obtain rfl : form' = "destructure" := (let_form kind shape).resolve_left (by simpa using tuple)
+      simp only [stmtRow, Formed.early0, kind, shape, place, ↓reduceIte]
+      stops
 
 end Kernel.DescribeProof.CallShape

@@ -201,8 +201,8 @@ theorem return_args (laws : StateLaws σ) {ps : List (Part σ)} {hs : List Held}
     rintro ⟨x, ty⟩ mem
     have here : ((if (σ.referent ty).isSome then info.refs else info.values).lookup x).any (fun y =>
       st.readsVal y && (st.tyOf (st.canon y)).any (σ.sameTy ty)) = true := List.all_eq_true.1 each _ mem
-    obtain ⟨y, found, here⟩ := Option.any_eq_true.1 here
-    obtain ⟨t, node, same⟩ := Option.any_eq_true.1 (Bool.and_eq_true_iff.1 here).2
+    obtain ⟨y, found, here⟩ := (Option.any_eq_true _ _).1 here
+    obtain ⟨t, node, same⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 here).2
     obtain rfl := laws.same_ty _ _ same
     cases refers : σ.referent ty with
     | none =>
@@ -376,9 +376,11 @@ theorem arguments_evaluated (given : OperandPremises env start received m prior 
     rw [List.map_map]
     rfl
   have all := operands_evaluated given atoms (fuel := fuel) made typed (later := later) (st := st) (b := b)
-    (held := held) (acc := acc) (k := fun hs => k ((as.map (·.1)).zip hs)) (by rw [acts]; exact edge) placed row
+    (held := held) (acc := acc) (k := fun hs : List Held => k ((as.map fun x : String × Tree => x.1).zip hs)) (by rw [acts]; exact edge) placed
+    row
   rw [acts, names] at all
-  exact all.map (g := fun hs => (as.map (·.1)).zip hs) (fun _ _ _ hs stands => ⟨hs, rfl, stands⟩) fun _ _ _ => trivial
+  exact all.map (g := fun hs : List Held => (as.map fun x : String × Tree => x.1).zip hs)
+    (g' := fun hs : List Held => (as.map fun x : String × Tree => x.1).zip hs) (like' := fun _ _ => True) (fun _ _ _ hs stands => ⟨hs, rfl, stands⟩) fun _ _ _ => trivial
 
 end Walk
 
