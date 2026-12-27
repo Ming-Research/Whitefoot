@@ -36,6 +36,8 @@ import Fixtures.CallPlaces
 import Fixtures.CallViews
 import Fixtures.CallReadings
 import Fixtures.ComparedCalls
+import Fixtures.EntryRanges
+import Fixtures.EntryPositions
 import Fixtures.CallConditions
 import Fixtures.ArgumentPaths
 import Fixtures.ArgumentsApplied
@@ -218,9 +220,14 @@ import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
+import Fixtures.StatementsOnSeveral
+import Fixtures.SourceStatementsOnSeveral
+import Fixtures.CancellationBesideTesting
+import Fixtures.CancellationBesideCornersTesting
 import Fixtures.HostTermination
 import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
+import Fixtures.StatementsOnSeveralTesting
 import Fixtures.HandlePremises
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsForms
@@ -398,6 +405,7 @@ import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
+import Fixtures.EntryPremises
 import Fixtures.RangesBelow
 import Fixtures.SiblingArguments
 import Fixtures.RowCover

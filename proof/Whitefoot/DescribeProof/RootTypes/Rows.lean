@@ -245,7 +245,7 @@ structure RowTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
       rd.exprTy (atomExpr hi) = some u ∧
       Bound prm sp src f (hiddenName "lower" pos) t ∧ Bound prm sp src f (hiddenName "upper" pos) u ∧
       Bound prm sp src f (binderName x (pos ++ [0])) t
-  atomic : s.prod = "atomic_stmt" → ∀ x p, atomicTargets s = [(x, p)] → ∃ hty sty rty,
+  atomic : s.prod = "atomic_stmt" → ∀ x p, (x, p) ∈ atomicTargets s → ∃ hty sty rty,
     rd.exprTy (placeExpr p) = some hty ∧ sp.stateOf hty = some sty ∧ sp.refOf sty = some rty ∧
       Bound prm sp src f (binderName x (pos ++ [0])) rty ∧ σ.referent rty = some sty
 
@@ -769,40 +769,37 @@ theorem back_counted (is : s.prod = "for_stmt") {fb lo hi : Tree} {x : String}
     exact List.mem_singleton.2 rfl
 
 omit laws hf in
-theorem back_atomic (is : s.prod = "atomic_stmt") {x : String} {p : Tree} (one : atomicTargets s = [(x, p)]) :
+theorem back_atomic (is : s.prod = "atomic_stmt") {x : String} {p : Tree} (one : (x, p) ∈ atomicTargets s) :
     ∃ hty sty rty, rd.exprTy (placeExpr p) = some hty ∧ sp.stateOf hty = some sty ∧ sp.refOf sty = some rty ∧
       Bound prm sp src f (binderName x (pos ++ [0])) rty ∧ σ.referent rty = some sty := by
   obtain ⟨same, eq⟩ := same_back b (.inr is)
   have is0 : s0.stmt.prod = "atomic_stmt" := by rw [eq]; exact is
-  have one0 : atomicTargets s0 = [(x, p)] := by
-    rw [← one, ← eq]
+  have own : atomicTargets s0.stmt = atomicTargets s0 := by
     unfold atomicTargets
     dsimp only
     rw [stmt_same (s := s0.stmt) (by rw [is0]; decide)]
+  have one0 : (x, p) ∈ atomicTargets s0 := by
+    rw [← own, eq]
+    exact one
   obtain ⟨rty, typed, root⟩ := map.binding here hs (b := binderName x (pos ++ [0]))
     (ty := ((sp.exprTy f pos (placeExpr p)).bind sp.stateOf).bind sp.refOf) (by
       unfold introduced
       refine List.mem_append_left _ (List.mem_append_right _ ?_)
       dsimp only
-      rw [is0, one0]
-      exact List.mem_singleton.2 rfl)
+      rw [is0, ite_eq_right (by decide)]
+      exact List.mem_map.2 ⟨(x, p), one0, rfl⟩)
   obtain ⟨sty, typed, refers⟩ := Option.bind_eq_some_iff.1 typed
   obtain ⟨hty, typed, states⟩ := Option.bind_eq_some_iff.1 typed
   have blocks : 0 < (blocksOf s0).length := by simp [blocksOf, valueForm?, formBlocks, is0]
-  have binds : bindsIn s0 0 = [x] := by
+  have binds : x ∈ bindsIn s0 0 := by
     unfold bindsIn
     dsimp only
-    have own : atomicTargets s0.stmt = atomicTargets s0 := by
-      unfold atomicTargets
-      dsimp only
-      rw [stmt_same (s := s0.stmt) (by rw [is0]; decide)]
-    rw [is0, own, one0] <;> rfl
+    rw [is0, own, ite_eq_right (by decide), ite_eq_left (by decide)]
+    exact List.mem_map.2 ⟨(x, p), one0, rfl⟩
   refine ⟨hty, sty, rty, ?_, states, refers, ⟨?_, root⟩, reads.references sty rty refers⟩
   · rw [w.exprs, same]
     exact typed
-  · refine introduced_root (e := (x, binderName x (pos ++ [0]))) here hs (.inr ⟨0, blocks, ?_, rfl⟩)
-    rw [binds]
-    exact List.mem_singleton.2 rfl
+  · exact introduced_root (e := (x, binderName x (pos ++ [0]))) here hs (.inr ⟨0, blocks, binds, rfl⟩)
 
 /-! ## The two kinds of rows -/
 
