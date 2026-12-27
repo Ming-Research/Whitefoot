@@ -217,7 +217,7 @@ theorem edge_listed (reads : R.Reads src) {p q : SPt} {sig : EntrySig (R.setting
         cases mem
       | some l =>
         rw [found] at mem
-        exact ⟨acts, .inr ⟨(q, l), mem_of_lookup _ found, mem⟩⟩
+        exact ⟨acts, .inr ⟨(q, l), Formed.mem_of_lookup _ _ _ found, mem⟩⟩
   obtain ⟨acts, listed⟩ := listed
   have one := listed_transfer (R.symbolic src) (R.derives src) listed
   rw [show (statesOf (R.symbolic src) (R.derives src)).lookup p = some st from state] at one
@@ -238,12 +238,12 @@ theorem entry_ends (h : DescribePremises w permits src env entryStart received) 
   · exact absurd (congrArg SPt.tag same) tag
   · obtain ⟨st, state⟩ := symStep_state step
     have into := entry_into h.reads hg entry
-    obtain ⟨acts, transfer⟩ := edge_listed h.reads into (edge_of_step step) state
+    obtain ⟨acts, taken⟩ := edge_listed h.reads into (edge_of_step step) state
     have made := FormsProof.state_made (acceptedCodeFormed R src h.accepts h.reads).1 state
     rw [into] at made
     simp only [transfer, transferRule, Option.map_some, Option.some.injEq] at made
     have like : Extend.QuietWF (entryRoots (R.setting src) sig) st := made ▸ entry_state h.laws formed
-    exact h.ends _ st [] acts transfer _ _ ((like.1.formal? _).trans (entry_formal formed mem).2)
+    exact h.ends _ st [] acts taken _ _ ((like.1.formal? _).trans (entry_formal formed mem).2)
 
 end Source
 
@@ -264,7 +264,7 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
       before).calls
     obtain ⟨caller, k, strand, store, events, c, fn', args, st, acts, info, inputs, a1, values, point', bound, passed⟩ :=
       EntryRows.entered h covered free so calls ready first
-    obtain rfl : fn' = g := function_same h.reads passed.mem hg (by
+    obtain rfl : fn' = g := Formed.function_same h.reads passed.mem hg (by
       have same := congrArg SourcePt.fn (point'.symm.trans point)
       rwa [(Formed.entry_point fn').1, (Formed.entry_point g).1] at same)
     have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier

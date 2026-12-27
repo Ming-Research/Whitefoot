@@ -112,13 +112,13 @@ theorem not_read_of_differ {terms : List Term} {eval : Term → Option Int} {val
     · cases h
   · cases h
 
-abbrev signature : EntrySig setting := sig (.rel requirement)
+abbrev signature : EntrySig setting := sig requirement
 
 /-- The value the entry reads each term at. -/
 abbrev index (d : FormalReads) : Term → Option Int := entryIndex setting signature (store []) params d
 
 -- The requirement holds of these arguments, and its position is `2`.
-#guard decideStated setting.toRelSetting (frame []) (.rel requirement)
+#guard decideStated setting.toRelSetting (frame []) requirement
 #guard (entryRoots setting signature).known.length == 2
 #guard (positionTerms setting (formalReads setting signature "a")).length == 1
 
@@ -243,13 +243,18 @@ theorem leads {v : Owned} (h : (store v).root? (.binding act (entryName "x")) = 
     rootSel (store v) act (.refParam "x") = some (.one word) := by
   simp only [rootSel, h]
 
-theorem covers_word {c : Place} (h : c.covers word = true) : c = word := by
+/-- A typed place at or below the word is the word. -/
+theorem below_word {v : Owned} {b : FTy} {c : Place} (h : word.covers c = true)
+    (type : RowEdit.addressTy cells (store v) types c = some b) : c = word := by
   obtain ⟨r, p⟩ := c
-  obtain ⟨root, path⟩ := Bool.and_eq_true_iff.1 h
-  have root : r = word.root := beq_iff_eq.1 root
-  have path : p = [] := List.prefix_nil.1 (List.isPrefixOf_iff_prefix.1 path)
-  rw [root, path]
-  rfl
+  have root : r = word.root := beq_iff_eq.1 (Bool.and_eq_true_iff.1 h).1
+  subst root
+  cases p with
+  | nil => rfl
+  | cons i rest =>
+    have at_ : types word.root = some .u64 := by decide +kernel
+    simp only [RowEdit.addressTy, at_, Option.bind_some] at type
+    cases type
 
 theorem holds : ParametersTyped cells types (store (.int 64 false 3)) act [("x", .u64, .ref)] := by
   intro y t mem x sel
@@ -260,7 +265,7 @@ theorem holds : ParametersTyped cells types (store (.int 64 false 3)) act [("x",
   refine ⟨.u64, rfl, fun q hq => ?_⟩
   cases List.mem_singleton.1 hq
   refine ⟨.inl typed, fun c b v covers type value => ?_⟩
-  obtain rfl := covers_word covers
+  obtain rfl := below_word covers type
   have there : ownedAt (store (.int 64 false 3)) word = some (.int 64 false 3) := by decide +kernel
   cases typed.symm.trans type
   cases there.symm.trans value
