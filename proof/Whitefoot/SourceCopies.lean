@@ -1306,14 +1306,94 @@ private theorem outerNames_plain {inside : Option MemberAt} {act : ActId} {names
   obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hx
   exact h n hn
 
-/-- The references a launching point holds name no copy. -/
+/-- A launch keeps exactly the list obtained by excluding copies alone. -/
+def RefsAgree (pt : SourcePt) : Prop :=
+  pt.refs = match pt.caller with
+    | some (.launch _ refs _) => refs.filter fun x =>
+        x.2.targets.isSome && !x.1.startsWith copyPrefix && x.2.places.all Place.outsideCopies
+    | _ => []
+
+theorem launch_refs_agree (pt : SourcePt) (range : Option (Int × Int)) (inside : Option MemberAt)
+    {refs : List (String × Held)} (plain : ∀ x ∈ refs, x.2.Plain) :
+    RefsAgree { pt with caller := some (.launch range refs inside) } := by
+  simp only [RefsAgree, SourcePt.refs]
+  refine List.filter_congr fun x hx => ?_
+  have openAll : x.2.places.all Place.isOpen = true :=
+    List.all_eq_true.mpr fun p hp => Place.isOpen_iff.mpr (plain x hx p hp)
+  rw [openAll, List.all_eq_true.mpr (plain x hx).outside]
+
+/-- Each successful read takes its value from the same plain store, even
+when the strand redirects the place. The continuation receives those values
+in order, with repetitions preserved. -/
+theorem readRefs_agree {r : StrandReach} {s t : Store} {before after : List RowEvent}
+    {home : String → ActId} {names : List String} {seen : List (String × Held)}
+    {next : List (String × Held) → SourcePt} {dest : SourcePt}
+    (plain : StorePlain s) (prior : ∀ x ∈ seen, x.2.Plain)
+    (finish : ∀ refs, (∀ x ∈ refs, x.2.Plain) → RefsAgree (next refs))
+    (ran : execRow r (readRefs home names seen fun refs => .finish (.goto (next refs))) s before =
+      .ok t after (.goto dest)) : RefsAgree dest := by
+  induction names generalizing seen before with
+  | nil =>
+    simp only [readRefs, execRow] at ran
+    cases ran
+    exact finish seen prior
+  | cons n names ih =>
+    simp only [readRefs, execRow] at ran
+    split at ran
+    · rename_i h _ got
+      refine ih (seen := seen ++ [(n, h)]) ?_ ran
+      intro x hx
+      rcases List.mem_append.mp hx with old | new
+      · exact prior x old
+      · obtain rfl := List.mem_singleton.mp new
+        exact plain.get got
+    · cases ran
+
+/-- In a run of adjacent statements the preparatory row reads the names
+from their homes, including homes in an enclosing member. -/
+theorem siteRow_refs_agree {site : SourceSite} {pt dest : SourcePt} {act : ActId}
+    {f : SourceFn} {r : StrandReach} {s t : Store} {before after : List RowEvent}
+    (fn : src.fn? site.fn = some f) (form : site.form = .run) (prepare : site.ready f pt = false)
+    (plain : StorePlain s)
+    (ran : execRow r (siteRow prm src site pt act) s before = .ok t after (.goto dest)) :
+    RefsAgree dest := by
+  simp only [siteRow, fn, form, prepare, Bool.false_eq_true, ↓reduceIte] at ran
+  refine readRefs_agree plain ?_ ?_ ran
+  · intro x hx; cases hx
+  · exact fun _ h => launch_refs_agree pt none pt.inside h
+
+/-- A counted loop first reads its two bounds. Only a nonempty iteration
+range launches members. An empty range passes no references. -/
+theorem loopHeader_refs_agree {pt dest : SourcePt} {act : ActId} {f : SourceFn}
+    {r : StrandReach} {s t : Store} {before after : List RowEvent}
+    (caller : pt.caller = none) (plain : StorePlain s)
+    (ran : execRow r (loopHeaderRow f pt act) s before = .ok t after (.goto dest)) :
+    RefsAgree dest := by
+  unfold loopHeaderRow at ran
+  split at ran
+  · cases ran
+  · simp only [execRow] at ran
+    split at ran
+    · split at ran
+      · split at ran
+        · split at ran
+          · refine readRefs_agree plain ?_ ?_ ran
+            · intro x hx; cases hx
+            · exact fun _ h => launch_refs_agree { pt with phase := loopLaunchPhase } _ none h
+          · cases ran
+            simp [RefsAgree, SourcePt.refs, caller]
+        · cases ran
+      · cases ran
+    · cases ran
+
+/-- The references a launching point holds name no copy or temporary. -/
 private theorem refs_plain (pt : SourcePt) : ArgsPlain pt.refs := by
   intro x hx
   unfold SourcePt.refs at hx
   split at hx
   · have ok := (List.mem_filter.mp hx).2
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at ok
-    exact ⟨ok.1.2, fun p hp => List.all_eq_true.mp ok.2 p hp⟩
+    exact ⟨ok.1.2, fun p hp => Place.isOpen_iff.mp (List.all_eq_true.mp ok.2 p hp)⟩
   · cases hx
 
 private theorem args_append {as bs : List (String × Held)} (h : ArgsPlain as) (h' : ArgsPlain bs) :
@@ -1362,7 +1442,9 @@ private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : 
               | (cases eq
                  exact args_append (inputs_plain (outerNames_plain (posInfo_plain hf (by assumption)).here))
                    (refs_plain pt))
-      · exact readRefs_plain _ (fun _ => .finish rfl rfl noValues) _ _ (usedRefs_plain hf _)
+      · refine readRefs_plain _ ?_ _ _ (usedRefs_plain hf _)
+        intro refs
+        exact .finish rfl rfl noValues
     · split
       · rename_i info _ _
         have hp := posInfo_plain hf info
@@ -1393,7 +1475,9 @@ private theorem plainRow_plain {c : SiteCode} (rd : ReaderNames c.base.params c.
           .read (binding_plain (hidden _ _)) fun _ _ => ?_
         split
         · split
-          · exact readRefs_plain _ (fun _ => .finish rfl rfl noValues) _ _ (usedRefs_plain hf _)
+          · refine readRefs_plain _ ?_ _ _ (usedRefs_plain hf _)
+            intro refs
+            exact .finish rfl rfl noValues
           · exact .finish rfl rfl noValues
         · exact .outside _
     · split

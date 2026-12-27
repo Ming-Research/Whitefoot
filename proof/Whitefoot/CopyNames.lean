@@ -110,6 +110,22 @@ theorem binding_plain {act : ActId} {x : String} (h : PlainName x) :
 structure Place.Open (p : Place) : Prop where
   named : ∀ act x, p.root = .binding act x → OpenName x
 
+/-- The executable test at a launch uses the same reserved starts as the
+proof about references in the store. -/
+def Place.isOpen (p : Place) : Bool :=
+  match p.root with
+  | .binding _ x => decide (OpenName x)
+  | _ => true
+
+theorem Place.isOpen_iff {p : Place} : p.isOpen = true ↔ p.Open := by
+  obtain ⟨root, path⟩ := p
+  cases root with
+  | binding a x =>
+    change decide (OpenName x) = true ↔ _
+    rw [decide_eq_true_eq]
+    exact ⟨fun h => ⟨fun _ _ eq => by cases eq; exact h⟩, fun h => h.named a x rfl⟩
+  | _ => exact ⟨fun _ => ⟨fun _ _ eq => by cases eq⟩, fun _ => rfl⟩
+
 theorem Place.open_of_root {p q : Place} (e : q.root = p.root) (h : p.Open) : q.Open :=
   ⟨fun act x is => h.named act x (e.symm.trans is)⟩
 
