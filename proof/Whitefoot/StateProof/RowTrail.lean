@@ -9,9 +9,10 @@ import Whitefoot.StateProof.RowPlaces
 A row writes several places one after another. Each write through a parameter lies
 under what a written entry of that parameter selects in the store the row began from
 (`Placed`). `placed_of_attributed` proves it of a write the state attributes to the
-row, from the same of such writes before it. Then `RowApartOn` says at that one store that the write is apart from what the
-paths of another parameter select, and `formal_spared` that the state's observations
-of the other parameter are untouched, also where the row has written since.
+row, from the same of such writes before it. Then `RowApartOn` says at that one store
+that the write is apart from what the paths of another parameter select, and
+`formal_spared` that the state's observations of the other parameter are untouched,
+also where the row has written since.
 
 No comparison made when the call began is read here.
 -/
@@ -20,7 +21,7 @@ namespace Kernel
 namespace StateProof
 namespace UnderRow
 
-open Writes PlacesAgree RegionReads PlacesSeen MidRow TypedPath OwnWrite
+open Writes PlacesAgree RegionReads PlacesSeen MidRow TypedPath
 
 variable {σ : StateSetting} {T K : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation}
 
@@ -49,14 +50,6 @@ theorem selects_roots {st : Store} {x y : Sel} {ts : List (StepR T)} {ok : Root 
       · cases hy
         exact hz.1 e (List.mem_of_mem_drop (List.mem_of_mem_take he))
 
-theorem apart_roots {p q : Place} (h : p.root ≠ q.root) : p.overlaps q = false := by
-  cases ho : p.overlaps q with
-  | false => rfl
-  | true =>
-    rcases Bool.or_eq_true_iff.1 ho with hc | hc
-    · exact absurd (ov_covers_iff.1 hc).1.symm h
-    · exact absurd (ov_covers_iff.1 hc).1 h
-
 variable [TypeSys T] [ContractReads K]
 
 /-! ## Where a write lies -/
@@ -83,42 +76,6 @@ theorem Entered.away {y y' : String} {q : Place} (h : Entered self o val s act y
     (root : rootSel s act (.refParam y') = some x) : Away o.tc val s q x ts := by
   obtain ⟨c', ps, x', X, hc', res', nd', root', now, hq⟩ := h
   exact away_of_rowApart whole below (rowApart_of ne hc' hc res' res nd' nd) (selects_of root' nd' now) hq root nd
-
-/-- What a written entry selects is apart from a place that stands where the row
-holds its parameters apart from every place of the kind. -/
-theorem Entered.beside {y : String} {q : Place} (h : Entered self o val s act y q)
-    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
-    {r : SRoot} {w : Place} (root : rootSel s act r = some (.one w))
-    (apart : ∀ c ts, (true, c) ∈ comparedCovers self → o.resolve c = some (.path ⟨.refParam y, ts⟩) → .deref ∉ ts →
-      rowApart self o ⟨.refParam y, ts⟩ ⟨r, []⟩ = true) : q.overlaps w = false := by
-  obtain ⟨c, ts, x, X, hc, res, nd, hx, now, hq⟩ := h
-  have stands : (⟨r, []⟩ : RPlace T).Stands o.tc val s act (.one w) :=
-    stands_of root List.not_mem_nil ⟨rfl, rfl⟩
-  have h : X.Apart (.one w) := by
-    rcases selects_of hx nd now with h | h
-    · exact (whole _ _ _ everyKept (Or.inl (apart c ts hc res nd)) stands).1 X h
-    · exact (below _ _ X (Or.inl (apart c ts hc res nd)) h).1 _ (Or.inl stands)
-  exact h.1 q (Sel.places_reach hq) w (Sel.places_reach (List.mem_singleton.2 rfl))
-
-/-- A named constant is apart from a place under a written entry. -/
-theorem Placed.constant {y : String} {p : Place} (h : Placed self o val s act y p)
-    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act) (k : String) :
-    p.overlaps ⟨.constant k, []⟩ = false := by
-  obtain ⟨q, entered, cov⟩ := h
-  refine ov_apart_of_covers (entered.beside whole below (r := .constant k) rfl fun c ts hc res nd => ?_) cov
-    (ov_covers_refl _)
-  have covers : o.covers c ⟨.refParam y, ts⟩ = true := by
-    unfold OverlapAt.covers
-    rw [res]
-    refine Bool.and_eq_true_iff.2 ⟨decide_eq_true (Nat.le_refl _), ?_⟩
-    rw [ViewsProof.take_whole, judge_self]
-    rfl
-  have one : (comparedCovers self).any (fun (w, c) => (!true || w) && o.covers c ⟨.refParam y, ts⟩) = true :=
-    List.any_eq_true.2 ⟨_, hc, by simp only [covers, Bool.not_true, Bool.false_or, Bool.and_self]⟩
-  show (!(⟨.refParam y, ts⟩ : RPlace T).hasDeref && !(⟨.constant k, []⟩ : RPlace T).hasDeref &&
-    (comparedCovers self).any (fun (w, c) => (!true || w) && o.covers c ⟨.refParam y, ts⟩)) = true
-  rw [CallProof.deref_of.2 nd, one]
-  rfl
 
 /-- The root of a place under a written entry is one its parameter leads to. -/
 theorem Placed.root {y : String} {p : Place} (h : Placed self o val s act y p) {ok : Root → Prop}

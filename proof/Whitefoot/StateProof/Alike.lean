@@ -5,18 +5,15 @@ import Whitefoot.StateProof.Header.Places
 # Two contents alike but at some paths (part L8, #2010)
 
 `ownedAlike` compares two contents at the paths they list. Here that is the
-comparison at every path (`ownedAlike_iff`), in which a write is followed: one of
-the same value at the same path of both keeps two contents alike
-(`alike_both`), and one in the second alone does where the paths admitted cover
-it (`alike_second`). `versionsFollow` asks this of the version of each
+comparison at every path (`ownedAlike_iff`), in which `Follows.lean` follows a
+write: a put changes no node but at and below its own path (`setAt_node_above`,
+`setAt_node_beside`). `versionsFollow` asks this of the version of each
 reference parameter's referent.
 -/
 
 namespace Kernel
 namespace StateProof
 namespace AlikeProof
-
-open HeaderPlaces (setAt_nil)
 
 variable {free : Path → Bool}
 
@@ -307,42 +304,6 @@ theorem setAt_node_beside {a b : Owned} {q r : Path} {y : Option Owned} (h : a.s
   · cases q with
     | nil => exact absurd List.nil_prefix beside
     | cons i q => rw [(setAt_reads q i a b y h).2 r beside above]
-
-/-- One value put at one path of both contents keeps them alike. -/
-theorem alike_both {x y x' y' : Owned} {q : Path} {w : Option Owned} (h : ownedAlike free x y = true)
-    (hx : x.setAt q w = some x') (hy : y.setAt q w = some y') : ownedAlike free x' y' = true := by
-  refine ownedAlike_iff.2 fun r => ?_
-  by_cases below : q <+: r
-  · refine .inr ?_
-    obtain ⟨t, rfl⟩ := below
-    cases q with
-    | nil =>
-      rw [setAt_nil] at hx
-      cases hx
-    | cons i q =>
-      rw [rel_at?_append, rel_at?_append, (setAt_reads q i x x' w hx).1, (setAt_reads q i y y' w hy).1]
-  · rcases ownedAlike_iff.1 h r with f | same
-    · exact .inl f
-    · exact .inr (by rw [setAt_node_beside hx below, setAt_node_beside hy below]; exact same)
-
-/-- A value put into the second content at or below a path `free` admits keeps
-the two alike. -/
-theorem alike_second {x y y' : Owned} {p q : Path} {w : Option Owned} (h : ownedAlike free x y = true)
-    (hy : y.setAt q w = some y') (above : p <+: q) (admitted : free p = true) : ownedAlike free x y' = true := by
-  refine ownedAlike_iff.2 fun r => ?_
-  by_cases below : q <+: r
-  · exact .inl ⟨p, above.trans below, admitted⟩
-  · rcases ownedAlike_iff.1 h r with f | same
-    · exact .inl f
-    · exact .inr (by rw [setAt_node_beside hy below]; exact same)
-
-/-- More admitted paths keep two contents alike. -/
-theorem alike_mono {free' : Path → Bool} (more : ∀ p, free p = true → free' p = true) {x y : Owned}
-    (h : ownedAlike free x y = true) : ownedAlike free' x y = true := by
-  refine ownedAlike_iff.2 fun r => ?_
-  rcases ownedAlike_iff.1 h r with ⟨p, above, f⟩ | same
-  · exact .inl ⟨p, above, more p f⟩
-  · exact .inr same
 
 end AlikeProof
 end StateProof
