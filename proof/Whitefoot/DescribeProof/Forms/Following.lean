@@ -278,7 +278,7 @@ private theorem more_follow (laws : StateLaws (R.setting src)) (writes : WritesT
         rw [eq]
         rcases each act List.mem_cons_self with changes | ⟨still, rootless⟩
         · exact writes.follows s f ready act changes _ _ _
-            ⟨st0, before, todo ++ after, inputs, by simpa using mem, state, rfl, stands, first⟩ _ _ one now
+            ⟨st0, _, before, todo ++ after, inputs, by simpa using mem, rfl, .point _ _ state stands, first⟩ _ _ one now
         · have all := formed _ mem
           rw [List.append_assoc, actsFormed_append, Bool.and_eq_true] at all
           have here := all.2
