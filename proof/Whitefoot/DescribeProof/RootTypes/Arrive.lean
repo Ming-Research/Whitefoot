@@ -241,15 +241,15 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   have hNext : Into f pt next := into_following
   have hEdge : ∀ (k : Nat) q acts call owns, Into f pt q → Land f pt (edge k q acts call owns) :=
     fun _ _ _ _ _ h => land_mk h
-  have hWith : ∀ est (k : Nat) q dc after holder, Into f pt q →
-      Land f pt (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder h
+  have hWith : ∀ est (k : Nat) q dc after, Into f pt q →
+      Land f pt (callEdgeWith est k q dc after) := by
+    intro est k q dc after h
     simp only [callEdgeWith]
     split
     · exact land_mk h
     · exact to_nil
-  have hCall : ∀ (k : Nat) q dc after holder, Into f pt q → Land f pt (callEdge k q dc after holder) :=
-    fun k q dc after holder h => hWith [] k q dc after holder h
+  have hCall : ∀ (k : Nat) q dc after, Into f pt q → Land f pt (callEdge k q dc after) :=
+    fun k q dc after h => hWith [] k q dc after h
   have hOnEdge : prodAt f.body pt.pos ≠ some "return_stmt" → ∀ est (k : Nat), Into f pt (onEdge est k) := by
     intro tests est k
     simp only [onEdge]
@@ -282,14 +282,14 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     split
     · exact hEnding _ _ _
     · exact to_flat fun x hx => hEdge _ _ _ _ _ (hReturned x hx)
-  have hReturningCall : ∀ (k : Nat) dc after holder, Land f pt (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after, Land f pt (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _
       · exact to_nil
-    · exact to_flat fun x hx => hCall _ _ _ _ _ (hReturned x hx)
+    · exact to_flat fun x hx => hCall _ _ _ _ (hReturned x hx)
   have hObject : ∀ q e name holder after, Into f pt q → Land f pt (objectEdge q e name holder after) := by
     intro q e name holder after h
     simp only [objectEdge]
@@ -351,13 +351,13 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | exact to_nil
       | exact hBranches (kind_prod prod (by first | assumption | (subst_vars; assumption)) (by decide)) _ _
       | exact hArms (kind_prod prod (by first | assumption | (subst_vars; assumption)) (by decide)) _ _ _ _
-      | (refine to_flat fun _ _ => hWith _ _ _ _ _ _
+      | (refine to_flat fun _ _ => hWith _ _ _ _ _
           (hOnEdge (kind_prod prod (by first | assumption | (subst_vars; assumption)) (by decide)) _ _))
       | exact hEnding _ _ _
       | exact hReturning _ _
-      | exact hReturningCall _ _ _ _
+      | exact hReturningCall _ _ _
       | (refine hEdge _ _ _ _ _ ?_)
-      | (refine hCall _ _ _ _ _ ?_)
+      | (refine hCall _ _ _ _ ?_)
       | (refine hObject _ _ _ _ _ ?_)
       | (refine hStart _ _ ?_)
       | exact hNext

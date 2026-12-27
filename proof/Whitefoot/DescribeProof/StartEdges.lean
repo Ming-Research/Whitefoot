@@ -121,14 +121,14 @@ theorem stmtEdges_starts (prm : RowParams) (sp : SourceStateParams σ) (src : So
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts call owns, Startless (edge k q acts call owns) :=
     fun _ _ _ _ _ => startless_mk
-  have hWith : ∀ est (k : Nat) q dc after holder, Startless (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder
+  have hWith : ∀ est (k : Nat) q dc after, Startless (callEdgeWith est k q dc after) := by
+    intro est k q dc after
     simp only [callEdgeWith]
     split
     · exact startless_mk
     · exact startless_nil
-  have hCall : ∀ (k : Nat) q dc after holder, Startless (callEdge k q dc after holder) :=
-    fun k q dc after holder => hWith [] k q dc after holder
+  have hCall : ∀ (k : Nat) q dc after, Startless (callEdge k q dc after) :=
+    fun k q dc after => hWith [] k q dc after
   have hBranches : ∀ acts c, Startless (branches acts c) :=
     fun _ _ => startless_append (hEdge _ _ _ _ _) (hEdge _ _ _ _ _)
   have hArms : ∀ acts after v m, Startless (armEdges acts after v m) := by
@@ -146,14 +146,14 @@ theorem stmtEdges_starts (prm : RowParams) (sp : SourceStateParams σ) (src : So
     split
     · exact hEnding _ _ _
     · exact startless_flat fun x hx => hEdge _ _ _ _ _
-  have hReturningCall : ∀ (k : Nat) dc after holder, Startless (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after, Startless (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _
       · exact startless_nil
-    · exact startless_flat fun x hx => hCall _ _ _ _ _
+    · exact startless_flat fun x hx => hCall _ _ _ _
   have hObject : ∀ q e name holder after, Startless (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
@@ -202,19 +202,19 @@ theorem stmtEdges_starts (prm : RowParams) (sp : SourceStateParams σ) (src : So
     with_reducible repeat' first
       | exact starts_of startless_nil
       | exact starts_of (hEdge _ _ _ _ _)
-      | exact starts_of (hCall _ _ _ _ _)
+      | exact starts_of (hCall _ _ _ _)
       | exact starts_of (hBranches _ _)
       | exact starts_of (hArms _ _ _ _)
       | exact starts_of (hEnding _ _ _)
       | exact starts_of (hReturning _ _)
-      | exact starts_of (hReturningCall _ _ _ _)
+      | exact starts_of (hReturningCall _ _ _)
       | exact starts_of (hObject _ _ _ _ _)
       | exact starts_of (hApart _ rfl)
       | exact starts_of (startless_append (hEdge _ _ _ _ _) (hEdge _ _ _ _ _))
       | exact starts_of (startless_append (hEdge _ _ _ _ _) (hReturning _ _))
-      | exact starts_of (startless_append (hCall _ _ _ _ _) (hCall _ _ _ _ _))
-      | exact starts_of (startless_append (hCall _ _ _ _ _) (hReturningCall _ _ _ _))
-      | exact starts_of (startless_flat fun _ _ => hWith _ _ _ _ _ _)
+      | exact starts_of (startless_append (hCall _ _ _ _) (hCall _ _ _ _))
+      | exact starts_of (startless_append (hCall _ _ _ _) (hReturningCall _ _ _))
+      | exact starts_of (startless_flat fun _ _ => hWith _ _ _ _ _)
       | exact hStart _ _ (by first | assumption | (subst_vars; assumption))
           (start_form (d := "let_stmt") (by first | assumption | (subst_vars; assumption)) (.inl rfl))
       | exact hStart _ _ (by first | assumption | (subst_vars; assumption))

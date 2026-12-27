@@ -165,8 +165,8 @@ theorem Passed.arguments
     {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
     ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
       ∀ e ∈ params, (e.name, e.held) ∈ args := by
-  obtain ⟨params, given, mem⟩ := passed.taken.2.2.2.2.2 v hv cov
-  rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact ⟨params, given, mem⟩
+  have given := passed.taken.2.2.2.2.2
+  rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact given v hv cov
 
 /-- The first arrival of the activation a row began reads what the row passed. -/
 theorem passed_arrived (h : DescribePremises w permits src env entryStart received)

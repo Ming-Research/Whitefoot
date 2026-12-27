@@ -87,6 +87,22 @@ private def leaving (after : List String) : Prog :=
       ("s", .owned (.named (.host "std::process::ExitStatus") [] [] []))] ++ owned ["d"] u8 }
 
 #eval report "the end of an execution" [leaving [], leaving ["  let d = 3_u8 - 2_u8;"]]
+-- The row of `exit_now` takes both parameters, but the host receives
+-- just the status. Compare with the actual arguments and with a missing status.
+private def exitArguments (p : Prog) : Option (Bool × Bool) := do
+  let l ← p.linked
+  (p.run l).findSome? fun m => (readyOf m).findSome? fun (s, f) => do
+    let .ok _ _ (.endExecution fn args _ _) ← rowOf l m s f | none
+    let d ← p.declared l.src fn
+    let [(x, tx), (y, ty)] := d.ctx.params | none
+    let status ← m.store.get? (Place.binding f.act (binderName "s" [1]))
+    let ps : List (RootEntry p.setting.toRelSetting) :=
+      [⟨x, .binding f.act x, .ref (Place.binding f.act (binderName "e" [0])), tx⟩,
+       ⟨y, .binding f.act y, status, ty⟩]
+    return (decide (HostValuesAgree ps args), decide (HostValuesAgree ps []))
+
+#guard exitArguments (leaving []) == some (true, false)
+
 -- The statements after the call are judged though the run never reaches them.
 #eval FirstCaseCorners.expectNone "an operation after the end" (refusedFor (leaving ["  let d = 2_u8 - 3_u8;"]) "refused")
 

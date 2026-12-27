@@ -546,7 +546,7 @@ as an operation. -/
 inductive CallWay where
   | body
   | target (t : CallTarget)
-  | inPlace
+  | inPlace (key : String)
 
 /-- A call of a declared function: its name, an instance's own for a library or
 host function (`CallTarget.name`), what the function declares, its named
@@ -557,12 +557,16 @@ structure DeclaredCall (σ : StateSetting) where
   args : List (String × Tree)
   way : CallWay
 
+/-- The operation and its written type arguments when the row applies it. -/
+def DeclaredCall.applies {σ : StateSetting} (dc : DeclaredCall σ) : Option String :=
+  match dc.way with
+  | .inPlace key => some key
+  | _ => none
+
 /-- Whether the row that makes the call ends with it, so that a later row takes
 the result: every call but one carried out where it stands (`callsFunction`). -/
 def DeclaredCall.endsRow {σ : StateSetting} (dc : DeclaredCall σ) : Bool :=
-  match dc.way with
-  | .inPlace => false
-  | _ => true
+  dc.applies.isNone
 
 /-- The declared function an expression of the function `caller` calls without a
 marker, with its named arguments: a function of the source, the instance of a
@@ -583,7 +587,7 @@ def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams 
       if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
       else
         let inPlace := fun (name : String) (d : DeclaredFn σ) =>
-          ({ callee := name, decl := d, way := .inPlace,
+          ({ callee := name, decl := d, way := .inPlace (rowKeyOf name (callTargs ck)),
              args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
         match resolveCall prm src (.node "call" ck) with
         | .operation row => (sp.declared row).map (inPlace row)

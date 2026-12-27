@@ -163,14 +163,14 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   have hNext : AimsOff pt next := off_between still fun a h => resume_between _ _ _ _ _ a h
   have hEdge : ∀ (k : Nat) q acts call owns, AimsOff pt q → To (Off pt) (edge k q acts call owns) :=
     fun _ _ _ _ _ h => off_mk h
-  have hWith : ∀ est (k : Nat) q dc after holder, AimsOff pt q → To (Off pt) (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder h
+  have hWith : ∀ est (k : Nat) q dc after, AimsOff pt q → To (Off pt) (callEdgeWith est k q dc after) := by
+    intro est k q dc after h
     simp only [callEdgeWith]
     split
     · exact off_mk h
     · exact to_nil
-  have hCall : ∀ (k : Nat) q dc after holder, AimsOff pt q → To (Off pt) (callEdge k q dc after holder) :=
-    fun k q dc after holder h => hWith [] k q dc after holder h
+  have hCall : ∀ (k : Nat) q dc after, AimsOff pt q → To (Off pt) (callEdge k q dc after) :=
+    fun k q dc after h => hWith [] k q dc after h
   have hOnEdge : ∀ est (k : Nat), AimsOff pt (onEdge est k) := by
     intro est k a e
     simp only [onEdge] at e
@@ -212,14 +212,14 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     split
     · exact hEnding _ _ _
     · exact to_flat fun x hx => hEdge _ _ _ _ _ (hReturned x hx)
-  have hReturningCall : ∀ (k : Nat) dc after holder, To (Off pt) (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after, To (Off pt) (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _
       · exact to_nil
-    · exact to_flat fun x hx => hCall _ _ _ _ _ (hReturned x hx)
+    · exact to_flat fun x hx => hCall _ _ _ _ (hReturned x hx)
   have hApart : ∀ es, apart = some es → To (Off pt) es := by
     intro es h
     simp only [apart] at h
@@ -232,7 +232,7 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
         | (dsimp only)
     · cases h
   have hAgain : ∀ dc, (∀ t : State σ, valueTy t (takenName pt.pos) = some dc.decl.resultTy →
-      Returned prm sp src f.name s pt.pos t) → Backs prm sp src f.name s pt (callEdge 0 again dc [] none) := by
+      Returned prm sp src f.name s pt.pos t) → Backs prm sp src f.name s pt (callEdge 0 again dc []) := by
     intro dc gives
     simp only [callEdge, callEdgeWith]
     split
@@ -252,7 +252,7 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   -- A call of a function of the source comes back at phase 1 only where bindings
   -- leave scope as the statement goes on.
   have hResumed : ∀ dc after, (∀ t : State σ, valueTy t (takenName pt.pos) = some dc.decl.resultTy →
-      Returned prm sp src f.name s pt.pos t) → Backs prm sp src f.name s pt (callEdge 0 resume dc after none) := by
+      Returned prm sp src f.name s pt.pos t) → Backs prm sp src f.name s pt (callEdge 0 resume dc after) := by
     intro dc after gives
     simp only [callEdge, callEdgeWith]
     split
@@ -323,7 +323,7 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
                 · cases he.symm.trans he'
                   exact ⟨dc, called, val⟩
                 · exact absurd (kind.symm.trans other) (by decide)
-              · exact backs_append (off_back (hCall _ _ _ _ _ hNext)) (off_back (hReturningCall _ _ _ _))
+              · exact backs_append (off_back (hCall _ _ _ _ hNext)) (off_back (hReturningCall _ _ _))
             · split
               · exact backs_append (off_back (hEdge _ _ _ _ _ hNext)) (off_back (hReturning _ _))
               · exact off_back to_nil
@@ -347,7 +347,7 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
           · refine hAgain dc fun t val =>
               ⟨fun other => ?_, fun _ => ⟨c, dc, found, called, val⟩, fun other => ?_⟩
             all_goals exact absurd (kind.symm.trans other) (by decide)
-          · exact off_back (to_flat fun _ _ => hWith _ _ _ _ _ _ (hOnEdge _ _))
+          · exact off_back (to_flat fun _ _ => hWith _ _ _ _ _ (hOnEdge _ _))
         · split
           · exact off_back (hArms _ _ _ _)
           · exact off_back to_nil

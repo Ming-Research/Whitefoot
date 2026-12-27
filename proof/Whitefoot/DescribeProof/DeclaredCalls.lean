@@ -78,7 +78,7 @@ theorem declared_cases {dc : DeclaredCall σ} (h : declaredCall? prm sp src call
     ∃ ck row d args, callOf prm src e = none ∧ instanceOf? prm src caller none e = none ∧
       e.kids = [.node "call" ck] ∧ (hasLeaf ck "musttail" || hasLeaf ck "spawn") = false ∧
       resolveCall prm src (.node "call" ck) = .operation row ∧ sp.declared row = some d ∧
-      dc = { callee := row, decl := d, args, way := .inPlace } := by
+      dc = { callee := row, decl := d, args, way := .inPlace (rowKeyOf row (callTargs ck)) } := by
   unfold declaredCall? at h
   cases called : callOf prm src e with
   | some r =>

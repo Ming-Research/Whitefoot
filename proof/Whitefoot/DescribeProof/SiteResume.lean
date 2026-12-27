@@ -339,7 +339,7 @@ theorem continued_made {f : SourceFn} {pt : SourcePt} {s0 : Tree} (at_ : stmtAt 
     {owns : List (String × String)} {e : SymEdge σ}
     (he : e ∈ mkEdge f pt [] 0 (some (stmtContinuation posInfo f pt.pos target)) acts call owns) :
     Continued f pt target e ∧ (call = none → e.call = none ∧ e.acts = acts) ∧
-      ∀ c, call = some c → ∃ info, e.call = some { info, after := c.after } := by
+      ∀ c, call = some c → ∃ info, e.call = some { info, after := c.after, applies := c.applies } := by
   unfold mkEdge at he
   obtain ⟨⟨⟨pos, ph⟩, passed⟩, there, he⟩ := List.mem_map.1 he
   have there := Option.mem_toList.1 there
@@ -394,7 +394,7 @@ theorem call_edge {rd : ActReads σ} {fuel : Nat} (at_ : stmtAt f.body pos = som
   cases declared : declaredCall? prm sp src f.name (.node "expr" [c]) with
   | some dc =>
     obtain ⟨_, way, ends⟩ := _root_.Kernel.DescribeProof.declared_body call declared
-    simp only [stmtEdges, early0, test, kind, kids, declared, way, ends, call, kept, next, Option.getD_none,
+    simp only [stmtEdges, early0, test, kind, kids, declared, DeclaredCall.applies, way, ends, call, kept, next, Option.getD_none,
       Option.bind_some, Option.bind_none, ↓reduceIte] at he
     split at he
     · rename_i acts info _

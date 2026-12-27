@@ -158,7 +158,7 @@ structure Passed (R : Reader) (src : SourceProgram) (made : Machine SourcePt) (e
   owed : (SPt.of h.point, before, info) ∈ (R.symbolic src).owedCalls
   given : CallEdges.Given (R.stateParams src) before info
   callee : info.callee = g.name
-  taken : ArgumentsGiven R src st before info (R.reading src made earlier caller h) inputs store events c a1 values
+  taken : ArgumentsGiven R src made caller h st before info (R.reading src made earlier caller h) inputs store events c a1 values
   wellFormed : (st.applyAll before).WellFormed = true
   folds : StoresFold a1
   covers : ∃ v, values v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v
@@ -265,7 +265,7 @@ theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises
         ((marked = false ∧ ∃ q after,
             SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after) ∨
           marked = true ∧ (SPt.of f.point, before, info) ∈ (R.symbolic src).starts) →
-        ArgumentsTaken R src st before info (R.reading src made earlier s f) inputs store events c by
+        ArgumentsTaken R src made s f st before info (R.reading src made earlier s f) inputs store events c by
     obtain ⟨marked, ⟨name, at_, before, info, given, callee, owed, side⟩, takes⟩ := given
     obtain ⟨g, hg, at_, same⟩ : ∃ g ∈ (R.source src).fns, entry = entryOf g ∧ g.name = name := by
       rcases at_ with own | ⟨offset, t, there, kind, _⟩

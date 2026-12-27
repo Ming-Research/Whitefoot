@@ -1,7 +1,7 @@
 import Whitefoot.SuppliedConditions
 import Whitefoot.StateCallsAgree
 import Whitefoot.ComparedCalls
-import Whitefoot.RowPrefix
+import Whitefoot.RowWalks
 import Whitefoot.SourceRootTypes
 import Whitefoot.LedPlaces
 import Whitefoot.RegionReads
@@ -634,9 +634,12 @@ made has ended, whose store the return's clauses read through the parameters
   (`HostGives`). The result goes to its destination after that. The machine
   binds no parameter of a host call, so nothing is said of a parameter's root:
   its postconditions read through none (`DeclarationAgrees.host`).
-- `inPlace`: the row carried the call out, and its own events were made. Such a
-  row goes on from operands that are values (`ownedAll_values`), so no parameter
-  holds a reference.
+- `inPlace`: the row carried the call out, and ended it with the store and the
+  records of the call's own evaluation (`CalledInPlace`), which are the first of
+  the row's. What the row does after the call is not in the machine: a write of
+  its result can end a reference that an act before that write reads through
+  [REF-2]. Such a row goes on from operands that are values (`ownedAll_values`),
+  so no parameter holds a reference.
 
 A call of a library function is a `body` or a `joined` one: its definition runs
 in a frame of its own. -/
@@ -658,10 +661,11 @@ inductive CallEnds (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
       made.strand? s = some strand → HostGives R src made g store fn (writes.map strand.reached) v values →
       HostWrote prior s made earlier g strand store events fn args waits dest writes next v values atEnd →
       CallEnds R src prior s made earlier g store events params atEnd (.host fn args waits dest writes next)
-  | inPlace (c : Control SourcePt) :
+  | inPlace (c : Control SourcePt) (callee : String) (targs : List String) (called : Store) (own : List RowEvent)
+      (r : Owned) :
       (∀ entry passed dests resume, c ≠ .call entry passed dests resume) → (∀ dest next, c ≠ .joinOne dest next) →
-      (∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next) →
-      atEnd = made.afterRow s store events → (∀ e ∈ params, ∃ w, e.held = .owned w) →
+      CalledInPlace R src made s g callee targs called own r → own <+: events → atEnd = made.afterRow s called own →
+      (∀ e ∈ params, ∃ w, e.held = .owned w) →
       CallEnds R src prior s made earlier g store events params atEnd c
 
 /-- The machine whose history the arrival after a call has, of the machine
@@ -1368,22 +1372,24 @@ makes a call: from the row's arrival `a` the acts before the call are taken to
 binding of the activation and no store its entry, so every root keeps its
 place, and they pass no join, so the arrival keeps what the joins took.
 
-`store`, `events` and `c` are what the row ended with. The store after the
-acts, `a1`'s, is that one but where the row wrote a result after them, which
-only a call made in place does. A row that enters a body or calls the host
-writes nothing, and the two differ only at a destination it left empty: an
-in-place update takes its target's value, which the acts read, and leaves it to
-the return, or to the host, to put one there [OP-12]. So they agree at the
-target of `x = f(&x)`. Where the row enters a body or starts a call, its
-activation's arguments are the values; where it calls the host, the host has
-those passed by value, and writes the places that the parameters its row writes
-select, in the row's order; where it carries the call out in place, the
-operation it ran had them as operands. It is said of no row that evaluates none
-(`Control.evaluatesArguments`). -/
-def ArgumentsGiven (R : Reader) (src : SourceProgram) (st : State (R.setting src))
-    (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
-    (inputs : SValuation → Prop) (store : Store) (events : List RowEvent) (c : Control SourcePt)
-    (a1 : ArrivalAt (R.setting src)) (values : SValuation → Prop) : Prop :=
+`store`, `events` and `c` are what the row of the frame `f` ended with in the
+machine `m`. The store after the acts, `a1`'s, is that one but where the row
+wrote a result after them, which only a call made in place does. A row that
+enters a body or calls the host writes nothing, and the two differ only at a destination it left
+empty: an in-place update takes its target's value, which the acts read, and
+leaves it to the return or the host to put one there [OP-12]. So they agree at the target
+of `x = f(&x)`. Where the row enters a body or starts a call, its activation's
+arguments are the values. A host call passes the owned arguments and names
+the places selected by the references its row writes, in row order. Where it carries the call out in place, the operation
+it ran had them as operands. The operation ran once, so its operands and its
+result are the same whatever valuation reads them, and `a1` is where that
+evaluation left the row (`CalledInPlace`): in its store, with exactly the
+references valid that are after its records. It is said of no row that
+evaluates none (`Control.evaluatesArguments`). -/
+def ArgumentsGiven (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
+    (st : State (R.setting src)) (before : List (Act (R.setting src))) (info : CallInfo (R.setting src))
+    (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) (store : Store) (events : List RowEvent)
+    (c : Control SourcePt) (a1 : ArrivalAt (R.setting src)) (values : SValuation → Prop) : Prop :=
   ActsTaken (R.setting src) st before a a1 inputs values ∧ a1.entry = a.entry ∧ a1.place = a.place ∧
     a1.took = a.took ∧
     (∀ q : Place,
@@ -1392,23 +1398,33 @@ def ArgumentsGiven (R : Reader) (src : SourceProgram) (st : State (R.setting src
         | .host _ _ _ dest _ _ => store.get? dest = none → dest.overlaps q = false
         | _ => ∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
       a1.store.get? q = store.get? q) ∧
-    ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
-        match c with
-        | .call _ args _ _ | .start _ args _ _ _ => ∀ e ∈ params, (e.name, e.held) ∈ args
-        | .host fn args _ _ writes _ => fn = info.callee ∧
-            (params.filterMap fun e => match e.held with | .owned w => some w | _ => none) = args ∧
-              writes = ((R.setting src).rowWrites info.callee).flatMap fun w => selectedBy params w.1
-        | .endExecution fn args _ _ => fn = info.callee ∧ params.map (·.held) = args.map Held.owned
-        | _ => ∃ targs ws r, params.map (·.held) = ws.map Held.owned ∧
-            (R.params src).operation info.callee targs ws = .ok r
+    match c with
+    | .call _ args _ _ | .start _ args _ _ _ =>
+      ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+        ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧ ∀ e ∈ params, (e.name, e.held) ∈ args
+    | .host fn args _ _ writes _ =>
+      ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+        ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
+          fn = info.callee ∧ (params.filterMap fun e => match e.held with | .owned w => some w | _ => none) = args ∧
+          writes = ((R.setting src).rowWrites info.callee).flatMap fun w => selectedBy params w.1
+    | .endExecution fn args _ _ =>
+      ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+        ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
+          fn = info.callee ∧ HostValuesAgree params args
+    | _ => ∃ own r targs ws, CalledInPlace R src m s f info.callee targs a1.store own r ∧
+        ValidAs m s f.readAct own (st.applyAll before) a1 ∧
+        (R.params src).operation info.callee targs ws = .ok r ∧
+        ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+          ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
+            params.map (·.held) = ws.map Held.owned
 
 /-- The acts that evaluate a call's arguments are taken, to some arrival and
 with some values (`ArgumentsGiven`). -/
-def ArgumentsTaken (R : Reader) (src : SourceProgram) (st : State (R.setting src))
-    (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
-    (inputs : SValuation → Prop) (store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
-  ∃ a1 values, ArgumentsGiven R src st before info a inputs store events c a1 values
+def ArgumentsTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
+    (st : State (R.setting src)) (before : List (Act (R.setting src))) (info : CallInfo (R.setting src))
+    (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) (store : Store) (events : List RowEvent)
+    (c : Control SourcePt) : Prop :=
+  ∃ a1 values, ArgumentsGiven R src m s f st before info a inputs store events c a1 values
 
 /-- What a row that evaluates a call's arguments takes of them: the acts that do
 (`ArgumentsTaken`). It opens no atomic statement's state.
@@ -1431,7 +1447,7 @@ structure CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entr
       execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
       c.evaluatesArguments = true →
       (R.symbolic src).opens (PointReading.statement f.point) = [] ∧
-        ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c
+        ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c
   starts : R.Described src env start (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ before info st inputs,
       (SPt.of f.point, before, info) ∈ (R.symbolic src).starts →
@@ -1441,7 +1457,7 @@ structure CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entr
       execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
         .ok store events (.start entry args dest next rel) →
       (R.symbolic src).opens (PointReading.statement f.point) = [] ∧
-        ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events
+        ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events
           (.start entry args dest next rel)
 
 /-- What each form of a statement's row is of its edge, but for a call. It is of

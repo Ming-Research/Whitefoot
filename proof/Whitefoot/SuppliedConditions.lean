@@ -91,6 +91,11 @@ names, or none of a value. -/
 def selectedBy {σ : RelSetting} (params : List (RootEntry σ)) (x : String) : List Place :=
   ((params.find? (·.name == x)).bind (·.held.targets)).getD []
 
+/-- The comparison of the parameters with the values given to a host call
+that ends the execution. -/
+abbrev HostValuesAgree {σ : RelSetting} (params : List (RootEntry σ)) (args : List Owned) : Prop :=
+  params.map (·.held) = args.map Held.owned
+
 /-- What the trusted base reads as the arguments of a host call
 (`Reader.hostArguments`) is what the row gives the host: an entry for each
 parameter of the declaration, of its type, the values being the row's and the

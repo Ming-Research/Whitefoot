@@ -31,7 +31,8 @@ proved.
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
 - `InPlaceCallsDescribed` (#2192): all of it for a call that a row makes in
-  place, which enters no body, and for a call of the host (`HostCallDescribed`).
+  place, which enters no body, and for a call of the host (`HostCallDescribed`). What the call itself leaves its caller is proved
+  (`DescribeProof/InPlaceReturns.lean`, #1995).
 
 The last three owe that a call's writes are apart from what every other root
 reads (`PlaceApart`), and that each element a root looks up is found as it was
@@ -374,7 +375,7 @@ def RowPassesArguments (R : Reader) (src : SourceProgram) (env : Env) (start : E
     ∀ store events c args,
       execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
       c.passed = some args →
-    ∀ a1 values, ArgumentsGiven R src st before info (R.reading src m prior s f) inputs store events c a1 values →
+    ∀ a1 values, ArgumentsGiven R src m s f st before info (R.reading src m prior s f) inputs store events c a1 values →
       ArgumentsPassed R src st before info (R.reading src m prior s f) inputs store args a1 values
 
 def RowsPassArguments : Prop :=
@@ -430,7 +431,7 @@ def ReturnKeepsStore (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStar
       CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
     ∀ start before info after st inputs a1 args,
       ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-      ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
         (.call entry given dests resume) a1 args →
       ∃ a2 params result atEnd h rs,
         BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
@@ -537,7 +538,7 @@ def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
       ∃ start before info after,
         SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
         ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-          ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+          ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
             (.call entry given dests resume) a1 args →
         ∀ a2 params result atEnd h rs,
           BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
@@ -589,7 +590,7 @@ def HostCallDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySta
       ∃ start before info after,
         SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
         ∀ st inputs a1 values, ArgumentsAt R src made earlier s g start before info after st inputs a1 values →
-          ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+          ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
             (.host fn args waits dest writes next) a1 values →
           ∃ a2 params result atEnd,
             StoreKept R src prior s made earlier g store events (.host fn args waits dest writes next)
@@ -620,7 +621,7 @@ structure InPlaceCallDescribed (R : Reader) (src : SourceProgram) (env : Env) (s
       c.evaluatesArguments = true ∧ ∃ start before info after,
         SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
         ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-          ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events c a1 args →
+          ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args →
           ∃ a2 params result atEnd,
             StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
               atEnd ∧
@@ -682,7 +683,7 @@ def BodyGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior :
     CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
   ∀ start before info after st inputs a1 args,
     ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-    ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+    ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry given dests resume) a1 args →
   ∀ a2 params result atEnd h rs,
     BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
@@ -729,7 +730,7 @@ def BodyGoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior 
     ∃ start before info after,
       SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
       ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
-        ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+        ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
           (.call entry given dests resume) a1 args →
       ∀ a2 params result atEnd h rs,
         BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
