@@ -87,7 +87,6 @@ pub(crate) struct Members {
 }
 
 impl State<'_> {
-    #[cfg(test)]
     pub(crate) fn reference_path(&mut self, value: IrValueId) -> Result<Option<(IrRootId, Path)>, StateFailure> {
         match self.naming_of(value)? {
             Some(naming) => self.single_path(&naming),

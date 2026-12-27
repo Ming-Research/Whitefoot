@@ -86,12 +86,26 @@ pub(super) fn observe(state: &mut State<'_>, f: &CheckedFunction, assignment: &s
                 eprintln!("STUDY {} loop {}", f.name, compare(state, end, facts, pairs)?);
             }
         }
-    } else if kind == "call" {
+    } else if kind == "call" || kind == "transfer" || kind == "tree" {
         for (block, ir) in form.blocks.iter().enumerate() {
             for (index, instruction) in ir.instructions.iter().enumerate() {
                 let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) = instruction else { continue };
-                if call.callee != f.id { continue }
+                if kind != "transfer" && call.callee != f.id { continue }
                 let at = Point::at(block, index)?;
+                if kind == "tree" {
+                    let Root::Parameter(n) = coordinates[0][0].0 else { return Err(missing()) };
+                    let arg = &call.arguments[n as usize];
+                    let actual = if arg.reference.is_some() {
+                        let (root,path) = state.reference_path(arg.value)?.ok_or_else(missing)?;
+                        state.value_at(at,root,&path)?.ok_or_else(missing)?
+                    } else { state.class(arg.value)? };
+                    let binding = f.parameters[n as usize].binding;
+                    let node = state.node(actual);
+                    eprintln!("ORIGIN {} {:?} {node:?}", f.name, binding);
+                    let proper = retained(state, actual, binding);
+                    eprintln!("STUDY {} tree {proper}", f.name);
+                    continue
+                }
                 let mut pairs = vec![];
                 for coord in &coordinates {
                     let (mut a, mut b) = (vec![], vec![]);
@@ -182,6 +196,9 @@ pub(crate) fn key(f: &CheckedFunction) -> String {
 }
 
 pub(super) fn record(f: &CheckedFunction, form: &IrFunction, names: &Names, mut replay: Option<&mut State<'_>>) {
+    if std::env::var_os("WF_ROWS").is_some() {
+        eprintln!("EFFECT {} {:?} {:?}",f.name, f.declared_state_reads, f.declared_state_writes);
+    }
     let mut sites = vec![];
     if let Some(body) = &f.body { atomic_sites(body, &mut sites); }
     let location = |path: &NodePath| {
@@ -252,4 +269,20 @@ pub(super) fn record(f: &CheckedFunction, form: &IrFunction, names: &Names, mut 
         write!(out, " B{b}={}/{}", events.join(","), successors.join(",")).unwrap();
     }
     eprintln!("TRACE {} {} {} {} {}{}", key(f), format!("m{}", names.module), f.name, sites.len(), f.waiting.context_starts.len(), out);
+}
+
+use super::super::state::values::{Node, Step};
+use crate::semantic::model::BindingId;
+
+fn retained(state: &State<'_>, value: ValueId, binding: BindingId) -> bool {
+    match state.node(value) {
+        Node::Entry { root, path } => {
+            state.form().analysis.roots[root.index()].key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binding))
+                && !path.is_empty()
+                && path.iter().all(|s| matches!(s, Step::Deref | Step::Field(_) | Step::Payload { .. } | Step::Index(_)))
+        }
+        Node::Select { arms, .. } => !arms.is_empty() && arms.iter().all(|v| retained(state,*v,binding)),
+        Node::Cond { then, otherwise, .. } => retained(state,*then,binding) && retained(state,*otherwise,binding),
+        _ => false,
+    }
 }
