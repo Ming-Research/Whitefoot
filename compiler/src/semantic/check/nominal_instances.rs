@@ -2053,7 +2053,6 @@ impl<'unit> TypeContext<'unit> {
             },
             linear: template.linear,
             nocopy: template.nocopy,
-            type_invariant: false,
             result_list: false,
         });
         self.nominals_by_declaration

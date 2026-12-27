@@ -227,13 +227,8 @@ impl FunctionMentions {
             CheckedExpression::UserCall {
                 function,
                 call,
-                goal_regions,
                 ..
             } => {
-                debug_assert!(
-                    goal_regions.is_empty(),
-                    "[STOR-8] no call carries a region argument"
-                );
                 self.calls.push(MentionedCall {
                     callee: *function,
                     path: call.clone(),

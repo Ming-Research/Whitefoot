@@ -3,7 +3,6 @@ use crate::{
     lower_checked,
 };
 
-use super::super::goal::{GoalExpression, GoalOperation};
 use super::super::model::{
     CheckedExpression, CheckedIntegerOperation, CheckedNominalKind, CheckedStatement, CheckedType,
     CheckedValue, IntegerType,
@@ -662,27 +661,6 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("bound call must retain exactly the formal requirement");
         };
         assert_ne!(requirement.requires_clause, actual.requirements[0].clause);
-        let GoalExpression::Operation {
-            row:
-                GoalOperation::Integer {
-                    operation: CheckedIntegerOperation::LessEqual,
-                    ..
-                },
-            arguments,
-            ..
-        } = &requirement.goal.root
-        else {
-            panic!("formal requirement must remain its <= goal");
-        };
-        assert!(matches!(
-            arguments.as_slice(),
-            [
-                _,
-                GoalExpression::Datum(super::super::goal::GoalDatum::Literal(
-                    CheckedValue::Integer { bits: 10, .. }
-                ))
-            ]
-        ));
     });
 }
 

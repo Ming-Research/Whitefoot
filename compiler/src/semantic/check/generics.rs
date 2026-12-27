@@ -20,7 +20,7 @@ use crate::{
 };
 
 use super::super::model::{
-    CheckedConst, CheckedGenericRequirement, CheckedMode, CheckedNominalKind, CheckedType, IntegerType,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, IntegerType,
     NominalId,
 };
 use super::super::places::CapturedTerm;
@@ -1247,9 +1247,6 @@ impl<'unit> Checker<'_, 'unit> {
         &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<Option<CheckStop>, CheckStop> {
-        if !self.analysis.generic_requirements.is_empty() {
-            return Err(SemanticCompilerFailure::InvalidResolution.into());
-        }
         // A closed unit with no generic function declaration has no source
         // schema to validate.  Rechecking every concrete function through a
         // temporary symbolic inventory would duplicate the ordinary ENT and
@@ -1347,28 +1344,14 @@ impl<'unit> Checker<'_, 'unit> {
         self.analysis.symbolic_canonical.clear();
         self.analysis.symbolic_const_types.clear();
         self.analysis.symbolic_type_bounds.clear();
-        self.analysis.symbolic_admitted.clear();
+        self.analysis.symbolic_checked.clear();
         let mut phase_a = phase_a?;
         self.types.close_allocation_metadata(&mut phase_a)?;
         self.check_supplied_functions(check_context)?;
-        for (canonical, declaration) in &canonical_generic_signatures {
-            let checked = phase_a
-                .get(*canonical)
-                .filter(|checked| checked.function.declaration == *declaration)
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            for requirement in &checked.function.requirements {
-                self.analysis
-                    .generic_requirements
-                    .push(CheckedGenericRequirement {
-                        declaration: *declaration,
-                        requirement: requirement.clone(),
-                    });
-            }
-        }
         self.form_generic_invariants(check_context)?;
-        self.install_call_requirements(check_context, &mut phase_a)?;
+        self.install_call_requirements(&mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
-        let callees = self.types.entailment_callees(&phase_a)?;
+        let callees = self.types.entailment_callees()?;
         let range_stop = self.judge_symbolic(
             &mut phase_a,
             &canonical_generic_signatures,

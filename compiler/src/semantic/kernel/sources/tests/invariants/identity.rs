@@ -8,7 +8,7 @@ use crate::NodePath;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::One;
-use crate::semantic::kernel::sources::obligations::{ObligationKey, RecordKind, path_text};
+use crate::semantic::kernel::sources::obligations::{ObligationKey, OwnKind, RecordKind, path_text};
 use crate::semantic::kernel::sources::own::OwnSlot;
 use crate::semantic::kernel::sources::{CarriedAt, Drafted, Goal, Sources};
 use crate::semantic::kernel::state::values::Step;
@@ -318,10 +318,10 @@ fn drafted_mut(sources: &mut Sources) -> impl Iterator<Item = &mut Drafted> {
 }
 
 /// [DIAG-2, FN-9] a read a postcondition forms is owed at each return that
-/// selects the clause: one obligation of the function under one key, with a
-/// record for each return.
+/// selects the clause: one read of one clause, with a record for each
+/// return.
 #[test]
-fn a_postconditions_read_has_one_key_and_a_record_for_each_return() {
+fn a_postconditions_read_has_a_record_for_each_return() {
     let items = "fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 reads(rows) contract {\n  requires i < 4_u64;\n  ensures r <= rows^[i].len;\n} {\n  if rows^[i].len > 0_u64 {\n    return 1_u64;\n  }\n  return 0_u64;\n}\n";
     let forms = forms_of(items, &["width"]);
     let form = kept(&forms, "width");
@@ -329,17 +329,17 @@ fn a_postconditions_read_has_one_key_and_a_record_for_each_return() {
     let sources = form
         .sources(&mut state, &mut Scripted::all(Outcome::Proved))
         .expect("the sources form");
-    let owed = form
-        .function
-        .obligations
+    let owed = sources
+        .own
+        .records
         .iter()
-        .zip(&sources.keys)
-        .filter_map(|(record, key)| record.exit.as_ref().map(|exit| (key, exit)))
+        .filter(|record| record.kind == OwnKind::PostconditionReads)
+        .map(|record| (&record.key.clause, record.key.read, &record.site, record.key.point))
         .collect::<Vec<_>>();
-    let [(first, one), (second, other)] = owed.as_slice() else {
+    let [(clause, read, site, one), (again, second, same, other)] = owed.as_slice() else {
         panic!("the clause's subscript at each return: {owed:?}");
     };
-    assert_eq!(first, second, "one obligation");
+    assert_eq!((clause, read, site), (again, second, same), "one read of one clause");
     assert_ne!(one, other, "two returns");
     let defects = audit(&mut state, &form.function, &sources).expect("the audit runs").defects;
     assert_eq!(defects, Vec::<String>::new());

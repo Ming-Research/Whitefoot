@@ -17,9 +17,7 @@ use crate::semantic::kernel::sources::obligations::{ObligationKey, RecordKind, p
 use crate::semantic::kernel::state::StateFailure;
 use crate::semantic::model::{CheckedFunction, FunctionId};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
-use crate::semantic::postcondition::{
-    ParameterDenotation, PayloadRoute, PostconditionPlace, PostconditionPlaceRoot, RelationDatum, RelationTemplate,
-};
+use crate::semantic::postcondition::PayloadRoute;
 
 /// The value of a site a carried invariant is owed of [REL-3].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -131,26 +129,6 @@ fn routed(route: Option<PayloadRoute>) -> Vec<Step> {
         .collect()
 }
 
-/// The ordinal of the reference parameter a generated postcondition reads
-/// the exit version of, where it reads one rather than a result.
-fn exit_parameter(relation: &RelationTemplate) -> Option<u32> {
-    relation.operands.iter().flat_map(|term| term.datums()).find_map(|datum| match datum {
-        RelationDatum::Parameter {
-            ordinal,
-            denotation: ParameterDenotation::ExitState,
-            ..
-        }
-        | RelationDatum::Measure(
-            _,
-            PostconditionPlace {
-                root: PostconditionPlaceRoot::ExitParameter { ordinal },
-                ..
-            },
-        ) => Some(*ordinal),
-        _ => None,
-    })
-}
-
 /// The identity of `record`, one the active checker forms for a type's
 /// invariant, with the node it is an obligation of; `None` for any other
 /// record, and for one whose invariant `contracts` does not hold.
@@ -192,7 +170,7 @@ pub(crate) fn of_record(
             if !selector.generated {
                 return None;
             }
-            let position = exit_parameter(&postcondition.relation)
+            let position = postcondition.exit_parameter
                 .map_or(Position::Result(selector.ordinal), Position::Parameter);
             (position, routed(selector.route), &selector.block, None)
         }

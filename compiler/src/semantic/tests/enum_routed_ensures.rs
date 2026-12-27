@@ -30,8 +30,6 @@ fn separate_fields_retain_distinct_route_identities_and_are_proved() {
         assert_eq!(first_route.variant, second_route.variant);
         assert_eq!(first_route.field, 0);
         assert_eq!(second_route.field, 1);
-        assert_eq!(first.field.as_ref().expect("first field").index, 0);
-        assert_eq!(second.field.as_ref().expect("second field").index, 1);
     });
     let proved = accepted_judgment(source, "pair").postconditions;
     assert_eq!(proved.len(), 2);

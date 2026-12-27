@@ -25,7 +25,6 @@ mod permissions;
 pub(super) use functions::{FunctionReceipts, PermissionRecords, Reach};
 pub(super) use permissions::KeptPermissions;
 
-use crate::semantic::RelationPlace;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use std::collections::{HashMap, HashSet};
 
@@ -104,7 +103,6 @@ fn stable_by_construction(name: &str) -> bool {
             | "GoalId"
             | "DerivationId"
             | "FlowEventId"
-            | "AffineTermId"
             | "BuiltinPreludeId"
             | "ContainerNominalId"
             | "OperationFamilyId"
@@ -469,14 +467,11 @@ impl SpellingTable {
     }
 }
 
-/// The rendering of everything one function's analysis reads of the
-/// function itself [ENT-5]. The [EFF-3] allocation bit is left out: the
-/// analysis never reads it, and it can differ between a module's own check
-/// and a composition that sees an allocating callee's body. The obligation
-/// records are left out too: they are formed from the requirement places,
-/// body, separations and postconditions rendered here, and a receipt stands
-/// for an analysis that discharged every one of them. The draft's key, whose
-/// judgment reads them as its goals, adds them.
+/// The rendering of everything one function's analysis reads of the function
+/// itself; what its contracts state is written apart, from the unit's
+/// contract table. The [EFF-3] allocation bit is left out: the analysis never
+/// reads it, and it can differ between a module's own check and a composition
+/// that sees an allocating callee's body.
 fn analyzed_rendering(function: &CheckedFunction) -> String {
     let CheckedFunction {
         formal_hypothesis,
@@ -499,60 +494,42 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         declared_state_writes,
         declared_state_reads,
         requirements,
-        requirement_places,
         routed_requirements,
         postconditions,
-        moved_clauses,
         range_facts,
         body,
         reference_origins,
         // Each set above is rendered by its own nodes.
         place_sets: _,
-        // Empty under the active rules; the draft's key adds it.
-        entry_reference_statements: _,
+        entry_reference_statements,
         reference_key_sets,
         body_disposition,
         allocates: _,
         call_separations,
         separations,
         waiting,
-        obligations: _,
+        obligations,
     } = function;
     format!(
         "{formal_hypothesis:?}\n{id:?}\n{declaration:?}\n{module:?}\n{name:?}\n{symbol:?}\n\
          {function_actuals:?}\n{region_parameters:?}\n{parameters:?}\n{result_mode:?}\n\
          {result:?}\n{declared_state_writes:?}\n{declared_state_reads:?}\n{requirements:?}\n\
-         {requirement_places:?}\n{routed_requirements:?}\n\
-         {postconditions:?}\n{moved_clauses:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
-         {reference_key_sets:?}\n\
-         {body_disposition:?}\n{call_separations:?}\n{separations:?}\n\
-         {waiting:?}"
+         {routed_requirements:?}\n{postconditions:?}\n{range_facts:?}\n{body:?}\n\
+         {reference_origins:?}\n{entry_reference_statements:?}\n{reference_key_sets:?}\n\
+         {body_disposition:?}\n{call_separations:?}\n{separations:?}\n{waiting:?}\n\
+         {obligations:?}"
     )
 }
 
 /// The rendering of what a caller's analysis reads of one callee's written
-/// boundary [FN-8, FN-9]: its signature, requirements and each
-/// postcondition's selector, substitutions and relation, its range
-/// requirements and the range facts it gives callers [RANGE-2], and its
-/// clauses the active formation stops at, with each stop. The occurrences a
-/// postcondition selects in the callee's body are the callee's own proof and
-/// no caller reads them, so an edit to the callee's body that keeps its
-/// boundary leaves every caller's key unchanged.
+/// boundary beside its contracts, which the contract table writes: its
+/// signature and which value each requirement and postcondition is over. The
+/// nodes of a postcondition's selector are the callee's own, so an edit to
+/// the callee's body that keeps its boundary leaves every caller's key
+/// unchanged.
 fn claims_rendering(function: &CheckedFunction) -> String {
-    let postconditions = function
-        .postconditions
-        .iter()
-        .map(|postcondition| {
-            (
-                &postcondition.selector,
-                &postcondition.type_substitutions,
-                &postcondition.const_substitutions,
-                &postcondition.relation,
-            )
-        })
-        .collect::<Vec<_>>();
     format!(
-        "{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{postconditions:?}\n{:?}\n{:?}\n{:?}",
+        "{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}",
         function.formal_hypothesis,
         function.symbol,
         function.module,
@@ -564,14 +541,7 @@ fn claims_rendering(function: &CheckedFunction) -> String {
         function.requirements,
         function.routed_requirements,
         function.function_actuals,
-        function.range_facts.requirements,
-        function.range_facts.postconditions,
-        // A moved local invariant is the callee's own proof.
-        function
-            .moved_clauses
-            .iter()
-            .filter(|clause| clause.place != RelationPlace::LocalInvariant)
-            .collect::<Vec<_>>(),
+        function.postconditions,
     )
 }
 

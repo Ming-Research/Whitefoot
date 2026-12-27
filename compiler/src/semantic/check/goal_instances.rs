@@ -2,6 +2,8 @@
 //! argument, each formal region and type parameter by the caller's [FN-2].
 
 use super::*;
+use crate::semantic::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjection};
+use crate::semantic::model::CheckedNumericType;
 
 impl Checker<'_, '_> {
     pub(super) fn instantiate_goal_expression(

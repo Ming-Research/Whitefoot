@@ -17,7 +17,6 @@
 
 use std::sync::PoisonError;
 
-use super::contracts::InterfaceContracts;
 use crate::diagnostic_repairs::DESCRIBED_OPEN;
 use crate::NodePath;
 use crate::semantic::analysis_form::self_call::judge_supplied;
@@ -64,25 +63,20 @@ impl Bound {
 
 impl TypeContext<'_> {
     /// Keeps `formed`, the contract of `formal` at the function `actual`
-    /// supplied for it, in the unit's table. Under the draft's rules `actual`
+    /// supplied for it, in the unit's table. `actual`
     /// is judged to meet it first, and a failure is rejected at `node`, the
-    /// binding entry or the written argument. `written` are the formal's
-    /// clauses as the active formation has them.
+    /// binding entry or the written argument.
     pub(super) fn bound_contract(
         &self,
         formal: &FunctionSignature,
         actual: &FunctionSignature,
         node: NodeId,
         formed: DeclaredContract,
-        written: &InterfaceContracts,
     ) -> Result<FormalContractId, CheckStop> {
         // A symbolic template's own parameter stands for whatever is supplied
         // for it, and each binding judges that.
         let itself = actual.formal_parameter == formal.formal_parameter && actual.substitution == formal.substitution;
         if !itself {
-            if !holds(&formed, written, self.declarations.tree.path(formal.node)?) {
-                return self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
-            }
             self.judge_binding(formal, actual, node, formed.clone())?;
         }
         self.contracts
@@ -235,7 +229,7 @@ impl TypeContext<'_> {
                 self.stated(&by.clause),
                 repairs::unmet_formal_promise(&formal.name, &actual.name, &self.declarations.quoted(&by.clause)),
             ),
-            OwnKind::MovedPostconditionReads => (
+            OwnKind::PostconditionReads => (
                 RelationPlace::Postcondition,
                 by.clause.clone(),
                 payload.obligation.clone(),
@@ -302,24 +296,6 @@ fn unrecorded(mut contract: DeclaredContract) -> DeclaredContract {
         clause.moved = !clause.range;
     }
     contract
-}
-
-/// Whether `formed` has each clause of `written` the contract below `formal`
-/// writes: one missing would be compared by nothing. A clause only the new
-/// formation has is taken from there. The walk reads those a
-/// type gives from the types.
-fn holds(formed: &DeclaredContract, written: &InterfaceContracts, formal: &NodePath) -> bool {
-    let states = |clause: &NodePath| clause.components().starts_with(formal.components());
-    written.requires.iter().filter(|requirement| states(&requirement.clause)).all(|requirement| {
-        formed
-            .requires
-            .iter()
-            .any(|contract| contract.node.components().starts_with(requirement.clause.components()))
-    }) && written
-        .ensures
-        .iter()
-        .filter(|ensures| states(&ensures.clause))
-        .all(|ensures| formed.ensures.iter().any(|contract| contract.node == ensures.clause))
 }
 
 /// The bindings judged, kept for a test that counts them.

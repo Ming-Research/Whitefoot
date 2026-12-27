@@ -12,12 +12,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::contracts::{Contract, next_call, unrecorded_requirements};
-use super::obligations::{self, ExitRecords, OwnKind, RecordKind};
+use super::contracts::{Contract, next_call, recorded_requirement, unrecorded_requirements};
+use super::obligations::{self, OwnKind, RecordKind};
 use super::{Context, Drafted, Unsupported};
 use crate::NodePath;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrProof, IrRegionId, IrTerminator,
+    IrAnalysisInstruction, IrBlock, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrProof, IrRegionId, IrTerminator,
 };
 use crate::semantic::RelationPlace;
 use crate::semantic::kernel::invariant::boundary;
@@ -111,7 +111,6 @@ impl Own {
     pub(crate) fn of(state: &State<'_>, context: &Context<'_>) -> Result<Arc<Self>, StateFailure> {
         let mut own = Self::default();
         let covered = Covered::of(state, context);
-        let exits = ExitRecords::of(state, context.function)?;
         let edges = boundary::edges(state, context.function)?;
         for (position, block) in state.order().to_vec().into_iter().enumerate() {
             let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
@@ -130,14 +129,14 @@ impl Own {
                     .chain(inputs.next.iter().map(|(from, _)| *from).filter(|from| state.reachable(*from)))
                     .map(|from| state.end(from))
                     .collect::<Vec<_>>();
-                own.header(context, inputs.id, &points)?;
+                own.header(context, ir, inputs.id, &points)?;
             }
             for (index, instruction) in ir.instructions.iter().enumerate() {
                 let point = Point { block: id, index };
                 match instruction {
                     IrInstruction::Define { operation, .. } => own.row(state, &covered, point, operation)?,
                     IrInstruction::Analysis(instruction) => {
-                        own.instruction(state, context, &covered, &exits, point, instruction)?;
+                        own.instruction(state, context, &covered, point, instruction)?;
                         own.construct(state, context, point, instruction)?;
                     }
                     _ => {}
@@ -161,18 +160,19 @@ impl Own {
         Ok(())
     }
 
-    /// The bound of each selection of `contract`'s relation, owed at `point`.
-    /// The clause goes by `clause`, which its instance goes by too.
+    /// The bound of each selection of `contract`'s relation, owed at `point`; a
+    /// range clause's reads owe none beside its own claim [REL-4]. The clause
+    /// goes by `clause`, which its instance goes by too.
     fn reads(&mut self, kind: OwnKind, point: Point, (clause, contract): (&NodePath, &Contract)) -> Result<(), StateFailure> {
-        for (read, selection) in contract.selections().into_iter().enumerate() {
+        for (read, selection) in contract.owed_selections().into_iter().enumerate() {
             self.add(kind, OwnKey::read(point, clause, read), selected(selection).clone())?;
         }
         Ok(())
     }
 
-    /// What the function's own requirements with no shared record read, owed
-    /// where each starts to hold [REL-4]. At a binding the declarations the
-    /// requirements are written in owe it instead.
+    /// What the function's own requirements read, owed where each starts to
+    /// hold [REL-4]. At a binding the declarations the requirements are written
+    /// in owe it instead.
     fn entry(&mut self, state: &State<'_>, context: &Context<'_>, block: usize) -> Result<(), StateFailure> {
         if !context.contracts.owes_entry_reads() {
             return Ok(());
@@ -180,10 +180,15 @@ impl Own {
         let Some(ir) = state.form().blocks.get(block) else {
             return Ok(());
         };
+        for (index, instruction) in ir.instructions.iter().enumerate() {
+            if let Some(contract) = recorded_requirement(context, instruction) {
+                self.reads(OwnKind::RequirementReads, Point::at(block, index)?, (&contract.node, contract))?;
+            }
+        }
         for (index, contract) in unrecorded_requirements(context, state, ir) {
             let point = Point::at(block, index.min(ir.instructions.len()))?;
             match &contract.formed {
-                Ok(FormedRelation::Plain(_)) => self.reads(OwnKind::MovedRequirementReads, point, (&contract.node, contract))?,
+                Ok(FormedRelation::Plain(_)) => self.reads(OwnKind::RequirementReads, point, (&contract.node, contract))?,
                 Ok(FormedRelation::Forall(clause)) if clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()) => {
                     self.add(OwnKind::RangeEndpoints, OwnKey::clause(point, &contract.node), contract.node.clone())?;
                 }
@@ -193,31 +198,33 @@ impl Own {
         Ok(())
     }
 
-    /// The header invariants of the loop `id` with no shared record, owed at
-    /// each of `inputs` after what each reads [STATE-5].
+    /// What each header invariant of the loop `id`, whose header is `header`,
+    /// reads, and each such invariant with no shared record, owed at each of
+    /// `inputs`, the relation after its reads [STATE-5].
     fn header(
         &mut self,
         context: &Context<'_>,
+        header: &IrBlock,
         id: CheckedLoopId,
         inputs: &[Point],
     ) -> Result<(), StateFailure> {
         let function = context.function;
-        let Some(counted) = function.range_facts.loops.get(&id) else {
-            return Ok(());
-        };
-        let clauses = counted.invariants.iter().map(|clause| (&clause.node, OwnKind::RangeHeaderInvariant));
-        let moved = counted.moved.iter().map(|node| (node, OwnKind::MovedHeaderInvariant));
-        for (node, kind) in clauses.chain(moved) {
-            let relation = context.contracts.header_invariant(function.id, node).map(|contract| (contract, &contract.formed));
+        for (_, node) in obligations::header_records(function, header) {
+            if let Some(contract) = context.contracts.header_invariant(function.id, node) {
+                for point in inputs {
+                    self.reads(OwnKind::HeaderReads, *point, (node, contract))?;
+                }
+            }
+        }
+        for node in function.range_facts.loops.get(&id).into_iter().flat_map(|stated| &stated.invariants) {
+            let contract = context.contracts.header_invariant(function.id, node);
+            let kind = match contract.map(|contract| &contract.formed) {
+                Some(Ok(FormedRelation::Forall(_))) => OwnKind::RangeHeaderInvariant,
+                _ => OwnKind::MovedHeaderInvariant,
+            };
             for point in inputs {
-                let mut kind = kind;
-                match relation {
-                    Some((contract, Ok(FormedRelation::Plain(_)))) => {
-                        self.reads(OwnKind::MovedHeaderReads, *point, (node, contract))?;
-                        kind = OwnKind::MovedHeaderInvariant;
-                    }
-                    Some((_, Ok(FormedRelation::Forall(_)))) => kind = OwnKind::RangeHeaderInvariant,
-                    Some((_, Err(_))) | None => {}
+                if let Some(contract) = contract {
+                    self.reads(OwnKind::HeaderReads, *point, (node, contract))?;
                 }
                 self.add(kind, OwnKey::clause(*point, node), node.clone())?;
             }
@@ -244,14 +251,13 @@ impl Own {
         self.add(kind, OwnKey::clause(point, &site), site)
     }
 
-    /// What a call, a local invariant's record and a written postcondition's
-    /// owe at `point` with no shared record.
+    /// What a call owes at `point` with no shared record, and what a local
+    /// invariant and a written postcondition with one read there.
     fn instruction(
         &mut self,
         state: &State<'_>,
         context: &Context<'_>,
         covered: &Covered<'_>,
-        exits: &ExitRecords,
         point: Point,
         instruction: &IrAnalysisInstruction,
     ) -> Result<(), StateFailure> {
@@ -280,10 +286,9 @@ impl Own {
                     .obligations
                     .get(*record as usize)
                     .filter(|entry| obligations::kind(function, entry) == RecordKind::LocalInvariant)
-                    .and_then(|entry| contracts.local_invariant(function.id, &entry.site))
-                    .filter(|contract| contract.moved && contract.formed.is_ok());
+                    .and_then(|entry| contracts.local_invariant(function.id, &entry.site));
                 match local {
-                    Some(contract) => self.reads(OwnKind::MovedLocalReads, point, (&contract.node, contract)),
+                    Some(contract) => self.reads(OwnKind::LocalReads, point, (&contract.node, contract)),
                     None => Ok(()),
                 }
             }
@@ -292,18 +297,7 @@ impl Own {
                 let Some(contract) = written.and_then(|written| contracts.postcondition(function.id, &written.selector.block)) else {
                     return Ok(());
                 };
-                if !matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
-                    return Ok(());
-                }
-                let recorded = exits.reads_at(state, function, point, *record);
-                for (read, subscript) in contract.subscripts.iter().enumerate() {
-                    let has = |read: &u32| function.obligations.get(*read as usize).is_some_and(|entry| entry.site == subscript.node);
-                    if !recorded.iter().any(has) {
-                        let key = OwnKey::read(point, &contract.node, read);
-                        self.add(OwnKind::PostconditionReads, key, subscript.node.clone())?;
-                    }
-                }
-                Ok(())
+                self.reads(OwnKind::PostconditionReads, point, (&contract.node, contract))
             }
             _ => Ok(()),
         }
@@ -333,9 +327,7 @@ impl Own {
         let function = context.function;
         let statement = obligations::exit_statement(state, end);
         for contract in context.contracts.postconditions(function.id).iter().filter(|contract| !contract.recorded()) {
-            if matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
-                self.reads(OwnKind::MovedPostconditionReads, end, (&contract.node, contract))?;
-            }
+            self.reads(OwnKind::PostconditionReads, end, (&contract.node, contract))?;
             let kind = if contract.moved { OwnKind::MovedPostcondition } else { OwnKind::RangePostcondition };
             self.add(kind, OwnKey::clause(end, &contract.node), statement.unwrap_or(&contract.node).clone())?;
         }
@@ -477,22 +469,20 @@ pub(crate) const fn stands_for(kind: OwnKind, carried: Option<Position>) -> Opti
             (RecordKind::HeaderInvariant, RelationPlace::LoopHeaderInvariant)
         }
         OwnKind::RangePostcondition | OwnKind::MovedPostcondition => (RecordKind::Postcondition, RelationPlace::Postcondition),
-        OwnKind::MovedRequirementReads => {
+        OwnKind::RequirementReads => {
             (RecordKind::RelationBounds(RelationPlace::Requirement), RelationPlace::Requirement)
         }
-        OwnKind::MovedHeaderReads => (
+        OwnKind::HeaderReads => (
             RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant),
             RelationPlace::LoopHeaderInvariant,
         ),
-        OwnKind::MovedLocalReads => {
+        OwnKind::LocalReads => {
             (RecordKind::RelationBounds(RelationPlace::LocalInvariant), RelationPlace::LocalInvariant)
         }
-        OwnKind::MovedPostconditionReads => {
+        OwnKind::PostconditionReads => {
             (RecordKind::RelationBounds(RelationPlace::Postcondition), RelationPlace::Postcondition)
         }
-        OwnKind::PostconditionReads | OwnKind::IntegerDomain | OwnKind::ConversionDomain | OwnKind::CallRequirement => {
-            return None;
-        }
+        OwnKind::IntegerDomain | OwnKind::ConversionDomain | OwnKind::CallRequirement => return None,
     })
 }
 

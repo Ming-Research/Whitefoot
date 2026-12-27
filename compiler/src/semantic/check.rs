@@ -5,6 +5,7 @@ mod behavior;
 pub(crate) use behavior::counted as instance_work;
 mod boundary_names;
 mod cleanup;
+mod contract_formation;
 mod contract_reads;
 mod contradictory_contracts;
 mod control;
@@ -30,14 +31,10 @@ mod nominal_instances;
 mod nominals;
 mod obligations;
 mod property_view;
-pub(crate) mod publication;
-mod range_clauses;
-mod range_type_invariants;
-mod relation_shadow;
+mod relation_formation;
 mod receipts;
 mod references;
 pub(in crate::semantic) mod repairs;
-mod requires;
 mod separations;
 mod spawn;
 mod support;
@@ -62,7 +59,7 @@ pub(crate) use contradictory_contracts::questions as contract_questions;
 #[cfg(test)]
 pub(crate) use generics::take_expansion_work;
 #[cfg(test)]
-pub(crate) use relation_shadow::take_reads_met;
+pub(crate) use relation_formation::take_reads_met;
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
 #[cfg(test)]
@@ -84,14 +81,11 @@ use crate::{
 };
 
 use super::calls::{EntailmentCallee, collect_statement_calls};
-use super::goal::{
-    CheckedCallRequirement, CheckedRequirement, ConcreteGoal, GoalDatum, GoalExpression,
-    GoalOperation, GoalProjection,
-};
+use super::goal::{CheckedCallRequirement, CheckedRequirement};
 use super::model::{
     BindingId, CheckedConst, CheckedConstant, CheckedConstantId, CheckedElement, CheckedExpression,
-    CheckedFunction, CheckedGenericRequirement, CheckedMode, CheckedNominal, CheckedNominalKind,
-    CheckedNumericType, CheckedParameter, CheckedProgramData, CheckedSetTarget, CheckedShared,
+    CheckedFunction, CheckedMode, CheckedNominal, CheckedNominalKind,
+    CheckedParameter, CheckedProgramData, CheckedSetTarget,
     CheckedStatement, CheckedType, CheckedValue, DerivedConst, DerivedConstId, FunctionId,
     NominalId, evaluate_const_operation,
 };
@@ -148,7 +142,9 @@ struct ResultSignature {
 struct CheckContext<'scope> {
     writing_module: Option<crate::ModuleId>,
     template_spelling_authority: bool,
-    active_postcondition: Option<PostconditionCheckContext>,
+    /// The resolver's record of the postcondition being formed, whose own
+    /// uses resolve through it.
+    active_postcondition: Option<usize>,
     active_result_datums: &'scope [ensures::ResultDatum],
     pending_reads: Option<&'scope spawn::PendingReads>,
 }
@@ -195,12 +191,6 @@ struct FunctionSignature {
     /// Concrete calls always select a verified source function instead.
     formal_parameter: Option<generics::GenericParameterKey>,
     substitution: GenericSubstitution,
-}
-
-#[derive(Clone, Copy)]
-struct PostconditionCheckContext {
-    record: usize,
-    result_type: CheckedType,
 }
 
 /// One fully checked concrete function awaiting program-level entailment.
@@ -608,9 +598,6 @@ struct TypeContext<'unit> {
     verdict_scope: VerdictScope,
     /// Exact source text for diagnostic-only captured-value occurrences.
     source_spellings: HashMap<NodeId, String>,
-    postcondition_clauses:
-        HashMap<(FunctionId, crate::NodePath), super::postcondition::PostconditionClause>,
-    postcondition_sources: HashMap<crate::NodePath, super::postcondition::PostconditionSource>,
     view: InventoryView,
     nominals: Vec<CheckedNominal>,
     /// Counts the changes to `nominals`: an instance appended or completed.
@@ -669,7 +656,6 @@ struct TypeContext<'unit> {
     behavior: behavior::BehaviorInventory,
     /// [TYPE-11] each struct's formed type invariants, in declaration order.
     type_invariants: HashMap<NominalId, Vec<type_invariants::TypeInvariantTemplate>>,
-    range_type_invariants: HashMap<NominalId, Vec<super::range_facts::CheckedRangeClause>>,
     /// [EFF-2] the paths each checked body writes, by function. A row may
     /// declare a wider path than any of these; a repair that offers to
     /// narrow a row reads them to know what the narrowed row still covers
@@ -684,7 +670,7 @@ struct TypeContext<'unit> {
     effect_repairs: effect_repairs::RepairMode,
     /// The relations the new formation formed for each function's contract,
     /// where it forms them: under the draft's rules, or while a test records
-    /// (`relation_shadow`). The new checker's sources read them.
+    /// (`relation_formation`). The new checker's sources read them.
     contracts: std::sync::Mutex<super::kernel::sources::contracts::ContractTable>,
     /// The names a restated contract may not take, once a rejection asked.
     taken_names: std::sync::OnceLock<taken_names::TakenNames>,
@@ -778,23 +764,12 @@ struct BodyChecker {
     /// checked writes, with where it does.
     atomic_writes: Vec<(NodeId, Places)>,
     table_set_borrow: Option<NodeId>,
-    /// [RANGE-1] the range clauses of the function being checked, published
-    /// with its finished body. Every retry starts empty.
+    /// What the function's loop headers state without obligation records,
+    /// published with its finished body. Every retry starts empty.
     range_facts: super::range_facts::CheckedRangeFacts,
-    /// [RANGE-1, RANGE-4] the range facts that state nothing at this
-    /// concrete instance, which a certificate's `use` of them skips.
-    unformed_range_facts: HashSet<DeclarationId>,
-    /// The loop header and local invariants that read a measure below a
-    /// computed subscript offset, or a step of whose certificate does. No
-    /// certificate step can name one: the flow has no value for it.
-    computed_invariants: HashSet<DeclarationId>,
-    /// The loop header and local invariants that state nothing at this
-    /// concrete instance [REL-3]; a step that names one states nothing either
-    /// [PRF-1].
+    /// The local invariants that state nothing at this concrete instance
+    /// [REL-3].
     inactive_invariants: HashSet<DeclarationId>,
-    /// The local invariants only the new checker judges, which the finished
-    /// body adds to the function's moved clauses.
-    moved_invariants: Vec<super::model::MovedClause>,
     /// [ENT-2, REF-1] the declarations some `set` of the function being
     /// checked names as its bare target; such a reference variable is never
     /// exact.
@@ -831,7 +806,6 @@ struct AnalysisState {
     /// by every concrete instance of the same declaration; see
     /// [`AnalysisState::written_body_effects`].
     written_body_effect_rows: HashMap<DeclarationId, EffectSet>,
-    generic_requirements: Vec<CheckedGenericRequirement>,
     symbolic_functions: Vec<CheckedFunctionInventory>,
     schema_written_instances: Vec<FunctionId>,
     postcondition_selectors: Vec<CheckedPostconditionSelector>,
@@ -842,11 +816,9 @@ struct AnalysisState {
     symbolic_canonical: HashMap<DeclarationId, (FunctionId, generics::RenamingClass)>,
     symbolic_const_types: HashMap<DeclarationId, super::model::IntegerType>,
     symbolic_type_bounds: HashMap<DeclarationId, generics::GenericBound>,
-    /// During symbolic validation only: the positions, among its postcondition
-    /// selectors, of the clauses each checked canonical instance admits as
-    /// schema summaries. An instance taking that instance's outcomes admits
-    /// the same positions, so the two postcondition lists align.
-    symbolic_admitted: HashMap<FunctionId, Vec<usize>>,
+    /// During symbolic validation only: each canonical instance already
+    /// checked.
+    symbolic_checked: HashSet<FunctionId>,
 }
 
 struct Checker<'check, 'unit> {
@@ -1442,8 +1414,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // Phase B reads only the completed inventory. Kill-relevant [EFF-2]
         // projections are indexed by dense function identity [ENT-5]; later
         // program-level goal summaries extend this same complete context.
-        let callees = self.types.entailment_callees(&function_inventory)?;
-        self.install_call_requirements(check_context, &mut function_inventory)?;
+        let callees = self.types.entailment_callees()?;
+        self.install_call_requirements(&mut function_inventory)?;
         self.types
             .form_obligation_records(&mut function_inventory)?;
         let permission_signatures = self
@@ -1550,7 +1522,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             derived_consts,
             functions,
             executable_functions,
-            generic_requirements: self.analysis.generic_requirements.clone(),
             #[cfg(test)]
             permission,
             #[cfg(test)]
@@ -1858,7 +1829,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .get(&signature.declaration)
             .filter(|(canonical, class)| {
                 *canonical != signature.id
-                    && self.analysis.symbolic_admitted.contains_key(canonical)
+                    && self.analysis.symbolic_checked.contains(canonical)
                     && generics::symbolic_renaming_class(
                         signature,
                         &self.analysis.symbolic_const_types,
@@ -1931,81 +1902,26 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // judgment below reaches once an operand fixes W. Every other generic
         // row, prelude or source, keeps its symbolic judgment.
         let unsupplied_window_row = self.types.has_unsupplied_window_type_parameter(signature)?;
-        // The clauses only the new formation has, which the new checker judges.
-        let mut moved_clauses = Vec::new();
-        let (mut requirements, mut requirement_places) = if let Some(node) = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(signature.node, Production::ContractBlock)?
-            .filter(|_| !unsupplied_window_row)
-        {
-            let mut requires_bindings = parameter_bindings.clone();
-            let checked = self.check_requires(
-                FunctionContext {
-                    check_context,
-                    function: signature,
-                },
-                node,
-                &mut requires_bindings,
-                &mut counters,
-                &mut moved_clauses,
-            )?;
-            self.body.range_facts.requirements = checked.range;
-            (checked.requirements, checked.places)
-        } else {
-            (Vec::new(), Vec::new())
+        let context = FunctionContext {
+            check_context,
+            function: signature,
         };
-        for requirement in self.implicit_type_invariant_requirements(signature)? {
-            requirements.push(requirement);
-            requirement_places.push(Vec::new());
+        let mut requirements = Vec::new();
+        let mut postcondition_selectors = Vec::new();
+        if !unsupplied_window_row {
+            if let Some(block) = self
+                .types
+                .declarations
+                .tree
+                .first_child_with(signature.node, Production::ContractBlock)?
+            {
+                requirements = self.form_requirements(context, block, &parameter_bindings)?;
+            }
+            let selectors = self.postcondition_selectors_for_signature(signature)?;
+            postcondition_selectors = self.form_postconditions(context, selectors, &parameter_bindings)?;
         }
+        requirements.extend(self.implicit_type_invariant_requirements(signature)?);
         let routed_requirements = self.routed_type_invariant_requirements(signature)?;
-
-        let mut postcondition_selectors = if unsupplied_window_row {
-            Vec::new()
-        } else {
-            self.postcondition_selectors_for_signature(signature)?
-        };
-        // [RANGE-1, FN-9] a range postcondition is formed as a range clause
-        // and judged by the range judgment, not as a relation.
-        self.body.range_facts.postconditions = self.check_range_postconditions(
-            FunctionContext {
-                check_context,
-                function: signature,
-            },
-            &postcondition_selectors,
-            &parameter_bindings,
-            &mut moved_clauses,
-        )?;
-        self.append_range_type_invariant_contracts(signature, &parameters)?;
-        postcondition_selectors = self
-            .types
-            .declarations
-            .relation_postcondition_selectors(postcondition_selectors)?;
-        let mut postcondition_relations = Vec::with_capacity(postcondition_selectors.len());
-        let mut postcondition_places = Vec::with_capacity(postcondition_selectors.len());
-        let mut formed_selectors = Vec::with_capacity(postcondition_selectors.len());
-        for selector in postcondition_selectors {
-            let mut postcondition_bindings = parameter_bindings.clone();
-            let formed = self.check_postcondition_clause(
-                FunctionContext {
-                    check_context,
-                    function: signature,
-                },
-                &selector,
-                &mut postcondition_bindings,
-                &mut counters,
-                &mut moved_clauses,
-            )?;
-            let Some((relation, places)) = formed else {
-                continue;
-            };
-            formed_selectors.push(selector);
-            postcondition_relations.push(relation);
-            postcondition_places.push(places);
-        }
-        let mut postcondition_selectors = formed_selectors;
         bindings = parameter_bindings;
         let statements = if summary_source.is_some() {
             Vec::new()
@@ -2194,89 +2110,21 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 },
             );
         }
-        // [TYPE-11, FN-2] generated promises follow the written clauses in
-        // both concrete and symbolic instances. A known invariant struct
-        // supplies its ordinary integer relations even while another type
-        // remains symbolic. Schema admission and renamed-instance reuse
-        // must retain those clauses with the written ones, so FN-4's actual
-        // premises have the FN-9 summaries a bound call requires.
-        for (invariant, subject, selector) in
-            self.type_invariant_postcondition_selectors(signature)?
+        // [REL-3, FN-2] a parameter's and a result's type invariants follow the
+        // written postconditions, at concrete and symbolic instances alike.
+        let mut postconditions = postcondition_selectors
+            .into_iter()
+            .map(|selector| CheckedPostcondition { selector, exit_parameter: None })
+            .collect::<Vec<_>>();
+        postconditions.extend(self.type_invariant_postconditions(signature)?);
+        if self
+            .analysis
+            .symbolic_canonical
+            .get(&signature.declaration)
+            .is_some_and(|(canonical, _)| *canonical == signature.id)
         {
-            postcondition_selectors.push(selector);
-            postcondition_relations.push(type_invariants::substitute_relation(
-                &invariant.relation,
-                subject,
-            ));
-            postcondition_places.push(Vec::new());
+            self.analysis.symbolic_checked.insert(signature.id);
         }
-        let postconditions = if signature.substitution.is_concrete(&self.types.elements) {
-            postcondition_selectors
-                .into_iter()
-                .zip(postcondition_relations)
-                .zip(postcondition_places)
-                .map(|((selector, relation), places)| {
-                    let mut postcondition = self.types.build_checked_postcondition(
-                        FunctionContext {
-                            check_context,
-                            function: signature,
-                        },
-                        &parameters,
-                        selector,
-                        relation,
-                        &checked.statements,
-                    )?;
-                    postcondition.places = places;
-                    Ok::<_, CheckStop>(postcondition)
-                })
-                .collect::<Result<Vec<_>, _>>()?
-        } else {
-            let source_admitted = summary_source
-                .and_then(|source| self.analysis.symbolic_admitted.get(&source))
-                .cloned();
-            let mut admitted = Vec::new();
-            let mut postconditions = Vec::new();
-            for (position, ((selector, relation), places)) in postcondition_selectors
-                .into_iter()
-                .zip(postcondition_relations)
-                .zip(postcondition_places)
-                .enumerate()
-            {
-                if source_admitted
-                    .as_ref()
-                    .is_some_and(|positions| !positions.contains(&position))
-                {
-                    continue;
-                }
-                if let Some(postcondition) = self.types.build_checked_schema_postcondition(
-                    FunctionContext {
-                        check_context,
-                        function: signature,
-                    },
-                    &parameters,
-                    selector,
-                    relation,
-                    &checked.statements,
-                )? {
-                    admitted.push(position);
-                    postconditions.push(CheckedPostcondition {
-                        places,
-                        ..postcondition
-                    });
-                }
-            }
-            if self
-                .analysis
-                .symbolic_canonical
-                .get(&signature.declaration)
-                .is_some_and(|(canonical, _)| *canonical == signature.id)
-            {
-                self.analysis
-                    .symbolic_admitted
-                    .insert(signature.id, admitted);
-            }
-            postconditions
-        };
         let prelude_element = if signature.name == "paged_page_len"
             && self
                 .types
@@ -2297,7 +2145,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         } else {
             None
         };
-        moved_clauses.append(&mut self.body.moved_invariants);
         let open = std::mem::take(&mut self.body.open_pairs);
         let (separations, mut questions) = self.separations(&open)?;
         questions.sort_by_key(|question| question.site.components().to_vec());
@@ -2335,10 +2182,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             // its own allocation here.
             allocates: exhibited.allocates,
             requirements,
-            requirement_places,
             routed_requirements,
             postconditions,
-            moved_clauses,
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
@@ -2364,7 +2209,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
 
     fn install_call_requirements(
         &mut self,
-        check_context: &CheckContext<'_>,
         functions: &mut [CheckedFunctionInventory],
     ) -> Result<(), CheckStop> {
         let requirements = functions
@@ -2381,7 +2225,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 continue;
             }
             if let Some(body) = &mut checked.function.body {
-                self.install_statement_call_requirements(check_context, body, &requirements)?;
+                self.install_statement_call_requirements(body, &requirements)?;
             }
         }
         Ok(())
@@ -2389,7 +2233,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
 
     fn install_statement_call_requirements(
         &mut self,
-        check_context: &CheckContext<'_>,
         statements: &mut [CheckedStatement],
         requirements: &[CalleeRequirements],
     ) -> Result<(), CheckStop> {
@@ -2401,38 +2244,26 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 | CheckedStatement::DropExpression { value, .. }
                 | CheckedStatement::Return { value, .. }
                 | CheckedStatement::Give { value, .. } => {
-                    self.install_expression_call_requirements(check_context, value, requirements)?;
+                    self.install_expression_call_requirements(value, requirements)?;
                 }
                 CheckedStatement::PropagateLet { scrutinee, .. } => {
-                    self.install_expression_call_requirements(
-                        check_context,
-                        scrutinee,
-                        requirements,
-                    )?;
+                    self.install_expression_call_requirements(scrutinee, requirements)?;
                 }
                 CheckedStatement::Set { target, value, .. } => {
                     match target {
                         CheckedSetTarget::Place(_) => {}
                         CheckedSetTarget::RangeIndex(target) => {
                             for offset in target.offsets_mut() {
-                                self.install_expression_call_requirements(
-                                    check_context,
-                                    offset,
-                                    requirements,
-                                )?;
+                                self.install_expression_call_requirements(offset, requirements)?;
                             }
                         }
                         CheckedSetTarget::Storage(target) => {
                             for offset in target.offsets_mut() {
-                                self.install_expression_call_requirements(
-                                    check_context,
-                                    offset,
-                                    requirements,
-                                )?;
+                                self.install_expression_call_requirements(offset, requirements)?;
                             }
                         }
                     }
-                    self.install_expression_call_requirements(check_context, value, requirements)?;
+                    self.install_expression_call_requirements(value, requirements)?;
                 }
                 CheckedStatement::Match {
                     scrutinee, arms, ..
@@ -2440,28 +2271,20 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 | CheckedStatement::ValueMatchLet {
                     scrutinee, arms, ..
                 } => {
-                    self.install_expression_call_requirements(
-                        check_context,
-                        scrutinee,
-                        requirements,
-                    )?;
+                    self.install_expression_call_requirements(scrutinee, requirements)?;
                     for arm in arms {
-                        self.install_statement_call_requirements(
-                            check_context,
-                            &mut arm.body,
-                            requirements,
-                        )?;
+                        self.install_statement_call_requirements(&mut arm.body, requirements)?;
                     }
                 }
                 CheckedStatement::Loop { body, .. } => {
-                    self.install_statement_call_requirements(check_context, body, requirements)?;
+                    self.install_statement_call_requirements(body, requirements)?;
                 }
                 CheckedStatement::CountedRange {
                     lower, upper, body, ..
                 } => {
-                    self.install_expression_call_requirements(check_context, lower, requirements)?;
-                    self.install_expression_call_requirements(check_context, upper, requirements)?;
-                    self.install_statement_call_requirements(check_context, body, requirements)?;
+                    self.install_expression_call_requirements(lower, requirements)?;
+                    self.install_expression_call_requirements(upper, requirements)?;
+                    self.install_statement_call_requirements(body, requirements)?;
                 }
                 CheckedStatement::Atomic {
                     targets,
@@ -2470,20 +2293,12 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     ..
                 } => {
                     for key in targets.iter_mut().map(|target| target.handle.as_mut()) {
-                        self.install_expression_call_requirements(
-                            check_context,
-                            key,
-                            requirements,
-                        )?;
+                        self.install_expression_call_requirements(key, requirements)?;
                     }
                     if let Some(guard) = guard {
-                        self.install_expression_call_requirements(
-                            check_context,
-                            guard,
-                            requirements,
-                        )?;
+                        self.install_expression_call_requirements(guard, requirements)?;
                     }
-                    self.install_statement_call_requirements(check_context, body, requirements)?;
+                    self.install_statement_call_requirements(body, requirements)?;
                 }
                 CheckedStatement::Proof(_) => {}
                 CheckedStatement::Break { .. } | CheckedStatement::Continue { .. } => {}
@@ -2494,7 +2309,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
 
     fn install_expression_call_requirements(
         &mut self,
-        check_context: &CheckContext<'_>,
         expression: &mut CheckedExpression,
         requirements: &[CalleeRequirements],
     ) -> Result<(), CheckStop> {
@@ -2503,19 +2317,13 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 function,
                 formal_effects,
                 arguments,
-                goal_arguments,
-                goal_regions,
                 formal_contract,
                 requirements: call_requirements,
                 routed_requirements: call_routed_requirements,
                 ..
             } => {
                 for argument in arguments.iter_mut() {
-                    self.install_expression_call_requirements(
-                        check_context,
-                        argument,
-                        requirements,
-                    )?;
+                    self.install_expression_call_requirements(argument, requirements)?;
                 }
                 let signature = self
                     .types
@@ -2539,20 +2347,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 };
                 *call_requirements = boundary
                     .iter()
-                    .map(|boundary| {
-                        Ok(CheckedCallRequirement {
-                            requires_clause: boundary.clause.clone(),
-                            subject: boundary.subject,
-                            goal: ConcreteGoal::new(self.instantiate_goal_expression(
-                                check_context,
-                                &boundary.template.root,
-                                &signature,
-                                goal_regions,
-                                goal_arguments,
-                            )?),
-                        })
+                    .map(|boundary| CheckedCallRequirement {
+                        requires_clause: boundary.clause.clone(),
+                        subject: boundary.subject,
                     })
-                    .collect::<Result<Vec<_>, CheckStop>>()?;
+                    .collect();
             }
             CheckedExpression::IntegerOperation { arguments, .. }
             | CheckedExpression::FloatOperation { arguments, .. }
@@ -2565,42 +2364,38 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 fields: arguments, ..
             } => {
                 for argument in arguments {
-                    self.install_expression_call_requirements(
-                        check_context,
-                        argument,
-                        requirements,
-                    )?;
+                    self.install_expression_call_requirements(argument, requirements)?;
                 }
             }
             CheckedExpression::NumericConversion { value, .. }
             | CheckedExpression::Reinterpret { value, .. }
             | CheckedExpression::BoxDeref { value, .. }
             | CheckedExpression::ProjectValue { value, .. } => {
-                self.install_expression_call_requirements(check_context, value, requirements)?;
+                self.install_expression_call_requirements(value, requirements)?;
             }
             CheckedExpression::BoxTake { .. } => {}
             CheckedExpression::ReadStorage { root, .. } => {
                 for offset in root.offsets_mut() {
-                    self.install_expression_call_requirements(check_context, offset, requirements)?;
+                    self.install_expression_call_requirements(offset, requirements)?;
                 }
             }
             CheckedExpression::ArrayIndex { offset, .. }
             | CheckedExpression::BufferIndex { offset, .. } => {
-                self.install_expression_call_requirements(check_context, offset, requirements)?;
+                self.install_expression_call_requirements(offset, requirements)?;
             }
             CheckedExpression::RangeElementMeasure { place, .. }
             | CheckedExpression::RangeIndex { place, .. }
             | CheckedExpression::BorrowRangeIndex { place, .. } => {
                 for offset in place.offsets_mut() {
-                    self.install_expression_call_requirements(check_context, offset, requirements)?;
+                    self.install_expression_call_requirements(offset, requirements)?;
                 }
             }
             CheckedExpression::BorrowSegment { root, segment, .. } => {
                 for offset in root.offsets_mut() {
-                    self.install_expression_call_requirements(check_context, offset, requirements)?;
+                    self.install_expression_call_requirements(offset, requirements)?;
                 }
                 if let Some(offset) = segment.offset_mut() {
-                    self.install_expression_call_requirements(check_context, offset, requirements)?;
+                    self.install_expression_call_requirements(offset, requirements)?;
                 }
             }
             // [REF-4] both endpoints are ordinary operands evaluated at the
@@ -2611,34 +2406,22 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 match source {
                     super::model::CheckedRangeSource::Storage(root) => {
                         for offset in root.offsets_mut() {
-                            self.install_expression_call_requirements(
-                                check_context,
-                                offset,
-                                requirements,
-                            )?;
+                            self.install_expression_call_requirements(offset, requirements)?;
                         }
                     }
                     super::model::CheckedRangeSource::Element(place) => {
                         for offset in place.offsets_mut() {
-                            self.install_expression_call_requirements(
-                                check_context,
-                                offset,
-                                requirements,
-                            )?;
+                            self.install_expression_call_requirements(offset, requirements)?;
                         }
                     }
                     super::model::CheckedRangeSource::Range(_) => {}
                 }
-                self.install_expression_call_requirements(check_context, start, requirements)?;
-                self.install_expression_call_requirements(check_context, end, requirements)?;
+                self.install_expression_call_requirements(start, requirements)?;
+                self.install_expression_call_requirements(end, requirements)?;
             }
             CheckedExpression::RangeMeasure { root, .. } => {
                 if let Some(formation) = root.formation.as_deref_mut() {
-                    self.install_expression_call_requirements(
-                        check_context,
-                        formation,
-                        requirements,
-                    )?;
+                    self.install_expression_call_requirements(formation, requirements)?;
                 }
             }
             CheckedExpression::Constant(_)
@@ -2878,10 +2661,7 @@ impl<'unit> TypeContext<'unit> {
     /// source-schema entailment. Function identity must be a true vector
     /// index; silently skipping a malformed identity would make masks observe
     /// a different program from the baseline.
-    fn entailment_callees(
-        &self,
-        functions: &[CheckedFunctionInventory],
-    ) -> Result<Vec<EntailmentCallee>, CheckStop> {
+    fn entailment_callees(&self) -> Result<Vec<EntailmentCallee>, CheckStop> {
         let mut callees = Vec::with_capacity(self.signatures.len());
         for (index, signature) in self.signatures.iter().enumerate() {
             if signature.id.0 as usize != index {
@@ -2898,18 +2678,6 @@ impl<'unit> TypeContext<'unit> {
                 || self.declarations.tree.is_prelude_node(signature.node),
             )?
             .with_reads(&signature.declared_effects.reads));
-        }
-        for (callee, checked) in callees.iter_mut().zip(functions) {
-            callee.range_boundary = checked.function.range_facts.has_boundary();
-            // A moved requirement is owed at a call as a range one is: only
-            // the new checker judges it, from facts the active ledger does
-            // not record.
-            callee.range_requirements = !checked.function.range_facts.requirements.is_empty()
-                || checked
-                    .function
-                    .moved_clauses
-                    .iter()
-                    .any(|clause| clause.place == super::RelationPlace::Requirement);
         }
         Ok(callees)
     }
@@ -3474,8 +3242,6 @@ impl<'unit> TypeContext<'unit> {
             declarations,
             verdict_scope,
             source_spellings: HashMap::new(),
-            postcondition_clauses: HashMap::new(),
-            postcondition_sources: HashMap::new(),
             view: InventoryView::default(),
             nominal_templates: Default::default(),
             prelude_nominals: Default::default(),
@@ -3503,7 +3269,6 @@ impl<'unit> TypeContext<'unit> {
             places: Default::default(),
             behavior: Default::default(),
             type_invariants: Default::default(),
-            range_type_invariants: Default::default(),
             exhibited_writes: Default::default(),
             exhibited_rows: Default::default(),
             effect_graph: Default::default(),

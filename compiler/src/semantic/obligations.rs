@@ -11,7 +11,7 @@
 //! rejects, so an obligation that no walk judges is never accepted, and a
 //! family is mapped to its rule once, where the record is formed.
 
-use super::{RelationPlace, SemanticRule};
+use super::SemanticRule;
 use super::model::FunctionId;
 use super::postcondition::PayloadRoute;
 use crate::NodePath;
@@ -55,27 +55,6 @@ pub(crate) struct ObligationRecord {
     /// invariant, or an ensures selector.
     pub(crate) site: NodePath,
     pub(crate) subject: ObligationSubject,
-    /// The return this record's answer is for, where the obligation is one
-    /// read of a postcondition: it is owed at each return that selects the
-    /// clause [FN-9], with one record for each.
-    pub(crate) exit: Option<NodePath>,
-    /// What reads the place or evaluates the operation that owes it.
-    pub(crate) owed_in: OwedIn,
-}
-
-/// What an obligation belongs to: a construct the body evaluates, or a
-/// relation, which evaluates nothing [REL-2] and whose reads are defined in
-/// the state its place names [REL-3, REL-4].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum OwedIn {
-    Body,
-    /// A read of the relation written in `place`, by its clause: a
-    /// `requires` clause, an `ensures` block or an invariant. A `define`'s
-    /// read is owed in the clause that forms it.
-    Relation { place: RelationPlace, clause: NodePath },
-    /// A read of a comparison step of a local invariant's certificate
-    /// [PRF-1], which is no place of a relation.
-    CertificateStep,
 }
 
 /// What one record asks, and the identity its answer is found by.

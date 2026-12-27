@@ -539,7 +539,6 @@ impl<'a> Builder<'a> {
             }
         }
         for (ordinal, requirement) in function.requirements.iter().enumerate() {
-            self.requirement_records(&requirement.clause)?;
             let node = self.node(&requirement.clause)?;
             let ordinal = u32::try_from(ordinal).map_err(|_| self.failure)?;
             self.emit(

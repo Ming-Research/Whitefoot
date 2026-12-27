@@ -49,7 +49,6 @@ use crate::ir::{
     IrTerminator, IrValueId,
 };
 use crate::semantic::analysis_form::{AnalysisInputs, GenericNames, Taken};
-use crate::semantic::RelationPlace;
 use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
@@ -59,7 +58,7 @@ use super::invariant;
 use super::invariant::identity::Position;
 use super::state::Types;
 use derivation::{Derivation, One, Tested};
-use obligations::{ExitRecords, ObligationKey, OwnKind, RecordKind};
+use obligations::{ObligationKey, OwnKind, RecordKind};
 use operations::{IntegerStep, Mode};
 use own::{Own, OwnKey, OwnRecord, OwnSlot};
 use payloads::{Origin, Payload};
@@ -167,10 +166,6 @@ pub(crate) enum Slot {
     /// base input's first, then each next-header input's as the walk
     /// reaches it [STATE-5].
     Inputs(Vec<(Point, Answer)>),
-    /// A bound of a certificate's step, judged with the certificate: the
-    /// certificate's verdict, of the local invariant's record, covers it
-    /// [PRF-1].
-    Certified,
     /// [OP-5] a condition judged at the end of its block: admitted, or
     /// decided, which makes its test redundant.
     Condition(Option<Box<DecidedCondition>>),
@@ -195,7 +190,7 @@ impl Slot {
                 })
                 .collect(),
             Self::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-            Self::Unanswered | Self::Condition(_) | Self::Certified | Self::Unowed => Vec::new(),
+            Self::Unanswered | Self::Condition(_) | Self::Unowed => Vec::new(),
         }
     }
 }
@@ -685,8 +680,8 @@ pub(crate) struct Walk<'c> {
     /// The place steps a record has claimed: block, instruction, step and
     /// conjunct.
     pub(crate) claimed: HashSet<(usize, usize, usize, u8)>,
-    /// The records the function's reachable exits answer.
-    exits: ExitRecords,
+    /// How many reachable exits owe each postcondition record.
+    exits: HashMap<u32, usize>,
     /// Why a record of this block's kinds stopped.
     stops: HashMap<u32, Unsupported>,
     /// Where each value a read or an operation gave comes from, in walk
@@ -741,9 +736,7 @@ impl<'c> Walk<'c> {
                 // [FN-2] a generic body's conditions are judged once, at its
                 // template.
                 RecordKind::Condition if context.names.judged_at_template => Slot::Unowed,
-                RecordKind::Postcondition
-                | RecordKind::CarriedPostcondition
-                | RecordKind::RelationBounds(RelationPlace::Postcondition) => Slot::Exits(Vec::new()),
+                RecordKind::Postcondition | RecordKind::CarriedPostcondition => Slot::Exits(Vec::new()),
                 _ => Slot::Unanswered,
             })
             .collect();
@@ -759,7 +752,7 @@ impl<'c> Walk<'c> {
             guards: HashMap::new(),
             judged: 0,
             claimed: HashSet::new(),
-            exits: ExitRecords::of(state, function)?,
+            exits: obligations::exits_owed(state)?,
             stops: HashMap::new(),
             origins: HashMap::new(),
             spelled: HashMap::new(),
@@ -806,7 +799,7 @@ impl<'c> Walk<'c> {
             guards: HashMap::new(),
             judged: 0,
             claimed: HashSet::new(),
-            exits: ExitRecords::default(),
+            exits: HashMap::new(),
             stops: HashMap::new(),
             origins: HashMap::new(),
             spelled: HashMap::new(),
@@ -943,7 +936,7 @@ impl<'c> Walk<'c> {
     ) -> Result<(), StateFailure> {
         match instruction {
             IrAnalysisInstruction::Proof(IrProof::Requirement { ordinal }) => {
-                contracts::entry_requirement(self, state, point, *ordinal)
+                contracts::entry_requirement(self, state, derivation, point, *ordinal)
             }
             IrAnalysisInstruction::Proof(IrProof::Obligation { record }) => {
                 self.obligation(state, derivation, point, *record)
@@ -1044,15 +1037,6 @@ impl<'c> Walk<'c> {
         {
             // The header's batch answers it as the walk enters the header.
             Some(RecordKind::HeaderInvariant) => return Ok(()),
-            // The relation that reads the subscript answers its bound: a
-            // postcondition's at the exits, whatever its record's place in
-            // the body.
-            Some(
-                RecordKind::RelationBounds(
-                    RelationPlace::Postcondition | RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant,
-                )
-                | RecordKind::CertificateBounds,
-            ) => return Ok(()),
             Some(RecordKind::Condition) => {
                 if !matches!(slot, Slot::Unowed) {
                     self.condition = Some(record);
@@ -1350,9 +1334,8 @@ impl<'c> Walk<'c> {
         })
     }
 
-    /// Answers at one exit a postcondition's record and the records of the
-    /// subscripts it reads there [REL-4, REL-6]. The contract says what the
-    /// exit owes, and each answer is then filed under its record.
+    /// Judges at one exit what a postcondition reads there and then its
+    /// instance, whose answer is filed under its record [REL-4, REL-6].
     fn exit(
         &mut self,
         state: &mut State<'_>,
@@ -1372,7 +1355,6 @@ impl<'c> Walk<'c> {
         {
             return invariant::boundary::meet(self, state, point, record);
         }
-        let reads = self.exits.reads_at(state, function, point, record).to_vec();
         let clause = obligations::postcondition(function, record)
             .and_then(|written| self.context.contracts.postcondition(function.id, &written.selector.block))
             .map(|contract| &contract.node);
@@ -1381,33 +1363,18 @@ impl<'c> Walk<'c> {
                 if let Some(clause) = clause {
                     self.settle(point, clause, &OwnSlot::Unanswered(unsupported.clone()));
                 }
-                for record in reads.into_iter().chain([record]) {
-                    self.stop(record, unsupported.clone());
-                }
+                self.stop(record, unsupported);
             }
             Ok(None) => {
                 if let Some(clause) = clause {
                     self.settle(point, clause, &OwnSlot::NotSelected);
                 }
-                for record in reads.into_iter().chain([record]) {
-                    self.file(record, ExitAnswer::NotSelected { point });
-                }
+                self.file(record, ExitAnswer::NotSelected { point });
             }
             Ok(Some(owed)) => {
-                for (place, node, formed) in owed.reads {
-                    let read = reads
-                        .iter()
-                        .copied()
-                        .find(|read| function.obligations.get(*read as usize).is_some_and(|entry| entry.site == node));
-                    let Some(read) = read else {
-                        let clause = clause.ok_or_else(|| StateFailure("a selected postcondition has no clause".to_owned()))?;
-                        self.own_bound(state, derivation, OwnKey::read(point, clause, place), formed)?;
-                        continue;
-                    };
-                    match self.at_exit(state, derivation, point, formed)? {
-                        Ok(answer) => self.file(read, ExitAnswer::Judged { point, answer: Box::new(answer) }),
-                        Err(unsupported) => self.stop(read, unsupported),
-                    }
+                let clause = clause.ok_or_else(|| StateFailure("a selected postcondition has no clause".to_owned()))?;
+                for (read, formed) in owed.reads {
+                    self.own_bound(state, derivation, OwnKey::read(point, clause, read), formed)?;
                 }
                 match self.at_exit(state, derivation, point, owed.instance)? {
                     Ok(answer) => self.file(record, ExitAnswer::Judged { point, answer: Box::new(answer) }),
@@ -1782,7 +1749,7 @@ impl<'c> Walk<'c> {
                 }
                 Slot::Exits(exits) => {
                     exits.sort_by(|left, right| statement(left).cmp(&statement(right)));
-                    let owed = self.exits.owed.get(&record).copied().unwrap_or(0);
+                    let owed = self.exits.get(&record).copied().unwrap_or(0);
                     if exits.len() < owed || self.stops.contains_key(&record) {
                         let why = self.stops.remove(&record).unwrap_or(Unsupported::Unreached);
                         self.sources.unanswered.push((record, why));
@@ -1799,7 +1766,7 @@ impl<'c> Walk<'c> {
                         self.sources.unanswered.push((record, why));
                     }
                 }
-                Slot::One(_) | Slot::Condition(_) | Slot::Certified | Slot::Unowed => {}
+                Slot::One(_) | Slot::Condition(_) | Slot::Unowed => {}
             }
         }
         self.sources.unselected_clauses = self

@@ -754,7 +754,7 @@ impl Builder<'_> {
     /// The invariants a loop owes at its header.
     fn loop_invariants(&mut self, loop_id: CheckedLoopId, invariants: &[CheckedLoopInvariant]) -> Built<()> {
         for (ordinal, invariant) in invariants.iter().enumerate() {
-            let site = &invariant.relation.node_path;
+            let site = &invariant.node;
             let node = self.node(site)?;
             self.offer(site)?;
             let ordinal = u32::try_from(ordinal).map_err(|_| self.failure)?;

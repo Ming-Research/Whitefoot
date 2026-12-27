@@ -4,10 +4,10 @@
 //! write through another reference parameter only where the enclosing function
 //! names both [EFF-5].
 
-use super::contract_reads::{ContractReadPath, ContractReadStep, range_term_goal};
+use super::contract_reads::{ContractReadPath, ContractReadStep, position_goal};
 use super::*;
 use crate::semantic::{SemanticUnsupported, UnsupportedSemanticFeature};
-use crate::semantic::goal::formal_offset_projections;
+use crate::semantic::goal::{GoalDatum, GoalExpression, GoalProjection, formal_offset_projections};
 use crate::semantic::model::{CheckedEffectStep, CheckedStatePath, IntegerType};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places,
@@ -351,13 +351,12 @@ impl Checker<'_, '_> {
                     let at = goal_position(datum, Vec::new());
                     steps.push(if page { NamedStep::Page(at) } else { NamedStep::Index(at) });
                 }
-                ContractReadStep::Computed(term, definitions) => {
+                ContractReadStep::Computed(at) => {
                     // The occurrences of nested positions are numbered from
-                    // zero, so one term gives one goal at every boundary.
+                    // zero, so one position gives one goal at every boundary.
                     let mut inside = Vec::new();
-                    let goal =
-                        range_term_goal(term, signature, definitions, node, &mut 0, &mut inside)
-                            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                    let goal = position_goal(at, signature, node, &mut 0, &mut inside)
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     let inside = inside.into_iter().map(|(_, goal)| goal).collect();
                     steps.push(NamedStep::Index(goal_position(goal, inside)));
                 }
@@ -497,10 +496,10 @@ impl Checker<'_, '_> {
                         _ => PlaceStep::Index(at),
                     });
                 }
-                ContractReadStep::Computed(term, definitions) if definitions.is_empty() => {
-                    path.push(PlaceStep::Index(self.position_place(term).unwrap_or_else(CapturedValue::unknown)));
+                ContractReadStep::Computed(at) => {
+                    path.push(PlaceStep::Index(self.position_place(at).unwrap_or_else(CapturedValue::unknown)));
                 }
-                ContractReadStep::Projected(_) | ContractReadStep::Computed(..) => {
+                ContractReadStep::Projected(_) => {
                     path.push(PlaceStep::Index(CapturedValue::unknown()));
                 }
             }
@@ -712,7 +711,7 @@ impl Checker<'_, '_> {
     }
 
     /// The position `at` a read inside another position selects at, numbered
-    /// as [`range_term_goal`] numbers the ones of a boundary's own clause, its
+    /// as [`position_goal`] numbers the ones of a boundary's own clause, its
     /// goal joining those `inside`. A sum is left unsettled: two sums of the
     /// same values may be written in different orders.
     fn call_state_position(

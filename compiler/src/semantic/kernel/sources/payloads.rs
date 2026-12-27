@@ -184,7 +184,7 @@ pub(crate) fn payload(
         RecordKind::RelationBounds(RelationPlace::TypeInvariant) => {
             ("REL-6", Some(Place::TypeInvariant(TypeSite::Declaration)))
         }
-        RecordKind::CertificateBounds | RecordKind::Condition => ("REL-6", None),
+        RecordKind::Condition => ("REL-6", None),
     };
     let contract = rule == "REL-6";
     let construct = formed

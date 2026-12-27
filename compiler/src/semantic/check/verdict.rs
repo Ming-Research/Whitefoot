@@ -73,7 +73,7 @@ use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
 use crate::semantic::kernel::sources::range_text;
 use crate::semantic::kernel::sources::{Answer, Claim, DecidedCondition, ExitAnswer, OwedBy, Slot, Sources, Unsupported, separations};
 use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedSeparationJudgment};
-use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
+use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::range_facts::CheckedRangeLoop;
 use crate::semantic::{
     DerivedDisposition, RelationPlace, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation,
@@ -168,7 +168,9 @@ impl Gaps {
         for (record, why) in sources.unanswered_own() {
             why?;
             let position = record.key.carried.as_ref().map(|(carried, _)| carried.position);
-            gaps.add(&record.site, unjudged(own::stands_for(record.kind, position)?.0));
+            let kind = own::stands_for(record.kind, position)?.0;
+            gaps.facts |= kind.adds_a_fact();
+            gaps.add(&record.site, unjudged(kind));
         }
         for gap in &sources.unformed {
             gaps.facts |= gap.fact;
@@ -185,7 +187,6 @@ const fn unjudged(kind: RecordKind) -> UnsupportedSemanticFeature {
     }
     match kind {
         RecordKind::RelationBounds(_)
-        | RecordKind::CertificateBounds
         | RecordKind::CallRequirement
         | RecordKind::RangeEndpoints
         | RecordKind::Postcondition
@@ -229,17 +230,12 @@ impl TypeContext<'_> {
         // [CALL-6] the contract is judged before anything its body owes.
         self.contract_rejection(function)?;
         let sources = run.sources.as_ref().map_err(|stop| self.form_stop(stop))?;
-        // An unmatched record is one the active checker formed of a type's
-        // invariant that the carried set does not owe at the record's site
-        // [REL-3, INV-2]: one of the two is wrong. What a clause owes is formed
-        // from the contract table, so one missing there would be owed by
-        // nothing.
-        let judged = |record: &ObligationRecord| decides(obligations::kind(function, record));
+        // An unmatched record is of a type's invariant that the carried set
+        // does not owe at the record's site [REL-3, INV-2]: one of the two is
+        // wrong.
         if !sources.unmatched.is_empty()
-            || !self.holds_unrecorded_clauses(function)
             || !separations::unrecorded(function).is_empty()
             || sources.answers.len() != function.obligations.len()
-            || !function.obligations.iter().all(judged)
         {
             return Err(defect.into());
         }
@@ -324,7 +320,7 @@ impl TypeContext<'_> {
         place: RelationPlace,
         sources: &Sources,
     ) -> Result<(), CheckStop> {
-        let read = |kind| matches!(kind, OwnKind::MovedRequirementReads | OwnKind::RangeEndpoints);
+        let read = |kind| matches!(kind, OwnKind::RequirementReads | OwnKind::RangeEndpoints);
         let failed = sources
             .drafted()
             .filter(|drafted| read(drafted.kind))
@@ -409,22 +405,6 @@ impl TypeContext<'_> {
         }
     }
 
-    /// Whether the contract table holds each clause of `function`'s contract
-    /// that has no record: a range clause the active checker formed, and one
-    /// it stopped at. The walk poses, selects or reports only what the table
-    /// holds, so a clause missing there would be owed by nothing.
-    fn holds_unrecorded_clauses(&self, function: &CheckedFunction) -> bool {
-        let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        let unrecorded = |kept: &[Contract]| kept.iter().filter(|contract| !contract.recorded()).count();
-        let facts = &function.range_facts;
-        let requirements = facts.requirements.iter().filter(|clause| !clause.carried).count()
-            + moved(function, RelationPlace::Requirement);
-        let postconditions = facts.postconditions.iter().filter(|post| post.owed && !post.clause.carried).count()
-            + moved(function, RelationPlace::Postcondition);
-        unrecorded(contracts.requirements(function.id)) >= requirements
-            && unrecorded(contracts.postconditions(function.id)) >= postconditions
-    }
-
     /// The extents of what the condition `decided` never reaches: the
     /// statements of its dead branch, or the chain's links after it.
     fn untaken(&self, decided: &DecidedCondition) -> Result<Vec<SyntaxCoordinate>, CheckStop> {
@@ -506,8 +486,8 @@ impl TypeContext<'_> {
         let location = self.declarations.node_location(failure.site())?;
         let disposition = derived(payload);
         let mechanical_fix = match (failure.kind, failure.owed) {
-            (RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant), Owed::Record(record)) => {
-                self.header_read_repair(function, record, payload)?
+            (RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant), Owed::Clause { by, .. }) => {
+                self.header_read_repair(function, by, payload)?
             }
             _ => match self.restoring_repair(function, payload)? {
                 Some(repair) => repair,
@@ -530,8 +510,7 @@ impl TypeContext<'_> {
             | RecordKind::AtomicExit => {
                 return self.undischarged_relation(function, failure, payload, location, disposition, mechanical_fix);
             }
-            RecordKind::CertificateBounds
-            | RecordKind::CallSeparation
+            RecordKind::CallSeparation
             | RecordKind::ExchangeSeparation
             | RecordKind::ReferencePreservation
             | RecordKind::Condition => return Err(SemanticCompilerFailure::ObligationContract.into()),
@@ -663,16 +642,15 @@ impl TypeContext<'_> {
     fn header_read_repair(
         &self,
         function: &CheckedFunction,
-        record: &ObligationRecord,
+        read: &OwedBy,
         payload: &Payload,
     ) -> Result<String, CheckStop> {
         let missing = SemanticCompilerFailure::ObligationContract;
-        let (_, clause) = relation_of(record).ok_or(missing)?;
         let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        let contract = contracts.header_invariant(function.id, &clause).ok_or(missing)?;
-        let subscript = contract.subscripts.iter().find(|subscript| subscript.node == record.site);
+        let contract = contracts.header_invariant(function.id, &read.clause).ok_or(missing)?;
+        let subscript = contract.subscripts.iter().find(|subscript| subscript.node == read.site);
         let tree = &self.declarations.tree;
-        let mut header = tree.node_with_path(&clause).ok_or(missing)?;
+        let mut header = tree.node_with_path(&read.clause).ok_or(missing)?;
         while tree.production(header)? != Production::HeaderInvariant {
             header = tree.parent(header)?.ok_or(missing)?;
         }
@@ -846,9 +824,6 @@ impl TypeContext<'_> {
             }
             Owed::Clause { place, by } => (place, by.clause.clone()),
             Owed::Record(record) => match &record.subject {
-                ObligationSubject::Source { .. } => {
-                    relation_of(record).ok_or(SemanticCompilerFailure::ObligationContract)?
-                }
                 ObligationSubject::CallRequirement { requires_clause, .. } => {
                     (RelationPlace::Requirement, requires_clause.clone())
                 }
@@ -890,64 +865,6 @@ impl TypeContext<'_> {
             node = tree.parent(node)?.ok_or(SemanticCompilerFailure::InvalidResolution)?;
         }
         Ok(tree.path(node)?.clone())
-    }
-}
-
-/// How many clauses of `function`'s contract in `place` the active formation
-/// stopped at.
-fn moved(function: &CheckedFunction, place: RelationPlace) -> usize {
-    function.moved_clauses.iter().filter(|clause| clause.place == place).count()
-}
-
-/// The place and clause of the relation whose read the record is of, where
-/// it is of one: a loop header invariant's own record also names the reads its
-/// inputs form.
-fn relation_of(record: &ObligationRecord) -> Option<(RelationPlace, NodePath)> {
-    match (&record.owed_in, &record.subject) {
-        (OwedIn::Relation { place, clause }, _) => Some((*place, clause.clone())),
-        (_, ObligationSubject::LoopInvariant { .. }) => {
-            Some((RelationPlace::LoopHeaderInvariant, record.site.clone()))
-        }
-        _ => None,
-    }
-}
-
-/// Whether the new checker's answer to a record of `kind` decides it under
-/// the draft's rules: an operation's domain, a subscript's bounds in the
-/// body, in a requirement, a postcondition or an invariant of the function
-/// or in a certificate's step, whose certificate answers it [PRF-1], a range
-/// formation, two places that may overlap [EFF-5, OP-11, REF-2], a call's
-/// written requirement, a written postcondition, a loop
-/// header's invariant [STATE-5], a local invariant with its certificate
-/// [PRF-1] and an invariant a type carries [INV-2], whose member of the
-/// walk's list answers its record.
-const fn decides(kind: RecordKind) -> bool {
-    match kind {
-        RecordKind::Bounds
-        | RecordKind::RelationBounds(
-            RelationPlace::Requirement
-            | RelationPlace::Postcondition
-            | RelationPlace::LoopHeaderInvariant
-            | RelationPlace::LocalInvariant,
-        )
-        | RecordKind::CertificateBounds
-        | RecordKind::IntegerDomain
-        | RecordKind::ConversionDomain
-        | RecordKind::RangeFormation(_)
-        | RecordKind::CallRequirement
-        | RecordKind::RangeEndpoints
-        | RecordKind::Postcondition
-        | RecordKind::HeaderInvariant
-        | RecordKind::LocalInvariant
-        | RecordKind::CallSeparation
-        | RecordKind::ExchangeSeparation
-        | RecordKind::ReferencePreservation
-        | RecordKind::CarriedRequirement
-        | RecordKind::CarriedPostcondition
-        | RecordKind::Construction
-        | RecordKind::AtomicExit
-        | RecordKind::Condition => true,
-        RecordKind::RelationBounds(RelationPlace::TypeInvariant) => false,
     }
 }
 
@@ -1102,7 +1019,7 @@ fn first_reported<'s>(
     for (record, slot) in function.obligations.iter().zip(&sources.answers) {
         let kind = obligations::kind(function, record);
         // A carried record's member reports it.
-        if !decides(kind) || kind.carried() {
+        if kind.carried() {
             continue;
         }
         let failed = match slot {
@@ -1116,8 +1033,6 @@ fn first_reported<'s>(
                 .map(|(_, answer)| answer)
                 .filter(|answer| answer.outcome != Outcome::Proved)
                 .min_by_key(|answer| answer.order),
-            // The certificate's own record reports it.
-            Slot::Certified => None,
             // [FN-2] a generic body's conditions are its template's.
             Slot::Unowed if kind == RecordKind::Condition => None,
             // Reported after every goal.
@@ -1189,7 +1104,7 @@ fn first_reported<'s>(
     });
     exits.sort_by_key(|(clause, failure)| {
         let exit = match failure.owed {
-            Owed::Record(record) => record.exit.as_ref(),
+            Owed::Record(_) => None,
             Owed::Clause { by, .. } => by.exit.as_ref(),
         };
         (
@@ -1214,15 +1129,10 @@ fn first_reported<'s>(
     Some(certificates.beside(first.map(|failure| (place(&failure), Rejected::Goal(failure))), last))
 }
 
-/// The block of the postcondition a record of `function` owes, or reads a
-/// subscript of; `None` where the record is of neither, and `Some(None)`
-/// where the function has no such postcondition.
+/// The block of the postcondition a record of `function` owes; `None` where it
+/// owes none, and `Some(None)` where the function has no such postcondition.
 fn exit_clause<'s>(function: &'s CheckedFunction, record: &'s ObligationRecord) -> Option<Option<&'s NodePath>> {
-    match (&record.subject, &record.owed_in) {
-        (ObligationSubject::Postcondition { .. }, _) => Some(postcondition_block(function, record)),
-        (_, OwedIn::Relation { place: RelationPlace::Postcondition, clause }) => Some(Some(clause)),
-        _ => None,
-    }
+    matches!(record.subject, ObligationSubject::Postcondition { .. }).then(|| postcondition_block(function, record))
 }
 
 /// The block of the postcondition a record of `function` owes.
@@ -1364,7 +1274,6 @@ mod tests {
         let ids = || (0..).map(CheckedLoopId);
         let counted = |id: CheckedLoopId| CheckedRangeLoop {
             invariants: Vec::new(),
-            moved: Vec::new(),
             apart: Some(CheckedApart { node: node(id.0), uses: Vec::new() }),
         };
         let loops: BTreeMap<_, _> = ids().take(verdicts.len()).map(|id| (id, counted(id))).collect();

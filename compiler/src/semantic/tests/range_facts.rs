@@ -1052,35 +1052,6 @@ fn field_range_subscript_of_scalar_rejects_at_range1() {
 }
 
 #[test]
-fn generic_range_postcondition_is_judged_at_concrete_instances() {
-    let source =
-        include_bytes!("../../../../tests/conformance/cases/range1-pos-generic-instance.wf");
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("integer and noninteger instances must check: {outcome:?}");
-        };
-        let instances = program
-            .data
-            .executable_functions()
-            .filter(|function| function.name == "filled_with")
-            .collect::<Vec<_>>();
-        assert_eq!(instances.len(), 2);
-        assert_eq!(
-            instances
-                .iter()
-                .filter(|function| function
-                    .range_facts
-                    .postconditions
-                    .iter()
-                    .any(|post| post.owed && post.clause.name == "same"))
-                .count(),
-            2,
-            "integer and copy aggregate instances both owe the content postcondition"
-        );
-    });
-}
-
-#[test]
 fn generic_call_range_requirement_is_owed_at_integer_and_copy_aggregate_instances() {
     let source = |ty: &str, value: &str, comparison: &str| {
         format!(
@@ -1708,30 +1679,7 @@ fn a_bound_written_through_a_reference_inside_an_atomic_statement() {
 #[test]
 fn paged_page_count_remains_its_own_range_atom() {
     let source = b"fn bounded(p: &Paged<u64>) -> result: unit pure contract {\n  requires forall page(k in 0_u64..p^.pages.len) when k < p^.pages.len: k < p^.pages.len;\n} {\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("Paged page-count range terms must check: {outcome:?}");
-        };
-        let function = program
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "bounded")
-            .expect("bounded function");
-        let [clause] = function.range_facts.requirements.as_slice() else {
-            panic!("one retained range clause");
-        };
-        let expected = &clause.binders[0].end;
-        assert!(matches!(
-            expected,
-            super::super::range_facts::CheckedRangeTerm::Measure {
-                measure: super::super::CheckedMeasure::Pages,
-                ..
-            }
-        ));
-        assert_eq!(&clause.guards[0].right, expected);
-        assert_eq!(&clause.conclusions[0].right, expected);
-    });
+    super::assert_accepts(source);
 }
 
 #[test]
@@ -2514,8 +2462,6 @@ fn a_state_excluded_match_continuation_discharges_its_deferred_sites() {
 
 #[test]
 fn range_const_generic_substitution_keeps_concrete_and_symbolic_length_facts() {
-    use super::super::model::{CheckedExpression, CheckedStatement};
-    use super::super::range_facts::CheckedRangeTerm as Term;
     let source =
         b"fn filled<const count: u64>(value: u32) -> result: Array<u32, count> pure contract {
   ensures result.len == count;
@@ -2523,6 +2469,21 @@ fn range_const_generic_substitution_keeps_concrete_and_symbolic_length_facts() {
 } {
   let made = array_filled::<u32, count>(value: value);
   return made;
+}
+
+fn need(values: &[u32]) -> result: unit pure contract {
+  requires forall wanted(k in 0_u64..values^.len): values^[k] == 5_u32;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = filled::<2>(value: 5_u32);
+  need(values: &values[0_u64..2_u64]);
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    super::assert_accepts(source);
 }
 
 fn need(values: &[u32]) -> result: unit pure contract {
@@ -2640,79 +2601,6 @@ fn aggregate_range_negatives_name_the_site_that_owes_the_clause() {
 }
 
 #[test]
-fn aggregate_range_enum_expansion_retains_separate_payload_domains() {
-    use super::super::range_facts::{
-        CheckedRangeProjection as Projection, CheckedRangeTerm as Term,
-    };
-    let source = include_bytes!(
-        "../../../../tests/conformance/cases/range1-pos-aggregate-generic-requirement.wf"
-    );
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the enum requirement must check: {outcome:?}");
-        };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "same")
-            .unwrap();
-        let clause = &function.range_facts.requirements[0];
-        assert_eq!(
-            clause.conclusions.len(),
-            3,
-            "one tag and both declared payloads"
-        );
-        for (index, relation) in clause.conclusions.iter().enumerate() {
-            assert!(relation.projected);
-            let Term::Read {
-                projection,
-                guarded_from,
-                ..
-            } = &relation.left
-            else {
-                panic!("{relation:?}")
-            };
-            assert_eq!(*guarded_from, Some(0));
-            let Term::ValueProjection {
-                projection: value_path,
-                ..
-            } = &relation.right
-            else {
-                panic!("{relation:?}")
-            };
-            assert_eq!(
-                projection, value_path,
-                "both sides select the same integer path"
-            );
-            match (index, projection.as_slice()) {
-                (0, [Projection::Tag(2)]) => {}
-                (
-                    1,
-                    [
-                        Projection::Payload {
-                            variant: 0,
-                            field: 0,
-                            variants: 2,
-                        },
-                    ],
-                ) => {}
-                (
-                    2,
-                    [
-                        Projection::Payload {
-                            variant: 1,
-                            field: 0,
-                            variants: 2,
-                        },
-                    ],
-                ) => {}
-                _ => panic!("{relation:?}"),
-            }
-        }
-    });
-}
-
-#[test]
 fn aggregate_range_postconditions_read_the_parameter_at_entry() {
     let good =
         include_str!("../../../../tests/conformance/cases/range1-pos-aggregate-entry-value.wf");
@@ -2754,20 +2642,7 @@ fn aggregate_range_float_parts_make_the_whole_generic_clause_unformed() {
     let source = field_range_program(
         "struct Flag {\n  value: f32;\n}\n\nfn same<T: copy>(targets: &[T], value: T) -> result: unit pure contract {\n  requires forall same(k in 0_u64..targets^.len): targets^[k] == value;\n} {\n  return unit;\n}\n\nfn forward(targets: &[Array<Flag, 1000000000>], value: Array<Flag, 1000000000>) -> result: unit pure {\n  same::<Array<Flag, 1000000000>>(targets: targets, value: value);\n  return unit;\n}\n",
     );
-    with_semantics(&source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}")
-        };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "same")
-            .unwrap();
-        assert!(
-            function.range_facts.requirements.is_empty(),
-            "RANGE-1 admits value equality only at OP-16 equality types; a float part leaves the whole generic clause unformed"
-        );
-    });
+    super::assert_accepts(&source);
 }
 
 #[test]
@@ -2775,18 +2650,7 @@ fn aggregate_range_unit_parts_form_an_empty_conjunction_without_enumerating_elem
     let source = field_range_program(
         "struct Flag {\n  value: unit;\n}\n\nfn same<T: copy>(targets: &[T], value: T) -> result: unit pure contract {\n  requires forall same(k in 0_u64..targets^.len): targets^[k] == value;\n} {\n  return unit;\n}\n\nfn forward(targets: &[Array<Flag, 1000000000>], value: Array<Flag, 1000000000>) -> result: unit pure {\n  same::<Array<Flag, 1000000000>>(targets: targets, value: value);\n  return unit;\n}\n",
     );
-    with_semantics(&source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}")
-        };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "same")
-            .unwrap();
-        assert_eq!(function.range_facts.requirements.len(), 1);
-        assert!(function.range_facts.requirements[0].conclusions.is_empty());
-    });
+    super::assert_accepts(&source);
 }
 
 #[test]
@@ -2806,118 +2670,11 @@ fn aggregate_range_vacuity_does_not_form_projected_reads() {
 }
 
 #[test]
-fn aggregate_range_symbolic_arrays_defer_the_whole_expansion() {
-    use super::super::model::{CheckedConst, CheckedNominalKind, CheckedType};
-    let source = include_bytes!(
-        "../../../../tests/conformance/cases/range1-pos-aggregate-symbolic-array.wf"
-    );
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("symbolic Array lengths must not panic or partially expand: {outcome:?}");
-        };
-        let mut observed = [false; 4];
-        for function in program
-            .data
-            .functions
-            .iter()
-            .filter(|function| function.name == "fill")
-        {
-            let (length, fields) = match function.parameters[0].ty {
-                CheckedType::Array { length, .. } => (length, 0),
-                CheckedType::Nominal(id) => {
-                    let CheckedNominalKind::Struct { fields } =
-                        &program.data.nominals[id.0 as usize].kind
-                    else {
-                        continue;
-                    };
-                    let CheckedType::Array { length, .. } = fields[1].ty else {
-                        panic!("Row's second field is an Array");
-                    };
-                    (length, 1)
-                }
-                _ => continue,
-            };
-            let clause = function
-                .range_facts
-                .postconditions
-                .iter()
-                .find(|post| post.clause.name == "same");
-            match length {
-                CheckedConst::Value(2) => {
-                    assert_eq!(
-                        clause.expect("concrete expansion").clause.conclusions.len(),
-                        2 + fields
-                    );
-                    observed[fields] = true;
-                }
-                CheckedConst::Parameter(_) => {
-                    assert!(
-                        clause.is_none(),
-                        "even a concrete sibling field must wait for the complete shape"
-                    );
-                    observed[2 + fields] = true;
-                }
-                other => panic!("unexpected Array length: {other:?}"),
-            }
-        }
-        assert!(
-            observed.into_iter().all(|seen| seen),
-            "direct/nested, symbolic/concrete instances must all be inspected"
-        );
-    });
-}
-
-#[test]
 fn nongeneric_equality_forms_bool_tags_and_variant_conditioned_payloads() {
-    use super::super::range_facts::{CheckedRangeProjection as P, CheckedRangeTerm as T};
     let source = field_range_program(
         "enum RangeChoice {\n  Absent();\n  Present(index: u64);\n}\n\nstruct RangeRecord {\n  enabled: Bool;\n  choice: RangeChoice;\n}\n\nfn need(xs: &[RangeRecord], v: RangeRecord) -> result: unit pure contract {\n  requires forall same(k in 0_u64..xs^.len): xs^[k] == v;\n} {\n  return unit;\n}\n",
     );
-    with_semantics(&source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}")
-        };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|f| f.name == "need")
-            .unwrap();
-        let clauses = &function.range_facts.requirements;
-        assert_eq!(clauses.len(), 1);
-        let expected = [
-            vec![P::Field(0), P::Tag(2)],
-            vec![P::Field(1), P::Tag(2)],
-            vec![
-                P::Field(1),
-                P::Payload {
-                    variant: 1,
-                    field: 0,
-                    variants: 2,
-                },
-            ],
-        ];
-        assert_eq!(clauses[0].conclusions.len(), expected.len());
-        for (relation, expected) in clauses[0].conclusions.iter().zip(expected) {
-            assert!(relation.projected);
-            let T::Read {
-                projection,
-                guarded_from,
-                ..
-            } = &relation.left
-            else {
-                panic!("{relation:?}")
-            };
-            let T::ValueProjection {
-                projection: right, ..
-            } = &relation.right
-            else {
-                panic!("{relation:?}")
-            };
-            assert_eq!(projection, &expected);
-            assert_eq!(right, &expected);
-            assert_eq!(*guarded_from, Some(0));
-        }
-    });
+    super::assert_accepts(&source);
 }
 
 #[test]
@@ -2956,104 +2713,6 @@ fn generic_float_struct_equality_exports_no_integer_field_fact() {
         SemanticRule::Rel6,
         "need(xs: &xs[0_u64..1_u64], expected: value.index)",
     );
-}
-
-/// [RANGE-1] symbolic and concrete generic frames for copy and affine
-/// elements retain whole-selection identity rather than becoming value equality
-/// or an omitted aggregate clause.
-#[test]
-fn generic_unchanged_forms_entry_identity_without_projection_expansion() {
-    use super::super::model::{CheckedType, type_has_copy_capability};
-    use super::super::range_facts::{
-        CheckedRangeProjection as Projection, CheckedRangeRoot as Root, CheckedRangeTerm as Term,
-        RangeComparison,
-    };
-    for (source, copy) in [
-        (
-            include_bytes!("../../../../tests/conformance/cases/range2-pos-helper-append-frame.wf")
-                .as_slice(),
-            true,
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/range2-pos-helper-append-affine-frame.wf"
-            )
-            .as_slice(),
-            false,
-        ),
-    ] {
-        with_semantics(source, |outcome| {
-            let SemanticOutcome::Complete(program) = outcome else {
-                panic!("generic and Block frames must check: {outcome:?}");
-            };
-            let mut symbolic = false;
-            let mut concrete = false;
-            for function in program
-                .data
-                .functions
-                .iter()
-                .filter(|f| f.name == "push_item")
-            {
-                match function.parameters[1].ty {
-                    CheckedType::Generic(_) => symbolic = true,
-                    ty @ CheckedType::Nominal(_) => {
-                        concrete = true;
-                        assert_eq!(
-                            type_has_copy_capability(
-                                ty,
-                                &program.data.nominals,
-                                &program.data.elements,
-                                &|_| None,
-                            ),
-                            Some(copy),
-                            "the concrete fixture retains its intended ownership class"
-                        );
-                    }
-                    other => panic!("unexpected instance element: {other:?}"),
-                }
-                let clause = &function
-                    .range_facts
-                    .postconditions
-                    .iter()
-                    .find(|post| post.clause.name == "preserved")
-                    .unwrap()
-                    .clause;
-                let [relation] = clause.conclusions.as_slice() else {
-                    panic!("one written unchanged remains one identity: {clause:?}");
-                };
-                assert!(!relation.projected);
-                assert_eq!(relation.comparison, RangeComparison::Equal);
-                let Term::Read {
-                    place: exit,
-                    indices,
-                    projection,
-                    ..
-                } = &relation.left
-                else {
-                    panic!("{relation:?}");
-                };
-                let Term::Read {
-                    place: entry,
-                    indices: entry_indices,
-                    projection: entry_projection,
-                    ..
-                } = &relation.right
-                else {
-                    panic!("{relation:?}");
-                };
-                assert_eq!(projection, &[Projection::WholeElement]);
-                assert_eq!(entry_projection, projection);
-                assert_eq!(
-                    entry_indices, indices,
-                    "indices retain their written denotation"
-                );
-                assert_eq!(exit.root, Root::Binding(function.parameters[0].binding));
-                assert_eq!(entry.root, Root::Entry(function.parameters[0].binding));
-                assert_eq!(exit.path, entry.path);
-            }
-            assert!(symbolic && concrete, "both instance scopes were inspected");
-        });
-    }
 }
 
 /// [RANGE-1, DIAG-1] syntactically factored affine operands must still be

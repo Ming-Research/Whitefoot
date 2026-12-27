@@ -223,22 +223,7 @@ impl Checker<'_, '_> {
                 reference.anchors = Places::default();
                 self.body.record_reference(binding, reference);
             }
-            if let CheckedType::Nominal(nominal) = state
-                && let Some(clauses) = self.types.range_type_invariants.get(&nominal)
-            {
-                self.body
-                    .range_facts
-                    .atomics
-                    .entry(node_path.clone())
-                    .or_default()
-                    .extend(clauses.iter().map(|clause| {
-                        clause.with_subject(
-                            crate::semantic::range_facts::CheckedRangeRoot::Binding(binding),
-                            true,
-                        )
-                    }));
-            }
-            let invariants = self.atomic_invariants(state, binding);
+            let invariants = self.carried_invariants(state);
             let node_path = self.types.declarations.tree.path(*place)?.clone();
             let ledger_site = self
                 .types

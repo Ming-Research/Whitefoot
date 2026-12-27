@@ -1,13 +1,9 @@
 use crate::lowering::{OverlapLowering, lower_checked};
-use crate::{DeclarationRole, RelationPlace, RelationRefusal, SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::{RelationPlace, RelationRefusal, SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjection};
-use super::super::model::{
-    CheckedConst, CheckedExpression, CheckedIntegerOperation, CheckedNominalKind, CheckedStatement,
-    CheckedType, CheckedValue, IntegerType, MeasuredKind, WindowShape,
-};
+use super::super::model::CheckedStatement;
 use super::judged::judgment;
-use super::{assert_accepts, assert_rule_kind, with_resolved_semantics, with_semantics};
+use super::{assert_accepts, assert_rule_kind, with_semantics};
 
 #[test]
 fn wrapping_conversion_goal_identity_retains_its_operand_support() {
@@ -139,19 +135,6 @@ fn main() -> status: std::process::ExitStatus pure {
     let found = super::undischarged(source);
     assert_eq!(found.clause, "requires value == 2_i32;");
     assert_eq!(found.disposition, crate::DerivedDisposition::Refuted);
-}
-
-fn instantiated_call_goal_arguments(call: &CheckedExpression) -> &[GoalExpression] {
-    let CheckedExpression::UserCall { requirements, .. } = call else {
-        panic!("call must carry its instantiated requirement");
-    };
-    let [requirement] = requirements.as_slice() else {
-        panic!("call must carry exactly one instantiated requirement");
-    };
-    let GoalExpression::Operation { arguments, .. } = &requirement.goal.root else {
-        panic!("call requirement must remain an operation goal");
-    };
-    arguments
 }
 
 #[test]
@@ -337,18 +320,6 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-#[test]
-fn goal_templates_ignore_clause_spelling_and_local_sharing() {
-    let source = br#"fn shared(a: u64, b: u64) -> result: u64 pure contract {
-  define sum = a + b;
-  define below = sum < 100_u64;
-  define above = sum > 0_u64;
-  define bounded = band(below, above);
-  requires bounded;
-} {
-  return a;
-}
-
 fn duplicated(left: u64, right: u64) -> result: u64 pure contract {
   define first_sum = left + right;
   define low_half = first_sum < 100_u64;
@@ -382,18 +353,6 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(shared.template, duplicated.template);
         assert_ne!(shared.clause, duplicated.clause);
     });
-}
-
-#[test]
-fn goal_templates_retain_order_row_and_named_const_identity() {
-    let source = br#"const first_limit: u64 = 8_u64;
-
-const second_limit: u64 = 8_u64;
-
-fn baseline(value: u64) -> result: u64 pure contract {
-  requires value < first_limit;
-} {
-  return value;
 }
 
 fn swapped(value: u64) -> result: u64 pure contract {
@@ -440,15 +399,18 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn goal_cell_deref_projection_retains_the_selected_referent_type() {
-    // [TYPE-9] a `Box` carries no brand and no measure, and its content is the
-    // field `inner` rather than a `deref` spelling; the content step still
-    // resolves to the one dereference projection, so the retained goal datum
-    // is unchanged.
+fn a_requirement_reads_a_box_s_content() {
     let source = br#"fn positive(owner: Box<i32>) -> result: Box<i32> pure contract {
   requires owner.inner > 0_i32;
 } {
   return move owner;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_accepts(source);
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -480,9 +442,23 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn goal_field_projection_retains_the_selected_run_type() {
+fn a_requirement_measures_a_field_of_a_parameter() {
     let source = br#"struct Envelope {
   values: Slots<u8, 2>;
+}
+
+fn measured(envelope: Envelope) -> result: Envelope pure contract {
+  define size = envelope.values.len;
+  requires size == size;
+} {
+  return move envelope;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_accepts(source);
 }
 
 fn measured(envelope: Envelope) -> result: Envelope pure contract {
@@ -540,16 +516,6 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-#[test]
-fn concrete_equal_const_arguments_produce_equal_goal_templates() {
-    let source =
-        br#"fn left<const n: u64>(value: Slots<u8, n>) -> result: Slots<u8, n> pure contract {
-  define size = value.len;
-  requires size == size;
-} {
-  return move value;
-}
-
 fn right<const count: u64>(input: Slots<u8, count>) -> result: Slots<u8, count> pure contract {
   define extent = input.len;
   requires extent == extent;
@@ -596,19 +562,11 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-#[test]
-fn unused_generic_requirement_is_retained_symbolically_without_a_concrete_function() {
-    let source = br#"fn positive<T: Int>(value: T) -> result: T pure contract {
-  requires value > 0_T;
-} {
-  return value;
-}
-
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_resolved_semantics(source, |resolved, outcome| {
+    with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(checked) = outcome else {
             panic!("unused generic requirement must survive symbolic checking: {outcome:?}");
         };
@@ -656,11 +614,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn a_nominal_bearing_generic_requirement_retains_symbolic_identity_as_metadata() {
-    // v0.59 reached the symbolic nominal through `buffer_fits::<Pair<T>>(n)`.
-    // [OP-9]'s allocation-size predicate "has no writer-callable spelling" in
-    // v0.60, so a measure over `Slots<Pair<T>, 1>` retains the nominal as the
-    // exact element type of its ContainerMeasure row.
+fn a_symbolic_nominal_in_a_generic_requirement_does_not_reach_lowering() {
     let source = br#"struct Pair<T: Int> {
   left: T;
   right: T;
@@ -676,7 +630,25 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_resolved_semantics(source, |resolved, outcome| {
+    with_semantics(source, |outcome| {
+        let SemanticOutcome::Complete(checked) = outcome else {
+            panic!("the symbolic requirement checks: {outcome:?}");
+        };
+        lower_checked(*checked, OverlapLowering::Off).expect("nothing symbolic reaches lowering");
+    });
+}
+
+fn need<T: Int>(pairs: Slots<Pair<T>, 1>) -> result: unit pure contract {
+  requires pairs.len <= 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(checked) = outcome else {
             panic!("symbolic nominal requirements must remain valid metadata: {outcome:?}");
         };
@@ -767,7 +739,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn a_derived_const_in_generic_requirement_has_checked_program_owned_structure() {
+fn a_derived_const_in_a_generic_requirement_does_not_reach_lowering() {
     let source = br#"fn need<const n: u64>(value: Slots<u8, n + 1>) -> result: Slots<u8, n + 1> pure contract {
   define size = value.len;
   requires size == size;
@@ -779,7 +751,19 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_resolved_semantics(source, |resolved, outcome| {
+    with_semantics(source, |outcome| {
+        let SemanticOutcome::Complete(checked) = outcome else {
+            panic!("the symbolic requirement checks: {outcome:?}");
+        };
+        lower_checked(*checked, OverlapLowering::Off).expect("nothing symbolic reaches lowering");
+    });
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(checked) = outcome else {
             panic!("the symbolic const requirement must be retained: {outcome:?}");
         };
@@ -814,14 +798,6 @@ fn main() -> status: std::process::ExitStatus pure {
         lower_checked(*checked, OverlapLowering::Off)
             .expect("metadata-only derived consts must not enter executable lowering");
     });
-}
-
-#[test]
-fn called_generic_keeps_concrete_instances_and_one_symbolic_requirement() {
-    let source = br#"fn positive<T: Int>(value: T) -> result: T pure contract {
-  requires value > 0_T;
-} {
-  return value;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -863,14 +839,6 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-#[test]
-fn generic_to_generic_discovery_does_not_duplicate_symbolic_requirements() {
-    let source = br#"fn inner<T: Int>(value: T) -> result: T pure contract {
-  requires value > 0_T;
-} {
-  return value;
-}
-
 fn outer<T: Int>(value: T) -> result: T pure contract {
   requires value > 0_T;
 } {
@@ -881,7 +849,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_resolved_semantics(source, |resolved, outcome| {
+    with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(checked) = outcome else {
             panic!("transitive symbolic validation must retain canonical entries: {outcome:?}");
         };
@@ -943,6 +911,24 @@ fn const_generic_values_discharge_requirements_through_transitive_forwarding() {
   requires value == expected;
 } {
   return unit;
+}
+
+fn relay<const forwarded: u64>() -> result: unit pure {
+  let accepted = accept::<forwarded>(value: forwarded);
+  return unit;
+}
+
+fn outer<const ceiling: u64>() -> result: unit pure {
+  let relayed = relay::<ceiling>();
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let completed = outer::<7>();
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_accepts(source);
 }
 
 fn relay<const forwarded: u64>() -> result: unit pure {

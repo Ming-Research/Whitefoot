@@ -28,7 +28,7 @@ use super::super::super::super::places::compare::{
 };
 use super::super::super::separations::{ComparedEntry, EventSite, OpenPairs, OpenRule, call_comparison};
 use super::super::super::boundary_names::{BoundaryNames, Naming};
-use super::super::super::contract_reads::{ContractReadStep, range_term_goal, row_call_steps};
+use super::super::super::contract_reads::{ContractReadStep, position_goal, row_call_steps};
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
 };
@@ -717,17 +717,10 @@ impl<'unit> Checker<'_, 'unit> {
                         });
                         contract_indices.push((captured, goal));
                     }
-                    ContractReadStep::Computed(term, definitions) => {
+                    ContractReadStep::Computed(at) => {
                         let mut pending = Vec::new();
-                        let goal = range_term_goal(
-                            term,
-                            signature,
-                            definitions,
-                            node,
-                            &mut contract_position,
-                            &mut pending,
-                        )
-                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                        let goal = position_goal(at, signature, node, &mut contract_position, &mut pending)
+                            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                         for (capture, template) in pending {
                             let image = self.instantiate_goal_expression(
                                 check_context,
@@ -914,8 +907,6 @@ impl<'unit> Checker<'_, 'unit> {
                 argument_nodes,
                 arguments,
                 actual_captures,
-                goal_arguments,
-                goal_regions: Vec::new(),
                 requirements: Vec::new(),
                 routed_requirements: Vec::new(),
                 result,

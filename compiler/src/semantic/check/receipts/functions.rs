@@ -1,4 +1,4 @@
-//! [MOD-8] what the draft's judgment keeps of a function for a later check:
+//! [MOD-8] what the judgment keeps of a function for a later check:
 //! that it was accepted and whether its entry is reachable, how its body
 //! accumulates the referent of a parameter [PAR-4], and what of it may
 //! overlap [PAR-1, PAR-2].
@@ -7,7 +7,7 @@
 //! of the contract table, the callee rows and contracts of the functions it
 //! names and the types and constants it names, and from no other function's
 //! body. The key of its proof is the text of exactly that, closed under
-//! naming and spelled as the active key is. How its body accumulates a
+//! naming and spelled as every receipt's key is. How its body accumulates a
 //! parameter's referent depends on the same inputs, and on such answers about
 //! the functions it calls. Its permissions depend on those inputs and answers,
 //! and on what each named function's boundary reaches and each named type
@@ -77,7 +77,7 @@ struct Tables<'k> {
     items: &'k ItemSpellings,
 }
 
-const PROOF: &[u8] = b"draft proof 1\n";
+const PROOF: &[u8] = b"proof 2\n";
 
 fn digest(text: &[u8]) -> [u8; 32] {
     Sha256::digest(text).into()
@@ -92,12 +92,10 @@ fn record_key(kind: &str, of: &[u8; 32]) -> Vec<u8> {
 }
 
 /// The text of a call's view of `callee`. The writes its body exhibits shape
-/// only the words of a rejection's repair [DIAG-1], and the transports, which
-/// follow from the modes and the writes, are read by the active checker alone.
+/// only the words of a rejection's repair [DIAG-1], and the transports follow
+/// from the modes and the writes.
 fn row_text(callee: &EntailmentCallee) -> String {
     let EntailmentCallee {
-        range_boundary,
-        range_requirements,
         storage_row,
         given_result,
         parameter_declarations,
@@ -109,7 +107,7 @@ fn row_text(callee: &EntailmentCallee) -> String {
         parameter_transports: _,
     } = callee;
     format!(
-        "{range_boundary:?} {range_requirements:?} {storage_row:?} {given_result:?}\n{parameter_declarations:?}\n\
+        "{storage_row:?} {given_result:?}\n{parameter_declarations:?}\n\
          {parameter_modes:?}\n{parameter_types:?}\n{parameter_writes:?}\n{parameter_reads:?}"
     )
 }
@@ -179,16 +177,15 @@ impl Checker<'_, '_> {
             .reach
             .filter(|_| lowered)
             .and_then(|reach| self.permission_text(tables, reach, index, proved, &mut text))
-            .map(|()| record_key("draft permission 1", &digest(text.text.as_bytes())));
+            .map(|()| record_key("permission 2", &digest(text.text.as_bytes())));
         FunctionKeys { proof: Some(proof), body: Some(body), permission }
     }
 
     /// Writes what the judgment of `functions[index]` reads.
     fn proof_text(&self, tables: &Tables<'_>, index: usize, text: &mut StableText) -> Option<()> {
         let CheckedFunctionInventory { function, binding_names } = tables.functions.get(index)?;
-        text.label("draft function");
+        text.label("function");
         self.push_goal(tables, &analyzed_rendering(function), text)?;
-        self.push_goal(tables, &format!("{:?}\n{:?}", function.entry_reference_statements, function.obligations), text)?;
         text.label("bindings");
         self.push_goal(tables, &format!("{binding_names:?}"), text)?;
         text.label("contracts");
@@ -283,11 +280,10 @@ impl Checker<'_, '_> {
                     kind,
                     linear,
                     nocopy,
-                    type_invariant,
                     result_list,
                 } = self.types.nominals.get(position)?;
                 format!(
-                    "nominal\n{kind:?}\n{linear:?} {nocopy:?} {type_invariant:?} {result_list:?}\n{}",
+                    "nominal\n{kind:?}\n{linear:?} {nocopy:?} {result_list:?}\n{}",
                     contracts.invariants_text(NominalId(id))
                 )
             }
@@ -390,7 +386,7 @@ impl<'r> PermissionRecords<'r> {
     /// The key of the answer to `question`.
     fn answer_key(&self, (callee, position): Question) -> Option<Vec<u8>> {
         let body = self.receipts.keys_of(callee as usize)?.body.as_ref()?;
-        Some(record_key(&format!("draft accumulation 1\n{position}"), body))
+        Some(record_key(&format!("accumulation 2\n{position}"), body))
     }
 }
 

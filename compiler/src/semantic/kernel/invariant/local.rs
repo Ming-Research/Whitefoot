@@ -13,7 +13,7 @@ use super::super::certificate::written::NotPosed;
 use super::super::certificate::{self, Outcome as Certificate, Target};
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Relation};
-use super::super::sources::contracts::{Binder, Contract, clause_measures, owed_reads, relation_bounds, selection_goal};
+use super::super::sources::contracts::{Binder, Contract, clause_measures, selection_goal};
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{Formed, RecordKind};
 use super::super::sources::own::OwnKey;
@@ -21,7 +21,6 @@ use super::super::sources::{Certified, Claim, Goal, Slot, Unsupported, Walk, pay
 use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{Point, State, StateFailure};
 use crate::NodePath;
-use crate::semantic::obligations::OwedIn;
 use crate::semantic::{RelationPlace, SemanticRule};
 
 /// Answers the local invariant record `record` owed at `point`, and adds
@@ -50,17 +49,7 @@ pub(crate) fn record(
     };
     let binder = Binder::Body { at: point, results: None };
     let mut bounded = true;
-    for (read, subscript) in owed_reads(function, contract, RelationPlace::LocalInvariant, &entry.site) {
-        let formed = relation_bounds(walk, state, &binder, RelationPlace::LocalInvariant, contract, subscript, &[])?;
-        let answer = walk.answered(state, derivation, point, read, formed)?;
-        bounded &= answer.as_ref().is_some_and(|answer| answer.outcome == Outcome::Proved);
-        if let Some(answer) = answer {
-            walk.sources.answers[read as usize] = Slot::One(Box::new(answer));
-        }
-    }
-    // One the active checker has no form of has no record of its reads.
-    let moved = if contract.moved { contract.selections() } else { Vec::new() };
-    for (read, selection) in moved.into_iter().enumerate() {
+    for (read, selection) in contract.owed_selections().into_iter().enumerate() {
         let formed = selection_goal(walk, state, &binder, RelationPlace::LocalInvariant, contract, selection, &[])?;
         bounded &= walk.own_bound(state, derivation, OwnKey::read(point, &contract.node, read), formed)?;
     }
@@ -110,16 +99,7 @@ pub(crate) fn record(
     let written = entry.rule == SemanticRule::Prf1 || walk.context.contracts.certificate(function.id, &entry.site).is_some();
     let (outcome, payload) = if written {
         match certified(walk, state, derivation, point, record, (&entry.site, contract), &formed)? {
-            Some(answered) => {
-                for (slot, record) in walk.sources.answers.iter_mut().zip(&function.obligations) {
-                    if record.owed_in == OwedIn::CertificateStep
-                        && record.site.components().starts_with(entry.site.components())
-                    {
-                        *slot = Slot::Certified;
-                    }
-                }
-                answered
-            }
+            Some(answered) => answered,
             None => return Ok(()),
         }
     } else {

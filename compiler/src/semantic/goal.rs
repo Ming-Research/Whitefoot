@@ -6,66 +6,29 @@ use super::model::{
     CheckedPlaceStep, CheckedSetTarget, CheckedType, CheckedValue, FunctionId, MeasuredKind,
 };
 
-/// One function requirement, split into predicate and occurrence identity.
-///
-/// The requires-clause path belongs to diagnostics and retained metadata. It is
-/// deliberately outside [`GoalTemplate`]'s equality, so two requirements with
-/// the same alpha-expanded typed predicate compare equal even when their
-/// source occurrences differ.
+/// One requirement a function's calls and entry record: a written clause, or a
+/// type invariant taken over a parameter. What it states is in the unit's
+/// contract table.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedRequirement {
-    pub(crate) template: GoalTemplate,
-    /// Exact `requires_clause` occurrence. It is diagnostic/provenance
-    /// identity only and never an executable trap record.
+    /// The `requires_clause`'s relation or the `type_invariant` it is.
     pub(crate) clause: NodePath,
-    /// [TYPE-11] the parameter ordinal a type invariant is taken over, which
+    /// [REL-3] the parameter ordinal a type invariant is taken over, which
     /// tells apart the requirements one `type_invariant` gives two
     /// parameters; `None` for a written `requires_clause`.
     pub(crate) subject: Option<u32>,
 }
 
-/// The finite typed predicate carried by one [FN-8] callable boundary.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct GoalTemplate {
-    pub(crate) root: GoalExpression,
-}
-
-impl GoalTemplate {
-    pub(crate) fn new(root: GoalExpression) -> Self {
-        Self { root }
-    }
-}
-
-/// One fully substituted goal at a concrete call occurrence.
-///
-/// This wrapper prevents a caller from accidentally treating a formal-bearing
-/// template as a caller-state predicate. Construction succeeds only after
-/// every formal datum has been replaced by its pre-transfer actual image.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct ConcreteGoal {
-    pub(crate) root: GoalExpression,
-}
-
-impl ConcreteGoal {
-    pub(crate) fn new(root: GoalExpression) -> Self {
-        Self { root }
-    }
-}
-
-/// The concrete predicate and source occurrence retained for one user call.
-///
-/// The callee instance is the surrounding `CheckedExpression::UserCall`
-/// function id. The requires-clause path is occurrence/provenance identity only;
-/// it is deliberately absent from `ConcreteGoal` equality.
+/// One requirement a user call owes. The callee instance is the surrounding
+/// `CheckedExpression::UserCall` function id.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedCallRequirement {
     pub(crate) requires_clause: NodePath,
-    /// [TYPE-11] the requirement's subject ordinal [`CheckedRequirement::subject`].
+    /// The requirement's [`CheckedRequirement::subject`].
     pub(crate) subject: Option<u32>,
-    pub(crate) goal: ConcreteGoal,
 }
 
-/// One node of an alpha-expanded requirement predicate.
+/// One node of a formed value: a call's argument, or an offset its row takes.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum GoalExpression {
     Datum(GoalDatum),
@@ -144,7 +107,7 @@ impl GoalExpression {
     }
 }
 
-/// One typed leaf in a requirement template or concrete proof goal.
+/// One typed leaf of such a value.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum GoalDatum {
     /// A formal is identified by position, not source spelling or declaration.

@@ -266,9 +266,9 @@ fn main() -> status: ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-no-such-step.wf",
+        name: "relation-no-such-step.wf",
         rejected: include_bytes!(
-            "../../../../tests/conformance/cases/range1-neg-index-below-element.wf"
+            "../../../../tests/conformance/cases/rel5-neg-a-relation-s-range-step-over-an-array.wf"
         ),
         rule: "REL-5",
         sentences: &[
@@ -280,8 +280,8 @@ fn main() -> status: ExitStatus pure {
         repaired: &[br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
-fn inspect(rows: &[u64]) -> result: unit pure contract {
-  requires forall observed(k in 0_u64..rows^.len): rows^[k] == 0_u64;
+fn probe(a: Array<u64, 4>) -> r: unit pure contract {
+  requires a[0_u64] == 1_u64;
 } {
   return unit;
 }

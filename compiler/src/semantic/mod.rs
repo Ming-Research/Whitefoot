@@ -5,7 +5,6 @@
 //! language feature not implemented yet is reported as an unsupported compiler
 //! capability, never as a source-language rejection.
 
-mod affine;
 mod analysis_form;
 mod calls;
 mod cell_content;
@@ -65,7 +64,7 @@ pub(crate) use overlap::{
 };
 
 pub(crate) use model::{
-    BindingId, CheckedArrayRoot, CheckedBodyDisposition, CheckedBooleanOperation, CheckedConst,
+    BindingId, CheckedArrayRoot, CheckedBodyDisposition, CheckedBooleanOperation,
     CheckedContainerRoot, CheckedConversionMode, CheckedEffectStep, CheckedElement,
     CheckedEnumType, CheckedExpression, CheckedFloatOperation, CheckedFunction,
     CheckedIntegerOperation, CheckedLoopId, CheckedMatchArm, CheckedMatchSelection,

@@ -112,15 +112,18 @@ pub(crate) trait Env {
 pub(crate) enum Unanswered {
     /// The written form fails a condition of [REL-5].
     Refused(Refusal),
-    /// A rule the draft defines before REL-5 rejects the form at this node
-    /// [DIAG-4].
-    Preceded(&'static str),
+    /// A reference is not followed by `^` before a step below its referent,
+    /// which [TYPE-7] rejects, a rule defined before REL-5 [DIAG-4].
+    Unfollowed,
     /// An operation's operands or written type arguments meet no row of its
     /// family [OP-7].
     Untyped(Untyped),
-    /// A range step over a base of this type, which gives no range kind
-    /// [REF-4].
-    Rangeless(CheckedType),
+    /// The selected value has no step of the written form, which the rule of
+    /// that form rejects, one defined before REL-5 [DIAG-4]: a range step
+    /// over a base that gives no range kind [REF-4], a referent step after no
+    /// reference [TYPE-7], a subscript of a value without elements [OP-4], or
+    /// a member the value's type does not declare [TYPE-5].
+    Stepless(Selected),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
@@ -166,7 +169,7 @@ pub(crate) enum Name {
 }
 
 /// What a place's suffixes have selected so far.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Selected {
     Value(CheckedType),
     /// A reference binding not yet followed by `^`; a range reference's
@@ -395,7 +398,7 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
 pub(crate) fn value_failure(node: NodeId, env: &dyn Env) -> Option<FormationFailure> {
     let mut former = Former::new(env);
     let failure = former.define(node, &[], false).err()?;
-    if matches!(failure.kind, FailureKind::Preceded { .. }) && former.stands_for(node, failure.node).unwrap_or(false) {
+    if matches!(failure.kind, FailureKind::Preceded(_)) && former.stands_for(node, failure.node).unwrap_or(false) {
         return None;
     }
     Some(failure.at(env.tree(), node))
@@ -420,9 +423,9 @@ struct Failure {
 enum FailureKind {
     Pending(Box<super::PendingRead>),
     Refused(Refusal),
-    Preceded { rule: &'static str, whole: ReadWhole },
+    Preceded(ReadWhole),
     Untyped(Option<(CheckedType, CheckedType)>),
-    Rangeless(CheckedType),
+    Stepless(Selected),
     Malformed,
 }
 
@@ -433,10 +436,10 @@ impl Failure {
             kind: FailureKind::Refused(reason),
         }
     }
-    fn preceded(node: NodeId, rule: &'static str, whole: ReadWhole) -> Self {
+    fn preceded(node: NodeId, whole: ReadWhole) -> Self {
         Self {
             node: Some(node),
-            kind: FailureKind::Preceded { rule, whole },
+            kind: FailureKind::Preceded(whole),
         }
     }
     fn malformed(node: NodeId) -> Self {
@@ -455,12 +458,12 @@ impl Failure {
             node: Some(node),
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
-                Unanswered::Preceded(rule) => FailureKind::Preceded { rule, whole: ReadWhole::Reference },
+                Unanswered::Unfollowed => FailureKind::Preceded(ReadWhole::Reference),
                 Unanswered::Untyped(Untyped::Operand { expected, found, .. }) => {
                     FailureKind::Untyped(Some((expected, found)))
                 }
                 Unanswered::Untyped(Untyped::Row | Untyped::At(_)) => FailureKind::Untyped(None),
-                Unanswered::Rangeless(base) => FailureKind::Rangeless(base),
+                Unanswered::Stepless(base) => FailureKind::Stepless(base),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
@@ -486,9 +489,9 @@ impl Failure {
         match self.kind {
             FailureKind::Pending(read) => FormationFailure::Pending(read),
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
-            FailureKind::Preceded { rule, whole } => FormationFailure::Preceded { node, rule, whole },
+            FailureKind::Preceded(whole) => FormationFailure::Preceded { node, whole },
             FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
-            FailureKind::Rangeless(base) => FormationFailure::Rangeless { node, base },
+            FailureKind::Stepless(base) => FormationFailure::Stepless { node, base },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
     }
@@ -1455,7 +1458,7 @@ impl Former<'_> {
     /// affine expression over one is refused, whichever type a row of the
     /// family takes there: it has none [REL-3].
     fn selected(&self, node: NodeId, written: &[NodeId], answer: Result<CallForm, Unanswered>) -> Formation<CallForm> {
-        if !matches!(answer, Ok(CallForm::Connective(_)) | Err(Unanswered::Refused(_) | Unanswered::Preceded(_))) {
+        if !matches!(answer, Ok(CallForm::Connective(_)) | Err(Unanswered::Refused(_))) {
             for operand in written {
                 if self.is_over_binder(*operand)? {
                     return Err(Failure::refused(*operand, Refusal::BinderOperand));
@@ -2029,10 +2032,10 @@ impl Former<'_> {
                 _ => Ok(Value::Place(read, ty)),
             },
             // [TYPE-7] a reference not followed by `^`, or a run read whole.
-            Selected::Holder { range: false, .. } => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Reference)),
-            Selected::Holder { range: true, .. } => Err(Failure::preceded(place, "TYPE-7", ReadWhole::RangeReference)),
-            Selected::Run(_) => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Run)),
-            Selected::Pages(_) => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Pages)),
+            Selected::Holder { range: false, .. } => Err(Failure::preceded(place, ReadWhole::Reference)),
+            Selected::Holder { range: true, .. } => Err(Failure::preceded(place, ReadWhole::RangeReference)),
+            Selected::Run(_) => Err(Failure::preceded(place, ReadWhole::Run)),
+            Selected::Pages(_) => Err(Failure::preceded(place, ReadWhole::Pages)),
         }
     }
 

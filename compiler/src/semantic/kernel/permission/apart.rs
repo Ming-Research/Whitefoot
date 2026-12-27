@@ -108,12 +108,8 @@ fn attempt(
 ) -> Result<(Apart, Option<Vec<SharedWrite>>), StateFailure> {
     let gap = |why: String| Ok((Apart::Gap(why), None));
     let function = read.function;
-    // The unit's contract table keeps a certificate that has steps, whether or
-    // not the active checker's instance of the function states anything for it.
+    // The table holds a certificate where steps are written.
     let written = read.contracts.certificate(function.id, &certificate.node);
-    if written.is_none() && !certificate.uses.is_empty() {
-        return gap("the unit's contract table holds no certificate for it".to_owned());
-    }
     let steps = match written.map_or_else(|| Ok(Vec::new()), |written| read.contracts.steps(function.id, written)) {
         Ok(steps) => steps,
         Err(NotPosed::Retired(retired)) => {

@@ -236,7 +236,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                             })
                             .collect(),
                         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-                        Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => Vec::new(),
+                        Slot::Unanswered | Slot::Condition(_) | Slot::Unowed => Vec::new(),
                     };
                     for answer in answers {
                         let outcome = if answer.contradictory == Some(true) {

@@ -404,7 +404,7 @@ impl<'f> Alone<'_, 'f> {
             .loops
             .get(&id)
             .into_iter()
-            .flat_map(|counted| counted.invariants.iter().map(|clause| &clause.node).chain(&counted.moved).cloned());
+            .flat_map(|counted| counted.invariants.iter().cloned());
         recorded.chain(own).collect()
     }
 
@@ -462,8 +462,6 @@ impl<'f> Alone<'_, 'f> {
                 Slot::Inputs(inputs) => {
                     stopped.is_none() && inputs.iter().all(|(_, answer)| answer.outcome == Outcome::Proved)
                 }
-                // A step of a certificate, which its target's judgment covers.
-                Slot::Certified => true,
                 // The draft's exchange owes no invariant [REL-3, OP-11], and
                 // whether a test is redundant is no obligation of the
                 // execution [OP-5].
@@ -484,7 +482,8 @@ impl<'f> Alone<'_, 'f> {
             let OwnSlot::Judged(drafted) = slot else {
                 continue;
             };
-            if drafted.answer.outcome == Outcome::Proved {
+            // A local invariant's reads are of its proof.
+            if drafted.answer.outcome == Outcome::Proved || drafted.kind == OwnKind::LocalReads {
                 continue;
             }
             let inside = match &drafted.owed {
@@ -509,13 +508,13 @@ impl<'f> Alone<'_, 'f> {
             }
         }
         // One the walk went over and did not answer is not derived either. A
-        // local invariant's reads are of its proof, and a member that owes
+        // member that owes
         // what an atomic statement does is never judged alone.
         let unanswered = walk.sources.unanswered_own().find(|(record, _)| {
             extent.holds(record.key.point)
                 && self.inside(statements, &record.site)
                 && !settled.contains(&record.key.clause)
-                && record.kind != OwnKind::MovedLocalReads
+                && record.kind != OwnKind::LocalReads
                 && record.key.carried.as_ref().is_none_or(|(_, atomic)| atomic.is_none())
         });
         if let Some((record, _)) = unanswered {
@@ -617,7 +616,6 @@ const fn of_local_invariant(kind: RecordKind) -> bool {
     matches!(
         kind,
         RecordKind::LocalInvariant
-            | RecordKind::CertificateBounds
             | RecordKind::RelationBounds(RelationPlace::LocalInvariant)
     )
 }
@@ -625,7 +623,7 @@ const fn of_local_invariant(kind: RecordKind) -> bool {
 /// What a record's obligation is, for the permission report.
 const fn record_name(kind: RecordKind) -> &'static str {
     match kind {
-        RecordKind::Bounds | RecordKind::RelationBounds(_) | RecordKind::CertificateBounds => "the bound of a subscript",
+        RecordKind::Bounds | RecordKind::RelationBounds(_) => "the bound of a subscript",
         RecordKind::IntegerDomain | RecordKind::ConversionDomain => "the domain of an operation",
         RecordKind::RangeFormation(_) | RecordKind::RangeEndpoints => "the bounds of a range",
         RecordKind::CallRequirement | RecordKind::CarriedRequirement => "a requirement of a call",
@@ -643,11 +641,7 @@ const fn record_name(kind: RecordKind) -> &'static str {
 /// What the obligation of one of the checker's own records is.
 const fn own_name(kind: OwnKind) -> &'static str {
     match kind {
-        OwnKind::PostconditionReads
-        | OwnKind::MovedRequirementReads
-        | OwnKind::MovedPostconditionReads
-        | OwnKind::MovedHeaderReads
-        | OwnKind::MovedLocalReads => record_name(RecordKind::Bounds),
+        OwnKind::RequirementReads | OwnKind::PostconditionReads | OwnKind::HeaderReads | OwnKind::LocalReads => record_name(RecordKind::Bounds),
         OwnKind::IntegerDomain | OwnKind::ConversionDomain => record_name(RecordKind::IntegerDomain),
         OwnKind::CallRequirement | OwnKind::RangeRequirement | OwnKind::MovedRequirement => {
             record_name(RecordKind::CallRequirement)

@@ -99,22 +99,22 @@ fn a_function_with_an_unanswered_record_is_never_accepted() {
         (
             "a requirement of a new form",
             format!("{below}{}", probe("", "", "  below(n: 5_u64);\n")),
-            &[OwnKind::MovedRequirementReads, OwnKind::MovedRequirement],
+            &[OwnKind::RequirementReads, OwnKind::MovedRequirement],
         ),
         (
             "a postcondition of a new form",
             "fn probe() -> r: u64 pure contract {\n  ensures r <= table[1_u64];\n} {\n  return 5_u64;\n}\n".to_owned(),
-            &[OwnKind::MovedPostconditionReads, OwnKind::MovedPostcondition],
+            &[OwnKind::PostconditionReads, OwnKind::MovedPostcondition],
         ),
         (
             "a header invariant of a new form",
             probe("", "", &header("low: x <= table[1_u64]")),
-            &[OwnKind::MovedHeaderReads, OwnKind::MovedHeaderInvariant],
+            &[OwnKind::HeaderReads, OwnKind::MovedHeaderInvariant],
         ),
         (
             "a local invariant of a new form",
             probe("", "", "  let x = 5_u64;\n  invariant low: x <= table[1_u64];\n"),
-            &[OwnKind::MovedLocalReads],
+            &[OwnKind::LocalReads],
         ),
     ]);
 }
@@ -146,12 +146,12 @@ fn a_declaration_with_an_unanswered_record_is_never_accepted() {
         (
             "a member",
             "interface Scan {\n  fn run(a: &Array<u64, 10>, i: u64) -> r: u64 pure contract {\n    requires i <= table[0_u64];\n    requires a^[i] <= 3_u64;\n    requires forall low(j in 0_u64..table[2_u64]): a^[j] <= 3_u64;\n  };\n}\n".to_owned(),
-            &[OwnKind::MovedRequirementReads, OwnKind::RangeEndpoints],
+            &[OwnKind::RequirementReads, OwnKind::RangeEndpoints],
         ),
         (
             "a type's own invariant",
             "struct Row {\n  cells: Array<u64, 4>;\n  invariant first(v): v.cells[0_u64] <= table[0_u64];\n}\n".to_owned(),
-            &[OwnKind::MovedRequirementReads],
+            &[OwnKind::RequirementReads],
         ),
     ]);
 }

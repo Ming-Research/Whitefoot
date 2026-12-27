@@ -180,8 +180,6 @@ fn calling(function: &CheckedFunction, called: FunctionId, site: &NodePath) -> C
             })
             .collect(),
         actual_captures: Vec::new(),
-        goal_arguments: Vec::new(),
-        goal_regions: Vec::new(),
         requirements: Vec::new(),
         routed_requirements: Vec::new(),
         result: function.result,

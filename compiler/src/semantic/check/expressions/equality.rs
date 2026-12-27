@@ -67,11 +67,6 @@ impl TypeContext<'_> {
                     return self.equality_place_type(context.check_context, node, bindings);
                 }
                 Production::Atom => {
-                    if let Some(value) =
-                        self.postcondition_result_placeholder(context.check_context, node)?
-                    {
-                        return Ok(Some(value.ty()));
-                    }
                     if let Some(place) = self
                         .declarations
                         .tree
@@ -114,9 +109,6 @@ impl TypeContext<'_> {
         place: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<Option<CheckedType>, CheckStop> {
-        if let Some(value) = self.postcondition_result_placeholder(context, place)? {
-            return Ok(Some(value.ty()));
-        }
         let base = self
             .declarations
             .tree

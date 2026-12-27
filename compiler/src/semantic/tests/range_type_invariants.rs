@@ -62,32 +62,7 @@ fn forward(c: &Context, owner: u64) -> result: unit reads(c.orders), writes(c.bl
 }}
 {MAIN}"
     );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}");
-        };
-        let paint = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "paint")
-            .unwrap();
-        assert_eq!(paint.range_facts.requirements.len(), 1);
-        assert_eq!(
-            paint
-                .range_facts
-                .postconditions
-                .iter()
-                .filter(|post| post.owed)
-                .count(),
-            1
-        );
-        let forward = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "forward")
-            .unwrap();
-        assert_eq!(forward.range_facts.requirements.len(), 1);
-    });
+    super::assert_accepts(source.as_bytes());
 }
 
 #[test]

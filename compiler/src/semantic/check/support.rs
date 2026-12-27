@@ -97,7 +97,7 @@ impl<'unit> DeclarationInventory<'unit> {
             let record = self
                 .resolved
                 .postconditions()
-                .get(context.record)
+                .get(context)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let mut uses = record
                 .provisional_uses
@@ -188,7 +188,7 @@ impl<'unit> DeclarationInventory<'unit> {
             let record = self
                 .resolved
                 .postconditions()
-                .get(context.record)
+                .get(context)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             if let Some(usage) = record
                 .provisional_uses
@@ -257,6 +257,12 @@ impl<'unit> DeclarationInventory<'unit> {
             stop => stop,
         })
     }
+    /// The rejection `kind` at `node` of a type invariant whose struct may not
+    /// declare it [REL-5].
+    pub(super) fn misplaced_invariant<T>(&self, node: NodeId, kind: SemanticIssueKind) -> Result<T, CheckStop> {
+        self.formed(self.issue_node(SemanticRule::Rel5, node, kind), 4)
+    }
+
     /// Whether the reference `value` holds is no implicit read [TYPE-7] where a
     /// value is required: it names a run, or it is formed there by `&`, and
     /// condition 1 judges a reference binding alone.

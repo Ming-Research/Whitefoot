@@ -258,7 +258,7 @@ impl<'unit> Checker<'_, 'unit> {
                 Ok(Checker::continuing_statement(statement, value.effects))
             }
             Production::InvariantStmt => {
-                self.check_local_invariant(context, node, bindings, scope.loops.len())
+                self.check_local_invariant(context, node, bindings)
             }
             // [FN-1, GRAM-4] a `return` writes exactly as many expressions as
             // the enclosing declaration writes results, and expression i

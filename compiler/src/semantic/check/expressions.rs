@@ -829,16 +829,6 @@ impl<'unit> Checker<'_, 'unit> {
         loop_depth: usize,
         place_context: PlaceUseContext,
     ) -> Result<TypedExpression, CheckStop> {
-        let FunctionContext { check_context, .. } = context;
-        if let Some(value) = self
-            .types
-            .postcondition_result_placeholder(check_context, node)?
-        {
-            return Ok(TypedExpression::owned(
-                CheckedExpression::Constant(value),
-                EffectSet::NONE,
-            ));
-        }
         if let Some(literal) = self
             .types
             .declarations
@@ -989,15 +979,8 @@ impl<'unit> Checker<'_, 'unit> {
                 options,
             );
         }
-        // [MSR-3] an entry former's steps are the place's own, so a reference
-        // read without `^` inside it is refused below as one outside it is.
-        let projected_entry = check_context.active_postcondition.is_some()
-            && self
-                .types
-                .declarations
-                .tree
-                .has_fixed(pbase, crate::FixedTerminal::Entry)?;
-        if !self.types.declarations.tree.children(pbase)?.is_empty() && !projected_entry {
+        // [REL-5] an entry former outside a relation is refused before here.
+        if !self.types.declarations.tree.children(pbase)?.is_empty() {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         }
         let usage =
@@ -1654,14 +1637,12 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let carrier = self.types.declarations.tree.path(node)?.clone();
         let expression = match site.variant {
-            // A struct with region parameters declares generics, so it
-            // declares no type invariant [TYPE-11].
+            // A generic struct's invariants have no obligation records.
             None => CheckedExpression::ConstructStruct {
                 carrier,
                 nominal,
                 fields,
                 invariants: Vec::new(),
-                invariant_arguments: Vec::new(),
             },
             Some(variant) => CheckedExpression::ConstructEnum {
                 carrier,
@@ -1986,7 +1967,6 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let mut fields = Vec::with_capacity(written_fields.len());
-        let mut operands = Vec::with_capacity(written_fields.len());
         let mut effects = EffectSet::NONE;
         for (written, declared) in written_fields.into_iter().zip(&declared_fields) {
             if self
@@ -2035,23 +2015,16 @@ impl<'unit> Checker<'_, 'unit> {
                     },
                 );
             }
-            effects = effects.union(value.effects.clone());
-            fields.push(value.expression.clone());
-            operands.push((atom, declared.ty, value));
+            effects = effects.union(value.effects);
+            fields.push(value.expression);
         }
         let expression = match constructor {
-            Constructor::Struct(nominal) => {
-                let carrier = self.types.declarations.tree.path(node)?.clone();
-                let (invariants, invariant_arguments) =
-                    self.construction_invariants(context, &carrier, nominal, &operands, bindings)?;
-                CheckedExpression::ConstructStruct {
-                    carrier,
-                    nominal,
-                    fields,
-                    invariants,
-                    invariant_arguments,
-                }
-            }
+            Constructor::Struct(nominal) => CheckedExpression::ConstructStruct {
+                carrier: self.types.declarations.tree.path(node)?.clone(),
+                nominal,
+                fields,
+                invariants: self.carried_invariants(CheckedType::Nominal(nominal)),
+            },
             Constructor::Enum { nominal, variant } => CheckedExpression::ConstructEnum {
                 carrier: self.types.declarations.tree.path(node)?.clone(),
                 nominal,

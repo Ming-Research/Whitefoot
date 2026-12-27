@@ -12,6 +12,7 @@ use super::{Context, Goal, Unsupported, Walk, payloads, range_text};
 use crate::NodePath;
 use crate::diagnostic_repairs::described;
 use crate::ir::{
+    IrBlock,
     IrAnalysisInstruction, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrProof, IrStep, IrValueId,
 };
 use crate::semantic::obligations::ObligationFamily;
@@ -20,7 +21,7 @@ use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedMeasure};
 use crate::semantic::{RelationPlace, SemanticRule};
-use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
+use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::postcondition::CheckedPostcondition;
 
 /// What one record asks, as this block answers it.
@@ -34,9 +35,6 @@ pub(crate) enum RecordKind {
     /// postcondition's at one exit that selects it, a local invariant's at
     /// its point and a loop header invariant's at each input of its header.
     RelationBounds(RelationPlace),
-    /// [REL-4, PRF-1] the bounds of a subscript a certificate's comparison
-    /// step reads, which the certificate's own judgment answers.
-    CertificateBounds,
     /// [OP-17] an exact integer row's domain.
     IntegerDomain,
     /// [OP-17] an exact conversion's domain.
@@ -86,7 +84,6 @@ impl RecordKind {
             Self::CarriedRequirement | Self::CarriedPostcondition | Self::Construction | Self::AtomicExit => true,
             Self::Bounds
             | Self::RelationBounds(_)
-            | Self::CertificateBounds
             | Self::IntegerDomain
             | Self::ConversionDomain
             | Self::RangeFormation(_)
@@ -134,7 +131,6 @@ pub(crate) enum OwnKind {
     IntegerDomain,
     ConversionDomain,
     CallRequirement,
-    PostconditionReads,
     /// [REL-3, INV-2] a type invariant a site owes, its own or a part's
     /// lifted to its path, whether or not the checker forms a record for it:
     /// the goal answers the record where there is one.
@@ -154,33 +150,32 @@ pub(crate) enum OwnKind {
     /// exit its route selects, which the active checker's range judgment
     /// judges with no record.
     RangePostcondition,
-    /// The function's own requirement or postcondition only the new checker
-    /// has a form of ([`crate::semantic::model::MovedClause`]), or a callee's,
-    /// which nothing of the active checker judges: the bounds of each
-    /// subscript the requirement reads, at the entry after the earlier
-    /// requirements [REL-3, REL-4], or a type invariant's at its declaration,
-    MovedRequirementReads,
-    /// a callee's requirement, owed at the call [REL-3],
+    /// [REL-3, REL-4] the bounds of a subscript, or the variant of a payload
+    /// selection, that a relation of the function reads, before the relation's
+    /// own instance: a requirement's at the entry after the earlier
+    /// requirements, or a type invariant's at its declaration;
+    RequirementReads,
+    /// a postcondition's at each exit its route selects;
+    PostconditionReads,
+    /// a loop header invariant's at each input of its header, in its loop's
+    /// batch [STATE-5];
+    HeaderReads,
+    /// and a local invariant's at its point.
+    LocalReads,
+    /// [REL-3] a callee's requirement whose reads have a payload selection,
+    /// owed at the call,
     MovedRequirement,
-    /// the bounds of each subscript the postcondition reads, and
-    MovedPostconditionReads,
-    /// its instance, at each exit its route selects [REL-3, REL-4, REL-6].
+    /// such a postcondition of the function, at each exit its route selects,
     MovedPostcondition,
-    /// The same of a loop header invariant, at each input of its header in
-    /// its loop's batch [REL-3, STATE-5]: the bounds of each subscript it
-    /// reads, and
-    MovedHeaderReads,
-    /// its instance;
+    /// and such a loop header invariant, at each input of its header in its
+    /// loop's batch.
     MovedHeaderInvariant,
-    /// and the bounds of each subscript a local invariant reads, at its point:
-    /// its record owes the instance.
-    MovedLocalReads,
 }
 
 impl OwnKind {
     /// Whether the goal is owed at an exit of the function.
     pub(crate) const fn at_exit(self) -> bool {
-        matches!(self, Self::RangePostcondition | Self::MovedPostconditionReads | Self::MovedPostcondition)
+        matches!(self, Self::RangePostcondition | Self::PostconditionReads | Self::MovedPostcondition)
     }
 }
 
@@ -234,52 +229,38 @@ pub(crate) fn postcondition(function: &CheckedFunction, record: u32) -> Option<&
     }
 }
 
-/// Which records of a function its exits answer, and how often.
-#[derive(Debug, Default)]
-pub(crate) struct ExitRecords {
-    /// How many reachable exits owe each postcondition record and each
-    /// record of a subscript a postcondition reads; none for a record no
-    /// reachable exit owes.
-    pub(crate) owed: HashMap<u32, usize>,
-    /// The records of the subscripts a postcondition reads at one exit, by
-    /// the postcondition's block and the exit's statement.
-    reads: HashMap<(NodePath, NodePath), Vec<u32>>,
+/// How many reachable exits owe each postcondition record of a function; none
+/// for a record no reachable exit owes.
+pub(crate) fn exits_owed(state: &State<'_>) -> Result<HashMap<u32, usize>, StateFailure> {
+    let mut owed: HashMap<u32, usize> = HashMap::new();
+    for (block, ir) in state.form().blocks.iter().enumerate() {
+        let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
+        if !state.reachable(id) {
+            continue;
+        }
+        for instruction in &ir.instructions {
+            if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { record, .. })) = instruction {
+                *owed.entry(*record).or_default() += 1;
+            }
+        }
+    }
+    Ok(owed)
 }
 
-impl ExitRecords {
-    pub(crate) fn of(state: &State<'_>, function: &CheckedFunction) -> Result<Self, StateFailure> {
-        let mut records = Self::default();
-        for (index, record) in (0_u32..).zip(&function.obligations) {
-            if let (OwedIn::Relation { place: RelationPlace::Postcondition, clause }, Some(exit)) = (&record.owed_in, &record.exit) {
-                records.reads.entry((clause.clone(), exit.clone())).or_default().push(index);
+/// The record and the site of each header invariant of `function` that has
+/// one, among those owed in the header block `header`.
+pub(crate) fn header_records<'f>(function: &'f CheckedFunction, header: &IrBlock) -> Vec<(u32, &'f NodePath)> {
+    header
+        .instructions
+        .iter()
+        .filter_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record })) => {
+                let entry = function.obligations.get(*record as usize)?;
+                (kind(function, entry) == RecordKind::HeaderInvariant).then_some((*record, &entry.site))
             }
-        }
-        for (block, ir) in state.form().blocks.iter().enumerate() {
-            let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
-            if !state.reachable(id) {
-                continue;
-            }
-            for (index, instruction) in ir.instructions.iter().enumerate() {
-                let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { record, .. })) = instruction else {
-                    continue;
-                };
-                *records.owed.entry(*record).or_default() += 1;
-                for read in records.reads_at(state, function, Point { block: id, index }, *record).to_vec() {
-                    *records.owed.entry(read).or_default() += 1;
-                }
-            }
-        }
-        Ok(records)
-    }
-
-    /// The records of the subscripts the postcondition of `record` reads at
-    /// the exit `point`, in record order.
-    pub(crate) fn reads_at(&self, state: &State<'_>, function: &CheckedFunction, point: Point, record: u32) -> &[u32] {
-        postcondition(function, record)
-            .zip(exit_statement(state, point))
-            .and_then(|(owed, exit)| self.reads.get(&(owed.selector.block.clone(), exit.clone())))
-            .map_or(&[][..], Vec::as_slice)
-    }
+            _ => None,
+        })
+        .collect()
 }
 
 /// The statement of the exit that owes its postconditions at `point`, or
@@ -296,11 +277,7 @@ pub(crate) fn exit_statement<'f>(state: &State<'f>, point: Point) -> Option<&'f 
 pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> RecordKind {
     match &record.subject {
         ObligationSubject::Source { family, conjunct } => match family {
-            ObligationFamily::Bounds => match &record.owed_in {
-                OwedIn::Body => RecordKind::Bounds,
-                OwedIn::Relation { place, .. } => RecordKind::RelationBounds(*place),
-                OwedIn::CertificateStep => RecordKind::CertificateBounds,
-            },
+            ObligationFamily::Bounds => RecordKind::Bounds,
             ObligationFamily::IntegerDomain => RecordKind::IntegerDomain,
             ObligationFamily::ConversionDomain => RecordKind::ConversionDomain,
             ObligationFamily::RangeFormation => RecordKind::RangeFormation(*conjunct),
@@ -446,11 +423,9 @@ pub(crate) fn record_goal(
         RecordKind::IntegerDomain => domain_goal(walk, state, point, site, RecordKind::IntegerDomain),
         RecordKind::ConversionDomain => domain_goal(walk, state, point, site, RecordKind::ConversionDomain),
         RecordKind::Bounds => bounds_goal(walk, state, point, site),
-        RecordKind::RelationBounds(RelationPlace::Requirement) => super::contracts::requirement_bounds(walk, state, point, entry),
         RecordKind::RangeFormation(conjunct) => range_goal(walk, state, point, site, conjunct),
         RecordKind::CallRequirement => super::contracts::requirement_goal(walk, state, point, entry),
         RecordKind::RelationBounds(_)
-        | RecordKind::CertificateBounds
         | RecordKind::Postcondition
         | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
