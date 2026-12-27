@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Transfers
@@ -679,49 +680,25 @@ theorem trail_along (K : RowFacts R w permits src env start received m prior s f
     rw [← eq]
     exact .cons S act [] a a1 a1 before _ here (.nil _ _ _)
 
-/-- What `trail_on` says, where the acts of an edge begin (`EdgeFrom`). After a call that
-the row makes in place it is that of the acts that evaluate the call's arguments: the
-call's continuation has the roots and the referents of the state before it, and the
-arrival the same store. -/
+/-- The trail where the acts of an edge begin (`EdgeFrom`). After a call that the row
+makes in place it is that of the acts that evaluate the call's arguments: the arrival
+after the call has the same store. -/
 theorem trail_from (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     {st0 : State (R.setting src)} {a0 : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
-    (from_ : EdgeFrom R src m prior s f st0 a0 inputs) :
-    st0.WellFormed = true ∧ ((∃ v, inputs v) →
-      Separate st0 a0 ∧ ∃ t D O, Trail R w src m f fn.boundary o rt st0 a0 t D O) := by
-  have laws := K.premises.laws
+    (from_ : EdgeFrom R src m prior s f st0 a0 inputs) (some_ : ∃ v, inputs v) :
+    ∃ t D O, Trail R w src m f fn.boundary o rt st0 a0 t D O := by
   have start : ∀ S, Trail R w src m f fn.boundary o rt S (R.reading src m prior s f) m.store [] fun _ => False :=
     fun _ => ⟨.none, fun _ _ => rfl, fun _ h => (by cases h), fun _ _ _ _ _ _ h => h⟩
   cases from_ with
-  | point _ _ state stands =>
-    exact ⟨K.known.states _ _ state, fun _ => ⟨standing_apart K.known stands outside state, _, _, _, start _⟩⟩
+  | point => exact ⟨_, _, _, start _⟩
   | called q before after info S inputs args a1 targs own r into state stands taken =>
-    have at_ : stateAt (R.symbolic src) (R.derives src) (SPt.of f.point) = some S := state
-    have wf := K.known.states _ _ state
-    have mem := HeaderCounters.into_mem into (by intro is; cases is)
-    have reached : q ∈ topo (R.symbolic src).table :=
-      (Formed.topo_spec _ (Formed.table_nodup R src K.premises.reads)).2.2.2 _ mem fun d hd =>
-        Formed.table_fed R src K.premises.accepts K.premises.reads _ mem d hd
-    have here := K.known.formed.2 q reached
-    simp only [SymCode.formedAt, Bool.and_eq_true] at here
-    have formedIn := here.2
-    rw [into] at formedIn
-    simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
-    obtain ⟨⟨formedBefore, formedCall⟩, _⟩ := formedIn
-    have edge : (SPt.of f.point, some S, before) ∈ (R.symbolic src).transfers (R.derives src) := by
-      have found : (statesOf (R.symbolic src) (R.derives src)).lookup (SPt.of f.point) = some S := state
-      rw [← found]
-      unfold SrcCode.transfers
-      dsimp only
-      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, mem, List.mem_cons_self⟩))
-    have grown := (Identities.acts_ok laws before S wf formedBefore).2
-    have called := ((transfersExtend _ (R.derives src) laws).2.2.2.2.1 (S.applyAll before) info grown formedCall).2
-    have roots := call_from laws grown formedCall
-    refine ⟨called, ?_⟩
-    rintro ⟨_, ⟨v, hv, _⟩, _⟩
-    obtain ⟨sep, t, D, O, T⟩ := trail_along K (.point S inputs state stands) taken [] [] rfl (by simpa using edge)
-      (.nil _ _ _) wf formedBefore ⟨v, hv⟩ (standing_apart K.known stands outside state) ⟨_, _, _, start _⟩
-    exact ⟨sep.along roots rfl, t, D, O, T.along roots grown called rfl rfl⟩
+    obtain ⟨edge, formed, grown, called, roots⟩ := call_continues K.known K.premises.accepts into state
+    obtain ⟨_, ⟨v, hv, _⟩, _⟩ := some_
+    obtain ⟨_, t, D, O, T⟩ := trail_along K (.point S inputs state stands) taken [] [] rfl (by simpa using edge)
+      (.nil _ _ _) (K.known.states _ _ state) formed ⟨v, hv⟩ (standing_apart K.known stands outside state)
+      ⟨_, _, _, start _⟩
+    exact ⟨t, D, O, T.along roots grown called rfl rfl⟩
 
 /-- The trail of an arrival part of the way along an edge, where the run admits a
 valuation. -/
@@ -735,12 +712,12 @@ theorem trail_on (K : RowFacts R w permits src env start received m prior s f i 
   obtain ⟨st0, a0, before, after, inputs, edge, rfl, from_, came⟩ := on
   have formed := transfers_formed R src K.premises.accepts K.premises.reads _ _ _ edge
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at formed
-  obtain ⟨wf0, begun⟩ := trail_from K outside from_
+  obtain ⟨wf0, apart⟩ := begins_apart K.known K.premises.accepts outside from_
   obtain ⟨w, hw⟩ := some_
   obtain ⟨u, hu, _⟩ := Identities.acts_keep laws came wf0 formed.1.1 w hw
-  obtain ⟨sep, trail⟩ := begun ⟨u, hu⟩
   exact ⟨FormsProof.acts_wellFormed laws wf0 formed.1.1, formed.1.2,
-    trail_along K from_ came [] (acts ++ after) rfl (by simpa using edge) (.nil _ _ _) wf0 formed.1.1 ⟨w, hw⟩ sep trail⟩
+    trail_along K from_ came [] (acts ++ after) rfl (by simpa using edge) (.nil _ _ _) wf0 formed.1.1 ⟨w, hw⟩
+      (apart ⟨u, hu⟩) (trail_from K outside from_ ⟨u, hu⟩)⟩
 
 /-! ## The places of the function's own roots -/
 
