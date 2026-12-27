@@ -359,14 +359,16 @@ end TheRow
 
 section TheExpression
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
 /-- The operands of an expression, in order: from an arrival the walker stands
 beside, their acts, the next of the edge, are taken, and after them each name
 stands for its operand's value. -/
-theorem operands_evaluated (given : OperandPremises env m prior s f K fn rd q written)
+theorem operands_evaluated (given : OperandPremises env start received m prior s f K fn rd q
+    written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {ns : List Tree}
     {ps : List (List (Act (R.setting src)) × String)} (made : PartsOf rd fuel' ns ps)
     (typed : ∀ n ∈ ns, n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn) :
@@ -508,7 +510,8 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
 /-- **An operation.** An expression that applies a row of the operation table is
 evaluated as its acts are taken, whatever walks it: its name stands for the
 row's value at its operands' values, or it stops where an act is undefined. -/
-theorem operation_taken (given : OperandPremises env m prior s f K fn rd q written)
+theorem operation_taken (given : OperandPremises env start received m prior s f K fn rd q
+    written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} {r : String} {args : List Tree}
     (applied : rowApplied (R.params src) (R.source src) e = some (r, args)) (typed : (q, written e) ∈ typedExprs fn)
     {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}

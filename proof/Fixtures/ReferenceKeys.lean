@@ -8,7 +8,9 @@ A reference formed through `r^` depends on what `r` depends on, so it carries
 the key sets of `r` [REF-2], and one formed of a place no reference leads to
 carries none (`pathSelectors`). Each part takes one such formation on both
 sides: the row's own evaluation of the borrow, and the act that gives the
-state its reference.
+state its reference. The last part says which references have a root the source knows,
+whose keys the act takes from the root (`rootKeys`): one through a parameter that is
+never assigned, and none formed below a subscript or through one that is assigned.
 -/
 
 namespace ReferenceKeys
@@ -121,5 +123,34 @@ def cut (held run : List Place) : Bool :=
 #guard !cut keys [] && !cut [] keys
 
 end Acts
+
+/-! ## The roots the source knows -/
+
+namespace Roots
+
+open Fixture
+
+def text : String :=
+  "fn known(p: &Array<u64, 2>) -> result: u64 reads(p) {\n  let a = &p^;\n  let b = &a^;\n  let c = &b^[0_u64];\n" ++
+    "  let d = &c^;\n  return 0_u64;\n}\n\n" ++
+  "fn assigned(p: &Array<u64, 2>, q: &Array<u64, 2>) -> result: u64 reads(p), reads(q) {\n  let a = &p^;\n" ++
+    "  set p = q;\n  let b = &a^;\n  let c = &q^;\n  return 0_u64;\n}\n\n" ++
+  "fn selected(i: u64) -> result: u64 {\n  let x = array_filled::<u64, 2>(value: 1_u64);\n  let a = &x[i];\n" ++
+    "  let b = &a^;\n  let c = &x;\n  return 0_u64;\n}\n"
+
+/-- The root the source knows for each named binding at the end of a function. -/
+def roots (fn : String) (names : List String) : Option (List (Option String)) := do
+  let .derived tree _ := judgeRecord .source (bytesOf text) | none
+  let f ← (readSource tree).fn? fn
+  let pos := [f.body.length - 1]
+  names.mapM fun x => ((scopeAt f pos).lookup x).map (referentAt f pos)
+
+#guard roots "known" ["p", "a", "b", "c", "d"] ==
+  some [some (referentName "p"), some (referentName "p"), some (referentName "p"), none, none]
+#guard roots "assigned" ["p", "a", "b", "q", "c"] ==
+  some [none, none, none, some (referentName "q"), some (referentName "q")]
+#guard (roots "selected" ["a", "b", "c"]).map (·.map Option.isSome) == some [false, false, true]
+
+end Roots
 
 end ReferenceKeys

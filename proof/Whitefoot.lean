@@ -1390,6 +1390,7 @@ import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
+import Whitefoot.KnownReferents
 import Whitefoot.LedPlaces
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
@@ -1502,6 +1503,7 @@ import Whitefoot.DescribeProof.RootsFrom
 import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.HoldersKept
+import Whitefoot.DescribeProof.Expressions.ThroughMeasures
 import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.DescribeProof.Expressions.UpdateKept
 import Whitefoot.DescribeProof.Expressions.ReadsValid
@@ -1512,6 +1514,18 @@ import Whitefoot.DescribeProof.Expressions.Evaluated
 import Whitefoot.DescribeProof.Expressions.ActsRead
 import Whitefoot.DescribeProof.Expressions.Atoms
 import Whitefoot.DescribeProof.Expressions.GuardWalks
+import Whitefoot.DescribeProof.Forms.MovedRead
+import Whitefoot.DescribeProof.Expressions.FoundPlaces
+import Whitefoot.DescribeProof.Expressions.ReadRoutes
+import Whitefoot.DescribeProof.Expressions.TargetReads
+import Whitefoot.DescribeProof.Expressions.FoundForms
+import Whitefoot.DescribeProof.Expressions.FoundMeasures
+import Whitefoot.DescribeProof.Expressions.KnownMeasures
+import Whitefoot.DescribeProof.Expressions.FoundReads
+import Whitefoot.DescribeProof.Expressions.FoundRuns
+import Whitefoot.DescribeProof.Expressions.StaysFound
+import Whitefoot.DescribeProof.Expressions.LaterReads
+import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.DescribeProof.Expressions.OwnNames
 import Whitefoot.DescribeProof.Expressions.AtomForms
