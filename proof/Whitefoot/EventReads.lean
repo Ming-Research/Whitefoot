@@ -228,4 +228,79 @@ def ReferencesKinded (R : Realized C P T) (runs : Nat → String → Option Bool
 
 end
 
+/-! ## What makes a reference variable hold a run
+
+`ReferencesKinded` is of every machine reached. The program decides it: which
+reference variables hold a run is fixed where each is formed, bound or passed,
+so a table of them is checked against the program's events and the arguments
+its entry starts with (`referencesFormed`, #762).
+`OwnProofs/ReferenceKinds.lean` proves `ReferencesKinded` from the check. -/
+
+section
+variable {T : Type}
+
+/-- Whether a selection is a run of elements, and then whether a map's selected
+entries [REF-4]. -/
+def Sel.run? : Sel → Option Bool
+  | .one _ => none
+  | .elems b _ => some b.keyed
+
+/-- Whether a step selects a run of elements, and then whether a map's selected
+entries [REF-4]. A referent step selects what the reference it follows does,
+which `placeRun` reads from the table. -/
+def StepR.run? : StepR T → Option Bool
+  | .keys _ => some true
+  | .segment .. | .range .. | .segAll _ | .page .. | .part .. => some false
+  | .deref | .field _ | .payload .. | .index .. | .key _ | .measure _ => none
+
+/-- Whether a written place selects a run: its last step says so, or, for a
+bare referent `r^`, the table of `r` [REF-1]. -/
+def placeRun (runs : String → Option Bool) (p : RPlace T) : Option Bool :=
+  match p.steps.getLast? with
+  | none => none
+  | some .deref =>
+    match p.root with
+    | .binding r => runs r
+    | _ => none
+  | some s => s.run?
+
+/-- Whether each reference argument of a call of `g` selects a run exactly
+where its parameter is declared to hold one; the first argument is the
+callee's parameter `skip` [FN-1]. -/
+def argsKinded (prog : OwnProgram T) (runs : Nat → String → Option Bool) (fn g : Nat) (args : List (Arg T))
+    (skip : Nat) : Bool :=
+  (List.range args.length).all fun i =>
+    match args[i]?, (prog[g]?).bind (·.params[i + skip]?) with
+    | some (.ref p), some x => placeRun (runs fn) p == runs g x.1
+    | _, _ => true
+
+/-- Whether an event of a body of `fn` gives each reference variable it binds,
+and each reference parameter it passes an argument to, a run exactly where the
+table says so. A payload binder and an atomic statement's binding hold one
+place, and an update's target is its callee's first parameter. -/
+def Ev.referencesFormed (prog : OwnProgram T) (runs : Nat → String → Option Bool) (fn : Nat) : Ev T → Bool
+  | .formRef r p => placeRun (runs fn) p == runs fn r
+  | .formRange r .. => runs fn r == some false
+  | .formEntries r .. => runs fn r == some true
+  | .selectRef _ _ binders => binders.all fun x => runs fn x.1 == none
+  | .atomicBegin x .. => runs fn x == none
+  | .call g args .. => argsKinded prog runs fn g args 0
+  | .update _ g args _ => argsKinded prog runs fn g args 1
+  | _ => true
+
+/-- Whether the table `runs` says of each reference variable of each body
+whether it holds a run, where every event that gives it a reference does: a
+formation, a payload binder, an atomic statement's binding, and a reference
+argument, those the program's entry starts with among them. A variable is of
+one kind through its body [REF-1, TYPE-8]. -/
+def referencesFormed (prog : OwnProgram T) (runs : Nat → String → Option Bool) (start : List (String × Held)) : Bool :=
+  ((List.range prog.length).all fun fn =>
+    (prog[fn]?).all fun b => b.nodes.all fun n => n.evs.all (Ev.referencesFormed prog runs fn)) &&
+  start.all fun (x, h) =>
+    match (prog[0]?).bind (·.decl? x), h.sel? with
+    | some (_, .ref), some sel => sel.run? == runs 0 x
+    | _, _ => true
+
+end
+
 end Kernel
