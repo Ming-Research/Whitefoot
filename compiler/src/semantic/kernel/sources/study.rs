@@ -21,6 +21,9 @@ fn compare(state: &mut State<'_>, point: Point, mut assuming: Vec<Fact>, pairs: 
         Ok::<_, StateFailure>(one.judge(state, point, &goal)?.ok_or_else(missing)?.outcome)
     };
     let impossible = relation(&sum(&[], 1), Written::LessEqual, &sum(&[], 0));
+    if std::env::var_os("WF_INCONSISTENT").is_some() {
+        assuming.push(Fact::Relation(impossible.clone()));
+    }
     if matches!(ask(impossible, &assuming)?, Outcome::Proved) {
         return Ok("Contradictory".into());
     }
@@ -102,7 +105,7 @@ pub(super) fn observe(state: &mut State<'_>, f: &CheckedFunction, assignment: &s
                     let binding = f.parameters[n as usize].binding;
                     let node = state.node(actual);
                     eprintln!("ORIGIN {} {:?} {node:?}", f.name, binding);
-                    let proper = retained(state, actual, binding);
+                    let proper = retained(state, actual, binding) || prefix(state, actual, binding)?;
                     eprintln!("STUDY {} tree {proper}", f.name);
                     continue
                 }
@@ -118,7 +121,8 @@ pub(super) fn observe(state: &mut State<'_>, f: &CheckedFunction, assignment: &s
                     }
                     pairs.push((a,b));
                 }
-                eprintln!("STUDY {} call {}", f.name, compare(state, at, vec![], pairs)?);
+                let result=compare(state, at, vec![], pairs)?;
+                eprintln!("STUDY {} call {}", f.name, result);
             }
         }
     } else { return Err(missing()) }
@@ -285,4 +289,38 @@ fn retained(state: &State<'_>, value: ValueId, binding: BindingId) -> bool {
         Node::Cond { then, otherwise, .. } => retained(state,*then,binding) && retained(state,*otherwise,binding),
         _ => false,
     }
+}
+
+// A loop-carried window has an entry prefix if all initial inputs name
+// the entry window and every change admitted in the loop removes its last
+// element. The row hands the old last element to the caller. Check that
+// result's identity as well as the set of writes.
+fn prefix(state: &mut State<'_>, actual: ValueId, binding: BindingId) -> Result<bool, StateFailure> {
+    let Node::Header { content, path } = state.node(actual) else { return Ok(false) };
+    if !matches!(path.as_slice(), [Step::Index(_)]) { return Ok(false) }
+    let content = *content;
+    let root = state.content_root(content).ok_or_else(missing)?;
+    let Some((block, None)) = state.definition(content) else { return Ok(false) };
+    let header = IrBlockId(block as u32);
+    if !state.is_header(header) { return Ok(false) }
+    let base = state.arm_edges(header);
+    if base.is_empty() { return Ok(false) }
+    for edge in base {
+        let original = state.value_at(state.end(edge.from), root, &[])?.ok_or_else(missing)?;
+        if !retained(state, original, binding) { return Ok(false) }
+    }
+    let mut found = false;
+    for (b,body) in state.form().blocks.iter().enumerate() {
+        if !state.dominates(header, IrBlockId(b as u32)) { continue }
+        for ins in &body.instructions {
+            let IrInstruction::Analysis(op) = ins else { continue };
+            if !op.new_contents().iter().any(|w| w.root == root) { continue }
+            let IrAnalysisInstruction::Call { call, result } = op else { return Ok(false) };
+            if state.storage_row(call)? != Some(super::super::state::StorageRow::TakeBack) { return Ok(false) }
+            let Some((target, steps)) = state.reference_path(call.arguments[0].value)? else { return Ok(false) };
+            if target != root || !steps.is_empty() { return Ok(false) }
+            found |= state.class(*result)? == actual;
+        }
+    }
+    Ok(found)
 }

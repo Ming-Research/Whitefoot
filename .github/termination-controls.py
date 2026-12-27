@@ -147,5 +147,136 @@ for name,body,extra,rule in trials:
         require(name+' effects',effects(base) and effects(base)==effects(replay))
     observed[name]=any(line.startswith('READ step ') for line in replay)
 require('read observed',all(observed.values()))
+
+window=(examples/'window.wf').read_text()
+fresh=window.replace('        let leaves =', '''        let next = boxed_tip();
+        place_back(window: &entries, value: move next);
+        let leaves =''')
+check('restocked',fresh,'count_owned:tree:p0',expected=['STUDY count_owned tree false'])
+for name in ['uncovered','alias','unnamed','wider-alias']:
+    expected={n for n,*_ in trials}
+    def accounted(rows):
+        return set(rows)==expected and all(rows.values())
+    require('complete',accounted(observed))
+    require('missing caller',not accounted({k:v for k,v in observed.items() if k!=name}))
+    require('omitted read',not accounted(dict(observed,**{name:False})))
+
+# Entry n is unconstrained in both formal and actual signatures. Their
+# proposed n+k coordinates agree for every n iff the constants agree.
+def binding(formal, actual):
+    return formal is not None and formal==actual
+require('schema',binding((0,0),(0,0)) and not binding((0,0),(0,3)) and not binding(None,(0,0)))
+absent=check('no-measure-input',lex,'pair:call:p7')
+require('unavailable',any(x.startswith('STUDY pair unavailable') for x in absent))
+os.environ['WF_INCONSISTENT']='1'
+check('inconsistent',lex,'pair:call:p0,p1',expected=['STUDY pair call Contradictory']*2)
+del os.environ['WF_INCONSISTENT']
+# Omit the lower bound on n from the halving proof without making a
+# partial operation unsafe. At zero halving is not a strict decrease.
+half="""fn halve(n: u64) -> result: unit pure {
+  let rest = n / 2_u64;
+  return halve(n: rest);
+}
+"""
+open_rows=check('without-bound',half,'halve:call:p0')
+require('without-bound open',any(x.startswith('STUDY halve call Open') for x in open_rows))
+
+waits="""fn maybe(cell: &Shared<u64>, skip: Bool) -> result: unit reads(cell) waits {
+  if skip {
+    return unit;
+  }
+  atomic value = &cell^ {
+    set value^ = 1_u64;
+  }
+  return unit;
+}
+
+fn bypass(cell: Shared<u64>, skip: Bool) -> result: unit pure waits {
+  loop @again {
+    if skip {
+      continue @again;
+    }
+    atomic value = &cell {
+      set value^ = 2_u64;
+    }
+  }
+}
+
+fn via(cell: Shared<u64>, skip: Bool) -> result: unit pure waits {
+  loop {
+    maybe(cell: &cell, skip: skip);
+  }
+}
+
+fn child() -> result: unit pure waits {
+  return unit;
+}
+
+fn bound() -> result: unit pure waits {
+  loop {
+    let pending = spawn child();
+    let later = 7_u64;
+  }
+}
+
+fn detached() -> result: unit pure waits {
+  loop {
+    spawn child();
+  }
+}
+"""
+wait_log=check('waits',waits)
+if not problems or any(s.startswith('BEGIN_GRAPH') for s in wait_log):
+    views=list(api['graphs'](wait_log))
+    if views:
+        r=api['analyse']('probe',{'probe/w':views})
+        for f,bits in [('via',(3,3)),('bypass',(3,3)),('bound',(2,2)),('detached',(1,1))]:
+            require(f+' wait',r['waits'][('probe/w/'+f,'L0')]=={bits})
+        for s in wait_log:
+            if s.startswith('TRACE '): print(s[:380])
+guard="""fn spin(value: &u64) -> result: Bool reads(value) {
+  loop @spin {
+    if value^ == 0_u64 {
+      break @spin;
+    }
+  }
+  return true;
+}
+
+fn guarded(cell: Shared<u64>) -> result: unit pure waits {
+  atomic value = &cell when spin(value: value) {
+    let observed = spin(value: value);
+  }
+  return unit;
+}
+"""
+rows=check('guard',guard)
+if any(s.startswith('BEGIN_GRAPH') for s in rows):
+    r=api['analyse']('probe',{'probe/g':list(api['graphs'](rows))})
+    require('guard and block',r['bad']=={'g':1,'b':1} and len(r['failures'])==1)
+
+# Bounded work is a behavioral change, even if a test only needs enough
+# work to keep the context busy until a peer is ready.
+busy=Path('tests/programs/busy_ring_receive.wf').read_text()
+for label,src in [('held',busy),('limited',busy.replace('loop @computing {','for @computing (attempt in 0_u64..1024_u64) {'))]:
+    rows=check(label,src)
+    if any(s.startswith('BEGIN_GRAPH') for s in rows):
+        r=api['analyse']('probe',{'probe/'+label:list(api['graphs'](rows))})
+        require('cap '+label,bool(r['failures'])==(label=='held'))
+import shutil
+for client in ['client.wf','client-recursive.wf.in']:
+    path=tmp/client
+    shutil.copytree(examples/'callback',path)
+    (path/'client.wf').write_bytes((path/client).read_bytes())
+    env=dict(os.environ,WF_STUDY='on',WF_CENSUS='1',
+             WF_MEASURES='apply:transfer:p0;apply_smaller:transfer:p0;visit_smaller:transfer:p0;visit_client:transfer:p0')
+    p=subprocess.run(['compiler/target/gate/whitefootc','--check','--graph',str(path/'modules.wfg'),'--entry','callback'],
+                     capture_output=True,text=True,env=env)
+    rows=p.stderr.splitlines()
+    got=set(s for s in rows if s.startswith('STUDY '))
+    print(client,p.returncode,sorted(got))
+    exact={'STUDY apply call Refuted','STUDY apply_smaller call Proved','STUDY visit_smaller call Proved'}
+    if client.endswith('.in'): exact.add('STUDY visit_client call Proved')
+    require(client,p.returncode==0 and exact==got)
 print('problems',problems)
 assert not problems
