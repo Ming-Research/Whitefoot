@@ -697,6 +697,7 @@ structure Target where
   form : SiteForm
   count : Nat := 1
   binders : List Int := []
+  binder : String := "i"
   parent : Option SPos := none
   repeats : Nat := 1
 
@@ -746,7 +747,7 @@ def Target.check (t : Target) (code : SiteCode) (visits : List Visit) : List Str
     if t.form == .run then
       unless site.positions[k]? == some f.point.pos do return [s!"{label x}: wrong statement {k}"]
     else
-      let name := binderName "i" (t.pos ++ [0])
+      let name := binderName t.binder (t.pos ++ [0])
       let want := t.binders[k]?.map fun n => Held.owned (.int 64 false n)
       unless sameHeld (x.raw.store.root? (.binding f.act name)) want &&
           sameHeld (x.m.store.root? (.binding f.readAct name)) want do
@@ -896,6 +897,54 @@ def referencePrograms : List (String × String × List Target) :=
     "  let w = &a;", "  set p^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;", "  set q^[0_u64] = 3_u64;",
     "  set w^[5_u64] = 6_u64;", "  set a[6_u64] = 4_u64;"]), [loopAt "main" [2] [0, 1], runAt "main" [6] none 5])]
 
+open DerivedSites in
+/-- The accumulation cases run in order, including a run within a loop
+iteration and a loop whose inner binder is a different name. -/
+def accumulatingPrograms : List (String × String × List Target) :=
+  let four := [loopAt "main" [1] [0, 1, 2, 3]]
+  let sum := fun body => text [] ("  let s = 10_u64;" :: times 4 body)
+  let paired := [loopAt "main" [2] [0, 1, 2, 3], runAt "main" [2, 0, 0] (some [2, 0]) 2 4]
+  let besideCase := fun inside other => text [] (["  let c = 0_u64;", "  let s = 1_u64;", "  let y = 0_u64;",
+    "  let z = 5_u64;", "  let r = &s;", "  if c == 0_u64 {"] ++ inside ++ ["  }"] ++ other)
+  let besideSites := [runAt "main" [0] none 4, runAt "main" [5]]
+  [("saturating sum", text [] ("  let s = 250_u8;" :: times 2 ["    set s = s +sat 3_u8;"]),
+    [loopAt "main" [1] [0, 1]]),
+   ("Boolean xor", text [] ("  let b = 0_u64 == 0_u64;" :: times 3 ["    let bit = i == 1_u64;",
+    "    set b = bxor(bit, b);"]), [loopAt "main" [1]]),
+   ("sum", sum [add], four),
+   ("sum and element", text [] ([array "a" 4, "  let s = 10_u64;"] ++ times 4 [add, "    set a[i] = i;"]), paired),
+   ("right operand", sum ["    set s = i +wrap s;"], four),
+   ("minimum", sum ["    let k = i +wrap 4_u64;", "    set s = imin(s, k);"], four),
+   ("mark", sum ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"], four),
+   ("unreached mark", sum ["    if i == 9_u64 {", "      set s = 7_u64;", "    }"], four),
+   ("Boolean mark", text [] ("  let found = False();" :: times 2 ["    set found = True();"]),
+    [loopAt "main" [1] [0, 1]]),
+   ("conditional Boolean mark", text [] ("  let b = 0_u64 == 1_u64;" ::
+    times 4 ["    if i == 2_u64 {", "      set b = True();", "    }"]), four),
+   ("two accumulators", text [] (["  let t = 1_u64;", "  let s = 10_u64;"] ++
+    times 4 [add, "    set t = t *wrap 3_u64;"]), paired),
+   ("adjacent additions", text [] ["  let s = 1_u64;", "  set s = s +wrap 2_u64;", "  set s = 3_u64 +wrap s;"],
+    [runAt "main" [1]]),
+   ("nested sums", text [] ("  let s = 10_u64;" :: times 2 ["    for (j in 0_u64..3_u64) {",
+    "      set s = s +wrap j;", "    }"]), [loopAt "main" [1] [0, 1],
+      { loopAt "main" [1, 0, 0] [0, 1, 2] (some [1, 0]) with binder := "j", repeats := 2 }]),
+   ("same spelling in callee", text twice ("  let s = 10_u64;" ::
+    times 4 ["    let v = twice(k: i);", "    set s = s +wrap v;"]), four),
+   ("sum through parameter", text (["fn total(r: &u64) -> result: u64 reads(r) {", "  let s = 0_u64;"] ++
+    times 3 ["    let v = r^;", "    set s = s +wrap v;"] ++ ["  return s;", "}"])
+    ["  let a = 7_u64;", "  let t = total(r: &a);"], [loopAt "total" [1]]),
+   ("read after addition", besideCase [addOne, "    set y = s;"] ["  set z = 2_u64;"], besideSites),
+   ("write after addition", besideCase [addOne, "    set s = z;"] ["  let k = 2_u64;"], besideSites),
+   ("reference after addition", besideCase [addOne, "    set y = r^;"]
+    ["  if z == 5_u64 {", "    let k = 1_u64;", "  }"], besideSites),
+   ("conditional without construction", text ["struct Index {", "  value: u64;",
+    "  invariant bounded(index): index.value < 4_u64;", "}",
+    "fn settled(value: u64) -> result: unit pure contract {", "  ensures value < 4_u64;", "} {",
+    "  if value < 4_u64 {", "    return unit;", "  }", "  loop {", "  }", "}",
+    "fn example(x: u64, flag: Bool) -> result: unit pure {", "  let one = settled(value: x);",
+    "  if flag {", "    let idx = x;", "  }", "  return unit;", "}"]
+    ["  example(x: 1_u64, flag: True());"], [runAt "example" [0]])]
+
 /-- The run must actually enter a member that is no call. A site that is
 never launched, or a run of calls alone, cannot witness the reading. -/
 def entersMember (visits : List Visit) : List String :=
@@ -911,7 +960,7 @@ def fails (what source : String) (targets : List Target) : List String :=
     checkRun what S fun visits => entersMember visits ++ targets.flatMap fun t => t.check S.code visits
 
 #eval show IO Unit from do
-  let bad := (programs ++ morePrograms ++ referencePrograms).flatMap fun (what, source, targets) =>
+  let bad := (programs ++ morePrograms ++ referencePrograms ++ accumulatingPrograms).flatMap fun (what, source, targets) =>
     fails what source targets
   let some tree := DeclaredPlaces.treeOf caseText | throw (IO.userError "no tree for the two calls")
   let calls := subject tree (some [{ fn := "main", first := [2], count := 2 }])

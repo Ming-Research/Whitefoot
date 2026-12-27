@@ -177,6 +177,24 @@ def atNestedEnd (m : Machine SourcePt) : Bool :=
 
 #guard anyWithin nestedLoops ({} : Env) atNestedEnd 60 (Machine.start nestedLoops)
 
+-- A member's mark does not read a displaced value. The same assignment
+-- outside the member still reads it under secondCaseParams.
+def markingLoop : SiteCode :=
+  siteCodeOf { params := secondCaseParams, source := DerivedSites.summing [] ["    set s = 7_u64;"] }
+
+def atMark (m : Machine SourcePt) : Bool :=
+  m.strands.any fun st =>
+    match st.frames with
+    | f :: _ =>
+      let p := f.point
+      p.inside.isSome && p.pos == [1, 0, 0] && p.phase == 0 && markingLoop.marks p.fn p.pos &&
+        (codeWalk types cells markingLoop p f.act).sound [] &&
+        !(plainWalk types cells markingLoop { p with caller := none } f.act).sound [] &&
+        (plainWalk types cells markingLoop { p with caller := none } f.act).sound endpoint
+    | [] => false
+
+#guard anyWithin markingLoop ({} : Env) atMark 30 (Machine.start markingLoop)
+
 /-! ## The sources are formed -/
 
 theorem calls_formed : SourceFormed calls.base.params calls.base.source := by
