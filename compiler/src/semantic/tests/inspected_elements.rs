@@ -7,8 +7,8 @@
 //! `&[T]` or a `&Run<T>` names or a segment or page subscript selects. Two
 //! readers judge a subscripted place: the container read (a map entry, a
 //! window, array or entries element, and a field below one of these) and the
-//! run element's own judgment. Each kind below is one source, judged under
-//! both rule sets, since the rule reads no rule set. The same referent read
+//! run element's own judgment. Each kind below is one source.
+//! The same referent read
 //! outside a match is judged by its position's own rule, as a place through
 //! `^` with no subscript is.
 

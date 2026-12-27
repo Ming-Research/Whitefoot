@@ -2,7 +2,7 @@
 //! pair of accesses refuted, with its one repair carried out as written; one not proved apart,
 //! which offers none (decision `separation-repairs-only-for-refuted-pairs`); steps the target does
 //! not need; and a step whose product with an iteration's number the loop's body does not form
-//! where it begins. PAR-3 is cited by its active id.
+//! where it begins.
 
 use super::RepairPair;
 

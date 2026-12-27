@@ -110,8 +110,8 @@ fn padded(levels: usize) -> String {
 /// [STATE-3, DER-2] where each arm of a choice reads back a place of its own,
 /// the places are counted as the arms are asked: the read is the written
 /// value's part up to the ceiling, and past it the work stops, though the
-/// parts hold two values in all. The rest of the compiler takes about six
-/// times as long on this program at each level more, so it stays at five.
+/// parts hold two values in all. The small ceiling makes both depths
+/// exercise the stop independently of the cost of a whole check.
 #[test]
 fn a_read_back_found_arm_by_arm_stops_at_the_ceiling() {
     let small = Posed::of(&padded(2), "probe");

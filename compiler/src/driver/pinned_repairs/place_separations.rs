@@ -3,8 +3,6 @@
 
 use super::RepairPair;
 
-/// The pairs both rule sets give, each by its own checker: the active run and the specification run
-/// both judge them.
 pub(super) const SEPARATIONS: &[RepairPair] = &[
     // [EFF-5, REF-4] two pages of one window.
     RepairPair {

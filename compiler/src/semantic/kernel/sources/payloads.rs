@@ -41,7 +41,7 @@ use crate::semantic::kernel::relation::{
 use crate::semantic::kernel::state::constants::ConstantStep;
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::type_parts::PARTS;
-use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
+use crate::semantic::kernel::state::values::{Condition, Node, Step, ValueId};
 use crate::semantic::kernel::state::{
     Evaluated, Member, Members, Point, State, StateFailure, integer_range, truth_tag,
 };
@@ -365,9 +365,8 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
 /// other goal: a guard always; a requirement where every value it reads is a
 /// parameter's entry value, spelled as the entry names each, where it does
 /// [REL-3]; a loop invariant inside a loop; a
-/// callee's `ensures` for each call result it reads. A goal that tests a
-/// `Bool` offers the guard alone: the other routes state the goal as a
-/// relation, and one that is a `Bool` written alone is refused [REL-5].
+/// callee's `ensures` for each call result it reads. A test of a `Bool`
+/// names the variant in a clause and uses the value in a guard [REL-5].
 fn routes(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -390,16 +389,12 @@ fn routes(
             (_, None) => words::add_earlier_requirement(construct, obligation),
         }]);
     }
-    let stated = match &formed.goal.claim {
-        Claim::Relation(relation) => !tests_truth(walk, state, point, relation)?,
-        _ => true,
-    };
     let mut routes = Vec::new();
     let values = formed.goal.claim.named();
     let range = matches!(formed.goal.claim, Claim::Instance(_));
     let requirement = match &formed.goal.claim {
         Claim::Instance(_) => None,
-        _ if !stated || values.is_empty() || !values.iter().all(|value| entry_held(state, *value)) => None,
+        _ if values.is_empty() || !values.iter().all(|value| entry_held(state, *value)) => None,
         Claim::Relation(relation) => required(walk, state, relation)?,
         _ => Some(obligation.to_owned()),
     };
@@ -430,12 +425,11 @@ fn routes(
     }
     // The instance a certificate's step names may read what no loop header
     // can.
-    if stated && !range && state.in_loop(point.block) {
+    if !range && available_at_header(walk, state, point.block, obligation) {
         routes.push(words::add_loop_invariant(obligation));
     }
     let mut callees = values
         .iter()
-        .filter(|_| stated)
         .filter_map(|value| call_result_callee(state, *value))
         // The program writes no contract of a definition the build supplies.
         .filter(|callee| !walk.context.names.supplied.contains(callee))
@@ -558,11 +552,7 @@ fn range_routes(
     } else if let Some((callee, declarations)) = restatement(walk, state, point, formed)? {
         routes.push(words::restate_requirement(&callee, &declarations));
     }
-    if written
-        && called
-        && state.in_loop(point.block)
-        && !range_text::free_names(obligation).iter().any(|name| declared_in_loop(walk, state, point.block, name))
-    {
+    if written && called && available_at_header(walk, state, point.block, obligation) {
         routes.push(words::add_loop_invariant(obligation));
     }
     let mut callees = values
@@ -896,6 +886,11 @@ fn clause_at_entry(
     Ok((!text.contains(DESCRIBED_OPEN)).then_some(text))
 }
 
+/// A loop invariant can mention only names in scope before the body.
+fn available_at_header(walk: &Walk<'_>, state: &State<'_>, block: IrBlockId, obligation: &str) -> bool {
+    state.in_loop(block) && !range_text::free_names(obligation).iter().any(|name| declared_in_loop(walk, state, block, name))
+}
+
 /// Whether the body of the innermost loop around `block` declares the
 /// binding `name`, which that loop's header cannot read [REL-3].
 fn declared_in_loop(walk: &Walk<'_>, state: &State<'_>, block: IrBlockId, name: &str) -> bool {
@@ -955,6 +950,11 @@ thread_local! {
 
 /// The function whose call gave `value`, where a call did.
 fn call_result_callee(state: &State<'_>, value: ValueId) -> Option<FunctionId> {
+    // A goal about a returned variant names the tag of the call result.
+    let value = match state.node(value) {
+        Node::Sub { value, path } if path.as_slice() == [Step::Tag] => *value,
+        _ => value,
+    };
     let Node::Opaque(result) = state.node(value) else {
         return None;
     };
@@ -1575,40 +1575,8 @@ fn holder(
     Ok(found.unwrap_or_else(|| (None, described(&description(walk, state, tag)))))
 }
 
-/// Whether `relation` tests what a `Bool` holds, which [`spell_test`]
-/// writes as the value alone: a condition, and no relation of a contract or
-/// an invariant [REL-1, REL-5].
-fn tests_truth(
-    walk: &Walk<'_>,
-    state: &mut State<'_>,
-    point: Point,
-    relation: &Relation<ValueId>,
-) -> Result<bool, StateFailure> {
-    match relation {
-        Relation::Not(inner) => tests_truth(walk, state, point, inner),
-        Relation::And(parts) | Relation::Or(parts) => {
-            for part in parts {
-                if tests_truth(walk, state, point, part)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
-        Relation::Xor(sides) => Ok(tests_truth(walk, state, point, &sides[0])? || tests_truth(walk, state, point, &sides[1])?),
-        Relation::Atom(Atom::Compare(atom)) => {
-            let Some(VariantTest::Holds { tag, .. }) = variant_test(state, atom) else {
-                return Ok(false);
-            };
-            let (value, _) = holder(walk, state, point, tag)?;
-            Ok(value.and_then(|value| state.type_of(value)) == Some(CheckedType::Bool))
-        }
-        Relation::True | Relation::False | Relation::Atom(Atom::Domain(_) | Atom::Whole(_)) => Ok(false),
-    }
-}
-
-/// A variant test as the source writes it: of a `Bool` value as `x` or
-/// `bnot(x)`, and of another enum's as `x is V` [REL-1]; `None` for a
-/// condition that would test another enum's variant.
+/// A clause names the variant [REL-1]. A condition can test only a
+/// `Bool`, as `x` or `bnot(x)`.
 fn spell_test(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -1630,7 +1598,12 @@ fn spell_test(
     let ty = value.and_then(|value| state.type_of(value));
     if ty == Some(CheckedType::Bool) {
         let truth = holds == (number == truth_tag(true));
-        return Ok(Some(if truth { text } else { format!("bnot({text})") }));
+        return Ok(Some(match (wording, truth) {
+            (Wording::Condition, true) => text,
+            (Wording::Condition, false) => format!("bnot({text})"),
+            (Wording::Relation, true) => format!("{text} is True"),
+            (Wording::Relation, false) => format!("{text} is False"),
+        }));
     }
     if wording == Wording::Condition {
         return Ok(None);

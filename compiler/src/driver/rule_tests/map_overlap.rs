@@ -226,7 +226,7 @@ fn the_clears_of_two_maps_are_handed_out() {
     assert!(found.iter().any(|(name, _)| name.starts_with("wf_clear_both")), "{found:?}");
 }
 
-/// Loops over the entries of one map, which both rule sets accept.
+/// Loops over the entries of one map.
 const LOOPS: &str = "const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn fill(slot: &Option<u64>) -> result: unit writes(slot) {
