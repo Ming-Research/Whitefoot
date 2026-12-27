@@ -142,7 +142,7 @@ theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
   · unfold sourceRowOf sourceRowWith opening
     rw [second] at listed
     simp only [caller, fn_, info, stmt, scope, second, listed, moved]
-    rw [ite_eq_right (show afterPartMove ≠ 0 by decide), ite_eq_left (show afterPartMove = afterPartMove from rfl)]
+    simp only [show afterPartMove ≠ 0 by decide, ↓reduceIte]
   · unfold rowReads
     rw [stands]
     refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
@@ -228,9 +228,7 @@ theorem Restated.object (same : Restated prm src written s t e e' ck ck')
   · next plain =>
     rw [ite_eq_right plain]
     split at object
-    · next made =>
-      rw [made]
-      cases object
+    · cases object
       rfl
     · cases object
 
@@ -347,8 +345,8 @@ theorem spent_left {w : Witness R} {permits : HostPermits} (h : DescribePremises
   intro x mem
   refine ⟨(places x).trans (reading_place (spent.own x mem)), ?_, ends.unselected ?_⟩
   · exact ((states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
-      (accepted_wellFormed R src h.accepts h.reads h.laws) _ _ H.state).acts h.laws (wellFormed_iff.1 H.wellFormed)
-        formed).own (spent.own x mem)
+      (accepted_wellFormed R src h.accepts h.reads h.laws) _ _ H.state).acts h.laws
+        (Extend.wellFormed_iff.1 H.wellFormed) formed).own (spent.own x mem)
   · obtain ⟨pre, v, more, rfl, quiet⟩ := spent.spends x mem _ _ _ _ _ ran
     exact unselected_emit (ExitHistory.recording (Others.owned_reached h free reach).1) rfl rfl rfl quiet
 
@@ -362,10 +360,10 @@ theorem object_restated {w : Witness R} {permits : HostPermits}
     {e e' : Tree}
     (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt) {op : ObjectOp} {as : List Tree}
     (object : objectOf (R.params src) (R.source src) e' = some (op, as)) :
-    RowKids e' pi.stmt ∧
-      (∀ a ∈ as, (∃ ak, a = .node "atom" ak) ∧ (f.point.pos, written (atomExpr a)) ∈ typedExprs fn) ∧
+    RowKids e' pi.stmt ∧ ∀ a, as = [a] →
+      (∃ ak, a = .node "atom" ak) ∧ (f.point.pos, written (atomExpr a)) ∈ typedExprs fn ∧
       (∀ ty, rd.exprTy e' = some ty → ∀ o, (R.setting src).typed (.handle o) ty = true) ∧
-      ∀ y ∈ gone, ∀ a, as = [a] → ∃ x, y = binderName x f.point.pos ∧ rd.names.lookup x = some y ∧ a = moveOf x := by
+      ∀ y ∈ gone, ∃ x, y = binderName x f.point.pos ∧ rd.names.lookup x = some y ∧ a = moveOf x := by
   have here := (H.listed h.accepts h.reads).2.2
   have inside : e ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_singleton.2 rfl
   obtain ⟨named, other⟩ := row_named inside
@@ -374,20 +372,22 @@ theorem object_restated {w : Witness R} {permits : HostPermits}
   obtain ⟨ck, same, left⟩ := open_.restated kids W mem call
   have made := same.object object
   obtain ⟨typed, operands⟩ := object_argument h.reads H.mem here H.stands named other inside made
-  refine ⟨same.kids, fun a there => ⟨?_, ?_⟩, fun ty is => ?_, fun y gone_ a one => ?_⟩
-  · exact node_of (same.atoms a there) (by decide)
+  refine ⟨same.kids, fun a one => ?_⟩
+  have args := same.args
+  rw [one, List.map_singleton] at args
+  refine ⟨node_of (same.atoms a (by rw [one]; exact List.mem_cons_self)) (by decide), ?_, fun ty is => ?_,
+    fun y gone_ => ?_⟩
   · rw [same.exprs]
-    exact (operands _ (by rw [← same.args]; exact List.mem_map_of_mem there)).2
+    exact (operands _ (by rw [← args]; exact List.mem_cons_self)).2
   · rw [open_.types, same.back] at is
+    rw [← args] at made
     exact (h.reads.types.objects fn H.mem _ typed op _ ty made is).1
   · obtain ⟨x, eq, found, ⟨p, part, moved⟩, what⟩ := left y gone_
     refine ⟨x, eq, found, ?_⟩
     rcases what with moves | ⟨_, b, borrows, borrow⟩
     · rw [one] at moves
       exact (List.mem_singleton.1 moves).symm
-    · have args := same.args
-      rw [one] at args
-      rw [← args] at part borrows
+    · rw [← args] at part borrows
       rw [List.mem_singleton.1 part] at moved
       rw [List.mem_singleton.1 borrows] at borrow
       obtain ⟨amp, q, kids⟩ := borrow
@@ -436,7 +436,10 @@ theorem start_restated {w : Witness R} {permits : HostPermits}
       exact List.mem_map_of_mem there
     refine ⟨node_of (same.atoms _ there) (by decide), ?_⟩
     rw [same.exprs]
-    exact (operands _ (by rw [← same.args]; exact List.mem_map_of_mem there)).2
+    have written : written z.2 ∈ argumentsOf ck := by
+      rw [← same.args]
+      exact List.mem_map_of_mem there
+    exact (operands _ written).2
   · obtain ⟨x, eq, looked, _, what⟩ := left y gone_
     rw [args]
     exact ⟨x, eq, looked, what.imp_right And.left⟩

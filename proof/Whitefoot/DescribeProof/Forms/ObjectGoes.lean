@@ -477,8 +477,7 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
   have some_ := open_.some_ (H.listed h.accepts h.reads).1
   rw [makes.edges] at some_
   obtain ⟨a, acts, x, ty, q, rfl, gives, typed, there, edges⟩ := objectEdges_some object some_
-  obtain ⟨_, operands, handles, held⟩ := object_restated h H open_ kids mem object
-  obtain ⟨⟨ak, rfl⟩, argued⟩ := operands a List.mem_cons_self
+  obtain ⟨⟨ak, rfl⟩, argued, handles, held⟩ := (object_restated h H open_ kids mem object).2 a rfl
   obtain ⟨stays, quiet⟩ := goes q there
   have steps := makes.row f.readAct _ q object there
   rw [open_.scope, open_.fuels] at steps
@@ -488,9 +487,9 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
       fun e mem => ?_
     rw [List.mem_singleton.1 mem]
     rfl
-  · obtain ⟨z, rfl, _⟩ := held y mem _ rfl
+  · obtain ⟨z, rfl, _⟩ := held y mem
     exact binder_own _ _
-  · obtain ⟨z, _, found, moves⟩ := held y mem _ rfl
+  · obtain ⟨z, _, found, moves⟩ := held y mem
     rw [source, open_.row, ← H.own, steps, moves]
     refine spends_move H.reach_plain found fun v => ?_
     cases op with
