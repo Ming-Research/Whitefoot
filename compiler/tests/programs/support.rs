@@ -302,20 +302,16 @@ pub fn nominal_type(spelling: &str) -> String {
     format!("%wf.t.{hex}")
 }
 
-/// Compiles `next/<name>` of the program corpus, a program of the redesigned
-/// language, under the draft's rules.
-#[cfg(unix)]
-pub fn compile_draft_program(name: &str, overlap: OverlapLowering) -> whitefoot::LlvmModule {
-    let path = format!("next/{name}");
-    let source = read_program(&path);
+/// Compiles `name` of the program corpus with the lowering `overlap`.
+pub fn compile_program_lowered(name: &str, overlap: OverlapLowering) -> whitefoot::LlvmModule {
+    let source = read_program(name);
     sanitized(crate::support::timed("whitefoot-compile", || {
-        whitefoot::compile_with_overlap_under(
-            &[SourceInput::new(&path, &source)],
+        compile_with_overlap(
+            &[SourceInput::new(name, &source)],
             CompilerLimits::default(),
             overlap,
-            whitefoot::RuleSet::Draft,
         )
-        .unwrap_or_else(|failure| panic!("{path} must compile under the draft's rules: {failure}"))
+        .unwrap_or_else(|failure| panic!("{name} must compile: {failure}"))
     }))
 }
 
@@ -348,15 +344,7 @@ fn compile_module_program_at(root: &Path, name: &str, entry: &str) -> whitefoot:
 
 /// Compiles the explicit sequential lowering used by paired corpus controls.
 pub fn compile_program_without_overlap(name: &str) -> whitefoot::LlvmModule {
-    let source = read_program(name);
-    sanitized(
-        compile_with_overlap(
-            &[SourceInput::new(name, &source)],
-            CompilerLimits::default(),
-            OverlapLowering::Off,
-        )
-        .expect("sequential program corpus source must compile"),
-    )
+    compile_program_lowered(name, OverlapLowering::Off)
 }
 
 pub fn compile_programs(names: &[&str]) -> whitefoot::LlvmModule {

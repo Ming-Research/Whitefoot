@@ -929,6 +929,7 @@ import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls
 import Whitefoot.OwnProofs.StepSharesOwed
 import Whitefoot.OwnProofs.SavedKeys
+import Whitefoot.OwnProofs.CallSpares
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.OwnProofs.ReturnStep
@@ -936,6 +937,8 @@ import Whitefoot.OwnProofs.ReturnWrites
 import Whitefoot.OwnProofs.WritesUnder
 import Whitefoot.OwnProofs.CallWrites
 import Whitefoot.OwnProofs.CallMoves
+import Whitefoot.OwnProofs.CallKeeps
+import Whitefoot.OwnProofs.CallBegins
 import Whitefoot.OwnProofs.PassedValid
 import Whitefoot.OwnProofs.PassedApart
 import Whitefoot.OwnProofs.PassedFits
@@ -1549,6 +1552,7 @@ import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
+import Whitefoot.DescribeProof.ClauseReads.CallsKeep
 import Whitefoot.DescribeProof.ReferencesSelect.Halves
 import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
 import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
@@ -1752,7 +1756,7 @@ import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
 
 /-!
-The model of the redesigned specification in `spec/next/`
+The model of the specification
 (`research/investigations/spec-redesign/SKELETON.md`, "The Lean model"). This
 file only imports its modules; each module's header says what it holds.
 `Whitefoot/coverage.txt` lists what each part covers, and `lake exe theorems`

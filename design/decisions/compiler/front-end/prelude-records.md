@@ -21,9 +21,8 @@ Window insertion, removal, append and splitting share one logical-index walk acr
 - rejected: an agent proposed a memmove fast path for Slots only; the owner rejected it, because one coordinate walk handles wrapped rings without a second boundary algorithm, and no measured need was shown.
 - replaced: An implicit release at scope end of an empty linear window was on main; the owner changed it, because an empty linear window has no element the compiler is allowed to drop.
 
-### decision generic-linked-instances-share-or-specialize
-Each instance of a generic linked declaration keeps its own checked signature; it shares one link symbol, or gets a supplied specialized body where it needs layout data.
-- replaced: One link symbol shared by every instance of a generic host function was on main; the owner changed it, because an encoder must know each concrete owned layout, while ordinary calls keep their declared boundary.
+### decision generic-linked-instances-share-a-symbol
+Each instance of a generic linked declaration has its own checked signature. The instances share one link symbol.
 - rejected: an agent proposed a symbol per instance with no supplied definition; the owner rejected it, because the host would then have to provide one for every value type.
 - rejected: an agent proposed erasing the instances before semantic checking; the owner rejected it, because ordinary generics still need distinct source types and bounds.
 
