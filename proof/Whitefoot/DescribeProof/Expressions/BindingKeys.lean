@@ -73,6 +73,7 @@ private theorem source_at {st : State σ} {a : ArrivalAt σ} {r : String} {d : F
   | some p =>
     have live : σ.refValid a.history p.root = true := by simpa [here] using valid
     simp [rootSource, formal, here, live]
+    rfl
 
 theorem keys_after (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
     {held out : SValuation → Prop} (wf : st.WellFormed = true) (formed : st.actsFormed acts = true)
@@ -132,9 +133,8 @@ private theorem stored {st : State σ} (laws : StateLaws σ) (wf : st.WellFormed
   · rw [node_content wf' v mem, evalNode_val direct] at value
     unfold nodeContent at value
     rw [direct] at value
-    show (contentIn (evalAll σ v (st.readVer name ver [])) ver).isSome = true
-    unfold readContent at value
-    rw [ite_eq_left (by rfl)] at value
+    change (Option.filter (fun h => inTypeRange σ h n.ty)
+      (contentIn (evalAll σ v (st.readVer name ver [])) ver)).isSome = true at value
     cases h : contentIn (evalAll σ v (st.readVer name ver [])) ver with
     | none => rw [h] at value; cases value
     | some => rfl
