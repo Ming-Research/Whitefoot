@@ -1011,5 +1011,5 @@ The Lean model's ownership check judges what an invariant or a separation certif
 - rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.
 
 ### decision lean-referent-paths-take-the-selection-reads-as-a-premise
-The Lean proof that a parameter's version and the store select the same place takes as a premise on the program that the row or contract observes what chooses a slot or payload when the type and bound alone do not settle it.
-- rejected: an agent proposed a second check at acceptance that the row names the element or enum. The architect required the premise because a row can name only a field of the element and a requirement alone can establish a variant [EFF-2, REF-1].
+The Lean proof for paths below a reference parameter assumes the row or contract observes what selects a slot or payload when the type and bound alone do not determine it.
+- rejected: an agent proposed a second check at acceptance that the row names the element or enum; the architect rejected it for the owner, because a row can name just a field of the element and a requirement alone can establish a variant [EFF-2, REF-1].
