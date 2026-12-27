@@ -154,7 +154,7 @@ def TypedRowsEnd : Prop :=
     x.Sound tc code.base.params code.base.source → TypedRowEnds x tc code pt act tape
 
 /-- Every read of a row an execution reaches, and of the guard a strand
-evaluates once no other holds the object, gives a value of the kind chapter
+evaluates once no other holds an object it names, gives a value of the kind chapter
 7's view gives its place (`readsTyped_of`). -/
 def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
@@ -166,22 +166,22 @@ def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc
       nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
       RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape kw cx (runs fn) a node) m.store) ∧
     ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
-      m.strands.any (fun y => y.id != x.id && y.holding.contains o) = false →
+      (h.held o).any (fun i => m.strands.any fun y => y.id != x.id && y.holding.contains i) = false →
       ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧ nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
-        node.beginsAtomic = true ∧ TestAnswers tc [o] (h.test (seen.map (·.1))) (guardTape kw cx (runs fn) a node) m.store
+        node.beginsAtomic = true ∧ TestAnswers tc (h.held o) (h.test (seen.map (·.1))) (guardTape kw cx (runs fn) a node) m.store
 
 /-! ## The form of rows -/
 
 /-- Whether a statement at a position is one its rows know beyond what the
 grammar derives: a delivery stands in a value initializer [GIVE-1]; a break
-or a continue in its loop [GRAM-13]; an atomic statement names one handle
+or a continue in its loop [GRAM-13]; an atomic statement names a handle
 [SHARE-2]; and its own executable nodes begin each place at a binding and
 write literals that have a value [FORM-5]. -/
 def statementPlaced (f : SourceFn) (pos : SPos) (s : Tree) : Bool :=
   (match s.prod with
     | "give_stmt" => (enclosingInit f.body pos).isSome
     | "break_stmt" | "continue_stmt" => (enclosingLoop f.body pos (labelOf s.kids)).isSome
-    | "atomic_stmt" => (atomicTargets s).length == 1
+    | "atomic_stmt" => !(atomicTargets s).isEmpty
     | _ => true) &&
     (ownNodes true ((s.tokens.length + 1) * 128) s).all fun n =>
       match n with

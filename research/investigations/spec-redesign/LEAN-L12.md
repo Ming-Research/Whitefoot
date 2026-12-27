@@ -38,9 +38,9 @@ a join; part L1's machine did each of these in a narrower form.
   member's frames run on the starter's strand and reach what it reaches; a
   taken member starts with the same reach (`startMembers`): its own site's
   copies first, then its starter's, so a cell of an enclosing site that this
-  site does not accumulate reaches the starter's copy; and the object the
+  site does not accumulate reaches the starter's copy; and the objects the
   starter's atomic statement holds, which the member reaches without holding
-  it (`Strand.within`), being part of that statement's block. The join
+  them (`Strand.within`), being part of that statement's block. The join
   combines a site's copies into the cell as the joining strand reaches it,
   so a nested site's join, executed by a taken outer member, combines into
   that member's copy (`reduceCell`). Every place a control names and every
@@ -58,19 +58,23 @@ a join; part L1's machine did each of these in a narrower form.
   fixture keeps its outcome. Each event records its origin, and the machine
   records each member's site, place and whether the site was taken
   (`Machine.members`), which the statements read.
-- **Atomic statements.** The machine's statement holds one object; L1's
-  took a list. A statement that names cancellation states beside its object
-  [SHARE-2] is judged by `atomicStatement` and has no row yet. Its header (`Atomic`) gives whether its handle is read-only,
-  the one-word cells its guard reads (none in a source's statement [SHARE-2])
-  and the guard's test. Each word read is
-  a step of its own and a shared effect before the point; the point is a step
-  at which no other strand holds the object and the test, on the state then
-  and on the values read, is true (`atomicStep`). A test that is false reads
-  the words again when one of them was claimed since, and otherwise waits, so
-  the strand stops until another strand's write or claim changes what the
-  test reads (SHARE-3 lines 4 to 6). A read-only statement admits only reads
-  of the state (`StrandReach.writeHolding`), and a row's release of a place
-  is now admitted as a consumption is, so neither a read-only statement nor
+- **Atomic statements.** The machine's statement holds its target and each
+  object it names beside it once ([LEAN-L12/1980.md](LEAN-L12/1980.md)). A
+  statement that names cancellation states beside its object [SHARE-2] is
+  judged by `atomicStatement` and has a row, unless it names a state that
+  settles once through a handle that may write; chapter 7's relation does not
+  admit it yet (#2125). Its header (`Atomic`) gives whether the target's handle
+  is read-only, the objects beside the target, the one-word cells its guard
+  reads (none in a source's statement [SHARE-2]) and the guard's test. Each
+  word read is a step of its own and a shared effect before the point; the
+  point is a step at which no other strand holds any of these objects and the
+  test, on their states then and on the values read, is true (`atomicStep`). A
+  test that is false reads the words again when one of them was claimed since,
+  and otherwise waits, so the strand stops until another strand's write or
+  claim changes what the test reads (SHARE-3 lines 4 to 6). A statement may
+  write the state of its target alone, and not where the target's handle is
+  read-only (`StrandReach.writeHolding`); and a row's release of a place is
+  now admitted as a consumption is, so neither a read-only statement nor
   any row releases a part of a state it may not write or of a frozen value.
 - **Starts and joins.** A start may give the binding of a binding statement
   (`Control.start`'s `dest`); `Control.joinOne` joins the one strand whose

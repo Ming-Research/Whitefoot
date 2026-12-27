@@ -624,8 +624,12 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
         along run input node pre post e row u acc d.nodeAtRow ordinary split path count) _ _ _ .entry⟩
   · have here := reached m reach
     have words : h.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
+    have alone : h.held o = [o] := (reached_strands here.1 here.2.2.1).held_alone look waits
+    have only_ := others
+    rw [alone] at only_
+    simp only [List.any_cons, List.any_nil, Bool.or_false] at only_
     obtain ⟨fn, j, b, node, a, G, y, p, guard, t, _, point, body, atNode, state, only, agree, shared, saved, decl,
-      stateTy, fit⟩ := GuardReads.waiting_at here live look none_ waits words others frames
+      stateTy, fit⟩ := GuardReads.waiting_at here live look none_ waits words only_ frames
     have found : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
       simp [nodeAt?, body, Realized.ins_of_stateAt body state, atNode, ctxAt]
     let d : RowSite P Ty :=
@@ -642,8 +646,10 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
       shared := ⟨G, shared⟩ }
     have header := headers m s x f fs o h seen next fn j _ a node reach live look none_ waits words others frames point
       found
+    rw [alone] at header
     refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, (keyWidths (R.val m f)).key, point, found,
       by simp [Node.beginsAtomic, only], ?_⟩
+    rw [alone]
     refine test_answers (accs := guardReads (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) a node)
       (fun q k acc ok => ?_) _ [] header.2
     simp only [guardRealizes] at ok

@@ -223,12 +223,14 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
     · split at step
       · rename_i began
         cases step
-        simp only [beginStatement] at began
-        repeat' split at began
+        refine Adds.set (beginStatements_keeps
+          (R := fun u => Adds (Among (ByControl m st f (.atomicBegin k hd next))) m u) (fun _ kept one => ?_) h began) _
+        simp only [beginStatement] at one
+        repeat' split at one
         all_goals first
           | contradiction
-          | (cases began
-             exact Adds.set (Adds.emit (h.obj _ _) silent) _)
+          | (cases one
+             exact Adds.emit (kept.obj _ _) silent)
       · cases step
   | atomicEnd next =>
     simp only [applyControl] at step
@@ -329,7 +331,7 @@ inductive Late (m : Machine P) (x : Strand P) : Access → Prop
       (mode : x.mode = .atomic o h seen next) (root : p.root = .word w) : Late m x { kind := .read, place := p }
   | test {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P} {reads : List Access} {a : Access}
       (owes : x.pending = []) (mode : x.mode = .atomic o h seen next) (all : h.words[seen.length]? = none)
-      (tested : evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)) (mem : a ∈ reads) : Late m x a
+      (tested : evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)) (mem : a ∈ reads) : Late m x a
   | resumed {k : Nat} {dest : Place} {targets : List Place} {next : P} {v : Held} (owes : x.pending = [])
       (mode : x.mode = .host k dest targets next (some v)) (allowed : Allowed { kind := .write, place := x.reached dest }) :
       Late m x { kind := .write, place := x.reached dest }
@@ -529,8 +531,9 @@ theorem atomic_accesses {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {ne
       · rename_i reads tested
         cases raw
         refine (start.emit fun k hk => ?_).set _
-        rcases List.mem_cons.mp hk with rfl | hk
-        · exact fun _ e => nomatch e
+        rcases List.mem_append.mp hk with hk | hk
+        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+          exact fun _ e => nomatch e
         · obtain ⟨a, mem, rfl⟩ := List.mem_map.mp hk
           exact .one (.test owes mode all tested mem)
       · split at raw

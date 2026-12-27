@@ -138,6 +138,7 @@ theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : R
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
   have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+  have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs hm
   -- the node the strand waits at begins the statement, and nothing else
   obtain ⟨free, wait⟩ : st.holding = [] ∧ Strands.AtomicWait R.prog R.nodeOf f next := by
     rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨g, rest, o', h', seen', next', hf', hm', free, wait⟩ |
@@ -184,8 +185,8 @@ theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : R
     have statement : statementAt R.prog R.nodeOf f = some (b, x, p) := by
       simp [statementAt, point, body, atNode, last]
     unfold guardStateFit at fit
-    simp only [hp, hm, words, Option.isSome_none, others, Bool.or_self, Bool.false_or, hf, List.head?_cons,
-      Option.bind_some, statement, decl] at fit
+    simp only [hp, hm, words, Option.isSome_none, alone, List.any_cons, List.any_nil, others, Bool.or_false,
+      Bool.false_or, hf, List.head?_cons, Option.bind_some, statement, decl] at fit
     exact fit
   rw [hp] at agree
   exact ⟨fn, j, b, node, a, G, x, p, guard, t, free, point, body, atNode, state, only, agree, shared, saved, decl,
@@ -209,6 +210,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         ∀ y held, q = Place.binding f.act y → m.store.get? q = some held → held.targets = none ∨
           refValid m.trace (.binding f.act y) = true ∨ Pr.BeginAt R f y := by
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
+  have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs hm
   have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
   obtain ⟨fn, j, b, node, a, G, x, p, guard, t, free, point, body, atNode, state, only, agree, shared, saved, decl,
@@ -371,7 +373,9 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
       · cases root
   -- each read of the guard is one of its places' reads
   have header := headers m s st f callers o h seen next fn j (ctxAt R.tc (R.pr fn) b j) a node reach.2.2.1
-    live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
+    live hs hp hm words (by rw [alone]; simpa only [List.any_cons, List.any_nil, Bool.or_false] using others) hf point
+    (by simp [nodeAt?, body, input, atNode, ctxAt])
+  rw [alone] at header
   refine ⟨_, header.2, fun q k acc ok => ?_⟩
   simp only [guardRealizes] at ok
   obtain ⟨sa, index, ok⟩ := any_witness ok
