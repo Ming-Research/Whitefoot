@@ -202,7 +202,8 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
   have next := edge.after quiet first
   obtain ⟨wf, formed⟩ := next.on.formed H.base.accepts H.base.reads H.base.laws
   have given := H.for_walk (s := s) at_
-    (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False) fun e => e.on
+    (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+    ready (fun e => e) (fun stands => RowAt.valid stands)
   have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms given n).2)
     (later := []) (fuel := fuel') (k := enterUpdate u resume q old) (st := st.applyAll head.2.1) (b := b)
     (held := out) (acc := acc) more rest (by rw [List.append_nil]; exact next) (placed.after first quiet) row
@@ -305,7 +306,8 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
       (FormsProof.Stood.start (R := R) (src := src) (m := m) (s := s) (f := f) (st0 := st) (strand := strand)
         (prior := prior) H.base.validity).valid.validWith⟩
   have given := H.for_walk (s := s) at_
-    (takingWalk H.base H.free H.reach ready found (H.straight ready found) H.writes) fun e => e.on
+    (takingWalk H.base H.free H.reach ready found (H.straight ready found) H.writes)
+    ready (fun e => e) (fun stands => stands.valid)
   rcases target_read (fun n => (operands_taken H.places H.forms given n).1) (fuel := fuel') is none_ typed one
       edge placed (enter := enter) (moves := u.moves) atRow with
     ⟨why, stop, _⟩ | ⟨acc, q, y, t, b, out, first, says, path, off, next⟩

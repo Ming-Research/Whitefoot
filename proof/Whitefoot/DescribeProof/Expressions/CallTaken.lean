@@ -230,7 +230,9 @@ premises as the ordinary arguments. -/
 theorem for_walk (H : Known w permits src env start received m prior)
     (at_ : At R src f.point fn tree rd fuel written) {E : Prop}
     (K : Walking (R.setting src) SourcePt f.readAct E)
-    (on : ∀ {acts st a held}, K.Edge acts st a held → OnEdge R src m prior s f acts st a held) :
+    (ready : Ready m s f)
+    (edge : ∀ {acts st a held}, K.Edge acts st a held → EdgeOf R src m prior s f acts st a held)
+    (valid : ∀ {row acc st a}, K.Stands row acc st a → ValidWith m s f.readAct acc st a) :
     OperandPremises env start received m prior s f K fn rd f.point.pos written where
   premises := ⟨w, permits, H.base⟩
   free := H.free
@@ -246,14 +248,16 @@ theorem for_walk (H : Known w permits src env start received m prior)
   keys := H.keys
   fn_ := at_.found
   reads := ⟨tree, fuel, at_.listed⟩
-  edge := on
+  active := .inl ready
+  inRow := fun e stands => ⟨_, (edge e).on, valid stands, (edge e).placed⟩
+  edge := fun e => (edge e).on
 
 /-- The premises of the operands' walk along the strand's own row. -/
 theorem operands (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written) :
     OperandPremises env start received m prior s f
       (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True) fn rd f.point.pos written :=
-  H.for_walk at_ _ fun e => e.on
+  H.for_walk at_ _ ready (fun e => e) (fun stands => RowAt.valid stands)
 
 end Known
 
