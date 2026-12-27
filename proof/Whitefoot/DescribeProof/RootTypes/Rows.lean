@@ -586,20 +586,10 @@ theorem matched_back (R : Root s0.stmt) (kind : (matched s).prod = "match_stmt" 
       have he : e ∈ ([] : List Tree) := he
       cases he
 
-theorem back_arms (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
-    (expr : (matched s).kids.find? (·.prod == "expr") = some c) {k : Nat} {arm : Tree} (ha : (armsOf s)[k]? = some arm)
-    {p : String × String} (hp : p ∈ armBinders arm) :
-    ∃ ty u, Evals prm sp src P rd (nameTy sp f pos m rootTy) (dispatchedExpr c) ty ∧
-      pathTy σ ty [.payload (((firstLeaf? arm.kids).map (·.text)).getD "") p.1] = some u ∧
-      if (scrutineeThrough? c).isSome then
-        ∃ r, sp.refOf u = some r ∧ Bound prm sp src f (binderName p.2 (pos ++ [k])) r
-      else Bound prm sp src f (binderName p.2 (pos ++ [k])) u := by
-  have kind := matched_kind kind
-  have R := root_of (stmt_derived reads hf hs)
-  obtain ⟨plain, other, node, plain0, prod, kids, only⟩ := matched_back b R kind
-  have expr0 : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written c) := by
-    rw [kids, find_back b.atoms, expr] <;> rfl
-  obtain ⟨own, only⟩ := only _ expr0
+omit reads laws hf map here hs w in
+theorem arm_back (plain : s.prod ≠ "stmt") (kids : (matched s0.stmt).kids = (matched s).kids.map m.written)
+    {k : Nat} {arm : Tree} (ha : (armsOf s)[k]? = some arm) {p : String × String} (hp : p ∈ armBinders arm) :
+    (armsOf s0)[k]? = some (m.written arm) ∧ p ∈ armBinders (m.written arm) ∧ arm.prod = "arm" := by
   have arms : armsOf s0 = (armsOf s).map m.written := by
     have e1 : armsOf s = (matched s).kids.filter (·.prod == "arm") := by
       unfold armsOf matched
@@ -614,6 +604,23 @@ theorem back_arms (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     unfold armsOf at mem
     exact eq_of_beq (List.mem_filter.1 mem).2
   have hp0 := binders_back b.atoms isArm hp
+  exact ⟨ha0, hp0, isArm⟩
+
+theorem back_arms (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
+    (expr : (matched s).kids.find? (·.prod == "expr") = some c) {k : Nat} {arm : Tree} (ha : (armsOf s)[k]? = some arm)
+    {p : String × String} (hp : p ∈ armBinders arm) :
+    ∃ ty u, Evals prm sp src P rd (nameTy sp f pos m rootTy) (dispatchedExpr c) ty ∧
+      pathTy σ ty [.payload (((firstLeaf? arm.kids).map (·.text)).getD "") p.1] = some u ∧
+      if (scrutineeThrough? c).isSome then
+        ∃ r, sp.refOf u = some r ∧ Bound prm sp src f (binderName p.2 (pos ++ [k])) r
+      else Bound prm sp src f (binderName p.2 (pos ++ [k])) u := by
+  have kind := matched_kind kind
+  have R := root_of (stmt_derived reads hf hs)
+  obtain ⟨plain, other, node, plain0, prod, kids, only⟩ := matched_back b R kind
+  have expr0 : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written c) := by
+    rw [kids, find_back b.atoms, expr] <;> rfl
+  obtain ⟨own, only⟩ := only _ expr0
+  obtain ⟨ha0, hp0, isArm⟩ := arm_back b plain kids ha hp
   have first : firstLeaf? (m.written arm).kids = firstLeaf? arm.kids := by
     rw [kids_back (by rw [isArm]; decide) (by rw [isArm]; decide), first_back b.atoms]
   have isExpr := found_prod expr
@@ -658,7 +665,7 @@ omit laws map here w in
 /-- What a scrutinee names through a reference is a place. -/
 theorem back_dispatch (kind : (testKind? s).getD s.prod = "match_stmt") {c p : Tree}
     (expr : (matched s).kids.find? (·.prod == "expr") = some c) (through : scrutineeThrough? c = some p) :
-    p.prod = "place" := by
+    p.prod = "place" ∧ Own s0.stmt (m.written p) := by
   have R := root_of (stmt_derived reads hf hs)
   obtain ⟨_, _, _, _, _, kids, only⟩ := matched_back b R (matched_kind kind)
   have expr0 : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written c) := by
@@ -678,6 +685,7 @@ theorem back_dispatch (kind : (testKind? s).getD s.prod = "match_stmt") {c p : T
     dsimp only at back
     rw [written_one (p := "expr") _ (by decide) (by decide), written_single] at back
     have e := (List.cons.inj (Tree.node.inj (List.cons.inj (Tree.node.inj back).2).1).2).1
+    refine ⟨?_, by rw [e]; exact (through_place R own there).1⟩
     rw [← written_prod b.atoms p, e]
     exact place
 
@@ -825,7 +833,7 @@ theorem types_apart (apart : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kid
     exact absurd (found_prod found0) (apart (b.prod.symm.trans is) _ (List.mem_of_find?_eq_some found0))
   gives is _ _ _ init expr := back_gives reads laws hf map here hs b w is init expr
   arms kind _ expr _ _ ha _ hp := back_arms reads laws hf map here hs b w kind expr ha hp
-  dispatch kind _ expr _ through := back_dispatch reads hf hs b kind expr through
+  dispatch kind _ expr _ through := (back_dispatch reads hf hs b kind expr through).1
   counted is _ _ _ _ found two one := back_counted reads laws hf map here hs b w is found two one
   atomic is _ _ one := back_atomic reads map here hs b w is one
 

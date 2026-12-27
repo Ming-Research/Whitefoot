@@ -51,7 +51,7 @@ theorem update_input (left : s.kids.find? (·.prod == "place") = some target)
       split at place
       · next w t hk =>
         cases place
-        exact I.move a w t operand hk
+        exact I.move a w _ operand hk
       · next t hk =>
         cases place
         have atom : a.prod = "atom" := by
@@ -59,7 +59,7 @@ theorem update_input (left : s.kids.find? (·.prod == "place") = some target)
           | atom kind _ => exact kind
           | part _ _ => rfl
         exact set_path reads hf hs (b.prod.symm.trans is) ((same is).symm.trans left) names
-          (I.read a t operand hk) (update_tokens b.atoms expr seen.derived found left called update atom hk)
+          (I.read a _ operand hk) (update_tokens b.atoms expr seen.derived found left called update atom hk)
       · cases place
     · cases got
   · cases got

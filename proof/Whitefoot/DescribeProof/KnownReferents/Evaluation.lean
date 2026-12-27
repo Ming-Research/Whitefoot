@@ -172,14 +172,14 @@ theorem place_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : S
       obtain ⟨⟨bs, path⟩, tail, h⟩ := Option.bind_eq_some_iff.1 h
       cases h
       obtain ⟨first, out⟩ := ih.run _ _ _ (within.of_run hb) _ run
-      refine ⟨first.append (ih.steps _ _ _ more _ tail), fun _ _ e => (by cases e), fun rp e => ?_⟩
+      refine ⟨first.append (ih.steps _ _ _ more _ tail), fun _ _ e => (by cases e), fun rp e => ?_, fun _ _ _ e => by cases e⟩
       obtain ⟨⟨root, path⟩, got, eq⟩ := Option.map_eq_some_iff.1 e
       cases eq
       exact out root path got
     · cases steps with
       | nil =>
         cases h
-        refine ⟨.nil, fun strict _ e => ?_, fun _ e => by cases e⟩
+        refine ⟨.nil, fun strict _ e => ?_, (fun _ e => by cases e), fun _ e => by cases e⟩
         cases e
         exact away strict rfl
       | cons s rest =>
@@ -188,11 +188,11 @@ theorem place_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : S
         · obtain ⟨⟨as, path⟩, got, eq⟩ := Option.map_eq_some_iff.1 h
           cases eq
           have more : Offsets A rest := fun t ht => offsets t (List.mem_cons_of_mem _ ht)
-          exact ⟨.calm trivial (ih.steps _ _ _ more _ got), fun _ => I.refers r, I.place r⟩
+          exact ⟨.calm trivial (ih.steps _ _ _ more _ got), fun _ => I.refers r, I.place r, fun _ _ => I.refers r⟩
         · next no =>
           obtain ⟨⟨as, path⟩, got, eq⟩ := Option.map_eq_some_iff.1 h
           cases eq
-          refine ⟨ih.steps _ _ _ offsets _ got, fun strict _ e => ?_, fun _ e => by cases e⟩
+          refine ⟨ih.steps _ _ _ offsets _ got, fun strict _ e => ?_, (fun _ e => by cases e), fun _ e => by cases e⟩
           cases e
           exact away strict (by simp [no])
   · cases h

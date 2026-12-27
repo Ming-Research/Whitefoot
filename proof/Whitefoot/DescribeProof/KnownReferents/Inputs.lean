@@ -122,6 +122,7 @@ reference with a known path. Both ways lead away from reference bindings. -/
 structure PathOutput (F : Fixes) (bare : Bool) (q : PlaceAt) : Prop where
   root : bare = false → ∀ r, q.root = some r → ¬F.Whole r
   place : ∀ rp, q.referent = some rp → ¬F.Whole rp.root
+  through : ∀ y, q.through = some y → ∀ r, q.root = some r → ¬F.Whole r
 
 def RunOutput (F : Fixes) (src : RunSource) : Prop :=
   ∀ r path, src.place = some (r, path) → ¬F.Whole r

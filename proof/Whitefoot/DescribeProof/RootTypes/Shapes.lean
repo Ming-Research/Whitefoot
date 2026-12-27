@@ -211,10 +211,10 @@ theorem arms_kids {s0 : Tree} (plain : s0.stmt.prod ≠ "stmt") :
   rw [stmt_same plain] <;> rfl
 
 /-- Each binder of an arm is a binding of the function. -/
-theorem arm_bound {f : SourceFn} {pos : SPos} (here : pos ∈ fnPositions f) {s0 : Tree} (hs : stmtAt f.body pos = some s0)
+theorem arm_binding {pos : SPos} {s0 : Tree}
     (kind : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match")
     {k : Nat} {arm : Tree} (ha : (armsOf s0)[k]? = some arm) {p : String × String} (hp : p ∈ armBinders arm) :
-    binderName p.2 (pos ++ [k]) ∈ bindingRoots f := by
+    Introduces s0 pos (p.2, binderName p.2 (pos ++ [k])) := by
   have le : k < (armsOf s0).length := (List.getElem?_eq_some_iff.1 ha).1
   have blocks : (blocksOf s0).length = (armsOf s0).length := by
     have e : blocksOf s0 = formBlocks (matched s0.stmt) := by
@@ -235,13 +235,18 @@ theorem arm_bound {f : SourceFn} {pos : SPos} (here : pos ∈ fnPositions f) {s0
     | some t =>
       rw [(value_right v).1]
       decide
-  refine introduced_root (e := (p.2, binderName p.2 (pos ++ [k]))) here hs
-    (.inr ⟨k, by rw [blocks]; exact le, ?_, rfl⟩)
+  refine .inr ⟨k, by rw [blocks]; exact le, ?_, rfl⟩
   unfold bindsIn
   dsimp only
   rw [ite_eq_right (by simpa using other.1), ite_eq_right (by simpa using other.2.1)]
   have same : armsOf s0.stmt = armsOf s0 := arms_kids other.2.2
   rw [same, ha]
   exact List.mem_map.2 ⟨p, hp, rfl⟩
+
+theorem arm_bound {f : SourceFn} {pos : SPos} (here : pos ∈ fnPositions f) {s0 : Tree} (hs : stmtAt f.body pos = some s0)
+    (kind : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match")
+    {k : Nat} {arm : Tree} (ha : (armsOf s0)[k]? = some arm) {p : String × String} (hp : p ∈ armBinders arm) :
+    binderName p.2 (pos ++ [k]) ∈ bindingRoots f := by
+  exact introduced_root (e := (p.2, binderName p.2 (pos ++ [k]))) here hs (arm_binding kind ha hp)
 
 end Kernel.DescribeProof.RootTypes

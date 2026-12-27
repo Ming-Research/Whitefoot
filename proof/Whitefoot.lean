@@ -1649,6 +1649,9 @@ import Whitefoot.DescribeProof.KnownReferents.SetTargets
 import Whitefoot.DescribeProof.KnownReferents.Assignments
 import Whitefoot.DescribeProof.KnownReferents.Parts
 import Whitefoot.DescribeProof.KnownReferents.Lists
+import Whitefoot.DescribeProof.KnownReferents.Dispatch
+import Whitefoot.DescribeProof.KnownReferents.Arms
+import Whitefoot.DescribeProof.KnownReferents.Children
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof

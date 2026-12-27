@@ -36,8 +36,8 @@ theorem fixed_direct (d : Direct prm sp src f q s0 s rd) {p : Tree}
     rw [shape]
     have kind := found_prod right
     obtain ⟨ks, rfl⟩ := RootTypes.node_of kind (by decide)
-    change e ∈ (ks.find? (·.prod == "expr")).toList
-    exact Option.mem_toList.2 expr
+    have found : ks.find? (·.prod == "expr") = some e := expr
+    simp [rowExprs, Tree.prod, Tree.kids, letRights, found]
   cases RootTypes.let_one is mem row
   unfold operandsOf at operand
   rw [atom] at operand
@@ -68,7 +68,8 @@ theorem Initializer.call (h : Initializer prm sp src f q m rd s0 rhs e r)
     {ck : List Tree} (eq : e.kids = [.node "call" ck]) : ¬ (sourceFixes sp f).Whole r := by
   intro whole
   obtain ⟨_, _, _, atom⟩ := h.fixed whole
-  cases atom.symm.trans eq
+  have bad : ("atom" : String) = "call" := congrArg Tree.prod (List.cons.inj (atom.symm.trans eq)).1
+  exact absurd bad (by decide)
 
 theorem Initializer.declared (h : Initializer prm sp src f q m rd s0 rhs e r)
     {dc : DeclaredCall σ} (eq : declaredCall? prm sp src e = some dc) : ¬ (sourceFixes sp f).Whole r := by
