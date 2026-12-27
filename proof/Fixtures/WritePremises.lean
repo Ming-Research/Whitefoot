@@ -110,6 +110,18 @@ theorem goes {d : FormalReads} (mode : d.mode = none) (idx : String → Option I
   rw [mode]
   exact And.intro (.field field_hi (.cut _ _)) (.field rfl rfl rfl rfl (.nil FTy.u64))
 
+/-- The empty prefix of a write to `b.lo` goes the way of `b.hi`, but
+there is no compared write to the whole pair. -/
+theorem sibling (d : FormalReads) (mode : d.mode = none) (eval : Term → Option Int) (val : Valuation) :
+    Goes fields cells d (fun x => eval (.name x)) val T.pair .record (hi.region eval) [] ∧
+    ¬ CallEntryMatches fields cells [(true, path "lo")] (fun _ => some (.path ⟨.refParam "b", [.field 0]⟩))
+      d eval val T.pair .record hi [] := by
+  constructor
+  · unfold RegionReads.Goes
+    rw [mode]
+    exact And.intro (.cut _ _) (.nil _)
+  · simp [CallEntryMatches]
+
 /-- The region `b.hi` is the path `b.hi`, and the path that region. -/
 theorem listed : Listed "hi" := by
   intro p st pre post edge pt _ fn j node body f b n o isBody view r ver d ty root formal type _
@@ -125,7 +137,7 @@ theorem listed : Listed "hi" := by
   have compared : (true, path "hi") ∈ comparedCovers (grow "hi").boundary := by
     rw [covers_hi]
     exact List.mem_singleton_self _
-  refine ⟨.record, by rw [name]; exact List.mem_singleton_self _, ?_, ?_, ?_, ?_⟩
+  refine ⟨.record, by rw [name]; exact List.mem_singleton_self _, ?_, ?_, ?_, ?_, ?_⟩
   · intro eval val _ region mem
     obtain rfl : region = [.field "hi"] := by
       simpa [FormalReads.regions, FormalReads.rows, reads, writes, requirements, postconditions, RowRegion.region, hi]
@@ -149,6 +161,16 @@ theorem listed : Listed "hi" := by
   · intro row mem
     obtain rfl : row = hi := by simpa [FormalReads.rows, reads, writes] using mem
     exact RowRegion.selects_plain rfl rfl rfl _
+  · intro w c ts k r mem way' at_ byLength
+    rw [covers_hi] at mem
+    obtain ⟨-, rfl⟩ : w = true ∧ c = path "hi" := by simpa using mem
+    rw [way] at way'
+    obtain rfl : [StepR.field 1] = ts := by simpa using way'
+    cases k with
+    | zero =>
+      cases at_
+      cases byLength
+    | succ k => cases at_
 
 theorem seen_field {σ : StateSetting} {Ty : Type} {tc : TypeCells Ty} {Fit : Ty → Owned → Prop}
     {idx : String → Option Int} {val : Valuation} {t : σ.Ty} {f : String} {i : Nat} {o : ObservationPath}
@@ -222,6 +244,46 @@ theorem ends_refused : ¬ AllSelectionsEnd below [(SPt.of point, some enteredBel
   have not : ((enteredBelow.formal? "b^").all fun d => !SelectionsEnd d) = true := by decide +kernel
   rw [formal, Option.all_some, ends] at not
   cases not
+
+/-! A part is compared along with the length it selects by. -/
+
+def lastPath : CodePath := ⟨.refParam "w", [.part .last]⟩
+def lengthPath : CodePath := ⟨.refParam "w", [.measure "len"]⟩
+
+def removal (length : Bool) : Boundary FTy Clause :=
+  bnd [refP "w"] (ent .writes "w" lastPath.steps ::
+    if length then [ent .writes "w" lengthPath.steps] else [])
+
+theorem with_length : LengthsListed (removal true) (ComparedCalls.answers false) "w" := by
+  intro w c ts k r mem resolved at_ byLength
+  change (w, c) ∈ [(true, lastPath), (true, lengthPath)] at mem
+  rcases List.mem_cons.mp mem with eq | mem
+  · cases eq
+    change some (Loc.path ⟨.refParam "w", [.part FTy.u64 .last]⟩) = _ at resolved
+    cases resolved
+    cases k with
+    | zero => exact ⟨true, lengthPath, [.measure Layout.len], by decide +kernel, rfl, .inl rfl⟩
+    | succ => cases at_
+  · cases List.mem_singleton.mp mem
+    change some (Loc.path (Ty := FTy) ⟨.refParam "w", [.measure Layout.len]⟩) = _ at resolved
+    cases resolved
+    cases k with
+    | zero =>
+      cases at_
+      cases byLength
+    | succ => cases at_
+
+theorem without_length : ¬ LengthsListed (removal false) (ComparedCalls.answers false) "w" := by
+  intro listed
+  obtain ⟨w, c, us, mem, resolved, covers⟩ :=
+    listed true lastPath [.part .u64 .last] 0 (.part .u64 .last) (List.mem_singleton_self _) rfl rfl rfl
+  change (w, c) ∈ [(true, lastPath)] at mem
+  cases List.mem_singleton.mp mem
+  change some (Loc.path ⟨.refParam "w", [.part FTy.u64 .last]⟩) = _ at resolved
+  cases resolved
+  rcases covers with eq | above
+  · cases eq
+  · cases List.prefix_nil.mp above
 
 end Regions
 

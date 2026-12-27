@@ -91,13 +91,20 @@ theorem accessCovered_of_accessCoveredB {S : SitesOf Q} {m : Machine P} {y : Str
     {a : Access} (h : accessCoveredB S m y k a = true) : AccessCovered S.view S.denotes m y k a := by
   unfold accessCoveredB at h
   unfold AccessCovered
-  simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at h
-  rcases h with hown | ⟨hall, u, hu, ⟨hnown, hw⟩, hcov⟩
+  simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
+  rcases h with hown | ⟨hall, cover⟩
   · exact Or.inl hown
-  · refine Or.inr ⟨fun y' k' hmem ho hs hy' => ?_, u, hu, ?_, ?_, ?_⟩
+  · refine Or.inr ⟨fun y' k' hmem ho hs hy' => ?_, ?_⟩
     · have hx := hall (y', k') hmem
       have hy'' : ownRootB y' a.place.root = true := hy'
       simp [ho, hs, hy''] at hx
+    by_cases imm : a.place.root.immutableB = true
+    · rw [ite_eq_left imm] at cover ⊢
+      simpa using cover
+    rw [ite_eq_right imm] at cover ⊢
+    simp only [List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true] at cover
+    obtain ⟨u, hu, ⟨hnown, hw⟩, hcov⟩ := cover
+    refine ⟨u, hu, ?_, ?_, ?_⟩
     · simpa using hnown
     · intro hwr
       rcases hw with hw | hw
