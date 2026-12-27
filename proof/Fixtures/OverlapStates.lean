@@ -837,6 +837,65 @@ def morePrograms : List (String × String × List Target) := [
   ("an inner bound", innerLoop ["    for (q in 0_u64..3_u64) {"] "q",
     [loopAt "main" [2], runAt "main" [2, 0, 1, 0, 0] (some [2, 0]) 2 9])]
 
+open DerivedSites in
+/-- Local references and captured offsets from DerivedSites and MemberProbe.
+The caller of part leaves three elements between its two bounds. -/
+def referencePrograms : List (String × String × List Target) :=
+  let localArray := [array "a" 3, "  let r = &a;"]
+  let element := [array "a" 3, "  let k = 1_u64;", "  let r = &a[k];"]
+  let writes := ["  set r^ = 1_u64;", "  set a[2_u64] = 2_u64;"]
+  let sixCells := fun body => text [] (array "a" 6 :: body)
+  let callPart := fun body => text (part body) ["  part(lo: 1_u64, hi: 4_u64);"]
+  let outer := ["    let q = &a[lo..hi];"]
+  let computed := ["    let m = lo + 1_u64;", "    let q = &a[m..hi];"]
+  let pair := [loopAt "main" [3] [0, 1], loopAt "main" [4] [0, 1]]
+  [("through a local reference", text [] (localArray ++ times 3 ["    set r^[i] = i;"]), [loopAt "main" [2]]),
+   ("through a copy", text [] (localArray ++ ["  let q = r;"] ++ times 3 ["    set q^[i] = i;"]),
+    [loopAt "main" [3]]),
+   ("through an iteration's copy", text [] (localArray ++ times 3 ["    let q = r;", "    set q^[i] = i;"]),
+    [loopAt "main" [2]]),
+   ("reference beside array", text [] (localArray ++ ["  set r^[1_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"]),
+    [runAt "main" [2]]),
+   ("captured element", text [] (element ++ writes), [runAt "main" [3]]),
+   ("captured element after assignment", text [] (element ++ ["  set k = 2_u64;"] ++ writes),
+    [runAt "main" [3] none 3]),
+   ("declarations before aliasing writes", text [] (element ++ ["  set r^ = 1_u64;", "  set a[1_u64] = 2_u64;"]),
+    [runAt "main" [0]]),
+   ("declarations before rebinding", text [] ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++
+    times 3 ["    set r^[i] = i;"]), [runAt "main" [0]]),
+   ("declarations before changing a range bound", sixCells ["  let k = 1_u64;", "  let r = &a[k..4_u64];",
+    "  set k = 2_u64;", "  let q = &a[k..4_u64];", "  set r^[1_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"],
+    [runAt "main" [0]]),
+   ("declarations before changing a bound in a loop", sixCells ("  let x = 0_u64;" ::
+    times 3 ["    let q = &a[x..6_u64];", "    set x = 1_u64;", "    set q^[i] = i;"]), [runAt "main" [0]]),
+   ("range", sixCells ("  let r = &a[2_u64..6_u64];" :: times 3 ["    set r^[i] = i;"]), [loopAt "main" [2]]),
+   ("range between parameters", callPart ["  let n = hi - lo;", "  let r = &a[lo..hi];",
+    "  for (i in 0_u64..n) {", "    set r^[i] = i;", "  }"], [loopAt "part" [6]]),
+   ("same parameter range twice", callPart ["  let r = &a[lo..hi];", "  let q = &a[lo..hi];",
+    "  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"], [runAt "part" [6]]),
+   ("same local range twice", sixCells ["  let k = 1_u64;", "  let r = &a[k..4_u64];", "  let q = &a[k..4_u64];",
+    "  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"], [runAt "main" [4]]),
+   ("range from outer bounds", callPart (times 2 (outer ++ ["    set q^[i] = i;"])), [loopAt "part" [4] [0, 1]]),
+   ("range from computed bound", callPart (times 2 (computed ++ ["    set q^[i] = i;"])), [loopAt "part" [4] [0, 1]]),
+   ("separate ranges", sixCells ["  let r = &a[0_u64..2_u64];", "  let q = &a[2_u64..4_u64];",
+    "  set r^[1_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"], [runAt "main" [3]]),
+   ("past a range", sixCells ["  let r = &a[0_u64..2_u64];", "  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"],
+    [runAt "main" [2]]),
+   ("subrange", sixCells (partOfRun ++ times 2 ["    set q^[i] = 7_u64;"]), [loopAt "main" [3] [0, 1]]),
+   ("nested at zero", text [] ([array "a" 4, "  let r = &a[0_u64..4_u64];", "  let q = &r^[0_u64..2_u64];"] ++
+    times 2 ["    set q^[i] = i;"]), [loopAt "main" [3] [0, 1]]),
+   ("before a subrange", sixCells (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;"]),
+    [runAt "main" [3]]),
+   ("copies before and inside loops", sixCells (["  let r = &a;", "  let c = r;"] ++
+    times 2 ["    set c^[i] = 5_u64;"] ++ times 2 ["    let q = r;", "    let k = i + 2_u64;", "    set q^[k] = 6_u64;"]),
+    pair),
+   ("ranges formed by successive loops", sixCells (["  let lo = 1_u64;", "  let hi = 6_u64;"] ++
+    times 2 (outer ++ ["    set q^[i] = 3_u64;"]) ++ times 2 (computed ++ ["    set q^[i] = 4_u64;"])), pair),
+   ("range loop and five writes", text [] ([array "a" 7, "  let r = &a[0_u64..3_u64];"] ++
+    times 2 ["    set r^[i] = 5_u64;"] ++ ["  let p = &r^[1_u64..3_u64];", "  let q = &a[3_u64..5_u64];",
+    "  let w = &a;", "  set p^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;", "  set q^[0_u64] = 3_u64;",
+    "  set w^[5_u64] = 6_u64;", "  set a[6_u64] = 4_u64;"]), [loopAt "main" [2] [0, 1], runAt "main" [6] none 5])]
+
 /-- The run must actually enter a member that is no call. A site that is
 never launched, or a run of calls alone, cannot witness the reading. -/
 def entersMember (visits : List Visit) : List String :=
@@ -852,7 +911,8 @@ def fails (what source : String) (targets : List Target) : List String :=
     checkRun what S fun visits => entersMember visits ++ targets.flatMap fun t => t.check S.code visits
 
 #eval show IO Unit from do
-  let bad := (programs ++ morePrograms).flatMap fun (what, source, targets) => fails what source targets
+  let bad := (programs ++ morePrograms ++ referencePrograms).flatMap fun (what, source, targets) =>
+    fails what source targets
   let some tree := DeclaredPlaces.treeOf caseText | throw (IO.userError "no tree for the two calls")
   let calls := subject tree (some [{ fn := "main", first := [2], count := 2 }])
   let control := checkRun "calls" calls entersMember
