@@ -269,9 +269,14 @@ theorem nested_differs {places : List ChangedPlace}
 /-! ## Conditional writes and joins -/
 
 /-- The extra places of a window while the table row has yet to put its
-result there. The reference's place is read in version coordinates. -/
-def withWindow (N : PlaceSet) (o : Owned) (q : Path) : PlaceSet :=
-  fun s => N s ∨ tagsTo (some o) q <+: s
+result there. Only a source with a location can have such an effect.
+The reference's place is read in version coordinates. -/
+def withWindow (src : RangeSource) (N : PlaceSet) (o : Owned) (q : Path) : PlaceSet :=
+  fun s => N s ∨ (src.locs.isEmpty = false ∧ tagsTo (some o) q <+: s)
+
+theorem window_closed {N : PlaceSet} (closed : ∀ r s, N r → N (r ++ s)) (src : RangeSource) (o : Owned) (q : Path) :
+    ∀ s t, withWindow src N o q s → withWindow src N o q (s ++ t) :=
+  fun s t h => h.imp (closed _ _) fun pre => ⟨pre.1, pre.2.trans (List.prefix_append s t)⟩
 
 /-- An effect can cover a whole window where a row changes only part of
 it. Until the row supplies that window, the content can differ anywhere
@@ -283,7 +288,7 @@ def Tracks (v : SValuation) (memo : List (String × Option Held)) (N R : PlaceSe
   | .window src _ due, result =>
     (∀ p ks q, contentIn memo src.ref = some (.ref p ks) →
       src.versionPath (v.place src.root) (src.projection.bind (contentIn memo)) p = some q →
-        AtPlaces (withWindow N o q) R o result) ∧
+        AtPlaces (withWindow src N o q) R o result) ∧
     (∀ l, due = some l → (∀ pair ∈ l, (v.holds pair.1 && choiceHolds memo pair.2) = false) →
       AtPlaces N R o result)
 
@@ -441,15 +446,13 @@ theorem listed_region (laws : StateLaws σ) {src : RangeSource} {before : String
 /-- For an entry whose window the table row will supply, the check keeps
 the path to the window as an extra permitted change. -/
 theorem window_region {src : RangeSource} {before : String} {row : RowRegion}
-    (closed : ∀ r s, N r → N (r ++ s)) (apart : ApartIn (src.projection.bind (contentIn memo)))
+    (locs : src.locs.isEmpty = false) (closed : ∀ r s, N r → N (r ++ s)) (apart : ApartIn (src.projection.bind (contentIn memo)))
     (typed : types before = some ty) (start : AtPlaces N R o (contentIn memo before))
     (prior : Tracks v memo N R o (.window src before none) (contentIn memo old)) :
     Tracks v memo N R o (.window src before none)
       (nodeContent σ v memo types ⟨name, .ver (.region old before src row), ty⟩) := by
   refine ⟨fun p ks q cap hq => ?_, fun _ eq => nomatch eq⟩
-  have more : ∀ s t, withWindow N o q s → withWindow N o q (s ++ t) := by
-    intro s t h
-    exact h.imp (closed _ _) fun pre => pre.trans (List.prefix_append s t)
+  have more := window_closed closed src o q
   have begins := (tracks_listed (v := v) (memo := memo) start (.window src before none)).1 p ks q cap hq
   refine region_differs more typed begins (prior.1 p ks q cap hq) ?_
   intro h arr w sel idx ps _ held _ _ _ places z mem path at_ _
@@ -459,7 +462,7 @@ theorem window_region {src : RangeSource} {before : String} {row : RowRegion}
   rw [← eq, versionPath_append apart hq] at at_
   obtain rfl := Option.some.inj at_
   rw [tagsTo_append]
-  exact .inr (List.prefix_append _ _)
+  exact .inr ⟨locs, List.prefix_append _ _⟩
 
 end HeaderPlaces
 end StateProof

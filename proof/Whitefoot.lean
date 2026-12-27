@@ -188,6 +188,7 @@ import Whitefoot.StateProof.Header.Names
 import Whitefoot.StateProof.Header.Refill
 import Whitefoot.StateProof.Header.Overlaid
 import Whitefoot.StateProof.Header.Written
+import Whitefoot.StateProof.Header.RowWindow
 import Whitefoot.StateProof.Header.Listed
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Header.Windows

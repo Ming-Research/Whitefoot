@@ -108,6 +108,26 @@ theorem put_window (closed : ∀ r s, N r → N (r ++ s)) (more : ∀ r s, M r �
             rw [hs] at has
             cases has
 
+/-- A row with no changes gives the window back verbatim. Even when
+the address leads through a map, an unlisted map agrees in both versions
+and writing back the same part leaves it alone. -/
+theorem put_unchanged {w : Owned} (closed : ∀ r s, N r → N (r ++ s))
+    (before : DiffersAt N R o w) (current : DiffersAt N R o a) (read : w.at? q = some b) :
+    DiffersAt N R o ((b.putPart q a).getD a) := by
+  by_cases same : a.at? q = some b
+  · rw [Owned.putPart, ite_eq_left same]
+    exact current
+  refine put_window closed closed current (fun _ => .inl) ?_ ?_
+  · intro x r m eq ne hm
+    apply Classical.byContradiction
+    intro out
+    have ha := (current.map_at closed x out m).1 hm
+    have hw := (before.map_at closed x out m).1 hm
+    rw [eq, rel_at?_append, hw] at read
+    exact same (by rw [eq, rel_at?_append, ha]; exact read)
+  · rw [← read]
+    exact before.at_ closed q
+
 end HeaderPlaces
 end StateProof
 end Kernel
