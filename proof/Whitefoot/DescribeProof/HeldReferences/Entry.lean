@@ -94,7 +94,7 @@ theorem entry_fixed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     simp only [paramTarget, proj]
     cases (formalReads σ sig x).mode with
     | none => exact .inr rfl
-    | some m => exact .inl ⟨⟨m, rfl⟩, rfl, rfl⟩
+    | some m => exact .inl ⟨⟨m, rfl⟩, trivial, rfl⟩
   · rintro b es ks rfl e mem same
     have one := (slots b es ks ty hp at_ held ref e mem).2
     rw [← same] at one
