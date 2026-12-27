@@ -71,8 +71,8 @@ private theorem replace_value {v t : Owned} {path : Path} (clear : v.setAt path 
       have next := WinFacts.get?_set?_self _ _ _ _ put
       simp only [Owned.setAt, ne, Bool.false_eq_true, ↓reduceIte, next, part, ih changed, again]
 
-private theorem replace_root {h z : Option Held} {path : Path} (clear : leftAt h path none = some z)
-    (y : Owned) : leftAt z path (some (.owned y)) = leftAt h path (some (.owned y)) := by
+private theorem replace_root {h z : Option Held} {path : Path} (clear : FormsProof.leftAt h path none = some z)
+    (y : Owned) : FormsProof.leftAt z path (some (.owned y)) = FormsProof.leftAt h path (some (.owned y)) := by
   cases path with
   | nil => rfl
   | cons i rest =>
@@ -81,19 +81,19 @@ private theorem replace_root {h z : Option Held} {path : Path} (clear : leftAt h
     cases h with
     | ref | range => cases clear
     | owned v =>
-      simp only [leftAt] at clear
+      simp only [FormsProof.leftAt] at clear
       obtain ⟨w, set, rfl⟩ := Option.map_eq_some_iff.mp clear
-      simp only [leftAt, replace_value set y]
+      simp only [FormsProof.leftAt, replace_value set y]
 
 private theorem left_emptied (u : Store) (p : Place) (y : Owned) :
-    leftAt ((u.emptied [p]).root? p.root) p.path (some (.owned y)) =
-      leftAt (u.root? p.root) p.path (some (.owned y)) := by
-  change leftAt (((u.put p none).getD u).root? p.root) _ _ = _
+    FormsProof.leftAt ((u.emptied [p]).root? p.root) p.path (some (.owned y)) =
+      FormsProof.leftAt (u.root? p.root) p.path (some (.owned y)) := by
+  change FormsProof.leftAt (((u.put p none).getD u).root? p.root) _ _ = _
   rw [put_eq]
-  cases h : leftAt (u.root? p.root) p.path none with
+  cases h : FormsProof.leftAt (u.root? p.root) p.path none with
   | none => rfl
   | some z =>
-    change leftAt ((u.setRoot p.root z).root? p.root) _ _ = _
+    change FormsProof.leftAt ((u.setRoot p.root z).root? p.root) _ _ = _
     rw [Store.root?_setRoot_self]
     exact replace_root h y
 
@@ -107,8 +107,8 @@ theorem store {s : StrandId} {holding : List ObjId} {callee : ActId} {u v t : St
     ∃ w, u.put p (some (.owned y)) = some w ∧ SameOn (KeptRoot s holding callee) w t := by
   have kept := drop_kept same
   rw [put_eq, kept.root p.root reads] at put
-  have left : leftAt ((u.emptied empty).root? p.root) p.path (some (.owned y)) =
-      leftAt (u.root? p.root) p.path (some (.owned y)) := by
+  have left : FormsProof.leftAt ((u.emptied empty).root? p.root) p.path (some (.owned y)) =
+      FormsProof.leftAt (u.root? p.root) p.path (some (.owned y)) := by
     rcases vacant with rfl | rfl
     · rfl
     · exact left_emptied u p y
@@ -126,5 +126,27 @@ theorem store {s : StrandId} {holding : List ObjId} {callee : ActId} {u v t : St
     obtain rfl := List.mem_singleton.mp hq
     exact ov_overlaps_of_root eq.symm
   · rw [FrameStep.setRoot_acts, FrameStep.setRoot_acts, kept.act a x hx, emptied_acts]
+
+/-- A body call saves one destination for an update. Its return writes
+the packed value there, and the end of its activation is apart from
+the caller's roots. -/
+theorem update {s : StrandId} {holding : List ObjId} {callee : ActId} {u original : Store}
+    {P : Type} {m atEnd M : Machine P} {o o' : StrandId} {p : Place} {rs : List Owned}
+    (same : SameOn (KeptRoot s holding callee) atEnd.store
+      (u.emptied ([p].filter fun d => (original.get? d).isNone)))
+    (reads : KeptRoot s holding callee p.root)
+    (size : [p] ≠ [] → rs.length = [p].length)
+    (puts : StepShares.Puts (atEnd.store.dropActivation callee) ([p].zip (rs.map Held.owned)) m.store)
+    (events : m.trace = Creation.appendEvents (Creation.appendEvents atEnd.trace s o (activationEnd M callee))
+      s o' (([p].zip (rs.map Held.owned)).map fun z => .access { kind := .write, place := z.1 })) :
+    ∃ w, u.put p (some (.owned (packResults rs))) = some w ∧ SameOn (KeptRoot s holding callee) w m.store ∧
+      Arrivals.JoinWrite (KeptRoot s holding callee) atEnd.trace m.trace p := by
+  obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp (size (List.cons_ne_nil _ _))
+  obtain ⟨t, _, put, rest⟩ := puts
+  change m.store = t at rest
+  subst t
+  obtain ⟨w, wrote, agreed⟩ := store (p := p) (y := x) (by
+    cases h : original.get? p <;> simp [h]) same reads put
+  exact ⟨w, wrote, agreed, body_write (M := M) events⟩
 
 end Kernel.DescribeProof.WriteBack
