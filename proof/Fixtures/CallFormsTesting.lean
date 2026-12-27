@@ -152,7 +152,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 /-- Two expressions that each move a part, one into a call and one as a
 result, after a call that reads the second owner [WIN-3, GRAM-13]. -/
-private def twoParts : String := "nocopy struct Ticket {
+def twoParts : String := "nocopy struct Ticket {
   value: u8;
 }
 
@@ -197,7 +197,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /-- Library calls in an atomic block, the last of its statements a discarded
 one, so that the statement completes after the release of its result
 [SHARE-2, SHARE-3]. -/
-private def inAtomic : String := "fn main() -> status: std::process::ExitStatus pure waits {
+def inAtomic : String := "fn main() -> status: std::process::ExitStatus pure waits {
   let cell = shared_new::<u8>(value: 5_u8);
   atomic value = &cell {
     let b = box_new::<u8>(value: value^);
@@ -224,7 +224,7 @@ private def inAtomic : String := "fn main() -> status: std::process::ExitStatus 
 a library call, and a return whose result list holds calls, one of them after
 a value the block then changes. Each completes the statement on the way
 [SHARE-2, SHARE-3, GIVE-1], so the atomic statement after it can begin. -/
-private def leavingWithCalls : String := "fn low(x: u8) -> r: u8 pure {
+def leavingWithCalls : String := "fn low(x: u8) -> r: u8 pure {
   return x;
 }
 
@@ -305,7 +305,7 @@ def nestedPicks : List Pick :=
 
 /-- A discarded library call whose argument moves a part out of a struct: the
 owner ends before the call [WIN-3] and the handle in it. -/
-private def partArgument : String := "struct Holder {
+def partArgument : String := "struct Holder {
   cell: Shared<u8>;
   seen: u8;
 }
