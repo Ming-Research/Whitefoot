@@ -1,0 +1,93 @@
+import Whitefoot.StateProof.CallWrites
+import Whitefoot.StateProof.Follows
+
+/-!
+# Where the places of a substituted row lie (#2136)
+
+The caller's row resolution uses the canonical name of a reference.
+The return frame uses the parameter name. Both have the same capture,
+so each place the caller takes from the callee's store is at or below a
+target of a reference argument, including a single element of a range.
+-/
+
+namespace Kernel.WaysKept
+
+open StateProof StateProof.CallReads StateProof.Extend
+
+variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+  {params : List (RootEntry σ.toRelSetting)}
+
+/-- The caller substitutes a reference from the argument list for the
+parameter of each write. -/
+theorem actual_ref {canon : String → String} {w u : String × RowRegion}
+    (eq : info.actualWrite canon w = some u) :
+    ∃ r, (w.1, r) ∈ info.refs ∧ u.1 = canon r := by
+  unfold CallInfo.actualWrite at eq
+  obtain ⟨r, found, eq⟩ := Option.bind_eq_some_iff.mp eq
+  dsimp only at eq
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+  exact ⟨r, mem_of_lookup _ found, congrArg Prod.fst (Option.some.inj eq).symm⟩
+
+theorem argument_named (formed : CallReads.Formed info st) (args : ReturnArgs σ st info v params)
+    {x r : String} (mem : (x, r) ∈ info.refs) :
+    ∃ e ∈ params, e.name = x ∧ contentIn (evalAll σ v st) (st.canon r) = some e.held := by
+  have names : params.map (·.name) = info.contract.params := by
+    rw [← formed.params, ← args.1, List.map_map]
+    rfl
+  have key : x ∈ info.values.map (·.1) ++ info.refs.map (·.1) :=
+    List.mem_append_right _ (List.mem_map.mpr ⟨_, mem, rfl⟩)
+  have listed : x ∈ params.map (·.name) := by
+    refine nodup_full _ _ (List.nodup_cons.mp args.2.1).2 ?_ ?_ _ key
+    · intro y hy
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hy
+      obtain ⟨_, pass, _⟩ := passed_of formed args he
+      rw [← List.map_append]
+      exact List.mem_map.mpr ⟨_, mem_of_lookup _ pass.arg, rfl⟩
+    · rw [names, formed.count]
+      exact Nat.le_refl _
+  obtain ⟨e, he, name⟩ := List.mem_map.mp listed
+  obtain ⟨u, pass, same⟩ := passed_of formed args he
+  have sent : (e.name, r) ∈ info.refs := by rw [name]; exact mem
+  rw [(same r sent).1]
+  exact ⟨e, he, name, pass.held⟩
+
+/-- A row resolved through a capture selects places in its targets.
+A range contributes its elements, never the range base alone. -/
+theorem row_under {idx : String → Option Int} {ty : σ.Ty} {row : RowRegion} {value : Option Owned}
+    {h : Held} {ps : List Place} (found : row.places σ idx ty h value = some ps) {p : Place} (mem : p ∈ ps) :
+    ∃ q ∈ heldPlaces h, q.covers p = true := by
+  unfold RowRegion.places at found
+  dsimp only at found
+  obtain ⟨_, _, parts⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ parts p mem
+  exact FollowsProof.physical_held physical
+
+/-- The reference parameter whose target covers the written place. -/
+theorem written_argument (wf : WF st) (formed : info.formedIn st = true)
+    (args : ReturnArgs σ st info v params) {s : Store} {name : String} {p : Place}
+    (mem : (name, p) ∈ callPlaces σ st info v s) :
+    ∃ e ∈ params, ∃ row, (e.name, row) ∈ σ.rowWrites info.callee ∧
+      ∃ q ∈ heldPlaces e.held, q.covers p = true := by
+  obtain ⟨u, hu, t, _, _, listed⟩ := StateProof.CallWrites.mem_callPlaces.mp mem
+  obtain ⟨⟨x, row⟩, write, actual⟩ := List.mem_filterMap.mp hu
+  obtain ⟨r, ref, canonical⟩ := actual_ref actual
+  have checked := callFormed_of formed
+  obtain ⟨e, he, name', here⟩ := argument_named checked.formed args ref
+  obtain ⟨ref', row', eq, _, has⟩ := checked.writes _ write
+  obtain rfl := Option.some.inj (actual.symm.trans eq)
+  refine ⟨e, he, row, by rw [name']; exact write, ?_⟩
+  change p ∈ (rowPlaces σ st v s ref' t row').getD [] at listed
+  cases places : rowPlaces σ st v s ref' t row' with
+  | none => simp [places] at listed
+  | some ps =>
+    simp only [places, Option.getD_some] at listed
+    obtain ⟨h, _, _, _, _, held, _, _, _, _, found, _⟩ := StateProof.CallWrites.rowPlaces_spec places
+    change contentIn (evalAll σ v st) (st.canon ref') = some h at held
+    change ref' = st.canon r at canonical
+    rw [wf.canon has, canonical, here] at held
+    cases held
+    exact row_under found listed
+
+end Kernel.WaysKept

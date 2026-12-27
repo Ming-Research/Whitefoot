@@ -63,6 +63,40 @@ theorem suffix_reaches {C P : Type} [Code C P] {c : C} {env : Env} {x : Machine 
     · obtain ⟨⟨from_, step⟩, rest⟩ := execution_tail ex
       exact (ih y0 rest shorter).tail step
 
+/-- The returning row still runs in the callee. It cannot rebind a
+reference of the suspended caller. -/
+theorem quiet_through_return (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (sub : prior <:+ ms) {s : StrandId}
+    {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
+    {passed : List (String × Held)} {dests : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {top : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
+    (ends : CalleeEnds R src prior s act earlier top rs atEnd) :
+    FrameSteps.Quiet act made.trace atEnd.trace ∧ Allocated made act := by
+  obtain ⟨under, n, later, _, _, returned, after, _⟩ := ends.returns
+  have before := returned.before
+  have ready := returned.ready
+  have running := returned.running
+  obtain ⟨last, events', ran, rfl⟩ := returned.row
+  have reachEnd := newest_reached (execution_suffix ms n later ex (before.trans sub))
+  have reachedEnd := (owned_reached h free reachEnd).1
+  obtain ⟨quiet, allocated⟩ := called_quiet h free ex sub (c := .call entry passed dests resume) trivial row before after
+  -- The last row of the call puts no reference into a binding of the caller.
+  have other : act ≠ top.act := by
+    intro eq
+    refine row.last n later before after top ?_ ready
+    rw [read_ready h free reachEnd ready, eq]
+  have closing : RunningFrame (R.started src start received) env n s under top := by
+    obtain ⟨live, st, found, _, pending, mode, rest, stack⟩ := ready
+    obtain rfl := Option.some.inj (running.symm.trans found)
+    exact ⟨reachEnd, live, found, pending, mode, rest, stack⟩
+  have quiet : FrameSteps.Quiet act made.trace (n.afterRow s last events').trace :=
+    quiet.trans (FrameSteps.row_quiet (R := w.realized src env start received) reachedEnd closing ran s other)
+  exact ⟨quiet, allocated⟩
+
 /-- From the machine `made` in which an activation called a function with a body
 to the machine `atEnd` in which the call ended, each value strictly above a place
 to which a reference the activation held refers keeps its head, where the
@@ -81,27 +115,17 @@ theorem called_heads (h : DescribePremises w permits src env start received)
     (valid : refValid atEnd.trace (.binding act x) = true) {z q : Place}
     (above : q.covers z = true) (mem : (z ∈ ts ∧ q.path.length < z.path.length) ∨ z ∈ held.support.places) :
     RowKept.SameHead (made.store.get? q) (atEnd.store.get? q) := by
-  obtain ⟨under, n, later, below, callers, ⟨before, ready, running, last, events', ran, rfl⟩, after, frames, called⟩ :=
-    ends
+  obtain ⟨quiet, allocated⟩ := quiet_through_return h free ex sub row ends
+  obtain ⟨under, n, later, _, _, returned, after, _⟩ := ends.returns
+  obtain ⟨last, events', ran, rfl⟩ := returned.row
+  have before := returned.before
+  have ready := returned.ready
   have within := before.trans sub
   have reachMade := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
   have reachEnd := newest_reached (execution_suffix ms n later ex within)
   have reachedMade := (owned_reached h free reachMade).1
-  have reachedEnd := (owned_reached h free reachEnd).1
   have invMade : Inv made := inv_reaches reachMade (inv_start (R.started src start received))
   have invEnd : Inv n := inv_reaches reachEnd (inv_start (R.started src start received))
-  obtain ⟨quiet, allocated⟩ := called_quiet h free ex sub (c := .call entry passed dests resume) trivial row before after
-  -- The last row of the call puts no reference into a binding of the caller.
-  have other : act ≠ top.act := by
-    intro eq
-    refine row.last n later before after top ?_ ready
-    rw [read_ready h free reachEnd ready, eq]
-  have closing : RunningFrame (R.started src start received) env n s under top := by
-    obtain ⟨live, st, found, _, pending, mode, rest, stack⟩ := ready
-    obtain rfl := Option.some.inj (running.symm.trans found)
-    exact ⟨reachEnd, live, found, pending, mode, rest, stack⟩
-  have quiet : FrameSteps.Quiet act made.trace (n.afterRow s last events').trace :=
-    quiet.trans (FrameSteps.row_quiet (R := w.realized src env start received) reachedEnd closing ran s other)
   -- The execution takes one machine to the other.
   have path : StepHeads.Path made n := by
     refine StepHeads.reaches_path (suffix_reaches (earlier := earlier) later n (execution_suffix ms n later ex within) ?_) invMade

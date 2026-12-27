@@ -71,35 +71,21 @@ theorem passes_of_kept {e : Event} {q : Place}
       rw [over] at none_
       cases none_
 
-/-- **A place in a root there before a call, which each event of the call
-passes, holds a value of its type when the callee's last row has run**, as it
-did when the call was made. -/
-theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
-    {args : List (String × Held)} {rt : Root → Option Ty} {evs : List RowEvent} {out : List Owned}
-    (h : Begun w m₁ before args) (checked : Checked w before args rt)
-    (plain : ∀ node ∈ w.body.nodes, node.transfers = false)
+/-- History alone suffices for occupancy, even for a place below a
+passed argument whose type the caller's analysis no longer records.
+The edits and their covering row places come from the same execution. -/
+theorem kept_present {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
+    {args : List (String × Held)} {evs : List RowEvent} {out : List Owned}
+    (h : Begun w m₁ before args)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
-    (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root) {T : Ty}
-    (fit : holdsFitExcept R.tc before T q [] = true)
-    (kind : typedAt R.tc before rt T q = true ∨ wordTyped R.tc before rt T q = true)
-    {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
-    (valid : refValid (n.afterRow w.call.strand store evs).trace r = true)
-    (bound : lastBind (n.afterRow w.call.strand store evs).trace r = some (i, ts, base))
-    (old : i < m₁.trace.size) (mem : q ∈ ts) :
-    holdsFitExcept R.tc store T q [] = true := by
-  have passes : ∀ e ∈ stepEvents m₁ (n.afterRow w.call.strand store evs), CallWrites.Passes e q :=
-    fun e he => passes_of_kept (spared_since valid bound old mem e he)
-  by_cases constant : ∃ c, q.root = .constant c
-  · obtain ⟨c, eq⟩ := constant
-    exact FitEdit.fit_of_same (get?_of_root (by rw [eq]; exact h.consts path res c)) fit
-  have fixed : ∀ c, q.root ≠ .constant c := fun c eq => constant ⟨c, eq⟩
-  obtain ⟨value, there⟩ := EntriesTyped.occupied fit
-  have same := h.unmoved older
-  have present : m₁.store.holds q = true := by
-    unfold Store.holds
-    rw [get?_of_root same, there]
-    rfl
+    (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root)
+    (present : m₁.store.holds q = true)
+    (passes : ∀ e ∈ stepEvents m₁ (n.afterRow w.call.strand store evs), CallWrites.Passes e q) :
+    store.holds q = true ∧
+    Edits (Under (Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs)))) q.root m₁.store store ∧
+    ∀ p, Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs)) p → p.root = q.root →
+      ∃ c, w.chosen c ∧ c.covers p = true := by
   have stands := h.standing present
   have inv₁ := inv_reaches h.reached.2.2.1 (inv_start R.code)
   have invₙ := inv_reaches reach.2.2.1 (inv_start R.code)
@@ -131,7 +117,6 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
   rw [Machine.afterRow_store] at edits
   have wrote : Edits (Under (Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs)))) q.root m₁.store store :=
     edits.mono fun p v here => ⟨p, ⟨v, here⟩, ov_covers_refl p⟩
-  have whole := (Edits.same .refl same).trans wrote
   have under : ∀ p, Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs)) p → p.root = q.root →
       ∃ c, w.chosen c ∧ c.covers p = true := by
     rintro p ⟨_, e, he, a, kind, writes, rfl, _⟩ root
@@ -139,6 +124,39 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
     obtain ⟨c, hc, over, _⟩ := (spares e he).changes a kind (fun read => by simp [Access.writes, read] at writes)
       (by rw [root]; exact older)
     exact ⟨c, hc, over⟩
+  exact ⟨holds, wrote, under⟩
+
+/-- **A place in a root there before a call, which each event of the call
+passes, holds a value of its type when the callee's last row has run**, as it
+did when the call was made. -/
+theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
+    {args : List (String × Held)} {rt : Root → Option Ty} {evs : List RowEvent} {out : List Owned}
+    (h : Begun w m₁ before args) (checked : Checked w before args rt)
+    (plain : ∀ node ∈ w.body.nodes, node.transfers = false)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+    (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root) {T : Ty}
+    (fit : holdsFitExcept R.tc before T q [] = true)
+    (kind : typedAt R.tc before rt T q = true ∨ wordTyped R.tc before rt T q = true)
+    {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (valid : refValid (n.afterRow w.call.strand store evs).trace r = true)
+    (bound : lastBind (n.afterRow w.call.strand store evs).trace r = some (i, ts, base))
+    (old : i < m₁.trace.size) (mem : q ∈ ts) :
+    holdsFitExcept R.tc store T q [] = true := by
+  have passes : ∀ e ∈ stepEvents m₁ (n.afterRow w.call.strand store evs), CallWrites.Passes e q :=
+    fun e he => passes_of_kept (spared_since valid bound old mem e he)
+  by_cases constant : ∃ c, q.root = .constant c
+  · obtain ⟨c, eq⟩ := constant
+    exact FitEdit.fit_of_same (get?_of_root (by rw [eq]; exact h.consts path res c)) fit
+  have fixed : ∀ c, q.root ≠ .constant c := fun c eq => constant ⟨c, eq⟩
+  obtain ⟨value, there⟩ := EntriesTyped.occupied fit
+  have same := h.unmoved older
+  have present : m₁.store.holds q = true := by
+    unfold Store.holds
+    rw [get?_of_root same, there]
+    rfl
+  obtain ⟨holds, wrote, under⟩ := kept_present h path reach run res ours older present passes
+  have whole := (Edits.same .refl same).trans wrote
   have holes := h.holes checked plain path reach run res ours q.root
   have holes' : Holes R.tc rt (Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs))) q.root
       (CallWrites.written m₁.store w.body w.call.act q.root) before store := by
@@ -154,6 +172,89 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
   rcases kind with typed | word
   · exact WritesUnder.fits_after law fixed whole holes' rfl (passed_spared passes) typed fit holds
   · exact WritesUnder.word_after law fixed whole holes' rfl (passed_spared passes) word fit
+
+/-- The machine binds both a parameter and the copy that the row reads.
+Either name of a reference leads to that same pair of bindings. -/
+theorem passed_reference {w : Ongoing R} {m₁ : Machine P} {before : Store}
+    {args : List (String × Held)} {rt : Root → Option Ty}
+    (h : Begun w m₁ before args) (checked : Checked w before args rt)
+    {name : String} {v : Held} {ts : List Place} (given : (name, v) ∈ args) (ht : v.targets = some ts) :
+    ∃ x t, (x, t, BindMode.ref) ∈ w.body.params ∧ (x, v) ∈ args ∧ (entryName x, v) ∈ args := by
+  have named : name ∈ w.body.boundNames := by
+    rw [← checked.bind.names]
+    exact List.mem_map.mpr ⟨_, given, rfl⟩
+  unfold Body.boundNames at named
+  rcases List.mem_append.mp named with direct | copy
+  · obtain ⟨⟨x, t, mode⟩, mem, rfl⟩ := List.mem_map.mp direct
+    obtain rfl := h.reference checked mem (h.root given) fun a eq => by rw [eq] at ht; cases ht
+    obtain ⟨u, one, two, _⟩ := entry_pair checked.bind.names checked.bind.copies mem
+    obtain rfl : v = u := Option.some.inj ((h.root given).symm.trans (h.root one))
+    exact ⟨x, t, mem, one, two⟩
+  · obtain ⟨⟨x, t, mode⟩, filtered, rfl⟩ := List.mem_map.mp copy
+    obtain ⟨mem, isRef⟩ := List.mem_filter.mp filtered
+    obtain rfl : mode = .ref := beq_iff_eq.mp isRef
+    obtain ⟨u, one, two, _⟩ := entry_pair checked.bind.names checked.bind.copies mem
+    obtain rfl : v = u := Option.some.inj ((h.root given).symm.trans (h.root two))
+    exact ⟨x, t, mem, one, two⟩
+
+/-- Below a passed target the path is nonempty, so an occupied place
+holds an owned value. At the target itself the argument's type gives
+this, even when the target is a whole root. -/
+theorem occupied_under {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
+    {args : List (String × Held)} {rt : Root → Option Ty} {evs : List RowEvent} {out : List Owned}
+    (h : Begun w m₁ before args) (checked : Checked w before args rt)
+    (plain : ∀ node ∈ w.body.nodes, node.transfers = false)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+    (ours : f.act = w.call.act) {name : String} {v : Held} {us : List Place}
+    (given : (name, v) ∈ args) (ht : v.targets = some us) {p q : Place} (target : p ∈ us)
+    (over : p.covers q = true) (present : before.holds q = true)
+    {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (valid : refValid (n.afterRow w.call.strand store evs).trace r = true)
+    (bound : lastBind (n.afterRow w.call.strand store evs).trace r = some (i, ts, base))
+    (old : i < m₁.trace.size) (mem : q ∈ ts) :
+    ∃ a, store.get? q = some (.owned a) := by
+  obtain ⟨x, t, param, direct, copy⟩ := passed_reference h checked given ht
+  obtain ⟨_, _, run₁, act₁⟩ := h.running
+  have older : w.Old q.root := by
+    rw [(ov_covers_iff.mp over).1]
+    exact (h.under.passed_old h.reached run₁ act₁ (h.root copy) ht).1 p target
+  by_cases deep : q.path ≠ []
+  · have first : m₁.store.holds q = true := by
+      unfold Store.holds
+      rw [get?_of_root (h.unmoved older)]
+      exact present
+    have filled := (kept_present h path reach run res ours older first
+      fun e he => passes_of_kept (spared_since valid bound old mem e he)).1
+    obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp filled
+    obtain ⟨a, rfl⟩ := ov_get_deep deep hu
+    exact ⟨a, hu⟩
+  have empty := Classical.byContradiction deep
+  obtain ⟨root, pre⟩ := ov_covers_iff.mp over
+  have same : p = q := by
+    have eq := pre.eq_of_length_le (by rw [empty]; exact Nat.zero_le _)
+    cases p
+    cases q
+    simp only at root eq
+    rw [root, eq]
+  subst p
+  have each : ∀ u, holdsFitExcept R.tc before u q [] = true →
+      (typedAt R.tc before rt u q = true ∨ wordTyped R.tc before rt u q = true) →
+      ∃ a, store.get? q = some (.owned a) := fun _ fit kind =>
+    EntriesTyped.occupied (kept_fits h checked plain path reach run res ours older fit kind valid bound old mem)
+  have value := (checked.values.reference x t param v direct).1
+  cases v with
+  | owned => cases ht
+  | ref z ks =>
+    obtain rfl : [z] = us := Option.some.inj ht
+    obtain rfl := List.mem_singleton.mp target
+    rcases value with part | word
+    · exact each t part.fits (.inl part.typed)
+    · exact each t word.fits (.inr word.word)
+  | range b es ks =>
+    obtain rfl : es = us := Option.some.inj ht
+    obtain ⟨_, el, _, all⟩ := value
+    exact each el (all q target).fits (.inl (all q target).typed)
 
 end WaysKept
 end Kernel

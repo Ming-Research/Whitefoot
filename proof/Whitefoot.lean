@@ -1673,6 +1673,7 @@ import Whitefoot.DescribeProof.WaysKept.Callers
 import Whitefoot.DescribeProof.WaysKept.Enters
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.KeptFits
+import Whitefoot.DescribeProof.WaysKept.Occupancy
 import Whitefoot.DescribeProof.WaysKept.Operands
 import Whitefoot.DescribeProof.WaysKept.Paths
 import Whitefoot.DescribeProof.WaysKept.Returned
@@ -1681,6 +1682,7 @@ import Whitefoot.DescribeProof.WaysKept.Stack
 import Whitefoot.DescribeProof.WaysKept.Waiting
 import Whitefoot.DescribeProof.WaysKept.Walks
 import Whitefoot.DescribeProof.WaysKept.Words
+import Whitefoot.DescribeProof.WaysKept.Written
 import Whitefoot.ChapterSettingProof.OwnSteps
 import Whitefoot.WholeCaseSettings
 import Whitefoot.ReadRecords.Core

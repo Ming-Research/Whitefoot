@@ -489,9 +489,9 @@ theorem Begun.reference {w : Ongoing R} {before : Store} {args : List (String ×
     exact absurd (Option.some.inj (held.symm.trans (h.root mem))) (refers a)
 
 /-- **What a call's row checked holds of the activation it begins**: `m₀` makes
-the call and `m₁` is the machine after it. Of a reference passed to a parameter
-the callee's contract reads through (`ReadApart`), no place the call may write
-is above what the reference needs, nor is a destination the row left empty. -/
+the call and `m₁` is the machine after it. No destination left empty overlaps
+any passed target. Where the callee's contract reads through a parameter
+(`ReadApart`), no place the call may write is above what the reference needs. -/
 theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty}
     {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
@@ -505,12 +505,13 @@ theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store
       Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) m₁ store₀ args ∧
       Checked (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) store₀ args
         (R.rootTy st₀.frames store₀) ∧
-      ∀ {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}, b.params[j + callOffset e]? = some (x, t, .ref) →
+      ∀ {x : String} {t : Ty} {v : Held} {ts : List Place}, (x, t, BindMode.ref) ∈ b.params →
         (entryName x, v) ∈ args → v.targets = some ts →
-        (∀ a, R.stateAt fn' j' = some a →
-          ReadApart (ctxAt R.tc (R.pr fn') b' j') (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) b
-            (callActuals e) (callOffset e) j) →
         (∀ dest ∈ dests, store₀.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false) ∧
+        ∀ {j : Nat}, b.params[j + callOffset e]? = some (x, t, .ref) →
+          (∀ a, R.stateAt fn' j' = some a →
+            ReadApart (ctxAt R.tc (R.pr fn') b' j') (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) b
+              (callActuals e) (callOffset e) j) →
           ∀ c, (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos).chosen c →
             (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false := by
   have run₀ := SharesKept.running_of made pending mode stack
@@ -544,13 +545,16 @@ theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store
   refine ⟨pos, begun, ⟨bind, whole, apart, values, ?_⟩, ?_⟩
   · rintro c ⟨_, _, _, f', inRow, cat, h, copied, hc⟩
     exact ⟨f', inRow, cat, h, copied, hc⟩
-  intro j x t v ts param passed ht read
-  have member := List.mem_of_getElem? param
+  intro x t v ts member passed ht
   obtain ⟨u, one, two, _⟩ := entry_pair bind.names bind.copies member
   obtain rfl : v = u := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
   have filled := occupied_of (values.reference x t member v one).1 ht
-  exact ⟨fun dest mem gone => dest_apart d rfl last called body fresh param passed ht filled mem gone,
+  refine ⟨?_, fun _ param read =>
     passed_apart d rfl last called body fresh outside param passed ht (read a at'.state)⟩
+  obtain ⟨k, atIndex⟩ := List.getElem?_of_mem member
+  obtain ⟨_, _, j, _, eq, _⟩ := (d.checkedCall rfl last called body).2.atParam bind atIndex
+  rw [eq] at atIndex
+  exact fun dest mem gone => dest_apart d rfl last called body fresh atIndex passed ht filled mem gone
 
 /-- `Begun.fits` of the activation a call makes: `m₀` makes the call and `n` is
 the machine whose row is the callee's last. The machine `m₁` in which the callee
@@ -576,7 +580,8 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
         (callActuals e) (callOffset e) j) :
     (∃ r, m₁.store.root? r = some v) ∧ FitsAcross R.tc store₀ store dests t v ts := by
   obtain ⟨pos, begun, checked, clear⟩ := call_checked made pending mode stack row point caller node last called body
-  obtain ⟨taken, targets⟩ := clear param passed ht read
+  obtain ⟨taken, protect⟩ := clear (List.mem_of_getElem? param) passed ht
+  have targets := protect param read
   have fits := begun.fits checked plain path reach run res ours (List.mem_of_getElem? param) passed ht
     fun c hc => (targets c hc).1
   exact ⟨⟨_, begun.root passed⟩, taken, ⟨.binding g₀.act x, checked.whole _ passed _⟩, fits.1, fits.2⟩
