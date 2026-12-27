@@ -648,7 +648,7 @@ theorem Setting.climbs (H : Setting prog c r env e ms n) (stored : ArgumentTarge
         rw [root] at hz
         have opened := H.paths.opened gn gf gb k site paths (ch y) o at₀.fn at₀.body reached₀ node passed chosen root
         have away := outer.state j' s' st₀ g gn k o z (Nat.le_of_lt lt) before begins'.running at₀.site opened hz
-        exact (show d.root ≠ d.root from over.root nd' (roots (fun R => d.root ≠ R) away)) rfl
+        exact absurd rfl (show d.root ≠ d.root from over.root nd' (roots (fun R => d.root ≠ R) away))
       | refParam x =>
         refine ⟨j', s', st₀, g, gn, k, gf, gb, Nat.le_of_lt lt, begins'.running, rfl, at₀, ?_⟩
         refine cover_over (accepted_row H.laid.accepted at₀.fn at₀.body) (call_bound node)
