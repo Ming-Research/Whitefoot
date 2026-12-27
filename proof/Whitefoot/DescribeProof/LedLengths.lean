@@ -234,4 +234,74 @@ theorem part_at_walk (laws : StateLaws σ) {st check : State σ} {v v₀ : SValu
       (fun step inside => checked.positions step (List.mem_append_left _ inside))
       (checked.positions s (List.mem_append_right _ List.mem_cons_self))
 
+/-- The portion of the path up to and including this step has values
+for its offsets. Later offsets need not have been evaluated. -/
+def Indexed (st : State σ) (v : SValuation) (path : SPath) : Prop :=
+  ∀ i ∈ path.subscripts, ∃ z, offsetAt st v i = some z
+
+/-- Common path argument for both starts. Only ask for the checking
+state of a step if its offsets have values at the current cut. -/
+theorem paths (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    {st : State σ} {v : SValuation} {a : ArrivalAt σ} {later : List (Act σ)}
+    (well : st.WellFormed = true) (covers : CoversUnder σ st a v)
+    (held : ReferentsHeld σ st v a later) (projected : ProjectedElementsHeld σ st v a later)
+    (live : ∀ r, (a.store.root? r).isSome = true → a.store.rootExists r = true)
+    (captures : ∀ act ∈ later, ∀ root path, act.place? = some ⟨.root root, path⟩ → path ≠ [] →
+      ∀ d ver ty, st.formal? root = some d → st.rootVer root = some ver → st.tyOf ver = some ty →
+      formalValid st a root = true → a.capture d = contentIn (evalAll σ v st) d.capture ∧
+        ∀ h, a.capture d = some h → ReferentThere σ a.store ty h)
+    (checks : ∀ act ∈ later, ∀ root front s back, act.place? = some ⟨.root root, front ++ s :: back⟩ →
+      Indexed st v (front ++ [s]) → ∀ d ver ty, st.formal? root = some d → st.rootVer root = some ver →
+      st.tyOf ver = some ty → ∃ check u b, CheckedAt derives st v a root d ty front s check u b) :
+    ledAlike σ st v a later = true := by
+  apply of_prefixes
+  intro act mem root path tail place steps d formal
+  have nonempty : path ++ tail ≠ [] := by simp [steps]
+  obtain ⟨valid, ver, ty, V, at_, typed, value, based⟩ :=
+    held act mem root _ place nonempty (by rw [formal]; rfl)
+  obtain ⟨capture, there⟩ := captures act mem root _ place nonempty d ver ty formal at_ typed valid
+  apply path_of_walks laws well covers projected live mem place steps formal valid at_ typed value based capture there
+  intro first rest el W X splitPath _ start fitsW fitsX
+  rw [walk_canonical, walk_canonical]
+  apply walk_alike laws fitsW fitsX
+  intro front s back splitRest q u y x walkW walkX atW atX typedW typedX
+  by_cases indexed : Indexed st v (first ++ front ++ [s])
+  · have loc : act.place? = some ⟨.root root, (first ++ front) ++ s :: (back ++ tail)⟩ := by
+      simp only [place, splitPath, splitRest, List.append_assoc, List.cons_append]
+    obtain ⟨_, _, _, checked⟩ := checks act mem root _ s _ loc indexed d ver ty formal at_ typed
+    exact part_at_walk laws sound well covers formal at_ typed value capture start walkX walkW atX atW
+      typedW typedX checked
+  · have earlier : Indexed st v (first ++ front) := by
+      have offsets := walk_indexed _ X el _ walkX
+      cases start with
+      | plain _ _ _ => exact offsets
+      | @run _ _ _ name _ _ _ _ _ _ _ offset _ _ _ _ _ =>
+        intro i inside
+        change i ∈ name :: front.subscripts at inside
+        rcases List.mem_cons.1 inside with rfl | member
+        · exact ⟨_, offset⟩
+        · exact offsets i member
+    have missing : ∀ i, s = .index i → offsetAt st v i = none := by
+      rintro i rfl
+      cases h : offsetAt st v i with
+      | none => rfl
+      | some z =>
+        exfalso
+        apply indexed
+        intro j inside
+        unfold SPath.subscripts at inside
+        rw [List.filterMap_append, List.mem_append] at inside
+        rcases inside with prev | last
+        · exact earlier j prev
+        · have eq : j = i := by simpa using last
+          exact ⟨z, eq.symm ▸ h⟩
+    cases s with
+    | index i => exact PartAlike.index fun z h => nomatch (missing i rfl).symm.trans h
+    | field f | payload _ f =>
+      exfalso
+      apply indexed
+      intro j inside
+      apply earlier
+      simpa [SPath.subscripts, List.filterMap_append] using inside
+
 end Kernel.LedAlike
