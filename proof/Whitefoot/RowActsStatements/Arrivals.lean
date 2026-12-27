@@ -18,6 +18,7 @@ passes the joins, headers and invariant statements between, its arrivals agreein
 with the moment (`Moment`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → FormsReachEdges → EveryDescribed ArrivalsReached
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → FormsReachEdges →
+      EveryDescribed ArrivalsReached
 
 end Kernel

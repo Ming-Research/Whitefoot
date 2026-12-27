@@ -93,16 +93,21 @@ theorem writing_typed (laws : StateLaws σ) {rd : ActReads σ} {st : State σ} {
       exact fun ty there => (root r ty by_ at_ there).symm ▸ typed
 
 /-- A place that the next act writes is in use: forming the act asks that its
-root is in the state. -/
+root is in the state, or that the reference it goes through has a known place. -/
 theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.writing x ver = some act) {st : State σ}
     (formed : act.formedIn st = true) : q.InUse st [act] := by
   cases through : q.through with
   | some ref =>
     simp only [PlaceAt.writing, through, Option.some.injEq] at writes
     subst writes
-    exact ⟨fun own => absurd (through.symm.trans own) (by simp),
+    refine ⟨fun own => absurd (through.symm.trans own) (by simp),
       .inr ⟨_, List.mem_singleton.2 rfl, ⟨.through ref, q.path⟩, by simp [PlaceAt.paths, through], [],
-        by simp [Act.place?]⟩⟩
+        by simp [Act.place?]⟩, fun _ ref' same => ?_⟩
+    rw [through] at same
+    cases same
+    cases known : st.placesKnown ref with
+    | true => rfl
+    | false => simp [Act.formedIn, known] at formed
   | none =>
     cases root : q.root with
     | none => simp [PlaceAt.writing, through, root] at writes
@@ -110,7 +115,8 @@ theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.
       simp only [PlaceAt.writing, through, root, Option.map_some, Option.some.injEq] at writes
       subst writes
       refine ⟨fun _ r' same => ?_, .inr ⟨_, List.mem_singleton.2 rfl, ⟨.root r, q.path⟩,
-        by simp [PlaceAt.paths, root], [], by simp [Act.place?]⟩⟩
+        by simp [PlaceAt.paths, root], [], by simp [Act.place?]⟩,
+        fun none_ => absurd (root.symm.trans none_) (by simp)⟩
       rw [root] at same
       cases same
       have typed : st.capturePath r q.path = true := by

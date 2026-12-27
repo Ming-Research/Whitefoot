@@ -151,6 +151,7 @@ the arrival has the complete values the row can read at a walk
 does not change it (`FollowsAfter`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed StepsTakeEdges
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic →
+      EveryDescribed StepsTakeEdges
 
 end Kernel
