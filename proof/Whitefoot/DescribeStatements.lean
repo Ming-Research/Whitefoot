@@ -48,8 +48,9 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
 6. `SiteStepsTaken` (#2024): an overlap site begins its members where the
    activation that reached it stands, and a member's return leads on from the
    point after its statement's call. `DescribeProof/SiteReturns.lean` proves it
-   from `HeaderPartsFollow` (#2128), which says of the symbolic code alone what a
-   loop's header lists of the writes to a referent the loop writes in part.
+   from `HeaderPartsFollow` (#2128). `DescribeProof/HeaderParts.lean` proves
+   that a partially written referent's version follows the store at the
+   header, using the listed writes of the symbolic code.
 
 A member run in order is a statement of the activation that reached its site
 [PAR-1]: every piece reads it there (`PointReading`). The entry of a member runs
