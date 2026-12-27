@@ -13,8 +13,9 @@ gives it the proof of `HeaderExtends`.
 
 - What the proof reads of `HeaderInfo.formedIn` is `HeaderFormed`, and only
   `headerFormed_of` unfolds that check: the names a header gives are distinct
-  and new to the state it enters, and a summarized root has a typed version
-  there, in each next-header input too, and is no formal's referent.
+  and new to the state it enters, a summarized root has a version of a
+  reference's type there, in each next-header input too, and is no formal's
+  referent, and the root of each of its locations has a version.
 - The lists of those names and the step of `headerSummaries` are
   `StateProof/Extend/Header.lean`'s.
 - `summariesShape` says what the folds of `headerBases` and `headerSummaries`
@@ -78,6 +79,8 @@ structure HeaderFormed (h : HeaderInfo) (st : State σ) (nexts : List (State σ)
   formals : ∀ s ∈ nexts, s.sameFormals st = true
   incoming : ∀ s ∈ nexts, ∀ r ver, (r, ver) ∈ st.roots → ∃ ver' ty ty', s.rootVer r = some ver' ∧
     st.tyOf ver = some ty ∧ s.tyOf ver' = some ty' ∧ σ.sameTy ty ty' = true
+  referent : ∀ r ts, (r, ts) ∈ h.summaries → ((st.versionType r []).bind σ.referent).isSome = true
+  located : ∀ r ts, (r, ts) ∈ h.summaries → ∀ l ∈ ts, ∃ ver, st.rootVer l.root = some ver
 
 theorem headerFormed_of {st : State σ} {h : HeaderInfo} {nexts : List (State σ)} (hf : h.formedIn st nexts = true) :
     HeaderFormed h st nexts := by
@@ -86,7 +89,7 @@ theorem headerFormed_of {st : State σ} {h : HeaderInfo} {nexts : List (State σ
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c1, c2⟩, _⟩, _⟩, _⟩, c6⟩, _⟩, c8⟩, _⟩, _⟩, _⟩, c12⟩, _⟩, _⟩ := hf
   refine ⟨(List.nodup_append.1 (noRepeat_iff.1 c1)).1,
     fun x hx => List.all_eq_true.1 c2 x (List.mem_append_left _ hx), fun r ts hp => ?_, fun s hs => ?_,
-    fun s hs r ver hr => ?_⟩
+    fun s hs r ver hr => ?_, fun r ts hp => ?_, fun r ts hp l hl => ?_⟩
   · have h1 := List.all_eq_true.1 c8 (r, ts) hp
     simp only [Bool.and_eq_true] at h1
     obtain ⟨⟨⟨h2, h3⟩, _⟩, _⟩ := h1
@@ -120,6 +123,18 @@ theorem headerFormed_of {st : State σ} {h : HeaderInfo} {nexts : List (State σ
         | some ty' =>
           rw [ht'] at h1
           exact ⟨ver', ty, ty', rfl, rfl, ht', h1.2⟩
+  · have h1 := List.all_eq_true.1 c8 (r, ts) hp
+    simp only [Bool.and_eq_true] at h1
+    exact h1.1.1.1
+  · have h1 := List.all_eq_true.1 c8 (r, ts) hp
+    simp only [Bool.and_eq_true] at h1
+    have h2 := List.all_eq_true.1 h1.2 l hl
+    unfold State.versionType at h2
+    cases hv : st.rootVer l.root with
+    | none =>
+      rw [hv] at h2
+      cases h2
+    | some ver => exact ⟨ver, rfl⟩
 
 /-- The names of different kinds a header gives, and those of different
 roots, are different. -/
