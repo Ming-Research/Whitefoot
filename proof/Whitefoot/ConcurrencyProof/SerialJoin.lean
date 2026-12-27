@@ -253,12 +253,14 @@ end site
 section levels
 open SerialSites
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
-  {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {st x : Strand P}
+  {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {st x : Strand P} {ps : List Place}
 
 theorem related_of (above : LevelAbove c env J T L n) (shared : m.LevelShared n)
-    (sites : n.LevelSites c env T L os) (holds : m.LevelAt L n os) : LevelRelated c env T L m n :=
+    (sites : n.LevelSites c env T L os) (holds : m.LevelAt L n os)
+    (held : ∀ o ∈ os, o.Holds c env ps) : LevelRelatedAt c env T L ps m n :=
+  have both := (relatedByRegion C P Q c env J T L m n os above sites).mpr holds
   ⟨shared, os, sites.distinct, fun o ho => ⟨(sites.sites o ho).level, (sites.sites o ho).isOpen⟩, sites.covers,
-    (relatedByRegion C P Q c env J T L m n os above sites).mpr holds⟩
+    both.1, both.2, held⟩
 
 /-- A strand that waits at a join and has not completed is under no member of
 an open site: the member would be the strand itself or wait at a join for the
@@ -297,9 +299,9 @@ the machine below, which holds the site put back, stays related with the other
 sites. -/
 theorem join_closes (above : LevelAbove c env J T L n) (shared : m.LevelShared n)
     (b : Between c env J T L m n n os) (ho : o ∈ os) (w : Waiter L o n st) (k : Known o n st)
-    (clear : Lineage.Clear n o.ids) :
+    (clear : Lineage.Clear n o.ids) (held : ∀ p ∈ os, p.Holds c env ps) :
     ¬ AfterIncomplete n (n.originOf st.id) ∧
-      ∃ v, stepAt c (env.below (L + 1)) n (.strand st.id) = some v ∧ LevelRelated c env T L m v := by
+      ∃ v, stepAt c (env.below (L + 1)) n (.strand st.id) = some v ∧ LevelRelatedAt c env T L ps m v := by
   obtain ⟨_, _, facts⟩ := b.all n b.reach
   have sites := b.sites
   have holds := b.holds
@@ -371,7 +373,7 @@ theorem join_closes (above : LevelAbove c env J T L n) (shared : m.LevelShared n
       exact ⟨p, (kept p).mpr ⟨hp, fun e => away (id.symm.trans (e.trans w.id.symm))⟩, id⟩
   refine related_of ⟨above.faithful, serial_tail (src := .strand st.id) above.outside early step⟩
     (closed.shared shared) sites' ⟨fun p hp => ?_, fun x off => ?_, fun a off => ?_, fun t member => ?_,
-      fun t none other => ?_, fun x => ?_⟩
+      fun t none other => ?_, fun x => ?_⟩ fun p hp => held p ((kept p).mp hp).1
   · obtain ⟨r₁, low₁, roots₁, acts₁, starter₁⟩ := holds.sites p ((kept p).mp hp).1
     obtain ⟨r₂, low₂, same₂⟩ := (keeps p hp).2.2 r₁ low₁
     refine ⟨r₂, low₂, fun x hx => (roots₁ x hx).trans (same₂.roots x hx).symm,
@@ -413,9 +415,18 @@ end levels
 end SerialJoins
 
 open SerialSites SerialJoins in
-theorem serialJoin : SerialJoin := by
-  intro C P Q _ c env J T L m n faithful pair
-  obtain ⟨shared, os, distinct, opens, cover, defined, together⟩ := pair.related
+/-- `serialJoin` with the sites compared at a list of places. -/
+theorem serialJoin_at {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+    {L : Nat} {m n : Machine P} (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n)
+    (ps : List Place) :
+    (∀ s, n.JoinReady s → ¬ m.AtJoin s →
+      ¬ AfterIncomplete n (n.originOf s) ∧
+        ∃ n', stepAt c (env.below (L + 1)) n (.strand s) = some n' ∧ LevelRelatedAt c env T L ps m n') ∧
+    ∀ (s : StrandId) (n' : Machine P), ¬ AfterIncomplete n (n.originOf s) → serialKind c n (.strand s) = .join →
+      stepAt c (env.below (L + 1)) n (.strand s) = some n' → m.AtJoin s →
+      ¬ AfterIncomplete m (m.originOf s) ∧
+        ∃ m', stepAt c (env.below L) m (.strand s) = some m' ∧ LevelRelatedAt c env T L ps m' n' := by
+  obtain ⟨shared, os, distinct, opens, cover, defined, together, held⟩ := pair.related ps
   have above : LevelAbove c env J T L n := ⟨faithful, pair.outside⟩
   have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
   have holds : m.LevelAt L n os := (relatedByRegion C P Q c env J T L m n os above sites).mp ⟨defined, together⟩
@@ -431,7 +442,7 @@ theorem serialJoin : SerialJoin := by
       have look' := w.look
       rw [w.id, id, look] at look'
       obtain rfl : x = st := Option.some.inj look'
-      refine join_closes above shared b ho w k ?_
+      refine join_closes above shared b ho w k ?_ held
       rw [← (Mode.joining.inj (mode.symm.trans w.mode)).1]
       exact Lineage.clear ready
     · exfalso
@@ -486,9 +497,17 @@ theorem serialJoin : SerialJoin := by
           rw [kind] at launch
           cases launch) step
       refine ⟨fun late => early ?_, m', stepM,
-        related_of ⟨faithful, serial_tail (src := .strand x.id) pair.outside early step⟩ shared' sites' holds'⟩
+        related_of ⟨faithful, serial_tail (src := .strand x.id) pair.outside early step⟩ shared' sites' holds' held⟩
       rw [b.plain_origin none look idle] at late
       rw [Machine.originOf, look]
       exact b.late_above late
+
+theorem serialJoin : SerialJoin := by
+  intro C P Q _ c env J T L m n faithful pair
+  have at_ := serialJoin_at faithful pair
+  exact ⟨fun s ready away => ⟨((at_ []).1 s ready away).1,
+      LevelRelated.of_each_above fun ps => ((at_ ps).1 s ready away).2⟩,
+    fun s n' early kind step join => ⟨((at_ []).2 s n' early kind step join).1,
+      LevelRelated.of_each fun ps => ((at_ ps).2 s n' early kind step join).2⟩⟩
 
 end Kernel

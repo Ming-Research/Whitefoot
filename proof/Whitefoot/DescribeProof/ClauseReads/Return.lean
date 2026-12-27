@@ -87,13 +87,13 @@ def PassedAtReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
     SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
     R.stateAt src (SPt.of g.point) = some st →
     R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs →
-    ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+    ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry passed dests resume) a1 args → args v →
     CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ReturnArgs (R.setting src) (st.applyAll before) info v params →
     ∀ h rs atEnd, CalleeEnds R src prior s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
     a2.history = R.history src atEnd.trace →
-    (∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
+    (∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, ∀ atEntry, u.selection = some atEntry →
       ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
         PassedThere (R.setting src) a1.store a2.store a2.history atEntry e
@@ -116,7 +116,7 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
   have stand := constants_after reads ex mem (a := R.reading src made earlier s g) rfl taken hv kept
   obtain ⟨atEnd, ends, history, same⟩ := ends
   cases ends with
-  | inPlace c noCall noJoin eq owned =>
+  | inPlace c callee targs called own r noCall noJoin here first eq owned =>
     exact return_available_values laws plain shape formed passed ended stand owned
   | joined dest next t under n later h rs child returns alone to_ entry =>
     have none_ := joined_passes_none reads into row.row

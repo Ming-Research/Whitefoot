@@ -455,8 +455,8 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro a m n y r acts i cells h ok own
     obtain ⟨x, hsx, rfl⟩ := own
     exact h.keep (OwnStep.reduceCells_strands _ ok)
-      (reducesLog (W := Source s a) ok (fun cl _ admitted => .held hsx (.of_admitted admitted))
-        fun act _ j => .held hsx fun o e => by simp [copyPlace, Place.binding] at e).1
+      (reducesLog (W := Source s a) ok (fun _ _ _ _ _ admitted => .held hsx (.of_admitted admitted))
+        fun act _ j path => .held hsx fun o e => by simp [copyPlace, Place.binding] at e).1
   results := by
     intro a m n y r ids h ok own
     obtain ⟨x, hsx, rfl⟩ := own
@@ -550,12 +550,24 @@ theorem readOnlyNeverWrites : ReadOnlyNeverWrites := by
   obtain ⟨last, found, alive⟩ := live
   have source := write_source step he ka w
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some get
-  have bare : st.writes = [] := by simp [Strand.writes, StrandReach.writeHolding, ro]
+  have unwritten : o ∉ st.writes := by
+    intro h
+    simp only [Strand.writes, StrandReach.writeHolding] at h
+    rcases holds with readOnly | other
+    · rw [readOnly] at h
+      exact absurd h List.not_mem_nil
+    · split at h
+      · exact absurd h List.not_mem_nil
+      · cases held : st.reach.holding with
+        | nil =>
+          rw [held] at h
+          exact absurd h List.not_mem_nil
+        | cons i is =>
+          rw [held] at h other
+          exact other (congrArg some (List.mem_singleton.mp h).symm)
   have refused : ∀ {p : Place}, Allowed st.writes p → p.root = .state o → False := by
     intro p al e
-    have h := al o e
-    rw [bare] at h
-    cases h
+    exact unwritten (al o e)
   have dies : ∀ {ob : Obj}, m'.obj? o = some ob → ob.live = false → False := by
     intro ob h dead
     rw [found] at h
@@ -575,9 +587,7 @@ theorem readOnlyNeverWrites : ReadOnlyNeverWrites := by
     have absent : ObjectPlaces.life m o = Option.none :=
       Classical.byContradiction fun h => Nat.not_lt.mpr fresh (state.1.bound h)
     obtain ⟨notHeld, notWithin, _⟩ := ((state.2 absent).1.threads st mem).2.2 o rfl absent
-    have inReach : o ∈ st.reach.holding := by
-      rw [holds]
-      exact List.mem_singleton.mpr rfl
+    have inReach := ro
     unfold Strand.reach at inReach
     split at inReach
     · exact notWithin inReach

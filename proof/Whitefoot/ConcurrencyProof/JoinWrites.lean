@@ -35,15 +35,15 @@ theorem Named.move {r r' : StrandReach} {p : Place} (h : Named r p) (e : r.redir
   obtain ⟨q, plain, rfl⟩ := h
   exact ⟨q, plain, by rw [e]⟩
 
-/-- A place whose root is the root of no target of the launch. -/
-def Apart (b : MemberSite P) (p : Place) : Prop :=
-  ∀ cl ∈ b.cells, p.root ≠ (b.starter.reached cl.cell).root
+/-- A place whose root is the root of no target the launch's join may combine. -/
+def Apart [Code C P] (c : C) (env : Env) (b : MemberSite P) (p : Place) : Prop :=
+  ∀ x : CellPart, b.Uses c env x → p.root ≠ (b.starter.reached x.cell).root
 
 /-- The whole root of an object that is apart from the targets and is not
 the state of an object the starter's statement holds: what an end of life
 releases. -/
-def Released (b : MemberSite P) (p : Place) : Prop :=
-  Apart b p ∧ ∃ (kind : ObjKind) (o : ObjId), p = ⟨kind.root o, []⟩ ∧
+def Released [Code C P] (c : C) (env : Env) (b : MemberSite P) (p : Place) : Prop :=
+  Apart c env b p ∧ ∃ (kind : ObjKind) (o : ObjId), p = ⟨kind.root o, []⟩ ∧
     (kind = .shared → o ∉ b.starter.reach.holding)
 
 /-- What a strand below child `z`, reaching `r`, may access, where it ends the
@@ -325,13 +325,12 @@ theorem lifeLog {m n : Machine P} {s : StrandId} {o : ObjId} {qs : List Pending}
 
 /-- A join writes a cell only where the cell's place admits the write; a
 marked cell no member marked it does not write. -/
-theorem reduceLog {m n : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
-    {cl : Cell} (h : reduceCell m s r acts i cl = .ok n)
+theorem reduceLog {m n : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {cl : CellPart} (h : reduceCell m s r acts cl = .ok n)
     (fits : ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access).admitted
       r.writeHolding = true → W (cl.cell.redirectBy r.redirect))
-    (copies : ∀ a ∈ acts, W (copyPlace a i)) :
+    (copies : ∀ a ∈ acts, W (cl.copy a)) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
-  have reads : ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),
+  have reads : ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := cl.copy a }),
       ∃ p, W p ∧ k = .access { kind := .read, place := p } := by
     intro k hk
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hk
@@ -355,23 +354,19 @@ theorem reduceLog {m n : Machine P} {s : StrandId} {r : StrandReach} {acts : Lis
 
 theorem reducesLog {s : StrandId} {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
     {m n : Machine P} (h : reduceCells m s r acts i cells = .ok n)
-    (fits : ∀ cl ∈ cells, ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access).admitted
-      r.writeHolding = true → W (cl.cell.redirectBy r.redirect))
-    (copies : ∀ a ∈ acts, ∀ i, W (copyPlace a i)) :
+    (fits : ∀ j c (x : CellPart), cells[j]? = some c → x.Of (i + j) c →
+      ({ kind := .write, place := x.cell.redirectBy r.redirect } : Access).admitted r.writeHolding = true →
+        W (x.cell.redirectBy r.redirect))
+    (copies : ∀ a ∈ acts, ∀ i path, W ⟨(copyPlace a i).root, path⟩) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
-  induction cells generalizing m i with
-  | nil =>
-    rw [reduceCells] at h
-    cases h
-    exact ⟨Log.refl, rfl⟩
-  | cons cl cells ih =>
-    rw [reduceCells] at h
-    split at h
-    · next v a =>
-      obtain ⟨l1, s1⟩ := reduceLog a (fits cl List.mem_cons_self) (fun a ha => copies a ha _)
-      obtain ⟨l2, s2⟩ := ih h (fun d hd => fits d (List.mem_cons_of_mem _ hd))
-      exact ⟨l1.trans l2, s2.trans s1⟩
-    · contradiction
+  refine reduceCells_keeps (R := fun n => Log W m.trace n.trace ∧ n.strands = m.strands) h
+    (fun ks reads => ⟨Log.emit (by rfl) _ _ (readsChecks fun k hk => ?_), Machine.emit_strands _ _ _⟩)
+    fun _ _ x part g first => ?_
+  · obtain ⟨a, ha, j, rfl⟩ := reads k hk
+    exact ⟨_, copies a ha j [], rfl⟩
+  · obtain ⟨j, c, at_, of_⟩ := part
+    obtain ⟨l, s⟩ := reduceLog first (fits j c x at_ of_) (fun a ha => copies a ha x.index x.sub)
+    exact ⟨g.1.trans l, s.trans g.2⟩
 
 /-- The results a join writes, each at a place that admits the write. -/
 theorem resultsLog {s : StrandId} {r : StrandReach} {ids : List StrandId} {m n : Machine P}
@@ -518,7 +513,7 @@ theorem startLog {W : Place → Prop} (m : Machine P) (s o : StrandId) (site : N
     Log W m.trace (startMembers m s o site cells r k entries).1.trace ∧
       ∀ x ∈ (startMembers m s o site cells r k entries).1.strands,
         x ∈ m.strands ∨ (Blank x ∧ x.reach.holding = r.holding ∧
-          ∀ cl ∈ cells, ∃ copy, (cl.cell, copy) ∈ x.redirect) := by
+          ∀ cl ∈ cells, ∃ copy, (cl.places, copy) ∈ x.redirect) := by
   induction entries generalizing m k with
   | nil => exact ⟨Log.refl, fun x hx => Or.inl hx⟩
   | cons e rest ih =>
@@ -1057,8 +1052,9 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
               · next m₄ joined =>
                 cases raw
                 obtain ⟨l, same⟩ := reducesLog (W := Fits R z t.reach) reduced
-                  (fun cl hc _ => Or.inl ⟨cl.cell, cellsNamed cl hc, rfl⟩) (by
-                    intro a ha i
+                  (fun _ c x at_ of_ _ => Or.inl ⟨x.cell,
+                    (of_.2.2.outside).trans (cellsNamed c (List.mem_of_getElem? at_)), rfl⟩) (by
+                    intro a ha i path
                     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
                     refine Or.inr (Or.inl ?_)
                     show z.isPrefixOf j = true

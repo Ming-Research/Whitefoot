@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Points
+import Whitefoot.RowReasons
 import Whitefoot.SourceRowsProof
 
 /-!
@@ -27,27 +28,27 @@ theorem joinOne_phase (c : SiteCode) (pt : SourcePt) (act : ActId) :
     RowFinishes (fun ctl => match ctl with
       | .joinOne _ _ => pt.phase = 5
       | _ => True) (Code.rowAt c pt act) := by
-  change RowFinishes _ (c.rowAt pt act)
-  unfold SiteCode.rowAt
-  split
-  · refine (sourceRowWith_joins (fun q _ => q) c.base.params c.base.source posInfo pt act).mono fun ctl h => ?_
+  let joins := fun (ph : Nat) (ctl : Control SourcePt) => match ctl with
+    | .joinOne _ _ => ph = 5
+    | _ => True
+  have source : ∀ q : SourcePt, RowFinishes (joins q.phase)
+      (sourceRowOf c.base.params c.base.source posInfo q act) := by
+    intro q
+    refine (sourceRowWith_joins (fun q _ => q) c.base.params c.base.source posInfo q act).mono fun ctl h => ?_
     cases ctl with
     | joinOne _ _ =>
       obtain ⟨_, _, _, _, phase, _⟩ := h
       exact phase
     | _ => exact True.intro
-  · split
-    · unfold memberCallRow
-      repeat' first
-        | exact .outside _
-        | exact .finish _ True.intro
-        | (unfold callRow; apply RowFinishes.of_withArgs; intro)
-        | split
-    · unfold siteRow
-      repeat' first
-        | exact .outside _
-        | exact .finish _ True.intro
-        | split
+  have plain : ∀ q : SourcePt, RowFinishes (joins q.phase) (c.plainRow q act) := fun q =>
+    c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  refine c.rowAt_cases pt act (K := RowFinishes (joins pt.phase)) (fun _ site => ?_)
+    (source pt) (fun _ => plain pt) (.finish _ True.intro)
+    (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
+    fun w _ _ => w.row_finishes act (fun ctl h => ?_) (plain { pt with caller := none })
+  · refine (RowReasons.siteRow_controls site act).mono fun ctl h => ?_
+    rcases h with ⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩ <;> exact True.intro
+  · cases ctl <;> exact h
 
 /-! ## The edges that join -/
 
@@ -457,7 +458,7 @@ theorem joined_passes_none (reads : R.Reads src) {q : SPt} {g : Frame SourcePt} 
   have joined : (SPt.of g.point).phase = 5 := by
     simp [SPt.of, memberReturnPhase, phase]
   have same : e.src.phase = 5 := by
-    have read : (if e.src.caller.isSome && e.src.phase == memberReturnPhase then 0 else e.src.phase) = 5 :=
+    have read : (if e.src.callAct?.isSome && e.src.phase == memberReturnPhase then 0 else e.src.phase) = 5 :=
       (congrArg SPt.phase at_).trans joined
     split at read
     · omega

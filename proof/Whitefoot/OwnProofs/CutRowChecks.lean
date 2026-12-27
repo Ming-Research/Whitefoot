@@ -183,7 +183,7 @@ theorem AllLocal.at_ {N : Nat} : ∀ {pre : List (Ev Ty)} {k n : Nat} {st : ASta
     exact this
 
 theorem call_accesses (st : AState Ty) (k f : Nat) (args : List (Arg Ty)) (ws : List (RPlace Ty))
-    (dest : Option String) :
+    (dest : List String) :
     evAccesses kw c st k (.call f args ws dest true) = args.flatMap (argAccesses kw c st) ++
       (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩ := by
   rw [← args_flat]

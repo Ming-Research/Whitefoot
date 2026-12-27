@@ -48,9 +48,40 @@ theorem entries_incomplete (qs : Parts) (hole : (qs.length != 0 && qs.complete) 
       · simp only [Sparse.complete, hole, Bool.false_and]
       · simp only [Sparse.complete, entries_incomplete qs hole tail (i - (k + 1)), Bool.and_false]
 
-/-- What an index with no cell holds is complete. -/
-theorem absent_complete (numbers : Bool) (i : Nat) : (Sparse.absent numbers i).complete = true := by
-  cases numbers <;> simp [Sparse.absent, Owned.complete, Parts.complete]
+/-- What an index with no cell holds is complete, but for a mark's copy. -/
+theorem absent_complete {numbers : EntryDefault} (some_ : numbers ≠ .filled .hole) (i : Nat) :
+    (Sparse.absent numbers i).complete = true := by
+  cases numbers with
+  | map b => cases b <;> simp [Sparse.absent, Owned.complete, Parts.complete]
+  | filled w =>
+    cases w with
+    | hole => exact absurd rfl some_
+    | _ => simp [Sparse.absent, EntryFill.parts, Owned.complete, Parts.complete]
+
+/-- A mark's copy, whose absent entries hold no value, is not complete. -/
+theorem holes_incomplete : ∀ s : Sparse, s.numbers = .filled .hole → s.complete = false
+  | .nil _, h => by simpa [Sparse.complete, Sparse.numbers] using h
+  | .cell _ _ tail, h => by
+    simp only [Sparse.complete, holes_incomplete tail h, Bool.and_false]
+
+/-- What is stored for `Some` with an incomplete payload leaves the entries
+incomplete. -/
+theorem stored_incomplete {s : Sparse} {i : Nat} {qs : Parts} (part : qs.complete = false) :
+    (s.put i (Sparse.stored s.numbers qs)).complete = false := by
+  by_cases holes : s.numbers = .filled .hole
+  · exact holes_incomplete _ ((Sparse.numbers_put s i _).trans holes)
+  have kept : Sparse.stored s.numbers qs = some qs := by
+    cases kind : s.numbers with
+    | map b => rfl
+    | filled w =>
+      have ne : qs ≠ w.parts := by
+        rintro rfl
+        cases w with
+        | hole => exact holes kind
+        | _ => simp [EntryFill.parts, Owned.complete, Parts.complete] at part
+      simp [Sparse.stored, ne]
+  rw [kept]
+  exact entries_incomplete _ (by rw [part, Bool.and_false]) s i
 
 theorem entry_incomplete {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (h : s.set? i x = some w)
     (hole : ∀ v, x = some v → v.complete = false) : w.complete = false := by
@@ -64,15 +95,27 @@ theorem entry_incomplete {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (
   · cases packed
     have part := hole _ rfl
     simp only [Owned.complete] at part
-    exact entries_incomplete _ (by rw [part, Bool.and_false]) s i
+    exact stored_incomplete part
   · cases packed
-    exact entries_incomplete _ (by simp [Parts.complete]) s i
-  · split at packed
-    · rename_i eq
-      have part := hole _ rfl
-      rw [eq, absent_complete] at part
-      cases part
-    · cases packed
+    exact stored_incomplete (by simp [Parts.complete])
+  · have part := hole _ rfl
+    cases kind : s.numbers with
+    | map b =>
+      rw [kind] at packed
+      simp only [Sparse.packOther] at packed
+      split at packed
+      · rename_i eq
+        rw [eq, absent_complete (by simp)] at part
+        cases part
+      · cases packed
+    | filled w =>
+      rw [kind] at packed
+      simp only [Sparse.packOther] at packed
+      split at packed
+      · rename_i eq
+        rw [eq] at part
+        simp [Owned.complete, Parts.complete] at part
+      · cases packed
 
 /-- A value a part of which was consumed is not complete. -/
 theorem consumed_incomplete : ∀ (rest : Path) (i : Nat) (w w' : Owned),
@@ -131,12 +174,13 @@ theorem get?_below {s : Store} {r : Root} {path : Path} (gone : s.get? ⟨r, pat
         simpa [Store.get?, root] using below
       | _ => simp [Store.get?, root]
 
-/-- Every complete value that is there after a consumption was there before
-it. -/
-theorem KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = some t) : KeepsComplete t s := by
-  intro q x got whole
+/-- What a store holds at a place after a consumption is apart from it, or the
+place is above it and held the value whose part was consumed. -/
+theorem at_consumed {s t : Store} {p q : Place} {x : Held} (h : s.put p none = some t) (got : t.get? q = some x) :
+    p.overlaps q = false ∨ ∃ (i : Nat) (rest : Path) (v v' : Owned), s.get? q = some (.owned v) ∧ x = .owned v' ∧
+      v.setAt (i :: rest) none = some v' := by
   cases apart : p.overlaps q with
-  | false => rw [← StateProof.get?_put_apart h apart]; exact got
+  | false => exact .inl rfl
   | true =>
     obtain ⟨r, path⟩ := p
     obtain ⟨r', tail⟩ := q
@@ -152,32 +196,179 @@ theorem KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = s
         rw [gone] at got
         cases got
       | cons i rest =>
-        exfalso
+        refine .inr ⟨i, rest, ?_⟩
         cases tail with
         | nil =>
-          obtain ⟨y, v, v', none_, _, set, rfl⟩ := StateProof.put_part h
+          obtain ⟨y, v, v', none_, there, set, rfl⟩ := StateProof.put_part h
           cases y with
           | some _ => cases none_
           | none =>
             simp only [Store.get?, Store.root?_setRoot_self, Option.some.injEq] at got
-            subst got
-            have hole := consumed_incomplete rest i v v' set
-            simp only [Held.complete, hole] at whole
-            cases whole
+            exact ⟨v, v', there, got.symm, set⟩
         | cons k ks =>
-          obtain ⟨y, v, v', none_, _, set, rfl⟩ := StateProof.put_part h
+          obtain ⟨y, v, v', none_, root, set, rfl⟩ := StateProof.put_part h
           cases y with
           | some _ => cases none_
           | none =>
             simp only [Store.get?, Store.root?_setRoot_self] at got
-            rcases StateProof.Writes.put_child (List.cons_ne_nil k ks) set with ⟨e, _⟩ | ⟨a, b, _, there, _, below⟩
+            rcases StateProof.Writes.put_child (List.cons_ne_nil k ks) set with
+              ⟨e, _⟩ | ⟨a, b, before, there, _, below⟩
             · cases e
             · rw [there] at got
               simp only [Option.map_some, Option.some.injEq] at got
-              subst got
-              have hole := consumed_incomplete rest i a b below
-              simp only [Held.complete, hole] at whole
-              cases whole
+              exact ⟨a, b, by simp [Store.get?, root, before], got.symm, below⟩
+
+theorem entry_parts {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (h : s.set? i x = some w) :
+    (Held.owned w).isLeaf = false := by
+  unfold Sparse.set? at h
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+  rfl
+
+/-- Only a value with parts has a part to consume, and it has its other parts
+after. -/
+theorem consumed_parts {v v' : Owned} {i : Nat} {rest : Path} (h : v.setAt (i :: rest) none = some v') :
+    (Held.owned v).isLeaf = false ∧ (Held.owned v').isLeaf = false := by
+  cases v with
+  | agg hp tg ps =>
+    refine ⟨rfl, ?_⟩
+    simp only [Owned.setAt] at h
+    split at h
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      rfl
+    · split at h
+      · split at h
+        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+          rfl
+        · cases h
+      · cases h
+  | keyed s =>
+    refine ⟨rfl, ?_⟩
+    simp only [Owned.setAt] at h
+    split at h
+    · exact entry_parts h
+    · split at h
+      · split at h
+        · exact entry_parts h
+        · cases h
+      · cases h
+  | _ => simp [Owned.setAt] at h
+
+/-- A root that holds a reference is not one a change below it is made at. -/
+theorem reference_apart {s t : Store} {p : Place} {w : Option Held} (h : s.put p w = some t) {r : Root} {x : Held}
+    (there : s.root? r = some x) (is : x.targets.isNone = false) :
+    t.root? r = some x ∨ p = ⟨r, []⟩ := by
+  obtain ⟨r', path⟩ := p
+  by_cases same : r = r'
+  · subst same
+    cases path with
+    | nil => exact .inr rfl
+    | cons i rest =>
+      obtain ⟨_, v, _, _, root, _⟩ := StateProof.put_part h
+      rw [there] at root
+      cases root
+      cases is
+  · refine .inl ?_
+    cases path with
+    | nil =>
+      obtain rfl := Option.some.inj (show some (s.setRoot r' w) = some t from h)
+      rw [Store.root?_setRoot_other _ _ same, there]
+    | cons i rest =>
+      obtain ⟨_, _, _, _, _, _, rfl⟩ := StateProof.put_part h
+      rw [Store.root?_setRoot_other _ _ same, there]
+
+/-- A root that holds a reference after a change held it before, or the change
+put it there. -/
+theorem reference_before {s t : Store} {p : Place} {w : Option Held} (h : s.put p w = some t) {r : Root} {x : Held}
+    (there : t.root? r = some x) (is : x.targets.isNone = false) :
+    s.root? r = some x ∨ p = ⟨r, []⟩ ∧ w = some x := by
+  obtain ⟨r', path⟩ := p
+  by_cases same : r = r'
+  · subst same
+    cases path with
+    | nil =>
+      obtain rfl := Option.some.inj (show some (s.setRoot r w) = some t from h)
+      rw [Store.root?_setRoot_self] at there
+      exact .inr ⟨rfl, there⟩
+    | cons i rest =>
+      obtain ⟨_, _, v', _, _, _, rfl⟩ := StateProof.put_part h
+      rw [Store.root?_setRoot_self] at there
+      cases there
+      cases is
+  · refine .inl ?_
+    cases path with
+    | nil =>
+      obtain rfl := Option.some.inj (show some (s.setRoot r' w) = some t from h)
+      rwa [Store.root?_setRoot_other _ _ same] at there
+    | cons i rest =>
+      obtain ⟨_, _, _, _, _, _, rfl⟩ := StateProof.put_part h
+      rwa [Store.root?_setRoot_other _ _ same] at there
+
+/-- Every complete value that is there after a consumption was there before
+it, and every reference before it is there after, the consumption being of an
+owned value. -/
+theorem _root_.Kernel.KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = some t)
+    (owned : ∀ x, s.get? p = some x → x.targets = none) : KeepsComplete t s := by
+  refine ⟨?_, fun r x there is => (reference_apart h there is).elim id fun same => ?_, ?_⟩
+  rotate_left
+  · rw [owned x (by rw [same, Store.get?_root]; exact there)] at is
+    cases is
+  rotate_left
+  · intro q x got whole
+    rcases at_consumed h got with apart | ⟨i, rest, v, v', _, rfl, set⟩
+    · rw [← StateProof.get?_put_apart h apart]
+      exact got
+    · simp only [Held.complete, consumed_incomplete rest i v v' set] at whole
+      cases whole
+  · intro q x y got before leaf
+    rcases at_consumed h got with apart | ⟨i, rest, v, v', there, rfl, set⟩
+    · rw [StateProof.get?_put_apart h apart, before] at got
+      exact (Option.some.inj got).symm
+    · obtain rfl := Option.some.inj (there.symm.trans before)
+      rw [(consumed_parts set).1] at leaf
+      cases leaf
+
+/-- A row and an act that consume the same part keep what the arrival has of
+the row's store. -/
+theorem _root_.Kernel.KeepsComplete.consume {s t s' t' : Store} {p : Place} (keeps : KeepsComplete s t)
+    (one : s.put p none = some s') (two : t.put p none = some t') : KeepsComplete s' t' := by
+  refine ⟨?_, fun r x there is => ?_, ?_⟩
+  rotate_left
+  · rcases reference_before two there is with before | ⟨_, none_⟩
+    · rcases reference_apart one (keeps.references r x before is) is with after | same
+      · exact after
+      · subst same
+        obtain rfl := Option.some.inj (show some (t.setRoot r none) = some t' from two)
+        rw [Store.root?_setRoot_self] at there
+        cases there
+    · cases none_
+  rotate_left
+  · intro q x got whole
+    rcases at_consumed one got with apart | ⟨i, rest, v, v', _, rfl, set⟩
+    · rw [StateProof.get?_put_apart one apart] at got
+      rw [StateProof.get?_put_apart two apart]
+      exact keeps.kept q x got whole
+    · simp only [Held.complete, consumed_incomplete rest i v v' set] at whole
+      cases whole
+  · intro q x y got there leaf
+    rcases at_consumed two there with apart | ⟨i, rest, v, v', _, rfl, set⟩
+    · rw [StateProof.get?_put_apart one apart] at got
+      rw [StateProof.get?_put_apart two apart] at there
+      exact keeps.leaves q x y got there leaf
+    · rw [(consumed_parts set).2] at leaf
+      cases leaf
+
+/-- Where the row's store holds an owned value at a root, the arrival holds no
+reference there. -/
+theorem _root_.Kernel.KeepsComplete.kinds {s t : Store} (keeps : KeepsComplete s t) (r : Root) (h h' : Held)
+    (here : s.root? r = some h) (there : t.root? r = some h') (none_ : h.targets = none) : h'.targets = none := by
+  cases leaf : h'.isLeaf with
+  | true =>
+    rw [← keeps.leaves ⟨r, []⟩ h h' (by rw [Store.get?_root]; exact here) (by rw [Store.get?_root]; exact there) leaf]
+    exact none_
+  | false =>
+    cases h' with
+    | owned _ => rfl
+    | _ => cases leaf
 
 end DescribeProof
 end Kernel

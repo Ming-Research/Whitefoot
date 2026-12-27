@@ -478,7 +478,7 @@ theorem attributed_part {st : State σ} {a : ArrivalAt σ} {memo : List (String 
           (captureContents a.store c) d.mode.isSome,
         part.support = false ∧ part.typed = true ∧ ∃ z, physicalObservation c part = some z ∧ z.covers p = true := by
   unfold attributedWrite at h
-  simp only [hf, hcap, hr, Option.bind_some, ht, hidx] at h
+  simp only [hf, hcap, hr, Option.bind_some, ht, hidx, ite_true] at h
   obtain ⟨row, hrow, h1⟩ := List.any_eq_true.1 h
   rw [Bool.and_eq_true] at h1
   obtain ⟨hm, h2⟩ := h1

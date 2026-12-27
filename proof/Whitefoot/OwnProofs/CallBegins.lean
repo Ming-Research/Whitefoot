@@ -441,7 +441,7 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
     exact List.suffix_refl _
   have saved : ∀ d ∈ dests, d.root ≠ .binding f.act z.name ∧ ∀ q, Names v q → Protected d q := by
     intro d hd
-    obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.2 d hd
+    obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready d hd
     unfold pendingPosition at position
     have typed := (Bool.and_eq_true_iff.mp position).1
     have foot := WaitingWrites.dest_foot reach' run' whole hd typed

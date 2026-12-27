@@ -80,12 +80,18 @@ structure Launched (c : C) (env : Env) (m : Machine P) (o : StrandId) (n : Nat) 
   passed : ∃ st members cells next m₁, AtSite c m₀ st f members cells next ∧
     stepAt c env m₀ (.strand st.id) = some m₁ ∧ Reaches c env m₁ m
 
-/-- What a view's places stand for at a machine, where `den` reads it at a
+/-- What a view's places stand for at a machine, and the words that say which
+places those are, where `den` reads it at a
 launching machine and its frame. One launching machine is read for all the
 members and places of a site; a site that is not launched has none. -/
-def denotesAt (c : C) (env : Env) (den : Machine P → Frame P → Nat → Q → Place → Prop) (m : Machine P) :
-    Denotes Q := fun o n k p x =>
-  ∃ h : ∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2, den h.choose.1 h.choose.2 k p x
+def denotesAt (c : C) (env : Env) (den : Machine P → Frame P → PlaceReading Q) (m : Machine P) :
+    Denotes Q := fun o n =>
+  { place := fun k p x =>
+      ∃ h : ∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2, den h.choose.1 h.choose.2 k p x
+    words := fun k p w =>
+      ∃ h : ∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2, (den h.choose.1 h.choose.2).words k p w
+    found := fun k p x w =>
+      ∃ h : ∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2, (den h.choose.1 h.choose.2).found k p x w }
 
 -- spec PAR-1 900d25299ffe4cf7
 /-- The implementation's choice is permitted at each launch an execution from

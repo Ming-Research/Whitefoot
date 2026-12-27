@@ -42,8 +42,25 @@ structure CallInfo (σ : StateSetting) where
   ctx : PlaceCtx σ.toRelSetting := {}
   site : String
 
+/-- What the part of a window an entry of a function's row names stands for at
+a call that runs the function's body. One `last` stands for every slot the
+body's successive removals reach, and one `next` for every slot its successive
+appends do [WIN-2, EFF-2], so the call can write any filled slot under the one
+and any free slot under the other. OWN-7 gives the two the answers of `filled`
+and `free` beside an index, a range and a page. -/
+def reachedPart (p : String) : String :=
+  if p == "last" then "filled" else if p == "next" then "free" else p
+
+/-- An entry with the part its function's body can reach. -/
+def RowRegion.reached (r : RowRegion) : RowRegion :=
+  match r.selection with
+  | .window p => { r with selection := .window (reachedPart p) }
+  | _ => r
+
 /-- Resolve each position exactly once, in the caller before the call.
-A formal absent from the value arguments cannot identify a write. -/
+A formal absent from the value arguments cannot identify a write. A window part
+of a body's row stands for the slots the body can reach (`reachedPart`). An
+operation table row takes or fills one slot, which its part names. -/
 def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : String → String)
     (w : String × RowRegion) : Option (String × RowRegion) := do
   let r ← info.refs.lookup w.1
@@ -57,6 +74,7 @@ def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : Strin
     | .interval lo hi => do pure (SRowSelection.interval (← pos lo) (← pos hi))
     | .page i => (pos i).map SRowSelection.page
     | .segment i => (pos i).map SRowSelection.segment
+    | .window p => some (.window (if (σ.rowOp info.callee).isSome then p else reachedPart p))
     | s => some s
   return (canon r, { path, selection, suffix })
 

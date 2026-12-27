@@ -340,7 +340,7 @@ omit [Code C P] [DecidableEq Ty] in
 /-- An event that spares the old roots, and whose access leaves the places the
 reference names, does not end the reference. -/
 private theorem passes_of (fixed : Fixed w r₀ v ts) {e : Event} (spares : w.Spares e)
-    (leaves : ∀ a, e.kind = .access a → a.kind ≠ .read → Leaves r₀ v a) : CallWrites.Passes r₀ ts v.support e := by
+    (leaves : ∀ a, e.kind = .access a → a.kind ≠ .read → Leaves r₀ v a) : CallWrites.PreservesRef r₀ ts v.support e := by
   have target : ∀ {q : Place}, q ∈ ts → Names v q := fun hq => .inl (by rw [fixed.targets]; exact hq)
   constructor
   · intro q us b kind same
@@ -671,7 +671,7 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
 
 /-- The end of a scope ends no reference that names nothing in it. -/
 private theorem passes_end {e : Event} {roots : List Root} {base : RefSupport} (kind : e.kind = .scopeEnd roots)
-    (off : ∀ x ∈ roots, x ≠ r₀ ∧ ∀ q ∈ ts ++ base.places, q.root ≠ x) : CallWrites.Passes r₀ ts base e where
+    (off : ∀ x ∈ roots, x ≠ r₀ ∧ ∀ q ∈ ts ++ base.places, q.root ≠ x) : CallWrites.PreservesRef r₀ ts base e where
   binds _ _ _ no := by rw [kind] at no; cases no
   ends rs is := by
     rw [kind] at is
@@ -685,7 +685,7 @@ omit [Code C P] [DecidableEq Ty] in
 /-- A write strictly above no place the reference names does not end it. -/
 private theorem passes_write (fixed : Fixed w r₀ v ts) {e : Event} {q : Place}
     (kind : e.kind = .access ⟨.write, q, false, false⟩) (all : ∀ z, Names v z → Protected q z) :
-    CallWrites.Passes r₀ ts v.support e where
+    CallWrites.PreservesRef r₀ ts v.support e where
   binds _ _ _ no := by rw [kind] at no; cases no
   ends _ no := by rw [kind] at no; cases no
   completes _ no := by rw [kind] at no; cases no
@@ -712,7 +712,6 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
   have reach := h.1
   have found := h.2.2.1
   have run := SharesKept.running_of h pending mode stack
-  have id : st.id = w.call.strand := ExitOthers.strand_id found
   have shape : st.frames = [g] ++ w.below := by rw [stack, below]; rfl
   obtain ⟨above, g', parts, act, _⟩ := t.during.parts found
   obtain ⟨rfl, rfl⟩ : above = [] ∧ g = g' := by
@@ -738,7 +737,7 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
   have record : (m.afterRow st.id store evs).record = true := (Machine.afterRow_record _ _ _ _).trans recording
   have ended := congrArg Machine.trace
     (FrameStep.emit_eq (m.afterRow st.id store evs) st.id (activationEnd (m.afterRow st.id store evs) g.act) record)
-  have firsts : ∀ e ∈ first, CallWrites.Passes r₀ ts v.support e := by
+  have firsts : ∀ e ∈ first, CallWrites.PreservesRef r₀ ts v.support e := by
     intro e he
     obtain ⟨ev, mem, kind⟩ := rows e he
     have spares := t.during.row reach h.2.2.2.2.2.1 run res mem kind
@@ -760,7 +759,7 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
     exact passes_of fixed spares fun a is ne =>
       t.event_leaves fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 leaves is ne
   have ends : ∀ e ∈ FrameStep.emitted (m.afterRow st.id store evs) st.id
-      (activationEnd (m.afterRow st.id store evs) g.act), CallWrites.Passes r₀ ts v.support e := by
+      (activationEnd (m.afterRow st.id store evs) g.act), CallWrites.PreservesRef r₀ ts v.support e := by
     intro e he
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
     obtain ⟨roots, rfl, own⟩ := OwedRetire.activationEnd_own hk
@@ -775,17 +774,29 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
     rw [← grows] at bound valid
     rw [ended]
     exact valid_over _ bound valid ends
-  -- The result goes to a place the callee's frame saved.
-  obtain ⟨_, ⟨_, kept, trace⟩ | ⟨q, u, saved, _, _, put, trace⟩⟩ := ReturnStep.returned h pending mode stack res
-  · rw [kept, trace]
-    exact ⟨dropped, after.2⟩
-  · obtain ⟨off, all⟩ := t.saved st found [g] shape g (by simp) q (by rw [saved]; simp)
-    obtain ⟨_, eq, _⟩ := FrameStep.put_root put
-    refine ⟨by rw [eq, Store.root?_setRoot_other _ _ (Ne.symm off)]; exact dropped, ?_⟩
-    rw [trace]
-    refine Creation.valid_push after.1 after.2 _ ?_ (passes_write fixed rfl all).nothing
-    rw [Creation.last_push]
-    rfl
+  -- Each result goes to a place the callee's frame saved.
+  obtain ⟨_, _, _, wrote, stored, trace⟩ := ReturnStep.returned h pending mode stack res
+  have saved := t.saved st found [g] shape g List.mem_cons_self
+  have places : ∀ z ∈ g.dests.zip (results.map Held.owned), z.1 ∈ g.dests ∧ ∃ u, z.2 = .owned u := by
+    rintro ⟨p, v⟩ hz
+    obtain ⟨hp, hv⟩ := List.of_mem_zip hz
+    obtain ⟨u, _, rfl⟩ := List.mem_map.mp hv
+    exact ⟨hp, u, rfl⟩
+  rw [stored, trace]
+  constructor
+  · have kept := StoreSame.writePairs_same (r := r₀) _ _ _ wrote fun z hz =>
+      StoreSame.Spares.other (saved _ (places z hz).1).1
+    unfold RootKept.Same at kept
+    rw [kept, Machine.dropActivation_store, Machine.emit_store, Machine.afterRow_store]
+    exact dropped
+  · let row := m.afterRow st.id store evs
+    have recorded : ((row.emit st.id (activationEnd row g.act)).dropActivation g.act).record = true :=
+      (Machine.emit_record row st.id (activationEnd row g.act)).trans record
+    obtain ⟨new, grows, writes⟩ := OtherStrands.Quiet.written_places recorded wrote (fun z hz => (places z hz).2)
+    rw [grows]
+    refine (valid_over new after.1 after.2 fun e he => ?_).2
+    obtain ⟨z, hz, kind⟩ := writes e he
+    exact passes_write fixed kind (saved _ (places z hz).1).2
 
 end CallKeeps
 end Kernel

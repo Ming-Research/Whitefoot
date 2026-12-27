@@ -562,8 +562,8 @@ theorem step_strands (h : R.StepFrom m s st m') : (∃ X, m'.strand? s = some X 
         exact stayed rfl (Machine.emit_strands m st.id (activationEnd m a)) rfl rfl rfl
   | nil =>
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 st acts
-    rcases shape.mode with mode | ⟨f, below, ids, nx, stack, join, _⟩ |
-        ⟨f, below, o', hd', seen', nx, stack, atomic, empty, _⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
+    rcases shape.modes with mode | ⟨f, below, ids, nx, stack, join, _⟩ |
+        ⟨f, below, o', hd', seen', nx, stack, atomic, empty, _, alone⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
     · obtain ⟨f, callers, store, evs, ctl, stack, res⟩ := row_of_stepFrom h pending mode
       have run := SharesKept.running_of h pending mode stack
       obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of reach run res
@@ -659,7 +659,7 @@ theorem step_strands (h : R.StepFrom m s st m') : (∃ X, m'.strand? s = some X 
         joining_strands live found going supplied pending join stack taken
       exact put strands (id.trans mine) (.top stack now rfl rfl fun _ => holding)
     · obtain ⟨X, strands, id, _, _, _, _, _, kind⟩ :=
-        atomic_strands live found going supplied pending atomic stack taken
+        atomic_strands live found going supplied pending atomic stack (held_alone o' alone) taken
       rcases kind with ⟨holding, still, _⟩ | ⟨_, _, now⟩
       · exact put strands (id.trans mine) (.same still holding)
       · refine put strands (id.trans mine) (.top stack now rfl rfl ?_)
@@ -1433,7 +1433,7 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
 
 /-- What an event leaves of a reference in root `r` that selects `ts` and depends
 on `base`: it is of none of the kinds that end one [REF-2, PRE-1, SHARE-2]. -/
-structure Passes (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Prop where
+structure PreservesRef (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Prop where
   binds : ∀ q us b, e.kind = .refBind q us b → q ≠ r
   ends : ∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, x ≠ r ∧ ∀ q ∈ ts ++ base.places, q.root ≠ x
   completes : ∀ o, e.kind = .atomicEnd o → ∀ q ∈ ts ++ base.places, q.root ≠ .state o
@@ -1441,7 +1441,7 @@ structure Passes (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : 
     (∀ q ∈ ts, machineRel.properPrefix a.place q = false) ∧ ∀ q ∈ base.places, a.place.covers q = false
   taken : ∀ a, e.kind = .access a → a.kind = .consume → a.updateTarget = false → ∀ q ∈ ts, a.place.covers q = false
 
-theorem Passes.nothing {e : Event} {r : Root} {ts : List Place} {base : RefSupport} (h : Passes r ts base e) :
+theorem PreservesRef.nothing {e : Event} {r : Root} {ts : List Place} {base : RefSupport} (h : PreservesRef r ts base e) :
     ∀ ev : InvEv Place Root, invEvOf (fun _ => none) e = some ev →
       ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
         (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false := by
@@ -1483,7 +1483,7 @@ theorem Passes.nothing {e : Event} {r : Root} {ts : List Place} {base : RefSuppo
 reference like it. -/
 theorem valid_over {r : Root} {ts : List Place} {base : RefSupport} :
     ∀ (new : List Event) {t : History} {i : Nat}, lastBind t r = some (i, ts, base) → refValid t r = true →
-      (∀ e ∈ new, Passes r ts base e) →
+      (∀ e ∈ new, PreservesRef r ts base e) →
       lastBind (t ++ new.toArray) r = some (i, ts, base) ∧ refValid (t ++ new.toArray) r = true := by
   intro new
   induction new with
@@ -1514,10 +1514,10 @@ theorem valid_over {r : Root} {ts : List Place} {base : RefSupport} :
 omit [Code C P] [DecidableEq Ty] in
 /-- An event that spares what was there before the call ends no reference to
 old places that no selected place lies above. -/
-private theorem Ongoing.Spares.passes {e : Event} (spares : w.Spares e) {r : Root} (kept : w.Kept r) {ts : List Place}
+private theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r : Root} (kept : w.Kept r) {ts : List Place}
     {base : RefSupport} (roots : ∀ q ∈ ts, w.Old q.root) (places : ∀ q ∈ base.places, w.Old q.root)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
-    (support : ∀ c, w.chosen c → ∀ q ∈ base.places, c.covers q = false) : Passes r ts base e where
+    (support : ∀ c, w.chosen c → ∀ q ∈ base.places, c.covers q = false) : PreservesRef r ts base e where
   binds q us b kind same := spares.binds q us b kind (by rw [same]; exact kept)
   ends rs kind x hx := ⟨fun same => spares.ends rs kind x hx (by rw [same]; exact kept), fun q hq same =>
     spares.ends rs kind x hx (.inl (by
@@ -1574,7 +1574,7 @@ theorem Ongoing.valid_through {r : Root} (kept : w.Kept r) {ts : List Place} {ba
     (new : List Event) {t : History} {i : Nat} (bound : lastBind t r = some (i, ts, base)) (valid : refValid t r = true)
     (all : ∀ e ∈ new, w.Spares e) :
     lastBind (t ++ new.toArray) r = some (i, ts, base) ∧ refValid (t ++ new.toArray) r = true :=
-  valid_over new bound valid fun e he => (all e he).passes kept roots places targets support
+  valid_over new bound valid fun e he => (all e he).preservesRef kept roots places targets support
 
 end CallWrites
 end Kernel

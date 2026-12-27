@@ -97,6 +97,9 @@ def stepsDuringCall : List (StepR Ty) → List (StepR Ty)
   | [s] => [s.duringCall]
   | s :: t :: ss => s :: stepsDuringCall (t :: ss)
 
+/-- `b` is `a`, or `a` as a call reaches it. -/
+def StepsReached (a b : List (StepR Ty)) : Prop := b = a ∨ b = stepsDuringCall a
+
 /-- What a path a call names reaches during the whole call, read in the store
 the call begins in: a last `next` as `free` and a last `last` as `filled`,
 since each names the slot of the moment and a call's appends or removals move
@@ -476,8 +479,8 @@ def handlesFound (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat �
 the origin of: those of the value an operation gives, which its last access
 leaves or the creation's control carries; those of the arguments of a call, an
 update and a start, a self-tail call's as its last accesses leave them in their
-temporaries; those of a returned value; and the object of a further
-handle or of a begun statement, at the state type of the handle it is written
+temporaries; those of each returned value, at the type of its result; and the
+object of a further handle or of a begun statement, at the state type of the handle it is written
 to read. -/
 def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
@@ -493,7 +496,7 @@ def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram
       match (paramTys prog f)[i]?, leftAt before accs (n + (evAccesses kw c st k e).length - args.length + i) with
       | some t, some h => h.typedHandles c.tc t
       | _, _ => []
-  | .ret _ _, .ret [v] => (c.body.result.map (typedHandles c.tc · v)).getD []
+  | .ret _ _, .ret vs => (c.body.results.zip vs).flatMap fun (t, v) => typedHandles c.tc t v
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
     (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
   | _, _ => []

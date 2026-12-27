@@ -42,49 +42,43 @@ private theorem Realized.ReachedWith.goodOut {fn j : Nat} {b : Body Ty} {node : 
   rw [Option.some.inj out]
   exact (pass.goodAt hj).2
 
-/-- Every destination of an ordinary call is the declared result binding,
-of the callee's result type [FN-3]. A discarded result has no destination. -/
+/-- Every destination of an ordinary call is a declared binding of the call,
+of the type of the callee's result at its place [FN-1, FN-3]. Discarded results
+have no destination. -/
 private theorem Realized.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a : AState Ty} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)}
-    {name : Option String} {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    {names : List String} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (h : R.StepFrom m s st m') (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
-    (he : node.evs.getLast? = some (.call fa actuals writes name false))
+    (he : node.evs.getLast? = some (.call fa actuals writes names false))
     (hcb : R.prog[fa]? = some cb)
     (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
       node.evs store f.act (.call entry args dests resume) = true) :
-    ∀ d ∈ dests, ∃ y t, name = some y ∧ d = Place.binding f.act y ∧
-      b.decl? y = some (t, .own) ∧ cb.result = some t := by
-  intro d hd
-  unfold controlMatches at ctrl
-  generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = z at ctrl
-  obtain ⟨rels, ends⟩ := z
-  simp only [he, Bool.and_eq_true] at ctrl
-  have hdd := beq_iff_eq.mp ctrl.2.1.2
-  cases name with
-  | none =>
-    simp only [Option.map_none, Option.toList_none] at hdd
-    subst hdd
-    cases hd
-  | some y =>
-    simp only [Option.map_some, Option.toList_some] at hdd
-    subst hdd
-    obtain rfl := List.mem_singleton.mp hd
-    have typed := typed_last_event h.1.1.2.2.2.1 hb hn he
-    cases de : b.decl? y with
-    | none => simp [evTyped, hcb, de] at typed
-    | some pair =>
-      obtain ⟨ty, mode⟩ := pair
-      cases mode with
-      | ref => simp [evTyped, hcb, de] at typed
-      | own =>
-        cases hres : cb.result with
-        | none => simp [evTyped, hcb, de, hres] at typed
-        | some t =>
-          have eq : ty = t := by
-            simp only [evTyped, hcb, de, hres, Bool.and_eq_true, beq_iff_eq] at typed
-            exact typed.2.1
-          subst eq
-          exact ⟨y, ty, rfl, rfl, de, rfl⟩
+    ∀ (i : Nat) d, dests[i]? = some d → ∃ y t, y ∈ names ∧ d = Place.binding f.act y ∧
+      b.decl? y = some (t, .own) ∧ cb.results[i]? = some t := by
+  intro i d hd
+  have shape : dests = names.map (Place.binding f.act) := pendingDest_of_call ctrl he
+  rw [shape, List.getElem?_map] at hd
+  obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.mp hd
+  obtain ⟨t, result, decl⟩ := evTyped_dest_at (typed_last_event h.1.1.2.2.2.1 hb hn he) hcb hy
+  exact ⟨y, t, List.mem_of_getElem? hy, rfl, decl, result⟩
+
+/-- The destinations of a call are its distinct bindings. -/
+private theorem Realized.StepFrom.callResultDistinct {fn j fa : Nat} {b cb : Body Ty}
+    {node : Node Ty} {a : AState Ty} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)}
+    {names : List String} {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (h : R.StepFrom m s st m') (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    (he : node.evs.getLast? = some (.call fa actuals writes names false))
+    (hcb : R.prog[fa]? = some cb)
+    (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
+      node.evs store f.act (.call entry args dests resume) = true) :
+    dests.Pairwise fun p q => p.root ≠ q.root := by
+  have shape : dests = names.map (Place.binding f.act) := pendingDest_of_call ctrl he
+  rw [shape]
+  by_cases none_ : names = []
+  · rw [none_]
+    exact .nil
+  · have typed := evTyped_dests (typed_last_event h.1.1.2.2.2.1 hb hn he) hcb none_
+    exact List.pairwise_map.mpr ((resultsTyped_nodup typed).imp fun ne eq => ne (Root.binding.inj eq).2)
 
 /-- The last boundary is the store returned by the row, including
 the records of the final access. Its surviving holders therefore have
@@ -185,18 +179,18 @@ theorem RowDone.updateClear (d : RowDone C P Ty)
       exact clearOfComparison mem (sel.trans (before.symm.trans held)) test
 
 /-- No reference the caller holds valid after the calling node selects
-strictly inside the result binding. For a primitive the physical route
+strictly inside a result binding. For a primitive the physical route
 rules this out. For any other result the call's write of the whole
 binding invalidates proper descendants. -/
 private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty}
-    {node : Node Ty} {o u : AState Ty} {name : String} {t : Ty} {actuals : List (Arg Ty)}
+    {node : Node Ty} {o u : AState Ty} {names : List String} {name : String} {t : Ty} {actuals : List (Arg Ty)}
     {writes : List (RPlace Ty)} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (h : R.StepFrom m s st m')
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (hed : k ∈ node.succ ∨ node.back = some k)
-    (he : node.evs.getLast? = some (.call fa actuals writes (some name) false))
+    (he : node.evs.getLast? = some (.call fa actuals writes names false)) (mem : name ∈ names)
     (hk : R.nodeOf resume = some (fn, k)) (hu : R.stateAt fn k = some u)
     (ho : R.outAt fn j = some o)
     (decl : b.decl? name = some (t, .own)) (point : R.nodeOf f.point = some (fn, j))
@@ -209,7 +203,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
       x.selectsInside (Place.binding f.act name) = false := by
   intro y0 hy0 vy x hx0
   obtain ⟨recv, _, o', ho', _, whole⟩ :=
-    h.1.receiver (g := { f with point := resume }) (fs := fs) (rs := store) hk hb hn hed he decl hu
+    h.1.receiver (g := { f with point := resume }) (fs := fs) (rs := store) hk hb hn hed he mem decl hu
   obtain rfl := Option.some.inj (ho.symm.trans ho')
   cases np : R.tc.primitive t
   case true =>
@@ -264,7 +258,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
 binding still has its declared type, even before its first value arrives.
 Both obligations quantify over the destinations saved by this call. -/
 private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
-    {node : Node Ty} {a o u : AState Ty} {name : Option String} {actuals : List (Arg Ty)}
+    {node : Node Ty} {a o u : AState Ty} {name : List String} {actuals : List (Arg Ty)}
     {writes : List (RPlace Ty)} {entry resume : P} {args : List (String × Held)}
     {dests : List Place}
     (h : R.StepFrom m s st m')
@@ -285,7 +279,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
       { point := entry, act, dests, origin := f.origin } := by
   intro row act
   have site := h.callResultTyped hb hn he hcb ctrl
-  refine ⟨⟨fn, k, b, u, hk, hb, hu, ?_⟩, ?_⟩
+  refine ⟨⟨fn, k, b, u, hk, hb, hu, ?_⟩, ?_, h.callResultDistinct hb hn he hcb ctrl⟩
   · intro z hz valid x hx
     refine List.all_eq_true.mpr fun d hd => ?_
     obtain ⟨g', hg', name', hv, _⟩ := tr.refs z hz valid
@@ -297,8 +291,8 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
       rw [name', ← hx, (h.callControl hp hm hs hr).2.1]
       exact ((BelowView.bind store act args).root (.binding f.act z.name) lt).symm
     simp only [clear g hg hv x lookup d hd, Bool.not_false]
-  · intro d hd
-    obtain ⟨y, t, _, rfl, decl, result⟩ := site d hd
+  · intro i d hd
+    obtain ⟨y, t, _, rfl, decl, result⟩ := site i d hd
     refine ⟨fa, 0, cb, t, hen, hcb, result, ?_⟩
     simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, Realized.rootTy,
       stackRootTy, hk, hb, decl, ov_covers_refl]
@@ -315,7 +309,7 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
     (hk : R.nodeOf resume = some (fn, k)) (hu : R.stateAt fn k = some u)
     (tr : Joins.Transfer k (o.atHeader k (reboundAt b k)) u)
     (hcb : R.prog[fa]? = some cb) (hen : R.nodeOf entry = some (fa, 0))
-    (result : cb.result = some t)
+    (result : cb.results = [t])
     (clear : ∀ y ∈ o.holders, y.invalid = none → ∀ v, store.root? (.binding f.act y.name) = some v →
       v.selectsInside dest = false)
     (position : pendingPosition R.tc store (R.rootTy st.frames store) t dest = true) :
@@ -329,7 +323,7 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
     exact BelowView.bind store act args
   have older := (h.rowBound hp hm hs hr).2
   rw [hs] at older position
-  refine ⟨⟨fn, k, b, u, hk, hb, hu, ?_⟩, ?_⟩
+  refine ⟨⟨fn, k, b, u, hk, hb, hu, ?_⟩, ?_, List.pairwise_singleton _ _⟩
   · intro z hz valid x hx
     obtain ⟨g', hg', name, hv, _⟩ := tr.refs z hz valid
     obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hg'
@@ -339,10 +333,15 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
       rw [name, ← hx]
       exact (view.root (.binding f.act z.name) (older f List.mem_cons_self)).symm
     simp [clear g hg hv x lookup]
-  · intro d hd
-    have eq : d = dest := List.mem_singleton.mp hd
+  · intro i d hd
+    have hd : [dest][i]? = some d := hd
+    obtain ⟨first, eq⟩ : i = 0 ∧ d = dest := by
+      cases i with
+      | zero => exact ⟨rfl, (Option.some.inj hd).symm⟩
+      | succ => simp at hd
+    subst i
     subst d
-    refine ⟨fa, 0, cb, t, hen, hcb, result, ?_⟩
+    refine ⟨fa, 0, cb, t, hen, hcb, by rw [result]; rfl, ?_⟩
     change pendingPosition R.tc m'.store
       (stackRootTy R.prog R.nodeOf ({ f with point := resume } :: fs) m'.store) t dest = true
     rw [stackRootTy_point (prog := R.prog) point hk]
@@ -365,30 +364,15 @@ private theorem callee_cases {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
     exact .inr ⟨p, actuals, rfl⟩
   | _ => cases h
 
-omit [Code C P] in
-/-- An ordinary call saves exactly its declared result binding, if any. -/
-private theorem callDests {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
-    {actuals : List (Arg Ty)} {writes : List (RPlace Ty)} {name : Option String}
-    {entry resume : P} {args : List (String × Held)} {dests : List Place} {val : Valuation} {act : ActId}
-    (he : node.evs.getLast? = some (.call fa actuals writes name false))
-    (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf val a
-      node.evs store act (.call entry args dests resume) = true) :
-    dests = (name.map (Place.binding act)).toList := by
-  unfold controlMatches at ctrl
-  generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = z at ctrl
-  obtain ⟨rels, ends⟩ := z
-  simp only [he, Bool.and_eq_true] at ctrl
-  exact beq_iff_eq.mp ctrl.2.1.2
-
 /-- What the holders an ordinary call passes give at the boundary before its
 event: its destination is a binding of the caller, so no place outside the
 activation waits for the result. -/
 private theorem RowDone.callPassed (d : RowDone C P Ty) (selected : RowBoundarySelected) {fa : Nat}
-    {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {name : Option String} {G : TargetMap}
+    {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {name : List String} {G : TargetMap}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {before : Store} {prior : List RowEvent}
     (he : d.node.evs.getLast? = some (.call fa actuals ws name false))
     (ctl : d.ctl = .call entry args dests resume)
-    (pend : d.ctl.pendingDest = (name.map (Place.binding d.f.act)).toList)
+    (pend : d.ctl.pendingDest = name.map (Place.binding d.f.act))
     (cut : d.boundary d.node.evs.dropLast before prior)
     (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
     (same : ∀ r, (∀ y, r ≠ .binding d.f.act y) → d.store.root? r = before.root? r) :
@@ -396,12 +380,8 @@ private theorem RowDone.callPassed (d : RowDone C P Ty) (selected : RowBoundaryS
   have inside : ∀ t ∈ d.ctl.pendingDest, outsideAct d.f.act t = false := by
     intro t ht
     rw [pend] at ht
-    cases name with
-    | none => simp at ht
-    | some y =>
-      simp only [Option.map_some, Option.toList_some, List.mem_singleton] at ht
-      rw [ht]
-      simp [outsideAct, Place.binding]
+    obtain ⟨y, _, rfl⟩ := List.mem_map.mp ht
+    simp [outsideAct, Place.binding]
   exact d.passedReady selected cut facts ctl
     (fun E hole out => d.entryTarget inside hole out (RowDone.callTypesKept (d := d) he rfl cut)
       (same E.root (outside_root out)))
@@ -432,7 +412,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     {fn j k fa : Nat} {b : Body Ty} {node : Node Ty} {a u : AState Ty} {actuals : List (Arg Ty)}
-    {ws : List (RPlace Ty)} {name : Option String}
+    {ws : List (RPlace Ty)} {name : List String}
     (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) (hk : R.nodeOf resume = some (fn, k))
     (hed : k ∈ node.succ ∨ node.back = some k) (hu : R.stateAt fn k = some u)
@@ -466,7 +446,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     exact hnames
   let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
   obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast he
-  have pend : ctx.ctl.pendingDest = (name.map (Place.binding ctx.f.act)).toList := callDests (R := R) he ctrl
+  have pend : ctx.ctl.pendingDest = name.map (Place.binding ctx.f.act) := pendingDest_of_call ctrl he
   have initial : FirstOperand ctx before (.call fa actuals ws name false) := .call pend
   have same : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = before.root? r :=
     fun r hr => call.writtenRoot (d := ctx) he hc (ctx.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1 r
@@ -488,8 +468,9 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
       y.invalid = none → ∀ v, store.root? (.binding f.act y.name) = some v →
         ∀ d ∈ dests, v.selectsInside d = false := by
     intro y hy hv v found d hd
-    obtain ⟨x, t, eq, rfl, decl, _⟩ := h.callResultTyped hb hn he hcb ctrl d hd
-    exact h.callResultClear hp hm hs hr hb hn hed (eq ▸ he) hk hu ho decl hfn (fun _ => ctx.qualifiedAfter) hag
+    obtain ⟨i, hi⟩ := List.getElem?_of_mem hd
+    obtain ⟨x, t, mem, rfl, decl, _⟩ := h.callResultTyped hb hn he hcb ctrl i d hi
+    exact h.callResultClear hp hm hs hr hb hn hed he mem hk hu ho decl hfn (fun _ => ctx.qualifiedAfter) hag
       y hy hv v found
   have pending := h.pendingCall hp hm hs hr hb hn he hk hu tr hcb hen ctrl clear
   exact ⟨h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits

@@ -31,10 +31,11 @@ pub(super) fn walk(kept: &KeptForm, state: &mut State<'_>, shortcuts: Shortcuts)
     let (sources, work) = kept
         .judged(state, shortcuts)
         .unwrap_or_else(|failure| panic!("the sources of {} form: {failure:?}", kept.function.name));
-    assert!(
-        sources.unrecorded.is_empty(),
-        "every goal the walk reaches has a record: {:?}",
-        sources.unrecorded
+    assert_eq!(
+        sources.unanswered_own().count(),
+        0,
+        "each of the checker's own records is answered: {:?}",
+        sources.own_answers
     );
     let names = kept
         .form

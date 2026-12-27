@@ -88,15 +88,6 @@ theorem way_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (rea
     exact ih rfl (.along _ p q a b before here traced step run)
       ⟨start, a0, from0, begins, SymChain.snoc since step ⟨between, valid⟩⟩ settles
 
-theorem stepWay_mono {ok ok' : SPt → ArrivalAt (R.setting src) → Prop} (weaker : ∀ p a, ok p a → ok' p a) {p q : SPt}
-    {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop} (way : R.StepWay src ok p a before q b after) :
-    R.StepWay src ok' p a before q b after := by
-  induction way with
-  | here p a inputs tagged valid => exact .here p a inputs tagged (weaker p a valid)
-  | last p q a b before after step valid => exact .last p q a b before after step (weaker q b valid)
-  | more p q r a b d before here after step valid between _ ih =>
-    exact .more p q r a b d before here after step (weaker q b valid) between ih
-
 /-- The last arrival of a step's way is one it passes. -/
 theorem stepWay_last {ok : SPt → ArrivalAt (R.setting src) → Prop} {p q : SPt} {a b : ArrivalAt (R.setting src)}
     {before after : SValuation → Prop} (way : R.StepWay src ok p a before q b after) : ok q b := by
@@ -236,7 +227,7 @@ structure PiecesAt (R : Reader) (src : SourceProgram) (env : Env) (start : Entry
 theorem launches_or_arrives {ms : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     {a : StepArrival SourcePt} (mem : a ∈ arrivalsAt (fromStart ms) (ms.length - 1))
     (here : a.strand = s ∧ a.frame = f) : Reader.Launches ms s f ∨ Reader.Arrives ms s f := by
-  by_cases launch : a.how = .enter ∧ f.point.caller.isSome = true
+  by_cases launch : a.how = .enter ∧ f.point.callAct?.isSome = true
   · exact .inl ⟨a, mem, here.1, here.2, launch⟩
   · exact .inr ⟨a, mem, here.1, here.2, launch⟩
 
@@ -404,7 +395,7 @@ theorem piecesDescribe : PiecesDescribe := by
       rows := rows covered formed typed others R w permits src env start received h free m prior so
       objects := objects covered formed typed others rows R w permits src env start received h free m prior so
       reads := reads covered formed R w permits src env start received h free m prior so
-      enters := enters covered formed typed others rows reads R w permits src env start received h free m prior so
+      enters := enters covered formed typed others rows reads parts R w permits src env start received h free m prior so
       joins := joins covered formed typed others rows R w permits src env start received h free m prior so
       since := fun _ _ ready arrives _ _ moment _ valid => moment_from h free so.execution ready arrives moment valid
       sites := sites formed parts R w permits src env start received h free m prior so }

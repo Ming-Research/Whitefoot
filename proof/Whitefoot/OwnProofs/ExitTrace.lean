@@ -337,8 +337,9 @@ private theorem Kept.ret (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
       | (rename_i he; cases hc; have kept := (h.drop st.id f.act).pairs he; exact kept)
       | (cases hc; refine Kept.emit ?_ _ _ (by simp); exact h)
 
-private theorem Kept.beginAtomic (h : Kept m) {o : ObjId}
-    (he : beginStatement m s o = .ok n) : Kept n := by
+private theorem Kept.beginAtomic (h : Kept m) {os : List ObjId}
+    (he : beginStatements m s os = .ok n) : Kept n := by
+  refine beginStatements_keeps (R := Kept) (fun _ h he => ?_) h he
   simp only [beginStatement] at he
   repeat' split at he
   all_goals first
@@ -562,7 +563,7 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
         split at step
         · rename_i m₄ h₄
           cases step
-          simp only [reduceCells] at h₃
+          simp only [reduceCells_nil] at h₃
           cases h₃
           exact h.join s ids st.reach h₄
         · cases step
@@ -573,7 +574,15 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
       all_goals first
         | (cases step; done)
         | (cases step; exact h)
-        | (cases step; apply Kept.install; exact h.emit _ _ (by simp))
+        | (cases step; apply Kept.install; refine h.emit _ _ ?_; simp; done)
+        | (cases step
+           apply Kept.install
+           refine h.emit _ _ fun k hk => ?_
+           rcases List.mem_append.mp hk with effect | read
+           · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
+             simp
+           · obtain ⟨_, _, rfl⟩ := List.mem_map.mp read
+             simp)
     · obtain ⟨_, _, _, written, rfl⟩ := HostCalls.resume_step hend hs hc hex hp mode step
       exact ((h.emit _ _ (by simp)).lifecycle written).install _
 
@@ -641,6 +650,15 @@ theorem recordedBefore {d : RowRun C P Ty} (x : RowAccess d) :
   obtain ⟨_, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
   exact (recordedAt d.reached).upto x.path fun b y hb claim =>
     Option.isNone_iff_eq_none.mp (d.claims b (some y) (by rw [whole]; simp [hb]) claim)
+
+/-- The same after the records of a row that is still to run on and has made no
+claim that writes a reference. -/
+theorem recordedCut {K : Machine P → Prop} (reach : R.ReachedWith K m) (s : StrandId) {r : StrandReach}
+    {start row : Row P} {u : Store} {es : List RowEvent} (path : RowPrefix r start m.store row u es)
+    (claims : ∀ acc w, RowEvent.access acc (some w) ∈ es → acc.claim = true → w.targets = none) :
+    Logged u (m.afterRow s u es).trace := by
+  rw [RowKept.trace_after _ (recording reach)]
+  exact (recordedAt reach).upto path claims
 
 theorem recordsAt (reach : R.Reached m) (act : ActId) (state : AState Ty) :
     records m.store m.trace act state (accessible act) := by

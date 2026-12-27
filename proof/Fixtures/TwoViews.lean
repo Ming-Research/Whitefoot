@@ -26,7 +26,7 @@ def positions : Lowered := { prog := [{
     locals := [("a", "Array<u64>", .own)],
     nodes := [
       nd [.init "a" (.leaf (lit (full [u 1, u 2, u 3, u 4])))] [1],
-      nd [.call 1 [.ref (B "a"), .ref (B "a"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] none false] [2],
+      nd [.call 1 [.ref (B "a"), .ref (B "a"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] [] false] [2],
       nd [.scopeExit [["a"]]] [3],
       nd [retStatus 0] []] },
   { params := [("v", "Array<u64>", .ref), ("w", "Array<u64>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
@@ -181,5 +181,29 @@ def rowOfCover : Option Eff1Fail :=
 -- An access below a target contributes the known prefix [EFF-2].
 #guard project [] ⟨true, ⟨.refParam "a", [.field "value", .below 0 "p", .field "count"]⟩⟩ ==
   some ⟨true, ⟨.refParam "a", [.field "value"]⟩⟩
+
+/-! ## The invariants a parameter's type carries
+
+`helper(part: &w^[0_u64..2_u64], other: &w^[1_u64])`, where `helper` writes
+`other.value` and the element type's invariant bounds `value`: chapter 9
+counts the invariant among the contract's reads and refuses the call, by its
+own row and by the row cut (`cutCallOk`). The comparison of the cut row's
+accesses alone (`accessesApart`) stands for chapter 7's, which reads no
+contract. -/
+
+/-- The call, `part` a run. -/
+def besideRun : CallSite :=
+  { callee := "helper",
+    args := [.ref [Probe.Calls.loc "x" [.range "a" "b"]], .ref [Probe.Calls.loc "x" [.index "c"]]] }
+
+/-- `cutCallOk` of the call and the comparison without the contract, `part` a
+run of a type that carries an invariant or of one that carries none. -/
+def cutBeside (first : Probe.Calls.FTy) : Bool × Bool :=
+  let callee := Probe.Calls.besideInvariant first .mark
+  (cutCallOk callee (Probe.Calls.overlapAt []) [] besideRun,
+    accessesApart callee.cut (Probe.Calls.overlapAt []) besideRun)
+
+#guard cutBeside .marks == (false, true)
+#guard cutBeside .record == (true, true)
 
 end TwoViews

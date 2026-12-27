@@ -5,12 +5,15 @@
 //! language feature not implemented yet is reported as an unsupported compiler
 //! capability, never as a source-language rejection.
 
+mod active_rules;
 mod analysis_form;
+mod calls;
 mod cell_content;
 mod check;
 mod constant_conversion;
 mod entailment;
 mod entry;
+mod explanations;
 mod goal;
 pub(crate) mod kernel;
 mod loop_permission;
@@ -47,7 +50,11 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
-pub(crate) use check::{DraftKept, contract_questions, draft_decisions, take_expansion_work, take_reads_met};
+pub(crate) use check::{
+    contract_questions, draft_decisions, judged_bindings, take_expansion_work, take_reads_met,
+};
+#[cfg(test)]
+pub(crate) use kernel::sources::own::withheld;
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair, header_invariant_scope_repair,
@@ -691,6 +698,8 @@ pub struct NonExhaustiveMatchSite {
 /// Whose verdict a check of a unit is [MOD-8].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VerdictScope {
+    /// A source bundle's, which is its root module's [PROG-2].
+    Bundle,
     /// One module's, on its own records and the interfaces it reads.
     Module(crate::ModuleId),
     /// A program entry's composition, after every selected module's verdict.
@@ -698,8 +707,23 @@ pub enum VerdictScope {
 }
 
 impl VerdictScope {
-    /// A source bundle's verdict is its root module's [PROG-2].
-    pub const BUNDLE: Self = Self::Module(crate::ModuleId::BUNDLE_ROOT);
+    /// The module whose verdict it is; none for a composition, which has every
+    /// selected module's.
+    pub(crate) const fn module(self) -> Option<crate::ModuleId> {
+        match self {
+            Self::Bundle => Some(crate::ModuleId::BUNDLE_ROOT),
+            Self::Module(module) => Some(module),
+            Self::Composition => None,
+        }
+    }
+
+    /// Whether the checked unit is lowered: a module's own check is not.
+    pub(crate) const fn lowers(self) -> bool {
+        match self {
+            Self::Bundle | Self::Composition => true,
+            Self::Module(_) => false,
+        }
+    }
 }
 
 /// One open application on the way to a declaration that too many argument
@@ -1279,8 +1303,9 @@ pub enum SemanticIssueKind {
     },
     /// [TYPE-7] a range referent was used without an admitted projection.
     RangeReferentUse {
-        /// [DIAG-1] alias the reference, borrow an element or borrow a subrange.
-        mechanical_fix: &'static str,
+        /// [DIAG-1] alias the reference, borrow an element or borrow a
+        /// subrange; in a relation, read an element or the length.
+        mechanical_fix: String,
     },
     /// [OWN-11] a loop body left a binding declared outside it in a
     /// different live-or-dead status than the entering edge did, so one
@@ -1506,10 +1531,9 @@ pub enum SemanticIssueKind {
         binding: Option<String>,
         declared_at: Option<SemanticLocation>,
         join: Option<SemanticLocation>,
-        /// The repair [DIAG-5]; none for a bare truth value
-        /// ([`RelationRefusal::BareTruth`]), a relation compared as a value
-        /// ([`RelationRefusal::RelationAsValue`]) or a relation of too many
-        /// nodes ([`RelationRefusal::TooManyNodes`]).
+        /// The repair [DIAG-5]; none for an invariant of too many nodes
+        /// ([`RelationRefusal::TooManyNodes`]) that is a truth combination
+        /// other than a conjunction.
         mechanical_fix: Option<String>,
     },
     /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
@@ -1997,6 +2021,33 @@ impl SemanticIssueKind {
     }
 }
 
+/// What the draft's [REL-5] rejection says of a relation that is not formed:
+/// its place and the condition it fails. The form is the source the rejection
+/// is located at.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Unformed {
+    /// The relation's place; none for a contract block that holds no relation.
+    pub place: Option<RelationPlace>,
+    /// The ordinal of [REL-5]'s condition.
+    pub condition: u32,
+}
+
+impl Unformed {
+    /// The place of a relation whose node, or a node containing it, has this
+    /// production [REL-3]: a definition reads the roots a requirement reads.
+    pub(crate) const fn place(production: crate::Production) -> Option<RelationPlace> {
+        use crate::Production;
+        Some(match production {
+            Production::RequiresClause | Production::ContractDefine => RelationPlace::Requirement,
+            Production::EnsuresClause => RelationPlace::Postcondition,
+            Production::HeaderInvariant => RelationPlace::LoopHeaderInvariant,
+            Production::InvariantStmt => RelationPlace::LocalInvariant,
+            Production::TypeInvariant | Production::StructDecl => RelationPlace::TypeInvariant,
+            _ => return None,
+        })
+    }
+}
+
 /// One deterministic post-resolution source-language rejection.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SemanticIssue {
@@ -2008,6 +2059,9 @@ pub struct SemanticIssue {
     /// template's source, which owns the failure, and this names the
     /// requester [FN-2, MOD-8].
     pub(crate) request: Option<crate::SyntaxCoordinate>,
+    /// What [REL-5] says of the relation beside the kind, where the draft
+    /// cites it for a kind that does not say so itself.
+    pub(crate) unformed: Option<Unformed>,
 }
 
 impl SemanticIssue {
@@ -2097,17 +2151,24 @@ pub enum UnsupportedSemanticFeature {
     /// such place, so reaching here is a checker gap.
     UnresolvedPlace,
     /// Under the draft's rules, a type invariant a function owes [REL-3, INV-2]
-    /// that neither checker judges: the new checker leaves the function to the
-    /// active one, which has no record of it.
+    /// that the new checker has no form of yet.
     UnjudgedTypeInvariant,
     /// Under the draft's rules, a contract clause, a definition or an
-    /// invariant that only the new checker judges, where that checker has no
-    /// form of it yet or does not decide the function that rests on it.
+    /// invariant the new checker has no form of yet, which the function that
+    /// states it or rests on it owes.
     UnjudgedClause,
+    /// Under the draft's rules, what an operation, a range formation or two
+    /// places owe that the new checker cannot judge yet [OP-4, OP-17, REF-4,
+    /// EFF-5].
+    UnjudgedObligation,
     /// Under the draft's rules, a loop's separation certificate [PAR-3] that
     /// the new checker neither holds nor rejects: a fact or a form of it is one
     /// the checker cannot judge yet.
     UnjudgedSeparationCertificate,
+    /// Under the draft's rules, a function supplied for a formal whose
+    /// contract, or the formal's, has a clause the new checker cannot form or
+    /// judge [FN-4, REL-6].
+    UnjudgedBinding,
 }
 
 /// Exact source node at which an unimplemented compiler family was required.
@@ -2159,6 +2220,22 @@ pub enum SemanticCompilerFailure {
         /// The function instance's dense identity.
         function: u32,
     },
+    /// The new checker's state of a function did not form: a defect of the
+    /// analysis phase or of the state, never a source verdict.
+    DraftState {
+        /// The function instance's dense identity.
+        function: u32,
+        /// Why, in the state's words.
+        reason: &'static str,
+    },
+}
+
+impl SemanticCompilerFailure {
+    /// The failure of `function`'s state for `why`. It ends the check, so its
+    /// words are kept for the rest of the process.
+    pub(crate) fn state(function: model::FunctionId, why: kernel::state::StateFailure) -> Self {
+        Self::DraftState { function: function.0, reason: why.0.leak() }
+    }
 }
 
 /// Whole-unit semantic success and its only lowering authority.

@@ -82,6 +82,14 @@ def ChapterParts : Prop := ChapterLaw fun σ =>
       (w' : Owned),
     σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → w.at? q = some w' → σ.typed w' ty' = true
 
+/-- A value of a type with a part that steps of the type lead to replaced by a
+value of the part's type is one of the type [TYPE-12]. The part may be a slot that no
+offset selects; it holds a value, so a vacant one is not filled. -/
+def ChapterPartReplaced : Prop := ChapterLaw fun σ =>
+  ∀ (w w' w'' : Owned) (ty ty' : σ.Ty) (q : Path),
+    σ.typed w ty = true → TypeLeads σ (tagsIn w) ty q ty' → (w.at? q).isSome = true → σ.typed w' ty' = true →
+    w.setAt q (some w') = some w'' → σ.typed w'' ty = true
+
 /-- No measure is the whole value. -/
 def ChapterMeasureInside : Prop := ChapterLaw fun σ =>
   ∀ (ty : σ.Ty) (a : Owned) (m : String), σ.measurePath ty a m ≠ some []
@@ -97,6 +105,11 @@ def ChapterProjectionRowSlots : Prop := ChapterLaw fun σ =>
 def ChapterPartPresent : Prop := ChapterLaw fun σ =>
   ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
+
+/-- What a value of a type holds in a slot is one of the type's elements [TYPE-12]. -/
+def ChapterSlotsTyped : Prop := ChapterLaw fun σ =>
+  ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.element ty = some el →
+    a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
 
 /-- Where a subscript selects one element, each offset below the length selects
 a slot. -/
@@ -129,9 +142,10 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (rowTruth : ChapterRowTruth) (rowQuery : ChapterRowQuery) (rowFactsNames : ChapterRowFactsNames)
     (rowFactsStable : ChapterRowFactsStable) (measureFactsNames : ChapterMeasureFactsNames)
     (measureFactsStable : ChapterMeasureFactsStable) (ranges : ChapterRanges) (parts : ChapterParts)
+    (partReplaced : ChapterPartReplaced)
     (measureInside : ChapterMeasureInside) (projectionRowSlots : ChapterProjectionRowSlots)
-    (partPresent : ChapterPartPresent) (slotInside : ChapterSlotInside) (measurePresent : ChapterMeasurePresent)
-    (equalValues : ChapterEqualValues) :
+    (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped) (slotInside : ChapterSlotInside)
+    (measurePresent : ChapterMeasurePresent) (equalValues : ChapterEqualValues) :
     StateLaws I.chapterSetting where
   theory_sound := (ChapterInput.theory_laws (I := I)).1
   theory_sup := (ChapterInput.theory_laws (I := I)).2.1
@@ -149,6 +163,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   ranges := ranges I L
   variants := ChapterInput.variants_law
   parts := parts I L
+  part_replaced := partReplaced I L
   measures := ChapterInput.measures_law
   const_bounds := ChapterInput.const_bounds
   range_ordered := ChapterInput.range_ordered
@@ -168,10 +183,15 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   projection_row_slots := projectionRowSlots I L
   projection_slots := ChapterInput.projection_slots
   int_no_referent := ChapterInput.int_no_referent
+  int_no_element := ChapterInput.int_no_element
+  int_no_field := ChapterInput.int_no_field
+  int_no_payload := ChapterInput.int_no_payload
+  referent_plain := ChapterInput.referent_plain
   element_len := ChapterInput.element_len
   slot_outside := ChapterInput.slot_outside
   parts_distinct := ChapterInput.parts_distinct
   part_present := partPresent I L
+  slots_typed := slotsTyped I L
   slot_inside := slotInside I L
   run_slots := ChapterInput.run_slots
   slots_aligned := ChapterInput.slots_aligned

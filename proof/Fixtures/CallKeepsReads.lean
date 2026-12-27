@@ -137,7 +137,7 @@ def beforeJoin (value : Owned) (variant : Nat) (ty : T) (form : Ev T) (args : Li
                 nd [.init "e" (.leaf (lit value)), .init "c" (.leaf (lit (bool true)))] [1],
                 nd [form] [2],
                 nd [.branch (B "c")] [3, 4],
-                nd [.call 1 args writes none false] [5],
+                nd [.call 1 args writes [] false] [5],
                 nd [.assign (B "e") (.leaf (lit value)), .scopeExit []] [5],
                 nd [.scopeExit [["e", "c", "r"]]] [6],
                 nd [retStatus 0] []] } :: callees,
@@ -162,14 +162,14 @@ def writes : List (Body T) := [ifWord [.assign (via "p" [.payload 1 0]) (.leaf (
 
 /-- It passes the word to a function that writes it. -/
 def passes : List (Body T) :=
-  [ifWord [.call 2 [.ref (via "p" [.payload 1 0])] [via "p" [.payload 1 0]] none false],
+  [ifWord [.call 2 [.ref (via "p" [.payload 1 0])] [via "p" [.payload 1 0]] [] false],
    { params := [("q", "u64", .ref)], row := [rowWrites "q"],
      nodes := [nd [.assign (via "q") (.leaf (lit (u 9))), .scopeExit []] [1], nd [retUnit] []] }]
 
 /-- `fn(old: u64) -> u64 { return 9; }` -/
 def nine : Body T :=
-  { params := [("old", "u64", .own)], result := some "u64",
-    nodes := [nd [.scopeExit [["old"]]] [1], nd [.ret (some (.leaf (lit (u 9)))) none] []] }
+  { params := [("old", "u64", .own)], results := ["u64"],
+    nodes := [nd [.scopeExit [["old"]]] [1], nd [.ret [.leaf (lit (u 9))] none] []] }
 
 /-- It updates the word, so the place a nested call saves is the word's. -/
 def updates : List (Body T) := [ifWord [.update (via "p" [.payload 1 0]) 2 [] []], nine]
@@ -179,7 +179,7 @@ def transfers : List (Body T) :=
   [{ params := [("more", "bool", .own), ("p", "Either", .ref)], row := otherRow,
      nodes := [
        nd [.branch (B "more")] [1, 3],
-       nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [via "p" [.payload 1 0]] none true,
+       nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [via "p" [.payload 1 0]] [] true,
          .scopeExit [["more", "p"]]] [2],
        nd [.transfer 1 2] [],
        nd [.test (via "p") 1] [4, 5],
@@ -220,7 +220,7 @@ def loopHead : Lowered :=
                 nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [4],
                 nd [element] [5],
                 nd [.branch (B "c")] [6, 7],
-                nd [.call 1 wordArgs written none false] [] (some 2),
+                nd [.call 1 wordArgs written [] false] [] (some 2),
                 nd [.assign (B "e") (.leaf (lit eitherWindow)), .scopeExit []] [] (some 2),
                 nd [.scopeExit [["e", "c", "more", "r"]]] [9],
                 nd [retStatus 0] []] } :: writes,
@@ -233,12 +233,12 @@ def loopHead : Lowered :=
 /-! ## A key set beside the places returns write -/
 
 /-- `one` names an entry `keys` selected. The callee updates its parameter, so
-a return inside the call writes a place, and the caller's `n` takes the
-call's result. The other arm writes `keys`, which ends `one`. -/
+a return inside the call writes a place, and the caller's `n` and `m` take the
+two results. The other arm writes `keys`, which ends `one`. -/
 def keyedJoin : Lowered :=
   { prog := [{
       locals := [("table", "Map<u8>", .own), ("keys", "KeySet", .own), ("x", "u64", .own), ("c", "bool", .own),
-        ("picked", "Entries<u8>", .ref), ("one", "Option<u8>", .ref), ("n", "u64", .own)],
+        ("picked", "Entries<u8>", .ref), ("one", "Option<u8>", .ref), ("n", "u64", .own), ("m", "u64", .own)],
       syms := [(9, "keys")],
       nodes := [
         nd [.init "table" (.leaf (lit (.emptyMap 0))), .init "keys" (.leaf (lit twoKeys.owned)),
@@ -246,17 +246,19 @@ def keyedJoin : Lowered :=
         nd [.formEntries "picked" (B "table") (B "keys") 9] [2],
         nd [.formRef "one" (via "picked" [.index "Entries<u8>" 0])] [3],
         nd [.branch (B "c")] [4, 5],
-        nd [.call 1 [.ref (B "x")] [B "x"] (some "n") false] [6],
-        nd [.assign (B "keys") (.leaf (lit oneKey.owned)), .init "n" (.leaf (lit (u 0))), .scopeExit []] [6],
-        nd [.scopeExit [["table", "keys", "x", "c", "picked", "one", "n"]]] [7],
+        nd [.call 1 [.ref (B "x")] [B "x"] ["n", "m"] false] [6],
+        nd [.assign (B "keys") (.leaf (lit oneKey.owned)), .init "n" (.leaf (lit (u 0))),
+          .init "m" (.leaf (lit (u 0))), .scopeExit []] [6],
+        nd [.scopeExit [["table", "keys", "x", "c", "picked", "one", "n", "m"]]] [7],
         nd [retStatus 0] []] },
-    { params := [("p", "u64", .ref)], row := [rowWrites "p"], result := some "u64",
-      nodes := [nd [.update (via "p") 2 [] []] [1], nd [.ret (some (.leaf (lit (u 9)))) none] []] },
+    { params := [("p", "u64", .ref)], row := [rowWrites "p"], results := ["u64", "u64"],
+      nodes := [nd [.update (via "p") 2 [] []] [1], nd [.ret [.leaf (lit (u 9)), .leaf (lit (u 8))] none] []] },
     nine] }
 
 #eval expectEq "references that depend on a key set, dropped by the join after a call"
   (["one", "picked"].filterMap fun x => if keptAcross keyedJoin 4 6 x then none else some (shown keyedJoin 4 6 x)) []
 #guard (follow keyedJoin).contains ((0, 4), "n", true)
+#guard (follow keyedJoin).contains ((0, 4), "m", true)
 #guard (follow keyedJoin).any fun (pt, _) => pt == (1, 0)
 
 /-! ## A callee that replaces the enum

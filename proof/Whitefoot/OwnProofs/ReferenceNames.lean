@@ -66,16 +66,101 @@ theorem typed_ref {tc : TypeCells Ty} {b cb : Body Ty} {args : List (Arg Ty)} {o
   | ref => rfl
   | own => simp [hi, hp] at h
 
-private theorem passed_ref {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId} {sa : AState Ty}
-    {tys : List Ty} {as : List (Arg Ty)} {hs : List Held} {tc : TypeCells Ty} {b cb : Body Ty} {off k : Nat}
-    (hm : argsMatch c val store act sa tys as hs = true) (ht : argsTyped tc b cb as off = true) {h : Held}
-    (hk : hs[k]? = some h) (ref : h.targets.isSome = true) {x : String} {t : Ty} {mode : BindMode}
-    (hp : cb.params[k + off]? = some (x, t, mode)) : mode = .ref := by
-  obtain ⟨p, _, ha, _⟩ := argsMatch_ref hm hk ref
-  exact typed_ref ht ha hp
-
 variable [Code C P] {R : Realized C P Ty} {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
   {u : Store} {es : List RowEvent}
+
+/-- A reference a realized call binds to a parameter is what the argument for
+that parameter selects in the store the call leaves [FN-1]. The first argument
+of an update's callee is its target, a value. -/
+theorem call_passes {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok u es (.call entry args dests resume)) {callee : Nat} {cb : Body Ty}
+    (hcb : R.prog[callee]? = some cb) (hentry : R.nodeOf entry = some (callee, 0)) {k : Nat} {x : String} {h : Held}
+    (hk : args[k]? = some (x, h)) (lt : k < cb.params.length) (ref : h.targets.isSome = true) :
+    ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (e : Ev Ty) (eargs : List (Arg Ty)) (ws : List (RPlace Ty))
+      (off i : Nat) (p : RPlace Ty) (sel : Sel),
+      (R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧ node.evs.getLast? = some e) ∧
+      ((off = 0 ∧ ∃ ds, e = .call callee eargs ws ds false) ∨ (off = 1 ∧ ∃ q, e = .update q callee eargs ws)) ∧
+      k = i + off ∧ argsTyped R.tc b cb eargs off = true ∧ eargs[i]? = some (.ref p) ∧
+      resolveFormation (ctxAt R.tc (R.pr fn) b j) (R.val m f) u f.act [] p = some sel ∧ h.selects sel = true := by
+  have hargs : (args.take cb.params.length)[k]? = some (x, h) := by
+    simp [lt, hk]
+  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  unfold Realized.result at res
+  rw [res] at hz
+  obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
+  obtain ⟨b, hb, _, hn, rfl⟩ := nodeAt?_some hat
+  unfold stepActs at hacts
+  simp only [Bool.and_eq_true] at hacts
+  have hcam := (stepLeaves_parts hleaves).callArgsMatch
+  cases hl : node.evs.getLast? with
+  | none => simp [callArgsMatch, hl] at hcam
+  | some e =>
+    have typed := (callsTyped_at reach.1.2.2.2.1 hb (List.mem_of_getElem? hn) (Ev.mem_of_getLast? hl)).1
+    cases e
+    case call g eargs ws d tail =>
+      cases tail
+      · obtain ⟨he, _⟩ := call_control hl
+          (show (Ev.call g eargs ws d false).callee = some (g, ws) by simp [Ev.callee]) hacts.2
+        have same : callee = g := (Prod.mk.inj (Option.some.inj (hentry.symm.trans he))).1
+        subst same
+        simp only [evTyped, hcb, Bool.and_eq_true] at typed
+        simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
+          Bool.and_eq_true] at hcam
+        obtain ⟨p, sel, arg, formed, is, _⟩ := argsMatch_ref (i := k) hcam.1 (by rw [List.getElem?_map, hargs]; rfl) ref
+        exact ⟨fn, j, b, node, _, eargs, ws, 0, k, p, sel, ⟨point, hb, hn, hl⟩, .inl ⟨rfl, d, rfl⟩, rfl, typed.1.1, arg,
+          formed, is⟩
+      · simp [callArgsMatch, hl] at hcam
+    case update p g eargs ws =>
+      obtain ⟨he, _⟩ := call_control hl
+        (show (Ev.update p g eargs ws).callee = some (g, ws) by simp [Ev.callee]) hacts.2
+      have same : callee = g := (Prod.mk.inj (Option.some.inj (hentry.symm.trans he))).1
+      subst same
+      have typedArgs : argsTyped R.tc b cb eargs 1 = true := by
+        cases hpt : b.placeTy R.tc p with
+        | none => simp [evTyped, hcb, hpt] at typed
+        | some tp =>
+          simp only [evTyped, hcb, hpt, Bool.and_eq_true] at typed
+          exact typed.2
+      simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
+        Bool.and_eq_true] at hcam
+      have hd := hcam.1.1
+      split at hd
+      · rename_i ty tys name v rest _ eq
+        have pass := (Bool.and_eq_true_iff.mp hd).2
+        rw [eq] at hargs
+        cases k with
+        | zero =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hargs
+          rw [← hargs.2] at ref
+          simp [Held.targets] at ref
+        | succ k =>
+          simp only [List.getElem?_cons_succ] at hargs
+          obtain ⟨q, sel, arg, formed, is, _⟩ := argsMatch_ref (i := k) pass (by rw [List.getElem?_map, hargs]; rfl) ref
+          exact ⟨fn, j, b, node, _, eargs, ws, 1, k, q, sel, ⟨point, hb, hn, hl⟩, .inr ⟨rfl, p, rfl⟩, rfl, typedArgs, arg,
+            formed, is⟩
+      · contradiction
+    all_goals simp [callArgsMatch, hl] at hcam
+
+omit [DecidableEq Ty] in
+/-- What a call binds at a position is the parameter there, or the entry copy
+of a reference parameter. -/
+theorem bound_at {b : Body Ty} {args : List (String × Held)} (names : args.map Prod.fst = b.boundNames) {k : Nat}
+    {x : String} {h : Held} (hk : args[k]? = some (x, h)) :
+    (k < b.params.length ∧ ∃ t mode, b.params[k]? = some (x, t, mode)) ∨ ∃ y, x = entryName y := by
+  have hname : b.boundNames[k]? = some x := by
+    rw [← names, List.getElem?_map, hk]
+    rfl
+  unfold Body.boundNames at hname
+  by_cases lt : k < b.params.length
+  · rw [List.getElem?_append_left (by simpa using lt), List.getElem?_map] at hname
+    obtain ⟨⟨y, t, mode⟩, hp, same⟩ := Option.map_eq_some_iff.mp hname
+    change y = x at same
+    subst same
+    exact .inl ⟨lt, t, mode, hp⟩
+  · rw [List.getElem?_append_right (by simpa using lt)] at hname
+    obtain ⟨q, _, hq⟩ := List.mem_map.mp (List.mem_of_getElem? hname)
+    exact .inr ⟨q.1, hq.symm⟩
 
 /-- Of the values a realized call binds, only those of reference parameters
 and their entry copies are references. -/
@@ -89,79 +174,12 @@ theorem call_refs {entry resume : P} {args : List (String × Held)} {dests : Lis
   obtain ⟨callee, cb, hcb, hentry, names, nodup, _⟩ := call_entries reach.1 run res
   refine ⟨callee, cb, hcb, hentry, nodup, names ▸ nodup, fun x h hmem ref => ?_⟩
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hmem
-  have hname : cb.boundNames[k]? = some x := by
-    rw [← names, List.getElem?_map, hk]
-    rfl
-  unfold Body.boundNames at hname
-  by_cases lt : k < cb.params.length
-  · rw [List.getElem?_append_left (by simpa using lt), List.getElem?_map] at hname
-    have hp := List.getElem?_eq_getElem lt
-    generalize cb.params[k] = q at hp
-    obtain ⟨y, t, mode⟩ := q
-    rw [hp] at hname
-    simp only [Option.map_some, Option.some.injEq] at hname
-    subst hname
-    suffices is : mode = .ref by
-      subst is
-      exact .inl ⟨t, List.mem_of_getElem? hp⟩
-    have hargs : (args.take cb.params.length)[k]? = some (y, h) := by
-      simp [lt, hk]
-    obtain ⟨fn, j, _, hz⟩ := realizes_at reach.1 run
-    unfold Realized.result at res
-    rw [res] at hz
-    obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
-    obtain ⟨b, hb, _, hn, rfl⟩ := nodeAt?_some hat
-    unfold stepActs at hacts
-    simp only [Bool.and_eq_true] at hacts
-    have hcam := (stepLeaves_parts hleaves).callArgsMatch
-    cases hl : node.evs.getLast? with
-    | none => simp [callArgsMatch, hl] at hcam
-    | some e =>
-      have typed := (callsTyped_at reach.1.2.2.2.1 hb (List.mem_of_getElem? hn) (Ev.mem_of_getLast? hl)).1
-      cases e
-      case call g eargs ws d tail =>
-        cases tail
-        · obtain ⟨he, _⟩ := call_control hl
-            (show (Ev.call g eargs ws d false).callee = some (g, ws) by simp [Ev.callee]) hacts.2
-          have same : callee = g := (Prod.mk.inj (Option.some.inj (hentry.symm.trans he))).1
-          subst same
-          simp only [evTyped, hcb, Bool.and_eq_true] at typed
-          simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
-            Bool.and_eq_true] at hcam
-          exact passed_ref (off := 0) hcam.1 typed.1.1 (by rw [List.getElem?_map, hargs]; rfl) ref hp
-        · simp [callArgsMatch, hl] at hcam
-      case update p g eargs ws =>
-        obtain ⟨he, _⟩ := call_control hl
-          (show (Ev.update p g eargs ws).callee = some (g, ws) by simp [Ev.callee]) hacts.2
-        have same : callee = g := (Prod.mk.inj (Option.some.inj (hentry.symm.trans he))).1
-        subst same
-        have typedArgs : argsTyped R.tc b cb eargs 1 = true := by
-          cases hpt : b.placeTy R.tc p with
-          | none => simp [evTyped, hcb, hpt] at typed
-          | some tp =>
-            simp only [evTyped, hcb, hpt, Bool.and_eq_true] at typed
-            exact typed.2
-        simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
-          Bool.and_eq_true] at hcam
-        have hd := hcam.1.1
-        split at hd
-        · rename_i ty tys name v rest _ eq
-          have pass := (Bool.and_eq_true_iff.mp hd).2
-          rw [eq] at hargs
-          cases k with
-          | zero =>
-            simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hargs
-            rw [← hargs.2] at ref
-            simp [Held.targets] at ref
-          | succ k =>
-            simp only [List.getElem?_cons_succ] at hargs
-            exact passed_ref (off := 1) pass typedArgs (by rw [List.getElem?_map, hargs]; rfl) ref hp
-        · contradiction
-      all_goals simp [callArgsMatch, hl] at hcam
-  · right
-    rw [List.getElem?_append_right (by simpa using lt)] at hname
-    obtain ⟨q, _, hq⟩ := List.mem_map.mp (List.mem_of_getElem? hname)
-    exact ⟨q.1, hq.symm⟩
+  rcases bound_at names hk with ⟨lt, t, mode, hp⟩ | entry
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, place, typed, arg, _⟩ := call_passes reach run res hcb hentry hk lt ref
+    have is : mode = .ref := typed_ref typed arg (place ▸ hp)
+    subst is
+    exact .inl ⟨t, List.mem_of_getElem? hp⟩
+  · exact .inr entry
 
 /-! ## One row -/
 
@@ -244,9 +262,9 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
     case goto n =>
       let d := SelfTransfer.TransferRow.ofStep R s j reach.1 (recording reach) body tr single res acts leaves
       rintro x r ⟨held, ts, get, ht, sel⟩
-      rcases d.refs (x := x) (h := held) get (by rw [ht]; rfl) with old | decl | entry
+      rcases d.refs (x := x) (h := held) get (by rw [ht]; rfl) with old | ⟨t, _, decl⟩ | entry
       · exact before x r ⟨held, ts, old, ht, sel⟩
-      · exact .inl decl
+      · exact .inl ⟨t, decl⟩
       · exact .inr (.inl entry)
 
 omit [DecidableEq Ty] [Code C P] in

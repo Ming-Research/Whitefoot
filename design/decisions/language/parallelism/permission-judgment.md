@@ -23,3 +23,5 @@ An overlap not proved disjoint denies permission, and a path the implementation 
 ### decision a-call-overlaps-by-its-declared-row
 A call's accesses are those its declared row states, and a row wider than its body's writes is judged as written.
 - rejected: an agent proposed judging a call by what its callee's body writes; the owner rejected it, because an edit inside a function would then silently change whether its callers run in parallel, and no downstream loop gains from it.
+- rejected: an agent proposed that passing a reference for a parameter the row does not name count as a read of what it refers to; the architect rejected it for the owner, because a contract is erased, so what it reads counts for nothing in permission.
+- rejected: an agent proposed that a call read each place its callee's contract reads; the architect rejected it for the owner, because a contract is erased, and a call that requires `i < w^.len` could no longer overlap an append to `w`.
