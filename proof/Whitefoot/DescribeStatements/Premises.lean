@@ -10,63 +10,6 @@ namespace Kernel
 
 variable {R : Reader}
 
-/-- Chapter 7's callees are the functions the symbolic code names. Each node a
-point of the code stands at is of the point's function, which the source
-declares, by the name chapter 9's view gives it (`functions`); and where the
-node of a point ends with a call, the call the symbolic code makes there is of
-that callee (`calls`), as `sameNode` has it of chapter 9's node. -/
-structure CalleesNamed (w : Witness R) (src : SourceProgram) : Prop where
-  functions : ∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) →
-    ∃ f ∈ (R.source src).fns, f.name = w.views.name k ∧ p.fn = f.name
-  calls : ∀ (p : SourcePt) (k j : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy) (e : Ev R.BodyTy) (callee : Nat)
-    (writes : List (RPlace R.BodyTy)), w.nodeOf.node p = some (k, j) → (R.bodies src)[k]? = some b →
-    b.nodes[j]? = some node → node.evs.getLast? = some e → e.callee = some (callee, writes) →
-    ∀ q before (info : CallInfo (R.setting src)) after,
-      SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after → info.callee = w.views.name callee
-
-/-- Each value of the type `ty` a reference names in a store, or of its element
-type where it is a range, is `proper` where it has its type's shape. A value
-with a part moved out has not. -/
-def ReferentProper (w : Witness R) (src : SourceProgram) (s : Store) (ty : (R.setting src).Ty) (h : Held) : Prop :=
-  (∀ p ks, h = .ref p ks → ∀ u t, ownedAt s p = some u → R.ownType src ty = some t →
-    fitsTy (R.cells src) t u = true → w.proper src ty u = true) ∧
-  ∀ b es ks, h = .range b es ks → ∀ el, (R.setting src).element ty = some el → ∀ p ∈ es, ∀ u t,
-    ownedAt s p = some u → R.ownType src el = some t → fitsTy (R.cells src) t u = true → w.proper src el u = true
-
-/-- What each reference a call passes names is `proper` where the call's row
-ends, and again where the callee ends if the reference is still valid there. It
-says nothing of the machines between, at which a write may stand between two
-that keep a value proper together. -/
-def PassedProper (w : Witness R) (src : SourceProgram) (prior : List (Machine SourcePt)) : Prop :=
-  ∀ s act made earlier g strand store events entry passed dests resume,
-    CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →
-    ∀ q before (info : CallInfo (R.setting src)) after,
-      SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
-    ∀ x ty rty v, (x, ty) ∈ info.ctx.params → (R.setting src).referent ty = some rty → (x, v) ∈ passed →
-      ReferentProper w src store rty v ∧
-        ∀ h rs atEnd, CalleeEnds R src prior s g.act earlier h rs atEnd →
-          refValid atEnd.trace (.binding h.act (entryName x)) = true → ReferentProper w src atEnd.store rty v
-
-/-- What an activation of `b` receives in `args` keeps what the contract of
-`callee`, its boundary, reads apart from what the body's row writes, as EFF-5
-has it of a call: no place the row writes lies strictly above what a passed
-reference the contract reads through selects, or at or above its range's base
-or a key set it depends on. -/
-def ReadsKeptApart {T K : Type} [TypeSys T] [ContractReads K] (callee : Boundary T K) (b : Body T)
-    (args : List (String × Held)) (store : Store) (act : ActId) : Prop :=
-  ∀ rd ∈ callee.contractReads, ∀ v ts,
-    (entryName rd.read.param, v) ∈ args → v.targets = some ts → ∀ c ∈ writeEntryPlaces store b act,
-      (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false
-
-/-- What the implementation passes the entry function keeps the entry's contract
-reads apart from its writes (`ReadsKeptApart`). The row is chapter 7's, each
-path cut before its first position or window part, as the calls' are
-(`cutCallOk`). -/
-def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed) : Prop :=
-  letI := R.bodyTypes src
-  ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
-    ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
-
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
