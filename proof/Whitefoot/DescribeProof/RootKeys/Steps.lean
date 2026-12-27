@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.RootKeys.Transfers
 import Whitefoot.DescribeProof.KnownReferents.Code
 import Whitefoot.StateProof.Untouched
+import Whitefoot.DescribeProof.EdgeBegins
 
 /-!
 # Key sets along the symbolic code of one activation
@@ -251,11 +252,31 @@ theorem listed {acts : List (Act (R.setting src))}
   · exact take (nexts n hn y hy).1 (nexts n hn y hy).2 e
   · exact take (starts s hs).1 (starts s hs).2 e
 
-/-- Read the keys of a binding from the store after any prefix of a
-transfer starting at the point where the run stands. -/
-theorem binding (before : Here R src G p a prior) {acts pre post : List (Act (R.setting src))}
+/-- A row can resume at a call continuation before the next machine
+point. Its arguments have already been taken from the standing arrival. -/
+theorem edge_start {m : Machine SourcePt} {ms : List (Machine SourcePt)} {s : StrandId} {frame : Frame SourcePt}
+    (stands : ∀ inputs, R.Standing src m ms s frame.readAct (SPt.of frame.point)
+      (R.reading src m ms s frame) inputs →
+      Here R src G (SPt.of frame.point) (R.reading src m ms s frame) inputs)
+    (origin : EdgeFrom R src m ms s frame st a prior)
+    (hf : f ∈ (R.source src).fns) (fn : (SPt.of frame.point).fn = f.name) :
+    WF st ∧ KnownReferents.Good (G f) st ∧ At (G f) st a prior := by
+  cases origin with
+  | point st inputs state standing =>
+    obtain ⟨wf, g⟩ := D.at_point state hf fn
+    exact ⟨wf, g, stands inputs standing st state f hf fn⟩
+  | called q before after info st inputs args a1 targs own r into state standing taken _ _ =>
+    obtain ⟨mem, formed, callOk⟩ := call_formed_at D.accepts D.reads into state
+    obtain ⟨wf, g, held⟩ := D.acted (stands inputs standing) state hf fn (D.listed mem hf fn) formed taken
+    obtain ⟨wt, gt⟩ := good_call D.laws (D.sound f hf) wf g callOk
+    exact ⟨wt, gt, called D.laws (D.sound f hf) wf g callOk held⟩
+
+/-- Read the keys after any prefix of the transfer, whether the transfer
+starts at the point of the row or resumes after its call. -/
+theorem binding (start : WF st ∧ KnownReferents.Good (G f) st ∧ At (G f) st a prior)
+    {acts pre post : List (Act (R.setting src))}
     (mem : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
-    (state : stateAt (R.symbolic src) (R.derives src) p = some st) (eq : acts = pre ++ post)
+    (eq : acts = pre ++ post)
     (taken : ActsTaken (R.setting src) st pre a b prior out)
     {v : SValuation} (admit : out v) (cover : CoversUnder (R.setting src) (st.applyAll pre) b v)
     (hf : f ∈ (R.source src).fns) (fn : p.fn = f.name) {r root : String} {place : Place} {h : Held}
@@ -264,10 +285,10 @@ theorem binding (before : Here R src G p a prior) {acts pre post : List (Act (R.
     (valid : formalValid (st.applyAll pre) b root = true) :
     h.selectors = rootKeys (st.applyAll pre) b root := by
   have S := D.sound f hf
-  obtain ⟨wf, g⟩ := D.at_point state hf fn
+  obtain ⟨wf, g, before⟩ := start
   have walk := D.listed mem hf fn
   have formed := transfers_formed R src D.accepts D.reads p st acts mem
-  have held := along D.laws S walk wf g (before st state f hf fn) formed pre post eq taken v admit cover
+  have held := along D.laws S walk wf g before formed pre post eq taken v admit cover
   obtain ⟨wt, gt⟩ := walk.good D.laws S wf g formed pre post eq
   obtain ⟨ver, hv⟩ := Option.isSome_iff_exists.1 present
   refine (held r root ver refers hv h ?_).trans (keys_eq S wt gt cover refers valid)
