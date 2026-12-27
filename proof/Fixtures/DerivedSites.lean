@@ -5,7 +5,7 @@ import Whitefoot.SourceSites
 Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests. A line marked
-#2149, #2167 or #2190 is a limit of the model, not the draft's answer:
+#2149, #2166, #2167 or #2190 is a limit of the model, not the draft's answer:
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -267,13 +267,13 @@ def expected : List (String × Source × List Listed) := [
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;"]), [([3], 2, .run)]),
   ("the same beside the run's name for it",
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]), []),
-  ("a call of a function with no source body (#2149)", taking "host_one", [lets]),
+  ("a call of a function with no source body (#2166)", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
   ("the binder's element, written by a call (#2167)",
     programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
       "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 ["    put(s: &a[i], v: i);"] ++
       ["  let x = a[0_u64];", "  return x;", "}"]), []),
-  ("a declaration by a conditional (#2167)",
+  ("a declaration by a conditional (#2149)",
     mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
       "  set y = 1_u64;"]), [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
@@ -285,7 +285,7 @@ def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
   ((src.fn? fn).bind fun f => memberOf secondCaseParams src f [] (.statement here here)).any fun m =>
     m.1.accesses.any fun a => a.use == .write && a.place.isNone
 
--- A call of a function with no source body (#2149).
+-- A call of a function with no source body (#2166).
 #guard writesUnplaced (taking "host_one") "main" [2]
 #guard !writesUnplaced (taking "one") "main" [2]
 

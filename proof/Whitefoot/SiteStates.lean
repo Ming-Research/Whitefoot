@@ -32,7 +32,7 @@ invariants of a loop inside the member are the most that its entering state and
 each next-header input derive with only one another as facts (`undrawn`), and
 one that is not among them, or that does not read, is an obligation not proved.
 A local invariant whose certificate names a range fact or a type's invariant is
-not derived here, since no lookup of [PRF-2] is made (#2149).
+not derived here, since this reading makes no [PRF-2] lookup for local steps.
 
 What types and declarations give is the second whole program's reading
 (`SecondCaseState.lean`), over any source, with the effect rows the source's

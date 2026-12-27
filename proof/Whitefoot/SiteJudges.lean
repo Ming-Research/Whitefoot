@@ -868,7 +868,7 @@ iterations may hold a fact of:
   not derive to lie in their base, whose reference no value can stand for;
 - an invariant that does not read, or one outside the iteration that is not
   derived where it stands, though the source may be accepted: this reading derives
-  no local one whose steps name a range fact or a type's invariant (#2149);
+  no local one whose steps name a range fact or a type's invariant;
 - a local invariant inside it that is not derived and has such a step.
 
 An invariant inside the iteration that is read and that the iteration does not
@@ -921,7 +921,7 @@ def unfollowed : List String :=
       (s!"an invariant at {·.1}")
 
 /-- Whether a step may name an invariant of a type, which this reading does not
-look up (#2149): a named step, but where the type of its first value is an
+look up (#2207): a named step, but where the type of its first value is an
 integer's, which declares none [PRF-2]. -/
 def namesType (steps : List ProofUse) : Bool :=
   steps.any fun
@@ -976,7 +976,7 @@ gives is one the draft gives:
   resolves to no place;
 - a part of the source it does not follow that may give the draft a fact
   (`CertifiedAt.unfollowed`);
-- a step that may name a type's invariant (#2149);
+- a step that may name a type's invariant (#2207);
 - two accesses left overlapping that may accumulate one cell (#2115), or whose
   comparison is not formed or lacks something the operation table says of a row's
   result (`pairPartial`, #2190).

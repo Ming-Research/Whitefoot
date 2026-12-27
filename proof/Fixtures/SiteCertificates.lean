@@ -9,7 +9,7 @@ this reading does not form what [PAR-3] judges. "Left out" is listed where it
 forms all of that and withholds the verdict for what it leaves out
 (`onlyLeftOut`). A holding certificate makes its loop a site unless another of
 [PAR-1]'s conditions refuses it, an obligation of the iteration that rests on what
-an earlier one establishes among them. An entry marked #2115, #2149 or #2190 is a limit
+an earlier one establishes among them. An entry marked #2115, #2190 or #2207 is a limit
 of the model: the draft judges its certificate, and this reading gives no verdict.
 `SiteComparisons.lean` lists those whose verdict rests on the branches taken.
 
@@ -135,7 +135,7 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("the binder's element after a local invariant with an unresolved name",
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words {", "    use small(words);", "  }"]),
     [("none", true)]),
-  ("the binder's element after one whose step may name a type's invariant (#2149)",
+  ("the binder's element after one whose step may name a type's invariant",
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words {", "    use small(a);", "  }"]),
     [("none", true)]),
   ("an iteration that needs its loop's own invariant for an obligation, not for the separation",
@@ -206,9 +206,9 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill (row ++ ["use was(q);"]) ("let o = words * i;" :: guarded "o") (first := ["  set a^[0_u64] = 5_u64;"])
       (clause := ["  requires forall was(k in 0_u64..64_u64): a^[k] == k;"]), [("holds", true)]),
   ("a step of a name that no lookup finds", fill ["use none_such(q);"] (guarded "i"), [("PRF-2", false)]),
-  ("a step on a value whose type may declare the name (#2149)", fill ["use small(a);"] (guarded "i"),
+  ("a step on a value whose type may declare the name (#2207)", fill ["use small(a);"] (guarded "i"),
     [("left out", false)]),
-  ("the same where a requirement also declares the name (#2149)", fill ["use small(a);"] (guarded "i") (clause := small),
+  ("the same where a requirement also declares the name (#2207)", fill ["use small(a);"] (guarded "i") (clause := small),
     [("left out", false)]),
   ("an element no fact bounds", fill [] ["set a^[i] = i;"], [("holds", false)])]
 
