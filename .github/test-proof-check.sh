@@ -1631,25 +1631,36 @@ mv .github/proof-check.sh .github/kept
 echo '# no parts' > .github/proof-check.sh
 expect_large 'a commit whose check builds no part' 9000 ''
 mv .github/kept .github/proof-check.sh
-# fast_room CASE STATUS MACHINES KEY SAID PARTS ASKED, with a stand-in for
+# fast_room CASE STATUS MACHINES KEY SAID PARTS LIMIT, with a stand-in for
 # .github/proof-room.sh that exits STATUS and gives MACHINES: the step's output,
-# the parts of the division it leaves, and whether it asked.
+# the parts it leaves and the exact request (an empty limit means no request).
 fast_room() {
-    local runner=$work/fast-room
+    local runner=$work/fast-room want=''
     rm -rf "$runner"
     mkdir "$runner"
     cp "$sources" "$runner/proof-start.pl"
     printf 'echo "asked $*"\n[ %s != 0 ] || echo machines=%s >> "$GITHUB_OUTPUT"\nexit %s\n' "$2" "$3" "$2" > "$runner/proof-room.sh"
     : > "$runner/output"
-    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY=$4 bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
+    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY=$4 REQUESTED_COMMIT=${requested_commit:-$(git rev-parse HEAD)} \
+        bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
     [ "$(cat "$runner/output")" = "$5" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
     [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$6" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
-    [ "$(grep -c '^asked 72 30 6 3$' "$runner/log")" = "$7" ] || fail "$1: asked for room wrongly: $(cat "$runner/log")"
+    if [ -n "$7" ]; then want="asked $7 30 6 3"; fi
+    [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
-fast_room 'a large build with room for six' 0 6 '' room=true '[0,1,2,3]' 1
-fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 1
-fast_room 'a large build without room' 1 6 '' '' '[0,1,2,3]' 1
-fast_room 'nothing to divide' 0 6 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' 0
+fast_room 'a large build with no trial ref' 0 6 '' room=true '[0,1,2,3]' 81
+fast_room 'a large build without room' 1 6 '' '' '[0,1,2,3]' 81
+fast_room 'nothing to divide' 0 6 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
+switch_trial=refs/remotes/origin/wf-try/work-480-26e0fade/call
+git update-ref "$switch_trial/17" HEAD^
+git update-ref "$switch_trial-extra/18" HEAD
+fast_room 'an ancestor and a similar ref' 0 3 '' room=true '[0,1,2]' 81
+git update-ref -d "$switch_trial-extra/18"
+git update-ref "$switch_trial/18" HEAD
+fast_room 'the exact switch tip' 0 6 '' room=true '[0,1,2,3]' 84
+requested_commit=$(git rev-parse HEAD^) fast_room 'another commit requested' 0 6 '' room=true '[0,1,2,3]' 81
+git update-ref refs/remotes/origin/wf-try/work-481-26e0fade/call/18 HEAD
+fast_room 'two works share the tip' 0 6 '' room=true '[0,1,2,3]' 81
 git reset -q --hard "$before_kinds"
 rm -r .github proof/whitefoot-times
 
@@ -1719,7 +1730,7 @@ expect_room() {
     : > "$FAKE_ROOM/output"
     PATH=$work/room-bin:$PATH RUNNER_TEMP=$work GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 GITHUB_JOB=proof-start \
         GITHUB_WORKFLOW_REF=o/r/.github/workflows/fast.yml@refs/heads/main GITHUB_OUTPUT=$FAKE_ROOM/output \
-        bash "$(dirname "$script")/proof-room.sh" 20 30 6 3 > "$work/room.txt" 2>&1 || status=$?
+        bash "$(dirname "$script")/proof-room.sh" "${room_limit:-20}" 30 6 3 > "$work/room.txt" 2>&1 || status=$?
     [ "$status" = "$4" ] && grep -q "$5" "$work/room.txt" || fail "room, $1: status $status: $(cat "$work/room.txt")"
 }
 # expect_machines CASE "RUN ..." HELD MACHINES, one machine where MACHINES is 1.
@@ -1747,6 +1758,18 @@ expect_machines 'one job too many for three' "$fourteen 94:several 95:alone" 18 
 expect_machines 'older runs that are not divided' '90:several 91:several 92:several 93:several 94:several' 15 3
 expect_machines 'a full workflow' '90:six 91:six 92:six 93:six 94:six' 18 1
 [ ! -e "$FAKE_ROOM/asked" ] || ! grep -q '/runs/93/jobs' "$FAKE_ROOM/asked" || fail 'listed jobs after no size fitted'
+# Two simultaneous starts each count seven until their parts appear.
+seventy='70:six 71:six 72:six 73:six 74:six 75:six 76:six 77:six 78:six 79:choosing 80:choosing 81:alone 82:alone'
+seventy_five="$seventy 83:several 84:alone 85:alone"
+seventy_seven="$seventy_five 86:alone 87:alone"
+room_limit=81 expect_machines 'the switch check at 70 held under the ordinary limit' "$seventy" 70 6
+room_limit=81 expect_machines 'last six' "$seventy_five" 75 6
+room_limit=81 expect_machines 'three at 77' "$seventy_seven" 77 3
+room_limit=84 expect_machines 'six at 77 for the switch' "$seventy_seven" 77 6
+room_limit=81 expect_machines 'last three' "$seventy_five 86:several" 78 3
+room_limit=81 expect_machines 'only two free' "$seventy_five 86:several 87:alone" 79 1
+room_limit=84 expect_machines 'last three for the switch' "$seventy_five 86:six" 81 3
+room_limit=84 expect_machines 'over the switch limit' "$seventy_five 86:six 87:six" 87 1
 expect_room "this run's own tests" 3 '' 0 ': 1 jobs of fast.yml' in_progress
 expect_room 'requests enough' 3 '' 0 'over 6 machines' completed 1500
 expect_room 'few requests left' 3 '' 1 '1499 requests are left' completed 1499
