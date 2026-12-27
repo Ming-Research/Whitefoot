@@ -8,7 +8,7 @@ and the first takes two statements more.
 
 - `HeadersLedAlike` (#2191): below a parameter's referent, a header's own
   target gives its holder the reference the holder has.
-- `SavedPlacesNamed`: each place a header's reference holds, where the
+- `SavedPlacesNamed` (#2195): each place a header's reference holds, where the
   header knows it by the reference alone, is one its location names.
 - `JoinsAndEntries` (#2020): what the machine's record keeps of the joins, what
   holds on entering a loop, and that the header's summaries describe what each
@@ -90,7 +90,7 @@ def HeadersLedAlike : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed fun R src _ _ m prior => AtHeaders R src (HeaderLed (R.setting src)) m prior
 
-/-- A header's formation asks that its locations take in those of each incoming
+/-- #2195. A header's formation asks that its locations take in those of each incoming
 reference (`HeaderInfo.describesInput`), which follow what it was taken of
 (`State.locations`). It is to be proved along the references each was taken of,
 that each place it holds is one those locations name in the store, whose steps
