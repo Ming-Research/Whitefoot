@@ -5,16 +5,16 @@ import Whitefoot.StuckOwners
 /-!
 # The reasons and the points a source's rows give
 
-Chapter 12 has twenty-seven of the reasons a strand can be stuck for
+Chapter 12 has twenty-eight of the reasons a strand can be stuck for
 (`contextTexts`). Thirteen of them no execution of a source's code gives, for
 what the code is: a strand that runs a row has a frame, no site accumulates a
 cell, a site's members are call statements of the source, each followed
-directly by the next, and no member waits (`codeStops`). The other fourteen are
+directly by the next, and no member waits (`codeStops`). The other fifteen are
 of starts and their joins, of atomic statements and of guards (`joinStops`,
 `statementStops`, `guardStops`).
 
 This file reads the rows for it: each reason a row gives has an owner and is
-none of `codeStops`, nor one of the other fourteen (`RowFine`), where the row's
+none of `codeStops`, nor one of the other fifteen (`RowFine`), where the row's
 statement stands as an accepted source's does (`RowStands`), given that a
 reader's operation table, name resolution and forwarding outcome give no
 reason of chapter 12 and none without an owner, and that its instances are as
@@ -55,13 +55,19 @@ def joinStops : List String :=
    "a join in a function that starts no whole statement",
    "a start of a host function"]
 
-/-- The reasons of an atomic statement's beginning, and of a self-tail call in
-its block [SHARE-2]. That its handle's place holds a handle is a fact of the
+/-- Why the row of an atomic statement begins none that names two objects
+whose states may change more than once [SHARE-2]. -/
+def whyTwoObjects : String := "an atomic statement naming two objects that may change more than once"
+
+/-- The reasons of an atomic statement's beginning, of its row where it names
+two objects that may change more than once, and of a self-tail call in its
+block [SHARE-2]. That its handle's place holds a handle is a fact of the
 place's type, which `stopTable` gives part L3, as it does for a share. -/
 def statementStops : List String :=
   ["an atomic statement inside another",
    "an atomic statement on an object every handle of which has ended",
    "an atomic statement on no object",
+   whyTwoObjects,
    whyTailInAtomic]
 
 /-- The reasons of an atomic statement's guard [SHARE-2, SHARE-3]. -/
@@ -103,7 +109,8 @@ statement starts a host function [WAIT-3]. -/
 def JoinsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env joinStops
 
 /-- Each atomic statement begins outside every other, on an object with a
-handle that has not ended, and its block holds no self-tail call [SHARE-2]. -/
+handle that has not ended, names at most one object that may change more than
+once, and its block holds no self-tail call [SHARE-2]. -/
 def StatementsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env statementStops
 
 /-- Each guard only reads, and reads one-word cells only before the
@@ -380,6 +387,19 @@ theorem ends_withPlace {n : Tree} {k : KeyedPlace → Row P} (hk : ∀ q, RowEnd
     RowEnds K RowFine (withPlace prm src act scope fuel n k) :=
   (ends_operands prm src act scope fuel).2.1 n k hk
 
+theorem ends_withHandles {ps : List Tree} {k : List ObjId → Row P} (hk : ∀ os, RowEnds K RowFine (k os)) :
+    RowEnds K RowFine (withHandles prm src act scope fuel ps k) := by
+  induction ps generalizing k with
+  | nil =>
+    rw [withHandles]
+    exact hk []
+  | cons p ps ih =>
+    rw [withHandles]
+    refine ends_withPlace fun q => .read _ _ fun h => ?_
+    split
+    · exact ih fun os => hk (_ :: os)
+    · exact .outside _ (by decide +kernel)
+
 theorem ends_withAtoms {ns : List Tree} {k : List Held → Row P} (hk : ∀ hs, RowEnds K RowFine (k hs)) :
     RowEnds K RowFine (withAtoms prm src act scope fuel ns k) := by
   induction ns generalizing k with
@@ -518,6 +538,16 @@ private theorem selectArm_fine {arms : List Tree} {v : Owned} {why : String}
 
 /-! ## An atomic statement's header -/
 
+private theorem atomicChoice_fine {pt : SourcePt} {n : Nat} {why : String}
+    (h : atomicChoice prm src pt n = .error why) (apart : why ≠ whyTwoObjects) : RowFine why := by
+  unfold atomicChoice at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; decide +kernel)
+    | (cases h; exact absurd rfl apart)
+
 theorem rowTest_fine {K : Control Bool → Prop} {row : Row Bool} (h : RowEnds K RowFine row) : (rowTest row).Fine := by
   have refused : RowFine "a guard that writes, consumes or claims" ∨
       "a guard that writes, consumes or claims" ∈ guardStops := .inr (by decide +kernel)
@@ -529,8 +559,9 @@ theorem rowTest_fine {K : Control Bool → Prop} {row : Row Bool} (h : RowEnds K
   | outside why fine => exact .inl fine
   | finish c _ => cases c <;> first | exact True.intro | exact refused
 
-theorem atomicHeader_settled (texts : ReaderTexts prm src) {pt : SourcePt} {pi : PosInfo} {x : String}
-    {readOnly : Bool} : (atomicHeader prm src pt act pi x readOnly).Settled := by
+theorem atomicHeader_settled (texts : ReaderTexts prm src) {pt : SourcePt} {pi : PosInfo}
+    {readOnly : Bool} {beside : List ObjId} :
+    ({ atomicHeader prm src pt act pi readOnly with beside } : Atomic).Settled := by
   refine ⟨rfl, fun _ => ?_⟩
   simp only [atomicHeader]
   split
@@ -569,8 +600,9 @@ def StartsHere (s e : Tree) : Prop :=
 accepted source's does. It finds what it joins: at a join point (phases 5 and
 6) the statement binds a starting call, and at the join of a return out of an
 atomic block (phase 14) the function starts a call as a whole statement
-[WAIT-3]. It starts no host function [WAIT-3], and is no self-tail call inside
-an atomic block [SHARE-2]. -/
+[WAIT-3]. It starts no host function [WAIT-3], is no self-tail call inside an
+atomic block and, of an atomic statement, names at most one object that may
+change more than once [SHARE-2]. -/
 structure RowStands (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (s : Tree) : Prop where
   binds : pt.phase = 5 ∨ pt.phase = 6 →
     (spawnBinding? s).isSome = true ∧ (blockAt f.body pt.pos.dropLast).isSome = true
@@ -579,6 +611,14 @@ structure RowStands (prm : RowParams) (src : Source) (f : SourceFn) (pt : Source
     instanceOf? prm src pt.fn (some "spawn") e = some (t, as) → ∀ fn writes ends, t.kind ≠ .host fn writes ends
   tail : s.prod = "return_stmt" → ∀ {e : Tree} {as : List Tree}, s.kids.filter (·.prod == "expr") = [e] →
     tailArgs prm src f e = some as → (atomicAround f.body pt.pos).isSome = true → False
+  objects : s.prod = "atomic_stmt" → ∀ ph,
+    atomicChoice prm src { pt with phase := ph } (atomicTargets s).length ≠ .error whyTwoObjects
+
+theorem RowStands.choice {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {s : Tree} {why : String}
+    (stand : RowStands prm src f pt s) (kind : s.prod = "atomic_stmt")
+    (h : atomicChoice prm src pt (atomicTargets s).length = .error why) : why ≠ whyTwoObjects := by
+  rintro rfl
+  exact stand.objects kind pt.phase h
 
 section Rows
 
@@ -731,7 +771,8 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     | (with_reducible refine .outside _ ?_
        first
          | decide +kernel
-         | exact selectArm_fine (by assumption))
+         | exact selectArm_fine (by assumption)
+         | exact atomicChoice_fine (by assumption) (stand.choice (by assumption) (by assumption)))
     | (with_reducible refine .finish _ ?_
        first
          | exact True.intro
@@ -777,6 +818,7 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     | (with_reducible refine .consume _ _ ?_; intro)
     | (with_reducible refine .read _ _ ?_; intro)
     | (with_reducible refine ends_withArgs ?_; intro)
+    | (with_reducible refine ends_withHandles ?_; intro)
     | (with_reducible refine ends_withPlace ?_; intro)
     | (with_reducible refine ends_withAtom ?_; intro)
     | (with_reducible refine ends_withExpr texts ?_; intro)
@@ -869,7 +911,7 @@ theorem sourceRowWith_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.cal
               m.stmt := by
             by_cases second : pt.phase = afterPartMove
             · rw [ite_eq_left second]
-              refine ⟨fun h => ?_, fun h => ?_, here.host, here.tail⟩
+              refine ⟨fun h => ?_, fun h => ?_, here.host, here.tail, here.objects⟩
               · have h : (0 : Nat) = 5 ∨ (0 : Nat) = 6 := h
                 omega
               · have h : (0 : Nat) = 14 := h

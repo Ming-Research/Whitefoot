@@ -318,19 +318,19 @@ theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj 
     obtain ⟨ob, found, _⟩ := counted
     exact .inr ⟨by rw [found]; simp, fun _ => .inl
       (selected_seen t rows.2.2.2.1 (reads all) (links_of rows.2.2.1))⟩
-  | begin ran all =>
+  | begin ran named' all =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
     have rows := t.faithful.stayLocal.1 m x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row
-    have picks := rows.2.2.2.1
+    have picks := rows.2.2.2.1 _ named'
     exact .inr ⟨there (live_of_root picks.2), fun _ => .inl
       (selected_seen t picks.1 (reads all) (links_of rows.2.2.1))⟩
   | create fresh =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
     exact .inl ⟨j, e, low, hj, kind⟩
-  | effect mode =>
-    have same := named rfl (fun _ eq => by cases eq)
-    have h : HeldLive.Holds x o := .inr (by simp [mode, Mode.begun, same])
-    exact .inr ⟨there (holds h), fun _ => .inl (statement h)⟩
+  | effect mode named' =>
+    obtain rfl := named rfl (fun _ eq => by cases eq)
+    exact .inr ⟨there (holds (.inr (by rw [mode]; exact List.contains_iff_mem.mpr named'))), fun _ => .inl
+      (statement (.inr (by rw [mode]; exact List.contains_iff_mem.mpr named')))⟩
   | complete h =>
     obtain rfl := named rfl (fun _ eq => by cases eq)
     exact .inr ⟨there (holds (.inl h)), fun _ => .inl (statement (.inl h))⟩

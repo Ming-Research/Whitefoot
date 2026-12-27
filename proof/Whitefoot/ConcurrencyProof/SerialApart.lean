@@ -714,7 +714,7 @@ theorem target_root (all : Everywhere (P := P) c env J T) (occ : b.Occurs c env 
     unfold StrandReach.writeHolding at held
     split at held
     · cases held
-    · exact held
+    · exact List.mem_of_mem_take held
 
 theorem waiter (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Machine.start c) u)
     (live : u.ended = none) (stands : Stands u n) {L : Nat} (level : o.site.frame.origin.length = L)

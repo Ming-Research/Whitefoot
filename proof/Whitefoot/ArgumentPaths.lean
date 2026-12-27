@@ -275,6 +275,33 @@ def RowRangesApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (self : Bound
     (∀ y, (q.Stands o.tc val now act y ∨ q.StandsBelow o.tc val now act y) → x.Apart y) ∧
       ∀ k z, (q.take k).Stands o.tc val now act z → x.clears z
 
+/-- Steps `xs` and `ys` are those of two entries of the function's row at its
+parameter `x` whose declared paths do not overlap at every position, which
+EFF-5 compares although one argument supplies both. `v` and `w` say which of
+the two writes. -/
+def OverlapAt.OwnEntries (o : OverlapAt T) (self : Boundary T K) (x : String) (v w : Bool)
+    (xs ys : List (StepR T)) : Prop :=
+  ∃ e ∈ self.row, ∃ e' ∈ self.row, e.root = x ∧ e'.root = x ∧ (e.cat == .writes) = v ∧ (e'.cat == .writes) = w ∧
+    overlapEverywhere e.steps e'.steps = false ∧ overlapEverywhere e'.steps e.steps = false ∧
+    o.resolve ⟨.refParam x, e.steps⟩ = some (.path ⟨.refParam x, xs⟩) ∧
+    o.resolve ⟨.refParam x, e'.steps⟩ = some (.path ⟨.refParam x, ys⟩)
+
+/-- What EFF-5's judgment of the call that began an activation says of two
+entries of its row at one parameter (`OverlapAt.OwnEntries`), one of them a
+write: a place the first selects, or holds below the present length where it
+ends in a range past it, overlaps none of the other's and covers no storage a
+standing part of the other's path ends at. The function's own body is judged
+against each entry alone [EFF-2], so nothing a node of it answers says this
+(`rowApart` speaks of two parameters). -/
+def OwnEntriesApart [DecidableEq T] (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (now : Store)
+    (act : ActId) : Prop :=
+  ∀ x v w xs ys, o.OwnEntries self x v w xs ys → (v || w) = true → ∀ X,
+    ((⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X ∨
+      (⟨.refParam x, xs⟩ : RPlace T).StandsBelow o.tc val now act X) → ∀ p ∈ X.places,
+    (∀ Y, ((⟨.refParam x, ys⟩ : RPlace T).Stands o.tc val now act Y ∨
+        (⟨.refParam x, ys⟩ : RPlace T).StandsBelow o.tc val now act Y) → ∀ q ∈ Y.places, p.overlaps q = false) ∧
+      ∀ k z, (⟨.refParam x, ys.take k⟩ : RPlace T).Stands o.tc val now act z → p.covers z.storage = false
+
 /-- Answers that `pr` gives and that are true of store `st`, those whether two
 places are apart left aside, from which OWN-7's judgment separates two
 locations. A verdict stands on the answers it uses, so it stands where another
@@ -330,7 +357,7 @@ def startFrame [Code C P] (c : C) : Frame P :=
   (((Machine.start c : Machine P).strands.head?).bind (·.frames.head?)).getD
     { point := Code.entry c, act := ([], 0), origin := [] }
 
-/-- Owed by the reading of a program (#2081): what place resolution [REF-1] and
+/-- Owed by the reading of a program (#2170): what place resolution [REF-1] and
 the reading's names give of the paths chapter 9 compares, at the points of a
 function's body its entry reaches.
 

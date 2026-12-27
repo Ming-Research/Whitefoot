@@ -964,6 +964,7 @@ import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
 import Whitefoot.ArgumentPaths
+import Whitefoot.RowCover
 import Whitefoot.SiblingStatements
 import Whitefoot.ArgumentStatements
 import Whitefoot.Renaming
@@ -998,7 +999,23 @@ import Whitefoot.CallProof.Climb
 import Whitefoot.CallProof.Touches
 import Whitefoot.CallProof.Launches
 import Whitefoot.CallProof.Members
+import Whitefoot.CallProof.ClosedStates
+import Whitefoot.CallProof.RowWalks
+import Whitefoot.CallProof.AccessCauses
+import Whitefoot.CallProof.StrandTurns
+import Whitefoot.CallProof.RowPlaces
+import Whitefoot.CallProof.RowHits
+import Whitefoot.CallProof.RowPaths
+import Whitefoot.CallProof.RowSources
+import Whitefoot.CallProof.RowClimb
+import Whitefoot.CallProof.RowCovered
+import Whitefoot.CallProof.OtherAccesses
+import Whitefoot.CallProof.RowOutside
+import Whitefoot.CallProof.RowNodes
 import Whitefoot.CallProof.Kept
+import Whitefoot.CallProof.RangeVerdict
+import Whitefoot.CallProof.RangeElements
+import Whitefoot.CallProof.OwnEntries
 import Whitefoot.CallProof.Arguments
 import Whitefoot.CallProof.RowComposes
 import Whitefoot.Problem
@@ -1357,6 +1374,7 @@ import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
 import Whitefoot.WriteActs
 import Whitefoot.RegionReads
+import Whitefoot.EntryRegions
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.SourceSiblings
@@ -1391,11 +1409,13 @@ import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
 import Whitefoot.KnownReferents
+import Whitefoot.RowWalks
 import Whitefoot.LedPlaces
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.CallReadStatements
 import Whitefoot.DescribeProof.ComparedCalls
+import Whitefoot.StateProof.EntryApart
 import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
@@ -1455,6 +1475,7 @@ import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.DescribeProof.OwnWriteHistory
 import Whitefoot.DescribeProof.OwnWriteTaken
 import Whitefoot.DescribeProof.OwnWriteTyped
+import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
@@ -1469,8 +1490,11 @@ import Whitefoot.DescribeProof.EntryFrame
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
+import Whitefoot.DescribeProof.InPlaceCalls
+import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
+import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames
@@ -1584,6 +1608,30 @@ import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
+import Whitefoot.ReadRecords.Core
+import Whitefoot.ReadRecords.Types
+import Whitefoot.ReadRecords.Values
+import Whitefoot.ReadRecords.Exprs
+import Whitefoot.ReadRecords.Clauses
+import Whitefoot.ReadRecords.Headers
+import Whitefoot.ReadRecords.Bodies
+import Whitefoot.ReadRecords.Items
+import Whitefoot.ReadRecords.Graphs
+import Whitefoot.ReadRecords.Program
+import Whitefoot.ReadRecords.InstanceNames
+import Whitefoot.ReadRecords.Derived
+import Whitefoot.ReadRecords.Facts
+import Whitefoot.ReadRecords.TypesProof
+import Whitefoot.ReadRecords.LiteralsProof
+import Whitefoot.ReadRecords.ValuesProof
+import Whitefoot.ReadRecords.ClausesProof
+import Whitefoot.ReadRecords.ExprsProof
+import Whitefoot.ReadRecords.HeadersProof
+import Whitefoot.ReadRecords.BodiesProof
+import Whitefoot.ReadRecords.ItemsProof
+import Whitefoot.ReadRecords.GraphsProof
+import Whitefoot.ReadRecords.ProgramProof
+import Whitefoot.ReadRecords.InstanceNamesProof
 
 /-!
 The model of the redesigned specification in `spec/next/`

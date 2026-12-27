@@ -14,7 +14,9 @@ its call's writes make among them (`writtenRoots`), and a parameter's
 version at entry holds what the activation's entry store holds
 (`entryBaseOf`). A run of elements the edge forms holds what the state's own
 base and endpoints select in the store (`Wit.withRuns`), and not what the
-machine stored for it: a check then compares the two [REF-4]. An activation's witness (`Wit`) keeps those contents from
+machine stored for it: a check then compares the two [REF-4]. So does the
+result of a call that a row makes in place, which is what the operation gives of
+the operands (`Wit.withApplied`) [OP-1]. An activation's witness (`Wit`) keeps those contents from
 one arrival to the next.
 
 The witness bears on whether a check finds cover, not on what a check that
@@ -133,6 +135,26 @@ def Wit.withRuns {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ
     | some h => { w with own := (run.name, h) :: own }
     | none => { w with own }) w
 
+/-- The witness with the result of a call that a row makes in place: what the
+operation gives of the contents the call's arguments have under the valuation
+`value` reads, and not what a root the edge gives it to holds: a check then
+compares the two. It has no content where the operation gives nothing of them,
+or one has none. -/
+def Wit.withApplied {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ)) (value : Wit → SValuation)
+    (x : Arrive σ) : Wit :=
+  match x.applied with
+  | none => w
+  | some (result, row, args, input) =>
+    let given := do
+      let st := (← state input.1).applyAll input.2
+      let memo := evalAll σ (value w) st
+      let ws ← args.mapM fun arg => contentValue memo (st.canon arg)
+      σ.apply row ws
+    let own := w.own.filter fun p => p.1 != result
+    match given with
+    | some o => { w with own := (result, .owned o) :: own }
+    | none => { w with own }
+
 /-- What the header an edge passes takes from the arrival for its summaries:
 each holder's reference, the choice of its root and the value of each opaque
 subscript [REF-1], as the state the edge brings there gives them under the
@@ -166,14 +188,16 @@ def Arrive.summariesHold {σ : StateSetting} (x : Arrive σ) (state : SPt → Op
     h.summaries.isEmpty || (state p).any fun st => summaryAgreement σ (st.applyAll acts) h v a
 
 /-- The witness after an edge, whose values are set in the order the edge
-makes them: the runs it forms, its own values and its call's writes, then
+makes them: the runs it forms, the result of a call its row makes in place, its
+own values and its call's writes, then
 what the header it passes takes from the state it brings there, and the
 header's own values. `value` is the valuation the arrival `a` reads under a
 witness, `held` what the store holds of a root. -/
 def Wit.after {σ : StateSetting} (w : Wit) (state : SPt → Option (State σ)) (st : State σ) (x : Arrive σ)
     (a : ArrivalAt σ) (value : Wit → SValuation) (held : String → Option Held) : Wit :=
   let edge := x.headerStart.getD x.owns.length
-  let w := witnessOver state st (w.withRuns state value a.store x) { x with owns := x.owns.take edge } held
+  let w := (w.withRuns state value a.store x).withApplied state value x
+  let w := witnessOver state st w { x with owns := x.owns.take edge } held
   let passed := x.summaryValues state a (value w)
   let w := witnessOver state st w { x with owns := x.owns.drop edge, writes := [] } held
   passed.foldl (fun w (n, h) =>
