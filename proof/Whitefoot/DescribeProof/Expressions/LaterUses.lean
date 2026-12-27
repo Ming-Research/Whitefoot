@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.FoundRuns
+import Whitefoot.DescribeProof.Expressions.KnownMeasures
 import Whitefoot.DescribeProof.Expressions.LaterReads
 import Whitefoot.DescribeProof.Expressions.ThroughMeasures
 
