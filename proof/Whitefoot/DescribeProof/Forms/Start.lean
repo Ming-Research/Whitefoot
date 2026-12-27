@@ -1,6 +1,5 @@
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.SiteTargets
-import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.DescribeProof.CallerRecords
@@ -61,14 +60,9 @@ theorem plainJump_step {w : Witness R} {permits : HostPermits}
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     {st : Strand SourcePt} {m1 : Machine SourcePt} (ready : Ready m s f) (at_ : m.strand? s = some st)
-    (step : stepBy (R.code src) env m s = some m1) : PlainJump R src m f st := by
+    (step : stepBy (R.code src) env m s = some m1) (live : m1.ended = none) : PlainJump R src m f st := by
   intro store events next row
   obtain ⟨st1, callers, found, mode, frames, pending, _⟩ := goto_step ready at_ row step
-  have live : m1.ended = none := by
-    obtain ⟨_, _, _, _, _, _, _, raw, rfl⟩ := row_step ready at_ row step
-    simp only [applyControl] at raw
-    cases raw
-    simp only [commit, Machine.setStrand, Machine.afterRow, noteClaims_ended, emit_ended, ready.1]
   have reached := reach.tail (s := .strand s) (m'' := m1)
     ((stepBy_started (R.started src entryStart received) env m s).trans step)
   exact plainPoints_running (c := R.started src entryStart received) (sourceJudged h.accepts) h.contexts.sites

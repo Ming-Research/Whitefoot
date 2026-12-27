@@ -77,9 +77,9 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
         (slots_apart h premises.accepts premises.reads premises.laws)
     · exact stops _ _
   exact {
-    goes := fun described s f ready group _ m1 st1 g step _ _ found on _ strand store events c at_ row => by
+    goes := fun described s f ready group _ m1 st1 g step live _ found on _ strand store events c at_ row => by
       obtain ⟨fn, s0, st0, inputs, h, does⟩ := takes described s f ready group strand at_
-        (plainJump_step premises free reach ready at_ step)
+        (plainJump_step premises free reach ready at_ step live)
       obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ := does.1 _ _ _ row
       obtain ⟨caller, slots⟩ := plain_landed h premises.reads group edge_
       have away : Formed.prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0 := fun kind first => by
