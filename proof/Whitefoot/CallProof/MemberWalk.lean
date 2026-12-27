@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.RowHits
 import Whitefoot.CallProof.RowNodes
 import Whitefoot.CallProof.Launches
 
@@ -49,5 +50,88 @@ theorem RowPremises.member_step (R : RowPremises prog c r env ms p)
   refine ⟨cross.root.trans eq, ?_, fun a t ss m e => steps_same_store (cross.suffix a t ss m e) same⟩
   rw [← eq]
   exact steps_same_store cross.known same
+
+/-- A summary starts its suffix at the target captured by the node.
+An ordinary path starts at the parameter binding. -/
+def walkBase (S : Store) (act : ActId) (targets : Nat × String → Option Sel) : Loc T → Option Sel
+  | .path path => rootSel S act path.root
+  | .cover _ key _ _ => targets key
+
+def walkSteps : Loc T → List (StepR T)
+  | .path path => stepsDuringCall path.steps
+  | .cover _ _ suffix _ => stepsDuringCall suffix
+
+/-- Only inspect a transition that touched the disputed place. A length
+comparison is needed at a page or part, never at an ordinary subscript. -/
+def StableCuts (ms : Nat → Machine P) (j q : Nat) (tc : TypeCells T) (val : Valuation)
+    (start : Option Sel) (ss : List (StepR T)) (d : Place) : Prop :=
+  ∀ u, j < u → u < q → Touched ms u (u + 1) 0 d →
+    ∀ (k : Nat) (step : StepR T) (w : Place), ss[k]? = some step → w.covers d = true →
+      (ss.take k).foldl (ovStep tc val (ms (j + 1)).store) start = some (.one w) →
+      (ss.take k).foldl (ovStep tc val (ms u).store) start = some (.one w) →
+      (ss.take k).foldl (ovStep tc val (ms (u + 1)).store) start = some (.one w) →
+      ¬ Touched ms u (u + 1) 0 w ∧ (((∃ t i, step = .page t i) ∨ (∃ t p, step = .part t p)) →
+        wordAt (ms u).store w Layout.len = wordAt (ms (u + 1)).store w Layout.len)
+
+theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
+    {j q : Nat} {st : Strand P} {g : Frame P} {members cells next y k}
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    {s : StrandId} {z : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (after : j < q) (lt : q < p) (run : RunningFrame c env (ms q) s z fr)
+    (first : fr.act = (y, 0)) (at_ : AtNode prog r fr.point fn i f b)
+    {a : CodePath} {l : Loc T} (named : NamedPath prog f b i a) {x : String}
+    (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some l)
+    {d : Place} {write : Bool} {endSel : Sel}
+    (stable : StableCuts ms j q (r.states fn i).tc (r.val (ms q) fr)
+      (walkBase (ms q).store fr.act (r.targets (ms q) fr) l) (walkSteps l) d)
+    (sel : l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act
+      (r.targets (ms q) fr) = some endSel)
+    (hit : ∃ w ∈ endSel.accessed write, w.covers d = true) :
+    ∃ startSel, l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms (j + 1)).store fr.act
+      (r.targets (ms q) fr) = some startSel ∧
+      (∃ w ∈ startSel.accessed write, w.covers d = true) ∧ (∀ w, endSel = .one w → startSel = .one w) := by
+  have initial : (ms (j + 1)).hasFrame fr.act := first.symm ▸ L.begins.begins.begun
+  have base : ∀ u, j < u → u ≤ q →
+      walkBase (ms u).store fr.act (r.targets (ms q) fr) l =
+        walkBase (ms q).store fr.act (r.targets (ms q) fr) l := by
+    intro u lo hi
+    have has := frame_between R.run lo hi (Nat.le_of_lt lt) initial (running_has run)
+    have same := R.same_entry (Nat.le_of_lt lt) (Nat.le_trans hi (Nat.le_of_lt lt)) (running_has run) has x
+    have rooted := (R.paths.rooted fn i a l res).trans root
+    cases l with
+    | cover => rfl
+    | path path =>
+      change path.root = _ at rooted
+      simp only [walkBase, rooted]
+      exact referent_congr same
+  let stores := fun h : Nat => (ms (j + 1 + h)).store
+  let touch := fun h : Nat => Touched ms (j + 1 + h) (j + 1 + h + 1) 0
+  let start := walkBase (ms q).store fr.act (r.targets (ms q) fr) l
+  let n := q - (j + 1)
+  have end_ : j + 1 + n = q := Nat.add_sub_of_le after
+  have alike : ∀ h < n, StepsAlike (r.states fn i).tc (r.val (ms q) fr)
+      (stores h) (stores (h + 1)) (touch h) start (walkSteps l) := by
+    intro h bound
+    have lo : j < j + 1 + h := by omega
+    have hi : j + 1 + h < q := by omega
+    have cross := R.member_step L lo hi lt run first at_ named root res
+    unfold start
+    rw [← base (j + 1 + h + 1) (by omega) hi]
+    cases l with
+    | path path => exact cross.known.during
+    | cover path key suffix m => exact (cross.suffix path key suffix m rfl).during
+  have wide : stepsDuringCall (walkSteps l) = walkSteps l := by
+    cases l <;> exact during_twice _
+  have last : (walkSteps l).foldl (ovStep (r.states fn i).tc (r.val (ms q) fr) (stores n)) start = some endSel := by
+    unfold stores
+    rw [end_]
+    cases l <;> exact sel
+  obtain ⟨startSel, selected, covered, same⟩ := StepsAlike.backToLaunch alike
+    (fun h bound ⟨_, touched, covers⟩ =>
+      stable _ (by omega) (show j + 1 + h < q by omega) (touched.under covers)) wide last hit
+  refine ⟨startSel, ?_, covered, same⟩
+  unfold start at selected
+  rw [← base (j + 1) (Nat.lt_succ_self _) after] at selected
+  cases l <;> exact selected
 
 end Kernel.CallProof

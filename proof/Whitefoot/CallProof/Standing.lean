@@ -252,12 +252,14 @@ theorem frame_between (run : RunTo c env ms p) {e i q : Nat} (lo : e ≤ i) (hi 
   induction hi with
   | refl => exact last
   | @step q le ih =>
-    have start := run.started (show e ≤ p by omega)
-    have al := allocated_along start (run.reaches (show e ≤ q by omega) (by omega))
+    have bound : q ≤ p := Nat.le_of_succ_le upto
+    have early := Nat.le_trans lo (show i ≤ q from le)
+    have start := run.started (Nat.le_trans early bound)
+    have al := allocated_along start (run.reaches early bound)
       (frame_allocated start hx (mem_framed.mpr ⟨f, hf, eq⟩))
     obtain ⟨y, hy, h, hh, same⟩ := last
     obtain ⟨z, hz, mem⟩ := framed_back (run.before upto) hy (mem_framed.mpr ⟨h, hh, same⟩) al
-    exact ih (by omega) ⟨z, hz, mem_framed.mp mem⟩
+    exact ih bound ⟨z, hz, mem_framed.mp mem⟩
 
 /-- An activation with a number, in use after a step, was in use before it. -/
 theorem used_back (run : RunTo c env ms (p + 1)) (used : InUse c env ms (p + 1) act)
