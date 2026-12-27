@@ -177,13 +177,6 @@ theorem usess_root (bs : List Binder) : ∀ (ts : Terms) (x : String), x ∈ Fra
       exact ⟨u, List.mem_append_right _ hu, hr⟩
 end
 
-theorem int_norm {τ : RelSetting} (f : RelFrame τ) {t : Term} {z : Int} (h : evalInt τ f t = some z) :
-    evalInt τ f t.norm = some z := by
-  unfold evalInt at h ⊢
-  obtain ⟨v, hv, hz⟩ := Option.bind_eq_some_iff.1 h
-  rw [show evalVal τ f t.norm = some v from rel_evalVal_norm f t v hv]
-  exact hz
-
 /-! ## The environments of a binder prefix -/
 
 /-- A property of every environment that binds the prefix's variables alone
@@ -449,17 +442,11 @@ theorem position_step (hl : StateLaws σ) (hw : st.WellFormed = true) (D : Frame
     {l : List (String × Int)} (hb : ∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none)
     {i : Term} (hk : u.keepPosition σ d req i = true) (hd : ∀ dep ∈ i.readUses u.scope, st.depKept d dep = true)
     {z : Int} (hz : evalInt σ.toRelSetting (envAt a rs l) i = some z) :
-    StepsLe [((evalInt (frz σ) (argFrame st a.entry (evalAll σ v st) d.params) i).map ObservationStep.index).getD
-      .missing] [.index z] := by
+    StepsLe [keptStep (evalInt (frz σ) (argFrame st a.entry (evalAll σ v st) d.params)) i] [.index z] := by
   have S : Stores (envAt a rs l) (argFrame st a.entry (evalAll σ v st) d.params) := ⟨rfl, rfl, rfl, hkept⟩
-  have h3 := value_kept hl S (position_good hl hw D hb hk hd) (int_norm _ hz)
-  cases hf : evalInt (frz σ) (argFrame st a.entry (evalAll σ v st) d.params) i with
-  | none => exact .lost
-  | some z' =>
-    have h4 := int_norm _ hf
-    rw [h3] at h4
-    cases h4
-    exact .index z .nil
+  unfold keptStep
+  rw [value_kept hl S (position_good hl hw D hb hk hd) (int_norm _ hz)]
+  exact .index z .nil
 
 /-- The steps a clause's read takes at the point lie within the steps of the
 region of a formal's read that observes it. -/
