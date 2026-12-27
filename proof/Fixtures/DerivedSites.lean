@@ -99,8 +99,8 @@ def pourRuns (row : String) (params : List (String × String)) (body : List Stri
 
 /-- `r` leads to `a`, or, where `c` is 0, to `b`: a branch rebinds it. `d` is a
 third array. -/
-def picked (body : List String) : Source :=
-  programOf (["fn pick(c: u64) -> result: unit pure {", array "a" 3, array "b" 3, array "d" 3, "  let r = &a;",
+def picked (body : List String) (helpers : List String := []) : Source :=
+  programOf (helpers ++ ["fn pick(c: u64) -> result: unit pure {", array "a" 3, array "b" 3, array "d" 3, "  let r = &a;",
     "  if c == 0_u64 {", "    set r = &b;", "  }"] ++ body ++ ["  return unit;", "}"])
 
 /-- `r` leads to the part `first` of an array of six, or, where `c` is 0, to the
@@ -183,7 +183,23 @@ def resetResult : Source :=
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 
+-- Under REF-1 and PAR-1 the substituted write can reach either array.
+-- Reading element zero before the call conflicts with iteration zero
+-- on just one branch for each of a and b.
+def pickedCall (x : String) : Source :=
+  picked (times 3 [s!"    let v = {x}[0_u64];", "    put(s: &r^[i], v: v);"]) putFn
+
+-- Evaluating the borrow reads k even though the callee only writes s.
+def borrowBeside (target : String) : Source :=
+  programOf (putFn ++ ["fn main() -> result: u64 pure {", array "a" 2, "  let k = 1_u64;",
+    "  put(s: &a[k], v: 7_u64);", s!"  set {target} = 0_u64;", "  return k;", "}"])
+
 def expected : List (String × Source × List Listed) := [
+  ("the call never writes d", pickedCall "d", [([0], 3, .run), ([5], 1, .loop)]),
+  ("the call can write a[0] without rebinding", pickedCall "a", [([0], 3, .run)]),
+  ("the call can write b[0] after rebinding", pickedCall "b", [([0], 3, .run)]),
+  ("a borrowed argument beside a different element", borrowBeside "a[0_u64]", [lets, ([2], 2, .run)]),
+  ("a borrowed argument beside a write to its index", borrowBeside "k", [lets]),
   ("each iteration writes its own element", mainOf (array "a" 3 :: times 3 ["    set a[i] = i;"]), [([1], 1, .loop)]),
   ("each iteration writes one element", mainOf (array "a" 3 :: times 3 ["    set a[0_u64] = i;"]), []),
   ("an element beside the binder's", mainOf (array "a" 4 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]),
