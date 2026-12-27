@@ -1,0 +1,176 @@
+import Whitefoot.StateProof.Header.ReturnedPlaces
+import Whitefoot.DescribeProof.VersionsKept
+
+/-!
+# Naming the incoming places on entering a loop [REF-1, STATE-5]
+
+A reference keeps one witness for each held place, common to the
+version and the store. On entering a loop the version being overlaid
+is the input's own, so the resulting version has those witnesses too.
+This does not use coverage of the header.
+-/
+
+namespace Kernel.DescribeProof.SavedPlaces
+
+open StateProof StateProof.Growing StateProof.HeaderSummary StateProof.HeaderArrived
+open StateProof.Iterations StateProof.SavedInput
+
+variable {σ : StateSetting} {E : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+  {a : ArrivalAt σ} {v w : SValuation}
+
+/-- The two contents of the target's root that a live reference needs.
+The reference's own version supplies the locations, including steps
+inherited from parents that no binding holds any longer. -/
+def NamedReference (S : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (x root : String) (g : Held) : Prop :=
+  let memo := evalAll σ v S
+  let proj := S.projectionOf root
+  ∃ ev, S.rootVer root = some ev ∧
+    NamesHeld σ (S.locations x) root proj (v.place root) (proj.bind (contentIn memo))
+      (S.tyOf ev) (S.tyOf x) g [contentValue memo ev, ownedOf (rootContent S a root)]
+
+/-- The assertion at a point of a run. Only a reference actually held
+at a valid binding is required here. -/
+def PlacesNamed (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
+  ∀ r x, S.rootVer r = some x → S.placesKnown x = true → ((S.tyOf x).bind σ.referent).isSome = true →
+    ∀ p, a.place r = some p → σ.refValid a.history p.root = true →
+    ∀ t, incomingTargets S v r = [t] → ∀ g, a.store.get? p = some g →
+      NamedReference S v a x t.root g
+
+/-- The content of one version made by the header. This includes an
+unoccupied root and an input that has no parts. -/
+theorem version_mix {S : State σ} (wf : S.WellFormed = true) (w : SValuation)
+    {name ev : String} {pats : List ChangedPlace} {pj : Bool} {ty : σ.Ty}
+    (node : (⟨name, .ver (.header ev pats pj), ty⟩ : SNode σ) ∈ S.nodes)
+    (typed : S.tyOf ev = some ty) :
+    OMix (contentValue (evalAll σ w S) ev) (ownedOf (w.own name)) (contentValue (evalAll σ w S) name) := by
+  by_cases whole : pats.any (·.whole) = true
+  · right
+    left
+    rw [Writes.contentValue_eq, header_own wf w node whole]
+  have old : contentValue (evalAll σ w S) ev = none ∨ (∀ x, w.own name ≠ some (.owned x)) →
+      contentValue (evalAll σ w S) name = contentValue (evalAll σ w S) ev := by
+    intro absent
+    rw [Writes.contentValue_eq, header_entering wf w node whole absent, Writes.contentValue_eq]
+  cases prev : contentValue (evalAll σ w S) ev with
+  | none => exact .inl ((old (.inl prev)).trans prev)
+  | some o =>
+    by_cases has : ∃ x, w.own name = some (.owned x)
+    · obtain ⟨x, hx⟩ := has
+      rw [Writes.contentValue_eq, header_over wf w node whole prev typed hx, hx]
+      exact .inr (.inr ⟨o, x, _, rfl, rfl, rfl, FormsProof.headerOverlay_mix pj o x ty pats o (.left o x)⟩)
+    · exact .inl ((old (.inr (fun x hx => has ⟨x, hx⟩))).trans prev)
+
+/-- Before the summaries are added, the target's version is the
+entering version or the overlay node for that root. -/
+theorem base_cases (laws : StateLaws σ) (wf : E.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
+    {r ev bv : String} {ty : σ.Ty}
+    (first : E.rootVer r = some ev) (type : E.tyOf ev = some ty)
+    (base : (headerBases E h).rootVer r = some bv)
+    (summed : h.summaries.any (·.1 == r) = false → (headerSummaries E h).rootVer r = some bv) :
+    bv = ev ∨ (w.own bv = rootContent E a r ∧
+      (⟨bv, .ver (.header ev (patterns h r) (E.projectionOf r).isSome), ty⟩ : SNode σ) ∈
+        (headerSummaries E h).nodes) := by
+  cases hs : h.summaries.any (·.1 == r) with
+  | true =>
+    obtain ⟨x, hx, eq⟩ := List.any_eq_true.1 hs
+    have mem : r ∈ h.summaries.map (·.1) := List.mem_map.2 ⟨x, hx, beq_iff_eq.1 eq⟩
+    have eq := (summariesShape (headerFormed_of formed)).summarized r mem
+    exact .inl (Option.some.inj (base.symm.trans (eq.trans first)))
+  | false =>
+    have now := summed hs
+    rcases root_cases wf (headerParts_of laws formed)
+        (rv := (r, bv)) (mem_of_lookup _ now) hs with
+      ⟨_, empty⟩ | ⟨written, x, u, found, typed, named, node⟩
+    · have no : ∀ z ∈ h.writes, z.1 ≠ r := by
+        intro z hz eq
+        have one : z.2 ∈ patterns h r :=
+          List.mem_map.2 ⟨z, List.mem_filter.2 ⟨hz, beq_iff_eq.2 eq⟩, rfl⟩
+        rw [show patterns h r = [] from empty] at one
+        cases one
+      exact .inl (Option.some.inj (now.symm.trans ((HeaderBinder.headerSummaries_rootVer hs no).trans first)))
+    · have eq : bv = versionName h r := named
+      have sameVer : x = ev := Option.some.inj (found.symm.trans first)
+      subst x
+      have sameType : u = ty := Option.some.inj (typed.symm.trans type)
+      subst u
+      rw [eq]
+      refine .inr ⟨inputs.2.2.2 (versionName h r, _) ?_, node⟩
+      refine List.mem_filterMap.2 ⟨r, written, ?_⟩
+      show (if (E.rootVer r).isNone = true then none else _) = _
+      rw [first]
+      rfl
+
+/-- The entry case of the comparison, for a single reference. -/
+theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g : Held}
+    (n : NamedReference E v a x root g) :
+    let B := headerBases E h
+    let S := headerSummaries E h
+    let memo := evalAll σ w S
+    let proj := B.projectionOf root
+    let ver := (B.rootVer root).getD ""
+    NamesHeld σ (E.locations x) root proj (w.place root) (proj.bind (contentIn memo))
+      (S.tyOf ver) (E.tyOf x) g [contentValue memo ver] := by
+  obtain ⟨ev, first, named⟩ := n
+  have wf := Extend.wellFormed_iff.1 A.wf
+  obtain ⟨ty, typed⟩ := HeaderInvariants.root_typed wf first
+  obtain ⟨bv, base, type, summed⟩ := A.base_version first typed
+  have kept := A.kept (has_of_tyOf typed)
+  have mix : OMix (contentValue (evalAll σ v E) ev) (ownedOf (rootContent E a root))
+      (contentValue (evalAll σ w (headerSummaries E h)) bv) := by
+    rcases base_cases A.laws A.wf A.formed A.inputs first typed base summed with rfl | ⟨own, node⟩
+    · left
+      unfold contentValue
+      rw [kept]
+    · have oldType := (tyOf_cases A.wf A.wfS A.sub (.inl (has_of_tyOf typed))).trans typed
+      have result := version_mix A.wfS w node oldType
+      rw [own] at result
+      unfold contentValue at result ⊢
+      rw [kept] at result
+      exact result
+  have made := Extend.headerBases_made wf (Extend.headerOk_of A.formed)
+  have proj := projection_known A.wf made.wf.wellFormed made.rooted.known root
+  have parent : (E.projectionOf root).bind (contentIn (evalAll σ w (headerSummaries E h))) =
+      (E.projectionOf root).bind (contentIn (evalAll σ v E)) := by
+    cases hp : E.projectionOf root with
+    | none => rfl
+    | some c =>
+      obtain ⟨d, formal, _, rfl⟩ := projection_formal hp
+      exact A.kept (has_of_isVal (wf_known A.wf (root, d) (known_of_formal formal)).2)
+  have place : w.place = v.place := A.inputs.2.2.1.trans A.covers.2.1.symm
+  dsimp only
+  rw [base, Option.getD_some, type, ← typed, proj, parent, place]
+  have both := named.mixed List.mem_cons_self (List.mem_cons_of_mem _ List.mem_cons_self) mix
+  exact both.weaken (fun _ hm => hm) (by
+    intro z hz
+    rw [List.mem_singleton] at hz
+    rw [hz]
+    exact List.mem_cons_self)
+
+/-- The first arrival needs the assertion on the input only. -/
+theorem entering_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true)
+    (describes : h.describesInput E = true) (cover : CoversUnder σ E a v) (n : PlacesNamed E v a) :
+    HeaderPlaced σ E E h v a := by
+  let w := h.atArrival E E a v (h.indexValues E v)
+  have A : Arrived E E h nexts a a v v w :=
+    ⟨laws, wf, formed, ⟨wf, rfl, fun rv hm => ⟨rv.2, hm, rfl⟩, fun _ _ _ _ => rfl⟩,
+      fun _ ev _ first typed => ⟨ev, first, typed⟩, cover, .first h cover, describes, rfl⟩
+  apply headerPlaced laws wf formed describes
+  intro r ls hr p hp live t one x hx g hg
+  have check := List.all_eq_true.1 describes (r, ls) hr
+  dsimp only at check
+  rw [hx, Option.any_some] at check
+  simp only [Bool.and_eq_true] at check
+  obtain ⟨rt, hrt⟩ := (A.ok.typed r ls hr).1
+  obtain ⟨x', hx', ht⟩ := version_of_type hrt
+  have sameVer : x' = x := Option.some.inj (hx'.symm.trans hx)
+  subst x'
+  have type := ht.trans hrt.symm
+  have ref := A.ok.referent r ls hr
+  rw [← type] at ref
+  have step := named_entering A (n r x hx check.1.1.1 ref p hp live t one g hg)
+  rw [type] at step
+  exact step
+
+end Kernel.DescribeProof.SavedPlaces

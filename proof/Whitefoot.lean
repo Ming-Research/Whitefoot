@@ -1478,6 +1478,7 @@ import Whitefoot.DescribeProof.HeldReferences.Read
 import Whitefoot.DescribeProof.HeldReferences.Acts
 import Whitefoot.DescribeProof.HeldReferences.Settle
 import Whitefoot.DescribeProof.HeldReferences.Edges
+import Whitefoot.DescribeProof.SavedPlaces.Entering
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Chain
