@@ -253,8 +253,8 @@ theorem formRef_mem {st : State σ} {name root : String} {path : SPath} {t : σ.
       rw [addFact_nodes] at mem
       unfold State.measureRead at mem
       dsimp only at mem
-      have older : n ∈ ((st.addValue name (.ref [{ cond := [], root, ver, path := path.canonical st.canon,
-            projection := st.projectionOf root }]) t).readPlace (st.formationTarget name) root path).nodes →
+      have older : n ∈ ((st.addValue name (.ref [⟨[], root, ver, path.canonical st.canon, .plain,
+            st.projectionOf root, none⟩]) t).readPlace (st.formationTarget name) root path).nodes →
           n ∈ st.nodes ∨ n.name = name ∨ Silent n.kind ∨ ∃ ver ts e' x ty, some e = some e' ∧ st.rootVer root = some ver ∧
             (((st.addValue name (.ref ts) t).tyOf ver).bind fun t => pathTy σ t (path.canonical st.canon)) = some ty ∧
             n = ⟨x, .val (.read ver (path.canonical st.canon)), ty⟩ := by
@@ -262,8 +262,8 @@ theorem formRef_mem {st : State σ} {name root : String} {path : SPath} {t : σ.
         rcases readPlace_mem mem with old | ⟨_, silent | ⟨ver', ty, hr', typed, eq⟩⟩
         · exact (added old).imp id .inl
         · exact .inr (.inr (.inl silent))
-        · have canon : (st.addValue name (.ref [{ cond := [], root, ver, path := path.canonical st.canon,
-              projection := st.projectionOf root }]) t).canon = st.canon :=
+        · have canon : (st.addValue name (.ref [⟨[], root, ver, path.canonical st.canon, .plain,
+              st.projectionOf root, none⟩]) t).canon = st.canon :=
             funext fun y => addValue_canon st name _ t y
           rw [canon] at typed eq
           have hr' : st.rootVer root = some ver' := by
@@ -272,7 +272,7 @@ theorem formRef_mem {st : State σ} {name root : String} {path : SPath} {t : σ.
           exact .inr (.inr (.inr ⟨ver', _, e, _, ty, rfl, hr', typed, eq⟩))
       split at mem
       · rw [foldl_preserves State.nodes] at mem
-        swap
+        rotate_left
         · intro s x
           obtain ⟨f, i⟩ := x
           exact addFact_nodes _ _ _ _ _
@@ -290,7 +290,7 @@ theorem atomicEntry_mem {st : State σ} {root ver site : String} {ty : σ.Ty} {n
   unfold State.atomicEntry at mem
   dsimp only at mem
   rw [foldl_preserves State.nodes] at mem
-  swap
+  rotate_left
   · intro s x
     obtain ⟨c, i⟩ := x
     dsimp only

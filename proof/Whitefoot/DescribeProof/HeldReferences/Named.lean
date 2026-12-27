@@ -232,7 +232,8 @@ theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
         | some e =>
           obtain ⟨_, q, _, _, _, under, form, _⟩ := extentAt_spec extent_
           exact ⟨q, under, form isFormal⟩
-      obtain ⟨ks, rfl⟩ := given_place wS rfl rfl hr under given
+      obtain ⟨ks, rfl⟩ := given_place (t := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none⟩) wS rfl rfl hr
+        under given
       exact root_settled laws ks stand hr (root_isVer wf hr) hty spots rfl rfl typed ((leads isFormal path).symm.trans form)
 
 /-! ## A reference to a part of what another refers to -/
@@ -269,7 +270,6 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     intro x _ y e
     unfold State.partTarget at e
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 e
-    dsimp only
     split <;> rfl
   have node : (⟨name, .val (.ref ((S.targetsOf S.nodes.length ref).filterMap
       (S.partTarget (S.canon ref) (path.canonical S.canon)))), t⟩ : SNode σ) ∈ (S.perform (.refPart name ref path t)).nodes := by
@@ -307,7 +307,6 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
         have ok : S.referencePath tg.root (tg.path ++ path) t = true := by
           unfold State.placeFormed at placed
           dsimp only at placed
-          rw [cap] at placed
           exact placed
         obtain ⟨_, ver1, _, _, base1, s, target, hr1, hnode, hs, hreferent, same⟩ := referencePath_spec ok
         obtain rfl := Option.some.inj (hr.symm.trans hr1)
@@ -321,8 +320,9 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
           cases saved
         · rw [cap] at elem
           cases elem
-      obtain ⟨ks, rfl⟩ := given_place wS cap own hr at_ given
-      exact extended_settled laws cover ks settled typedMore sel rfl rfl (.inl ⟨cap, cap, rfl⟩)
+      obtain ⟨ks, rfl⟩ := given_place
+        (t := { tg with ver := ver0, path := tg.path ++ path.canonical S.canon, capture := .plain }) wS rfl own hr at_ given
+      exact extended_settled laws cover ks settled typedMore sel rfl rfl (.inl ⟨cap, rfl, rfl⟩)
     | element par below =>
       rw [cap] at eq eqRaw
       dsimp only at eq eqRaw
@@ -361,7 +361,9 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
           obtain ⟨rfl, rfl⟩ := Capture.element.inj elem
           rw [hrt, Option.bind_some, RootTypes.pathTy_append, sameTy_some laws typed1] at full
           exact full
-      obtain ⟨ks, rfl⟩ := given_part rfl own hr (canon_of_has wS hasPar) at_ given
+      obtain ⟨ks, rfl⟩ := given_part
+        (t := { tg with ver := ver0, capture := .element par (below ++ path.canonical S.canon) }) rfl own hr
+        (canon_of_has wS hasPar) at_ given
       exact extended_settled laws cover ks settled typedMore sel rfl rfl (.inr ⟨par, below, cap, rfl, rfl⟩)
     | _ =>
       rw [cap] at eq eqRaw
@@ -385,7 +387,10 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
         have full := any_typed laws ok ref'
         rw [source, Option.bind_some] at full
         exact full
-      obtain ⟨ks, rfl⟩ := given_part rfl rfl hr canon at_ given
+      obtain ⟨ks, rfl⟩ := given_part
+        (t := { tg with
+          ver := ver0, capture := .element (S.canon ref) (path.canonical S.canon), projection := S.projectionOf tg.root })
+        rfl rfl hr canon at_ given
       exact part_settled laws cover ks settled typedMore sel source content (by rw [cap]; nofun) (by rw [cap]; nofun)
         rfl rfl rfl rfl
 
