@@ -34,8 +34,12 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    into four parts (#1992, #2179, #2189 with #2187, and #1995), three of which
    take that a call's writes are apart from what other roots read (#2178), and
    `DescribeProof/Entries.lean` proves it from them.
-4. `JoinsAndHeaders` (#2020): the machine's record keeps the edge a join took,
-   and a loop's header is reached as its invariants' batches assume.
+4. `JoinsAndHeaders`: the machine's record keeps the edge a join took, and a
+   loop's header is reached as its invariants' batches assume.
+   `HeaderStatements.lean` divides it into `JoinsAndEntries`, which
+   `DescribeProof/Headers/Entries.lean` proves, and `LoopsGoOn` (#2183), and
+   states what the first takes of a header's targets: `HeadersLedAlike` (#2198)
+   and `SavedPlacesNamed` (#2195).
 5. `OthersAndAtomic` (#2021) and `ObjectStatesKept` (#2011): other sources
    leave what a state reads as it was, and an unheld object's state satisfies
    the invariants of its type. `DescribeProof/Others.lean` proves the
@@ -1792,7 +1796,7 @@ structure EntersAndReturns (R : Reader) (src : SourceProgram) (env : Env) (start
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src m prior s f rs (m.afterRow s store events)
 
-/-! ## Piece 4: joins and headers (#2020) -/
+/-! ## Piece 4: joins and headers (#2183, #2198 and #2195) -/
 
 /-- What the joins and the loops' headers on a way take.
 
