@@ -403,6 +403,7 @@ import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.LedAlike
 import Fixtures.EndedTemporaries
+import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
 import Fixtures.KnownReferents

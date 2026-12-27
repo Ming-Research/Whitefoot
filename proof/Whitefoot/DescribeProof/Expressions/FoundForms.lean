@@ -15,8 +15,9 @@ What such a reference refers to is a place, whose value the store may hold or no
 path of a root with no step leads to the root's own place whatever is there, and the
 value formed there still reads the version, so there its content is asked for.
 
-Each also says the key sets the reference carries [REF-2]: those its root's paths are
-selected through (`rootKeys`), or those of the reference it is formed through.
+Each also says the key sets the reference carries, and that the act is taken exactly
+where they are those [REF-2] gives: those its root's paths are selected through
+(`rootKeys`), or those of the reference it is formed through.
 -/
 
 namespace Kernel
@@ -38,7 +39,8 @@ theorem reference_added (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     (gives : nodeContent σ v (evalAll σ v st) st.tyOf ⟨name, .val sv, ty⟩ = some h) :
     NewNodesTaken σ st v act ∧
       contentIn (evalAll σ v (st.perform act)) ((st.perform act).canon name) = some h ∧
-      contentIn (evalAll σ v (st.perform act)) name = some h := by
+      contentIn (evalAll σ v (st.perform act)) name = some h ∧
+      (st.perform act).isVal ((st.perform act).canon name) = true := by
   have next : (st.perform act).WellFormed = true :=
     wellFormed_iff.2 (perform_addsWF laws (wellFormed_iff.1 well) _ formed).2
   have new := (fresh_parts fresh).1
@@ -69,7 +71,8 @@ theorem reference_added (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     rw [evalNode_val rfl, nodeContent_congr v _ (fun y inside => content_cases v well next sub (.inl (older y inside)))
       (fun y inside => tyOf_cases well next sub (.inl (older y inside))), gives] at at_
     exact at_.trans (filter_some_of inRange)
-  refine ⟨fun n inside unseen => ?_, by rw [self]; exact content, content⟩
+  refine ⟨fun n inside unseen => ?_, by rw [self]; exact content, content,
+    by rw [self]; exact isVal_of_node (wf_parts next).1 mem rfl⟩
   rw [performs, nodes] at inside
   rcases List.mem_cons.1 inside with rfl | old
   · rw [performs]
@@ -96,6 +99,14 @@ def keysHeld (projection : Option String) (memo : List (String × Option Held)) 
   ((match projection with
     | some ref => contentIn memo ref
     | none => own).map Held.selectors).getD []
+
+theorem keysHeld_eq {projection : Option String} {memo : List (String × Option Held)} {own : Option Held}
+    {keys : List Place}
+    (read : ∀ ref, projection = some ref → ((contentIn memo ref).map Held.selectors).getD [] = keys)
+    (input : (own.map Held.selectors).getD [] = keys) : keysHeld projection memo own = keys := by
+  cases projection with
+  | none => exact input
+  | some ref => exact read ref rfl
 
 /-- A target with a path of its own gives a reference to the place the path leads to. -/
 theorem plain_given {st : State σ} (well : st.WellFormed = true) {v : SValuation} {t : RefTarget} {p : Place}
@@ -190,19 +201,22 @@ theorem element_given {st : State σ} (well : st.WellFormed = true) {v : SValuat
 
 /-! ## Below a root -/
 
-/-- A reference formed below a root is taken where the root's path leads to a place, and
-its name then stands for a reference to the place. -/
+/-- A reference formed below a root whose path leads to a place names the place, and the
+act is taken exactly where the reference carries the root's key sets. -/
 theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation}
     {name root : String} {path : SPath} {ty : σ.Ty}
     (formed : (Act.form name root path ty none : Act σ).formedIn st = true) {p : Place}
     (place : placeUnder σ st v root path = some p) (valid : formalValid st a root = true)
     (alike : leadsAlike σ st v a root path = true)
     (whole : path = [] → st.projectionOf root = none →
-      ∃ V, (st.rootVer root).bind (contentValue (evalAll σ v st)) = some V)
-    (keyed : keysHeld (st.projectionOf root) (evalAll σ v st) (v.own name) = rootKeys st a root) :
-    ActTaken σ st v a a (.form name root path ty none) ∧
+      ∃ V, (st.rootVer root).bind (contentValue (evalAll σ v st)) = some V) :
+    (ActTaken σ st v a a (.form name root path ty none) ↔
+        keysHeld (st.projectionOf root) (evalAll σ v st) (v.own name) = rootKeys st a root) ∧
       contentIn (evalAll σ v (st.perform (.form name root path ty none)))
-        ((st.perform (.form name root path ty none)).canon name) = some (.ref p (rootKeys st a root)) := by
+          ((st.perform (.form name root path ty none)).canon name) =
+        some (.ref p (keysHeld (st.projectionOf root) (evalAll σ v st) (v.own name))) ∧
+      (st.perform (.form name root path ty none)).isVal ((st.perform (.form name root path ty none)).canon name) =
+        true := by
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
   obtain ⟨⟨fresh, leads⟩, _⟩ := formed'
@@ -222,19 +236,24 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
       show st.formRef name root path ty none = _
       unfold State.formRef
       rw [at_]
-    have given_ := (plain_given (t := target) (p := p) well rfl at_ rfl (fun empty none_ => by
+    have given_ := plain_given (t := target) (p := p) well rfl at_ rfl (fun empty none_ => by
       obtain ⟨V, value⟩ := whole (List.map_eq_nil_iff.1 empty) none_
       rw [at_, Option.bind_some] at value
-      exact ⟨V, base, value, typed⟩) place name).trans (congrArg (fun ks => some (Held.ref p ks)) keyed)
-    obtain ⟨nodes, content, direct⟩ := reference_added (v := v) (h := .ref p (rootKeys st a root)) laws well
-      performs formed fresh refers
+      exact ⟨V, base, value, typed⟩) place name
+    obtain ⟨nodes, content, direct, isVal⟩ := reference_added (v := v)
+      (h := .ref p (keysHeld (st.projectionOf root) (evalAll σ v st) (v.own name))) laws well performs formed fresh
+      refers
       (fun _ eq => by cases eq) (by
         unfold nodeContent
         dsimp only
         have chosen : target.selected v (evalAll σ v st) = true := rfl
         rw [List.find?_cons_of_pos chosen]
         exact given_)
-    exact ⟨⟨rfl, nodes, valid, alike, rfl, congrArg (Option.map Held.selectors) direct⟩, content⟩
+    refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, alike, rfl,
+      (congrArg (Option.map Held.selectors) direct).trans (congrArg some same)⟩⟩, content, isVal⟩
+    obtain ⟨_, _, _, _, _, keyed⟩ := taken
+    rw [direct] at keyed
+    exact Option.some.inj keyed
 
 /-! ## Below another reference's referent -/
 
@@ -263,8 +282,18 @@ theorem found_part {f : RefTarget → Option RefTarget} {chosen : RefTarget → 
 def elementPart (st : State σ) (ref : String) (path : SPath) (ver : String) (t : RefTarget) : RefTarget :=
   { t with ver, capture := .element ref path, projection := st.projectionOf t.root }
 
-/-- A reference formed below what another refers to is taken where the one target the
-other has leads to a place, and its name then stands for a reference to the place. -/
+/-- The key sets a reference formed below what `ref` refers to is given, `t` being the
+target `ref` has: those of a target with a path of its own (`keysHeld`), those of the run
+an element was selected from, and otherwise those of `ref` itself. -/
+def partKeys (st : State σ) (memo : List (String × Option Held)) (ref : String) (own : Option Held) (t : RefTarget) :
+    List Place :=
+  match t.capture with
+  | .plain => keysHeld (st.projectionOf t.root) memo own
+  | other => ((contentIn memo (other.source ref)).map Held.selectors).getD []
+
+/-- A reference formed below what another refers to, whose one target leads to a place,
+names the place, and the act is taken exactly where the reference carries the other's
+key sets. -/
 theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
     {v : SValuation} {name ref : String} {path : SPath} {ty : σ.Ty}
     (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true) {p : Place} {t : RefTarget}
@@ -274,13 +303,14 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     (operands : ∀ y ∈ t.operands, st.has y = true)
     (whole : t.path ++ path = [] → st.projectionOf t.root = none →
       ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V)
-    {keys : List Place} (held : (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys)
-    (keyed : t.capture = .plain → keysHeld (st.projectionOf t.root) (evalAll σ v st) (v.own name) = keys)
-    (element : ∀ parent below, t.capture = .element parent below →
-      ((contentIn (evalAll σ v st) parent).map Held.selectors).getD [] = keys) :
-    ActTaken σ st v a a (.refPart name ref path ty) ∧
+    {keys : List Place} (held : (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys) :
+    (ActTaken σ st v a a (.refPart name ref path ty) ↔
+        partKeys st (evalAll σ v st) (st.canon ref) (v.own name) t = keys) ∧
       contentIn (evalAll σ v (st.perform (.refPart name ref path ty)))
-        ((st.perform (.refPart name ref path ty)).canon name) = some (.ref p keys) := by
+          ((st.perform (.refPart name ref path ty)).canon name) =
+        some (.ref p (partKeys st (evalAll σ v st) (st.canon ref) (v.own name) t)) ∧
+      (st.perform (.refPart name ref path ty)).isVal ((st.perform (.refPart name ref path ty)).canon name) =
+        true := by
   have mem : t ∈ st.targetsOf st.nodes.length ref :=
     (List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl : t ∈ _)).1
   have formed' := formed
@@ -305,7 +335,8 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     · cases fits
   -- The part's own place is what the target's path and the reference's lead to.
   obtain ⟨u, made, given_⟩ : ∃ u, st.partTarget (st.canon ref) (path.canonical st.canon) t = some u ∧
-      u.given σ v (evalAll σ v st) st.tyOf name = some (.ref p keys) := by
+      u.given σ v (evalAll σ v st) st.tyOf name =
+        some (.ref p (partKeys st (evalAll σ v st) (st.canon ref) (v.own name) t)) := by
     unfold throughPlace at place
     obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
     obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
@@ -331,12 +362,12 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
         exact place
     have fallback : ∀ path', (t.capture == .plain) = false → t.capture.source (st.canon ref) = st.canon ref →
         t.capture.below ++ path.canonical st.canon = path' →
-          (elementPart st (st.canon ref) path' ver t).given σ v (evalAll σ v st) st.tyOf name = some (.ref p keys) := by
+          (elementPart st (st.canon ref) path' ver t).given σ v (evalAll σ v st) st.tyOf name =
+            some (.ref p (((contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors).getD [])) := by
       intro path' other source below
       rw [other] at leads
       simp only [Bool.false_eq_true, ite_false, source, below] at leads
-      exact (element_given (t := elementPart st (st.canon ref) path' ver t) well rfl hasRef at_ rfl leads name).trans
-        (congrArg (fun ks => some (Held.ref p ks)) (congrArg (·.getD []) held))
+      exact element_given (t := elementPart st (st.canon ref) path' ver t) well rfl hasRef at_ rfl leads name
     have made_ : ∀ w, (match t.capture with
         | .plain => { t with ver, path := t.path ++ path.canonical st.canon }
         | .element parent below => { t with ver, capture := .element parent (below ++ path.canonical st.canon) }
@@ -356,9 +387,9 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       refine (plain_given (t := { t with ver, path := t.path ++ path.canonical st.canon }) well capture at_ root
         (fun empty none_ => ?_) leads name).trans
         (congrArg (fun ks => some (Held.ref p ks)) (by
-          show keysHeld t.projection _ _ = keys
-          rw [root]
-          exact keyed capture))
+          show keysHeld t.projection _ _ = _
+          unfold partKeys
+          rw [capture, root]))
       obtain ⟨V, value⟩ := whole (by
         have ends := List.append_eq_nil_iff.1 empty
         rw [ends.1, List.nil_append]
@@ -378,12 +409,18 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
           rw [capture]
           exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton.2 rfl))))) at_
         (recorded (by rw [capture]; rfl) (by rw [capture]; rfl)) leads name).trans
-          (congrArg (fun ks => some (Held.ref p ks)) (element parent below capture))
+          (congrArg (fun ks => some (Held.ref p ks)) (by
+            unfold partKeys
+            rw [capture]
+            rfl))
     | _ =>
       exact ⟨_, made_ _ rfl, by
         rw [capture]
-        exact fallback _ (by rw [capture]; simp) (by rw [capture]; rfl) (by rw [capture]; rfl)⟩
-  obtain ⟨nodes, content, direct⟩ := reference_added (v := v) (h := .ref p keys)
+        exact (fallback _ (by rw [capture]; simp) (by rw [capture]; rfl) (by rw [capture]; rfl)).trans
+          (congrArg (fun ks => some (Held.ref p ks)) (by
+            simp only [partKeys, capture, Capture.source]))⟩
+  obtain ⟨nodes, content, direct, isVal⟩ := reference_added (v := v)
+    (h := .ref p (partKeys st (evalAll σ v st) (st.canon ref) (v.own name) t))
     (sv := .ref ((st.targetsOf st.nodes.length ref).filterMap (st.partTarget (st.canon ref) (path.canonical st.canon))))
     laws well rfl formed fresh refers (fun _ eq => by cases eq) (by
       unfold nodeContent
@@ -393,8 +430,11 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       · unfold State.partTarget at made
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
         cases x.capture <;> rfl)
-  exact ⟨⟨rfl, nodes, valid, t, p, one, place,
-    (congrArg (Option.map Held.selectors) direct).trans held.symm⟩, content⟩
+  refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, t, p, one, place,
+    (congrArg (Option.map Held.selectors) direct).trans ((congrArg some same).trans held.symm)⟩⟩, content, isVal⟩
+  obtain ⟨_, _, _, _, _, _, _, keyed⟩ := taken
+  rw [direct, held] at keyed
+  exact Option.some.inj keyed
 
 end FormsProof
 

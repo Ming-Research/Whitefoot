@@ -140,7 +140,7 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     subst reading
     have all_ := fun v holds covers =>
       let ⟨is_, reads⟩ := each v holds covers
-      root_read_taken laws well formed covers (is_.1 r root) got
+      root_read_taken laws well formed covers (is_.1 r root).1 got
         (Option.some_get (by
           have formed := formed
           simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -163,7 +163,7 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
       have all_ := fun v holds covers =>
         let ⟨is_, reads⟩ := each v holds covers
         let ⟨valid, _, _, held, refers, selected, kept, fits⟩ := reads.through root ref through
-        found_through_read laws well runs covers formed valid held refers selected kept (is_.2 ref through) got fits
+        found_through_read laws well runs covers formed valid held refers selected kept (is_.2 ref through).1 got fits
       refine ⟨_, taken_one fun v holds covers => ⟨[], fun _ _ => rfl, (all_ v holds covers).1⟩, fun w from_ => ?_⟩
       obtain ⟨v, batch, holds, covers, fresh, taken, _, same⟩ := from_
       obtain ⟨⟨_, _, _, t, p1, h, one, place, there, content⟩, value, isVal⟩ := all_ v holds covers

@@ -135,7 +135,7 @@ def text : String :=
     "  let d = &c^;\n  return 0_u64;\n}\n\n" ++
   "fn assigned(p: &Array<u64, 2>, q: &Array<u64, 2>) -> result: u64 reads(p), reads(q) {\n  let a = &p^;\n" ++
     "  set p = q;\n  let b = &a^;\n  let c = &q^;\n  return 0_u64;\n}\n\n" ++
-  "fn selected(i: u64) -> result: u64 {\n  let x = array_filled::<u64, 2>(value: 1_u64);\n  let a = &x[i];\n" ++
+  "fn selected(i: u64) -> result: u64 pure {\n  let x = array_filled::<u64, 2>(value: 1_u64);\n  let a = &x[i];\n" ++
     "  let b = &a^;\n  let c = &x;\n  return 0_u64;\n}\n"
 
 /-- The root the source knows for each named binding at the end of a function. -/
