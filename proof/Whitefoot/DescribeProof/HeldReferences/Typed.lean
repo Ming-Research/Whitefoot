@@ -11,7 +11,7 @@ reference use different parameters.
 
 namespace Kernel.DescribeProof.HeldReferences
 
-open StateProof ReferencesSelect
+open StateProof StateProof.Growing StateProof.Extend ReferencesSelect
 
 variable {σ : StateSetting}
 
@@ -67,6 +67,44 @@ def TypedName (S : State σ) (v : SValuation) (s : Store) (x : String) : Prop :=
 
 def TypedWith (S : State σ) (v : SValuation) (a : ArrivalAt σ) (made : List String) : Prop :=
   TypedAt S v a ∧ ∀ x ∈ made, TypedName S v a.store x
+
+theorem typed_name_move {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) {v w : SValuation} (keeps : KeepsInputs S v w)
+    {x : String} (has : S.has x = true) {s : Store} (was : TypedName S v s x) :
+    TypedName T w s x := by
+  intro h t ty content typed ref known
+  rw [content_kept wS wT sub keeps has] at content
+  rw [tyOf_cases wS wT sub (.inl has)] at typed
+  rw [known_in wS wT sub has] at known
+  exact was h t ty content typed ref known
+
+/-- A quiet act need only establish the type of the reference it makes.
+The bindings and the earlier temporaries still read the same store. -/
+theorem typed_quiet (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
+    {made : List String} {act : Act σ} (formed : act.formedIn S = true) (quiet : act.quiet = true)
+    {a b : ArrivalAt σ} {v w : SValuation} (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    (taken : ActTaken σ S v a b act) (output : ActOutput S act v w)
+    (new : ∀ name, act.makesReference? = some name →
+      TypedName (S.perform act) w a.store ((S.perform act).canon name)) :
+    TypedWith (S.perform act) w b (madeNext S made act) := by
+  obtain rfl := quiet_same quiet taken
+  obtain ⟨q, well⟩ := perform_quiet laws (wellFormed_iff.1 wf) act formed quiet
+  have move := fun x (has : S.has x = true) =>
+    typed_name_move wf well.wellFormed q.adds.nodes output.1 has (s := a.store)
+  constructor
+  · intro r ver p h t ty mem at_ valid
+    rw [q.roots] at mem
+    exact move ver (has_of_isVer (wf_rootVer wf (r, ver) mem))
+      (fun g u el => was.1 r ver p g u el mem at_ valid) h t ty
+  · intro x mem
+    unfold madeNext at mem
+    split at mem
+    · cases mem
+    rcases List.mem_append.1 mem with mem | mem
+    · obtain ⟨name, eq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 mem)
+      exact new name eq
+    obtain ⟨_, _, follows⟩ := lasts
+    exact move x (follows x mem).1 (was.2 x mem)
 
 def TypesStep (σ : StateSetting) : Prop :=
   ∀ (S : State σ) made act, S.WellFormed = true → Act.formedIn S act = true → Coded S act → ActKept S made act →
