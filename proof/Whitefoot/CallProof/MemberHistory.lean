@@ -98,19 +98,21 @@ structure MemberInputs (c : Started SiteCode) (env : Env) (r : Realization T Sou
   spared : WritesSpareWords c env view
   other : OtherLayers c env view ms p
 
-theorem MemberInputs.outside (I : MemberInputs c env r J view ms p)
+/-- Locate the sibling pair even if the writer is a loop iteration or
+an assignment. A covering write rules out every prospective read of this
+place at the common launch. -/
+theorem MemberInputs.common_write (I : MemberInputs c env r J view ms p)
     (run : RunTo c env ms p) {before last} (cut : TraceCut (ms p) before last)
-    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (lt : t < p) (made : MadeAt ms t n s x a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
-    (prospect : ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
-      j < t → ¬ Race (ms j).trace → y <+: s → SourceMember c.code g members k.index L.index true →
-      ReadLayer view (ms p) (ms j) g y k a) :
-    OutsideAt c env r ms p t n x a := by
-  intro i s₀ st₀ f A begins _ _ e u m z w d first from_ passed refers after pre prior writes cov
-  obtain ⟨program, mine | ⟨less, v, y, diff, ⟨l, k, mv, my, tl, tk, origin, site, ne⟩, vz, ys, _⟩⟩ :=
-    touch_source run I.values I.rows I.states I.counted begins first lt made from_ passed refers named
-      after pre prior writes cov
-  · exact ⟨mine, program⟩
+    {u m z w d v y} (less : u < t) (prior : MadeAt ms u m z w d)
+    (writes : d.writes = true) (program : ¬ OwnRelease (ms u) z d) (cov : d.place.covers a.place = true)
+    (diff : v ≠ y) (siblings : HeldLive.Siblings (ms u) v y) (vz : v <+: z) (ys : y <+: s) :
+    ∃ j st g members cells next k l, MemberLaunch c env ms p j st g members cells next y k ∧
+      MemberLaunch c env ms p j st g members cells next v l ∧ k.index ≠ l.index ∧ j < u ∧
+      ¬ Race (ms j).trace ∧ ListedAt view.views (launchDenotes view) (ms p) (ms j) g v l d ∧
+      ¬ ReadLayer view (ms p) (ms j) g y k a := by
+  obtain ⟨l, k, mv, my, tl, tk, origin, site, ne⟩ := siblings
   have bound := Nat.lt_trans less lt
   have path := run.before (Nat.le_of_lt bound)
   obtain ⟨j, st, g, members, cells, next, L⟩ := member_launched path my tk
@@ -130,13 +132,10 @@ theorem MemberInputs.outside (I : MemberInputs c env r J view ms p)
   have early := Nat.lt_trans L.begins.lt less
   have left := L.within (Nat.lt_trans early lt)
   have right := R.within (Nat.lt_trans early lt)
-  have actual := (history u m pre z w d prior writes program).2 j st g members cells next v l right
+  have actual := (history u m (.inl less) z w d prior writes program).2 j st g members cells next v l right
     R.begins.lt free vz
-  have read : ReadLayer view (ms p) (ms j) g y k a := by
-    obtain ⟨call, form⟩ := sourceMemberAt L.site L.index
-    cases call with
-    | false => exact ⟨a, ov_covers_refl _, I.other t n s x a lt made named _ _ _ _ _ _ _ _ left early free ys form⟩
-    | true => exact prospect _ _ _ _ _ _ _ _ left early free ys form
+  refine ⟨j, st, g, members, cells, next, k, l, left, right, ne.symm, L.begins.lt, free, actual, ?_⟩
+  intro read
   obtain ⟨b, covers, listed⟩ := read
   have launch : LaunchingAt c env (ms j) g :=
     ⟨run.started (Nat.le_of_lt left.begins.lt), free, _, _, _, _, L.site⟩
@@ -144,6 +143,29 @@ theorem MemberInputs.outside (I : MemberInputs c env r J view ms p)
     left right ne.symm listed actual writes
   have impossible := ov_apart_of_covers apart covers cov
   simp [Place.overlaps, ov_covers_refl] at impossible
+
+theorem MemberInputs.outside (I : MemberInputs c env r J view ms p)
+    (run : RunTo c env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    (prospect : ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
+      j < t → ¬ Race (ms j).trace → y <+: s → SourceMember c.code g members k.index L.index true →
+      ReadLayer view (ms p) (ms j) g y k a) :
+    OutsideAt c env r ms p t n x a := by
+  intro i s₀ st₀ f A begins _ _ e u m z w d first from_ passed refers after pre prior writes cov
+  obtain ⟨program, mine | ⟨less, v, y, diff, siblings, vz, ys, _⟩⟩ :=
+    touch_source run I.values I.rows I.states I.counted begins first lt made from_ passed refers named
+      after pre prior writes cov
+  · exact ⟨mine, program⟩
+  obtain ⟨j, st, g, members, cells, next, k, _, left, _, _, before_, free, _, excluded⟩ :=
+    I.common_write run cut lt made history less prior writes program cov diff siblings vz ys
+  have early := Nat.lt_trans before_ less
+  exfalso
+  apply excluded
+  obtain ⟨call, form⟩ := sourceMemberAt left.site left.index
+  cases call with
+  | false => exact ⟨a, ov_covers_refl _, I.other t n s x a lt made named _ _ _ _ _ _ _ _ left early free ys form⟩
+  | true => exact prospect _ _ _ _ _ _ _ _ left early free ys form
 
 /-- An earlier write already accounts for every later access below it,
 including a consumption. A position-word read cannot witness that write. -/

@@ -1035,6 +1035,7 @@ import Whitefoot.CallProof.MemberPairs
 import Whitefoot.CallProof.MemberHistory
 import Whitefoot.CallProof.MemberWalk
 import Whitefoot.CallProof.MemberStart
+import Whitefoot.CallProof.MemberTouches
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
 import Whitefoot.CallProof.RowNodes

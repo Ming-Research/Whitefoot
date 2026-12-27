@@ -32,8 +32,7 @@ theorem MemberLaunch.first (L : MemberLaunch c env ms p j st g members cells nex
   obtain ⟨_, step⟩ := run.2 _ more
   refine ⟨Nat.lt_succ_self _, ⟨_, _, _, ⟨run.started L.begins.lt, LateSteps.goingBefore step, child,
     rfl, rfl, [], rfl⟩, ?_⟩, fun _ _ _ _ gt less => by omega⟩
-  rw [L.id]
-  rfl
+  exact congrArg (fun z => (z, 0)) L.id.symm
 
 /-- A strand has only one first activation. Recover the launch and
 member index even when it was found at a different endpoint. -/
@@ -89,7 +88,8 @@ theorem MemberLaunch.argument (L : MemberLaunch code env path p j parent frame e
     (path (j + 1)).store.root? (.binding (y, 0) name) =
       (bindArgs {} (y, 0) (entries[k.index]'L.index).2).root? (.binding (y, 0) name) := by
   have h := L.installed.argsAll k.index _ (List.getElem?_eq_getElem L.index) name (by simp)
-  rw [L.id]
+  have id_ := L.id
+  subst y
   exact h
 
 end
