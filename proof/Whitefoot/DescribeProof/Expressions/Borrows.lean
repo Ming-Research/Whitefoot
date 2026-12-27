@@ -307,6 +307,22 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
+/-- Supply the two cuts of the parameter rule for a known-root borrow, including
+an empty path. The record lists come from the walker independently
+because a guard emits neither list. -/
+theorem OperandPremises.formationCuts
+    (given : OperandPremises env start received m prior s f K fn rd q written)
+    {p fuel name steps at_ r path ty extent later st b held c out acc events first next}
+    (place : placeActs rd name fuel p = some (steps, at_))
+    (edge : K.Edge (steps ++ .form name r path ty extent :: later) st b held)
+    (taken : ActsTaken (R.setting src) st steps b c held out)
+    (before : K.Stands first acc st b) (after : K.Stands next (acc ++ events) (st.applyAll steps) c) :
+    ∃ pre post, InRow R src m prior s f pre (steps ++ .form name r path ty extent :: later) st b held ∧
+      ValidWith m s f.readAct post (st.applyAll steps) c := by
+  obtain ⟨_, initial⟩ := given.inRow edge before
+  obtain ⟨_, final⟩ := given.inRow (K.edge_after (Formed.place_rootless place) edge taken) after
+  exact ⟨_, _, initial, final.2.1⟩
+
 /-- A borrow, of a run or of a place. -/
 theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start received m prior s f K fn rd q written)
     {n fuel : Nat} (le : fuel ≤ n) (places : PlacesTo K fn rd q written n) {o p : Tree}

@@ -101,7 +101,7 @@ private theorem at_guard (positions : GuardPositions source) (site : HeaderSite 
   rcases List.mem_cons.mp reads with ordinary | other
   · cases ordinary
     exact (positions fn (List.mem_of_find?_eq_some fn_) _ _ here atomic g test typed).elim
-  · rw [noMoves, List.map_nil, List.nil_append] at other
+  · simp only [noMoves, List.map_nil, List.append] at other
     split at other
     · cases List.mem_singleton.mp other
       refine ⟨s, here, atomic, test, typed, ?_⟩
@@ -125,7 +125,7 @@ private theorem test_end {W : (Held → Row Bool) → Row Bool} {o : ObjId} {a :
   · exact False.elim same
   · rename_i why why'
     have eq : why = why' := same
-    subst why'
+    rw [← eq]
     exact taken
 
 theorem guards_taken (places : PlacesStep) (forms : ReferencesForm)

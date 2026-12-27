@@ -68,14 +68,14 @@ theorem waiting_site {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     · apply (c.givesHeaders pt act).mono
       intro ctl given
       cases ctl
-      case atomicBegin => simpa only [GivenControl, hdr, if_neg here] using given
+      case atomicBegin => simpa only [GivenControl, hdr, ite_eq_right here] using given
       all_goals exact given
   obtain ⟨g, rest, stack, same⟩ := waitingHeader_of_rows (c := R.started src start received) rows reach
     (List.mem_of_find?_eq_some found) mode
   rw [frames] at stack
   cases stack
   have bit : header.readOnly = !header.readOnly := by
-    simpa only [hdr, if_pos rfl] using congrArg Atomic.readOnly same
+    simpa only [hdr, ite_eq_left rfl] using congrArg Atomic.readOnly same
   cases b : header.readOnly <;> rw [b] at bit <;> cases bit
 
 end Kernel.DescribeProof
