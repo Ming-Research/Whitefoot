@@ -25,27 +25,27 @@ theorem Does.weaken {P : Type} {r : StrandReach} {Post Post' : Store → List Ro
 
 /-- Hidden bindings `names` of the activation `act` that no reference selects a
 place of, neither one the trace holds nor one the row from `start` makes. -/
-structure Unselected {P : Type} (m : Machine P) (r : StrandReach) (start : Row P) (act : ActId) (names : List String) :
+structure ReturnSlotsUnselected {P : Type} (m : Machine P) (r : StrandReach) (start : Row P) (act : ActId) (names : List String) :
     Prop where
   trace : ∀ x ∈ names, Unreferred m.trace (.binding act x)
   records : ∀ x ∈ names, ∀ next t acc, RowPrefix r start m.store next t acc → RefsApart (.binding act x) acc
 
-theorem Unselected.after {P : Type} {m : Machine P} {r : StrandReach} {start : Row P} {act : ActId} {names : List String}
-    (h : Unselected m r start act names) {s : StrandId} {next : Row P} {t : Store} {acc : List RowEvent}
+theorem ReturnSlotsUnselected.after {P : Type} {m : Machine P} {r : StrandReach} {start : Row P} {act : ActId} {names : List String}
+    (h : ReturnSlotsUnselected m r start act names) {s : StrandId} {next : Row P} {t : Store} {acc : List RowEvent}
     (path : RowPrefix r start m.store next t acc) :
     ∀ x ∈ names, Unreferred (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act x) := fun x mem =>
   unreferred_emit (h.trace x mem) (h.records x mem _ _ _ path)
 
-theorem Unselected.fewer {P : Type} {m : Machine P} {r : StrandReach} {start : Row P} {act : ActId}
-    {names names' : List String} (h : Unselected m r start act names) (sub : ∀ x ∈ names', x ∈ names) :
-    Unselected m r start act names' :=
+theorem ReturnSlotsUnselected.fewer {P : Type} {m : Machine P} {r : StrandReach} {start : Row P} {act : ActId}
+    {names names' : List String} (h : ReturnSlotsUnselected m r start act names) (sub : ∀ x ∈ names', x ∈ names) :
+    ReturnSlotsUnselected m r start act names' :=
   ⟨fun x mem => h.trace x (sub x mem), fun x mem => h.records x (sub x mem)⟩
 
 /-- A row that writes values into such bindings goes on with a store that
 agrees with the one before but there, every reference at another root as valid
 as it was. -/
 theorem does_slots {P : Type} {m : Machine P} {s : StrandId} {act : ActId} {r : StrandReach} (plain : r.redirect = [])
-    {start next : Row P} {names : List String} (apart : Unselected m r start act names)
+    {start next : Row P} {names : List String} (apart : ReturnSlotsUnselected m r start act names)
     {Post : Store → List RowEvent → Control P → Prop} {Site : Prop} :
     ∀ (ps : List (String × Held)), (∀ p ∈ ps, p.1 ∈ names) → ∀ {t : Store} {acc : List RowEvent},
       RowPrefix r start m.store (writeAll (ps.map fun p => (Place.binding act p.1, p.2)) next) t acc →

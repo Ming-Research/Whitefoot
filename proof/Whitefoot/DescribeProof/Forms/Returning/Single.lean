@@ -190,7 +190,7 @@ structure Returns : Prop where
   each : ReleasesEach (R.params src)
   listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
     stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel
-  apart : Unselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct
+  apart : ReturnSlotsUnselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct
     (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos)
   off : ∀ x ∈ slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ HasRoot st0 x
   names : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], referentBinding x = none

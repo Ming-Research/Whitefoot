@@ -117,7 +117,7 @@ theorem return_slot_free (premises : DescribePremises w permits src env entrySta
 
 theorem return_unselected (premises : DescribePremises w permits src env entryStart received) (plain : m.Plain)
     {names : List String} (kept : ∀ x ∈ names, Kept pos x) :
-    Unselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct names := by
+    ReturnSlotsUnselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct names := by
   have each : ∀ x ∈ names, SlotFree R src m f strand x := fun x mem =>
     return_slot_free premises plain (kept x mem).reserved
   exact ⟨fun x mem => (each x mem).trace, fun x mem => (each x mem).records⟩

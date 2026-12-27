@@ -311,7 +311,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     (edges : ∀ e ∈ returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k, e ∈ es)
     (some_ : returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k ≠ [])
     (made : Made R src m prior s f st0 done a) {aside : List String} (kept_ : ∀ x ∈ slotNames fn pos, x ∈ aside)
-    (apart : Unselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct
+    (apart : ReturnSlotsUnselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct
       (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
     (off : ∀ x ∈ aside ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ HasRoot (st0.applyAll done) x)
     (reserved : ∀ x ∈ aside ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ OpenName x)
@@ -353,7 +353,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
         fun p => (Place.binding f.readAct p.1, p.2) :=
     slots_pairs f.readAct (fun i => hiddenName s!"ret{i}" pos) _ hs
   have inside := slots_inside fn pos hs
-  have spare : Unselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct (slotNames fn pos) :=
+  have spare : ReturnSlotsUnselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct (slotNames fn pos) :=
     apart.fewer fun x mem => List.mem_append_left _ mem
   have absent : ∀ x ∈ slotNames fn pos, ¬ HasRoot (st0.applyAll done) x := fun x mem =>
     off x (List.mem_append_left _ (kept_ x mem))
