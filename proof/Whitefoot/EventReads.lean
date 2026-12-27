@@ -284,14 +284,14 @@ def argsKinded (prog : OwnProgram T) (runs : Nat → String → Option Bool) (fn
 
 /-- Whether an event of a body of `fn` gives each reference variable it binds,
 and each reference parameter it passes an argument to, a run exactly where the
-table says so. A payload binder and an atomic statement's binding hold one
-place, and an update's target is its callee's first parameter. -/
+table says so. A payload binder and each binding of an atomic statement hold
+one place, and an update's target is its callee's first parameter. -/
 def Ev.referencesFormed (prog : OwnProgram T) (runs : Nat → String → Option Bool) (fn : Nat) : Ev T → Bool
   | .formRef r p => placeRun (runs fn) p == runs fn r
   | .formRange r .. => runs fn r == some false
   | .formEntries r .. => runs fn r == some true
   | .selectRef _ _ binders => binders.all fun x => runs fn x.1 == none
-  | .atomicBegin x .. => runs fn x == none
+  | .atomicBegin x h g => (Ev.atomicBegin x h g).begun.all fun y => runs fn y == none
   | .call g args .. => argsKinded prog runs fn g args 0
   | .update _ g args _ => argsKinded prog runs fn g args 1
   | _ => true
