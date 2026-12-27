@@ -123,8 +123,10 @@ impl BuildCache {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// How many function analyses this handle's checks took from proof
-    /// receipts, and how many accepted analyses they recorded [MOD-8].
+    /// How many analyses this handle's checks took from proof receipts, and
+    /// how many accepted analyses they recorded [MOD-8]. A function's
+    /// judgment, its permissions and each answer about how it accumulates are
+    /// one analysis each.
     #[must_use]
     pub fn receipt_counts(&self) -> (u64, u64) {
         (
@@ -133,8 +135,8 @@ impl BuildCache {
         )
     }
 
-    /// How many function analyses this handle's checks ran afresh because no
-    /// receipt stood for them [MOD-8]: those whose key had no usable receipt,
+    /// How many analyses this handle's checks ran afresh because no receipt
+    /// stood for them [MOD-8]: those whose key had no usable receipt,
     /// and those that built no key.
     #[must_use]
     pub fn receipt_misses(&self) -> (u64, u64) {

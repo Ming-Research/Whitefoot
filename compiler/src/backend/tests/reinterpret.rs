@@ -3,7 +3,7 @@ use super::{compile, compile_and_run};
 /// Each integer pair reinterprets the operand its helper's parameter
 /// receives, so `main` observes the preserved bits at run time instead of a
 /// value the checker already knows from a literal. Each float pair starts from
-/// a NaN with bits of its own and reads back the one NaN's [OP-8].
+/// a NaN with bits of its own and reads back the one NaN's [OP-17].
 #[test]
 fn every_reinterpret_pair_preserves_its_source_value() {
     let source = br#"fn u8_from_i8(bits: i8) -> result: u8 pure {

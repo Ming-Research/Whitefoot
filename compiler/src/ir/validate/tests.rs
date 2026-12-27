@@ -304,7 +304,7 @@ fn with_run_only_operation(mut function: IrFunction) -> IrFunction {
     function.blocks[1].instructions[0] = IrInstruction::Define {
         result: IrValueId(3),
         ty: U64,
-        operation: IrOperation::SnapshotAtomicBegin,
+        operation: IrOperation::SharedFree { object: IrValueId(0) },
     };
     function
 }

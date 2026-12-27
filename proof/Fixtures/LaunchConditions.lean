@@ -216,7 +216,7 @@ theorem pairFacts : LaunchFactsHold pairCode takeAll pairJudges pairReading := b
   obtain ⟨⟨⟨⟨⟨_, held⟩, below⟩, _⟩, _⟩, _⟩ := ok
   refine ⟨SuffixCounter.lawfulA, ?_, ?_, ?_, held⟩
   · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩
-    exact ⟨rfl, rfl⟩
+    exact ⟨fun _ _ => rfl, fun _ _ => rfl⟩
   · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩ q _ says
     have e : q = .ltLen 0 w := beq_iff_eq.mp (show (q == Query.ltLen 0 w) = true from says)
     subst e
