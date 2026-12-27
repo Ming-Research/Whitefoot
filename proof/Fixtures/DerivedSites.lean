@@ -5,7 +5,7 @@ import Whitefoot.SourceSites
 Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests. A line marked
-#2148, #2166, #2167 or #2190 is a limit of the model, not the draft's answer:
+#2148, #2166, #2167, #2190 or #2209 is a limit of the model, not the draft's answer:
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -334,7 +334,7 @@ def expected : List (String × Source × List Listed) := [
   ("the same beside another element of what it leads to in the inner loop's",
     nested [] (first := ["    let q = r;"]) (reaching 3 "q" (reaching 3 "r"
       ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]) ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
-  ("each element of an array, through a reference that a loop of the iteration rebinds (#2167)",
+  ("each element of an array, through a reference that a loop of the iteration rebinds (#2209)",
     six (times 3 ["    let q = &a[i];", "    for (k in 0_u64..2_u64) {", "      set q^ = k;", "      set q = &a[i];", "    }"]), []),
   ("the elements of a parameter that is a run",
     pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[i] = i;"]), [([0], 1, .loop)]),

@@ -136,7 +136,7 @@ variable (c : MemberCtx)
 launch names its offsets. One that a formation captured is the one the last of
 its holders declared outside the member keeps, or, of a reference the member
 forms itself, one of its own. The member finds no target at the header of a
-loop of its own (#2167). -/
+loop of its own (#2209). -/
 def fromOutside (q : TargetPlace) : Option TargetPlace :=
   let own := fun (loop : SPos) => c.member.region.isPrefixOf loop
   if (q.offsets.any fun o => match o with | .header loop .. => own loop | _ => false) ||
@@ -146,7 +146,7 @@ def fromOutside (q : TargetPlace) : Option TargetPlace :=
 /-- The places a `place` node at a position may name: one, or, through a
 reference variable, one for each target the variable may have there
 (`RefFlow.targets`), none standing for one this reading does not resolve. What
-a `match` or an atomic statement binds has none (#2167). -/
+a `match` or an atomic statement binds has none (#2208). -/
 def placesAt (p : SPos) (t : Tree) : List (Option ResolvedPlace) :=
   match through? c.f p t with
   | some r => (c.flow.targets p r).map fun q => c.readFrom p t (q.bind c.fromOutside)
