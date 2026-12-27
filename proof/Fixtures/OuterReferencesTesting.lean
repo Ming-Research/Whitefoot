@@ -123,7 +123,11 @@ def singleDelivery (index : Nat) : Source :=
   let r := binderName "r" [1]
   let site : SourceSite := { fn := "paint", first := [3], count := 2 }
   let flags := (site.members secondCaseParams src).map fun ms =>
-    ms.map fun (m, proved) => (proved, m.leaves, m.mayWait, m.accesses.map (·.place.isSome))
+    ms.map fun (entry : Member SitePlace × Bool) =>
+      (entry.2, entry.1.leaves, entry.1.mayWait, entry.1.accesses.map fun (a : FootAccess SitePlace) => a.place.isSome)
+  let aliasSrc := oneVariant ["  let q = &a[0_u64];", "  let x = match tag {", "    Only() => {",
+    "      set r = &a[1_u64];", "      give 0_u64;", "    }", "  }", "  set r^ = 1_u64;", "  set q^ = 2_u64;"]
+  IO.println s!"alias sites={reprStr (derived aliasSrc)}"
   IO.println s!"delivery closed={w.closed} bindings={reprStr (w.at_ ([3], 0) r)} flags={reprStr flags}"
 
 /-- Each arm on its own writes distinct elements. With a swap, only comparing
