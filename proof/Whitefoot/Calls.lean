@@ -364,15 +364,16 @@ def besideOpened [DecidableEq T] (self : Boundary T K) (o : OverlapAt T) (p q : 
     | .refParam x, .state s => self.refParams.contains x && o.openedNames.contains s
     | _, _ => false
 
-/-- Whether `p` and `q` are rooted at states that atomic statements of the
-body open, declared with different types, and neither path holds a referent
+/-- Whether `p` and `q` start at distinct bindings of states that atomic statements
+of the body open, declared with different types, and neither path holds a referent
 step: an object keeps the type it was created with [SHARE-1], so the two
 bindings name different objects. Two states of one type may be one object,
 which a statement may name twice [SHARE-2]. -/
 def statesApart [DecidableEq T] (o : OverlapAt T) (p q : RPlace T) : Bool :=
   !p.hasDeref && !q.hasDeref &&
     match p.root, q.root with
-    | .state s, .state u => o.opened.any fun (x, t) => x == s && o.opened.any fun (y, t') => y == u && t != t'
+    | .state s, .state u =>
+      s != u && o.opened.any fun (x, t) => x == s && o.opened.any fun (y, t') => y == u && t != t'
     | _, _ => false
 
 /-- Whether two places at a point of `self`'s body are apart given that every

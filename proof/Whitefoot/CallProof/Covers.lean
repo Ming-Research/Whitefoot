@@ -397,7 +397,8 @@ theorem rowApart_grounds (H : CoversApart ok self o val now act)
         Separate o.tc val now act ⟨.state a', qs'⟩ ⟨.state a, ps'⟩ := by
     intro a a' ps qs h ps' qs'
     unfold statesApart at h
-    obtain ⟨⟨b, t⟩, mem, h⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp h).2
+    obtain ⟨_, h⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2
+    obtain ⟨⟨b, t⟩, mem, h⟩ := List.any_eq_true.mp h
     obtain ⟨named, h⟩ := Bool.and_eq_true_iff.mp h
     obtain ⟨⟨b', t'⟩, mem', h⟩ := List.any_eq_true.mp h
     obtain ⟨named', ne⟩ := Bool.and_eq_true_iff.mp h

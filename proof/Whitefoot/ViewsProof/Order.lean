@@ -280,8 +280,8 @@ private theorem statesApart_comm (o : OverlapAt T) (p q : RPlace T) : statesApar
     | rfl
     | (refine congrArg (_ && ·) (Bool.eq_iff_iff.mpr ?_)
        simp only [List.any_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq]
-       exact ⟨fun ⟨z, hz, h, w, hw, g, ne⟩ => ⟨w, hw, g, z, hz, h, fun eq => ne eq.symm⟩,
-         fun ⟨z, hz, h, w, hw, g, ne⟩ => ⟨w, hw, g, z, hz, h, fun eq => ne eq.symm⟩⟩)
+       exact ⟨fun ⟨names, z, hz, h, w, hw, g, ne⟩ => ⟨Ne.symm names, w, hw, g, z, hz, h, Ne.symm ne⟩,
+         fun ⟨names, z, hz, h, w, hw, g, ne⟩ => ⟨Ne.symm names, w, hw, g, z, hz, h, Ne.symm ne⟩⟩)
 
 /-- A function's row answers whether two places are apart alike in either
 order. -/

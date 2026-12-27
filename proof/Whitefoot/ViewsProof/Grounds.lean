@@ -150,7 +150,8 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
       (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
     obtain ⟨names, types⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2
     have binders := of_decide_eq_true names
-    obtain ⟨⟨x, t⟩, memS, h⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp h).2
+    obtain ⟨_, h⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2
+    obtain ⟨⟨x, t⟩, memS, h⟩ := List.any_eq_true.mp h
     obtain ⟨atS, h⟩ := Bool.and_eq_true_iff.mp h
     obtain ⟨⟨y, t'⟩, memU, h⟩ := List.any_eq_true.mp h
     obtain ⟨atU, differ⟩ := Bool.and_eq_true_iff.mp h
