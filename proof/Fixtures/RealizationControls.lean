@@ -295,6 +295,33 @@ private def sees (env : Env) (j : Nat) (ending : Bool) (d : Change) : Bool :=
 #guard sees {} 1 false .otherCallee
 #guard sees {} 2 true .valueReturned
 
+/-- Check the whole launch and both call rows at the state with the two
+initialized locals. A member must pass the starter's slot to the callee.
+Changing just the slot in the ownership body must break the match. -/
+private def matchesRow (j : Nat) (swap : Bool) (m : Machine SourcePt) : Option Bool := do
+  let st ← m.strand? []
+  let f :: _ := st.frames | none
+  guard (layout f.point == some (0, j) && st.pending.isEmpty)
+  let b := body 1
+  let node ← b.nodes[j]?
+  let node := if swap then storeCall 1 (if j == 1 then right else left) (if j == 1 then 3 else 5) (j + 1) else node
+  let c : Ctx String := { tc := firstCaseCells, pr := fun _ _ => false, body := b, node := j }
+  let input : AState String := { live := [left, right] }
+  let res := execRow st.reach (Code.rowAt overlapCaseCode f.point f.act) m.store []
+  let .ok _ _ _ := res | none
+  return stepRealizesAt (some (c, input, node)) (fun _ => 0) [b, signature] layout 0 m.store f.act
+    (rowStoreBefore overlapCaseCode m st f) st.frames res
+
+private def rowSeen (env : Env) (j : Nat) (swap : Bool) : Bool :=
+  anyWithin overlapCaseCode env (fun m => matchesRow j swap m == some (!swap))
+    (if j == 0 then 4 else 20) (Machine.start overlapCaseCode)
+
+#guard rowSeen {} 0 false
+#guard rowSeen overlapTaken 0 false
+#guard rowSeen {} 1 false
+#guard rowSeen {} 2 false
+#guard rowSeen {} 1 true && rowSeen {} 2 true
+
 /-- At both members, the induction sees just the starter. Its point keeps
 the member's row and the number of frames hidden behind it. At the empty
 return the node is the input of the following statement. -/
