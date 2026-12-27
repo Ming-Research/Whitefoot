@@ -103,6 +103,30 @@ def small : List String := ["  requires forall small(k in 0_u64..count): k < wor
 def limit (steps : List String) (before after : List String := []) : Source :=
   fill steps (guarded "i" ++ ["if words < 64_u64 {", "  let seen = a^[words];", "}"]) before after (clause := small)
 
+/-- At the higher iteration the instance gives `q < b.limit`, hence both
+writes miss the read at `mark`. No subscript of the invariant selects `q`. -/
+def typedLimit (steps : List String) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes ([
+    "struct Bounds {",
+    "  limit: u64;",
+    "  invariant (b): forall small(k in 0_u64..4_u64): k < b.limit;",
+    "}",
+    "fn fill(a: &Array<u64, 8>, b: Bounds, mark: u64) -> result: unit writes(a) contract {",
+    "  requires b.limit == mark;",
+    "} {",
+    "  for (",
+    "    i in 0_u64..4_u64,",
+    "    apart(p, q) {"] ++ steps.map ("      " ++ ·) ++ [
+    "    }",
+    "  ) {",
+    "    set a^[i] = i;",
+    "    if mark < 8_u64 {",
+    "      let seen = a^[mark];",
+    "    }",
+    "  }",
+    "  return unit;",
+    "}"]))))
+
 /-- What is listed of a verdict, and whether the loop is a site. -/
 def outcome (src : Source) : List (String × Bool) :=
   (certifiedOf src).map fun l =>
@@ -198,6 +222,12 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("one element of the only iteration, by a remainder that ends the range [OP-17]",
     fill [] ["set a^[0_u64] = i;"] (first := ["  let n = words % 2_u64;"]) (range := "n"), [("holds", true)]),
   ("a step that names a range fact, which the separation needs", limit ["use small(q);"], [("holds", true)]),
+  ("a type's range invariant separates the writes from the read",
+    typedLimit ["use small(b, q);"], [("holds", true)]),
+  ("the same without the written instance of the type's invariant",
+    typedLimit [], [("PAR-3: write a[i], read a[mark]", false)]),
+  ("the type's range invariant needs its bound value",
+    typedLimit ["use small(b);"], [("PRF-2", false)]),
   ("the same without it", limit [], [("PAR-3: write a[i], read a[words]", false)]),
   ("the same step where the first element is read",
     fill ["use small(q);"] (guarded "i" ++ ["let seen = a^[0_u64];"]) (clause := small),
