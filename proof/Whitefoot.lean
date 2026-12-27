@@ -1531,6 +1531,7 @@ import Whitefoot.DescribeProof.RootTypes.Taken
 import Whitefoot.DescribeProof.RootTypes.Rowed
 import Whitefoot.DescribeProof.RootTypes.Proved
 import Whitefoot.DescribeProof.KnownReferents.Targets
+import Whitefoot.DescribeProof.KnownReferents.Holds
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof

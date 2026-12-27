@@ -310,7 +310,8 @@ theorem stores_invariant (derives : State σ → Obligation → Bool) (st : Stat
     (site : String) : Stores A st (st.localInvariant derives inv site) := by
   unfold State.localInvariant
   split
-  · exact (stores_valuesFor _ _ _ _).trans (stores_addMapped _ _ _ _ _ _)
+  · exact (stores_valuesFor st (Stated.rel inv.rel).names (fun _ => none)
+      (some (Stated.rel inv.rel).readUses)).trans (stores_addMapped _ _ _ _ _ _)
   · exact .refl st
 
 /-! ## What a reference value refers to -/
@@ -601,7 +602,7 @@ theorem stores_act {st : State σ} (c : Clear A st) (act : Act σ) (h : FormsIn 
 theorem clear_acts : ∀ {acts : List (Act σ)} {st : State σ}, Clear A st → (∀ a ∈ acts, FormsIn A a) →
     Clear A (st.applyAll acts)
   | [], _, c, _ => c
-  | a :: acts, st, c, h =>
+  | a :: acts, _, c, h =>
     clear_acts (acts := acts) ((stores_act c a (h a List.mem_cons_self)).clear c) fun b hb =>
       h b (List.mem_cons_of_mem _ hb)
 
