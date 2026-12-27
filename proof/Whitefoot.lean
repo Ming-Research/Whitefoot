@@ -1417,6 +1417,7 @@ import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
+import Whitefoot.RowWalks
 import Whitefoot.LedPlaces
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
@@ -1481,6 +1482,7 @@ import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.DescribeProof.OwnWriteHistory
 import Whitefoot.DescribeProof.OwnWriteTaken
 import Whitefoot.DescribeProof.OwnWriteTyped
+import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
@@ -1495,6 +1497,8 @@ import Whitefoot.DescribeProof.EntryFrame
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
+import Whitefoot.DescribeProof.InPlaceCalls
+import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.BodyKept
