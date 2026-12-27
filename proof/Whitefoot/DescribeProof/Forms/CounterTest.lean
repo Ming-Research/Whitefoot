@@ -224,6 +224,7 @@ theorem for_header_takes (row : AtRow R src env entryStart m prior s f st0 stran
         gotx gotu side
     have along : Along R src m prior s f st0 inputs [.binder x "#upper" inside site] a _ :=
       begun.along.step (taken_here (act := .binder x "#upper" inside site) fun v _ covers => (taken v covers).1)
+        fun _ => rfl
     have roots : (st0.perform (.binder x "#upper" inside site)).roots = st0.roots := by
       obtain ⟨v, _, covers⟩ := begun.along.admits
       rw [← begun.along.begins] at covers

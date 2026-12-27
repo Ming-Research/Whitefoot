@@ -406,7 +406,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   scrutinee's type.
 - `counted`: a measure's value has no tag.
 - `plain`: what is moved is no reference parameter.
-- `spares`, `empty`, `fresh`: of the binding only the acts have that holds the
+- `spares`, `fresh`: of the binding only the acts have that holds the
   value of a match (`value_match_takes`). -/
 theorem match_takes
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
@@ -435,10 +435,13 @@ theorem match_takes
     (plain : ∀ w pl, c.kids = [.node "atom" [.leaf w, pl]] → ∀ near acts q root,
       placeActs rd (firstName pos "scrutinee") near pl = some (acts, q) → q.root = some root →
         (st0.applyAll acts).formal? root = none)
-    (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts → Along R src m prior s f st0 inputs acts b out →
-      Spares (st0.applyAll acts) f.readAct b (scrutineeName pos))
-    (empty : ∀ t' events c, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t' events c →
-      t'.root? (.binding f.readAct (scrutineeName pos)) = none)
+    (spares : ∀ acts v acc b out w, exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
+        s!"{pos}.{0} {"scrutinee"}" (dispatchedExpr c) = some (acts, v) → OnEdge R src f st0 acts →
+      Along R src m prior s f st0 inputs acts b out →
+      (∃ next, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next b.store acc) →
+      (∀ u, out u → CoversUnder (R.setting src) (st0.applyAll acts) b u →
+        contentIn (evalAll (R.setting src) u (st0.applyAll acts)) ((st0.applyAll acts).canon v) = some (.owned w)) →
+      tagOf w ≠ none → Spares (st0.applyAll acts) f.readAct b (scrutineeName pos))
     (fresh : ∀ (k : Nat) (a : Tree), (armsOf pi.stmt)[k]? = some a →
       ∀ x ∈ armBinders a, binderName x.2 (pos ++ [k]) ≠ scrutineeName pos)
     (stays : ∀ k, leavesAtomic fn.body pos pos (leavePhase k) = false)
@@ -461,7 +464,7 @@ theorem match_takes
     cases measured : (measured? (R.params src) (R.source src) (.node "place" ps)).isSome with
     | true =>
       refine value_match_takes row history is.self loops holds is.test is.expr declared (is.measured_row through measured)
-        (fun w pl eq => ?_) inside type (.inr (counted _ measured shown.symm)) fits arms full spares empty fresh stays
+        (fun w pl eq => ?_) inside type (.inr (counted _ measured shown.symm)) fits arms full spares fresh stays
         quiet begun
       rw [shown] at eq
       simp [placeExpr, Tree.kids] at eq
@@ -497,7 +500,7 @@ theorem match_takes
           (.inr ⟨rfl, kids⟩) (by rw [measure]; exact none_) none_ (.inl inside) inside type fits arms
           (fun no => by cases no) stays quiet begun
       · refine value_match_takes row history is.self loops holds is.test is.expr declared (by rw [same]; exact steps)
-          (fun w pl eq => moves ⟨w, pl, by rw [same] at eq; exact eq⟩) inside type ?_ fits arms full spares empty fresh
+          (fun w pl eq => moves ⟨w, pl, by rw [same] at eq; exact eq⟩) inside type ?_ fits arms full spares fresh
           stays quiet begun
         by_cases named : ∃ pl, c.kids = [.node "atom" [pl]] ∧ pl.prod = "place"
         · obtain ⟨pl, kids, place⟩ := named

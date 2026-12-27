@@ -370,7 +370,7 @@ theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel
     | [], values => cases values
     | [r], values =>
       obtain rfl := (List.cons.inj values).1
-      have said := says v holds covers
+      have said := (says v holds covers).1
       rw [expr_named gives, zero_name] at said
       exact said
     | _ :: _ :: _, values => cases values

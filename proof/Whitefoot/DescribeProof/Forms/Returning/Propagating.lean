@@ -242,9 +242,10 @@ theorem does_declare {stmt : Tree} {Post : Store → List RowEvent → Control S
     {aside : List String} {t : Store} {w : Owned} {next : Row SourcePt}
     (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.declare x root v ver]))
-    (at_ : a.place root = some (Place.binding f.readAct root))
+    (own : referentBinding root = none) (at_ : a.place root = some (Place.binding f.readAct root))
     (value : ∀ u, held u → CoversUnder (R.setting src) (st0.applyAll done) a u →
-      contentIn (evalAll (R.setting src) u (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned w))
+      contentIn (evalAll (R.setting src) u (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned w) ∧
+        ValueTyped (st0.applyAll done) u v)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.write (Place.binding f.readAct root) (.owned w) next) t acc)
     (beside : Beside f.readAct aside a.store t)
@@ -280,7 +281,8 @@ theorem does_declare {stmt : Tree} {Post : Store → List RowEvent → Control S
     obtain ⟨b, out, taken, store, placed, left⟩ := row.writes.takes s f strand row.ready row.at_
       (.declare x root v ver) (st0.applyAll done) a held acc (along.inRow valid.validWith edge) trivial
       (Place.binding f.readAct root) (some (.owned w)) (a.store.setRoot (.binding f.readAct root) (some (.owned w)))
-      (fun u holds covers => ⟨at_, (value u holds covers).symm⟩) (fun no => (quiet no).elim) rfl
+      (fun u holds covers => ⟨⟨own, at_, (value u holds covers).1.symm, rfl⟩, (value u holds covers).2⟩)
+      (fun no => (quiet no).elim) rfl
     have beside' := sameOn_setRoot beside (.binding f.readAct root) (some (.owned w))
     have keeps : KeepsReferences ((st0.applyAll done).perform (.declare x root v ver)) f.readAct
         (t.setRoot (.binding f.readAct root) (some (.owned w)))
@@ -298,9 +300,9 @@ theorem does_declare {stmt : Tree} {Post : Store → List RowEvent → Control S
       · refine (beside'.root (.binding f.readAct r.1) fun y mem is => ?_).symm.trans got
         rw [(Root.binding.inj is).2] at inside
         exact inside mem
-    have valid' := left _ _ (Or.inl ⟨_, _, _, _, path, move, by simp, rfl⟩) keeps
+    have valid' := left _ (Or.inl ⟨_, _, _, _, path, move⟩) keeps
     have rest := rest b out _ (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root }
-      (Place.binding f.readAct root) (.owned w)) (along.step taken) (by rw [store]; exact beside') placed store
+      (Place.binding f.readAct root) (.owned w)) (along.step taken fun _ => placed) (by rw [store]; exact beside') placed store
       (by rw [State.applyAll_append]; exact valid'.2.1 valid)
     refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
     · exact rest.1 t' events c eq
@@ -411,7 +413,7 @@ theorem outcome_failed {stmt : Tree} (row : AtReads R src env entryStart m prior
   unfold State.actsFormed at constructs
   have constructs := (Bool.and_eq_true_iff.1 constructs).1
   have left := leave_aside at_ spares held
-  have along1 := along.step left
+  have along1 := along.step left fun _ => rfl
   have value1 : ∀ w, FromAct (st0.applyAll done) (.leave o) a a held w →
       CoversUnder (R.setting src) (st0.applyAll (done ++ [.leave o])) a w →
         contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.leave o])))
@@ -424,7 +426,7 @@ theorem outcome_failed {stmt : Tree} (row : AtReads R src env entryStart m prior
     (ws := [y]) row.laws wf' constructs typed fun w holds covers => by
       have here := contentValue_of (value1 w holds covers)
       simp only [List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, here] <;> rfl
-  refine ⟨_, along1.step taken, fun w from_ => ?_⟩
+  refine ⟨_, along1.step taken fun _ => rfl, fun w from_ => ?_⟩
   have last : st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) =
       (st0.applyAll (done ++ [.leave o])).perform (.construct failed k [(step, pay)] ty) := by
     rw [State.applyAll_append]
@@ -462,6 +464,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
     {ty : (R.setting src).Ty} (typed : (st0.applyAll done).tyOf ((st0.applyAll done).canon v) = some ty)
     (value : ∀ u, held u → CoversUnder (R.setting src) (st0.applyAll done) a u →
       contentIn (evalAll (R.setting src) u (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned w))
+    (fits : typedHeld (R.setting src) (.owned w) ty = true)
     (read : OutcomeRead (R.setting src) (R.params src) (R.source src) ty
       (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
     (spares : Spares (st0.applyAll done) f.readAct a (outcomeName pos))
@@ -536,14 +539,14 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         (fun e mem => listed e (List.mem_append_left _ mem)) (List.cons_ne_nil _ _)
         within.plain
       obtain ⟨b, out, along1, placed, store, past, _, says⟩ := outcome_read row.atReads h.history (heap := false)
-        edge4.before along rfl typed variants index field part value at_ spares valid
+        edge4.before along rfl typed variants index field part value fits (binder_own _ _) at_ spares valid
       have beside1 : Beside f.readAct (outcomeName pos :: aside) b.store t := by
         rw [store]
         exact beside_set beside _ _
       have own : b.place (binderName x pos) = some (Place.binding f.readAct (binderName x pos)) := by
         rw [placed]
         exact (row.places along edge rootless _).trans (reading_place (binder_own _ _))
-      refine does_declare row.atReads along1 edge4 own says path beside1 vacant
+      refine does_declare row.atReads along1 edge4 (binder_own _ _) own says path beside1 vacant
         (valid_of_trace h.history past f.readAct _).1 fun c out' t' acc' along2 beside2 placed2 store2 valid2 => ?_
       -- No binding the outcome was taken from is a root after these acts.
       have off : ∀ z ∈ takenNames (R.params src) (R.source src) name pi.stmt pos, ∀ r ∈
@@ -632,9 +635,9 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
     have edge5' := edge5
     rw [split_] at edge5'
     obtain ⟨b, out, along1, placed, store, past, spares1, says⟩ := outcome_read row.atReads h.history (heap := false)
-      edge5'.before.before along rfl typed variants index field part value at_ spares valid
+      edge5'.before.before along rfl typed variants index field part value fits (binder_own _ _) at_ spares valid
     obtain ⟨out', along2, failed⟩ := outcome_failed row.atReads edge5' along1 (by rw [placed]; exact at_) spares1
-      failedTyped says
+      failedTyped fun u holds covers => (says u holds covers).1
     rw [← split_] at along2 failed
     have back := valid_of_trace h.history past f.readAct
       (st0.applyAll (done ++ failing pos phase (some (result, k)) v))
@@ -678,7 +681,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       exact late fn' pos'
     · -- The binding only the acts have was declared, so it is the function's own.
       obtain ⟨_, _, _, _, _, _, _, plain, _, _⟩ := outcome_held row.atReads h.history (heap := false)
-        edge5'.before.before.before along rfl typed variants index value at_ spares valid
+        edge5'.before.before.before along rfl typed variants index value fits (binder_own _ _) at_ spares valid
       rw [split_, List.append_assoc] at eq
       obtain ⟨rfl, rfl⟩ := leave_only (fun act mem root is => by
         subst is
@@ -723,7 +726,6 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
 
 /-- **A propagation of an expression evaluated where it stands.**
 
-- `fits`: the value evaluated is of the type the reading gives the expression.
 - `read`: what the row and the setting read of a value of that type is the same
   [ERR-3].
 - `spares`, `unset`, `late`, `vacant`: nothing refers to the binding only the
@@ -739,12 +741,6 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     {ty : (R.setting src).Ty} (type : rd.exprTy e = some ty)
-    (fits : ∀ (acts : List (Act (R.setting src))) (v : String) (b : ArrivalAt (R.setting src)) (out : SValuation → Prop)
-      (h : Held), exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
-        s!"{pos}.{0} {"value"}" e = some (acts, v) → Along R src m prior s f st0 inputs acts b out →
-      (∀ u, out u → CoversUnder (R.setting src) (st0.applyAll acts) b u →
-        contentIn (evalAll (R.setting src) u (st0.applyAll acts)) ((st0.applyAll acts).canon v) = some h) →
-      ∀ w, h = .owned w → (R.setting src).typed w ty = true)
     (read : ∀ w, (R.setting src).typed w ty = true → OutcomeRead (R.setting src) (R.params src) (R.source src) ty
       (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
     (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts → Along R src m prior s f st0 inputs acts b out →
@@ -792,14 +788,18 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
     have stood := begun.stood
     rw [propagating_row kind form noValue kids ordinary right expr call object (no_instance gives name none),
       row.scope, row.fuels] at stood ⊢
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood ?_
+    refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood ?_
     intro o b out acc along _ stood says
     have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads e inside _ acts v
       gives _ _ _ _ (begun.along.inRow begun.stood.valid.validWith edge)).1 ty type
     cases o with
     | owned w =>
+      have fits : typedHeld (R.setting src) (.owned w) ty = true := by
+        obtain ⟨u, holds, covers⟩ := along.admits
+        exact (says u holds covers).2 ty type
       exact settles h row (.inl rfl) edges rootless edge along (aside := []) (fun _ mem => by cases mem) stood.path
-        (.refl _) stood.valid typed says (read w (fits acts v b out _ gives along says w rfl))
+        (.refl _) stood.valid typed
+        (fun u holds covers => (says u holds covers).1) fits (read w (Bool.and_eq_true_iff.1 fits).2)
         (spares acts b out edge rootless along) (unset acts edge rootless) late
         (fun y mem => by rw [List.mem_singleton.1 mem]; exact vacant _ _ _ stood.path) fresh
     | _ => exact does_outside fun owner => absurd owner forwarded_apart

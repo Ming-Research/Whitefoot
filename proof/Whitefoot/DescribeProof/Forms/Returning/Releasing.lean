@@ -232,7 +232,7 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       Along R src m prior s f st0 inputs done a held →
       OnEdge R src f st0 (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) →
       ValidAs m s f.readAct (events ++ pre) (st0.applyAll done) a →
-      KeepsReferences (st0.applyAll done) f.readAct t a.store →
+      KeepsReferences (st0.applyAll done) f.readAct t a.store → (∀ r ∈ rs, referentBinding r = none) →
       (∀ r ∈ rs, a.place r = some (Place.binding f.readAct r)) →
       (∀ r ∈ rs, ∃ w, (Place.binding f.readAct r, w) ∈ rel) →
       owedConsumes strand.reach [] rel = pre ++ rs.map (consumed f.readAct) →
@@ -240,7 +240,7 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
         b.place = a.place ∧ b.store = a.store.emptied (rs.map (Place.binding f.readAct)) ∧
         ValidAs m s f.readAct (events ++ owedConsumes strand.reach [] rel)
           (st0.applyAll (done ++ rs.map fun r => Act.write r [] .consumed (ver r))) b
-  | [], done, a, held, pre, along, _, valid, _, _, _, owes => by
+  | [], done, a, held, pre, along, _, valid, _, _, _, _, owes => by
     have owes : owedConsumes strand.reach [] rel = pre := by
       rw [owes]
       exact List.append_nil _
@@ -249,7 +249,7 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       exact along
     · rw [List.map_nil, List.append_nil, owes]
       exact valid
-  | r :: rs, done, a, held, pre, along, edge, valid, keeps, places, mine, owes => by
+  | r :: rs, done, a, held, pre, along, edge, valid, keeps, own, places, mine, owes => by
     obtain ⟨act, is⟩ : ∃ act : Act (R.setting src), act = .write r [] .consumed (ver r) := ⟨_, rfl⟩
     have shape : (done ++ (r :: rs).map fun r => Act.write r [] .consumed (ver r)) =
         done ++ [act] ++ rs.map fun r => Act.write r [] .consumed (ver r) := by
@@ -270,8 +270,9 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       (a.store.setRoot (.binding f.readAct r) none)
       (fun v _ covers => by
         rw [is] at fits ⊢
-        exact consumes_place fits covers (places r List.mem_cons_self))
-      (fun _ => .inr releases) rfl
+        exact ⟨consumes_place fits covers (places r List.mem_cons_self), own r List.mem_cons_self, fun _ => rfl,
+          fun _ no => nomatch no⟩)
+      (fun _ => ⟨t, .inr ⟨releases, rfl, events, _, ran⟩⟩) rfl
     have kept : KeepsReferences ((st0.applyAll done).perform act) f.readAct t
         (a.store.setRoot (.binding f.readAct r) none) := by
       intro y mem h there refers
@@ -286,15 +287,16 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
         cases refers
       · rw [Store.root?_setRoot_other _ _ fun is => same (Root.binding.inj is).2, ← eq]
         exact keeps z old h (by rw [eq]; exact there) refers
-    have valid' := (left [consumed f.readAct r] t (.inr ⟨releases, rfl, events, _, ran⟩) kept).2.1 valid
+    have valid' := (left t (.inr ⟨releases, rfl, events, _, ran⟩) kept).2.1 valid
     have state : (st0.applyAll done).perform act = st0.applyAll (done ++ [act]) := by
       rw [State.applyAll_append]
       rfl
     rw [state, List.append_assoc] at valid'
     rw [state, ← store] at kept
     obtain ⟨c, out', along', placed', store', valid''⟩ := releases_taken writes ready at_ formed ran owned ver rs
-      (along.step taken) edge valid' kept (fun x mem => by rw [placed]; exact places x (List.mem_cons_of_mem _ mem))
-      (fun x mem => mine x (List.mem_cons_of_mem _ mem)) 
+      (along.step taken fun _ => placed) edge valid' kept (fun x mem => own x (List.mem_cons_of_mem _ mem))
+      (fun x mem => by rw [placed]; exact places x (List.mem_cons_of_mem _ mem))
+      (fun x mem => mine x (List.mem_cons_of_mem _ mem))
       (owes.trans (List.append_assoc pre [consumed f.readAct r] (rs.map (consumed f.readAct))).symm)
     rw [shape]
     refine ⟨c, out', along', placed'.trans placed, ?_, valid''⟩
@@ -553,7 +555,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
   have keeps : KeepsReferences (st0.applyAll done) f.readAct t a.store := fun r mem h there _ =>
     (beside.root _ fun x hx is => off x hx ⟨r, mem, (Root.binding.inj is).2⟩).symm.trans there
   obtain ⟨b, out, along', placed, store, valid'⟩ := releases_taken writes ready at_ formed ran owned ver rs along edge
-    before keeps
+    before keeps (fun r mem => names r (inScope r mem))
     (fun r mem => by
       rw [places]
       exact reading_place (names r (inScope r mem)))

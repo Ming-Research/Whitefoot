@@ -235,7 +235,8 @@ theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) 
       have parts_ := Identities.acts_ok laws (done ++ acts) st0 wf
         (formed (done ++ acts) (more.flatMap (·.1) ++ after) (by rw [← List.append_assoc]; exact there))
       have formed' : (st0.applyAll (done ++ acts)).actsFormed (more.flatMap (·.1)) = true := all.2
-      have kept := rootless_kept laws taken' parts_.2 formed' (rootless_flat rootless) says v holds
+      have kept := rootless_kept laws taken' parts_.2 formed' (rootless_flat rootless)
+        (fun u holds covers => (says u holds covers).1) v holds
       rw [← State.applyAll_append] at kept
       exact kept covers
 

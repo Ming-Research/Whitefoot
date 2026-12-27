@@ -213,13 +213,14 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {written : Tree → Tree} {taken : List Place} {acc : List RowEvent} {s0 : Store}
   {Post : Store → List RowEvent → Control SourcePt → Prop}
 
-/-- What the reading gives of an operand the first row holds: an atom it
-types, or the move of a proper part of one of the owners `ended`, selected by
+/-- What the reading gives of an operand the first row holds: an atom it gives
+a type, or the move of a proper part of one of the owners `ended`, selected by
 no step through a reference or a run. -/
 inductive HeldAtom (fn : SourceFn) (pos : SPos) (rd : ActReads (R.setting src)) (written : Tree → Tree)
     (ended : List String) : Tree → Prop
   | value (ak : List Tree) : movedPart? (.node "atom" ak) = none →
-      (pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn → HeldAtom fn pos rd written ended (.node "atom" ak)
+      (pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn →
+      (rd.exprTy (atomExpr (.node "atom" ak))).isSome = true → HeldAtom fn pos rd written ended (.node "atom" ak)
   | part (ap : String) (w x : Tok) (steps : List Tree) (root : String) : steps.isEmpty = false →
       steps.any isReferentStep = false → (∀ s ∈ steps, hasNode s.kids "range_tail" = false) →
       rd.names.lookup x.text = some root → root ∈ ended →
@@ -290,7 +291,7 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
         (∀ r, b.place r = a.place r) →
         (∀ v', out v' → CoversUnder (R.setting src) (st0.applyAll (done ++ as)) b v' →
           contentIn (evalAll (R.setting src) v' (st0.applyAll (done ++ as))) ((st0.applyAll (done ++ as)).canon v) =
-            some h) →
+            some h ∧ ValueTyped (st0.applyAll (done ++ as)) v' v) →
         (∀ c ∈ ended, (st0.applyAll (done ++ as)).formal? c = none) → (∀ q ∈ taken, q ∈ taken1) →
         (∀ q ∈ taken1, q ∈ taken ∨ ∃ c ∈ ended, q.root = .binding f.readAct c) →
         (∀ y, movedPart? tree = some y → ∀ c, rd.names.lookup y = some c →
@@ -299,7 +300,8 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
           (holdAll (R.params src) (R.source src) f.readAct rd.names fuel pos ops next)) s1 acc := by
       intro b out s1 acc taken1 h along1 ahead1 same1 value1 plain1 sub1 from1 moved1
       refine does_ahead_declare row recording along1 bound (fun w holds covers =>
-        ⟨(same1 _).trans ((stands _).trans (reading_place (binder_own _ _))), (value1 w holds covers).symm⟩) ahead1
+        ⟨⟨binder_own _ _, (same1 _).trans ((stands _).trans (reading_place (binder_own _ _))),
+          (value1 w holds covers).1.symm, rfl⟩, (value1 w holds covers).2⟩) ahead1
         fun b2 out2 s2 acc2 along2 ahead2 same2 => ?_
       refine ih others (fun e mem => atoms e (List.mem_cons_of_mem _ mem)) along2 edge
         (fun c mem => row.formal? bound (fun act mem => by rw [List.mem_singleton.1 mem]; rfl) (plain1 c mem))
@@ -315,12 +317,12 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
     dsimp only at here
     unfold holdAll at ahead ⊢
     cases here with
-    | value ak whole_ inside =>
+    | value ak whole_ inside given =>
       rw [whole_] at atom
       have atom : atomActs rd (nm x) fuel (.node "atom" ak) = some (as, v) := atom
       refine does_ahead_atom row recording apart inside atom along bound.before ahead
         fun h b out s1 acc along1 ahead1 same1 value1 => ?_
-      exact after along1 ahead1 same1 value1
+      exact after along1 ahead1 same1 (fun w holds covers => (value1 w holds covers).imp_right fun typed => typed given)
         (fun c mem => row.formal? bound.before (holding_eats (atom_eats atom)) (plain c mem))
         (fun _ mem => mem) (fun _ mem => .inl mem) fun y part => by rw [whole_] at part; cases part
     | part ap w y steps root some_ owned bare look inside_ walked =>
@@ -406,7 +408,7 @@ theorem hold_takes (row : AtReads R src env entryStart m prior s f st0 strand fn
   have ran := prefix_runs ahead1.path
   have owed := owed_ended row.plain left_
   obtain ⟨b', out', along2, valid, holed, placed⟩ := ahead1.toLagging.releases row recording reads
-    (fun r => nm s!"{r} ended") move.ended some_ distinct along1 edge plain1
+    (fun r => nm s!"{r} ended") move.ended some_ distinct along1 edge plain1 own
     (fun c mem => by rw [stands1, reading_place (own c mem)])
     (fun c mem => by
       obtain ⟨e, inside, x, part, look⟩ := covered c mem
@@ -415,10 +417,7 @@ theorem hold_takes (row : AtReads R src env entryStart m prior s f st0 strand fn
     (fun before c after eq => ⟨s1, acc, [], left, _, before.map (consumeOf f.readAct), after.map (consumeOf f.readAct), ran, by
       rw [owed, eq, List.map_append, List.map_cons], rfl⟩)
     ⟨acc, _, ran⟩
-    fun x held at_ refers => ahead1.holed.complete.kept ⟨.binding f.readAct x, []⟩ held at_ (by
-      cases held with
-      | owned v => simp [Held.targets] at refers
-      | _ => rfl)
+    fun x held at_ refers => ahead1.holed.complete.references _ held at_ refers
   have owes : leftOwed strand.reach (st0.applyAll e.acts) f.readAct
       (.scopeExit [] left ({ pt with phase := second } : SourcePt)) = move.ended.map (consumeOf f.readAct) := owed
   refine ⟨e, mem, call, exit, opens, _, [], [], [], [], b', out', {

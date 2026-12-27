@@ -29,10 +29,10 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 /-- The consumption by which a binding ends. -/
 abbrev consumeOf (act : ActId) (c : String) : RowEvent := .access { kind := .consume, place := Place.binding act c } none
 
-/-- Each reference the store `s` holds in a binding of the activation the store
-`t` holds there. -/
+/-- Each reference the store `t` holds in a binding of the activation the store
+`s` holds there. -/
 def KeepsBound (act : ActId) (s t : Store) : Prop :=
-  ∀ x held, s.root? (.binding act x) = some held → held.targets.isNone = false → t.root? (.binding act x) = some held
+  ∀ x held, t.root? (.binding act x) = some held → held.targets.isNone = false → s.root? (.binding act x) = some held
 
 /-- One owner ends. -/
 theorem Lagging.release (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
@@ -40,7 +40,7 @@ theorem Lagging.release (row : AtReads R src env entryStart m prior s f st0 stra
     (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.write c [] .consumed ver]))
     (lag : Lagging R src m s f st0 acc done a taken s0) (plain : (st0.applyAll done).formal? c = none)
-    (at_ : a.place c = some (Place.binding f.readAct c)) (under : ∃ q ∈ taken, q.root = .binding f.readAct c)
+    (own : referentBinding c = none) (at_ : a.place c = some (Place.binding f.readAct c)) (under : ∃ q ∈ taken, q.root = .binding f.readAct c)
     (releases : RowReleases strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc
       (Place.binding f.readAct c))
     (ends : ∃ events ctl, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
@@ -74,7 +74,8 @@ theorem Lagging.release (row : AtReads R src env entryStart m prior s f st0 stra
   have put : a.store.put (Place.binding f.readAct c) none = some (a.store.setRoot (.binding f.readAct c) none) := rfl
   obtain ⟨b, out, more, store, placed, left⟩ := row.writes.takes s f strand row.ready row.at_ _ (st0.applyAll done) a
     held acc (along.inRow lag.valid edge) trivial (Place.binding f.readAct c) none _
-    (fun v _ covers => ⟨whole_place covers plain known at_, rfl⟩) (fun _ => .inr releases) put
+    (fun v _ covers => ⟨⟨whole_place covers plain known at_, rfl⟩, own, fun _ => rfl, fun _ no => nomatch no⟩)
+    (fun _ => ⟨final, .inr ⟨releases, rfl, ends⟩⟩) put
   have gone : b.store.root? (.binding f.readAct c) = none := by rw [store, Store.root?_setRoot_self]
   have off : ∀ (q : Place) held, b.store.get? q = some held → held.targets.isNone = false →
       q.root ≠ .binding f.readAct c := by
@@ -84,17 +85,14 @@ theorem Lagging.release (row : AtReads R src env entryStart m prior s f st0 stra
     cases root
   have keeps' : KeepsBound f.readAct final b.store := by
     intro x held at_ refers
-    have before := keeps x held at_ refers
     have ne : (Root.binding f.readAct x) ≠ .binding f.readAct c := by
       intro same
-      rw [same, whole] at before
-      cases before
-      cases refers
-    rw [store, Store.root?_setRoot_other _ _ ne]
-    exact before
-  have valid := (left _ final (.inr ⟨releases, rfl, ends⟩) fun r _ held at_ refers => by
-    rw [← store]
-    exact keeps' r.1 held at_ refers).1
+      rw [same, gone] at at_
+      cases at_
+    rw [store, Store.root?_setRoot_other _ _ ne] at at_
+    exact keeps x held at_ refers
+  have valid := (left final (.inr ⟨releases, rfl, ends⟩) fun r _ held at_ refers =>
+    keeps' r.1 held (by rw [store]; exact at_) refers).1
   have eating : Eating ([.write c [] .consumed ver] : List (Act (R.setting src))) := eating_one rfl
   have comes := row.comes along edge eating more
   have quiet : OtherSteps.Unbinding
@@ -218,6 +216,7 @@ theorem Lagging.releases (row : AtReads R src env entryStart m prior s f st0 str
     (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ ended.map fun c => .write c [] .consumed (ver c)))
     (lag : Lagging R src m s f st0 acc done a taken s0) (plain : ∀ c ∈ ended, (st0.applyAll done).formal? c = none)
+    (own : ∀ c ∈ ended, referentBinding c = none)
     (at_ : ∀ c ∈ ended, a.place c = some (Place.binding f.readAct c))
     (under : ∀ c ∈ ended, ∃ q ∈ taken, q.root = .binding f.readAct c)
     (only : ∀ q ∈ taken, ∃ c ∈ ended, q.root = .binding f.readAct c)
@@ -245,7 +244,7 @@ theorem Lagging.releases (row : AtReads R src env entryStart m prior s f st0 str
     have released := releases [] c rest rfl
     rw [List.map_nil, List.append_nil] at released
     obtain ⟨b, out, more, lag', placed, store, keeps'⟩ :=
-      lag.release row recording along first (plain c here) (at_ c here) (under c here) released ends keeps
+      lag.release row recording along first (plain c here) (own c here) (at_ c here) (under c here) released ends keeps
     cases rest with
     | nil =>
       have empty : (taken.filter fun q => !decide (q.root = .binding f.readAct c)) = [] := by
@@ -276,17 +275,18 @@ theorem Lagging.releases (row : AtReads R src env entryStart m prior s f st0 str
       obtain ⟨out', settled⟩ := lag'.settle reads (plain c here) known (at_ c here) whole (fun r mem => by
         rw [State.applyAll_append]
         exact acts_roots row.laws well formed.2 (eating_one rfl) mem) placed store more
-      exact ⟨_, out', along.step settled, fun r _ => (reads _ _).1, lag'.holed, placed⟩
+      exact ⟨_, out', along.step settled fun _ => placed, fun r _ => (reads _ _).1, lag'.holed, placed⟩
     | cons c' rest =>
       obtain ⟨fresh, distinct'⟩ := List.nodup_cons.1 distinct
       have apart : ∀ x ∈ c' :: rest, Root.binding f.readAct x ≠ .binding f.readAct c := fun x mem same =>
         fresh ((Root.binding.inj same).2 ▸ mem)
-      obtain ⟨b', out', along', valid, holed, placed'⟩ := ih (List.cons_ne_nil _ _) distinct' (along.step more)
+      obtain ⟨b', out', along', valid, holed, placed'⟩ := ih (List.cons_ne_nil _ _) distinct' (along.step more fun _ => placed)
         (by rw [← split_]; exact edge) lag' (fun x mem => by
           rw [State.applyAll_append]
           show ((st0.applyAll done).perform (.write c [] .consumed (ver c))).formal? x = none
           simp only [State.perform]
           exact write_formal?.trans (plain x (List.mem_cons_of_mem _ mem)))
+        (fun x mem => own x (List.mem_cons_of_mem _ mem))
         (fun x mem => by rw [placed]; exact at_ x (List.mem_cons_of_mem _ mem))
         (fun x mem => by
           obtain ⟨q, inside, root⟩ := under x (List.mem_cons_of_mem _ mem)

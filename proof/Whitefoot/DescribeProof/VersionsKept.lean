@@ -33,6 +33,7 @@ namespace Kernel
 namespace FormsProof
 
 open StateProof StateProof.Growing
+open StateProof.FollowsProof (rootFollows_formal admits)
 
 variable {σ : StateSetting}
 
@@ -139,14 +140,6 @@ theorem Carries.captures {S T : State σ} {mS mT : List (String × Option Held)}
   show (T.formal? r).bind _ = some x
   rw [c.formal r, formal, Option.bind_some, c.capture r d formal, content, Option.map_some, eq]
 
-/-- A root's content follows the store by `SlotAlike`. -/
-theorem slot_follows (free : Path → Bool) (x y : Option Owned) :
-    (match x, y with
-      | some x, some y => ownedAlike free [] x y
-      | none, none => true
-      | _, _ => free []) = true ↔ SlotAlike free [] x y := by
-  cases x <;> cases y <;> simp [SlotAlike]
-
 /-- A referent whose later version mixes the earlier one's content and what the
 store holds follows the store as the earlier one did. -/
 theorem root_carried {S T : State σ} {mS mT : List (String × Option Held)} (c : Carries S T mS mT)
@@ -155,20 +148,18 @@ theorem root_carried {S T : State σ} {mS mT : List (String × Option Held)} (c 
     (mix : ∀ h, contentIn mS d.capture = some h →
       OMix (contentValue mS e) (captureContents a.store h) (contentValue mT ver)) :
     rootFollows σ T b mT (capturesOf T mT) r ver = true := by
-  unfold rootFollows at follows ⊢
-  rw [formal] at follows
-  rw [c.formal r, formal]
-  dsimp only at follows ⊢
-  rw [c.capture r d formal]
   cases content : contentIn mS d.capture with
   | none =>
+    unfold rootFollows at follows
+    rw [formal] at follows
+    dsimp only at follows
     rw [content] at follows
     cases follows
   | some h =>
-    rw [content] at follows
-    dsimp only at follows ⊢
-    rw [store]
-    refine (slot_follows _ _ _).2 (slot_mix (fun q free => ?_) ((slot_follows _ _ _).1 follows) (mix h content))
+    rw [rootFollows_formal formal content] at follows
+    rw [rootFollows_formal ((c.formal r).trans formal) ((c.capture r d formal).trans content), store]
+    refine follow_mix (fun q free => ?_) follows (mix h content)
+    unfold admits at free ⊢
     cases below : h.placeBelow q with
     | none =>
       rw [below] at free

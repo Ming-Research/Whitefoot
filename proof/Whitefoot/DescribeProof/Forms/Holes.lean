@@ -104,22 +104,20 @@ theorem alike (h : Holed [] s t) : Alike s t :=
 
 theorem references (h : Holed taken s t) {σ : StateSetting} (st : State σ) (act : ActId) :
     KeepsReferences st act s t := by
-  intro r _ held at_ refers
-  refine h.complete.kept ⟨.binding act r.1, []⟩ held at_ ?_
-  cases held with
-  | owned v => simp [Held.targets] at refers
-  | _ => rfl
+  exact fun _ _ held there is => h.complete.references _ held there is
 
 theorem rootExists (h : Holed taken s t) (r : Root) : s.rootExists r = t.rootExists r := by
   cases r <;> simp only [Store.rootExists, h.acts]
 
 /-- The row takes a place the acts leave. -/
-theorem take (h : Holed taken s t) {q : Place} (put : s.put q none = some s') : Holed (q :: taken) s' t where
+theorem take (h : Holed taken s t) {q : Place} (put : s.put q none = some s')
+    (owned : ∀ x, s.get? q = some x → x.targets = none) : Holed (q :: taken) s' t where
   same p apart := (StateProof.get?_put_apart put (apart q List.mem_cons_self)).trans
     (h.same p fun x mem => apart x (List.mem_cons_of_mem _ mem))
   complete := by
-    have was := KeepsComplete.of_consume put
-    refine ⟨fun p x got whole => h.complete.kept p x (was.kept p x got whole) whole, fun p x y got there leaf => ?_⟩
+    have was := KeepsComplete.of_consume put owned
+    refine ⟨fun p x got whole => h.complete.kept p x (was.kept p x got whole) whole,
+      fun r x there is => was.references r x (h.complete.references r x there is) is, fun p x y got there leaf => ?_⟩
     cases before : s.get? p with
     | none =>
       rw [put_shrinks put before] at got
@@ -169,6 +167,12 @@ theorem close (h : Holed taken s t) (r : Root) (x : Option Held) :
         exact got
       · rw [Store.get?_setRoot_other _ _ at_] at got ⊢
         exact h.complete.kept p y got whole
+    · intro q y there is
+      by_cases at_ : q = r
+      · rw [at_, Store.root?_setRoot_self] at there ⊢
+        exact there
+      · rw [Store.root?_setRoot_other _ _ at_] at there ⊢
+        exact h.complete.references q y there is
     · intro p y z got there leaf
       by_cases at_ : p.root = r
       · rw [same p at_, there] at got
@@ -584,7 +588,7 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
   have quiet : ∀ o, OtherSteps.Unbinding
       (⟨s, .access { kind := .consume, place := p.redirectBy strand.reach.redirect }, o, false⟩ : Event) :=
     fun _ _ _ _ no => nomatch no
-  refine ⟨⟨h.holed.take hp, ?owned, ?rooted, h.placed, ?valid, ?logged, ?exactly⟩, .step h.path move, ?eaten⟩
+  refine ⟨⟨h.holed.take hp fun x got => by rw [hg] at got; cases got; rfl, ?owned, ?rooted, h.placed, ?valid, ?logged, ?exactly⟩, .step h.path move, ?eaten⟩
   case eaten =>
     intro q mem
     rcases List.mem_cons.1 mem with rfl | mem

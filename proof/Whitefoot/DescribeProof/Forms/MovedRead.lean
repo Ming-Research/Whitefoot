@@ -1,3 +1,4 @@
+import Whitefoot.RowActsStatements
 import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.Extend.Acts
@@ -98,7 +99,9 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     ActTaken σ st v a a (.read name root path) ∧
       contentIn (evalAll σ v (st.perform (.read name root path)))
         ((st.perform (.read name root path)).canon name) = some (.owned u) ∧
-      (st.perform (.read name root path)).isVal ((st.perform (.read name root path)).canon name) = true := by
+      (st.perform (.read name root path)).isVal ((st.perform (.read name root path)).canon name) = true ∧
+      ∃ t, (st.perform (.read name root path)).tyOf ((st.perform (.read name root path)).canon name) = some t ∧
+        typedHeld σ (.owned u) t = true := by
   have next : (st.readPlace name root path).WellFormed = true :=
     wellFormed_iff.2 (perform_addsWF laws (wellFormed_iff.1 well) _ formed).2
   simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -156,7 +159,7 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         have holds := (holdsRead_value laws next mem value reads content' (by
           rw [ofType]
           exact inTypeRange_of_typed laws fits)).content
-        refine ⟨⟨rfl, fun x inside unseen => ?_, ?_, holder, by rw [known]; rfl, ?_⟩, ?_, ?_⟩
+        refine ⟨⟨rfl, fun x inside unseen => ?_, ?_, holder, by rw [known]; rfl, ?_⟩, ?_, ?_, el, ?_, ?_⟩
         · have own : x.name = name := by
             rcases named.nodes x inside with old | own
             · rw [has_of_mem old] at unseen
@@ -188,6 +191,17 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
           obtain ⟨_, kind, _⟩ := m
           obtain ⟨_, rfl⟩ := value
           rfl
+        · show (st.readPlace name root path).tyOf ((st.readPlace name root path).canon name) = some el
+          rw [← called, tyOf_of_mem (wf_parts next).1 mem, ofType]
+        · unfold typedHeld
+          rw [Bool.and_eq_true]
+          exact ⟨inTypeRange_of_typed laws fits, fits⟩
+
+theorem holds_typed (laws : StateLaws σ) {w : Owned} {ty : σ.Ty} (h : σ.typed w ty = true) :
+    typedHeld σ (.owned w) ty = true := by
+  unfold typedHeld
+  rw [Bool.and_eq_true]
+  exact ⟨inTypeRange_of_typed laws h, h⟩
 
 theorem owned_under {s : Store} {r : Root} {path : Path} {v : Owned} {h : Held} (root : s.root? r = some (.owned v))
     (got : s.get? ⟨r, path⟩ = some h) : ∃ u, h = .owned u := by
@@ -352,7 +366,7 @@ theorem part_owned {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers :
     · cases place
 
 /-- After the read of an owned place its name has the value the store holds
-there. -/
+there, a value of the name's type. -/
 theorem read_value (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a b : ArrivalAt σ}
     {prior : SValuation → Prop} {name root : String} {path : SPath}
     (formed : (Act.read name root path : Act σ).formedIn st = true) (plain : st.formal? root = none) {q : Place}
@@ -360,7 +374,8 @@ theorem read_value (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     (got : a.store.get? q = some (.owned u)) {w : SValuation}
     (from_ : FromAct st (.read name root path) a b prior w) :
     contentIn (evalAll σ w (st.perform (.read name root path)))
-      ((st.perform (.read name root path)).canon name) = some (.owned u) := by
+      ((st.perform (.read name root path)).canon name) = some (.owned u) ∧
+      ValueTyped (st.perform (.read name root path)) w name := by
   obtain ⟨v, batch, holds, covers, fresh, _, _, same⟩ := from_
   have projection : st.projectionOf root = none := by
     unfold State.projectionOf
@@ -371,9 +386,14 @@ theorem read_value (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     rw [placeUnder_eq, projection] at before ⊢
     rw [evalAll_supply v st batch fresh]
     exact before
-  obtain ⟨_, value, isVal⟩ := read_taken laws well formed (coversUnder_supply batch fresh covers) plain place' got
+  obtain ⟨_, value, isVal, t, type, typed⟩ := read_taken laws well formed (coversUnder_supply batch fresh covers) plain place' got
   rw [← same _ isVal]
-  exact value
+  refine ⟨value, fun h t' content type' => ?_⟩
+  rw [← same _ isVal, value] at content
+  rw [type] at type'
+  cases content
+  cases type'
+  exact typed
 
 end FormsProof
 

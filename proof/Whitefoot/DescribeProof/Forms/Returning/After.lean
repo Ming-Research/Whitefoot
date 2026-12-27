@@ -134,7 +134,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 - `taken`, `free`: the row takes the value out of the slot `#result`, a place of
   which no reference selects.
-- `slot`: the slot holds what the acts named `result` [EXEC]. -/
+- `slot`, `owned`: the slot holds what the acts named `result` [EXEC], which is no
+  reference. -/
 theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 1 s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
@@ -145,6 +146,7 @@ theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd 
     (slot : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → ∀ w, held w →
       CoversUnder (R.setting src) st0 a w →
         contentIn (evalAll (R.setting src) w st0) (st0.canon s!"{pos}.0 {"result"}") = some h)
+    (owned : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → h.targets = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, none⟩ pi acc a held) :
     Does strand.reach
       (Reached R src m prior s f st0 inputs strand.reach
@@ -158,7 +160,7 @@ theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd 
     (caller := none) (act := f.readAct) kind
   have stood := begun.stood
   rw [steps] at stood ⊢
-  refine does_take row.plain free stood fun h' t acc got past => ?_
+  refine does_take row.plain free owned stood fun h' t acc got past => ?_
   refine h.does_beside row (.inr (.inl rfl)) edges rootless_nil begun.along past.path
     (sameOn_fewer past.aside fun r off z mem => off z (List.mem_append_right _ (by rw [taken]; exact mem)))
     past.valid past.entries fun y rs is values v holds covers => ?_
@@ -184,9 +186,10 @@ theorem propagates_after (h : Returns R src m prior s f st0 inputs strand fn pi 
     (slot : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → ∀ w, held w →
       CoversUnder (R.setting src) st0 a w →
         contentIn (evalAll (R.setting src) w st0) (st0.canon s!"{pos}.0 {"result"}") = some h)
+    (owned : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → h.targets = none)
     {ty : (R.setting src).Ty} (typed : st0.tyOf (st0.canon s!"{pos}.0 {"result"}") = some ty)
     (fits : ∀ w, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some (.owned w) →
-      (R.setting src).typed w ty = true)
+      typedHeld (R.setting src) (.owned w) ty = true)
     (read : ∀ w, (R.setting src).typed w ty = true → OutcomeRead (R.setting src) (R.params src) (R.source src) ty
       (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
     (spares : Spares st0 f.readAct a (outcomeName pos)) (unset : ¬ HasRoot st0 (outcomeName pos))
@@ -219,17 +222,18 @@ theorem propagates_after (h : Returns R src m prior s f st0 inputs strand fn pi 
     (pos := pos) (caller := none) (act := f.readAct) kind form noValue kids ordinary right
   have stood := begun.stood
   rw [steps] at stood ⊢
-  refine does_take row.plain free stood fun o t acc got past => ?_
+  refine does_take row.plain free owned stood fun o t acc got past => ?_
   cases o with
   | owned w =>
     refine settles h row (.inr (.inl rfl)) edges rootless_nil edge begun.along (aside := [hiddenName "result" pos])
-      (fun y mem => by rw [taken]; exact mem) past.path past.aside past.valid typed (slot _ got) (read w (fits w got))
+      (fun y mem => by rw [taken]; exact mem) past.path past.aside past.valid typed (slot _ got) (fits w got)
+      (read w (Bool.and_eq_true_iff.1 (fits w got)).2)
       spares unset late (fun y mem h' at_ => ?_) fresh
     rcases List.mem_cons.1 mem with is | mem
     · rw [is] at at_
       exact vacant _ _ _ past.path h' at_
     · rw [List.mem_singleton.1 mem] at at_
-      rcases past.emptied.slot with gone | same
+      rcases past.emptied.slot with ⟨gone, _⟩ | same
       · rw [gone] at at_
         cases at_
       · have got : a.store.root? (.binding f.readAct (hiddenName "result" pos)) = some (.owned w) := got
