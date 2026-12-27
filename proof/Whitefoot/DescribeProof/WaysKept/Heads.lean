@@ -383,30 +383,28 @@ theorem Kept.life (h : Kept s a m) {o : ObjId} {r : Option Place} {ps : List Pen
               cases ok
               exact base.receive (root_not_binding ob.kind o) (by simpa using hex) hput
 
-theorem Kept.reduceOne (h : Kept s a m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Kept s a n := by
+theorem Kept.reduceOne (h : Kept s a m) {r : StrandReach} {acts : List ActId} {part : CellPart}
+    (ok : reduceCell m y r acts part = .ok n) : Kept s a n := by
   simp only [reduceCell] at ok
-  split at ok
-  · split at ok
-    · split at ok
-      · cases ok
-      · exact (h.emit _ _).write ok
-    · cases ok
-  · split at ok
-    · exact (h.emit _ _).write ok
-    · cases ok
-      exact h.emit _ _
+  repeat' split at ok
+  all_goals first
+    | (cases ok; done)
+    | exact (h.emit _ _).write ok
+    | (cases ok; exact h.emit _ _)
 
-theorem Kept.reduceAll {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, Kept s a m → reduceCells m y r acts i cells = .ok n →
-      Kept s a n
-  | [], _, _, _, h, ok => by cases ok; exact h
-  | cl :: cs, m, n, i, h, ok => by
-    rw [reduceCells] at ok
+theorem Kept.reduceEach {r : StrandReach} {acts : List ActId} :
+    ∀ {parts : List CellPart} {m n : Machine P}, Kept s a m → reduceParts m y r acts parts = .ok n → Kept s a n
+  | [], _, _, h, ok => by cases ok; exact h
+  | _ :: _, _, _, h, ok => by
+    rw [reduceParts] at ok
     split at ok
     · rename_i _ first
-      exact Kept.reduceAll (h.reduceOne first) ok
+      exact Kept.reduceEach (h.reduceOne first) ok
     · cases ok
+
+theorem Kept.reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat} (h : Kept s a m)
+    (ok : reduceCells m y r acts i cells = .ok n) : Kept s a n :=
+  Kept.reduceEach (h.emit _ _) ok
 
 theorem Kept.results {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, Kept s a m → joinResults m y r ids = .ok n → Kept s a n
