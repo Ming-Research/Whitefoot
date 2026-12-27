@@ -467,8 +467,8 @@ def readsArgument (src : Source) : Bool := Id.run do
   let some f := src.fn? "main" | return false
   let some (m, _) := memberOf params src f [] (.statement [4] [4]) | return false
   let k := binderName "k" [1]
-  let element : TargetPlace := { place := ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩,
-    offsets := [.value k [4]] }
+  let element : TargetPlace :=
+    { place := ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩, offsets := [.value k [4]] }
   return m.accesses.any (fun a => !a.own && a.use == .read && a.place == some (.binding k)) &&
     m.accesses.any (fun a => !a.own && a.use == .read && a.place.any (·.toTargetPlace == element)) &&
     m.accesses.any (fun a => !a.own && a.use == .write && a.place == some (.binding (binderName "dst" [2])))
