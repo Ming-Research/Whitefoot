@@ -1,4 +1,5 @@
 import Whitefoot.Interface.Relations
+import Whitefoot.PointReading
 import Whitefoot.Release
 
 /-!
@@ -2137,6 +2138,9 @@ declares: the types of the bindings of the entry's caller that the start holds
 before the entry starts, by number [PROG-3]. -/
 structure NodeMap (P Ty : Type) where
   node : P → Option (Nat × Nat)
+  /-- A member's empty return runs no statement. Its state is the input
+  of the statement following the member, even while its callee runs. -/
+  memberEnd : P → Option (Nat × Nat) := fun _ => none
   caller : String → Option Ty := fun _ => none
   object : Nat → Option Ty := fun _ => none
 
@@ -2144,6 +2148,90 @@ instance {P Ty : Type} : CoeFun (NodeMap P Ty) fun _ => P → Option (Nat × Nat
 
 /-- A map of the points alone, for an entry that receives nothing. -/
 instance {P Ty : Type} : Coe (P → Option (Nat × Nat)) (NodeMap P Ty) := ⟨fun f => { node := f }⟩
+
+/-- The node whose input describes the bindings at this point. Only a
+member's end has a state but executes no node. -/
+def NodeMap.stateNode {P Ty : Type} (nodes : NodeMap P Ty) (pt : P) : Option (Nat × Nat) :=
+  nodes pt <|> nodes.memberEnd pt
+
+namespace MemberControl
+
+variable {P : Type} [PointReading P]
+
+/-- An edge of the launching body. A call that ends a loop's body can
+return to the head on the last edge of a group. -/
+def follows (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (prev : Node Ty) (pt : P) : Bool :=
+  (nodes.memberEnd pt).isNone && (nodes pt).any fun (g, j) =>
+    g == fn && decide (j < b.nodes.length) && (prev.succ.contains j || prev.back == some j)
+
+/-- The references installed by the launch are private to the member.
+They refer to whole bindings, with no selector evaluated at the launch. -/
+def arguments (b : Body Ty) (starter : ActId) (args : List (String × Held)) : Bool :=
+  decide (args.map Prod.fst).Nodup && args.all fun (x, h) =>
+    (b.decl? x).isNone && match h with
+    | .ref ⟨.binding a y, []⟩ [] => a == starter && (b.decl? y).isSome
+    | _ => false
+
+/-- The member's statement calls a function and binds no result. -/
+def callNode (node : Node Ty) : Bool :=
+  match node.evs.getLast? with
+  | some (.call _ _ _ [] false) => true
+  | _ => false
+
+/-- Follow the source edges from the launch through the call nodes to
+`next`. Both scheduling choices give member number `k` the same activation
+(`inOrderMembers`, `startMembers`). Each call reads the starter's bindings. -/
+def chain (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (next : P) :
+    Node Ty → Nat → List (P × List (String × Held)) → Bool
+  | prev, _, [] =>
+    follows b fn nodes prev next && ({ starter with point := next } : Frame P).readAct == starter.act
+  | prev, k, (pt, args) :: rest =>
+    let child := starter.origin ++ [k]
+    let member : Frame P := { point := pt, origin := child, act := (child, 0) }
+    follows b fn nodes prev pt && member.readAct == starter.act && arguments b starter.act args &&
+      match (nodes pt).bind (fun p => b.nodes[p.2]?) with
+      | some node => callNode node && chain b fn nodes starter next node (k + 1) rest
+      | none => false
+
+/-- A launch only changes control. Its successor is the first member. -/
+def launch (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (started : Nat)
+    (node : Node Ty) (members : List (P × List (String × Held))) (next : P) : Bool :=
+  starter.readAct == starter.act && node.evs.isEmpty && !members.isEmpty &&
+    chain b fn nodes starter next node started members
+
+/-- The point where a member returns and the frame it exposes describe
+the same state of the same activation. The return itself has no node. -/
+def resumes (nodes : NodeMap P Ty) (member below : Frame P) : Bool :=
+  (nodes member.point).isNone && member.act != member.readAct && member.readAct == below.readAct &&
+    (nodes.memberEnd member.point).any fun p => nodes below.point == some p && (nodes.memberEnd below.point).isNone
+
+/-- A member ends without executing an event or returning a value. -/
+def ends (nodes : NodeMap P Ty) (member below : Frame P) (row : Row P) : Bool :=
+  match row with
+  | .finish (.ret []) => resumes nodes member below
+  | _ => false
+
+/-- The control as seen by the single frame of the launching activation.
+The machine executes the original row. The ownership check uses the edge to
+the first member and, for each call, the successor exposed by its return. -/
+def read (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (f : Frame P) (rest : List (Frame P))
+    (started : Nat) (node : Node Ty) (ctl : Control P) : Option (Control P) :=
+  match ctl with
+  | .overlap ms _ next =>
+    match ms with
+    | [] => none
+    | (pt, _) :: _ => if launch b fn nodes f started node ms next then some (.goto pt) else none
+  | _ =>
+    if f.readAct == f.act then some ctl else
+    match ctl, rest with
+    | .call entry args [] resume, below :: _ =>
+      let returning := { f with point := resume }
+      if returning.readAct == f.readAct && resumes nodes returning below then
+        some (.call entry args [] below.point)
+      else none
+    | _, _ => none
+
+end MemberControl
 
 /-- The type of a root of the entry's caller. -/
 def NodeMap.callerTy {P Ty : Type} (nodeOf : NodeMap P Ty) : Root → Option Ty

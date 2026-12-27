@@ -199,6 +199,103 @@ private def readsStarter (pos : SPos) (returning : Bool) (m : Machine SourcePt) 
 #guard [[2], [3]].all fun pos => [false, true].all fun returning =>
   anyWithin overlapCaseCode {} (readsStarter pos returning) 20 (Machine.start overlapCaseCode)
 
+namespace Group
+
+/-! The control of the conformance case, read at the launch, both calls and
+both ends. Only the part of the body the controls inspect is needed here.
+The two calls have the same signature, so checking only their arity would
+miss a change of order or callee. -/
+
+private def left := binderName "left" [0]
+private def right := binderName "right" [1]
+
+private def storeCall (callee : Nat) (x : String) (n : Int) (next : Nat) : Node String :=
+  let p : RPlace String := ⟨.binding x, []⟩
+  { evs := [.call callee [.ref p, .own (.lit (.int 64 false n))] [p] [] false], succ := [next] }
+
+private def body (callee : Nat) : Body String where
+  locals := [(left, "u64", .own), (right, "u64", .own)]
+  nodes := [{ succ := [1] }, storeCall callee left 3 2, storeCall 1 right 5 3, {}]
+
+private def signature : Body String where
+  params := [("slot", "u64", .ref), ("value", "u64", .own)]
+  results := ["unit"]
+
+private def layout : NodeMap SourcePt String where
+  node pt :=
+    if pt.returnsMember then none else
+    match pt.fn, pt.pos with
+    | "main", [2] => some (0, if pt.caller.isSome then 1 else 0)
+    | "main", [3] => some (0, 2)
+    | "main", [4] => some (0, 3)
+    | "store", [0] => some (1, 0)
+    | _, _ => none
+  memberEnd pt :=
+    if pt.fn == "main" && pt.returnsMember then
+      match pt.pos with
+      | [2] => some (0, 2)
+      | [3] => some (0, 3)
+      | _ => none
+    else none
+
+/-- Only change the indicated input to the check. -/
+private inductive Change where
+  | unchanged | reversed | otherBody | otherCallee | wrongNext | ownFrame | valueReturned
+  | duplicate | shadow | foreign
+  deriving DecidableEq
+
+private def changed (d : Change) (child : ActId) : Control SourcePt → Control SourcePt
+  | .overlap ms cells next =>
+    match d with
+    | .reversed => .overlap ms.reverse cells next
+    | .wrongNext => .overlap ms cells { next with pos := [3] }
+    | _ =>
+      match ms with
+      | (p, (x, v) :: args) :: rest =>
+        let first := match d with
+          | .ownFrame => ({ p with caller := some child }, (x, v) :: args)
+          | .duplicate => (p, (x, v) :: (x, v) :: args)
+          | .shadow => (p, (left, v) :: args)
+          | .foreign => (p, (x, Held.ref (Place.binding child left)) :: args)
+          | _ => (p, (x, v) :: args)
+        .overlap (first :: rest) cells next
+      | _ => .overlap ms cells next
+  | ctl => ctl
+
+/-- A missing frame or a stuck row gives no observation, so cannot pass
+either a positive or a negative check. -/
+private def check (d : Change) (j : Nat) (ending : Bool) (m : Machine SourcePt) : Option Bool := do
+  let st ← m.strand? []
+  let f :: rest := st.frames | none
+  let some (0, i) := layout.stateNode f.point | none
+  guard (i == j && f.point.returnsMember == ending)
+  let row := Code.rowAt overlapCaseCode f.point f.act
+  if ending then
+    let below :: _ := rest | none
+    return MemberControl.ends layout f below (if d == .valueReturned then .finish (.ret [u8 0]) else row)
+  let .ok store _ ctl := execRow st.reach row m.store [] | none
+  let b := body (if d == .otherCallee then 2 else 1)
+  let node ← b.nodes[j]?
+  let nodes : NodeMap SourcePt String := { layout with node := fun p =>
+    if d == .otherBody && p.pos == [3] then some (1, 2) else layout p }
+  let c : Ctx String := { tc := firstCaseCells, pr := fun _ _ => false, body := b, node := j }
+  let k := (m.counts f.origin).started
+  return (MemberControl.read b 0 nodes f rest k node (changed d (f.origin ++ [k], 0) ctl)).any
+    (controlMatches c 0 [b, signature, signature] nodes (fun _ => 0) {} node.evs store f.readAct)
+
+private def sees (env : Env) (j : Nat) (ending : Bool) (d : Change) : Bool :=
+  anyWithin overlapCaseCode env (fun m => check d j ending m == some (d == .unchanged))
+    (if j == 0 then 4 else 20) (Machine.start overlapCaseCode)
+
+#guard [{}, overlapTaken].all fun env =>
+  [Change.unchanged, .reversed, .otherBody, .wrongNext, .ownFrame, .duplicate, .shadow, .foreign].all
+    (sees env 0 false)
+#guard [1, 2].all fun j => sees {} j false .unchanged && sees {} (j + 1) true .unchanged
+#guard sees {} 1 false .otherCallee
+#guard sees {} 2 true .valueReturned
+
+end Group
+
 /-! ## Host termination and release -/
 
 /-- A shared object is created and a host call then ends the execution: no

@@ -1372,6 +1372,7 @@ import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.WholeRuns
+import Whitefoot.OwnProofs.MemberFrames
 import Whitefoot.TargetLayout
 import Whitefoot.StartTyped
 import Whitefoot.OwnTypes
