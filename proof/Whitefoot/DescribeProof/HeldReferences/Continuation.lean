@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.Transfers
+import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.OwnProofs.ExitSeparate
 
@@ -180,5 +180,83 @@ theorem in_place (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     rw [tyOf_cases wf wt quiet.1.adds.nodes (.inl has)] at type
     rw [known_in wf wt quiet.1.adds.nodes has] at known
     exact typed r ver p h t ty root at_ (valid r ver p mem own at_ still) content type ref known
+
+section
+open InPlaceCalls
+variable {st : State σ} {info : CallInfo σ}
+
+private theorem no_windows (refs : info.refs = []) (op : String) :
+    (tableCall st info op).windows = [] := by
+  cases windows : (tableCall st info op).windows with
+  | nil => rfl
+  | cons x xs =>
+    obtain ⟨k, t⟩ := x
+    have mem : (k, t) ∈ (tableCall st info op).windows := by rw [windows]; exact List.mem_cons_self
+    obtain ⟨_, _, _, listed, _⟩ := Extend.tableTarget_spec (Extend.windows_targets mem)
+    rw [refs] at listed
+    cases listed
+
+private theorem callValued_values (refs : info.refs = []) : callValued σ st info = st := by
+  have written : callWritten σ st info = st := by
+    unfold callWritten
+    rw [writes_none refs]
+    rfl
+  unfold callValued
+  rw [written]
+  cases op : σ.rowOp info.callee with
+  | none => rfl
+  | some name =>
+    dsimp only
+    rw [no_windows refs name]
+    rfl
+
+end
+
+/-- An origin supplies both the state invariant and the types of held
+references. Only the taken prefix must preserve them. -/
+def TypedPrefixes (R : Reader) (src : SourceProgram) : Prop :=
+  ∀ (p : SPt) (S : State (R.setting src)) (pre post : List (Act (R.setting src))),
+    (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src) →
+    S.WellFormed = true → ∀ a b inputs out, ActsTaken (R.setting src) S pre a b inputs out →
+    (∀ v, inputs v → CoversUnder (R.setting src) S a v → (∃ A, Alive (R.setting src) S v a A) ∧ TypedAt S v a) →
+    ∀ w, out w → CoversUnder (R.setting src) (S.applyAll pre) b w → TypedAt (S.applyAll pre) w b
+
+/-- At the second transfer the frame still names the source point, but
+the valuation and history come from the operation's continuation. -/
+theorem types_on_edge {env : Env} {start : EntryStart}
+    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (trace : ReadsTrace (R.setting src) (R.history src))
+    (point : ∀ s (f : Frame SourcePt) inputs,
+      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
+      HoldsInState R src (fun S v a => ∃ A, Alive (R.setting src) S v a A)
+        (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (types : TypesReferents R src env start m prior) (along : TypedPrefixes R src) :
+    TypesReferentsOnEdge R src env start m prior := by
+  rintro s f acts _ b out ⟨T, a, pre, post, held, listed, rfl, origin, taken⟩ w given cover
+  rw [List.append_assoc] at listed
+  cases origin with
+  | point S inputs state stands =>
+    exact types _ _ _ _ _ stands S _ pre (acts ++ post) listed state rfl b out taken w given cover
+  | called q before after info S inputs args a1 targs own r into state stands first _ same refs =>
+    obtain ⟨edge, formed, call⟩ := call_transfer know accepts into state
+    have wf := know.states _ _ state
+    have well := (Identities.acts_ok know.laws before S wf formed).2
+    have next := (callContinuation_quiet know.laws (wellFormed_iff.1 well) call).2.wellFormed
+    refine along _ _ pre _ listed next _ _ _ _ taken ?_ w given cover
+    intro u hu cov
+    have possible : ∃ v, args v ∧ CoversUnder (R.setting src) (S.applyAll before) a1 v := by
+      obtain ⟨⟨v, hv, cv, _⟩, _⟩ := hu
+      exact ⟨v, hv, cv⟩
+
+    have init := in_place know.laws well call (callValued_values refs) trace same
+      (fun _ h => before_place know.reads into first possible h) hu cov (by
+        intro v hv cv
+        have listed' := edge
+        rw [← List.append_nil before] at listed'
+        exact ⟨transfer_alive know accepts (pre := before) (post := []) listed' wf first
+          (point s f inputs stands S state) hv cv,
+          types _ _ _ _ _ stands S before before [] edge state (List.append_nil _).symm a1 args first v hv cv⟩)
+    obtain ⟨⟨A, al, _⟩, typed⟩ := init
+    exact ⟨⟨A, al⟩, typed⟩
 
 end Kernel.DescribeProof.HeldReferences
