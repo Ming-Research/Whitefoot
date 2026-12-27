@@ -276,6 +276,7 @@ private theorem ordered_values {ρ : RelSetting} {params : List (RootEntry ρ)} 
     | nil => cases names
     | cons a rest =>
       obtain ⟨head, tail⟩ := List.cons.inj names
+      change e.name = a.1 at head
       have distinct : ((a :: rest).map (·.1)).Nodup := names ▸ once
       obtain ⟨fresh, more⟩ := List.nodup_cons.1 once
       have first : (e.name, a.2) ∈ a :: rest := by rw [head]; exact List.mem_cons_self

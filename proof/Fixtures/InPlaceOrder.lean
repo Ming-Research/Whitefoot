@@ -33,7 +33,9 @@ def compareAtCall (swap : Bool) : Option Comparison := do
   let reading := InPlaceResults.reading tree
   let sp := { reading with declared := fun name => (reading.declared name).map fun d =>
     if swap && name == "<" then
-      { d with params := d.params.reverse, contract := { d.contract with params := d.contract.params.reverse },
+      { d with
+        params := d.params.reverse
+        contract := { d.contract with params := d.contract.params.reverse }
         ctx := { d.ctx with params := d.ctx.params.reverse } }
     else d }
   let code : SourceCode := { source := src, params := prm }
@@ -66,7 +68,9 @@ def compareAtCall (swap : Bool) : Option Comparison := do
     arguments := info.argumentsFormed here
     written := dc.args.map (·.1)
     declared := names
-    row, byParameter, reportedGiven := seen.given }
+    row
+    byParameter
+    reportedGiven := seen.given }
 
 #eval InPlaceMoments.expect "comparison in declared order" (compareAtCall false)
   (some ⟨[], true, true, ["a", "b"], ["a", "b"], true, true, true⟩)

@@ -196,30 +196,30 @@ theorem row_at (caller : p.caller = none) (found : src.fn? p.fn = some fn) (name
   have found : src.fn? fn.name = some fn := found
   rcases rowed with ⟨zero, none_, rfl⟩ | ⟨eleven, m, moved, rfl⟩
   · rcases named with ⟨_, names, _⟩ | ⟨m, some_, _⟩
-    · have none_ : partMove? pi.scope pi.stmt = none := by rw [sc, st]; exact none_
+    · have noMove : partMove? pi.scope pi.stmt = none := by rw [sc, st]; exact none_
       refine ⟨pi, st, sc.trans names.symm, ?_, fun act => ?_⟩
       · unfold statementRead
-        simp only [info, Option.map_some, none_]
+        simp only [info, Option.map_some, noMove]
         rw [st, sc, names]
       have zero : phase = 0 := zero
       subst zero
       unfold sourceRowOf sourceRowWith
-      simp only [found, info, stage, none_]
+      simp only [found, info, stage, noMove]
     · rw [none_] at some_
       cases some_
   · rcases named with ⟨none_, _⟩ | ⟨m', some_, names, _⟩
     · rw [none_] at moved
       cases moved
     · obtain rfl := Option.some.inj (some_.symm.trans moved)
-      have moved : partMove? pi.scope pi.stmt = some m' := by rw [sc, st]; exact moved
+      have hasMove : partMove? pi.scope pi.stmt = some m' := by rw [sc, st]; exact moved
       refine ⟨{ pi with stmt := m'.stmt, scope := m'.names pos ++ pi.scope }, rfl, by rw [names, sc], ?_, fun act => ?_⟩
       · unfold statementRead
-        simp only [info, Option.map_some, moved]
+        simp only [info, Option.map_some, hasMove]
         rw [sc, names]
       have eleven : phase = afterPartMove := eleven
       subst eleven
       unfold sourceRowOf sourceRowWith
-      simp only [found, info, stage, moved]
+      simp only [found, info, stage, hasMove]
       rfl
 
 end Row
