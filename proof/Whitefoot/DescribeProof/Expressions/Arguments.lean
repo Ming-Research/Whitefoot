@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.Expressions.Operations
+import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.OwnProofs.ReferenceNames
 
 /-!
@@ -366,7 +367,8 @@ theorem arguments_evaluated (given : OperandPremises env start received m prior 
     {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} {acc : List RowEvent} {k : List (String × Held) → Row Q}
     (edge : K.Edge (ps.flatMap (·.2.1) ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
-    (row : K.Stands (withArgs (R.params src) (R.source src) f.readAct rd.names fuel as k) acc st b) :
+    (row : K.Stands (withArgs (R.params src) (R.source src) f.readAct rd.names fuel as k) acc st b)
+    (present : OperandsPresent K (R.params src) (R.source src) rd.names fuel (as.map (·.2)) b.store) :
     Evaluated K (withArgs (R.params src) (R.source src) f.readAct rd.names fuel as) k (ps.flatMap (·.2.1))
       (fun st _ v args => ∃ hs, args = (as.map (·.1)).zip hs ∧
         OperandsStand rd st v (as.map (·.2)) (ps.map (·.2.2.1)) hs) (fun _ _ => True) [] acc st b held := by
@@ -375,12 +377,13 @@ theorem arguments_evaluated (given : OperandPremises env start received m prior 
   have names : (ps.map fun p => (p.2.1, p.2.2.1)).map (·.2) = ps.map (·.2.2.1) := by
     rw [List.map_map]
     rfl
-  have all := operands_evaluated given atoms (fuel := fuel) made typed (later := later) (st := st) (b := b)
-    (held := held) (acc := acc) (k := fun hs : List Held => k ((as.map fun x : String × Tree => x.1).zip hs)) (by rw [acts]; exact edge) placed
-    row
+  have all := operands_with_borrows given atoms (fuel := fuel) made typed (later := later) (st := st) (b := b)
+    (held := held) (acc := acc) (k := fun hs : List Held => k ((as.map fun x : String × Tree => x.1).zip hs))
+    (by rw [acts]; exact edge) placed row present
   rw [acts, names] at all
   exact all.map (g := fun hs : List Held => (as.map fun x : String × Tree => x.1).zip hs)
-    (g' := fun hs : List Held => (as.map fun x : String × Tree => x.1).zip hs) (like' := fun _ _ => True) (fun _ _ _ hs stands => ⟨hs, rfl, stands⟩) fun _ _ _ => trivial
+    (g' := fun hs : List Held => (as.map fun x : String × Tree => x.1).zip hs) (like' := fun _ _ => True)
+    (fun _ _ _ hs stands => ⟨hs, rfl, stands⟩) fun _ _ _ => trivial
 
 end Walk
 

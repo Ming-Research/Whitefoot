@@ -197,7 +197,7 @@ structure Known (w : Witness R) (permits : HostPermits) (src : SourceProgram) (e
   keys : KeepsRootKeys R src env start m prior
   writes : WritesTake R src env start m prior
   places : PlacesStep
-  atoms : AtomsStep
+  forms : ReferencesForm
 
 variable {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {tree : Tree}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {st : State (R.setting src)}
@@ -271,6 +271,32 @@ def Evaluates (R : Reader) (src : SourceProgram) (r : StrandReach) (rd : ActRead
       ∀ args t acc, FormsProof.Does r (fun t' events c => t' = t ∧ events = acc ∧ Q args c) (R.SiteReached src) (fin args)
         t acc
 
+/-- Only a borrow of a single place requires evidence of the target's existence.
+A range has its own forming act. -/
+def Present (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (rd : ActReads (R.setting src))
+    (as : List (String × Tree)) (Q : List (String × Held) → Control SourcePt → Prop) : Prop :=
+  ∀ fuel fin, Code.rowAt (R.code src) f.point f.act =
+      withArgs (R.params src) (R.source src) f.readAct rd.names fuel as fin →
+    (∀ args t acc, FormsProof.Does strand.reach (fun t' events c => t' = t ∧ events = acc ∧ Q args c)
+      (R.SiteReached src) (fin args) t acc) →
+    OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True)
+      (R.params src) (R.source src) rd.names fuel (as.map (·.2)) m.store
+
+theorem present_of_end (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) {as : List (String × Tree)}
+    {Q : List (String × Held) → Control SourcePt → Prop}
+    {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (passed : ∀ args, Q args c → ∀ x p keys, (x, Held.ref p keys) ∈ args → store.placeExists p = true) :
+    Present H ready found rd as Q := by
+  intro fuel fin row rest
+  rw [row] at ran
+  refine arguments_present (fun walk => walk) as ran ?_
+  intro args t acc run
+  obtain ⟨rfl, _, q⟩ := (rest args t acc).ok run
+  exact passed args q
+
 /-- A row that evaluates a call's arguments first ends with their values, or
 stops: for a reason of an operation's only where the edge has an undefined site
 among the acts of an argument. -/
@@ -284,7 +310,8 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     {Q : List (String × Held) → Control SourcePt → Prop}
     (leads : CallShape.Leads (Evaluates R src strand.reach rd f.readAct dc.args Q)
-      (Code.rowAt (R.code src) f.point f.act)) :
+      (Code.rowAt (R.code src) f.point f.act))
+    (present : Present H ready found rd dc.args Q) :
     FormsProof.Does strand.reach (Ends R src m prior s f strand st inputs rd before info dc.args Q)
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   rcases leads with ⟨fuel', fin, row, rest⟩ | ⟨why, row, owner⟩
@@ -293,9 +320,9 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
       ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
     have given := H.operands ready found at_
     have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
-    refine arguments_done rfl given (fun n => (operands_taken H.places H.atoms given n).2)
+    refine arguments_done rfl given (fun n => (operands_taken H.places H.forms given n).2)
       (made.parts fun _ _ _ h => h) (fun n hn => typed n (sub n hn)) (FormsProof.Along.start state stands) edge row
-      fun b out own args done => ?_
+      (present fuel' fin row rest) fun b out own args done => ?_
     obtain ⟨ok, stops⟩ := rest args b.store own
     refine ⟨fun t' events c eq => ?_, stops⟩
     obtain ⟨rfl, rfl, q⟩ := ok t' events c eq
@@ -488,6 +515,8 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (passed : ∀ entry args dests resume, c = .call entry args dests resume →
+      ∀ x p keys, (x, Held.ref p keys) ∈ args → store.placeExists p = true)
     (evaluates : c.evaluatesArguments = true) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨hg, ck, kids, sub⟩ := callOf_args is
@@ -499,7 +528,11 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
     exact ⟨rfl, rfl⟩
   have leads := call_leads H ready found at_ (siteless H ready ran evaluates) call is plain
   rw [← same.2] at leads sub
-  have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads).ok ran
+  have present : Present H ready found rd dc.args (Entered g) := by
+    refine present_of_end H ready found ran ?_
+    rintro args ⟨entry, dests, resume, eq⟩ x p keys mem
+    exact passed entry _ dests resume eq x p keys (List.mem_append_left _ mem)
+  have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads present).ok ran
   refine arguments_given H state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ends fun args q => ?_
   obtain ⟨entry, dests, resume, rfl⟩ := q
   refine ⟨.inl ⟨_, _, _, rfl⟩, fun names => ?_⟩
@@ -528,7 +561,12 @@ theorem started_given (H : Known w permits src env start received m prior) (read
   have made := given_of (sp := R.stateParams src) declared read
   have leads := start_leads H ready found at_ (siteless H ready ran evaluates) call is plain
   have listed := List.mem_append_right (R.symbolic src).continuations listed
-  have ends := (arguments_row H ready found at_ state stands listed call.call kids sub read leads).ok ran
+  have present : Present H ready found rd as Started := by
+    refine present_of_end H ready found ran ?_
+    intro args started x p keys mem
+    have no := ownedAll_plain started.1 (.ref p keys) (List.mem_map.2 ⟨_, mem, rfl⟩)
+    cases no
+  have ends := (arguments_row H ready found at_ state stands listed call.call kids sub read leads present).ok ran
   refine arguments_given H state listed hg ⟨_, made⟩ made.callee ends fun args q => ?_
   obtain ⟨owned, entry, dest, next, walk, rfl⟩ := q
   have plain := ownedAll_plain owned

@@ -3,6 +3,8 @@ import Whitefoot.DescribeProof.Expressions.OwnNames
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Transfers
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.SourceRowsProof
 
 /-!
 # A row that evaluates a call's arguments first (part L8, #2154)
@@ -63,6 +65,80 @@ end Typed
 
 /-! ## The arguments of a row -/
 
+/-! ## A place passed by reference existed when borrowed -/
+
+section Presence
+
+private theorem before_consume {s t : Store} {p q : Place} (put : s.put p none = some t)
+    (exists_ : t.placeExists q = true) : s.placeExists q = true := by
+  refine (PlaceFrame.put_exists_of_not_above put (q := q) ?_).symm.trans exists_
+  intro covers
+  apply Nat.le_of_not_lt
+  intro lt
+  obtain ⟨root, more, eq⟩ := ov_covers_iff.mp covers
+  unfold Store.placeExists at exists_
+  have held := List.all_eq_true.mp (Bool.and_eq_true.mp (Bool.and_eq_true.mp exists_).1).2
+    p.path.length (List.mem_range.mpr lt)
+  have same : (⟨q.root, q.path.take p.path.length⟩ : Place) = p := by
+    rw [root, ← eq, List.take_left]
+  rw [same, Store.holds, get?_put_self put] at held
+  cases held
+
+private def Needed (r : StrandReach) (u : Store) (evs : List RowEvent) (c : Control SourcePt)
+    (p : Place) (row : Row SourcePt) : Prop :=
+  ∀ s acc, execRow r row s acc = .ok u evs c → s.placeExists p = true
+
+private theorem needed_operands (r : StrandReach) (u : Store) (evs : List RowEvent) (c : Control SourcePt)
+    (p : Place) : OperandRelation (P' := SourcePt) (fun row _ => Needed r u evs c p row) where
+  outside := by intro _ _ _ ran; cases ran
+  read := by
+    intro q k l rest s acc ran
+    simp only [execRow] at ran
+    split at ran
+    · exact rest _ _ _ ran
+    · cases ran
+  consume := by
+    intro q k l mark rest s acc ran
+    simp only [execRow] at ran
+    split at ran
+    · have later := rest _ _ _ ran
+      exact before_consume (p := q.redirectBy r.redirect) (by assumption) later
+    · cases ran
+
+/-- The rest of the arguments only read and consume. A target present when the
+arguments are passed was thus present at the end of its own walk. -/
+theorem arguments_present {σ : StateSetting} {act : ActId} {E : Prop} {K : Walking σ SourcePt act E}
+    {r : StrandReach} {prm : RowParams} {source : Source} {names : List (String × String)} {fuel : Nat}
+    {u : Store} {evs : List RowEvent} {c : Control SourcePt}
+    (walks : ∀ {s W t events x}, K.Ends (α := Held) s W (.gives t events x) → Walks r s W (.gives t events x))
+    (as : List (String × Tree)) {initial : Store} {acc : List RowEvent} {fin : List (String × Held) → Row SourcePt}
+    (ran : execRow r (withArgs prm source act names fuel as fin) initial acc = .ok u evs c)
+    (present : ∀ args t acc, execRow r (fin args) t acc = .ok u evs c →
+        ∀ x p keys, (x, Held.ref p keys) ∈ args → t.placeExists p = true) :
+    OperandsPresent K prm source names fuel (as.map (·.2)) initial := by
+  induction as generalizing initial acc fin with
+  | nil => trivial
+  | cons a as ih =>
+    have first : ∀ x t events, K.Ends initial (withAtom prm source act names fuel a.2) (.gives t events x) →
+        execRow r (withArgs prm source act names fuel as fun args => fin ((a.1, x) :: args))
+          t (acc ++ events) = .ok u evs c := by
+      intro x t events took
+      have eq := walks took (fun x => withArgs prm source act names fuel as fun args => fin ((a.1, x) :: args)) acc
+      exact eq.symm.trans ran
+    constructor
+    · intro _ t events p keys took
+      let k := fun hs : List Held => fin ((a.1, Held.ref p keys) :: (as.map (·.1)).zip hs)
+      have needed : Needed r u evs c p (withAtoms prm source act names fuel (as.map (·.2)) k) :=
+        (needed_operands r u evs c p).atoms prm source act names fuel (as.map (·.2)) k k
+          (fun hs t' acc' h => present ((a.1, .ref p keys) :: (as.map (·.1)).zip hs)
+            t' acc' h a.1 p keys List.mem_cons_self)
+      exact needed t (acc ++ events) (first _ _ _ took)
+    · intro t events x took
+      exact ih (fin := fun args => fin ((a.1, x) :: args)) (first _ _ _ took) fun args t' acc' h y p keys mem =>
+        present ((a.1, x) :: args) t' acc' h y p keys (List.mem_cons_of_mem _ mem)
+
+end Presence
+
 section Row
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
@@ -106,6 +182,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
     (edge : FormsProof.OnEdge R src f st0 (ps.flatMap (·.2.1))) {fin : List (String × Held) → Row SourcePt}
     (row : Code.rowAt (R.code src) f.point f.act =
       withArgs (R.params src) (R.source src) f.readAct rd.names fuel as fin)
+    (present : OperandsPresent K (R.params src) (R.source src) rd.names fuel (as.map (·.2)) m.store)
     {Post : Store → List RowEvent → Control SourcePt → Prop}
     (rest : ∀ b out own args, Done R src m prior s f strand st0 inputs rd fuel as ps b out own args →
       FormsProof.Does strand.reach Post (R.SiteReached src) (fin args) b.store own) :
@@ -132,7 +209,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
     refine ⟨⟨m.store, ?_, FormsProof.keepsComplete_refl _, fun _ => rfl⟩, valid.validWith⟩
     rw [row]
     exact .entry
-  have walked := arguments_evaluated given atoms (fuel := fuel) (later := []) (k := fin) made typed on placed stands
+  have walked := arguments_evaluated given atoms (fuel := fuel) (later := []) (k := fin) made typed on placed stands present
   rw [row]
   cases walked with
   | stops why walk undefined =>

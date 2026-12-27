@@ -499,7 +499,11 @@ theorem target_moved {h : DescribePremises w permits src env start received}
       rw [walkEq]
       refine ⟨row.valid, .inr ⟨_, ?_, row⟩⟩
       exact (Seen.operands.operands _ _ _ _ _).2.1 _ _ _ fun z => .taken z.place (enter z.place))
+  have here := here.resolve_left fun missing => missing.1 rfl
   rw [walkEq] at here
+  have asWalk : ∀ {e : WalkEnd Held} {W : (Held → Row SourcePt) → Row SourcePt},
+      (takingWalk h free reach ready found plain writes).Ends b.store W e → Walks strand.reach b.store W e :=
+    fun walk => walk
   obtain ⟨u, path, _, same⟩ := row.stands
   obtain rfl := same trivial
   obtain ⟨fin, one, pass⟩ := FormsProof.ends_place (P := SourcePt) (r := strand.reach) (R.params src)
@@ -509,11 +513,11 @@ theorem target_moved {h : DescribePremises w permits src env start received}
     have whole := Walks.bind_stops (V := fun (z : KeyedPlace) (k : Held → Row SourcePt) => .read z.place k) one
     cases here with
     | stops why' walk undefined =>
-      have walk : Walks strand.reach b.store _ _ := walk
+      have walk := asWalk walk
       cases Walks.unique walk whole
       exact .inl ⟨_, one, undefined⟩
     | gives _ _ _ _ _ walk _ _ _ _ _ =>
-      have walk : Walks strand.reach b.store _ _ := walk
+      have walk := asWalk walk
       cases Walks.unique walk whole
   | gives s1 evs z =>
     have path := FormsProof.prefix_after path (pass _)
@@ -523,10 +527,10 @@ theorem target_moved {h : DescribePremises w permits src env start received}
       (read_where_takes step there)
     cases here with
     | stops _ walk _ =>
-      have walk : Walks strand.reach b.store _ _ := walk
+      have walk := asWalk walk
       exact absurd (Walks.unique walk whole) (by simp [WalkEnd.after])
     | gives events y' _ b1 out walk taken left value _ _ =>
-      have walk : Walks strand.reach b.store _ _ := walk
+      have walk := asWalk walk
       have left : ValidOn m s f.readAct acc events st b (st.applyAll acts) b1 := left
       have ends := Walks.unique walk whole
       simp only [WalkEnd.after, WalkEnd.gives.injEq] at ends
