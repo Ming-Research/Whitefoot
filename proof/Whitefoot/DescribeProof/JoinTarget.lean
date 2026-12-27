@@ -45,7 +45,6 @@ private theorem none_leave (at_ : stmtAt f.body pos = some t) (binds : spawnBind
   have end_ : (phase == 12) = false := beq_false_of_ne (by omega)
   unfold leavingRootsBy
   simp [info, stmt, kind, value, leavePhase, zero, end_, here, same]
-  exact List.filter_eq_nil_iff.2 fun b hb => by simp [hb]
 
 /-- Both destinations of phase five are in the block of the start and
 at the join site of the start. -/
@@ -91,7 +90,11 @@ private theorem chain_row {pi : PosInfo} (kind : pi.stmt.prod = "let_stmt")
       .finish (.joinOne (.binding act (binderName x pos)) ⟨name, q.1.1, q.1.2, none⟩) := by
   simp only [stmtRow, early5, kind, own, block, ↓reduceIte]
   simp only [chainAfter, dueFrom]
-  split <;> rfl
+  generalize (joinsAt f.body pos.dropLast ss
+    (siteKey ss (joinSiteOf f.body pos.dropLast ss (pos.getLast?.getD 0) x))).dropWhile
+    (· != pos.getLast?.getD 0) = chain
+  match chain with
+  | [] | [_] | _ :: _ :: _ => rfl
 
 /-- The row joins at the binding of the declaration on the edge, then
 resumes exactly at the destination of the edge. -/
