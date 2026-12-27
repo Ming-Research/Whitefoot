@@ -17,7 +17,14 @@ open Kernel DerivedSites AccumulatedForms
 /-! ## The programs -/
 
 /-- What a cell stands for, as the lists below write it. -/
-def told (c : SiteCell) : String := c.root
+def told (c : SiteCell) : String :=
+  let root := match c.shape.root with
+    | .refParam x => x ++ "^"
+    | _ => c.root
+  root ++ String.join (c.shape.steps.map fun
+    | .field i => s!".{i}"
+    | .at n => s!"[{n}]"
+    | .any => "[*]")
 
 /-- The binding `x` declared at statement `i` of the body, with steps below
 it. -/

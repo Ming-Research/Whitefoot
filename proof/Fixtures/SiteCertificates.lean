@@ -11,8 +11,9 @@ forms all of that and withholds the verdict for what it leaves out
 [PAR-1]'s conditions refuses it. An entry marked #2138 is a limit of the model:
 the draft judges its certificate, and this reading gives no verdict. The loop
 with the invariant is a site nevertheless, since what separates its iterations
-is proved without it, and it can only add facts. The entry marked #2139 is the
-same limit for a write that may accumulate an element.
+is proved without it, and it can only add facts. A certificate that holds of a
+loop that accumulates an element makes no site here: the launch gives no copies
+of elements (`SourceSite.wholeCells`).
 
 `rowSites_separate` is the race statement's part on what the judges separate,
 of the program whose pair only its step separates. Of its conditions this
@@ -108,8 +109,8 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words;"]), [("none", true)]),
   ("an element of one parameter from one of another",
     fill [] ["if i < 64_u64 {", "  let x = b^[i];", "  set a^[i] = x;", "}"] (second := true), [("holds", true)]),
-  ("one constant written to one element, which may accumulate (#2139)", fill [] ["set a^[0_u64] = 7_u64;"],
-    [("left out", false)]),
+  ("one constant written to one element, which accumulates", fill [] ["set a^[0_u64] = 7_u64;"],
+    [("holds", false)]),
   ("a sum of a binding declared outside, which accumulates",
     fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("holds", true)]),
   ("the same operation with nothing accumulated", fill [] ("let s = i +wrap 1_u64;" :: guarded "i"),

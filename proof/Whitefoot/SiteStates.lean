@@ -1,4 +1,4 @@
-import Whitefoot.SecondCaseState
+import Whitefoot.SiteTypes
 import Whitefoot.StateJudgments
 
 /-!
@@ -27,9 +27,9 @@ obligation this file does not form, which counts as not proved. That is a limit
 of this reading and not [PAR-1]'s: there an invariant of a member is a fact of
 the member where it is proved again, and a local one is no obligation (#2138).
 
-What types and declarations give is the second whole program's reading
-(`SecondCaseState.lean`), over any source, with the effect rows the source's
-functions declare; part L3 replaces it (#762).
+What types give is the reading of `SiteTypes.lean`, and what declarations give
+is the second whole program's (`SecondCaseState.lean`), over any source, with
+the effect rows the source's functions declare; part L3 replaces both (#762).
 -/
 
 namespace Kernel
@@ -80,10 +80,16 @@ def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowReg
   | some d => if (rowEntries d).any fun e => e.writes == writes && e.mayName x then [{ path := [] }] else []
   | none => []
 
-/-- What chapter 11 reads of a source: the second case's types, and the
-effect rows the source's functions declare. -/
+/-- What chapter 11 reads of a source: the second case's types with the
+source's structs, and the effect rows the source's functions declare. -/
 def siteStateSetting (src : Source) : StateSetting :=
   { secondCaseStateSetting with
+    toRelSetting := siteRelSetting src
+    typed := siteTyped src (typeFuel src * 2)
+    theoryContra := ObligationProblem.contra (siteRelSetting src)
+    theorySup := ObligationProblem.sup (siteRelSetting src)
+    partSteps := fieldSteps src
+    partDepth := ((src.structs.map fun s => fieldDepth src (typeFuel src) (.owned (structTy s.1))).foldl max 0)
     rowPaths := declaredRegions src false
     rowWrites := fun fn => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
       (declaredRegions src true fn x).map (x, ·) }
@@ -123,24 +129,42 @@ def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : Strin
   if (rowKeyParts r).1 == "array_filled" then
     match (rowKeyParts r).2, args, args.head?.bind fun x => st.tyOf (st.canon x) with
     | [t, n], [_], some ty =>
-      match (intSuffixes.find? (·.1 == t)).map (·.2), (arrayCount n).val with
-      | some (b, s), some _ => if MT.isInt ty b s then some .always else none
+      match siteTyOf src [t], (arrayCount n).val with
+      | some u, some _ => if MT.same ty (.owned u) then some .always else none
       | _, _ => none
     | _, _, _ => none
   else (readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args).map fun occ =>
     .occurrence (Inventory.of []) [] (withIntervals st args occ)
 
+/-- The contract of the function named at an entry or a call [REL-6], each
+measure it names read as one. -/
+def siteContract (src : Source) (name : String) : Option Contract :=
+  (src.fnDecl? name).bind fun d => (writtenContract d).map
+    (Contract.measures (siteRelSetting src) ((siteParamTys src name).map fun (x, ty, _) => (x, ty))
+      ((siteResult src name).map fun (_, t) => MT.owned t))
+
+/-- The functions a call of the source may name, as `secondCaseDeclared` gives
+them: the source's own, and the host function it declares. -/
+def siteDeclared (src : Source) (name : String) : Option (DeclaredFn (siteStateSetting src)) :=
+  if (src.fnDecl? name).isSome then do
+    let contract ← siteContract src name
+    let (r, t) ← siteResult src name
+    let params := (siteParamTys src name).map fun (x, ty, _) => (x, ty)
+    return { params := contract.params, contract, resultTy := MT.owned t,
+             ctx := { params, results := [(r, MT.owned t)] } }
+  else (secondCaseDeclared src name).map fun d =>
+    { params := d.params, contract := d.contract, resultTy := d.resultTy,
+      ctx := { params := d.ctx.params, results := d.ctx.results } }
+
 /-- What the symbolic code reads of a source's types and declarations. It is
 given no invariant, and no loop's certificate, whose steps are judged at two
 iterations (`CertifiedAt.judge`). -/
 def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) where
-  entry f := ((secondCaseStateParams src).entry f).map fun e =>
-    { fn := e.fn, params := e.params, contract := e.contract, ctx := {}, ranges := e.ranges }
-  declared n := (secondCaseDeclared src n).map fun d =>
-    { params := d.params, contract := d.contract, resultTy := d.resultTy,
-      ctx := { params := d.ctx.params, results := d.ctx.results } }
+  entry f := (siteContract src f.name).map fun contract =>
+    { fn := f.name, params := siteParamTys src f.name, contract, ctx := {} }
+  declared := siteDeclared src
   litTy := firstCaseLitTy
-  exprTy := secondCaseExprTy src
+  exprTy := siteExprTy src
   refOf := firstCaseRefOf
   stateOf := fun _ => none
   headerInvariants _ _ := []

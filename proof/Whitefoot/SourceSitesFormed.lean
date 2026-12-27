@@ -47,7 +47,7 @@ private theorem runLength_taken (prm : RowParams) (src : Source) (f : SourceFn) 
   split
   · rename_i longer
     simp only [Bool.and_eq_true, beq_iff_eq] at longer
-    obtain ⟨⟨⟨count, direct⟩, goes⟩, ok⟩ := longer
+    obtain ⟨⟨⟨⟨count, direct⟩, goes⟩, ok⟩, _⟩ := longer
     refine .inr ⟨direct, ?_, ok⟩
     rw [← count, Nat.add_sub_cancel]
     exact goes
@@ -94,7 +94,7 @@ private theorem loopSite_derived {prm : RowParams} {src : Source} {f : SourceFn}
     · rename_i holds
       simp only [Bool.and_eq_true, beq_iff_eq] at holds
       obtain rfl := List.mem_singleton.mp h
-      refine ⟨holds.2, .inr ⟨?_, f, found, rfl, pi, info, holds.1.1.1, holds.1.1.2⟩⟩
+      refine ⟨holds.1.2, .inr ⟨?_, f, found, rfl, pi, info, holds.1.1.1.1, holds.1.1.1.2⟩⟩
       show loopForm pi.stmt ≠ .run
       unfold loopForm
       split <;> intro e <;> cases e
@@ -279,7 +279,7 @@ private theorem permitted_startless {prm : RowParams} {src : Source} {s : Source
   rw [fn] at ok
   dsimp only at ok
   cases views : s.solo.mapM (fun m => memberOf prm src f s.outer m
-      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root))) with
+      ((cellsOf prm src f s.outer s.serves s.solo).map (·.shape))) with
   | none =>
     rw [views] at ok
     cases ok
@@ -335,7 +335,7 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
       rw [fn] at ok
       dsimp only at ok
       cases views : s.solo.mapM (fun m => memberOf base.params base.source f s.outer m
-          ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root))) with
+          ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.shape))) with
       | none =>
         rw [views] at ok
         cases ok

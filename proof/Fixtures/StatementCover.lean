@@ -71,7 +71,7 @@ def otherTouches (c : SiteCode) (forced : List String) (m m' : Machine SourcePt)
     (pt : Option SourcePt) : List SPos :=
   match c.ctxOf? m y, pt with
   | some x, some q =>
-    let x := x.withCells (x.cells ++ forced)
+    let x := x.withCells (x.cells ++ forced.map fun r => { root := .binding r, ty := (x.tys.lookup r).bind cellTy? })
     let accumulates := fun (i : Nat) (r : String) =>
       match c.launching? q with
       | some s => (s.cells c.base.params c.base.source).any (·.root == r)
@@ -79,8 +79,11 @@ def otherTouches (c : SiteCode) (forced : List String) (m m' : Machine SourcePt)
           (x.plainAccesses q.pos n).any fun a => match a.use with
             | .callWrite j _ _ => j == i
             | _ => false
-    if (stepAccesses m m' y).any fun a => x.cells.zipIdx.any fun (r, i) =>
-        ((ownerFor m y r).any fun act => (Place.binding act r).overlaps (m.standsFor a.place)) && !accumulates i r
+    if (stepAccesses m m' y).any fun a => x.cells.zipIdx.any fun (s, i) =>
+        match s.root with
+        | .binding r =>
+          ((ownerFor m y r).any fun act => (Place.binding act r).overlaps (m.standsFor a.place)) && !accumulates i r
+        | _ => false
     then [q.pos] else []
   | _, _ => []
 

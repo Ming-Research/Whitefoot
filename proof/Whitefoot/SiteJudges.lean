@@ -438,7 +438,7 @@ def setting : CertSetting (siteStateSetting src).toRelSetting
 /-- What the certificate's place gives its steps: the bindings live at the
 loop and its two names, of the binder's type. -/
 def scope : Scope (siteStateSetting src).toRelSetting :=
-  let tys := secondCaseBindings src l.f
+  let tys := siteBindings src l.f
   let live : List (String × MT) := (scopeAt l.f l.loop).filterMap fun (x, r) => (tys.lookup r).map (x, ·)
   let named : List (String × MT) := match l.names, tys.lookup (hiddenName "lower" l.loop) with
     | some (a, b), some t => [(a, t), (b, t)]
@@ -499,13 +499,13 @@ def judgesOf (prm : RowParams) (src : Source) (ms : List (Member SitePlace × Bo
     Judges SitePlace :=
   siteJudges prm src ((ms.filter fun x => !x.2).map (·.1)) loops
 
-/-- How the members `ms` accumulate the binding `r` [PAR-4], read with it as
+/-- How the members `ms` accumulate the places of the shape `s` [PAR-4], read with it as
 their only cell: by the row or the constant `Judges.cellAcc` finds. Where it is
 a constant, no member touches the cell otherwise than by assigning it: a member's
 copy of such a cell holds nothing before the member marks it, so a read of it,
 even one whose value nothing uses, would find none. -/
-def cellHow (prm : RowParams) (src : Source) (serves : Serves) (ms : List MemberCtx) (r : String) : Option CellBy :=
-  let ms := ms.map (·.withCells [r])
+def cellHow (prm : RowParams) (src : Source) (serves : Serves) (ms : List MemberCtx) (s : CellShape) : Option CellBy :=
+  let ms := ms.map (·.withCells [s])
   let uses := ms.flatMap fun c => c.view.accesses.map (·.use)
   match (siteJudges prm src [] []).cellAcc serves uses 0 with
   | some (.op key) =>
@@ -514,27 +514,42 @@ def cellHow (prm : RowParams) (src : Source) (serves : Serves) (ms : List Member
     let onlyMarks := uses.all fun
       | .markWrite .. => true
       | u => u.cell?.isNone
-    match ms.flatMap (·.marksOf r) with
+    match ms.flatMap (·.marksOf s) with
     | v :: vs => if onlyMarks && vs.all (· == v) then some (.mark v) else none
     | [] => none
   | none => none
 
-/-- The cells the members `ms` accumulate [PAR-4]: of the bindings declared
-outside them that they assign whole or pass to a function, those they accumulate
-in one way (`cellHow`). Each is judged by itself, so what bars one leaves the
-others. -/
+/-- Whether two members of a site may both reach one place of the shape `s`, one
+of them by a write: some two accesses of places that meet it are not separated.
+The iterations of a loop are two of one member. -/
+def contended (prm : RowParams) (src : Source) (serves : Serves) (ms : List MemberCtx) (s : CellShape) : Bool :=
+  let reach := ms.map fun c => (c.accesses.filterMap fun a =>
+    a.place.bind fun q => if !a.own && s.meets q.shape then some (a.use.writes, q) else none).eraseDups
+  let clash := fun (as bs : List (Bool × SitePlace)) => as.any fun (w, p) => bs.any fun (w', q) =>
+    (w || w') && siteSeparate prm src none p q != .proved
+  reach.zipIdx.any fun (as, i) => reach.zipIdx.any fun (bs, j) => (serves != .statements || i != j) && clash as bs
+
+/-- The cells the members `ms` accumulate [PAR-4]: of the places outside them
+that they assign or pass to a function, those they accumulate in one way
+(`cellHow`), shapes that meet taken as one. Each is judged by itself, so what
+bars one leaves the others. A shape that is no whole binding is a cell only where
+two members may reach one place of it (`contended`): elsewhere the accesses are
+separate and need no copies. -/
 def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
     (ms : List SoloMember) : List SiteCell :=
   let members := ms.map fun m => MemberCtx.of prm src f outer m
-  (members.flatMap (·.candidates)).eraseDups.filterMap fun r =>
-    (cellHow prm src serves members r).bind fun how => how.family?.map fun family => { root := r, how, family }
+  (CellShape.joined (members.flatMap (·.candidates))).filterMap fun s =>
+    (cellHow prm src serves members s).bind fun how =>
+      if s.isBinding || contended prm src serves members s then
+        how.family?.map fun family => { shape := s, how, family }
+      else none
 
 /-- The views of the members `ms` of one site, each with whether its obligations
 are proved, the cells they accumulate told as such; none when one of them has no
 view. -/
 def membersOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
     (ms : List SoloMember) : Option (List (Member SitePlace × Bool)) :=
-  ms.mapM fun m => memberOf prm src f outer m ((cellsOf prm src f outer serves ms).map (·.root))
+  ms.mapM fun m => memberOf prm src f outer m ((cellsOf prm src f outer serves ms).map (·.shape))
 
 /-! ## What a certificate's reading leaves out -/
 
@@ -657,8 +672,7 @@ def contradicts (p q : SitePlace) : Bool :=
 could change the verdict: a step names a range fact or a type's invariant, whose
 lookup [PRF-2] this reading does not make, or of two accesses that the reading
 leaves overlapping and that accumulate no listed cell, without the steps where
-there are any, the pair may accumulate one in a form this reading does not know
-(#2139), was compared in part (`pairPartial`, #2138), without a fact that holds
+there are any, the pair may accumulate one in a form this reading does not know, was compared in part (`pairPartial`, #2138), without a fact that holds
 where one of the accesses is made (`knowsMore`, #2138) or with facts that
 contradict each other (`contradicts`, #2138). -/
 def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
@@ -667,7 +681,7 @@ def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
   let named := v.steps.any fun
     | .named _ _ => true
     | _ => false
-  let cells := (cellsOf prm src l.f l.outer .certificate [.iteration l.loop]).map (·.root)
+  let cells := (cellsOf prm src l.f l.outer .certificate [.iteration l.loop]).map (·.shape)
   let c := MemberCtx.of prm src l.f l.outer (.iteration l.loop) cells
   let accesses := ((c.member.positions l.f).flatMap fun at_ => (c.statementAccesses at_).map (some at_, ·)) ++
     c.unseen.map (none, ·)
@@ -721,7 +735,7 @@ gives:
 - an invariant anywhere in the function, whose facts it does not read (#2138);
 - a step that names a range fact or a type's invariant (#2138);
 - two accesses left overlapping that may accumulate one cell in a form it does
-  not read, such as an element (#2139), or whose
+  not read, or whose
   offsets the reading compares without all that the states say of them, such as
   the facts and values that depend on a branch taken, or what the operation table
   says of a row's result beyond the comparisons `resultRels` gives, or that are

@@ -179,41 +179,17 @@ theorem statementAccesses_accumulates {p : SPos} {a : FootAccess SitePlace} {i :
           cases cell
           exact ⟨g, z, use⟩
       · exact .inl ⟨y, hy, Option.some.inj (of.symm.trans cell)⟩
-    · obtain ⟨⟨r, _⟩, _, rfl⟩ := List.mem_map.mp told
-      exfalso
-      have use : (x.otherRead r).use = ((x.cellOf (x.cellPlace r)).map fun j => otherUse j Use.read).getD Use.read := rfl
-      change (x.otherRead r).use.cell? = some i at cell
-      change (x.otherRead r).use.accumulates = true at acc
-      rw [use] at cell acc
-      cases of : x.cellOf (x.cellPlace r) with
-      | none =>
-        rw [of] at cell
-        cases cell
-      | some j =>
-        rw [of] at acc
-        cases acc
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp told
+      cases acc
 
-/-- Where a cell is accepted, a member whose cells are distinct has no access
-without a place: with one, `unseen` tells a read of the cell that accumulates
+/-- Where a cell is accepted, a member has no access without a place: with one, `unseen` tells a read of the cell that accumulates
 nothing. -/
-theorem view_placed (bindings : x.through = false) {i : Nat} (distinct : x.cells.Nodup) (listed : i < x.cells.length)
+theorem view_placed {i : Nat} (listed : i < x.cells.length)
     (all : ∀ a ∈ x.view.accesses, a.use.cell? = some i → a.use.accumulates = true) :
     ∀ a ∈ x.accesses, a.place ≠ none := by
   intro a ha none_
   have some_ : x.accesses.any (·.place.isNone) = true := List.any_eq_true.mpr ⟨a, ha, by rw [none_]; rfl⟩
-  have least : x.cells.findIdx? (· == x.cells[i]) = some i := by
-    refine List.findIdx?_eq_some_iff_getElem.mpr ⟨listed, beq_self_eq_true _, fun j lt => ?_⟩
-    intro same
-    exact List.pairwise_iff_getElem.mp distinct j i _ listed lt (beq_iff_eq.mp same)
-  have of : x.cellOf (x.cellPlace x.cells[i]) = some i := by
-    unfold cellOf cellPlace cellRoot
-    simp only [bindings, Bool.false_eq_true, ite_false]
-    exact least
-  have use : (x.otherRead x.cells[i]).use = .cellRead i false := by
-    show ((x.cellOf (x.cellPlace x.cells[i])).map fun i => otherUse i Use.read).getD Use.read = _
-    rw [of]
-    rfl
-  have mem : x.otherRead x.cells[i] ∈ x.view.accesses := by
+  have mem : x.otherRead i x.cells[i] ∈ x.view.accesses := by
     refine List.mem_append.mpr (.inr ?_)
     unfold unseen
     have some_cell : x.cells.isEmpty = false := by
@@ -221,20 +197,43 @@ theorem view_placed (bindings : x.through = false) {i : Nat} (distinct : x.cells
       | nil => rw [cells] at listed; exact absurd listed (Nat.not_lt_zero _)
       | cons _ _ => rfl
     rw [some_cell, some_]
-    exact List.mem_map.mpr ⟨x.cells[i], List.getElem_mem listed, rfl⟩
-  have told := all _ mem (by rw [use]; rfl)
-  rw [use] at told
-  cases told
+    exact List.mem_map.mpr ⟨(x.cells[i], i), List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem listed), rfl⟩
+  exact Bool.noConfusion (all _ mem rfl)
 
 end MemberCtx
 
 /-! ## The cells of a derived site -/
 
-/-- The cells of a site are distinct bindings. -/
+theorem CellShape.apart_each : ∀ l : List CellShape, (CellShape.apart l).Pairwise fun s t => s.meets t = false
+  | [] => List.Pairwise.nil
+  | s :: rest => by
+    have among : ∀ l : List CellShape, ∀ t ∈ CellShape.apart l, t ∈ l := by
+      intro l
+      induction l with
+      | nil => exact fun _ h => h
+      | cons u l ih =>
+        intro t ht
+        unfold CellShape.apart at ht
+        split at ht
+        · exact List.mem_cons_of_mem _ (ih t ht)
+        · rcases List.mem_cons.mp ht with same | later
+          · exact same ▸ List.mem_cons_self
+          · exact List.mem_cons_of_mem _ (ih t later)
+    unfold CellShape.apart
+    split
+    · exact apart_each rest
+    · rename_i none_
+      refine List.pairwise_cons.mpr ⟨fun t ht => ?_, apart_each rest⟩
+      cases meet : s.meets t with
+      | false => rfl
+      | true => exact absurd (List.any_eq_true.mpr ⟨t, among rest t ht, meet⟩) none_
+
+/-- No two cells of a site stand for one place, or for one that holds another. -/
 theorem cellsOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
-    (ms : List SoloMember) : ((cellsOf prm src f outer serves ms).map (·.root)).Nodup := by
-  have kept : ∀ (g : String → Option SiteCell), (∀ r c, g r = some c → c.root = r) →
-      ∀ l : List String, ((l.filterMap g).map (·.root)).Sublist l := by
+    (ms : List SoloMember) :
+    ((cellsOf prm src f outer serves ms).map (·.shape)).Pairwise fun s t => s.meets t = false := by
+  have kept : ∀ (g : CellShape → Option SiteCell), (∀ r c, g r = some c → c.shape = r) →
+      ∀ l : List CellShape, ((l.filterMap g).map (·.shape)).Sublist l := by
     intro g named l
     induction l with
     | nil => exact List.Sublist.slnil
@@ -246,14 +245,16 @@ theorem cellsOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer 
         rw [List.map_cons, named _ _ made]
         exact ih.cons_cons r
   unfold cellsOf
-  refine List.Pairwise.sublist (kept _ ?_ _) (SelectProof.nodup_eraseDups _ _ (Nat.le_refl _))
+  refine List.Pairwise.sublist (kept _ ?_ _) (CellShape.apart_each _)
   intro r c made
   obtain ⟨how, _, made⟩ := Option.bind_eq_some_iff.mp made
-  obtain ⟨family, _, rfl⟩ := Option.map_eq_some_iff.mp made
-  rfl
+  split at made
+  · obtain ⟨family, _, rfl⟩ := Option.map_eq_some_iff.mp made
+    rfl
+  · cases made
 
 theorem SourceSite.cells_distinct (prm : RowParams) (src : Source) (s : SourceSite) :
-    ((s.cells prm src).map (·.root)).Nodup := by
+    ((s.cells prm src).map (·.shape)).Pairwise fun s t => s.meets t = false := by
   unfold SourceSite.cells
   split
   · exact cellsOf_distinct _ _ _ _ _ _
@@ -272,7 +273,7 @@ theorem SourceSite.view_footMembers {src : Source} {s : SourceSite} {ms : List (
   · cases h
 
 theorem memberOf_view {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {m : SoloMember}
-    {cells : List String} {y : Member SitePlace × Bool} (h : memberOf prm src f outer m cells = some y) :
+    {cells : List CellShape} {y : Member SitePlace × Bool} (h : memberOf prm src f outer m cells = some y) :
     y.1 = (MemberCtx.of prm src f outer m cells).view := by
   unfold memberOf at h
   dsimp only at h
@@ -283,7 +284,7 @@ theorem memberOf_view {prm : RowParams} {src : Source} {f : SourceFn} {outer : L
 
 /-- The reading of member `m` of a site, with the cells the site lists. -/
 def SourceSite.ctx (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) (m : SoloMember) : MemberCtx :=
-  MemberCtx.of prm src f s.outer m ((s.cells prm src).map (·.root))
+  MemberCtx.of prm src f s.outer m ((s.cells prm src).map (·.shape))
 
 /-- In a derived site, each access a member's view tells of a listed cell
 accumulates it. -/
@@ -315,8 +316,8 @@ theorem sitesOf_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (s
 theorem sitesOf_placed {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
     {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo)
     (some_ : 0 < (s.cells prm src).length) : ∀ a ∈ (s.ctx prm src f m).accesses, a.place ≠ none :=
-  (s.ctx prm src f m).view_placed rfl (i := 0) (s.cells_distinct prm src)
-    (by show 0 < ((s.cells prm src).map (·.root)).length; rw [List.length_map]; exact some_)
+  (s.ctx prm src f m).view_placed (i := 0)
+    (by show 0 < ((s.cells prm src).map (·.shape)).length; rw [List.length_map]; exact some_)
     (sitesOf_accumulates site fn member some_)
 
 /-- An access told of a statement of a member of a derived site, as one of a
