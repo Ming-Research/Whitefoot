@@ -290,7 +290,7 @@ theorem stops_borrow {a : Tree} (borrow : Borrowing a) {k : Held → Row P}
           stops_operands.runBase _ _ _ (fun _ => .outside "") fun base =>
             (stops_operands.operands prm src act scope n).1 _ _ (fun _ => .outside "") fun lo =>
               (stops_operands.operands prm src act scope n).1 _ _ (fun _ => .outside "") fun hi => run _ _ _ _
-    rw [withAtom, kids]
+    simp only [withAtom, kids]
     split
     · exact ofRun _ _
     · split
