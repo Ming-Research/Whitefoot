@@ -77,7 +77,7 @@ const POSITIONS: [(&str, &str); 5] = [
 /// The roles of the goals of `sources` at the position `role` names.
 fn owed(sources: &Sources, role: &str) -> Vec<String> {
     sources
-        .drafted()
+        .own_goals()
         .filter_map(|goal| goal.carried.as_ref())
         .map(|carried| carried.key.role.clone())
         .filter(|found| found.starts_with(role))
@@ -120,7 +120,7 @@ fn a_write_beside_every_path_leaves_each_obligation_derived() {
     for (function, role) in [POSITIONS[2], POSITIONS[4]] {
         with_sources_of(&items, function, &mut One::new(Shortcuts::On), |_, _, sources| {
             assert_eq!(owed(sources, role).len(), PATHS.len(), "{function}");
-            for goal in sources.drafted() {
+            for goal in sources.own_goals() {
                 assert_eq!(goal.answer.outcome, Outcome::Proved, "{function}: {:?}", goal.carried);
             }
         });

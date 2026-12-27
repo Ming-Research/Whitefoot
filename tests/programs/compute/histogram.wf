@@ -54,7 +54,12 @@ fn histogram(input: &[u64], block_size: u64, buckets: u64) -> result: Box<Array<
   let cells = full_cells + buckets;
   let counters = box_array_filled::<u64>(count: cells, value: 0_u64);
   let output = box_array_filled::<u64>(count: buckets, value: 0_u64);
-  for (block in 0_u64..blocks) {
+  for (
+    block in 0_u64..blocks,
+    apart(a, b) {
+      use buckets times (a + 1_u64 <= b);
+    }
+  ) {
     let first = block * block_size;
     let end = first + block_size;
     invariant input_end: end <= covered {
