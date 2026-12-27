@@ -72,25 +72,4 @@ theorem source_paths (accepts : R.Accepts src) (reads : R.Reads src) (laws : Sta
     Paths R src (sourceFixes (R.stateParams src)) :=
   ⟨accepts, reads, laws, source_sound accepts reads laws, walks⟩
 
-/-- At either origin of an expression walk, the ordinary reading looks
-up the same source binding as the invariant indexed by the point. -/
-theorem Paths.ordinary (D : Paths R src (sourceFixes (R.stateParams src)))
-    {m : Machine SourcePt} {ms : List (Machine SourcePt)} {s : StrandId} {frame : Frame SourcePt}
-    {st : State (R.setting src)} {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
-    {acts pre post : List (Act (R.setting src))}
-    (stands : ∀ inputs, R.Standing src m ms s frame.readAct (SPt.of frame.point)
-      (R.reading src m ms s frame) inputs →
-      Here R src (sourceFixes (R.stateParams src)) (SPt.of frame.point) (R.reading src m ms s frame) inputs)
-    (origin : EdgeFrom R src m ms s frame st a prior)
-    (mem : (SPt.of frame.point, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
-    (eq : acts = pre ++ post) (taken : ActsTaken (R.setting src) st pre a b prior out)
-    {v : SValuation} (admit : out v) (cover : CoversUnder (R.setting src) (st.applyAll pre) b v)
-    (found : (R.source src).fn? frame.point.fn = some f) (points : Points f r root)
-    {place : Place} {h : Held} (there : b.place r = some place) (get : b.store.get? place = some h)
-    (present : ((st.applyAll pre).rootVer r).isSome = true) (valid : formalValid (st.applyAll pre) b root = true) :
-    h.selectors = rootKeys (st.applyAll pre) b root := by
-  have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  have fn : (SPt.of frame.point).fn = f.name := (RootTypes.named_fn found).symm
-  exact D.binding (D.edge_start stands origin hf fn) mem eq taken admit cover hf fn points there get present valid
-
 end Kernel.DescribeProof.RootKeys

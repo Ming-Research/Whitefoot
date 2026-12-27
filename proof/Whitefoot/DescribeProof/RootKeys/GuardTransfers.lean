@@ -82,7 +82,7 @@ theorem chain_guard (zero : tagClass p.tag = 0) (edges : GuardEdges prm sp src f
     rw [shape]
     refine walk e.passed _ 0 _ (fun eq => absurd eq (call_apart zero e)) fun x hx => ?_
     cases List.mem_singleton.1 hx
-    exact fun eq => Option.noConfusion (called.symm.trans (at_ eq).1)
+    exact fun eq => by cases called.symm.trans (at_ eq).1
 
 def GuardCode (p : SPt) (r : String) (code : FnCode σ) : Prop :=
   (∀ t ∈ code.table, GuardLists p r t.2) ∧
@@ -175,7 +175,7 @@ theorem table_guard (zero : tagClass p.tag = 0) (edges : GuardEdges prm sp src f
     obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.1 eq
     have mem := (List.mem_filter.1 he).1
     rw [fnEdges_eq] at mem
-    exact fun eq => Option.noConfusion (hx.symm.trans (edges _ (List.mem_filter.1 mem).1 eq).2.1)
+    exact fun eq => by cases hx.symm.trans (edges _ (List.mem_filter.1 mem).1 eq).2.1
 
 variable {R : Reader} {prog : SourceProgram}
 

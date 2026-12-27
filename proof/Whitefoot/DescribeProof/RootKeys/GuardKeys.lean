@@ -179,7 +179,7 @@ theorem guard_pair (laws : StateLaws σ) (wf : WF st) (plain : st.formal? (refer
   intro T U
   have hv : U.rootVer r = some ver := by
     unfold U T State.rootVer
-    simp only [(declare_state two).choose_spec.2.2.1, List.lookup_cons, beq_self_eq_true, ↓reduceIte]
+    simp only [(declare_state two).choose_spec.2.2.1, List.lookup_cons, beq_self_eq_true]
   refine ⟨hv, ?_⟩
   intro z hz w from_ h content
   cases Option.some.inj (hv.symm.trans hz)
@@ -219,8 +219,9 @@ theorem guard_suffix (laws : StateLaws σ) (wf : WF st) (plain : st.formal? (ref
         cases tail with
         | cons _ _ _ _ a2 _ _ _ _ last =>
           obtain ⟨hv, held⟩ := guard_pair laws wf plain one two a a1 a2 prior
-          exact after_open laws (RootTypes.perform_wf laws (RootTypes.perform_wf laws wf one) two)
+          have result := after_open laws (RootTypes.perform_wf laws (RootTypes.perform_wf laws wf one) two)
             held ok leaves (fun _ => ⟨_, hv⟩) e' more last
+          exact result
 
 theorem Binds.noKeys (laws : StateLaws σ) (wf : WF st) (binds : Binds r acts)
     (plain : ∀ xs ys, acts = xs ++ ys → (st.applyAll xs).formal? (referentName r) = none)

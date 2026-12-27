@@ -1603,6 +1603,7 @@ import Whitefoot.DescribeProof.RootKeys.Readings
 import Whitefoot.DescribeProof.RootKeys.Guard
 import Whitefoot.DescribeProof.RootKeys.GuardKeys
 import Whitefoot.DescribeProof.RootKeys.GuardTransfers
+import Whitefoot.DescribeProof.RootKeys.AtRead
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
