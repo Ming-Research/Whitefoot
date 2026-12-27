@@ -436,7 +436,9 @@ theorem later_sharing_row {w : Witness R} {permits : HostPermits}
       .ok m.store [] (.atomicEnd n) := by rw [finish]; rfl
   unfold SharingRow
   rw [finish]
-  refine does_finish fun _ => ⟨fun _ eq => by cases eq, ?_⟩
+  refine does_finish fun _ => ⟨?_, ?_⟩
+  · intro rs eq
+    cases eq
   intro m1 st1 g step found on
   exact (completion_goes h covered free h.validity so described others H phase ran
     ((stepBy_started (R.started src entryStart received) env m s).trans step) found on).2
