@@ -158,10 +158,11 @@ theorem no_arms {p : String}
 /-- A statement whose form writes no arm binds nothing in its blocks, but for a
 counted loop and an atomic statement. -/
 theorem bound_none {p : String} {blk : SPos} (derived : RootTypes.Each RootTypes.Derived s0.stmt)
+    (bare : s0.stmt.stmt = s0.stmt)
     (form : ((valueForm? s0.stmt).getD s0.stmt).prod = p) (word : p ≠ "")
     (none_ : (grammar.all fun pr => pr.name != p || decide (RootTypes.mostE ["arm"] pr.rhs = 0)) = true)
     (plain : s0.stmt.prod ≠ "for_stmt") (still : s0.stmt.prod ≠ "atomic_stmt") : boundIn s0 k blk = [] := by
-  have arms : armsOf s0 = [] := by
+  have arms : armsOf s0.stmt = [] := by
     have inner : RootTypes.Each RootTypes.Derived ((valueForm? s0.stmt).getD s0.stmt) := by
       cases value : valueForm? s0.stmt with
       | none => exact derived
@@ -169,6 +170,7 @@ theorem bound_none {p : String} {blk : SPos} (derived : RootTypes.Each RootTypes
     obtain ⟨ks, eq⟩ := RootTypes.node_of form word
     unfold armsOf
     dsimp only
+    rw [bare]
     rw [eq] at inner ⊢
     exact no_arms none_ inner.self
   unfold boundIn bindsIn
@@ -385,6 +387,7 @@ theorem jump_settled (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
         split at h
         · next counted =>
           cases h
+          dsimp only at at_
           have counted : u.stmt.prod = "for_stmt" := by simpa [atQ] using counted
           refine .inr ⟨update_reach stands outer atQ counted ?_, fun x owes =>
             at_.2.2 x ((owed_plain (by decide) (by decide)).2 ((owed x).1 owes))⟩
@@ -399,10 +402,11 @@ theorem jump_settled (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
             · exact absurd (by simp [atQ, p]) plain
           obtain ⟨_, bound_ | caught | based⟩ := enter_settled atQ h at_
           · have none_ : boundIn u 0 (q ++ [0]) = [] :=
-              bound_none (RootTypes.stmt_derived reads hf atQ) (by
-                have value : valueForm? u.stmt = none := by simp [valueForm?, plain]
-                rw [value]
-                exact plain) (by decide) loop_no_arm (by rw [plain]; decide) (by rw [plain]; decide)
+              bound_none (RootTypes.stmt_derived reads hf atQ)
+                (RootTypes.stmt_same (RootTypes.stmt_bare_at reads hf atQ)) (by
+                  have value : valueForm? u.stmt = none := by simp [valueForm?, plain]
+                  rw [value]
+                  exact plain) (by decide) loop_no_arm (by rw [plain]; decide) (by rw [plain]; decide)
             rw [none_] at bound_
             cases bound_
           · unfold captured at caught
@@ -424,7 +428,7 @@ theorem settled_based (stands : stmtAt f.body pos = some s0) (five : phase ≠ 5
         (s0.stmt.prod = "atomic_stmt" ∧ z ∈ (boundIn s0 0 (pos ++ [0])).map (·.2)))) := by
   obtain ⟨mem, no, owes⟩ := h
   have no : z ∉ own f pos := (no.resolve_left five).resolve_left six
-  have owes := owed_same five six (by decide) (by decide) owes
+  have owes := owed_same (phase' := 0) five six (by decide) (by decide) owes
   have back : z ∈ own f pos ∨ z ∈ rootsBefore f pos → Based f z pos := fun h => ⟨h.resolve_left no, owes⟩
   by_cases zero : phase = 0
   · rw [zero] at mem
@@ -529,6 +533,7 @@ theorem flow_later {est : List String} {p : Nat} {passed : List Passed} (stands 
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
+  dsimp only at due ⊢
   have settled : Settled f z pos p := by
     rcases due with h | ⟨_, _, h | h | h | h⟩
     · rwa [ite_eq_right (by unfold afterPartMove; omega)] at h
@@ -554,6 +559,7 @@ theorem flow_plain {est : List String} {p : Nat} {passed : List Passed} (stands 
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
+  dsimp only at due ⊢
   have B := row_binds reads hf stands
   have away : s0.stmt.prod ≠ "let_stmt" ∧ s0.stmt.prod ≠ "give_stmt" ∧ s0.stmt.prod ≠ "for_stmt" ∧
       s0.stmt.prod ≠ "atomic_stmt" := by
@@ -610,11 +616,9 @@ theorem flow_again {passed : List Passed} (stands : stmtAt f.body pos = some s0)
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
+  dsimp only at due ⊢
   have none_ : z ∉ leavingRootsBy posInfo f pos 0 pos 1 [] := by
-    unfold leavingRootsBy
-    dsimp only
-    rw [ite_eq_left (by simp)]
-    exact List.not_mem_nil
+    simp [leavingRootsBy]
   refine ⟨none_, ?_⟩
   rcases due with h | ⟨s1, at1, h⟩
   · rw [ite_eq_right (by decide)] at h
@@ -654,6 +658,7 @@ theorem flow_end {est : List String} {p : Nat} {passed : List Passed} (stands : 
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
+  dsimp only at due ⊢
   have B := row_binds reads hf stands
   have low : p = 4 ∨ p = 9 ∨ p = 12 ∨ p = 13 ∨ p = 14 := by simpa using to
   have away : s0.stmt.prod ≠ "give_stmt" ∧ s0.stmt.prod ≠ "break_stmt" ∧ s0.stmt.prod ≠ "continue_stmt" ∧
@@ -696,6 +701,7 @@ theorem flow_late {est : List String} {p : Nat} {passed : List Passed} (stands :
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
+  dsimp only at due ⊢
   have settled : Settled f z pos p := by
     rcases due with h | ⟨_, _, h | h | h | h⟩
     · rwa [ite_eq_right (by unfold afterPartMove; omega)] at h
@@ -715,6 +721,7 @@ theorem flow_late {est : List String} {p : Nat} {passed : List Passed} (stands :
     .inr (.inr ((no.resolve_left (by omega)).resolve_left (by omega))),
     owed_same (by omega) (by omega) (by omega) (by omega) owes⟩
 
+omit reads hf in
 /-- A binding in scope at the header of a counted loop, or once an atomic
 statement's block runs, is due at the statement's points past its start. -/
 theorem due_header (stands : stmtAt f.body pos = some s0) (from_ : phase = 2 ∨ phase = 3 ∨ phase = 7 ∨ phase = 8)
@@ -734,6 +741,7 @@ theorem flow_header {est : List String} {p : Nat} {passed : List Passed} (stands
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
+  dsimp only at due ⊢
   have settled : Settled f z pos p := by
     rcases due with h | ⟨_, _, h | h | h | h⟩
     · rwa [ite_eq_right (by unfold afterPartMove; omega)] at h
@@ -749,7 +757,7 @@ theorem flow_header {est : List String} {p : Nat} {passed : List Passed} (stands
   obtain ⟨mem, no, owes⟩ := settled
   have away : [4, 9, 12, 13, 14].contains p = false := by rcases to with e | e | e | e <;> rw [e] <;> decide
   rw [mem_phase stands (by omega) (by omega) (by omega) (by omega) (.inl away), ite_eq_left (by omega)] at mem
-  exact due_header reads hf stands from_ mem ((no.resolve_left (by omega)).resolve_left (by omega))
+  exact due_header stands from_ mem ((no.resolve_left (by omega)).resolve_left (by omega))
     (owed_same (by omega) (by omega) (by decide) (by decide) owes)
 
 /-- An edge of a test, which goes on at once or by a point of its own: the
@@ -789,6 +797,7 @@ theorem flow_target {est est' : List String} (stands : stmtAt f.body pos = some 
     · have := full h
       omega
   · rw [through_own stands]
+    dsimp only
     intro due
     have settled : Settled f z pos (leavePhase k) := by
       rcases due with h | ⟨s1, at1, h | h | h | h⟩
@@ -828,10 +837,6 @@ theorem flow_target {est est' : List String} (stands : stmtAt f.body pos = some 
       refine .inr ?_
       unfold boundIn bindsIn at h ⊢
       rw [bare] at h
-      have arms : armsOf s0.stmt = armsOf s0 := by
-        unfold armsOf
-        rw [bare]
-      rw [arms] at h
       exact h
     · exact absurd h.1 plain
     · exact absurd h.1 still
@@ -879,7 +884,7 @@ theorem flow_counted {est est' : List String} (stands : stmtAt f.body pos = some
       obtain ⟨_, from_⟩ := enter_settled stands eq settled
       have owes : ∀ x, Owed f.body pos 0 x → z ∉ own f x := fun x h =>
         settled.2.2 x ((enter_owed stands eq).2 h)
-      refine due_header reads hf stands (.inl at_) ?_ none_ owes
+      refine due_header stands (.inl at_) ?_ none_ owes
       unfold scopeOfPoint
       rw [stands]
       simp only [show decide ((2 : Nat) ≥ 2) = true from rfl, Bool.and_true, kind, beq_self_eq_true, ↓reduceIte,
@@ -894,6 +899,7 @@ theorem flow_counted {est est' : List String} (stands : stmtAt f.body pos = some
       · exact absurd h none_
       · exact due_based reads hf stands opened.1 opened.2.1 opened.2.2 h
   · rw [through_own stands]
+    dsimp only
     intro due
     have settled : Settled f z pos (leavePhase k) := by
       rcases due with h | ⟨s1, at1, h | h | h | h⟩
@@ -908,7 +914,7 @@ theorem flow_counted {est est' : List String} (stands : stmtAt f.body pos = some
       · exact absurd h.2.1 none_
     refine ⟨not_leaving settled.1, .inl ?_⟩
     obtain ⟨mem, _, owes⟩ := settled
-    refine due_header reads hf stands (.inl at_) ?_ none_
+    refine due_header stands (.inl at_) ?_ none_
       (owed_same (by unfold leavePhase; omega) (by unfold leavePhase; omega) (by decide) (by decide) owes)
     obtain ⟨i, info, stmt, _, header, _⟩ := info_at stands
     unfold leavingScope at mem
@@ -955,6 +961,7 @@ theorem flow_jump (stands : stmtAt f.body pos = some s0) (is : s = RootTypes.row
       unfold throughCompletion
       rw [ite_eq_left (by simp [leaves.1, leaves.2])]
     rw [goes]
+    dsimp only
     intro due
     have opened : Open f pos phase := by
       rcases at_ with e | e | e
@@ -988,7 +995,7 @@ theorem flow_jump (stands : stmtAt f.body pos = some s0) (is : s = RootTypes.row
       dsimp only at mem
       split at mem
       · cases mem
-      · rw [List.nil_append, ite_eq_right early, ite_eq_left (by simp)] at mem
+      · rw [List.nil_append, ite_eq_left (by simp)] at mem
         have mem := List.mem_of_mem_drop mem
         unfold pointScopeBy at mem
         rw [ite_eq_right early] at mem
@@ -1042,11 +1049,9 @@ theorem flow_ended {passed : List Passed} (stands : stmtAt f.body pos = some s0)
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
+  dsimp only at due ⊢
   have none_ : z ∉ leavingRootsBy posInfo f pos 12 pos 13 [] := by
-    unfold leavingRootsBy
-    dsimp only
-    rw [ite_eq_left (by simp)]
-    exact List.not_mem_nil
+    simp [leavingRootsBy]
   refine ⟨none_, .inl ?_⟩
   rcases due with h | ⟨s1, at1, h | h | h | h⟩
   · rw [ite_eq_right (by decide)] at h

@@ -64,11 +64,8 @@ theorem test_due (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
         exact .inl (.inr h)
     · rcases h with h | h
       · refine mem_test stands bare high loop (.inr ?_)
-        have arms : armsOf s0.stmt = armsOf s0 := by
-          unfold armsOf
-          rw [bare]
         unfold boundIn bindsIn at h ⊢
-        rw [bare, arms]
+        rw [bare]
         exact h
       · unfold captured at h
         rw [ite_eq_right (by simpa using loop)] at h
@@ -92,7 +89,8 @@ theorem loop_nothing (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
     (h : z ∈ (boundIn s0 0 blk).map (·.2) ∨ z ∈ captured s0 pos) : False := by
   have value : valueForm? s0.stmt = none := by simp [valueForm?, is]
   rcases h with h | h
-  · rw [bound_none (RootTypes.stmt_derived reads hf stands) (by rw [value]; exact is) (by decide) loop_no_arm
+  · rw [bound_none (RootTypes.stmt_derived reads hf stands)
+      (RootTypes.stmt_same (RootTypes.stmt_bare_at reads hf stands)) (by rw [value]; exact is) (by decide) loop_no_arm
       (by rw [is]; decide) (by rw [is]; decide)] at h
     simp at h
   · simp [captured, is] at h

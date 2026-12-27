@@ -456,10 +456,11 @@ theorem if_row (h : (testKind? (RootTypes.rowStmt f pos s0)).getD (RootTypes.row
     have none_ : valueForm? s0.stmt = none := by simp [valueForm?, e]
     rw [none_, Option.getD_none, e] at kind
     exact absurd kind (by decide)
+  have bare := RootTypes.stmt_same (RootTypes.stmt_bare_at reads hf stands)
   refine ⟨noFor, noAtomic, fun k blk => ?_, fun mem => ?_⟩
   · rcases kind with e | e
-    · exact bound_none derived e (by decide) if_no_arm noFor noAtomic
-    · exact bound_none derived e (by decide) value_if_no_arm noFor noAtomic
+    · exact bound_none derived bare e (by decide) if_no_arm noFor noAtomic
+    · exact bound_none derived bare e (by decide) value_if_no_arm noFor noAtomic
   · have is : s0.stmt.prod = "let_stmt" := by
       by_cases is : s0.stmt.prod = "let_stmt"
       · exact is
