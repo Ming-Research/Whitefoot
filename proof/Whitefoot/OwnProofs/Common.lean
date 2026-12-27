@@ -499,7 +499,8 @@ theorem running_node {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
   cases idle : R.idle f.point with
   | true => exact here.idles.node f.point idle
   | false =>
-    obtain ⟨fn, j, point, step⟩ := realizes_at hreal ⟨⟨here, idle⟩, live, found, pending, mode, rest, frames⟩
+    obtain ⟨_, running⟩ := here.running live found pending mode frames idle
+    obtain ⟨fn, j, point, step⟩ := realizes_at hreal running
     unfold stepRealizes stepRealizesAt at step
     split at step
     · cases step

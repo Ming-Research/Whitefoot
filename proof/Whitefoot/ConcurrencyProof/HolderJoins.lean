@@ -203,7 +203,7 @@ theorem reader_home (t : Turn c env J V den m m' src) (joins : Joins m m' src.co
   have every := StrandOrigins.everyone on.before z st look
   have owner := every.origin (FrameStep.inv_reaches on.before (FrameStep.inv_start c)) look
   have origin : m₀.originOf z = f.origin := by simp [Machine.originOf, look, Strand.origin, frames]
-  have home : f.act.1 = f.origin := every.homed f (by rw [frames]; exact List.mem_cons_self)
+  have home := StrandOrigins.homes on.before z st look f (by rw [frames]; exact List.mem_cons_self)
   rw [origin] at owner
   obtain ⟨y, hy, _⟩ := joins.done
   have sub : s <+: f.origin := by

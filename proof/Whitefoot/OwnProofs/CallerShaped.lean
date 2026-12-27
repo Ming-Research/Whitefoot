@@ -703,6 +703,7 @@ theorem shift_caller (here : R.At m) {m' : Machine P} {s : StrandId} (sh : R.Shi
       rw [none_, here.root] at home
       exact gone.member (none_.trans home)
 
+omit [DecidableEq Ty] in
 /-- A shift keeps the caller's storage. -/
 theorem shift_kept (here : R.At m) (old : CallerFit R m) {m' : Machine P} {s : StrandId} (sh : R.Shift m s m') :
     CallerFit R m' := by

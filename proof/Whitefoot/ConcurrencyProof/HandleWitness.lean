@@ -308,7 +308,7 @@ theorem guard_home (values : StartArgsAreValues c) (before : Reaches c env (Mach
   have every := StrandOrigins.everyone before s st look
   have owner := every.origin inv look
   have origin : m₀.originOf s = f.origin := by simp [Machine.originOf, look, Strand.origin, frames]
-  have home : f.act.1 = f.origin := every.homed f (by rw [frames]; exact List.mem_cons_self)
+  have home := StrandOrigins.homes before s st look f (by rw [frames]; exact List.mem_cons_self)
   rw [origin] at owner
   obtain ⟨z, hz, no⟩ := context
   -- A context that is there later was there already if its id is reserved.

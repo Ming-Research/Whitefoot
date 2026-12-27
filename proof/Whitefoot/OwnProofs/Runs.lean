@@ -179,13 +179,21 @@ inductive Steps (R : SeqRun C P Ty) (m : Machine P) : StepSource → Machine P �
   | honest {src : StepSource} {m' : Machine P} (step : stepAt R.code R.env m src = some m') : Steps R m src m'
   | shift {s : StrandId} {m' : Machine P} (shift : R.Shift m s m') : Steps R m (.strand s) m'
 
+/-- Between the steps of a split launch or return, only the strand at an
+idle point changes. A strand with a row to run is still at a machine of the
+execution, where realization gives its node. -/
+def Between (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  m.exhausted R.env = true ∧
+    ∀ s st, m.strand? s = some st → ∀ f rest, st.frames = f :: rest → R.idle f.point = false →
+      ∃ n, R.Passes (Machine.start R.code) n ∧ R.Calm n ∧ n.ended = none ∧ n.strand? s = some st
+
 /-- What the run's machines and steps are to the machine's own: each strand
 there runs the activations of its own origin, every step the run takes from
 there is the machine's or a shift, and the machine's own step is one of a
 machine of the execution. -/
 def Sound (R : SeqRun C P Ty) : Prop :=
   (R.order.Lawful ∧ R.Idles) ∧ ∀ m : Machine P, R.Passes (Machine.start R.code) m →
-    ((∀ x ∈ m.strands, R.order.home x.id = x.id) ∧ (R.Calm m ∨ m.exhausted R.env = true)) ∧
+    ((∀ x ∈ m.strands, R.order.home x.id = x.id) ∧ (R.Calm m ∨ R.Between m)) ∧
       ∀ src m', R.Goes m src m' → R.Steps m src m'
 
 /-- `m` is a machine of the run. -/
@@ -248,7 +256,7 @@ theorem At.home {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) {x : Strand P} 
 
 /-- A machine of the run that has met no exhaustion is one of the execution. -/
 theorem At.calm {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) (room : m.exhausted R.env = false) : R.Calm m := by
-  rcases (h.1.2 m h.2).1.2 with calm | full
+  rcases (h.1.2 m h.2).1.2 with calm | ⟨full, _⟩
   · exact calm
   · rw [room] at full
     cases full
@@ -302,6 +310,16 @@ theorem At.last {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) :
 that runs a row. -/
 def Running (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) : Prop :=
   (R.At m ∧ R.idle f.point = false ∧ R.Calm m) ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧ ∃ rest, st.frames = f :: rest
+
+/-- An active head has a machine at which its row is judged. -/
+theorem At.running {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {rest : List (Frame P)} (h : R.At m) (live : m.ended = none) (found : m.strand? s = some st)
+    (pending : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: rest)
+    (active : R.idle f.point = false) : ∃ n, R.Running n s st f := by
+  rcases (h.1.2 m h.2).1.2 with calm | between
+  · exact ⟨m, ⟨h, active, calm⟩, live, found, pending, mode, rest, frames⟩
+  · obtain ⟨n, path, calm, alive, there⟩ := between.2 s st found f rest frames active
+    exact ⟨n, ⟨⟨h.1, path⟩, active, calm⟩, alive, there, pending, mode, rest, frames⟩
 
 /-- The host's steps of a run are the machine's. -/
 theorem At.host {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandId} (goes : R.Goes m (.host s) m') :
