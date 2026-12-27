@@ -213,6 +213,7 @@ import Whitefoot.StateProof.UnderRow
 import Whitefoot.StateProof.AwayMidRow
 import Whitefoot.StateProof.RowPlaces
 import Whitefoot.StateProof.OwnEntry
+import Whitefoot.StateProof.Reached
 import Whitefoot.StateProof.RowTrail
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
@@ -991,6 +992,7 @@ import Whitefoot.CallProof.KeptPaths
 import Whitefoot.CallProof.CallReach
 import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Answers
+import Whitefoot.CallProof.Widened
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
