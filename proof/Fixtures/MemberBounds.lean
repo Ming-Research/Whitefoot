@@ -110,4 +110,55 @@ def crossing (order : List StrandId) : Option (Path × Bool × Bool × Bool × B
 #eval expectEq "append after the call to take" (crossing [[0], [1], [0], [1]])
   (some (Layout.slotPath 4, true, false, false, true))
 
+/-! ## An outer write before an inner launch
+
+The two outer calls have started. One writes, then the other launches a
+pair whose first call reads element zero. The machine takes both sites
+unconditionally. The two conflicting schedules test the proof at the step
+that would introduce a race. -/
+
+def nested (edit : Place → Row Probe.Pt) : CaseCode := ⟨Probe.Dedup.Rows.ofFns [
+  [initial (window 2 2), fun a => call 1 [("w", .ref (v a "a"))] (0, 2), exit],
+  [into "w" fun w => .finish (.overlap [((2, 0), bound [("w", .ref w)]),
+      ((3, 0), bound [("w", .ref w)])] [] (1, 1)), leave],
+  [into "w" fun w => call 4 [("w", .ref w)] (2, 1), leave],
+  [into "w" fun w => call 8 [("w", .ref w)] (3, 1), leave],
+  [into "w" fun w => .finish (.overlap [((5, 0), bound [("w", .ref w)]), ((6, 0), [])] [] (4, 1)), leave],
+  [into "w" fun w => call 7 [("w", .ref w)] (5, 1), leave],
+  [leave],
+  [into "w" fun w => withSlot (cells.subscript LaunchCover.ring) w 0 fun p => .read p fun _ => .finish (.ret [])],
+  [into "w" edit]], none⟩
+
+def outer (edit : Place → Row Probe.Pt) : Option (Path × Bool × Bool × Bool) := do
+  let c := nested edit
+  let order : List StrandId := [[], [], [], [0], [1], [1], [0], [0, 0], [0, 0]]
+  let (_, rev) ← order.foldlM (fun (m, steps) s => do
+    let after ← stepAt c env m (.strand s)
+    pure (after, (⟨m, .strand s, after⟩ : Taken) :: steps)) (Machine.start c, [])
+  let last :: _ := rev | none
+  guard (!races last.before.trace)
+  let h := Run.of rev.reverse
+  let [(first, _), (second, _)] := (memberBegins h.begun).filter (·.2.index == 0) | none
+  let [head, cap, element] := (stepAccesses last.before last.after).filter
+    (fun x => x.1 == [0, 0] && x.2.place.root == .binding ([], 0) "a") | none
+  guard (head.2.place.path == [Layout.head] && cap.2.place.path == [Layout.cap])
+  let hits := fun (b : Beginning) (step : StepR OwnFixture.T) (a : Access) =>
+    LaunchCover.covered cells values b.before b.frame [LaunchCover.reads ⟨.refParam "w", [step]⟩] true a
+  -- The full ring's free part selects an empty run. It still has position words.
+  let free := hits first (.part LaunchCover.ring .next)
+  guard (free head.2 && free cap.2 && !free element.2)
+  let index := StepR.index LaunchCover.ring (.at 103)
+  return (element.2.place.path, hits first index element.2, hits second index element.2, races last.after.trace)
+
+#eval expectEq "a different slot" (outer fun w => .write (slot w 1) (.owned (u 7)) (.finish (.ret [])))
+  (some (Layout.slotPath 0, true, true, false))
+#eval expectEq "same selection after a conflicting write"
+  (outer fun w => .write (slot w 0) (.owned (u 7)) (.finish (.ret [])))
+  (some (Layout.slotPath 0, true, true, true))
+#eval expectEq "new selection after replacing the ring"
+  (outer fun w => .write w (.owned (window 2 2 1)) (.finish (.ret [])))
+  (some (Layout.slotPath 1, false, true, true))
+
+#print axioms Kernel.CallProof.StepsAlike.changed
+
 end ArgumentRuns.MemberBounds

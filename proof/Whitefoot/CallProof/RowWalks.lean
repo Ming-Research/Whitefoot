@@ -392,6 +392,88 @@ structure StepsAlike (tc : TypeCells T) (val : Valuation) (E S : Store) (Tch : P
   alike : ∀ (k : Nat) (step : StepR T) (w : Place), ss[k]? = some step →
     (ss.take k).foldl (ovStep tc val S) start = some (.one w) → Tch w ∨ StorageAlike tc E S Tch w step
 
+/-- At the first difference of two walks, both have reached the same storage.
+A step from captured elements depends only on the elements and the offsets. -/
+private theorem changed_step {start : Option Sel} {ss : List (StepR T)} {y : Sel}
+    (sel : ss.foldl (ovStep tc val S) start = some y)
+    (diff : ss.foldl (ovStep tc val E) start ≠ some y) :
+    ∃ k step w, ss[k]? = some step ∧
+      (ss.take k).foldl (ovStep tc val S) start = some (.one w) ∧
+      (ss.take k).foldl (ovStep tc val E) start = some (.one w) ∧
+      ∃ z, selStep tc val S (.one w) step = some z ∧ selStep tc val E (.one w) step ≠ some z := by
+  induction ss generalizing start with
+  | nil => exact absurd sel diff
+  | cons a ss ih =>
+    rw [List.foldl_cons] at sel diff
+    by_cases eq : ovStep tc val E start a = ovStep tc val S start a
+    · rw [eq] at diff
+      obtain ⟨k, step, w, here, now, old, lost⟩ := ih sel diff
+      refine ⟨k + 1, step, w, here, now, ?_, lost⟩
+      rwa [List.take_succ_cons, List.foldl_cons, eq]
+    cases start with
+    | none => exact absurd rfl eq
+    | some x =>
+      cases x with
+      | elems b es => cases a <;> exact absurd rfl eq
+      | one w =>
+        change selStep tc val E (.one w) a ≠ selStep tc val S (.one w) a at eq
+        cases h : selStep tc val S (.one w) a with
+        | some z => exact ⟨0, a, w, rfl, rfl, rfl, z, h, fun e => eq (e.trans h.symm)⟩
+        | none =>
+          change ss.foldl (ovStep tc val S) (selStep tc val S (.one w) a) = some y at sel
+          rw [h, walk_sees.foldl_none] at sel
+          cases sel
+
+/-- A changed selection under a common base requires a write covering that
+base, or a change of length at a part or page. Ordinary indexing uses the
+captured offset even when the length changes. Bounds are a separate judgment. -/
+theorem StepsAlike.changed {start : Option Sel} {ss : List (StepR T)} {y : Sel}
+    (h : StepsAlike tc val E S Tch start ss) (sel : ss.foldl (ovStep tc val S) start = some y)
+    (diff : ss.foldl (ovStep tc val E) start ≠ some y) :
+    ∃ k step w, ss[k]? = some step ∧
+      (ss.take k).foldl (ovStep tc val S) start = some (.one w) ∧
+      (ss.take k).foldl (ovStep tc val E) start = some (.one w) ∧
+      (Tch w ∨ ((∃ t i, step = .page t i) ∨ (∃ t p, step = .part t p)) ∧
+        wordAt E w Layout.len ≠ wordAt S w Layout.len) := by
+  obtain ⟨k, step, w, here, now, old, z, hz, lost⟩ := changed_step sel diff
+  refine ⟨k, step, w, here, now, old, ?_⟩
+  rcases h.alike k step w here now with touch | al
+  · exact .inl touch
+  right
+  have nd : step ≠ .deref := fun e => h.plain (e ▸ List.mem_iff_getElem?.mpr ⟨k, here⟩)
+  cases step with
+  | deref => exact absurd rfl nd
+  | field | payload | measure => exact absurd hz lost
+  | key | keys =>
+    simp only [selStep] at hz lost
+    split at hz
+    · rename_i b t ps hv
+      obtain ⟨b', t', ps', hv'⟩ := al.parts b t ps hv
+      rw [hv'] at lost
+      exact absurd hz lost
+    · cases hz
+  | segment t i =>
+    simp only [selStep] at hz lost
+    split at hz
+    · rename_i v n hd cap hv desc
+      obtain ⟨v', hv', ext⟩ := al.segments t i v rfl hv
+      obtain ⟨n', desc', _⟩ := al.words t rfl n hd cap desc
+      simp only [hv', desc', ext] at lost
+      exact absurd hz lost
+    · cases hz
+  | index t _ | range t _ _ | segAll t | page t _ | part t _ =>
+    cases desc : descriptor S w with
+    | none => simp [selStep, desc] at hz
+    | some d =>
+      obtain ⟨n, hd, cap⟩ := d
+      obtain ⟨n', desc', _⟩ := al.words t rfl n hd cap desc
+      simp only [selStep, desc, desc'] at hz lost
+      first
+      | exact absurd hz lost
+      | refine ⟨by first | exact .inl ⟨_, _, rfl⟩ | exact .inr ⟨_, _, rfl⟩, fun same => ?_⟩
+        obtain rfl := Option.some.inj ((ov_desc_words desc').1.symm.trans (same.trans (ov_desc_words desc).1))
+        exact absurd hz lost
+
 theorem StepsAlike.back {start : Option Sel} {ss : List (StepR T)} (h : StepsAlike tc val E S Tch start ss)
     (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} {y : Sel} (sel : ss.foldl (ovStep tc val S) start = some y)
     (hy : ∃ z ∈ y.accessed write, z.covers d = true) :
