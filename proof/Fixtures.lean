@@ -293,6 +293,7 @@ import Fixtures.InPlaceEnds
 import Fixtures.BindingKeyReads
 import Fixtures.InPlaceMoments
 import Fixtures.InPlaceOrder
+import Fixtures.InPlaceTarget
 import Fixtures.InPlaceResults
 import Fixtures.InPlaceResultsTesting
 import Fixtures.DeclaredPlacesTesting
