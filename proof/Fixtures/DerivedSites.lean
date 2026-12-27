@@ -234,7 +234,7 @@ def expected : List (String × Source × List Listed) := [
   ("one element of the run", six ("  let r = &a[2_u64..6_u64];" :: times 3 ["    set r^[0_u64] = i;"]), []),
   ("a run between two values",
     between ["  let n = hi - lo;", "  let r = &a[lo..hi];", "  for (i in 0_u64..n) {", "    set r^[i] = i;", "  }"],
-    [([6], 1, .loop)]),
+    [([4], 2, .run), ([6], 1, .loop)]),
   ("two elements of one run formed twice",
     between ["  let r = &a[lo..hi];", "  let q = &a[lo..hi];", "  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"],
     [([4], 2, .run), ([6], 2, .run)]),
