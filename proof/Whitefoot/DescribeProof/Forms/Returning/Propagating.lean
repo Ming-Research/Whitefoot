@@ -804,7 +804,9 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
     cases o with
     | owned w =>
       have fits : typedHeld (R.setting src) (.owned w) ty = true := by
-        obtain ⟨u, holds, covers⟩ := along.admits
+        obtain ⟨after, there⟩ := edge
+        obtain ⟨_, u, holds, covers⟩ := acts_covered row.laws along.taken row.wellFormed
+          (row.formed _ after there) along.admits
         exact (says u holds covers).2 ty type
       exact settles h row (.inl rfl) edges rootless edge along (aside := []) (fun _ mem => by cases mem) stood.path
         (.refl _) stood.valid typed

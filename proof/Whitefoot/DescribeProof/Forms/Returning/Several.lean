@@ -137,15 +137,48 @@ theorem packed_values {σ : StateSetting} (memo : List (String × Option Held)) 
   | _, [], _ :: _, _, two, _ => by cases two
   | _, _ :: _, [], _, two, _ => by cases two
 
-/-- **A return of several expressions, each evaluated where it stands.**
+/-- Each field of the packed result gets the value of the expression at
+the same position. Keep the types in that order for `TypesRead.lists`. -/
+private theorem field_values {σ : StateSetting} (rd : ActReads σ) (ty : σ.Ty) :
+    ∀ (es : List Tree) (rs : List String) (ws : List Owned), ws.length = es.length → ws.length = rs.length →
+      (∀ p ∈ es.zip rs, ∃ t, fieldTyOf (σ := σ) (some ty) p.2 = some t ∧ rd.exprTy p.1 = some t) →
+      (∀ p ∈ es.zip (ws.map Held.owned), ∀ t, rd.exprTy p.1 = some t → typedHeld σ p.2 t = true) →
+      ∃ ts : List σ.Ty, rs.map (fieldTyOf (σ := σ) (some ty)) = ts.map some ∧ TypedAs σ ts ws
+  | [], [], [], _, _, _, _ => ⟨[], rfl, rfl, fun _ mem => by cases mem⟩
+  | e :: es, r :: rs, w :: ws, len, count, fields, fits => by
+    obtain ⟨t, field, type⟩ := fields (e, r) List.mem_cons_self
+    have typed : typedHeld σ (.owned w) t = true := fits (e, .owned w) List.mem_cons_self t type
+    obtain ⟨ts, eq, size, each⟩ := field_values rd ty es rs ws (Nat.succ.inj len) (Nat.succ.inj count)
+      (fun p mem => fields p (List.mem_cons_of_mem _ mem))
+      (fun p mem => fits p (List.mem_cons_of_mem _ mem))
+    refine ⟨t :: ts, ?_, congrArg Nat.succ size, ?_⟩
+    · change fieldTyOf (σ := σ) (some ty) r :: _ = some t :: ts.map some
+      rw [show fieldTyOf (σ := σ) (some ty) r = some t from field, eq]
+    · intro p mem
+      rw [List.zip_cons_cons, List.mem_cons] at mem
+      rcases mem with rfl | mem
+      · exact (Bool.and_eq_true_iff.1 typed).2
+      · exact each p mem
+  | [], _, _ :: _, len, _, _, _ => by cases len
+  | _ :: _, _, [], len, _, _, _ => by cases len
+  | _, [], _ :: _, _, count, _, _ => by cases count
+  | _, _ :: _, [], _, count, _, _ => by cases count
 
-- `whole`: what the expressions give are values, and one value of them is of
-  the type the function returns. -/
+theorem pack_many {ws : List Owned} (many : ws.length ≠ 1) :
+    packResults ws = .agg false 0 (Parts.ofList (ws.map some)) := by
+  rcases ws with _ | ⟨_, _ | ⟨_, _⟩⟩
+  · rfl
+  · exact absurd rfl many
+  · rfl
+
+/-- **A return of several expressions, each evaluated where it stands.** -/
 theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {es : List Tree} (listed : pi.stmt.kids.filter (·.prod == "expr") = es)
     (several : ∀ e, es ≠ [e]) (inside : ∀ e ∈ es, (f.point.pos, written e) ∈ typedExprs fn)
-    (whole : ∀ (parts : List (List (Act (R.setting src)) × String)) (hs : List Held) (b : ArrivalAt (R.setting src))
+    (fields : ∀ d, (R.stateParams src).declared fn.name = some d → ∀ p ∈ es.zip fn.results,
+      ∃ t, fieldTyOf (σ := R.setting src) (some d.resultTy) p.2 = some t ∧ rd.exprTy p.1 = some t)
+    (owned : ∀ (parts : List (List (Act (R.setting src)) × String)) (hs : List Held) (b : ArrivalAt (R.setting src))
       (out : SValuation → Prop),
       (es.zipIdx.mapM fun (e, i) => exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth
         fuel s!"{pos}.{0} {s!"value {i}"}" e) = some parts →
@@ -155,9 +188,7 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
         ∀ (i : Nat) (p : List (Act (R.setting src)) × String) (h : Held), parts[i]? = some p → hs[i]? = some h →
           contentIn (evalAll (R.setting src) v (st0.applyAll (parts.flatMap (·.1))))
             ((st0.applyAll (parts.flatMap (·.1))).canon p.2) = some h) →
-      ∃ ws : List Owned, hs = ws.map Held.owned ∧
-        ∀ ty, ((R.stateParams src).declared fn.name).map (·.resultTy) = some ty →
-          (R.setting src).typed (.agg false 0 (Parts.ofList (ws.map some))) ty = true)
+      ∃ ws : List Owned, hs = ws.map Held.owned)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :
     Does strand.reach
       (Reached R src m prior s f st0 inputs strand.reach
@@ -219,15 +250,13 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
     · refine inside x.1 ?_
       rw [← firsts]
       exact List.mem_map_of_mem mem
-    intro hs b out acc len along _ stood says
+    intro hs b out acc len along _ stood fits says
     rw [List.length_zipIdx] at len
     by_cases results : hs.length = fn.results.length
     case neg =>
       unfold returningRow
       rw [ite_eq_left (by rw [List.length_map, List.length_range]; exact bne_iff_ne.2 results)]
       exact does_outside fun owner => absurd owner count_apart
-    obtain ⟨ws, values, typed⟩ := whole parts hs b out gives len results along says
-    have sizes : ws.length = hs.length := by rw [values, List.length_map]
     cases declared : ((R.stateParams src).declared fn.name).map (·.resultTy) with
     | none =>
       rw [declared] at isPacked edges
@@ -237,10 +266,21 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
     | some ty =>
       rw [declared] at isPacked edges
       obtain rfl : [packing fn s!"{pos}.{0} {"values"}" parts ty] = packed := isPacked
+      obtain ⟨ws, values⟩ := owned parts hs b out gives len results along says
+      have sizes : ws.length = hs.length := by rw [values, List.length_map]
+      have many : es.length ≠ 1 := fun eq => by
+        obtain ⟨e, is⟩ := List.length_eq_one_iff.1 eq
+        exact several e is
+      obtain ⟨d, decl, eq⟩ := Option.map_eq_some_iff.1 declared
+      rw [firsts, values] at fits
+      obtain ⟨ts, types, each⟩ := field_values rd d.resultTy es fn.results ws (sizes.trans len)
+        (sizes.trans results) (fields d decl) fits
+      have typed := h.reads.types.lists fn h.here.mem (by omega) d ts ws decl types each
+      rw [pack_many (ws := ws) (by omega), show d.resultTy = ty from eq] at typed
       have wf := (StateProof.Identities.acts_ok row.laws _ st0 row.wellFormed formed.1).2
       have one := formed.2
       simp only [State.actsFormed, Bool.and_true] at one
-      obtain ⟨taken, content⟩ := construct_taken (a := b) (prior := out) row.laws wf one (typed ty declared)
+      obtain ⟨taken, content⟩ := construct_taken (a := b) (prior := out) row.laws wf one typed
         fun v holds covers => packed_values _ _ fn.results parts ws (by omega) (by omega) fun i p w atp atw =>
           says v holds covers i p (.owned w) atp (by rw [values, List.getElem?_map, atw]; rfl)
       have roots : (st0.applyAll (parts.flatMap (·.1) ++ [packing fn s!"{pos}.{0} {"values"}" parts ty])).roots =
@@ -257,17 +297,7 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
       have back : rs = ws := by
         have eq : rs.map Held.owned = ws.map Held.owned := same.symm.trans values
         exact (List.map_inj_right (fun _ _ is => Held.owned.inj is)).1 eq
-      have pack : packResults rs = .agg false 0 (Parts.ofList (ws.map some)) := by
-        rw [back]
-        match ws, sizes with
-        | [], _ => rfl
-        | [y], sizes =>
-          exfalso
-          have single : [y].length = 1 := rfl
-          obtain ⟨e, is⟩ := List.length_eq_one_iff.1 (show es.length = 1 by omega)
-          exact several e is
-        | _ :: _ :: _, _ => rfl
-      rw [pack, State.applyAll_append]
+      rw [back, pack_many (ws := ws) (by omega), State.applyAll_append]
       show contentIn _ (State.canon _ s!"{pos}.0 {"values"}") = _
       rw [← zero_name]
       exact got

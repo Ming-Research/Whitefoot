@@ -318,17 +318,10 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
       fun x rs is same v holds _ => ?_
     obtain rfl := Option.some.inj is
     have back : rs = ws := (List.map_inj_right (fun _ _ is => Held.owned.inj is)).1 (same.symm.trans values)
-    have pack : packResults rs = .agg false 0 (Parts.ofList (ws.map some)) := by
-      rw [back]
-      match ws, sizes with
-      | [], _ => rfl
-      | [y], sizes =>
-        exfalso
-        have single : [y].length = 1 := rfl
-        obtain ⟨e, is⟩ := List.length_eq_one_iff.1 (show es.length = 1 by omega)
-        exact several e is
-      | _ :: _ :: _, _ => rfl
-    rw [pack]
+    have many : es.length ≠ 1 := fun eq => by
+      obtain ⟨e, is⟩ := List.length_eq_one_iff.1 eq
+      exact several e is
+    rw [back, pack_many (ws := ws) (by omega)]
     exact content v holds
 
 end FormsProof

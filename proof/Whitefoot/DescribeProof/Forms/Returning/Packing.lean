@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Acts
+import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.StateProof.Extend
@@ -147,7 +148,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {pos : SPos} {w : Tree → Tree} {Post : Store → List RowEvent → Control SourcePt → Prop}
 
 /-- Expressions evaluated in their order: the acts of each are taken, and each
-name they give a value has it at the end. -/
+name they give a value has it at the end. The type of each value is read
+just after the acts of its expression. -/
 theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) (laws : StateLaws (R.setting src))
     (wf : st0.WellFormed = true)
     (formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
@@ -167,6 +169,8 @@ theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) 
       Along R src m prior s f st0 inputs (done ++ parts.flatMap (·.1)) b out →
       ActsTaken (R.setting src) (st0.applyAll done) (parts.flatMap (·.1)) a b held out →
       Stood R src m s f st0 strand (k hs) acc (done ++ parts.flatMap (·.1)) b →
+      (∀ p ∈ (l.map Prod.fst).zip hs, ∀ ty, rd.exprTy p.1 = some ty →
+        typedHeld (R.setting src) p.2 ty = true) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ parts.flatMap (·.1))) b v →
         ∀ (i : Nat) (p : List (Act (R.setting src)) × String) (h : Held), parts[i]? = some p → hs[i]? = some h →
           contentIn (evalAll (R.setting src) v (st0.applyAll (done ++ parts.flatMap (·.1))))
@@ -178,7 +182,7 @@ theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) 
     rw [List.mapM_nil] at gives
     obtain rfl := Option.some.inj gives
     have none_ : done ++ ([] : List (List (Act (R.setting src)) × String)).flatMap (·.1) = done := List.append_nil _
-    refine rest [] a held acc rfl ?_ (.nil _ _ _) ?_ fun _ _ _ _ _ _ at_ _ => by simp at at_
+    refine rest [] a held acc rfl ?_ (.nil _ _ _) ?_ (fun _ h => by cases h) fun _ _ _ _ _ _ at_ _ => by simp at at_
     · rw [none_]
       exact along
     · rw [none_]
@@ -208,17 +212,24 @@ theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) 
     show Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e
       fun h => withExprs (R.params src) (R.source src) f.readAct rd.names fuel (l.map fun x => x.1)
         fun hs => k (h :: hs)) a.store acc
-    refine does_expr expressions ready at_ fn_ reads here one along edge.before stood ?_
+    refine does_expr_typed expressions ready at_ fn_ reads here one along edge.before stood ?_
     intro h b out acc along' taken stood says
     refine does_exprs expressions laws wf formed ready at_ fn_ reads nm l
       (fun x mem => inside x (List.mem_cons_of_mem _ mem)) others along' edge stood ?_
-    intro hs b' out' acc' len along'' taken' stood' says'
+    intro hs b' out' acc' len along'' taken' stood' typed says'
     have before : st0.applyAll (done ++ acts) = (st0.applyAll done).applyAll acts := State.applyAll_append _ _ _
     have taken'' : ActsTaken (R.setting src) (st0.applyAll done) (((acts, x) :: more).flatMap (·.1)) a b' held out' := by
       rw [List.flatMap_cons]
       exact taken.append (by rw [← before]; exact taken')
     refine rest (h :: hs) b' out' acc' (by rw [List.length_cons, List.length_cons, len]) (by rw [split_]; exact along'')
-      taken'' (by rw [split_]; exact stood') ?_
+      taken'' (by rw [split_]; exact stood') ?_ ?_
+    · intro p mem ty type
+      rw [List.map_cons, List.zip_cons_cons, List.mem_cons] at mem
+      rcases mem with rfl | mem
+      · obtain ⟨after, there⟩ := edge.before
+        obtain ⟨_, u, holds, covers⟩ := acts_covered laws along'.taken wf (formed _ after there) along'.admits
+        exact (says u holds covers).2 ty type
+      · exact typed p mem ty type
     rw [split_]
     intro v holds covers j p h' atp ath
     cases j with
