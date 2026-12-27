@@ -2026,6 +2026,28 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
         | write => exact (no hk).elim
         | consume => exact .inr ⟨rfl, cons hk⟩
 
+/-- The control of a row leaves what the row stored at the root of an object
+that had a record, unless the step leaves the object dead. -/
+theorem rowLeaves {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} {accs : List Access} {eff e : List Effect} (ok : Valid o r m)
+    (lookup : m.strand? t.id = some t) (frames : t.frames = f :: fs)
+    (move : applyControl env (m.afterRow t.id store evs) {t with steps := t.steps + 1}
+      f fs ctl accs eff = .next n e) (there : life m o ≠ none) (alive : life n o ≠ some false) :
+    n.store.root? r = store.root? r := by
+  obtain ⟨valid, live, root, _, orig, _⟩ := rowState ok.toValidAny t.id store evs
+  have origin : m.originOf t.id = f.origin := by
+    simp [Machine.originOf, lookup, Strand.origin, frames]
+  have good := ok.threads t (List.mem_of_find?_eq_some lookup)
+  have thread : Thread r (life (m.afterRow t.id store evs) o) {t with steps := t.steps + 1} := by
+    rw [live]; exact good
+  have a : Action o r f.origin (m.afterRow t.id store evs) n :=
+    control (t := {t with steps := t.steps + 1}) valid
+      (fun x hx => live.trans (Target.abs ok.target x hx)) (orig.trans origin) thread frames move
+  refine Classical.byContradiction fun diff => ?_
+  rcases a.changed (fun eq => diff (eq.symm.trans root)) with ⟨absent, _⟩ | dead
+  · exact there (live.symm.trans absent)
+  · exact alive dead
+
 private theorem runRow [Code C P] {c : C} {env : Env} {t : Strand P} {e : List Effect}
     (ok : ValidAny o r m) (abs : Abs r (life m o)) (lookup : m.strand? s = some t)
     (run : t.mode = .run) (empty : t.pending = [])
