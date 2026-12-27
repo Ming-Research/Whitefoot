@@ -269,17 +269,4 @@ fn a_truth_values_test_names_its_variant_in_a_relation() {
         assert!(!accepted && said.contains("\n  disposition: Unproved\n"), "{said}");
         assert_eq!(routes.map(|route| said.contains(route)), [false, true, true, true], "{said}");
     }
-
-    let need = "fn need(a: Bool, b: Bool) -> result: unit pure contract {\n  requires a == b;\n} {\n  return unit;\n}\n\n";
-    let items = format!("{need}fn probe(n: u64) -> result: unit pure {{\n  let x = True();\n  let on = True();\n  for (i in 0_u64..n) {{\n    need(a: x, b: on);\n    set x = True();\n  }}\n  return unit;\n}}\n");
-    let (accepted, said) = verdict_of(&items);
-    assert!(!accepted && said.contains("add an invariant that gives `x is True`") && said.contains("with `if x { ... }`"), "{said}");
-    let pick = format!("{need}fn pick() -> result: Bool pure {{\n  return True();\n}}\n\nfn probe() -> result: unit pure {{\n  let x = pick();\n  let on = True();\n  need(a: x, b: on);\n  return unit;\n}}\n");
-    let (accepted, said) = verdict_of(&pick);
-    assert!(!accepted && said.contains("add an `ensures` to `pick` that gives what `x is True` needs"), "{said}");
-    assert_accepted(&[
-        ("loop", items.replace("for (i in 0_u64..n)", "for (\n    i in 0_u64..n,\n    invariant ready: x is True\n  )")),
-        ("guard", items.replace("    need(a: x, b: on);", "    if x {\n      need(a: x, b: on);\n    }")),
-        ("result", pick.replace("result: Bool pure {", "result: Bool pure contract {\n  ensures result is True;\n} {")),
-    ]);
 }

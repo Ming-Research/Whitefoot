@@ -19,6 +19,18 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
+// Exercise the two routes that depend on where a truth value came from.
+// Each alternative goes through the same contradiction check as the guard.
+macro_rules! truth_goal {
+    ($producer:literal, $probe:literal) => {
+        concat!(
+            "fn need(a: Bool, b: Bool) -> result: unit pure contract {\n  requires a == b;\n} {\n  return unit;\n}\n\n",
+            $producer, $probe,
+            "\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
+        ).as_bytes()
+    };
+}
+
 pub(super) const SOURCES: &[RepairPair] = &[
     RepairPair {
         name: "source-effect-entries-out-of-order.wf",
@@ -1607,6 +1619,32 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
+        ],
+    },
+    RepairPair {
+        name: "source-truth-at-header.wf",
+        rejected: truth_goal!("", "fn probe(n: u64) -> result: unit pure {\n  let x = True();\n  let on = True();\n  for (i in 0_u64..n) {\n    need(a: x, b: on);\n    set x = True();\n  }"),
+        rule: "REL-6",
+        sentences: &[
+            "\n  instance: x is True\n",
+            "\n  mechanical_fix: add an invariant that gives `x is True` to the enclosing loop, so that each iteration establishes it; or guard `need(a: x, b: on)` with `if x { ... }`, so that it is reached only where `x is True` holds\n",
+        ],
+        repaired: &[
+            truth_goal!("", "fn probe(n: u64) -> result: unit pure {\n  let x = True();\n  let on = True();\n  for (\n    i in 0_u64..n,\n    invariant ready: x is True\n  ) {\n    need(a: x, b: on);\n    set x = True();\n  }"),
+            truth_goal!("", "fn probe(n: u64) -> result: unit pure {\n  let x = True();\n  let on = True();\n  for (i in 0_u64..n) {\n    if x {\n      need(a: x, b: on);\n    }\n    set x = True();\n  }"),
+        ],
+    },
+    RepairPair {
+        name: "source-truth-from-call.wf",
+        rejected: truth_goal!("fn pick() -> result: Bool pure {\n  return True();\n}\n\n", "fn probe() -> result: unit pure {\n  let x = pick();\n  let on = True();\n  need(a: x, b: on);"),
+        rule: "REL-6",
+        sentences: &[
+            "\n  instance: x is True\n",
+            "\n  mechanical_fix: add an `ensures` to `pick` that gives what `x is True` needs of its result; or guard `need(a: x, b: on)` with `if x { ... }`, so that it is reached only where `x is True` holds\n",
+        ],
+        repaired: &[
+            truth_goal!("fn pick() -> result: Bool pure contract {\n  ensures result is True;\n} {\n  return True();\n}\n\n", "fn probe() -> result: unit pure {\n  let x = pick();\n  let on = True();\n  need(a: x, b: on);"),
+            truth_goal!("fn pick() -> result: Bool pure {\n  return True();\n}\n\n", "fn probe() -> result: unit pure {\n  let x = pick();\n  let on = True();\n  if x {\n    need(a: x, b: on);\n  }"),
         ],
     },
     RepairPair {
