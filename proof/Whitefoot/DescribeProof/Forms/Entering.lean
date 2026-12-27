@@ -170,7 +170,7 @@ theorem guard_expression {tree g : Tree} (grown : Grown tree) (kind : tree.prod 
   obtain ⟨_, _, rfl, expr, _⟩ := inv_seqCons rest
   obtain ⟨_, _, rfl, _, _⟩ := inv_ref expr
   have text : tok.text = "when" := text_of_fixed sat
-  simp [List.dropWhile_cons, Tree.isLeafOf, text] at guard_
+  simp [Tree.isLeafOf, text] at guard_
   subst g
   rfl
 
@@ -183,15 +183,15 @@ theorem single_handle_walked {fn : SourceFn} {pos : SPos} {s0 p : Tree} {x : Str
   obtain ⟨ks, eq⟩ := node_of_prod (by decide) kind
   obtain ⟨prod, lookup, shape⟩ := shapes_kids (grown _ _ eq)
   rw [rhs_of chk_atomic lookup] at shape
-  obtain ⟨_, _, rfl, first, rest⟩ := inv_seqCons shape
+  obtain ⟨_, _, rfl, first, afterKeyword⟩ := inv_seqCons shape
   obtain ⟨keyword, rfl, keyword_⟩ := inv_term first
-  obtain ⟨_, _, rfl, binder, rest⟩ := inv_seqCons rest
+  obtain ⟨_, _, rfl, binder, afterName⟩ := inv_seqCons afterKeyword
   obtain ⟨name, rfl, name_⟩ := inv_term binder
-  obtain ⟨_, _, rfl, equals, rest⟩ := inv_seqCons rest
+  obtain ⟨_, _, rfl, equals, afterEqual⟩ := inv_seqCons afterName
   obtain ⟨equal, rfl, equal_⟩ := inv_term equals
-  obtain ⟨_, _, rfl, amp, rest⟩ := inv_seqCons rest
-  obtain ⟨amp, rfl, amp_⟩ := inv_term amp
-  obtain ⟨_, tail, rfl, target, _⟩ := inv_seqCons rest
+  obtain ⟨_, _, rfl, ampersand, afterAmp⟩ := inv_seqCons afterEqual
+  obtain ⟨amp, rfl, amp_⟩ := inv_term ampersand
+  obtain ⟨_, tail, rfl, target, _⟩ := inv_seqCons afterAmp
   obtain ⟨_, kids, rfl, _, _⟩ := inv_ref target
   have key : keyword.text = "atomic" := text_of_fixed keyword_
   have ident : name.text ≠ "when" := wordless_text (x := .ident) rfl name_
@@ -206,7 +206,7 @@ theorem single_handle_walked {fn : SourceFn} {pos : SPos} {s0 p : Tree} {x : Str
   rw [single, List.mem_singleton] at found
   obtain rfl : Tree.node "place" kids = p := (Prod.mk.inj found).2
   have mem : Tree.node "place" kids ∈ (beforeGuard s0).kids := by
-    simp [beforeGuard, eq, Tree.kids, Tree.isLeafOf, List.takeWhile_cons, key, ident, sign, ref_]
+    simp [beforeGuard, eq, Tree.kids, Tree.isLeafOf, key, ident, sign, ref_]
   refine .inl (Listed.typed_at here stands (Listed.trees_place
     (Listed.own_near (Listed.own_kid (n := 1) mem ?_ ?_ (Listed.own_self ?_)) (by omega)) rfl))
   · show Listed.erased true s0.stmt.prod = false
