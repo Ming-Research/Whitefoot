@@ -548,13 +548,14 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
   was passed, the reference the parameter held as the activation was entered.
 - `positions`: a position of a parameter's regions, which the state reads of the
   entry arguments (`frozenIndex`), has the value of the symbol chapter 9's path has
-  there.
+  there, where it has a value.
 - `evaluated`: each position of a parameter's row has a natural number as its value,
-  and no region of the parameter has a position without one: a position is an argument
-  of the call, or what a requirement reads through it, which held there.
-- `referents`: what a parameter leads to has the type the parameter's type gives, or
-  that of a word of a window's layout, which has no parts; and the values below
-  it are whole.
+  and no region of the parameter has a name for a position without one: a position is an
+  argument of the call, or what a requirement reads through it. Where a read of a range
+  clause selects no slot, the position has no value, and the region a step below every
+  offset (`keptStep`).
+- `referents`: what a parameter leads to has the type the parameter's type gives, and
+  the values below it are whole (`ParametersTyped`).
 - `placed`: an act writes at a place that has a type.
 - `reached`: a write through a reference to storage of the parameter `d` lies under
   a path the node contributes to write at that parameter, which stands in the store
@@ -584,15 +585,7 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
     (∀ row ∈ d.rows, ∀ x ∈ row.positions, ∃ k : Nat, frozenIndex st a.entry (a.inputs d) d (.name x) = some (k : Int)) ∧
       ∀ region ∈ d.regions (R.setting src) (frozenIndex st a.entry (a.inputs d) d) false,
         ObservationStep.missing ∉ region
-  referents : ∀ y t, (y, t, BindMode.ref) ∈ body.params → ∀ x, rootSel m.store f.act (.refParam y) = some x →
-    ∃ u, (match x with
-        | .one _ => t = u
-        | .elems base _ => (R.cells src).elem t = some u ∧ ((R.cells src).entryView t = none → base.keyed = false)) ∧
-      ∀ q ∈ x.places,
-        (RowEdit.addressTy (R.cells src) m.store rt q = some u ∨
-          ((R.cells src).primitive u || (R.cells src).handle u) = true) ∧
-        ∀ c v val, q.covers c = true → RowEdit.addressTy (R.cells src) m.store rt c = some v →
-          ownedAt m.store c = some val → ∃ k, fitsF (R.cells src) k v val [] = true
+  referents : RegionReads.ParametersTyped (R.cells src) rt m.store f.act body.params
   placed : ∀ act st a held, OnEdge R src m prior s f [act] st a held → ∀ v, held v →
     CoversUnder (R.setting src) st a v → ∀ p h, WrittenAt st v a p h act →
       (RowEdit.addressTy (R.cells src) a.store rt p).isSome = true
