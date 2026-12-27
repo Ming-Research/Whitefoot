@@ -391,7 +391,8 @@ theorem no_difference {σ : RelSetting} {f : RelFrame σ} {x : String} {e : Root
   have left : evalVal σ f (.name x) = some (.other .unit) := by
     rw [StateProof.Bounds.evalVal_name bound found, held]
     rfl
-  simp [evalRel, left, evalVal]
+  have right : evalVal σ f (.lit 64 false z) = some (.int z) := by simp [evalVal]
+  simp only [evalRel, left, right]
 
 /-! ## Names that two types declare -/
 

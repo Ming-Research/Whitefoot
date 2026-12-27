@@ -234,7 +234,7 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
                 obtain ⟨names, variants, index⟩ := Option.bind_eq_some_iff.1
                   (fits.variants a there t rest kids (eq_of_beq upper) tag fields armed)
                 exact ⟨a, _, at_, patAt, pattern, ⟨names, tag, vt, variants, index, tags,
-                  by rw [← eq_of_beq same]; exact beq_self_eq_true _⟩, fun no => nomatch no, fun _ _ => ⟨_, armed⟩⟩
+                  by rw [← eq_of_beq same]; exact beq_self_eq_true _⟩, (fun no => nomatch no), fun _ _ => ⟨_, armed⟩⟩
               · cases eq
         · rw [ite_eq_right upper] at eq known
           by_cases word : (t.text == "else") = true
@@ -256,7 +256,7 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
                   · rw [ite_eq_left same] at eq
                     cases eq
                     exact ⟨a, _, at_, patAt, pattern, ⟨bits, signed, x, z, rfl, value,
-                      decide_eq_true (Option.some.inj (eq_of_beq same)).symm⟩, fun no => nomatch no, fun _ no => nomatch no⟩
+                      decide_eq_true (Option.some.inj (eq_of_beq same)).symm⟩, (fun no => nomatch no), fun _ no => nomatch no⟩
                   · rw [ite_eq_right same] at eq
                     cases eq
               · cases known
@@ -274,7 +274,7 @@ theorem selected_says {prm : RowParams} {src : Source} {arms : List Tree} {pats 
                   · rw [ite_eq_left same] at eq
                     cases eq
                     exact ⟨a, _, at_, patAt, pattern, ⟨bits, signed, x, z, rfl, value,
-                      decide_eq_true (Option.some.inj (eq_of_beq same)).symm⟩, fun no => nomatch no, fun _ no => nomatch no⟩
+                      decide_eq_true (Option.some.inj (eq_of_beq same)).symm⟩, (fun no => nomatch no), fun _ no => nomatch no⟩
                   · rw [ite_eq_right same] at eq
                     cases eq
               · cases known
