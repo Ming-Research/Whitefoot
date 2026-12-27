@@ -193,6 +193,7 @@ import Whitefoot.StateProof.CallWrites.Observed
 import Whitefoot.StateProof.CallWrites.Mixed
 import Whitefoot.StateProof.Header.Places
 import Whitefoot.StateProof.Header.NamedPlaces
+import Whitefoot.StateProof.Header.Locations
 import Whitefoot.StateProof.Header.SavedInput
 import Whitefoot.StateProof.CallWrites.Places
 import Whitefoot.StateProof.CallWrites.Fold

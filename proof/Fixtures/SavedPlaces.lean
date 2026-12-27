@@ -184,7 +184,7 @@ def rangeRow := "writes(part) contract {\n  requires 3_u64 <= part^.len;\n}"
 def ofRange := working "" "part: &[u64]" rangeRow (["let s = &part^[0_u64..3_u64];", "let x = &s^[0_u64];"] ++
   twice "i" ["set x^ = 9_u64;", "set x = &s^[i];"]) ([four, "work(part: &v[1_u64..4_u64]);"] ++ reads)
 def runOfRange := working "" "part: &[u64]" rangeRow (["let s = &part^[0_u64..3_u64];"] ++
-  twice "i" (writeFirst "s" ++ ["set s = &part^[1_u64..2_u64];"]) ([four, "work(part: &v[1_u64..4_u64]);"] ++ reads)
+  twice "i" (writeFirst "s" ++ ["set s = &part^[1_u64..2_u64];"])) ([four, "work(part: &v[1_u64..4_u64]);"] ++ reads)
 /-- The loop writes a field of an element through the reference it saved. -/
 def fieldWritten := working pairDecl "part: &Array<Pair, 4>" "writes(part)" (["let s = &part^[0_u64..4_u64];", "let x = &s^[0_u64];"] ++
   twice "i" ["set x^.left = 9_u64;", "set x = &s^[i];"]) (pairs ++ ["work(part: &v);"] ++ pairReads)
