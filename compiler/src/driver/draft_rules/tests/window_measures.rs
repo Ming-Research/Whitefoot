@@ -87,9 +87,8 @@ macro_rules! case {
     };
 }
 
-/// [OP-17, STATE-3] the ledger's cases of what these rows leave are decided by
-/// the new checker, each accepted program and its control: the ledger shows the
-/// draft's verdict, which the active checker gives where the new one does not.
+/// [OP-17, STATE-3] the new checker decides the ledger's cases of what these
+/// rows leave, each accepted program and its control.
 #[test]
 fn the_ledgers_cases_of_the_storage_rows_are_decided() {
     for (name, accepted, refused) in [

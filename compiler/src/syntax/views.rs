@@ -1316,7 +1316,7 @@ mod tests {
             panic!("the view fixture lexes");
         };
         let crate::TerminalOutcome::Complete(classified) =
-            crate::classify_terminals(&lexed, crate::ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
+            crate::classify_terminals(&lexed, lexed.source_bundle().rule_set().grammar_hash(), limits.terminals)
         else {
             panic!("the view fixture classifies");
         };

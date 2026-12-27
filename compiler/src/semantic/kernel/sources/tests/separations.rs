@@ -7,7 +7,7 @@ use std::fmt::Write;
 use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::audit::audit;
 use super::super::obligations::{self, RecordKind};
-use super::super::{Slot, separations};
+use super::super::{Slot, Sources, Unsupported, separations};
 use super::{KeptForm, forms_of, kept};
 use crate::semantic::model::{BindingId, CheckedCallAccess, CheckedReferenceHolder, CheckedSeparationJudgment};
 use crate::semantic::place_graph::counted;
@@ -85,7 +85,13 @@ fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
         let mut state = form.state().expect("the state forms");
         form.judged(&mut state, Shortcuts::On).expect("the sources are judged").0
     };
-    assert_eq!(separations::unresolved(&judged(whole)), None);
+    let unresolved = |sources: &Sources| {
+        sources.unanswered.iter().find_map(|(_, why)| match why {
+            Unsupported::UnresolvedPlace(site) => Some(site.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(unresolved(&judged(whole)), None);
 
     for (number, separation) in whole.function.separations.iter().enumerate() {
         let mut unnamed = whole.clone();
@@ -99,7 +105,7 @@ fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
             other => panic!("{other:?} is not posed by the program"),
         }
         let sources = judged(&unnamed);
-        assert_eq!(separations::unresolved(&sources), Some(&separation.site));
+        assert_eq!(unresolved(&sources).as_ref(), Some(&separation.site));
         for (record, slot) in unnamed.function.obligations.iter().zip(&sources.answers) {
             let asked = separations::judgments(&unnamed.function, record)
                 .is_some_and(|judgments| judgments.iter().any(|judgment| *judgment as usize == number));

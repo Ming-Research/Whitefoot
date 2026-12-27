@@ -170,8 +170,9 @@ def standsB (n : Machine P) (o : LevelSite P) (x : Strand P) (later : List (Stra
   same y.frames (x.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) &&
     Probe.Determinism.modeSame y.mode x.mode && owed y.pending (x.pending.map (Pending.onStack o.site x.id)) &&
     y.reach.holding == x.reach.holding && y.reach.readOnly == x.reach.readOnly &&
-    y.reach.redirect == o.site.starter.reach.redirect &&
-    same x.frames v.frames && v.completed == x.completed && v.reach.redirect == x.reach.redirect &&
+    Probe.Determinism.listSame Probe.Determinism.redirectSame y.reach.redirect o.site.starter.reach.redirect &&
+    same x.frames v.frames && v.completed == x.completed &&
+    Probe.Determinism.listSame Probe.Determinism.redirectSame v.reach.redirect x.reach.redirect &&
     owed (x.pending.filter (Pending.programPlace n)) (v.pending.filter (Pending.programPlace o.varied)) &&
     v.pending.head?.all (Pending.programPlace o.varied)
 
