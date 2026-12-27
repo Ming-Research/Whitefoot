@@ -78,7 +78,7 @@ theorem headerPlaced_of {σ : StateSetting} {entering input : State σ} {h : Hea
       simp only [placesAt]
       refine List.mem_flatMap.2 ⟨(r, ls), hr, List.mem_flatMap.2 ⟨l, List.mem_filter.2 ⟨hl, by rw [plain]; rfl⟩, ?_⟩⟩
       dsimp only
-      rw [if_pos selected, hg]
+      rw [ite_eq_left selected, hg]
       exact List.mem_map.2 ⟨q, hq, rfl⟩)
   cases g <;> exact found
 
@@ -148,14 +148,15 @@ def nested := program "" (lines ([four, "let s = &v[0_u64..4_u64];", "let x = &s
   twice "i" (twice "j" ["set x^ = 9_u64;", "set x = &s^[j];"] ++ ["set x = &s^[2_u64];"]) ++ reads))
 
 /-- An enum whose payloads hold arrays, and a record with one beside another array. -/
-def crateDecl := pairDecl ++ "enum Side {\n  None_();\n  Some_(cells: Array<Pair, 3>);\n}\n\n" ++
+def crateDecl := pairDecl ++ "enum Side {\n  Bare();\n  Held(cells: Array<Pair, 3>);\n  Spare(rest: Array<Pair, 3>);\n}\n\n" ++
   "struct Crate {\n  first: Array<Pair, 3>;\n  side: Side;\n}\n\n" ++
-  "fn fill(count: u64) -> made: Side pure {\n  if count == 0_u64 {\n    return None_();\n  }\n" ++
-  "  let c = Pair(left: count, right: 3_u64);\n  let v = array_filled::<Pair, 3>(value: c);\n  return Some_(cells: v);\n}\n\n"
+  "fn fill(count: u64) -> made: Side pure {\n  if count == 0_u64 {\n    return Bare();\n  }\n" ++
+  "  let c = Pair(left: count, right: 3_u64);\n  let v = array_filled::<Pair, 3>(value: c);\n  return Held(cells: v);\n}\n\n"
 def crate (n : String) := ["let c = Pair(left: 1_u64, right: 2_u64);", "let v = array_filled::<Pair, 3>(value: c);",
   s!"let w = fill(count: {n});", "let b = Crate(first: v, side: w);"]
 def inPayload (place : String) (some_ : List String) : List String :=
-  [s!"match {place} \{", "  None_() => {", "  }", "  Some_(cells: p) => {"] ++ lines (lines some_) ++ ["  }", "}"]
+  [s!"match {place} \{", "  Bare() => {", "  }", "  Held(cells: p) => {"] ++ lines (lines some_) ++
+    ["  }", "  Spare(rest: o) => {", "  }", "}"]
 def crateReads := ["let e = b.first[0_u64].left;", "let g = e;"]
 
 /-- The header's location is a prefix, whose other places are below a payload. -/
@@ -165,6 +166,10 @@ def underPrefix := program crateDecl (lines (crate "5_u64" ++ ["let q = &b;", "l
 def belowPrefix := program crateDecl (lines (crate "5_u64" ++ ["let q = &b;", "let s = &b.first[0_u64..3_u64];", "let x = &s^[0_u64];"] ++
   twice "i" (["set x^.left = 9_u64;"] ++ inPayload "q^.side" ["let t = &p^[0_u64..2_u64];", "set x = &t^[i];"]) ++ ["let y = &x^.right;"] ++
   twice "j" ["set y^ = 9_u64;", "set y = &x^.right;"] ++ crateReads))
+
+/-- The loop is in the arm, so the header's location goes through the payload. -/
+def payload := program crateDecl (lines (crate "5_u64" ++ ["let q = &b;"] ++ inPayload "q^.side"
+  (["let t = &p^[0_u64..2_u64];", "let x = &t^[0_u64];"] ++ twice "i" ["set x^.left = 9_u64;", "set x = &t^[i];"]) ++ crateReads))
 
 /-! Below parameters. -/
 
@@ -184,21 +189,62 @@ def variantChanged := working crateDecl "part: &Crate" "writes(part)" (["let s =
     inPayload "part^.side" ["let t = &p^[0_u64..2_u64];", "set x = &t^[i];"]))
   (crate "0_u64" ++ ["work(part: &b);"] ++ crateReads)
 
-def programs : List (String × String) :=
-  [("element", element), ("ofRunOfRun", ofRunOfRun), ("runOfRun", runOfRun), ("fieldOf", fieldOf), ("fieldOfElement", fieldOfElement),
-   ("sourceRebound", sourceRebound), ("reboundBefore", reboundBefore), ("sourceEnded", sourceEnded), ("exchanged", exchanged),
-   ("exchangedElements", exchangedElements), ("offsetReturned", offsetReturned), ("nested", nested), ("underPrefix", underPrefix),
-   ("belowPrefix", belowPrefix), ("ofArray", ofArray), ("ofRange", ofRange), ("runOfRange", runOfRange), ("fieldWritten", fieldWritten),
-   ("variantChanged", variantChanged)]
+/-- Each program with the number of places judged on entering a loop and in a
+further iteration. -/
+def programs : List (String × String × Nat × Nat) :=
+  [("element", element, 1, 2), ("ofRunOfRun", ofRunOfRun, 1, 2), ("runOfRun", runOfRun, 3, 4), ("fieldOf", fieldOf, 1, 2),
+   ("fieldOfElement", fieldOfElement, 1, 2), ("sourceRebound", sourceRebound, 5, 6), ("reboundBefore", reboundBefore, 1, 2),
+   ("sourceEnded", sourceEnded, 1, 2), ("exchanged", exchanged, 4, 8), ("exchangedElements", exchangedElements, 2, 4),
+   ("offsetReturned", offsetReturned, 1, 2), ("nested", nested, 3, 6), ("underPrefix", underPrefix, 0, 0),
+   ("belowPrefix", belowPrefix, 0, 0), ("payload", payload, 0, 0), ("ofArray", ofArray, 1, 2), ("ofRange", ofRange, 1, 2),
+   ("runOfRange", runOfRange, 3, 2), ("fieldWritten", fieldWritten, 1, 2), ("variantChanged", variantChanged, 0, 0)]
 
-#eval show IO Unit from do
-  let report := programs.map fun (what, text) =>
-    let bad := (DeclaredPlaces.problems what text ++ unfinished what text)
-    match placesAlong text with
-    | .error e => s!"{what}: ERROR {e}; {bad}"
-    | .ok ps => s!"{what}: {(ps.filter (!·.further)).length} entering, {(ps.filter (·.further)).length} further; " ++
-      s!"not placed {repr (ps.filter (!·.placed))}; not covered {(ps.filter (!·.covered)).length}; " ++
-      s!"locs {repr (ps.map (·.loc)).eraseDups}; {bad}"
-  throw (IO.userError ("\n".intercalate report))
+/-- What is found of a program that is not as expected: each place is named and
+each arrival covered, and as many places are judged. -/
+def report (x : String × String × Nat × Nat) : List String :=
+  let (what, text, entering, further) := x
+  DeclaredPlaces.problems what text ++ unfinished what text ++ match placesAlong text with
+  | .error e => [s!"{what}: {e}"]
+  | .ok ps =>
+    let counts := ((ps.filter (!·.further)).length, (ps.filter (·.further)).length)
+    (if counts == (entering, further) then [] else
+      [s!"{what}: {counts.1} places on entering and {counts.2} further, at {repr (ps.map (·.loc)).eraseDups}"]) ++
+      (ps.filter fun p => !p.placed || !p.covered).map fun p => s!"{what}: {repr p}"
+
+/-! ## Controls
+
+A header whose locations, or whose changed places, are not what formation asks
+is judged false. -/
+
+/-- The header with each location changed. -/
+def locations (f : HeaderLoc → HeaderLoc) (h : HeaderInfo) : HeaderInfo :=
+  { h with summaries := h.summaries.map fun x => (x.1, x.2.map f) }
+
+/-- Another field, and another variant, in the place of one named. -/
+def renamed : ShapeStep → ShapeStep
+  | .place (.field "left") => .place (.field "right")
+  | .place (.payload "Held" _) => .place (.payload "Spare" "rest")
+  | step => step
+
+def controls : List (String × String × (HeaderInfo → HeaderInfo)) :=
+  [("another field", fieldOf, locations fun l => { l with steps := l.steps.map renamed }),
+   ("another variant", payload, locations fun l => { l with steps := l.steps.map renamed }),
+   ("a step less", element, locations fun l => { l with steps := l.steps.dropLast }),
+   ("a deeper place", ofRunOfRun, locations fun l => { l with steps := l.steps ++ [.place (.index "*"), .place (.index "*")] }),
+   ("no prefix", ofRunOfRun, locations fun l => { l with cover := false }),
+   ("the enum not listed", variantChanged, fun h => { h with writes := h.writes.filter fun w => w.2.path != [.field "side"] })]
+
+/-- A control that names every place of the program, or that judges none. -/
+def missed (x : String × String × (HeaderInfo → HeaderInfo)) : List String :=
+  match placesAlong x.2.1 x.2.2 with
+  | .error e => [s!"{x.1}: {e}"]
+  | .ok ps => if ps.any (!·.placed) then [] else [s!"{x.1}: none of {ps.length} places is judged false"]
+
+/-- Fails the build with what is not as expected. -/
+def expect (found : List String) : IO Unit :=
+  if found.isEmpty then pure () else throw (IO.userError ("\n".intercalate found))
+
+#eval expect (programs.flatMap report)
+#eval expect (controls.flatMap missed)
 
 end SavedPlaces
