@@ -259,7 +259,7 @@ fn a_restatement_beside_a_loop_invariant_of_the_clauses_name_is_accepted() {
     ));
 }
 
-/// [INV-1] the restated clause beside a local invariant of the caller that has
+/// [REL-3] the restated clause beside a local invariant of the caller that has
 /// the clause's name.
 #[test]
 fn a_restatement_beside_a_local_invariant_of_the_clauses_name_is_never_wrong() {
@@ -279,7 +279,7 @@ fn a_restatement_does_not_redeclare_a_const_generic() {
     ));
 }
 
-/// [FN-9] a route's binder differs from every definition.
+/// [REL-3] a route's binder differs from every definition.
 #[test]
 fn a_restatement_does_not_redeclare_a_route_binder() {
     never_wrong(restate(
@@ -455,7 +455,7 @@ fn a_restatement_in_a_public_caller_is_accepted() {
     repaired(public_caller("pure", CALL));
 }
 
-/// [INV-1] the invariants of a public caller's body are declared in its
+/// [REL-3] the invariants of a public caller's body are declared in its
 /// implementation record, not in its interface record.
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_a_loop_invariant() {
@@ -498,7 +498,7 @@ fn integer_result(name: &str, generics: &str, ensures: &[&str]) -> (String, Opti
 const PARAMETER_WITH_CONTRACT: &str =
     "<fn f(x: u64) -> out: u64 pure contract {\n  requires x < 4_u64;\n}>";
 
-/// [FN-9] a result's name differs from every definition of its function,
+/// [REL-3] a result's name differs from every definition of its function,
 /// whatever the function ensures, so no such definition is offered.
 #[track_caller]
 fn withheld(case: (String, Option<String>)) {
@@ -651,7 +651,7 @@ fn a_restatement_binding_a_variable_of_a_route_binders_name_is_accepted() {
     ));
 }
 
-/// [FN-9] a route's binder in the interface record differs from every
+/// [REL-3] a route's binder in the interface record differs from every
 /// definition too.
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_a_route_binder_of_its_interface() {
@@ -725,7 +725,7 @@ fn a_requirement_naming_an_assigned_field_is_not_offered() {
     );
 }
 
-/// [RANGE-1] a field of a struct is no range term, so no clause or invariant
+/// [REL-1] a field of a struct is no range term, so no clause or invariant
 /// naming the one passed is offered, written out or restated.
 #[test]
 fn a_field_passed_is_offered_in_no_clause() {

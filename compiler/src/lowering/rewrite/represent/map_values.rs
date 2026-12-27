@@ -1,7 +1,7 @@
-//! Maps as ordinary values, as the draft's rules form them [TYPE-12]: what an
-//! exclusive write of an entry tells the runtime of the references into its
-//! map, and the writes and moves of values that hold maps at paths of struct
-//! fields, which leave each map where other statements find it.
+//! Maps as ordinary values, as the specification's rules form them [TYPE-12]: what an exclusive
+//! write of an entry tells the runtime of the references into its map, and the writes and moves of
+//! values that hold maps at paths of struct fields, which leave each map where other statements
+//! find it.
 
 use super::{Output, Representation, RewriteFailure, State};
 use crate::lowering::rewrite::storage::Storage;

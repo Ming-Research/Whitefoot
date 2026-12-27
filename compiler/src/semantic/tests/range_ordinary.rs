@@ -322,7 +322,7 @@ fn a_product_of_range_bounded_factors_is_proved_from_the_clause_alone() {
 }
 
 #[test]
-fn a_false_boolean_requirement_keeps_fn8_when_only_array_filled_participates() {
+fn a_false_boolean_requirement_is_owed_when_only_array_filled_participates() {
     check(
         "fn need(flag: Bool) -> result: unit pure contract {\n  requires flag;\n} {\n  return unit;\n}\n\nfn probe() -> result: unit pure {\n  let xs = array_filled::<u64, 1>(value: 0_u64);\n  let flag = False();\n  need(flag: flag);\n  return unit;\n}",
         Some(SemanticRule::Rel5),
@@ -450,7 +450,7 @@ fn probe(xs: &Array<u64, 1>) -> result: unit reads(xs) contract {{
 fn substituted_requirement_elements_keep_their_projection_paths() {
     // Exercise indexed measures, nested subscripts, and Box contents
     // after substituting an element reference for the formal. The boundary
-    // twin must be FN-8, not a lost translation or an assumed requirement.
+    // twin must be REL-3, not a lost translation or an assumed requirement.
     for (parameter, actual, suffix, fact) in [
         ("Array<Slots<u8, 8>, 1>", "xs", "[0_u64].len", "xs^[k].len"),
         ("[Slots<u8, 8>]", "xs", "[0_u64].len", "xs^[k].len"),
@@ -1011,7 +1011,7 @@ fn condition_written_through_a_reference() {
     );
 }
 
-/// [RANGE-3] the same staleness, without deferral, at a range requirement.
+/// [DER-1] the same staleness, without deferral, at a range requirement.
 #[test]
 fn range_requirement_bound_written_through_a_reference() {
     check(
@@ -1137,7 +1137,7 @@ fn probe(xs: &Box<Array<u64>>, flags: &[u8], i: u64) -> r: unit reads(flags), wr
 
 #[test]
 fn arm_fact_survives_its_join() {
-    // [RANGE-2] keep's length postcondition is active only in the arm that
+    // [DER-1] keep's length postcondition is active only in the arm that
     // calls it; the back edge needs it there and the header bound elsewhere.
     check(
         &arm_only("    if flag != 0_u8 {\n      keep(xs: xs, i: i);\n    }"),
@@ -1215,7 +1215,7 @@ fn bypassed_join(inner: &str, outer: &str) -> String {
 
 #[test]
 fn joined_value_is_free_where_its_join_was_bypassed() {
-    // [RANGE-3] Two inner joins, each with a returning arm, sit in the arms
+    // [DER-1] Two inner joins, each with a returning arm, sit in the arms
     // of a middle join that the outer else bypasses, so each needs the outer
     // join's bypass: the middle join's own bypasses alone ask its selector
     // to be both arms. The direct bypass is the range2 bypassed-join cases.

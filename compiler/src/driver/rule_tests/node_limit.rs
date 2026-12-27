@@ -35,9 +35,9 @@ fn program(doublings: usize, clauses: &str) -> String {
     source
 }
 
-/// The draft forms a requirement of 4096 nodes and refuses one of 4097 at
-/// the definition's name that brings the count past the limit, or at the
-/// comparison itself, with the repair of a value in a contract.
+/// The specification forms a requirement of 4096 nodes and refuses one of 4097 at the definition's
+/// name that brings the count past the limit, or at the comparison itself, with the repair of a
+/// value in a contract.
 #[test]
 fn the_rules_form_4096_nodes_and_refuse_4097() {
     assert_accepted(&program(10, "  requires d10 <= e10;\n"));

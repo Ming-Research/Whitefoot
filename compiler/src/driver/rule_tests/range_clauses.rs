@@ -1,11 +1,9 @@
-//! [REL-3, REL-4, REL-6] Range clauses the new checker decides under the
-//! draft's rules, over the storage a slice, a write, a call, a join and a
-//! window row leave. Each program's expected verdict is read off the draft:
-//! [REF-4] says which element of its base a slice's element is, [OWN-7] which
-//! written places a read meets, [STATE-3] what a write leaves, [MSR-3] the
-//! version a contract reads and [REL-4] which reads owe their definedness.
-//! Each accepted program stands beside one that breaks the one fact it rests
-//! on.
+//! [REL-3, REL-4, REL-6] Range clauses the checker decides, over the storage a slice, a write, a
+//! call, a join and a window row leave. Each program's expected verdict is read off the
+//! specification: [REF-4] says which element of its base a slice's element is, [OWN-7] which
+//! written places a read meets, [STATE-3] what a write leaves, [MSR-3] the version a contract reads
+//! and [REL-4] which reads owe their definedness. Each accepted program stands beside one that
+//! breaks the one fact it rests on.
 
 use super::{MAIN, judge};
 use crate::semantic::decisions::{Decision, decisions};
@@ -42,10 +40,9 @@ fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
     format!("fn probe({head}) -> result: unit {row}{contract} {{\n{body}  return unit;\n}}\n")
 }
 
-/// Judges each `(name, items, accepted)` under the draft's rules and fails
-/// with every program whose verdict, cited rule or decider is not the
-/// expected one: `probe` is decided by the new checker, and a rejection is
-/// of an underived relation [REL-6].
+/// Judges each `(name, items, accepted)` and fails with every program whose verdict, cited rule or
+/// decider is not the expected one: `probe` is decided by the checker, and a rejection is of an
+/// underived relation [REL-6].
 fn assert_verdicts(programs: &[(&str, String, bool)]) {
     let mut wrong = Vec::new();
     for (name, items, accepted) in programs {

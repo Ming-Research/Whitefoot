@@ -10,7 +10,7 @@
 // - `slices` (30 tests) retired with [VIEW-1], [VIEW-2], [VIEW-4] and
 //   [VIEW-6]: slices and views are not values, and `Slice<T>`/`MutSlice<T>`
 //   are not types. Successor: `range_references`, over [REF-4]'s `&x[lo..hi]`
-//   and the `&[T]` parameter kind, with [CALL-3]'s transport.
+//   and the `&[T]` parameter kind, with [STATE-3]'s transport.
 // - `buffers` (22 tests) retired with [BLK-1] through [BLK-4], [PROV-1] and
 //   the `buffer` / `FixedVector` / `Vector` storage names. Successor:
 //   `windows`, over [TYPE-9]'s shapes, [WIN-1] through [WIN-3] and the
@@ -139,7 +139,7 @@ const LEX_LIMITS: LexLimits = LexLimits {
 // These are the harness's own resource ceilings, well below the driver's
 // [`crate::driver`], and they bound how large a semantic-test source may be
 // rather than what the language admits. [GRAM-4]'s `affine_factor` now reaches
-// its IDENT through an `atom` and a `place` [MSR-5], which is three derivation
+// its IDENT through an `atom` and a `place` [REL-2], which is three derivation
 // elements per affine atom where it was one, and the certificate-capacity
 // fixture writes four thousand `use` steps over two atoms each. The parse and
 // finalize ceilings rise so that fixture still reaches the checker; no
@@ -319,7 +319,7 @@ fn run_resolved_semantics(
 }
 
 /// [`with_semantics`] through the test-only dark checker, which retains every
-/// [ENT-6] obligation instead of rejecting at the first one, so engine unit
+/// [DER-1] obligation instead of rejecting at the first one, so engine unit
 /// tests can observe complete per-function derivations.
 fn with_semantics_dark<ResultValue>(
     source: &[u8],
@@ -877,7 +877,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// Both shapes are carried on rows that keep their callee name. [OP-7]'s
 /// one-spelling rule moved the twenty respelled rows out of the callee-name
 /// inventory, so `iadd.wrap` — which carried both shapes in v0.22 — is no
-/// longer a name at all and reaches OP-1 at resolution before either shape can
+/// longer a name at all and reaches OP-7 at resolution before either shape can
 /// be judged. The concerns survive on the rows that still have names: a call
 /// missing the arguments its row mandates, and one written with named
 /// arguments.
@@ -886,7 +886,7 @@ fn operation_call_shapes_keep_their_exact_rule_owners() {
     // A retained-argument row with its mandatory arguments absent. This was
     // recorded as FN-2 and flagged then as a witness that would move if the
     // citation question were settled the other way; it was, so it did.
-    // [DIAG-1] gives a table operation the rule [OP-2] selects and never FN-2,
+    // [DIAG-1] gives a table operation the rule [OP-17] selects and never FN-2,
     // and [TYPE-5] is what mandates these arguments, so their absence is its
     // violation — the reading `finf`/`fnan` already carried.
     assert_rule(
@@ -905,7 +905,7 @@ fn operation_call_shapes_keep_their_exact_rule_owners() {
 }
 
 /// [DIAG-1] "The cited rule is the rule selected by the callee's class": FN-2
-/// for a user-generic call, and for a table operation the rule [OP-2] selects.
+/// for a user-generic call, and for a table operation the rule [OP-17] selects.
 /// The compiler used to choose from the *kind* of argument problem instead, so
 /// it was wrong in both directions at once — a table operation missing its
 /// mandatory arguments cited FN-2, and a user-generic call missing or
@@ -1364,7 +1364,7 @@ fn set_rejections_keep_their_exact_rule_owners() {
         SemanticRule::Const2,
         SemanticIssueKind::ImmutableSetTarget,
     );
-    // [STOR-1]'s affine-set-target rejection retired with the `replace`
+    // [TYPE-12]'s affine-set-target rejection retired with the `replace`
     // statement it restructured to [SET-2]: under [WIN-3] assigning over an
     // owned place releases the old value when it is affine, and is a hard
     // error only when it is linear. The linear half is the live successor.
@@ -1387,7 +1387,7 @@ fn set_rejections_keep_their_exact_rule_owners() {
 /// affine.
 ///
 /// v0.59's [LIV-2] admitted an affine `set` target only when the right-hand
-/// side read the previous value out, and refused it otherwise with [STOR-1]'s
+/// side read the previous value out, and refused it otherwise with [TYPE-12]'s
 /// `replace` restructuring. Both halves retire: `replace` has no v0.60
 /// production and [WIN-3] gives the old affine value its compiler-derived
 /// release at the commit, so the plain overwrite and the consuming form are

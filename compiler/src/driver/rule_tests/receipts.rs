@@ -1,6 +1,6 @@
-//! [MOD-8] what the draft's checks keep for a later check: each function's
-//! proof, the accumulation answers about its body and its permissions. Every
-//! test compares a check that reads records with one that has none.
+//! [MOD-8] what the specification's checks keep for a later check: each function's proof, the
+//! accumulation answers about its body and its permissions. Every test compares a check that reads
+//! records with one that has none.
 
 use super::super::tests::{CacheDirectory, module_inputs};
 use super::super::{
@@ -22,12 +22,12 @@ fn permitted(checked: &crate::CheckedProgram) -> Permitted {
 }
 
 impl Kept {
-    /// What the draft permits in `source`, with these records; the records
-    /// say how often something was worked out instead of read.
+    /// What the specification permits in `source`, with these records; the records say how often
+    /// something was worked out instead of read.
     fn permits(&self, source: &str) -> (Permitted, usize) {
         self.missed.lock().expect("misses").clear();
         let permitted = with_program_receipts(
-            &[SourceInput::new("draft.wf", source.as_bytes())],
+            &[SourceInput::new("probe.wf", source.as_bytes())],
             None,
             CompilerLimits::default(),
             VerdictScope::Bundle,
@@ -381,7 +381,7 @@ fn a_record_gives_back_whether_the_entry_is_reachable() {
         let disposition = || {
             records.missed.lock().expect("misses").clear();
             let found = with_program_receipts(
-                &[SourceInput::new("draft.wf", source.as_bytes())],
+                &[SourceInput::new("probe.wf", source.as_bytes())],
                 None,
                 CompilerLimits::default(),
                 VerdictScope::Bundle,
@@ -418,9 +418,8 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-/// What `read` gives of the entry's composition of the program whose `bump`
-/// has the body `update`, whose modules are checked under the draft's rules
-/// first, with the records in `cache`.
+/// What `read` gives of the entry's composition of the program whose `bump` has the body `update`,
+/// whose modules are checked first, with the records in `cache`.
 fn composed<T>(
     update: &str,
     cache: Option<&BuildCache>,
@@ -469,7 +468,7 @@ fn lowered(update: &str, cache: Option<&BuildCache>) -> String {
 /// check sees no other module's body.
 #[test]
 fn an_entry_reads_the_proofs_its_modules_kept() {
-    let directory = CacheDirectory::new("draft-entry-receipts");
+    let directory = CacheDirectory::new("entry-receipts");
     let cache = directory.open();
     let checked = |update: &str| {
         let (before, keyless) = cache.receipt_misses();

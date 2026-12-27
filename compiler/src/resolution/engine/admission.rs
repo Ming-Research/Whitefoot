@@ -53,7 +53,7 @@ pub(super) fn check_clause_blocks(
 ///
 /// The parser is table-driven and has no compilation-unit position rule, so
 /// the grammar admits a `heap_decl` at every item position and this whole-unit
-/// judgment is made here. [DIAG-1] states that [FN-8]'s contract-presence
+/// judgment is made here. [DIAG-1] states that [REL-3]'s contract-presence
 /// judgment runs first after canonical FORM-2 and fixes nothing else about
 /// this one, so it runs immediately after that and before inventory.
 pub(super) fn check_heap_declaration(

@@ -551,11 +551,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
     assert_exits(&module, 0);
 }
 
-/// Under the draft's rules a map is an ordinary value, and a borrow that may
-/// write an entry makes it through the runtime's own-entry path. A named borrow
-/// may write where the row writes the map, as in each function but `bare`:
-/// `one`, `several` and `count` name one that nothing reads or writes through,
-/// `count` taking its length, and `fill` writes through one.
+/// A map is an ordinary value, and a borrow that may write an entry makes it through the runtime's
+/// own-entry path. A named borrow may write where the row writes the map, as in each function but
+/// `bare`: `one`, `several` and `count` name one that nothing reads or writes through, `count`
+/// taking its length, and `fill` writes through one.
 const WRITTEN_MAP: &str = r#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn touch_entry(e: &Option<u8>) -> result: unit pure {
@@ -649,7 +648,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 fn written_map() -> String {
     crate::compile_with_overlap(
-        &[crate::SourceInput::new("draft.wf", WRITTEN_MAP.as_bytes())],
+        &[crate::SourceInput::new("probe.wf", WRITTEN_MAP.as_bytes())],
         crate::CompilerLimits::default(),
         crate::OverlapLowering::Off,
     )

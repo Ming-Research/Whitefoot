@@ -59,8 +59,8 @@ pub(crate) struct CarriedIdentity {
 }
 
 impl CarriedIdentity {
-    /// The key of this obligation of `node` in the draft's ledger: the
-    /// position and the path in its role, the ordinal its number.
+    /// The key of this obligation of `node` in the specification's ledger: the position and the
+    /// path in its role, the ordinal its number.
     pub(crate) fn key(&self, names: &Names, node: &NodePath) -> Result<ObligationKey, StateFailure> {
         let path = path_spelling(&self.path);
         let role = match self.position {

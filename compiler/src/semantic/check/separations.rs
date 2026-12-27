@@ -1,14 +1,12 @@
 //! The pairs of places the structural checker leaves to a proof, and the
-//! questions they become [EFF-5, OP-11, REF-2, OP-10, HOLD-1, SHARE-2].
+//! questions they become [EFF-5, OP-11, REF-2, OP-10, SHARE-2].
 //!
-//! A judgment of two sets of places keeps the sets and its rule
-//! ([`OpenPairs`]) and lists no path. Once a body is checked,
-//! [`Checker::separations`] publishes each judgment once, in its rule's
-//! terms, which the new checker answers over the places its own state gives.
-//! The active flow takes one question for each pair of paths, so the same
-//! call lists those pairs, and only those, in the order in which a
-//! comparison of listed paths meets them, each with the judgments it belongs
-//! to. That part serves the active flow alone and goes with it.
+//! A judgment of two sets of places keeps the sets and its rule ([`OpenPairs`]) and lists no path.
+//! Once a body is checked, [`Checker::separations`] publishes each judgment once, in its rule's
+//! terms, which the checker answers over the places its own state gives. The active flow takes one
+//! question for each pair of paths, so the same call lists those pairs, and only those, in the
+//! order in which a comparison of listed paths meets them, each with the judgments it belongs to.
+//! That part serves the active flow alone and goes with it.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;

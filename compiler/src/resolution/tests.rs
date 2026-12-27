@@ -587,7 +587,7 @@ fn variant_postcondition_selector_preserves_prelude_identity_without_match_roles
                 panic!("one private postcondition record is required");
             };
             assert_eq!(postcondition.class, PostconditionSelectorClass::Variant);
-            // [CALL-4] the declaration writes one result, so exactly one
+            // [REL-3] the declaration writes one result, so exactly one
             // ordinal binder is a candidate; a routed clause names it
             // through its route rather than as a plain selector.
             assert_eq!(postcondition.result_binders.len(), 1);
@@ -1097,7 +1097,7 @@ fn dotless_operation_names_are_reserved_from_source_declarations() {
     });
 }
 
-/// OP-1: reservation is derived from the op column, so the six retired
+/// OP-7: reservation is derived from the op column, so the six retired
 /// comparison names left `DotlessOperationNames` the moment v0.41 respelled
 /// their rows as operators, and a program may declare them like any other
 /// identifier. The operator spellings themselves are not identifiers and
@@ -1812,7 +1812,7 @@ fn counted_range_scope_rejects_live_shadowing_and_allows_expired_reuse() {
 /// Whether a family is spelled as an operator rather than as a callee name.
 ///
 /// [OP-7] respelled twenty rows, and an operator token is never a declaration,
-/// callee IDENT, or OPNAME [OP-1], so the two halves of the inventory now
+/// callee IDENT, or OPNAME [OP-7], so the two halves of the inventory now
 /// resolve by different mechanisms and cannot be asserted together.
 fn is_operator_family(spelling: &str) -> bool {
     !spelling.as_bytes()[0].is_ascii_alphabetic()
@@ -1841,7 +1841,7 @@ fn dotless_and_dotted_operations_resolve_by_exact_op1_spelling() {
     });
 }
 
-/// [OP-1] "infix resolution consults no name domain, and an operator token is
+/// [OP-7] "infix resolution consults no name domain, and an operator token is
 /// never a declaration, callee IDENT, or OPNAME". The respelling therefore did
 /// not move these rows to a different name — it took them out of the name
 /// domain entirely, which is a property worth a gate of its own.
@@ -1943,7 +1943,7 @@ fn probe() -> result: unit pure {
     });
 }
 
-/// [RANGE-1] a variant relation's TYPEID names a variant of the tested
+/// [REL-1] a variant relation's TYPEID names a variant of the tested
 /// value's enum, so resolution defers it to the checker, as it does an arm
 /// label, and never selects a constructor or type of the same spelling.
 #[test]
@@ -1981,7 +1981,7 @@ fn probe(steps: &[Step]) -> result: unit pure contract {
 /// The fixture follows the language rather than the assertions moving.
 /// `OperationCallee` is the OPNAME form specifically (`roles.rs` keys it on
 /// `TerminalPredicate::OperationName`), so it rides `iabs.checked`, a dotted
-/// [OP-1] row that keeps its operation-name route; an operator token is never
+/// [OP-7] row that keeps its operation-name route; an operator token is never
 /// a callee and produces no lexical use at all.
 ///
 /// v0.60 deletes the five region use roles and the two region declaration
@@ -3136,7 +3136,7 @@ fn ordinary_prelude_inventory_is_independent_of_writer_names_and_declaration_cou
     // `free_empty` [OP-14], `release` and the five decision-cell functions
     // [PRE-1], each with its type, const and value parameters in declared
     // order and then its range postconditions' names and bound variables
-    // [RANGE-1].
+    // [REL-1].
     assert_eq!(first[54].1, "Bool");
     assert_eq!(first[76].1, "ScanStep");
     assert_eq!(first[77].1, "Next");

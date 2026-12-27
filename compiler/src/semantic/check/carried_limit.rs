@@ -40,9 +40,9 @@ impl TypeContext<'_> {
         Err(CheckStop::source_issue(self.over_limit_issue(&OverLimit { site, carrying: carrying.into(), mode: CheckedMode::Own, set })?))
     }
 
-    /// The verdict of a judgment the new checker stopped for `stop`: the
-    /// rejection of a type over the limit, at the instance of a callee the
-    /// call that requested it is named with, or the compiler's failure.
+    /// The verdict of a judgment the checker stopped for `stop`: the rejection of a type over the
+    /// limit, at the instance of a callee the call that requested it is named with, or the
+    /// compiler's failure.
     pub(super) fn form_stop(&self, stop: &FormStop) -> CheckStop {
         let over = match stop {
             FormStop::State(failure) => return (*failure).into(),

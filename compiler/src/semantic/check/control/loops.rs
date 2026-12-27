@@ -485,7 +485,7 @@ impl<'unit> Checker<'_, 'unit> {
         )
     }
 
-    /// Forms each header invariant in `nodes` [REL-3, INV-1]: those whose reads
+    /// Forms each header invariant in `nodes` [REL-3]: those whose reads
     /// have obligation records, and the nodes of the others, each in source
     /// order.
     fn form_loop_invariants(
@@ -1105,7 +1105,7 @@ impl LoopTransferState {
 }
 
 impl BodyChecker {
-    /// [ENT-3.S15] header truth is the intersection of the preheader and
+    /// [STATE-2] header truth is the intersection of the preheader and
     /// every executable normal or continue backedge, including a continue
     /// transferred through a nested loop. Only loss of an enclosing match
     /// occurrence changes this finite summary; an inner rematch is distinct.

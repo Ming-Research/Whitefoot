@@ -154,7 +154,7 @@ fn a_result_construction_writes_both_of_its_arguments() {
     });
 }
 
-/// [OP-2] a written type argument on a deleted-class operation cites OP-1.
+/// [OP-17] a written type argument on a deleted-class operation cites OP-17.
 /// This is the judgment that inverted: v0.22 cited FN-2 for its *absence*.
 #[test]
 fn a_written_type_argument_on_a_derived_operation_rejects() {
@@ -174,7 +174,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
-/// [OP-2] "Operands of two different exact types are a hard error citing
+/// [OP-17] "Operands of two different exact types are a hard error citing
 /// TYPE-5 at the second operand atom in source order" — so the citation is
 /// pinned to those bytes, not merely to the rule.
 #[test]
@@ -194,10 +194,10 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// The first operand fixes the row, so an operand type outside the closed
-/// integer set is the *selection* failing, which cites OP-1 rather than the
+/// integer set is the *selection* failing, which cites OP-7 rather than the
 /// per-operand TYPE-5.
 #[test]
-fn a_first_operand_outside_the_closed_set_cites_op1() {
+fn a_first_operand_outside_the_closed_set_selects_no_row() {
     assert_rule(
         br#"fn smaller(x: Bool, y: Bool) -> result: Bool pure {
   return imin(x, y);
@@ -213,6 +213,6 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 // Retired with v0.59's regions: `cell_content_that_bears_a_region_still_rejects_under_stor5`
-// had a region-bearing `Box` content as its subject, and v0.60 [STOR-5] states
+// had a region-bearing `Box` content as its subject, and v0.60 [TYPE-8] states
 // the reference-free-storage rule instead, whose successor witnesses belong to
 // the reference suites.

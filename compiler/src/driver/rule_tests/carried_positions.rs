@@ -1,6 +1,5 @@
-//! Which position owes a carried invariant, judged through whole programs
-//! under the draft's rules [REL-3, INV-2]. Each verdict expected here is read
-//! from the rule its test names, never from what the checker gave.
+//! Which position owes a carried invariant, judged through whole programs [REL-3, INV-2]. Each
+//! verdict expected here is read from the rule its test names, never from what the checker gave.
 
 use super::{MAIN, judge};
 use crate::CompilationFailureKind;

@@ -17,7 +17,7 @@
 //!   construction functions [OP-13], `swap` [OP-11] and `free_empty` [OP-14],
 //!   over one heap [STOR-8].
 //! - `buffer_new`, `buffer_vacant`, `array_new` and `box_new`'s old spelling
-//!   leave [OP-1]'s table; `buffer_fits` and its static allocation-fit
+//!   leave [OP-17]'s table; `buffer_fits` and its static allocation-fit
 //!   predicate leave with them. Its successor, [OP-9]'s static
 //!   allocation-size obligation, retired in turn at v0.87: an allocation's
 //!   size is computed at run time and a size the target cannot allocate is
@@ -337,7 +337,7 @@ fn clear_ends_every_reference_into_its_window() {
 }
 
 /// [OP-10] `place_back`'s `requires window^.len < window^.cap` is an ordinary
-/// [FN-8] requirement, so a full window is refused at the call.
+/// [REL-6] requirement, so a full window is refused at the call.
 #[test]
 fn place_back_on_a_full_window_is_an_undischarged_requirement() {
     let source =
@@ -360,7 +360,7 @@ fn the_construction_functions_build_every_shape() {
     ));
 }
 
-/// [ENT-1, FN-2] an allocation of an opaque stored `T` is accepted in its
+/// [DER-1, FN-2] an allocation of an opaque stored `T` is accepted in its
 /// source-canonical schema and in each discovered concrete instance, with an
 /// actual scalar, aggregate, pointer, or descriptor layout, including through
 /// a second generic caller.

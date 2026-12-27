@@ -69,7 +69,7 @@ impl<'unit> Checker<'_, 'unit> {
             .operation_atoms(node, operand_count)?;
         let mut arguments = Vec::with_capacity(atoms.len());
         let mut effects = EffectSet::NONE;
-        // [OP-2] the selected type is the first operand's exact type. `finf`
+        // [OP-17] the selected type is the first operand's exact type. `finf`
         // and `fnan` have no operand at all, so [TYPE-5] retains their
         // written result type and they are the one float row that reads it.
         let mut selected = None;

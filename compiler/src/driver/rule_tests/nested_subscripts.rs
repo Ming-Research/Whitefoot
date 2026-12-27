@@ -228,7 +228,7 @@ fn a_nested_requirement_resting_on_the_iterations_before_denies_the_loop_its_per
         let verdict = decided(&source);
         assert!(verdict.is_ok(), "{source}{verdict:?}");
         let mut functions = recording.finish().into_iter().filter(|group| group.concrete).flat_map(|group| group.functions);
-        let record = functions.find(|record| record.function == "probe").expect("the new checker judges the loop");
+        let record = functions.find(|record| record.function == "probe").expect("the checker judges the loop");
         let permissions = record.permissions.as_ref().unwrap_or_else(|failure| panic!("{}", failure.0));
         let [counted] = permissions.loops.as_slice() else { panic!("{source}{permissions:?}") };
         let as_expected = match &counted.verdict {
@@ -268,13 +268,12 @@ impl ProofReceipts for Kept {
 }
 
 impl Kept {
-    /// The draft's verdict on `source` with these receipts, and how many of
-    /// them it reused.
+    /// The specification's verdict on `source` with these receipts, and how many of them it reused.
     pub(super) fn check(&self, source: &str) -> (Result<(), CompilationFailure>, usize) {
         *self.reused.lock().expect("count") = 0;
         self.missed.lock().expect("misses").clear();
         let verdict = crate::driver::with_program_receipts(
-            &[SourceInput::new("draft.wf", source.as_bytes())],
+            &[SourceInput::new("probe.wf", source.as_bytes())],
             None,
             CompilerLimits::default(),
             crate::VerdictScope::Bundle,

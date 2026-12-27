@@ -132,7 +132,7 @@ impl Checker<'_, '_> {
 
     /// The offset one actual supplies to a formal-valued subscript [MSR-1].
     ///
-    /// [ENT-2] decides a place's identity by its proof path, so an
+    /// [STATE-1] decides a place's identity by its proof path, so an
     /// argument [`super::super::goal::actual_offset`] names supplies exactly that,
     /// and an argument it names no offset for supplies the unknown offset,
     /// which no admitted family separates -- the conservative reading in

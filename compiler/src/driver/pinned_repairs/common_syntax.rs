@@ -36,7 +36,7 @@ fn main() -> status: std::process::ExitStatus pure {
 pub(super) const COMMON_SYNTAX: &[RepairPair] = &[
     SUFFIXED_CONST_ARGUMENT,
     RepairPair {
-        // [FN-9] return a tracked place; the widening operations are
+        // [REL-3] return a tracked place; the widening operations are
         // preceding body lets, matching the contract definition chain.
         name: "syntax-nested-call-contract-define.wf",
         rejected: br#"fn widen(value: u8) -> result: u64 pure contract {
@@ -75,7 +75,7 @@ fn main() -> status: std::process::ExitStatus pure {
     RepairPair {
         // The outer call is an affine factor; its argument is atom-only, so
         // the inner `cvt ::` start reaches DIAG-1 row 2, not an earlier error.
-        // Hoisting it would lose the clause-local payload [TYPE-6, FN-9].
+        // Hoisting it would lose the clause-local payload [TYPE-6, REL-3].
         // Direct widening is an accepted control, not an emitted repair.
         name: "syntax-nested-call-routed-payload-no-hoist.wf",
         rejected: br#"fn wrapped(value: u8) -> result: Option<u8> pure contract {
@@ -550,7 +550,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "GRAM-4",
         sentences: &[
-            "\n  mechanical_fix: write named field binders as `Variant(field: binder)` in declared field order, for example `Some(value: x)`; a final `..` covers omitted fields [GRAM-10]\n",
+            "\n  mechanical_fix: write named field binders as `Variant(field: binder)` in declared field order, for example `Some(value: x)`; a final `..` covers omitted fields [GRAM-8]\n",
         ],
         repaired: &[
             br#"fn value() -> result: u32 pure {

@@ -411,7 +411,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     // -------------------------------------------------------------------
-    // [FN-8] an ordinary call's requirement.
+    // [REL-3] an ordinary call's requirement.
     // -------------------------------------------------------------------
     RepairPair {
         name: "call-requirement-refuted.wf",
@@ -598,7 +598,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // A field of an element read through a range reference is no admitted
-        // value [ENT-3], so the goal keeps the argument's occurrence-local
+        // value [STATE-2], so the goal keeps the argument's occurrence-local
         // value, which DIAG-1 spells for the payload.
         name: "call-requirement-over-an-argument-evaluated-in-the-call.wf",
         rejected: br#"struct Stats {
@@ -953,7 +953,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     // -------------------------------------------------------------------
-    // [FN-9] a normal-result relation at one selected return.
+    // [REL-3] a normal-result relation at one selected return.
     // -------------------------------------------------------------------
     RepairPair {
         name: "postcondition-refuted.wf",
@@ -1121,7 +1121,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     // -------------------------------------------------------------------
-    // [OP-2] an exact integer operation's `.defined` domain.
+    // [OP-17] an exact integer operation's `.defined` domain.
     // -------------------------------------------------------------------
     RepairPair {
         name: "integer-domain-refuted.wf",
@@ -1206,7 +1206,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        // [ENT-5] a write kills facts on its own path only: the arm that
+        // [STATE-3] a write kills facts on its own path only: the arm that
         // writes `p^` comes first, and the goal in its sibling still
         // reads the entry value, which a requirement describes.
         name: "integer-domain-in-the-arm-after-a-sibling-write.wf",
@@ -1357,9 +1357,9 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        // An element read is no term [ENT-2], but it is part of the goal's
+        // An element read is no term [STATE-1], but it is part of the goal's
         // identity, which a condition naming the same expression establishes
-        // [ENT-3].
+        // [STATE-2].
         name: "integer-domain-over-an-element.wf",
         rejected: br#"fn bump(values: &Array<u8, 2>) -> result: u8 reads(values) {
   let y = values^[0_u64] + 1_u8;
@@ -1390,7 +1390,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     // -------------------------------------------------------------------
-    // [OP-6] a bare conversion's domain.
+    // [OP-17] a bare conversion's domain.
     // -------------------------------------------------------------------
     RepairPair {
         name: "conversion-domain-refuted.wf",
@@ -1757,7 +1757,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        // An offset that is itself an element is no term [ENT-2], and a
+        // An offset that is itself an element is no term [STATE-1], and a
         // bound names terms alone, so no condition over it establishes one.
         name: "bounds-over-an-element-offset.wf",
         rejected: br#"fn pick(order: &[u64], lens: &[u8], j: u64) -> result: u8 reads(order), reads(lens) contract {
@@ -1792,7 +1792,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        // [ENT-2, FN-8] a requirement forms its places at body entry, in the
+        // [STATE-1, REL-3] a requirement forms its places at body entry, in the
         // state the requirements written before it build, and evaluates
         // nothing: the bound comes from an earlier requirement, and no guard
         // can skip a clause.
@@ -2032,8 +2032,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     // -------------------------------------------------------------------
-    // [INV-1] local and loop invariants: refuted when the state derives the
-    // negation of one of the target's bounds [MSR-4].
+    // [REL-3] local and loop invariants: refuted when the state derives the
+    // negation of one of the target's bounds [DER-1].
     // -------------------------------------------------------------------
     RepairPair {
         name: "measure-named-field-through-box-content-in-proof-source.wf",
@@ -2317,9 +2317,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
-    // [OP-4, INV-1] a counted loop's header invariant read at its binder:
+    // [OP-4, REL-3] a counted loop's header invariant read at its binder:
     // the element need not exist at the empty run's entry or the last
-    // backedge, so the per-element fact moves to a range clause [RANGE-1].
+    // backedge, so the per-element fact moves to a range clause [REL-1].
     RepairPair {
         name: "loop-invariant-element-at-the-binder.wf",
         rejected: br#"fn total(rows: &Slots<Slots<u8, 8>, 8>, table: &Array<u64, 5>) -> result: u64 reads(rows), reads(table) {
@@ -3285,7 +3285,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#],
     },
     // -------------------------------------------------------------------
-    // [TYPE-11] a struct's type invariants: their formation, a construction
+    // [REL-3] a struct's type invariants: their formation, a construction
     // that does not establish one, and an atomic block that leaves one
     // unproved.
     // -------------------------------------------------------------------

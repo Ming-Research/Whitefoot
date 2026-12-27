@@ -1,4 +1,4 @@
-//! The words of the repair a goal's rejection carries [DIAG-1, MSR-4].
+//! The words of the repair a goal's rejection carries [DIAG-1, DER-1].
 //!
 //! [DIAG-1] fixes what a repair may direct and leaves its words to the
 //! toolchain: carried out as it directs, each alternative lets the rejected
@@ -6,7 +6,7 @@
 //! needs a condition the checker has not decided states it, and no alternative
 //! writes text a rule rejects wherever it stands. For a goal that choice turns
 //! on two things the checker knows. A refuted goal is false where it stands
-//! [ENT-4], so establishing it there only makes the point contradictory; its
+//! [DER-1], so establishing it there only makes the point contradictory; its
 //! repair changes what reaches the construct, or the operation or clause that
 //! poses the goal. An unproved goal is established by a fact source its terms
 //! admit: a `requires` on the enclosing function when every term is a
@@ -16,7 +16,7 @@
 //! need, the callee's `ensures` among them only when the goal reads a value a
 //! call returned; or a guard where skipping the construct is the program's
 //! intent. An operand
-//! that is no term [ENT-2], such as an element read, admits none of these
+//! that is no term [STATE-1], such as an element read, admits none of these
 //! until a `let` binds it, so that binding is its repair.
 //!
 //! The words of [TYPE-2]'s refusals of an opaque struct's construction and
@@ -44,11 +44,10 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
     "if this expression should read the current value, replace this `entry(...)` former with the place inside its parentheses; entry-state reads belong only in an ensures clause on a reference parameter whose declared row writes it"
 }
 
-/// [REL-5] a written form the draft's rules do not form, by how it fails
-/// the rule's condition: each sentence names the source change at the
-/// refused form that lets the relation form. Of a relation of too many nodes
-/// this is the sentence for a value; [`relation_too_large`] chooses where the
-/// relation may combine others or stand in a contract.
+/// [REL-5] a written form the specification's rules do not form, by how it fails the rule's
+/// condition: each sentence names the source change at the refused form that lets the relation
+/// form. Of a relation of too many nodes this is the sentence for a value; [`relation_too_large`]
+/// chooses where the relation may combine others or stand in a contract.
 pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> &'static str {
     use super::super::RelationRefusal;
     match reason {
@@ -318,13 +317,13 @@ pub(super) const fn expansion_limit_repair() -> &'static str {
     "change as many of the listed applications as needed until the argument lists that arrive at this declaration are at most 16 times the open applications left on the way: write an argument that contains none of its writer's parameters, which closes the application; or write the same argument as the writer's other application of that declaration, so that only one type wraps the parameter at that level; or call a function or name a type without generic parameters in its place"
 }
 
-/// [FN-9] an unsupported selector cannot state this postcondition. Removing
-/// its last clause also removes a now-empty or define-only contract [FN-8].
+/// [REL-3] an unsupported selector cannot state this postcondition. Removing
+/// its last clause also removes a now-empty or define-only contract [REL-3].
 pub(crate) const fn postcondition_selector_repair() -> &'static str {
-    "remove this ensures clause, and remove its contract block if no requires or ensures clauses remain; an unrouted clause can name only result data admitted by [CALL-4]; a routed clause selects `when b is V(f: r):` for an own enum result, where b names that result, V is its variant, f is one declared field whose type supplies admitted data, and r is fresh [FN-9]; omit `b is` only when exactly one declared result has the route's enum type [CALL-4]; use a separate clause for each field"
+    "remove this ensures clause, and remove its contract block if no requires or ensures clauses remain; an unrouted clause can name only result data admitted by [REL-3]; a routed clause selects `when b is V(f: r):` for an own enum result, where b names that result, V is its variant, f is one declared field whose type supplies admitted data, and r is fresh [REL-3]; omit `b is` only when exactly one declared result has the route's enum type [REL-3]; use a separate clause for each field"
 }
 
-/// Whether the checker derived a goal false or derived neither sign [ENT-4].
+/// Whether the checker derived a goal false or derived neither sign [DER-1].
 /// The guard alternative for an access whose bound `text` is not proved.
 /// Unlike a clause or an invariant, a condition is executable code, so a read
 /// it makes through a reference parameter is one the row must declare
@@ -338,7 +337,7 @@ fn guarded_access(text: &str, referenced: bool) -> String {
     format!("guard the access with `if {text}` where skipping it is the intended behavior{row}")
 }
 
-/// [TYPE-11] a type invariant a `const` initializer's construction owes,
+/// [REL-3] a type invariant a `const` initializer's construction owes,
 /// which its written field values decide exactly.
 pub(super) fn constant_construction_invariant(text: &str) -> String {
     format!(
@@ -382,11 +381,11 @@ pub(super) fn rewritten_effect_index(
 /// [OWN-1] a use of a binding a consuming use ended.
 pub(super) const REBIND_BEFORE_REUSE: &str = "introduce a new `let` binding before reuse";
 
-/// [FN-9] a clause whose route no normal return selects.
+/// [REL-3] a clause whose route no normal return selects.
 pub(super) const NO_SELECTED_EXIT: &str = "no `return` of this function delivers a value this clause's route selects: return such a value on some path, or delete the clause";
 
 /// One call on a path to a failed subscript whose row reached its measure
-/// and removed the facts that, put back, prove the bound [ENT-5].
+/// and removed the facts that, put back, prove the bound [STATE-3].
 pub(super) struct KillingCall {
     pub(super) callee: String,
     pub(super) line: u64,
@@ -515,13 +514,13 @@ pub(super) fn lost_header_relation(
     )
 }
 
-/// [OP-4, INV-1] a loop invariant's subscript whose bound an incoming header
+/// [OP-4, REL-3] a loop invariant's subscript whose bound an incoming header
 /// instance does not prove.
 pub(super) fn loop_invariant_formation(name: &str) -> String {
     format!("prove this subscript bound on every incoming instance of invariant `{name}`")
 }
 
-/// [OP-4, INV-1, RANGE-1] a counted loop's header invariant subscripted at
+/// [OP-4, REL-3, REL-1] a counted loop's header invariant subscripted at
 /// its binder, whose element need not exist at an incoming header: the empty
 /// run's entry and the last iteration's backedge have none. The per-element
 /// fact is stated instead over the elements the body has processed, when the
@@ -770,7 +769,7 @@ pub(super) fn cell_taken_apart(
     }
 }
 
-/// [TYPE-2, TYPE-9, TYPE-11] wording shared by the checking sites.
+/// [TYPE-2, TYPE-9, REL-3] wording shared by the checking sites.
 pub(super) const CONTAINER_CONSTRUCTION: &str = "build it with a construction function [OP-13]";
 pub(super) const INLINE_RUNTIME_STORAGE: &str = "wrap it in a Box, or write the constant-capacity form";
 pub(super) const INLINE_SEGMENTS_OR_PAGED: &str = "wrap it in a Box and pass a reference to its content";

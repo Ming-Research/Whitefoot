@@ -14,7 +14,7 @@ use super::super::super::model::{
 use super::super::super::range_facts::CheckedApart;
 use super::super::super::kernel::certificate::Multiplicity;
 use super::super::super::kernel::certificate::written::{
-    Retired, WrittenCertificate, WrittenPremise, WrittenStep,
+    WrittenCertificate, WrittenPremise, WrittenStep,
 };
 use super::super::super::kernel::relation::Site;
 use super::super::super::kernel::relation::{DomainSide, FormationFailure, Operand, Read, Root, Version};
@@ -160,16 +160,9 @@ impl Checker<'_, '_> {
     ) -> Option<WrittenStep> {
         let tree = &self.types.declarations.tree;
         let premise = step;
-        let decimal = tree
-            .direct_token_with(step, crate::syntax::terminal::TerminalPredicate::Digits)
-            .ok()?
-            .is_some();
-        let multiplied = !decimal && tree.has_fixed(step, FixedTerminal::Times).ok()?;
+        let multiplied = tree.has_fixed(step, FixedTerminal::Times).ok()?;
         let comparison = tree.relation(premise).ok()?.is_some();
-        let applied = tree.first_child_with(premise, Production::AtomList).ok()?;
-        let written = if decimal {
-            WrittenPremise::Retired(Retired::DecimalMultiplicity)
-        } else if comparison {
+        let written = if comparison {
             let (formed, text) = self.form_in(site, premise);
             WrittenPremise::Comparison {
                 formed,
@@ -177,9 +170,8 @@ impl Checker<'_, '_> {
                 payloads: text.payloads,
                 shape: self.written_comparison_in(site, premise),
             }
-        } else if multiplied {
-            WrittenPremise::Retired(Retired::MultipliedName)
-        } else if let Some(list) = applied {
+        } else {
+            let list = tree.first_child_with(premise, Production::AtomList).ok()??;
             let identifiers = tree.direct_identifiers(premise).ok()?;
             let name = std::str::from_utf8(tree.token_bytes(*identifiers.first()?).ok()?)
                 .ok()?
@@ -210,10 +202,8 @@ impl Checker<'_, '_> {
                 lexical: self.lexical_range_fact(site, premise),
                 first_type,
             }
-        } else {
-            WrittenPremise::Retired(Retired::BareName)
         };
-        let multiplicity = if multiplied && comparison && !decimal {
+        let multiplicity = if multiplied {
             Some(self.written_multiplicity(site, step, bindings)?)
         } else {
             None

@@ -47,8 +47,8 @@ pub(crate) struct StateRecord {
     /// derivation and once judged by the one derivation, where the
     /// recording forms them.
     pub(crate) sources: Vec<SourcesRun>,
-    /// The sources judged by the one derivation through the new checker's
-    /// one path, where the recording forms them.
+    /// The sources judged by the one derivation through the checker's one path, where the recording
+    /// forms them.
     pub(crate) judged: Option<Result<JudgedSources, StateFailure>>,
 }
 
@@ -152,8 +152,8 @@ struct Recorded {
     kept: Vec<KeptForm>,
     /// Whether each function's fact sources are formed as well.
     sources: bool,
-    /// Whether the sources are only judged once through the new checker's one
-    /// path, with no state exercise, no derivation summary and no audit.
+    /// Whether the sources are only judged once through the checker's one path, with no state
+    /// exercise, no derivation summary and no audit.
     judged_only: bool,
     /// Where set, a judged-only recording judges the functions named alone,
     /// and asks of each goal it proves whether its state is contradictory. A

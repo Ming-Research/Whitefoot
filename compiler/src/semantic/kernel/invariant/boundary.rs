@@ -11,15 +11,13 @@
 //! At a boundary they are in parameter or result order, then in
 //! the carried set's order.
 //!
-//! One list drives every goal: [`super::positions`] gives a site's positions,
-//! and each invariant the type at one carries is a member ([`Owed`]) with an
-//! identity of its own ([`super::identity`]), judged where the site is
-//! reached as a record of the checker's own ([`super::super::sources::own`]),
-//! which is formed from the positions apart from the walk.
-//! The active checker forms a record for some of the members: a struct's own
-//! plain invariants, and an enum's payload struct's at a call and an exit.
-//! Such a record poses no goal; the member of its identity gives its answer,
-//! and a record no member answers stops the compile.
+//! One list drives every goal: [`super::positions`] gives a site's positions, and each invariant
+//! the type at one carries is a member ([`Owed`]) with an identity of its own
+//! ([`super::identity`]), judged where the site is reached as a record of the checker's own
+//! ([`super::super::sources::own`]), which is formed from the positions apart from the walk. The
+//! front end forms a shared record for some of the members: a struct's own plain invariants, and an
+//! enum's payload struct's at a call and an exit. Such a record poses no goal; the member of its
+//! identity gives its answer, and a record no member answers stops the compile.
 
 use std::sync::Arc;
 

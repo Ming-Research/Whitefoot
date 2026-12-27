@@ -411,12 +411,10 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
 
 
 
-/// The cases whose loops accumulate a cell by values [PAR-4]: each case's
-/// loop that writes its cells is granted with a cell by the named row, or
-/// by marks where the row is `mark`, or by either where none is named. The
-/// draft judges by values the `par2-neg-` cases below the first group, which
-/// the active rule refused for how the update is written; each one's ground
-/// is in `research/investigations/spec-redesign/T7-TARGETS.md`.
+/// The cases whose loops accumulate a cell by values [PAR-4]: each case's loop that writes its
+/// cells is granted with a cell by the named row, or by marks where the row is `mark`, or by either
+/// where none is named. The specification judges by values the `par2-neg-` cases below the first
+/// group; each one's ground is in `research/investigations/spec-redesign/T7-TARGETS.md`.
 const ACCUMULATING: &[(&str, &str)] = &[
     ("par2-pos-indexed-add-wrap.wf", "+wrap"),
     ("par2-pos-indexed-multiply-wrap.wf", "*wrap"),

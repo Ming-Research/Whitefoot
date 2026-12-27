@@ -1,7 +1,6 @@
-//! [SHARE-3] the locks a statement takes under the draft's rules, as its
-//! lock ledger reports them: one for each map its state holds at a path of
-//! struct fields and one for the rest, in field order, which it reaches; how
-//! much of a map each covers, and whether it is only read.
+//! [SHARE-3] the locks a statement takes, as its lock ledger reports them: one for each map its
+//! state holds at a path of struct fields and one for the rest, in field order, which it reaches;
+//! how much of a map each covers, and whether it is only read.
 
 use super::super::compile;
 use crate::{CompilerLimits, SourceInput};
@@ -114,7 +113,7 @@ fn module(statement: &Statement<'_>) -> String {
         .replace("BEFORE", statement.before)
         .replace("GUARD", statement.guard)
         .replace("BODY", statement.body);
-    let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
+    let inputs = [SourceInput::new("probe.wf", source.as_bytes())];
     match compile(&inputs, CompilerLimits::default()) {
         Ok(module) => module.into_string(),
         Err(failure) => panic!("the program compiles: {failure}"),

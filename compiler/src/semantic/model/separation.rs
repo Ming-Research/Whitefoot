@@ -8,16 +8,13 @@ use crate::{DeclarationId, NodePath};
 
 /// One position question the checker could not settle by syntax.
 ///
-/// A mandatory call-effect pair [EFF-5], a write's preservation of a later
-/// reference use [REF-2] or two handle places of one atomic statement
-/// [SHARE-2] requires separation [OWN-7]. A window selection additionally
-/// requires its captured bound to survive a call [OP-10].
-/// The checker holds the actual argument spellings and the live
-/// reference state, so it owns the comparison; what it cannot do is discharge
-/// the index or range goal, which is the fixed [ENT-6] families' work under
-/// [MSR-4]'s disposition. This record is that handover, and the diagnostic it
-/// carries cites EFF-5 or OP-11 at the call, SHARE-2 at the target, or REF-2
-/// at the reference use.
+/// A mandatory call-effect pair [EFF-5], a write's preservation of a later reference use [REF-2] or
+/// two handle places of one atomic statement [SHARE-2] requires separation [OWN-7]. A window
+/// selection additionally requires its captured bound to survive a call [OP-10]. The checker holds
+/// the actual argument spellings and the live reference state, so it owns the comparison; what it
+/// cannot do is discharge the index or range goal, which is the derivation's work [DER-1]. This
+/// record is that handover, and the diagnostic it carries cites EFF-5 or OP-11 at the call, SHARE-2
+/// at the target, or REF-2 at the reference use.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedCallSeparation {
     /// The call, set commit or atomic statement whose proof context answers
@@ -59,9 +56,8 @@ pub(crate) struct CheckedArgumentWindow {
     pub(crate) below: Vec<super::super::goal::GoalProjection>,
 }
 
-/// One judgment of places the structural checker leaves to a proof, in its
-/// rule's terms and with no path listed: the new checker answers it once,
-/// over the places its state gives each side.
+/// One judgment of places the structural checker leaves to a proof, in its rule's terms and with no
+/// path listed: the checker answers it once, over the places its state gives each side.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedSeparation {
     /// The call or the statement whose accesses it is about.

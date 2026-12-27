@@ -60,9 +60,8 @@ fn length_of(part: &[u8]) -> result: u64 reads(part) {
 
 "#;
 
-/// One function, the callee or form that is its pair's first member in the
-/// active checker's report, what the pair's members spell, and whether they
-/// may overlap.
+/// One function, the callee or form that is its pair's first member in the permission report, what
+/// the pair's members spell, and whether they may overlap.
 pub(in super::super) struct Row {
     pub(in super::super) name: &'static str,
     first: &'static str,
@@ -95,7 +94,7 @@ const fn row(
 
 const TOTAL_FILL: (&str, &str) = ("total(", "fill(");
 
-/// The rows both checkers judge alike.
+/// The rows of the tests here and of `kernel_permission/key_sets.rs`.
 pub(in super::super) const ROWS: [Row; 28] = [
     row("field_set", "total", ("total(", "fill_bag("), false, "fn field_set(m: &ConcurrentHashMap<u8>, bag: &Bag) -> result: u64 reads(m), writes(bag) {
   let entries = &m^[bag^.keys];
@@ -388,8 +387,8 @@ pub(in super::super) const ROWS: [Row; 28] = [
 }"),
 ];
 
-/// `index_changed_since` with a write of the element the index gives now,
-/// which only the new checker tells from the one it gave at the formation.
+/// `index_changed_since` with a write of the element the index gives now, which only the checker
+/// tells from the one it gave at the formation.
 pub(in super::super) const CHANGED_INDEX: Row = row("index_now", "total", TOTAL_FILL, true, "fn index_now(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) contract {
   requires 2_u64 <= sets^.len;
 } {

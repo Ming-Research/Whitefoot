@@ -1,8 +1,7 @@
-//! [PAR-1, PRE-1] the draft places a map as a local or in a field, and an
-//! entries reference depends on its key set there as it does below a shared
-//! map: a call that uses the reference has no permission to overlap a write
-//! of the set, in what the new checker permits and in the table lowering
-//! reads.
+//! [PAR-1, PRE-1] the specification places a map as a local or in a field, and an entries reference
+//! depends on its key set there as it does below a shared map: a call that uses the reference has
+//! no permission to overlap a write of the set, in what the checker permits and in the table
+//! lowering reads.
 
 use super::super::with_checked_program_using;
 use crate::semantic::kernel::permission::Verdict;
@@ -182,7 +181,7 @@ const PAIRS: [(&str, &str, &str, bool); 11] = [
 fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_key_set() {
     let recording = Recording::start();
     let lowered = with_checked_program_using(
-        &[SourceInput::new("draft.wf", SOURCE.as_bytes())],
+        &[SourceInput::new("probe.wf", SOURCE.as_bytes())],
         None,
         CompilerLimits::default(),
         None,
@@ -204,7 +203,7 @@ fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_
         let record = functions
             .iter()
             .find(|record| record.function == name)
-            .unwrap_or_else(|| panic!("{name}: the new checker judges it"));
+            .unwrap_or_else(|| panic!("{name}: the checker judges it"));
         let new = record
             .permissions
             .as_ref()
@@ -215,7 +214,7 @@ fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_
                 record.spell(&pair.first).contains(&format!("{first}("))
                     && record.spell(&pair.second).contains(&format!("{second}("))
             })
-            .unwrap_or_else(|| panic!("{name}: the new checker judges the two calls"));
+            .unwrap_or_else(|| panic!("{name}: the checker judges the two calls"));
         (name, overlapped, matches!(new.verdict, Verdict::Granted))
     });
     assert_eq!(verdicts, PAIRS.map(|(name, _, _, overlaps)| (name, overlaps, overlaps)));

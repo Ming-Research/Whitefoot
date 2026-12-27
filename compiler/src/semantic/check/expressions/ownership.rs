@@ -3,13 +3,11 @@
 use super::*;
 
 impl Checker<'_, '_> {
-    /// The rule a use of `place` breaks where it is bare and its type lacks
-    /// copy, or is a `move` of a copy value. Under the draft the spelling is
-    /// OWN-16's; a consumption through a reference, one whose position consumes
-    /// however it is written included, is also of a place rooted in no
-    /// own-mode binding, which is OWN-1's, the rule defined first [DIAG-4].
-    /// A window slot or an array element takes OWN-16 either way, since OWN-1
-    /// forms no rejection there.
+    /// The rule a use of `place` breaks where it is bare and its type lacks copy, or is a `move` of
+    /// a copy value. Under the specification the spelling is OWN-16's; a consumption through a
+    /// reference, one whose position consumes however it is written included, is also of a place
+    /// rooted in no own-mode binding, which is OWN-1's, the rule defined first [DIAG-4]. A window
+    /// slot or an array element takes OWN-16 either way, since OWN-1 forms no rejection there.
     pub(in crate::semantic::check) fn misspelled_use_rule(
         &self,
         place: NodeId,

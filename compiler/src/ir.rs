@@ -646,9 +646,9 @@ pub enum IrConversionMode {
     Checked,
     Defined,
     Wrap,
-    /// Total rounding into a float destination [OP-6]. It shares the exact
+    /// Total rounding into a float destination [OP-17]. It shares the exact
     /// conversion's instruction sequence, which rounds to nearest, ties to
-    /// even, in the default floating-point environment [OP-8].
+    /// even, in the default floating-point environment [OP-17].
     Nearest,
 }
 
@@ -811,7 +811,7 @@ pub enum IrMeasure {
 
 impl IrMeasure {
     /// A declared [PRE-1, MSR-1] measure fixed by the source type.
-    /// Its readonly reference may share immutable target storage [STOR-7].
+    /// Its readonly reference may share immutable target storage [EXEC-1].
     pub(crate) const fn type_constant(self, ty: IrType) -> Option<u64> {
         match (self, ty) {
             (Self::Length, IrType::Array { length, .. }) => Some(length),
@@ -826,7 +826,7 @@ impl IrMeasure {
         }
     }
 
-    /// The actual descriptor word of a declared [PRE-1, MSR-2] measure.
+    /// The actual descriptor word of a declared [PRE-1, STATE-1] measure.
     /// Type-constant fields use immutable target storage instead, and
     /// [MSR-1] derived observations never name addressable descriptor storage.
     pub(crate) const fn descriptor_field(self, ty: IrType) -> Option<u32> {
@@ -883,7 +883,7 @@ impl IrBoundary {
 pub enum IrPlaceStep {
     /// A field of directly stored nominal content.
     Field { nominal: IrNominalId, field: u32 },
-    /// A declared readonly [PRE-1, MSR-2] field, using immutable target
+    /// A declared readonly [PRE-1, STATE-1] field, using immutable target
     /// storage when its value is fixed by the source type.
     Measure { measure: IrMeasure },
     /// The allocation payload reached through a stored Box owner slot.
@@ -1202,7 +1202,7 @@ pub enum IrOperation {
     /// pages are kept, and nothing is allocated. An element type whose release
     /// action is empty visits no element, so the operation is the boundary
     /// store alone; an already empty window, the shared empty header among
-    /// them [STOR-1], is not written at all.
+    /// them [TYPE-12], is not written at all.
     RunClear {
         run: IrValueId,
     },

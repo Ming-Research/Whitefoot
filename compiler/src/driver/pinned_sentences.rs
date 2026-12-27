@@ -141,7 +141,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // The section-order repair is pinned by a requirement written after a
     // postcondition rather than by a definition written after a requirement.
     // Both are the same [GRAM-2] mistake and the sentence names both, but the
-    // frontier a `define` leaves after the [MSR-5] clause production is one
+    // frontier a `define` leaves after the [REL-2] clause production is one
     // whose expectation list carries IDENT, and [FORM-3]'s reserved-word row
     // owns it before [GRAM-2]'s production repair is reached. That selection
     // is recorded for the owner in the batch report; the sentence itself
@@ -339,7 +339,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     // -------------------------------------------------------------------
-    // [FN-8, CALL-1] and [OP-4]: the residual names the caller's place.
+    // [REL-3, STATE-3] and [OP-4]: the residual names the caller's place.
     // -------------------------------------------------------------------
     Probe {
         name: "prelude-range-residual.wf",
@@ -697,10 +697,10 @@ fn main() -> status: std::process::ExitStatus pure {
     // `indexed-operand-is-not-a-place`, `indexed-place-is-a-scalar`). v0.60
     // reads a measure as the `psuffix` `P.len` [OP-15, MSR-1], so no source
     // reaches those sentences; they join the unreachable list above. The
-    // measure place's own defects are pinned by the [OP-4] and [INV-1] probes.
+    // measure place's own defects are pinned by the [OP-4] and [REL-3] probes.
     // Retired with the view kinds it named. `Slice<T>`, arenas and providers
     // are not types in v0.60, and [GRAM-3]'s `type` has no reference
-    // production, so no written source reaches [STOR-5] at all: the rule is
+    // production, so no written source reaches [TYPE-8] at all: the rule is
     // now the closing clause for a substituted generic instance alone. Its
     // sentence joins the unreachable list in this module's header.
     // -------------------------------------------------------------------
@@ -1171,7 +1171,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     // -------------------------------------------------------------------
-    // [FN-8]: the goal, rendered in the source terms of the caller.
+    // [REL-3]: the goal, rendered in the source terms of the caller.
     // -------------------------------------------------------------------
     Probe {
         name: "goal-with-an-infix-operation.wf",
@@ -1212,7 +1212,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "REL-6",
-        // PRE-1's filled fact and RANGE-2's exact integer conversions now
+        // PRE-1's filled fact and DER-1's exact integer conversions now
         // prove this element's value. At the strict upper boundary, the
         // converted actual still fails the requirement and pins its spelling.
         sentences: &[
@@ -1329,7 +1329,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     // -------------------------------------------------------------------
-    // [FN-9]: the selected return, named by its instance.
+    // [REL-3]: the selected return, named by its instance.
     // -------------------------------------------------------------------
     Probe {
         name: "postcondition-of-a-generic-instance.wf",
@@ -1538,7 +1538,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // [REF-1, REF-3, REF-4] and the window rules [WIN-1, WIN-3, OP-10],
     // whose own sentences are pinned by the probes that remain above.
     // -------------------------------------------------------------------
-    // [OP-4, ENT-5] a call's covering row removed facts about the measure,
+    // [OP-4, STATE-3] a call's covering row removed facts about the measure,
     // but those facts, put back, do not prove this bound, so the repair names
     // no call and keeps the ordinary routes.
     // -------------------------------------------------------------------

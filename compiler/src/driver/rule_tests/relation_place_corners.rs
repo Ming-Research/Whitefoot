@@ -1,13 +1,12 @@
-//! Corners of a relation that is not formed: the entry former around a read
-//! without `^`, a form over the count of nodes beside others, the root of an
-//! invariant's read that no lookup finds, and a value of a certificate step.
-//! Each verdict and place is the draft's text; a repair is carried out as it
-//! is written, for [DIAG-5] offers only a change that works where it stands.
+//! Corners of a relation that is not formed: the entry former around a read without `^`, a form
+//! over the count of nodes beside others, the root of an invariant's read that no lookup finds, and
+//! a value of a certificate step. Each verdict and place is the specification's text; a repair is
+//! carried out as it is written, for [DIAG-5] offers only a change that works where it stands.
 
 use super::{MAIN, judge};
 
-/// The text of `source`'s rejection under the draft, or why it has none, on a
-/// stack as large as the compiler's own workers have.
+/// The text of `source`'s rejection under the specification, or why it has none, on a stack as
+/// large as the compiler's own workers have.
 fn text(source: &str) -> String {
     let judged = || match judge(source) {
         Ok(()) => "accepted".to_owned(),
@@ -61,8 +60,8 @@ fn a_read_at_entry_without_its_referent_step_has_a_repair_that_works() {
         (pair, "entry(p.low)", "entry(p^.low)"),
         (pair, "entry(p).low", "entry(p)^.low"),
     ] {
-        // The read the draft means is accepted, so the program around it is
-        // no reason of its own.
+        // The read the specification means is accepted, so the program around it is no reason of
+        // its own.
         let control = text(&entry_source(parameter, row, target, right));
         if control != "accepted" {
             wrong.push(format!("{right}, the control: {control}"));

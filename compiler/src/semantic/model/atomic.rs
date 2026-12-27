@@ -22,8 +22,8 @@ pub(crate) struct CheckedTarget {
     pub(crate) state: CheckedType,
     pub(crate) reads: bool,
     pub(crate) invariants: Vec<super::super::goal::CheckedCallRequirement>,
-    /// [TYPE-11] the first `set` of the block, in source order, that rebinds
-    /// the binding. After it no place names the state [ENT-2], so each of the
+    /// [REL-3] the first `set` of the block, in source order, that rebinds
+    /// the binding. After it no place names the state [STATE-1], so each of the
     /// state's affine type invariants is unproved at every edge that leaves
     /// the block.
     pub(crate) rebound: Option<NodePath>,

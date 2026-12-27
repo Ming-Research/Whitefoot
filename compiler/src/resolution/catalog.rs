@@ -161,7 +161,7 @@ const fn prelude(
     }
 }
 
-/// Distinct OP-1 spellings in normative table order.
+/// Distinct OP-7 spellings in normative table order.
 pub(crate) const OPERATION_FAMILIES: [&str; 88] = [
     "+wrap",
     "-wrap",
@@ -318,7 +318,7 @@ mod tests {
                 .iter()
                 .all(|word| !OPERATION_FAMILIES.contains(word))
         );
-        // OP-1's derived-set consequence of the v0.41 comparison symbols:
+        // OP-17's derived-set consequence of the v0.41 comparison symbols:
         // the six integer comparisons are operator spellings, so they occupy
         // their contiguous family ordinals but are no longer dotless names,
         // and the retired names are free identifiers.
@@ -342,7 +342,7 @@ mod tests {
                 "{retired} is a free identifier"
             );
         }
-        // OP-1's table no longer carries a reader, view, or acquiring row, so
+        // OP-17's table no longer carries a reader, view, or acquiring row, so
         // the twelve v0.59 spellings below became free identifiers with them.
         for retired in [
             "len_of",
@@ -367,7 +367,7 @@ mod tests {
         // PRE-1 construction function [OP-13], so it is taken by declaration
         // collision rather than by reservation.
         assert_eq!(reserved_name("box_new"), None);
-        // OP-1 has 42 distinct spellings before `cvt`: 22 integer
+        // OP-7 has 42 distinct spellings before `cvt`: 22 integer
         // arithmetic, 6 comparisons, 10 float, and 4 Boolean operations.
         assert_eq!(
             reserved_name("cvt"),

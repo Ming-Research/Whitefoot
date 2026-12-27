@@ -2135,7 +2135,7 @@ impl Representation<'_, '_> {
                         }
                     }
                 }
-                // [GRAM-4, CALL-4] a destructuring `let` of a struct, which
+                // [GRAM-4, REL-3] a destructuring `let` of a struct, which
                 // [TYPE-2] keeps from a `Box`: the fields a final `..` covers
                 // released first [WIN-3], then each field it binds projected,
                 // consuming the value, one field at a time where its binding
@@ -2215,7 +2215,7 @@ impl Representation<'_, '_> {
                                 released.push(self.value_drop(&mut rewritten, value, &drop.fields, drop.ty)?);
                             }
                         }
-                        // [GRAM-10, WIN-3] the payloads an arm's `..` covers,
+                        // [GRAM-8, WIN-3] the payloads an arm's `..` covers,
                         // each projected from the scrutinee and released as a
                         // value where the arm begins.
                         IrRegionKind::Arm => {
@@ -3394,7 +3394,7 @@ impl Representation<'_, '_> {
                 },
                 element(inner)?,
             ),
-            // [MSR-1, MSR-2] a measure's cell: its descriptor word, or the
+            // [MSR-1, STATE-1] a measure's cell: its descriptor word, or the
             // immutable storage of a constant the type fixes.
             (IrStep::Measure(measure), referent) => {
                 let measure = lower_measure(measure);

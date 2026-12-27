@@ -1,7 +1,6 @@
-//! [CONST-2, STATE-2, STATE-3] reads of named constants under the draft's
-//! rules, where the new checker decides the function: a constant subscript
-//! gives its element's value, any other subscript the bounds of every
-//! element, and a contract reads the same version the body does.
+//! [CONST-2, STATE-2, STATE-3] reads of named constants, where the checker decides the function: a
+//! constant subscript gives its element's value, any other subscript the bounds of every element,
+//! and a contract reads the same version the body does.
 
 use super::refusals::{assert_refused, module_verdict_of, verdict_of};
 
@@ -21,7 +20,7 @@ fn assert_accepted(cases: &[(&str, String)]) {
             (!accepted).then(|| format!("{name}: {said}"))
         })
         .collect::<Vec<_>>();
-    assert!(missed.is_empty(), "not accepted by the new checker:\n{}", missed.join("\n"));
+    assert!(missed.is_empty(), "not accepted by the checker:\n{}", missed.join("\n"));
 }
 
 /// A body that reads `table` at `index` and owes `floor <= x <= limit`.

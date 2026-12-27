@@ -1,14 +1,9 @@
-//! The repairs the new checker's answers print under the draft's rules
-//! [`crate::RuleSet::Draft`]: an effect row's order, a window's
-//! length its row leaves out and a measure it writes [EFF-1], an
-//! operation's domain [OP-17], a subscript's
-//! bounds [OP-4], a requirement's or a postcondition's own subscript and a
-//! contract's instance [REL-6] not derived, refuted, unproved or over a
-//! ceiling of the derivation [DER-2], each route of its
-//! repair (decisions `repair-routes-follow-the-goal` and
-//! `over-ceiling-goal-moves-its-computation-out`) carried out as written and
-//! accepted with no goal proved only in a contradictory state. The draft run
-//! judges them with the other draft pairs.
+//! The repairs the checker's answers print: an effect row's order, a window's length its row leaves
+//! out and a measure it writes [EFF-1], an operation's domain [OP-17], a subscript's bounds [OP-4],
+//! a requirement's or a postcondition's own subscript and a contract's instance [REL-6] not
+//! derived, refuted, unproved or over a ceiling of the derivation [DER-2], each route of its repair
+//! (decisions `repair-routes-follow-the-goal` and `over-ceiling-goal-moves-its-computation-out`)
+//! carried out as written and accepted with no goal proved only in a contradictory state.
 
 use std::sync::OnceLock;
 
@@ -26,7 +21,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 pub(super) const SOURCES: &[RepairPair] = &[
     RepairPair {
-        name: "draft-source-effect-entries-out-of-order.wf",
+        name: "source-effect-entries-out-of-order.wf",
         rejected: br#"struct Span {
   low: u64;
   high: u64;
@@ -68,7 +63,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1, EFF-2] a page chosen in the body is a write of the filled slots, and choosing it only reads the length.
-        name: "draft-source-page-at-a-computed-index-without-the-length.wf",
+        name: "source-page-at-a-computed-index-without-the-length.wf",
         rejected: br#"fn clear_first(p: &Paged<u64>) -> result: unit writes(p.filled) {
   let j = 0_u64;
   if j < p^.pages.len {
@@ -110,7 +105,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] a page chosen by a parameter.
-        name: "draft-source-page-without-the-length.wf",
+        name: "source-page-without-the-length.wf",
         rejected: br#"fn page_length(p: &Paged<u64>, k: u64) -> result: u64 reads(p.pages[k].len) contract {
   requires k < p^.pages.len;
 } {
@@ -144,7 +139,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] a written part whose operation changes the length.
-        name: "draft-source-part-without-the-length-it-changes.wf",
+        name: "source-part-without-the-length-it-changes.wf",
         rejected: br#"fn drop_last(w: &Slots<u64, 4>) -> result: unit writes(w.last) contract {
   requires w^.len > 0_u64;
 } {
@@ -178,7 +173,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] a part of a window inside a part of another: each window's length, one read and one written among the rows.
-        name: "draft-source-nested-part-without-both-lengths.wf",
+        name: "source-nested-part-without-both-lengths.wf",
         rejected: br#"struct Held {
   items: Slots<u64, 4>;
 }
@@ -270,7 +265,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] a front operation writes the whole window, whose head it moves.
-        name: "draft-source-written-head.wf",
+        name: "source-written-head.wf",
         rejected: br#"fn drop_first(r: &Ring<u64, 4>) -> result: unit writes(r.head) contract {
   requires r^.len > 0_u64;
 } {
@@ -304,7 +299,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] the other alternative: nothing changes the head.
-        name: "draft-source-written-head-of-a-row-with-no-change.wf",
+        name: "source-written-head-of-a-row-with-no-change.wf",
         rejected: br#"fn look(r: &Ring<u64, 4>) -> result: unit writes(r.head) {
   return unit;
 }
@@ -332,7 +327,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] growth replaces the content of the box, so the row writes the box.
-        name: "draft-source-written-capacity-of-a-box.wf",
+        name: "source-written-capacity-of-a-box.wf",
         rejected: br#"fn enlarge(c: &Box<Slots<u64>>) -> result: unit writes(c.inner.cap) contract {
   requires c^.inner.cap <= 8_u64;
 } {
@@ -366,7 +361,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] a write of the content beside it does not cover the box, and is deleted with it.
-        name: "draft-source-written-capacity-beside-the-content.wf",
+        name: "source-written-capacity-beside-the-content.wf",
         rejected: br#"struct Store {
   cells: Box<Slots<u64>>;
   used: u64;
@@ -410,7 +405,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] a measure of a value in a window's part: the new entry names the part, so the row names that window's length.
-        name: "draft-source-written-measure-in-a-part.wf",
+        name: "source-written-measure-in-a-part.wf",
         rejected: br#"struct Held {
   items: Slots<u64, 4>;
 }
@@ -486,7 +481,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] the page count changes with the length, which the row names in its place.
-        name: "draft-source-written-page-count.wf",
+        name: "source-written-page-count.wf",
         rejected: br#"fn add(p: &Paged<u64>) -> result: unit writes(p.next), writes(p.pages.len) contract {
   requires p^.len < p^.cap;
 } {
@@ -520,7 +515,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] the row names the length already.
-        name: "draft-source-written-page-count-beside-the-length.wf",
+        name: "source-written-page-count-beside-the-length.wf",
         rejected: br#"fn add(p: &Paged<u64>) -> result: unit writes(p.len), writes(p.next), writes(p.pages.len) contract {
   requires p^.len < p^.cap;
 } {
@@ -554,7 +549,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] a segment gets another length only with another allocation, so the row writes the box.
-        name: "draft-source-written-length-of-a-segment.wf",
+        name: "source-written-length-of-a-segment.wf",
         rejected: br#"fn renew(c: &Box<Segments<u64>>, fresh: Box<Segments<u64>>, i: u64) -> result: unit writes(c.inner[i].len) {
   set c^ = move fresh;
   return unit;
@@ -584,7 +579,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] the length of a page changes with the window's, which the row names in its place.
-        name: "draft-source-written-length-of-a-page.wf",
+        name: "source-written-length-of-a-page.wf",
         rejected: br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.next), writes(p.pages[k].len) contract {
   requires p^.len < p^.cap;
 } {
@@ -618,7 +613,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // [EFF-1] the row names the window's length already.
-        name: "draft-source-written-length-of-a-page-beside-the-window.wf",
+        name: "source-written-length-of-a-page-beside-the-window.wf",
         rejected: br#"fn add(p: &Paged<u64>, k: u64) -> result: unit writes(p.len), writes(p.next), writes(p.pages[k].len) contract {
   requires p^.len < p^.cap;
 } {
@@ -651,7 +646,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        name: "draft-source-domain-unproved.wf",
+        name: "source-domain-unproved.wf",
         rejected: br#"fn probe(dividend: i64, divisor: i64) -> result: i64 pure contract {
   requires divisor <= 9_i64;
 } {
@@ -700,7 +695,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        name: "draft-source-domain-refuted.wf",
+        name: "source-domain-refuted.wf",
         rejected: br#"fn probe() -> result: i64 pure {
   let quotient = 7_i64 / 0_i64;
   return quotient;
@@ -728,7 +723,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-source-bounds-unproved.wf",
+        name: "source-bounds-unproved.wf",
         rejected: br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) {
   let got = values^[at];
   return got;
@@ -772,7 +767,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        name: "draft-source-bounds-of-a-local-unproved.wf",
+        name: "source-bounds-of-a-local-unproved.wf",
         rejected: br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) {
   let t = at;
   let got = values^[t];
@@ -819,7 +814,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        name: "draft-source-bounds-refuted.wf",
+        name: "source-bounds-refuted.wf",
         rejected: br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) contract {
   requires values^.len <= at;
 } {
@@ -851,7 +846,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-source-requirement-unproved.wf",
+        name: "source-requirement-unproved.wf",
         rejected: br#"fn caller(value: u64) -> result: unit pure contract {
   requires value <= 7_u64;
 } {
@@ -918,7 +913,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        name: "draft-source-requirement-subscript-unbounded.wf",
+        name: "source-requirement-subscript-unbounded.wf",
         rejected: br#"fn inspect(rows: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {
   requires rows^[at].len >= 1_u64;
 } {
@@ -950,7 +945,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-source-requirement-subscript-bounded-later.wf",
+        name: "source-requirement-subscript-bounded-later.wf",
         rejected: br#"fn inspect(rows: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {
   define inside = at < rows^.len;
   requires rows^[at].len >= 1_u64;
@@ -985,7 +980,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-source-requirement-subscript-bounded-later-below-another.wf",
+        name: "source-requirement-subscript-bounded-later-below-another.wf",
         rejected: br#"fn inspect(rows: &[Slots<Slots<u8, 8>, 4>], i: u64, k: u64) -> result: unit pure contract {
   requires i < rows^.len;
   requires rows^[i][k].len >= 1_u64;
@@ -1020,7 +1015,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-source-requirement-of-a-call-result.wf",
+        name: "source-requirement-of-a-call-result.wf",
         rejected: br#"fn caller() -> result: unit pure {
   let made = produce();
   consume(n: made);
@@ -1099,7 +1094,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // [REL-6] a definition too long to write out is named in the payload,
     // and the requirement is restated by its declarations.
     RepairPair {
-        name: "draft-source-long-definition-requirement-unproved.wf",
+        name: "source-long-definition-requirement-unproved.wf",
         rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
   define d0 = n + n;
   define d1 = d0 + d0;
@@ -1165,7 +1160,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // The same call after the function has changed what it passes: no
     // requirement of its own states the callee's clause.
     RepairPair {
-        name: "draft-source-long-definition-requirement-of-a-changed-argument.wf",
+        name: "source-long-definition-requirement-of-a-changed-argument.wf",
         rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
   define d0 = n + n;
   define d1 = d0 + d0;
@@ -1232,7 +1227,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // the requirement offered after the function has assigned one states the
     // value it assigned and does not name it.
     RepairPair {
-        name: "draft-source-range-requirement-of-an-assigned-argument.wf",
+        name: "source-range-requirement-of-an-assigned-argument.wf",
         rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
   requires forall small(k in 0_u64..v^.len): v^[k] < n;
 } {
@@ -1275,7 +1270,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // [REL-6, SET-1] a requirement names what a reference parameter named at
     // entry, so none is offered once the function has set it to another path.
     RepairPair {
-        name: "draft-source-range-requirement-of-a-reassigned-reference.wf",
+        name: "source-range-requirement-of-a-reassigned-reference.wf",
         rejected: br#"fn need(v: &Array<u64, 4>, n: u64) -> result: unit pure contract {
   requires forall small(k in 0_u64..4_u64): v^[k] < n;
 } {
@@ -1325,7 +1320,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // [REL-6] a callee's range requirement, spelled over the caller's
     // argument, with its first conclusion not derived.
     RepairPair {
-        name: "draft-source-range-requirement-unproved.wf",
+        name: "source-range-requirement-unproved.wf",
         rejected: br#"fn need(value: &[u64]) -> result: unit pure contract {
   requires forall small(k in 0_u64..value^.len): value^[k] < 4_u64, value^[k] != 2_u64;
 } {
@@ -1400,7 +1395,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // [REL-4, REL-6] a read in the range of the function's own requirement.
     RepairPair {
-        name: "draft-source-range-endpoint-unproved.wf",
+        name: "source-range-endpoint-unproved.wf",
         rejected: br#"fn probe(rows: &Slots<Slots<u8, 8>, 4>, at: u64, v: &[u8]) -> result: unit pure contract {
   requires forall small(k in 0_u64..rows^[at].len) when k < v^.len: v^[k] <= 3_u8;
 } {
@@ -1436,7 +1431,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // [REL-6] the function's own range postcondition at an exit.
     RepairPair {
-        name: "draft-source-range-postcondition-unproved.wf",
+        name: "source-range-postcondition-unproved.wf",
         rejected: br#"fn made(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
   requires n <= 1000_u64;
   ensures forall small(k in 0_u64..result.inner.len): result.inner[k] <= 9_u64;
@@ -1474,7 +1469,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // [REL-6] a loop's range invariant at an input of its header.
     RepairPair {
-        name: "draft-source-range-invariant-unproved.wf",
+        name: "source-range-invariant-unproved.wf",
         rejected: br#"fn fill(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
   requires n <= 1000_u64;
 } {
@@ -1520,7 +1515,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        name: "draft-source-postcondition-refuted.wf",
+        name: "source-postcondition-refuted.wf",
         rejected: br#"fn small() -> result: u64 pure contract {
   ensures result <= 5_u64;
 } {
@@ -1552,7 +1547,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // The guard is the only route: `requires bnot(x);` would write a `Bool`
     // alone, which is no relation [REL-5].
     RepairPair {
-        name: "draft-source-truth-value-unproved.wf",
+        name: "source-truth-value-unproved.wf",
         rejected: br#"fn need(a: Bool, b: Bool) -> result: unit pure contract {
   requires a == b;
 } {
@@ -1602,7 +1597,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // grammar [GRAM-2], which the pinned programs are written in, so the
     // pair carries out only the `match`.
     RepairPair {
-        name: "draft-source-variant-unproved.wf",
+        name: "source-variant-unproved.wf",
         rejected: br#"enum Color {
   Red();
   Green();
@@ -1666,7 +1661,7 @@ fn main() -> status: std::process::ExitStatus pure {
         // A postcondition's subscript is owed at each exit that selects the clause:
         // a requirement bounds it at all of them, and a test bounds it at the
         // returns it encloses, which here are all the clause selects.
-        name: "draft-postcondition-subscript-unproved.wf",
+        name: "postcondition-subscript-unproved.wf",
         rejected: br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> reads(rows) contract {
   ensures when Some(value: v): v <= rows^[i].len;
 } {
@@ -1725,7 +1720,7 @@ fn main() -> status: std::process::ExitStatus pure {
         // A test of the length after the append is no evidence for the length at
         // entry, which the clause reads: a requirement bounds that one, or a test
         // made before the append.
-        name: "draft-postcondition-entry-subscript-unproved.wf",
+        name: "postcondition-entry-subscript-unproved.wf",
         rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
@@ -1788,7 +1783,7 @@ fn main() -> status: std::process::ExitStatus pure {
     RepairPair {
         // The clause reads `i` at its value at entry [MSR-3], so what the body binds
         // `i` to later neither bounds the subscript nor breaks its bound.
-        name: "draft-postcondition-rebound-offset-unproved.wf",
+        name: "postcondition-rebound-offset-unproved.wf",
         rejected: br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64, j: u64) -> r: Option<u64> pure contract {
   ensures when Some(value: v): v <= rows^[i].len;
 } {
@@ -1847,7 +1842,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // No test makes a refuted bound true: what fixes the subscript changes.
-        name: "draft-postcondition-entry-subscript-refuted.wf",
+        name: "postcondition-entry-subscript-refuted.wf",
         rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i == rows^.len;
   requires rows^.len < rows^.cap;
@@ -1890,7 +1885,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // [REL-4, REL-6] a read whose subscript is itself a read, in a function's
     // own requirement.
     RepairPair {
-        name: "draft-source-nested-subscript-in-a-requirement.wf",
+        name: "source-nested-subscript-in-a-requirement.wf",
         rejected: br#"fn narrow(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
   requires i < b^.len;
   requires a^[b^[i].len].len <= 3_u64;
@@ -1925,7 +1920,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // [REL-4, REL-6] the same read in a postcondition, owed at the exit.
     RepairPair {
-        name: "draft-source-nested-subscript-in-a-postcondition.wf",
+        name: "source-nested-subscript-in-a-postcondition.wf",
         rejected: br#"fn width(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
   requires i < b^.len;
   ensures r <= a^[b^[i].len].len;
@@ -2014,7 +2009,7 @@ pub(super) fn over_ceiling() -> &'static RepairPair {
             guards()
         );
         RepairPair {
-            name: "draft-source-over-the-instances-ceiling.wf",
+            name: "source-over-the-instances-ceiling.wf",
             rejected: leak(rejected),
             rule: "REL-6",
             sentences: &[
@@ -2045,12 +2040,10 @@ fn wide_value(fields: &str, function: &str) -> String {
     format!("{}struct Wide {{\n{fields}}}\n\nfn scaled({function}}}\n{MAIN}", many())
 }
 
-/// An integer after the first 512 of a joined value has no bound [STATE-4], so
-/// the square of one that is at most 7 in each input is open. The repair
-/// names it and says why; bound to a binding of its own before the branches
-/// join, its product is accepted. The inputs are elements of two arrays, since
-/// the active checker, which decides the guard's redundancy, bounds the
-/// product of a value built or written in the branches.
+/// An integer after the first 512 of a joined value has no bound [STATE-4], so the square of one
+/// that is at most 7 in each input is open. The repair names it and says why; bound to a binding of
+/// its own before the branches join, its product is accepted. The inputs are elements of two
+/// arrays, since the checker bounds the product of a value built or written in the branches.
 pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
     static PAIR: OnceLock<RepairPair> = OnceLock::new();
     PAIR.get_or_init(|| {
@@ -2062,7 +2055,7 @@ pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
             Box::leak(wide_value("  many: Manyi;\n  last: u64;\n", &function).into_boxed_str()).as_bytes()
         };
         RepairPair {
-            name: "draft-source-past-the-bounded-parts.wf",
+            name: "source-past-the-bounded-parts.wf",
             rejected: leak("value", "  let product = value.last * value.last;\n  return product;\n"),
             rule: "OP-17",
             sentences: &[
@@ -2118,10 +2111,8 @@ fn only_an_integer_past_the_bounded_parts_is_repaired_by_a_binding() {
     assert!(bound.contains("` on its own before the branches join"), "{bound}");
 }
 
-/// Guarding a goal the state refutes is no repair [DIAG-1]: where the guard's
-/// entering state is contradictory, the goal inside it is proved only
-/// because of that, and under the draft's rules the new checker, which
-/// decides the function, reports it as the active checker reports its own.
+/// Guarding a goal the state refutes is no repair [DIAG-1]: where the guard's entering state is
+/// contradictory, the goal inside it is proved only because of that, and the checker reports it.
 #[test]
 fn a_guard_around_a_refuted_op17_goal_succeeds_only_in_a_contradictory_state() {
     let uninhabited = br#"fn bump(x: u8) -> r: u8 pure contract {
@@ -2145,7 +2136,7 @@ fn main() -> status: std::process::ExitStatus pure {
         decided
             .iter()
             .any(|(function, decision)| function == "bump" && *decision == Decision::Decided { accepted: true }),
-        "the new checker decides `bump`: {decided:?}"
+        "the checker decides `bump`: {decided:?}"
     );
     assert!(
         contradictions
@@ -2155,8 +2146,8 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
-/// Each pair's rejection says what the pair pins, and the new checker's own
-/// answers accept every repaired source.
+/// Each pair's rejection says what the pair pins, and the checker's own answers accept every
+/// repaired source.
 #[test]
 fn the_checker_decides_each_repaired_source() {
     let mut wrong = Vec::new();
@@ -2190,17 +2181,15 @@ fn the_checker_decides_each_repaired_source() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [REL-6] a counted loop's header invariant that reads the element at the
-/// loop's own binder has the active checker's repair under the draft's rules
-/// too, whether the base input fails, as over a run that may be empty, or
-/// the next one does, as over a run whose length its type gives; and each
-/// form it offers is accepted.
+/// [REL-6] a counted loop's header invariant that reads the element at the loop's own binder is
+/// given its repair whether the base input fails, as over a run that may be empty, or the next one
+/// does, as over a run whose length its type gives; and each form it offers is accepted.
 #[test]
 fn a_header_subscript_at_the_loops_binder_is_repaired_with_a_range_clause() {
     let pair = super::REPAIRS
         .iter()
         .find(|pair| pair.name == "loop-invariant-element-at-the-binder.wf")
-        .expect("the active pair is pinned");
+        .expect("the pair is pinned");
     let fix = pair.sentences.last().expect("the pair pins its repair");
     // The bound fails where the loop is entered, and, over an array whose
     // first element fits, only after an iteration.

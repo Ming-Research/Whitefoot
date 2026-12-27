@@ -10,14 +10,14 @@ use crate::NodePath;
 /// Kill-relevant [EFF-2] projection of one callee signature: for each
 /// parameter, whether the callee's declared effect row writes the region that
 /// parameter carries, so a call kills exactly the facts whose support
-/// overlaps that actual's resolved place [ENT-5](b).
+/// overlaps that actual's resolved place [STATE-3](b).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntailmentCallee {
     /// The prelude storage row this callee is [OP-10, OP-11], whose Result
     /// value cell the state reads in place of the declared row.
     pub(crate) storage_row: Option<super::kernel::state::StorageRow>,
-    /// What the draft says of this callee's result beyond its contract, where
-    /// it is a prelude function it says so of [OP-13, STATE-2].
+    /// What the specification says of this callee's result beyond its contract, where it is a
+    /// prelude function it says so of [OP-13, STATE-2].
     pub(crate) given_result: Option<super::kernel::state::GivenResult>,
     pub(crate) parameter_declarations: Vec<crate::DeclarationId>,
     pub(crate) parameter_modes: Vec<CheckedMode>,
@@ -39,9 +39,9 @@ pub(crate) struct EntailmentCallee {
 }
 
 impl EntailmentCallee {
-    /// The callee row of one signature, and the prelude storage row its name
-    /// and declaration select, or what the draft gives of its result, which
-    /// `is_prelude` decides only for the name of such a callee.
+    /// The callee row of one signature, and the prelude storage row its name and declaration
+    /// select, or what the specification gives of its result, which `is_prelude` decides only for
+    /// the name of such a callee.
     pub(crate) fn of_signature<Failure>(
         parameters: impl Iterator<Item = (crate::DeclarationId, CheckedMode, CheckedType)>,
         writes: &[super::model::CheckedStatePath],
@@ -156,7 +156,7 @@ impl crate::ir::IrAnalysisCall {
 }
 
 /// One checked concrete ordinary-user-call occurrence collected by the same
-/// structural walk that builds the FN-9 SCC graph.
+/// structural walk that builds the REL-3 SCC graph.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ConcreteCallOccurrence {
     pub(crate) caller: FunctionId,
@@ -283,7 +283,7 @@ pub(crate) fn strongly_connected_components(graph: &[Vec<usize>]) -> Vec<Vec<usi
         fn visit(&mut self, root: usize) {
             self.discover(root);
             // Retain the recursive walk's successor order and postorder,
-            // without tying an FN-9 call chain to the native stack depth.
+            // without tying an REL-3 call chain to the native stack depth.
             let mut pending = vec![(root, 0)];
             while let Some((node, next_successor)) = pending.last_mut() {
                 let node = *node;

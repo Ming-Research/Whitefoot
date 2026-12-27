@@ -22,7 +22,7 @@ use super::{
 impl<'unit> Checker<'_, 'unit> {
     /// Scratch inventory for selector signatures. Invalid source templates
     /// are unavailable only to signatures that name them; unrelated nominal
-    /// declarations cannot suppress an independently decidable FN-9 verdict.
+    /// declarations cannot suppress an independently decidable REL-3 verdict.
     pub(super) fn declare_nominals_for_postconditions(
         &mut self,
         check_context: &CheckContext<'_>,
@@ -183,7 +183,7 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// Performs the ordinary nominal pre-scan for one function without
-    /// entering its FN-9 clause. Ensures entries use private provisional
+    /// entering its REL-3 clause. Ensures entries use private provisional
     /// links and must first pass the clause subset judgment; they are consumed
     /// only by the postcondition checker after that admission.
     pub(super) fn ensure_nominals_in_function(
@@ -233,7 +233,7 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// Interns the compiler-owned result-list nominal of a `fn_decl` that
-    /// writes an ordered result list [GRAM-2, CALL-4].
+    /// writes an ordered result list [GRAM-2, REL-3].
     ///
     /// It is the callable's result type, so every pre-scan that precedes
     /// `build_function_signature` runs this one walk; a single-result
@@ -261,7 +261,7 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// Interns only nominal instances read by `build_function_signature`.
-    /// The throwaway FN-9 preflight must not inspect requires, ensures, or the
+    /// The throwaway REL-3 preflight must not inspect requires, ensures, or the
     /// executable body before selector admission.
     pub(super) fn ensure_nominals_in_function_signature(
         &mut self,
@@ -279,7 +279,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         // [GRAM-2] a `fn_decl` writes one result or an ordered result list;
         // every ordinal's `rtype` is a signature type, and a list also needs
-        // the compiler-owned nominal that carries the ordinals [CALL-4].
+        // the compiler-owned nominal that carries the ordinals [REL-3].
         let result_bindings = self
             .types
             .declarations
@@ -1161,7 +1161,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// region is reached wherever it occurs: under `Option` and `Result`, in
     /// a source nominal's own instance and in that instance's type arguments,
     /// in a run's element position, and in the compiler-owned result-list
-    /// nominal a multi-result callable hands back [CALL-4]. A run's release
+    /// nominal a multi-result callable hands back [REL-3]. A run's release
     /// class is a function of its region's declaration [PROV-6], so it is
     /// re-read from the substituted region rather than carried across.
     ///
@@ -1567,7 +1567,7 @@ impl<'unit> TypeContext<'unit> {
     ///
     /// The same name shape — one source declaration at two regions, one
     /// prelude shape over two region-blind-equal arguments, one result list
-    /// [CALL-4] with the same ordinal names, or one `box`
+    /// [REL-3] with the same ordinal names, or one `box`
     /// [STOR-2] — and the same lowered content: a region names a store for
     /// the proof, so two such nominals are two checked types and one IR
     /// nominal. The content comparison is what keeps a difference the run
@@ -1781,7 +1781,7 @@ impl<'unit> TypeContext<'unit> {
         );
         Ok(matches!((left_list, right_list), (Some(left), Some(right)) if left == right))
     }
-    /// The ordinal names of a compiler-owned result-list nominal [CALL-4],
+    /// The ordinal names of a compiler-owned result-list nominal [REL-3],
     /// absent for every nominal that is not one.
     fn result_list_ordinal_names(&self, id: NominalId) -> Option<Vec<String>> {
         self.result_list_nominals

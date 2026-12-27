@@ -1,11 +1,10 @@
-//! The body by which the new checker judges a declaration's contract, whether
-//! or not the declaration has one of its own: one call on its own parameters,
-//! whose result it returns. The call is of the declaration itself where the
-//! question is whether its contract is contradictory [CALL-6], and of the
-//! supplied function where a function parameter's contract is judged at a
-//! binding [REL-6]. And the empty body by which it judges a goal over a
-//! constant's value. A type over the limit on carried invariants at a
-//! position of that body stops the judgment, as it does a function's [INV-2].
+//! The body by which the checker judges a declaration's contract, whether or not the declaration
+//! has one of its own: one call on its own parameters, whose result it returns. The call is of the
+//! declaration itself where the question is whether its contract is contradictory [CALL-6], and of
+//! the supplied function where a function parameter's contract is judged at a binding [REL-6]. And
+//! the empty body by which it judges a goal over a constant's value. A type over the limit on
+//! carried invariants at a position of that body stops the judgment, as it does a function's
+//! [INV-2].
 
 use std::sync::Arc;
 

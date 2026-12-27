@@ -1,13 +1,10 @@
-//! The repair of a reference ended by a write through another whose loop
-//! header holds one cover for the places it enters with [REF-1, REF-2],
-//! pinned with the program it produces under the draft's rules
-//! [`crate::RuleSet::Draft`]. The active rules keep both entering places and
-//! accept the first program.
+//! The repair of a reference ended by a write through another whose loop header holds one cover for
+//! the places it enters with [REF-1, REF-2], pinned with the program it produces.
 
 use super::RepairPair;
 
 pub(super) const LOOP_HEADERS: &[RepairPair] = &[RepairPair {
-    name: "draft-loop-header-cover-ends-a-reference.wf",
+    name: "loop-header-cover-ends-a-reference.wf",
     rejected: include_bytes!(
         "../../../../tests/conformance/cases/ref2-neg-loop-entered-on-two-fields-covers-a-third.wf"
     ),

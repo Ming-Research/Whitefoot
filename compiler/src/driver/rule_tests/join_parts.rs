@@ -1,13 +1,11 @@
-//! [STATE-4] the bounds a join records of the parts of a joined value, beside
-//! the ledger's cases: what an input states of its holder other than by a call
-//! (a checked row's `Ok`, a test after a selection), which inputs a payload's
-//! bound is over, the fields of a reference parameter's referent, and an
-//! equality with a value at the fork. The verdicts are those of STATE-4's
-//! text. Each product has a domain that reads its factors' intervals and that no
-//! case split gives, so only the join's bounds prove it [OP-17]. A refused
-//! program overflows, or returns a value outside its postcondition, at the input
-//! its test names, except where the test says that the interval rule leaves the
-//! bound out.
+//! [STATE-4] the bounds a join records of the parts of a joined value, beside the conformance
+//! cases: what an input states of its holder other than by a call (a checked row's `Ok`, a test
+//! after a selection), which inputs a payload's bound is over, the fields of a reference
+//! parameter's referent, and an equality with a value at the fork. The verdicts are those of
+//! STATE-4's text. Each product has a domain that reads its factors' intervals and that no case
+//! split gives, so only the join's bounds prove it [OP-17]. A refused program overflows, or returns
+//! a value outside its postcondition, at the input its test names, except where the test says that
+//! the interval rule leaves the bound out.
 
 use super::{MAIN, assert_accepted, rejected};
 

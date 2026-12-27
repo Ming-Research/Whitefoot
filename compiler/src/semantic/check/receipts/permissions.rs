@@ -1,7 +1,6 @@
-//! [MOD-8, PAR-1, PAR-4] the bytes of the records the draft's permission
-//! judgment keeps: a function's permissions, and how a callee's body
-//! accumulates the referent of a parameter, each with every answer about
-//! another body it was formed from.
+//! [MOD-8, PAR-1, PAR-4] the bytes of the records the specification's permission judgment keeps: a
+//! function's permissions, and how a callee's body accumulates the referent of a parameter, each
+//! with every answer about another body it was formed from.
 //!
 //! A record holds no id of the check that wrote it: a node is named by its
 //! item's own key and its path below the item, a function by its symbol and a

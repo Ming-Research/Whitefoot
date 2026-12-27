@@ -15,9 +15,8 @@
 //! reads. A rendering that names an identity no spelling covers yields no
 //! key, and the function is judged as if no receipt existed.
 //!
-//! A rejection is never recorded, so a failing function is judged afresh and
-//! reported where its current source stands. What each record holds is told
-//! where it is made ([`draft`]).
+//! A rejection is never recorded, so a failing function is judged afresh and reported where its
+//! current source stands. What each record holds is told where it is made ([`super::receipts`]).
 
 mod functions;
 mod permissions;
@@ -63,7 +62,7 @@ pub(super) enum IdKind {
     FormalOffset,
     /// A node of the graph of places references name.
     Place,
-    /// A formal's contract at one actual, which only the draft's rules keep.
+    /// A formal's contract at one actual, which only the specification's rules keep.
     FormalContract,
 }
 

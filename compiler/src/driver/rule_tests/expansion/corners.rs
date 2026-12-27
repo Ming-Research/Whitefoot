@@ -1,6 +1,6 @@
-//! [FN-12, FN-6] Which writings are applications and when two are one, each
-//! by the count the draft's text gives; and the verdict on small graphs
-//! against a count of every list, with no stop and no shared term.
+//! [FN-12, FN-6] Which writings are applications and when two are one, each by the count the
+//! specification's text gives; and the verdict on small graphs against a count of every list, with
+//! no stop and no shared term.
 
 use std::collections::{BTreeMap, BTreeSet};
 

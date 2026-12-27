@@ -1,13 +1,12 @@
-//! [EFF-5, REF-2, OP-11, OWN-7, OP-10] corners of the questions about
-//! places, judged under the draft's rules: each program is accepted, and one
-//! change that leaves two of its places unproved apart, or a bound unproved,
-//! is rejected by the rule that asks. The verdicts are read from the draft.
+//! [EFF-5, REF-2, OP-11, OWN-7, OP-10] corners of the questions about places, judged: each program
+//! is accepted, and one change that leaves two of its places unproved apart, or a bound unproved,
+//! is rejected by the rule that asks. The verdicts are read from the specification.
 
 use super::super::check;
 use crate::{CompilerLimits, SourceInput};
 
-/// A program the draft accepts, and the change that makes it one the draft
-/// rejects by `rule`.
+/// A program the specification accepts, and the change that makes it one the specification rejects
+/// by `rule`.
 struct Pair {
     name: &'static str,
     rule: &'static str,
@@ -21,7 +20,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-/// Each program of `pairs` whose verdict is not the draft's.
+/// Each program of `pairs` whose verdict is not the specification's.
 fn wrong(pairs: &[Pair]) -> Vec<String> {
     let mut found = Vec::new();
     for Pair { name, rule, accepted, change: (from, to) } in pairs {
@@ -31,7 +30,7 @@ fn wrong(pairs: &[Pair]) -> Vec<String> {
             check(&[SourceInput::new("corner.wf", source.as_bytes())], CompilerLimits::default())
         };
         if let Err(failure) = check(accepted) {
-            found.push(format!("{name}: accepted by the draft: {failure}"));
+            found.push(format!("{name}: expected acceptance: {failure}"));
         }
         match check(&accepted.replace(from, to)) {
             Err(failure) if failure.rule_id() == Some(rule) => {}
@@ -534,7 +533,7 @@ fn caller(values: &Array<u64, 3>, i: u64, j: u64) -> result: unit writes(values)
 ];
 
 #[test]
-fn each_corner_of_the_questions_about_places_gets_the_drafts_verdict() {
+fn each_corner_of_the_questions_about_places_gets_the_specifications_verdict() {
     hold(CORNERS);
 }
 

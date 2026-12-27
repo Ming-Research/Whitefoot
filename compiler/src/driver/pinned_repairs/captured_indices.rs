@@ -1,4 +1,4 @@
-//! [FN-8, REF-1] a measure of an element whose captured index no longer
+//! [REL-3, REF-1] a measure of an element whose captured index no longer
 //! has a source spelling, so the rejection describes it in words. Keep these
 //! programs while their repairs are printed.
 

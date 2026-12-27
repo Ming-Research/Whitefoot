@@ -1,5 +1,5 @@
 //! Further ways a counted loop's body could rest on its first iteration
-//! [ENT-5, PAR-2, RANGE-5]. The verdicts are the specification's: in the body
+//! [STATE-3, PAR-2, PAR-3]. The verdicts are the specification's: in the body
 //! the binder is any value of its range, only the header batch and S11's two
 //! bounds are known of it, and no overlap or certificate uses a fact that
 //! holds because the iterations before it completed.
@@ -101,7 +101,7 @@ fn not_rejected(cases: &[(&str, String, SemanticRule)]) -> Vec<String> {
         .collect()
 }
 
-/// [ENT-5] whatever ends the body, and whichever obligation needs the fact.
+/// [STATE-3] whatever ends the body, and whichever obligation needs the fact.
 #[test]
 fn no_way_to_end_the_body_makes_its_binder_the_first_value() {
     let one = &["1_u64 <= data^.len"][..];
@@ -175,7 +175,7 @@ fn no_way_to_end_the_body_makes_its_binder_the_first_value() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [RANGE-3] the range judgment takes the binder as any value of its range
+/// [DER-1] the range judgment takes the binder as any value of its range
 /// too: at the first value the callee's range would be empty.
 #[test]
 fn a_range_requirement_does_not_take_the_binder_as_the_first_value() {
@@ -191,7 +191,7 @@ fn a_range_requirement_does_not_take_the_binder_as_the_first_value() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [ENT-3.S11] what the two bounds of the range prove stays proved and keeps
+/// [STATE-2] what the two bounds of the range prove stays proved and keeps
 /// the overlap, also where the range has one value.
 #[test]
 fn the_two_bounds_of_the_range_still_prove_the_body() {
@@ -228,7 +228,7 @@ fn the_two_bounds_of_the_range_still_prove_the_body() {
     }
 }
 
-/// [ENT-5] only the binder's facts leave: another binding the body writes on
+/// [STATE-3] only the binder's facts leave: another binding the body writes on
 /// a path that reaches no later header keeps its fact, and such a loop never
 /// overlaps, because the write outlives the iteration.
 #[test]
@@ -297,7 +297,7 @@ fn a_first_value_in_a_header_refuses_only_the_loop_it_belongs_to() {
     );
 }
 
-/// [RANGE-5] a certificate holds no header invariant of its loop, so neither
+/// [PAR-3] a certificate holds no header invariant of its loop, so neither
 /// a local invariant nor an operand's range that rests on one separates two
 /// iterations that both write the first element.
 #[test]

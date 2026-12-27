@@ -31,7 +31,7 @@ use super::{
 ///
 /// A bound is a closed filter on the argument, derived from the language's
 /// existing classifications, and never a user trait: `Int` and `Float` are
-/// [OP-1]'s numeric rows, `Eq` admits [OP-16] equality, each implies copy,
+/// [OP-17]'s numeric rows, `Eq` admits [OP-16] equality, each implies copy,
 /// and `Class` is the class the capability bound grants the body --
 /// copy for `T: copy`, affine for
 /// `T: drop`, and linear for a parameter written with no bound. It selects no
@@ -251,7 +251,7 @@ impl GenericSubstitution {
     }
 }
 
-/// [OP-13, OP-10] the [PRE-1] records that take from the heap [STOR-1].
+/// [OP-13, OP-10] the [PRE-1] records that take from the heap [TYPE-12].
 ///
 /// [EFF-3]'s licence excepts a call that allocates from deduplication and
 /// reordering, on the ground that the heap is finite and a duplicated take is
@@ -316,7 +316,7 @@ impl<'unit> Checker<'_, 'unit> {
         self.collect_concrete_function_signatures_with(check_context, false)
     }
 
-    /// Availability-limited counterpart used by the FN-9 selector preflight.
+    /// Availability-limited counterpart used by the REL-3 selector preflight.
     ///
     /// A source-side call that has not completed FN-2 establishes no selector
     /// instance. The preflight view may therefore skip that edge while it
@@ -1044,7 +1044,7 @@ impl<'unit> Checker<'_, 'unit> {
         // [GRAM-2] the declaration writes one result or an ordered result
         // list. Every ordinal is judged by the ordinary result rules below;
         // a list additionally hands its caller one value of the compiler-owned
-        // result-list nominal, which is this callable's result [CALL-4].
+        // result-list nominal, which is this callable's result [REL-3].
         let result_bindings = self
             .types
             .declarations
@@ -1292,7 +1292,7 @@ impl<'unit> Checker<'_, 'unit> {
         //
         // This pass checks every generic template's own body, and no
         // nongeneric signature reaches those bodies, so the canonical
-        // symbolic instances seed the reachable-instance walk [FN-9]. Without
+        // symbolic instances seed the reachable-instance walk [REL-3]. Without
         // them a call a generic body makes — `slots_new` and every other
         // [PRE-1] record among them — contributed no selector here and its
         // declared `ensures` was published to no generic body.
@@ -1892,7 +1892,7 @@ impl<'unit> TypeContext<'unit> {
             .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
     }
     /// The declared type of each const parameter. [CONST-1] forwards it only
-    /// to a formal or storage extent of that same type, and ENT-2's symbolic
+    /// to a formal or storage extent of that same type, and STATE-1's symbolic
     /// constant identity remains its declaration in each use.
     pub(super) fn const_generic_types(
         &self,

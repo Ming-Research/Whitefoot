@@ -1116,7 +1116,7 @@ fn malformed_local_invariant_certificates_stop_at_their_first_grammar_boundary()
             b"use",
         ),
         (
-            // [GRAM-4, MSR-5] an `affine_factor` is an `atom`, so a field
+            // [GRAM-4, REL-2] an `affine_factor` is an `atom`, so a field
             // selection derives under the production and [PRF-1] refuses it.
             // The grammar boundary here is the operator: `+wrap` is an
             // `infix_op` and is not one of the three affine operators, so it
@@ -1563,8 +1563,8 @@ fn nullable_type_arguments_keep_their_own_prefix_and_the_real_outer_continuation
     }
 }
 
-/// [GRAM-5, RANGE-1] the suffix is parsed in guards and ordinary relations
-/// so the semantic restriction can name RANGE-1 instead of a grammar error.
+/// [GRAM-5, REL-1] the suffix is parsed in guards and ordinary relations
+/// so the semantic restriction can name REL-1 instead of a grammar error.
 #[test]
 fn unchanged_suffixes_parse_for_semantic_admission() {
     let source = br#"fn preserve(cell: &Array<u64, 1>) -> result: unit writes(cell) contract {

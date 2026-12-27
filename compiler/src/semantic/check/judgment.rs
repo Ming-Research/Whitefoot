@@ -196,8 +196,8 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// Runs the new checker over the body and the contract of each function
-    /// `judged` marks, and keeps what it gives for [`TypeContext::function_verdict`].
+    /// Runs the checker over the body and the contract of each function `judged` marks, and keeps
+    /// what it gives for [`TypeContext::function_verdict`].
     fn judge_forms(
         &mut self,
         functions: &mut [CheckedFunctionInventory],

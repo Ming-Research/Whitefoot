@@ -1,4 +1,4 @@
-//! `!=` of two values in a range clause [REL-1, RANGE-1]: the complement of
+//! `!=` of two values in a range clause [REL-1]: the complement of
 //! their equality, one conclusion however many parts it has, which says of
 //! neither value which variant it holds.
 

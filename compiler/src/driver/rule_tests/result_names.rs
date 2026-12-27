@@ -1,4 +1,4 @@
-//! [TYPE-6, FN-9] a result's name is one scope with its signature's
+//! [TYPE-6, REL-3] a result's name is one scope with its signature's
 //! parameters, its other results and its contract's definitions, and may not
 //! shadow a declaration of the module it competes with. The conditions read
 //! the names alone, so they hold for every signature, with a contract or

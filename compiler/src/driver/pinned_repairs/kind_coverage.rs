@@ -504,7 +504,7 @@ fn main() -> status: ExitStatus pure {
 }
 "#],
     },
-    // [GRAM-10] an arm that binds a variant's fields out of declared order.
+    // [GRAM-8] an arm that binds a variant's fields out of declared order.
     RepairPair {
         name: "x-match-gram10-out-of-order-fields.wf",
         rejected: include_bytes!(
@@ -520,7 +520,7 @@ enum Pair {
 }
 
 fn main() -> status: ExitStatus pure {
-  doc "GRAM-10 declared order: a two-field variant bound out of declared order (b before a) is a hard error citing GRAM-10 and Both's declared field list.";
+  doc "GRAM-8 declared order: a two-field variant bound out of declared order (b before a) is a hard error citing GRAM-8 and Both's declared field list.";
   let p = Pair::Both(a: 1_i32, b: 2_i32);
   let v = match p {
     Both(a: x, b: y) => {
@@ -600,7 +600,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
-    // [FN-8] a user function called in a requirement clause.
+    // [REL-3] a user function called in a requirement clause.
     RepairPair {
         name: "fn8-neg-requires-user-call.wf",
         rejected: include_bytes!(
@@ -619,7 +619,7 @@ fn identity(x: i32) -> result: i32 pure {
 }
 
 fn user_call(x: i32) -> result: i32 pure {
-  doc "User-function calls are forbidden in a requirement clause even when the callee is pure [FN-8].";
+  doc "User-function calls are forbidden in a requirement clause even when the callee is pure [REL-3].";
   return identity(x: x);
 }
 
@@ -680,7 +680,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
-    // [FN-8] a contract that holds definitions and no clause.
+    // [REL-3] a contract that holds definitions and no clause.
     RepairPair {
         name: "fn8-neg-requires-no-check.wf",
         rejected: include_bytes!(
@@ -697,7 +697,7 @@ fn no_check(x: i32) -> result: i32 pure contract {
   define permitted = x >= 0_i32;
   requires permitted;
 } {
-  doc "A define-only contract with no requires or ensures clause is malformed [FN-8].";
+  doc "A define-only contract with no requires or ensures clause is malformed [REL-3].";
   return x;
 }
 
@@ -725,7 +725,7 @@ fn main() -> status: ExitStatus pure {
 }
 "#],
     },
-    // [GRAM-10] a match binder that reuses a live name.
+    // [GRAM-8] a match binder that reuses a live name.
     RepairPair {
         name: "x-match-gram10-binder-not-fresh.wf",
         rejected: include_bytes!(
@@ -737,7 +737,7 @@ fn main() -> status: ExitStatus pure {
 alias exit_status = std::process::exit_status;
 
 fn main() -> status: ExitStatus pure {
-  doc "GRAM-10 freshness: a match binder that reuses a live outer name (w) is not fresh and is a hard error citing GRAM-10 [TYPE-6].";
+  doc "GRAM-8 freshness: a match binder that reuses a live outer name (w) is not fresh and is a hard error citing GRAM-8 [TYPE-6].";
   let w = 7_i32;
   let v = match 40_i32 +checked 2_i32 {
     Ok(value: z) => {
@@ -751,7 +751,7 @@ fn main() -> status: ExitStatus pure {
 }
 "#],
     },
-    // [OP-1] a call to a name no declaration gives.
+    // [OP-7] a call to a name no declaration gives.
     RepairPair {
         name: "op1-neg-eeq-retired.wf",
         rejected: include_bytes!(
@@ -807,7 +807,7 @@ alias exit_status = std::process::exit_status;
 fn non_bool(x: i32) -> result: i32 pure contract {
   requires x >= 0_i32;
 } {
-  doc "A requires expression must have exact type Bool [FN-8/OP-5].";
+  doc "A requires expression must have exact type Bool [REL-3/OP-5].";
   return x;
 }
 
@@ -1630,7 +1630,7 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [OP-2] an addition whose overflow is not excluded.
+    // [OP-17] an addition whose overflow is not excluded.
     RepairPair {
         name: "op2-neg-overflow-obligation-undischarged.wf",
         rejected: include_bytes!(
@@ -1646,7 +1646,7 @@ fn main() -> status: ExitStatus pure {
 alias exit_status = std::process::exit_status;
 
 fn add_one(x: u64) -> return_value: u64 pure {
-  doc "OP-2 constant-operand class: `x + 1_u64` carries the overflow obligation that the exact mathematical result belongs to u64. Nothing bounds x, so the fact state does not discharge the upper conjunct and the call is rejected citing OP-2 with residual `x <= 18446744073709551614`. Repairs include a dominating branch, requirement, invariant, checked source proof, or the explicit wrap, checked, or sat spelling.";
+  doc "OP-17 constant-operand class: `x + 1_u64` carries the overflow obligation that the exact mathematical result belongs to u64. Nothing bounds x, so the fact state does not discharge the upper conjunct and the call is rejected citing OP-17 with residual `x <= 18446744073709551614`. Repairs include a dominating branch, requirement, invariant, checked source proof, or the explicit wrap, checked, or sat spelling.";
   let y = x +wrap 1_u64;
   return y;
 }
@@ -1657,7 +1657,7 @@ fn main() -> return_value: ExitStatus pure {
 }
 "##],
     },
-    // [OP-6] a conversion whose domain is not proved.
+    // [OP-17] a conversion whose domain is not proved.
     RepairPair {
         name: "op6-neg-unproved-domain.wf",
         rejected: include_bytes!(
@@ -1772,7 +1772,7 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [FN-8] a call that fails a requirement at a constant.
+    // [REL-3] a call that fails a requirement at a constant.
     RepairPair {
         name: "fn8-neg-constant-call-requirement.wf",
         rejected: include_bytes!(
@@ -1799,7 +1799,7 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [RANGE-1] a definition that multiplies two parameters.
+    // [REL-1] a definition that multiplies two parameters.
     RepairPair {
         name: "range1-neg-define-nonlinear-requirement-index.wf",
         rejected: include_bytes!(
@@ -1824,7 +1824,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "##],
     },
-    // [RANGE-3] a fill fact overwritten before it is used.
+    // [DER-1] a fill fact overwritten before it is used.
     RepairPair {
         name: "range2-neg-fill-overwritten.wf",
         rejected: include_bytes!(
@@ -1862,7 +1862,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "##],
     },
-    // [INV-1] a loop invariant not proved at the base.
+    // [REL-3] a loop invariant not proved at the base.
     RepairPair {
         name: "inv1-neg-base-unproved.wf",
         rejected: include_bytes!(
@@ -1887,7 +1887,7 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [INV-1] a local invariant that nothing proves.
+    // [REL-3] a local invariant that nothing proves.
     RepairPair {
         name: "inv1-neg-local-relation-unproved.wf",
         rejected: include_bytes!(
@@ -1996,7 +1996,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
             "../../../../tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf"
         )],
     },
-    // [CALL-4] a routed ensures that names no result ordinal.
+    // [REL-3] a routed ensures that names no result ordinal.
     RepairPair {
         name: "call4-neg-enum-ambiguous-ordinal.wf",
         rejected: include_bytes!(
@@ -2044,7 +2044,7 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [RANGE-5] a fact that does not separate two iterations.
+    // [PAR-3] a fact that does not separate two iterations.
     RepairPair {
         name: "range5-neg-fact-does-not-separate.wf",
         rejected: include_bytes!(
@@ -2106,7 +2106,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "##],
     },
-    // [FN-9] a result datum spelled like a module alias.
+    // [REL-3] a result datum spelled like a module alias.
     RepairPair {
         name: "fn9-neg-result-beside-module-alias.wf",
         rejected: include_bytes!(
@@ -2121,7 +2121,7 @@ alias process = std::process;
 fn capped(limit: u64) -> capped_value: u64 pure contract {
   ensures capped_value <= limit;
 } {
-  doc "The result datum takes the spelling of a module alias, which is in both use classes, so the candidate competes with it and is not fresh [FN-9, TYPE-6].";
+  doc "The result datum takes the spelling of a module alias, which is in both use classes, so the candidate competes with it and is not fresh [REL-3, TYPE-6].";
   return limit;
 }
 
@@ -2163,7 +2163,7 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [FN-9] a routed ensures that no return selects.
+    // [REL-3] a routed ensures that no return selects.
     RepairPair {
         name: "fn9-neg-no-selected-normal-exit.wf",
         rejected: include_bytes!(
@@ -2188,7 +2188,7 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [GRAM-11] a call that names a parameter the callee does not declare.
+    // [GRAM-8] a call that names a parameter the callee does not declare.
     RepairPair {
         name: "gram11-neg-misspelled.wf",
         rejected: include_bytes!(
@@ -2204,7 +2204,7 @@ fn add2(x: i32, y: i32) -> return_value: i32 pure {
 }
 
 fn main() -> return_value: ExitStatus pure {
-  doc "GRAM-11: a misspelled parameter name in a call is a hard error citing GRAM-11.";
+  doc "GRAM-8: a misspelled parameter name in a call is a hard error citing GRAM-8.";
   let r = add2(x: 40_i32, y: 2_i32);
   return exit_status(code: 0_u8);
 }
@@ -2462,7 +2462,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
-    // [FN-9] a postcondition clause that relates a conversion the type does not make total.
+    // [REL-3] a postcondition clause that relates a conversion the type does not make total.
     RepairPair {
         name: "fn9-neg-narrowing-conversion-relation.wf",
         rejected: include_bytes!(
@@ -2503,7 +2503,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
-    // [FN-9] a later definition that takes the name a routed result binder wrote.
+    // [REL-3] a later definition that takes the name a routed result binder wrote.
     RepairPair {
         name: "probe-postcondition-local-shadows-result.wf",
         rejected: br#"fn kept(limit: u64) -> result: u64 pure contract {

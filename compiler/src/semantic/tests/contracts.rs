@@ -1115,7 +1115,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 "#;
-    // Resolution's FN-9 selector preflight and ordinary complete-unit
+    // Resolution's REL-3 selector preflight and ordinary complete-unit
     // checking must both refuse before materializing Grow<Box<...>>.
     for source in [growing.to_owned(), format!("{selector}{growing}")] {
         with_semantics(source.as_bytes(), |outcome| {

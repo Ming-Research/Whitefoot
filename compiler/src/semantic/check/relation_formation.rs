@@ -1032,7 +1032,7 @@ fn typed_row(row: &GoalOperation, operands: &[CheckedType]) -> Result<(), Unansw
 impl Environment<'_, '_> {
     /// What a selected row denotes in a relation: a domain query's atom, a
     /// conversion that keeps every value, or the application of a row whose
-    /// domain holds for every operand [REL-2], which [FN-8] admits in a
+    /// domain holds for every operand [REL-2], which [REL-3] admits in a
     /// clause.
     fn row_form(&self, row: &GoalOperation) -> Result<CallForm, Unanswered> {
         match row {
@@ -1155,7 +1155,7 @@ impl Environment<'_, '_> {
         })
     }
 
-    /// The operation a named call applies, at the types [OP-2] selects: the
+    /// The operation a named call applies, at the types [OP-17] selects: the
     /// first operand's for an integer or float row (a nullary float row's
     /// written type argument), the written pair for a conversion.
     fn named_row(

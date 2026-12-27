@@ -1,15 +1,14 @@
-//! Corners of products by a const generic. The reference is the draft: [REL-2]
-//! says which products are one value and how they distribute, [OP-17] when the
-//! exact `*` has a value and what it is, and the integers decide the rest.
-//! Each accepted program stands beside one that breaks the one fact it rests
-//! on.
+//! Corners of products by a const generic. The reference is the specification: [REL-2] says which
+//! products are one value and how they distribute, [OP-17] when the exact `*` has a value and what
+//! it is, and the integers decide the rest. Each accepted program stands beside one that breaks the
+//! one fact it rests on.
 
 use super::{MAIN, judge, span};
 use crate::semantic::decisions::{Decision, decisions};
 
 #[derive(Clone, Copy, Debug)]
 enum Expect {
-    /// Accepted, every instance of `probe` by the new checker.
+    /// Accepted, every instance of `probe` by the checker.
     Accept,
     /// Rejected under the rule, at the text where one is given.
     Reject(&'static str, &'static str),
@@ -22,7 +21,7 @@ fn hold(programs: Vec<(&str, String, Expect)>) {
     let mut wrong = Vec::new();
     for (name, items, expected) in programs {
         let laid = crate::canonical_format(
-            &[crate::SourceInput::new("draft.wf", items.as_bytes())],
+            &[crate::SourceInput::new("probe.wf", items.as_bytes())],
             crate::FormatGrammar::Program,
             crate::CompilerLimits::default(),
         )
@@ -141,7 +140,7 @@ fn a_product_is_of_the_values_it_was_formed_of() {
     ]);
 }
 
-/// [RANGE-1, REL-2] a range clause owes the product at every index.
+/// [REL-1, REL-2] a range clause owes the product at every index.
 #[test]
 fn a_range_clause_owes_a_product_at_each_index() {
     let program = |given: &str, owed: &str| {

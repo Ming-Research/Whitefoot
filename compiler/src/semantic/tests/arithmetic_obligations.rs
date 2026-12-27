@@ -1,7 +1,7 @@
 //! Static integer-domain obligations for exact `+`, `-`, and `*` operations
-//! [OP-2, ENT-6]. Every exact site must establish its canonical `.defined`
+//! [OP-17, DER-1]. Every exact site must establish its canonical `.defined`
 //! predicate. A proof discharges the obligation without adding an effect; an
-//! unproved or refuted obligation rejects under OP-2. Total suffixed modes do
+//! unproved or refuted obligation rejects under OP-17. Total suffixed modes do
 //! not carry this obligation.
 
 use crate::{
@@ -13,7 +13,7 @@ use super::assert_accepts;
 use super::judged::operation_flags;
 use super::with_semantics;
 
-/// [OP-2] one rejection's residual and disposition, and the fragment of its
+/// [OP-17] one rejection's residual and disposition, and the fragment of its
 /// repair that shows which routes the goal's disposition and terms selected
 /// [DIAG-1]. The complete sentences are pinned with repaired programs in
 /// `driver::pinned_repairs`.
@@ -29,7 +29,7 @@ fn assert_integer_domain(
         mechanical_fix,
     } = kind
     else {
-        panic!("expected an OP-2 domain rejection, got {kind:?}");
+        panic!("expected an OP-17 domain rejection, got {kind:?}");
     };
     assert_eq!(
         (residual.as_str(), *disposition),
@@ -119,7 +119,7 @@ fn the_counted_binder_increment_discharges_by_transitive_closure() {
 }
 
 /// An operand nothing bounds leaves the binding conjunct underivable: the
-/// program rejects citing OP-2 at the `infix` node with the exact folded
+/// program rejects citing OP-17 at the `infix` node with the exact folded
 /// residual. Exact arithmetic contributes no runtime effect, so `pure` is the
 /// correct row for this body.
 #[test]
@@ -248,7 +248,7 @@ fn a_ground_obligation_discharges_in_range_and_rejects_on_inevitable_overflow() 
     });
 }
 
-/// A subscripted class operand is outside ENT-2's term vocabulary: the
+/// A subscripted class operand is outside STATE-1's term vocabulary: the
 /// relation is underivable, never ill-formed, and the rejection renders the
 /// subscripted operand exactly — the one-`let` rebinding fallback then
 /// makes the operand a term, mirroring the subscript-offset fallback.
@@ -314,7 +314,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 /// Rule precedence is stable on the default semantic path: a declared effect
 /// entry the body does not exhibit rejects under EFF-2 before an unproved
-/// exact-site obligation, while the matching `pure` row reaches OP-2.
+/// exact-site obligation, while the matching `pure` row reaches OP-17.
 ///
 /// v0.59 wrote that unexhibited entry as `allocates(heap)`. There is no
 /// allocation category in v0.60: allocation and release carry no effect entry
@@ -353,7 +353,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     with_semantics(pure_row, |outcome| {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("the unbounded class site must reject on OP-2: {outcome:?}");
+            panic!("the unbounded class site must reject on OP-17: {outcome:?}");
         };
         assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
@@ -403,15 +403,15 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 
-/// [OP-2, ENT-6, INV-1, DIAG-1] A body operand nothing bounds leaves its own
-/// `.defined` obligation underivable, and ENT-6 then forms the binding it
+/// [OP-17, DER-1, REL-3, DIAG-1] A body operand nothing bounds leaves its own
+/// `.defined` obligation underivable, and DER-1 then forms the binding it
 /// initializes as a fresh full-range atom. That demoted value is what breaks
 /// the enclosing header invariant at the backedge, so two obligations fail for
 /// one cause.
 ///
 /// DIAG-1 admits exactly one rule and one location, and the one reported is
 /// the cause rather than its consequence: every judgment is ordered where the
-/// checker decides it, and INV-1's backedge judgment is decided only after the
+/// checker decides it, and REL-3's backedge judgment is decided only after the
 /// entire loop body has been walked.
 #[test]
 fn a_body_domain_failure_precedes_the_backedge_it_breaks() {

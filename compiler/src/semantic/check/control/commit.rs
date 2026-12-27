@@ -43,7 +43,7 @@ use super::{ControlScope, StatementResult};
 /// its first actual out atomically.
 pub(in crate::semantic::check) struct CommitReadOut {
     place: ResolvedPlaceSet,
-    /// Whether the read-out owes the element-position judgment [MSR-2]. A
+    /// Whether the read-out owes the element-position judgment [STATE-1]. A
     /// measured place can itself carry a subscript [MSR-1], so `grid[0][1]`
     /// and `grid[1][1]` differ despite agreeing in their last offset; the
     /// flag never substitutes for that complete path.
@@ -113,7 +113,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// [OP-12] a read-out spends the target for the rest of the right-hand
     /// side, including later scalar reads or references of its descendants. A
     /// measure reads only its descriptor, so reading an enclosing run's
-    /// descriptor does not read a spent element [MSR-2].
+    /// descriptor does not read a spent element [STATE-1].
     pub(in crate::semantic::check) fn check_commit_places_live(
         &self,
         places: &Places,
@@ -873,7 +873,7 @@ impl<'unit> Checker<'_, 'unit> {
             .get(&declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?
             .binding;
-        // [REF-1, ENT-5] the RHS captures before the holder is replaced.
+        // [REF-1, STATE-3] the RHS captures before the holder is replaced.
         // Include its new path alongside existing references when ending
         // offset spellings that read the old holder, without invalidating
         // any captured referent or treating this as a write through it.
@@ -1004,7 +1004,7 @@ impl BodyChecker {
         self.take_commit_storage_read_out(place, false)
     }
     /// Whether `place[offset]` is the read-out of an element target of the
-    /// commit now being checked [SET-1, MSR-2].
+    /// commit now being checked [SET-1, STATE-1].
     ///
     /// An element target is matched only at an offset provably the same as
     /// its own: reading one element out and reinitializing another would

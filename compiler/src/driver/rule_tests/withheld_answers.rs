@@ -1,7 +1,6 @@
-//! What the new checker's own records give where the walk leaves one without
-//! an answer: a failure of the compiler, for each kind of record and each
-//! place that reads the answers, and never an accepted program. No source
-//! makes the walk pass a record over, so the answers are withheld here.
+//! What the checker's own records give where the walk leaves one without an answer: a failure of
+//! the compiler, for each kind of record and each place that reads the answers, and never an
+//! accepted program. No source makes the walk pass a record over, so the answers are withheld here.
 
 use super::{MAIN, judge};
 use crate::semantic::withheld::{OwnKind, withholding};
@@ -40,9 +39,8 @@ fn hold(cases: &[(&str, String, &[OwnKind])]) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [STATE-1, REL-3] a body whose requirements no caller can meet is lowered
-/// to no code under the draft's rules: the new checker says that its entry is
-/// contradictory. The same body with requirements one caller can meet keeps
+/// [STATE-1, REL-3] a body whose requirements no caller can meet is lowered to no code: the checker
+/// says that its entry is contradictory. The same body with requirements one caller can meet keeps
 /// its call.
 #[test]
 fn a_body_with_a_contradictory_entry_is_lowered_to_no_code() {
@@ -50,7 +48,7 @@ fn a_body_with_a_contradictory_entry_is_lowered_to_no_code() {
         let source = format!(
             "fn child() -> result: unit pure {{\n  return unit;\n}}\n\nfn probe(value: i32) -> result: unit pure contract {{\n  requires value >= 0_i32;\n  requires {second};\n}} {{\n  child();\n  return unit;\n}}\n{MAIN}"
         );
-        let inputs = [crate::SourceInput::new("draft.wf", source.as_bytes())];
+        let inputs = [crate::SourceInput::new("probe.wf", source.as_bytes())];
         let module = super::super::compile(&inputs, crate::CompilerLimits::default())
             .unwrap_or_else(|failure| panic!("{failure}"))
             .into_string();

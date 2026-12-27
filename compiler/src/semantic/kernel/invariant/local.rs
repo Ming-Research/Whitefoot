@@ -9,7 +9,6 @@
 //! judgment owes those its comparison steps read [PRF-1], so its verdict
 //! answers their records; one with no verdict leaves them unanswered.
 
-use super::super::certificate::written::NotPosed;
 use super::super::certificate::{self, Outcome as Certificate, Target};
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Relation};
@@ -154,50 +153,41 @@ fn certified(
     let Some(written) = contracts.certificate(function.id, site) else {
         return stop(walk, "the unit's contract table holds no certificate for it".to_owned());
     };
-    let verdict = match contracts.steps(function.id, written) {
-        // A step that names a fact the member judged alone does not have
-        // is not derived in it. A fact missing because a source could not
-        // form it is listed there with why.
-        Ok(steps)
-            if walk.context.judged_alone(state, point) && certificate::names_absent_fact(state, point, &steps)? =>
-        {
-            return Ok(Some((Outcome::Open { undecided: Vec::new() }, None)));
-        }
-        Ok(steps) => {
-            // Each part of a conjunction spelled by the one renderer of
-            // relations, as REL-6's payload names the first not derived.
-            let parts = match goal {
-                Relation::And(parts) => parts
-                    .iter()
-                    .map(|part| payloads::spell_relation(walk, state, point, part))
-                    .collect::<Result<_, _>>()?,
-                _ => vec![contract.spelling.clone()],
-            };
-            let target = Target {
-                node: written.invariant.clone(),
-                spelling: contract.spelling.clone(),
-                parts,
-                goal: goal.clone(),
-            };
-            Ok(certificate::judge(state, derivation, point, &target, &steps, walk.context.names.judged_at_template)?)
-        }
-        Err(not_posed) => Err(not_posed),
+    let steps = contracts.steps(function.id, written);
+    // A step that names a fact the member judged alone does not have is not
+    // derived in it. A fact missing because a source could not form it is
+    // listed there with why.
+    if walk.context.judged_alone(state, point) && certificate::names_absent_fact(state, point, &steps)? {
+        return Ok(Some((Outcome::Open { undecided: Vec::new() }, None)));
+    }
+    // Each part of a conjunction spelled by the one renderer of relations, as
+    // REL-6's payload names the first not derived.
+    let parts = match goal {
+        Relation::And(parts) => parts
+            .iter()
+            .map(|part| payloads::spell_relation(walk, state, point, part))
+            .collect::<Result<_, _>>()?,
+        _ => vec![contract.spelling.clone()],
     };
+    let target = Target {
+        node: written.invariant.clone(),
+        spelling: contract.spelling.clone(),
+        parts,
+        goal: goal.clone(),
+    };
+    let verdict = certificate::judge(state, derivation, point, &target, &steps, walk.context.names.judged_at_template)?;
     walk.sources.certificates.push(Certified {
         name: written.name.clone(),
         node: written.invariant.clone(),
         verdict: verdict.clone(),
     });
     Ok(Some(match verdict {
-        Ok(Certificate::Holds) => (Outcome::Proved, None),
-        Ok(Certificate::TargetNotDerived(judged)) => {
+        Certificate::Holds => (Outcome::Proved, None),
+        Certificate::TargetNotDerived(judged) => {
             let payload = payloads::payload(walk, state, point, formed, &judged)?;
             (judged.outcome, payload)
         }
-        Ok(Certificate::Rejected(_)) => (Outcome::Open { undecided: Vec::new() }, None),
-        Ok(Certificate::Unsupported { stage, why }) => return stop(walk, format!("{why}, {}", stage.words())),
-        Err(NotPosed::Retired(retired)) => {
-            return stop(walk, format!("a step written {retired:?}, which the draft's grammar does not admit"));
-        }
+        Certificate::Rejected(_) => (Outcome::Open { undecided: Vec::new() }, None),
+        Certificate::Unsupported { stage, why } => return stop(walk, format!("{why}, {}", stage.words())),
     }))
 }

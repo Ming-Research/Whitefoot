@@ -1,10 +1,9 @@
-//! [OP-5, DIAG-3, STOR-3, WAIT-3] what a deletion of a decided test would
-//! delay to the end of the enclosing block, for each way the kept branch's
-//! block declares what its end releases or joins. The reference is the draft
-//! specification: a condition is redundant only where the deletion "leaves an
-//! admitted form that does what the program did" [OP-5], a request deletes
-//! nothing else [DIAG-3], and a block's end joins its bound started strands
-//! and then releases its bindings [WAIT-3, STOR-3].
+//! [OP-5, DIAG-3, STOR-3, WAIT-3] what a deletion of a decided test would delay to the end of the
+//! enclosing block, for each way the kept branch's block declares what its end releases or joins.
+//! The reference is the specification: a condition is redundant only where the deletion "leaves an
+//! admitted form that does what the program did" [OP-5], a request deletes nothing else [DIAG-3],
+//! and a block's end joins its bound started strands and then releases its bindings [WAIT-3,
+//! STOR-3].
 
 use super::{Judgment, RedundantDeletion, SourceInput, canonical, checker_unit, decided, delete_redundant, limits, one, pin_decided, program, span_of, text, with_main};
 use crate::diagnostic_repairs::redundant::redundant_fix;
@@ -18,8 +17,7 @@ pub(super) fn choose(body: &str) -> String {
     format!("fn choose(x: u64) -> r: u64 pure contract {{\n  requires x < 8_u64;\n}} {{\n{body}  return x;\n}}\n")
 }
 
-/// The active checker rejects `items` at OP-5, and the request lists the test
-/// `test` and writes nothing.
+/// The checker rejects `items` at OP-5, and the request lists the test `test` and writes nothing.
 pub(super) fn listed(name: &str, items: &str, test: &str) {
     let source = canonical(&with_main(items));
     let first = program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
@@ -30,8 +28,7 @@ pub(super) fn listed(name: &str, items: &str, test: &str) {
     assert_eq!(outcome.undeleted, vec![format!("{name}: {test}")]);
 }
 
-/// Runs the request with the new checker's redundancy judgment of every
-/// function at once [DIAG-3].
+/// Runs the request with the checker's redundancy judgment of every function at once [DIAG-3].
 pub(super) fn request_all(name: &str, source: &str) -> RedundantDeletion {
     delete_redundant(&[SourceInput::new(name, source.as_bytes())], limits(), &mut |current| {
         let judged = judge_unit(|| {

@@ -904,7 +904,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn a_checked_narrowing_conversion_carries_its_input_equality_into_the_ok_arm() {
-    // [OP-6, STATE-4] the checked conversion's private success context retains
+    // [OP-17, STATE-4] the checked conversion's private success context retains
     // the input value; delivery substitutes its payload into the arm.
     let source = br#"const count: u64 = 4_u64;
 

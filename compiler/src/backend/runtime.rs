@@ -11,7 +11,7 @@ pub const ORDINARY_VALUES_LLVM: &str = include_str!("ordinary_values.ll");
 pub const HEAP_SOURCE: &str = include_str!("heap.c");
 
 /// True when this emitted module references the heap unit: an allocation
-/// wrapper or the shared empty window header [STOR-1] that it defines.
+/// wrapper or the shared empty window header [TYPE-12] that it defines.
 pub fn module_requires_heap_runtime(module: &str) -> bool {
     module.contains("@wf__heap_take(")
         || module.contains("@wf__heap_give(")

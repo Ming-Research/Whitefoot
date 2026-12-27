@@ -1535,13 +1535,13 @@ impl Report for SemanticUnsupported {
         if *feature == UnsupportedSemanticFeature::UnjudgedSeparationCertificate {
             fields.field(
                 "reason",
-                &"not yet supported: a separation certificate of a form the new checker does not judge",
+                &"not yet supported: a separation certificate of a form the checker does not judge",
             );
         }
         if *feature == UnsupportedSemanticFeature::UnjudgedBinding {
             fields.field(
                 "reason",
-                &"not yet supported: a supplied function whose contract, or its formal's, has a clause the new checker does not judge",
+                &"not yet supported: a supplied function whose contract, or its formal's, has a clause the checker does not judge",
             );
         }
         feature.name()

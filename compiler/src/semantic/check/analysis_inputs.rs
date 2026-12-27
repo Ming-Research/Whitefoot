@@ -20,9 +20,8 @@ pub(super) struct Shared {
     /// analysis: the signatures' in their own pass, the bodies' in their
     /// checks.
     pub(super) contracts: Arc<ContractTable>,
-    /// Whether the build supplies each function instance's definition, by
-    /// its id, under the draft's rules or where a test records states, and
-    /// empty elsewhere.
+    /// Whether the build supplies each function instance's definition, by its id or where a test
+    /// records states, and empty elsewhere.
     pub(super) supplied: Vec<bool>,
     /// Whether the judgments of each function's written body are made at it
     /// and not at another instance of its declaration, by its id [OP-5,
@@ -84,8 +83,7 @@ impl TypeContext<'_> {
         })
     }
 
-    /// The types and const items of the unit, as the new checker's state
-    /// reads them.
+    /// The types and const items of the unit, as the checker's state reads them.
     pub(super) fn state_types(&self) -> Types<'_> {
         Types {
             nominals: &self.nominals,
@@ -95,9 +93,8 @@ impl TypeContext<'_> {
         }
     }
 
-    /// Opens the new checker's permission group of this inventory where a
-    /// compiler test records: its callee rows, types and each function's
-    /// boundary.
+    /// Opens the checker's permission group of this inventory where a compiler test records: its
+    /// callee rows, types and each function's boundary.
     #[cfg(test)]
     pub(super) fn open_permission_group(&self, functions: &[CheckedFunctionInventory], callees: &[EntailmentCallee]) {
         use crate::semantic::kernel::permission::{Boundary, recording};
@@ -128,8 +125,8 @@ impl TypeContext<'_> {
     }
 }
 
-/// The source text of a node, a function's name and a module's source, which
-/// the new checker's keys and payloads a compiler test forms name them by.
+/// The source text of a node, a function's name and a module's source, which the checker's keys and
+/// payloads a compiler test forms name them by.
 pub(super) struct CheckerNames<'t> {
     pub(super) tree: &'t TreeView<'t>,
     bundle: &'t crate::source::SourceBundle,
@@ -198,9 +195,8 @@ impl<'t> CheckerNames<'t> {
     }
 }
 
-/// Whether a compiler test records the new checker's states on this thread,
-/// whose fact sources read which definitions the build supplies, as they do
-/// under the draft's rules.
+/// Whether a compiler test records the checker's states on this thread, whose fact sources read
+/// which definitions the build supplies, as they do.
 #[cfg(test)]
 fn records_states() -> bool {
     crate::semantic::kernel::state::recording::current().is_some()

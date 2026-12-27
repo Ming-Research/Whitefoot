@@ -1,6 +1,5 @@
-//! The repairs of a type that carries a declared invariant on more paths than
-//! the limit allows [INV-2], pinned with the program each one produces under
-//! the draft's rules [`crate::RuleSet::Draft`].
+//! The repairs of a type that carries a declared invariant on more paths than the limit allows
+//! [INV-2], pinned with the program each one produces.
 
 use super::RepairPair;
 
@@ -31,7 +30,7 @@ macro_rules! forks {
 
 /// The run a range reference names, counted as a type of its own.
 const OVER_LIMIT_RANGE: RepairPair = RepairPair {
-    name: "draft-carried-invariant-over-limit-in-a-range.wf",
+    name: "carried-invariant-over-limit-in-a-range.wf",
     rejected: forks!(
         "  invariant small(leaf): leaf.v <= 9_u64;\n",
         "  left: Leaf;\n  right: Leaf;\n",
@@ -70,7 +69,7 @@ const OVER_LIMIT_RANGE: RepairPair = RepairPair {
 };
 
 pub(super) const CARRIED_LIMIT: &[RepairPair] = &[OVER_LIMIT_RANGE, RepairPair {
-    name: "draft-carried-invariant-over-limit.wf",
+    name: "carried-invariant-over-limit.wf",
     rejected: br#"struct Leaf {
   v: u64;
   invariant small(leaf): leaf.v <= 9_u64;

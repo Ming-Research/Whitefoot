@@ -1,18 +1,15 @@
-//! [REL-1, REL-3, OP-17, DER-1] Range clauses whose guards and conclusions
-//! are any relation a contract may state: domain queries, rows applied to an
-//! element, and combinations of these. Each expected verdict is read off the
-//! draft: [OP-17] says when a domain atom is derived, [STATE-3] which two
-//! results of a row are one value and [REL-4] which reads owe their
-//! definedness. Each accepted program stands beside one that breaks the one
-//! fact it rests on.
+//! [REL-1, REL-3, OP-17, DER-1] Range clauses whose guards and conclusions are any relation a
+//! contract may state: domain queries, rows applied to an element, and combinations of these. Each
+//! expected verdict is read off the specification: [OP-17] says when a domain atom is derived,
+//! [STATE-3] which two results of a row are one value and [REL-4] which reads owe their
+//! definedness. Each accepted program stands beside one that breaks the one fact it rests on.
 
 use super::{MAIN, judge};
 use crate::semantic::decisions::{Decision, decisions};
 use crate::semantic::kernel::tallies::{Counting, Tally};
 
-/// Judges each `(name, items, rule)` under the draft's rules, `rule` being
-/// the one a rejection cites, and fails with every program whose verdict or
-/// rule is another, or one of whose functions named `probe…` the new checker
+/// Judges each `(name, items, rule)`, `rule` being the one a rejection cites, and fails with every
+/// program whose verdict or rule is another, or one of whose functions named `probe…` the checker
 /// does not decide. A relation not formed [REL-5] is rejected before that.
 pub(super) fn assert_judged(programs: &[(&str, String, Option<&str>)]) {
     let mut wrong = Vec::new();

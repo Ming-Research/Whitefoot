@@ -1,7 +1,6 @@
-//! The shapes of the checked body that the loop split and the storage ends
-//! are read from, and the active checker's permission while it lasts: calls,
-//! conditional calls, the places expressions name, and the combining updates
-//! [PAR-2] admits. Each is read off the checked tree; none asks for a proof.
+//! The shapes of the checked body that the loop split and the storage ends are read from, namely
+//! calls, conditional calls, the places expressions name, and the combining updates [PAR-2] admits.
+//! Each is read off the checked tree; none asks for a proof.
 
 use super::{LoopCombine, PlaceMap};
 use crate::NodePath;

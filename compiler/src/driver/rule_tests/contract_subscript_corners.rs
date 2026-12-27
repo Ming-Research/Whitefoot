@@ -1,9 +1,8 @@
-//! Corners of the subscripts a contract or an invariant reads. Each expected
-//! verdict is read off the draft: [REL-6] says which exits and calls owe a
-//! clause and which failure is named first, [MSR-3] which version a read has,
-//! [REL-4] what its definedness is, [REL-5] when a clause needs an exit, and
-//! [EFF-5, OWN-7] which reads a call's writes meet. Each accepted program
-//! stands beside one that breaks the one fact it rests on.
+//! Corners of the subscripts a contract or an invariant reads. Each expected verdict is read off
+//! the specification: [REL-6] says which exits and calls owe a clause and which failure is named
+//! first, [MSR-3] which version a read has, [REL-4] what its definedness is, [REL-5] when a clause
+//! needs an exit, and [EFF-5, OWN-7] which reads a call's writes meet. Each accepted program stands
+//! beside one that breaks the one fact it rests on.
 
 use super::{MAIN, judge, span};
 use crate::semantic::decisions::{Decision, decisions};
@@ -11,7 +10,7 @@ use crate::CompilationFailureKind;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Expected {
-    /// Accepted, `probe` decided by the new checker.
+    /// Accepted, `probe` decided by the checker.
     Accepted,
     /// Rejected under the rule at the source text, wherever it is where the
     /// text is empty.
@@ -21,7 +20,7 @@ pub(super) enum Expected {
 }
 use Expected::{Accepted, Rejected, Stops};
 
-/// What is wrong with the draft's verdict on `items`, if anything.
+/// What is wrong with the specification's verdict on `items`, if anything.
 fn wrong(items: &str, expected: Expected) -> Option<String> {
     let source = format!("{items}{MAIN}");
     let (verdict, mut made) = decisions(|| judge(&source));
@@ -60,7 +59,7 @@ pub(super) fn assert_programs(programs: Vec<(&str, String, Expected)>) {
 /// `items` in the one layout a program has [FORM-1].
 pub(super) fn laid_out(items: &str) -> String {
     let rendered = crate::canonical_format(
-        &[crate::SourceInput::new("draft.wf", items.as_bytes())],
+        &[crate::SourceInput::new("probe.wf", items.as_bytes())],
         crate::FormatGrammar::Program,
         crate::CompilerLimits::default(),
     )
@@ -524,7 +523,7 @@ fn a_type_invariant_s_nested_subscript_is_judged() {
     assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
 }
 
-/// [REL-4, INV-1] a page's length below a nested selector is read in a local
+/// [REL-4, REL-3] a page's length below a nested selector is read in a local
 /// invariant with the value its selector has there: unbounded it is refused,
 /// and what held of the page selected before a write of the selector's row
 /// says nothing of the one selected after.

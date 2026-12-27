@@ -368,7 +368,7 @@ fn counted_formation_diagnostic_preserves_a_field_named_like_the_binder() {
 }
 
 /// Since v0.79 a proved header conclusion leaves its loop on the `break`
-/// edge [ENT-5]: it is a theorem over the image `value` had at the head of
+/// edge [STATE-3]: it is a theorem over the image `value` had at the head of
 /// the iteration that took the exit, and nothing between that head and the
 /// `break` writes `value`, so `value <= 0` holds after the loop. Before v0.79
 /// every edge leaving the loop removed it, and this test pinned that removal
@@ -1035,11 +1035,11 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn admitted_product_publishes_its_interval_to_the_following_operation() {
-    // [ENT-3.S7]'s `*` row. The multiplication is admitted by [ENT-6]'s
+    // [STATE-2]'s `*` row. The multiplication is admitted by [DER-1]'s
     // interval rule because both widened operands are u32-ranged, and the add
     // that follows is in range only because the product's own interval bounds
     // `base`. Without a product row the rule proved that interval and
-    // discarded it, so the add had no premise and was refused [OP-2].
+    // discarded it, so the add had no premise and was refused [OP-17].
     let source = br#"fn flat(row: u32, width: u32, col: u32) -> at: u64 pure {
   let r = cvt::<u32, u64>(row);
   let w = cvt::<u32, u64>(width);
@@ -1184,11 +1184,10 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
-/// The four assignments replace every value mentioned by the invariant. The
-/// fixed residual rule composes the two still-live L0 requirements in
-/// canonical term-pair order, without requiring a body-local invariant.
+/// The four assignments replace every value mentioned by the invariant. The derivation composes the
+/// two still-live requirements, without requiring a body-local invariant.
 #[test]
-fn automatic_residual_reduction_composes_two_live_l0_facts() {
+fn the_derivation_composes_two_live_facts() {
     let source = br#"fn preserve_pair_bounds(first: u64, first_limit: u64, second: u64, second_limit: u64) -> result: unit pure contract {
   requires first <= first_limit;
   requires second <= second_limit;
@@ -1297,7 +1296,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
-/// [INV-1, ENT-5, ENT-6] An ordinary loop carries no compiler-owned guard, so
+/// [REL-3, STATE-3, DER-1] An ordinary loop carries no compiler-owned guard, so
 /// a body that increments a cursor under a source guard must publish that
 /// guard where its premises are still live. The published conclusion is a
 /// theorem over the pre-write value images and therefore survives the
@@ -1327,14 +1326,14 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
-/// [INV-1] The same increment without any guard on its reaching path leaves
+/// [REL-3] The same increment without any guard on its reaching path leaves
 /// the header relation unproved at the backedge. The diagnostic names the
 /// written relation, not an internal value image.
 ///
 /// This is also the control for DIAG-1's causal selection: the body holds no
 /// other failing obligation, so the backedge is genuinely the first failure
 /// and is the one reported. The written `requires` is what makes that true.
-/// Without it `limit` is unbounded, `cursor + 1_u64` fails its own OP-2
+/// Without it `limit` is unbounded, `cursor + 1_u64` fails its own OP-17
 /// obligation, and the value it commits is demoted to a fresh full-range
 /// atom — which is what breaks this backedge. The test was originally written
 /// against that program and passed only because the header failure was
@@ -1367,19 +1366,14 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(found.instance, "cursor <= limit");
 }
 
-/// [INV-1, ENT-3.S5, ENT-5] A source guard is an ordinary L0 relation over
-/// the mutable cursor place, and the increment's own SET-1 target kill
-/// removes it. The commit still reaches the backedge, because the right-hand
-/// side is evaluated to this occurrence's commit value before that kill: the
-/// pre-kill closure carries `cursor + 1 <= limit` onto that value, which
-/// survives the write, and the post-write equality then names it.
+/// [REL-3, STATE-2, STATE-3] A source guard is an ordinary relation over the mutable cursor place,
+/// and the increment's own SET-1 target kill removes it. The commit still reaches the backedge,
+/// because the right-hand side is evaluated to this occurrence's commit value before that kill: the
+/// pre-kill closure carries `cursor + 1 <= limit` onto that value, which survives the write, and
+/// the post-write equality then names it.
 ///
-/// This test was added asserting the opposite verdict, on the reading that
-/// the rejection followed from the fixed AUTO family. It did not: the
-/// two-statement spelling `let next = cursor + 1_u64; set cursor = next;` was
-/// accepted for the same program, so the rejection was a source-shape
-/// asymmetry in the commit's value image. The written invariant here needs no
-/// republication of the guard.
+/// The two-statement spelling `let next = cursor + 1_u64; set cursor = next;` has the same verdict.
+/// The written invariant here needs no republication of the guard.
 #[test]
 fn a_guarded_cursor_increment_reaches_the_ordinary_loop_backedge() {
     let source = br#"fn advance(limit: u64) -> result: unit pure {
@@ -1404,7 +1398,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
-/// [ENT-3.S5] The same increment written as its own value binding and as a
+/// [STATE-2] The same increment written as its own value binding and as a
 /// direct commit is one value in two spellings, so the two programs must have
 /// one verdict. Implementing the commit image by the value's shape rather
 /// than by the statement's shape is what makes that hold.
@@ -1453,7 +1447,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(through_let);
 }
 
-/// [INV-1] A body invariant placed after the cursor write states the same
+/// [REL-3] A body invariant placed after the cursor write states the same
 /// relation as the header at that program point. It is one ordinary
 /// program-point obligation proved from the published guard, and it coexists
 /// with the header's own base and backedge obligations.
@@ -1483,7 +1477,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
-/// [INV-1, ENT-5] A body whose only exit is a `break` reaches no backedge, so
+/// [REL-3, STATE-3] A body whose only exit is a `break` reaches no backedge, so
 /// the preservation batch is vacuous. The write on that break edge is not a
 /// continuing kill and the base obligation is still checked.
 #[test]
@@ -1506,7 +1500,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
-/// [ENT-5, INV-1] A body-end local invariant reads the state the join hands
+/// [STATE-3, REL-3] A body-end local invariant reads the state the join hands
 /// it. After a guarded replacement, both inputs of the join prove the header
 /// relation `hi <= spare` over their own values, so the join carries it and
 /// the probe holds; so does the backedge.
@@ -1542,7 +1536,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [INV-1, DIAG-1] A body-end local invariant is a probe: it asks whether the
+/// [REL-3, DIAG-1] A body-end local invariant is a probe: it asks whether the
 /// entering context at that join still proves the relation the header carries.
 /// Here it does not, because the replacing input's value may exceed the
 /// bound, and the header's own backedge fails for exactly the same reason.
@@ -1584,10 +1578,10 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
-/// [INV-1, MSR-2] a write that kills a measure retargets its affine image.
+/// [REL-3, STATE-1] a write that kills a measure retargets its affine image.
 ///
 /// The image a measure factor reads is the one this program point holds, and
-/// the events that kill the [ENT-2] term retarget it, exactly as a write to a
+/// the events that kill the [STATE-1] term retarget it, exactly as a write to a
 /// local retargets that local's image. Without that, the header conclusion
 /// would be a fact about a value the body replaced, and the subscript below
 /// would discharge from a length the run no longer has.

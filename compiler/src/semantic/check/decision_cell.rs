@@ -51,11 +51,10 @@ impl TypeContext<'_> {
         Ok(false)
     }
 
-    /// [PAR-1] whether the declared boundary of `root`, its function-kind
-    /// arguments' boundaries included, reaches a type whose shared-access
-    /// cell is a one-word cell, each type answered by the type property table
-    /// [TYPE-12] and visited once, a type it cannot answer counted as reaching
-    /// one: the exclusion the new checker's permission reads.
+    /// [PAR-1] whether the declared boundary of `root`, its function-kind arguments' boundaries
+    /// included, reaches a type whose shared-access cell is a one-word cell, each type answered by
+    /// the type property table [TYPE-12] and visited once, a type it cannot answer counted as
+    /// reaching one: the exclusion the checker's permission reads.
     pub(super) fn one_word_boundary(&self, root: FunctionId) -> Result<bool, CheckStop> {
         let view = super::property_view::PropertyView(self);
         let resolver = super::super::kernel::property::Resolver {

@@ -41,7 +41,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// of them to another worker. `main` may offer a call of its own.
 fn overlaps(calls: &str) -> bool {
     let source = SOURCE.replace("CALLS", calls);
-    let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
+    let inputs = [SourceInput::new("probe.wf", source.as_bytes())];
     let module = compile_with_overlap(
         &inputs,
         CompilerLimits::default(),
@@ -124,7 +124,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 /// The functions of a parallel lowering of `source` that hand out a call, each
 /// with whether it also selects an entry by the runtime's write path.
 fn handing_out(source: &str) -> Vec<(String, bool)> {
-    let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
+    let inputs = [SourceInput::new("probe.wf", source.as_bytes())];
     let module = compile_with_overlap(
         &inputs,
         CompilerLimits::default(),
@@ -296,8 +296,8 @@ fn held_whole(store: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet) -> result: 
 }
 ";
 
-/// Loops only the draft can write: over a local map, and over maps that are
-/// elements of a range, where each round has a map of its own.
+/// Loops only the specification can write: over a local map, and over maps that are elements of a
+/// range, where each round has a map of its own.
 const OWNED: &str = "
 fn local(keys: &KeySet) -> count: u64 reads(keys) {
   let map = map_new::<u64>(capacity: 1_u64);
@@ -362,13 +362,13 @@ fn a_loop_that_reads_past_its_range_is_split() {
 /// [PAR-2] the same where maps are ordinary values, owned, held or elements.
 #[test]
 fn a_loop_that_selects_entries_to_write_is_split_only_over_maps_of_its_iterations() {
-    let draft = LOOPS
+    let program = LOOPS
         .replace("OTHERS", &format!("{HELD}{OWNED}"))
         .replace(
             "STORE",
             "  let map = map_new::<u64>(capacity: 1_u64);\n  let store = shared_new::<ConcurrentHashMap<u64>>(value: move map);\n",
         );
-    assert_eq!(splitting(&draft), ["formed_before", "own_maps", "read_each_round"]);
+    assert_eq!(splitting(&program), ["formed_before", "own_maps", "read_each_round"]);
 }
 
 /// [PAR-1] a named reference that may make an entry never stands beside a
@@ -427,11 +427,11 @@ fn one_element(maps: &[ConcurrentHashMap<u64>]) -> result: unit writes(maps) con
 /// and an entry made for either changes the one map.
 #[test]
 fn a_loop_that_writes_one_map_by_a_key_of_each_round_is_not_split() {
-    let draft = LOOPS.replace("OTHERS", &format!("{HELD}{KEYED}")).replace(
+    let program = LOOPS.replace("OTHERS", &format!("{HELD}{KEYED}")).replace(
         "STORE",
         "  let map = map_new::<u64>(capacity: 1_u64);\n  let store = shared_new::<ConcurrentHashMap<u64>>(value: move map);\n",
     );
-    assert_eq!(splitting(&draft), ["formed_before", "read_each_round"]);
+    assert_eq!(splitting(&program), ["formed_before", "read_each_round"]);
 }
 
 /// [PAR-2] `map_split_reads_held.wf` is about loops in parts only while the
@@ -485,8 +485,7 @@ MAIN  return std::process::exit_status(code: 0_u8);
 }
 ";
 
-/// A draft program whose statement on one object holds a loop of `body` in
-/// parts, after `guard`.
+/// A program whose statement on one object holds a loop of `body` in parts, after `guard`.
 fn held_reads(guard: &str, body: &str) -> String {
     HELD_READS
         .replace("STATE", "\nstruct State {\n  left: ConcurrentHashMap<u64>;\n  right: ConcurrentHashMap<u64>;\n  numbers: Array<u64, 2>;\n}\n")

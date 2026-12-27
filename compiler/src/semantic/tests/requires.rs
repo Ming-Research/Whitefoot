@@ -26,7 +26,7 @@ fn wrapping_conversion_goal_identity_retains_its_operand_support() {
 
 /// A reference is a local name for a path and its validity is a fact [REF-1,
 /// REF-2]; the value fact a requirement needs is killed exactly when a write
-/// reaches that path [EFF-5, ENT-5]. Without the intervening write the entry
+/// reaches that path [EFF-5, STATE-3]. Without the intervening write the entry
 /// requirement carries to the inner call; with it the inner requirement is
 /// undischarged.
 ///
@@ -206,7 +206,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
-/// [FN-8] admits a clause computation in either spelling, and holds both to
+/// [REL-3] admits a clause computation in either spelling, and holds both to
 /// the same subset.
 ///
 /// The infix shape is the one that hides operands: an `expr`'s own atom is the
@@ -248,7 +248,7 @@ fn a_clause_definition_is_an_affine_value_or_a_read() {
     );
 }
 
-/// [FN-8]'s clause local is an "own **copy** value", and after the v0.23
+/// [REL-3]'s clause local is an "own **copy** value", and after the v0.23
 /// annotation deletion the only thing that can say so is the derived type.
 ///
 /// The written type used to carry this. Nothing else does: every row below is
@@ -401,7 +401,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [MSR-6, FN-2, FN-8] a const generic used as an ordinary value actual is
+/// [MSR-6, FN-2, REL-3] a const generic used as an ordinary value actual is
 /// the same symbolic constant that selects the callee instance. The source
 /// schema must preserve that identity through an alpha-renamed generic call,
 /// while the concrete replay folds both occurrences to the selected integer.
@@ -431,9 +431,9 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
-/// Two const parameters are separate [ENT-2] terms. Treating any checked
+/// Two const parameters are separate [STATE-1] terms. Treating any checked
 /// const-generic value actual as the callee's selected const would make this
-/// requirement spuriously true; with no written relation it remains FN-8
+/// requirement spuriously true; with no written relation it remains REL-3
 /// unproved in the symbolic schema.
 #[test]
 fn independent_const_generic_values_do_not_become_equal_call_datums() {
@@ -457,10 +457,9 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(found.disposition, crate::DerivedDisposition::Unproved);
 }
 
-/// [MSR-4] applies its affine-left/L0-right bridge to an FN-8 numeric goal.
-/// Here `larger` publishes `doubled <= widened`, while the caller's entry
-/// requirement and nonzero edge prove `length < doubled`. Neither half alone
-/// proves the call requirement.
+/// [REL-6, DER-1] a requirement is derived through two facts. Here `larger` publishes `doubled <=
+/// widened`, while the caller's entry requirement and nonzero edge prove `length < doubled`.
+/// Neither half alone proves the call requirement.
 fn scalar_growth_bridge_program(
     length_requirement: bool,
     nonzero_guard: bool,
@@ -520,20 +519,20 @@ fn main() -> status: std::process::ExitStatus pure {{
 }
 
 #[test]
-fn fn8_uses_the_affine_left_l0_right_bridge_for_scalar_growth() {
+fn a_requirement_is_derived_through_two_facts_for_scalar_growth() {
     for nested_requirement in [false, true] {
         let source = scalar_growth_bridge_program(true, true, true, nested_requirement);
         with_semantics(source.as_bytes(), |outcome| {
             assert!(
                 matches!(outcome, SemanticOutcome::Complete(_)),
-                "the complete scalar growth proof must discharge FN-8: {outcome:?}"
+                "the complete scalar growth proof must discharge REL-6: {outcome:?}"
             );
         });
     }
 }
 
 #[test]
-fn fn8_growth_bridge_requires_each_written_source_fact() {
+fn the_growth_requirement_needs_each_written_source_fact() {
     for source in [
         scalar_growth_bridge_program(false, true, true, false),
         scalar_growth_bridge_program(true, false, true, false),
@@ -545,13 +544,12 @@ fn fn8_growth_bridge_requires_each_written_source_fact() {
     }
 }
 
-/// The right bridge may be a live measure rather than a scalar binding. The
-/// nonzero-start range captures `3 * capacity - capacity`, so its length has
-/// no L0 equality to `doubled`, `tripled`, or another scalar binding. Proving
-/// `length < ceiling` therefore needs the live `part.len` candidate and the
-/// callee's `part.len <= ceiling` bridge.
+/// The right bridge may be a live measure rather than a scalar binding. The nonzero-start range
+/// captures `3 * capacity - capacity`, so its length equals neither `doubled` nor `tripled` nor
+/// another scalar binding. Proving `length < ceiling` therefore needs the live `part.len` candidate
+/// and the callee's `part.len <= ceiling` bridge.
 #[test]
-fn fn8_bridge_visits_a_live_measure_before_scalar_bindings() {
+fn a_requirement_is_derived_through_a_live_measure() {
     let source = br#"fn range_ceiling(part: &[u8]) -> ceiling: u64 reads(part.len) contract {
   ensures ceiling >= part^.len;
 } {
@@ -587,7 +585,7 @@ fn main() -> status: std::process::ExitStatus pure {
     with_semantics(source, |outcome| {
         assert!(
             matches!(outcome, SemanticOutcome::Complete(_)),
-            "the live range measure must be available to the shared MSR-4 bridge: {outcome:?}"
+            "the live range measure must be available to the shared DER-1 bridge: {outcome:?}"
         );
     });
 }
@@ -637,7 +635,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn proved_subscript_actual_reuses_its_stable_goal_identity_at_fn8() {
+fn proved_subscript_actual_reuses_its_value_at_a_requirement() {
     let source = br#"const values: Array<u8, 2> =[3_u8, 3_u8];
 
 fn positive(value: u8) -> result: unit pure contract {
@@ -812,11 +810,11 @@ fn affine_requirement_measure_observations_survive_as_values_without_retargeting
 /// field-selection and enum-payload `psuffix`es, `^` suffixes, and
 /// subscripts", and "The subscript admission is what makes `table[i].len` a
 /// term, so a storage whose elements are themselves storages has provable
-/// operations." [ENT-2] then decides identity by spelling: "Two places are the
+/// operations." [STATE-1] then decides identity by spelling: "Two places are the
 /// same term exactly when their roots resolve to the same declaration event
 /// and their canonical source spellings are byte-identical." So a caller that
 /// has proved the measure of row zero has proved nothing about row one, and
-/// the call at index one is an ordinary [FN-8] failure rather than an
+/// the call at index one is an ordinary [REL-3] failure rather than an
 /// acceptance the subscript was dropped from.
 ///
 /// The offset here is a value parameter of the callee, which the template

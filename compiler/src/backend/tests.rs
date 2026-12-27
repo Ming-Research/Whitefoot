@@ -50,7 +50,7 @@ mod parallel;
 /// Union-laid-out payload enums (compiler/payload-enum-layout).
 mod payload_enums;
 mod phases;
-/// Range references over the three storage origins [REF-4, STOR-1], and the
+/// Range references over the three storage origins [REF-4, TYPE-12], and the
 /// compute kernels that take a range of work.
 ///
 /// This module was `slices`. `Slice<T>` and `MutSlice<T>` are not types in
@@ -235,7 +235,7 @@ fn emit_lowered(source: &[u8], overlap: OverlapLowering) -> String {
 }
 
 /// [`emit`] through the test-only checker entry that forces the
-/// arithmetic-mode dissolution switch on [OP-2, ENT-6], so the emitted
+/// arithmetic-mode dissolution switch on [OP-17, DER-1], so the emitted
 /// module of the v0.31 candidate judgment can be compared against the
 /// default v0.30 emission of the same source.
 fn emit_arithmetic_obligations(source: &[u8]) -> String {
@@ -292,7 +292,7 @@ fn emit_arithmetic_obligations(source: &[u8]) -> String {
 }
 
 /// [`emit`] through the test-only checker entry that forces the division
-/// dissolution switch on [OP-2, ENT-6]. The shipped switch is on too, so this
+/// dissolution switch on [OP-17, DER-1]. The shipped switch is on too, so this
 /// entry emits from the same judgment as [`emit`] and records which judgment
 /// its callers mean.
 fn emit_division_obligations(source: &[u8]) -> String {
@@ -1573,7 +1573,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(output.stderr.is_empty());
 }
 
-/// [OP-2] bare exact arithmetic is rejected when its domain is refuted; there
+/// [OP-17] bare exact arithmetic is rejected when its domain is refuted; there
 /// is no implicit runtime fallback.
 #[test]
 fn bare_infix_overflow_is_a_static_op2_rejection() {

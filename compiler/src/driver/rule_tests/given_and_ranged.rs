@@ -1,10 +1,9 @@
-//! What a program knows of a construction's result [OP-13, STATE-3], of the
-//! state a close hands back [STATE-2], of the run a range reference names
-//! [INV-2, REL-3, REF-4] and of an element a callee keeps `unchanged`
-//! [DER-1], away from the shapes the conformance cases have: ranges that start
-//! past 0, values that change after they are given, and constructions behind
-//! joins, loops and other constructions. Each verdict expected here is read
-//! from the draft's rules its test names, never from what the checker gave.
+//! What a program knows of a construction's result [OP-13, STATE-3], of the state a close hands
+//! back [STATE-2], of the run a range reference names [INV-2, REL-3, REF-4] and of an element a
+//! callee keeps `unchanged` [DER-1], away from the shapes the conformance cases have: ranges that
+//! start past 0, values that change after they are given, and constructions behind joins, loops and
+//! other constructions. Each verdict expected here is read from the specification's rules its test
+//! names, never from what the checker gave.
 
 use super::{MAIN, judge};
 
@@ -38,11 +37,11 @@ fn edit(part: &[Index]) -> result: unit writes(part) contract {
 
 ";
 
-/// A program's name, its functions after [`TYPES`], and the rule that rejects
-/// it, or `None` where the draft accepts it.
+/// A program's name, its functions after [`TYPES`], and the rule that rejects it, or `None` where
+/// the specification accepts it.
 type Program<'a> = (&'a str, String, Option<&'a str>);
 
-/// Lists every program whose verdict under the draft is not the one wanted.
+/// Lists every program whose verdict under the specification is not the one wanted.
 fn each(programs: &[Program<'_>]) {
     let mut wrong = Vec::new();
     for (name, functions, want) in programs {

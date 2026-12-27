@@ -1,6 +1,5 @@
-//! [FN-12] The limit on generic expansion under the draft's rules: which
-//! declarations it rejects and with what counts, which records each module's
-//! verdict reads, and the work it does.
+//! [FN-12] The limit on generic expansion: which declarations it rejects and with what counts,
+//! which records each module's verdict reads, and the work it does.
 
 mod corners;
 
@@ -536,7 +535,7 @@ fn a_cycle_is_reported_before_the_limit() {
     beyond(&failure, "reset", 112, 7);
 }
 
-/// [FN-9] A postcondition's names are resolved after the checks of the
+/// [REL-3] A postcondition's names are resolved after the checks of the
 /// written applications, so both rules report before such an issue.
 #[test]
 fn the_limit_keeps_the_cycles_order_beside_a_delayed_name() {

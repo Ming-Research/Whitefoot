@@ -141,9 +141,9 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        // [EFF-5] one argument supplies both entries and the two positions
-        // are left to the entailment fragment, which cannot prove `a` and `b`
-        // distinct here; passing one of the places removes neither entry.
+        // [EFF-5] one argument supplies both entries and the two positions are left to the
+        // derivation, which cannot prove `a` and `b` distinct here; passing one of the places
+        // removes neither entry.
         name: "call-separation-one-argument.wf",
         rejected: br#"fn copy_within(values: &Array<u8, 4>, i: u64, j: u64) -> result: unit reads(values[i]), writes(values[j]) contract {
   requires i < 4_u64;
@@ -997,8 +997,8 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        // [EFF-5] two arguments name elements of one array at positions the
-        // entailment fragment cannot prove distinct.
+        // [EFF-5] two arguments name elements of one array at positions the derivation cannot prove
+        // distinct.
         name: "call-separation-two-arguments.wf",
         rejected: br#"fn copy_across(source: &u8, destination: &u8) -> result: unit reads(source), writes(destination) {
   let observed = source^;

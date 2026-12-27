@@ -85,7 +85,7 @@ fn the_declaring_module_and_a_cache_change_no_rejection() {
         let records = records.iter().map(|(path, text)| (*path, text.as_bytes())).collect::<Vec<_>>();
         let inputs = module_inputs(&graph, &records);
         let first = crate::check_module_program(&graph, &inputs, limits);
-        let directory = CacheDirectory::new("draft-type-invariant");
+        let directory = CacheDirectory::new("type-invariant");
         let cache = directory.open();
         let rendered = |verdict: &Result<(), CompilationFailure>| {
             verdict.as_ref().err().map(|failure| failure.render(DiagnosticFormat::Json))

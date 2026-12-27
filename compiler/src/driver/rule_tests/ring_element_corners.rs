@@ -1,9 +1,8 @@
-//! [REF-1, EFF-1, EFF-2] rows of functions that form ring element references
-//! through a chosen, rebound, boxed, nested or generic ring, in a loop, or as
-//! the argument of a window row. The expected rows are read off the draft's
-//! sentences: the formation reads the place the reference names, for each
-//! place it may name, attributed after resolution to the nearest place a row
-//! can name, and nothing where that place is local.
+//! [REF-1, EFF-1, EFF-2] rows of functions that form ring element references through a chosen,
+//! rebound, boxed, nested or generic ring, in a loop, or as the argument of a window row. The
+//! expected rows are read off the specification's sentences: the formation reads the place the
+//! reference names, for each place it may name, attributed after resolution to the nearest place a
+//! row can name, and nothing where that place is local.
 
 use super::{MAIN, assert_accepted, judge};
 

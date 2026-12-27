@@ -171,7 +171,7 @@ pub(crate) enum LoopCombine {
 }
 
 impl LoopCombine {
-    /// The [OP-1] spelling the ledger prints.
+    /// The [OP-7] spelling the ledger prints.
     pub(crate) const fn spelling(self) -> &'static str {
         match self {
             Self::AddWrap => "+wrap",

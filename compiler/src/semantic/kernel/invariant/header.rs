@@ -23,11 +23,9 @@
 //! arm's block walked before it. Once the last next input has been
 //! walked, judge those inputs in source order, before any shared update.
 //!
-//! The active checker records a loop's affine header invariants; one
-//! written as a range clause its range judgment judges with no record, and one
-//! it has no form of nothing of it judges, so the walk owes each as a
-//! record of the checker's own ([`super::super::sources::own`]) in the same
-//! batch.
+//! The front end gives a loop's affine header invariants shared records; one written as a range
+//! clause has none, so the walk owes it as a record of the checker's own
+//! ([`super::super::sources::own`]) in the same batch.
 
 use crate::ir::analysis::LoopInputs;
 use crate::semantic::model::{BindingId, CheckedType};
@@ -50,9 +48,9 @@ use crate::semantic::RelationPlace;
 use crate::ir::{IrBlockId, IrTerminator};
 use crate::semantic::model::CheckedLoopId;
 
-/// One member of a loop's batch: its record, where the active checker
-/// forms one, the node it is owed at, the contract that writes it, its
-/// relation, and each subscript it reads with its record, where it has one.
+/// One member of a loop's batch: its shared record, where it has one, the node it is owed at, the
+/// contract that writes it, its relation, and each subscript it reads with its record, where it has
+/// one.
 #[derive(Clone, Debug)]
 pub(crate) struct Member<'c> {
     record: Option<u32>,
@@ -279,7 +277,7 @@ fn judge_input(
             stated: None,
         };
         let Some(record) = member.record else {
-            let outcome = walk.draft(state, derivation, OwnKey::clause(point, member.site), formed)?;
+            let outcome = walk.judge_own(state, derivation, OwnKey::clause(point, member.site), formed)?;
             proved.push(bounded && outcome == Some(Outcome::Proved));
             continue;
         };

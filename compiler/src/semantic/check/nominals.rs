@@ -22,7 +22,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// The mode judgment itself belongs to `build_function_signature`, which
     /// reports it at the offending `rtype`; this reader is the shared walk
     /// both the nominal pre-scan and the signature build take over the same
-    /// ordinals [GRAM-2, CALL-4].
+    /// ordinals [GRAM-2, REL-3].
     pub(super) fn result_list_fields(
         &mut self,
         check_context: &CheckContext<'_>,
@@ -143,8 +143,7 @@ impl<'unit> TypeContext<'unit> {
     /// only after an instance was appended or completed or the selected
     /// view changed; each such change invalidates the cached judgment.
     ///
-    /// The draft's rules reject the declaration [TYPE-2]; the active rules
-    /// state no rejection for it, so there it stops as unsupported.
+    /// [TYPE-2] rejects the declaration.
     pub(super) fn reject_recursive_nominal_layouts(
         &mut self,
         check_context: &CheckContext<'_>,

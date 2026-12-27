@@ -1,17 +1,15 @@
-//! The rejections of a value whose type's invariant is not proved where the
-//! value is owed whole [REL-3, REL-6], under the draft's rules: at a call, a
-//! formation, a constant's included, an exit of the function and an edge that
-//! leaves an atomic block; and of a read of the invariant itself that is not
-//! proved at the type's declaration. One owed at a site states the invariant
-//! over the name the value has there, or over a constant's own values. Each
-//! repair is pinned with the programs it produces.
+//! The rejections of a value whose type's invariant is not proved where the value is owed whole
+//! [REL-3, REL-6]: at a call, a formation, a constant's included, an exit of the function and an
+//! edge that leaves an atomic block; and of a read of the invariant itself that is not proved at
+//! the type's declaration. One owed at a site states the invariant over the name the value has
+//! there, or over a constant's own values. Each repair is pinned with the programs it produces.
 
 use super::RepairPair;
 
 pub(super) const TYPE_INVARIANTS: &[RepairPair] = &[
     // A call owes the invariant of the referent it is passed.
     RepairPair {
-        name: "draft-call-hands-on-a-broken-value.wf",
+        name: "call-hands-on-a-broken-value.wf",
         rejected: br#"struct Index {
   value: u64;
   invariant bounded(index): index.value < 16_u64;
@@ -87,7 +85,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // A formation owes the invariant of the value it forms.
     RepairPair {
-        name: "draft-formation-breaks-its-invariant.wf",
+        name: "formation-breaks-its-invariant.wf",
         rejected: br#"struct Index {
   value: u64;
   invariant bounded(index): index.value < 16_u64;
@@ -147,7 +145,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // An exit owes the invariant of the referent the function writes.
     RepairPair {
-        name: "draft-exit-leaves-a-written-referent-broken.wf",
+        name: "exit-leaves-a-written-referent-broken.wf",
         rejected: br#"struct Index {
   value: u64;
   invariant bounded(index): index.value < 16_u64;
@@ -189,7 +187,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // An invariant of an element is stated for each element.
     RepairPair {
-        name: "draft-exit-leaves-an-element-broken.wf",
+        name: "exit-leaves-an-element-broken.wf",
         rejected: br#"struct Index {
   value: u64;
   invariant bounded(index): index.value < 16_u64;
@@ -235,7 +233,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // Each edge that leaves an atomic block owes the invariants of the state.
     RepairPair {
-        name: "draft-return-leaves-an-atomic-block-broken.wf",
+        name: "return-leaves-an-atomic-block-broken.wf",
         rejected: br#"struct Index {
   value: u64;
   invariant bounded(index): index.value < 16_u64;
@@ -300,7 +298,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // A const item holds no guard or step, so its rejection offers its values
     // and its type alone, each carried out here.
     RepairPair {
-        name: "draft-constant-breaks-its-invariant.wf",
+        name: "constant-breaks-its-invariant.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/inv2-neg-a-constant-owes-an-invariant-over-a-sum.wf"
         ),
@@ -342,7 +340,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // The derivation gives a range clause no counterexample, so the sentence
     // says that it is not proved.
     RepairPair {
-        name: "draft-constant-breaks-its-range-invariant.wf",
+        name: "constant-breaks-its-range-invariant.wf",
         rejected: br#"struct Filled {
   cells: Array<u64, 3>;
   most: u64;
@@ -390,7 +388,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // A type invariant owes what it reads at the type's declaration [REL-4].
     RepairPair {
-        name: "draft-type-invariant-subscript-unbounded.wf",
+        name: "type-invariant-subscript-unbounded.wf",
         rejected: br#"const table: Array<u64, 4> =[2_u64, 5_u64, 7_u64, 9_u64];
 
 struct Low {
@@ -429,7 +427,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // The same, where a later invariant gives the bound.
     RepairPair {
-        name: "draft-type-invariant-subscript-bounded-later.wf",
+        name: "type-invariant-subscript-bounded-later.wf",
         rejected: br#"const table: Array<u64, 4> =[2_u64, 5_u64, 7_u64, 9_u64];
 
 struct Low {
@@ -467,7 +465,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // The same of a read in a range invariant's own range.
     RepairPair {
-        name: "draft-type-invariant-range-end-unbounded.wf",
+        name: "type-invariant-range-end-unbounded.wf",
         rejected: br#"struct Rows {
   rows: Slots<Slots<u8, 8>, 4>;
   cells: Array<u8, 8>;

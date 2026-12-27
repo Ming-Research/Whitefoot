@@ -1,7 +1,6 @@
-//! [OP-10, OP-13, OP-17] The values the storage rows leave, each asserted by
-//! a function the new checker decides: an element a row placed, moved or
-//! removed, read at an integer literal, and the length and the capacity that
-//! follow. Every verdict follows from the row's Result cells.
+//! [OP-10, OP-13, OP-17] The values the storage rows leave, each asserted by a function the checker
+//! decides: an element a row placed, moved or removed, read at an integer literal, and the length
+//! and the capacity that follow. Every verdict follows from the row's Result cells.
 
 use super::MAIN;
 use super::requirement_subscripts::{decided, decided_of};
@@ -87,8 +86,8 @@ macro_rules! case {
     };
 }
 
-/// [OP-17, STATE-3] the new checker decides the ledger's cases of what these
-/// rows leave, each accepted program and its control.
+/// [OP-17, STATE-3] the checker decides the conformance cases of what these rows leave, each
+/// accepted program and its control.
 #[test]
 fn the_ledgers_cases_of_the_storage_rows_are_decided() {
     for (name, accepted, refused) in [

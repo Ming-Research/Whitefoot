@@ -2237,8 +2237,8 @@ fn own_count(m: &ConcurrentHashMap<u8>, r: &Request) -> result: u64 reads(m), wr
 }
 "#;
 
-/// Whether the two statements of each function of [`KEYED_STATEMENTS`] may
-/// overlap, by how each begins, under both checkers.
+/// Whether the two statements of each function of [`KEYED_STATEMENTS`] may overlap, by how each
+/// begins.
 pub(super) const KEYED_STATEMENT_VERDICTS: [(&str, &str, &str, bool); 5] = [
     ("moved_key", "poke(", "set m^", false),
     ("beside_key", "poke(", "set m^", true),
@@ -2330,7 +2330,7 @@ fn stale(values: &Array<u8, 4>) -> result: u64 writes(values) {{
     assert!(left_overlapping(pair), "{:?}", pair.verdict);
 }
 
-/// [ENT-5, PAR-1] the guarded pair may use its arm-entry ordering, but that
+/// [STATE-3, PAR-1] the guarded pair may use its arm-entry ordering, but that
 /// proof is unavailable after the join. The exact same captured ranges at two
 /// different statement pairs therefore receive different permission verdicts
 /// rather than sharing one function-wide range oracle.

@@ -462,9 +462,8 @@ impl<'f> Alone<'_, 'f> {
                 Slot::Inputs(inputs) => {
                     stopped.is_none() && inputs.iter().all(|(_, answer)| answer.outcome == Outcome::Proved)
                 }
-                // The draft's exchange owes no invariant [REL-3, OP-11], and
-                // whether a test is redundant is no obligation of the
-                // execution [OP-5].
+                // The specification's exchange owes no invariant [REL-3, OP-11], and whether a test
+                // is redundant is no obligation of the execution [OP-5].
                 Slot::Unowed | Slot::Condition(_) => true,
                 // One no path reaches is not owed.
                 Slot::Unanswered => match stopped {
@@ -479,24 +478,24 @@ impl<'f> Alone<'_, 'f> {
             }
         }
         for (record, slot) in walk.sources.own_slots() {
-            let OwnSlot::Judged(drafted) = slot else {
+            let OwnSlot::Judged(own_goal) = slot else {
                 continue;
             };
             // A local invariant's reads are of its proof.
-            if drafted.answer.outcome == Outcome::Proved || drafted.kind == OwnKind::LocalReads {
+            if own_goal.answer.outcome == Outcome::Proved || own_goal.kind == OwnKind::LocalReads {
                 continue;
             }
-            let inside = match &drafted.owed {
+            let inside = match &own_goal.owed {
                 Some(owed) => self.inside(statements, &owed.site),
-                None => extent.holds(drafted.point),
+                None => extent.holds(own_goal.point),
             };
             if inside {
                 // The clause of a callee or of a type is not of this
                 // function, so the construct that owes it is named.
-                let at = match &drafted.owed {
+                let at = match &own_goal.owed {
                     Some(owed)
                         if !matches!(
-                            drafted.kind,
+                            own_goal.kind,
                             OwnKind::RangeRequirement | OwnKind::SuppliedRequirement | OwnKind::CarriedInvariant
                         ) =>
                     {
@@ -504,7 +503,7 @@ impl<'f> Alone<'_, 'f> {
                     }
                     _ => record.site.clone(),
                 };
-                return Ok(Some(Resting::Obligation { at, what: own_name(drafted.kind).into() }));
+                return Ok(Some(Resting::Obligation { at, what: own_name(own_goal.kind).into() }));
             }
         }
         // One the walk went over and did not answer is not derived either. A

@@ -89,10 +89,10 @@ fn row_of<'rows>(rows: &'rows [OpsRow], spelling: &str) -> &'rows OpsRow {
     row
 }
 
-/// The [OP-1] spelling of each integer operation, from the compiler's own
+/// The [OP-7] spelling of each integer operation, from the compiler's own
 /// exhaustive map.
 ///
-/// The map moved to `CheckedIntegerOperation::spelling` when FN-8 began
+/// The map moved to `CheckedIntegerOperation::spelling` when REL-3 began
 /// rendering its goal in source terms: one map serves the diagnostic and this
 /// lock, so a diagnostic can never print a spelling this test has not compared
 /// with the specification table.
@@ -160,7 +160,7 @@ const INTEGER_OPERATIONS: [CheckedIntegerOperation; 54] = {
     ]
 };
 
-/// The [OP-1] spelling of each float operation, from the compiler's own
+/// The [OP-7] spelling of each float operation, from the compiler's own
 /// exhaustive map.
 const fn float_spelling(operation: CheckedFloatOperation) -> &'static str {
     operation.spelling()

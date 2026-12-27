@@ -1,8 +1,8 @@
-//! Static integer-domain obligations for exact `/` and `%` operations [OP-2,
-//! ENT-6]. Every exact site must establish its complete typed `.defined`
+//! Static integer-domain obligations for exact `/` and `%` operations [OP-17,
+//! DER-1]. Every exact site must establish its complete typed `.defined`
 //! predicate, including nonzero-divisor and signed `MIN / -1` safety. A proof
 //! discharges the obligation without adding an effect; an unproved or refuted
-//! obligation rejects under OP-2.
+//! obligation rejects under OP-17.
 
 use crate::{
     SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule,
@@ -13,7 +13,7 @@ use super::assert_accepts;
 use super::judged::operation_flags;
 use super::with_semantics;
 
-/// [OP-2] one rejection's residual and disposition, and the fragment of its
+/// [OP-17] one rejection's residual and disposition, and the fragment of its
 /// repair that shows which routes the goal's disposition and terms selected
 /// [DIAG-1]. The complete sentences are pinned with repaired programs in
 /// `driver::pinned_repairs`.
@@ -29,7 +29,7 @@ fn assert_integer_domain(
         mechanical_fix,
     } = kind
     else {
-        panic!("expected an OP-2 domain rejection, got {kind:?}");
+        panic!("expected an OP-17 domain rejection, got {kind:?}");
     };
     assert_eq!(
         (residual.as_str(), *disposition),
@@ -79,7 +79,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// A divisor nothing bounds leaves the zero-divisor conjunct underivable:
-/// the program rejects citing OP-2 at the `infix` node with the exact
+/// the program rejects citing OP-17 at the `infix` node with the exact
 /// residual `d != 0`. Exact division contributes no runtime effect, so the
 /// `pure` row is correct for this body.
 #[test]
@@ -358,9 +358,9 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
-/// The scaled quotient image proves the doubled midpoint relation
-/// `2*mid + 1 <= 2*hi` automatically, and AUTO then halves that published fact
-/// over the integers, so the midpoint subscript needs no written certificate.
+/// The scaled quotient image proves the doubled midpoint relation `2*mid + 1 <= 2*hi`
+/// automatically, and halving that fact over the integers proves the bound, so the midpoint
+/// subscript needs no written certificate.
 #[test]
 fn the_scaled_quotient_image_halves_into_an_automatic_midpoint_bound() {
     let source = br#"fn probe(table: &[u8], lo: u64, hi: u64) -> found: u8 reads(table) contract {
@@ -457,7 +457,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [OP-2]'s mechanical fixes are writable at a signed type. A verified
+/// [OP-17]'s mechanical fixes are writable at a signed type. A verified
 /// requirement establishes the complete body fact through S4, while a branch
 /// establishes the original divisor's disequality on its taken edge.
 #[test]

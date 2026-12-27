@@ -112,9 +112,9 @@ const ENUM_ORDER: &[&str] = &[
     "callee_path",
     // v0.82 [GRAM-4, SHARE-2]: the atomic statement.
     "atomic_stmt",
-    // v0.82 [GRAM-2, GRAM-4, TYPE-11]: a struct's type invariants.
+    // v0.82 [GRAM-2, GRAM-4, REL-3]: a struct's type invariants.
     "type_invariant",
-    // v0.84 [GRAM-4, GRAM-5, RANGE-1, RANGE-5]: range facts and the
+    // v0.84 [GRAM-4, GRAM-5, REL-1, PAR-3]: range facts and the
     // cross-iteration certificate of a counted loop.
     "apart_clause",
     "range_clause",

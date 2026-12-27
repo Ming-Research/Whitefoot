@@ -1,7 +1,6 @@
-//! [STATE-1] the new checker's state (C2) over the analysis phase: what a
-//! place holds after a write, a call, a rebinding, a join and a loop header,
-//! the one path comparison against the active overlap judgment, and the
-//! facts a join keeps.
+//! [STATE-1] the checker's state (C2) over the analysis phase: what a place holds after a write, a
+//! call, a rebinding, a join and a loop header, the one path comparison against the active overlap
+//! judgment, and the facts a join keeps.
 //!
 //! Each fixture is checked by the ordinary checker, whose schedule forms the
 //! analysis phase with the program's own callee rows; a recording keeps the
@@ -702,11 +701,10 @@ fn a_write_below_unknown_steps_is_compared_with_work_that_grows_with_its_levels(
     }
 }
 
-/// A function that takes a reference down `levels` two-way choices and then
-/// writes through it and rebinds it in `loops` nested loops. Both arms of a
-/// choice take the same field here and the other field goes no deeper, so that
-/// the active checker, which lists paths and walks types, checks it at any
-/// depth; [`part_the_arms`] parts them.
+/// A function that takes a reference down `levels` two-way choices and then writes through it and
+/// rebinds it in `loops` nested loops. Both arms of a choice take the same field here and the other
+/// field goes no deeper, so that the front end, which walks types, checks it at any depth;
+/// [`part_the_arms`] parts them.
 fn carried_descent(levels: usize, loops: usize) -> String {
     let types = (1..=levels)
         .map(|level| {
@@ -804,11 +802,9 @@ fn sliced_again(levels: usize) -> String {
     format!("fn sliced_again(items: &[Counter], n: u64) -> result: unit writes(items) {{\n  let r = &items^[0_u64..items^.len];\n{slices}  for (i in 0_u64..r^.len) {{\n    set r^[i].count = 1_u8;\n  }}\n  return unit;\n}}\n")
 }
 
-/// [STATE-5, REF-4] finding which elements of the base a loop writes through
-/// a slice that may be sliced again at each branch before it grows with the
-/// branches and not with the choices they make together, and the elements'
-/// other field keeps its value. The active checker's own time bounds how many
-/// branches the test can take: it grows with the choices.
+/// [STATE-5, REF-4] finding which elements of the base a loop writes through a slice that may be
+/// sliced again at each branch before it grows with the branches and not with the choices they make
+/// together, and the elements' other field keeps its value.
 #[test]
 fn the_writes_of_a_loop_through_a_slice_sliced_again_grow_with_its_branches() {
     let [few, many] = [3, 6].map(|levels| {
@@ -1484,8 +1480,8 @@ fn an_end_place_and_an_end_take_change_one_slot() {
     assert_eq!(otherwise, early);
 }
 
-/// The questions the active judgment asks its oracle, `window_length_is_shared`
-/// being the consumer's setting rather than a question.
+/// The questions the structural judgment asks its oracle, `window_length_is_shared` being the
+/// consumer's setting rather than a question.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Question {
     IndicesDistinct(CapturedValue, CapturedValue),
@@ -1561,22 +1557,22 @@ fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
     }
 }
 
-/// The active judgment's step for one of the state's.
+/// The structural judgment's step for one of the state's.
 fn active_step(step: Step) -> PlaceStep {
     match step {
         Step::Field(field) => PlaceStep::Field(field),
         Step::Payload { variant, field } => PlaceStep::Payload { variant, field },
         Step::Deref => PlaceStep::Deref,
-        // The active judgment subscripts a shared map as any other place.
+        // The structural judgment subscripts a shared map as any other place.
         Step::Index(index) | Step::Key(index) => PlaceStep::Index(captured(index)),
         Step::Entries(selection) => PlaceStep::Entries(captured(selection)),
         Step::Page(index) => PlaceStep::Page(captured(index)),
         Step::Range { start, end } => PlaceStep::Range(captured_range(start, end)),
         Step::Part { part, .. } => PlaceStep::Part(part),
         Step::Measure(measure) => PlaceStep::Measure(measure),
-        Step::All => panic!("the active judgment has no `all` step"),
-        Step::Tag => panic!("the active judgment has no tag step"),
-        Step::Tail(_) => panic!("the active judgment has no step of a loop header's description"),
+        Step::All => panic!("the structural judgment has no `all` step"),
+        Step::Tag => panic!("the structural judgment has no tag step"),
+        Step::Tail(_) => panic!("the structural judgment has no step of a loop header's description"),
     }
 }
 
@@ -1597,8 +1593,8 @@ fn question(condition: &Condition) -> Question {
     }
 }
 
-/// Checks `compare` against the active judgment over every ordered pair of
-/// `paths`, the active judgment reading one window length where `shared`.
+/// Checks `compare` against the structural judgment over every ordered pair of `paths`, the
+/// structural judgment reading one window length where `shared`.
 fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
     let place = |path: &[Step]| ResolvedPlace {
         root: PlaceRoot::Binding(BindingId(0)),
@@ -1615,8 +1611,8 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
             let overlaps = places_overlap(&oracle, &left, &right);
             let asked = oracle.asked.into_inner();
             let pair = format!("{read:?} beside {written:?}: {mine:?}, active {overlaps} asking {asked:?}");
-            // A key and a key set are no integers: where the paths first differ
-            // at one, no condition relates them, whatever the active judgment asks.
+            // A key and a key set are no integers: where the paths first differ at one, no
+            // condition relates them, whatever the structural judgment asks.
             if let Some((left, right)) = read.iter().zip(written).find(|(left, right)| left != right)
                 && (matches!(left, Step::Key(_) | Step::Entries(_)) || matches!(right, Step::Key(_) | Step::Entries(_)))
             {
@@ -1625,21 +1621,20 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                     "a key of another class, or a key beside another step, may overlap: {pair}"
                 );
             }
-            // A value read of one variant's payload finds what a write of
-            // another's left there [STATE-3]; the active judgment asks whether
-            // the storage is one [OWN-7].
+            // A value read of one variant's payload finds what a write of another's left there
+            // [STATE-3]; the structural judgment asks whether the storage is one [OWN-7].
             let variants = read.iter().zip(written).find(|(left, right)| left != right).is_some_and(|steps| {
                 matches!(steps, (Step::Payload { variant: left, .. }, Step::Payload { variant: right, .. }) if left != right)
             });
             match &mine {
                 Overlap::Disjoint if variants => {}
-                Overlap::Disjoint => assert!(!overlaps, "disjoint only where the active judgment separates without a proof: {pair}"),
+                Overlap::Disjoint => assert!(!overlaps, "disjoint only where the structural judgment separates without a proof: {pair}"),
                 Overlap::Meet { conditions, .. } => {
                     for condition in conditions {
                         let wanted = question(condition);
                         assert!(
                             asked.iter().any(|asked| asked.same(wanted)),
-                            "a condition is the negation of a question the active judgment asks: {pair}"
+                            "a condition is the negation of a question the structural judgment asks: {pair}"
                         );
                         let proving = Recorder::new(Some(wanted), shared);
                         assert!(
@@ -1660,7 +1655,7 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                                 ..
                             }
                     ) && !matches!(&mine, Overlap::Meet { conditions, .. } if !conditions.is_empty()),
-                    "where the active judgment overlaps unasked, the pair may overlap: {pair}"
+                    "where the structural judgment overlaps unasked, the pair may overlap: {pair}"
                 );
             }
         }
@@ -1668,12 +1663,11 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
     pairs
 }
 
-/// [OWN-7, WIN-2] the state's one path comparison agrees with the active
-/// overlap judgment over every step kind, every window part, every measure
-/// and paths of an index below a range: each condition is the negation of
-/// the one question the active judgment asks, a disjoint answer is one the
-/// active judgment gives without a proof, and a pair the active judgment
-/// overlaps unasked may overlap.
+/// [OWN-7, WIN-2] the state's one path comparison agrees with the structural overlap judgment over
+/// every step kind, every window part, every measure and paths of an index below a range: each
+/// condition is the negation of the one question the structural judgment asks, a disjoint answer is
+/// one the structural judgment gives without a proof, and a pair the structural judgment overlaps
+/// unasked may overlap.
 #[test]
 fn compare_agrees_with_the_active_overlap_judgment() {
     let [a, b, c, d, length] = [0, 1, 2, 3, 9].map(ValueId);

@@ -1060,12 +1060,10 @@ impl<'unit> Checker<'_, 'unit> {
     /// [EFF-5] clause 1: two compared effects on overlapping paths where at
     /// least one is a write must be proved disjoint.
     ///
-    /// The checker holds the actual spellings and the live reference state,
-    /// so it owns this comparison; what it cannot do is discharge the index
-    /// or range goal the fixed [ENT-6] families own, so a pair the syntax
-    /// leaves open is recorded for the entailment fragment and refused there
-    /// if it stays undischarged. `swap` is the one operation whose two
-    /// arguments may name the same place [OP-11].
+    /// The checker holds the actual spellings and the live reference state, so it owns this
+    /// comparison; what it cannot do is discharge the index or range goal, so a pair the syntax
+    /// leaves open is recorded for the derivation and refused there if it stays undischarged.
+    /// `swap` is the one operation whose two arguments may name the same place [OP-11].
     ///
     /// Two effects one argument supplies are compared only when their
     /// declared paths may be separated by the values of their positions: a
@@ -1074,7 +1072,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// call has nothing to prove about it. A key set an argument depends on
     /// is compared with every effect, its own argument's included: an entry
     /// it reaches may hold the set that selects it. The caller's kills and reference
-    /// invalidations still take every substituted write [REF-2, ENT-5].
+    /// invalidations still take every substituted write [REF-2, STATE-3].
     ///
     /// A contract read that ends above a position the footprint cannot state
     /// is separated by its root and the fields above that position alone:
@@ -1706,7 +1704,7 @@ impl<'unit> TypeContext<'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
         exactness: super::super::super::references::Exactness<'_>,
     ) -> Result<GoalExpression, CheckStop> {
-        // [ENT-2] the actual is identified by the proof path of the place it
+        // [STATE-1] the actual is identified by the proof path of the place it
         // names: the resolved path where that path is exact and the place is
         // not written through a reference variable that is not exact, and
         // otherwise the place as written through that variable, or through
@@ -1750,7 +1748,7 @@ impl<'unit> TypeContext<'unit> {
             // whose captured endpoints are what [REF-4] makes the range's
             // `len`.
             return Ok(match &argument.expression {
-                // A range alias names its source's term [ENT-2].
+                // A range alias names its source's term [STATE-1].
                 CheckedExpression::Binding { binding, .. } => {
                     GoalExpression::Datum(GoalDatum::Place {
                         root: exactness.proof_binding(*binding),
@@ -1787,7 +1785,7 @@ impl<'unit> TypeContext<'unit> {
             }
             // FN-1's candidate protects every mutable origin a returned
             // borrow may reach, including when the delivered value is a
-            // different immutable constant. ENT-2's value identity is the
+            // different immutable constant. STATE-1's value identity is the
             // actual holder, never that conservative loan ceiling.
             let place_parent = self
                 .declarations
@@ -1822,7 +1820,7 @@ impl<'unit> TypeContext<'unit> {
             return Ok(image);
         }
 
-        // [MSR-6, ENT-2] a const generic read is already the canonical
+        // [MSR-6, STATE-1] a const generic read is already the canonical
         // symbolic constant, or its supplied concrete integer. Preserve that
         // checked value just as for a written literal; re-reading the source
         // place would lose both its value class and its substitution.
@@ -1851,7 +1849,7 @@ impl<'unit> TypeContext<'unit> {
                 ty: expected_type,
             }));
         }
-        // [MSR-1, FN-8] a measure actual has already been checked as a
+        // [MSR-1, REL-3] a measure actual has already been checked as a
         // scalar read. Its suffix is a measure operation, not a struct field;
         // retain that checked operation and its exact storage projection.
         let measure = match &argument.expression {
@@ -1949,7 +1947,7 @@ impl<'unit> TypeContext<'unit> {
                 PlaceStep::Range(range) => {
                     projections.push(GoalProjection::Range(range));
                 }
-                // [ENT-2, REF-4] proof_steps preserves a terminal page
+                // [STATE-1, REF-4] proof_steps preserves a terminal page
                 // borrow's capture and canonicalizes a selector above a
                 // borrowed descendant, such as `&p.pages[k][i].inner`.
                 PlaceStep::Page(page) => {
@@ -2022,7 +2020,7 @@ impl<'unit> TypeContext<'unit> {
                                     local.ty,
                                     place,
                                 )?,
-                                // [REF-1, ENT-2] a joined reference still
+                                // [REF-1, STATE-1] a joined reference still
                                 // denotes one selected referent, but no member
                                 // of its possible-target set is its
                                 // unconditional value, and a description that
@@ -2117,7 +2115,7 @@ impl<'unit> TypeContext<'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 continue;
             }
-            // [REF-1, ENT-2] a payload is a step of its own, which names both
+            // [REF-1, STATE-1] a payload is a step of its own, which names both
             // the variant and the field.
             if let crate::syntax::views::PlaceSuffix::Member(member) =
                 self.declarations.tree.place_suffix(suffix)?

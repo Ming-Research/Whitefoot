@@ -145,7 +145,7 @@ pub(in crate::semantic::check) struct MutationTarget {
     /// `p^` or a path below one [SET-1]. Its [REF-2] validity is judged
     /// at target evaluation, after the right-hand side.
     pub(in crate::semantic::check) through_reference: Option<DeclarationId>,
-    /// Whether the target uses the element-position judgment [MSR-2].
+    /// Whether the target uses the element-position judgment [STATE-1].
     pub(in crate::semantic::check) element: bool,
     pub(in crate::semantic::check) target: CheckedSetTarget,
     pub(in crate::semantic::check) effects: EffectSet,
@@ -486,7 +486,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// around one operator, or a truth operation over relations. Each side is
     /// an affine expression of its own, whose factors may be a `call` and
     /// which therefore admits a measure term displaced by an affine
-    /// expression on either side of the operator [MSR-5].
+    /// expression on either side of the operator [REL-2].
     fn check_clause_expression(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -567,12 +567,12 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// One `affine_expr`, `affine_term`, or `affine_factor` of a contract
-    /// clause [MSR-5].
+    /// clause [REL-2].
     ///
     /// `terms` bounds an `affine_expr`'s left-associative fold to its first
     /// `terms` `affine_term` children, so `a + b - c` is `(a + b) - c` with
     /// no rewriting of the source tree. Its `+`, `-`, and `*` denote the
-    /// mathematical integer expression [INV-1] fixes; the [OP-1] rows named
+    /// mathematical integer expression [REL-3] fixes; the [OP-7] rows named
     /// here are the exact ones, which carry no domain obligation of their own
     /// because a clause is never evaluated.
     fn check_clause_affine(
@@ -732,7 +732,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
-    /// [OP-1] (ii) infix resolution: the operator token selects the row.
+    /// [OP-7] (ii) infix resolution: the operator token selects the row.
     ///
     /// [GRAM-9] admits exactly one operation per expression, so there is no
     /// precedence to apply — the left operand is the `expr`'s own atom and
@@ -940,12 +940,10 @@ impl<'unit> Checker<'_, 'unit> {
                 context, use_node, constant, &suffixes, bindings, options,
             );
         }
-        // [OP-15, MSR-1] a measure is read over the place written before it,
-        // and [ENT-2] clause (b) forms that place with subscripts as well as
-        // field selections: `rows[0_u64].len` is a measure only when the
-        // selected element type is measured; otherwise it is its field.
-        // The subscript inside
-        // the place keeps its ordinary [OP-4] obligation.
+        // [OP-15, MSR-1] a measure is read over the place written before it, and [REL-2] forms that
+        // place with subscripts as well as field selections: `rows[0_u64].len` is a measure only
+        // when the selected element type is measured; otherwise it is its field. The subscript
+        // inside the place keeps its ordinary [OP-4] obligation.
         if let Some(measure) = self.types.declarations.trailing_measure_member(&suffixes)?
             && let Some(subscript) = self.indexing_subscript(
                 check_context,
@@ -1307,8 +1305,8 @@ impl<'unit> Checker<'_, 'unit> {
                         declaration: supplied,
                         ty,
                     },
-                    // The one source-canonical symbolic instance keeps the
-                    // declaration-anchored constant [ENT-2] clause (c) fixes.
+                    // The one source-canonical symbolic instance keeps the declaration-anchored
+                    // constant [REL-2] fixes.
                     _ => CheckedValue::ConstGeneric { declaration, ty },
                 };
                 Ok(TypedExpression::owned(
@@ -2083,7 +2081,7 @@ impl<'unit> DeclarationInventory<'unit> {
         }
         spelling
     }
-    /// The [OP-1] row one `affine_add_op` names [GRAM-4].
+    /// The [OP-7] row one `affine_add_op` names [GRAM-4].
     fn affine_add_operation(&self, operator: NodeId) -> Result<CheckedIntegerOperation, CheckStop> {
         let [terminal] = self.tree.direct_token_indices(operator)? else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
@@ -2104,7 +2102,7 @@ impl<'unit> DeclarationInventory<'unit> {
             .first_child_with(tail, Production::CompareOp)?
             .ok_or_else(|| SemanticCompilerFailure::InvalidCanonicalTree.into())
     }
-    /// [OP-1] the exact operator token, and the row it spells.
+    /// [OP-7] the exact operator token, and the row it spells.
     ///
     /// Bare `+ - * / %` are proof-required exact rows; `defined` names their
     /// total Bool domain queries. The remaining suffixes keep their existing

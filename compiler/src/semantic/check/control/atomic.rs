@@ -318,7 +318,7 @@ impl Checker<'_, '_> {
                 .iter()
                 .chain(guard.iter().flat_map(|g| g.1.writes.iter()))
                 .any(|(root, _)| aliases.contains(root));
-            // [TYPE-11, ENT-2] once a `set` of the block, reachable or not, rebinds the binding, a place written
+            // [REL-3, STATE-1] once a `set` of the block, reachable or not, rebinds the binding, a place written
             // through it names its new target and no term of the block names
             // the state, so the state's invariants are unproved where the
             // block leaves it.

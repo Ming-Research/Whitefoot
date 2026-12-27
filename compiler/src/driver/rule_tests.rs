@@ -82,7 +82,7 @@ use crate::{
 
 fn judge(source: &str) -> Result<(), CompilationFailure> {
     check(
-        &[SourceInput::new("draft.wf", source.as_bytes())],
+        &[SourceInput::new("probe.wf", source.as_bytes())],
         CompilerLimits::default(),
     )
 }
@@ -1098,8 +1098,8 @@ fn the_checker_says_how_to_read_a_reference_a_relation_reads_whole() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Why a relation's outcome under the draft's rules is not a REL-5
-/// rejection with `condition` and `reason`, or `None` where it is one.
+/// Why a relation's outcome is not a REL-5 rejection with `condition` and `reason`, or `None` where
+/// it is one.
 fn not_rel5(source: &str, condition: u32, reason: &str) -> Option<String> {
     let failure = match judge(source) {
         Ok(()) => return Some("accepted".to_owned()),
@@ -1122,13 +1122,12 @@ fn not_rel5(source: &str, condition: u32, reason: &str) -> Option<String> {
     }
 }
 
-/// [REL-5] condition 2: a value equality's two sides are of one equality
-/// type [OP-16]. The draft's type property table [TYPE-12] gives `Box<T>`,
-/// `Array<T>` with no constant length and `f64` the `==` cell `no`, and OP-16
-/// makes a struct whose declaration removes a capability no equality type
-/// even where each field is one, so each relation below fails condition 2.
-/// No rule the draft defines before REL-5 rejects a value equality, so the
-/// rejection is REL-5's [DIAG-4].
+/// [REL-5] condition 2: a value equality's two sides are of one equality type [OP-16]. The
+/// specification's type property table [TYPE-12] gives `Box<T>`, `Array<T>` with no constant length
+/// and `f64` the `==` cell `no`, and OP-16 makes a struct whose declaration removes a capability no
+/// equality type even where each field is one, so each relation below fails condition 2. No rule
+/// the specification defines before REL-5 rejects a value equality, so the rejection is REL-5's
+/// [DIAG-4].
 #[test]
 fn the_rules_refuse_a_value_equality_of_a_type_that_has_no_equality() {
     let cases = [
@@ -1166,12 +1165,11 @@ fn the_rules_refuse_a_value_equality_of_a_type_that_has_no_equality() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [REL-2] a constant is a typed integer literal, a named const or an
-/// integer const generic, and `*` is admitted where at least one of its two
-/// factors is a constant expression; [MSR-6] a relation admits a const
-/// generic as a constant, symbolic at the symbolic instance. So `n * x` and
-/// `n * n` over a const generic `n` are forms REL-5 condition 1 admits, and
-/// the draft's rules print no REL-5 for them.
+/// [REL-2] a constant is a typed integer literal, a named const or an integer const generic, and
+/// `*` is admitted where at least one of its two factors is a constant expression; [MSR-6] a
+/// relation admits a const generic as a constant, symbolic at the symbolic instance. So `n * x` and
+/// `n * n` over a const generic `n` are forms REL-5 condition 1 admits, and the specification's
+/// rules print no REL-5 for them.
 #[test]
 fn the_rules_admit_a_product_with_a_const_generic_factor() {
     let cases = [

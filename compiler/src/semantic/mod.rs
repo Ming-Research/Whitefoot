@@ -210,12 +210,11 @@ pub enum SemanticRule {
     Call6,
     /// Finite source-written affine proof formation and checking.
     Prf1,
-    /// A relation the draft's rules do not form [REL-5].
+    /// A relation the specification's rules do not form [REL-5].
     Rel5,
     /// A relation instance owed at a site and not derived [REL-6].
     Rel6,
-    /// An operation whose domain the new checker does not derive [OP-17];
-    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// An operation whose domain the checker does not derive [OP-17]; cited only.
     Op17,
     /// More argument lists at a declaration than the open applications on
     /// the way allow [FN-12].
@@ -223,37 +222,35 @@ pub enum SemanticRule {
     /// A type that carries a declared invariant on more paths than its limit
     /// allows [INV-2].
     Inv2,
-    /// The spelling of an owned use: `move` exactly where the type lacks copy [OWN-16], which only the draft defines.
+    /// The spelling of an owned use: `move` exactly where the type lacks copy [OWN-16].
     Own16,
-    /// Use of a dead binding, or a write below one [OWN-17], which only the draft defines.
+    /// Use of a dead binding, or a write below one [OWN-17].
     Own17,
-    /// Resolution of an operation spelling to a family and a row, by the draft's [OP-7]; the active
-    /// OP-7 is another rule, a naming convention that rejects nothing.
+    /// Resolution of an operation spelling to a family and a row, by the specification's [OP-7];
+    /// the active OP-7 is another rule, a naming convention that rejects nothing.
     Op7,
-    /// A certificate that separates two iterations of a loop [PAR-3], which only the draft defines.
+    /// A certificate that separates two iterations of a loop [PAR-3].
     Par3,
-    /// A certificate step that instances a range fact [PRF-2], which only the draft defines.
+    /// A certificate step that instances a range fact [PRF-2].
     Prf2,
-    /// The parts a consumption leaves behind [PROV-7], which only the draft defines.
+    /// The parts a consumption leaves behind [PROV-7].
     Prov7,
-    /// The old value an assignment over a live place disposes of [WIN-4], which only the draft defines.
+    /// The old value an assignment over a live place disposes of [WIN-4].
     Win4,
-    /// Reachable statements, and a body that ends in a return [FN-11], which only the draft defines.
+    /// Reachable statements, and a body that ends in a return [FN-11].
     Fn11,
-    /// One mode and type of every delivery of an initializer [GIVE-2], which only the draft defines.
+    /// One mode and type of every delivery of an initializer [GIVE-2].
     Give2,
-    /// The arms of an integer match as one set [GRAM-14], which only the draft defines.
+    /// The arms of an integer match as one set [GRAM-14].
     Gram14,
-    /// What a public signature may name [MOD-14], which only the draft defines.
+    /// What a public signature may name [MOD-14].
     Mod14,
-    /// The types and operations a heap declaration withdraws [PROG-5], which only the draft defines.
+    /// The types and operations a heap declaration withdraws [PROG-5].
     Prog5,
 }
 
 impl SemanticRule {
-    /// Returns the exact numbered rule spelling from the active kernel
-    /// specification, or, for a rule only the draft's rules cite, from the
-    /// draft in `spec/next/`.
+    /// Returns the exact numbered rule spelling from the specification.
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
@@ -503,7 +500,7 @@ impl SemanticRule {
 /// payload names.
 ///
 /// A payload that names another node, such as the callee requirement an
-/// [FN-8] rejection failed, carries it in this form rather than as a bare
+/// [REL-6] rejection failed, carries it in this form rather than as a bare
 /// path, so the node reaches a reader as a source position: the checker holds
 /// the tree that resolves the path, and the driver that renders the rejection
 /// does not.
@@ -846,10 +843,8 @@ pub enum SemanticIssueKind {
         /// Exact restructuring required by TYPE-9.
         mechanical_fix: String,
     },
-    /// [TYPE-2] a nominal type is among its own owned parts other than
-    /// through a `Box`, so its layout would be read from itself. Printed only
-    /// under the draft's rules [`crate::RuleSet::Draft`]; the active rules
-    /// stop as unsupported there.
+    /// [TYPE-2] a nominal type is among its own owned parts other than through a `Box`, so its
+    /// layout would be read from itself. Printed only .
     NominalContainsItself {
         /// The nominal types on the cycle in order, beginning at the one that
         /// declares the reported field.
@@ -1078,8 +1073,8 @@ pub enum SemanticIssueKind {
         residual: String,
         /// The truth the condition is decided to have.
         decided: String,
-        /// Whether deleting the test alone repairs it, `redundant`, or not,
-        /// `decided` [DIAG-1], which only the draft's rules tell apart.
+        /// Whether deleting the test alone repairs it, `redundant`, or not, `decided` [DIAG-1],
+        /// which only the specification's rules tell apart.
         disposition: Option<&'static str>,
         /// The source facts of the proofs that decided it.
         facts: Vec<String>,
@@ -1144,23 +1139,23 @@ pub enum SemanticIssueKind {
         mechanical_fix: &'static str,
     },
     /// Two iterations of a counted loop whose certificate does not separate
-    /// a pair of their accesses [RANGE-5].
+    /// a pair of their accesses [PAR-3].
     UndischargedApart {
         /// The first access pair left overlapping.
         pair: String,
-        /// What the draft's one derivation found of the pair [PAR-3].
+        /// What the specification's one derivation found of the pair [PAR-3].
         disposition: Option<DerivedDisposition>,
-        /// The draft's rules give one only where the pair is refuted.
+        /// The specification's rules give one only where the pair is refuted.
         mechanical_fix: Option<String>,
     },
-    /// A struct's type invariant outside [TYPE-11]'s admission.
+    /// A struct's type invariant outside [REL-3]'s admission.
     InvalidTypeInvariant {
         /// Which admission condition failed.
         reason: &'static str,
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
-    /// A relation the draft's rules do not form [REL-5].
+    /// A relation the specification's rules do not form [REL-5].
     RelationNotFormed {
         /// The place the relation is written in [REL-3].
         place: RelationPlace,
@@ -1179,9 +1174,8 @@ pub enum SemanticIssueKind {
         /// other than a conjunction.
         mechanical_fix: Option<String>,
     },
-    /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
-    /// range formation's conjunct [REF-4] the new checker does not derive,
-    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a range formation's conjunct
+    /// [REF-4] the checker does not derive.
     UnprovedObligation {
         /// The obligation, spelled.
         obligation: String,
@@ -1190,9 +1184,8 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },
-    /// The certificate of a local invariant or of a counted loop's separation
-    /// the new checker rejects at its steps or as a whole [PRF-1, PRF-2],
-    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// The certificate of a local invariant or of a counted loop's separation the checker rejects
+    /// at its steps or as a whole [PRF-1, PRF-2].
     RejectedCertificate {
         /// The step as written; none for the certificate as a whole and for a
         /// step's name [PRF-2].
@@ -1249,7 +1242,7 @@ pub enum SemanticIssueKind {
         mechanical_fix: String,
     },
     /// A `public` field without `readonly` in a struct that declares a type
-    /// invariant, which code outside the module could write [TYPE-11].
+    /// invariant, which code outside the module could write [REL-3].
     TypeInvariantWritableField {
         /// The field's spelling.
         field: String,
@@ -1351,9 +1344,8 @@ pub enum SemanticIssueKind {
         /// Required FN-6 restructuring.
         mechanical_fix: &'static str,
     },
-    /// From the rejected declaration, more argument lists arrive at
-    /// `declaration` than 16 for each open application on the way [FN-12],
-    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// From the rejected declaration, more argument lists arrive at `declaration` than 16 for each
+    /// open application on the way [FN-12].
     ExpansionBeyondLimit {
         /// The declaration the argument lists arrive at.
         declaration: String,
@@ -1370,12 +1362,12 @@ pub enum SemanticIssueKind {
     UnreachableStatement,
     /// The function body can reach its closing brace.
     FunctionFallthrough,
-    /// An ensures selector does not match the concrete result class FN-9 admits.
+    /// An ensures selector does not match the concrete result class REL-3 admits.
     InvalidPostconditionSelector {
         /// The admitted result data and routes, and how to remove this clause.
         mechanical_fix: &'static str,
     },
-    /// [CALL-4] a route omits its ordinal binder where two or more declared
+    /// [REL-3] a route omits its ordinal binder where two or more declared
     /// result ordinals could carry it.
     AmbiguousResultRoute {
         /// The repair [DIAG-1], naming the results that could carry the
@@ -1412,16 +1404,16 @@ pub enum SemanticIssueKind {
     ContradictoryPublishedRelations {
         /// The clauses whose conjunction is unsatisfiable, as written.
         relations: Vec<String>,
-        /// The result's variant the clauses are contradictory in, where the
-        /// new checker judged the contract and a clause is routed.
+        /// The result's variant the clauses are contradictory in, where the checker judged the
+        /// contract and a clause is routed.
         route: Option<String>,
         /// The restructuring this contract needs.
         mechanical_fix: &'static str,
     },
-    /// One concrete postcondition has no selected normal exit [FN-9,
-    /// RANGE-3].
+    /// One concrete postcondition has no selected normal exit [REL-3,
+    /// DER-1].
     NoSelectedNormalExit {
-        /// The exact fixed residual FN-9 requires, which RANGE-3 shares.
+        /// The residual.
         residual: &'static str,
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
@@ -1573,7 +1565,7 @@ impl SemanticIssueKind {
         }
     }
 
-    /// [FN-9] preserves the selector refusal while explaining its admitted
+    /// [REL-3] preserves the selector refusal while explaining its admitted
     /// forms. Wording belongs to the shared repair module.
     pub(crate) const fn invalid_postcondition_selector() -> Self {
         Self::InvalidPostconditionSelector {
@@ -1599,9 +1591,8 @@ impl SemanticIssueKind {
     }
 }
 
-/// What the draft's [REL-5] rejection says of a relation that is not formed:
-/// its place and the condition it fails. The form is the source the rejection
-/// is located at.
+/// What the specification's [REL-5] rejection says of a relation that is not formed: its place and
+/// the condition it fails. The form is the source the rejection is located at.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Unformed {
     /// The relation's place; none for a contract block that holds no relation.
@@ -1641,8 +1632,8 @@ pub struct SemanticIssue {
     /// order they are reported in. A check reports the first alone; the request
     /// that deletes redundant source reads every one [DIAG-3].
     pub(crate) further: Vec<SemanticIssue>,
-    /// What [REL-5] says of the relation beside the kind, where the draft
-    /// cites it for a kind that does not say so itself.
+    /// What [REL-5] says of the relation beside the kind, where the specification cites it for a
+    /// kind that does not say so itself.
     pub(crate) unformed: Option<Unformed>,
 }
 
@@ -1701,10 +1692,9 @@ pub enum UnsupportedSemanticFeature {
     CompositeValues,
     /// An ownership-state join not yet covered by the selected finite rule.
     OwnershipJoin,
-    /// A relation or a route of the draft's rules that the active formation
-    /// has no form of.
+    /// A relation or a route the formation has no form of.
     RelationForm,
-    /// An OP-1 family outside the implemented scalar and nominal-tag families.
+    /// An OP-17 family outside the implemented scalar and nominal-tag families.
     OperationFamily,
     /// A call's retained formal row has an unresolved index capture, or a
     /// query needs a reference frame the range walk cannot version precisely,
@@ -1717,28 +1707,22 @@ pub enum UnsupportedSemanticFeature {
     /// postconditions [CALL-6]: the clauses the checker reads are contradictory
     /// together, and there is a requirement it does not read.
     ContractConsistency,
-    /// A place a call or a reference's preservation compares that the new
-    /// checker's state cannot name [EFF-5, OP-11, REF-2]. The rules give every
-    /// such place, so reaching here is a checker gap.
+    /// A place a call or a reference's preservation compares that the checker's state cannot name
+    /// [EFF-5, OP-11, REF-2]. The rules give every such place, so reaching here is a checker gap.
     UnresolvedPlace,
-    /// Under the draft's rules, a type invariant a function owes [REL-3, INV-2]
-    /// that the new checker has no form of yet.
+    /// A type invariant a function owes [REL-3, INV-2] that the checker has no form of yet.
     UnjudgedTypeInvariant,
-    /// Under the draft's rules, a contract clause, a definition or an
-    /// invariant the new checker has no form of yet, which the function that
-    /// states it or rests on it owes.
+    /// A contract clause, a definition or an invariant the checker has no form of yet, which the
+    /// function that states it or rests on it owes.
     UnjudgedClause,
-    /// Under the draft's rules, what an operation, a range formation or two
-    /// places owe that the new checker cannot judge yet [OP-4, OP-17, REF-4,
-    /// EFF-5].
+    /// What an operation, a range formation or two places owe that the checker cannot judge yet
+    /// [OP-4, OP-17, REF-4, EFF-5].
     UnjudgedObligation,
-    /// Under the draft's rules, a loop's separation certificate [PAR-3] that
-    /// the new checker neither holds nor rejects: a fact or a form of it is one
-    /// the checker cannot judge yet.
+    /// A loop's separation certificate [PAR-3] that the checker neither holds nor rejects: a fact
+    /// or a form of it is one the checker cannot judge yet.
     UnjudgedSeparationCertificate,
-    /// Under the draft's rules, a function supplied for a formal whose
-    /// contract, or the formal's, has a clause the new checker cannot form or
-    /// judge [FN-4, REL-6].
+    /// A function supplied for a formal whose contract, or the formal's, has a clause the checker
+    /// cannot form or judge [FN-4, REL-6].
     UnjudgedBinding,
 }
 
@@ -1791,8 +1775,8 @@ pub enum SemanticCompilerFailure {
         /// The function instance's dense identity.
         function: u32,
     },
-    /// The new checker's state of a function did not form: a defect of the
-    /// analysis phase or of the state, never a source verdict.
+    /// The checker's state of a function did not form: a defect of the analysis phase or of the
+    /// state, never a source verdict.
     StateFormation {
         /// The function instance's dense identity.
         function: u32,
@@ -1882,7 +1866,7 @@ pub enum SemanticOutcome {
         /// Deterministically selected semantic issue.
         issue: SemanticIssue,
     },
-    /// A delayed ensures-entry resolver issue selected only after FN-9 selector admission.
+    /// A delayed ensures-entry resolver issue selected only after REL-3 selector admission.
     ResolutionIssue {
         /// The original resolution issue, unchanged in rule, location, and payload.
         issue: ResolutionIssue,
@@ -1907,7 +1891,7 @@ enum CheckStop {
     /// A finite loop-header path summary grew. Retry the ordinary typed
     /// walk; no partial checked body or obligations are published.
     ReferenceSummaryChanged,
-    /// A throwaway FN-9 selector dependency whose ordinary source premise did
+    /// A throwaway REL-3 selector dependency whose ordinary source premise did
     /// not succeed. It must be consumed inside preflight and never becomes a
     /// source or compiler diagnostic of its own.
     PostconditionPrerequisiteUnavailable,

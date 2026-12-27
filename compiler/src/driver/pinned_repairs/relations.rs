@@ -1,18 +1,13 @@
-//! The repairs of the draft's relation formation [REL-5], printed under the
-//! draft's rules [`crate::RuleSet::Draft`], pinned with the programs they
-//! produce and judged under those rules by the draft run: one pair for each
-//! reason a relation is not formed, its rejected source a conformance case
-//! the active checker refuses at the same relation where one writes it, or
-//! a source of its own where the case also declares a row its body does not
-//! need [EFF-2], which the alternatives could not keep. A relation of too many
-//! nodes has its pairs in `oversized`. The last pairs are of a
-//! range step over a base with no range kind [REF-4] and of a reference or a
-//! run a relation reads whole [TYPE-7].
+//! The repairs of the specification's relation formation [REL-5], pinned with the programs they
+//! produce: one pair for each reason a relation is not formed, its rejected source a conformance
+//! case where one writes the relation, or a source of its own where the case also declares a row
+//! its body does not need [EFF-2], which the alternatives could not keep. A relation of too many
+//! nodes has its pairs in `oversized`. The last pairs are of a range step over a base with no range
+//! kind [REF-4] and of a reference or a run a relation reads whole [TYPE-7].
 
 use super::RepairPair;
 
-/// A program whose one requirement compares with the place given, after an
-/// operation the active formation refuses before it reads the place.
+/// A program whose one requirement compares with the place given, under an operation.
 macro_rules! read_whole {
     ($relation:literal) => {
         concat!(
@@ -26,20 +21,7 @@ macro_rules! read_whole {
 
 pub(super) const RELATIONS: &[RepairPair] = &[
     RepairPair {
-        name: "draft-pending-spawn-result.wf",
-        rejected: super::proof_place_spellings::PENDING.rejected,
-        rule: "REL-5",
-        sentences: &[
-            "]: RelationNotFormed\n",
-            "\n  condition: 1\n",
-            "\n  reason: PendingSpawnResult\n",
-            "\n  binding: pending\n",
-            "\n  mechanical_fix: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there\n",
-        ],
-        repaired: super::proof_place_spellings::PENDING.repaired,
-    },
-    RepairPair {
-        name: "draft-relation-product.wf",
+        name: "relation-product.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/range1-neg-define-nonlinear-requirement-index.wf"
         ),
@@ -63,7 +45,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-not-a-value.wf",
+        name: "relation-not-a-value.wf",
         rejected: br#"fn twice(value: u64) -> result: u64 pure contract {
   requires value <= 1000_u64;
 } {
@@ -107,7 +89,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-not-an-integer.wf",
+        name: "relation-not-an-integer.wf",
         rejected: br#"struct Span {
   low: u64;
   high: u64;
@@ -164,7 +146,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        name: "draft-relation-bare-truth.wf",
+        name: "relation-bare-truth.wf",
         rejected: br#"fn guarded(flag: Bool) -> result: unit pure contract {
   requires flag;
 } {
@@ -207,7 +189,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        name: "draft-relation-as-value.wf",
+        name: "relation-as-value.wf",
         rejected: br#"fn agree(low: u64, high: u64, flag: Bool) -> result: unit pure contract {
   define below = low < high;
   requires below == flag;
@@ -240,7 +222,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-not-a-relation.wf",
+        name: "relation-not-a-relation.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn8-neg-requires-non-bool-check.wf"
         ),
@@ -292,7 +274,7 @@ fn main() -> status: ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-unbound-root.wf",
+        name: "relation-unbound-root.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn9-neg-range-routed-whole-result.wf"
         ),
@@ -323,7 +305,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-no-two-versions.wf",
+        name: "relation-no-two-versions.wf",
         rejected: br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len == 0_u64;
   requires forall kept(k in 0_u64..window^.len): window^[k] unchanged;
@@ -357,7 +339,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-not-a-variant.wf",
+        name: "relation-not-a-variant.wf",
         rejected: br#"enum Step {
   Next();
   Stop();
@@ -397,7 +379,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-not-an-equality-type.wf",
+        name: "relation-not-an-equality-type.wf",
         rejected: br#"struct Sample {
   index: u64;
   fraction: f64;
@@ -437,7 +419,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-binder-unread.wf",
+        name: "relation-binder-unread.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/type11-neg-no-binder-datum.wf"
         ),
@@ -471,7 +453,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        name: "draft-relation-many-binders.wf",
+        name: "relation-many-binders.wf",
         rejected: br#"fn cube(cells: &[u64]) -> result: unit pure contract {
   requires forall all(a in 0_u64..cells^.len, b in 0_u64..cells^.len, c in 0_u64..cells^.len): cells^[a] + cells^[b] >= cells^[c];
 } {
@@ -501,7 +483,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-binder-operand.wf",
+        name: "relation-binder-operand.wf",
         rejected: br#"fn low(cells: &[u64], high: u64) -> result: unit pure contract {
   requires forall fits(k in 0_u64..cells^.len): imin(k, high) <= 4_u64;
 } {
@@ -543,7 +525,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        name: "draft-relation-conflicting-variants.wf",
+        name: "relation-conflicting-variants.wf",
         rejected: br#"enum Instr {
   Jump(t: u64);
   Branch(t: u64, c: u64);
@@ -587,7 +569,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-syntax-relation-conjunction.wf",
+        name: "syntax-relation-conjunction.wf",
         rejected: br#"fn probe(low: u64, high: u64, open: Bool) -> result: unit pure contract {
   requires low < high && open is True;
 } {
@@ -612,7 +594,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-syntax-value-conjunction.wf",
+        name: "syntax-value-conjunction.wf",
         rejected: br#"fn both(a: Bool, b: Bool) -> result: Bool pure {
   return a && b;
 }
@@ -633,7 +615,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-syntax-relation-disjunction.wf",
+        name: "syntax-relation-disjunction.wf",
         rejected: br#"fn probe(low: u64, high: u64, open: Bool) -> result: unit pure contract {
   requires low < high || open is True;
 } {
@@ -658,7 +640,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-syntax-value-disjunction.wf",
+        name: "syntax-value-disjunction.wf",
         rejected: br#"fn both(a: Bool, b: Bool) -> result: Bool pure {
   return a || b;
 }
@@ -679,7 +661,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-syntax-definition-operand.wf",
+        name: "syntax-definition-operand.wf",
         rejected: br#"fn wide(value: u8, limit: u64) -> result: unit pure contract {
   define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));
   requires wide <= limit;
@@ -707,7 +689,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-range-step-over-a-struct.wf",
+        name: "range-step-over-a-struct.wf",
         rejected: br#"struct Row {
   small: u64;
 }
@@ -744,7 +726,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-range-step-over-an-integer.wf",
+        name: "range-step-over-an-integer.wf",
         rejected: br#"fn probe(a: u64) -> result: unit pure contract {
   requires a[0_u64..1_u64].len == 1_u64;
 } {
@@ -773,49 +755,49 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-relation-reference.wf",
+        name: "relation-reference.wf",
         rejected: read_whole!("n"),
         rule: "TYPE-7",
         sentences: &["]: MissingDereference\n", "\n  mechanical_fix: write `n^`\n"],
         repaired: &[read_whole!("n^")],
     },
     RepairPair {
-        name: "draft-relation-length-of-a-reference.wf",
+        name: "relation-length-of-a-reference.wf",
         rejected: read_whole!("xs.len"),
         rule: "TYPE-7",
         sentences: &["]: MissingDereference\n", "\n  mechanical_fix: write `xs^.len`\n"],
         repaired: &[read_whole!("xs^.len")],
     },
     RepairPair {
-        name: "draft-relation-range-reference.wf",
+        name: "relation-range-reference.wf",
         rejected: read_whole!("xs"),
         rule: "TYPE-7",
         sentences: &["]: MissingDereference\n", "\n  mechanical_fix: read one element of the run, such as `xs^[i]`, or its length `xs^.len`\n"],
         repaired: &[read_whole!("xs^[j]"), read_whole!("xs^.len")],
     },
     RepairPair {
-        name: "draft-relation-run.wf",
+        name: "relation-run.wf",
         rejected: read_whole!("xs^"),
         rule: "TYPE-7",
         sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of the run, such as `xs^[i]`, or its length `xs^.len`\n"],
         repaired: &[read_whole!("xs^[j]"), read_whole!("xs^.len")],
     },
     RepairPair {
-        name: "draft-relation-page.wf",
+        name: "relation-page.wf",
         rejected: read_whole!("p^.pages[0_u64]"),
         rule: "TYPE-7",
         sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of the run, such as `p^.pages[0_u64][i]`, or its length `p^.pages[0_u64].len`\n"],
         repaired: &[read_whole!("p^.pages[0_u64][0_u64]"), read_whole!("p^.pages[0_u64].len")],
     },
     RepairPair {
-        name: "draft-relation-pages.wf",
+        name: "relation-pages.wf",
         rejected: read_whole!("p^.pages"),
         rule: "TYPE-7",
         sentences: &["]: RangeReferentUse\n", "\n  mechanical_fix: read one element of a page, such as `p^.pages[k][i]`, or the number of pages `p^.pages.len`\n"],
         repaired: &[read_whole!("p^.pages[0_u64][0_u64]"), read_whole!("p^.pages.len")],
     },
     RepairPair {
-        name: "draft-invariant-run.wf",
+        name: "invariant-run.wf",
         rejected: br#"fn probe(xs: &[u64], m: u64) -> result: unit pure contract {
   requires 1_u64 <= xs^.len;
   requires m == 0_u64;

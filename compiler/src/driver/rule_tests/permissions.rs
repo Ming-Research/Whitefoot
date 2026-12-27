@@ -1,5 +1,5 @@
-//! [PAR-1, PAR-2, PAR-3] the new checker's permissions and separation
-//! certificates over programs only the draft's rules accept.
+//! [PAR-1, PAR-2, PAR-3] the checker's permissions and separation certificates over programs only
+//! the specification's rules accept.
 
 use super::super::with_checked_program_using;
 use super::{MAIN, judge};
@@ -9,13 +9,13 @@ use crate::semantic::kernel::permission::{Apart, LoopPermission, Verdict};
 use crate::semantic::kernel::tallies::{Counting, Tally};
 use crate::{CompilerLimits, SourceInput};
 
-/// The function `name` of a program of `items`, as the new checker judges it
-/// under the draft's rules, whether or not the program is accepted.
+/// The function `name` of a program of `items`, as the checker judges it, whether or not the
+/// program is accepted.
 fn judged(items: &str, name: &str) -> FunctionRecord {
     let source = format!("{items}{MAIN}");
     let recording = Recording::start();
     let checked = with_checked_program_using(
-        &[SourceInput::new("draft.wf", source.as_bytes())],
+        &[SourceInput::new("probe.wf", source.as_bytes())],
         None,
         CompilerLimits::default(),
         None,
@@ -27,7 +27,7 @@ fn judged(items: &str, name: &str) -> FunctionRecord {
         .into_iter()
         .flat_map(|group| group.functions)
         .find(|record| record.function == name)
-        .unwrap_or_else(|| panic!("the new checker judges {name}: {checked:?}"))
+        .unwrap_or_else(|| panic!("the checker judges {name}: {checked:?}"))
 }
 
 fn report(record: &FunctionRecord) -> String {
@@ -323,10 +323,10 @@ fn a_width_the_loop_changes_gives_no_product_for_a_multiplied_step() {
 
 const NONE: &str = "const zero: Array<u64, 1> =[0_u64];\n\n";
 
-/// [PAR-1, PAR-2] a header invariant only the draft's rules form is a fact the
-/// iterations before establish, as any other: the inner loop's `y <= done`,
-/// and with it the domain of `k - y`, is derived in order by the outer loop's
-/// `done == k`, and by one iteration alone only where it names `k` itself.
+/// [PAR-1, PAR-2] a header invariant only the specification's rules form is a fact the iterations
+/// before establish, as any other: the inner loop's `y <= done`, and with it the domain of `k - y`,
+/// is derived in order by the outer loop's `done == k`, and by one iteration alone only where it
+/// names `k` itself.
 #[test]
 fn an_iteration_does_not_rest_on_its_loops_invariant_of_a_new_form() {
     for (counted, behind, granted) in [
@@ -347,10 +347,9 @@ fn an_iteration_does_not_rest_on_its_loops_invariant_of_a_new_form() {
     }
 }
 
-/// [PAR-1] what a call owes by a range clause, or by a clause only the
-/// draft's rules form, is an obligation of its statement: two calls that
-/// share no written place do not overlap where the first one's postcondition
-/// proves it, and do where a requirement of the function does.
+/// [PAR-1] what a call owes by a range clause, or by a clause only the specification's rules form,
+/// is an obligation of its statement: two calls that share no written place do not overlap where
+/// the first one's postcondition proves it, and do where a requirement of the function does.
 #[test]
 fn a_call_does_not_rest_on_the_call_before_for_a_requirement_with_no_shared_record() {
     let table = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";

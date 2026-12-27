@@ -529,7 +529,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self
                 .check_destructuring_consume(context, node, place, bindings, counters, scope);
         }
-        // [GRAM-4, CALL-4] a binder list takes its right-hand side's result
+        // [GRAM-4, REL-3] a binder list takes its right-hand side's result
         // ordinals; a `call` directly under the `let_stmt` is that form and
         // no other selects it.
         if let Some(call) = self
@@ -734,7 +734,7 @@ impl<'unit> Checker<'_, 'unit> {
             handle_watch: None,
             call_value: false,
         };
-        // [ENT-2] a range-reference variable bound to a bare range-reference
+        // [STATE-1] a range-reference variable bound to a bare range-reference
         // variable is a range alias identified through that source.
         if !contract_definition
             && let CheckedExpression::Binding {

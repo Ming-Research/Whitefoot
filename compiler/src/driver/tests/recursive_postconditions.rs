@@ -35,7 +35,7 @@ fn right(depth: u64) -> result: u64 pure contract {{
     )
 }
 
-/// [MOD-8, FN-9] a receipt of one member of a recursive component says that
+/// [MOD-8, REL-3] a receipt of one member of a recursive component says that
 /// its body is accepted under the other's contract, so a failing member is
 /// rejected in every check, whatever receipts the component left.
 #[test]

@@ -47,10 +47,10 @@ mod types;
 mod wait_report_sources;
 mod write_admission;
 
-/// The bindings judged under the draft's rules, for a test.
+/// The bindings, judged, for a test.
 #[cfg(test)]
 pub(crate) use behavior::supplied::judged as judged_bindings;
-/// What the draft's acceptance did with each function, for a test.
+/// What the specification's acceptance did with each function, for a test.
 #[cfg(test)]
 pub(crate) use verdict::log as decisions;
 #[cfg(test)]
@@ -169,7 +169,7 @@ struct FunctionSignature {
     parameters: Vec<ParameterSignature>,
     /// The callable result [FN-1]: the written result of a single-result
     /// declaration, and the compiler-owned result-list value of a declaration
-    /// that writes an ordered result list [GRAM-2, CALL-4].
+    /// that writes an ordered result list [GRAM-2, REL-3].
     result_mode: CheckedMode,
     result: CheckedType,
     /// Every declared result ordinal in written order. A single-result
@@ -306,7 +306,7 @@ struct LocalBinding {
     /// was the loan apparatus's way of stating what [REF-2] now states
     /// directly as a validity fact.
     reference: Option<ReferenceInfo>,
-    /// [REF-2, ENT-3.S15] the match refinement occurrences rooted at this
+    /// [REF-2, STATE-2] the match refinement occurrences rooted at this
     /// binding. The occurrence identity is immutable even when a
     /// reference binding is rebound; only its flow-sensitive validity meets
     /// at joins.
@@ -622,7 +622,7 @@ struct TypeContext<'unit> {
     source_nominal_instances: Vec<Option<(usize, GenericSubstitution)>>,
     box_nominals: HashMap<CheckedType, NominalId>,
     /// The compiler-owned result-list nominal of a `fn_decl` that declares an
-    /// ordered result list [GRAM-2, CALL-4], keyed by the ordered result
+    /// ordered result list [GRAM-2, REL-3], keyed by the ordered result
     /// binder spellings and types. Two declarations whose result lists agree
     /// share one nominal; the value a multi-result callable hands back is one
     /// value of it, and a destructuring binder list is its projection.
@@ -654,7 +654,7 @@ struct TypeContext<'unit> {
     /// write names.
     places: std::sync::Arc<PlaceSets>,
     behavior: behavior::BehaviorInventory,
-    /// [TYPE-11] each struct's formed type invariants, in declaration order.
+    /// [REL-3] each struct's formed type invariants, in declaration order.
     type_invariants: HashMap<NominalId, Vec<type_invariants::TypeInvariantTemplate>>,
     /// [EFF-2] the paths each checked body writes, by function. A row may
     /// declare a wider path than any of these; a repair that offers to
@@ -668,29 +668,23 @@ struct TypeContext<'unit> {
     effect_graph: EffectGraph,
     /// Diagnostic replay is entered only after an ordinary EFF-2 rejection.
     effect_repairs: effect_repairs::RepairMode,
-    /// The relations the new formation formed for each function's contract,
-    /// where it forms them: under the draft's rules, or while a test records
-    /// (`relation_formation`). The new checker's sources read them.
+    /// The relations the formation formed for each function's contract, where it forms them:,
+    /// or while a test records (`relation_formation`). The checker's sources read them.
     contracts: std::sync::Mutex<super::kernel::sources::contracts::ContractTable>,
     /// The names a restated contract may not take, once a rejection asked.
     taken_names: std::sync::OnceLock<taken_names::TakenNames>,
-    /// What the new checker gave of each function it judged, each instance by
-    /// itself.
+    /// What the checker gave of each function it judged, each instance by itself.
     judged_runs: HashMap<FunctionId, super::analysis_form::JudgedRun>,
-    /// Under the draft's rules, what the new checker's judgment of each
-    /// contract with a postcondition gave [CALL-6].
+    /// What the checker's judgment of each contract with a postcondition gave [CALL-6].
     contract_runs: HashMap<FunctionId, Result<super::kernel::sources::contradiction::Judged, super::analysis_form::FormStop>>,
-    /// Under the draft's rules, the interface members' contracts not judged
-    /// yet [CALL-6].
+    /// The interface members' contracts not judged yet [CALL-6].
     member_contracts: Vec<contradictory_contracts::MemberContract>,
-    /// Where the unit keeps contracts, the contract of each formal at each
-    /// function supplied for it. Under the draft's rules it is formed, and
-    /// the function judged to meet it [FN-4, REL-6], once, whatever the
+    /// Where the unit keeps contracts, the contract of each formal at each function supplied for
+    /// it. It is formed, and the function judged to meet it [FN-4, REL-6], once, whatever the
     /// number of calls.
     bound_contracts: HashMap<behavior::supplied::Bound, super::model::CheckedCallContract>,
-    /// Under the draft's rules, each goal the new checker proved only because
-    /// the state at its point is contradictory [STATE-1], described, in the
-    /// functions it decided, for a test that shows a repair is not dead code.
+    /// Each goal the checker proved only because the state at its point is contradictory [STATE-1],
+    /// described, in the functions it decided, for a test that shows a repair is not dead code.
     #[cfg(test)]
     contradictions: std::sync::Mutex<Vec<(FunctionId, String)>>,
 }
@@ -711,9 +705,8 @@ struct BodyChecker {
     /// [DIAG-4] the consumption [OWN-1] or ended use [REF-2] of a bare
     /// reference variable the statement being checked met, which it rejects.
     refused_references: control::RefusedReferences,
-    /// [EFF-5, REF-2, HOLD-1, SHARE-2] the comparisons of the function being
-    /// checked that syntax could not settle, handed to the entailment
-    /// fragment with the finished body.
+    /// [EFF-5, REF-2, SHARE-2] the comparisons of the function being checked that syntax could not
+    /// settle, handed to the derivation with the finished body.
     open_pairs: Vec<separations::OpenPairs>,
     /// [WAIT-1, WAIT-3] the waiting calls and spawns of the function being
     /// checked, published with its finished body.
@@ -737,7 +730,7 @@ struct BodyChecker {
     /// summary path does.
     loop_superseded_bindings:
         HashMap<super::model::CheckedLoopId, HashSet<super::places::CapturedTerm>>,
-    /// [ENT-3.S15, ENT-5] enclosing match occurrences whose variant fact
+    /// [STATE-2, STATE-3] enclosing match occurrences whose variant fact
     /// does not survive every executable backedge of this loop. Each newly
     /// recorded occurrence restarts the existing structural walk; header
     /// formation applies the kills before checking any iteration's body.
@@ -770,14 +763,14 @@ struct BodyChecker {
     /// The local invariants that state nothing at this concrete instance
     /// [REL-3].
     inactive_invariants: HashSet<DeclarationId>,
-    /// [ENT-2, REF-1] the declarations some `set` of the function being
+    /// [STATE-1, REF-1] the declarations some `set` of the function being
     /// checked names as its bare target; such a reference variable is never
     /// exact.
     rebound_declarations: HashSet<DeclarationId>,
-    /// [ENT-2] the rebound reference parameters and `atomic` binders, whose
+    /// [STATE-1] the rebound reference parameters and `atomic` binders, whose
     /// own binding roots the path they name; no exact path starts at one.
     rebound_anchors: HashSet<BindingId>,
-    /// [ENT-2] each range alias, `let q = r;` with neither variable rebound,
+    /// [STATE-1] each range alias, `let q = r;` with neither variable rebound,
     /// to the variable its places are identified through: the source's own
     /// entry when the source is itself a range alias, else the source.
     range_alias_sources: HashMap<BindingId, BindingId>,
@@ -799,7 +792,7 @@ struct AnalysisState {
     /// [ERR-2] rejected structural scratch, stopped before proof consumers.
     match_diagnostics: match_diagnostics::MatchDiagnostics,
     /// [DIAG-1, FN-10] retain tail-condition failures until ordinary call
-    /// checking, including FN-8 proofs, can establish a prior same-node rule.
+    /// checking, including REL-3 proofs, can establish a prior same-node rule.
     musttail_rejections: Vec<SemanticIssue>,
     /// [EFF-2] the body-syntactic contribution of each generic template's
     /// written body, recorded by its symbolic validation instance and reused
@@ -1412,7 +1405,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.check_behavior_bindings(check_context)?;
 
         // Phase B reads only the completed inventory. Kill-relevant [EFF-2]
-        // projections are indexed by dense function identity [ENT-5]; later
+        // projections are indexed by dense function identity [STATE-3]; later
         // program-level goal summaries extend this same complete context.
         let callees = self.types.entailment_callees()?;
         self.install_call_requirements(&mut function_inventory)?;
@@ -1615,7 +1608,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 continue;
             }
             // A nominal-typed const [CONST-2 candidate] is conservatively
-            // unavailable to the FN-9 selector preflight for now; ordinary
+            // unavailable to the REL-3 selector preflight for now; ordinary
             // checking collects it through the deferred second pass.
             if self
                 .types
@@ -2335,7 +2328,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 let (callee_requirements, callee_routed) = requirements
                     .get(function.0 as usize)
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                // [TYPE-11] the routed requirements are the selected actual's
+                // [REL-3] the routed requirements are the selected actual's
                 // own: a formal's parameter types equal its actual's, so the
                 // two carry the same ones.
                 call_routed_requirements.clone_from(callee_routed);
@@ -2845,11 +2838,10 @@ impl<'unit> TypeContext<'unit> {
     /// told their row was wrong and left to derive both sides by hand. Both
     /// are in hand here, and so is the exact difference.
     ///
-    /// Each entry names exactly one path, and every `reads` entry precedes
-    /// every `writes` entry. Within a category the entries follow the order of
-    /// the parameters at their roots, and those of one parameter the byte
-    /// order of their paths. The draft's rules refuse a row in another order
-    /// [EFF-1] and the active ones admit any order within a category, so a
+    /// Each entry names exactly one path, and every `reads` entry precedes every `writes` entry.
+    /// Within a category the entries follow the order of the parameters at their roots, and those
+    /// of one parameter the byte order of their paths. The specification's rules refuse a row in
+    /// another order [EFF-1] and the active ones admit any order within a category, so a
     /// declaration can carry the rendered row as written under both.
     fn render_effect_row(
         &self,
@@ -3285,7 +3277,7 @@ impl<'unit> TypeContext<'unit> {
 }
 
 /// One callee's requirement templates: its written and type-invariant
-/// requirements, and its routed type-invariant requirements [FN-8, TYPE-11].
+/// requirements, and its routed type-invariant requirements [REL-3].
 type CalleeRequirements = (
     Vec<CheckedRequirement>,
     Vec<super::postcondition::CheckedRoutedRequirement>,

@@ -219,7 +219,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn unused_generic_exact_conversion_requires_the_complete_bound_domain() {
-    // Numeric generics now have ordinary OP-6 obligations. A safe concrete
+    // Numeric generics now have ordinary OP-17 obligations. A safe concrete
     // call cannot authorize the unused or canonical symbolic body's cast.
     for call in ["", "  let result = convert::<u8>(value: 7_u8);\n"] {
         let source = format!(
@@ -873,7 +873,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [FN-9] symbolic validation of a generic body analyzes the callees whose
+/// [REL-3] symbolic validation of a generic body analyzes the callees whose
 /// summaries it reads, transitively: `seven`'s postcondition is proved only
 /// through `base`'s, and the generic body's subtraction is proved only
 /// through `seven`'s. `noise` publishes no summary, which the verdict does
@@ -916,7 +916,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [FN-2, FN-9] `seven_of::<T>` inside `pick` renames `seven_of`'s own
+/// [FN-2, REL-3] `seven_of::<T>` inside `pick` renames `seven_of`'s own
 /// symbolic instance, so its body is not checked again: it takes that
 /// instance's outcomes, and its published summary is what proves the generic
 /// caller's subtraction.
@@ -1216,7 +1216,7 @@ const CONST_GENERIC_INTEGER_DOMAINS: [(&str, i128, i128); 8] = [
     ("i64", -9_223_372_036_854_775_808, 9_223_372_036_854_775_807),
 ];
 
-/// [ENT-2, MSR-6] the branch relates the runtime value to the const parameter,
+/// [STATE-1, MSR-6] the branch relates the runtime value to the const parameter,
 /// whose own written type closes the arithmetic domain. An alias or an extra
 /// invariant must not be needed to introduce that standing bound.
 #[test]

@@ -122,7 +122,7 @@ fn a_product_of_two_values_is_not_distributed() {
     ]);
 }
 
-/// [RANGE-1, DER-1] a range clause may scale its bound variable by a const
+/// [REL-1, DER-1] a range clause may scale its bound variable by a const
 /// generic, and each instance names the product at its value.
 #[test]
 fn a_range_clause_scales_its_variable() {

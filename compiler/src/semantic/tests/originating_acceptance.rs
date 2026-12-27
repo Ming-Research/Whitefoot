@@ -1,7 +1,7 @@
 //! Acceptance canaries for the originating source-proof boundary. Every protected
 //! operation below lacks an ordinary fact or a source proof for its domain,
 //! so the checker must reject at the live rule that owns the operation. The
-//! clamps sit one past the bound each operation needs, so the [ENT-3.S7]
+//! clamps sit one past the bound each operation needs, so the [STATE-2]
 //! interval they publish is exactly one too wide.
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
@@ -40,7 +40,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn an_unproved_exact_addition_domain_rejects_under_op2() {
+fn an_unproved_exact_addition_domain_rejects_under_op17() {
     let source = br#"fn bump(input: u64) -> result: u64 pure {
   let bounded = imax(input, 100_u64);
   return bounded + 1_u64;
@@ -59,7 +59,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn an_unproved_call_requirement_rejects_under_fn8() {
+fn an_unproved_call_requirement_rejects_under_rel6() {
     let source = br#"fn need(index: u64) -> result: unit pure contract {
   requires index < 4_u64;
 } {
@@ -82,7 +82,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn an_unproved_postcondition_rejects_under_fn9() {
+fn an_unproved_postcondition_rejects_under_rel6() {
     let source = br#"fn guarded() -> result: i32 pure contract {
   ensures result == 1_i32;
 } {
@@ -138,7 +138,7 @@ fn main() -> status: std::process::ExitStatus pure {
 // conformance case v033-neg-allocation-fit-unproved pins the acceptance.
 
 #[test]
-fn unproved_prelude_endpoints_reject_under_fn8() {
+fn unproved_prelude_endpoints_reject_under_rel6() {
     let source = br#"fn publish(factory: &std::io::HandleFactory, output: &std::io::OutputStream, source: &[u8], start: u64, end: u64) -> result: unit reads(source), writes(factory), writes(output) waits {
   let no_deadline = None<std::time::Instant>();
   let wait_cancel_1 = std::time::cancel_never();

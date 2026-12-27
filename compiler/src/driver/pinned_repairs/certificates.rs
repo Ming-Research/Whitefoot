@@ -1,16 +1,14 @@
-//! The rejections of a loop's separation certificate the new checker's
-//! answers print under the draft's rules [`crate::RuleSet::Draft`] [PAR-3,
-//! PRF-1]: a pair of accesses refuted, with its one repair carried out as
-//! written; one not proved apart, which offers none (decision
-//! `separation-repairs-only-for-refuted-pairs`); steps the target does not
-//! need; and a step whose product with an iteration's number the loop's body
-//! does not form where it begins. PAR-3 is cited by its active id.
+//! The rejections of a loop's separation certificate the checker's answers print [PAR-3, PRF-1]: a
+//! pair of accesses refuted, with its one repair carried out as written; one not proved apart,
+//! which offers none (decision `separation-repairs-only-for-refuted-pairs`); steps the target does
+//! not need; and a step whose product with an iteration's number the loop's body does not form
+//! where it begins. PAR-3 is cited by its active id.
 
 use super::RepairPair;
 
 pub(super) const CERTIFICATES: &[RepairPair] = &[
     RepairPair {
-        name: "draft-certificate-refuted.wf",
+        name: "certificate-refuted.wf",
         rejected: br#"fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {
   if 4_u64 <= cells^.inner.len {
     for (
@@ -54,7 +52,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-certificate-not-proved-apart.wf",
+        name: "certificate-not-proved-apart.wf",
         rejected: br#"fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {
   if 4_u64 <= cells^.inner.len {
     for (
@@ -101,7 +99,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-certificate-redundant.wf",
+        name: "certificate-redundant.wf",
         rejected: br#"fn fill(out: &[u64]) -> result: unit writes(out) contract {
   requires forall same(q in 0_u64..out^.len): out^[q] == out^[q];
 } {
@@ -147,7 +145,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-certificate-product-of-an-iteration.wf",
+        name: "certificate-product-of-an-iteration.wf",
         rejected: br#"fn mark(bits: &[u64], words: u64, count: u64) -> result: unit writes(bits) contract {
   requires 1_u64 <= words;
 } {

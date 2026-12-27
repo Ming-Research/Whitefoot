@@ -3,10 +3,10 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::postconditions::{assert_complete, assert_fn9_refuted, assert_fn9_unproved};
+use super::postconditions::{assert_complete, assert_postcondition_refuted, assert_postcondition_unproved};
 use super::{assert_rule, assert_rule_kind, with_semantics};
 
-// [FN-9, CALL-4, MSR-3, ENT-2, ENT-5] v0.80: integer fields of struct and Box
+// [REL-3, MSR-3, STATE-1, STATE-3] v0.80: integer fields of struct and Box
 // results and of routed success payloads, the `Some` route, widening
 // conversions in relation terms, and the exit state of a written reference
 // parameter's integer field.
@@ -293,7 +293,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_unproved(source);
+    assert_postcondition_unproved(source);
 }
 
 #[test]
@@ -627,7 +627,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_refuted(source);
+    assert_postcondition_refuted(source);
 }
 
 const FIND_SPACE: &str = "fn find_space(data: &[u8]) -> result: Option<u64> reads(data) contract {\n  ensures when Some(value: found): found < data^.len;\n} {\n  let length = data^.len;\n  let pos = 0_u64;\n  loop (\n    invariant bounded: pos <= length\n  ) {\n    if pos >= length {\n      break;\n    }\n    let byte = data^[pos];\n    if byte == 32_u8 {\n      return Some<u64>(value: pos);\n    }\n    set pos = pos + 1_u64;\n  }\n  return None<u64>();\n}\n\n";
@@ -700,7 +700,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_refuted(unproved);
+    assert_postcondition_refuted(unproved);
 
     let only_none = br#"fn never(limit: u64) -> result: Option<u64> pure contract {
   ensures when Some(value: found): found < limit;
@@ -776,5 +776,5 @@ fn main() -> status: std::process::ExitStatus pure {{
         )
     };
     assert_complete(source("0_u64").as_bytes());
-    assert_fn9_refuted(source("1_u64").as_bytes());
+    assert_postcondition_refuted(source("1_u64").as_bytes());
 }

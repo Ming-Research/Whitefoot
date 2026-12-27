@@ -125,7 +125,7 @@ fn a_payload_is_not_selected_after_a_write_to_a_later_arm() {
     );
 }
 
-/// [REF-1, ENT-3.S15] an arm's variant fact serves a payload selected again
+/// [REF-1, STATE-2] an arm's variant fact serves a payload selected again
 /// through the same subscript of a joined reference, until a write of the
 /// subscript's binding or of the element in the second arm.
 #[test]

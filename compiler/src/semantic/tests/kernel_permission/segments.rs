@@ -1,5 +1,5 @@
-//! [REF-4, OP-15] the new checker's permission of a segment reference's
-//! formation beside a statement that replaces the whole or writes a segment.
+//! [REF-4, OP-15] the checker's permission of a segment reference's formation beside a statement
+//! that replaces the whole or writes a segment.
 
 use super::super::segment_references::{FUNCTIONS, corners};
 use super::{concrete, grants, kind, only_loop, report};

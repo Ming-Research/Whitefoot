@@ -116,7 +116,7 @@ const ROOT_BODY: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {\
 fn shared_declaration_reads_preserve_each_modules_reached_items() {
     // The program of `a_declaration_reached_through_a_result_type_is_read`, with
     // an empty module, a repeated call for independent queries, and a function
-    // whose postcondition alone names a constant of `base` (provisional, FN-9).
+    // whose postcondition alone names a constant of `base` (provisional, REL-3).
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
@@ -535,7 +535,7 @@ fn an_importer_reads_only_what_its_check_reached_of_an_interface() {
     );
 }
 
-/// [MOD-8, FN-9] a caller's verdict reads the interface of the generic
+/// [MOD-8, REL-3] a caller's verdict reads the interface of the generic
 /// function it supplies an actual to, never that function's body: when
 /// the body starts calling the supplied actual, the caller's recorded
 /// verdict and the root's are reused, and only the callee's module and
@@ -977,7 +977,7 @@ fn receipt_program(clamp_bound: u64, kept: u64, clamp_fallback: u64) -> String {
     )
 }
 
-/// [MOD-8, FN-9] proof receipts change which analyses a check runs and
+/// [MOD-8, REL-3] proof receipts change which analyses a check runs and
 /// never its verdict. A body edit that keeps a function's boundary
 /// reanalyzes that function alone; a changed `ensures` also reanalyzes
 /// the callers whose proofs read it, and no caller further out; a
@@ -1026,7 +1026,7 @@ fn a_proof_receipt_is_reused_exactly_while_its_analysis_inputs_are_unchanged() {
     );
 }
 
-/// [MOD-8, RANGE-2, ENT-3.S7] a reused receipt retains the ordinary operand
+/// [MOD-8, DER-1, STATE-2] a reused receipt retains the ordinary operand
 /// intervals a later range walk needs. Warm and fresh checks agree, including
 /// after a callee's range requirement becomes stronger than the caller's fact.
 #[test]
@@ -3418,8 +3418,8 @@ fn an_entry_build_reuses_every_analysis_its_module_verdicts_recorded() {
     );
 }
 
-/// [GRAM-10, TYPE-6] a module alias is in both use classes, so a match binder
-/// of its spelling competes with it, and GRAM-10, which owns binder
+/// [GRAM-8, TYPE-6] a module alias is in both use classes, so a match binder
+/// of its spelling competes with it, and GRAM-8, which owns binder
 /// freshness, reports it rather than TYPE-6.
 #[test]
 fn a_match_binder_beside_a_module_alias_is_a_binder_freshness_error() {

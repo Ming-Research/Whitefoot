@@ -1,9 +1,9 @@
 //! What a reserved lowercase spelling is, and the rename that frees a name
-//! written with one [FORM-3, OP-1].
+//! written with one [FORM-3, OP-17].
 //!
 //! Three closed sets take a lowercase spelling away from names: the fixed
 //! words of the grammar, which IDENT excludes [FORM-3], and the mode words
-//! and dotless operation names, which no declaration may use [OP-1]. A
+//! and dotless operation names, which no declaration may use [OP-7]. A
 //! rejection that only says the slot expected an IDENT, or names the set by
 //! an index into it, leaves the writer to guess why `copy` or `checked` is not
 //! a name. Each sentence here is derived from the set's own data, the
@@ -25,7 +25,7 @@ use crate::syntax::terminal::{FixedTerminal, TerminalPredicate, is_identifier};
 enum Reservation {
     /// A fixed word of the grammar, which IDENT excludes [FORM-3].
     GrammarWord(FixedTerminal),
-    /// A mode word or a dotless operation name [OP-1].
+    /// A mode word or a dotless operation name [OP-7].
     LowerName(ReservedNameClass),
 }
 
@@ -144,7 +144,7 @@ fn writes(node: GrammarNodeId, terminal: FixedTerminal) -> bool {
 
 /// The operation spellings a mode word suffixes, in operation-table order:
 /// the operator forms such as `+checked` and the dotted names such as
-/// `ineg.checked` [GRAM-1, OP-1].
+/// `ineg.checked` [GRAM-1, OP-17].
 fn mode_spellings(mode: &str) -> Vec<&'static str> {
     OPERATION_FAMILIES
         .iter()
@@ -277,7 +277,7 @@ mod tests {
             .collect()
     }
 
-    /// [FORM-3, OP-1] every reserved spelling has a class and a description
+    /// [FORM-3, OP-7] every reserved spelling has a class and a description
     /// of what occupies it, so no rejection of a name falls back to the bare
     /// expectation list or an index into a set.
     #[test]

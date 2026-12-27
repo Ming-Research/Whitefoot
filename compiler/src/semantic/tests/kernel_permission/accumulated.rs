@@ -1,10 +1,8 @@
-//! [PAR-4, PAR-2] what one iteration may do with two places that may be one
-//! cell. The verdicts are read off the draft: an operation accumulation
-//! applies one row to the value read from the cell "with no write of that cell
-//! between that read and this write", and every other access of the cell is a
-//! read "whose value reaches only that member's accumulating writes of the
-//! cell, as their old value". A loop refused here gives, overlapped, a result
-//! it cannot give in order.
+//! [PAR-4, PAR-2] what one iteration may do with two places that may be one cell. The verdicts are
+//! read off the specification: an operation accumulation applies one row to the value read from the
+//! cell "with no write of that cell between that read and this write", and every other access of
+//! the cell is a read "whose value reaches only that member's accumulating writes of the cell, as
+//! their old value". A loop refused here gives, overlapped, a result it cannot give in order.
 
 use super::{MAIN, concrete_of, function, judged, kind, report};
 

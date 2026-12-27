@@ -30,7 +30,7 @@ enum Position {
 #[derive(Clone, Debug, PartialEq)]
 enum NamedStep {
     /// A field, content, payload, window part, or the descriptor word a
-    /// measure reads [MSR-2] (`NamedStep::below`).
+    /// measure reads [STATE-1] (`NamedStep::below`).
     Below(CheckedEffectStep),
     Index(Position),
     Page(Position),

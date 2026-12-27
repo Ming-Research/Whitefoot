@@ -203,7 +203,7 @@ pub(crate) struct Named {
     pub(crate) arguments: Result<Arguments, FormationFailure>,
     /// The range fact the lexical lookup found: a range requirement of the
     /// function or a range invariant of an enclosing loop header; `Err`
-    /// where the name is found and the new formation formed no fact for it.
+    /// where the name is found and the formation formed no fact for it.
     pub(crate) lexical: Option<Result<(NodePath, Formed<Read>), String>>,
     /// The invariant the type of the first value declares under that name,
     /// over its binder as the parameter 0, or why it is not formed.
@@ -246,8 +246,7 @@ pub(crate) enum Outcome {
     /// The steps hold and the target is not derived with them: the place
     /// that owes the target rejects [REL-6, PAR-3].
     TargetNotDerived(Judged),
-    /// A form the new checker cannot judge yet: a compiler capability gap,
-    /// never a source verdict.
+    /// A form the checker cannot judge yet: a compiler capability gap, never a source verdict.
     Unsupported { stage: Stage, why: String },
 }
 

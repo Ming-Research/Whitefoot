@@ -280,9 +280,9 @@ fn rich(stream: &mut Stream) -> Problem {
     problem
 }
 
-/// [DER-1] step 4: at each level the checker refutes the problems the
-/// draft's sentences refute and no other, and an open outcome names the
-/// joins those sentences leave undecided once the problem is settled.
+/// [DER-1] step 4: at each level the checker refutes the problems the specification's sentences
+/// refute and no other, and an open outcome names the joins those sentences leave undecided once
+/// the problem is settled.
 #[test]
 fn the_decision_is_the_one_the_specification_s_sentences_give() {
     let mut stream = Stream(0x1749_0002);

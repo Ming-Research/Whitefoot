@@ -1,7 +1,6 @@
-//! [PAR-1, PAR-4] what the new checker answers beside its verdicts, for
-//! lowering: which accumulated cells two iterations may share, and whether
-//! two statements of a run may be handed out together for the storage one
-//! releases and the other borrows.
+//! [PAR-1, PAR-4] what the checker answers beside its verdicts, for lowering: which accumulated
+//! cells two iterations may share, and whether two statements of a run may be handed out together
+//! for the storage one releases and the other borrows.
 
 use super::{Apart, BOUNDED_APART, FunctionRecord, MAIN, concrete, concrete_of, function, judged, kind, only_loop, report};
 use crate::OverlapLowering;
@@ -56,7 +55,7 @@ fn a_certified_loop_shares_the_cells_its_certificate_does_not_separate() {
             "      set out^[e] = k;\n    }\n",
             "      set out^[e] = k;\n      if e < sums^.len {\n        set sums^[e] = sums^[e] +wrap k;\n      }\n    }\n    let x = h^[k];\n    if x < hist^.len {\n      set hist^[x] = hist^[x] +wrap 1_u64;\n    }\n",
         );
-    // The active checker's own verdict on it is no concern here.
+    // The checker's verdict on it is no concern here.
     let functions = judged(&format!("{source}{MAIN}")).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
     assert_eq!(only_loop(&functions, "scatter_bounded").apart, Some(Apart::Holds), "{}", report(&functions, "scatter_bounded"));
     assert_eq!(shared(&functions, "scatter_bounded", 0), [false, true], "{}", report(&functions, "scatter_bounded"));
@@ -153,9 +152,9 @@ fn boundaries(source: &str, name: &str) -> Vec<(String, String, bool)> {
         .collect()
 }
 
-/// [PAR-1, OWN-7] the new checker answers whether two ends are apart for each
-/// kind of end: owning ranges by what bounds them, a range only borrowed, the
-/// old owner a `set` displaces, and an owner slot loaded on the way.
+/// [PAR-1, OWN-7] the checker answers whether two ends are apart for each kind of end: owning
+/// ranges by what bounds them, a range only borrowed, the old owner a `set` displaces, and an owner
+/// slot loaded on the way.
 #[test]
 fn storage_ends_are_apart_where_the_state_shows_it() {
     let found = |source: &str, name: &str| {
@@ -309,9 +308,8 @@ fn last_alone(cases: &[LastAlone]) -> String {
     )
 }
 
-/// The exit status of the program of `cases` lowered by the table the new
-/// checker's permission of its loops gives, or why it does not lower, with how
-/// each loop splits.
+/// The exit status of the program of `cases` lowered by the table the checker's permission of its
+/// loops gives, or why it does not lower, with how each loop splits.
 fn last_alone_status(cases: &[LastAlone]) -> (Result<Option<i32>, String>, Vec<Split>) {
     let source = last_alone(cases);
     let functions = judged(&source).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();

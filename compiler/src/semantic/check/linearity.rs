@@ -69,7 +69,7 @@ impl LinearityClass {
 }
 
 impl<'unit> TypeContext<'unit> {
-    /// [PROV-6, STOR-5] whether this type is or reaches a view, which owns
+    /// [PROV-6, TYPE-8] whether this type is or reaches a view, which owns
     /// nothing and contributes no release-graph node.
     pub(in crate::semantic) fn is_loan_bearing(&self, ty: CheckedType) -> Result<bool, CheckStop> {
         let mut visited = HashSet::new();
@@ -578,11 +578,10 @@ impl<'unit> TypeContext<'unit> {
         }
         self.written_generic_bound(node)
     }
-    /// [PROV-6] an instantiation whose argument's class does not satisfy the
-    /// written bound is refused at the call, naming the parameter, the bound
-    /// and the argument. The caller gives the rule: the draft judges an
-    /// instantiation by FN-2, and the bound a window row's record places on
-    /// the element type by PROV-6 [OP-10].
+    /// [PROV-6] an instantiation whose argument's class does not satisfy the written bound is
+    /// refused at the call, naming the parameter, the bound and the argument. The caller gives the
+    /// rule: the specification judges an instantiation by FN-2, and the bound a window row's record
+    /// places on the element type by PROV-6 [OP-10].
     ///
     /// The bound is a capability filter, so it is a ceiling and not an
     /// equality: no bound accepts every class, `drop` accepts copy and

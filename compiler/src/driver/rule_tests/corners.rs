@@ -1,9 +1,8 @@
-//! Corner cases of what the new checker answers from the draft's rules:
-//! reads of a named constant through every place that may name it [STATE-2,
-//! STATE-3], const expressions of several types [CONST-1], the inputs of a
-//! loop header [STATE-5, REL-4] and what a growing loop keeps [OP-10].
-//! Every verdict follows from the rule its test names, and a rejected case
-//! says at which input its relation is false.
+//! Corner cases of what the checker answers from the specification's rules: reads of a named
+//! constant through every place that may name it [STATE-2, STATE-3], const expressions of several
+//! types [CONST-1], the inputs of a loop header [STATE-5, REL-4] and what a growing loop keeps
+//! [OP-10]. Every verdict follows from the rule its test names, and a rejected case says at which
+//! input its relation is false.
 
 use super::refusals::{assert_refused, module_verdict_of, verdict_of};
 use super::requirement_subscripts::{decided, field};
@@ -19,7 +18,7 @@ fn assert_accepted(cases: &[(&str, String)]) {
             (!accepted).then(|| format!("{name}: {said}"))
         })
         .collect::<Vec<_>>();
-    assert!(missed.is_empty(), "not accepted by the new checker:\n{}", missed.join("\n"));
+    assert!(missed.is_empty(), "not accepted by the checker:\n{}", missed.join("\n"));
 }
 
 /// `probe` over `i < 3`, whose `body` gives `x`, owing `floor <= x <= limit`.

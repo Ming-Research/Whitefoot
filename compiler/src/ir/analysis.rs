@@ -392,13 +392,13 @@ pub struct IrAnalysisCall {
 /// They run nothing and are erased before the run phase.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IrProof {
-    /// One requirement of the function, holding at entry [FN-8].
+    /// One requirement of the function, holding at entry [REL-3].
     Requirement { ordinal: u32 },
-    /// One written invariant of a loop, at its header [INV-1].
+    /// One written invariant of a loop, at its header [REL-3].
     LoopInvariant { loop_id: CheckedLoopId, ordinal: u32 },
-    /// One local invariant and its `use` steps [INV-1, PRF-1].
+    /// One local invariant and its `use` steps [REL-3, PRF-1].
     SourceProof(Box<CheckedSourceProof>),
-    /// One postcondition relation, owed at this return [FN-9]. The value is
+    /// One postcondition relation, owed at this return [REL-6]. The value is
     /// the returned value.
     Postcondition { record: u32, value: IrValueId },
     /// One other obligation record of the checked function, owed here.

@@ -1,9 +1,8 @@
-//! [PAR-3] separation certificates of functions the new checker decides: one
-//! inside another, in generic functions, over ranges of one iteration, and
-//! beside accumulating accesses. The expected verdicts follow from the rule: a
-//! certificate holds where, for any two distinct values of the binder in the
-//! range, each pair of accesses with a write is disjoint or accumulates one
-//! cell in the loop body itself, and one that does not hold rejects.
+//! [PAR-3] separation certificates of functions the checker decides: one inside another, in generic
+//! functions, over ranges of one iteration, and beside accumulating accesses. The expected verdicts
+//! follow from the rule: a certificate holds where, for any two distinct values of the binder in
+//! the range, each pair of accesses with a write is disjoint or accumulates one cell in the loop
+//! body itself, and one that does not hold rejects.
 
 use super::requirement_subscripts::decided_of;
 use super::{MAIN, span};
@@ -12,9 +11,8 @@ use super::{MAIN, span};
 const APART: &str = "apart(i, j) {
     }";
 
-/// Checks each program, every instance of whose `probe` the new checker
-/// decides: `None` where it is accepted, and else the rule and the line of
-/// the loop, by its text, whose certificate is cited.
+/// Checks each program, every instance of whose `probe` the checker decides: `None` where it is
+/// accepted, and else the rule and the line of the loop, by its text, whose certificate is cited.
 fn each(cases: &[(&str, String, Option<&str>)]) {
     let mut wrong = Vec::new();
     for (name, items, expected) in cases {

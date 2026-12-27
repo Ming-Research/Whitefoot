@@ -926,7 +926,7 @@ impl<'unit> Checker<'_, 'unit> {
         Err(SemanticCompilerFailure::InvalidResolution.into())
     }
 
-    /// [REF-1, ENT-3.S15] a new payload selection needs a current arm
+    /// [REF-1, STATE-2] a new payload selection needs a current arm
     /// witness for every possible enum the written prefix can name.
     pub(in crate::semantic::check) fn require_payload_variant(
         &self,
@@ -2109,7 +2109,7 @@ impl<'unit> TypeContext<'unit> {
                 return Ok(());
             }
             if self.declarations.tree.subscript_offset(suffix)?.is_some() {
-                // [MSR-2] a write at an element position reaches that
+                // [STATE-1] a write at an element position reaches that
                 // element's own storage; the offset carries no member name.
                 ty = match ty {
                     CheckedType::Array { element, .. } | CheckedType::Window { element, .. } => {
@@ -2204,7 +2204,7 @@ impl<'unit> TypeContext<'unit> {
         })
     }
 
-    /// The text of a place the new checker left open.
+    /// The text of a place the checker left open.
     pub(in crate::semantic::check) fn render_open_place(
         &self,
         place: &OpenPlace,

@@ -7,7 +7,7 @@
 
 use super::super::{Scripted, forms_of, kept, next, proved, return_point, storage_root, with_sources_of};
 use super::{
-    LEAVES, NEED, RUNS, at_most, at_most_claim, call_of, carried_drafts, nominal, records_of, returned,
+    LEAVES, NEED, RUNS, at_most, at_most_claim, call_of, carried_goals, nominal, records_of, returned,
 };
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrTerminator};
 use crate::semantic::kernel::derive::Outcome;
@@ -89,11 +89,10 @@ fn returned_at(form: &KeptForm, state: &mut State<'_>, point: Point) -> ValueId 
     state.class(*value).expect("a class")
 }
 
-/// [REL-3, INV-2] a result whose type carries a payload's invariant owes it
-/// at each exit only where the exit returns the payload's variant: judged
-/// at the exit that returns `Picked`, over that payload's field, assuming
-/// the variant, and not selected at the exit that returns `Neither`; no
-/// draft-only goal stands beside the record at either exit.
+/// [REL-3, INV-2] a result whose type carries a payload's invariant owes it at each exit only where
+/// the exit returns the payload's variant: judged at the exit that returns `Picked`, over that
+/// payload's field, assuming the variant, and not selected at the exit that returns `Neither`; no
+/// own goal stands beside the record at either exit.
 #[test]
 fn a_routed_result_owes_its_payloads_invariant_only_at_the_variants_exit() {
     let items = format!("{LEAVES}{CHOICE}");
@@ -138,7 +137,7 @@ fn a_routed_result_owes_its_payloads_invariant_only_at_the_variants_exit() {
                 block,
                 index: kept.form.blocks[block.index()].instructions.len(),
             };
-            assert!(carried_drafts(sources, end).is_empty(), "the record owes it at {end:?}");
+            assert!(carried_goals(sources, end).is_empty(), "the record owes it at {end:?}");
         }
     });
 }
@@ -184,14 +183,14 @@ fn a_formation_owes_its_parts_invariants_over_the_formed_value() {
         expected.sort_by_key(|claim| format!("{claim:?}"));
         assert_eq!(claims, expected, "each record over the value its own formation forms");
         assert_eq!(
-            carried_drafts(sources, *outer_at),
+            carried_goals(sources, *outer_at),
             vec![at_most_claim(part_v, 9)],
             "the Mid's formation owes its leaf part's invariant over its field"
         );
         let result = returned(kept, state);
         let part_v = state.sub(result, vec![Step::Field(1), Step::Field(0)]).expect("a part");
         assert_eq!(
-            carried_drafts(sources, return_point(&kept.form)),
+            carried_goals(sources, return_point(&kept.form)),
             vec![at_most_claim(part_v, 9)],
             "the exit owes the result's leaf part's invariant"
         );
@@ -200,7 +199,7 @@ fn a_formation_owes_its_parts_invariants_over_the_formed_value() {
 
 /// [REL-3] a written reference's carried invariant is a postcondition over
 /// its referent's exit version, owed at every exit: the propagated error
-/// exit [FN-9] and the return alike; a reference the function only reads
+/// exit [REL-3] and the return alike; a reference the function only reads
 /// owes nothing at its exit. After a call, the caller holds it of the
 /// referent's new version.
 #[test]
@@ -236,7 +235,7 @@ fn a_written_references_invariant_is_owed_at_every_exit_and_given_after_the_call
         .collect::<Vec<_>>();
     assert_eq!(ends.len(), 2, "the propagated exit and the return");
     for end in ends {
-        judged.extend(carried_drafts(&sources, end).into_iter().map(|claim| (end.block, claim)));
+        judged.extend(carried_goals(&sources, end).into_iter().map(|claim| (end.block, claim)));
         let exit_v = state
             .value_at(end, leaf, &[Step::Field(0)])
             .expect("a value")
@@ -264,7 +263,7 @@ fn a_written_references_invariant_is_owed_at_every_exit_and_given_after_the_call
     with_sources_of(&items, "need", &mut proved(), |kept, _, sources| {
         assert!(
             records_of(kept, RecordKind::CarriedPostcondition).is_empty()
-                && carried_drafts(sources, return_point(&kept.form)).is_empty(),
+                && carried_goals(sources, return_point(&kept.form)).is_empty(),
             "a reference only read owes nothing at the exit: {:?}",
             sources.own_answers
         );
@@ -294,8 +293,8 @@ fn a_range_type_invariant_holds_from_the_entry_as_a_clause() {
         assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
         assert!(
             sources
-                .drafted()
-                .all(|drafted| drafted.kind != OwnKind::CarriedInvariant),
+                .own_goals()
+                .all(|own_goal| own_goal.kind != OwnKind::CarriedInvariant),
             "the entry owes nothing: {:?}",
             sources.own_answers
         );

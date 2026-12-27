@@ -1,105 +1,27 @@
-//! The repairs that put back what a goal lost on the way to it, under the
-//! draft's rules [`crate::RuleSet::Draft`]: the pairs of
-//! [`super::collisions_and_killed_facts`] and
-//! [`super::lost_header_relations`] with the texts the new checker's answers
-//! give, and rejections that name no loss because putting it back would not
-//! prove the goal.
-
-use std::sync::OnceLock;
+//! The repairs that put back what a goal lost on the way to it: the pairs of
+//! [`super::collisions_and_killed_facts`] and [`super::lost_header_relations`] with the texts the
+//! checker's answers give, and rejections that name no loss because putting it back would not prove
+//! the goal.
 
 use super::super::compile;
 use super::collisions_and_killed_facts::COLLISIONS_AND_KILLED_FACTS;
 use super::lost_header_relations::LOST_HEADER_RELATIONS;
-use super::{CompilerLimits, RepairPair, SourceInput};
-
-/// The pair `name` of the active rules, with the rule and the sentences the
-/// draft's rules print for its rejected source.
-fn drafted(name: &str, rule: &'static str, sentences: &'static [&'static str]) -> RepairPair {
-    let active = COLLISIONS_AND_KILLED_FACTS
-        .iter()
-        .chain(LOST_HEADER_RELATIONS)
-        .find(|pair| pair.name == name)
-        .expect("the active rules pin the pair");
-    RepairPair {
-        name: active.name,
-        rejected: active.rejected,
-        rule,
-        sentences,
-        repaired: active.repaired,
-    }
-}
-
-/// Every pair of a lost fact under the draft's rules.
-pub(super) fn lost_facts() -> &'static [RepairPair] {
-    static PAIRS: OnceLock<Vec<RepairPair>> = OnceLock::new();
-    PAIRS.get_or_init(|| {
-        vec![
-            drafted(
-                "bounds-after-a-covering-call.wf",
-                "OP-4",
-                &[
-                    "\n  mechanical_fix: `at < context^.blocks.inner.len` is not proved here, but facts about `context^.blocks.inner.len` that held before the call to `bump` at line 18 would prove it, and its row, which writes `context^`, removed them: where `bump` leaves `context^.blocks.inner.len` unchanged, declare its row as `writes(context.width)`, the paths its body accesses, or state equality of the entry and exit values of `context^.blocks.inner.len` in its `ensures`; or guard the access with `if at < context^.blocks.inner.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare\n",
-                ],
-            ),
-            drafted(
-                "bounds-after-a-call-that-reads-more.wf",
-                "OP-4",
-                &[
-                    "\n  mechanical_fix: `at < context^.blocks.inner.len` is not proved here, but facts about `context^.blocks.inner.len` that held before the call to `note` at line 13 would prove it, and its row, which writes `context^`, removed them: where `note` leaves `context^.blocks.inner.len` unchanged, declare its row as `reads(context.blocks.inner.cap), writes(context.width)`, the paths its body accesses, or state equality of the entry and exit values of `context^.blocks.inner.len` in its `ensures`; or guard the access with `if at < context^.blocks.inner.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare\n",
-                ],
-            ),
-            drafted(
-                "bounds-after-a-window-row.wf",
-                "OP-4",
-                &[
-                    "\n  mechanical_fix: `at < context^.blocks.inner.len` is not proved here, but facts about `context^.blocks.inner.len` that held before the call to `lift_all` at line 21 would prove it, and its row, which writes `context^.blocks.inner`, removed them: where `lift_all` leaves `context^.blocks.inner.len` unchanged, state equality of the entry and exit values of `context^.blocks.inner.len` in its `ensures`; or guard the access with `if at < context^.blocks.inner.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare\n",
-                ],
-            ),
-            drafted(
-                "bounds-after-lost-header-relation.wf",
-                "OP-4",
-                &[
-                    "\n  mechanical_fix: header invariant `fb` (`fp + 4_u64 <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 15 did not prove `fp + 4_u64 <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
-                ],
-            ),
-            drafted(
-                "requirement-after-lost-header-relation.wf",
-                "REL-6",
-                &[
-                    "\n  place: Requirement\n",
-                    "\n  mechanical_fix: header invariant `fb` (`fp + 4_u64 <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 15 did not prove `fp + 4_u64 <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
-                ],
-            ),
-            drafted(
-                "invariant-after-lost-header-relation.wf",
-                "REL-6",
-                &[
-                    "\n  place: LocalInvariant\n",
-                    "\n  mechanical_fix: header invariant `fb` (`fp + 4_u64 <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 15 did not prove `fp + 4_u64 <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
-                ],
-            ),
-            drafted(
-                "postcondition-after-lost-header-relation.wf",
-                "REL-6",
-                &[
-                    "\n  place: Postcondition\n",
-                    "\n  mechanical_fix: header invariant `fb` (`fp + 4_u64 <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 16 did not prove `fp + 4_u64 <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
-                ],
-            ),
-        ]
-    })
-}
+use super::{CompilerLimits, SourceInput};
 
 /// The rejected source of the pair `name`, with `from`, which it has once,
 /// written as `to`.
 fn changed(name: &str, from: &str, to: &str) -> String {
-    let pair = drafted(name, "", &[]);
+    let pair = COLLISIONS_AND_KILLED_FACTS
+        .iter()
+        .chain(LOST_HEADER_RELATIONS)
+        .find(|pair| pair.name == name)
+        .expect("the pair is pinned");
     let source = std::str::from_utf8(pair.rejected).expect("source is text");
     assert_eq!(source.matches(from).count(), 1, "{name}: `{from}`");
     source.replace(from, to)
 }
 
-/// What the draft's rules print for `source`, which they reject under `rule`.
+/// What the specification's rules print for `source`, which they reject under `rule`.
 fn rejection(source: &str, rule: &str) -> String {
     let inputs = [SourceInput::new("lost-facts.wf", source.as_bytes())];
     let failure = compile(&inputs, CompilerLimits::default()).expect_err("the goal is not proved");

@@ -37,10 +37,9 @@ pub(super) const STOR8_NO_HEAP: &str =
     "use a constant-capacity shape, or withdraw the no-heap declaration";
 
 const OPTION_TARGS_EXPECTED: &str = "Option with its type argument written: as a type `Option<u64>`, and as a variant constructor `Some<u64>(value: v)`";
-/// [EFF-1]'s row conditions, each with the repair it admits. The two the
-/// draft alone states, a written measure and a window's part without its
-/// length, carry the row's own paths, so their repairs are written in
-/// `repairs.rs`.
+/// [EFF-1]'s row conditions, each with the repair it admits. The two the specification alone
+/// states, a written measure and a window's part without its length, carry the row's own paths, so
+/// their repairs are written in `repairs.rs`.
 ///
 /// The rule text carries every one of these sentences; the diagnostic did not,
 /// and the blind-writer trial of 2026-08-28 recorded a writer meeting the
@@ -1162,11 +1161,10 @@ impl<'unit> Checker<'_, 'unit> {
         })
     }
 
-    /// One construction cvalue [CONST-2] totally defining a struct-typed
-    /// constant, or under the draft's rules an enum-typed one. The
-    /// constructor's complete instance must match the declared type, and the
-    /// written fields must be the declared fields in exact declared order
-    /// [GRAM-8], each field value a cvalue of the declared field type.
+    /// One construction cvalue [CONST-2] totally defining a struct-typed constant, or an enum-typed
+    /// one. The constructor's complete instance must match the declared type, and the written
+    /// fields must be the declared fields in exact declared order [GRAM-8], each field value a
+    /// cvalue of the declared field type.
     fn parse_const_construction(
         &mut self,
         check_context: &CheckContext<'_>,
@@ -2427,14 +2425,11 @@ impl<'unit> TypeContext<'unit> {
     /// below the path of a `writes` entry, and no `reads` entry below the path
     /// of another `reads` entry.
     ///
-    /// `pure` is the unique spelling of the empty row. Allocation and release
-    /// carry no effect entry at all [STOR-8], so the row has exactly these two
-    /// categories. Under the draft's rules the entries of one category follow
-    /// the order of the parameters at their roots, and those of one parameter
-    /// the byte order of their paths; the active rules' rejections state no
-    /// order within a category. The draft's rules also refuse a written
-    /// measure other than a window's `len`, and a part or a page of a window
-    /// whose length the row does not name.
+    /// `pure` is the unique spelling of the empty row. Allocation and release carry no effect entry
+    /// at all [STOR-8], so the row has exactly these two categories. The entries of one category
+    /// follow the order of the parameters at their roots, and those of one parameter the byte order
+    /// of their paths. [EFF-1] also refuses a written measure other than a window's `len`, and a
+    /// part or a page of a window whose length the row does not name.
     pub(super) fn parse_effects(
         &self,
         check_context: &CheckContext<'_>,

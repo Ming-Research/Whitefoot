@@ -56,21 +56,8 @@ pub(crate) enum WrittenPremise {
         /// The first value's struct declaration and its instance [FN-2].
         first_type: Option<(DeclarationId, NominalId)>,
     },
-    Retired(Retired),
     /// A step the recorder could not read, and why: the compiler's gap.
     Unread(String),
-}
-
-/// A step spelling the active grammar parses and the draft's does not
-/// [PRF-1].
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum Retired {
-    /// A decimal multiplicity, `use 2 times (..);`.
-    DecimalMultiplicity,
-    /// A bare name, `use NAME;`.
-    BareName,
-    /// A multiplied name, `use m times NAME;`.
-    MultipliedName,
 }
 
 /// One type invariant's name, by the struct that declares it: every
@@ -127,12 +114,11 @@ impl WrittenCertificate {
     /// The steps of the certificate, with each named step's lookups
     /// [PRF-2] as `lookups` finds them, each step inactive at the instance
     /// kept as [`Premise::Inactive`].
-    pub(crate) fn steps(&self, lookups: &dyn Lookups) -> Result<Vec<Step>, NotPosed> {
+    pub(crate) fn steps(&self, lookups: &dyn Lookups) -> Vec<Step> {
         self.steps
             .iter()
             .map(|step| {
                 let premise = match &step.premise {
-                    WrittenPremise::Retired(retired) => return Err(NotPosed::Retired(*retired)),
                     WrittenPremise::Unread(why) => Premise::Unread(why.clone()),
                     premise if (self.concrete && inactive(premise, lookups)) || names_inactive(premise, lookups) => {
                         Premise::Inactive
@@ -164,18 +150,18 @@ impl WrittenCertificate {
                                 .ok()
                                 .filter(|formed| matches!(formed, Formed::Forall(_)))
                                 .map(|formed| (node.clone(), formed))
-                                .ok_or_else(|| "the new formation formed no range fact for the name".to_owned())
+                                .ok_or_else(|| "the formation formed no range fact for the name".to_owned())
                         }),
                         by_type: first_type.and_then(|(declaration, nominal)| {
                             lookups.type_invariant(name, declaration, nominal)
                         }),
                     }),
                 };
-                Ok(Step {
+                Step {
                     node: step.node.clone(),
                     spelling: step.spelling.clone(),
                     premise,
-                })
+                }
             })
             .collect()
     }
@@ -200,7 +186,7 @@ fn inactive(premise: &WrittenPremise, lookups: &dyn Lookups) -> bool {
                     .as_ref()
                     .is_some_and(|node| lookups.range_fact(node).err() == Some(NoFact::Refused))
         }
-        WrittenPremise::Retired(_) | WrittenPremise::Unread(_) => false,
+        WrittenPremise::Unread(_) => false,
     }
 }
 
@@ -212,11 +198,4 @@ fn names_inactive(premise: &WrittenPremise, lookups: &dyn Lookups) -> bool {
         return false;
     };
     lookups.inactive_invariant(name, *declaration, *nominal)
-}
-
-/// Why a certificate is not posed to the new checker.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum NotPosed {
-    /// A step in a spelling the draft's grammar does not admit.
-    Retired(Retired),
 }

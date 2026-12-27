@@ -375,8 +375,7 @@ pub(super) fn shared_runtime_declarations() -> Module {
     module
 }
 
-/// The runtime's entries for maps as ordinary values, which only a program
-/// under the draft's rules has.
+/// The runtime's entries for maps as ordinary values, which only a program has.
 pub(super) fn map_value_declarations() -> Module {
     let mut module = Module::default();
     declare_all(
@@ -1096,7 +1095,7 @@ fn emit_cleanup_jobs(
                             // A boxed runtime-capacity shape is thin: the
                             // cell pointer is the block, whose header and
                             // elements are one allocation, or the shared
-                            // empty header at capacity 0 [STOR-1], which
+                            // empty header at capacity 0 [TYPE-12], which
                             // `wf__heap_give` recognizes and does not free
                             // (compiler/storage-representation); [STOR-3]
                             // frees each allocation the content occupies.

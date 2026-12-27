@@ -1,6 +1,5 @@
-//! [STATE-3, STATE-5, OP-17] The places a step changes, under the draft's
-//! rules: what a splitting row leaves of a window in a row, and what a loop's
-//! header keeps where a front row stands beside another write or behind a
+//! [STATE-3, STATE-5, OP-17] The places a step changes: what a splitting row leaves of a window in
+//! a row, and what a loop's header keeps where a front row stands beside another write or behind a
 //! call. Each program's verdict is the one the rules named beside it give.
 
 use super::{MAIN, assert_accepted, rejected};

@@ -276,12 +276,10 @@ fn reread(two: bool) -> (String, usize) {
     probe.finish()
 }
 
-/// A kept form over a value no join joins, read after `keeping` joins that
-/// each take `x` down by one or keep it (#787's plan review): `x0 + 3 <= w`
-/// gives `w - x >= 3` at every join, and each of two later joins gives
-/// `w - x` or 3. The draft before #787 records the kept form at each join
-/// and each later join reads the last one; the goal needs both later joins'
-/// bounds.
+/// A kept form over a value no join joins, read after `keeping` joins that each take `x` down by
+/// one or keep it (#787's plan review): `x0 + 3 <= w` gives `w - x >= 3` at every join, and each of
+/// two later joins gives `w - x` or 3. The specification before #787 records the kept form at each
+/// join and each later join reads the last one; the goal needs both later joins' bounds.
 fn reread_far(keeping: usize) -> (String, usize) {
     let mut probe = Probe::new(
         "x0: u64, w: u64",
@@ -431,12 +429,11 @@ fn meeting_apart() -> (String, usize) {
     probe.finish()
 }
 
-/// `reread`'s programs with each arm moving its places so that the form
-/// keeps its constant, its margin 0, where `reread` has the margin 1: with
-/// one place, `x` taken down by one; with two, `lo` down and `hi` up. The
-/// draft before #787 records the first join's bound at the fact's constant
-/// and each later join reads it, as it reads `reread`'s; the goal needs both
-/// later joins' bounds.
+/// `reread`'s programs with each arm moving its places so that the form keeps its constant, its
+/// margin 0, where `reread` has the margin 1: with one place, `x` taken down by one; with two, `lo`
+/// down and `hi` up. The specification before #787 records the first join's bound at the fact's
+/// constant and each later join reads it, as it reads `reread`'s; the goal needs both later joins'
+/// bounds.
 fn reread_kept(two: bool) -> (String, usize) {
     if two {
         let mut probe = Probe::new(
@@ -750,16 +747,14 @@ probes! {
     q_reread_k2: reread(false) => true;
     q_reread_two_k2: reread(true) => true;
     q_carry_across_paths: across_paths() => false;
-    // The testing of #787: `reread`'s programs with the margin 0, which the
-    // draft before #787 proves; #787 `equal-bound` option 1 chose to keep
-    // proved what the draft proves.
+    // The testing of #787: `reread`'s programs with the margin 0, which the specification before
+    // #787 proves; #787 `equal-bound` option 1 chose to keep proved what the specification proves.
     q_reread_kept_k2: reread_kept(false) => true;
     q_reread_kept_two_k2: reread_kept(true) => true;
-    // #787's plan review: a kept form over a value no join joins, which
-    // the draft before #787 proves after two and after three keeping joins.
-    // A join records such a form under no rule of #787, so after three the
-    // chain of movement bounds back to the fact at the first fork breaks;
-    // #787 `far-kept-form` option 1 accepts that loss.
+    // #787's plan review: a kept form over a value no join joins, which the specification before
+    // #787 proves after two and after three keeping joins. A join records such a form under no rule
+    // of #787, so after three the chain of movement bounds back to the fact at the first fork
+    // breaks; #787 `far-kept-form` option 1 accepts that loss.
     q_reread_far_k2: reread_far(2) => true;
     q_reread_far_k3: reread_far(3) => false;
     // Places with one value at the fork: a form for each, the others' values

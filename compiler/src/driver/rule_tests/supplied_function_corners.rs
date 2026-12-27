@@ -1,8 +1,7 @@
-//! Corners of the functions supplied for a function parameter or an interface
-//! member. The reference is the draft: [REL-6] judges a binding as one call of
-//! the supplied function, by its own row and contract, on the formal's
-//! parameters; [FN-4] judges it at the entry or the written argument, used or
-//! not; [STATE-3, OWN-7] say which element a row's write leaves. Each accepted
+//! Corners of the functions supplied for a function parameter or an interface member. The reference
+//! is the specification: [REL-6] judges a binding as one call of the supplied function, by its own
+//! row and contract, on the formal's parameters; [FN-4] judges it at the entry or the written
+//! argument, used or not; [STATE-3, OWN-7] say which element a row's write leaves. Each accepted
 //! program stands beside one that breaks the one fact it rests on.
 
 use super::expansion::Modules;
@@ -12,7 +11,7 @@ use crate::semantic::decisions::{Decision, decisions};
 
 #[derive(Clone, Copy, Debug)]
 enum Expect {
-    /// Accepted, every instance of `probe` by the new checker.
+    /// Accepted, every instance of `probe` by the checker.
     Accept,
     /// Rejected under the rule, at the text where one is given.
     Reject(&'static str, &'static str),
@@ -25,7 +24,7 @@ fn hold(programs: Vec<(&str, String, Expect)>) {
     let mut wrong = Vec::new();
     for (name, items, expected) in programs {
         let laid = crate::canonical_format(
-            &[crate::SourceInput::new("draft.wf", items.as_bytes())],
+            &[crate::SourceInput::new("probe.wf", items.as_bytes())],
             crate::FormatGrammar::Program,
             crate::CompilerLimits::default(),
         )

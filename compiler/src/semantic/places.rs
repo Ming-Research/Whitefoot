@@ -9,20 +9,18 @@
 //! reference names, recursively [REF-1].
 //!
 //! [OWN-7] is the single relation every consumer asks: the call-site pairwise
-//! comparison [EFF-5], reference invalidation [REF-2], the [ENT-5] kills, and
+//! comparison [EFF-5], reference invalidation [REF-2], the [STATE-3] kills, and
 //! the [PAR-1] adjacency footprints. Two places fail to overlap exactly when
 //! some step of their common prefix provably selects two different storages,
 //! and a pair no admitted family separates is overlapping. Nothing here may
 //! grow a private second copy of that relation.
 //!
-//! Three of the separations [OWN-7] admits are proofs rather than syntax —
-//! two index steps proved distinct by the fixed [ENT-6] families under
-//! [MSR-4]'s disposition, two range steps proved disjoint by the four
-//! non-strict orderings, and an index step proved outside a range step by
-//! three. Those reach the entailment fragment through [`SeparationOracle`]
-//! and nothing else. A path's captured index and endpoint values are immutable
-//! once captured [REF-1, OWN-7], while the proof that separates two such
-//! values is available only along the control-flow edges it dominates.
+//! Three of the separations [OWN-7] admits are proofs rather than syntax — two index steps proved
+//! distinct by the derivation [DER-1], two range steps proved disjoint by the four non-strict
+//! orderings, and an index step proved outside a range step by three. Those reach the derivation
+//! through [`SeparationOracle`] and nothing else. A path's captured index and endpoint values are
+//! immutable once captured [REF-1, OWN-7], while the proof that separates two such values is
+//! available only along the control-flow edges it dominates.
 
 pub(crate) mod compare;
 mod offsets;
@@ -131,7 +129,7 @@ impl HeaderPositions {
 ///
 /// It stands for no source node: a literal and a const denote one value at
 /// every occurrence, so the identity of the place they index is their value
-/// and not where it was written [REF-1, ENT-2].
+/// and not where it was written [REF-1, STATE-1].
 const VALUE_DETERMINED_CAPTURE: CaptureId = CaptureId::ValueDetermined;
 
 /// The nonidentity marker for a value this relation cannot name.
@@ -142,19 +140,18 @@ const UNKNOWN_CAPTURE: CaptureId = CaptureId::Unknown;
 
 /// The occurrence a current-place capture carries in a goal datum.
 ///
-/// ENT-2 compares the offset's proof path, so a projected field and a bare
+/// STATE-1 compares the offset's proof path, so a projected field and a bare
 /// binding each identify their current value independently of the occurrence.
-/// ENT-5 includes that offset's precise support in every enclosing term; a
+/// STATE-3 includes that offset's precise support in every enclosing term; a
 /// write cannot silently retarget facts about that current value.
 const SPELLING_DETERMINED_CAPTURE: CaptureId = CaptureId::SpellingDetermined;
 
-/// How the entailment fragment reads one captured value [ENT-2].
+/// How the derivation reads one captured value [STATE-1].
 ///
-/// A written literal and a named or generic const are values this relation
-/// decides by itself. A tracked place read at formation is a term the
-/// fragment can reason about but this module cannot, and other values are opaque to
-/// both; each of the latter two is decided, if at all, by the fixed [ENT-6]
-/// families through [`SeparationOracle`].
+/// A written literal and a named or generic const are values this relation decides by itself. A
+/// tracked place read at formation is a term the derivation can reason about but this module
+/// cannot, and other values are opaque to both; each of the latter two is decided, if at all, by
+/// the derivation [DER-1] through [`SeparationOracle`].
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum CapturedTerm {
     /// A written integer literal.
@@ -282,7 +279,7 @@ impl CapturedValue {
         )
     }
 
-    /// The identity this capture carries inside a goal datum [ENT-2].
+    /// The identity this capture carries inside a goal datum [STATE-1].
     ///
     /// A goal datum is compared structurally, so a place written twice is one
     /// term only when its subscripts are one value there. A written literal
@@ -304,7 +301,7 @@ impl CapturedValue {
                     ..self
                 }
             }
-            // ENT-2 compares a current binding or projected proof path.
+            // STATE-1 compares a current binding or projected proof path.
             // The occurrence is dropped here, not in `provably_same`:
             // term identity under-approximates aliasing while [OWN-7]'s
             // overlap relation over-approximates it, and a binding's two
@@ -354,9 +351,9 @@ impl CapturedValue {
         }
     }
 
-    /// The half of [OWN-7]'s index separation this module settles without a
-    /// proof: two written literals of different value select two slots.
-    /// Every other pair is the fixed [ENT-6] families' question.
+    /// The half of [OWN-7]'s index separation this module settles without a proof: two written
+    /// literals of different value select two slots. Every other pair is the derivation's question
+    /// [DER-1].
     pub(crate) const fn literals_distinct(self, other: Self) -> bool {
         matches!(
             (self.term, other.term),
@@ -365,7 +362,7 @@ impl CapturedValue {
     }
 
     /// The support one captured value contributes to every measure term of
-    /// the place it occurs in [ENT-5]: the binding it read, where the
+    /// the place it occurs in [STATE-3]: the binding it read, where the
     /// binding's spelling still names that value.
     pub(crate) const fn support(self) -> Option<BindingId> {
         match self.term {
@@ -415,7 +412,7 @@ impl CapturedRange {
         })
     }
 
-    /// The identity this range carries inside a goal datum [ENT-2]. A range
+    /// The identity this range carries inside a goal datum [STATE-1]. A range
     /// keeps its formation captures, under which its endpoint images are
     /// filed. `s.all` files none and names one run while `s` is not written,
     /// so its formation is no part of a term.
@@ -507,7 +504,7 @@ pub(crate) enum PlaceStep {
     /// `Box.inner` selection [TYPE-9]. Its position in the path is preserved.
     Deref,
     /// One enum payload step, available under the refinement fact that the
-    /// enum currently holds this variant [REF-1, ENT-3.S15].
+    /// enum currently holds this variant [REF-1, STATE-2].
     Payload { variant: u32, field: u32 },
     /// One [OP-4] subscript. The offset is logical; the slot it selects is
     /// `(r.head + i) mod r.cap`, which is [WIN-1]'s business and no rule of
@@ -616,7 +613,7 @@ impl PlaceStep {
         }
     }
 
-    /// [ENT-2] only a terminal page step can name a page-reference
+    /// [STATE-1] only a terminal page step can name a page-reference
     /// formation's captured extent. Below it the path selects storage, so
     /// the page selector compares by the same rule as an ordinary index.
     fn proof_identity(self, terminal: bool) -> Self {
@@ -628,7 +625,7 @@ impl PlaceStep {
         }
     }
 
-    /// Projected selector support of a current place [ENT-5]. A bound page's
+    /// Projected selector support of a current place [STATE-3]. A bound page's
     /// captured length does not depend on later values of its selector.
     pub(crate) fn projected_offset_support(&self) -> Option<CapturedPlaceId> {
         match self {
@@ -683,25 +680,21 @@ enum StepSeparation {
 /// [WIN-2]'s conditional answers for an index or a range beside a window
 /// part, and whether [WIN-2]'s fixed answers apply at all.
 ///
-/// [OWN-7] decides two index steps "by the fixed [ENT-6] families under
-/// [MSR-4]'s disposition", two range steps by four named non-strict
-/// orderings and an index beside a range by three, so the relation cannot be
-/// purely syntactic. This trait is the
-/// one seam through which it reaches the entailment fragment; every
-/// implementation answers from the fixed families and from nothing else, and
-/// answering `false` to any of its questions is always sound because a pair no
-/// admitted family discharges is overlapping. [WIN-2]'s fixed answers hold
-/// only between places that read one `r.len`, so whether they apply is a
-/// question every implementation answers for its own consumer rather than a
-/// default this trait assumes.
+/// [OWN-7] decides two index steps by the derivation [DER-1], two range steps by four named
+/// non-strict orderings and an index beside a range by three, so the relation cannot be purely
+/// syntactic. This trait is the one seam through which it reaches the derivation; every
+/// implementation answers from it and from nothing else, and answering `false` to any of its
+/// questions is always sound because a pair no admitted family discharges is overlapping. [WIN-2]'s
+/// fixed answers hold only between places that read one `r.len`, so whether they apply is a
+/// question every implementation answers for its own consumer rather than a default this trait
+/// assumes.
 ///
 /// The caller supplies the proof evidence available at the current program
 /// point. Nothing in a resolved path can move under it: the captured index
 /// and endpoint values are immutable mathematical values [OWN-7, REF-1], but
 /// a proof relating those values is available only on edges it dominates.
 pub(crate) trait SeparationOracle {
-    /// Two index steps of one base whose offsets the fixed [ENT-6] families
-    /// prove distinct.
+    /// Two index steps of one base whose offsets the derivation [DER-1] proves distinct.
     fn indices_distinct(&self, left: CapturedValue, right: CapturedValue) -> bool;
 
     /// Two range steps under containing paths that are identical step for
@@ -723,7 +716,7 @@ pub(crate) trait SeparationOracle {
     /// state discharged its [OP-4] obligation there, and a reference into a
     /// window stays valid only while that bound holds [OP-10], so both are
     /// live; a fact's place is live where the event's entry state derives the
-    /// bound [ENT-5], and an index an effect row takes from another argument
+    /// bound [STATE-3], and an index an effect row takes from another argument
     /// where the call's entry state derives it [EFF-5].
     fn index_is_live(&self, window: &ResolvedPlace, index: CapturedValue) -> bool;
 
@@ -843,7 +836,7 @@ impl ResolvedPlace {
         }
     }
 
-    /// The [ENT-2] steps shared by term and Goal formation. Resolved storage
+    /// The [STATE-1] steps shared by term and Goal formation. Resolved storage
     /// paths retain their evaluation captures for effects and overlap.
     pub(crate) fn proof_steps(&self) -> impl Iterator<Item = PlaceStep> + '_ {
         self.path
@@ -852,7 +845,7 @@ impl ResolvedPlace {
             .map(|(position, step)| step.proof_identity(position + 1 == self.path.len()))
     }
 
-    /// The identity this place carries as an [ENT-2] term.
+    /// The identity this place carries as a [STATE-1] term.
     ///
     /// A term is interned by its path, so `rows[0_u64].len` written twice is
     /// one measure term only when the two paths are equal there. A written
@@ -1016,10 +1009,10 @@ impl ResolvedPlace {
     }
 
     /// Whether this path names one place at every evaluation that reads it
-    /// [REF-1, ENT-2]: no `R.**` cover, and every captured selector is a
+    /// [REF-1, STATE-1]: no `R.**` cover, and every captured selector is a
     /// formation's own evaluation rather than a loop-header target identity,
     /// which stands for a different selection in each iteration, or the
-    /// unknown-offset marker every such offset shares. No [ENT-2] term spells
+    /// unknown-offset marker every such offset shares. No [STATE-1] term spells
     /// a selection of entries, whose length is a term of the reference that
     /// holds it [SHARE-2], so a path through one describes no other term.
     pub(crate) fn is_exact_path(&self) -> bool {
@@ -1032,7 +1025,7 @@ impl ResolvedPlace {
         self.path.iter().all(|step| match step {
             PlaceStep::Descendant(_) | PlaceStep::Entries(_) => false,
             PlaceStep::Index(index) | PlaceStep::Page(index) => {
-                // ENT-2 admits projected offsets as terms without extending
+                // STATE-1 admits projected offsets as terms without extending
                 // its literal/const/binding selectors for exact aliases, and
                 // a computed offset is neither.
                 identified(index)
@@ -1304,7 +1297,7 @@ fn separation(
             }
         }
         // Each measure is a distinct descriptor word and overlaps no slot
-        // [WIN-2, MSR-2]. A write of len does not write cap or head.
+        // [WIN-2, STATE-1]. A write of len does not write cap or head.
         (PlaceStep::Measure(left), PlaceStep::Measure(right)) => {
             if left.support_word() == right.support_word() {
                 StepSeparation::Same
@@ -1334,7 +1327,7 @@ fn separation(
     }
 }
 
-/// [SHARE-2, MSR-2] whether one of two paths, which meet at `depth`, ends in
+/// [SHARE-2, STATE-1] whether one of two paths, which meet at `depth`, ends in
 /// the length of the entries a key set selects and the other reaches an entry
 /// of the same map, by one key or below a selection.
 ///
@@ -1472,13 +1465,11 @@ impl SeparationOracle for EveryPositionSeparable {
 
 /// The oracle of a consumer that holds no proof state [OWN-7].
 ///
-/// Every proof answer is `false`, which is the relation's own default: a pair
-/// no admitted family discharges overlaps. The bounds by `r.len` are the
-/// exception: every index or range these consumers meet beside a window part
-/// was formed in the compared state under its bound, or is named by a
-/// reference valid only while that bound holds. A consumer that needs the
-/// proved half records the pair for the entailment fragment instead of
-/// guessing here.
+/// Every proof answer is `false`, which is the relation's own default: a pair no admitted family
+/// discharges overlaps. The bounds by `r.len` are the exception: every index or range these
+/// consumers meet beside a window part was formed in the compared state under its bound, or is
+/// named by a reference valid only while that bound holds. A consumer that needs the proved half
+/// records the pair for the derivation instead of guessing here.
 ///
 /// Every consumer compares places of one program state: an [OP-12] target
 /// against its callee's row, a live reference against a write at that
@@ -2228,7 +2219,7 @@ mod tests {
         assert_ne!(range.start.capture, range.end.capture);
     }
 
-    /// [ENT-2] a path is exact only where each evaluation reading it names
+    /// [STATE-1] a path is exact only where each evaluation reading it names
     /// one place: a formation's own captures qualify, while a loop-header
     /// target identity, the shared unknown-offset marker and an `R.**` cover
     /// each stand for more than one place.
@@ -2356,10 +2347,9 @@ mod tests {
         }
     }
 
-    /// The oracle a consumer with no ProofContext in hand would supply
-    /// [OWN-8] for two places of one state: every proof answer `false`, which
-    /// denies each separation the fixed families might have discharged, so
-    /// the relation degrades to "overlapping" and never to "disjoint".
+    /// The oracle a consumer with no state in hand would supply [OWN-8] for two places of one
+    /// state: every proof answer `false`, which denies each separation the derivation might have
+    /// discharged, so the relation degrades to "overlapping" and never to "disjoint".
     const DENIED: Proves = Proves {
         indices: false,
         ranges: false,
@@ -2421,10 +2411,10 @@ mod tests {
         assert!(map.overlaps(&denied, &one, &other));
     }
 
-    /// [OWN-7] two index steps separate when two written literals differ, and
-    /// otherwise only when the fixed [ENT-6] families discharge it.
+    /// [OWN-7] two index steps separate when two written literals differ, and otherwise only when
+    /// the derivation [DER-1] discharges it.
     #[test]
-    fn index_steps_reach_the_entailment_families() {
+    fn index_steps_reach_the_derivation() {
         let denied = DENIED;
         let proving = Proves {
             indices: true,
@@ -2777,7 +2767,7 @@ mod tests {
         assert!(overlap(&entries(1, &[]), &entries(4, &[])));
     }
 
-    /// [MSR-2, SHARE-2] the length of a selection is its set's and lies in no
+    /// [STATE-1, SHARE-2] the length of a selection is its set's and lies in no
     /// entry, whichever subscript reaches the entry; a write of the whole map
     /// or of the selection itself still reaches it.
     #[test]
@@ -2977,7 +2967,7 @@ mod tests {
         assert!(!window.is_exact_path());
     }
 
-    /// [REF-1, ENT-2] after its binding is written, an index a path captured
+    /// [REF-1, STATE-1] after its binding is written, an index a path captured
     /// keeps the evaluation it read and loses the binding's spelling: its goal
     /// identity is its own occurrence, it is still the same value as that
     /// occurrence, and it no longer depends on the binding. An index of
@@ -3016,7 +3006,7 @@ mod tests {
             [(CaptureId::source(1), CapturedTerm::Binding(BindingId(2)))]
         );
     }
-    /// [ENT-2] only the final page suffix keeps formation identity; every
+    /// [STATE-1] only the final page suffix keeps formation identity; every
     /// enclosing page compares as an index, including above another borrow.
     #[test]
     fn page_proof_identity_distinguishes_terminal_borrows_from_descendants() {

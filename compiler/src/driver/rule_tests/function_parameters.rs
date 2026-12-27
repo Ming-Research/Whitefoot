@@ -12,7 +12,7 @@ use super::nested_subscripts::Kept;
 use super::{MAIN, judge, span};
 use crate::semantic::judged_bindings::bindings;
 
-/// `{ clauses }` as a contract, and nothing for no clause [FN-8].
+/// `{ clauses }` as a contract, and nothing for no clause [REL-3].
 fn contract(clauses: &str) -> String {
     if clauses.is_empty() {
         String::new()

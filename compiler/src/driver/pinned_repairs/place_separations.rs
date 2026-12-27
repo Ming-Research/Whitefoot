@@ -1,11 +1,10 @@
-//! The repairs of two places the new checker does not prove apart: two
-//! arguments of a call [EFF-5], the two places of an exchange [OP-11], and a
-//! reference used after a write or a call [REF-2].
+//! The repairs of two places the checker does not prove apart: two arguments of a call [EFF-5], the
+//! two places of an exchange [OP-11], and a reference used after a write or a call [REF-2].
 
 use super::RepairPair;
 
-/// The pairs both rule sets give, each by its own checker: the active run and
-/// the draft run both judge them.
+/// The pairs both rule sets give, each by its own checker: the active run and the specification run
+/// both judge them.
 pub(super) const SEPARATIONS: &[RepairPair] = &[
     // [EFF-5, REF-4] two pages of one window.
     RepairPair {
@@ -254,12 +253,11 @@ fn main() -> status: std::process::ExitStatus pure {
     },
 ];
 
-/// The pairs that need places the active rules do not tell apart: those
-/// selected by a value read from an element.
+/// The pairs of two places selected by a value read from an element.
 pub(super) const ELEMENT_SEPARATIONS: &[RepairPair] = &[
     // [EFF-5, OWN-7] two elements selected by values read from elements.
     RepairPair {
-        name: "draft-elements-selected-by-elements.wf",
+        name: "elements-selected-by-elements.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/eff5-neg-elements-selected-by-elements-not-proved-distinct.wf"
         ),
@@ -297,7 +295,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // of them selected by a value read from an element and proved apart: the
     // rejection names the other, whichever is formed first.
     RepairPair {
-        name: "draft-joined-argument-with-its-first-element-apart.wf",
+        name: "joined-argument-with-its-first-element-apart.wf",
         rejected: br#"fn bump(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {
   set first^ = 1_u64;
   set second^ = 2_u64;
@@ -360,7 +358,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-joined-argument-with-its-second-element-apart.wf",
+        name: "joined-argument-with-its-second-element-apart.wf",
         rejected: br#"fn bump(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {
   set first^ = 1_u64;
   set second^ = 2_u64;
@@ -423,7 +421,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-swap-of-a-joined-reference-with-its-first-element-apart.wf",
+        name: "swap-of-a-joined-reference-with-its-first-element-apart.wf",
         rejected: br#"struct Node {
   value: u64;
   next: Option<Box<Node>>;
@@ -498,7 +496,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-swap-of-a-joined-reference-with-its-second-element-apart.wf",
+        name: "swap-of-a-joined-reference-with-its-second-element-apart.wf",
         rejected: br#"struct Node {
   value: u64;
   next: Option<Box<Node>>;
@@ -575,7 +573,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // [REF-2] a write of an element that may be the one a joined reference
     // names, whichever of its two elements was formed first.
     RepairPair {
-        name: "draft-joined-reference-with-its-first-element-apart.wf",
+        name: "joined-reference-with-its-first-element-apart.wf",
         rejected: br#"struct Cell {
   value: u64;
 }
@@ -635,7 +633,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-joined-reference-with-its-second-element-apart.wf",
+        name: "joined-reference-with-its-second-element-apart.wf",
         rejected: br#"struct Cell {
   value: u64;
 }

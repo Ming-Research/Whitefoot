@@ -5,7 +5,7 @@
 //! reference kind and reads write permission off the declared row [EFF-1], so
 //! the subject here is a contract over a reference parameter whose row carries
 //! `writes`: its entry state through `entry(p)` [MSR-3], its exit facts
-//! [CALL-6, FN-9], and the pairwise refusal two overlapping arguments receive
+//! [CALL-6, REL-3], and the pairwise refusal two overlapping arguments receive
 //! [EFF-5].
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
@@ -77,7 +77,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // length fact left, and the PRE-1 row's requirement is undischarged at
     // that call. This was v0.59's [BLK-0] kernel-row requirement; a window
     // operation is an ordinary [PRE-1] record now, so its requirement is
-    // [FN-8]'s.
+    // [REL-3]'s.
     assert_rule(
         source
             .replace("  ensures values^.len == entry(values)^.len;\n", "")

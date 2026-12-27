@@ -1,37 +1,35 @@
-//! The obligation contract between the structural checker and the entailment
-//! engine (`design/compiler/acceptance-records.md`).
+//! The obligation contract between the structural checker and the kernel's walk
+//! (`design/compiler/acceptance-records.md`).
 //!
-//! The checker forms one [`ObligationRecord`] for every mandatory obligation
-//! of a function it admitted: each partial operation, call requirement, loop
-//! invariant, local invariant, postcondition and submitted separation, with
-//! the rule an undischarged record is reported under and the node it is
-//! judged at. The engine answers each record it judges with one
-//! [`RecordAnswer`], and a function is accepted exactly when every record is
-//! answered and discharged. A record the engine leaves unanswered therefore
-//! rejects, so an obligation that no walk judges is never accepted, and a
-//! family is mapped to its rule once, where the record is formed.
+//! The checker forms one [`ObligationRecord`] for every mandatory obligation of a function it
+//! admitted: each partial operation, call requirement, loop invariant, local invariant,
+//! postcondition and submitted separation, with the rule an undischarged record is reported under
+//! and the node it is judged at. The walk answers each record it judges with one [`RecordAnswer`],
+//! and a function is accepted exactly when every record is answered and discharged. A record the
+//! walk leaves unanswered therefore rejects, so an obligation that no walk judges is never
+//! accepted, and a family is mapped to its rule once, where the record is formed.
 
 use super::SemanticRule;
 use super::model::FunctionId;
 use super::postcondition::PayloadRoute;
 use crate::NodePath;
 
-/// The [ENT-6] obligation family one outcome belongs to.
+/// The [DER-1] obligation family one outcome belongs to.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum ObligationFamily {
     /// A subscript bounds obligation `i < P.len` [OP-4, WIN-1].
     Bounds,
     /// One canonical `.defined` goal for a proof-required exact integer
-    /// operation [OP-2, ENT-6].
+    /// operation [OP-17, DER-1].
     IntegerDomain,
-    /// One exact numeric conversion's `cvt.defined` domain [OP-6].
+    /// One exact numeric conversion's `cvt.defined` domain [OP-17].
     ConversionDomain,
     /// One range-reference formation goal `lo <= hi` or `hi <= x.len`,
-    /// submitted under [MSR-4] exactly as every other consumer's obligation
+    /// submitted under [DER-1] exactly as every other consumer's obligation
     /// is [REF-4].
     RangeFormation,
     /// Two range steps of a compared pair of paths must be disjoint, by the
-    /// four non-strict orderings [OWN-7] submits under [ENT-6] [EFF-5]. The
+    /// four non-strict orderings [OWN-7] submits under [DER-1] [EFF-5]. The
     /// number is the query's position in the function's call separations.
     CallSeparation(u32),
     /// Disjoint positions exclude proper ancestry at an exchange [OP-11]. The

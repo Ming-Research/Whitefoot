@@ -1,7 +1,6 @@
-//! The repairs of an equality of more parts than a problem holds atoms [REL-1,
-//! DER-2] under the draft's rules [`crate::RuleSet::Draft`]: of an obligation
-//! beside it, another equality among them, and of one that is itself such an
-//! equality, wherever a contract states it (decision `over-ceiling-goal-moves-its-computation-out`).
+//! The repairs of an equality of more parts than a problem holds atoms [REL-1, DER-2]: of an
+//! obligation beside it, another equality among them, and of one that is itself such an equality,
+//! wherever a contract states it (decision `over-ceiling-goal-moves-its-computation-out`).
 
 use super::RepairPair;
 
@@ -30,7 +29,7 @@ pub(super) const EQUALITIES: &[RepairPair] = &[
     // An obligation the comparison only stands beside: the comparison moves
     // into a function.
     RepairPair {
-        name: "draft-equality-beside.wf",
+        name: "equality-beside.wf",
         rejected: wide!(r#"fn probe(a: Wide, b: Wide, i: u64) -> r: u64 pure contract {
   requires i <= 10_u64;
 } {
@@ -74,7 +73,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // An equality of few parts the comparison only stands beside: it is over
     // no ceiling itself, so the comparison moves as it does for any other goal.
     RepairPair {
-        name: "draft-equality-beside-another.wf",
+        name: "equality-beside-another.wf",
         rejected: wide!(r#"struct Pair {
   x: u64;
   y: u64;
@@ -141,7 +140,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // A requirement: one field, or the elements of one array.
     RepairPair {
-        name: "draft-equality-required.wf",
+        name: "equality-required.wf",
         rejected: wide!(r#"fn need(a: Wide, b: Wide) -> r: unit pure contract {
   requires a == b;
 } {
@@ -203,7 +202,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // A requirement over a type parameter: a function for the type.
     RepairPair {
-        name: "draft-equality-of-a-type-parameter.wf",
+        name: "equality-of-a-type-parameter.wf",
         rejected: wide!(r#"fn need<T: copy>(a: T, b: T) -> r: unit pure contract {
   requires a == b;
 } {
@@ -249,7 +248,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // A postcondition: `b == a` is owed, and an equality of two whole values is
     // spelled in one order.
     RepairPair {
-        name: "draft-equality-ensured.wf",
+        name: "equality-ensured.wf",
         rejected: wide!(r#"fn probe(a: Wide, b: Wide) -> r: Wide pure contract {
   ensures r == a;
 } {

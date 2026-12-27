@@ -1,8 +1,7 @@
-//! [TYPE-12, STATE-2] A measure's bound holds of the measures of one value
-//! read in one state: the draft's verdicts where two reads are of two states
-//! or two values, and where a bound is asked in the direction no cell states.
-//! A checker that kept a page count, or a head, beside a newer length or
-//! capacity would hold a contradiction and accept each program refused here.
+//! [TYPE-12, STATE-2] A measure's bound holds of the measures of one value read in one state: the
+//! specification's verdicts where two reads are of two states or two values, and where a bound is
+//! asked in the direction no cell states. A checker that kept a page count, or a head, beside a
+//! newer length or capacity would hold a contradiction and accept each program refused here.
 
 use super::{MAIN, assert_accepted, judge, rejected};
 

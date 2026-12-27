@@ -11,12 +11,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::FormationRecord;
 use super::super::relation::{Formed, Read, Site};
-use super::written::{Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate};
+use super::written::{Lookups, NoFact, TypeInvariantName, WrittenCertificate};
 use super::{Step, TypeInvariant};
 use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
 
-/// A recording's lookups: the relations the new formation formed, and the
+/// A recording's lookups: the relations the formation formed, and the
 /// type invariants' names.
 struct Recorded<'r> {
     records: &'r Records,
@@ -116,9 +116,9 @@ impl Records {
 
     /// The steps of the certificate of the local invariant at `invariant`,
     /// with each named step's lookups [PRF-2]; none where it has no step.
-    pub(crate) fn steps(&self, invariant: &NodePath, relations: &[FormationRecord]) -> Result<Vec<Step>, NotPosed> {
+    pub(crate) fn steps(&self, invariant: &NodePath, relations: &[FormationRecord]) -> Vec<Step> {
         let Some(certificate) = self.certificate(invariant) else {
-            return Ok(Vec::new());
+            return Vec::new();
         };
         certificate.steps(&Recorded {
             records: self,
@@ -150,12 +150,12 @@ impl Records {
                     formed: Box::new(formed),
                     bound: record.type_bound.clone(),
                 }))
-                .ok_or_else(|| "the new formation formed no invariant for the name".to_owned()),
+                .ok_or_else(|| "the formation formed no invariant for the name".to_owned()),
         )
     }
 }
 
-/// What the new formation formed at one of `sites` at `node`.
+/// What the formation formed at one of `sites` at `node`.
 fn formed(relations: &[FormationRecord], sites: &[Site], node: &NodePath) -> Result<Formed<Read>, NoFact> {
     relations
         .iter()

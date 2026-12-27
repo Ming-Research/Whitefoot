@@ -1,4 +1,4 @@
-//! Names written with a reserved lowercase spelling [FORM-3, OP-1], each
+//! Names written with a reserved lowercase spelling [FORM-3, OP-7], each
 //! pinned with the rename its rejection names carried out.
 //!
 //! A fixed grammar word is refused by the grammar where IDENT is expected, and

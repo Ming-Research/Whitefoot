@@ -663,10 +663,9 @@ fn admissible_classes(role: LexicalUseRole, spelling: &str) -> Vec<DeclarationCl
             vec![DeclarationClass::NamedConst]
         }
         LexicalUseRole::PlaceBase => {
-            // [MSR-6] a `pbase` admits an in-scope const generic beside a
-            // named const: a const generic is a monomorphization-time
-            // constant and already an [ENT-2] symbolic constant term, so
-            // this admission adds a spelling and no fact source.
+            // [MSR-6] a `pbase` admits an in-scope const generic beside a named const: a const
+            // generic is a monomorphization-time constant and already a [STATE-1] symbolic constant
+            // term, so this admission adds a spelling and no fact source.
             vec![
                 DeclarationClass::NamedConst,
                 DeclarationClass::ConstGeneric,
@@ -689,16 +688,14 @@ fn admissible_classes(role: LexicalUseRole, spelling: &str) -> Vec<DeclarationCl
             DeclarationClass::FunctionParameter,
         ],
         LexicalUseRole::GenericNumericSuffix => vec![DeclarationClass::GenericType],
-        // [MSR-6, INV-1] an affine atom is one bare place whose `pbase` is an
-        // IDENT, and an in-scope const generic is a value in exactly that
-        // position: it is a constant of [ENT-2] clause (c) rather than a
-        // tracked place, so it reaches the affine domain as an immutable atom
-        // nothing kills.
+        // [MSR-6, REL-3] an affine atom is one bare place whose `pbase` is an IDENT, and an
+        // in-scope const generic is a value in exactly that position: it is a constant [REL-2]
+        // rather than a tracked place, so it reaches the affine domain as an immutable atom nothing
+        // kills.
         LexicalUseRole::InvariantValue | LexicalUseRole::ProofValue => {
-            // A named integer const is already an [ENT-2] constant term, so it
-            // denotes the same value in a proof relation that it denotes
-            // everywhere else; excluding it here forced the digits to be
-            // rewritten inline in every invariant that names the same limit.
+            // A named integer const is already a constant term [REL-2], so it denotes the same
+            // value in a proof relation that it denotes everywhere else; excluding it here forced
+            // the digits to be rewritten inline in every invariant that names the same limit.
             vec![
                 DeclarationClass::Value,
                 DeclarationClass::ConstGeneric,
@@ -757,10 +754,9 @@ fn universe_classes(role: LexicalUseRole) -> Vec<DeclarationClass> {
         ],
         LexicalUseRole::OperationCallee => vec![DeclarationClass::OperationFamily],
         LexicalUseRole::InvariantValue | LexicalUseRole::ProofValue => {
-            // A named integer const is already an [ENT-2] constant term, so it
-            // denotes the same value in a proof relation that it denotes
-            // everywhere else; excluding it here forced the digits to be
-            // rewritten inline in every invariant that names the same limit.
+            // A named integer const is already a constant term [REL-2], so it denotes the same
+            // value in a proof relation that it denotes everywhere else; excluding it here forced
+            // the digits to be rewritten inline in every invariant that names the same limit.
             vec![
                 DeclarationClass::Value,
                 DeclarationClass::ConstGeneric,

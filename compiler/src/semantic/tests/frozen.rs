@@ -286,7 +286,7 @@ fn frozen_new_owes_its_argument_type_invariants() {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("{outcome:?}");
         };
-        // [TYPE-11]: a frozen_new argument owes its struct's invariants.
+        // [REL-3]: a frozen_new argument owes its struct's invariants.
         assert_eq!(issue.rule_id(), "REL-6");
     });
 }

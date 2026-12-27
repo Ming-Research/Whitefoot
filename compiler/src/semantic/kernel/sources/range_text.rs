@@ -127,7 +127,7 @@ pub(super) fn places_of<'t>(text: &'t str, name: &str) -> Vec<Option<Vec<&'t str
 }
 
 /// Whether no place `text` writes ends at a member other than a measure: a
-/// struct's field is no range term outside an element [RANGE-1].
+/// struct's field is no range term outside an element [REL-1].
 pub(super) fn range_terms(text: &str) -> bool {
     let word = |character: char| !(character.is_ascii_alphanumeric() || character == '_');
     names(text).into_iter().all(|name| {

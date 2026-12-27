@@ -1,10 +1,8 @@
-//! Programs whose obligation is false at a concrete input, judged under the
-//! draft's rules, where the new checker decides the function that owes it.
-//! Each case names the input at which its operation's domain fails or its
-//! relation is false, so no sound derivation proves it [DER-1, OP-17,
-//! REL-6]: the draft's verdict must be a rejection, made by the new
-//! checker. Every case of a table is judged before any assertion, so one run
-//! lists each case accepted or not decided by the new checker.
+//! Programs whose obligation is false at a concrete input, judged, where the checker decides the
+//! function that owes it. Each case names the input at which its operation's domain fails or its
+//! relation is false, so no sound derivation proves it [DER-1, OP-17, REL-6]: the specification's
+//! verdict must be a rejection, made by the checker. Every case of a table is judged before any
+//! assertion, so one run lists each case accepted or not decided by the checker.
 
 use super::{MAIN, judge, rejected};
 use crate::{CompilationFailure, CompilerLimits, SourceInput};
@@ -37,23 +35,23 @@ fn at_least_u(value: u64, floor: u64) -> result: unit pure contract {
 }
 ";
 
-/// Whether the new checker accepted `items` with `BOUNDS`, and what was
-/// said: the verdict and every decision made of `probe`.
+/// Whether the checker accepted `items` with `BOUNDS`, and what was said: the verdict and every
+/// decision made of `probe`.
 pub(super) fn verdict_of(items: &str) -> (bool, String) {
     let (verdict, probe) = judged(items);
     let accepted = verdict == "accepted" && probe == [Decision::Decided { accepted: true }];
     (accepted, format!("{verdict}; probe: {probe:?}"))
 }
 
-/// The draft's verdict of `items` with `BOUNDS`, and every decision made of
-/// `probe`, whose name carries its const generics at the symbolic instance.
+/// The specification's verdict of `items` with `BOUNDS`, and every decision made of `probe`, whose
+/// name carries its const generics at the symbolic instance.
 fn judged(items: &str) -> (String, Vec<Decision>) {
     let source = format!("{items}{BOUNDS}{MAIN}");
     judged_as(|| judge(&source))
 }
 
 /// [`verdict_of`] in a module whose interface declares `types`, where a
-/// field may be `readonly` [MOD-6] and so read below a subscript [FN-8].
+/// field may be `readonly` [MOD-6] and so read below a subscript [REL-3].
 pub(super) fn module_verdict_of(types: &str, items: &str) -> (bool, String) {
     let (verdict, probe) = judged_as(|| module_judge(types, items));
     let accepted = verdict == "accepted" && probe == [Decision::Decided { accepted: true }];
@@ -94,8 +92,8 @@ fn judged_as(judge: impl FnOnce() -> Result<(), CompilationFailure>) -> (String,
     (verdict, probe)
 }
 
-/// What went wrong with one case: accepted, or not decided by the new
-/// checker, with every decision made of `probe` and the verdict.
+/// What went wrong with one case: accepted, or not decided by the checker, with every decision made
+/// of `probe` and the verdict.
 fn wrong(name: &str, items: &str) -> Option<String> {
     let (verdict, probe) = judged(items);
     println!("{name}: {verdict}; probe: {probe:?}");
@@ -111,13 +109,13 @@ pub(super) fn assert_refused(cases: &[(&str, String)]) {
         .collect::<Vec<_>>();
     assert!(
         missed.is_empty(),
-        "each case must be rejected by the new checker:\n{}",
+        "each case must be rejected by the checker:\n{}",
         missed.join("\n")
     );
 }
 
 /// `probe` with `requirements` and a body of `body`; with no requirement,
-/// no contract block, which needs a clause [FN-8].
+/// no contract block, which needs a clause [REL-3].
 fn probe(parameters: &str, requirements: &str, body: &str) -> String {
     let contract = if requirements.is_empty() {
         String::new()
@@ -422,7 +420,7 @@ fn a_fact_the_body_may_change_is_not_kept_past_the_change() {
             ),
         ),
         // The field is 9 at the call. A clause names a field of a
-        // referent, and no element value [ENT-2].
+        // referent, and no element value [STATE-1].
         (
             "a-field-written-before-a-call",
             "struct Cell {

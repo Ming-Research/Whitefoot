@@ -16,7 +16,7 @@ fn formal(ty: &str, row: &str) -> String {
     )
 }
 
-/// The rows the draft refuses, each with the entry it cites.
+/// The rows the specification refuses, each with the entry it cites.
 const REFUSED: [(&str, &str, &str); 23] = [
     ("&Slots<u64, 4>", "writes(w.filled)", "writes(w.filled)"),
     ("&Slots<u64, 4>", "writes(w.last)", "writes(w.last)"),

@@ -21,7 +21,7 @@ use crate::ir::IrValueId;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof};
 use crate::semantic::RelationPlace;
 use crate::semantic::kernel::certificate::written::{
-    Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate,
+    Lookups, NoFact, TypeInvariantName, WrittenCertificate,
 };
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
 use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets, Owner};
@@ -59,7 +59,7 @@ pub(crate) struct Contract {
     pub(crate) route: Option<u32>,
     /// The result ordinal the route restricts.
     pub(crate) ordinal: u32,
-    /// Whether the function writes an ordered result list [CALL-4].
+    /// Whether the function writes an ordered result list [REL-3].
     pub(crate) result_list: bool,
     /// The clause as written.
     pub(crate) spelling: String,
@@ -392,7 +392,7 @@ impl ContractTable {
 
     /// The steps of `certificate`, written in `function`, with what each
     /// named step's lookups find in this table [PRF-2].
-    pub(crate) fn steps(&self, function: FunctionId, certificate: &WrittenCertificate) -> Result<Vec<CertificateStep>, NotPosed> {
+    pub(crate) fn steps(&self, function: FunctionId, certificate: &WrittenCertificate) -> Vec<CertificateStep> {
         certificate.steps(&TableLookups { table: self, function })
     }
 
@@ -411,7 +411,7 @@ impl ContractTable {
             self.invariants(nominal)
                 .iter()
                 .find(|contract| contract.node == named.node)
-                .ok_or_else(|| "the new formation formed no invariant for the name".to_owned())
+                .ok_or_else(|| "the formation formed no invariant for the name".to_owned())
                 .and_then(|contract| contract.formed.clone().map(|formed| TypeInvariant {
                     formed: Box::new(formed),
                     bound: contract.type_bound.clone(),
@@ -599,7 +599,7 @@ fn at_site<'c>(contracts: &'c [Contract], site: &NodePath) -> Option<&'c Contrac
 }
 
 /// What a contract's result reads name: the value a function returns or a
-/// call gives, and a result list's result at each ordinal [CALL-4].
+/// call gives, and a result list's result at each ordinal [REL-3].
 #[derive(Clone, Copy)]
 pub(crate) struct Results {
     pub(crate) value: ValueId,
@@ -1063,7 +1063,7 @@ pub(crate) fn unrecorded_requirement(
                     relation: Some(contract.node.clone()),
                     stated: None,
                 };
-                walk.draft(state, derivation, OwnKey::clause(at, &contract.node), formed)?;
+                walk.judge_own(state, derivation, OwnKey::clause(at, &contract.node), formed)?;
             }
             Fact::Clause {
                 name: ClauseName::Lexical(contract.node.clone()),
@@ -1489,7 +1489,7 @@ pub(crate) fn launch(
             Ok(mut formed) => {
                 formed.guarded = Some((point.block.index(), point.index));
                 formed.relation = Some(contract.node.clone());
-                walk.draft(state, derivation, key, formed)?;
+                walk.judge_own(state, derivation, key, formed)?;
             }
             Err(unsupported) => walk.open_own(&key, unsupported),
         }
@@ -1991,7 +1991,7 @@ pub(crate) fn unrecorded_exits(
                     relation: Some(contract.node.clone()),
                     ..formed
                 };
-                walk.draft(state, derivation, key, formed)?;
+                walk.judge_own(state, derivation, key, formed)?;
             }
             Err(unsupported) => walk.open_own(&key, unsupported),
         }

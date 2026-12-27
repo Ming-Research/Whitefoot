@@ -741,7 +741,7 @@ pub(super) fn lower_function<'program>(
 /// its IR function lists by the parameter's value.
 pub(super) struct ParameterFacts {
     /// A reference of any kind, ranges and runs included, that the declared
-    /// effects never write through [CALL-1, REF-4].
+    /// effects never write through [STATE-3, REF-4].
     pub(super) readonly: bool,
     /// A reference whose bare root the declared effects read: a bare effect
     /// root covers every descendant [EFF-1]. This stronger fact is kept apart

@@ -1,5 +1,5 @@
 //! Measure placement follows owned storage [MSR-3], while mutable facts die
-//! with the storage a write may replace [ENT-5, MSR-2].
+//! with the storage a write may replace [STATE-3, STATE-1].
 
 use super::{assert_accepts, assert_rule_kind, undischarged};
 use crate::SemanticRule;

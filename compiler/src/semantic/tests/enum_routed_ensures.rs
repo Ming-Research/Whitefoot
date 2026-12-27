@@ -65,7 +65,7 @@ fn a_missing_source_variant_field_is_reported_at_its_fieldbind() {
         include_bytes!("../../../../tests/conformance/cases/fn9-neg-enum-missing-field.wf");
     with_semantics(source, |outcome| {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("missing field must be an FN-9 source issue: {outcome:?}");
+            panic!("missing field must be an REL-3 source issue: {outcome:?}");
         };
         assert_eq!(issue.rule(), SemanticRule::Rel5);
         assert_eq!(
@@ -82,7 +82,7 @@ fn a_missing_source_variant_field_is_reported_at_its_fieldbind() {
 }
 
 #[test]
-fn a_variant_owned_by_another_enum_is_an_fn9_selector_issue() {
+fn a_variant_owned_by_another_enum_is_a_selector_issue() {
     assert_rule(
         include_bytes!("../../../../tests/conformance/cases/fn9-neg-enum-foreign-variant.wf"),
         SemanticRule::Rel5,

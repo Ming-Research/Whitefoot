@@ -177,7 +177,7 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(())
     }
 
-    /// [INV-1, FN-2] forms the invariants of each generic struct at every
+    /// [REL-3, FN-2] forms the invariants of each generic struct at every
     /// instance known so far and not formed yet. The table is filled before
     /// any function's sources are formed, and the judgments read them there:
     /// they have no records. The struct's own symbolic instance is among the

@@ -1,9 +1,8 @@
-//! [CALL-6, STATE-3, STATE-4, STATE-5, REL-5, REL-6] routed postconditions
-//! and constructed variants of values that joins, loops, result lists,
-//! fields and elements give, judged under the draft's rules by the new
-//! checker. A refused case names an input at which its relation is false; an
-//! accepted case is one the draft derives from the bounds each join records
-//! and at most one join's cases [STATE-4, DER-1].
+//! [CALL-6, STATE-3, STATE-4, STATE-5, REL-5, REL-6] routed postconditions and constructed variants
+//! of values that joins, loops, result lists, fields and elements give, judged by the checker. A
+//! refused case names an input at which its relation is false; an accepted case is one the
+//! specification derives from the bounds each join records and at most one join's cases [STATE-4,
+//! DER-1].
 
 use super::refusals::{assert_refused, verdict_of};
 use super::{MAIN, judge, rejected};
@@ -72,7 +71,7 @@ fn using(parameters: &str, body: &str) -> String {
     format!("{SLOTS}\nfn probe({parameters}) -> result: unit pure {{\n{body}  return unit;\n}}\n")
 }
 
-/// Every case of `cases` the new checker does not accept, in one failure.
+/// Every case of `cases` the checker does not accept, in one failure.
 fn assert_derived(cases: &[(&str, String)]) {
     let missed = cases
         .iter()
@@ -84,7 +83,7 @@ fn assert_derived(cases: &[(&str, String)]) {
         .collect::<Vec<_>>();
     assert!(
         missed.is_empty(),
-        "each case must be accepted by the new checker:\n{}",
+        "each case must be accepted by the checker:\n{}",
         missed.join("\n")
     );
 }
@@ -653,9 +652,9 @@ fn a_postcondition_no_exit_selects_is_cited_at_its_route() {
     assert!(text.contains("return such a value on some path, or delete the clause"), "{text}");
 }
 
-/// [REL-5] condition 7 is judged of a function with a local invariant, a
-/// parameter's type invariant or a range clause too: each is rejected. With an exit that returns a
-/// `Full`, the new checker decides and accepts each.
+/// [REL-5] condition 7 is judged of a function with a local invariant, a parameter's type invariant
+/// or a range clause too: each is rejected. With an exit that returns a `Full`, the checker decides
+/// and accepts each.
 #[test]
 fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
     let index = "struct Index {

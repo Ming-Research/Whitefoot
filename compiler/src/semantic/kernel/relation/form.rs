@@ -99,8 +99,8 @@ pub(crate) trait Env {
     fn argument(&self, ty: CheckedType) -> bool;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
-    /// What a call in a relation denotes, over operands of the formed types
-    /// `operands`: the row the active judgment selects from them [OP-2].
+    /// What a call in a relation denotes, over operands of the formed types `operands`: the row
+    /// their types select [OP-17].
     fn call(&self, call: NodeId, operands: &[CheckedType]) -> Result<CallForm, Unanswered>;
     /// What an infix operator other than a comparison or an exact `+`, `-`
     /// or `*` denotes over operands of the formed types `operands`.
@@ -1085,7 +1085,7 @@ impl Former<'_> {
     }
 
     /// One guard or conclusion of a range clause, a comparison's value
-    /// equality yielding one conclusion per part [RANGE-1], and the variants
+    /// equality yielding one conclusion per part [REL-1], and the variants
     /// it requires and excludes.
     fn range_relation(
         &mut self,
@@ -1916,7 +1916,7 @@ impl Former<'_> {
             return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
         };
         // Exact `+`, `-` and `*` read as the affine expression the same
-        // operands written inline form [INV-1].
+        // operands written inline form [REL-3].
         let sign = match self.tree().token_bytes(*token)? {
             b"+" => Some(Num::ONE),
             b"-" => Some(Num::from(-1_i128)),

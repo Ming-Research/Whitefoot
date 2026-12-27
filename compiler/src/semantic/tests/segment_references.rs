@@ -1,7 +1,6 @@
-//! [REF-4, OP-15] forming `&s[i]` reads `s[i].len` and forming `&s.all` reads
-//! `s.len`, so neither overlaps a statement that replaces the whole of `s`,
-//! while work on another segment leaves both apart. The active permission and
-//! the new checker's judge the same functions.
+//! [REF-4, OP-15] forming `&s[i]` reads `s[i].len` and forming `&s.all` reads `s.len`, so neither
+//! overlaps a statement that replaces the whole of `s`, while work on another segment leaves both
+//! apart. The active permission and the checker's judge the same functions.
 
 use super::permission::permission_of;
 

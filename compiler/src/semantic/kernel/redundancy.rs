@@ -1,10 +1,9 @@
-//! The redundancy judgments of the new checker [OP-5, PRF-1, EFF-1, EFF-2]:
-//! a branch condition is rejected when its basis [DER-3] decides it, as
-//! redundant where deleting its test alone does what the program did and as
-//! decided where it does not. A certificate's redundancy is the certificate check's judgment
-//! ([`super::certificate`]), made in PRF-1's order, and an effect-row
-//! entry's, covered by another entry or exhibited by no access, the
-//! structural checker's; this module only turns each into the same deletion.
+//! The redundancy judgments of the checker [OP-5, PRF-1, EFF-1, EFF-2]: a branch condition is
+//! rejected when its basis [DER-3] decides it, as redundant where deleting its test alone does what
+//! the program did and as decided where it does not. A certificate's redundancy is the certificate
+//! check's judgment ([`super::certificate`]), made in PRF-1's order, and an effect-row entry's,
+//! covered by another entry or exhibited by no access, the structural checker's; this module only
+//! turns each into the same deletion.
 //!
 //! Each such form is one [`Redundant`] with a [`Repair`]: the one structured
 //! deletion the request that deletes redundant source carries out [DIAG-3],
@@ -21,7 +20,6 @@
 use std::collections::BTreeSet;
 
 use super::certificate::Outcome as Certificate;
-use super::certificate::written::NotPosed as CertificateNotPosed;
 use super::certificate::rejection::{Condition as CertificateCondition, Prf1, Rejection};
 use super::state::{Point, State, StateFailure, successors};
 use crate::NodePath;
@@ -53,16 +51,12 @@ pub(crate) enum NotPosed {
     /// No certificate target over values: relation formation formed no
     /// plain relation, or the state names no value for one of its reads.
     NoTarget,
-    /// A certificate with a step in a spelling the draft's grammar does not
-    /// admit [PRF-1].
-    RetiredStep,
     /// A certificate the certificate check rejects at a condition PRF-1
     /// names before its redundancy: a step's formation or multiplicity, or
     /// a named step's lookups [PRF-2].
     EarlierRejection,
-    /// A condition the walk left unanswered, or a certificate whose check
-    /// stopped, at a capability gap of the new checker, before it judged the
-    /// redundancy.
+    /// A condition the walk left unanswered, or a certificate whose check stopped, at a capability
+    /// gap of the checker, before it judged the redundancy.
     Unsupported,
 }
 
@@ -281,22 +275,16 @@ pub(crate) fn repair(
     })
 }
 
-/// [PRF-1] the redundancy of the certificate of the local invariant at
-/// `invariant`, read from the certificate check's `verdict`, which judges it
-/// in PRF-1's order: a redundant rejection deletes the certificate; a
-/// rejection at a condition the order names first, a step spelling the
-/// draft retires or a stop as unsupported before it leaves it unjudged; and
-/// any other verdict comes after it and admits the certificate. Not a second
-/// judgment.
+/// [PRF-1] the redundancy of the certificate of the local invariant at `invariant`, read from the
+/// certificate check's `verdict`, which judges it in PRF-1's order: a redundant rejection deletes
+/// the certificate; a rejection at a condition the order names first
+/// or a stop as unsupported before it leaves it unjudged; and any other
+/// verdict comes after it and admits the certificate. Not a second judgment.
 pub(crate) fn certificate(
     invariant: &NodePath,
-    verdict: &Result<Certificate, CertificateNotPosed>,
+    verdict: &Certificate,
 ) -> Posed<Option<Redundant<NodePath>>> {
-    let certificate = match verdict {
-        Err(CertificateNotPosed::Retired(_)) => return Posed::NotPosed(NotPosed::RetiredStep),
-        Ok(certificate) => certificate,
-    };
-    match certificate {
+    match verdict {
         Certificate::Rejected(Rejection::Prf1(Prf1 {
             condition: CertificateCondition::Redundant,
             ..

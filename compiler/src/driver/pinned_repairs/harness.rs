@@ -96,7 +96,6 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::loop_headers::LOOP_HEADERS)
         .chain([super::sources::over_ceiling(), super::sources::past_the_bounded_parts()])
         .chain(super::expansion::expansion())
-        .chain(super::lost_facts::lost_facts())
 }
 
 /// What a pinned rejection must show [DIAG-1]: a source rejection under the
@@ -599,5 +598,5 @@ fn a_reason_is_reached_only_with_its_rule_and_condition() {
     };
     assert!(!unreached_reasons(&[printed("REL-5", 5)]).contains(&"ManyBinders"));
     assert!(unreached_reasons(&[printed("REL-5", 1)]).contains(&"ManyBinders"));
-    assert!(unreached_reasons(&[printed("RANGE-1", 5)]).contains(&"ManyBinders"));
+    assert!(unreached_reasons(&[printed("REL-1", 5)]).contains(&"ManyBinders"));
 }

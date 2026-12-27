@@ -189,11 +189,9 @@ pub(crate) enum Known {
     /// Two places of one state, each formed or kept valid under its bounds
     /// [`UnprovedSeparations`].
     OneState,
-    /// Two entries of a call's row, in the call's entry state. An index or
-    /// range of an actual's own path was formed there or is named by a
-    /// reference valid only while its bound holds; one the row supplies is
-    /// bounded by nothing until the entailment fragment proves it
-    /// [EFF-5, WIN-2].
+    /// Two entries of a call's row, in the call's entry state. An index or range of an actual's own
+    /// path was formed there or is named by a reference valid only while its bound holds; one the
+    /// row supplies is bounded by nothing until the derivation proves it [EFF-5, WIN-2].
     CallEntry,
 }
 
@@ -359,7 +357,7 @@ impl Selections {
     }
 
     /// Whether the next steps name the length of a selection beside an entry
-    /// [MSR-2], as [`super::entries_length_beside_entry`] reads two paths.
+    /// [STATE-1], as [`super::entries_length_beside_entry`] reads two paths.
     const fn length_beside_entry(self, left: Option<PlaceStep>, right: Option<PlaceStep>) -> bool {
         const fn length(step: Option<PlaceStep>) -> bool {
             matches!(step, Some(PlaceStep::Measure(_)))

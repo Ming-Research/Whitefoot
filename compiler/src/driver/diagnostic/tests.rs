@@ -281,7 +281,7 @@ fn a_supplied_requirement_is_quoted_from_its_declaring_record() {
     );
 }
 
-/// Each node an FN-9 payload names prints its own text: the clause and the
+/// Each node an REL-3 payload names prints its own text: the clause and the
 /// selector, not the header line they sit on.
 #[test]
 fn a_postcondition_is_placed_at_its_selector_and_names_its_clause_by_its_own_text() {

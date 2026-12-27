@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use super::contracts::{Contract, next_call, recorded_requirement, unrecorded_requirements};
 use super::obligations::{self, OwnKind, RecordKind};
-use super::{Context, Drafted, Unsupported};
+use super::{Context, OwnGoal, Unsupported};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrBlock, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrProof, IrRegionId, IrTerminator,
@@ -88,7 +88,7 @@ pub(crate) enum OwnSlot {
     #[default]
     Missing,
     Unanswered(Unsupported),
-    Judged(Box<Drafted>),
+    Judged(Box<OwnGoal>),
     /// The exit returns a variant other than the clause's route.
     NotSelected,
     /// A map's key, which selects an entry and owes no bound [TYPE-12].

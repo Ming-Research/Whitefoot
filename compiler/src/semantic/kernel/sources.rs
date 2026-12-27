@@ -37,7 +37,7 @@ mod tests;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use super::certificate::{self, written::NotPosed};
+use super::certificate;
 use super::redundancy::{self, Repair};
 use super::relation::{RangeClause, Read, ReadCheck, Relation};
 use super::state::facts::{ClauseRoots, Fact, Instance};
@@ -170,10 +170,9 @@ pub(crate) enum Slot {
     /// [OP-5] a condition judged at the end of its block: admitted, or
     /// decided, which makes its test redundant.
     Condition(Option<Box<DecidedCondition>>),
-    /// A record the function's walk does not owe: one the active rules form
-    /// of an invariant the draft's rules do not, one of the exchange's
-    /// parameters' [REL-3, OP-11], or a condition judged at the function's
-    /// template or by the walk of the whole function [FN-2, OP-5].
+    /// A record the function's walk does not owe: one of the exchange's parameters' [REL-3, OP-11],
+    /// or a condition judged at the function's template or by the walk of the whole function [FN-2,
+    /// OP-5].
     Unowed,
 }
 
@@ -255,7 +254,7 @@ pub(crate) struct Gap {
 /// The answer to one of the checker's own records: where its goal is posed
 /// and how the derivation answered it.
 #[derive(Clone, Debug)]
-pub(crate) struct Drafted {
+pub(crate) struct OwnGoal {
     pub(crate) kind: OwnKind,
     pub(crate) point: Point,
     /// Which obligation of its node a carried invariant's goal is; `None` for
@@ -304,7 +303,7 @@ pub(crate) struct Certified {
     pub(crate) name: String,
     /// The local invariant's statement.
     pub(crate) node: NodePath,
-    pub(crate) verdict: Result<certificate::Outcome, NotPosed>,
+    pub(crate) verdict: certificate::Outcome,
 }
 
 /// What the walk gives of one function.
@@ -362,9 +361,9 @@ pub(crate) struct Sources {
 
 impl Sources {
     /// The answers to the checker's own records, in record order.
-    pub(crate) fn drafted(&self) -> impl Iterator<Item = &Drafted> {
+    pub(crate) fn own_goals(&self) -> impl Iterator<Item = &OwnGoal> {
         self.own_slots().filter_map(|(_, slot)| match slot {
-            OwnSlot::Judged(drafted) => Some(drafted.as_ref()),
+            OwnSlot::Judged(own_goal) => Some(own_goal.as_ref()),
             OwnSlot::Missing | OwnSlot::Unanswered(_) | OwnSlot::NotSelected | OwnSlot::Unowed => None,
         })
     }
@@ -550,7 +549,7 @@ impl Context<'_> {
 /// the corpus test do, and each such question decides a whole state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Vacuity {
-    #[cfg_attr(not(test), expect(dead_code, reason = "only a test build's draft check and the corpus test keep the report of contradictory successes"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "only a test build keeps the report of contradictory successes"))]
     Asked,
     Unasked,
 }
@@ -578,11 +577,10 @@ pub(crate) fn judge_state(
     Ok((sources, work))
 }
 
-/// The fact sources of the function whose analysis phase is `form`, judged
-/// by the one derivation, and the state they were formed over: the one path
-/// by which the new checker answers a function's records, under the draft's
-/// rules and in the corpus test alike. Each proved goal is asked whether its
-/// state is contradictory as `vacuity` says.
+/// The fact sources of the function whose analysis phase is `form`, judged by the one derivation,
+/// and the state they were formed over: the one path by which the checker answers a function's
+/// records and in the corpus test alike. Each proved goal is asked whether its state is
+/// contradictory as `vacuity` says.
 pub(crate) fn judged<'f>(
     function: &CheckedFunction,
     form: &'f IrFunction,
@@ -1177,14 +1175,14 @@ impl<'c> Walk<'c> {
 
     /// Judges the goal of the own record of `key`; `None`, the record left
     /// unanswered with why, where the derivation declines it.
-    pub(crate) fn draft(
+    pub(crate) fn judge_own(
         &mut self,
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
         key: OwnKey,
-        drafted: obligations::Formed,
+        formed: obligations::Formed,
     ) -> Result<Option<Outcome>, StateFailure> {
-        let answer = self.judged_as(state, derivation, &key, None, drafted)?;
+        let answer = self.judged_as(state, derivation, &key, None, formed)?;
         if answer.is_none() {
             self.open_own(&key, Unsupported::RangeClause);
         }
@@ -1207,7 +1205,7 @@ impl<'c> Walk<'c> {
                     relation: Some(key.clause.clone()),
                     ..formed
                 };
-                Ok(self.draft(state, derivation, key, formed)? == Some(Outcome::Proved))
+                Ok(self.judge_own(state, derivation, key, formed)? == Some(Outcome::Proved))
             }
             Err(Unsupported::NoInstruction) => {
                 let record = self.own_record(&key)?;
@@ -1229,10 +1227,10 @@ impl<'c> Walk<'c> {
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
         key: &OwnKey,
-        drafted: obligations::Formed,
+        formed: obligations::Formed,
         carried: (CarriedAt, Stating<'_>),
     ) -> Result<Option<Answer>, StateFailure> {
-        self.judged_as(state, derivation, key, Some(carried), drafted)
+        self.judged_as(state, derivation, key, Some(carried), formed)
     }
 
     fn judged_as(
@@ -1241,12 +1239,12 @@ impl<'c> Walk<'c> {
         derivation: &mut dyn Derivation,
         key: &OwnKey,
         carried: Option<(CarriedAt, Stating<'_>)>,
-        mut drafted: obligations::Formed,
+        mut formed: obligations::Formed,
     ) -> Result<Option<Answer>, StateFailure> {
         let record = self.own_record(key)?;
         let kind = self.sources.own.records[record].kind;
         let point = key.point;
-        let Some(judged) = derivation.judge(state, point, &drafted.goal)? else {
+        let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
             return Ok(None);
         };
         if let Some((_, stated)) = &carried
@@ -1254,16 +1252,16 @@ impl<'c> Walk<'c> {
             // No writer reads a rejection of members judged alone.
             && self.context.alone.is_none()
         {
-            drafted.stated = stated(self, state)?;
+            formed.stated = stated(self, state)?;
         }
-        let payload = payloads::payload(self, state, point, &drafted, &judged)?;
-        let answer = self.answer(state, derivation, point, drafted.goal, judged.outcome, payload)?;
-        self.sources.own_answers[record] = OwnSlot::Judged(Box::new(Drafted {
+        let payload = payloads::payload(self, state, point, &formed, &judged)?;
+        let answer = self.answer(state, derivation, point, formed.goal, judged.outcome, payload)?;
+        self.sources.own_answers[record] = OwnSlot::Judged(Box::new(OwnGoal {
             kind,
             point,
             carried: carried.map(|(carried, _)| carried),
             answer: answer.clone(),
-            owed: drafted.site.zip(drafted.relation).map(|(site, clause)| OwedBy {
+            owed: formed.site.zip(formed.relation).map(|(site, clause)| OwedBy {
                 site,
                 clause,
                 exit: kind.at_exit().then(|| obligations::exit_statement(state, point)).flatten().cloned(),
@@ -1683,7 +1681,7 @@ impl<'c> Walk<'c> {
             self.open_own(&key, Unsupported::NoInstruction);
             return Ok(false);
         };
-        let outcome = self.draft(
+        let outcome = self.judge_own(
             state,
             derivation,
             key,

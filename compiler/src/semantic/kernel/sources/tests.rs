@@ -1,5 +1,5 @@
-//! [STATE-2] the fact sources (C4): each source's facts, written here from
-//! the draft's rules, and the answers the walk gives the checker's records.
+//! [STATE-2] the fact sources (C4): each source's facts, written here from the specification's
+//! rules, and the answers the walk gives the checker's records.
 //!
 //! A step test applies one row of OP-17's table to values of a state; a
 //! program test checks a fixture with the ordinary checker, keeps the
@@ -1256,7 +1256,7 @@ fn a_calls_postconditions_hold_on_its_new_versions() {
     });
 }
 
-/// [CALL-4, CALL-6, REL-6] a function that writes a result list names its
+/// [REL-3, CALL-6, REL-6] a function that writes a result list names its
 /// result at ordinal k as field k of the value it returns: each clause is
 /// owed of that field at the exits, a routed one of its variant field where
 /// that result holds the variant, and after a call each holds of the call's

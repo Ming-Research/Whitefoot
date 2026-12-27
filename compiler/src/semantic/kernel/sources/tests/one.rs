@@ -327,7 +327,7 @@ fn a_routed_postcondition_is_judged_under_its_variant() {
 /// `when b <= 1: a <= 3 or a >= 7` leaves `a` no room for 5, and without it
 /// nothing follows; `when b <= 1: false` makes a state that entails `b <= 1`
 /// contradictory, so a goal no fact gives is proved there and only there.
-/// No admitted `ensures` writes such a conclusion [FN-9], so the facts are
+/// No admitted `ensures` writes such a conclusion [REL-3], so the facts are
 /// given to the derivation as a row's or a routed contract's would be.
 #[test]
 fn a_when_clause_with_several_alternatives_or_none_holds_where_its_guard_is_entailed() {

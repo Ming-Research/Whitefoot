@@ -1,12 +1,11 @@
-//! [FN-4, REL-6] A function supplied for a formal meets the formal's contract
-//! where one call of it does: the new checker judges the body that takes the
-//! formal's parameters, calls the supplied function on them and returns its
-//! result ([`crate::semantic::analysis_form::self_call::judge_supplied`]).
-//! The formal's requirements hold where that body is entered, each
-//! requirement of the supplied function is owed at the call, and each
-//! postcondition of the formal is owed at the exit, where the supplied
-//! function's postconditions hold and every place its row does not write has
-//! its entry value, each after the bounds of the subscripts it reads.
+//! [FN-4, REL-6] A function supplied for a formal meets the formal's contract where one call of it
+//! does: the checker judges the body that takes the formal's parameters, calls the supplied
+//! function on them and returns its result
+//! ([`crate::semantic::analysis_form::self_call::judge_supplied`]). The formal's requirements hold
+//! where that body is entered, each requirement of the supplied function is owed at the call, and
+//! each postcondition of the formal is owed at the exit, where the supplied function's
+//! postconditions hold and every place its row does not write has its entry value, each after the
+//! bounds of the subscripts it reads.
 //!
 //! No pair of the call's effects is compared here: each call through the
 //! formal compares every path the formal names [EFF-5], which cover those the
@@ -175,9 +174,9 @@ impl TypeContext<'_> {
         sources: &Sources,
     ) -> Result<(), CheckStop> {
         let failed = sources
-            .drafted()
-            .filter(|drafted| drafted.answer.outcome != Outcome::Proved)
-            .min_by_key(|drafted| drafted.answer.order);
+            .own_goals()
+            .filter(|own_goal| own_goal.answer.outcome != Outcome::Proved)
+            .min_by_key(|own_goal| own_goal.answer.order);
         let unjudged = || self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
         if !sources.unformed.is_empty() {
             return unjudged();

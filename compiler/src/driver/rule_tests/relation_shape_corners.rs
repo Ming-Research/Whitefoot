@@ -1,7 +1,6 @@
-//! The shapes only the draft's grammar has, where they meet what surrounds
-//! them: the rule and token a wrong one cites, a relation of each form in each
-//! place, a range whose ends are computed, and a route of several fields. Each
-//! verdict is read off the draft's text, which each test names.
+//! The shapes only the grammar has, where they meet what surrounds them: the rule and token a wrong
+//! one cites, a relation of each form in each place, a range whose ends are computed, and a route
+//! of several fields. Each verdict is read off the specification's text, which each test names.
 
 use super::{MAIN, judge, rejected};
 use crate::CompilationFailure;
@@ -40,8 +39,7 @@ fn right(verdict: &Result<(), CompilationFailure>, expected: &Expect) -> bool {
     }
 }
 
-/// Judges each `(name, items, expected)` under the draft's rules and names
-/// every one of another verdict.
+/// Judges each `(name, items, expected)` and names every one of another verdict.
 #[track_caller]
 fn hold(cases: Vec<(&str, String, Expect)>) {
     let mut wrong = Vec::new();
@@ -292,7 +290,7 @@ fn each_new_shape_has_one_layout() {
 /// row says, and an operand that is no relation is refused.
 #[test]
 fn a_truth_row_takes_the_relations_its_row_says() {
-    const COUNT: &[&str] = &["REL-5", "OP-7", "OP-1"];
+    const COUNT: &[&str] = &["REL-5", "OP-7"];
     hold(vec![
         ("one of two", clause("requires band(a < b);"), Reject(COUNT)),
         (
@@ -308,12 +306,12 @@ fn a_truth_row_takes_the_relations_its_row_says() {
         (
             "values, one of two",
             body("let x = bor(a);"),
-            Reject(&["OP-7", "OP-1"]),
+            Reject(&["OP-7"]),
         ),
         (
             "values, two of one",
             body("let x = bnot(a, b);"),
-            Reject(&["OP-7", "OP-1"]),
+            Reject(&["OP-7"]),
         ),
         ("an integer", clause("requires band(a, a < b);"), REL5),
         (

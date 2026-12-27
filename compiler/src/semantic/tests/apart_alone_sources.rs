@@ -1,4 +1,4 @@
-//! Further sources of a fact one iteration does not have [RANGE-5, PAR-2],
+//! Further sources of a fact one iteration does not have [PAR-3, PAR-2],
 //! beside those `apart_alone` covers, and further loops that keep theirs.
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
@@ -30,7 +30,7 @@ fn not_apart(source: &str) -> String {
     with_semantics(source.as_bytes(), |outcome| {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!(
-                "expected a RANGE-5 rejection, accepted: {}\n{source}",
+                "expected a PAR-3 rejection, accepted: {}\n{source}",
                 matches!(outcome, SemanticOutcome::Complete(_))
             );
         };
@@ -86,7 +86,7 @@ const WRITE: &str = "      set out^[at] = k;\n";
 /// starts with `done` at zero it would be `0 - k`, and the range of its type
 /// then says `k` is zero in both executions.
 ///
-/// Reference: RANGE-5's definition of what a certificate shows. With `order`
+/// Reference: PAR-3's definition of what a certificate shows. With `order`
 /// holding one slot twice, two iterations write one element of `out`, so the
 /// certificate is false.
 #[test]
@@ -230,11 +230,11 @@ fn one_unproved_requirement_beside_a_proved_one_keeps_what_a_call_ensures_out() 
     permitted(&permissions(&source("count"), "trail"), 0);
 }
 
-/// A call owes the type invariant of a struct it is handed [TYPE-11, FN-8],
+/// A call owes the type invariant of a struct it is handed [REL-3, REL-6],
 /// and one execution of the body builds a struct that breaks it: `ordered`
 /// holds of `Span(low: k, high: done)` only through `counted`. The written
 /// requirements hold in every execution. What the call ensures names integer
-/// parameters, since a field outside an element is no range term [RANGE-1].
+/// parameters, since a field outside an element is no range term [REL-1].
 #[test]
 fn a_type_invariant_only_earlier_iterations_give_keeps_what_a_call_ensures_out() {
     let source = |high: &str, stated: &str, write: &str| {
@@ -314,7 +314,7 @@ fn an_invariant_kept_beside_a_dropped_one_separates_after_a_break() {
     ));
 }
 
-/// The body's obligation, in each form [RANGE-2] leaves to the range
+/// The body's obligation, in each form [DER-1] leaves to the range
 /// judgment, that only the loop's own range header invariant proves.
 #[test]
 fn every_obligation_left_to_the_range_judgment_rests_on_a_range_invariant() {

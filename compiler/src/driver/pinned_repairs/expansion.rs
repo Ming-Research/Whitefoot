@@ -1,8 +1,7 @@
-//! The repairs of the limit on generic expansion [FN-12], judged under the
-//! draft's rules [`crate::RuleSet::Draft`]. The repair gives the condition an
-//! edit has to reach and three edits. At nine levels of two applications one
-//! edit reaches it, whichever of the three it is; at ten levels one edit
-//! leaves the declaration rejected and a second one is accepted.
+//! The repairs of the limit on generic expansion [FN-12], judged. The repair gives the condition an
+//! edit has to reach and three edits. At nine levels of two applications one edit reaches it,
+//! whichever of the three it is; at ten levels one edit leaves the declaration rejected and a
+//! second one is accepted.
 
 use std::fmt::Write as _;
 use std::sync::OnceLock;
@@ -64,7 +63,7 @@ pub(super) fn expansion() -> &'static [RepairPair] {
     static PAIRS: OnceLock<Vec<RepairPair>> = OnceLock::new();
     PAIRS.get_or_init(|| {
         let nine = pair(
-            "draft-expansion-nine-levels.wf",
+            "expansion-nine-levels.wf",
             chain(9, &[], EDITS[0]),
             ("\n  declaration: level9\n", "\n  allowance: 288\n"),
             EDITS.iter().map(|edit| chain(9, &[8], *edit)).collect(),
@@ -72,9 +71,9 @@ pub(super) fn expansion() -> &'static [RepairPair] {
         // Without the edit at level 9, 512 lists arrive at level10 over 19
         // open applications.
         let ten = [
-            "draft-expansion-ten-levels-closed.wf",
-            "draft-expansion-ten-levels-one-wrapper.wf",
-            "draft-expansion-ten-levels-nongeneric.wf",
+            "expansion-ten-levels-closed.wf",
+            "expansion-ten-levels-one-wrapper.wf",
+            "expansion-ten-levels-nongeneric.wf",
         ]
         .into_iter()
         .zip(EDITS)

@@ -1,10 +1,10 @@
 //! Postconditions proved over a returned computed integer expression: the
 //! return's returned value receives the image an ordinary `let` of the same
-//! expression gives its binding [FN-9, ENT-2, ENT-3].
+//! expression gives its binding [REL-3, STATE-1, STATE-2].
 
-use super::postconditions::{assert_complete, assert_fn9_refuted, assert_fn9_unproved};
+use super::postconditions::{assert_complete, assert_postcondition_refuted, assert_postcondition_unproved};
 
-/// [FN-9, ENT-3] a returned computed integer expression proves a clause over
+/// [REL-6, STATE-2] a returned computed integer expression proves a clause over
 /// the return's returned value, which receives the image an ordinary `let`
 /// of the same expression gives its binding: the offset to an operand, the
 /// row's result bounds and an integer `cvt`'s equality. Each selected return
@@ -61,11 +61,10 @@ fn a_returned_computed_integer_proves_what_a_let_of_it_proves() {
     );
 }
 
-/// [FN-9, ENT-6, ENT-3.S7] the returned value also holds the affine value
-/// image and the captured division a `let` binding of the same expression
-/// holds, so each clause below is proved by both spellings: an L0-only
-/// returned value proves neither, since `low <= value + step` relates three
-/// values and `half < count` needs the scaled image `2*half <= count`. The
+/// [REL-3, DER-1, STATE-2] the returned value also holds the affine value image and the captured
+/// division a `let` binding of the same expression holds, so each clause below is proved by both
+/// spellings: a returned value known only by its own bounds proves neither, since `low <= value +
+/// step` relates three values and `half < count` needs the scaled image `2*half <= count`. The
 /// two-result returns read no whole-expression image.
 #[test]
 fn a_returned_computed_integer_holds_the_affine_image_of_a_let_of_it() {
@@ -106,13 +105,13 @@ fn a_returned_computed_integer_holds_the_affine_image_of_a_let_of_it() {
     }
 }
 
-/// [FN-9] the returned value carries only what the expression's let image
+/// [REL-3] the returned value carries only what the expression's let image
 /// gives: an offset of one refutes equality to the operand, a product is
 /// related to no operand, the two ordinals of one return are not confused,
 /// and a call result is still no computed integer expression.
 #[test]
 fn a_returned_computed_integer_proves_nothing_a_let_of_it_would_not() {
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn next(value: u64) -> result: u64 pure contract {
   requires value < 18446744073709551615_u64;
   ensures result == value;
@@ -121,7 +120,7 @@ fn a_returned_computed_integer_proves_nothing_a_let_of_it_would_not() {
 }
 "#,
     );
-    assert_fn9_unproved(
+    assert_postcondition_unproved(
         br#"fn product(a: u64, b: u64) -> result: u64 pure contract {
   requires a >= 1_u64;
   requires a <= 10_u64;
@@ -133,7 +132,7 @@ fn a_returned_computed_integer_proves_nothing_a_let_of_it_would_not() {
 }
 "#,
     );
-    assert_fn9_unproved(
+    assert_postcondition_unproved(
         br#"fn split(value: u64) -> (low: u64, high: u64) pure contract {
   requires value <= 100_u64;
   ensures high < 10_u64;

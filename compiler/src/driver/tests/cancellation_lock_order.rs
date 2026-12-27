@@ -11,8 +11,8 @@ use crate::driver::{
 };
 use crate::{CompilerLimits, LOCK_LEDGER_PREFIX, OverlapLowering, SourceInput};
 
-/// `source`, a program of one file, compiled under the draft's rules as the
-/// module `pkg::zoo`, whose interface is `interface`.
+/// `source`, a program of one file, compiled as the module `pkg::zoo`, whose interface is
+/// `interface`.
 fn compile_in_a_late_module(source: &str, interface: &str, overlap: OverlapLowering) -> String {
     let limits = CompilerLimits::default();
     let graph = crate::form_module_graph(
@@ -33,9 +33,9 @@ fn compile_in_a_late_module(source: &str, interface: &str, overlap: OverlapLower
     let (modules, selected) = composition_inputs(&graph, &inputs, selection.module);
     let front = None;
     require_module_verdicts(&graph, &inputs, &modules, limits, front)
-        .unwrap_or_else(|failure| panic!("the draft accepts each module: {failure}"));
+        .unwrap_or_else(|failure| panic!("each module is accepted: {failure}"));
     compile_selected(&selected, Some(graph.modules()), limits, overlap, &selection, front)
-        .unwrap_or_else(|failure| panic!("the draft's program compiles: {failure}"))
+        .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
         .module
         .into_string()
 }

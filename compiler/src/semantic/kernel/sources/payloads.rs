@@ -750,7 +750,7 @@ fn restatement(
     {
         return Ok(None);
     }
-    // [FN-9] a result's name and a route's binder differ from every
+    // [REL-3] a result's name and a route's binder differ from every
     // definition, and [TYPE-6] a definition is live around the variables the
     // contract's clauses bind. A variable the restated clause binds may have
     // any of these.

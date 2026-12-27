@@ -24,7 +24,7 @@ fn faults_with(core: (&str, &str), appendix: (&str, &str)) -> Vec<String> {
 /// drops, each named.
 #[test]
 fn the_build_reads_the_table_and_names_each_fault() {
-    generate(CORE, APPENDIX).expect("the draft's table reads");
+    generate(CORE, APPENDIX).expect("the specification's table reads");
     let row = "| `KeySet` | none | by parts | by parts | by parts | any but const item | runtime | none | len bounded; bytes bounded | storage |";
     let faults = faults_with(
         (row, &row.replace("| storage |", "| storage, twice |")),
@@ -64,9 +64,8 @@ fn the_build_reads_the_table_and_names_each_fault() {
     }
 }
 
-/// A Windows checkout ends the draft's lines with CRLF, since `.gitattributes`
-/// leaves Markdown to git's text conversion; the build reads the same table
-/// from it.
+/// A Windows checkout ends the specification's lines with CRLF, since `.gitattributes` leaves
+/// Markdown to git's text conversion; the build reads the same table from it.
 #[test]
 fn a_specification_with_crlf_line_ends_builds_the_same_table() {
     assert_eq!(

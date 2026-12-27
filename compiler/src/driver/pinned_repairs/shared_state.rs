@@ -1,18 +1,12 @@
-//! The repairs the draft's shared-state rules print [`crate::RuleSet::Draft`],
-//! pinned with the programs they produce and judged under those rules by a
-//! run of their own: an atomic statement names one target beside any targets
-//! on cancellation states, each a handle place alone, and a map is an
-//! ordinary value. The first pairs pin the repairs those rules add or
-//! reword; the pairs whose comment names an active pair pin that pair's
-//! repair, which prints unchanged under the draft's rules, with its sources
-//! in the draft's forms: a map made by `map_new`, and entries borrowed in the
-//! block. The active pairs and their run stay as they are.
+//! The repairs the specification's shared-state rules print, pinned with the programs they produce:
+//! an atomic statement names one target beside any targets on cancellation states, each a handle
+//! place alone, and a map is an ordinary value.
 
 use super::RepairPair;
 
 pub(super) const SHARED_STATE: &[RepairPair] = &[
     RepairPair {
-        name: "draft-atomic-second-target.wf",
+        name: "atomic-second-target.wf",
         rejected: br#"fn main() -> status: std::process::ExitStatus pure waits {
   let first = shared_new::<u8>(value: 0_u8);
   let second = shared_new::<u8>(value: 0_u8);
@@ -59,51 +53,8 @@ fn main() -> status: std::process::ExitStatus pure waits {
             include_bytes!("../../../../tests/conformance/cases/cancel-guard-run-readiness.wf"),
         ],
     },
-    // The repair of `atomic-guard-reads-wall-clock.wf`, with a map in the
-    // state, whose second rewrite names a cancellation state beside the
-    // statement's one other object.
     RepairPair {
-        name: "draft-atomic-guard-reads-wall-clock.wf",
-        rejected: br#"struct Progress {
-  n: u64;
-  seen: ConcurrentHashMap<u64>;
-}
-
-fn passed(clock: &std::time::WallClock, deadline: i64) -> result: Bool reads(clock) {
-  doc "Reports whether the calendar time has reached deadline.";
-  let reading = std::time::unix_nanoseconds(clock: clock);
-  let reached = reading >= deadline;
-  return reached;
-}
-
-fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  doc "A guard that waits for the calendar time reads a self-changing host handle, which no write to its target wakes.";
-  let std::process::Inputs(cwd: directory, handles: factory, wall_clock: wall, ..) = move inputs;
-  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
-  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
-  std::fs::close_directory(factory: &factory, directory: move directory_read);
-  let start = std::time::unix_nanoseconds(clock: &wall);
-  let deadline = start +sat 1000000_i64;
-  let seen = map_new::<u64>(capacity: 1_u64);
-  let initial = Progress(n: 0_u64, seen: move seen);
-  let state = shared_new::<Progress>(value: move initial);
-  atomic g = &state when passed(clock: &wall, deadline: deadline) {
-    set g^.n = 1_u64;
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "SHARE-2",
-        sentences: &[
-            "]: AtomicGuardReadsSelfChanging\n",
-            "\n  mechanical_fix: wait for the time outside the guard: call `std::time::sleep_until` with the deadline before the statement, or spawn a context that sleeps until the deadline and then fires a cancellation source, and give the statement a target on that source's `cancel_state` whose `fired` the guard reads\n",
-        ],
-        repaired: &[include_bytes!(
-            "../../../../tests/conformance/cases/share-run-guard-deadline-through-a-cancel-watch.wf"
-        )],
-    },
-    RepairPair {
-        name: "draft-atomic-entry-target.wf",
+        name: "atomic-entry-target.wf",
         rejected: br#"const names: Array<u8, 1> =[97_u8];
 
 fn bump(counts: Shared<ConcurrentHashMap<u8>>) -> result: unit pure waits {
@@ -139,7 +90,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-atomic-key-set-target.wf",
+        name: "atomic-key-set-target.wf",
         rejected: br#"fn fill(counts: Shared<ConcurrentHashMap<u8>>, keys: KeySet) -> result: unit pure waits {
   atomic entries = &counts[keys] {
     for @put (at in 0_u64..keys.len) {
@@ -174,7 +125,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-atomic-target-is-not-a-shared-handle.wf",
+        name: "atomic-target-is-not-a-shared-handle.wf",
         rejected: br#"fn main() -> status: std::process::ExitStatus pure waits {
   let plain = 0_u8;
   atomic value = &plain {
@@ -200,7 +151,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-atomic-statement-inside-another.wf",
+        name: "atomic-statement-inside-another.wf",
         rejected: br#"fn main() -> status: std::process::ExitStatus pure waits {
   let first = shared_new::<u8>(value: 0_u8);
   let second = shared_new::<u8>(value: 0_u8);
@@ -248,7 +199,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
         ],
     },
     RepairPair {
-        name: "draft-atomic-binding-unused.wf",
+        name: "atomic-binding-unused.wf",
         rejected: br#"fn main() -> status: std::process::ExitStatus pure waits {
   let object = shared_new::<u8>(value: 0_u8);
   let count = 0_u8;
@@ -281,7 +232,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
         ],
     },
     RepairPair {
-        name: "draft-atomic-block-breaks-its-state-and-rebinds.wf",
+        name: "atomic-block-breaks-its-state-and-rebinds.wf",
         rejected: br#"struct Ordered {
   low: u64;
   high: u64;
@@ -341,7 +292,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
     },
     // The state that owes the invariant is the second target's.
     RepairPair {
-        name: "draft-atomic-block-breaks-its-second-targets-state.wf",
+        name: "atomic-block-breaks-its-second-targets-state.wf",
         rejected: br#"struct Ordered {
   low: u64;
   high: u64;
@@ -395,7 +346,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // The same, its binding rebound.
     RepairPair {
-        name: "draft-atomic-block-breaks-its-second-targets-state-and-rebinds.wf",
+        name: "atomic-block-breaks-its-second-targets-state-and-rebinds.wf",
         rejected: br#"struct Ordered {
   low: u64;
   high: u64;
@@ -454,7 +405,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-concurrent-map-constructed.wf",
+        name: "concurrent-map-constructed.wf",
         rejected: br#"fn make() -> result: ConcurrentHashMap<u8> pure {
   return ConcurrentHashMap<u8>();
 }
@@ -477,140 +428,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
-    RepairPair {
-        name: "draft-concurrent-map-taken-apart.wf",
-        rejected: br#"fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 0_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let count = 0_u64;
-  atomic state = &store {
-    let ConcurrentHashMap() = move state^;
-  }
-  let code = cvt.wrap::<u64, u8>(count);
-  return std::process::exit_status(code: code);
-}
-"#,
-        rule: "TYPE-2",
-        sentences: &[
-            "\n  mechanical_fix: a map has no fields to take apart: remove this destructuring statement and reach the map's entries through its subscripts `t[k]` [SHARE-1, OP-4]\n",
-        ],
-        repaired: &[br#"fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 0_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let count = 0_u64;
-  atomic state = &store {
-    set count = map_count::<u8>(map: state);
-  }
-  let code = cvt.wrap::<u64, u8>(count);
-  return std::process::exit_status(code: code);
-}
-"#],
-    },
-    // [OP-4] the pair `map-subscript-offset-not-a-key.wf` with its map made by `map_new`.
-    RepairPair {
-        name: "draft-map-subscript-offset-not-a-key.wf",
-        rejected: br#"const names: Array<u8, 2> =[97_u8, 98_u8];
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 0_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let name = &names[0_u64..1_u64];
-  let second = &names[1_u64..2_u64];
-  let n = 0_u64;
-  atomic t = &store {
-    set t^[3_u64] = Some<u8>(value: 1_u8);
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "OP-4",
-        sentences: &[
-            "]: TableOffsetNotKey\n",
-            "\n  mechanical_fix: index a map by a key, a `&[u8]` range such as `&bytes[start..end]`, or borrow the entries under a `KeySet` as `&t^[keys]`\n",
-        ],
-        repaired: &[
-            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 0_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let name = &names[0_u64..1_u64];
-  let second = &names[1_u64..2_u64];
-  let n = 0_u64;
-  atomic t = &store {
-    set t^[name] = Some<u8>(value: 1_u8);
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-            br#"const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 3_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let counted = 0_u64;
-  atomic t = &store {
-    let keys = key_set_new(capacity: 3_u64);
-    for @each (i in 0_u64..3_u64) {
-      let end = i + 1_u64;
-      let at = key_set_insert(keys: &keys, key: &names[i..end]);
-    }
-    let entries = &t^[keys];
-    for @each (i in 0_u64..keys.len) {
-      set entries^[i] = Some<u8>(value: 1_u8);
-    }
-    set counted = map_count::<u8>(map: t);
-  }
-  let code = cvt.wrap::<u64, u8>(counted);
-  return std::process::exit_status(code: code);
-}
-"#,
-        ],
-    },
-    // [OP-4] the pair `map-entries-place-not-borrowed.wf` with its map made by `map_new`.
-    RepairPair {
-        name: "draft-map-entries-place-not-borrowed.wf",
-        rejected: br#"const names: Array<u8, 2> =[97_u8, 98_u8];
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 0_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let name = &names[0_u64..1_u64];
-  let second = &names[1_u64..2_u64];
-  let n = 0_u64;
-  let keys = key_set_new(capacity: 0_u64);
-  atomic t = &store {
-    let x = t^[keys];
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "OP-4",
-        sentences: &[
-            "]: TableEntriesNotBorrowed\n",
-            "\n  mechanical_fix: write `&t^[keys]`: the entries under a key set are reached only as a reference of kind `&Entries<V>`\n",
-        ],
-        repaired: &[
-            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 0_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let name = &names[0_u64..1_u64];
-  let second = &names[1_u64..2_u64];
-  let n = 0_u64;
-  let keys = key_set_new(capacity: 0_u64);
-  atomic t = &store {
-    let x = &t^[keys];
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        ],
-    },
     // [REF-4] the pair `share-neg-map-entries-as-a-range-one-object.wf` with the entries borrowed in the block.
     RepairPair {
-        name: "draft-map-entries-as-a-range.wf",
+        name: "map-entries-as-a-range.wf",
         rejected: br#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn main() -> status: std::process::ExitStatus pure waits {
@@ -650,121 +470,9 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#,
         ],
     },
-    // [EFF-5] the pair `call-separation-entries-run-payload.wf` with its map made by `map_new`.
-    RepairPair {
-        name: "draft-call-separation-entries-run-payload.wf",
-        rejected: br#"const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
-
-struct Pair {
-  a: u8;
-  b: u8;
-}
-
-fn copy_across(source: &u8, destination: &u8) -> result: unit reads(source), writes(destination) {
-  let v = source^;
-  set destination^ = v;
-  return unit;
-}
-
-fn work(t: &ConcurrentHashMap<Pair>, keys: &KeySet, i: u64, j: u64) -> result: unit reads(keys), writes(t) {
-  let entries = &t^[keys^];
-  if i < entries^.len {
-    if j < entries^.len {
-      match &entries^[i] {
-        Some(value: x) => {
-          match &entries^[j] {
-            Some(value: y) => {
-              copy_across(source: &x^.a, destination: &y^.a);
-            }
-            None() => {
-            }
-          }
-        }
-        None() => {
-        }
-      }
-    }
-  }
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<Pair>(capacity: 3_u64);
-  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
-  let keys = key_set_new(capacity: 3_u64);
-  for @each (i in 0_u64..3_u64) {
-    let end = i + 1_u64;
-    let at = key_set_insert(keys: &keys, key: &names[i..end]);
-  }
-  atomic t = &store {
-    work(t: t, keys: &keys, i: 0_u64, j: 1_u64);
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "EFF-5",
-        sentences: &[
-            "\n  residual: t^[‹a value the program computes›][i].Some.value.a and t^[‹a value the program computes›][j].Some.value.a require their captured indices to be distinct\n",
-            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
-        ],
-        repaired: &[
-            br#"const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
-
-struct Pair {
-  a: u8;
-  b: u8;
-}
-
-fn copy_across(source: &u8, destination: &u8) -> result: unit reads(source), writes(destination) {
-  let v = source^;
-  set destination^ = v;
-  return unit;
-}
-
-fn work(t: &ConcurrentHashMap<Pair>, keys: &KeySet, i: u64, j: u64) -> result: unit reads(keys), writes(t) {
-  let entries = &t^[keys^];
-  if i == j {
-    return unit;
-  }
-  if i < entries^.len {
-    if j < entries^.len {
-      match &entries^[i] {
-        Some(value: x) => {
-          match &entries^[j] {
-            Some(value: y) => {
-              copy_across(source: &x^.a, destination: &y^.a);
-            }
-            None() => {
-            }
-          }
-        }
-        None() => {
-        }
-      }
-    }
-  }
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<Pair>(capacity: 3_u64);
-  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
-  let keys = key_set_new(capacity: 3_u64);
-  for @each (i in 0_u64..3_u64) {
-    let end = i + 1_u64;
-    let at = key_set_insert(keys: &keys, key: &names[i..end]);
-  }
-  atomic t = &store {
-    work(t: t, keys: &keys, i: 0_u64, j: 1_u64);
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        ],
-    },
     // [EFF-5] the pair `call-separation-atomic-entries-binder.wf` with the entries borrowed in the block, since a target names no entries.
     RepairPair {
-        name: "draft-call-separation-atomic-entries-borrow.wf",
+        name: "call-separation-atomic-entries-borrow.wf",
         rejected: br#"const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
 
 struct Pair {

@@ -6,18 +6,15 @@
 //! carries each reference's possible paths and kind [REF-4], validity
 //! [REF-2], preservation dependencies and atomic-header origins [SHARE-2].
 //!
-//! The validity fact is threaded through the statement walk rather than
-//! recomputed on demand, because [REF-2]'s closing sentence puts it outside
-//! the entailment fragment [ENT-1] and its invalidation set is exactly
-//! enumerated: a proper prefix of the path is written, or the path or a
-//! prefix is moved out of or released, by a statement, by a call [EFF-5], or
-//! by a compiler-derived release at scope exit [STOR-3]; the scope of the
-//! local variable the path starts at ends; or a window operation removes its
-//! selected slot. An already selected payload survives its match's exit;
-//! replacing its enum still invalidates it. Content writes preserve their
-//! captured target, while unknown-depth covers conservatively invalidate
-//! other potentially destroyed targets. Primitive leaf stores preserve
-//! pointers, never the old contents' proof facts.
+//! The validity fact is threaded through the statement walk rather than recomputed on demand,
+//! because [REF-2]'s closing sentence puts it outside the derivation [DER-1] and its invalidation
+//! set is exactly enumerated: a proper prefix of the path is written, or the path or a prefix is
+//! moved out of or released, by a statement, by a call [EFF-5], or by a compiler-derived release at
+//! scope exit [STOR-3]; the scope of the local variable the path starts at ends; or a window
+//! operation removes its selected slot. An already selected payload survives its match's exit;
+//! replacing its enum still invalidates it. Content writes preserve their captured target, while
+//! unknown-depth covers conservatively invalidate other potentially destroyed targets. Primitive
+//! leaf stores preserve pointers, never the old contents' proof facts.
 //!
 //! Every path question — prefix, overlap, index and range separation — is
 //! [OWN-7]'s, asked through [`super::super::places`] and answered nowhere
@@ -586,7 +583,7 @@ impl ReferenceInfo {
     /// is how a payload binder names the scrutinee path extended by its own
     /// payload step [OWN-13].
     ///
-    /// The selection is checked under the current refinement [ENT-3.S15];
+    /// The selection is checked under the current refinement [STATE-2];
     /// its existing place does not depend on that fact's lexical extent.
     pub(super) fn extend(&mut self, step: PlaceStep) {
         if let Some(selection) = &mut self.selection {
@@ -1078,7 +1075,7 @@ impl<'unit> Checker<'_, 'unit> {
             // callee that received one and moved that boundary still holds
             // it.
             if window.any(&reference.paths, &Comparison::WINDOW, |meeting| {
-                // [MSR-2, REF-2] a descriptor field names no element
+                // [STATE-1, REF-2] a descriptor field names no element
                 // selected under a bound. A boundary move writes its
                 // contents and preserves its selected storage.
                 let descriptor = !shifts_origin && meeting.is_descriptor();
@@ -1567,7 +1564,7 @@ impl<'unit> Checker<'_, 'unit> {
                 accesses,
             });
         }
-        // [ENT-2] retain the exact reference root for proof identity.
+        // [STATE-1] retain the exact reference root for proof identity.
         let proof_base = root_binding
             .as_ref()
             .and_then(|local| self.body.exact_description(local));
@@ -2469,7 +2466,7 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// A measure reads the selected run's descriptor storage and no slot
-    /// [MSR-2, WIN-2].
+    /// [STATE-1, WIN-2].
     pub(super) fn effect_paths_for_descriptor(
         &self,
         places: &Places,
@@ -2494,7 +2491,7 @@ impl<'unit> Checker<'_, 'unit> {
     }
 }
 
-/// [ENT-2] which reference variables and paths are exact in the function
+/// [STATE-1] which reference variables and paths are exact in the function
 /// being checked: the declarations some `set` of its body rebinds, reachable
 /// or not, and among them the self-anchored reference variables, parameters
 /// and `atomic` binders, whose own binding is the root of the path they name;
@@ -2525,7 +2522,7 @@ impl Exactness<'_> {
     }
 
     /// The path an exact `&T` reference variable names at this point
-    /// [REF-1, ENT-2]: one exact path of a variable no `set` rebinds.
+    /// [REF-1, STATE-1]: one exact path of a variable no `set` rebinds.
     pub(super) fn exact_path(self, local: &LocalBinding) -> Option<ResolvedPlace> {
         let reference = local.reference.as_ref()?;
         if reference.kind != ReferenceKind::Single
@@ -2540,7 +2537,7 @@ impl Exactness<'_> {
     }
 
     /// The variable a place written through `binding` is identified through
-    /// [ENT-2]: a range alias's source, and otherwise the variable
+    /// [STATE-1]: a range alias's source, and otherwise the variable
     /// itself.
     pub(super) fn proof_binding(self, binding: BindingId) -> BindingId {
         self.range_alias_sources
@@ -2569,7 +2566,7 @@ impl BodyChecker {
     }
 
     /// The proof base of every place written through `local` at this point
-    /// [ENT-2]: its exact path, or for a range alias its source
+    /// [STATE-1]: its exact path, or for a range alias its source
     /// variable. A reference parameter that names itself needs none, its
     /// spelling being that path already, and neither does a range-reference
     /// variable that is no range alias.
@@ -2591,7 +2588,7 @@ impl BodyChecker {
         })
     }
 
-    /// [ENT-2] records `alias`, bound by `let` to the bare range-reference
+    /// [STATE-1] records `alias`, bound by `let` to the bare range-reference
     /// variable `source`, as a range alias identified through `source`'s own
     /// identifying variable when no `set` of the body rebinds either of them,
     /// reachable or not. An alias forms no range, so it holds the one
@@ -2666,7 +2663,7 @@ impl<'unit> DeclarationInventory<'unit> {
         )
     }
 
-    /// [ENT-2, REF-1] the declarations some `set` of this function names as
+    /// [STATE-1, REF-1] the declarations some `set` of this function names as
     /// its bare target, reachable or not: a syntactic scan, so a rebinding
     /// anywhere in the body counts wherever the variable is read.
     pub(super) fn rebound_declarations(
@@ -3004,7 +3001,7 @@ impl<'unit> TypeContext<'unit> {
     ) -> Result<(), CheckStop> {
         self.invalidate_references_with_separation(bindings, written, event, None)
     }
-    /// [REF-1, ENT-5] a captured offset stops naming its current source
+    /// [REF-1, STATE-3] a captured offset stops naming its current source
     /// when any support member changes. A holder replacement reaches only
     /// that holder; an ordinary storage write resolves reference support.
     /// Neither operation changes the storage an existing reference captured.
@@ -3162,7 +3159,7 @@ impl<'unit> TypeContext<'unit> {
         // naming its places reads the same bindings this walk updates.
         let mut preserved = Vec::new();
         for (declaration, local) in bindings.iter_mut() {
-            // [ENT-3.S15, ENT-5] the enum's whole storage supports its
+            // [STATE-2, STATE-3] the enum's whole storage supports its
             // variant fact, so any overlapping write ends that occurrence.
             // An already captured payload reference follows REF-2 separately.
             for witness in &mut local.refinement_witnesses {
@@ -3381,7 +3378,7 @@ mod tests {
         )
     }
 
-    /// [OP-10, MSR-2, REF-2] ending an element-selection bound preserves
+    /// [OP-10, STATE-1, REF-2] ending an element-selection bound preserves
     /// descriptor storage, while an origin shift retains its stated broad
     /// invalidation and a nested element's measure follows that element.
     #[test]
@@ -3605,12 +3602,10 @@ mod tests {
         }
     }
 
-    /// [REF-1, PRE-1] the places a header lists are one
-    /// for each root, for the key sets a holder follows as for its paths: the
-    /// one shape of places that differ in captured values alone, or a cover
-    /// that keeps a step whose values differ and every restriction one of the
-    /// places crosses. The active rules list each place. The ledger's cases
-    /// show the verdicts of the paths and not how many places are listed.
+    /// [REF-1, PRE-1] the places a header lists are one for each root, for the key sets a holder
+    /// follows as for its paths: the one shape of places that differ in captured values alone, or a
+    /// cover that keeps a step whose values differ and every restriction one of the places crosses.
+    /// The conformance cases show the verdicts of the paths and not how many places are listed.
     #[test]
     fn a_header_lists_one_place_for_each_root_() {
         use crate::semantic::places::sets::counted;
@@ -3805,7 +3800,7 @@ mod tests {
         );
     }
 
-    /// [REF-1, ENT-5] a reference to selected payload storage captures its
+    /// [REF-1, STATE-3] a reference to selected payload storage captures its
     /// projected offset: a write of the offset's support ends that offset's
     /// spelling there. A holder-only replacement and a write of another
     /// field leave it current.

@@ -40,8 +40,7 @@ fn program(inputs: &[SourceInput<'_>]) -> Result<(), CompilationFailure> {
     check(inputs, limits())
 }
 
-/// The unit the active checker checks `inputs` as, whose node paths the
-/// kernel's records name.
+/// The unit the checker checks `inputs` as, whose node paths the kernel's records name.
 pub(super) fn checker_unit(inputs: &[SourceInput<'_>]) -> CanonicalSyntaxUnit {
     let bundle = SourceBundle::with_prelude(inputs, limits().source).expect("a bundle");
     canonical_syntax(&bundle, limits(), false).expect("canonical syntax")
@@ -256,14 +255,12 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
     }
 }
 
-/// [DIAG-3, OP-5, FN-11] each early-return pair: the round that keeps the
-/// `return` is written, the statement after it is listed and not deleted,
-/// and the next judgment stops the request with the unreachable statement,
-/// which the draft numbers [FN-11] and the active checker, the test's
-/// judge, reports under its own [FN-1].
+/// [DIAG-3, OP-5, FN-11] each early-return pair: the round that keeps the `return` is written, the
+/// statement after it is listed and not deleted, and the next judgment stops the request with the
+/// unreachable statement [FN-11].
 #[test]
 fn a_kept_return_leaves_its_continuation_listed() {
-    // Decided by the active checker.
+    // Decided conditions.
     let outcome = one("op5-neg-redundant-proved.wf", &case("op5-neg-redundant-proved"));
     assert_eq!(outcome.rounds, 1);
     assert_eq!(unreachable_at(&outcome), Some("return 0_u64;".to_owned()));
@@ -272,7 +269,7 @@ fn a_kept_return_leaves_its_continuation_listed() {
         text(&outcome.sources[0]),
         "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  doc \"The requirement proves the condition.\";\n  return x;\n  return 0_u64;\n}\n\nfn main() -> status: ExitStatus pure {\n  doc \"The checker judges every body.\";\n  return exit_status(code: 0_u8);\n}\n"
     );
-    // Accepted by the active checker; the deletion their ledger lines name.
+    // Accepted sources; the deletion their ledger lines name.
     for (id, condition, kept) in [
         ("op5-pos-redundant-explicit-use-needed", "if abc <= capabc {", "    return 1_u64;\n"),
         ("op5-pos-redundant-comparison-transport", "if m <= n {", "    return 1_u64;\n"),
@@ -556,12 +553,10 @@ fn spelled(inputs: &[SourceInput<'_>], span: Span) -> String {
     text(&inputs[span.source].bytes()[span.start..span.end]).to_owned()
 }
 
-/// One pin of a repair kind [DIAG-5]: the new checker's one redundant
-/// rejection of `rejected`, which the active checker rejects under the same
-/// rule, and whose words are `words`, carried out as they
-/// direct, gives a source the active checker accepts and in which the new
-/// checker finds nothing redundant, every local invariant derived, and no
-/// invariant derived only in a contradictory state.
+/// One pin of a repair kind [DIAG-5]: the checker's one redundant rejection of `rejected`, whose
+/// words are `words`, carried out as they direct, gives a source the checker accepts and in which
+/// it finds nothing redundant, every local invariant derived, and no invariant derived only in a
+/// contradictory state.
 fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
     let inputs = [SourceInput::new(name, rejected)];
     let mut active = None;
@@ -575,7 +570,7 @@ fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
     assert_eq!(
         active.as_ref().and_then(CompilationFailure::rule_id),
         Some(found.rule),
-        "{name}: the active checker rejects the pinned source under the new checker's rule"
+        "{name}: the pinned source is rejected under the judgment's rule"
     );
     let unit = checker_unit(&inputs);
     let view = SyntaxView::new(&unit).expect("a view");
@@ -617,30 +612,28 @@ fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
     written
 }
 
-/// The draft's rejection of the decided condition of `rejected` has the
-/// disposition `disposition` and the words `words` [DIAG-1, DIAG-5], and the
-/// draft accepts `repaired`.
+/// The specification's rejection of the decided condition of `rejected` has the disposition
+/// `disposition` and the words `words` [DIAG-1, DIAG-5], and the specification accepts `repaired`.
 fn assert_repair(name: &str, rejected: &[u8], disposition: &str, words: &str, repaired: &[u8]) {
     let judge = |bytes: &[u8]| check(&[SourceInput::new(name, bytes)], limits());
-    let failure = judge(rejected).expect_err("the draft rejects the source");
+    let failure = judge(rejected).expect_err("the checker rejects the source");
     assert_eq!(failure.rule_id(), Some("OP-5"), "{name}: {failure}");
     for line in [format!("disposition: {disposition}"), format!("mechanical_fix: {words}")] {
         assert!(failure.detail().lines().any(|found| found.trim() == line), "{name}: no line {line:?}: {failure}");
     }
     if let Err(failure) = judge(repaired) {
-        panic!("{name}: the draft rejects the repaired source: {failure}\n{}", text(repaired));
+        panic!("{name}: the checker rejects the repaired source: {failure}\n{}", text(repaired));
     }
 }
 
-/// The source `repair` carried out as its words direct gives, judged by
-/// both checkers.
+/// The source `repair` carried out as its words direct gives, which the checker accepts.
 fn applied(name: &str, inputs: &[SourceInput<'_>], repair: &Repair<Span>) -> Vec<u8> {
     let applied = apply(inputs, std::slice::from_ref(repair), Carried::Whole, limits()).expect("the repair applies");
     assert!(applied.undeleted.is_empty(), "{name}: {:?}", applied.undeleted);
     let written = applied.sources;
     let applied = [SourceInput::new(name, &written[0])];
     if let Err(failure) = program(&applied) {
-        panic!("{name}: the active checker rejects the applied source: {failure}\n{}", text(&written[0]));
+        panic!("{name}: the checker rejects the applied source: {failure}\n{}", text(&written[0]));
     }
     let judged = judge_unit(|| {
         let _ = program(&applied);
@@ -697,11 +690,9 @@ fn the_redundant_condition_repairs_are_pinned() {
     assert!(text(&inner).contains("  let selected = if y < 4_u64 {\n"), "{}", text(&inner));
 }
 
-/// One pin of the repair of a decided condition [OP-5, DIAG-5]: the request
-/// leaves `items` as it is and lists the test, the words of its repair are
-/// `words`, and `rewritten`, the source a person writes as they direct, is
-/// accepted by the active checker with nothing left for the new one to call
-/// redundant.
+/// One pin of the repair of a decided condition [OP-5, DIAG-5]: the request leaves `items` as it is
+/// and lists the test, the words of its repair are `words`, and `rewritten`, the source a person
+/// writes as they direct, is accepted with nothing left that is redundant.
 fn pin_decided(name: &str, items: &str, render: impl Fn(&str) -> String, words: &str, rewritten: &str) {
     let source = with_main(items);
     left_listed(name, &source);
@@ -719,7 +710,7 @@ fn pin_decided(name: &str, items: &str, render: impl Fn(&str) -> String, words: 
     let rewritten = canonical(&with_main(rewritten));
     let inputs = [SourceInput::new(name, rewritten.as_bytes())];
     if let Err(failure) = program(&inputs) {
-        panic!("{name}: the active checker rejects the rewritten source: {failure}");
+        panic!("{name}: the checker rejects the rewritten source: {failure}");
     }
     let judged = judge_unit(|| {
         let _ = program(&inputs);
@@ -729,8 +720,8 @@ fn pin_decided(name: &str, items: &str, render: impl Fn(&str) -> String, words: 
     assert_repair(name, canonical(&source).as_bytes(), "decided", words, rewritten.as_bytes());
 }
 
-/// The active checker rejects `source` at OP-5, and the request writes
-/// nothing, stops at no rejection and lists the test.
+/// The checker rejects `source` at OP-5, and the request writes nothing, stops at no rejection and
+/// lists the test.
 fn left_listed(name: &str, source: &str) {
     let source = canonical(source);
     let first = program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
@@ -850,9 +841,8 @@ fn canonical(source: &str) -> String {
     String::from_utf8(rendered[0].bytes.clone()).expect("UTF-8")
 }
 
-/// Runs the request on the function items `items` with the active judge,
-/// after checking that the active checker rejects them first under `rule`
-/// and accepts `expected`, so a failure below is the request's: the request
+/// Runs the request on the function items `items` after checking that the checker rejects them
+/// first under `rule` and accepts `expected`, so a failure below is the request's: the request
 /// writes `expected` and stops with no rejection.
 fn deletes_to(name: &str, items: &str, rule: &str, expected: &str) -> RedundantDeletion {
     let source = canonical(&with_main(items));
@@ -860,7 +850,7 @@ fn deletes_to(name: &str, items: &str, rule: &str, expected: &str) -> RedundantD
     let first = program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
     assert_eq!(first.rule_id(), Some(rule), "{name}: {first}");
     if let Err(failure) = program(&[SourceInput::new(name, expected.as_bytes())]) {
-        panic!("{name}: the active checker rejects the expected source: {failure}");
+        panic!("{name}: the checker rejects the expected source: {failure}");
     }
     let outcome = one(name, source.as_bytes());
     assert!(
@@ -888,10 +878,9 @@ fn a_kept_later_branch_that_is_one_if_continues_the_chain() {
     );
 }
 
-/// [DIAG-3, DIAG-5, OP-5, GRAM-6] a later link decided true whose branch is
-/// empty: an empty `else` is rejected wherever it is written (active
-/// specification GRAM-6, the draft's `if_stmt` row), and the kept branch
-/// executes nothing, so the chain ends at the link before it.
+/// [DIAG-3, DIAG-5, OP-5, GRAM-6] a later link decided true whose branch is empty: an empty `else`
+/// is rejected wherever it is written [GRAM-6], and the kept branch executes nothing, so the chain
+/// ends at the link before it.
 #[test]
 fn a_kept_empty_later_branch_ends_the_chain() {
     deletes_to(
@@ -1191,7 +1180,7 @@ fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spell
     let first = program(&[SourceInput::new("lets.wf", source.as_bytes())]).expect_err("the source is rejected");
     assert_eq!(first.rule_id(), Some("OP-5"), "{first}");
     if let Err(failure) = program(&[SourceInput::new("lets.wf", expected.as_bytes())]) {
-        panic!("the active checker rejects the expected source: {failure}");
+        panic!("the checker rejects the expected source: {failure}");
     }
     let outcome = one("lets.wf", source.as_bytes());
     assert_eq!(outcome.rounds, 1, "one judgment gives the rejection of each function");

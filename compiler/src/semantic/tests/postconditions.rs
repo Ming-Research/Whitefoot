@@ -17,13 +17,13 @@ pub(super) fn assert_complete(source: &[u8]) {
     });
 }
 
-pub(super) fn assert_fn9_unproved(source: &[u8]) {
+pub(super) fn assert_postcondition_unproved(source: &[u8]) {
     let found = undischarged(source);
     assert_eq!(found.place, crate::RelationPlace::Postcondition);
     assert_eq!(found.disposition, crate::DerivedDisposition::Unproved);
 }
 
-pub(super) fn assert_fn9_refuted(source: &[u8]) {
+pub(super) fn assert_postcondition_refuted(source: &[u8]) {
     let found = undischarged(source);
     assert_eq!(found.place, crate::RelationPlace::Postcondition);
     assert_eq!(found.disposition, crate::DerivedDisposition::Refuted);
@@ -63,7 +63,7 @@ fn direct_range_measure_returns_prove_only_the_matching_postcondition() {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn count(part: &[u8]) -> result: u64 reads(part) contract {
   requires part^.len <= 18446744073709551614_u64;
   ensures result == part^.len + 1_u64;
@@ -73,9 +73,9 @@ fn direct_range_measure_returns_prove_only_the_matching_postcondition() {
 "#,
     );
 
-    // [FN-9] a widened byte is a computed integer expression: its returned
+    // [REL-3] a widened byte is a computed integer expression: its returned
     // value equals the byte, which nothing relates to the length.
-    assert_fn9_unproved(
+    assert_postcondition_unproved(
         br#"fn first(part: &[u8]) -> result: u64 reads(part) contract {
   requires part^.len > 0_u64;
   ensures result == part^.len;
@@ -87,7 +87,7 @@ fn direct_range_measure_returns_prove_only_the_matching_postcondition() {
     );
 }
 
-/// [FN-9, ENT-2(b), TYPE-9] a direct scalar return may be the measure of the
+/// [REL-3, STATE-1(b), TYPE-9] a direct scalar return may be the measure of the
 /// complete place below its owner. Box content and ordinary fields remain
 /// distinct projections of that place; introducing a local binding must not
 /// change which relation the selected return can prove.
@@ -165,7 +165,7 @@ fn field(owner: Holder) -> result: u64 pure contract {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn wrong(owner: Box<Slots<u8>>) -> result: u64 pure contract {
   requires owner.inner.len <= 18446744073709551614_u64;
   ensures result == owner.inner.len + 1_u64;
@@ -175,7 +175,7 @@ fn field(owner: Holder) -> result: u64 pure contract {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn distinct(left: Box<Slots<u8>>, right: Box<Slots<u8>>) -> result: u64 pure contract {
   requires left.inner.len == 0_u64;
   requires right.inner.len == 1_u64;
@@ -186,7 +186,7 @@ fn field(owner: Holder) -> result: u64 pure contract {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn distinct_references(left: &Box<Slots<u8>>, right: &Box<Slots<u8>>) -> result: u64 reads(left.inner) contract {
   requires left^.inner.len == 0_u64;
   requires right^.inner.len == 1_u64;
@@ -197,7 +197,7 @@ fn field(owner: Holder) -> result: u64 pure contract {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn distinct_indices(owner: Array<Slots<u8, 2>, 2>) -> result: u64 pure contract {
   requires owner[0_u64].len == 0_u64;
   requires owner[1_u64].len == 1_u64;
@@ -208,7 +208,7 @@ fn field(owner: Holder) -> result: u64 pure contract {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"struct Pair {
   left: Box<Slots<u8>>;
   right: Box<Slots<u8>>;
@@ -305,7 +305,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_complete(source);
 }
 
-/// A fresh runtime-capacity Slots value has length zero. FN-9 must retain the
+/// A fresh runtime-capacity Slots value has length zero. REL-3 must retain the
 /// `.inner` projection and selected Box result type when checking that fact.
 #[test]
 fn a_fresh_boxed_slots_result_proves_only_its_zero_length() {
@@ -325,7 +325,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         )
     };
     assert_complete(source("0_u64").as_bytes());
-    assert_fn9_refuted(source("1_u64").as_bytes());
+    assert_postcondition_refuted(source("1_u64").as_bytes());
 }
 
 
@@ -387,7 +387,7 @@ fn contradictory_relations_on_one_scalar_result_ordinal_still_reject() {
 }
 
 #[test]
-fn an_uncomputed_fn9_relation_still_publishes_to_its_caller() {
+fn an_uncomputed_postcondition_still_publishes_to_its_caller() {
     let source = br#"const values: Array<u8, 8> =[0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8];
 
 fn identity(value: u64) -> result: u64 pure contract {
@@ -444,7 +444,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_complete(source);
 }
 
-/// FN-9 publishes exactly the relations a callee proves.  The caller can use
+/// REL-6 publishes exactly the relations a callee proves.  The caller can use
 /// both equality and a weaker ordering relation without restating either as a
 /// body assertion.
 #[test]
@@ -514,7 +514,7 @@ fn one_failed_ensure_withholds_every_summary_in_its_component() {
     let source = format!(
         "fn identity(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n  ensures out >= 0_i32;\n}} {{\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
-    assert_fn9_unproved(source.as_bytes());
+    assert_postcondition_unproved(source.as_bytes());
 }
 
 #[test]
@@ -522,7 +522,7 @@ fn one_failed_relation_withholds_every_summary_in_a_mutual_scc() {
     let source = format!(
         "fn left(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n}} {{\n  let ignored = right(value: value);\n  return value;\n}}\n\nfn right(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n  ensures out >= 0_i32;\n}} {{\n  let ignored = left(value: value);\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
-    assert_fn9_unproved(source.as_bytes());
+    assert_postcondition_unproved(source.as_bytes());
 }
 
 #[test]
@@ -657,7 +657,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_unproved(source);
+    assert_postcondition_unproved(source);
 }
 
 #[test]
@@ -703,7 +703,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// [MSR-3] a measure of a parameter is that parameter's entry datum, which
-/// contains no place and which no [ENT-5] event kills, so neither an element
+/// contains no place and which no [STATE-3] event kills, so neither an element
 /// write nor the consume of the parameter's own root takes it away. What the
 /// second half of this case pinned before the entry placement landed — an
 /// unproved relation after the root was consumed — was the cost of reading
@@ -903,9 +903,9 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_complete(source);
 }
 
-/// [MSR-3, CALL-2] consuming an own actual leaves its immutable pre-transfer
+/// [MSR-3, STATE-3] consuming an own actual leaves its immutable pre-transfer
 /// call datum alive, so the direct-result relation must publish. It does not
-/// restore the caller's non-measure entry image: [FN-9] still requires that
+/// restore the caller's non-measure entry image: [REL-3] still requires that
 /// place to remain stable. The former no-route assertion came from a moved
 /// reference holder, which is not the own-argument transport tested here.
 #[test]
@@ -1503,7 +1503,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let unsupported_equality = String::from_utf8(source.to_vec())
         .expect("UTF-8 source")
         .replace("payload <= 255_u64", "payload == 200_u64");
-    assert_fn9_unproved(unsupported_equality.as_bytes());
+    assert_postcondition_unproved(unsupported_equality.as_bytes());
 }
 
 #[test]
@@ -1553,10 +1553,10 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_complete(source);
 }
 
-/// [CALL-4, DIAG-1] v0.80 admits member paths below a result datum, so the
-/// clause's member path is typed as ordinary source before FN-9 judges the
+/// [REL-3, DIAG-1] v0.80 admits member paths below a result datum, so the
+/// clause's member path is typed as ordinary source before REL-3 judges the
 /// relation: a field of an integer result is TYPE-5's refusal at the member,
-/// where v0.79 refused the whole relation under FN-9 without typing it.
+/// where v0.79 refused the whole relation under REL-3 without typing it.
 #[test]
 fn projected_result_is_rejected_at_the_complete_final_relation() {
     let source = br#"fn projected(value: i32) -> result: i32 pure contract {
@@ -1656,7 +1656,7 @@ fn a_bound_measured_call_return_preserves_the_kernel_result_relation() {
     }
 }
 
-/// [CALL-4, FN-9] an unnamed affine result ordinal imposes no condition on a
+/// [REL-3] an unnamed affine result ordinal imposes no condition on a
 /// generic schema relation over a different, measured ordinal. The published
 /// length must therefore reach a destructuring-let binder in the generic
 /// caller even though its sibling result contains the symbolic element type.
@@ -2296,7 +2296,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_unproved(source);
+    assert_postcondition_unproved(source);
 }
 
 #[test]
@@ -2340,7 +2340,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn a_concrete_instance_named_only_by_an_uninstantiated_generic_still_checks_fn9() {
+fn a_concrete_instance_named_only_by_an_uninstantiated_generic_still_checks_its_postcondition() {
     let source = br#"fn bad<T: Int>(value: T) -> result: T pure contract {
   ensures result < value;
 } {
@@ -2375,7 +2375,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_complete(source);
 }
 
-/// [OP-10, PRE-1, ENT-3.S12] `append` publishes the destination's exit
+/// [OP-10, PRE-1, STATE-2] `append` publishes the destination's exit
 /// length above the source's captured entry length. A known nonempty source
 /// therefore proves a later positive-length requirement after `append` has
 /// reset that source to empty.
@@ -2494,14 +2494,13 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(found.clause, "invariant stale: values.len >= 1_u64;");
 }
 
-/// Asserts that one source is rejected by [FN-9] at a selected return.
+/// Asserts that one source is rejected by [REL-6] at a selected return.
 ///
-/// The disposition is deliberately not pinned. [DIAG-1] fixes that it is
-/// "exactly `unproved` or `refuted`" and that entry-image unavailability fixes
-/// `unproved`, but which of the two a provable contradiction reaches depends
-/// on the [ENT-4] closure rather than on a rule, and this test is about the
-/// two states being two terms.
-fn assert_fn9_rejects(source: &[u8]) {
+/// The disposition is deliberately not pinned. [DIAG-1] fixes that it is "exactly `unproved` or
+/// `refuted`" and that entry-image unavailability fixes `unproved`, but which of the two a provable
+/// contradiction reaches depends on the facts at hand rather than on a rule, and this test is about
+/// the two states being two terms.
+fn assert_postcondition_rejects(source: &[u8]) {
     with_semantics(source, |outcome| {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("the exit relation must be rejected: {outcome:?}");
@@ -2512,7 +2511,7 @@ fn assert_fn9_rejects(source: &[u8]) {
                 issue.kind(),
                 SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. }
             ),
-            "FN-9 must reject at the relation: {issue:?}"
+            "REL-6 must reject at the relation: {issue:?}"
         );
     });
 }
@@ -2525,7 +2524,7 @@ fn assert_fn9_rejects(source: &[u8]) {
 /// the exit-state term and `ensures, deref(entry(reference parameter the row
 /// writes))` the immutable entry datum, and says so in one sentence: "Entry
 /// and exit measures are distinct terms even when both project from the same
-/// formal and actual." [FN-9] reads the bare measure "over that parameter's
+/// formal and actual." [REL-3] reads the bare measure "over that parameter's
 /// resolved referent immediately before each selected return, after the
 /// return's ordinary effects and kills", so a `return take_back(window: free);`
 /// must apply that call's own boundary -- its projected write kills and its
@@ -2563,13 +2562,13 @@ fn main() -> status: std::process::ExitStatus pure {{
     let own_statement = "  let one = take_back(window: free);\n  return one;";
     for body in [returned_call, own_statement] {
         assert_complete(program("free^.len + 1_u64 == entry(free)^.len", body).as_bytes());
-        assert_fn9_rejects(program("free^.len == entry(free)^.len", body).as_bytes());
+        assert_postcondition_rejects(program("free^.len == entry(free)^.len", body).as_bytes());
         assert_complete(program("free^.len == 1_u64", body).as_bytes());
-        assert_fn9_rejects(program("free^.len == 2_u64", body).as_bytes());
+        assert_postcondition_rejects(program("free^.len == 2_u64", body).as_bytes());
     }
 }
 
-/// [MSR-2, MSR-3] a postcondition over a window descriptor survives a write
+/// [STATE-1, MSR-3] a postcondition over a window descriptor survives a write
 /// to one element reached through the same reference holder. Writes that can
 /// change the descriptor, replace the whole referent, or reach it through a
 /// joined holder still invalidate the relation, as does rebinding the holder
@@ -2605,7 +2604,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_rejects(descriptor_write);
+    assert_postcondition_rejects(descriptor_write);
 
     let whole_replacement = br#"fn wipe(window: &Ring<u64, 4>) -> result: unit writes(window) {
   let empty = ring_new::<u64, 4>();
@@ -2626,7 +2625,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_rejects(whole_replacement);
+    assert_postcondition_rejects(whole_replacement);
 
     let joined_write = br#"fn wipe(window: &Ring<u64, 4>) -> result: unit writes(window) {
   let empty = ring_new::<u64, 4>();
@@ -2652,7 +2651,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_rejects(joined_write);
+    assert_postcondition_rejects(joined_write);
 
     let holder_rebinding = br#"fn rebind_after_take(first: &Ring<u64, 4>, second: &Ring<u64, 4>) -> taken: u64 writes(first) contract {
   requires first^.len >= 2_u64;

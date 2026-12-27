@@ -1,7 +1,6 @@
-//! [REF-4, PAR-1, PAR-2, OWN-7] pairs and loops around a segment reference's
-//! length read that both checkers' permission must answer alike: written as
-//! a call argument, through a reference that may name either of two runs, at a
-//! segment another iteration writes, and below an element a loop replaces.
+//! [REF-4, PAR-1, PAR-2, OWN-7] pairs and loops around a segment reference's length read that the
+//! permission must answer: written as a call argument, through a reference that may name either of
+//! two runs, at a segment another iteration writes, and below an element a loop replaces.
 
 use super::super::permission::permission_of;
 use crate::semantic::kernel::permission::Verdict;

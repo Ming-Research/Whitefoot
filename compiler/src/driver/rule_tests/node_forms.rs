@@ -1,8 +1,7 @@
-//! [REL-2] what counts as one expression node of a relation. The reference
-//! is the Lean model's `Term.size` and `Rel.size`: `NodeCounts.lean` under
-//! `proof/Fixtures` guards the sizes of the same forms, read from source
-//! text. Each form is padded to 4096 nodes, where the draft does not refuse
-//! it for its size, and to 4097, where it does.
+//! [REL-2] what counts as one expression node of a relation. The reference is the Lean model's
+//! `Term.size` and `Rel.size`: `NodeCounts.lean` under `proof/Fixtures` guards the sizes of the
+//! same forms, read from source text. Each form is padded to 4096 nodes, where the specification
+//! does not refuse it for its size, and to 4097, where it does.
 
 use std::fmt::Write as _;
 
@@ -54,9 +53,8 @@ fn sum(nodes: usize) -> String {
     text
 }
 
-/// Whether the draft refuses the program of `clauses` for its nodes; a later
-/// verdict is of another question, and a refusal of its text or grammar is a
-/// fault of the program here.
+/// Whether the specification refuses the program of `clauses` for its nodes; a later verdict is of
+/// another question, and a refusal of its text or grammar is a fault of the program here.
 fn too_many(clauses: &str) -> bool {
     match judge(&program(clauses)) {
         Ok(()) => false,

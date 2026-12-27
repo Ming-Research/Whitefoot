@@ -23,8 +23,7 @@ fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
     format!("{TYPES}fn probe{head} -> result: u64 {row} contract {{\n{contract}}} {{\n{body}  return 0_u64;\n}}\n{MAIN}")
 }
 
-/// The draft's verdict on `source`, the new checker having decided every
-/// instance of `probe`.
+/// The specification's verdict on `source`, the checker having decided every instance of `probe`.
 pub(super) fn decided(source: &str) -> Result<(), CompilationFailure> {
     decided_of(source, "probe")
 }
@@ -290,12 +289,11 @@ fn a_definition_s_unbounded_subscript_names_the_relation_that_reads_it() {
     }
 }
 
-/// [REL-3, REL-4, OP-17] whether the draft accepts a body does not depend on
-/// which parameter a requirement's subscript is read from, nor on the body
-/// computing with the subscript's type: `inot`'s clause gives `x + inot(x)`
-/// as the greatest value of the type, as the case
-/// `op17-pos-bitwise-not-mirrors-its-operand` pins, and a defined requirement
-/// over `rows` beside it takes nothing away.
+/// [REL-3, REL-4, OP-17] whether the specification accepts a body does not depend on which
+/// parameter a requirement's subscript is read from, nor on the body computing with the subscript's
+/// type: `inot`'s clause gives `x + inot(x)` as the greatest value of the type, as the case
+/// `op17-pos-bitwise-not-mirrors-its-operand` pins, and a defined requirement over `rows` beside it
+/// takes nothing away.
 #[test]
 fn a_requirement_s_subscript_by_a_parameter_s_field_leaves_the_body_unjudged() {
     let mut refused = Vec::new();
@@ -335,10 +333,9 @@ fn probe(rows: &[Slots<u8, 8>], {parameter}, x: {ty}) -> result: unit pure contr
     assert!(refused.is_empty(), "{}", refused.join("\n"));
 }
 
-/// [REL-3, REL-4, REL-6, STATE-3, OP-4] the new checker, which decides such a
-/// function with no value of the subscript's type in its body, still owes the
-/// field's bound; and once the body writes the field, the requirement says
-/// nothing of the element the new value selects.
+/// [REL-3, REL-4, REL-6, STATE-3, OP-4] the checker, which decides such a function with no value of
+/// the subscript's type in its body, still owes the field's bound; and once the body writes the
+/// field, the requirement says nothing of the element the new value selects.
 #[test]
 fn a_requirement_s_subscript_by_a_parameter_s_field_is_owed_and_dies_with_the_field() {
     for (parameter, offset, reads, writes) in [

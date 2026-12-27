@@ -379,8 +379,8 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<FunctionArgument, CheckStop> {
         #[cfg(test)]
         counted::add(|counts| counts.expansions += 1);
-        // The draft states what a function argument or a binding entry may
-        // supply in [FN-3], and keeps [FN-2] for the arguments of a call.
+        // The specification states what a function argument or a binding entry may supply in
+        // [FN-3], and keeps [FN-2] for the arguments of a call.
         let argument_rule = SemanticRule::Fn3;
         let callee = self
             .types

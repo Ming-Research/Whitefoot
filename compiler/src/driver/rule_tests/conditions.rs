@@ -1,6 +1,5 @@
-//! [OP-5, DER-3] An `if`'s condition judged by the new checker under the
-//! draft's rules: rejected where the basis decides it, by the facts of the
-//! state at the condition, and admitted otherwise.
+//! [OP-5, DER-3] An `if`'s condition judged by the checker: rejected where the basis decides it, by
+//! the facts of the state at the condition, and admitted otherwise.
 
 use super::{MAIN, assert_accepted, judge, rejected};
 use crate::semantic::decisions::{Decision, decisions};
@@ -14,7 +13,7 @@ fn decided(items: &str) -> (String, String) {
     assert_eq!(failure.kind_name(), Some("RedundantCondition"), "{failure}");
     assert!(
         decisions.iter().any(|(_, decision)| *decision == Decision::Decided { accepted: false }),
-        "the new checker rejects: {decisions:?}"
+        "the checker rejects: {decisions:?}"
     );
     (cited.to_owned(), failure.to_string())
 }

@@ -1098,7 +1098,7 @@ fn a_bound_over_more_than_4096_atoms_is_computed() {
 }
 
 /// T2's C3 row, item 213 [REL-2, DER-1]: over a `u64` value r, the bound
-/// (2^64-1)(2^63-1) that the new formation folds exactly is decided as it
+/// (2^64-1)(2^63-1) that the formation folds exactly is decided as it
 /// is: `r <= bound` is proved, and `r >= bound` is refuted, no `u64` value
 /// reaching it.
 #[test]

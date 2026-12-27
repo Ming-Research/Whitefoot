@@ -1,7 +1,6 @@
-//! [PAR-1, PRE-1] maps deeper than a field, which the draft alone places: in
-//! a payload, in a box and as another map's entry, whose entries depend on
-//! the key set that selected the map too. The new checker must read every
-//! such set where the entries are used.
+//! [PAR-1, PRE-1] maps deeper than a field, which the specification alone places: in a payload, in
+//! a box and as another map's entry, whose entries depend on the key set that selected the map too.
+//! The checker must read every such set where the entries are used.
 
 use super::super::with_checked_program_using;
 use crate::semantic::kernel::permission::Verdict;
@@ -56,14 +55,13 @@ fn map_of_maps(written: &str) -> String {
     )
 }
 
-/// Whether the table lowering reads lets the calls of `total` and `fill` in
-/// `probe` overlap, and whether the new checker permits it, or why there is
-/// no verdict.
+/// Whether the table lowering reads lets the calls of `total` and `fill` in `probe` overlap, and
+/// whether the checker permits it, or why there is no verdict.
 fn verdicts(probe: &str) -> Result<(bool, bool), String> {
     let source = format!("{ITEMS}{probe}");
     let recording = Recording::start();
     let lowered = with_checked_program_using(
-        &[SourceInput::new("draft.wf", source.as_bytes())],
+        &[SourceInput::new("probe.wf", source.as_bytes())],
         None,
         CompilerLimits::default(),
         None,
@@ -81,7 +79,7 @@ fn verdicts(probe: &str) -> Result<(bool, bool), String> {
         .filter(|group| group.concrete)
         .flat_map(|group| &group.functions)
         .find(|record| record.function == "probe")
-        .ok_or("the new checker does not judge it")?;
+        .ok_or("the checker does not judge it")?;
     let new = record
         .permissions
         .as_ref()
@@ -89,7 +87,7 @@ fn verdicts(probe: &str) -> Result<(bool, bool), String> {
         .pairs
         .iter()
         .find(|pair| record.spell(&pair.first).contains("total(") && record.spell(&pair.second).contains("fill("))
-        .ok_or("the new checker has no such pair")?;
+        .ok_or("the checker has no such pair")?;
     Ok((overlapped, matches!(new.verdict, Verdict::Granted)))
 }
 

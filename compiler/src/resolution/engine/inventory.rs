@@ -151,7 +151,7 @@ fn check_inventory(
             continue;
         }
         // [FORM-3] reserves the dotless operation families and the five
-        // operation-mode words from "No source declaration or FN-9
+        // operation-mode words from "No source declaration or REL-3
         // result-datum candidate in this closed list".
         //
         // x1 deletes the prelude-origin exemption that stood here. It existed

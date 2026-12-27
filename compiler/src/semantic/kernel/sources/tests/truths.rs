@@ -1,9 +1,8 @@
-//! [DER-1, STATE-2, OP-7, OP-16] what the new checker answers a call that
-//! requires a computed `Bool` to be True. The expected truth is the
-//! program's meaning: over every arrival at the call the argument is always
-//! True, never True, or neither, and a call no arrival reaches is proved
-//! [STATE-1]. The fixtures ask through the call's own record, so each reads
-//! alike on any implementation of the checker.
+//! [DER-1, STATE-2, OP-7, OP-16] what the checker answers a call that requires a computed `Bool` to
+//! be True. The expected truth is the program's meaning: over every arrival at the call the
+//! argument is always True, never True, or neither, and a call no arrival reaches is proved
+//! [STATE-1]. The fixtures ask through the call's own record, so each reads alike on any
+//! implementation of the checker.
 
 use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::derivation::One;
@@ -12,8 +11,8 @@ use super::with_sources_of;
 
 const NEED: &str = "fn need(flag: Bool) -> result: unit pure contract {\n  requires flag is True;\n} {\n  return unit;\n}\n\n";
 
-/// The truth the new checker derives for each call of `need` in `probe` of
-/// `items`, in source order; `None` where it derives neither.
+/// The truth the checker derives for each call of `need` in `probe` of `items`, in source order;
+/// `None` where it derives neither.
 fn derived(items: &str) -> Vec<Option<bool>> {
     let mut found = Vec::new();
     with_sources_of(&format!("{NEED}{items}"), "probe", &mut One::new(Shortcuts::On), |kept, _, sources| {

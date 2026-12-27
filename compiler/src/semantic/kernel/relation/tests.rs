@@ -225,7 +225,7 @@ const fn mirrored(written: Written) -> Written {
 }
 
 /// [REL-1] an atom compares an affine integer expression over the
-/// mathematical integers [OP-2], so the canonical atom holds at exactly the
+/// mathematical integers [OP-17], so the canonical atom holds at exactly the
 /// integer points where the written comparison holds; and it is in its one
 /// form: no zero coefficient, coefficients with divisor 1, and an equality or
 /// disequality whose first coefficient is positive. The reference is integer
@@ -327,7 +327,7 @@ fn comparisons_with_one_solution_set_form_one_atom() {
 /// `i128`), swapping the sides with the mirrored comparison, negating both
 /// sides of an equality or disequality, or writing `a < b` as
 /// `a + 1 <= b`, forms the atom the comparison forms. Each rewriting keeps
-/// the integer solution set [OP-2].
+/// the integer solution set [OP-17].
 #[test]
 fn rewritings_that_keep_the_solution_set_keep_the_atom() {
     let huge = Num::from(1_i128 << 100);
@@ -500,12 +500,10 @@ fn narrowing() -> SelectedRow {
     }
 }
 
-/// The environment of a clause of a function whose first parameter is a range
-/// reference over elements of type `element`, its second, `at` or `i`, a
-/// `u64`, its result a `u64` `r`, and whose row writes the first. It answers
-/// by the names the clause and its `define`s write, with no checker behind
-/// it, so it also forms a clause the active checker refuses before it forms
-/// the relation.
+/// The environment of a clause of a function whose first parameter is a range reference over
+/// elements of type `element`, its second, `at` or `i`, a `u64`, its result a `u64` `r`, and whose
+/// row writes the first. It answers by the names the clause and its `define`s write, with no
+/// checker behind it, so it also forms a clause the front end refuses before it forms the relation.
 struct ByName<'unit> {
     tree: SyntaxView<'unit>,
     element: CheckedType,

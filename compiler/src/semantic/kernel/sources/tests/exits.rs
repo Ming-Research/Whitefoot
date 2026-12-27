@@ -66,7 +66,7 @@ fn held(state: &State<'_>, sources: &Sources) -> Vec<Held> {
     reads(state, sources)
         .into_iter()
         .map(|read| match &sources.own_answers[read] {
-            OwnSlot::Judged(drafted) if drafted.answer.outcome == Outcome::Proved => Held::Proved,
+            OwnSlot::Judged(own_goal) if own_goal.answer.outcome == Outcome::Proved => Held::Proved,
             OwnSlot::Judged(_) => Held::NotProved,
             OwnSlot::NotSelected => Held::NotSelected,
             other => panic!("record {read}: {other:?}"),
@@ -97,11 +97,9 @@ fn each_exit_answers_the_reads_it_owes() {
     assert_held(&probe("u64", &short, "  return 0_u64;\n"), &[Held::NotProved]);
 }
 
-/// [REL-2, REL-4] the subscript of an element whose field a postcondition
-/// reads owes its bound at the exit. The active checker refuses the clause
-/// `r <= nodes^[i].count`, so the walk is given its contract in the place of
-/// the one written, whose array is longer: the read has the steps
-/// `a_postcondition_forms_a_read_of_an_element_s_field` finds the formation
+/// [REL-2, REL-4] the subscript of an element whose field a postcondition reads owes its bound at
+/// the exit. The walk is given its contract in the place of the one written, whose array is longer:
+/// the read has the steps `a_postcondition_forms_a_read_of_an_element_s_field` finds the formation
 /// to give it.
 #[test]
 fn an_exit_owes_the_subscript_of_an_element_whose_field_is_read() {
@@ -214,7 +212,7 @@ fn a_clause_s_reads_are_judged_before_its_instance() {
         let places = reads.iter().map(|read| sources.own.records[*read].site.components().to_vec()).collect::<Vec<_>>();
         assert!(places[0] < places[1], "`[i]` is written before `[j]`: {places:?}");
         let read = reads.iter().map(|read| match &sources.own_answers[*read] {
-            OwnSlot::Judged(drafted) => drafted.answer.order,
+            OwnSlot::Judged(own_goal) => own_goal.answer.order,
             other => panic!("{other:?}"),
         });
         let clause = match &sources.answers[kept.function.obligations.len() - 1] {

@@ -129,7 +129,7 @@ fn descending_reference_transfers_keep_the_counted_loop_sequential() {
     overlapping(source, "inspect");
 }
 
-/// [CALL-4] a body that binds a callee's ordered result list: each binder
+/// [REL-3] a body that binds a callee's ordered result list: each binder
 /// is this iteration's own, and the call is the statement's footprint.
 const ORDERED_RESULT_MAP: &[u8] = br#"fn halves(seed: u64) -> (high: u64, low: u64) pure {
   let high = seed / 65536_u64;
@@ -1391,7 +1391,7 @@ fn a_same_index_read_modify_write_is_permitted() {
     );
 }
 
-/// [PAR-2, MSR-2] the mapped root's descriptor is disjoint from every
+/// [PAR-2, STATE-1] the mapped root's descriptor is disjoint from every
 /// admitted element write, including when a helper's row reads it.
 #[test]
 fn mapped_root_measure_reads_are_permitted() {
@@ -1462,7 +1462,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// A measure inside an element belongs to that element's storage, rather
-/// than to the mapped root's unchanged descriptor [MSR-2].
+/// than to the mapped root's unchanged descriptor [STATE-1].
 #[test]
 fn nested_measures_still_require_the_same_element_map() {
     let source = r#"fn update(a: &Array<Array<u64, 2>, 4>) -> result: unit writes(a) {

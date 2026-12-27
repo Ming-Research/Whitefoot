@@ -173,9 +173,9 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [ENT-2, ENT-5] an enum-payload place is a clause (a) tracked place, so
-/// `table^[c^.Some.value].len` is a clause (b) term: its guard discharges the
-/// element read, and a write of the payload between them ends it.
+/// [STATE-1, STATE-3] an enum-payload place is a place whose value the state holds, so
+/// `table^[c^.Some.value].len` is a term too: its guard discharges the element read, and a write of
+/// the payload between them ends it.
 #[test]
 fn a_payload_offset_names_one_measure_term_until_the_payload_is_written() {
     let source = |row: &str, body: &str| {
@@ -264,7 +264,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     super::assert_accepts(after.as_bytes());
 }
 
-/// [REF-1, ENT-3.S15] an arm's variant fact serves a payload selected through
+/// [REF-1, STATE-2] an arm's variant fact serves a payload selected through
 /// the same subscript again, while neither the enum nor the subscript's
 /// binding was written since, in a loop's later rounds as in the first.
 #[test]
@@ -2414,7 +2414,7 @@ fn indexed_call_separation_uses_runtime_order_and_disequality_facts() {
         "{INDEXED_CALL_HELPER}\nfn mixed(values: &Array<u8, 4>, j: u64) -> result: unit writes(values) {{\n  if 0_u64 < j {{\n    write_two(values: values, first: 0_u64, second: j);\n  }}\n  return unit;\n}}\n"
     );
     assert_accepts(mixed.as_bytes());
-    // [ENT-3.S7] the successor's offset relation `j - i >= 1` is an L0 fact.
+    // [STATE-2] the successor's offset relation `j - i >= 1` is a fact.
     let successor = format!(
         "{INDEXED_CALL_HELPER}\nfn successor(values: &Array<u8, 4>, i: u64, k: u64) -> result: unit writes(values) {{\n  if i < 3_u64 {{\n    if 0_u64 < k {{\n      if k < 3_u64 {{\n        let j = i + k;\n        write_two(values: values, first: i, second: j);\n      }}\n    }}\n  }}\n  return unit;\n}}\n"
     );

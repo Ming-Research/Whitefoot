@@ -1,4 +1,4 @@
-//! TYPE-11 range sites, nested element identity and placed OP-10 writes.
+//! REL-3 range sites, nested element identity and placed OP-10 writes.
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 const CONTEXT: &str = "struct Block {\n  entry_slot: u64;\n  owner: u64;\n  normal_y: i64;\n}\n\nenum Flow {\n  Open(block: u64);\n  Close(block: u64);\n}\n\nstruct Order {\n  payloads: Slots<Flow, 64>;\n}\n\nstruct Context {\n  orders: Slots<Order, 16>;\n  blocks: Slots<Block, 64>;\n  invariant(c): forall slot(b in 0_u64..c^.orders.len, k in 0_u64..c^.orders[b].payloads.len) when c^.orders[b].payloads[k].Open.block < c^.blocks.len: c^.blocks[c^.orders[b].payloads[k].Open.block].entry_slot == k, c^.blocks[c^.orders[b].payloads[k].Open.block].owner == b;\n}\n\n";
@@ -588,7 +588,7 @@ fn finish_sequence(order: &Slots<u64, 2>, blocks: &[Block], pending: &[u64]) -> 
 
 // The prefix names the appended target through the store, so the target
 // read pending[j] reaches the backedge problem only through the prefix
-// instance. RANGE-3 step 1 now forms the pending_inverse instance from
+// instance. DER-1 step 1 now forms the pending_inverse instance from
 // that read in its second round, closing the same obligation.
 #[test]
 fn processed_prefix_through_the_store_closes_with_a_second_round() {

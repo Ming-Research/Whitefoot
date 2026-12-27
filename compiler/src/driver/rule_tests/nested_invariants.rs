@@ -89,8 +89,8 @@ fn a_step_names_a_loop_s_range_invariant_over_a_nested_subscript() {
     ]);
 }
 
-/// A step that names a plain loop invariant alone is no form of the draft's
-/// grammar [GRAM-4], whatever that invariant reads.
+/// A step that names a plain loop invariant alone is no form of the grammar [GRAM-4], whatever that
+/// invariant reads.
 #[test]
 fn a_step_that_names_a_plain_loop_invariant_over_a_nested_subscript_is_refused() {
     let body = format!(

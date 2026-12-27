@@ -6,10 +6,9 @@
 
 use super::{MAIN, Apart, assert_holds, assert_overlaps, certified_loop, function, judged, kind, report};
 
-/// Each counted loop of `name` in source order: whether it is granted, and
-/// the function's report with the active checker's outcome. Some programs
-/// here the active checker rejects, so every inventory is read; none where it
-/// rejects one before the permissions are judged.
+/// Each counted loop of `name` in source order: whether it is granted, and the function's report
+/// with the checker's outcome. The checker rejects some programs here, so every inventory is read;
+/// none where it rejects one before the permissions are judged.
 fn loops(source: &str, name: &str) -> (Vec<bool>, String) {
     let (outcome, groups) = judged(&format!("{source}{MAIN}"));
     let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
@@ -537,8 +536,8 @@ fn a_construction_resting_on_the_header_invariant_is_not_granted() {
     assert_granted(CONSTRUCTED_ALONE, "built", &[true]);
 }
 
-/// [PAR-1, OP-11] the draft's exchange owes no invariant of its operands'
-/// types, so the active checker's records of them deny a loop nothing.
+/// [PAR-1, OP-11] the specification's exchange owes no invariant of its operands' types, so none
+/// denies a loop anything.
 #[test]
 fn an_exchange_of_values_with_invariants_leaves_the_loop_granted() {
     let source = replaced(
@@ -550,7 +549,7 @@ fn an_exchange_of_values_with_invariants_leaves_the_loop_granted() {
     assert_granted(&format!("{sealed}{source}"), "kept", &[true]);
 }
 
-/// [PAR-1, INV-1] an inner loop's invariant is an obligation of the iteration
+/// [PAR-1, REL-3] an inner loop's invariant is an obligation of the iteration
 /// around it. `behind` holds at the inner loop's next round because
 /// `k <= done`, which only the outer loop's `counted` gives; at or below `k`
 /// it holds in every iteration.

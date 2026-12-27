@@ -83,7 +83,7 @@ enum SelectorRole {
     VariantField,
     VariantCandidate,
     /// The optional ordinal binder of a route, `when b is V(f: r):`
-    /// [GRAM-2, CALL-4]. It names a declared result and declares nothing.
+    /// [GRAM-2, REL-3]. It names a declared result and declares nothing.
     ResultOrdinal,
     /// The alias root or a module segment of a qualified path, or a segment
     /// of an alias target [MOD-4, MOD-5]. The use or alias that carries the
@@ -295,7 +295,7 @@ pub fn resolve(syntax: CanonicalSyntaxUnit) -> ResolutionOutcome {
 fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
     let topology = &syntax.finalized.topology;
     let scopes = ScopeBuild::build(topology, syntax.finalized.parsed.classified.source_bundle())?;
-    // [DIAG-1] fixes this order: complete unit-wide FN-8 admission precedes
+    // [DIAG-1] fixes this order: complete unit-wide REL-3 admission precedes
     // declaration inventory, and only complete inventory permits lexical
     // resolution.
     if let Some(issue) = check_clause_blocks(topology, &scopes)? {
@@ -696,7 +696,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
 }
 
 /// Resolves each result route's leading variant label against its route's
-/// result type [TYPE-6, CALL-4]: the label names a prelude variant written
+/// result type [TYPE-6, REL-3]: the label names a prelude variant written
 /// unqualified, or a variant of the source enum a declared result ordinal
 /// has. A route with an ordinal binder looks only at that ordinal's type.
 #[allow(clippy::too_many_arguments)]
@@ -928,9 +928,9 @@ fn set_target_repair(roles: &[ClassifiedRole], bare_set_targets: &HashSet<usize>
     issue
 }
 
-/// The draft's [FN-3] condition 1 is reported at the use itself: the complete
-/// function argument or binding entry whose function's lookup fails, written
-/// generic arguments included, and not at the function's name alone.
+/// The specification's [FN-3] condition 1 is reported at the use itself: the complete function
+/// argument or binding entry whose function's lookup fails, written generic arguments included, and
+/// not at the function's name alone.
 fn function_binding_attribution(
     topology: &FinalizedTopology,
     scopes: &ScopeBuild,
@@ -982,9 +982,9 @@ fn function_binding_attribution(
     }
 }
 
-/// The draft's [REL-5] condition 1 judges the lookup of the root of an
-/// invariant's read, wherever in the relation the read stands, and names the
-/// invariant's place; a step's formation is its certificate's [PRF-1].
+/// The specification's [REL-5] condition 1 judges the lookup of the root of an invariant's read,
+/// wherever in the relation the read stands, and names the invariant's place; a step's formation is
+/// its certificate's [PRF-1].
 fn invariant_read_attribution(
     topology: &FinalizedTopology,
     roles: &[ClassifiedRole],
@@ -1102,7 +1102,7 @@ fn build_postcondition_records(
             .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?;
         // [GRAM-2] the declaration writes one result or an ordered result
         // list; every ordinal's binder is a candidate a clause may name
-        // [CALL-4].
+        // [REL-3].
         let result_bindings = topology
             .node_children(function)
             .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?
@@ -1141,7 +1141,7 @@ fn build_postcondition_records(
         // An unrouted clause's selector node is the first result binder, whose
         // candidate role is one of `result_binders` above; a routed clause's
         // selector node is the route, which carries its variant and its
-        // optional ordinal binder [CALL-4].
+        // optional ordinal binder [REL-3].
         let (class, route_ordinal, variant_target) = if route.is_none() {
             (PostconditionSelectorClass::Plain, None, None)
         } else {

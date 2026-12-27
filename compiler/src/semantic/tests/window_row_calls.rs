@@ -1,13 +1,10 @@
-//! [OP-10, REF-2, WIN-2] what the call of a user function, or a call through a
-//! function parameter, leaves of the references into a window whose last or
-//! filled part its row writes: a reference stays valid exactly where the state
-//! the call leaves proves the bound it was formed under and no other
-//! invalidation ends it. The conformance cases call such a function by name
-//! and read a reference to an element or a range of the window itself. These
-//! programs reach the call through a function parameter, read below an element
-//! the call may have replaced, and move the proof of the bound to a later
-//! point. The active specification and its draft state the same verdicts, so
-//! each program is judged under both rule sets.
+//! [OP-10, REF-2, WIN-2] what the call of a user function, or a call through a function parameter,
+//! leaves of the references into a window whose last or filled part its row writes: a reference
+//! stays valid exactly where the state the call leaves proves the bound it was formed under and no
+//! other invalidation ends it. The conformance cases call such a function by name and read a
+//! reference to an element or a range of the window itself. These programs reach the call through a
+//! function parameter, read below an element the call may have replaced, and move the proof of the
+//! bound to a later point.
 
 use crate::{CompilerLimits, SourceInput};
 

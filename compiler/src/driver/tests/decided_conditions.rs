@@ -1,7 +1,6 @@
-//! [DER-1, STATE-1] What the new checker derives of a branch condition,
-//! held against the program's run. The active checker owes nothing at most
-//! conditions, so a comparison of the two checkers' obligations shows no
-//! wrong fact there; the run does.
+//! [DER-1, STATE-1] What the checker derives of a branch condition, held against the program's run.
+//! A condition is no obligation unless the basis decides it, so a wrong fact there shows in no
+//! verdict; the run shows it.
 //!
 //! Each branch edge the derivation proves is never taken gets, as its first
 //! statement, an allocation no heap can serve, which ends the process
@@ -78,7 +77,7 @@ fn untaken_edges(source: &[u8]) -> Result<Vec<Untaken>, StateFailure> {
     let accepted = check(&inputs, CompilerLimits::default());
     relations.finish();
     let (_, kept) = recording.finish();
-    accepted.expect("the active checker accepts the program");
+    accepted.expect("the checker accepts the program");
     let unit = checker_unit(&inputs);
     let view = SyntaxView::new(&unit).expect("a view");
     let forms = kept.iter().collect::<Vec<_>>();
@@ -218,7 +217,7 @@ fn holds_in_the_run(name: &str, source: &[u8]) -> Vec<Untaken> {
     assert_eq!(ends(source), Some(0), "{name} runs to its success");
     assert!(
         held.taken.is_empty(),
-        "{name}: the run takes edges the new checker proves are never taken: {:#?}",
+        "{name}: the run takes edges the checker proves are never taken: {:#?}",
         held.taken
     );
     held.edges
@@ -401,9 +400,8 @@ fn run_cases() -> Vec<(String, i32)> {
         .collect()
 }
 
-/// [STATE-1] no condition the new checker decides in a conformance case is
-/// decided against the case's run, whether or not the active checker owes
-/// anything there.
+/// [STATE-1] no condition the checker decides in a conformance case is decided against the case's
+/// run.
 #[test]
 fn no_condition_the_checker_decides_is_contradicted_by_a_run() {
     let cases = run_cases();
@@ -429,5 +427,5 @@ fn no_condition_the_checker_decides_is_contradicted_by_a_run() {
         cases.len()
     );
     assert!(deciding > 0, "the corpus has decided conditions");
-    assert!(wrong.is_empty(), "a run takes an edge the new checker proves is never taken:\n{}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "a run takes an edge the checker proves is never taken:\n{}", wrong.join("\n"));
 }

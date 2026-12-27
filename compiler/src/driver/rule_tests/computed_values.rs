@@ -406,9 +406,8 @@ fn looped(row: &str, bounds: &str, end: &str, body: &str) -> String {
     )
 }
 
-/// [GRAM-13, STATE-5] under the draft a counted loop's endpoint is any `u64`
-/// atom, whose places' subscripts owe their bounds, and its value bounds the
-/// binder.
+/// [GRAM-13, STATE-5] under the specification a counted loop's endpoint is any `u64` atom, whose
+/// places' subscripts owe their bounds, and its value bounds the binder.
 #[test]
 fn a_counted_endpoint_is_any_value() {
     let bounds = "  requires b^.len < nodes^.len;\n  requires b^.len < a^.len;\n  requires i < c^.len;\n  requires i < nodes^.len;\n  requires c^[i].len < a^.len;\n";

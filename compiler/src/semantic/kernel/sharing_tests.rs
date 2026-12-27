@@ -1,7 +1,6 @@
-//! A contract of `define`s that each use the one before it twice. Written out
-//! as a tree the last one doubles with every step; every count here grows
-//! with the number of `define`s. The sizes stay small because the
-//! draft forms no relation of more than 4096 nodes [REL-2].
+//! A contract of `define`s that each use the one before it twice. Written out as a tree the last
+//! one doubles with every step; every count here grows with the number of `define`s. The sizes stay
+//! small because the specification forms no relation of more than 4096 nodes [REL-2].
 
 use super::relation::recording::{FormationRecord, Recording};
 use super::tallies::{Counting, Tally};
@@ -36,7 +35,7 @@ fn function(name: &str, parameters: &str, contract: &str, body: &str) -> String 
     )
 }
 
-/// The draft check's rejection of `source`, or `accepted`, and what it counted.
+/// The specification check's rejection of `source`, or `accepted`, and what it counted.
 fn counted(source: &str) -> (String, Counting) {
     let counting = Counting::start();
     let outcome = check(

@@ -1,12 +1,10 @@
-//! [DER-1, DER-3, OP-18, STATE-4] the one derivation over the new checker's
-//! state: each local invariant of a fixture, as the new formation forms it,
-//! judged at its point, with the facts the state holds there, the type
-//! ranges of its values, the definitions of its literals, and the bounds
-//! each join records.
+//! [DER-1, DER-3, OP-18, STATE-4] the one derivation over the checker's state: each local invariant
+//! of a fixture, as the formation forms it, judged at its point, with the facts the state holds
+//! there, the type ranges of its values, the definitions of its literals, and the bounds each join
+//! records.
 //!
-//! Each fixture is checked by the ordinary checker, which stays the
-//! acceptance path; a recording keeps the function's analysis-phase form and
-//! the relations the new formation formed, and the test asks the state.
+//! Each fixture is checked by the ordinary checker; a recording keeps the function's analysis-phase
+//! form and the relations the formation formed, and the test asks the state.
 
 mod adversarial;
 mod combinations;
@@ -58,7 +56,7 @@ use super::with_semantics;
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 /// The analysis-phase form of the function `name` of `items`, and every
-/// relation the new formation formed in checking them.
+/// relation the formation formed in checking them.
 fn checked(items: &str, name: &str) -> (KeptForm, Vec<FormationRecord>) {
     let source = format!("{items}{MAIN}");
     let states = Recording::keeping(&[name]);
@@ -72,7 +70,7 @@ fn checked(items: &str, name: &str) -> (KeptForm, Vec<FormationRecord>) {
     (kept, records)
 }
 
-/// The plain relation the new formation last formed at `site` at a node at
+/// The plain relation the formation last formed at `site` at a node at
 /// or below `node`.
 fn formed<'r>(records: &'r [FormationRecord], site: Site, node: &NodePath) -> &'r Relation<Read> {
     let record = records
@@ -959,12 +957,10 @@ fn a_nested_struct_a_loop_replaces_grows_with_its_declarations() {
     );
 }
 
-/// [STATE-4, decision `checking-work-never-grows-exponentially`] each struct
-/// built here holds the one before twice, so the `2^n` integers of the value
-/// each input passes are one constant, and those of the joined value one
-/// joined value, which is resolved once. Five-fold for a doubling is three-fold
-/// from 3 declarations to 5, where the paths grow more than four-fold; 10 would
-/// take the active checker minutes.
+/// [STATE-4, decision `checking-work-never-grows-exponentially`] each struct built here holds the
+/// one before twice, so the `2^n` integers of the value each input passes are one constant, and
+/// those of the joined value one joined value, which is resolved once. Five-fold for a doubling is
+/// three-fold from 3 declarations to 5, where the paths grow more than four-fold.
 #[test]
 fn a_nested_struct_that_shares_its_fields_grows_with_its_declarations() {
     let work = [3, 5].map(|depth| {

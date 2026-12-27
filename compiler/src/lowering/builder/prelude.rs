@@ -12,7 +12,7 @@
 //! Building the body at the instance rather than expanding it at each call is
 //! what keeps the window operations one implementation: the checker has
 //! already discharged every bound and every window contract at the call
-//! [OP-4, FN-8], so the body performs no check of its own and needs nothing
+//! [OP-4, REL-3], so the body performs no check of its own and needs nothing
 //! from the call site but its arguments.
 
 use crate::{IrAddressed, IrBoundary, IrWindowShape};
@@ -844,7 +844,7 @@ impl IrBuilder<'_> {
                     },
                 )?;
             }
-            // A constant-capacity window is frame-resident [STOR-1] and
+            // A constant-capacity window is frame-resident [TYPE-12] and
             // reclaims no storage of its own.
             IrType::Window {
                 capacity: Some(_), ..

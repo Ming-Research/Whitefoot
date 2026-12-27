@@ -2,13 +2,11 @@
 //! [EFF-5, OP-11, REF-2, OP-10], each answered once over the places the
 //! state gives its two sides.
 //!
-//! A judgment is answered where its places met: before the call or the write
-//! that reads or writes them, or, for what a call leaves of a window, after
-//! the call, where what it ensures holds. One it does not prove keeps one
-//! pair of places that is open, the first its walk met, which its rejection
-//! names. The records of a judgment, one for each pair of paths the active
-//! checker lists, take its answer once the walk is over: a record is proved
-//! where each of its judgments is.
+//! A judgment is answered where its places met: before the call or the write that reads or writes
+//! them, or, for what a call leaves of a window, after the call, where what it ensures holds. One
+//! it does not prove keeps one pair of places that is open, the first its walk met, which its
+//! rejection names. The records of a judgment, one for each pair of paths the front end lists, take
+//! its answer once the walk is over: a record is proved where each of its judgments is.
 
 use super::contracts::{Binder, started};
 use super::derivation::Derivation;
@@ -668,8 +666,8 @@ pub(crate) fn unrecorded(function: &CheckedFunction) -> Vec<u32> {
         .collect()
 }
 
-/// Whether `walk`, which need not be over, proves each judgment of the
-/// separation `record`, one no rule of the draft judges never.
+/// Whether `walk`, which need not be over, proves each judgment of the separation `record`, one no
+/// rule of the specification judges never.
 pub(crate) fn proved(walk: &Walk<'_>, record: &ObligationRecord) -> bool {
     judgments(walk.context.function, record).is_some_and(|judgments| {
         !judgments.is_empty()

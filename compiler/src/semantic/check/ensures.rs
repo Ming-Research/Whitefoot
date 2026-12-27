@@ -64,10 +64,10 @@ impl Checker<'_, '_> {
         let prepared = self.prepare_postcondition_selector_preflight(check_context, items);
         match prepared {
             Ok(()) => {}
-            // A non-FN-9 source premise that has not succeeded establishes no
+            // A non-REL-3 source premise that has not succeeded establishes no
             // selector instance. The ordinary checker will publish that
             // verdict unless a resolver verdict was deliberately delayed by
-            // FN-9, in which case the original resolver issue wins unchanged.
+            // REL-3, in which case the original resolver issue wins unchanged.
             Err(
                 CheckStop::Issue(_)
                 | CheckStop::Unsupported(_)
@@ -128,7 +128,7 @@ impl Checker<'_, '_> {
     fn forward_delayed_postcondition_issue(
         records: &[PostconditionResolutionRecord],
     ) -> Result<(), CheckStop> {
-        // Inventory remains one global stage even though FN-9 delays the
+        // Inventory remains one global stage even though REL-3 delays the
         // entry-local slice. It therefore precedes every delayed entry lookup.
         if let Some(issue) = records
             .iter()
@@ -908,7 +908,7 @@ impl TypeContext<'_> {
     }
 
     /// The declared result ordinal one clause's result datum is anchored to
-    /// [CALL-4].
+    /// [REL-3].
     ///
     /// An unrouted clause is anchored to the first ordinal admitted as a
     /// result datum; every ordinal remains a datum of the clause, and the

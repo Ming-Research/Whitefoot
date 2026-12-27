@@ -1,6 +1,5 @@
-//! The repairs of a relation over the count of nodes [REL-2, REL-5], by what
-//! of it is over the count and the place that states it, and of a
-//! certificate step over it [PRF-1], printed under the draft's rules and
+//! The repairs of a relation over the count of nodes [REL-2, REL-5], by what of it is over the
+//! count and the place that states it, and of a certificate step over it [PRF-1], printed and
 //! pinned with one program for each alternative.
 
 use super::RepairPair;
@@ -109,7 +108,7 @@ macro_rules! conjunctions {
 
 pub(super) const OVERSIZED: &[RepairPair] = &[
     RepairPair {
-        name: "draft-relation-too-many-nodes.wf",
+        name: "relation-too-many-nodes.wf",
         rejected: contract!("i: u64", concat!(
                 "  define d0 = i;\n",
                 "  define d1 = d0 + d0;\n",
@@ -139,7 +138,7 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
         ],
     },
     RepairPair {
-        name: "draft-range-end-too-many-nodes.wf",
+        name: "range-end-too-many-nodes.wf",
         rejected: contract!("i: u64, xs: &[u64]", concat!(
                 "  define d0 = i;\n",
                 "  define d1 = d0 + d0;\n",
@@ -169,7 +168,7 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
         ],
     },
     RepairPair {
-        name: "draft-clause-conjunction-too-many-nodes.wf",
+        name: "clause-conjunction-too-many-nodes.wf",
         rejected: contract!("i: u64, j: u64", concat!(conjunctions!(), "  requires band(c10, e10);\n")),
         rule: "REL-5",
         sentences: &[
@@ -183,7 +182,7 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
         ],
     },
     RepairPair {
-        name: "draft-guard-conjunction-too-many-nodes.wf",
+        name: "guard-conjunction-too-many-nodes.wf",
         rejected: contract!("i: u64, j: u64, xs: &[u64]", concat!(conjunctions!(), "  requires forall small(k in 0_u64..xs^.len) when band(c10, e10): xs^[k] <= 9_u64;\n")),
         rule: "REL-5",
         sentences: &[
@@ -197,7 +196,7 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
         ],
     },
     RepairPair {
-        name: "draft-conclusion-conjunction-too-many-nodes.wf",
+        name: "conclusion-conjunction-too-many-nodes.wf",
         rejected: contract!("i: u64, j: u64, xs: &[u64]", concat!(conjunctions!(), "  requires forall small(k in 0_u64..xs^.len): band(c10, e10);\n")),
         rule: "REL-5",
         sentences: &[
@@ -211,7 +210,7 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
         ],
     },
     RepairPair {
-        name: "draft-disjunction-too-many-nodes.wf",
+        name: "disjunction-too-many-nodes.wf",
         rejected: contract!("i: u64", concat!(
                 "  define c0 = i <= 9_u64;\n",
                 "  define c1 = bor(c0, c0);\n",
@@ -239,7 +238,7 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
         ],
     },
     RepairPair {
-        name: "draft-invariant-sum-too-many-nodes.wf",
+        name: "invariant-sum-too-many-nodes.wf",
         rejected: body!("  invariant small: ", twice!(sum_of_1024!("i")), " <= 18432_u64;\n"),
         rule: "REL-5",
         sentences: &[
@@ -253,7 +252,7 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
         ],
     },
     RepairPair {
-        name: "draft-invariant-conjunction-too-many-nodes.wf",
+        name: "invariant-conjunction-too-many-nodes.wf",
         rejected: body!(
             "  invariant small: band(",
             sum_of_1024!("i"),
@@ -279,7 +278,7 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
         ],
     },
     RepairPair {
-        name: "draft-type-invariant-conjunction-too-many-nodes.wf",
+        name: "type-invariant-conjunction-too-many-nodes.wf",
         rejected: carried!(
             "  invariant small(span): band(",
             sum_of_1024!("span.low"),
@@ -307,7 +306,7 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
     // [PRF-1] the step is true and the target does not need it, so either
     // alternative alone repairs the certificate.
     RepairPair {
-        name: "draft-step-too-many-nodes.wf",
+        name: "step-too-many-nodes.wf",
         rejected: step!("    ", long_step!(), "\n"),
         rule: "PRF-1",
         sentences: &[

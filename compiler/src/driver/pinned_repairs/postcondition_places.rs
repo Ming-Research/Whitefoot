@@ -1,4 +1,4 @@
-//! [ENT-2, FN-9] the repairs of a subscript in a place a postcondition
+//! [STATE-1, REL-3] the repairs of a subscript in a place a postcondition
 //! forms at its selected returns, pinned with the programs they produce. The
 //! pair form and the harness that compiles every pair are
 //! `driver::pinned_repairs`'s; the family lives apart only to keep each file

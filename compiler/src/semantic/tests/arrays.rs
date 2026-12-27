@@ -311,7 +311,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// [OP-13] `slots_into_array` consumes a window whose `len` equals its `cap`,
-/// and that `requires` is an ordinary [FN-8] call requirement rather than the
+/// and that `requires` is an ordinary [REL-3] call requirement rather than the
 /// retired [BLK-0] kernel-row requirement. The linear obligation travels with
 /// the value across the conversion in both directions [PROV-6].
 #[test]
@@ -368,7 +368,7 @@ fn main() -> status: std::process::ExitStatus pure {
 // Retired with its subject: `general_array_views_remain_an_explicit_capability_gap`
 // formed a view with `slice_of(&values)` over an array of arrays and asserted
 // the capability stop that answered it. Views are retired: [VIEW-1], [VIEW-2],
-// [VIEW-4] and [VIEW-6] become [REF-4]'s range references and [CALL-3], a
+// [VIEW-4] and [VIEW-6] become [REF-4]'s range references and [STATE-3], a
 // range is formed by `&x[lo..hi]`, and its own formation obligations and
 // placement restrictions belong to the range-reference suite rather than to
 // the array shapes this module owns.
@@ -491,12 +491,12 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// An array's slots are inline in its owner [STOR-1], so an element type of
+/// An array's slots are inline in its owner [TYPE-12], so an element type of
 /// unknown extent has no layout and a zero-extent one has no layout edge.
 ///
 /// v0.59 also swept `Slice<'r, u8>`, `Heap<'r>` and `Arena<'r, 64, 8>` as
-/// array content and asserted [STOR-5]'s `RegionBearingStorage`. Views,
-/// providers and arenas are retired with regions, and [STOR-5]'s surviving
+/// array content and asserted [TYPE-8]'s `RegionBearingStorage`. Views,
+/// providers and arenas are retired with regions, and [TYPE-8]'s surviving
 /// half — storage is reference-free — is closed by [TYPE-8] in the grammar,
 /// which admits no reference kind in an element or type-argument position at
 /// all, so no source program reaches that judgment.
@@ -987,7 +987,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 // Retired with its subject: `region_bearing_array_content_rejects_under_stor5`
 // and `general_elements_reject_deep_stored_views_and_providers` both asserted
-// [STOR-5]'s `RegionBearingStorage` over array and window content whose
+// [TYPE-8]'s `RegionBearingStorage` over array and window content whose
 // element was a view, a provider or an arena. Views, providers, arenas and
 // regions are retired; [TYPE-8] closes the one surviving case — a reference
 // kind in an element or type-argument position — in the grammar, so no source

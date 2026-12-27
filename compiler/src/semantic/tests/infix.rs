@@ -1,4 +1,4 @@
-//! [OP-1] (ii) infix resolution: the operator token selects the row, and the
+//! [OP-7] (ii) infix resolution: the operator token selects the row, and the
 //! row then takes exactly the judgment the named spelling takes.
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
@@ -79,7 +79,7 @@ fn every_operator_token_selects_its_row() {
     }
 }
 
-/// [OP-2] the selection comes from the first operand, and every later operand
+/// [OP-17] the selection comes from the first operand, and every later operand
 /// is held to the row's argument type for it — so the second atom is where a
 /// disagreement is reported.
 #[test]
@@ -94,7 +94,7 @@ fn a_disagreeing_second_operand_is_a_type5_rejection_at_that_operand() {
     assert_rule_at(source, SemanticRule::Type5, "b");
 }
 
-/// No integer row accepts a Bool, so the selection itself fails and [OP-1]
+/// No integer row accepts a Bool, so the selection itself fails and [OP-7]
 /// reports it at the whole expression rather than at one operand.
 #[test]
 fn an_operand_type_outside_every_row_is_an_op1_rejection() {
@@ -109,7 +109,7 @@ fn an_operand_type_outside_every_row_is_an_op1_rejection() {
 }
 
 /// A bare exact operator is proof-required for every operand shape and adds no
-/// runtime effect. Unknown parameters therefore leave a static [OP-2, ENT-6]
+/// runtime effect. Unknown parameters therefore leave a static [OP-17, DER-1]
 /// obligation instead of adding a fallback path.
 #[test]
 fn bare_arithmetic_is_a_static_obligation_without_a_runtime_effect() {
@@ -271,7 +271,7 @@ fn main() -> status: std::process::ExitStatus pure {
 const AGREEING_OPERAND: &str = "let b = 7_u64;";
 const DISAGREEING_OPERAND: &str = "let b = 7_i32;";
 
-/// [OP-2]'s operand judgment runs at every position, not only in the `let`
+/// [OP-17]'s operand judgment runs at every position, not only in the `let`
 /// initializer.
 ///
 /// A position that merely stopped failing the tree could still be skipping the

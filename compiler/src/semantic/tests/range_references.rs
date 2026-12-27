@@ -1,4 +1,4 @@
-//! [REF-4] range references, and [CALL-3]'s transport of a write through one.
+//! [REF-4] range references, and [STATE-3]'s transport of a write through one.
 //!
 //! This module replaces `tests/slices.rs` (30 tests), whose subject was
 //! v0.59's slice and view values. Every rule it exercised is retired, and each
@@ -101,7 +101,7 @@ fn a_range_reference_over_a_ring_is_refused() {
     });
 }
 
-/// [ENT-2, OP-15] a measure place may carry an ordinary subscript projection,
+/// [STATE-1, OP-15] a measure place may carry an ordinary subscript projection,
 /// including one through a range reference. [OP-4] discharges the element
 /// selection before the measure is read. The nested case keeps the real
 /// `Box.inner` projection between the selected range element and the `Slots`
@@ -191,7 +191,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [REF-1, ENT-2, ENT-3.S1] a nested path may extend a joined range after
+/// [REF-1, STATE-1, STATE-2] a nested path may extend a joined range after
 /// the selected holder's own length has been proved sufficient. The branch
 /// supplies that fact without equating either input's measure to the joined
 /// holder or reducing the holder to one possible origin.
@@ -216,7 +216,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
-/// [ENT-2, ENT-3, ENT-6] the two incoming range measures and the joined
+/// [STATE-1, STATE-2, DER-1] the two incoming range measures and the joined
 /// holder's measure are distinct terms. The fixed fact sources have no
 /// reference-valued delivery rule that transports the former bounds to the
 /// latter. Preserve this source as an unproved OP-4 control: mathematical
@@ -283,7 +283,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [REF-1, MSR-2] a measure through a joined range holder reads the element
+/// [REF-1, STATE-1] a measure through a joined range holder reads the element
 /// selected at run time. Its own guard is sufficient for a downstream use on
 /// either incoming path. Without that guard, a fact about the first possible
 /// referent must not hide the second referent's contradictory length.
@@ -334,11 +334,11 @@ fn main() -> status: std::process::ExitStatus pure {{
     });
 }
 
-/// [MSR-2, ENT-5] replacing a measured range element through a second alias
+/// [STATE-1, STATE-3] replacing a measured range element through a second alias
 /// kills the guarded fact about that element's old descriptor. The range
 /// itself remains a valid view of the outer window, but its newly empty inner
 /// window cannot use the stale length to discharge a downstream requirement
-/// [FN-8].
+/// [REL-3].
 #[test]
 fn a_range_element_measure_dies_on_a_write_through_an_alias() {
     let source = br#"fn needs_one(value: u64) -> result: unit pure contract {
@@ -372,7 +372,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [REF-4] formation submits `lo <= hi` and `hi <= x.len` to [MSR-4]. An
+/// [REF-4] formation submits `lo <= hi` and `hi <= x.len` to [DER-1]. An
 /// endpoint above the base's length discharges neither, and the rejection
 /// carries the residual and the rule's own restructuring.
 #[test]
@@ -397,7 +397,7 @@ fn an_endpoint_above_the_length_leaves_the_formation_undischarged() {
     });
 }
 
-/// [CALL-3] a write through a range reference reaches the range's element
+/// [STATE-3] a write through a range reference reaches the range's element
 /// storage and no measure of the origin place itself, so after the call the
 /// caller still holds both lengths and the bytes the callee wrote.
 #[test]
@@ -424,7 +424,7 @@ fn assert_cells_read_unproved(source: &[u8]) {
     });
 }
 
-/// [CALL-3, EFF-5] a range formed at the call, `&rows[1..3]` or the re-slice
+/// [STATE-3, EFF-5] a range formed at the call, `&rows[1..3]` or the re-slice
 /// `&view^[1..3]`, names its source's path extended by the formation's
 /// own range step, the path a bound range reference names. Its projected write
 /// therefore kills the guarded measure of an element the range may contain,
@@ -489,7 +489,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(body("").as_bytes());
 }
 
-/// [REF-4, MSR-2] overlapping views still carry distinct immutable range
+/// [REF-4, STATE-1] overlapping views still carry distinct immutable range
 /// descriptors. A direct element commit and a projected callee element write
 /// through the wider view therefore preserve the narrower view's formed
 /// length. Whole-origin replacement remains the [REF-2] rejection exercised
@@ -573,7 +573,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(source.as_bytes());
 }
 
-/// [OWN-7, ENT-5] a proof established only in one arm is unavailable after
+/// [OWN-7, STATE-3] a proof established only in one arm is unavailable after
 /// the join. Otherwise the write through `right` can retain the stale length
 /// of the overlapping slot selected through `left`.
 #[test]
@@ -690,7 +690,7 @@ fn growing_the_backing_window_preserves_a_formed_range_length() {
     assert_accepts(source);
 }
 
-/// [CALL-1] a reference parameter the callee only reads contributes no write,
+/// [STATE-3] a reference parameter the callee only reads contributes no write,
 /// so with no other writing argument every fact survives.
 #[test]
 fn a_read_only_reference_argument_keeps_every_fact() {
@@ -699,9 +699,8 @@ fn a_read_only_reference_argument_keeps_every_fact() {
     ));
 }
 
-/// [OWN-7] two index steps whose offsets the fixed [ENT-6] families prove
-/// distinct select two different storages, which is the acceptance half the
-/// overlap relation must keep.
+/// [OWN-7] two index steps whose offsets the derivation [DER-1] proves distinct select two
+/// different storages, which is the acceptance half the overlap relation must keep.
 #[test]
 fn proved_distinct_indices_do_not_overlap() {
     assert_accepts(include_bytes!(
@@ -749,7 +748,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     );
 }
 
-/// A range formed at the call names no binding, so it has no [ENT-2] place of
+/// A range formed at the call names no binding, so it has no [STATE-1] place of
 /// its own. Its goal keeps the formation's range step over the storage path,
 /// which is what holds its `len` apart from that storage's own `len`
 /// (compiler/checker-facts, pending: "A `&[T]` actual that forms its range at
@@ -808,7 +807,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 /// reference variable where a `&T` or `&[T]` parameter is expected passes that
 /// reference", so the inner call's requirement instantiates over the
 /// forwarding function's own parameter and is discharged, or refuted, from
-/// that function's entry facts alone [ENT-3.S4].
+/// that function's entry facts alone [STATE-2].
 #[test]
 fn a_requirement_over_a_forwarded_range_is_the_forwarded_ranges_length() {
     let body = |offset: &str| {
@@ -837,7 +836,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     );
 }
 
-/// [ENT-3.S6]: "`let part = &P[lo..hi];` for a tracked P establishes
+/// [STATE-2]: "`let part = &P[lo..hi];` for a tracked P establishes
 /// `part^.len = hi - lo` after [REF-4]'s domain goals discharge, over
 /// the exact current-value images captured where the endpoints are evaluated."
 /// It is an ordinary fact of the state, so a caller that has just formed the
@@ -870,7 +869,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     );
 }
 
-/// [ENT-3.S6] carries the current endpoint images into an inline range actual,
+/// [STATE-2] carries the current endpoint images into an inline range actual,
 /// so an ordinary ordering fact proves that the formed range is nonempty.
 #[test]
 fn dynamic_inline_range_length_discharge_uses_its_endpoint_ordering() {
@@ -915,7 +914,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_accepts(source.as_bytes());
 }
 
-/// [REF-4, ENT-5] assigning a new range to the holder replaces its captured
+/// [REF-4, STATE-3] assigning a new range to the holder replaces its captured
 /// descriptor. A window-part preservation rule must not retain the old
 /// one-element length across this whole-holder write.
 #[test]
@@ -1122,7 +1121,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 }
 
 
-/// [MSR-2] canonical identity does not make a direct page length immutable:
+/// [STATE-1] canonical identity does not make a direct page length immutable:
 /// place_back writes the owner's length and kills the earlier equality.
 #[test]
 fn direct_page_length_fact_dies_after_place_back() {
@@ -1135,7 +1134,7 @@ fn direct_page_length_fact_dies_after_place_back() {
     );
 }
 
-/// [REF-4, MSR-2] a guard on the borrow's captured length survives append
+/// [REF-4, STATE-1] a guard on the borrow's captured length survives append
 /// and discharges the later requirement on that same captured length.
 #[test]
 fn borrowed_page_length_survives_append() {
@@ -1144,7 +1143,7 @@ fn borrowed_page_length_survives_append() {
     ));
 }
 
-/// [ENT-3.S6, MSR-2] append kills the formation equality's direct term while
+/// [STATE-2, STATE-1] append kills the formation equality's direct term while
 /// the captured-length fact survives; the later direct read remains unproved.
 #[test]
 fn borrowed_page_length_does_not_identify_a_direct_read_after_append() {
@@ -1157,7 +1156,7 @@ fn borrowed_page_length_does_not_identify_a_direct_read_after_append() {
     );
 }
 
-/// [ENT-5, MSR-2] grow_paged preserves initialized-length support, including
+/// [STATE-3, STATE-1] grow_paged preserves initialized-length support, including
 /// a direct page length derived from that length and an unchanged page offset.
 #[test]
 fn direct_page_length_fact_survives_grow_paged() {
@@ -1166,7 +1165,7 @@ fn direct_page_length_fact_survives_grow_paged() {
     ));
 }
 
-/// [MSR-2] removal reaches direct length support through take_back's len
+/// [STATE-1] removal reaches direct length support through take_back's len
 /// write. The later page selector is bounded again, so the failed obligation
 /// is the element's bound against the page length, not the page-count bound.
 #[test]
@@ -1486,9 +1485,9 @@ fn a_same_range_scalar_bound_loss_is_explicit_for_a_local_loop_invariant() {
     assert_accepts(source.as_bytes());
 }
 
-/// RANGE-1 admits the named scalar result as a quantified endpoint. The
+/// REL-1 admits the named scalar result as a quantified endpoint. The
 /// single unrouted return retains the source of its same-frame read, so an
-/// empty postcondition range diagnoses lost precision rather than RANGE-3.
+/// empty postcondition range diagnoses lost precision rather than DER-1.
 #[test]
 fn a_same_range_scalar_return_bound_loss_is_explicit_for_a_postcondition() {
     let source = br#"struct Pair {
@@ -1545,7 +1544,7 @@ fn an_unused_same_range_scalar_actual_does_not_taint_a_root_quantified_bound() {
 }
 
 /// The inner f read is one and the run has one element. The outer read at
-/// f is therefore undefined, so RANGE-1 asserts no conclusion there.
+/// f is therefore undefined, so REL-1 asserts no conclusion there.
 /// The outer read selects g, which the call writes, so no same-frame sibling
 /// definition can restore it. Only the inner f read can prove the empty domain.
 #[test]

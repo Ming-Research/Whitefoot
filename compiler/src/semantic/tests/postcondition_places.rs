@@ -1,4 +1,4 @@
-//! [ENT-2, FN-9] the places a postcondition forms at its selected returns:
+//! [STATE-1, REL-3] the places a postcondition forms at its selected returns:
 //! each subscript owes [OP-4] there, judged over the formal offset's entry
 //! value and, for a base denoting an entry image, that image's length at
 //! entry, and each caller substitutes its actual for a formal offset.
@@ -7,7 +7,7 @@ use crate::SemanticRule;
 
 use super::super::kernel::sources::obligations::RecordKind;
 use super::judged::{Owed, accepted_judgment};
-use super::postconditions::{assert_complete, assert_fn9_unproved};
+use super::postconditions::{assert_complete, assert_postcondition_unproved};
 use super::assert_rule_at;
 /// Whether each [OP-4] bound of `function` is derived, in an accepted program.
 fn bounds_outcomes(source: &[u8], function: &str) -> Vec<bool> {
@@ -57,7 +57,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_complete(uninhabited.as_bytes());
 }
 
-/// [FN-9, ENT-3.S12] a formal-valued subscript is the actual of that formal
+/// [REL-3, STATE-2] a formal-valued subscript is the actual of that formal
 /// at each call, at both the callee's selected returns and the caller: the
 /// body proves `r == rows^[i].len` from its own read of `rows^[i].len`, and
 /// of two calls only the one at offset two publishes a relation over
@@ -89,10 +89,10 @@ fn main() -> status: std::process::ExitStatus pure {{
         )
     };
     assert_complete(source("other").as_bytes());
-    assert_fn9_unproved(source("first").as_bytes());
+    assert_postcondition_unproved(source("first").as_bytes());
 }
 
-/// [FN-9, ENT-3.S12] a named const actual is a value-determined offset like
+/// [REL-3, STATE-2] a named const actual is a value-determined offset like
 /// a literal, so the relation a call publishes is over the element the const
 /// names, and only that element: it proves a clause over the const and not
 /// one over another element. Before, a named const actual gave no offset and
@@ -125,10 +125,10 @@ fn main() -> status: std::process::ExitStatus pure {{
     };
     assert_complete(source("second_row").as_bytes());
     assert_complete(source("2_u64").as_bytes());
-    assert_fn9_unproved(source("1_u64").as_bytes());
+    assert_postcondition_unproved(source("1_u64").as_bytes());
 }
 
-/// [FN-9, ENT-2, MSR-3] the offset of a postcondition place is its formal's
+/// [REL-3, STATE-1, MSR-3] the offset of a postcondition place is its formal's
 /// entry value: the requirement bounds that value, so the subscript is
 /// discharged at every return even after the body rebinds `i` past the
 /// length, but the rebinding kills the entry image the relation reads, so
@@ -172,7 +172,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
-/// [FN-9, ENT-2] below a formal offset the body has rebound, a base of the
+/// [REL-3, STATE-1] below a formal offset the body has rebound, a base of the
 /// return's state is the element at the offset's entry value, which no term
 /// names: the bound element zero's requirement gives does not reach it, so
 /// the inner subscript is refused. Before, the inner base was read through
@@ -202,7 +202,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
-/// [FN-9, ENT-2, MSR-3] a place over an entry image is judged against that
+/// [REL-3, STATE-1, MSR-3] a place over an entry image is judged against that
 /// image's length at function entry, not the length at the return: an
 /// element the body appends does not exist in `entry(rows)^` or in an owned
 /// parameter's image, so an index equal to the entry length is refused, and
@@ -258,7 +258,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
-/// [FN-9, ENT-2, MSR-3] a range the row only reads is an entry datum, so a
+/// [REL-3, STATE-1, MSR-3] a range the row only reads is an entry datum, so a
 /// place over it denotes the range the parameter received even after the
 /// body rebinds the parameter: a bound on the new range's length does not
 /// discharge its subscript, and one on the received range's length does.
@@ -286,7 +286,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_complete(source("rows").as_bytes());
 }
 
-/// [FN-9, ENT-2, OP-4] a page selected in a clause place owes its
+/// [REL-6, STATE-1, OP-4] a page selected in a clause place owes its
 /// selector's bound at the selected returns, over the state the place
 /// denotes: an entry image's page count at entry. A selector one below that
 /// count is discharged after the removal kills the count's facts, and one

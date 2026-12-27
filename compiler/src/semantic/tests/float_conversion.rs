@@ -24,7 +24,7 @@ const NUMERIC_TYPES: [(&str, CheckedNumericType); 10] = [
 
 #[test]
 fn only_whole_type_conversion_domains_need_no_operand_evidence() {
-    // The OP-6 table, including identity, independently of the implementation's
+    // The OP-17 table, including identity, independently of the implementation's
     // width/sign classifier. All other pairs need an operand-domain proof.
     let destinations: [&[&str]; 10] = [
         &["i8", "i16", "i32", "i64", "f32", "f64"],
@@ -226,9 +226,9 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
-/// [OP-6] `cvt.nearest` admits exactly the 20 float-destination pairs, carries
+/// [OP-17] `cvt.nearest` admits exactly the 20 float-destination pairs, carries
 /// no ConversionDomain obligation and returns Dst; an integer destination is
-/// an OP-1 rejection.
+/// an OP-17 rejection.
 #[test]
 fn rounding_conversion_admits_exactly_the_float_destination_pairs() {
     let mut admitted = 0;
@@ -282,8 +282,8 @@ fn rounding_conversion_admits_exactly_the_float_destination_pairs() {
     assert_eq!(admitted, 20);
 }
 
-/// [FN-8] A total rounding row is admitted in an erased definition over
-/// symbolic endpoints, and its result is not an exact-domain proof [OP-6].
+/// [REL-3] A total rounding row is admitted in an erased definition over
+/// symbolic endpoints, and its result is not an exact-domain proof [OP-17].
 #[test]
 fn rounding_conversion_is_admitted_in_contracts_and_proves_no_exact_domain() {
     let source = br#"fn nonnegative<T: Int>(value: T) -> result: T pure contract {

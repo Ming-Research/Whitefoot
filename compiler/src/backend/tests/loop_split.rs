@@ -1590,7 +1590,7 @@ fn an_independent_map_joins_and_preserves_its_outer_buffer() {
         splitter.starts_with("define i8 "),
         "an independent map splitter must return the Unit token:\n{splitter}"
     );
-    // STOR-1 puts the descriptor inside the allocation. The complete chunk
+    // TYPE-12 puts the descriptor inside the allocation. The complete chunk
     // signature is Unit seed, two bounds, and the stable thin Box pointer
     // snapshotted before the split. Native bytes and the source owner's
     // per-exit releases are checked below.
@@ -1819,7 +1819,7 @@ fn an_expression_statement_row_map_is_split_and_keeps_its_rows() {
     std::fs::remove_dir_all(&directory).expect("remove the test directory");
 }
 
-/// [CALL-4] a map whose body binds a two-result call: each iteration's
+/// [REL-3] a map whose body binds a two-result call: each iteration's
 /// binders are its own, so the loop splits, and `main` checks every element
 /// against the sequential computation.
 const ORDERED_RESULT_MAP: &[u8] = br#"fn halves(seed: u64) -> (high: u64, low: u64) pure {
@@ -1956,7 +1956,7 @@ fn a_map_and_reduction_preserves_both_results() {
 struct Combine {
     /// Names the fold's function and the row a failure reports.
     name: &'static str,
-    /// The [OP-1] spelling the ledger prints, which is what says this row
+    /// The [OP-7] spelling the ledger prints, which is what says this row
     /// reached the combine it meant to.
     spelling: &'static str,
     /// The accumulator's written type.

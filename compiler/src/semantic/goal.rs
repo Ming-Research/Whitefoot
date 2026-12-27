@@ -60,7 +60,7 @@ impl GoalExpression {
             return None;
         };
         let projections = datum.projections_mut();
-        // [ENT-2] extending a page referent selects storage below it; its
+        // [STATE-1] extending a page referent selects storage below it; its
         // page step no longer identifies the borrow's captured extent.
         if let Some(GoalProjection::Page(offset)) = projections.last_mut() {
             *offset = offset.goal_identity();
@@ -145,7 +145,7 @@ impl GoalDatum {
 /// Structural identity for an already-evaluated, occurrence-local value.
 ///
 /// Call actuals remain distinguishable from proof-obligation operands so
-/// FN-8's bind-first diagnostic cannot be selected for an [ENT-6] obligation.
+/// REL-6's bind-first diagnostic cannot be selected for an [DER-1] obligation.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum EvaluatedValueOccurrence {
     CallArgument { call: NodePath, argument: u32 },
@@ -155,11 +155,11 @@ pub(crate) enum EvaluatedValueOccurrence {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum GoalProjection {
     Deref,
-    /// One declared readonly descriptor field [OP-15, MSR-2].
+    /// One declared readonly descriptor field [OP-15, STATE-1].
     Measure(CheckedMeasure),
     Field(u32),
     /// One refined enum payload, preserving both the variant and field
-    /// identity when a reference actual is substituted [REF-1, ENT-2].
+    /// identity when a reference actual is substituted [REF-1, STATE-1].
     Payload {
         variant: u32,
         field: u32,
@@ -167,7 +167,7 @@ pub(crate) enum GoalProjection {
     /// One [OP-4] subscript of the base reached so far, which [MSR-1] admits
     /// in a measure place so that `table[i].len` is a term. The offset is a
     /// logical one, its captured value is immutable once the place is formed
-    /// [REF-1], and the obligation it owes is discharged there [MSR-4].
+    /// [REF-1], and the obligation it owes is discharged there [DER-1].
     Subscript(super::places::CapturedValue),
     Page(super::places::CapturedValue),
     /// The entries one `&t^[ks]` formed at a call selects [SHARE-2], by that
@@ -179,15 +179,14 @@ pub(crate) enum GoalProjection {
     /// It occurs in exactly one position: the image of a `&[T]` actual that
     /// formed its range at the call and therefore names no binding. A range
     /// reference a binding names carries no step of its own, that binding
-    /// being the [ENT-2] measure place `view^`; this projection is what
+    /// being the [STATE-1] measure place `view^`; this projection is what
     /// keeps an anonymous range distinct from the storage it was formed over,
     /// whose `len` is a different quantity [MSR-1].
     Range(super::places::CapturedRange),
-    /// One [OP-4] subscript of an [ENT-2] clause (b) place inside a
-    /// `contract_block`, whose written offset is a value parameter of the same
-    /// callable.
+    /// One [OP-4] subscript of a place inside a `contract_block`, whose written offset is a value
+    /// parameter of the same callable.
     ///
-    /// [ENT-2] admits an offset that is "a written integer literal, a live
+    /// [STATE-1] admits an offset that is "a written integer literal, a live
     /// `own` fragment-integer tracked place, or an in-scope const generic", and in a
     /// declaration-boundary template a parameter is named by its ordinal and
     /// not by any binding: the caller substitutes its own actual for it, as
@@ -213,7 +212,7 @@ pub(crate) enum GoalProjection {
 }
 
 impl GoalProjection {
-    /// The complete storage projection used by ENT-2 terms and ENT-5 kills.
+    /// The complete storage projection used by STATE-1 terms and STATE-3 kills.
     /// A formal subscript must be instantiated before it can prove separation.
     pub(crate) fn place_step(self) -> super::places::PlaceStep {
         use super::places::{CapturedValue, PlaceStep};
@@ -236,7 +235,7 @@ impl GoalProjection {
     }
 }
 
-/// [ENT-2, FN-8] the offset one written actual supplies for a formal-valued
+/// [STATE-1, REL-3] the offset one written actual supplies for a formal-valued
 /// subscript of a declaration template: a written integer literal, an
 /// integer named const, whose value `named` gives, an in-scope const
 /// generic, or a clause (a) integer place, each with the identity its body
@@ -330,8 +329,8 @@ pub(crate) fn formal_offset_projections(
         .collect()
 }
 
-/// [ENT-2] whether one row is a widening conversion: a bare `cvt::<S, D>`
-/// with integer S and D whose pair is whole-type total [OP-6]. Such a
+/// [STATE-1] whether one row is a widening conversion: a bare `cvt::<S, D>`
+/// with integer S and D whose pair is whole-type total [OP-17]. Such a
 /// conversion denotes its operand's mathematical value, so a relation term
 /// or a comparison-origin operand over one is that operand itself.
 pub(crate) fn widening_integer_conversion(row: &GoalOperation) -> bool {
@@ -368,7 +367,7 @@ pub(crate) enum GoalOperation {
     /// One [MSR-1] measure of a storage shape [TYPE-9]. The measured kind is
     /// part of the row identity because the measure table gives each its own
     /// row, and the written constant is what a fixed-capacity row carries
-    /// [MSR-2].
+    /// [STATE-1].
     ContainerMeasure {
         measure: CheckedMeasure,
         measured: MeasuredKind,

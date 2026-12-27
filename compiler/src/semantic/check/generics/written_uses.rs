@@ -355,7 +355,7 @@ impl<'unit> TypeContext<'unit> {
     }
 
     /// Finiteness uses only written kinds and identities. Validating an
-    /// unrelated const parameter's integer domain here would preempt FN-9's
+    /// unrelated const parameter's integer domain here would preempt REL-3's
     /// selector-admission ordering. Ordinary template formation still checks
     /// every bound and domain before a program can be accepted.
     pub(super) fn finite_parameters(

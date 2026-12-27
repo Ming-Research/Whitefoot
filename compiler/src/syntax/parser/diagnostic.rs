@@ -52,7 +52,7 @@ pub(crate) struct ProbeContext {
     pub(crate) in_contract: bool,
     /// Only a definition initializer can be split into preceding definitions
     /// without moving its operands out of their grammar scope. Result data,
-    /// routed payloads and range binders are unavailable there [TYPE-6, FN-9].
+    /// routed payloads and range binders are unavailable there [TYPE-6, REL-3].
     pub(crate) in_contract_define: bool,
     /// The nearest atom-bearing grammar role is an `infix_tail` operand.
     pub(crate) infix_operand: bool,
@@ -570,7 +570,7 @@ fn forbidden_atom_override(
     } else if marked_call_start || (construct_start && context.in_contract) {
         // A musttail call cannot be lifted to a let [FN-10], and spawn
         // admission depends on the callee [WAIT-3]. Construction is always
-        // inadmissible in definitions [FN-8], so that route also fails.
+        // inadmissible in definitions [REL-3], so that route also fails.
         None
     } else {
         atom_repair(context, nested_infix).map(SyntaxRepair::Fixed)

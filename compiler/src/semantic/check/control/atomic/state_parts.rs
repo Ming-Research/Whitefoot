@@ -1,6 +1,5 @@
-//! What an atomic statement does with the parts of its state, which the
-//! lowering locks apart under the draft's rules [SHARE-3]: the places it may
-//! write, the keys that name one entry throughout it, and whether its
+//! What an atomic statement does with the parts of its state, which the lowering locks apart
+//! [SHARE-3]: the places it may write, the keys that name one entry throughout it, and whether its
 //! checking uses a fact about a part its code need not reach.
 use super::super::super::super::model::{
     BindingId, CheckedLoopId, CheckedMode, CheckedNominalKind, CheckedShared,

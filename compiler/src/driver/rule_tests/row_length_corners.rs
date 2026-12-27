@@ -1,7 +1,6 @@
-//! [EFF-1, DIAG-5] rows of one and two entries over paths that go through a
-//! window's part, a page and a window inside a part, judged against the
-//! conditions as the draft states them, and the repairs of the two new
-//! conditions carried out as they are written.
+//! [EFF-1, DIAG-5] rows of one and two entries over paths that go through a window's part, a page
+//! and a window inside a part, judged against the conditions as the specification states them, and
+//! the repairs of the two new conditions carried out as they are written.
 
 use super::{assert_accepted, judge, rejected};
 
@@ -50,8 +49,8 @@ fn windows(path: &str) -> Vec<&str> {
         .collect()
 }
 
-/// EFF-1's conditions 5 to 8 read from the draft's text: the entry the first
-/// failed one is cited at, and words of that condition's sentence.
+/// EFF-1's conditions 5 to 8 read from the specification's text: the entry the first failed one is
+/// cited at, and words of that condition's sentence.
 fn answer<'path>(entries: &[Entry<'path>]) -> Option<(Entry<'path>, &'static str)> {
     for (at, &(write, path)) in entries.iter().enumerate() {
         if write && [".cap", ".head", ".pages.len", ".pages[k].len"].iter().any(|end| path.ends_with(end)) {
@@ -114,11 +113,11 @@ fn small_rows() -> Vec<Vec<Entry<'static>>> {
     rows
 }
 
-/// Every row of one or two entries over `PATHS` has the verdict, the entry
-/// and the condition the draft's text gives, and each row that the repair of a
-/// missing length prints is a row that text and the checker accept.
+/// Every row of one or two entries over `PATHS` has the verdict, the entry and the condition the
+/// specification's text gives, and each row that the repair of a missing length prints is a row
+/// that text and the checker accept.
 #[test]
-fn each_small_row_has_the_answer_of_the_drafts_conditions() {
+fn each_small_row_has_the_answer_of_the_specifications_conditions() {
     let rows = small_rows();
     let (refused, admitted): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| answer(row).is_some());
     assert!(refused.len() > 80 && admitted.len() > 20, "{} and {}", refused.len(), admitted.len());

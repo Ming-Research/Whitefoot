@@ -1,13 +1,12 @@
-//! The repairs of a function that does not meet the contract of the formal it
-//! is supplied for [REL-6], pinned with the program each one produces under
-//! the draft's rules [`crate::RuleSet::Draft`].
+//! The repairs of a function that does not meet the contract of the formal it is supplied for
+//! [REL-6], pinned with the program each one produces.
 
 use super::RepairPair;
 
 pub(super) const BINDINGS: &[RepairPair] = &[
     // A requirement of the supplied function the formal does not give.
     RepairPair {
-        name: "draft-binding-requirement.wf",
+        name: "binding-requirement.wf",
         rejected: br#"interface Make {
   fn make(n: u64) -> r: u64 pure;
 }
@@ -77,7 +76,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // A postcondition of the formal the supplied function does not give.
     RepairPair {
-        name: "draft-binding-postcondition.wf",
+        name: "binding-postcondition.wf",
         rejected: br#"interface Make {
   fn make(n: u64) -> r: u64 pure contract {
     requires n <= 10_u64;
@@ -178,7 +177,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // A read of the formal's postcondition whose bound nothing gives.
     RepairPair {
-        name: "draft-binding-read.wf",
+        name: "binding-read.wf",
         rejected: br#"interface Find {
   fn find(rows: &[Slots<u8, 8>], i: u64) -> r: Option<u64> reads(rows) contract {
     ensures when Some(value: v): v <= rows^[i].len;
@@ -265,7 +264,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // The same of a read in a range clause's ranges.
     RepairPair {
-        name: "draft-binding-range-read.wf",
+        name: "binding-range-read.wf",
         rejected: br#"interface Find {
   fn find(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows) contract {
     ensures forall low(k in 0_u64..rows^[i].len): r <= k;
@@ -348,7 +347,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // One under a variable an earlier range binds.
     RepairPair {
-        name: "draft-binding-ranged-read.wf",
+        name: "binding-ranged-read.wf",
         rejected: br#"interface Find {
   fn find(rows: &[Slots<u8, 8>], i: u64) -> r: u64 reads(rows) contract {
     ensures forall low(j in 0_u64..i, k in 0_u64..rows^[j].len): r <= k;

@@ -104,7 +104,7 @@ fn after_branch(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
     assert!(eligible.is_empty(), "{eligible:#?}");
 }
 
-/// [PAR-1, RANGE-3] a call's range requirement, which the range judgment
+/// [PAR-1, DER-1] a call's range requirement, which the range judgment
 /// proves after the flow walk, rests on an earlier call's return:
 /// `zero_only` returns only when `n == 0` and spins otherwise, and only then
 /// does `first`'s requirement hold, over no element.
@@ -565,7 +565,7 @@ fn after_guarded_settle(v: &[u64], n: u64, out: &u64) -> result: u64 reads(v), w
 /// [PAR-1] a local invariant between two members, proved only from the
 /// first member's `ensures`, carries that fact to the third: `read_at`'s
 /// requirement rests on `check`'s return through the invariant, so no run
-/// holds `check` and `read_at` [INV-1 erases the invariant, not the fact it
+/// holds `check` and `read_at` [REL-3 erases the invariant, not the fact it
 /// was proved from].
 #[test]
 fn no_run_holds_a_member_resting_on_an_earlier_member_through_a_local_invariant() {

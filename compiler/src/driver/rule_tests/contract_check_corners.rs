@@ -1,8 +1,7 @@
-//! Corners of the contract judgments, each verdict read from the draft's own
-//! rules: nested subscripts in local invariants [REL-3, REL-6], definitions
-//! of one [REL-1], contradictory contracts [CALL-6], a contract's operands
-//! [REL-2, STATE-3], a counted loop's endpoints [STATE-5] and result names
-//! [TYPE-6].
+//! Corners of the contract judgments, each verdict read from the specification's own rules: nested
+//! subscripts in local invariants [REL-3, REL-6], definitions of one [REL-1], contradictory
+//! contracts [CALL-6], a contract's operands [REL-2, STATE-3], a counted loop's endpoints [STATE-5]
+//! and result names [TYPE-6].
 
 use super::contract_subscript_corners::Expected::{Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;

@@ -1,4 +1,4 @@
-//! Range facts [RANGE-1..RANGE-5] and the counted permission a holding
+//! Range facts [REL-1..PAR-3] and the counted permission a holding
 //! certificate grants [PAR-2].
 //!
 //! The `range*` conformance cases pin which programs are accepted and which
@@ -41,7 +41,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 
 /// The same scatter over run references into `Paged` storage [REF-4]: the
 /// elements of a run are integer storage terms exactly as a range's are
-/// [RANGE-1], so the certificate places its writes alike [PAR-2].
+/// [REL-1], so the certificate places its writes alike [PAR-2].
 fn run_scatter(header: &str) -> Vec<u8> {
     String::from_utf8(scatter(header, ""))
         .expect("scatter source is UTF-8")
@@ -106,7 +106,7 @@ fn an_unseparated_pair_names_both_accesses() {
     );
     with_semantics(&source, |outcome| {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-5 rejection, got {outcome:?}");
+            panic!("expected a PAR-3 rejection, got {outcome:?}");
         };
         assert_eq!(issue.rule(), SemanticRule::Par3);
         let SemanticIssueKind::UndischargedApart { pair, .. } = issue.kind() else {
@@ -193,7 +193,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 
 #[test]
 fn a_callee_entry_relation_never_collapses_entry_and_exit_versions() {
-    // [RANGE-1, RANGE-2] `place_back`'s relation reads its recorded entry
+    // [REL-1, DER-1] `place_back`'s relation reads its recorded entry
     // version. Collapsing it into the exit version would state
     // `len == len + 1` and prove every fact, including this false one.
     let source = b"fn need_sevens(xs: &Slots<u64, 8>) -> result: unit pure contract {
@@ -363,7 +363,7 @@ fn a_certificate_places_owned_elements_of_two_roots_and_an_ancestor_read() {
     // element: the reference read and that write stay unseparated.
     with_semantics(&owned_entries("element"), |outcome| {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-5 rejection, got {outcome:?}");
+            panic!("expected a PAR-3 rejection, got {outcome:?}");
         };
         assert_eq!(issue.rule(), SemanticRule::Par3);
         let SemanticIssueKind::UndischargedApart { pair, .. } = issue.kind() else {
@@ -482,7 +482,7 @@ fn a_read_in_an_arm_no_iteration_takes_meets_nothing() {
 
 #[test]
 fn a_reference_argument_the_callee_never_touches_is_no_access() {
-    // [RANGE-5] only an argument the callee's row reads or writes is an
+    // [PAR-3] only an argument the callee's row reads or writes is an
     // access; here the run of every written element is passed to a callee
     // whose row is pure, and the certificate still holds.
     let callee = "fn ignore(r: &[u64], v: u64) -> result: u64 pure {\n  return v;\n}\n\n";
@@ -887,7 +887,7 @@ fn field_range_sibling_write_preserves_inverse_at_call() {
 }
 
 #[test]
-fn field_range_unknown_inverse_write_rejects_at_range3() {
+fn field_range_unknown_inverse_write_is_rejected() {
     let source = field_range_scatter(
         "  if 0_u64 < targets^.len {\n    set targets^[0_u64].entry_slot = unknown;\n  }\n  need(order: order, targets: targets);",
         "reads(order)",
@@ -897,7 +897,7 @@ fn field_range_unknown_inverse_write_rejects_at_range3() {
 }
 
 #[test]
-fn field_range_changed_order_rejects_old_inverse_at_range5() {
+fn field_range_changed_order_rejects_the_old_inverse() {
     let source = field_range_scatter(
         "  if 1_u64 < order^.len {\n    let first = order^[0_u64];\n    set order^[1_u64] = first;\n  }",
         "writes(order)",
@@ -1040,13 +1040,13 @@ fn field_range_enum_payload_forms() {
 }
 
 #[test]
-fn field_range_noninteger_field_rejects_at_range1() {
+fn field_range_noninteger_field_is_rejected() {
     let source = field_range_formation("struct Entry {\n  flag: Bool;\n}\n", "Entry", ".flag");
     field_range_verdict(&source, Some(SemanticRule::Rel5));
 }
 
 #[test]
-fn field_range_subscript_of_scalar_rejects_at_range1() {
+fn field_range_subscript_of_scalar_is_rejected() {
     let source = field_range_formation("", "u64", "[0_u64]");
     field_range_verdict(&source, Some(SemanticRule::Op4));
 }
@@ -1353,7 +1353,7 @@ fn field_range_enum_inverse_survives_projected_loop_header() {
 }
 
 #[test]
-fn field_range_enum_wrong_variant_rejects_at_range5() {
+fn field_range_enum_wrong_variant_is_rejected() {
     field_range_verdict(
         &field_range_enum_scatter(false, false, true),
         Some(SemanticRule::Par3),
@@ -2039,7 +2039,7 @@ fn nonlinear_contract_definitions_name_the_expanded_range_term() {
     }
 }
 
-/// [RANGE-1] a payload binder's referent below an element projection is that
+/// [REL-1] a payload binder's referent below an element projection is that
 /// element's payload projection in a range goal, at the subscript the match
 /// recorded, through nested matches and `Box` content, and no range term of
 /// a written clause.
@@ -2105,7 +2105,7 @@ fn payload_binder_referents_are_element_projections() {
     ]);
 }
 
-/// [RANGE-1, RANGE-3] variant relations over a `Bool` element and an own-mode
+/// [REL-1, DER-1] variant relations over a `Bool` element and an own-mode
 /// enum binding, and a guard `is not V` owed at a call.
 #[test]
 fn variant_relations_reach_their_verdicts() {
@@ -2344,7 +2344,7 @@ fn a_range_disequality_implies_a_disjunction() {
 }
 
 #[test]
-fn a_boolean_requirement_leaf_keeps_fn8_even_when_its_value_is_a_comparison() {
+fn a_boolean_requirement_leaf_is_still_owed_even_when_its_value_is_a_comparison() {
     // The written requirement is a Boolean leaf; the range walk does not
     // replace its shape with the comparison held by its actual argument.
     let source = field_range_program(
@@ -2367,7 +2367,7 @@ fn range_comparison_conjunction_conformance() {
 }
 
 /// The bad return is checked on a path independent of the unsupported
-/// page-element bound. FN-9 is not a deferred family and must remain the verdict.
+/// page-element bound. REL-3 is not a deferred family and must remain the verdict.
 #[test]
 fn an_unproved_bound_precedes_the_postcondition_of_an_earlier_return() {
     for generic in ["", "<T>"] {
@@ -2424,7 +2424,7 @@ fn probe() -> result: u8 pure {{
 }
 
 /// The range state excludes the dead arm and discharges selected bounds
-/// there. A float domain is outside RANGE-2 and keeps its ordinary verdict
+/// there. A float domain is outside DER-1 and keeps its ordinary verdict
 /// even at a site the range walk excludes.
 #[test]
 fn an_excluded_variant_discharges_every_goal_of_its_arm() {
@@ -2650,7 +2650,7 @@ fn generic_float_struct_equality_exports_no_integer_field_fact() {
     );
 }
 
-/// [RANGE-1, DIAG-1] syntactically factored affine operands must still be
+/// [REL-1, DIAG-1] syntactically factored affine operands must still be
 /// single places, and refusals must precede ordinary element-read checking.
 #[test]
 fn unchanged_refusals_name_the_written_relation() {
@@ -2679,7 +2679,7 @@ fn unchanged_refusals_name_the_written_relation() {
 /// `read`, runs `written`, and reads the count again before
 /// `251_u8 + last`; `None` where the program is accepted. The first read is
 /// at most 4 where the sum is made, and the last one is only where `written`
-/// leaves the count alone [RANGE-2, OP-2].
+/// leaves the count alone [DER-1, OP-17].
 fn reread_count_verdict(setup: &str, read: &str, written: &str) -> Option<SemanticRule> {
     let source = format!(
         "struct Inner {{
@@ -2744,7 +2744,7 @@ fn replaced_field_verdict(
 /// How often the field is replaced by name and then through the reference.
 const REPLACED: [(usize, usize); 3] = [(1, 1), (64, 0), (70, 80)];
 
-/// [RANGE-2, REF-2] A field is one storage however often its value was
+/// [DER-1, REF-2] A field is one storage however often its value was
 /// replaced: a write of it, by name or through a reference, is seen by the
 /// next read of it by either.
 #[test]
@@ -2765,7 +2765,7 @@ fn a_field_replaced_many_times_keeps_its_unwritten_value() {
     }
 }
 
-/// [RANGE-2, REF-1] The walk also names replaced storage from a copy of the
+/// [DER-1, REF-1] The walk also names replaced storage from a copy of the
 /// value around it, from a match binder's payload, and from a reference to
 /// one of two storages; each still reaches the storage the read names.
 /// The payload is matched anew every three replacements: replaced through one

@@ -49,7 +49,7 @@ fn with_verdict<T>(source: &str, run: impl FnOnce(&SemanticOutcome) -> T) -> T {
     super::with_semantics(source.as_bytes(), |outcome| run(&outcome))
 }
 
-/// [REF-1, ENT-3.S15, ENT-5] an arm's variant fact is about the element matched. It serves
+/// [REF-1, STATE-2, STATE-3] an arm's variant fact is about the element matched. It serves
 /// the same subscript again only where every path from the match leaves the
 /// element and the subscript's variable unwritten, by any name.
 #[test]
@@ -285,7 +285,7 @@ fn probe(values: &Slots<Maybe, 8>, at: u64, other: u64) -> result: u64 {row} con
     ]);
 }
 
-/// [REF-1, ENT-3.S15] the same where the subscript is a field reached through a
+/// [REF-1, STATE-2] the same where the subscript is a field reached through a
 /// reference variable: a write of the sibling field keeps the fact, and a write
 /// of the field or of the variable ends it.
 #[test]
@@ -377,7 +377,7 @@ fn probe(values: &Slots<Maybe, 8>, c: &Cursor, d: &Cursor) -> result: u64 reads(
     ]);
 }
 
-/// [ENT-5, OP-4, REF-2] a row selected by an element or a length may be any row:
+/// [STATE-3, OP-4, REF-2] a row selected by an element or a length may be any row:
 /// shortening it ends what was known of every other row, and every reference
 /// into one.
 #[test]
@@ -737,7 +737,7 @@ fn probe({params}, xs: &[u64], j: u64, k: u64) -> result: unit {row}, writes(xs)
     ]);
 }
 
-/// [ENT-2, ENT-5, OP-4, OWN-7] a payload written as a subscript is one value
+/// [STATE-1, STATE-3, OP-4, OWN-7] a payload written as a subscript is one value
 /// until the payload is written, under its own name, through the arm's binder,
 /// by a call or with the whole enum. Its bound and its separations end there.
 /// The second match establishes the variant again, so that only they are missing.
@@ -959,7 +959,7 @@ fn probe(c: &Maybe, xs: &[u64], j: u64) -> result: unit {row}, writes(xs) contra
     ]);
 }
 
-/// [RANGE-3] a write at an element or a length subscript reaches a fact over every
+/// [DER-1] a write at an element or a length subscript reaches a fact over every
 /// element: it holds after a value it admits and not after another.
 #[test]
 fn a_write_at_a_read_value_reaches_a_fact_over_every_element() {

@@ -1,15 +1,14 @@
-//! Corners of `==` and `!=` between values with an array compared whole. The
-//! reference is the draft: [REL-1] counts a type's parts, tags and payloads
-//! included, compares an array of more than 512 whole and gives an array of
-//! elements without parts none; [OP-16] says what equality is. Each accepted
-//! program stands beside one that breaks the one fact it rests on.
+//! Corners of `==` and `!=` between values with an array compared whole. The reference is the
+//! specification: [REL-1] counts a type's parts, tags and payloads included, compares an array of
+//! more than 512 whole and gives an array of elements without parts none; [OP-16] says what
+//! equality is. Each accepted program stands beside one that breaks the one fact it rests on.
 
 use super::{MAIN, judge, span};
 use crate::semantic::decisions::{Decision, decisions};
 
 #[derive(Clone, Copy, Debug)]
 enum Expect {
-    /// Accepted, every instance of `probe` by the new checker.
+    /// Accepted, every instance of `probe` by the checker.
     Accept,
     /// Rejected under the rule, at the text where one is given.
     Reject(&'static str, &'static str),
@@ -22,7 +21,7 @@ fn hold(programs: Vec<(&str, String, Expect)>) {
     let mut wrong = Vec::new();
     for (name, items, expected) in programs {
         let laid = crate::canonical_format(
-            &[crate::SourceInput::new("draft.wf", items.as_bytes())],
+            &[crate::SourceInput::new("probe.wf", items.as_bytes())],
             crate::FormatGrammar::Program,
             crate::CompilerLimits::default(),
         )
@@ -153,7 +152,7 @@ fn an_equality_behind_references_ends_at_a_write_of_either() {
     ]);
 }
 
-/// [REL-1, INV-1] a type's invariant and a postcondition state such an
+/// [REL-1, REL-3] a type's invariant and a postcondition state such an
 /// equality.
 #[test]
 fn a_type_and_a_result_state_a_long_equality() {
@@ -173,7 +172,7 @@ fn a_type_and_a_result_state_a_long_equality() {
     ]);
 }
 
-/// [REL-1, RANGE-1] a range clause relates long elements whole, by `==`, by
+/// [REL-1] a range clause relates long elements whole, by `==`, by
 /// `!=` and in a guard, at the elements of its range alone.
 #[test]
 fn a_range_clause_relates_long_elements() {
@@ -204,7 +203,7 @@ fn a_range_clause_relates_long_elements() {
     ]);
 }
 
-/// [REL-1, RANGE-1] the same of a guard over values with payloads, which says
+/// [REL-1] the same of a guard over values with payloads, which says
 /// of neither which variant it holds.
 #[test]
 fn a_range_clause_is_guarded_by_a_difference_of_payloads() {

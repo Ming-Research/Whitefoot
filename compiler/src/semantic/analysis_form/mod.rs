@@ -36,8 +36,8 @@ use crate::ir::{
 pub(crate) struct AnalysisInputs<'a> {
     /// Each function's parameter modes and declared writes, by function id.
     pub(crate) callees: &'a [EntailmentCallee],
-    /// The relations the new formation formed for each function's contract,
-    /// which the new checker's sources read.
+    /// The relations the formation formed for each function's contract, which the checker's
+    /// sources read.
     pub(crate) contracts: &'a super::kernel::sources::contracts::ContractTable,
     /// The program's named constants, by constant id.
     pub(crate) constants: &'a [CheckedConstant],
@@ -45,8 +45,8 @@ pub(crate) struct AnalysisInputs<'a> {
     /// restoration experiment.
     #[cfg(test)]
     pub(crate) cancel_state: Option<CheckedType>,
-    /// The program's nominal declarations, by nominal id, and element types,
-    /// by element id, which the new checker's state walks its paths through.
+    /// The program's nominal declarations, by nominal id, and element types, by element id, which
+    /// the checker's state walks its paths through.
     pub(crate) nominals: &'a [CheckedNominal],
     pub(crate) elements: &'a [CheckedType],
     /// The const expressions over const generics, by their id.
@@ -61,23 +61,22 @@ pub(crate) struct Taken {
     /// The `define`s and `const` generics of its declarations: its definition
     /// and, where an interface declares it too, that one.
     pub(crate) values: Vec<String>,
-    /// Their range clauses' names and its body's invariant names [INV-1].
+    /// Their range clauses' names and its body's invariant names [REL-3].
     pub(crate) invariants: Vec<String>,
     /// The values declared at the top of its module that it sees [TYPE-6]:
     /// the module's named constants, and its files' aliases of constants and
     /// modules.
     pub(crate) module_values: Vec<String>,
     /// The names its results and routes give a value, which no definition of
-    /// its contract may take [FN-9].
+    /// its contract may take [REL-3].
     pub(crate) result_names: Vec<String>,
     /// The variables its contract's range clauses bind, which no definition
     /// restated before them may take [TYPE-6].
     pub(crate) clause_variables: Vec<String>,
 }
 
-/// The source text the new checker's obligation keys and payloads name a
-/// node, a function or a module by [DIAG-1, DIAG-2], and which functions'
-/// definitions the build supplies [SCOPE-3] and which
+/// The source text the checker's obligation keys and payloads name a node, a function or a module
+/// by [DIAG-1, DIAG-2], and which functions' definitions the build supplies [SCOPE-3] and which
 /// instances have their written bodies judged at another.
 #[derive(Clone, Copy)]
 pub(crate) struct SourceNames<'a> {
@@ -104,8 +103,8 @@ pub(crate) struct SourceNames<'a> {
 /// Type and const generics' names, by declaration.
 pub(crate) type GenericNames = std::sync::Arc<std::collections::HashMap<crate::DeclarationId, String>>;
 
-/// What the new checker gave of one function under the draft's rules: its
-/// fact sources judged by the one derivation, or what stopped them.
+/// What the checker gave of one function: its fact sources judged by the one derivation, or what
+/// stopped them.
 #[derive(Clone, Debug)]
 pub(crate) struct JudgedRun {
     pub(crate) sources: Result<super::kernel::sources::Sources, FormStop>,
@@ -138,7 +137,7 @@ fn certificates(
     })
 }
 
-/// Why the new checker formed no fact sources of a function.
+/// Why the checker formed no fact sources of a function.
 #[derive(Clone, Debug)]
 pub(crate) enum FormStop {
     /// Its state did not form.
@@ -181,8 +180,8 @@ pub(crate) fn check_form(
     Ok(form)
 }
 
-/// What the new checker gives of `function`, which has a body, over its
-/// analysis phase, which is dropped here.
+/// What the checker gives of `function`, which has a body, over its analysis phase, which is
+/// dropped here.
 pub(crate) fn judge_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<JudgedRun, SemanticCompilerFailure> {
     let form = check_form(function, inputs)?;
     if let Err(over) = within_limit(function, &form, inputs) {
@@ -211,10 +210,9 @@ fn validated(function: &CheckedFunction, form: &IrFunction) -> Result<(), Semant
     })
 }
 
-/// Whether the draft check asks, of each goal the new checker proves,
-/// whether its state is contradictory: only a test build keeps the report
-/// of goals that succeed only there, which the pinned repairs are checked
-/// against.
+/// Whether the specification check asks, of each goal the checker proves, whether its state is
+/// contradictory: only a test build keeps the report of goals that succeed only there, which the
+/// pinned repairs are checked against.
 #[cfg(test)]
 const VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Asked;
 #[cfg(not(test))]
@@ -258,10 +256,9 @@ impl<'a> ProgramAnalysis<'a> {
         }
     }
 
-    /// Builds `function`'s analysis phase, as the checker built it before
-    /// its proof analysis. The build names no source text, no supplied
-    /// definition and no contract: only the new checker's keys, payloads,
-    /// recorded states and judgments read them, so none is given.
+    /// Builds `function`'s analysis phase, as the checker built it before its proof analysis. The
+    /// build names no source text, no supplied definition and no contract: only the checker's keys,
+    /// payloads, recorded states and judgments read them, so none is given.
     pub(crate) fn build(&self, function: &CheckedFunction) -> Result<IrFunction, SemanticCompilerFailure> {
         build(
             function,

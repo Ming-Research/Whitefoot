@@ -469,13 +469,11 @@ fn chunk_borrows(layout: &Layout) -> Vec<bool> {
     found
 }
 
-/// A reference joined at each level of a descent names twice as many places
-/// at each. Whether a split loop writes what it borrows through one is asked
-/// on the graph that holds them, so the step lists none of their paths, and
-/// what it compares grows with the levels: where the loop writes through the
-/// borrow, where it only reads through it and writes outside the descent, and
-/// where it writes beside it at the descent's end. The active checker's work
-/// on the last doubles more than twice a level, so it stops at four.
+/// A reference joined at each level of a descent names twice as many places at each. Whether a
+/// split loop writes what it borrows through one is asked on the graph that holds them, so the step
+/// lists none of their paths, and what it compares grows with the levels: where the loop writes
+/// through the borrow, where it only reads through it and writes outside the descent, and where it
+/// writes beside it at the descent's end. The last stops at four levels.
 #[test]
 fn a_split_loop_lists_no_path_of_a_joined_reference() {
     const WRITTEN: &str = "    put(cell: &q0^[i], value: i);\n";
@@ -1413,7 +1411,7 @@ fn borrows_below_a_root_are_rewritten() {
 
 /// A match on an enum whose arms all return, and one that continues, whose
 /// first arm binds a payload while its `..` covers a `Box` the match
-/// consumes [GRAM-10]; and a match on a field reached through a reference,
+/// consumes [GRAM-8]; and a match on a field reached through a reference,
 /// whose arm borrows its payload.
 const MATCHES: &[u8] = br#"enum Choice {
   Some(value: u64);
@@ -2806,7 +2804,7 @@ fn adjacent_split_loops_are_rewritten() {
     assert_eq!(chunks, 2, "both loops are split");
 }
 
-/// References to measure cells [MSR-1, MSR-2]: a runtime array's length, a
+/// References to measure cells [MSR-1, STATE-1]: a runtime array's length, a
 /// window's capacity and the length of a run in a `Box`.
 const MEASURE_CELLS: [&[u8]; 2] = [
     include_bytes!("../../../../tests/conformance/cases/ref1-pos-runtime-array-and-capacity-references.wf"),

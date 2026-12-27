@@ -1,12 +1,10 @@
-//! [PAR-1, PAR-2, PAR-3, PAR-4] the new checker's overlap permission (C9):
-//! two iterations judged in one problem, what excludes a member, the
-//! permission report, the inventory each judgment reads, a separation
-//! certificate's rejection, and the permissions the draft's new cases name.
+//! [PAR-1, PAR-2, PAR-3, PAR-4] the checker's overlap permission (C9): two iterations judged in one
+//! problem, what excludes a member, the permission report, the inventory each judgment reads, a
+//! separation certificate's rejection, and the permissions the specification's new cases name.
 //!
-//! Each fixture is checked by the ordinary checker; the permission recording
-//! keeps every analysis phase it forms, by inventory, and judges them when it
-//! finishes. A test reads the concrete inventory's functions, the group the
-//! active checker's verdicts and the source spellings went to.
+//! Each fixture is checked by the ordinary checker; the permission recording keeps every analysis
+//! phase it forms, by inventory, and judges them when it finishes. A test reads the concrete
+//! inventory's functions, the group the checker's verdicts and the source spellings went to.
 
 use crate::SemanticOutcome;
 use crate::ir::IrRegionKind;
@@ -622,9 +620,8 @@ fn bounded_with(steps: &str) -> String {
     BOUNDED_APART.replace(BOUNDED_STEPS, steps)
 }
 
-/// The certificate verdict of `function`'s one counted loop in `items`, the
-/// checker's outcome on it and the permission report, where the active
-/// checker's own verdict on the source is no concern of the test.
+/// The certificate verdict of `function`'s one counted loop in `items`, the checker's outcome on it
+/// and the permission report, where the checker's verdict on the source is no concern of the test.
 fn certified(items: &str, function: &str) -> (Option<Apart>, String) {
     let (outcome, groups) = judged(&format!("{items}{MAIN}"));
     let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
@@ -907,7 +904,7 @@ fn a_fact_not_formed_leaves_what_a_fact_could_change_unproved() {
     );
 }
 
-/// The source of a new case of the draft (`tests/conformance/cases`).
+/// The source of a new case of the specification (`tests/conformance/cases`).
 fn next_case(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -917,12 +914,11 @@ fn next_case(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
 }
 
-/// The draft's new permission cases (`tests/conformance/cases`), with
-/// the permissions `research/investigations/spec-redesign/T7-TARGETS.md`
-/// states: each `par2-run-` loop granted or not, and each `par3-`
-/// certificate held or rejected.
+/// The permission cases (`tests/conformance/cases`), with the permissions
+/// `research/investigations/spec-redesign/T7-TARGETS.md` states: each `par2-run-` loop granted or
+/// not, and each `par3-` certificate held or rejected.
 #[test]
-fn the_drafts_permission_cases_get_their_stated_permissions() {
+fn the_permission_cases_get_their_stated_permissions() {
     let loops = |name: &str, functions: &[&str]| {
         let (_, groups) = judged(&next_case(name));
         let records = concrete_of(groups);
@@ -1186,11 +1182,10 @@ fn a_callee_write_through_its_own_reference_variable_removes_the_calls_accumulat
     );
 }
 
-// ---------------------------------------------------------------------------
-// Adversarial cases of the judgment of a certificate with steps [PAR-3,
-// PRF-1, PRF-2]. Each states the verdict the draft's rules give, read from the
-// rules and the program, and not from what the judgment answers.
-// ---------------------------------------------------------------------------
+// --------------------------------------------------------------------------- Adversarial cases of
+// the judgment of a certificate with steps [PAR-3, PRF-1, PRF-2]. Each states the verdict the
+// specification's rules give, read from the rules and the program, and not from what the judgment
+// answers. ---------------------------------------------------------------------------
 
 /// Every counted loop's certificate verdict of `function` in `items`, in
 /// source order, and the permission report.
@@ -1909,11 +1904,10 @@ fn a_certificate_reads_a_range_fact_each_iteration_establishes() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Adversarial cases of the facts each of two iterations is judged under
-// [PAR-1, PAR-2, PAR-3]. Each expected verdict is read from the draft's rules
-// and from two iterations that do, or cannot, reach one element.
-// ---------------------------------------------------------------------------
+// --------------------------------------------------------------------------- Adversarial cases of
+// the facts each of two iterations is judged under [PAR-1, PAR-2, PAR-3]. Each expected verdict is
+// read from the specification's rules and from two iterations that do, or cannot, reach one
+// element. ---------------------------------------------------------------------------
 
 /// The permission and the certificate of the one loop of `name` that carries
 /// a certificate, and the permission report.

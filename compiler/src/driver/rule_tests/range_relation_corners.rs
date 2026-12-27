@@ -1,10 +1,9 @@
-//! [REL-1, REL-4, REL-5, OP-17, DER-1, PRF-1, PAR-3] Corners of range clauses
-//! whose guards and conclusions are domain queries, rows applied to an
-//! element and combinations of these. Each expected verdict is computed from
-//! the draft's own text: a query's from its row's Domain cell at the bounds
-//! the program states, and a combination's from its truth table. Where a
-//! clause says of one element what a plain relation can say of a value, the
-//! plain program stands beside it as a second reference.
+//! [REL-1, REL-4, REL-5, OP-17, DER-1, PRF-1, PAR-3] Corners of range clauses whose guards and
+//! conclusions are domain queries, rows applied to an element and combinations of these. Each
+//! expected verdict is computed from the specification's own text: a query's from its row's Domain
+//! cell at the bounds the program states, and a combination's from its truth table. Where a clause
+//! says of one element what a plain relation can say of a value, the plain program stands beside it
+//! as a second reference.
 
 use super::range_relations::{EACH, REFUSED, WORDS, assert_judged, called, each, function, requires};
 
@@ -337,9 +336,8 @@ fn narrow(v: &[u8]) -> r: u8 reads(v) contract {{
     assert_eq!(failure.rule_id(), REFUSED, "{failure}");
 }
 
-/// [PRF-1] A certificate whose steps name facts of forms only the draft has
-/// owes everything a certificate does: no step twice, and none where the
-/// facts alone give the target.
+/// [PRF-1] A certificate whose steps name facts of forms only the specification has owes everything
+/// a certificate does: no step twice, and none where the facts alone give the target.
 #[test]
 fn a_certificate_over_such_facts_owes_what_any_does() {
     let program = |target: &str, steps: &[&str]| {

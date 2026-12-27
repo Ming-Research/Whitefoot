@@ -1,12 +1,12 @@
-//! [OP-5, DER-3] Corner cases of a branch condition judged by its basis. Each
-//! verdict follows from the draft's rules: a condition is decided by the
-//! theory step over the facts of its state, by a fact that states its
-//! relation under no condition, or by its members, and by nothing else.
+//! [OP-5, DER-3] Corner cases of a branch condition judged by its basis. Each verdict follows from
+//! the specification's rules: a condition is decided by the theory step over the facts of its
+//! state, by a fact that states its relation under no condition, or by its members, and by nothing
+//! else.
 
 use super::{MAIN, judge};
 
-/// What the draft's rules give a program: the truth its one decided condition
-/// has, or none where every condition is admitted.
+/// What the specification's rules give a program: the truth its one decided condition has, or none
+/// where every condition is admitted.
 type Verdict = Option<bool>;
 
 fn verdict(items: &str) -> Result<Verdict, String> {

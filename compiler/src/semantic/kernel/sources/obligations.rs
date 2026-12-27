@@ -1,9 +1,7 @@
-//! The checker's obligation records this block answers: the goal each poses
-//! over the state's values, at the point the analysis phase owes it
-//! [OP-4, OP-17, REF-4], a question about places by its judgments
-//! ([`super::separations`]); the key each is known by in the draft's ledger;
-//! and the kinds of the obligations the checker's own records are of
-//! ([`super::own`]).
+//! The checker's obligation records this block answers: the goal each poses over the state's
+//! values, at the point the analysis phase owes it [OP-4, OP-17, REF-4], a question about places by
+//! its judgments ([`super::separations`]); the key each is known by in the specification's ledger;
+//! and the kinds of the obligations the checker's own records are of ([`super::own`]).
 
 use std::collections::HashMap;
 
@@ -173,8 +171,7 @@ impl OwnKind {
     }
 }
 
-/// One record's key in the draft's ledger: DIAG-2's terminal-root identity
-/// (`spec/next/README.md`).
+/// One record's key: DIAG-2's terminal-root identity.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct ObligationKey {
     pub(crate) module: String,

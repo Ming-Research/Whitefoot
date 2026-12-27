@@ -24,8 +24,8 @@ fn program(items: &str) -> String {
 /// A name, a program's items, and the rule and the bytes of its rejection.
 type Case<'a> = (&'a str, String, Option<(&'a str, &'a str)>);
 
-/// Holds each `(name, items, expected)` to the verdict the draft's rules
-/// give: accepted, or rejected at a rule and at the bytes it cites.
+/// Holds each `(name, items, expected)` to the verdict the specification's rules give: accepted, or
+/// rejected at a rule and at the bytes it cites.
 #[track_caller]
 fn hold(cases: &[Case<'_>]) {
     let mut wrong = Vec::new();
@@ -199,7 +199,7 @@ fn a_contradictory_contract_of_the_new_forms_is_rejected() {
     assert_eq!((failure.rule_id(), at), (Some("REL-6"), "return i;"), "{failure}");
 }
 
-/// [OWN-17, REF-2] a clause only the new formation forms may read only what
+/// [OWN-17, REF-2] a clause only the formation forms may read only what
 /// its place lets it read: a moved binding and an ended reference are
 /// rejected, alone and after a constant's element, in a local invariant and in
 /// a certificate's step.
@@ -237,7 +237,7 @@ fn a_moved_clause_reads_only_live_values_and_valid_references() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [MOD-5] a clause only the new formation forms reads no private field of
+/// [MOD-5] a clause only the formation forms reads no private field of
 /// another module's struct, alone and after a constant's element, wherever a
 /// clause stands.
 #[test]
@@ -288,9 +288,9 @@ fn a_moved_clause_reads_no_private_field() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Decision `unimplemented-source-stops-as-unsupported`: a function stops at
-/// a moved clause it owes, its own or its callee's, that the new checker does
-/// not judge. No source has such a clause, so the answers are taken away.
+/// Decision `unimplemented-source-stops-as-unsupported`: a function stops at a moved clause it
+/// owes, its own or its callee's, that the checker does not judge. No source has such a clause, so
+/// the answers are taken away.
 #[test]
 fn a_moved_clause_that_is_not_judged_stops() {
     let bounded = "  requires n <= table[1_u64];\n";
@@ -513,7 +513,7 @@ fn a_relation_a_concrete_instance_does_not_admit_states_nothing_there() {
     hold(&cases);
 }
 
-/// [MOD-5, OWN-17, REF-2] a step that names a range clause only the new
+/// [MOD-5, OWN-17, REF-2] a step that names a range clause only the
 /// formation forms reads in its values only what its place lets it read, in
 /// a local invariant and in a separation certificate, whose comparisons are
 /// judged alike.

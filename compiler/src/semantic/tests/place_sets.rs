@@ -1,4 +1,4 @@
-//! [OWN-7, REF-2, EFF-5, HOLD-1, OP-10] what the structural checker asks of
+//! [OWN-7, REF-2, EFF-5, OP-10] what the structural checker asks of
 //! two sets of places, answered on the graph that holds them, against
 //! comparing each place of one with each place of the other.
 

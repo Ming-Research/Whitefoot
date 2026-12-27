@@ -1,6 +1,5 @@
-//! The draft's judgment of a bare reference variable whose use is refused
-//! whatever its position: a consumption `move p` [OWN-1], or a use of an ended
-//! reference [REF-2].
+//! The specification's judgment of a bare reference variable whose use is refused whatever its
+//! position: a consumption `move p` [OWN-1], or a use of an ended reference [REF-2].
 //!
 //! The position may refuse the same use by another rule, as [TYPE-7] does where
 //! a value of the referent type is required, and [DIAG-4] cites the rule
@@ -128,9 +127,9 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// Rejects a reference variable written as `atom` where a value of its
-    /// referent type `ty` is required, and found before `atom` is checked: at
-    /// `node`, or at the variable where the draft's source consumes it.
+    /// Rejects a reference variable written as `atom` where a value of its referent type `ty` is
+    /// required, and found before `atom` is checked: at `node`, or at the variable where the
+    /// specification's source consumes it.
     pub(super) fn reject_implicit_read<Checked>(
         &self,
         check_context: &CheckContext<'_>,

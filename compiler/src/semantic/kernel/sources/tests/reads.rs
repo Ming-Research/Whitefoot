@@ -34,7 +34,7 @@ fn an_entry_owes_the_bound_of_every_subscript_its_requirements_write() {
         let reads = slots.filter(|(record, _)| record.kind == OwnKind::RequirementReads).map(|(_, slot)| slot).collect::<Vec<_>>();
         assert_eq!(reads.len(), 3, "both sides' `rows^[i]` and the page: {reads:?}");
         assert!(
-            reads.iter().all(|slot| matches!(slot, OwnSlot::Judged(drafted) if drafted.answer.outcome == Outcome::Proved)),
+            reads.iter().all(|slot| matches!(slot, OwnSlot::Judged(own_goal) if own_goal.answer.outcome == Outcome::Proved)),
             "{reads:?}"
         );
     });

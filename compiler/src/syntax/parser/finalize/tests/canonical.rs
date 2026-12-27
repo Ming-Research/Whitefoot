@@ -36,7 +36,7 @@ fn exact_empty_and_nonempty_source_forests_publish_canonical_syntax() {
     }
 }
 
-/// [GRAM-5, RANGE-1, FORM-2] Bool variant guards and comparison guards share
+/// [GRAM-5, REL-1, FORM-2] Bool variant guards and comparison guards share
 /// the comma-separated guard list; the colon still begins relation conclusions.
 #[test]
 fn range_bool_variant_guards_round_trip_with_comparison_guards() {
@@ -50,7 +50,7 @@ fn range_bool_variant_guards_round_trip_with_comparison_guards() {
     });
 }
 
-/// [GRAM-5, RANGE-1, FORM-2] a variant relation, plain and negated, is a
+/// [GRAM-5, REL-1, FORM-2] a variant relation, plain and negated, is a
 /// guard and a conclusion: `is` and `not` are spaced words before the
 /// variant's TYPEID, beside comparison guards.
 #[test]

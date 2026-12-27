@@ -1,9 +1,7 @@
-//! [REF-1, STATE-3] References that name one of several places, under the
-//! draft's rules: window rows, paired arguments and exchanges through a
-//! reference a join gives, and references a loop rebinds and leaves by
-//! `break`, `continue` or an inner loop. Each program's verdict is the one
-//! the draft's rules named beside it give; a program accepted against them
-//! would divide by zero or pass a window's bounds.
+//! [REF-1, STATE-3] References that name one of several places: window rows, paired arguments and
+//! exchanges through a reference a join gives, and references a loop rebinds and leaves by `break`,
+//! `continue` or an inner loop. Each program's verdict is the one the specification's rules named
+//! beside it give; a program accepted against them would divide by zero or pass a window's bounds.
 
 use super::{MAIN, assert_accepted, rejected};
 

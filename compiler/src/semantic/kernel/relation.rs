@@ -2,16 +2,14 @@
 //! relation is written, `requires`, `ensures`, a type invariant, a loop
 //! header or local `invariant`, and a range clause.
 //!
-//! A formed relation is a Boolean combination of atoms. An atom is a
-//! comparison of an affine integer expression with zero, built only by
-//! [`compare`], or a domain atom: one row of the operation table at the types
-//! its selection fixed, its operands in order, and a polarity. A range clause
-//! adds one bounded `forall` outside. The place a relation is written
-//! supplies only an environment, [`Env`]: which names resolve, whether an
-//! entry version exists, whether a result is bound, and the binder a type
-//! invariant reads. No site selects the shapes it admits. A form that fails
-//! a condition of [REL-5] is refused at the smallest node that fails it,
-//! with the [`Refusal`] a rejection under the draft's rules prints.
+//! A formed relation is a Boolean combination of atoms. An atom is a comparison of an affine
+//! integer expression with zero, built only by [`compare`], or a domain atom: one row of the
+//! operation table at the types its selection fixed, its operands in order, and a polarity. A range
+//! clause adds one bounded `forall` outside. The place a relation is written supplies only an
+//! environment, [`Env`]: which names resolve, whether an entry version exists, whether a result is
+//! bound, and the binder a type invariant reads. No site selects the shapes it admits. A form that
+//! fails a condition of [REL-5] is refused at the smallest node that fails it, with the [`Refusal`]
+//! a rejection prints.
 //!
 //! The atoms are generic over their term key. Formation keys them by
 //! [`Read`]: a read of the state, or the result of one pure and total row
@@ -202,7 +200,7 @@ pub(crate) struct DomainAtom<K> {
     pub(crate) positive: bool,
 }
 
-/// One operation-table row at the types its selection fixed [OP-2]: the
+/// One operation-table row at the types its selection fixed [OP-17]: the
 /// row's spelling, and the operand type of an integer or float row or the
 /// source and destination of a conversion. The row's two spellings, such as
 /// `iadd.sat` and `+sat`, are one row.
@@ -829,9 +827,8 @@ pub(crate) enum FormationFailure {
     Malformed { node: NodePath },
 }
 
-/// How a written form fails a condition of [REL-5]; [`Refusal::condition`]
-/// gives the condition's ordinal. A rejection under the draft's rules
-/// prints the reason by its name.
+/// How a written form fails a condition of [REL-5]; [`Refusal::condition`] gives the condition's
+/// ordinal. A rejection prints the reason by its name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
     /// A product of two factors neither of which is a constant expression,

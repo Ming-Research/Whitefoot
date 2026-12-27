@@ -1,13 +1,12 @@
-//! The repairs of a contract the new checker finds contradictory at its
-//! declaration [CALL-6], pinned with the program each one produces under the
-//! draft's rules [`crate::RuleSet::Draft`].
+//! The repairs of a contract the checker finds contradictory at its declaration [CALL-6], pinned
+//! with the program each one produces.
 
 use super::RepairPair;
 
 pub(super) const CONTRADICTORY_CONTRACTS: &[RepairPair] = &[
     // One route's bounds and a requirement.
     RepairPair {
-        name: "draft-contradictory-route.wf",
+        name: "contradictory-route.wf",
         rejected: br#"fn reserve(size: u64) -> given: Result<u64, u64> pure contract {
   requires 5_u64 <= size;
   ensures when Ok(value: v): size <= v;
@@ -56,7 +55,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     // A postcondition and the invariant of the result's type.
     RepairPair {
-        name: "draft-contradictory-type-invariant.wf",
+        name: "contradictory-type-invariant.wf",
         rejected: br#"struct Span {
   start: u64;
   end: u64;

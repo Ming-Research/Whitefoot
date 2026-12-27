@@ -14,8 +14,8 @@ fn probe(limit: &str, body: &str) -> String {
     format!("fn probe({ROWS}) -> result: u64 pure contract {{\n  requires i < {limit};\n}} {{\n{body}  return 0_u64;\n}}\n{MAIN}")
 }
 
-/// Checks that the new checker rejects `source` at the subscript `cited`
-/// under REL-6 in `place`, and gives the printed rejection.
+/// Checks that the checker rejects `source` at the subscript `cited` under REL-6 in `place`, and
+/// gives the printed rejection.
 fn refused(source: &str, cited: &str, place: &str) -> String {
     let Err(failure) = decided(source) else {
         panic!("accepted: {source}");
@@ -111,7 +111,7 @@ fn a_certificate_step_s_subscript_is_decided_with_the_certificate() {
         assert_eq!(field(&text, "disposition"), disposition, "{text}");
         assert_eq!(text.contains("i < rows^.len"), disposition == "Unproved", "{text}");
     }
-    // A step scaled by a literal is no form of the draft's grammar.
+    // A step scaled by a literal is no form of the grammar.
     let retired = certified("4_u64", &format!("    use 2 times (p < k);\n{read}"));
     let failure = judge(&retired).expect_err("the step does not derive");
     assert_eq!(failure.rule_id(), Some("GRAM-4"), "{failure}");

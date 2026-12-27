@@ -20,8 +20,8 @@ fn probe(result: &str, contract: &str, body: &str) -> String {
     format!("fn probe({ROWS}) -> r: {result} pure contract {{\n{contract}}} {{\n{body}}}\n{MAIN}")
 }
 
-/// Checks that the new checker rejects the function `name` of `source` at
-/// `cited` under REL-6 as a postcondition, and gives the printed rejection.
+/// Checks that the checker rejects the function `name` of `source` at `cited` under REL-6 as a
+/// postcondition, and gives the printed rejection.
 fn refused(source: &str, name: &str, cited: &str) -> String {
     let Err(failure) = decided_of(source, name) else {
         panic!("accepted: {source}");
@@ -80,9 +80,8 @@ fn a_page_selector_in_a_postcondition_is_bounded_by_the_page_count() {
     refused(case!("rel4-neg-a-page-length-in-an-ensures-unbounded"), "page_width", "[k]");
 }
 
-/// An exit the route does not select and one a propagated error takes [ERR-3]
-/// each leave the function to the new checker, which finds an exit that
-/// selects the clause [REL-5].
+/// An exit the route does not select and one a propagated error takes [ERR-3] each leave the
+/// function to the checker, which finds an exit that selects the clause [REL-5].
 #[test]
 fn an_exit_that_owes_a_clause_nothing_leaves_its_function_decided() {
     let guarded = "  if i < 4_u64 {\n    return Some<u64>(value: 0_u64);\n  }\n  let absent = None<u64>();\n  return absent;\n";

@@ -33,7 +33,7 @@ pub(super) struct ConsumedPlace {
 }
 
 impl<'unit> Checker<'_, 'unit> {
-    /// Checks `let (a, b) = f(...);` [GRAM-4, TYPE-5, CALL-4].
+    /// Checks `let (a, b) = f(...);` [GRAM-4, TYPE-5, REL-3].
     ///
     /// The call is evaluated once; binder i is an ordinary fresh `let`
     /// binding of result ordinal i, at that ordinal's declared type and mode.
@@ -102,7 +102,7 @@ impl<'unit> Checker<'_, 'unit> {
             CheckedStatement::DestructuringLet {
                 node_path: self.types.declarations.tree.path(node)?.clone(),
                 bindings: binder_ids,
-                // [CALL-4] a result list binds every ordinal, so there is no
+                // [REL-3] a result list binds every ordinal, so there is no
                 // covered ordinal and no derived release here.
                 covered: Vec::new(),
                 nominal,
@@ -286,7 +286,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .deferred_use_at(written_binder, crate::DeferredUseRole::MatchField)?
                 .spelling()
                 .to_owned();
-            // [GRAM-10] every written field name is written exactly once in
+            // [GRAM-8] every written field name is written exactly once in
             // declared order, so the next one is found at or after the field
             // the previous binder took. A missing, extra, repeated,
             // misspelled, or out-of-order name leaves no field here.
@@ -388,7 +388,7 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// Checks `return e1, ..., en;` in a declaration that writes an ordered
-    /// result list [GRAM-2, GRAM-4, FN-1, CALL-4].
+    /// result list [GRAM-2, GRAM-4, FN-1, REL-3].
     ///
     /// Expression i produces result ordinal i under exactly the ordinary
     /// return judgment for that ordinal's written `rtype`, and the statement
@@ -651,7 +651,7 @@ impl<'unit> Checker<'_, 'unit> {
 
 impl<'unit> TypeContext<'unit> {
     /// The result-list nominal a checked value carries, when it is one
-    /// [GRAM-2, CALL-4].
+    /// [GRAM-2, REL-3].
     ///
     /// A destructuring binder list and a `set` target list are the two places
     /// that name a callee's result ordinals again, and both ask this one
@@ -704,11 +704,10 @@ impl<'unit> TypeContext<'unit> {
     /// [WIN-3, STOR-3] the compiler-derived release of every field a final
     /// `..` covers.
     ///
-    /// The owner ceases to exist at the statement, so each covered field's
-    /// own release action runs there. A covered field that is linear has no
-    /// such action: it is a remaining linear part of a consumed owner, which
-    /// is [WIN-3]'s hard error at the complete consumed `place`, and under the
-    /// draft [PROV-7]'s at the destructuring that covers it.
+    /// The owner ceases to exist at the statement, so each covered field's own release action runs
+    /// there. A covered field that is linear has no such action: it is a remaining linear part of a
+    /// consumed owner, which is [WIN-3]'s hard error at the complete consumed `place`, and under
+    /// the specification [PROV-7]'s at the destructuring that covers it.
     fn covered_field_releases(
         &self,
         check_context: &CheckContext<'_>,
@@ -979,7 +978,7 @@ impl<'unit> DeclarationInventory<'unit> {
             ),
         )
     }
-    /// [GRAM-10] the destructuring consume writes every declared field of its
+    /// [GRAM-8] the destructuring consume writes every declared field of its
     /// nominal exactly once, in declared order.
     fn invalid_destructuring_fields<T>(
         &self,

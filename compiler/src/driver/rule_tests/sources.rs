@@ -1,18 +1,16 @@
-//! [OP-17, REL-6, PRF-1] The checker's answers give every verdict: operation domains, subscript bounds, range formations,
-//! written call requirements and postconditions, loop header and local
-//! invariants, range clauses, local and separation certificates and the
-//! invariants a type carries. A function with something the new checker does
-//! not form or judge stops as unsupported, unless it rejects something else
-//! there. A postcondition no exit selects [REL-5] is judged in
-//! `variants`.
+//! [OP-17, REL-6, PRF-1] The checker's answers give every verdict: operation domains, subscript bounds, range
+//! formations, written call requirements and postconditions, loop header and local invariants, range clauses, local and
+//! separation certificates and the invariants a type carries. A function with something the checker does not form or
+//! judge stops as unsupported, unless it rejects something else there. A postcondition no exit selects [REL-5] is
+//! judged in `variants`.
 
 use super::{MAIN, assert_accepted, judge, rejected, span};
 use crate::CompilationFailureKind;
 use crate::semantic::decisions::{Decision, decisions};
 use crate::semantic::withheld::unjudging;
 
-/// What the draft's acceptance did with each function of `source`, by name,
-/// with the check's result.
+/// What the specification's acceptance did with each function of `source`, by name, with the
+/// check's result.
 fn decided(source: &str) -> (Result<(), crate::CompilationFailure>, Vec<(String, Decision)>) {
     decisions(|| judge(source))
 }
@@ -59,20 +57,19 @@ fn the_checker_decides_the_ready_cases() {
             println!("{name}: {function}: {decision:?}");
         }
         if let Err(failure) = verdict {
-            panic!("{name}: expected acceptance under the draft's got {failure}");
+            panic!("{name}: expected acceptance, got {failure}");
         }
         assert_eq!(
             of(&decisions, owner),
             [&Decision::Decided { accepted: true }],
-            "{name}: the new checker decides `{owner}`"
+            "{name}: the checker decides `{owner}`"
         );
     }
 }
 
-/// [REF-4, MSR-1, STATE-2] the new checker decides and accepts the cases of
-/// run lengths and window capacities: a range parameter's length across a
-/// call that writes its elements, a loop cursor's length across a write of
-/// an element's field, and `place_back`'s requirement after `take_back`
+/// [REF-4, MSR-1, STATE-2] the checker decides and accepts the cases of run lengths and window
+/// capacities: a range parameter's length across a call that writes its elements, a loop cursor's
+/// length across a write of an element's field, and `place_back`'s requirement after `take_back`
 /// with no program read of the length.
 #[test]
 fn the_checker_decides_run_lengths_and_window_capacities() {
@@ -105,20 +102,19 @@ fn the_checker_decides_run_lengths_and_window_capacities() {
             println!("{name}: {function}: {decision:?}");
         }
         if let Err(failure) = verdict {
-            panic!("{name}: expected acceptance under the draft's got {failure}");
+            panic!("{name}: expected acceptance, got {failure}");
         }
         assert_eq!(
             of(&decisions, owner),
             [&Decision::Decided { accepted: true }],
-            "{name}: the new checker decides `{owner}`"
+            "{name}: the checker decides `{owner}`"
         );
     }
 }
 
-/// [REF-4, REF-1, MSR-3] a run reference's `len` is that one reference's:
-/// each rebinding of a loop cursor, each arm of a join and the reference a
-/// parameter held at entry has its own, and the new checker decides each
-/// function by it. `None` is acceptance, else the rule of the rejection.
+/// [REF-4, REF-1, MSR-3] a run reference's `len` is that one reference's: each rebinding of a loop
+/// cursor, each arm of a join and the reference a parameter held at entry has its own, and the
+/// checker decides each function by it. `None` is acceptance, else the rule of the rejection.
 #[test]
 fn the_checker_reads_each_rebinding_s_own_run_length() {
     let cases: [(&str, &str, &str, Option<&str>); 6] = [
@@ -229,7 +225,7 @@ fn the_checker_reads_each_rebinding_s_own_run_length() {
         let expected_decision = Decision::Decided { accepted: expected.is_none() };
         if got.as_deref() != expected || decided_as != [&expected_decision] {
             wrong.push(format!(
-                "{name}: expected {expected:?} decided by the new checker, got {got:?} with {decided_as:?}"
+                "{name}: expected {expected:?} decided by the checker, got {got:?} with {decided_as:?}"
             ));
         }
     }
@@ -244,10 +240,9 @@ fn at_most(value: i64, limit: i64) -> result: unit pure contract {
 }
 ";
 
-/// [REL-6] the control of the later guard: a guard of `dividend >= -1`
-/// does not give the row's clause, so the call's requirement is not derived
-/// and the new checker rejects at the call, with the instance and the
-/// disposition its payload states.
+/// [REL-6] the control of the later guard: a guard of `dividend >= -1` does not give the row's
+/// clause, so the call's requirement is not derived and the checker rejects at the call, with the
+/// instance and the disposition its payload states.
 #[test]
 fn a_guard_too_weak_for_the_quotient_s_clause_rejects_at_the_call() {
     let source = include_str!(
@@ -264,12 +259,11 @@ fn a_guard_too_weak_for_the_quotient_s_clause_rejects_at_the_call() {
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }]);
 }
 
-/// [OP-17] an operation's domain the new checker does not derive rejects
-/// under OP-17 at the operation: refuted where its operands are constants
-/// at which the Domain fails, and unproved where the state does not give
-/// the Domain. Over values the domain atom is derived by its Domain cell
-/// and refuted only by its negative atom [OP-17, DER-1], so a requirement
-/// that the divisor is zero leaves it unproved too.
+/// [OP-17] an operation's domain the checker does not derive rejects under OP-17 at the operation:
+/// refuted where its operands are constants at which the Domain fails, and unproved where the state
+/// does not give the Domain. Over values the domain atom is derived by its Domain cell and refuted
+/// only by its negative atom [OP-17, DER-1], so a requirement that the divisor is zero leaves it
+/// unproved too.
 #[test]
 fn a_division_domain_not_derived_rejects_at_op_17() {
     for (requirement, dividend, divisor, disposition) in [
@@ -317,13 +311,13 @@ fn a_function_with_a_local_invariant_is_decided() {
         + MAIN;
     let (verdict, decisions) = decided(&source);
     if let Err(failure) = verdict {
-        panic!("expected acceptance under the draft's got {failure}");
+        panic!("expected acceptance, got {failure}");
     }
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
 }
 
-/// [FN-9, REL-6] The new checker judges the postcondition on the returned
-/// call's value, also beside a separation certificate [PAR-3].
+/// [REL-3, REL-6] The checker judges the postcondition on the returned call's value, also beside a
+/// separation certificate [PAR-3].
 #[test]
 fn a_returned_call_beside_a_separation_certificate_is_judged() {
     let certified = "fn bounded(n: u64) -> r: u64 pure contract {
@@ -438,9 +432,9 @@ fn a_local_invariant_not_derived_rejects_at_rel_6() {
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
 }
 
-/// [PRF-1, DER-3] a certificate whose target the basis already derives is
-/// redundant: the new checker rejects it under PRF-1 with the condition its
-/// payload states, the disposition redundant [DIAG-1] and one repair.
+/// [PRF-1, DER-3] a certificate whose target the basis already derives is redundant: the checker
+/// rejects it under PRF-1 with the condition its payload states, the disposition redundant [DIAG-1]
+/// and one repair.
 #[test]
 fn a_redundant_certificate_rejects_at_prf_1() {
     let source = include_str!(
@@ -563,8 +557,8 @@ fn a_refuted_certificate_step_rejects_as_refuted() {
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
 }
 
-/// A function with a range clause and one with a parameter's type invariant are
-/// decided by the new checker.
+/// A function with a range clause and one with a parameter's type invariant are decided by the
+/// checker.
 #[test]
 fn a_range_clause_and_a_type_invariant_are_decided() {
     let ranged = format!(
@@ -597,12 +591,11 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
 }
 
-/// Decision `unimplemented-source-stops-as-unsupported`: a function with a goal
-/// the new checker does not judge stops at the goal's clause, whether or not
-/// the goal holds. What the unjudged goal cannot mend is rejected: a goal
-/// elsewhere that the state refutes, and a postcondition no exit selects
-/// [REL-5]; a goal not proved that is not refuted may lack the fact. No source
-/// has such a goal, so the answer to the invariant `low` is taken away.
+/// Decision `unimplemented-source-stops-as-unsupported`: a function with a goal the checker does
+/// not judge stops at the goal's clause, whether or not the goal holds. What the unjudged goal
+/// cannot mend is rejected: a goal elsewhere that the state refutes, and a postcondition no exit
+/// selects [REL-5]; a goal not proved that is not refuted may lack the fact. No source has such a
+/// goal, so the answer to the invariant `low` is taken away.
 #[test]
 fn a_function_with_a_goal_not_judged_stops_or_is_definitely_rejected() {
     let probe = |head: &str, body: &str| format!("fn probe{head} -> r: unit pure {{\n{body}  return unit;\n}}\n{MAIN}");
@@ -725,10 +718,9 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
     assert!(verdict.is_ok(), "{verdict:?}");
 }
 
-/// [INV-2, REL-3, CONST-2] A constant's construction owes each invariant its
-/// struct declares, in every form the new checker forms one: a generic
-/// struct's, one of three data, a range clause, and one that reads another
-/// constant's element. Each is proved of the values the declaration gives or
+/// [INV-2, REL-3, CONST-2] A constant's construction owes each invariant its struct declares, in
+/// every form the checker forms one: a generic struct's, one of three data, a range clause, and one
+/// that reads another constant's element. Each is proved of the values the declaration gives or
 /// rejected at REL-6 at the construction, nested ones first.
 #[test]
 fn a_constant_owes_the_invariants_its_values_type_declares() {
@@ -836,8 +828,8 @@ fn a_range_clause_guarded_by_a_long_array_s_equality_is_judged() {
     }
 }
 
-/// A generic function instantiated twice has one verdict under the draft's
-/// rules: its symbolic body and each instance the new checker decides alike.
+/// A generic function instantiated twice has one verdict: its symbolic body and each instance the
+/// checker decides alike.
 #[test]
 fn a_generic_function_instantiated_twice_has_one_verdict() {
     for (guard, accepted) in [("0_i64", true), ("-1_i64", false)] {
@@ -920,13 +912,11 @@ fn callee(n: u64) -> result: unit pure contract {{
     }
 }
 
-/// [REL-3, REL-4] a requirement's reads are defined in the function's entry
-/// state after its earlier requirements, and a call owes only the
-/// requirement: under the draft's rules a callee whose requirement subscripts
-/// past any bound it states is rejected at that subscript though every
-/// caller bounds it, a caller that owes such a requirement is rejected at its
-/// own requirement and not at the call, and stating the bound first in each
-/// function accepts them.
+/// [REL-3, REL-4] a requirement's reads are defined in the function's entry state after its earlier
+/// requirements, and a call owes only the requirement: a callee whose requirement subscripts past
+/// any bound it states is rejected at that subscript though every caller bounds it, a caller that
+/// owes such a requirement is rejected at its own requirement and not at the call, and stating the
+/// bound first in each function accepts them.
 #[test]
 fn a_requirement_s_read_is_owed_in_the_entry_state_and_not_at_its_calls() {
     let program = |caller_bound: &str, callee_bound: &str| {
@@ -959,11 +949,10 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
     assert_accepted(&program(bound, bound));
 }
 
-/// [REL-3, REL-4, REL-6] the new checker answers a subscript a requirement
-/// reads, in the entry state after the earlier requirements, so it decides
-/// the function: accepted where an earlier requirement gives the bound, one
-/// through a `define` included, and rejected at the subscript where none
-/// does, where only a later one does, and where the entry state refutes it.
+/// [REL-3, REL-4, REL-6] the checker answers a subscript a requirement reads, in the entry state
+/// after the earlier requirements, so it decides the function: accepted where an earlier
+/// requirement gives the bound, one through a `define` included, and rejected at the subscript
+/// where none does, where only a later one does, and where the entry state refutes it.
 #[test]
 fn the_checker_answers_a_requirement_s_subscript() {
     let probe = |requirements: &str| {
@@ -995,7 +984,7 @@ fn the_checker_answers_a_requirement_s_subscript() {
         assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
         let text = format!("{failure}\n");
         assert!(text.contains("\n  place: Requirement\n"), "{text}");
-        let clause = format!("\n  clause: draft.wf:{line}:3 \"requires rows^[at].len >= 1_u64;\"\n");
+        let clause = format!("\n  clause: probe.wf:{line}:3 \"requires rows^[at].len >= 1_u64;\"\n");
         assert!(text.contains(&clause), "{text}");
         assert!(text.contains(&format!("\n  disposition: {disposition}\n")), "{text}");
         assert!(text.contains(&format!("\n  mechanical_fix: {repair}")) && !text.contains("if at"), "{text}");
@@ -1072,17 +1061,17 @@ fn a_rejection_of_a_relation_s_subscript_cites_rel_6() {
         (
             probe(" contract {\n  ensures result <= rows^.len;\n  ensures result <= rows^[at].len;\n}", ""),
             "Postcondition",
-            "draft.wf:3:3 \"ensures result <= rows^[at].len;\"",
+            "probe.wf:3:3 \"ensures result <= rows^[at].len;\"",
         ),
         (
             probe("", "  invariant row: rows^[at].len <= 8_u64;\n"),
             "LocalInvariant",
-            "draft.wf:2:3 \"invariant row: rows^[at].len <= 8_u64;\"",
+            "probe.wf:2:3 \"invariant row: rows^[at].len <= 8_u64;\"",
         ),
         (
             probe("", "  for (\n    i in 0_u64..2_u64,\n    invariant row: rows^[at].len <= 8_u64\n  ) {\n  }\n"),
             "LoopHeaderInvariant",
-            "draft.wf:4:5 \"invariant row: rows^[at].len <= 8_u64\"",
+            "probe.wf:4:5 \"invariant row: rows^[at].len <= 8_u64\"",
         ),
     ] {
         let (failure, cited) = rejected(&source);
@@ -1208,7 +1197,7 @@ fn a_value_only_a_callee_s_requirement_reads_is_spelled_over_the_arguments() {
         let (failure, _) = rejected(&source("pure", "  let w = narrow(a: b);\n"));
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         let text = format!("{failure}\n");
-        assert!(text.contains(&format!("\n  clause: draft.wf:2:3 \"requires {requirement};\"\n")), "{text}");
+        assert!(text.contains(&format!("\n  clause: probe.wf:2:3 \"requires {requirement};\"\n")), "{text}");
         assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
         assert!(text.contains(&format!("if {instance} {{")), "{text}");
         let guarded = format!("  if {instance} {{\n    let w = narrow(a: b);\n  }}\n");
@@ -1261,10 +1250,9 @@ fn a_repair_s_requirement_subscripts_by_no_local_binding() {
     assert!(!text.contains("requires i < a^[t]"), "{text}");
 }
 
-/// [FN-2, PRF-1] whether two steps state one comparison is a judgment of the
-/// written body too. The last two steps differ where `n` is unknown and
-/// are one at `n = 3`, whose verdict is no ground to change the generic body.
-/// [MSR-6] `n` is a value in a step at the symbolic instance, so the new
+/// [FN-2, PRF-1] whether two steps state one comparison is a judgment of the written body too. The
+/// last two steps differ where `n` is unknown and are one at `n = 3`, whose verdict is no ground to
+/// change the generic body. [MSR-6] `n` is a value in a step at the symbolic instance, so the
 /// checker decides that instance too.
 #[test]
 fn steps_a_concrete_argument_makes_one_are_not_repeated_there() {

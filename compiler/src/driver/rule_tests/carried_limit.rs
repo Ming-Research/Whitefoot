@@ -1,5 +1,5 @@
-//! [INV-2, REL-3] the limit on carried invariants: the position each refusal is reported at, what it names, and that it does
-//! not wait on whether the new checker decides the function.
+//! [INV-2, REL-3] the limit on carried invariants: the position each refusal is reported at, what it names, and that it
+//! does not wait on whether the checker decides the function.
 
 use super::{MAIN, assert_accepted, rejected};
 

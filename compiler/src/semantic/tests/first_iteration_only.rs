@@ -1,4 +1,4 @@
-//! A counted loop whose body never reaches its next iteration [ENT-5]: in
+//! A counted loop whose body never reaches its next iteration [STATE-3]: in
 //! the body the binder is any value of its range, so nothing is proved from
 //! its being the first one, and no overlap [PAR-2] rests on that.
 

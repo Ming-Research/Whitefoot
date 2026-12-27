@@ -1,9 +1,8 @@
-//! Where a clause only the draft's formation forms meets what surrounds it:
-//! a write, a loop's edges, a route, an instance, a formal's caller, every
-//! place that owes it, an entry former, and the values and types of constants.
-//! Each verdict is read off the draft: [REL-3] says where a clause is owed,
-//! [REL-4] which reads owe their definedness, [MSR-3] where an entry former
-//! stands, [CONST-2] what defines a constant.
+//! Where a clause only the specification's formation forms meets what surrounds it: a write, a
+//! loop's edges, a route, an instance, a formal's caller, every place that owes it, an entry
+//! former, and the values and types of constants. Each verdict is read off the specification:
+//! [REL-3] says where a clause is owed, [REL-4] which reads owe their definedness, [MSR-3] where an
+//! entry former stands, [CONST-2] what defines a constant.
 
 use super::expansion::Modules;
 use super::{MAIN, judge};

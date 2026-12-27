@@ -124,15 +124,13 @@ impl TypeContext<'_> {
         }))
     }
 
-    /// The first part of `ty` in depth-first declaration order, `ty` itself
-    /// included, that `stops` selects, rendered as a path from the type's
-    /// name; nominal cycles are visited once. With `map_entries` a map's
-    /// entries are walked as its elements: under the draft's rules a map is
-    /// an ordinary value [TYPE-9], so frozen content and a linear state may
-    /// have one as a part, while under the active rules neither can. With
-    /// `object_states` the walk goes on through the state behind each object
-    /// handle. A frozen object's content is no part of its handle [PROV-6];
-    /// each `Frozen<T>` instance has its own content judged [SHARE-1].
+    /// The first part of `ty` in depth-first declaration order, `ty` itself included, that `stops`
+    /// selects, rendered as a path from the type's name; nominal cycles are visited once. With
+    /// `map_entries` a map's entries are walked as its elements: a map is an ordinary value
+    /// [TYPE-9], so frozen content and a linear state may have one as a part. With `object_states`
+    /// the walk goes on through the state behind each object handle. A frozen object's content is
+    /// no part of its handle [PROV-6]; each `Frozen<T>` instance has its own content judged
+    /// [SHARE-1].
     fn first_part(
         &self,
         ty: CheckedType,

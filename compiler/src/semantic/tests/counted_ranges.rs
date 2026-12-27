@@ -226,12 +226,11 @@ fn check_records_client(main: &[u8]) -> Result<(), crate::CompilationFailure> {
     )
 }
 
-/// [ENT-2] clause (b): a readonly field below a subscript is an endpoint term
-/// exactly when every offset in its place is itself a clause (a) or clause
-/// (c) term.
+/// [REL-2] a readonly field below a subscript is an endpoint term exactly when every offset in its
+/// place is itself such a term or a constant.
 ///
 /// A bare binding offset is represented and admitted. An array-element offset
-/// is no term, so the place is no term and the endpoint is ENT-2's rejection.
+/// is no term, so the place is no term and the endpoint is STATE-1's rejection.
 /// A tracked field place is an admitted offset with its own identity and
 /// support, so it also supplies a readonly-field endpoint.
 #[test]
@@ -270,7 +269,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         .expect("a tracked field offset is admitted");
 }
 
-/// [ENT-2] projected offsets share their tracked-place identity in body
+/// [STATE-1] projected offsets share their tracked-place identity in body
 /// reads, contract clauses and measures.
 #[test]
 fn projected_offsets_are_represented_in_bodies_clauses_and_measures() {

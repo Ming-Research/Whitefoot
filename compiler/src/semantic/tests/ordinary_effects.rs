@@ -413,7 +413,7 @@ fn a_full_window_conversion_keeps_its_inherent_capacity() {
     // v0.59 froze a always-full `FixedVector` into an `array` through the
     // kernel row `array_from_fixed`, whose fullness demand was a [BLK-0]
     // requirement. [OP-13]'s `slots_into_array` is an ordinary [PRE-1] record
-    // carrying `requires values.len == n`, discharged under [FN-8].
+    // carrying `requires values.len == n`, discharged under [REL-6].
     assert_complete(
         br#"fn convert(values: Slots<u64, 0>) -> result: Array<u64, 0> pure {
   return slots_into_array::<u64, 0>(values: move values);

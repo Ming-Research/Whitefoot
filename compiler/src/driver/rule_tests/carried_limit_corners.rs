@@ -1,6 +1,5 @@
-//! [INV-2, REL-3] corners of the limit's positions through the front end
-//! under the draft's rules: a result list, a supplied call that is no shared
-//! object's, generic functions, a generic const, a type with more paths than
+//! [INV-2, REL-3] corners of the limit's positions through the front end: a result list, a supplied
+//! call that is no shared object's, generic functions, a generic const, a type with more paths than
 //! a checker could list, and the places that own no part the rule follows.
 
 use super::{MAIN, assert_accepted, rejected};

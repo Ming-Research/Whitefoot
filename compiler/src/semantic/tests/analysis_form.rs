@@ -588,7 +588,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-/// [ENT-6, FN-8, OP-5] an obligation is judged at its site, in the state that
+/// [DER-1, REL-6, OP-5] an obligation is judged at its site, in the state that
 /// reaches it: a record whose site is inside a counted loop's body is owed in
 /// a block of that loop, at an instruction whose origin is its site, never at
 /// the function's entry.

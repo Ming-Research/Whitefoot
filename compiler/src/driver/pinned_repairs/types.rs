@@ -1,15 +1,13 @@
-//! The repair of a nominal type that contains itself [TYPE-2], printed under
-//! the draft's rules [`crate::RuleSet::Draft`] and judged under those rules
-//! by the draft run: at a direct cycle, at one of two structs, at one a generic
-//! argument closes, whose reported field is not the first on the cycle, and at
-//! payload fields. The ledger pins the location of each, but it passes a stop
-//! as unsupported, so these pairs are what hold each shape to a rejection.
+//! The repair of a nominal type that contains itself [TYPE-2] and judged: at a direct cycle, at one
+//! of two structs, at one a generic argument closes, whose reported field is not the first on the
+//! cycle, and at payload fields. The ledger pins the location of each, but it passes a stop as
+//! unsupported, so these pairs are what hold each shape to a rejection.
 
 use super::RepairPair;
 
 pub(super) const TYPES: &[RepairPair] = &[
     RepairPair {
-        name: "draft-struct-holds-itself.wf",
+        name: "struct-holds-itself.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/type2-neg-a-struct-holds-itself.wf"
         ),
@@ -30,7 +28,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-generic-argument-closes-the-cycle.wf",
+        name: "generic-argument-closes-the-cycle.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/type2-neg-a-generic-field-closes-the-cycle.wf"
         ),
@@ -54,7 +52,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "draft-two-structs-hold-each-other.wf",
+        name: "two-structs-hold-each-other.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/type2-neg-two-structs-hold-each-other.wf"
         ),
@@ -80,7 +78,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // The second payload field closes a cycle of its own, which the same
     // repair breaks once the first is held through a `Box`.
     RepairPair {
-        name: "draft-enum-payload-holds-its-enum.wf",
+        name: "enum-payload-holds-its-enum.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/type2-neg-an-enum-payload-holds-its-enum.wf"
         ),

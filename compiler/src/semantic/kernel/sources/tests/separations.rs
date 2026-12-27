@@ -74,9 +74,9 @@ fn the_audit_reports_a_lost_answer_and_an_unrecorded_judgment() {
     }
 }
 
-/// [EFF-5, REF-2] a judgment the walk reaches that compares a place the
-/// state does not name is listed as such at its site, and is neither proved
-/// nor open: the draft's verdict stops there.
+/// [EFF-5, REF-2] a judgment the walk reaches that compares a place the state does not name is
+/// listed as such at its site, and is neither proved nor open: the specification's verdict stops
+/// there.
 #[test]
 fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
     let forms = forms_of(CELLS, &["probe"]);

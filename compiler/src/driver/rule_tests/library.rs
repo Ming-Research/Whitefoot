@@ -1,5 +1,4 @@
-//! The standard library under the draft's rules: the new checker accepts every
-//! function of it.
+//! The standard library: the checker accepts every function of it.
 
 use crate::driver::tests::module_inputs;
 use crate::semantic::decisions::{Decision, decisions};

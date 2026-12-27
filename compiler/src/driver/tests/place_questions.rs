@@ -1,7 +1,6 @@
-//! The new checker's own answers to the questions about places [EFF-5,
-//! REF-2, OP-11], one accepted and one rejected source for each form a
-//! question has, read from the records and not from the verdict: a rejected
-//! source's verdict may be another rule's, or the active checker's.
+//! The checker's own answers to the questions about places [EFF-5, REF-2, OP-11], one accepted and
+//! one rejected source for each form a question has, read from the records and not from the
+//! verdict: a rejected source's verdict may be another rule's.
 
 use std::path::Path;
 
@@ -12,8 +11,8 @@ use crate::semantic::kernel::sources::Slot;
 use crate::semantic::kernel::state::recording::Recording;
 use crate::{CompilerLimits, SourceInput};
 
-/// Each question of `kind` in `source`, by whether the new checker proves
-/// it, `None` where it is not answered, and the active checker's refusal.
+/// Each question of `kind` in `source`, by whether the checker proves it, `None` where it is not
+/// answered, and the front end's rejection.
 pub(super) fn answers(name: &str, source: &[u8], kind: &str) -> (Vec<Option<bool>>, Option<String>) {
     let relations = Relations::start();
     let recording = Recording::judging_sources();

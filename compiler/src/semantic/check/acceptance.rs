@@ -169,7 +169,7 @@ impl<'unit> TypeContext<'unit> {
         Ok(self.declarations.unformed(issue, 7))
     }
 
-    /// [FN-9] the functions whose `ensures` a writer can add to: every one
+    /// [REL-3] the functions whose `ensures` a writer can add to: every one
     /// but the prelude's.
     fn editable_functions(&self) -> Result<std::collections::HashSet<FunctionId>, CheckStop> {
         let mut editable = std::collections::HashSet::new();

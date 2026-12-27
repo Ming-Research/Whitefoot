@@ -1,7 +1,6 @@
-//! [REF-1, PAR-1] the new checker's permission of forming a reference to an
-//! element of a ring: which slot the element is in depends on the ring's
-//! `head`, so the formation reads the element and cannot change order with a
-//! statement that turns the ring.
+//! [REF-1, PAR-1] the checker's permission of forming a reference to an element of a ring: which
+//! slot the element is in depends on the ring's `head`, so the formation reads the element and
+//! cannot change order with a statement that turns the ring.
 
 use super::{MAIN, concrete, concrete_of, grants, judged, kind, only_loop, report};
 
@@ -78,8 +77,8 @@ fn a_run_formed_below_a_ring_element_keeps_its_order_with_a_write_inside_it() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
 
-/// [EFF-2, EFF-5] a call of a function that only forms the reference reads
-/// the element through the row the draft makes that function declare.
+/// [EFF-2, EFF-5] a call of a function that only forms the reference reads the element through the
+/// row the specification makes that function declare.
 #[test]
 fn a_call_that_forms_a_ring_element_reference_keeps_its_order_too() {
     let forms = "\nfn forms(r: &Ring<Item, 4>, i: u64) -> result: unit reads(r[i]) contract {\n  requires i < r^.len;\n} {\n  let e = &r^[i];\n  return unit;\n}\n";

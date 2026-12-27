@@ -252,7 +252,7 @@ impl<'unit> Checker<'_, 'unit> {
             let origin = self.types.declarations.tree.path(arm_node)?.clone();
             let (binders, covered) =
                 if let (Some(descriptor), Some(variant)) = (&descriptor, &arm.variant) {
-                    // [ENT-3.S15] the arm witnesses its tracked scrutinee, even
+                    // [STATE-2] the arm witnesses its tracked scrutinee, even
                     // when `..` binds no payload. Keep that occurrence on its root's
                     // ordinary flow state so writes, aliases and joins share the
                     // existing witness invalidation machinery.
@@ -983,7 +983,7 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(arms)
     }
 
-    /// [GRAM-10] bind the payload fields in declared order and derive covered releases.
+    /// [GRAM-8] bind the payload fields in declared order and derive covered releases.
     #[allow(clippy::too_many_arguments)]
     fn check_match_binders(
         &mut self,
@@ -1012,7 +1012,7 @@ impl<'unit> Checker<'_, 'unit> {
         } else {
             Vec::new()
         };
-        // [GRAM-10] the rest marker is the arm's own `..` token; a range in
+        // [GRAM-8] the rest marker is the arm's own `..` token; a range in
         // the arm body spells its `..` inside a statement, not on the arm.
         let rest = self
             .types
@@ -1078,7 +1078,7 @@ impl<'unit> Checker<'_, 'unit> {
             // [OWN-13] matching through a reference leaves the scrutinee live
             // and binds each payload as a reference naming the scrutinee path
             // extended by that payload step [REF-1]. The arm's refinement fact
-            // admits the selection [ENT-3.S15]; the selected place outlives
+            // admits the selection [STATE-2]; the selected place outlives
             // the arm until its enum is replaced [REF-2]. Matching an own
             // place moves it instead, and its binders receive own payloads.
             let reference = if mode.is_reference() {

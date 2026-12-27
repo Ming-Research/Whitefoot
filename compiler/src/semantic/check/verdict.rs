@@ -1,28 +1,20 @@
-//! [`decides`] selects the records whose
-//! answers may decide a function. These cover subscript bounds [OP-4],
-//! in the body or in a requirement, a postcondition or an invariant of the
-//! function [REL-6] or a step of its certificates [PRF-1], operation and
-//! conversion domains [OP-17], range formation [REF-4], places that may
-//! overlap [EFF-5, OP-11, REF-2],
-//! written call requirements and postconditions, and loop header and local
-//! invariants, a local invariant's certificate included [REL-6, PRF-1,
-//! PRF-2], and the clauses among them without a record, the range clauses
-//! and the clauses only the new formation forms
-//! ([`crate::semantic::model::MovedClause`]): a callee's requirement at each call, a range invariant
-//! at each input of its loop's header and a postcondition at each exit it
-//! selects [REL-3]; and each invariant a type carries, at each call,
-//! formation, exit and edge that leaves an atomic block [REL-3, INV-2], which
-//! the walk judges as a goal of its own whether or not the active checker
-//! forms a record of it. A kept rejection of a subscript a relation reads is
-//! cited as REL-6 too.
+//! [`decides`] selects the records whose answers may decide a function. These cover subscript bounds
+//! [OP-4], in the body or in a requirement, a postcondition or an invariant of the function [REL-6]
+//! or a step of its certificates [PRF-1], operation and conversion domains [OP-17], range formation
+//! [REF-4], places that may overlap [EFF-5, OP-11, REF-2], written call requirements and
+//! postconditions, and loop header and local invariants, a local invariant's certificate included
+//! [REL-6, PRF-1, PRF-2], and the clauses among them without a shared record, such as the range
+//! clauses: a callee's requirement at each call, a range invariant at each input of its loop's
+//! header and a postcondition at each exit it selects [REL-3]; and each invariant a type carries, at
+//! each call, formation, exit and edge that leaves an atomic block [REL-3, INV-2], which the walk
+//! judges as a goal of its own whether or not it has a shared record. A kept rejection of a
+//! subscript a relation reads is cited as REL-6 too.
 //!
-//! What the walk could not form or judge of a function stops it as
-//! unsupported at the clause or the construct, unless something else rejects
-//! it: a goal not proved does where every fact of the state was formed, and
-//! where one was not, only a goal the facts refute, since the missing one may
-//! prove any other. A state that did not form, a record the walk passed over
-//! and one of a kind this file does not list are failures of the compiler. No
-//! answer of the active checker is read.
+//! What the walk could not form or judge of a function stops it as unsupported at the clause or the
+//! construct, unless something else rejects it: a goal not proved does where every fact of the
+//! state was formed, and where one was not, only a goal the facts refute, since the missing one may
+//! prove any other. A state that did not form, a record the walk passed over and one of a kind this
+//! file does not list are failures of the compiler.
 //!
 //! A function at one of whose positions a type is over the limit on carried
 //! invariants [INV-2, REL-3] is rejected before any of this, whichever
@@ -34,10 +26,9 @@
 //! A postcondition no exit selects rejects a function before any goal
 //! [REL-5], a range clause's too.
 //!
-//! The separation certificates of a function are judged beside the walk
-//! [PAR-3] (`kernel::permission::layers::certificates`). The function is
-//! accepted only where each of them holds; one the new checker cannot judge
-//! stops it as unsupported, unless something else rejects it.
+//! The separation certificates of a function are judged beside the walk [PAR-3]
+//! (`kernel::permission::layers::certificates`). The function is accepted only where each of them
+//! holds; one the checker cannot judge stops it as unsupported, unless something else rejects it.
 //!
 //! The callee's own records check reads in its requirements at entry after
 //! the earlier requirements [REL-3, REL-4], and no call owes them again. A
@@ -80,7 +71,7 @@ use crate::semantic::{
     SemanticRule, UnsupportedSemanticFeature,
 };
 
-/// What owes a goal the new checker judges.
+/// What owes a goal the checker judges.
 #[derive(Clone, Copy)]
 enum Owed<'s> {
     Record(&'s ObligationRecord),
@@ -90,7 +81,7 @@ enum Owed<'s> {
     Clause { place: RelationPlace, by: &'s OwedBy },
 }
 
-/// One goal the new checker does not prove, with what owes it.
+/// One goal the checker does not prove, with what owes it.
 struct Failure<'s> {
     answer: &'s Answer,
     owed: Owed<'s>,
@@ -129,7 +120,7 @@ impl<'s> Failure<'s> {
     }
 }
 
-/// What the new checker rejects a function for.
+/// What the checker rejects a function for.
 enum Rejected<'s> {
     Goal(Failure<'s>),
     /// [OP-5] a condition it decides, with the condition's record.
@@ -200,8 +191,7 @@ const fn unjudged(kind: RecordKind) -> UnsupportedSemanticFeature {
 }
 
 impl TypeContext<'_> {
-    /// Under the draft's rules, the verdict of `function`, which the new
-    /// checker's answers alone give.
+    /// The verdict of `function`, which the checker's answers alone give.
     pub(super) fn function_verdict(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
         if function.body.is_some() {
             self.body_verdict(function)
@@ -325,19 +315,19 @@ impl TypeContext<'_> {
     ) -> Result<(), CheckStop> {
         let read = |kind| matches!(kind, OwnKind::RequirementReads | OwnKind::RangeEndpoints);
         let failed = sources
-            .drafted()
-            .filter(|drafted| read(drafted.kind))
-            .filter(|drafted| drafted.answer.outcome != Outcome::Proved)
-            .filter(|drafted| sources.unformed.is_empty() || refuted(&drafted.answer))
-            .min_by_key(|drafted| drafted.answer.order);
-        if let Some(drafted) = failed {
+            .own_goals()
+            .filter(|own_goal| read(own_goal.kind))
+            .filter(|own_goal| own_goal.answer.outcome != Outcome::Proved)
+            .filter(|own_goal| sources.unformed.is_empty() || refuted(&own_goal.answer))
+            .min_by_key(|own_goal| own_goal.answer.order);
+        if let Some(own_goal) = failed {
             let missing = SemanticCompilerFailure::ObligationContract;
-            let kind = match drafted.kind {
+            let kind = match own_goal.kind {
                 OwnKind::RangeEndpoints => RecordKind::RangeEndpoints,
                 _ => RecordKind::RelationBounds(place),
             };
-            let by = drafted.owed.as_ref().ok_or(missing)?;
-            let failure = Failure { answer: &drafted.answer, owed: Owed::Clause { place, by }, exit: None, kind, certificate: None };
+            let by = own_goal.owed.as_ref().ok_or(missing)?;
+            let failure = Failure { answer: &own_goal.answer, owed: Owed::Clause { place, by }, exit: None, kind, certificate: None };
             return Err(CheckStop::source_issue(self.goal_issue(member, sources, &failure)?));
         }
         if let Some(gap) = sources.unformed.first() {
@@ -353,8 +343,8 @@ impl TypeContext<'_> {
         Ok(())
     }
 
-    /// Keeps, for a test, each goal of `function` the new checker proved only
-    /// because the state at its point is contradictory [STATE-1].
+    /// Keeps, for a test, each goal of `function` the checker proved only because the state at its
+    /// point is contradictory [STATE-1].
     #[cfg(test)]
     fn note_contradictions(&self, function: &CheckedFunction, sources: &Sources) {
         let mut found = Vec::new();
@@ -373,9 +363,9 @@ impl TypeContext<'_> {
         }
         found.extend(
             sources
-                .drafted()
-                .filter(|drafted| drafted.answer.outcome == Outcome::Proved && drafted.answer.contradictory == Some(true))
-                .map(|drafted| format!("a {:?} goal", drafted.kind)),
+                .own_goals()
+                .filter(|own_goal| own_goal.answer.outcome == Outcome::Proved && own_goal.answer.contradictory == Some(true))
+                .map(|own_goal| format!("a {:?} goal", own_goal.kind)),
         );
         if let Ok(mut kept) = self.contradictions.lock() {
             kept.extend(found.into_iter().map(|found| (function.id, found)));
@@ -427,7 +417,7 @@ impl TypeContext<'_> {
         Ok((kept_branch::link_of(tree, link)?, repair))
     }
 
-    /// The rejection of what the new checker rejects `function` for.
+    /// The rejection of what the checker rejects `function` for.
     fn rejection(
         &self,
         function: &CheckedFunction,
@@ -472,8 +462,8 @@ impl TypeContext<'_> {
         })
     }
 
-    /// The rejection of one goal the new checker does not prove, at the
-    /// construct that owes it, with its payload and repair.
+    /// The rejection of one goal the checker does not prove, at the construct that owes it, with
+    /// its payload and repair.
     fn goal_issue(&self, function: &CheckedFunction, sources: &Sources, failure: &Failure<'_>) -> Result<SemanticIssue, CheckStop> {
         if let Some(rejection) = failure.certificate {
             return self.certificate_issue(rejection);
@@ -576,8 +566,8 @@ impl TypeContext<'_> {
         self.lost_header_repair(function, &note).map(Some)
     }
 
-    /// The rejection of a judgment of places the new checker does not prove
-    /// [EFF-5, OP-11, REF-2], by the pair of them it kept as open.
+    /// The rejection of a judgment of places the checker does not prove [EFF-5, OP-11, REF-2], by
+    /// the pair of them it kept as open.
     fn separation_issue(
         &self,
         function: &CheckedFunction,
@@ -632,12 +622,11 @@ impl TypeContext<'_> {
         })
     }
 
-    /// The repair of a subscript of a loop header invariant whose bound the
-    /// new checker does not prove. At the counted loop's own binder, whose
-    /// element need not exist at a header, the relation is stated over a
-    /// range (decision `counted-loop-binder-bound-gets-range-forms`); at any
-    /// other subscript the bound is to be proved at each input, beside the
-    /// payload's own routes. No guard reaches a header.
+    /// The repair of a subscript of a loop header invariant whose bound the checker does not prove.
+    /// At the counted loop's own binder, whose element need not exist at a header, the relation is
+    /// stated over a range (decision `counted-loop-binder-bound-gets-range-forms`); at any other
+    /// subscript the bound is to be proved at each input, beside the payload's own routes. No guard
+    /// reaches a header.
     fn header_read_repair(
         &self,
         function: &CheckedFunction,
@@ -917,7 +906,7 @@ struct Certificates<'s> {
     /// The rejected one that stands first in the walk's order, with its place
     /// there.
     rejected: Option<(usize, &'s NodePath, &'s Apart)>,
-    /// The first in source order that the new checker does not judge.
+    /// The first in source order that the checker does not judge.
     unjudged: Option<&'s NodePath>,
 }
 
@@ -984,28 +973,23 @@ enum Reported<'s, Goal> {
     Unjudged(&'s NodePath),
 }
 
-/// The failure reported of `function`'s goals the new checker does not prove
-/// [DIAG-4]: the first in the order the walk judged the body's goals in, a
-/// loop header invariant's inputs, a local invariant's certificate and the
-/// invariants a call, a formation or an edge that leaves an atomic block owes
-/// included, of the requirements one call owes the first in written order
-/// [REL-6]; else that of the first written postcondition in source order: the
-/// first subscript it reads whose bound fails at an exit, in the order of the
-/// exits, and else its instance [REL-4]; and else the first carried one at
-/// the first exit in source order, as the active checker reports a body's
-/// obligation before its postconditions; and else the first condition the
-/// basis decides [OP-5], since a goal that is not proved may be the fact that
-/// decides it. A rejected separation certificate stands where the walk enters
-/// its loop's header, after the goals of the loop's endpoints and before every
-/// goal of its body, and so before every postcondition and condition; one not
-/// judged is reported where nothing is rejected. A goal of the body or a
-/// certificate at a site `never` names, in the branch that condition never
-/// takes, is not reported: the condition's repair deletes it.
-/// A record with no answer is one of `gaps`, and is passed over here. Where
-/// `gaps` holds a fact, a goal not proved is reported only where the facts
-/// refute it, or where its certificate fails by a condition no fact changes.
-/// `Some(None)` where nothing is reported, and `None` where a record's answer
-/// is not of its kind.
+/// The failure reported of `function`'s goals the checker does not prove [DIAG-4]: the first in the
+/// order the walk judged the body's goals in, a loop header invariant's inputs, a local invariant's
+/// certificate and the invariants a call, a formation or an edge that leaves an atomic block owes
+/// included, of the requirements one call owes the first in written order [REL-6]; else that of the
+/// first written postcondition in source order: the first subscript it reads whose bound fails at
+/// an exit, in the order of the exits, and else its instance [REL-4]; and else the first carried
+/// one at the first exit in source order, so that a body's obligation comes before its
+/// postconditions; and else the first condition the basis decides [OP-5], since a goal that is not
+/// proved may be the fact that decides it. A rejected separation certificate stands where the walk
+/// enters its loop's header, after the goals of the loop's endpoints and before every goal of its
+/// body, and so before every postcondition and condition; one not judged is reported where nothing
+/// is rejected. A goal of the body or a certificate at a site `never` names, in the branch that
+/// condition never takes, is not reported: the condition's repair deletes it. A record with no
+/// answer is one of `gaps`, and is passed over here. Where `gaps` holds a fact, a goal not proved
+/// is reported only where the facts refute it, or where its certificate fails by a condition no
+/// fact changes. `Some(None)` where nothing is reported, and `None` where a record's answer is not
+/// of its kind.
 fn first_reported<'s>(
     function: &'s CheckedFunction,
     sources: &'s Sources,
@@ -1069,16 +1053,16 @@ fn first_reported<'s>(
             None => body.push(failure),
         }
     }
-    for drafted in sources.drafted() {
+    for own_goal in sources.own_goals() {
         // The shared list has a record of every obligation of the other
         // kinds, so one here is a fault of that list.
-        let (kind, place) = own::stands_for(drafted.kind, drafted.carried.as_ref().map(|carried| carried.position))?;
-        if drafted.answer.outcome == Outcome::Proved {
+        let (kind, place) = own::stands_for(own_goal.kind, own_goal.carried.as_ref().map(|carried| carried.position))?;
+        if own_goal.answer.outcome == Outcome::Proved {
             continue;
         }
-        let by = drafted.owed.as_ref()?;
+        let by = own_goal.owed.as_ref()?;
         let failure = Failure {
-            answer: &drafted.answer,
+            answer: &own_goal.answer,
             owed: Owed::Clause { place, by },
             exit: by.exit.as_ref(),
             kind,
@@ -1161,7 +1145,7 @@ fn rejected_certificate<'s>(sources: &'s Sources, record: &ObligationRecord) -> 
         .rev()
         .find(|certified| certified.node == record.site)
         .and_then(|certified| match &certified.verdict {
-            Ok(Certificate::Rejected(rejection)) => Some(rejection),
+            Certificate::Rejected(rejection) => Some(rejection),
             _ => None,
         })
 }
@@ -1188,8 +1172,8 @@ fn certificate_disposition(rejection: &Rejection) -> Option<DerivedDisposition> 
     })
 }
 
-/// What the draft's acceptance did with each function it judged, on this
-/// thread, for a test that reads which functions the new checker decides.
+/// What the specification's acceptance did with each function it judged, on this thread, for a test
+/// that reads which functions the checker decides.
 #[cfg(test)]
 pub(crate) mod log {
     use std::cell::RefCell;
@@ -1198,13 +1182,12 @@ pub(crate) mod log {
     use crate::semantic::UnsupportedSemanticFeature;
     use crate::semantic::model::CheckedFunction;
 
-    /// What the draft's acceptance gave one function.
+    /// What the specification's acceptance gave one function.
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub(crate) enum Decision {
-        /// The new checker's answers decided it: accepted or not.
+        /// The checker's answers decided it: accepted or not.
         Decided { accepted: bool },
-        /// The new checker has no judgment yet of something it owes, and
-        /// nothing rejects it.
+        /// The checker has no judgment yet of something it owes, and nothing rejects it.
         Unsupported(UnsupportedSemanticFeature),
     }
 
@@ -1212,8 +1195,8 @@ pub(crate) mod log {
         static DECISIONS: RefCell<Option<Vec<(String, Decision)>>> = const { RefCell::new(None) };
     }
 
-    /// `run`'s result, with each decision the draft's acceptance made on
-    /// this thread while it ran, by function instance.
+    /// `run`'s result, with each decision the specification's acceptance made on this thread while
+    /// it ran, by function instance.
     pub(crate) fn decisions<T>(run: impl FnOnce() -> T) -> (T, Vec<(String, Decision)>) {
         DECISIONS.with(|decisions| *decisions.borrow_mut() = Some(Vec::new()));
         let result = run();
@@ -1295,11 +1278,10 @@ mod tests {
         }
     }
 
-    /// [PAR-3, DIAG-4] a function is accepted only where each of its
-    /// certificates holds: one whose facts are not all formed, one of a form
-    /// the new checker does not judge and one with no verdict stop it, and
-    /// any rejection of the function is reported first. No source the front
-    /// end admits reaches the three together, so only this test does.
+    /// [PAR-3, DIAG-4] a function is accepted only where each of its certificates holds: one whose
+    /// facts are not all formed, one of a form the checker does not judge and one with no verdict
+    /// stop it, and any rejection of the function is reported first. No source the front end admits
+    /// reaches the three together, so only this test does.
     #[test]
     fn a_certificate_not_judged_never_accepts() {
         let unproved = || Some(Apart::Unproved("a fact".to_owned()));
@@ -1339,10 +1321,9 @@ mod tests {
         assert_eq!(reported(&[Some(rejects(0)), Some(rejects(1))], &[7, 2], None, None), "overlapping [1]");
     }
 
-    /// [PRF-2] a named step's rejection cites the active RANGE-4 at the
-    /// step's own node, with no disposition, since a lookup derives nothing.
-    /// The active formation refuses a step whose name or number of values is
-    /// wrong before the walk, so only this test reads the mapping.
+    /// [PRF-2] a named step's rejection cites PRF-2 at the step's own node, with no disposition,
+    /// since a lookup derives nothing. The front end refuses a step whose name or number of values
+    /// is wrong before the walk, so only this test reads the mapping.
     #[test]
     fn a_prf_2_rejection_cites_the_active_range_4_at_its_step() {
         let node = NodePath { components: vec![3, 1] };

@@ -125,7 +125,7 @@ pub(super) fn goals(source: &[u8], name: &str) -> Vec<Goal> {
         .zip(&sources.answers)
         .filter_map(|((kind, site), slot)| Goal::of(Owed::Record(*kind), site, &slot.answers()));
     let own = sources.own.records.iter().zip(&sources.own_answers).filter_map(|(record, slot)| match slot {
-        OwnSlot::Judged(drafted) => Goal::of(Owed::Own(record.kind), &record.site, &[&drafted.answer]),
+        OwnSlot::Judged(own_goal) => Goal::of(Owed::Own(record.kind), &record.site, &[&own_goal.answer]),
         _ => None,
     });
     let mut goals = records.chain(own).collect::<Vec<_>>();
