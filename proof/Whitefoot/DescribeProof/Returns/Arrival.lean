@@ -20,26 +20,27 @@ variable {R : Reader} {src : SourceProgram} {prior earlier : List (Machine Sourc
   {dests : List Place} {rs : List Owned} {st : State (R.setting src)} {info : CallInfo (R.setting src)}
   {a1 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
 
-/-- At a body call, the parameter entries and history both refer
-to the activation that executed the last row. The arrival exists even if
-no valuation covers the argument evaluation. -/
+/-- One valuation suffices to show that no edit can touch a vacated
+destination. Restore once, then compare with the writes listed by each
+valuation separately. The parameter entries and history both refer to
+the activation that executed the last row. -/
 theorem arrival {under : Strand SourcePt} {D : Place → Prop}
     (ends : CalleeEnds R src prior s g.act earlier h rs atEnd)
     (strand : atEnd.strand? s = some under)
     (inside : ∀ d, D d → KeptRoot s under.holding h.act d.root)
     (mutableRoot : ∀ d, D d → ∀ x, d.root ≠ .constant x)
-    (away : ∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false)
+    (value : ∃ v, args v ∧ CoversUnder (R.setting src) st a1 v)
     (edits : KeptOutside (KeptRoot s under.holding h.act) D
       (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
     (listed : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
       let ws := callPlaces (R.setting src) st info v a1.store
-      KeptOutside (KeptRoot s under.holding h.act) (Listed ws)
-        (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store ∧
+      (∀ d, D d → ∃ w ∈ ws, w.2.covers d = true) ∧
       (∀ w ∈ ws, ∀ z ∈ ws, z.2.covers w.2 = true → z.1 = w.1) ∧
       (∀ w ∈ ws, ∀ i < w.2.path.length,
         ∃ hp tag ps, a1.store.get? ⟨w.2.root, w.2.path.take i⟩ = some (.owned (.agg hp tag ps))) ∧
       ∀ w ∈ ws, KeptRoot s under.holding h.act w.2.root ∧
         ∀ d ∈ (Control.call entry passed dests resume).vacated store, d.overlaps w.2 = false) :
+    (∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false) ∧
     ∃ a2 : ArrivalAt (R.setting src), a1.sameBut a2 ∧ a2.history = R.history src atEnd.trace ∧
       (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding h.act) atEnd.store
         (a2.store.emptied ((Control.call entry passed dests resume).vacated store))) ∧
@@ -47,6 +48,12 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
       ∀ v, args v → CoversUnder (R.setting src) st a1 v →
         TakenAfter R src prior s made earlier g store events (.call entry passed dests resume)
           (callPlaces (R.setting src) st info v a1.store) a1 a2 (parameters h.act info passed) atEnd := by
+  have away : ∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false := by
+    obtain ⟨v, hv, cov⟩ := value
+    obtain ⟨cover, _, _, targets⟩ := listed v hv cov
+    intro d hd x hx
+    obtain ⟨w, hw, over⟩ := cover d hd
+    exact ov_apart_of_covers ((targets w hw).2 x hx) (ov_covers_refl x) over
   obtain ⟨b, replayed, kept⟩ := restore (a := a1.store) away edits
   let a2 := { a1 with store := b, history := R.history src atEnd.trace }
   have same : a1.sameBut a2 := by
@@ -54,12 +61,16 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
     intro x ty k _
     exact (replayed.apart (q := ⟨.constant x, []⟩) trivial
       fun d hd => ov_overlaps_of_root (mutableRoot d hd x)).symm
-  refine ⟨a2, same, rfl, ?_, replayed, ?_⟩
+  refine ⟨away, a2, same, rfl, ?_, replayed, ?_⟩
   · intro y look
     obtain rfl := Option.some.inj (look.symm.trans strand)
     exact kept
   · intro v hv covers
-    obtain ⟨changes, separate, shapes, targets⟩ := listed v hv covers
+    obtain ⟨cover, separate, shapes, targets⟩ := listed v hv covers
+    have changes := edits.widen (B := Listed (callPlaces (R.setting src) st info v a1.store)) (by
+      intro d hd _
+      obtain ⟨⟨r, q⟩, hq, over⟩ := cover d hd
+      exact ⟨q, ⟨r, hq⟩, over⟩)
     refine takenAfter same (.body entry passed dests resume h rs ends
       (at_entry (info := info) (passed := passed) h.act).1)
       (restore_cover away replayed kept inside ?_ changes) separate shapes kept targets

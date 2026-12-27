@@ -1,5 +1,7 @@
 import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.StateProof.CallWrites.Fold
+import Whitefoot.StateCallsAgree
+import Whitefoot.StateProof.CallWrites
+import Whitefoot.StateProof.Extend.Call
 
 /-!
 # From a substituted write back to the argument it writes
@@ -32,6 +34,29 @@ private theorem actual_ref {w : String × RowRegion} (act : info.actualWrite st.
     have eq := Option.some.inj final
     exact congrArg Prod.fst eq.symm
 
+/-- Recover the caller's write from a writes entry of the callee.
+Use the steps in the boundary, since the tokens of a field and a
+window part can coincide. Keep the parameter name even when two
+arguments give the same canonical reference. -/
+theorem entry_write {T K : Type} [TypeSys T] [ContractReads K]
+    {b : Boundary T K} {sig : EntrySig σ} {tyOf : T → σ.Ty}
+    (agree : CallViewsAgree info.callee sig tyOf b) (formed : info.formedIn st = true)
+    {e : Entry} (mem : e ∈ b.row) (kind : e.cat = .writes) :
+    ∃ row, (e.root, row) ∈ σ.rowWrites info.callee ∧ writtenAs row e.steps = true ∧
+      ∃ r region, info.refs.lookup e.root = some r ∧
+        info.actualWrite st.canon (e.root, row) = some (st.canon r, region) ∧
+        (st.canon r, region) ∈ callWrites σ info st.canon := by
+  have all := agree.regions
+  unfold Boundary.regionsRead at all
+  have listed : (e.root, e.steps) ∈ b.entriesOf .writes :=
+    List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨mem, by rw [kind]; rfl⟩, rfl⟩
+  obtain ⟨row, hr, written⟩ := regionsWritten_right (Bool.and_eq_true_iff.mp all).2 listed
+  obtain ⟨ref, region, actual, _⟩ := (Extend.callFormed_of formed).writes _ hr
+  obtain ⟨r, lookup, same⟩ := actual_ref (st := st) actual
+  change ref = st.canon r at same
+  subst ref
+  exact ⟨row, hr, written, r, region, lookup, actual, List.mem_filterMap.mpr ⟨_, hr, actual⟩⟩
+
 /-- No key in the reference arguments is left over after pairing the
 parameters with the actuals. Each parameter has a distinct key. -/
 private theorem named_argument (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
@@ -53,6 +78,20 @@ private theorem named_argument (formed : info.formedIn st = true) (args : Return
   · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, mem_of_lookup _ lookup, rfl⟩)
   · exact List.mem_append_right _ (List.mem_map.mpr ⟨_, mem_of_lookup _ lookup, rfl⟩)
 
+private theorem reference_entry (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    {name r : String} (ref : info.refs.lookup name = some r) :
+    ∃ e ∈ params, e.name = name ∧ ∃ ty, σ.referent e.ty = some ty ∧ st.tyOf (st.canon r) = some e.ty ∧
+      contentIn (evalAll σ v st) (st.canon r) = some e.held := by
+  obtain ⟨e, he, name⟩ := named_argument formed args ref
+  rw [← name] at ref
+  refine ⟨e, he, name, ?_⟩
+  rcases (args.2.2 e he).2 with ⟨_, _, val, _⟩ | ⟨r', ty, other, held, tp, refers, _⟩
+  · exact absurd (List.mem_map.mpr ⟨_, mem_of_lookup _ ref, rfl⟩)
+      (CallReads.nodup_apart (CallReads.formed_of formed).keys e.name
+        (List.mem_map.mpr ⟨_, mem_of_lookup _ val, rfl⟩))
+  · obtain rfl := Option.some.inj (ref.symm.trans other)
+    exact ⟨ty, refers, tp, held⟩
+
 /-- A substituted write names a reference, with the type and content
 of that very parameter in the return frame. -/
 theorem write_argument (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
@@ -63,15 +102,66 @@ theorem write_argument (formed : info.formedIn st = true) (args : ReturnArgs σ 
         contentIn (evalAll σ v st) x.1 = some e.held := by
   obtain ⟨w, hw, act⟩ := List.mem_filterMap.mp mem
   obtain ⟨r, ref, eq⟩ := actual_ref (st := st) act
-  obtain ⟨e, he, name⟩ := named_argument formed args ref
+  obtain ⟨e, he, name, ty, refers, tp, held⟩ := reference_entry formed args ref
   rw [← name] at ref
-  refine ⟨w, hw, act, e, he, name, ?_⟩
-  rcases (args.2.2 e he).2 with ⟨_, _, val, _⟩ | ⟨r', ty, other, held, tp, refers, _⟩
-  · exact absurd (List.mem_map.mpr ⟨_, mem_of_lookup _ ref, rfl⟩)
-      (CallReads.nodup_apart (CallReads.formed_of formed).keys e.name
-        (List.mem_map.mpr ⟨_, mem_of_lookup _ val, rfl⟩))
-  · obtain rfl := Option.some.inj (ref.symm.trans other)
-    exact ⟨_, ty, ref, eq, refers, eq.symm ▸ tp, eq.symm ▸ held⟩
+  exact ⟨w, hw, act, e, he, name, r, ty, ref, eq, refers, eq.symm ▸ tp, eq.symm ▸ held⟩
+
+/-- The first resolution in `rowPlaces` is in the physical store. The
+second resolution and the shape checks can only reject it. -/
+private theorem physical_places {t : RefTarget} {ref : String} {row : RowRegion} {ps : List Place}
+    {h : Held} {ty : σ.Ty} (found : rowPlaces σ st v s ref t row = some ps)
+    (held : contentIn (evalAll σ v st) (st.rangeSource t.root ref).ref = some h)
+    (type : (st.tyOf (st.rangeSource t.root ref).ref).bind σ.referent = some ty) :
+    row.places σ (fun y => ((row.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join)
+      ty h (captureContents s h) = some ps := by
+  unfold rowPlaces at found
+  dsimp only at found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, hc, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, ht, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain rfl := Option.some.inj (held.symm.trans hc)
+  obtain rfl := Option.some.inj (type.symm.trans ht)
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨qs, places, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  exact places.trans (congrArg some (show qs = ps from Option.some.inj found))
+
+/-- Every place resolved at a writes entry of the boundary belongs to
+the caller's list, under the root selected for that argument. -/
+theorem entry_places {T K : Type} [TypeSys T] [ContractReads K]
+    {b : Boundary T K} {sig : EntrySig σ} {tyOf : T → σ.Ty}
+    (agree : CallViewsAgree info.callee sig tyOf b) (well : st.WellFormed = true)
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, chosenTargets st v w = [t] ∧
+      rowPlaces σ st v s w.1 t w.2 = some qs)
+    {e : Entry} (mem : e ∈ b.row) (kind : e.cat = .writes) :
+    ∃ row r region, writtenAs row e.steps = true ∧ info.refs.lookup e.root = some r ∧
+      info.actualWrite st.canon (e.root, row) = some (st.canon r, region) ∧
+      ∃ a ∈ params, a.name = e.root ∧ ∃ ty t ps, σ.referent a.ty = some ty ∧
+        chosenTargets st v (st.canon r, region) = [t] ∧
+        region.places σ (fun y => ((region.positions.map fun z =>
+          (z, contentIndex (evalAll σ v st) z)).lookup y).join) ty a.held (captureContents s a.held) = some ps ∧
+        ∀ p ∈ ps, (t.root, p) ∈ callPlaces σ st info v s := by
+  obtain ⟨row, _, written, r, region, ref, actual, listed⟩ := entry_write agree formed mem kind
+  obtain ⟨a, ha, name, ty, refers, tp, held⟩ := reference_entry formed args ref
+  obtain ⟨t, ps, only, resolved⟩ := one _ listed
+  have canon := Growing.canon_of_has well (has_of_tyOf tp)
+  refine ⟨row, r, region, written, ref, actual, a, ha, name, ty, t, ps, refers, only, ?_, ?_⟩
+  · refine physical_places resolved ?_ ?_
+    · change contentIn _ (st.canon (st.canon r)) = _
+      rw [canon, held]
+    · change (st.tyOf (st.canon (st.canon r))).bind σ.referent = _
+      rw [canon, tp]
+      exact refers
+  · intro p hp
+    refine mem_callPlaces.mpr ⟨_, listed, t, ?_, rfl, ?_⟩
+    · rw [only]
+      exact List.mem_singleton_self _
+    · rw [resolved]
+      exact hp
 
 /-- The chosen target survives canonicalization. The write still uses
 the captured value even when another parameter has the same root. -/
