@@ -662,7 +662,7 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     suffices n ∈ (d.captures pre).input.live ∧
         FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) [⟨.binding d.f.act n, []⟩] z by
       rw [hr]
-      exact ⟨_, fun h => by cases h, again this.1, this.2⟩
+      exact ⟨_, fun h => (Bool.false_ne_true h).elim, again this.1, this.2⟩
     have ex : ∀ v, holdsFitExcept d.R.tc s v z [⟨.binding d.f.act n, []⟩] = true := fun _ =>
       holdsFit_of_exempt (RowKept.exempt (List.mem_singleton_self _)
         (ov_covers_iff.mpr ⟨hr, List.nil_prefix⟩))
