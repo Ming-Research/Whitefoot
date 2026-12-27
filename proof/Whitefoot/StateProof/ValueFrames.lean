@@ -149,7 +149,7 @@ theorem name_alike (h : StableFrame f g) (left : Values f) (right : Values g) (x
   ty := congrFun h.types x
   val := h.valueName x
   read := ⟨h.readName x false, plain_name left false x, plain_name right false x⟩
-  isRead := rfl
+  operand := rfl
   ent := fun _ => ⟨⟨h.readName x true, plain_name left true x, plain_name right true x⟩, by
     rw [Frames.evalVal_entry_name, Frames.evalVal_entry_name]
     exact (h.readName x true).value, rfl⟩

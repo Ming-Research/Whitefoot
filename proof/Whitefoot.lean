@@ -1490,8 +1490,6 @@ import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.RowCalls
 import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.SourceForms
-import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.EntryRows

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.PointEdges
+import Whitefoot.DescribeProof.CallEdges
+import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.RootTypes.Trees
 
 /-!
 # The edge of a row's call (part L8, #1992)
@@ -555,11 +557,11 @@ theorem row_fired (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt}
     (ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo p act) store [] = .ok store' events ctl) :
     ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ s0, stmtAt f.body p.pos = some s0 ∧
       Fired (R.params src) (R.source src) f p s0 ctl := by
-  obtain ⟨f, hf, named, s0, stands, e0, he0, at0⟩ := point_edge accepts reads caller state
+  obtain ⟨f, hf, named, s0, stands, e0, he0, at0⟩ := Formed.point_edge accepts reads caller state
   have some_ := List.ne_nil_of_mem (edge_from he0).1
   rw [at0] at some_
   exact ⟨f, hf, named, s0, stands, own_execRow_finishes reach (sourceRow_fired (prm := R.params src) caller
-    (by rw [named]; exact found_fn reads hf) named stands (symEdges_later stands some_)) ran⟩
+    (by rw [named]; exact Formed.found_fn reads hf) named stands (symEdges_later stands some_)) ran⟩
 
 /-- A row of an accepted source at a point the program reaches that begins an
 activation enters a function of the source, and the symbolic code gives what

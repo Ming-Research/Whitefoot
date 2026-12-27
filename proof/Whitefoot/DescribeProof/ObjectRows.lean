@@ -765,7 +765,7 @@ theorem created_listed (H : FormsProof.Here R src m prior s f strand fn s0 st0 i
       .ok store evs (.create kind walk v dest next)) :
     ∃ acts x ty, (SPt.of f.point, acts, x) ∈ (R.symbolic src).objects ∧
       (st0.applyAll acts).tyOf ((st0.applyAll acts).canon x) = some ty := by
-  obtain ⟨g, hg, named, t0, stands, e, he, from_⟩ := CallEdges.point_edge accepts reads H.caller H.state
+  obtain ⟨g, hg, named, t0, stands, e, he, from_⟩ := Formed.point_edge accepts reads H.caller H.state
   obtain rfl : g = fn := Formed.same_of_nodup_map reads.functionKeys g hg fn H.mem (named.symm.trans H.named)
   have own := (CallEdges.edge_from he).1
   rw [from_] at own

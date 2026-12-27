@@ -96,8 +96,11 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     unfold AtomicAt Formed.prodAt at atomic
     rw [H.stands] at atomic
     exact Option.some.inj atomic
-  have plain : x.reach.redirect = [] :=
-    ((Strands.reached_strands owned.1 owned.2.2.1).2.2 x (List.mem_of_find?_eq_some look)).redirect
+  have plain : x.reach.redirect = [] := by
+    have none_ : x.redirect = [] :=
+      ((Strands.reached_strands owned.1 owned.2.2.1).2.2 x (List.mem_of_find?_eq_some look)).redirect
+    unfold Strand.reach
+    split <;> exact none_
   obtain ⟨z, target, targets, written⟩ : ∃ z target, atomicTargets s0.stmt = [(z, target)] ∧
       ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = Place.binding f.act (binderName z (f.point.pos ++ [0])) := by
     rcases H.row with code | code

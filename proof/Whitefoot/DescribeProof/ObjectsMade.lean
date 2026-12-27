@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.FrameObjects
 import Whitefoot.ConcurrencyProof.CleanupOwned
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.DescribeProof.CallerRecords
@@ -68,7 +69,7 @@ theorem walked {m : Machine P} {o : ObjId} (keyed : ObjectWalks.Keyed m) : m.obj
     obtain ⟨w, walk⟩ := keyed.walk? found
     rw [walk]
     exact Option.some_ne_none _
-  · exact fun there none_ => there (CleanupOwned.bare_of keyed none_)
+  · exact fun there none_ => there (OwnedCleanup.bare_of keyed none_)
 
 variable {Ty : Type} [DecidableEq Ty] {R : Realized C P Ty}
 
@@ -95,7 +96,7 @@ theorem born (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.va
     · have keyed0 := ObjectWalks.reached reach0
       have keyed := ObjectWalks.reached (reach0.tail step)
       have walk := (walked keyed).1 there
-      have bare : m0.walk? o = none := CleanupOwned.bare_of keyed0 was
+      have bare : m0.walk? o = none := OwnedCleanup.bare_of keyed0 was
       have kept : m.walks = m0.walks → False := fun same => walk (by
         unfold Machine.walk? at bare ⊢
         rw [same]

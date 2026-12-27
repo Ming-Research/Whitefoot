@@ -274,8 +274,9 @@ theorem atomic_act {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) 
       cases into with
       | entry => cases hx
       | join j fk ins =>
-        obtain ⟨y, hy, eq⟩ := List.mem_map.1 hx
-        cases eq
+        obtain ⟨⟨q, zs⟩, hy, eq⟩ := List.mem_map.1 hx
+        obtain ⟨same, eq⟩ := Prod.mk.inj eq
+        rw [← same, ← (Prod.mk.inj eq).2]
         exact hy
       | continuation q before info after =>
         rcases List.mem_cons.1 hx with eq | hx
@@ -287,10 +288,12 @@ theorem atomic_act {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) 
         cases List.mem_singleton.1 hx
         exact List.mem_singleton.2 rfl
     · rw [nexts] at hn
-      cases eq
+      obtain ⟨same, eq⟩ := Prod.mk.inj eq
+      rw [same, (Prod.mk.inj eq).2]
       exact inNexts n hn _ hy
     · rw [starts] at hs
-      cases eq
+      obtain ⟨same, eq⟩ := Prod.mk.inj eq
+      rw [same, (Prod.mk.inj eq).2]
       exact inStarts s hs
   obtain ⟨e, he, efn, ecaller, ⟨sameFn, samePos, samePhase⟩, makes⟩ := from_ _ act
   rw [SPt.of_plain caller, SPt.of_plain ecaller] at sameFn samePos samePhase
@@ -299,7 +302,7 @@ theorem atomic_act {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) 
   have samePhase : p.phase = e.src.phase := samePhase
   obtain rfl : g = f := same_of_nodup_map reads.functionKeys g hg f hf (efn.symm.trans (sameFn.symm.trans fn))
   rw [samePos] at stands ⊢
-  obtain ⟨called, _, x, target, targets, all⟩ := symEdges_first stands (samePhase.symm.trans zero) kind e he
+  obtain ⟨called, _, x, target, targets, all, _⟩ := symEdges_first stands (samePhase.symm.trans zero) kind e he
   refine ⟨x, target, targets, ?_⟩
   rcases makes with made | ⟨c, some_, _⟩
   · rcases all _ made with opens | ⟨_, _, _, eq⟩
