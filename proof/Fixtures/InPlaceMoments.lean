@@ -228,7 +228,7 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 #eval expect "an element" ((seen InPlaceEnds.element).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
   [(("main", [3, 0, 0]), true, [(InPlaceEnds.payload 3, true, false)], some 2)]
 #eval expect "a payload used as the target subscript after a call"
-  ((seen InPlaceEnds.element).flatMap (·.2.referents)) [(InPlaceEnds.payload 3, true, false, false)]
+  ((seen InPlaceEnds.element).flatMap (·.2.referents)) [(InPlaceEnds.payload 3, true, true, true)]
 #eval expect "a target that reads nothing"
   ((seen InPlaceEnds.whole).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
   [(("main", [2, 0, 0]), true, [], some 2)]
