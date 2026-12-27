@@ -40,34 +40,34 @@ theorem SiteTypes.sharedFree_sound (d : SiteTypes) (t : Ty) (ok : d.sharedFree t
 
 namespace CertifiedAt
 
-variable {src : Source} (l : CertifiedAt) (r : SoloReads src)
+variable {src : Source} (l : CertifiedAt) (r : SoloReads src) {prm : RowParams}
 
 /-- Lookup uses the declaration table instantiated at the first term.
 The list of carried facts and the current versions are irrelevant here. -/
 theorem typeLookup_at {t : Ty} {v : Term} {tbl : InvariantTable}
     (table : (SiteTypes.read src).table = some tbl)
-    (ty : typeOf (siteStateSetting src).toRelSetting ((l.scope src).ctx.rootTy .localInvariant []) v =
+    (ty : typeOf (siteStateSetting src).toRelSetting ((l.scope prm src).ctx.rootTy .localInvariant []) v =
       some (MT.owned t)) (name : String) (args : List Term) :
-    typeLookup (l.settingWith src r) (l.scope src) name (v :: args) =
+    typeLookup (l.settingWith prm src r) (l.scope prm src) name (v :: args) =
       ((tbl.at t).map (·.measures (SiteTypes.read src).base (MT.owned t))).findSome? (declaredNamed name) := by
   simp only [typeLookup, ty, settingWith, SiteTypes.declared, table]
 
 /-- A type hit does not mask a lexical hit, even with a bad arity. -/
 theorem collision {name : String} {args : List Term} {a b : NamedFact}
-    (lexical : lexicalLookup (l.scope src) name = some a)
-    (typed : typeLookup (l.settingWith src r) (l.scope src) name args = some b) :
-    lookupNamed (l.settingWith src r) (l.scope src) name args =
+    (lexical : lexicalLookup (l.scope prm src) name = some a)
+    (typed : typeLookup (l.settingWith prm src r) (l.scope prm src) name args = some b) :
+    lookupNamed (l.settingWith prm src r) (l.scope prm src) name args =
       .error { name, found := [.lexical, .type], takes := none } := by
   simp only [lookupNamed, lexical, typed]
 
 /-- A failed formation remains a failure. Filtering active instances
 retains the original indices and leaves the written-body checks enabled. -/
-theorem judge_formation {prm : RowParams} {R : SoloReader src}
+theorem judge_formation {R : SoloReader src}
     {j : StepJudge} (got : l.judge prm src R = some j) :
     j.written = true ∧ ∃ reader st, R (l.pair.key false) = some reader ∧
       l.stateWith prm src reader = some st ∧ ∀ steps,
-        j.form steps = (formSteps (l.settingWith src reader) (l.scope src) steps).map
-          (fun ss => ss.filter fun s => !inactiveStep src (SiteTypes.read src) (l.scope src) s) := by
+        j.form steps = (formSteps (l.settingWith prm src reader) (l.scope prm src) steps).map
+          (fun ss => ss.filter fun s => !inactiveStep src (SiteTypes.read src) (l.scope prm src) s) := by
   unfold judge at got
   obtain ⟨reader, hr, got⟩ := Option.bind_eq_some_iff.mp got
   obtain ⟨st, hs, got⟩ := Option.bind_eq_some_iff.mp got
@@ -78,7 +78,7 @@ theorem judge_formation {prm : RowParams} {R : SoloReader src}
 check after merging. Every captured read must still have its version. -/
 theorem named_present {hs : List LaunchRange} {products : List (String × List (String × Bool))}
     {binder : String} {before after : State (siteStateSetting src)}
-    (got : l.named src hs products binder before = some after) :
+    (got : l.named prm src hs products binder before = some after) :
     ∀ h ∈ hs, h.present after = true := by
   unfold named at got
   obtain ⟨⟨a, b⟩, _, got⟩ := Option.bind_eq_some_iff.mp got
@@ -102,7 +102,7 @@ theorem held_type_range {st : State (siteStateSetting src)}
       LaunchRange.BoundReads (siteStateSetting src) f h ∧ ReadMapProof.StatedShaped h.fact.stated ∧
       ∀ subs actual, h.indices st v = some subs → h.savedRange (siteStateSetting src) = some actual →
         LaunchRange.InstanceInputs (siteStateSetting src) f actual (subs ++ args))
-    (got : (l.settingWith src r).held st (.typeRange b c) (v :: args) = some s) :
+    (got : (l.settingWith prm src r).held st (.typeRange b c) (v :: args) = some s) :
     Holds (siteStateSetting src).toRelSetting f s := by
   simp only [settingWith] at got
   obtain ⟨t, _, got⟩ := Option.bind_eq_some_iff.mp got

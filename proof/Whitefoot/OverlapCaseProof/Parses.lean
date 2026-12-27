@@ -83,9 +83,6 @@ theorem overlapCasePermitted : OverlapCasePermitted := by
   | none => intro h; exact absurd h Bool.false_ne_true
   | some ms =>
     intro h
-    have permits : ((SiteView.run (ms.map (·.1))).permits (judgesOf overlapCaseParams overlapCaseSource ms) &&
-        SourceSite.certificatesHold overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 }) =
-          true := ((Bool.and_eq_true _ _).mp h).2
-    exact ⟨ms, rfl, ((Bool.and_eq_true _ _).mp permits).1⟩
+    exact ⟨ms, rfl, ((Bool.and_eq_true _ _).mp (Option.any_some.symm.trans ((Bool.and_eq_true _ _).mp h).2)).1⟩
 
 end Kernel

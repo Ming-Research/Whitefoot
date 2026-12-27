@@ -179,23 +179,23 @@ def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : Strin
 
 /-- The type of a name in scope, `scope` being the bindings in scope by source
 name. -/
-def scopedTy (src : Source) (f : SourceFn) (scope : List (String × String)) (x : String) : Option MT :=
-  (scope.lookup x).bind fun r => (siteBindings src f).lookup r
+def scopedTy (prm : RowParams) (src : Source) (f : SourceFn) (scope : List (String × String)) (x : String) : Option MT :=
+  (scope.lookup x).bind fun r => (siteBindings src f prm).lookup r
 
 /-- Each invariant the header of the loop at a position writes, its measures
 read by the types of the names in scope there, or none for one that does not
 read [REL-1, STATE-5]. -/
-def siteHeaderInvariants (src : Source) (f : SourceFn) (q : SPos) : List (Option HeaderInvariant) :=
+def siteHeaderInvariants (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) : List (Option HeaderInvariant) :=
   match stmtAt f.body q with
   | some s => (s.stmt.kids.filter (·.prod == "header_invariant")).map fun n =>
-      (RelRead.headerInvariant n).map (·.measures (siteRelSetting src) (scopedTy src f (headerScope f q s)))
+      (RelRead.headerInvariant n).map (·.measures (siteRelSetting src) (scopedTy prm src f (headerScope f q s)))
   | none => []
 
 /-- The local invariant the statement at a position is [REL-1]. -/
-def localRead (src : Source) (f : SourceFn) (q : SPos) : Option LocalInvariant :=
+def localRead (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) : Option LocalInvariant :=
   (stmtAt f.body q).bind fun s =>
     if s.stmt.prod == "invariant_stmt" then
-      (RelRead.localInvariant s.stmt).map (·.measures (siteRelSetting src) (scopedTy src f (scopeAt f q)))
+      (RelRead.localInvariant s.stmt).map (·.measures (siteRelSetting src) (scopedTy prm src f (scopeAt f q)))
     else none
 
 /-- Both entry and continuation use the same declaration. A written
@@ -214,7 +214,7 @@ def siteContract (d : SiteTypes) (src : Source) (fn : String) : Option Contract 
 /-- What the symbolic code reads of a source's types and declarations, its
 invariants among them. It is given no loop's separation certificate, whose
 steps are judged at two iterations (`CertifiedAt.judge`). -/
-def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) where
+def siteStateParams (src : Source) (prm : RowParams := secondCaseParams) : SourceStateParams (siteStateSetting src) where
   entry f := do
     let d := SiteTypes.read src
     guard (d.ready f.name)
@@ -233,18 +233,18 @@ def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) wh
       let (_, resultTy) ← d.result src n
       return { params := contract.params, contract, resultTy, ctx := siteContext d src n }
   litTy := firstCaseLitTy
-  exprTy := (SiteTypes.read src).exprAt src
+  exprTy := (SiteTypes.read src).exprAt prm src
   refOf := firstCaseRefOf
   stateOf := fun _ => none
-  headerInvariants f q := (siteHeaderInvariants src f q).filterMap id
-  localInvariant := localRead src
+  headerInvariants f q := (siteHeaderInvariants prm src f q).filterMap id
+  localInvariant := localRead prm src
   separation _ _ := none
   rowReading := siteRowReading src
 
 /-- The symbolic code of one function of a source: the part `srcCode` gives
 it. Every rule of a point of a function reads that function's points only. -/
 def siteSym (prm : RowParams) (src : Source) (f : SourceFn) : SrcCode (siteStateSetting src) :=
-  let c := settledFn prm (siteStateParams src) src (stepBound f) f
+  let c := settledFn prm (siteStateParams src prm) src (stepBound f) f
   { table := c.table, nexts := c.nexts, order := topo c.table, arrivals := c.arrivals, joins := c.joins,
     predecessors := c.preds, opened := c.opened, starts := c.starts, objects := c.objects,
     entryReads := c.entryReads, exits := c.exits, unsettled := if c.settled then [] else [f.name] }
@@ -494,11 +494,11 @@ def holds (m : SoloMember) (fn : String) (p : SPt) : Bool := p.fn == fn && m.reg
 /-- The loops inside the member with an invariant in the header that is not
 derived by the member itself: `c`, the code the member is judged on, has fewer
 there than the source writes [PAR-1, REL-6]. -/
-def refusedHeaders (m : SoloMember) (src : Source) (f : SourceFn) (c : SrcCode (siteStateSetting src)) : List SPt :=
+def refusedHeaders (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn) (c : SrcCode (siteStateSetting src)) : List SPt :=
   c.table.filterMap fun (p, i) =>
     match i with
     | .header _ _ h =>
-      if m.holds f.name p && h.invariants.length < (siteHeaderInvariants src f p.pos).length then some p else none
+      if m.holds f.name p && h.invariants.length < (siteHeaderInvariants prm src f p.pos).length then some p else none
     | _ => none
 
 /-- What of a member's own points this reading does not follow, each by what it
@@ -512,10 +512,20 @@ def gaps (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn) (c : S
   (if c.unsettled.isEmpty then [] else ["a header with no description"]) ++
     (if states.any fun x => mine x.1 then [] else [s!"no state at {m.region}"]) ++
     ((incompleteFlow prm src c states).map SPt.of |>.filter mine).map (at_ "no way on") ++
-    ((missingCalls prm (siteStateParams src) src c).filter fun x => mine x.1).map
+    ((missingCalls prm (siteStateParams src prm) src c).filter fun x => mine x.1).map
       (fun x => at_ s!"the call of {x.2}" x.1) ++
     ((unformedCalls c states).filter fun x => mine x.1).map (fun x => at_ s!"the arguments of {x.2}" x.1) ++
     ((unformedSteps c (siteDerives src) states).filter mine).map (at_ "a step that is not formed")
+
+/-- This reading cannot derive a construction's type invariants [GRAM-13].
+Only the prelude's Bool constructors are known here to owe none. -/
+def unreadConstruction (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn) : Bool :=
+  (fnPositions f).any fun p => m.region.isPrefixOf p &&
+    (stmtAt f.body p).any fun s =>
+      s.stmt.own.any fun n =>
+        (n.prod == "call" && match resolveCall prm src n with
+            | .construction tag fields => !boolConstruction src n tag fields
+            | _ => false)
 
 /-- What keeps a member's obligations from being proved, each by what it is
 and where, on the code `c` the member is entered in (`code`): a point with no
@@ -528,13 +538,14 @@ inside it is judged apart (`SourceSite.members`). Nothing here says that every
 obligation was read and derived. -/
 def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
     (c : SrcCode (siteStateSetting src)) : List String :=
-  let sp := siteStateParams src
+  let sp := siteStateParams src prm
   let derives := siteDerivationFor src c
   let states := statesOf c derives
   let mine := m.holds f.name
   let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
   let judged := rowRejections sp c derives ++ subscriptRejections c derives ++ rangeRejections c derives
-  (m.refusedHeaders src f c).map (at_ "an invariant of a header") ++
+  (if m.unreadConstruction prm src f then ["an invariant or a certificate"] else []) ++
+    (m.refusedHeaders prm src f c).map (at_ "an invariant of a header") ++
     m.gaps prm src f c states ++
     ((judged.map (·.point)).filter mine).map (at_ "an obligation") ++
     ((c.owedCalls.filter fun x => mine x.1).filter fun (p, before, info) =>

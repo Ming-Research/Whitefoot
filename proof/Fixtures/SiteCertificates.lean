@@ -9,7 +9,7 @@ this reading does not form what [PAR-3] judges. "Left out" is listed where it
 forms all of that and withholds the verdict for what it leaves out
 (`onlyLeftOut`). A holding certificate makes its loop a site unless another of
 [PAR-1]'s conditions refuses it, an obligation of the iteration that rests on what
-an earlier one establishes among them. An entry marked #2115, #2190 or #2207 is a limit
+an earlier one establishes among them. An entry marked #2150, #2190 or #2207 is a limit
 of the model: the draft judges its certificate, and this reading gives no verdict.
 `SiteComparisons.lean` lists those whose verdict rests on the branches taken.
 
@@ -251,7 +251,7 @@ argument both cite PRF-2. -/
 def namedFailures (src : Source) : List (String × List String × Option Nat) :=
   (certifiedOf src).flatMap fun l =>
     (l.steps.getD []).filterMap fun step =>
-      match formStep (l.setting secondCaseParams src) (l.scope src) 0 step with
+      match formStep (l.setting secondCaseParams src) (l.scope secondCaseParams src) 0 step with
       | .error e =>
         match e.condition with
         | .named n => some (n.name, n.found.map Lookup.tag, n.takes)
@@ -316,7 +316,7 @@ the certificate. Neither type is supplied to the reader by this fixture. -/
 def instanceInputs (src : Source) : Bool :=
   let σ := siteStateSetting src
   (certifiedOf src).any fun l =>
-    let ty := (l.scope src).ctx.rootTy .localInvariant []
+    let ty := (l.scope secondCaseParams src).ctx.rootTy .localInvariant []
     let admits := fun (x : String) (bits : Nat) (n : Int) =>
       (ty x).any fun t =>
         (σ.field t "sample").any (fun (i, u) => i == 0 && σ.sameTy u (σ.int bits false)) &&
@@ -343,7 +343,7 @@ def savedRoot (src : Source) : Option Bool := do
       place := fun x => some { root := .binding ([], 0) x, path := [] } }
   let e ← pointEntry (siteStateSetting src) st w (heldName h.receiver)
   return h.present st && typedHeld (siteStateSetting src) e.held e.ty &&
-    (siteStateSetting src).sameTy e.ty (← (l.scope src).ctx.rootTy .localInvariant [] "b")
+    (siteStateSetting src).sameTy e.ty (← (l.scope secondCaseParams src).ctx.rootTy .localInvariant [] "b")
 
 #eval show IO Unit from do
   unless savedRoot (typedLimit [byType]) == some true do
@@ -426,7 +426,7 @@ of the right subtree is just beyond the join's allowance. -/
 
 def forkPaths (src : Source) : Option (List (List Nat)) := do
   let l ← (certifiedOf src).head?
-  let t ← (l.scope src).ctx.rootTy .localInvariant [] "tree"
+  let t ← (l.scope secondCaseParams src).ctx.rootTy .localInvariant [] "tree"
   let items : List (Lifted MT) := (siteStateSetting src).carries t
   return items.map fun item => item.path.map Prod.fst
 
@@ -506,6 +506,16 @@ private def splitAccess (test : String) : Source :=
   fill [] ["if " ++ test ++ " {", "  if i == 0_u64 {", "    set a^[0_u64] = i;", "  }",
     "} else {", "  let seen = a^[0_u64];", "}"] (range := "2_u64")
 
+-- A read whose value escapes the addition precludes both a certificate
+-- and a site [PAR-3, PAR-4]. Require the iteration to have been read even
+-- where the model withholds a rejection for an unsupported accumulation.
+#eval show IO Unit from do
+  let src := fill [] ["set sum = sum +wrap i;", "if i < 64_u64 {", "  set a^[i] = sum;", "}"]
+    (first := ["  let sum = 0_u64;"])
+  let [(verdict, false)] := outcome src | throw <| IO.userError "expected one certificate and no iteration site"
+  unless verdict == "left out" || verdict.startsWith "PAR-3:" do
+    throw <| IO.userError s!"a certificate for a sum read by its members: {verdict}"
+
 def expected : List (String × Source × List (String × Bool)) := [
   ("an external write of an aggregate of integers", externalWrite "u64", [("holds", true)]),
   ("an external write of an aggregate of handles", externalWrite "Shared<Bool>", [("holds", false)]),
@@ -533,6 +543,9 @@ def expected : List (String × Source × List (String × Bool)) := [
       "if flags[0_u64] {", "  set a^[0_u64] = i;", "}"] (range := "2_u64"), [("none", false)]),
   ("the binder's element", fill [] (guarded "i"), [("holds", true)]),
   ("one element", fill [] ["set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
+  ("a sum leaves the conflicting element writes for the certificate",
+    fill [] ["set sum = sum +wrap i;", "set a^[0_u64] = i;"] (first := ["  let sum = 0_u64;"]),
+    [("PAR-3: write a[0], write a[0]", false)]),
   ("the next iteration's element",
     fill [] ["if i < 64_u64 {", "  set a^[i] = i;", "  let k = i + 1_u64;", "  if k < 64_u64 {",
       "    let seen = a^[k];", "  }", "}"],
@@ -598,10 +611,10 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("one element of runs that start apart",
     fill [] ["if i < 60_u64 {", "  let m = i + 1_u64;", "  let q = &c[m..64_u64];", "  set q^[0_u64] = i;", "}"]
       (first := outer), [("PAR-3: write c[m][64][0], write c[m][64][0]", false)]),
-  ("one constant written to one element, which may accumulate (#2115)", fill [] ["set a^[0_u64] = 7_u64;"],
+  ("one constant written to one element, which may accumulate (#2150)", fill [] ["set a^[0_u64] = 7_u64;"],
     [("left out", false)]),
-  ("a sum of a binding declared outside, which may accumulate (#2115)",
-    fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("left out", false)]),
+  ("a sum of a binding declared outside, which accumulates",
+    fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("holds", true)]),
   ("the same operation with nothing accumulated", fill [] ("let s = i +wrap 1_u64;" :: guarded "i"),
     [("holds", true)]),
   ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
@@ -697,7 +710,7 @@ theorem rowSites_separate (env : Env) (start : EntryStart) (received : start.For
 
 /-- Its views are of its sites' forms. -/
 theorem rowSites_views : ViewsHaveTheirMembers rowCode rowCode.judges rowCode.launchView :=
-  siteCode_viewsHaveTheirMembers _ _
+  siteCode_viewsHaveTheirMembers _
 
 /-- The programs of a list whose certificates have another verdict than the one
 listed. -/

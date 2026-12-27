@@ -295,8 +295,19 @@ def atomTyWith (field : MT → String → Option (Nat × MT)) (env : List (Strin
   | [p] => placeTyWith field env p
   | _ => none
 
+/-- The prelude's nullary Bool constructions. A tag alone does not identify
+the type. Check the resolved tag against the expanded name and exclude
+competing constructors declared in the source. -/
+def boolConstruction (src : Source) (call : Tree) (tag : Nat) (fields : List String) : Bool :=
+  match src.expand (callPath call) with
+  | [name] =>
+    fields.isEmpty && (callArgs call.kids).isEmpty && (callTargs call.kids).isEmpty &&
+      !src.structs.any (·.1 == name) && !src.enums.any (fun e => e.2.any (·.1 == name)) &&
+      (Prelude.constructor? name).any fun c => c.owner == "Bool" && c.tag == tag
+  | _ => false
+
 /-- The type of an expression, given the bindings in scope by source name. -/
-def exprTyWith (src : Source) (field : MT → String → Option (Nat × MT))
+def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Option (Nat × MT))
     (result : String → Option MT) (env : List (String × MT)) (e : Tree) : Option MT :=
   match e.kids with
   | [a, .node "infix_tail" [op, _]] =>
@@ -304,7 +315,9 @@ def exprTyWith (src : Source) (field : MT → String → Option (Nat × MT))
   | [.node "atom" ak] => atomTyWith field env (.node "atom" ak)
   | [.node "truth_apply" _] => some (MT.owned Ty.bool)
   | [.node "call" ck] =>
-    match resolveCall secondCaseParams src (.node "call" ck) with
+    let call := Tree.node "call" ck
+    match resolveCall prm src call with
+    | .construction tag fields => if boolConstruction src call tag fields then some (.owned Ty.bool) else none
     | .function g => result g
     | .operation "array_filled" =>
       match callTargs ck with
@@ -358,17 +371,17 @@ def secondCasePlaceTy := placeTyWith secondCaseRelSetting.field
 
 def secondCaseAtomTy := atomTyWith secondCaseRelSetting.field
 
-def secondCaseExprTyIn (src : Source) :=
-  exprTyWith src secondCaseRelSetting.field fun g => (secondCaseResult src g).map fun (_, t) => MT.owned t
+def secondCaseExprTyIn (prm : RowParams) (src : Source) :=
+  exprTyWith prm src secondCaseRelSetting.field fun g => (secondCaseResult src g).map fun (_, t) => MT.owned t
 
-def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
+def secondCaseBindings (src : Source) (f : SourceFn) (prm : RowParams := secondCaseParams) : List (String × MT) :=
   bindingsWith f ((secondCaseParamTys src f.name).map fun (x, t, _) => (x, t))
-    secondCaseRelSetting.field (secondCaseExprTyIn src)
+    secondCaseRelSetting.field (secondCaseExprTyIn prm src)
 
 /-- The type of an expression at a position of a function. -/
-def secondCaseExprTy (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
-  let tys := secondCaseBindings src f
-  secondCaseExprTyIn src ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
+def secondCaseExprTy (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
+  let tys := secondCaseBindings src f prm
+  secondCaseExprTyIn prm src ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
 
 /-- Whether `array_filled`'s row has a result at every value of its operand's
 type: its type arguments read, and the operand is of the element type. -/
@@ -396,7 +409,7 @@ def secondCaseStateParams (src : Source) : SourceStateParams secondCaseStateSett
     return { fn := f.name, params := secondCaseParamTys src f.name, contract, ctx := {} }
   declared := secondCaseDeclared src
   litTy := firstCaseLitTy
-  exprTy := secondCaseExprTy src
+  exprTy := secondCaseExprTy secondCaseParams src
   refOf := firstCaseRefOf
   stateOf := fun _ => none
   headerInvariants _ _ := []

@@ -220,15 +220,15 @@ def sharedFree (d : SiteTypes) (t : Ty) : Bool :=
         | _ => true
       known && (tc.state u).isNone && (below tc u).all has
 
-def expr (d : SiteTypes) (src : Source) :=
-  exprTyWith src d.base.field fun g => (d.result src g).map Prod.snd
+def expr (d : SiteTypes) (prm : RowParams) (src : Source) :=
+  exprTyWith prm src d.base.field fun g => (d.result src g).map Prod.snd
 
-def bindings (d : SiteTypes) (src : Source) (f : SourceFn) : List (String × MT) :=
-  bindingsWith f (d.params src f.name) d.base.field (d.expr src)
+def bindings (d : SiteTypes) (src : Source) (f : SourceFn) (prm : RowParams) : List (String × MT) :=
+  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src)
 
-def exprAt (d : SiteTypes) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
-  let tys := d.bindings src f
-  d.expr src ((scopeAt f pos).filterMap fun (n, b) => (tys.lookup b).map (n, ·)) e
+def exprAt (d : SiteTypes) (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
+  let tys := d.bindings src f prm
+  d.expr prm src ((scopeAt f pos).filterMap fun (n, b) => (tys.lookup b).map (n, ·)) e
 
 end SiteTypes
 
