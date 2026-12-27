@@ -179,7 +179,47 @@ def moved (n : Nat) : Program :=
     watch := [("z", [2], u64V 3), ("b", [4], cells [0, 0, 0])],
     sites := some [{ fn := "main", first := [5], count := 2 }] }
 
+def putLoop : Program :=
+  { name := "put at the iteration's index", source := putAt "i",
+    watch := [("a", [0], cells [0, 1, 2])], among := [([1], 1, .loop)] }
+
+def putPair : Program :=
+  { name := "put from the caller's index beside a write", source := putValue 0,
+    watch := [("a", [0], cells [9, 7]), ("dst", [2], u64V 7)], among := [([4], 2, .run)] }
+
+/-- At the launch that starts the calls, read the derived element's offset
+in each calling member. The declarations before the pair can launch too. -/
+def callOffsets (c : SiteCode) (site : Listed) (indices : List Nat) :
+    Nat → Machine SourcePt → Option (List Nat)
+  | 0, _ => none
+  | n + 1, m => do
+    if let some (key, pt) := m.launches.head? then
+      if (c.siteAt pt).any (fun s => s.fn == "main" && (s.first, s.count, s.form) == site) then
+        let view := c.launchView pt
+        let values ← indices.mapM fun i => do
+          let (y, _) ← m.members.find? fun (_, k) => (k.origin, k.site) == key && k.taken && k.index == i
+          let g ← (← m.strand? y).frames.head?
+          guard (match site.2.2, g.point.caller with
+            | .loop, some (.member _) | .run, some (.call _) => true
+            | _, _ => false)
+          let p ← (view.member i).accesses.findSome? fun a =>
+            a.place.filter fun p => p.place.root == .binding (binderName "a" [0])
+          let [o] := p.offsets | none
+          guard o.isRead
+          offsetAt y p.fn m o
+        return values
+    callOffsets c site indices n (← (nextMachines c taking.unordered m).head?)
+
+def putNumbers (p : Program) (indices : List Nat) : Option (List Nat) := do
+  let [site] := p.among | none
+  let c := p.code
+  callOffsets c site indices fuel (Machine.start c)
+
+#guard putNumbers putLoop [0, 1, 2] == some [0, 1, 2]
+#guard putNumbers putPair [0] == some [1]
+
 def programs : List Program := [
+  putLoop, putPair,
   { name := "two declarations", source := mainOf ["  let x = 1_u64;", "  let y = 2_u64;"],
     watch := [("x", [0], u64V 1), ("y", [1], u64V 2)], every := true },
   { name := "two assignments",

@@ -5,7 +5,7 @@ import Whitefoot.SourceSites
 Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests. A line marked
-#2148, #2166, #2167, #2190 or #2209 is a limit of the model, not the draft's answer:
+#2148, #2166, #2190 or #2209 is a limit of the model, not the draft's answer:
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -146,11 +146,34 @@ def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
     words ++ [s!"  set x = {callee}();", "  set y = 1_u64;", "  return y;", "}"])
 
+def putFn : List String :=
+  ["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}"]
+
 /-- Each iteration passes the element at `index` to a helper that writes it. -/
 def putAt (index : String) : Source :=
-  programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
-    "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 [s!"    put(s: &a[{index}], v: i);"] ++
+  programOf (putFn ++ ["fn main() -> result: u64 pure {", array "a" 3] ++ times 3 [s!"    put(s: &a[{index}], v: i);"] ++
     ["  let x = a[0_u64];", "  return x;", "}"])
+
+/-- A call reads both `k` and `a[k]` before writing `dst`. -/
+def putValue (next : Nat) : Source :=
+  programOf (["alias exit_status = std::process::exit_status;"] ++ putFn ++
+    ["fn main() -> status: std::process::ExitStatus pure {", array "a" 2, "  let k = 1_u64;", "  let dst = 0_u64;",
+      "  set a[1_u64] = 7_u64;", "  put(s: &dst, v: a[k]);", s!"  set a[{next}_u64] = 9_u64;",
+      "  return exit_status(code: 0_u8);", "}"])
+
+def resetFn : List String :=
+  ["fn reset(slot: &u64, v: u64) -> result: u64 writes(slot) contract {", "  ensures slot^ == 0_u64;",
+    "} {", "  set slot^ = 0_u64;", "  return v;", "}"]
+
+/-- The assignment selects its target after `reset` returns [SET-1]. -/
+def resetTarget : Source :=
+  programOf (resetFn ++ ["fn main() -> result: u64 pure {", array "a" 3] ++
+    times 3 ["    let k = i;", "    set a[k] = reset(slot: &k, v: i);"] ++ ["  return a[0_u64];", "}"])
+
+/-- The second result's argument also follows the change to `k` [GRAM-13]. -/
+def resetResult : Source :=
+  programOf (resetFn ++ putFn ++ ["fn pair(i: u64) -> (first: u64, second: unit) pure {", array "a" 2,
+    "  let k = 1_u64;", "  return reset(slot: &k, v: i), put(s: &a[k], v: i);", "}"])
 
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
@@ -410,6 +433,9 @@ def expected : List (String × Source × List Listed) := [
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
   ("the binder's element, written by a call", putAt "i", [([1], 1, .loop)]),
   ("one element written by every call", putAt "0_u64", []),
+  ("a call beside a write to another element", putValue 0, [([0], 3, .run), ([4], 2, .run)]),
+  ("a call beside a write to the element it reads", putValue 1, [([0], 3, .run)]),
+  ("every assignment writes element zero after the call", resetTarget, []),
   ("a declaration by a conditional", conditional "y", [lets, ([2], 2, .run)]),
   ("the same beside an assignment of what the condition reads", conditional "x", [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
@@ -430,10 +456,35 @@ def putOffsets (src : Source) : Option (List SiteOffset) := do
   let f ← src.fn? "main"
   let (m, _) ← memberOf params src f [] (.iteration [1])
   let [a] := m.accesses.filter (·.use == .write) | none
-  return (← a.place).offsets
+  let q ← a.place
+  guard (!a.own && q.place == ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩ && q.current.isNone)
+  return q.offsets
 
-#guard putOffsets (putAt "i") matches some [.value _ [1, 0, 0]]
+#guard putOffsets (putAt "i") == some [.value (binderName "i" [1, 0]) [1, 0, 0]]
 #guard putOffsets (putAt "0_u64") == some [.lit 0]
+
+def readsArgument (src : Source) : Bool := Id.run do
+  let some f := src.fn? "main" | return false
+  let some (m, _) := memberOf params src f [] (.statement [4] [4]) | return false
+  let k := binderName "k" [1]
+  let element : TargetPlace := { place := ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩,
+    offsets := [.value k [4]] }
+  return m.accesses.any (fun a => !a.own && a.use == .read && a.place == some (.binding k)) &&
+    m.accesses.any (fun a => !a.own && a.use == .read && a.place.any (·.toTargetPlace == element)) &&
+    m.accesses.any (fun a => !a.own && a.use == .write && a.place == some (.binding (binderName "dst" [2])))
+
+#guard readsArgument (putValue 0) && readsArgument (putValue 1)
+
+-- A return leaves its member regardless of the accesses. Check both writes
+-- directly, including the one whose offset can no longer use the entry value.
+def afterReset (src : Source) (fn : String) (p k : SPos) : Bool := Id.run do
+  let some f := src.fn? fn | return false
+  let some (m, _) := memberOf params src f [] (.statement p p) | return false
+  let writes := (m.accesses.filter (·.use == .write)).map (·.place)
+  return writes.length == 2 && writes.contains (some (.binding (binderName "k" k))) && writes.contains none
+
+#guard afterReset resetTarget "main" [1, 0, 1] [1, 0, 0]
+#guard afterReset resetResult "pair" [2] [1]
 
 -- What is below a parameter that is a run, by the parameter's name or through a
 -- reference formed below it.
