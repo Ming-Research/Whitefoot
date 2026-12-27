@@ -184,9 +184,9 @@ theorem DiffersAt.at_ {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → 
   | @parts N R hp t ps qs room one kids ih =>
     intro closed p
     cases p with
-    | nil => exact .inr (.inr ⟨_, _, by simp [Owned.at?], by simp [Owned.at?], .parts room one kids⟩)
+    | nil => exact .inr (.inr ⟨.agg hp t ps, .agg hp t qs, by simp [Owned.at?], by simp [Owned.at?], .parts room one kids⟩)
     | cons i p =>
-      rw [tagsTo_agg, at_cons, at_cons, at_part, at_part]
+      rw [tagsTo_agg, at_cons (.agg hp t ps) i p, at_cons (.agg hp t qs) i p, at_part, at_part]
       refine Classical.byCases (fun n => .inl ?_) fun n => ?_
       · exact (by simpa [placesBelow] using closed [(some t, i)] (tagsTo (ps.get? i).join p) n)
       · cases hu : (ps.get? i).join with
@@ -358,9 +358,9 @@ theorem Reaches.cons {hp : Bool} {t i : Nat} {ps : Parts} {w : Owned} {p : Path}
       cases hw
     | some o => exact get?_lt ps j o hg
   | cons k q =>
-    obtain ⟨rfl, pre⟩ := List.cons_prefix_cons.1 pre
+    obtain ⟨rfl, tail⟩ := List.cons_prefix_cons.1 pre
     rw [at_cons, at_part, hw]
-    exact h q j pre
+    exact h q j tail
 
 theorem Reaches.value {o : Owned} {x y : Path} (h : Reaches o (x ++ y)) (hy : y ≠ [] ∨ x = []) :
     ∃ w, o.at? x = some w := by

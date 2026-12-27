@@ -856,7 +856,8 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     have follows := acted u hu covers
     have member := among p acts st next at_
     obtain ⟨rooted, keeps⟩ := (Bool.and_eq_true _ _).mp formedIn.2.2
-    obtain ⟨unwritten, nodes⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.1 keeps _ member)
+    obtain ⟨kept', _⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.1 keeps _ member)
+    obtain ⟨unwritten, nodes⟩ := (Bool.and_eq_true _ _).mp kept'
     have headed := Iterations.headerParts_of laws formedIn.1.1.2
     refine follows_header laws derives enters formedIn.1.1.2
       ⟨two, headed.known _ member, headed.roots _ member, fun k hk x hx => (headed.params k hk x hx).2.2 _ member⟩
