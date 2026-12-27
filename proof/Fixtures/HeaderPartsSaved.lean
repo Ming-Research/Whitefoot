@@ -18,7 +18,8 @@ open Kernel RelProbe StateProbe
 
 namespace HeaderPartsSaved
 
-/-- A node: a number and an array of nodes. -/
+/-- A node: a number and an array of nodes. The function `f` writes what `w`
+refers to. -/
 def nodes : StateSetting :=
   { cx with
     toRelSetting := { setting with
@@ -32,7 +33,8 @@ def nodes : StateSetting :=
         match w with
         | .agg false 0 (.full _ (.full _ .nil)) => true
         | _ => false
-      else if setting.sameTy t (T.arr T.pair) then w.arraySlots.isSome else cxTyped w t }
+      else if setting.sameTy t (T.arr T.pair) then w.arraySlots.isSome else cxTyped w t
+    rowWrites := fun f => if f == "f" then [("w", { path := [] })] else cx.rowWrites f }
 
 def node (f : Int) (kids : List Owned) : Owned := .agg false 0 (.full (u f) (.full (.fullArray kids) .nil))
 

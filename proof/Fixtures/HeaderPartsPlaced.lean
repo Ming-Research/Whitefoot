@@ -313,6 +313,44 @@ def inside (before : Owned) : Case loose :=
 #guard (holding (.keyed blank)).writeAt [1, Layout.slots, 0, 0] (some (u 9)) == none
 #guard (inside (holding (.keyed blank))).follows (reference (item 0 cell)) (inMap 9) == (false, false)
 
+/-! ## A parameter the function's row says nothing of -/
+
+/-- The loop of `element`, where the row of its function is `row`. -/
+def ofRow (row : List (String × RowRegion)) : Σ σ : StateSetting, Case σ :=
+  let σ : StateSetting := { nodes with rowWrites := fun _ => row }
+  let sig : EntrySig σ :=
+    { fn := "f", params := [("w", T.ref T.pair, true)], ctx := { params := [("w", T.ref T.pair)] },
+      contract := { params := ["w"], result := "result", requires := [], ensures := [] } }
+  ⟨σ, { entering := (stateAtEntry σ sig).applyAll
+          [.lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "nine" (u 9) u64,
+           .formRange "run" "size" "w^" [.field "kids"] (T.ref (T.arr T.pair))
+             (.interval .contiguous "i0" "i1" none) (lit 1),
+           .refPart "e" "run" [.index "i0"] (T.ref T.pair), .declare "p" "p" "e" "p0"]
+        loc := { root := "w^", steps := [kids, .run .range, any] }
+        path := [.field "f"], passed := .ref cell, run := .range (cell.below [1]).run [item 0 cell]
+        before := below 2 3 4, history := made }⟩
+
+/-- What `HeaderPartsFollow` asks at an arrival whose cell holds nothing. The
+write was at no place the location names, so its version has no content. -/
+def Case.followsEmpty (c : Case σ) (held : Held) : Bool × Bool :=
+  let a := { c.arrival held c.before with store := storeOf [("w", c.passed), ("p", held)] }
+  let v := c.valued held c.before
+  let w := { v with own := fun x => if x == "H w^" then rootContent c.entering a "w^" else v.own x }
+  ((checkCovers σ c.input a v fun _ => "").problems.isEmpty && versionsFollow σ c.input v a &&
+      (checkCovers σ c.atHeader a w fun _ => "").problems.isEmpty,
+    versionsFollow σ c.atHeader w a)
+
+def deeper : Held := reference (item 0 (item 1 cell))
+
+#guard (ofRow [("w", { path := [] })]).2.formed
+-- Of a referent the row has an entry of, a version has a content where the
+-- store has one, and the header's keeps the entering one here.
+#guard (ofRow [("w", { path := [] })]).2.followsEmpty deeper == (false, false)
+-- Without an entry nothing compares them, so the header may list no write.
+#guard (ofRow []).2.followsEmpty deeper == (true, false)
+#guard let c := (ofRow []).2
+  !c.formed && c.loop.unlisted c.entering c.input == ["w^"]
+
 end HeaderPartsPlaced
 
 end StateCounter

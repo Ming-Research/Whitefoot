@@ -25,7 +25,7 @@ open HeaderChanges (cell capacity)
 open CallValues (tables)
 
 def sig : EntrySig tables :=
-  { fn := "f", params := [("w", T.ref T.pair, true), ("c", u64, false)],
+  { fn := "rewrites", params := [("w", T.ref T.pair, true), ("c", u64, false)],
     ctx := { params := [("w", T.ref T.pair), ("c", u64)] },
     contract := { params := ["w", "c"], result := "result", requires := [], ensures := [] } }
 
@@ -88,7 +88,7 @@ def follows (now head written : Owned) : Bool × Bool :=
 namespace Ring
 
 def sig : EntrySig tables :=
-  { fn := "f", params := [("w", T.ref (T.arr u64), true), ("c", u64, false)],
+  { fn := "rewrites", params := [("w", T.ref (T.arr u64), true), ("c", u64, false)],
     ctx := { params := [("w", T.ref (T.arr u64)), ("c", u64)] },
     contract := { params := ["w", "c"], result := "result", requires := [], ensures := [] } }
 

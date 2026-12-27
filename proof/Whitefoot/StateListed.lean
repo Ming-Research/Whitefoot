@@ -184,10 +184,14 @@ def HeaderInfo.placesOf (h : HeaderInfo) (r : String) : List ChangedPlace :=
 not known to differ from the entering one at the places the header lists alone
 [STATE-5]. A header that takes the root whole, or gives it a version of its
 own, needs no list of it, nor does a root the input no longer has. A list with
-a place that says no part it names (`ChangedPlace.everyValue`) is none. -/
+a place that says no part it names (`ChangedPlace.everyValue`) is none. Nor is
+one of a parameter's referent of which the function's row has no entry: the
+function writes nothing of it [EFF-2], so nothing compares its version with
+the store (`formalAgreement`). -/
 def HeaderInfo.unlisted {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : List String :=
   (entering.roots.filter fun (r, ver) => h.takesPart r &&
     (input.rootVer r).any fun now => (h.placesOf r).any ChangedPlace.everyValue ||
+      !(h.placesOf r).isEmpty && (entering.formal? r).any (·.rows.isEmpty) ||
       (entering.listedVersions input r ver (h.placesOf r)).lookup now != some .listed).map (·.1)
 
 end Kernel
