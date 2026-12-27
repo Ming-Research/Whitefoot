@@ -127,6 +127,7 @@ def ready (hi : Nat) : Bool :=
 
 #guard ready 0
 #guard ready 1
+#guard !ready 2
 
 /-- Even an empty interval cannot supply an owned value of the run type. -/
 theorem run_not_owned : ¬ ∃ w, σ.typed w partTy = true := by
@@ -137,8 +138,8 @@ theorem empty_slots : TakesSlots σ (some partTy) (some refTy) (some (.range bas
   ⟨partTy, MT.owned Ty.u8, base.run, [], [], rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 /-- The slot at physical path `[Layout.slots, 0]` cannot have any of the
-formal version's paths `[k]`. This is the last conjunct of `ActTaken` for
-`.formRange`, with the actual result of the selector. -/
+formal version's paths `[k]`. Requiring `TakesSlots` unconditionally would
+therefore exclude the selector's result. -/
 theorem selected_not_slots : ¬ TakesSlots σ (some partTy) (some refTy) (some first) := by
   rintro ⟨ty, _, b, es, ks, type, _, _, result, slots⟩
   cases type
@@ -147,12 +148,32 @@ theorem selected_not_slots : ¬ TakesSlots σ (some partTy) (some refTy) (some f
   obtain ⟨k, same⟩ := slots _ (.head _)
   exact absurd (show (2 : Nat) = 1 from congrArg (fun p : Place => p.path.length) same) (by decide)
 
-theorem not_taken {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
-    (type : st.versionType "part^" [] = some partTy) (own : v.own "same" = some first) :
-    ¬ ActTaken σ st v a b form := by
-  intro taken
-  have slots := taken.2.2.2
-  rw [type, own] at slots
-  exact selected_not_slots slots
+/-- The two positive checks above suffice to take the actual formation,
+including when the interval contains a slot of the caller's array. -/
+theorem taken {hi : Nat} (h : ready hi = true) :
+    ActTaken σ (before hi) (values hi) arrived arrived form := by
+  unfold ready at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  refine ⟨rfl, StatementInstances.newNodesB_sound h.1.1, h.1.2, fun noRun => ?_⟩
+  exact (noRun ((before hi).canon "&part") base.run [base.below [Layout.slots, 0]] [] rfl h.2).elim
+
+/-- An interval directly over storage still has to pass the slot check. -/
+theorem direct_slots {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
+    (h : ActTaken σ st v a b (.formRange "same" "size" "a" [] refTy
+      (.interval .contiguous "lo" "hi" none) (.sub (.name "hi") (.name "lo")))) :
+    TakesSlots σ (st.versionType "a" []) (some refTy) (v.own "same") :=
+  h.2.2.2 fun _ _ _ _ eq => by cases eq
+
+/-- A parent name alone cannot discharge the slot condition. -/
+theorem plain_parent_slots {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {p : Place}
+    (h : ActTaken σ st v a b form)
+    (plain : contentIn (evalAll σ v st) (st.canon "&part") = some (.ref p)) :
+    TakesSlots σ (st.versionType "part^" []) (some refTy) (v.own "same") := by
+  refine h.2.2.2 fun r _ _ _ parent => ?_
+  change some (st.canon "&part") = some r at parent
+  cases parent
+  rw [plain]
+  intro eq
+  cases eq
 
 end FoundReads.RangeParameter

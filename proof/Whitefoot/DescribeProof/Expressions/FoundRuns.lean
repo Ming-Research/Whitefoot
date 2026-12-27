@@ -15,8 +15,8 @@ value is the run the selector gives there.
 
 What the store selects, and that each element holds a value of its type, are the row's
 to give (`selects`, `captured`). For storage the selector gives `TakesSlots`.
-For a part of another run, `slots` is a separate premise. The parent's physical
-paths can differ from those of its version (`Fixtures/FoundReads.lean`).
+For a part of another run, `selectionAt_run` gives the parent and the sublist
+of its elements. Their physical paths can differ from those of the version.
 -/
 
 namespace Kernel
@@ -228,7 +228,6 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) = some (.range r es ks))
     (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
     (parentValid : ∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true)
-    (slots : parent ≠ none → ∀ e ∈ es, ∃ k, e = r.below (σ.toRelSetting.slotPath base k))
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (own : v.own name = some (.range r es ks)) :
     ActTaken σ st v a a (.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo))) ∧
@@ -291,13 +290,16 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       show st.formRange name len root path ty _ _ = _
       unfold State.formRange
       rw [atVer]) formed fresh freshLen (bne_iff_ne.1 apart) refers (List.find?_cons_of_pos rfl) rfl own fits counted
-  refine ⟨⟨rfl, nodes, ranged, base, el, r, es, ks, type, element, ?_, own, ?_⟩, content, isVal⟩
+  refine ⟨⟨rfl, nodes, ranged, fun noRun => ?_⟩, content, isVal⟩
+  refine ⟨base, el, r, es, ks, type, element, ?_, own, ?_⟩
   · rw [Option.bind_some, refers, Option.bind_some]
     exact elements
-  · intro e inside
-    cases parent with
-    | some x => exact slots (fun none_ => by cases none_) e inside
+  · cases parent with
+    | some x =>
+      obtain ⟨es', ks', _, _, held, _⟩ := run
+      exact (noRun (st.canon x) r es' ks' rfl held).elim
     | none =>
+      intro e inside
       obtain ⟨b', es', select, rfl, rfl⟩ : ∃ b' es', selectorPlaces tc a.store b base (contentIn (evalAll σ v st))
           (.interval mode (st.canon lo) (st.canon hi) none) = some (.elems b' es') ∧ b' = r ∧ es' = es := by
         have selects' := selects
