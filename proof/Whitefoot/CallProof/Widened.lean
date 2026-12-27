@@ -39,21 +39,35 @@ theorem steps_syms (v : Valuation) : ∀ ts : List (StepR T),
   | [a] => congrArg (fun b => [b]) (syms_during v a)
   | a :: b :: ts => congrArg (a.syms.map v :: ·) (steps_syms v (b :: ts))
 
-theorem slice_during {a b : StepR T} (h : a.bothSlice b = true) : a.duringCall.bothSlice b.duringCall = true := by
-  cases a <;> cases b <;> first
-    | exact h
-    | cases h
-
-theorem from_during : ∀ (ts us : List (StepR T)) (many : Bool), SameFrom many ts us →
-    SameFrom many (stepsDuringCall ts) (stepsDuringCall us)
-  | [], [], _, h => h
-  | [], _ :: _, _, h => (h : False).elim
-  | _ :: _, [], _, h => (h : False).elim
-  | [a], [b], _, h =>
-    ⟨h.1.imp (fun e => by rw [shape_during, shape_during, e]) fun ⟨m, both⟩ => ⟨m, slice_during both⟩, trivial⟩
-  | [_], _ :: _ :: _, _, h => (h.2 : False).elim
-  | _ :: _ :: _, [_], _, h => (h.2 : False).elim
-  | _ :: a :: ts, _ :: b :: us, _, h => ⟨h.1, from_during (a :: ts) (b :: us) _ h.2⟩
+theorem from_during {many : Bool} {ts us : List (StepR T)} (h : SameFrom many ts us) :
+    SameFrom many (stepsDuringCall ts) (stepsDuringCall us) := by
+  induction ts generalizing us many with
+  | nil =>
+    cases us with
+    | nil => exact trivial
+    | cons => cases h
+  | cons a ts ih =>
+    cases us with
+    | nil => cases h
+    | cons b us =>
+      obtain ⟨here, after⟩ := h
+      cases ts with
+      | nil =>
+        cases us with
+        | cons => cases after
+        | nil =>
+          refine ⟨?_, trivial⟩
+          rcases here with shape | ⟨many, both⟩
+          · left
+            cases a <;> cases b <;> simp_all [StepR.shape, StepR.duringCall]
+          · right
+            cases a <;> cases b <;> first
+              | exact ⟨many, both⟩
+              | cases both
+      | cons a' ts =>
+        cases us with
+        | nil => cases after
+        | cons b' us => exact ⟨here, ih after⟩
 
 /-- Of steps read alike, the second read as a call reaches them where the first
 are. -/
@@ -62,7 +76,7 @@ theorem from_reached {many : Bool} {v w : Valuation} {ts us ts' : List (StepR T)
     ∃ us', StepsReached us us' ∧ SameFrom many ts' us' ∧ SamePositions v w ts' us' := by
   rcases h with rfl | rfl
   · exact ⟨us, .inl rfl, shapes, vals⟩
-  · refine ⟨_, .inr rfl, from_during _ _ _ shapes, ?_⟩
+  · refine ⟨_, .inr rfl, from_during shapes, ?_⟩
     unfold SamePositions at vals ⊢
     rw [steps_syms, steps_syms, vals]
 
