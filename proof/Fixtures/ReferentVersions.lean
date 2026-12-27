@@ -424,7 +424,31 @@ private def takingStates : SuppliedCallStates.Prog :=
 #eval FirstCaseCorners.expectNone takingStates.what <|
   CallForms.checkEnd takingStates.text takingStates.picks 7 (typed := takingStates.typed)
 
-#eval SuppliedCallStates.report "linked window return" [takingStates]
+/-- Control for the distinction between knowing the length and knowing
+the entire argument. Change both the source row and its reading. -/
+private def takingWhole : SuppliedCallStates.Prog :=
+  { takingStates with
+    what := "take_back with a whole write"
+    text := takingProgram.replace "writes(p.last), writes(p.len)" "writes(p)"
+    parts := []
+    through := [("f", ["p"])] }
+
+private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run do
+  let some l := p.linked | return []
+  let c := p.sym l
+  return c.owedCalls.filterMap fun (pt, before, info) => do
+    guard (pt.fn == "f" && info.callee == "take_back#0")
+    let st := (← Kernel.stateAt c p.derives pt).applyAll before
+    let r ← st.known.head?
+    let (_, args) := callArgView st info
+    let (_, reads) := callReadMap p.setting st info
+    return s!"{r.1} len={st.measureKnown r.1 [] "len"} whole={st.versionRead r.1 []} args={args.length} private={reads.inputs.length}"
+
+#eval show IO Unit from do
+  for p in [takingStates, takingWhole] do
+    IO.println s!"{p.what}: {removalReads p}, failures={p.failures}"
+
+#eval SuppliedCallStates.report "linked window return" [takingStates, takingWhole]
 
 /-! ## Instances that fail
 
