@@ -246,7 +246,7 @@ omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 earlier one, since a machine keeps the members the one before it had. -/
 theorem _root_.Kernel.ParamKept.before {m n : Machine P} (start : Reaches c env (Machine.start c) m)
     (path : Reaches c env m n) {b : Boundary T K} {x : String} (h : ParamKept n b x) : ParamKept m b x :=
-  h.imp_right fun inOrder y mem => inOrder y (members_of_reaches start path mem)
+  h.imp_right fun inOrder => inOrder.before start path
 
 /-- What the induction proves of a turn: the paths passed for each activation
 in use select what was passed, those of the call that starts the execution

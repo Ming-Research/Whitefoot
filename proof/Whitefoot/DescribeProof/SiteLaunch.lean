@@ -385,7 +385,7 @@ theorem launched_at {b : Started SiteCode} (known : SourceRows b) (reach : Reach
     (mem : arr ∈ stepArrivals a n) (enter : arr.how = .enter) (member : arr.frame.point.caller.isSome = true) :
     ∃ x f0 callers site fn ms next, LaunchStep b.code env a n arr.strand x f0 callers site fn ms next := by
   have reach' := reach.tail step
-  have noneBefore : NoneTaken a := fun w hw => none_ w (members_of_reaches reach ((Reaches.refl a).tail step) hw)
+  have noneBefore := none_.before reach ((Reaches.refl a).tail step)
   have was := good known reach noneBefore
   have now := good known reach' none_
   obtain ⟨act, called⟩ := Option.isSome_iff_exists.mp member

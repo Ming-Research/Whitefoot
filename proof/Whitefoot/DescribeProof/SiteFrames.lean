@@ -1193,7 +1193,7 @@ theorem good {b : Started SiteCode} (known : SourceRows b) {env : Env}
   refine reaches_invariant (c := b) (env := env) (fun m : Machine SourcePt => NoneTaken m → Good b.code m)
     (fun _ => start_good b) ?_ reach
   intro a n src before_ ih step none_
-  have was := ih fun x hx => none_ x (members_of_reaches before_ ((Reaches.refl a).tail step) hx)
+  have was := ih (none_.before before_ ((Reaches.refl a).tail step))
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step

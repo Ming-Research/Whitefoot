@@ -69,8 +69,7 @@ theorem noneTaken_before {m m0 : Machine SourcePt} {before : List (Machine Sourc
   have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧ Execution (R.started src start received) env (m0 :: before) := ex
   obtain ⟨⟨from_, step⟩, earlier⟩ := ex'
   have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
-  have grow := members_of_reaches reach ((Reaches.refl m0).tail step)
-  exact fun x hx => none_ x (grow hx)
+  exact none_.before reach ((Reaches.refl m0).tail step)
 
 /-! ## The records of the execution's beginning -/
 

@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.StepWalk
+import Whitefoot.MemberKinds
 
 /-! # Restricting the member premises to an earlier machine
 
@@ -756,6 +757,13 @@ open MemberRestriction in
 theorem members_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) : m.members ⊆ n.members :=
   (((initial c).path start).current.path path).members
+
+/-- If no site was taken up to a machine, none was taken up to any
+earlier machine of that execution. -/
+theorem NoneTaken.before {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    (h : NoneTaken n) (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
+    NoneTaken m :=
+  fun x hx => h x (members_of_reaches start path hx)
 
 open MemberRestriction in
 theorem memberFactsRestrict : MemberFactsRestrict := by
