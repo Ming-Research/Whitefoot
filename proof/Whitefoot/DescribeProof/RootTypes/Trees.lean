@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.StateReading
+import Whitefoot.StatementNodes
 import Whitefoot.SyntaxProof.Compose
 import Whitefoot.SyntaxProof.DeliveryTrees
 
@@ -229,78 +230,161 @@ theorem Derived.bounded {p : String} {ks : List Tree} (h : Derived (.node p ks))
   have hm := production_mem hp
   exact DeliveryProof.shapes_bnd hs fun q hq => DeliveryProof.grammar_refs_nonnull pr hm.1 q hq
 
+theorem found_prod {ks : List Tree} {q : String} {k : Tree} (h : ks.find? (·.prod == q) = some k) : k.prod = q :=
+  eq_of_beq (by have is := List.find?_some h; exact is)
+
+theorem node_of {x : Tree} {q : String} (is : x.prod = q) (some_ : q ≠ "") : ∃ ks, x = .node q ks := by
+  cases x with
+  | leaf _ => exact absurd is.symm some_
+  | node p ks =>
+    have is : p = q := is
+    rw [is]
+    exact ⟨ks, rfl⟩
+
+/-! ## How many nodes of a kind a production writes -/
+
+mutual
+/-- The most nodes named in `S` that a right-hand side writes, two standing
+for more than one. -/
+def mostE (S : List String) : Ebnf → Nat
+  | .term _ => 0
+  | .ref q => if S.contains q then 1 else 0
+  | .seq xs => sumL S xs
+  | .alt xs => maxL S xs
+  | .opt x => mostE S x
+  | .star x => if mostE S x = 0 then 0 else 2
+  | .plus x => if mostE S x = 0 then 0 else 2
+
+/-- The most that a sequence writes. -/
+def sumL (S : List String) : List Ebnf → Nat
+  | [] => 0
+  | x :: xs => mostE S x + sumL S xs
+
+/-- The most that one of the alternatives writes. -/
+def maxL (S : List String) : List Ebnf → Nat
+  | [] => 0
+  | x :: xs => max (mostE S x) (maxL S xs)
+end
+
+theorem maxL_mem {S : List String} {x : Ebnf} : ∀ {xs : List Ebnf}, x ∈ xs → mostE S x ≤ maxL S xs
+  | [], hx => by cases hx
+  | y :: ys, hx => by
+    rw [show maxL S (y :: ys) = max (mostE S y) (maxL S ys) from rfl]
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact Nat.le_max_left _ _
+    · exact Nat.le_trans (maxL_mem hx) (Nat.le_max_right _ _)
+
+/-- The nodes of a list named in `S`. -/
+def among (S : List String) (ns : List Tree) : List Tree := ns.filter fun n => S.contains n.prod
+
+theorem among_append (S : List String) (a b : List Tree) :
+    (among S (a ++ b)).length = (among S a).length + (among S b).length := by
+  unfold among
+  rw [List.filter_append, List.length_append]
+
+theorem among_leaf {S : List String} (word : S.contains "" = false) (t : Tok) : among S [Tree.leaf t] = [] := by
+  unfold among
+  refine List.filter_eq_nil_iff.2 fun n hn => ?_
+  cases List.mem_singleton.1 hn
+  show ¬S.contains "" = true
+  rw [word]
+  decide
+
+theorem among_node (S : List String) (q : String) (kids : List Tree) :
+    (among S [Tree.node q kids]).length ≤ if S.contains q then 1 else 0 := by
+  unfold among
+  cases hq : S.contains q with
+  | true => exact List.length_filter_le _ _
+  | false =>
+    have none_ : [Tree.node q kids].filter (fun n => S.contains n.prod) = [] :=
+      List.filter_eq_nil_iff.2 fun n hn => by
+        cases List.mem_singleton.1 hn
+        show ¬S.contains q = true
+        rw [hq]
+        decide
+    rw [none_]
+    exact Nat.zero_le _
+
+theorem most_star {S : List String} {y : Ebnf} {a b : List Tree}
+    (iha : mostE S y ≤ 1 → (among S a).length ≤ mostE S y)
+    (ihb : mostE S (.star y) ≤ 1 → (among S b).length ≤ mostE S (.star y)) (le : mostE S (.star y) ≤ 1) :
+    (among S (a ++ b)).length ≤ mostE S (.star y) := by
+  have is : mostE S (.star y) = if mostE S y = 0 then 0 else 2 := rfl
+  by_cases zero : mostE S y = 0
+  · have h1 := iha (by omega)
+    have h2 := ihb le
+    rw [among_append]
+    omega
+  · rw [is, ite_eq_right zero] at le
+    omega
+
+theorem shapes_most {S : List String} (word : S.contains "" = false) {x : Ebnf} {ns : List Tree} (h : Shapes x ns) :
+    mostE S x ≤ 1 → (among S ns).length ≤ mostE S x := by
+  induction h with
+  | term _ => exact fun _ => by rw [among_leaf word]; exact Nat.zero_le _
+  | ref _ _ _ => exact fun _ => among_node S _ _
+  | seqNil => exact fun _ => Nat.zero_le _
+  | @seqCons y ys a b _ _ iha ihb =>
+    intro le
+    rw [show mostE S (.seq (y :: ys)) = mostE S y + mostE S (.seq ys) from rfl] at le ⊢
+    rw [among_append]
+    have h1 := iha (by omega)
+    have h2 := ihb (by omega)
+    omega
+  | alt hx _ ih =>
+    intro le
+    have up := maxL_mem (S := S) hx
+    exact Nat.le_trans (ih (Nat.le_trans up le)) up
+  | optNone => exact fun _ => Nat.zero_le _
+  | optSome _ ih => exact ih
+  | starNil => exact fun _ => Nat.zero_le _
+  | starCons _ _ iha ihb => exact fun le => most_star iha ihb le
+  | plus _ _ iha ihb => exact fun le => most_star iha ihb le
+
+/-- A production that writes at most one node named in `S` has at most one. -/
+theorem few_kids {S : List String} (word : S.contains "" = false) {p : String}
+    (few : (grammar.all fun pr => pr.name != p || decide (mostE S pr.rhs ≤ 1)) = true) {ks : List Tree}
+    (d : Derived (.node p ks)) : (among S ks).length ≤ 1 := by
+  obtain ⟨pr, hp, shape⟩ := d
+  have hm := production_mem hp
+  have few := List.all_eq_true.1 few pr hm.1
+  rw [hm.2] at few
+  have few : mostE S pr.rhs ≤ 1 := by simpa using few
+  exact Nat.le_trans (shapes_most word shape few) few
+
+/-- Two nodes named in `S` of a list that has at most one are one. -/
+theorem one_among {S : List String} {ks : List Tree} (le : (among S ks).length ≤ 1) {k k' : Tree} (hk : k ∈ ks)
+    (hk' : k' ∈ ks) (is : S.contains k.prod = true) (is' : S.contains k'.prod = true) : k = k' := by
+  have h : k ∈ among S ks := List.mem_filter.2 ⟨hk, is⟩
+  have h' : k' ∈ among S ks := List.mem_filter.2 ⟨hk', is'⟩
+  match among S ks, le, h, h' with
+  | [], _, h, _ => cases h
+  | [x], _, h, h' => rw [List.mem_singleton.1 h, List.mem_singleton.1 h']
+  | _ :: _ :: _, le, _, _ => simp at le
+
+/-- Two nodes of a list named in `S` are one, where a production writes at most
+one. -/
+theorem one_kid {S : List String} (word : S.contains "" = false) {p : String}
+    (few : (grammar.all fun pr => pr.name != p || decide (mostE S pr.rhs ≤ 1)) = true) {ks : List Tree}
+    (d : Derived (.node p ks)) {k k' : Tree} (hk : k ∈ ks) (hk' : k' ∈ ks) (is : S.contains k.prod = true)
+    (is' : S.contains k'.prod = true) : k = k' :=
+  one_among (few_kids word few d) hk hk' is is'
+
+/-- The nodes named in `S` are counted by the productions of the list alone. -/
+theorem among_prods (S : List String) (ns : List Tree) :
+    (among S ns).length = ((ns.map Tree.prod).filter S.contains).length := by
+  rw [List.filter_map, List.length_map]
+  rfl
+
+/-- The kids of a `let` whose expression `rowExprs` reads. -/
+def letParts : List String := ["call", "ordinary_let_rhs", "propagate_let_rhs", "value_match", "value_if", "place"]
+
+theorem let_parts : (grammar.all fun pr => pr.name != "let_stmt" || decide (mostE letParts pr.rhs ≤ 1)) = true := by
+  decide +kernel
+
 /-! ## The nodes of a statement -/
 
-section Closed
-
-/-- A property that holds of a node's children where it holds of the node. -/
-def Down (C : Tree → Prop) : Prop := ∀ n k, C n → k ∈ n.kids → C k
-
-variable {C : Tree → Prop} (down : Down C)
-include down
-
-theorem down_stmt {n : Tree} (h : C n) : C n.stmt := by
-  unfold Tree.stmt
-  split
-  · exact down _ _ h List.mem_cons_self
-  · exact h
-
-theorem down_blocks {s : Tree} (h : C s) : ∀ b ∈ blocksOf s, ∀ x ∈ b, C x := by
-  have braced : ∀ {n x : Tree} {b : List Tree}, C n → b ∈ bracedBlocks n.kids → x ∈ b → C x :=
-    fun h hb hx => down _ _ h (mem_bracedBlocks hb hx)
-  have first : ∀ {n x : Tree}, C n → x ∈ (bracedBlocks n.kids).headD [] → C x := fun {n x} h hx => by
-    cases e : bracedBlocks n.kids with
-    | nil =>
-      rw [e] at hx
-      cases hx
-    | cons b bs =>
-      rw [e] at hx
-      exact braced h (by rw [e]; exact List.mem_cons_self) hx
-  have form : ∀ {s : Tree}, C s → ∀ b ∈ formBlocks s, ∀ x ∈ b, C x := by
-    intro s h b hb x hx
-    unfold formBlocks at hb
-    dsimp only at hb
-    repeat' split at hb
-    all_goals first
-      | (cases hb; done)
-      | exact braced h hb hx
-      | (rcases List.mem_append.mp hb with hb | hb
-         · exact braced h hb hx
-         · obtain rfl := List.mem_singleton.mp hb
-           obtain rfl := List.mem_singleton.mp hx
-           exact down _ _ h (List.mem_of_find?_eq_some (by assumption)))
-      | (obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hb
-         exact first (down _ _ h (List.mem_filter.mp ha).1) hx)
-      | (obtain rfl := List.mem_singleton.mp hb
-         exact first h hx)
-  intro b hb
-  unfold blocksOf at hb
-  dsimp only at hb
-  split at hb
-  · next v e =>
-    refine form ?_ b hb
-    unfold valueForm? at e
-    split at e
-    · exact down _ _ (down_stmt down h) (List.mem_of_find?_eq_some e)
-    · cases e
-  · exact form (down_stmt down h) b hb
-
-theorem down_stmtAt : ∀ {pos : SPos} {ss : List Tree} {s : Tree}, (∀ x ∈ ss, C x) → stmtAt ss pos = some s → C s
-  | [], _, _, _, h => by simp [stmtAt] at h
-  | [i], _, _, all, h => by
-    simp only [stmtAt] at h
-    exact all _ (List.mem_of_getElem? h)
-  | i :: k :: rest, _, _, all, h => by
-    simp only [stmtAt] at h
-    split at h
-    · next x hx =>
-      split at h
-      · next b hb =>
-        exact down_stmtAt (down_blocks down (all x (List.mem_of_getElem? hx)) b (List.mem_of_getElem? hb)) h
-      · cases h
-    · cases h
-
-end Closed
+export StatementNodes (Down down_stmt down_blocks down_stmtAt)
 
 theorem each_down (P : Tree → Prop) : Down (Each P) := fun _ _ h hk => h.kid hk
 
@@ -718,6 +802,11 @@ theorem guard_kid {s g : Tree} (hg : atomicGuard? s = some g) : g ∈ s.stmt.kid
     rw [cut]
     exact List.mem_cons_of_mem _ List.mem_cons_self
   · cases hg
+
+/-- Each statement of a function is one the grammar derives. -/
+theorem stmt_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns)
+    {pos : SPos} {s : Tree} (h : stmtAt f.body pos = some s) : Each Derived s.stmt :=
+  down_stmt (each_down Derived) (down_stmtAt (each_down Derived) (body_derived reads hf) h)
 
 /-- The trees typed at one position are those of one tree, a statement up to
 its guard or a guard, which is fit and has its nodes within the fuel its own

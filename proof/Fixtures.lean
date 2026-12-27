@@ -43,6 +43,8 @@ import Fixtures.ArgumentPathsTesting
 import Fixtures.ContractPositionsTesting
 import Fixtures.Determinism
 import Fixtures.Concurrency
+import Fixtures.ElementCells
+import Fixtures.ElementCellsTesting
 import Fixtures.HostSteps
 import Fixtures.BoundContextSchedules
 import Fixtures.Starvation
@@ -309,6 +311,8 @@ import Fixtures.HostCallRealizes
 import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.EntryArguments
+import Fixtures.EntryStartTesting
 import Fixtures.SiteViews
 import Fixtures.SourceHandles
 import Fixtures.ContextParts
@@ -363,7 +367,11 @@ import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.StartedArguments
+import Fixtures.StartedArgumentsTesting
+import Fixtures.ConstantBindingsTesting
+import Fixtures.TakenParts
 import Fixtures.JoinHistories
+import Fixtures.BodyReturns
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
@@ -379,6 +387,7 @@ import Fixtures.ReadCover
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.OwnWrites
+import Fixtures.WritePremises
 import Fixtures.RangesBelow
 import Fixtures.SiblingArguments
 import Fixtures.SiblingsApplied

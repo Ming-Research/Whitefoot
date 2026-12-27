@@ -202,10 +202,10 @@ def startBase (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell) 
   let act : ActId := (child, 0)
   let numbered := (List.range cells.length).zip cells
   let initial : List (String × Held) := numbered.filterMap fun (i, cl) =>
-    cl.family.initialCopy.map fun h => (copyName i, h)
+    cl.initialCopy.map fun h => (copyName i, h)
   let member : Strand P :=
     { id := child, frames := [{ point := entry, act, origin := child }], member := true,
-      starter := s, redirect := (numbered.map fun (i, cl) => (cl.cell, copyPlace act i)) ++ r.redirect,
+      starter := s, redirect := (numbered.map fun (i, cl) => (cl.places, copyPlace act i)) ++ r.redirect,
       within := r.holding, withinReadOnly := r.readOnly }
   ({ m with store := bindArgs m.store act (args ++ initial), strands := m.strands ++ [member],
             members := m.members ++ [(child, { origin := o, site, index := k, taken := true })] } :

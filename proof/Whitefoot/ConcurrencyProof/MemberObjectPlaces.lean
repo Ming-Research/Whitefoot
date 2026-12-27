@@ -74,9 +74,14 @@ structure Valid (o : ObjId) (r : Root) (m : Machine P) : Prop extends ValidAny o
 
 theorem initialAny [Code C P] (c : C) (root : RootTarget o r) :
     ValidAny o r (Machine.start c) := by
-  refine ⟨root, rfl, fun h => (h rfl).elim, fun h => (h rfl).elim, ?_,
-    fun _ => by first | exact Nat.zero_le _ | simp [Machine.counts, Machine.start]⟩
-  simp [Machine.start, Thread, Frames, HeldAway, Mode.begun]
+  have none : life (Machine.start c : Machine P) o = none ↔ (Machine.start c : Machine P).obj? o = none := by
+    unfold life
+    exact Option.map_eq_none_iff
+  refine ⟨root, rfl,
+    fun h => Nat.lt_of_not_le fun le => h (none.mpr (Machine.start_obj?_none.mpr le)),
+    fun h => Machine.start_created fun e => h (none.mpr e), ?_,
+    fun h => Machine.start_obj?_none.mp (none.mp h)⟩
+  simp [Machine.start, Machine.startAt, Thread, Frames, HeldAway, Mode.begun]
 
 theorem initial [Code C P] (c : C) (target : Target o r) :
     Valid o r (Machine.start c) :=
@@ -625,15 +630,13 @@ private theorem closed {handle dest : Place} {hs : List ObjId} {ps : List Pendin
 private theorem Quiet.reduce {reach : StrandReach} {acts : List ActId} {i : Nat}
     {cells : List Cell} (target : RootTarget o r) (away : Away r reach.writeHolding)
     (h : reduceCells m s reach acts i cells = .ok n) : Quiet o r m n := by
-  induction cells generalizing m i with
-  | nil => simp only [reduceCells, Except.ok.injEq] at h; subst n; exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at h
-    split at h <;> try contradiction
-    rename_i u hu
-    refine Quiet.trans ?_ (ih h)
+  refine reduceCells_keeps (R := Quiet o r m) h (fun ks reads => Quiet.emit s ?_) (fun a b x _ before hu => ?_)
+  · intro k hk
+    obtain ⟨_, _, _, rfl⟩ := reads k hk
+    simp [NoWrite]
+  · refine before.trans ?_
     have copies : ∀ L : Prop, ∀ k ∈ acts.map
-        (fun a => EvKind.access {kind := .read, place := copyPlace a i}), NoWrite L r k := by
+        (fun a => EvKind.access {kind := .read, place := x.copy a}), NoWrite L r k := by
       intro L k hk
       obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
       simp [NoWrite]
@@ -2022,6 +2025,28 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
         | read => exact (notRead hk).elim
         | write => exact (no hk).elim
         | consume => exact .inr ⟨rfl, cons hk⟩
+
+/-- The control of a row leaves what the row stored at the root of an object
+that had a record, unless the step leaves the object dead. -/
+theorem rowLeaves {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} {accs : List Access} {eff e : List Effect} (ok : Valid o r m)
+    (lookup : m.strand? t.id = some t) (frames : t.frames = f :: fs)
+    (move : applyControl env (m.afterRow t.id store evs) {t with steps := t.steps + 1}
+      f fs ctl accs eff = .next n e) (there : life m o ≠ none) (alive : life n o ≠ some false) :
+    n.store.root? r = store.root? r := by
+  obtain ⟨valid, live, root, _, orig, _⟩ := rowState ok.toValidAny t.id store evs
+  have origin : m.originOf t.id = f.origin := by
+    simp [Machine.originOf, lookup, Strand.origin, frames]
+  have good := ok.threads t (List.mem_of_find?_eq_some lookup)
+  have thread : Thread r (life (m.afterRow t.id store evs) o) {t with steps := t.steps + 1} := by
+    rw [live]; exact good
+  have a : Action o r f.origin (m.afterRow t.id store evs) n :=
+    control (t := {t with steps := t.steps + 1}) valid
+      (fun x hx => live.trans (Target.abs ok.target x hx)) (orig.trans origin) thread frames move
+  refine Classical.byContradiction fun diff => ?_
+  rcases a.changed (fun eq => diff (eq.symm.trans root)) with ⟨absent, _⟩ | dead
+  · exact there (live.symm.trans absent)
+  · exact alive dead
 
 private theorem runRow [Code C P] {c : C} {env : Env} {t : Strand P} {e : List Effect}
     (ok : ValidAny o r m) (abs : Abs r (life m o)) (lookup : m.strand? s = some t)

@@ -1,3 +1,4 @@
+import Whitefoot.Arrivals
 import Whitefoot.StateRows
 import Whitefoot.StatePlaces
 import Whitefoot.DeclaredInvariants
@@ -231,7 +232,14 @@ named constants hold at the start of an execution.
   the integer it is folded to where it is folded to one, and its type is no
   reference's [CONST-2].
 - `counts`: each value of `u64` is a value of the type a length is read at
-  [MSR-1]. -/
+  [MSR-1].
+- `integers`: an integer's value is of its own type alone, so that a clause
+  given a literal for a name reads what the literal's node holds [TYPE-1].
+- `unmeasured`: an integer's type has no measure [TYPE-12].
+- `parameters`: a parameter's name is an IDENT, so it is no referent's name and
+  none a statement declares (`referentBinding`, `declaredInBody`) [FORM-3].
+- `required`: each type invariant that a function's entry takes as a
+  requirement is one that a call of the function owes [REL-3]. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
   table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
@@ -285,6 +293,13 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
       ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
   counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
+  integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
+    ty = σ.int bits signed
+  unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned), σ.measure (σ.int bits signed) m w = none
+  parameters : ∀ f ∈ src.fns, ∀ x ∈ f.params, referentBinding x = none ∧ declaredInBody x = false
+  required : ∀ f ∈ src.fns, ∀ sig d, sp.entry f = some sig → sp.declared f.name = some d → ∀ x c,
+    (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting sig.ctx →
+      (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting d.ctx
 
 end Types
 

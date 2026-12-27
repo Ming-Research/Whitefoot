@@ -10,7 +10,7 @@ at and below the paths `free` admits (`ownedAlike_iff`). A transfer can make a
 new version that mixes the older one with what the store holds (`Mix`), as a
 loop's header does at the places the loop writes. Where the older content
 follows the store, so does the mix, with more paths free too (`follow_mix`): at
-each path the mix has the node of one of the two (`mix_node`).
+each path where the two have one node, the mix has it (`mix_node`).
 -/
 
 namespace Kernel
@@ -23,9 +23,6 @@ variable {free free' : Path → Bool}
 
 /-! ## The node of a mix -/
 
-theorem absent_numbers {a b : Bool} {i : Nat} (h : Sparse.absent a i = Sparse.absent b i) : a = b := by
-  cases a <;> cases b <;> simp_all [Sparse.absent]
-
 /-- An index past all that a list of paths names. -/
 theorem index_past : ∀ l : List Path, ∃ n, ∀ i, n ≤ i → [i] ∉ l
   | [] => ⟨0, fun _ _ => List.not_mem_nil⟩
@@ -37,55 +34,37 @@ theorem index_past : ∀ l : List Path, ∃ n, ∀ i, n ≤ i → [i] ∉ l
       omega
     · exact hn i (by omega) mem
 
-/-- A mix with parts of the kind of the first content's has the node of one of the
-two. Two maps differ there only in what an index with no entry holds, and an
-index none of the three has an entry at shows it. -/
-theorem node_first {o x z : Owned} (mix : Mix o x z) (head : SameParts o z) : z.node = o.node ∨ z.node = x.node := by
+/-- A mix of two contents with one node has that node, where its parts are of the
+kind of the first's. A map shows what an index with no entry holds at an index none
+of the three has an entry at. -/
+theorem node_first {o x z : Owned} (mix : Mix o x z) (head : SameParts o z) (same : o.node = x.node) :
+    z.node = o.node := by
   cases head with
-  | agg hp t ps qs len => exact .inl (by simp only [Owned.node, len])
+  | agg hp t ps qs len => simp only [Owned.node, len]
   | keyed m n =>
-    obtain ⟨i, hi⟩ := index_past ((Owned.keyed m).nodePaths ++ (Owned.keyed n).nodePaths ++ x.nodePaths)
-    have fresh := hi i (Nat.le_refl i)
-    simp only [List.mem_append, not_or] at fresh
-    have atm : (Owned.keyed m).at? [i] = some (Sparse.absent m.numbers i) := unlisted _ i fresh.1.1
-    have atn : (Owned.keyed n).at? [i] = some (Sparse.absent n.numbers i) := unlisted _ i fresh.1.2
-    by_cases first : n.numbers = m.numbers
-    · exact .inl (by simp only [Owned.node, first])
-    have other : x.at? [i] ≠ none := by
-      intro none_
-      rcases mix.step i with h | h | ⟨_, _, _, _, hb, _⟩
-      · rw [atn, atm] at h
-        exact first (absent_numbers (Option.some.inj h))
-      · rw [atn, none_] at h
-        cases h
-      · rw [none_] at hb
-        cases hb
     cases x with
     | keyed k =>
+      have one : m.numbers = k.numbers := by simpa [Owned.node] using same
+      obtain ⟨i, hi⟩ := index_past ((Owned.keyed m).nodePaths ++ (Owned.keyed n).nodePaths ++ (Owned.keyed k).nodePaths)
+      have fresh := hi i (Nat.le_refl i)
+      simp only [List.mem_append, not_or] at fresh
+      have atm : (Owned.keyed m).at? [i] = some (Sparse.absent m.numbers i) := unlisted _ i fresh.1.1
+      have atn : (Owned.keyed n).at? [i] = some (Sparse.absent n.numbers i) := unlisted _ i fresh.1.2
       have atk : (Owned.keyed k).at? [i] = some (Sparse.absent k.numbers i) := unlisted _ i fresh.2
-      by_cases second : n.numbers = k.numbers
-      · exact .inr (by simp only [Owned.node, second])
-      · have one : m.numbers = k.numbers := by
-          revert first second
-          cases n.numbers <;> cases m.numbers <;> cases k.numbers <;> simp
-        have same := mix.at_same (q := [i]) (by rw [atm, atk, one])
-        rw [atn, atm] at same
-        exact absurd (absent_numbers (Option.some.inj same)) first
-    | agg => exact absurd (unlisted _ i fresh.2) other
-    | int => exact absurd (unlisted _ i fresh.2) other
-    | float => exact absurd (unlisted _ i fresh.2) other
-    | unit => exact absurd (unlisted _ i fresh.2) other
-    | handle => exact absurd (unlisted _ i fresh.2) other
+      have here := mix.at_same (q := [i]) (by rw [atm, atk, one])
+      rw [atn, atm] at here
+      simp only [Owned.node, Sparse.absent_injective (Option.some.inj here)]
+    | _ => simp [Owned.node] at same
 
-theorem mix_node {o x z : Owned} (mix : Mix o x z) : z.node = o.node ∨ z.node = x.node := by
+theorem mix_node {o x z : Owned} (mix : Mix o x z) (same : o.node = x.node) : z.node = x.node := by
   have whole := mix
   cases mix with
-  | left => exact .inl rfl
-  | right => exact .inr rfl
+  | left => exact same
+  | right => rfl
   | parts _ _ _ head =>
     rcases head with head | head
-    · exact node_first whole head
-    · exact (node_first whole.symm head).symm
+    · exact (node_first whole head same).trans same
+    · exact node_first whole.symm head same.symm
 
 /-! ## A mix follows the store -/
 
@@ -102,9 +81,7 @@ theorem alike_mix {o x z : Owned} (mix : Mix o x z) (h : ownedAlike free o x = t
     · rw [e]
     · rw [hu, hv] at same
       rw [hw, hv]
-      rcases mix_node m with n | n
-      · exact (congrArg some n).trans same
-      · exact congrArg some n
+      exact congrArg some (mix_node m (Option.some.inj same))
 
 /-- The same of contents that may be absent, where more paths are free. -/
 theorem follow_mix (more : ∀ q, free q = true → free' q = true) {o x z : Option Owned}
