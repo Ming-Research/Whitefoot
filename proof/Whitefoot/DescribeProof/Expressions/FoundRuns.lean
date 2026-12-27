@@ -371,7 +371,8 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   cases own'
   obtain ⟨nodes, content, isVal⟩ := run_formed laws well (e := st.canonTerm (.sub (.name hi) (.name lo)))
     (ts := (st.targetsOf st.nodes.length ref).filterMap (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi)))
-    (t := { t with ver, capture := .interval mode (st.canon lo) (st.canon hi) (some (st.canon ref)), projection := none })
+    (t := { t with ver, capture := .interval mode (st.canon lo) (st.canon hi) (some (st.canon ref)),
+      projection := st.projectionOf t.root })
     rfl formed fresh freshLen (bne_iff_ne.1 apart) refers (found_part (fun x y made => by
       unfold State.sliceTarget at made
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
