@@ -1,0 +1,235 @@
+import Whitefoot.ConcurrencyProof.ReplaySteps
+import Whitefoot.DescribeProof.CallPath
+import Whitefoot.DescribeProof.Since
+import Whitefoot.OwnProofs.CallWrites
+
+/-!
+# Finding the row that returned to a caller
+
+Track the saved frame, including its resume point, below the running
+frame. A pop exposing that frame makes it ready at once. Hence the last
+step before the caller's next arrival executed the returning row, even
+if other strands took steps while that row was ready.
+-/
+
+namespace Kernel.DescribeProof.Returns
+
+open ReadyArrivalsProof Others Strands
+
+section Stack
+
+variable {P C Ty : Type} {s : StrandId} {m n : Machine P} {saved : Frame P}
+
+private def Suspended (m : Machine P) (s : StrandId) (saved : Frame P) : Prop :=
+  ∃ st f fs, m.strand? s = some st ∧ st.frames = f :: fs ∧ saved ∈ fs
+
+variable [Code C P] {R : Realized C P Ty}
+
+private theorem Suspended.not_ready {c : C} {env : Env} (wait : Suspended m s saved)
+    (reach : Reaches c env (Machine.start c) m)
+    {f : Frame P} (ready : Ready m s f) (same : f.act = saved.act) : False := by
+  obtain ⟨x, g, fs, look, frames, mem⟩ := wait
+  obtain ⟨_, y, found, _, _, _, gs, top⟩ := ready
+  obtain rfl := Option.some.inj (look.symm.trans found)
+  obtain ⟨headEq, tailEq⟩ := List.cons.inj (top.symm.trans frames)
+  subst g fs
+  have shape : FrameReach.keys x = FrameReach.key f :: gs.map FrameReach.key := by
+    rw [FrameReach.keys, top, List.map_cons]
+  apply running_apart (FrameReach.struct_reaches reach) (List.mem_of_find?_eq_some look) shape
+  exact List.mem_map.mpr ⟨FrameReach.key saved, List.mem_map.mpr ⟨_, mem, rfl⟩, same.symm⟩
+
+/-- The pop that exposes the waiting frame has no release or other
+pending work between the return and the caller's next row. -/
+private theorem popped {st : Strand P} {k : Frame P} {rest : List (Frame P)} {rs : List Owned}
+    {store : Store} {events : List RowEvent}
+    (step : stepBy R.code R.env m s = some n) (live : n.ended = none)
+    (look : m.strand? s = some st) (due : st.pending = []) (mode : st.mode = .run)
+    (stack : st.frames = k :: saved :: rest) (ran : R.result m st k = .ok store events (.ret rs)) :
+    Ready m s k ∧ Ready n s saved := by
+  obtain ⟨_, _, raw, _⟩ := ConsumeKeeps.stepBy_commit step
+  obtain ⟨going, ⟨x, hx, active⟩, _⟩ := stepStrand_next_shape raw
+  obtain rfl := Option.some.inj (look.symm.trans hx)
+  obtain ⟨_, _, control, rfl⟩ := ReplaySteps.rowNextOf step look due mode stack ran
+  obtain ⟨y, wrote, rfl, _, _⟩ := applyControl_ret_cons control
+  have strands : y.strands = m.strands := by
+    rw [writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
+      ReplaySteps.rowMachine_strands]
+  refine ⟨⟨going, st, look, active, due, mode, _, stack⟩, live,
+    { st with steps := st.steps + 1, frames := saved :: rest }, ?_, active, due, mode, rest, rfl⟩
+  rw [ExitOthers.commit_strand?]
+  refine FrameStep.strand?_setStrand_self y (y := st) (ExitOthers.strand_id look) ?_
+  unfold Machine.strand?
+  rw [strands]
+  exact look
+
+variable [DecidableEq Ty]
+
+private theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
+    (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached n)
+    (step : stepAt R.code R.env m from_ = some n) (live : n.ended = none) :
+    Suspended n s saved ∨
+      Ready n s saved ∧ stepBy R.code R.env m s = some n ∧
+      ∃ st k rest store events rs, Ready m s k ∧ m.strand? s = some st ∧
+        st.frames = k :: saved :: rest ∧ R.result m st k = .ok store events (.ret rs) := by
+  obtain ⟨st, f, fs, look, frames, mem⟩ := wait
+  by_cases host : from_ = .host s
+  · subst from_
+    obtain ⟨x, k, d, ws, p, _, found, _, _, _, _, strands⟩ := HostCalls.produced_strands step
+    obtain rfl := Option.some.inj (look.symm.trans found)
+    left
+    refine ⟨{ st with mode := .host k d ws p (some (R.env.inputs.hostOutcome st.origin k)) }, f, fs, ?_, frames, mem⟩
+    show strandAt n.strands _ = _
+    rw [strands]
+    exact strandAt_setL_self look rfl
+  by_cases own : from_ = .strand s
+  · subst from_
+    have taken : R.StepFrom m s st n :=
+      ⟨reach, run.agree, look, step, run.share, run, next.2.2.2.2⟩
+    obtain ⟨z, found, moved⟩ := CallWrites.own_move taken
+    cases moved with
+    | same kept => exact .inl ⟨z, f, fs, found, kept.trans frames, mem⟩
+    | top was now =>
+      obtain ⟨rfl, rfl⟩ := List.cons.inj (was.symm.trans frames)
+      exact .inl ⟨z, _, _, found, now, mem⟩
+    | push _ _ was _ now =>
+      obtain ⟨rfl, rfl⟩ := List.cons.inj (was.symm.trans frames)
+      exact .inl ⟨z, _, _, found, now, List.mem_cons_of_mem _ mem⟩
+    | @pop k cs _ _ _ due mode ran was now =>
+      obtain ⟨eq, restEq⟩ := List.cons.inj (was.symm.trans frames)
+      subst k cs
+      cases fs with
+      | nil => cases mem
+      | cons b rest =>
+        rcases List.mem_cons.mp mem with rfl | deeper
+        · obtain ⟨before, after⟩ := popped (R := R) step live look due mode frames ran
+          exact .inr ⟨after, step, st, f, rest, _, _, _, before, look, frames, ran⟩
+        · exact .inl ⟨z, b, rest, found, now, deeper⟩
+  · exact .inl ⟨st, f, fs, (record_kept reach look own host step live).trans look, frames, mem⟩
+
+private theorem suspended_since
+    (good : ∀ y, Reaches R.code R.env (Machine.start R.code) y → R.Reached y ∧ R.AgreedRun y)
+    {x : Machine P} {past : List (Machine P)} (first : Suspended x s saved) :
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
+      (x :: past) <:+ (y :: before) → y.ended = none →
+      (∀ n rest, (n :: rest) <:+ (y :: before) → past.length < rest.length → ¬ Ready n s saved) →
+      Suspended y s saved := by
+  intro before
+  induction before with
+  | nil =>
+    intro y _ sub _ _
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      exact first
+    · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
+  | cons z before ih =>
+    intro y ex sub live quiet
+    rcases List.suffix_cons_iff.mp sub with eq | sub
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      exact first
+    obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
+    have wait := ih z older sub (running_of_stepAt step)
+      fun n rest suffix => quiet n rest (suffix.trans (List.suffix_cons _ _))
+    obtain ⟨reach, run⟩ := good z (newest_reached older)
+    refine (wait.step reach run (good y (newest_reached ex)).1 step live).resolve_right fun ret =>
+      quiet y _ (List.suffix_refl _) ?_ ret.1
+    have := sub.length_le
+    simp only [List.length_cons] at this ⊢
+    omega
+
+end Stack
+
+section Source
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+  {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
+  {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g : Frame SourcePt}
+  {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+  {entry resume : SourcePt} {given : List (String × Held)} {dests : List Place}
+
+/-- The call must have run. Delaying it by a step would leave the same
+frame ready again before the arrival. -/
+private theorem suspended_first (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume)) :
+    ∃ x, (x :: made :: earlier) <:+ (m :: prior) ∧ Suspended x s { g with point := resume } := by
+  obtain ⟨x, from_, sub, step, live, changed⟩ :=
+    left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
+  have mine : from_ = .strand s := by
+    apply Classical.byContradiction
+    intro other
+    have away := not_supplied (R := w.realized src env start received) row.running (ready_away row.ready row.running) step
+    exact changed (record_kept (R := w.realized src env start received)
+      (owned_reached h free reach).1 row.running other away step live)
+  subst from_
+  obtain ⟨_, st, found, _, due, mode, callers, frames⟩ := id row.ready
+  obtain rfl := Option.some.inj (row.running.symm.trans found)
+  obtain ⟨_, _, control, rfl⟩ := ReplaySteps.rowNextOf (c := R.started src start received) step row.running due
+    mode frames row.row
+  have kept := Strands.call_strands control
+  let k : Frame SourcePt :=
+    { point := entry, act := (g.origin, ((ReplaySteps.rowMachine made strand.id store events).counts g.origin).acts),
+      dests, origin := g.origin }
+  refine ⟨_, sub, { strand with steps := strand.steps + 1, frames := k :: { g with point := resume } :: callers },
+    k, _, ?_, rfl, List.mem_cons_self⟩
+  rw [ExitOthers.commit_strand?]
+  unfold Machine.strand?
+  rw [kept, ReplaySteps.rowMachine_strands]
+  exact strandAt_setL_self row.running rfl
+
+/-- Find the callee's actual return. Its machine is the immediate
+predecessor of the caller's arrival. `atEnd` includes the last row's
+events and precedes the writes of the results by its control. -/
+theorem callee_ends (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume)) :
+    ∃ n later under k rest store' events' rs, prior = n :: later ∧
+      stepBy (R.started src start received) env n s = some m ∧ n.strand? s = some under ∧
+      under.frames = k :: { g with point := resume } :: rest ∧
+      execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok store' events' (.ret rs) ∧
+      CalleeEnds R src prior s g.act earlier k rs (n.afterRow s store' events') := by
+  let saved := { g with point := resume }
+  have good : ∀ y, Reaches (R.started src start received) env (Machine.start (R.started src start received)) y →
+      (w.realized src env start received).Reached y ∧ (w.realized src env start received).AgreedRun y :=
+    fun _ reach => owned_reached h free reach
+  have reach := newest_reached ex
+  have origin := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
+  have own : saved.act = f.readAct := (read_ready h free origin row.ready).symm.trans row.own
+  have back : f.act = saved.act := (read_ready h free reach ready).symm.trans own.symm
+  obtain ⟨x, sub, first⟩ := suspended_first h free ex ready arrives row
+  have before : (x :: made :: earlier) <:+ prior := by
+    rcases List.suffix_cons_iff.mp sub with eq | sub
+    · have same := (List.cons.inj eq).1
+      subst x
+      exact (first.not_ready reach ready back).elim
+    · exact sub
+  cases prior with
+  | nil => exact absurd (List.suffix_nil.mp before) (List.cons_ne_nil _ _)
+  | cons n later =>
+    obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
+    have lt : earlier.length < later.length := by
+      have := before.length_le
+      simp only [List.length_cons] at this
+      omega
+    have wait : Suspended n s saved := by
+      refine suspended_since (R := w.realized src env start received) good first later n older before
+        (running_of_stepAt step) ?_
+      intro y rest sub' size there
+      have reached := newest_reached (execution_suffix _ y rest older sub')
+      exact row.last y rest sub' (Nat.lt_trans (Nat.lt_succ_self _) size) _
+        ((read_ready h free reached there).trans own) there
+    obtain ⟨reached, run⟩ := good n (newest_reached older)
+    rcases wait.step reached run (good m reach).1 step ready.1 with still |
+        ⟨_, taken, under, k, rest, store', events', rs, atRow, found, frames, ran⟩
+    · exact (still.not_ready reach ready back).elim
+    refine ⟨n, later, under, k, rest, store', events', rs, rfl, taken, found, frames, ran,
+      ⟨⟨under, n, later, saved, rest, ?_, lt, frames, rfl⟩⟩⟩
+    exact { before := List.suffix_refl _, ready := atRow, running := found, row := ⟨_, _, ran, rfl⟩ }
+
+end Source
+
+end Kernel.DescribeProof.Returns
