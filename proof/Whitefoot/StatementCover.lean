@@ -276,7 +276,7 @@ def operandCoversTest (c : SiteCode) (stands : SitePlace → Option Place) (m : 
   | _, _, _ => true
 
 /-- The accesses the step from `m` to `m'` makes for member `y`. -/
-def stepAccesses (m m' : Machine SourcePt) (y : StrandId) : List Access :=
+def memberStepAccesses (m m' : Machine SourcePt) (y : StrandId) : List Access :=
   (List.range (m'.trace.size - m.trace.size)).filterMap fun j =>
     match m'.trace[m.trace.size + j]? with
     | some ⟨_, .access a, origin, _⟩ =>
@@ -286,11 +286,11 @@ def stepAccesses (m m' : Machine SourcePt) (y : StrandId) : List Access :=
 /-- Whether each of them passes `accessCoveredTest`. -/
 def statementCoversTest (c : SiteCode) (stands : SitePlace → Option Place) (m m' : Machine SourcePt)
     (y s : StrandId) (k : MemberKey) (pt : Option SourcePt) : Bool :=
-  (stepAccesses m m' y).all (accessCoveredTest c stands m y s k pt)
+  (memberStepAccesses m m' y).all (accessCoveredTest c stands m y s k pt)
 
-theorem mem_stepAccesses {m m' : Machine SourcePt} {y : StrandId} {i : Nat} {e : Event} {a : Access}
+theorem mem_memberStepAccesses {m m' : Machine SourcePt} {y : StrandId} {i : Nat} {e : Event} {a : Access}
     (from_ : m.trace.size ≤ i) (there : m'.trace[i]? = some e) (kind : e.kind = .access a)
-    (program : m'.objectReleaseAt i = false) (inside : y <+: e.origin) : a ∈ stepAccesses m m' y := by
+    (program : m'.objectReleaseAt i = false) (inside : y <+: e.origin) : a ∈ memberStepAccesses m m' y := by
   have below : i < m'.trace.size := (Array.getElem?_eq_some_iff.mp there).1
   have same : m.trace.size + (i - m.trace.size) = i := by omega
   refine List.mem_filterMap.mpr ⟨i - m.trace.size, List.mem_range.mpr (by omega), ?_⟩
@@ -305,7 +305,7 @@ theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Pl
     {y s : StrandId} {k : MemberKey} {pt : Option SourcePt} (h : statementCoversTest c stands m m' y s k pt = true) :
     StatementCovers c (testReading stands) m m' y s k pt := by
   intro i e a from_ there kind program inside
-  have ok := List.all_eq_true.mp h a (mem_stepAccesses from_ there kind program inside)
+  have ok := List.all_eq_true.mp h a (mem_memberStepAccesses from_ there kind program inside)
   unfold accessCoveredTest at ok
   simp only [Bool.or_eq_true, Bool.and_eq_true] at ok
   rcases ok with own | ⟨others, told⟩

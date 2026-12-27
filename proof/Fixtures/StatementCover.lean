@@ -76,7 +76,7 @@ def otherTouches (c : SiteCode) (forced : List String) (m m' : Machine SourcePt)
       match c.launching? q with
       | some s => (s.cells c.base.params c.base.source).any (·.root == r)
       | none => ((x.stmt? q.pos).bind (x.accumulates q.pos)).any fun (a : MemberCtx.Accumulation) => a.cell == i
-    if (stepAccesses m m' y).any fun a => x.cells.zipIdx.any fun (r, i) =>
+    if (memberStepAccesses m m' y).any fun a => x.cells.zipIdx.any fun (r, i) =>
         ((ownerFor m y r).any fun act => (Place.binding act r).overlaps (m.standsFor a.place)) && !accumulates i r
     then [q.pos] else []
   | _, _ => []
@@ -112,7 +112,7 @@ def Table.after (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Table :=
 def judge (c : SiteCode) (forced : List String) (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Found :=
   (m.members.filter fun (y, _) => (m.baseFrame? y).isSome).foldl (init := {}) fun found (y, k) =>
     let pt := (t.now y).next y m s
-    let accs := stepAccesses m m' y
+    let accs := memberStepAccesses m m' y
     let outside := (accs.filter fun a => !ownRootB y (m.standsFor a.place).root).length
     let own := (m.ownRow? y s).isSome
     let bad := accs.filter fun a => !accessCoveredTest c (stands m y s pt) m y s k pt a
