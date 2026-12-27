@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.Forms.Returning.AtReturn
+import Whitefoot.DescribeProof.Forms.Returning.Back
 import Whitefoot.DescribeProof.Forms.Returning.Stages
 import Whitefoot.OwnProofs.StepSharesReturns
 
@@ -87,7 +87,7 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none ∧
       objectOf (R.params src) (R.source src) e = none)
     (jumps : PlainJump R src m f strand) :
-    ReturningStep R src m prior s f st0 inputs strand fn := by
+    ReturningStep R src m prior s f strand fn st0 inputs := by
   obtain ⟨es, i, second⟩ := x
   obtain ⟨kind, exprs, _, startAt⟩ := ListStage.stage (pt := f.point) (s0 := s0) stage
   rcases startAt with ⟨_, rfl, rfl⟩ | late
@@ -99,12 +99,34 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain ⟨e, at_⟩ : ∃ e, es[0]? = some e := ⟨_, List.getElem?_eq_getElem (by omega)⟩
   obtain ⟨whole, object⟩ := simple e (by
     change es.head? = some e
-    cases es <;> simpa using at_)
+    cases es with
+    | nil => cases at_
+    | cons => exact at_)
   have inside := h.return_typed premises.accepts premises.reads kind (e := e) (by rw [exprs]; exact List.mem_of_getElem? at_)
   have takes := stage_opens h premises expressions first stage at_ whole object inside
     (return_unselected (pos := f.point.pos) premises plain fun _ mem =>
       .inr (.inr (.inr ⟨0, List.mem_singleton.1 mem⟩))) (h.list_off premises 0) jumps
   exact ⟨fun is => by simp [prodAt, h.stands, kind] at is, fun _ _ _ ran _ => .inl (takes.1 _ _ _ ran), takes.2⟩
+
+/-- At phase 4 and at a join with nothing left to release, every
+listed edge exits. This also excludes a continuing witness to Reached. -/
+theorem Here.last_step (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
+    (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
+    (last : GivesBack (R.params src) (R.source src) fn f.point pi.stmt) (jumps : PlainJump R src m f strand) :
+    ReturningStep R src m prior s f strand fn st0 inputs := by
+  have does := h.back_takes premises free ex read last jumps
+  refine ⟨fun _ => by rcases last.phase with eq | eq <;> rw [eq] <;> decide, ?_, does.2⟩
+  intro t events c ran _
+  rcases does.1 _ _ _ ran with ⟨e, mem, _, noExit, _⟩ | ended
+  · rw [read.edges] at mem
+    obtain ⟨_, exit, _⟩ := back_edges last mem
+    rw [exit] at noExit
+    cases noExit
+  · exact .inr ended
 
 theorem returning_group (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -112,7 +134,7 @@ theorem returning_group (premises : DescribePremises w permits src env start rec
     (others : OthersKeep R src env m prior) (writes : WritesTake R src env start m prior)
     (takes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = .returning →
       ∀ strand, m.strand? s = some strand → PlainJump R src m f strand → ∃ fn s0 st0 inputs,
-        Here R src m prior s f strand fn s0 st0 inputs ∧ ReturningStep R src m prior s f st0 inputs strand fn) :
+        Here R src m prior s f strand fn s0 st0 inputs ∧ ReturningStep R src m prior s f strand fn st0 inputs) :
     GroupTakesEdges .returning R src env start m prior := by
   exact {
     goes := fun described s f ready group noCall n next g step live _ found on same strand t events c look row => by
