@@ -182,7 +182,8 @@ read, over the names they read by. -/
 theorem row_at (caller : p.caller = none) (found : src.fn? p.fn = some fn) (name : p.fn = fn.name)
     (stands : stmtAt fn.body p.pos = some s0) (stage : listStage? prm src fn.name s0.stmt p.phase = none)
     (rowed : Rowed fn p s0 s) (named : NamedAt fn p s0 rd written) :
-    ∃ pi : PosInfo, pi.stmt = s ∧ pi.scope = rd.names ∧ ∀ act, sourceRowOf prm src posInfo p act =
+    ∃ pi : PosInfo, pi.stmt = s ∧ pi.scope = rd.names ∧
+      statementRead fn p = some (s, rd.names, pi.fuel) ∧ ∀ act, sourceRowOf prm src posInfo p act =
       stmtRow (fun q _ => q) prm src posInfo ⟨fn.name, p.pos, 0, none⟩ act fn pi := by
   obtain ⟨n, pos, phase, c⟩ := p
   cases (show c = none from caller)
@@ -195,10 +196,13 @@ theorem row_at (caller : p.caller = none) (found : src.fn? p.fn = some fn) (name
   have found : src.fn? fn.name = some fn := found
   rcases rowed with ⟨zero, none_, rfl⟩ | ⟨eleven, m, moved, rfl⟩
   · rcases named with ⟨_, names, _⟩ | ⟨m, some_, _⟩
-    · refine ⟨pi, st, sc.trans names.symm, fun act => ?_⟩
+    · have none_ : partMove? pi.scope pi.stmt = none := by rw [sc, st]; exact none_
+      refine ⟨pi, st, sc.trans names.symm, ?_, fun act => ?_⟩
+      · unfold statementRead
+        simp only [info, Option.map_some, none_]
+        rw [st, sc, names]
       have zero : phase = 0 := zero
       subst zero
-      have none_ : partMove? pi.scope pi.stmt = none := by rw [sc, st]; exact none_
       unfold sourceRowOf sourceRowWith
       simp only [found, info, stage, none_]
     · rw [none_] at some_
@@ -207,10 +211,13 @@ theorem row_at (caller : p.caller = none) (found : src.fn? p.fn = some fn) (name
     · rw [none_] at moved
       cases moved
     · obtain rfl := Option.some.inj (some_.symm.trans moved)
-      refine ⟨{ pi with stmt := m'.stmt, scope := m'.names pos ++ pi.scope }, rfl, by rw [names, sc], fun act => ?_⟩
+      have moved : partMove? pi.scope pi.stmt = some m' := by rw [sc, st]; exact moved
+      refine ⟨{ pi with stmt := m'.stmt, scope := m'.names pos ++ pi.scope }, rfl, by rw [names, sc], ?_, fun act => ?_⟩
+      · unfold statementRead
+        simp only [info, Option.map_some, moved]
+        rw [sc, names]
       have eleven : phase = afterPartMove := eleven
       subst eleven
-      have moved : partMove? pi.scope pi.stmt = some m' := by rw [sc, st]; exact moved
       unfold sourceRowOf sourceRowWith
       simp only [found, info, stage, moved]
       rfl
@@ -231,7 +238,8 @@ structure At (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : SourceFn) (
   found : (R.source src).fn? p.fn = some fn
   listed : (s, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn p
   one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1
-  row : ∃ pi : PosInfo, pi.stmt = s ∧ pi.scope = rd.names ∧ ∀ act,
+  row : ∃ pi : PosInfo, pi.stmt = s ∧ pi.scope = rd.names ∧
+    statementRead fn p = some (s, rd.names, pi.fuel) ∧ ∀ act,
     sourceRowOf (R.params src) (R.source src) posInfo p act =
       stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, p.pos, 0, none⟩ act fn pi
   inside : ∀ e ck, RowCall s e → e.kids = [.node "call" ck] → (p.pos, written e) ∈ typedExprs fn

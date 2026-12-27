@@ -477,10 +477,11 @@ theorem startRow_evaluates {r : StrandReach} {act : ActId} {fuel' : Nat} {g : So
 theorem row_stmt (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (site : (R.code src).siteAt f.point = none) :
-    ∃ pi : PosInfo, pi.stmt = tree ∧ pi.scope = rd.names ∧ Code.rowAt (R.code src) f.point f.act =
+    ∃ pi : PosInfo, pi.stmt = tree ∧ pi.scope = rd.names ∧
+      statementRead fn f.point = some (tree, rd.names, pi.fuel) ∧ Code.rowAt (R.code src) f.point f.act =
       stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, f.point.pos, 0, none⟩ f.readAct fn pi := by
-  obtain ⟨pi, st, sc, row⟩ := at_.row
-  refine ⟨pi, st, sc, ?_⟩
+  obtain ⟨pi, st, sc, read, row⟩ := at_.row
+  refine ⟨pi, st, sc, read, ?_⟩
   rw [H.own ready found]
   exact (SiteCode.rowAt_base site f.act).trans (row f.act)
 
@@ -510,7 +511,7 @@ theorem call_leads (H : Known w permits src env start received m prior) (ready :
     (plain : tree.prod = "set_stmt" → updateOf (R.params src) (R.source src) tree = none) :
     CallShape.Leads (Evaluates R src strand.reach rd f.readAct as (Entered g))
       (Code.rowAt (R.code src) f.point f.act) := by
-  obtain ⟨pi, st, sc, row⟩ := row_stmt H ready found at_ site
+  obtain ⟨pi, st, sc, _, row⟩ := row_stmt H ready found at_ site
   subst st
   rw [row]
   rcases CallShape.stmtRow_calls (mk := fun q _ => q) (info := posInfo) (name := fn.name) (pos := f.point.pos)
@@ -526,7 +527,7 @@ theorem start_leads (H : Known w permits src env start received m prior) (ready 
     (plain : tree.prod = "let_stmt" → (formOf tree).any (·.2 == "tuple") = false) :
     CallShape.Leads (Evaluates R src strand.reach rd f.readAct as Started)
       (Code.rowAt (R.code src) f.point f.act) := by
-  obtain ⟨pi, st, sc, row⟩ := row_stmt H ready found at_ site
+  obtain ⟨pi, st, sc, _, row⟩ := row_stmt H ready found at_ site
   subst st
   rw [row]
   rcases CallShape.stmtRow_starts (mk := fun q _ => q) (info := posInfo) (name := fn.name) (pos := f.point.pos)

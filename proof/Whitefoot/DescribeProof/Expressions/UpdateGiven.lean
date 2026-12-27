@@ -45,7 +45,7 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
     rw [is] at declared
     obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.1 declared
     exact ⟨rfl, rfl⟩
-  obtain ⟨pi, stEq, sc, row⟩ := row_stmt H ready found at_ (siteless H ready ran evaluates)
+  obtain ⟨pi, stEq, sc, _, row⟩ := row_stmt H ready found at_ (siteless H ready ran evaluates)
   subst tree
   obtain ⟨resume, eq⟩ := CallShape.stmtRow_updates (mk := fun q _ => q) (info := posInfo)
     (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) (f := fn) kind update
