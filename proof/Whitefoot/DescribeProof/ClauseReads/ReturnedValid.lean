@@ -159,7 +159,7 @@ theorem returned_valid (h : DescribePremises w permits src env start received)
       show placesAt _ _ _ _ x = _
       unfold placesAt
       rw [own]
-    rw [ready_own h free reach returns.ready] at here
+    rw [Others.read_ready h free reach returns.ready] at here
     exact Option.some.inj (here.symm.trans place)
   suffices core : ∃ n₁ : Machine SourcePt, (R.reading src n later s k).entry = n₁.store ∧
       (n₁.store.root? (.binding k.act x) = some held →

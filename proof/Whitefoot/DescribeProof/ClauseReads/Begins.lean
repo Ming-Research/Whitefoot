@@ -327,8 +327,8 @@ theorem entry_begins (h : DescribePremises w permits src env start received)
     (begins : Begins (n :: later) s f.act n₁ earlier) : (R.reading src n later s f).entry = n₁.store := by
   obtain ⟨sub, ⟨g, now, act⟩, fresh⟩ := begins
   have ex₁ := execution_suffix _ n₁ earlier ex sub
-  have own : f.readAct = f.act := ready_own h free (newest_reached ex) ready
-  have own₁ : g.readAct = f.act := (ready_own h free (newest_reached ex₁) now).trans act
+  have own : f.readAct = f.act := Others.read_ready h free (newest_reached ex) ready
+  have own₁ : g.readAct = f.act := (Others.read_ready h free (newest_reached ex₁) now).trans act
   have nd := strandIds_nodup (newest_reached ex₁)
   obtain ⟨_, st, found, _, _, _, rest, frames⟩ := id now
   have first : ∃ r, (R.recordsOf src (n₁ :: earlier)).bind (·.get (s, f.act)) = some r ∧ r.entry = n₁.store := by
@@ -367,7 +367,7 @@ theorem entry_begins (h : DescribePremises w permits src env start received)
               (opens := (R.symbolic src).opens) older made ex₀ s f.act r (by rw [hw]; exact got)
           have reach' := newest_reached (execution_suffix _ made' earlier' ex₀ sub')
           have there := ready_there reach' ready'
-          rw [← ready_own h free reach' ready', own'] at there
+          rw [← Others.read_ready h free reach' ready', own'] at there
           exact new (there_from older made ex₀ sub' there)
       have e : R.recordsOf src (n₁ :: made :: older) = _ := recordsAt_cons (m := n₁) hw
       rw [← own₁, ← strand, ← frame] at none_ ⊢
