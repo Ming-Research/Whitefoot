@@ -219,6 +219,7 @@ def accumulating : List AccumulatedForms.Accepted :=
 
 #eval show IO Unit from do
   let found := accumulating.flatMap fun a => problems a.name a.source
-  unless accumulating.length == 8 && found.isEmpty do throw <| IO.userError ("\n".intercalate found)
+  unless accumulating.length == 9 do throw <| IO.userError s!"expected 9 accumulating calls, got {accumulating.length}"
+  unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
 
 end CalleeCover

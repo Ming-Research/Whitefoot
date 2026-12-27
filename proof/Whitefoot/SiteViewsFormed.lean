@@ -316,8 +316,12 @@ theorem memberOf_cellsTold {prm : RowParams} {src : Source} {f : SourceFn} {oute
 theorem cellAcc_congr {Q : Type} {J J' : Judges Q} (identity : J.identity = J'.identity) (body : J.body = J'.body)
     (callees : J.callees = J'.callees) (serves : Serves) (uses : List Use) (i : Nat) :
     J.cellAcc serves uses i = J'.cellAcc serves uses i := by
+  have same : J.bodyAcc = J'.bodyAcc := by
+    funext roots
+    unfold Judges.bodyAcc
+    rw [body, callees]
   unfold Judges.cellAcc
-  simp only [identity, Judges.bodyAcc, callees, body]
+  simp only [identity, same]
 
 /-- The judges of a source's sites accumulate alike, whichever members and
 certificates they are given. -/
