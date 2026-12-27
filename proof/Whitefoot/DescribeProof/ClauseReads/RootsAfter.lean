@@ -16,6 +16,9 @@ what the judgment says (`after_stands`):
   (`stands_left`);
 - after a row that goes on otherwise, at the first machine at which the strand
   runs in the activation again (`left_first`);
+- after a row that joins the contexts it started, at the machine right after it,
+  since what the strand can read is the same when it runs again
+  (`joined_since`);
 - after a row that makes a call, at the machine the call returned to, which is
   the premise `CallsKeepReads` (#2135).
 -/
@@ -375,14 +378,7 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
         exact misses z (by rw [← namesAre]; exact hz) none_
     rw [own] at key
     refine ⟨key, fun held there => ?_⟩
-    obtain ⟨n1, from_, sub, step, live1, changed⟩ :=
-      left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
-    have mine : stepBy (R.started src start received) env n s = some n1 := by
-      by_cases same : from_ = .strand s
-      · subst same
-        exact step
-      · have away := not_supplied (R := w.realized src env start received) row.running (ready_away row.ready row.running) step
-        exact absurd (record_kept (R := w.realized src env start received) owned row.running same away step live1) changed
+    obtain ⟨n1, sub, mine, _, _⟩ := left_by h free ex ready arrives row
     obtain ⟨_, _, _, _, _, _, stored, _⟩ := exit_step (ExitHistory.recording owned) row.ready row.running row.row mine
     refine emptied_counted (fun held' there' => ?_) there
     rw [← stored] at there'
@@ -390,40 +386,72 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
       (Place.binding f.readAct x) held' there'
   · -- The strand goes on in the activation at a later machine.
     have exits : ∀ gone rel next, c ≠ .scopeExit gone rel next := fun gone rel next eq => exits ⟨gone, rel, next, eq⟩
-    obtain ⟨rfl, y, later, sub, after, ⟨st, g', callers', found', mode', frames', read⟩, first, rfl⟩ :
-        ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧
-          Reader.RunsIn n' s f.readAct ∧
-          (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
-            between.length < later.length → ¬ Reader.RunsIn x s f.readAct) ∧ t = n'.view := by
+    obtain ⟨n1, sub1, mine, live1, changed⟩ := left_by h free ex ready arrives row
+    obtain ⟨rfl, y, later, sub, after, actsy, firsty, back⟩ : ends = [] ∧ ∃ y later, (y :: later) <:+ (m :: prior) ∧
+        earlier.length < later.length ∧ Acts y s g.act ∧
+        (∀ n' rest, (n' :: rest) <:+ later → earlier.length < rest.length → ¬ Acts n' s g.act) ∧
+        (Stands y.store y.trace b g.act x → Stands t.store t.trace b g.act x) ∧
+        ∀ held, t.store.root? (.binding f.readAct x) = some held → held.counted := by
       rcases moment with ⟨none_, _⟩ | ⟨n2, e2, g2, strand2, store2, events2, c2, row2, what⟩
       · exact absurd row.ready (none_ n earlier row.before g row.own)
-      · obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := row_same row row2
-        split at what
-        · exact absurd rfl (exits _ _ _)
-        · exact what
-    obtain ⟨n1, from_, sub1, step, live1, changed⟩ :=
-      left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
-    have mine : stepBy (R.started src start received) env n s = some n1 := by
-      by_cases same : from_ = .strand s
-      · subst same
-        exact step
-      · have away := not_supplied (R := w.realized src env start received) row.running (ready_away row.ready row.running) step
-        exact absurd (record_kept (R := w.realized src env start received) owned row.running same away step live1) changed
+      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := row_same row row2
+      by_cases joins : ∃ next, c = .join next
+      · -- The strand waits for the contexts it started, from the machine after the row.
+        obtain ⟨next, rfl⟩ := joins
+        obtain ⟨rfl, n1', sub', rfl⟩ := what
+        have here : g.act.1 = s := ready_own h free reach row.ready
+        obtain ⟨_, _, _, _, _, at_, same, new, trace, apart⟩ := joined_since h free ex ready arrives row sub'
+        refine ⟨rfl, m, prior, List.suffix_refl _, ?_, ?_, ?_, fun stood => ?_, fun held there => ?_⟩
+        · have := row.before.length_le
+          simp only [List.length_cons] at this
+          omega
+        · obtain ⟨_, st, found', _, _, run', callers', frames'⟩ := id ready
+          exact ⟨st, f, callers', found', run', frames',
+            ((Others.read_ready h free (newest_reached ex) ready).symm.trans own.symm)⟩
+        · rintro n' rest later size ⟨st', g'', callers'', found'', mode'', _, _⟩
+          have within : (n' :: rest) <:+ (m :: prior) := later.trans (List.suffix_cons _ _)
+          have past : (n1' :: n :: earlier) <:+ (n' :: rest) :=
+            List.suffix_of_suffix_length_le sub' within (by simp only [List.length_cons]; omega)
+          obtain ⟨_, z, _, foundz, _, which, _⟩ := joined_between h free ex ready arrives row sub' within past
+          obtain rfl := Option.some.inj (found''.symm.trans foundz)
+          rcases which with no | there
+          · exact no mode''
+          · exact row.last n' rest later size _ ((Others.read_ready h free
+              (newest_reached (execution_suffix (m :: prior) n' rest ex within)) there).trans own) there
+        · rcases stood with own_ | ⟨ref, held, ts, root, targets, valid⟩
+          · refine .inl ?_
+            obtain ⟨isOwn, w, there⟩ := own_
+            exact ⟨isOwn, w, (same.root (.binding g.act x) here).symm.trans there⟩
+          · refine .inr ⟨ref, held, ts, (same.root (.binding g.act x) here).symm.trans root, targets, ?_⟩
+            rw [trace] at valid
+            exact (valid_since new n1'.trace (fun e he q ts' base kind eq =>
+              (apart e he).1 q ts' base kind (by rw [eq]; exact here)) valid).1
+        · exact h.ownership.counted free n1' (newest_reached (execution_suffix (m :: prior) n1' (n :: earlier) ex sub'))
+            (Place.binding f.readAct x) held there
+      · obtain ⟨rfl, y, later, sub, after, ⟨st, g', callers', found', mode', frames', read⟩, first, rfl⟩ :
+            ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧
+              Reader.RunsIn n' s f.readAct ∧
+              (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
+                between.length < later.length → ¬ Reader.RunsIn x s f.readAct) ∧ t = n'.view := by
+          split at what
+          · exact absurd rfl (exits _ _ _)
+          · exact absurd ⟨_, rfl⟩ joins
+          · exact what
+        have reachy := newest_reached (execution_suffix (m :: prior) y later ex sub)
+        refine ⟨rfl, y, later, sub, after, ⟨st, g', callers', found', mode', frames', ?_⟩, ?_, id, fun held there =>
+          h.ownership.counted free y reachy (Place.binding f.readAct x) held there⟩
+        · rw [← Others.read_own h free reachy found' (by rw [frames']; exact List.mem_cons_self), read, own]
+        · rintro n' rest sub' size ⟨st', g'', callers'', found'', mode'', frames'', eq⟩
+          have sub'' : (n' :: rest) <:+ (m :: prior) := sub'.trans ((List.suffix_cons _ _).trans sub)
+          have reach' := newest_reached (execution_suffix (m :: prior) n' rest ex sub'')
+          refine first n' rest sub'' size (by have := sub'.length_le; simp only [List.length_cons] at this; omega)
+            ⟨st', g'', callers'', found'', mode'', frames'', ?_⟩
+          rw [Others.read_own h free reach' found'' (by rw [frames'']; exact List.mem_cons_self), eq, own]
+    obtain ⟨back, counted⟩ := back
     have exy := execution_suffix (m :: prior) y later ex sub
-    have reachy := newest_reached exy
     have livey : y.ended = none := runs_before ex ready.1 sub
     have between : (n1 :: n :: earlier) <:+ (y :: later) :=
       List.suffix_of_suffix_length_le sub1 sub (by simp only [List.length_cons]; omega)
-    have actsy : Acts y s g.act := by
-      refine ⟨st, g', callers', found', mode', frames', ?_⟩
-      rw [← Others.read_own h free reachy found' (by rw [frames']; exact List.mem_cons_self), read, own]
-    have firsty : ∀ n' rest, (n' :: rest) <:+ later → earlier.length < rest.length → ¬ Acts n' s g.act := by
-      rintro n' rest sub' size ⟨st', g'', callers'', found'', mode'', frames'', eq⟩
-      have sub'' : (n' :: rest) <:+ (m :: prior) := sub'.trans ((List.suffix_cons _ _).trans sub)
-      have reach' := newest_reached (execution_suffix (m :: prior) n' rest ex sub'')
-      refine first n' rest sub'' size (by have := sub'.length_le; simp only [List.length_cons] at this; omega)
-        ⟨st', g'', callers'', found'', mode'', frames'', ?_⟩
-      rw [Others.read_own h free reach' found'' (by rw [frames'']; exact List.mem_cons_self), eq, own]
     have usable : Usable b out x := by
       rw [at'.output, Joins.passEvents_fst]
       refine usable_out judged ?_
@@ -450,9 +478,9 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
         obtain rfl : b = b2 := Option.some.inj (body.symm.trans body2)
         obtain rfl : out = o2 := Option.some.inj (at'.left.symm.trans left2)
         exact stands_of_agrees agree usable
+    have stands := back stands
     rw [own] at stands
-    exact ⟨stands_push S stands, fun held there =>
-      h.ownership.counted free y reachy (Place.binding f.readAct x) held there⟩
+    exact ⟨stands_push S stands, counted⟩
 
 end DescribeProof.RootsLive
 end Kernel
