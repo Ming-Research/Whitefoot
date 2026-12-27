@@ -907,11 +907,31 @@ theorem sameStep_position {st : State σ} {eval : Term → Option Int} {idx : St
   | none => exact True.intro
   | some z => exact hi y e h z he
 
+theorem sameStep_kept {st : State σ} {eval : Term → Option Int} {idx : String → Option Int}
+    (hi : IndexAgrees st eval idx) {y : String} {e : Term} (h : st.positionMatches y e = true) :
+    SameStep idx (keptStep eval e) (.index y) := by
+  have plain : e.direct = true ∧ e.norm = e := by
+    unfold State.positionMatches at h
+    split at h
+    · exact ⟨rfl, by first | rfl | simp [Term.norm, Term.normAt]⟩
+    · exact ⟨rfl, by first | rfl | simp [Term.norm, Term.normAt]⟩
+    · cases h
+  have same := sameStep_position hi h
+  unfold keptStep
+  rw [plain.2]
+  cases he : eval e with
+  | none =>
+    simp only [plain.1, ↓reduceIte]
+    exact True.intro
+  | some z =>
+    rw [he] at same
+    exact same
+
 theorem matches_along {st : State σ} {kept : Term → Bool} {eval : Term → Option Int}
     {idx : String → Option Int} (hi : IndexAgrees st eval idx) :
     ∀ (steps : List SStep) (t : Term), State.pathNames.matchesSteps st kept t steps = true →
       Along idx (t.observation fun i =>
-        if kept i then ((eval i).map ObservationStep.index).getD .missing else .every) steps.reverse := by
+        if kept i then keptStep eval i else .every) steps.reverse := by
   intro steps
   induction steps with
   | nil =>
@@ -949,7 +969,7 @@ theorem matches_along {st : State σ} {kept : Term → Bool} {eval : Term → Op
         refine (ih t h).snoc ?_
         dsimp only
         rw [ite_eq_left hk]
-        exact sameStep_position hi hp
+        exact sameStep_kept hi hp
       | field _ => simp [State.pathNames.matchesSteps] at h
       | payload _ _ => simp [State.pathNames.matchesSteps] at h
     | _ => simp [State.pathNames.matchesSteps] at h

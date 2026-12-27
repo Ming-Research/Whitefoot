@@ -1182,9 +1182,10 @@ theorem regions_divide (d : FormalReads) (eval : Term → Option Int) (includeEn
     apply term_noGroup
     intro t sel
     split
-    · cases eval t with
-      | none => exact fun h => nomatch h
-      | some z => exact fun h => nomatch h
+    · unfold keptStep
+      split
+      · exact fun h => nomatch h
+      · split <;> exact fun h => nomatch h
     · exact fun h => nomatch h
   intro o ho
   rcases List.mem_append.1 ho with ho | ho
