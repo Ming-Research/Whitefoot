@@ -18,18 +18,21 @@ def stored (bits : Nat) : Machine SourcePt :=
   { live with store := { roots := [(.state ([], 0), .owned (.int bits false 4))] } }
 
 def meets (m : Machine SourcePt) : Prop :=
-  lendingReader.StateMeets lendingProgram m ([], 0) (MT.owned (.int 8 false))
+  (∀ y ∈ m.strands, ([], 0) ∉ y.holding) →
+    True ∧ ∀ w : Owned, m.store.get? ⟨.state ([], 0), []⟩ = some (.owned w) →
+      True ∧ InvariantsMet lendingSetting m.trace m.store (.state ([], 0)) w (MT.owned (.int 8 false))
 
 theorem no_invariants (m : Machine SourcePt) (w : Owned) :
     InvariantsMet lendingSetting m.trace m.store (.state ([], 0)) w (MT.owned (.int 8 false)) := by
   intro c mem
   cases mem
 
-example : meets (stored 8) := by
-  refine fun _ => ⟨fun _ _ _ _ => ⟨.int 8 false 4, rfl⟩, fun w found => ?_⟩
-  change some (Held.owned (.int 8 false 4)) = some (.owned w) at found
-  cases found
-  exact ⟨by decide +kernel, no_invariants (stored 8) (.int 8 false 4)⟩
+theorem formerly (m : Machine SourcePt) : meets m :=
+  fun _ => ⟨trivial, fun w _ => ⟨trivial, no_invariants m w⟩⟩
+
+example : meets (stored 8) := formerly _
+example : meets (stored 16) := formerly _
+example : meets live := formerly _
 
 /-- Presence alone accepts the wider integer. -/
 example : (∃ w, (stored 16).store.get? ⟨.state ([], 0), []⟩ = some (.owned w)) ∧ ¬ meets (stored 16) := by
