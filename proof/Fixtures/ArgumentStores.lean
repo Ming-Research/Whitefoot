@@ -68,6 +68,24 @@ example : ArgumentStoresAgree before after (took field) (moved field) :=
 
 example : after.get? (x.below [1]) = some (word 3) := rfl
 
+-- The parent still has its tag and width after both children are taken.
+private def sibling := x.below [1]
+private def onlyFirst := pair (.full (.int 64 false 7) (.vacant .nil))
+private def neither := pair (.vacant (.vacant .nil))
+
+example : ArgumentStoresAgree onlyFirst neither
+    (took field ++ [.access { kind := .consume, place := sibling } (some (word 3))]) (moved field) :=
+  agrees_of_take ((SameOff.of_put (s := before) (s' := after) (q := field) rfl).put
+    (p := sibling) (s' := onlyFirst) (t' := neither) rfl rfl rfl)
+
+example {a b : Store} {events : List RowEvent}
+    (agree : ArgumentStoresAgree a b events (moved field)) :
+    a.acts = b.acts ∧ (a.get? x).map Held.shape = (b.get? x).map Held.shape := by
+  refine ⟨agree.2.1, agree.2.2 x ?_⟩
+  intro d mem _
+  obtain rfl := List.mem_singleton.mp mem
+  decide +kernel
+
 -- A start cannot use the exception for an empty destination, even for
 -- the binding of the handle or where an event consumed that binding.
 example (dest : Option Place) :
