@@ -88,6 +88,21 @@ def ParametersReachStorage : Prop :=
             viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o) →
               ∃ rt, ParametersReach R w src m prior s f body fn b n o rt
 
+/-- The store types the referent of a valid binding before the next acts of
+the row. In particular, when an assignment calls an operation and then reads
+its target's subscript [SET-1], `OnEdge` starts the second transfer at
+`callContinuation` with the history of the evaluation and the valuation
+given by `FromCall`. Only the prefix up to the read has to be taken. -/
+def TypesReferentsOnEdge (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f acts st a held, OnEdge R src m prior s f acts st a held →
+    ∀ v, held v → CoversUnder (R.setting src) st a v →
+    ∀ root ver p h t ty, (root, ver) ∈ st.roots → a.place root = some p →
+      (R.setting src).refValid a.history p.root = true →
+      contentIn (evalAll (R.setting src) v st) ver = some h →
+      st.tyOf ver = some t → (R.setting src).referent t = some ty →
+      st.placesKnown ver = true → ReferentThere (R.setting src) a.store ty h
+
 /-- The places a root's version stands for, each with its type: the root's own, or
 where the root is a parameter's referent those the parameter's reference selects. -/
 def rootPlaces {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : List (Place × σ.Ty) :=

@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.HeldReferences.Edges
+import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.StateProof.Entry
 
 /-!
@@ -177,6 +178,221 @@ theorem entry_tracked (laws : StateLaws σ) (ha : EntryArrival σ sig a)
   · intro par way sourceTy g cap
     simp only [paramTarget] at cap
     cases hm : (formalReads σ sig x).mode <;> rw [hm] at cap <;> cases cap
+
+/-! ## The roots before the entry clauses add their reads -/
+
+private theorem entry_observed {r : String} {d : FormalReads} (hf : sig.formed = true)
+    (formal : (entryRoots σ sig).formal? r = some d) :
+    ∃ x t, (x, t, true) ∈ sig.params ∧ r = referentName x ∧ d = formalReads σ sig x := by
+  have mem := Growing.known_of_formal formal
+  rw [(entryRoots_shape hf).known] at mem
+  obtain ⟨⟨x, t, b⟩, hp, eq⟩ := List.mem_map.1 mem
+  obtain ⟨hp, ref⟩ := List.mem_filter.1 hp
+  have ref : b = true := ref
+  subst b
+  exact ⟨x, t, List.mem_reverse.1 hp, (congrArg Prod.fst eq).symm, (congrArg Prod.snd eq).symm⟩
+
+private theorem entry_kinds {r ver : String} (hf : sig.formed = true) (mem : (r, ver) ∈ (entryRoots σ sig).roots) :
+    ∃ t, ((entryRoots σ sig).node? ver = some ⟨ver, .ver .base, t⟩ ∧
+      ((r, t, false) ∈ sig.params ∨ ((entryRoots σ sig).formal? r).isSome = true) ∨
+      (r, t, true) ∈ sig.params ∧
+        (entryRoots σ sig).node? ver = some ⟨ver, .ver (.value ("&" ++ r)), t⟩) := by
+  rw [(entryRoots_shape hf).roots] at mem
+  obtain ⟨⟨x, t, b⟩, hp, here⟩ := List.mem_flatMap.1 mem
+  have hp := List.mem_reverse.1 hp
+  cases b with
+  | false =>
+    simp only [paramRoots, List.mem_singleton, Prod.mk.injEq] at here
+    rw [here.1, here.2]
+    exact ⟨t, .inl ⟨entry_node? hf hp (n := ⟨entryVerName x, .ver .base, t⟩) (by simp [paramNodes]), .inl hp⟩⟩
+  | true =>
+    obtain ⟨ty, ref⟩ := Option.isSome_iff_exists.1 (show (σ.referent t).isSome = true from
+      ((params_apart hf).2.2 _ hp).2)
+    simp only [paramRoots, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at here
+    rcases here with here | here
+    · rw [here.1, here.2]
+      exact ⟨t, .inr ⟨hp, entry_node? hf hp (n := ⟨entryVerName x, .ver (.value ("&" ++ x)), t⟩)
+        (by simp [paramNodes, ref])⟩⟩
+    · rw [here.1, here.2]
+      exact ⟨ty, .inl ⟨entry_node? hf hp (n := ⟨entryVerName (referentName x), .ver .base, ty⟩)
+        (by simp [paramNodes, ref]), .inr (by rw [(entry_formal hf hp).2]; rfl)⟩⟩
+
+theorem entry_known {r ver : String} (hf : sig.formed = true) (mem : (r, ver) ∈ (entryRoots σ sig).roots)
+    (known : (entryRoots σ sig).placesKnown ver = true) : ∃ t, (r, t, true) ∈ sig.params := by
+  obtain ⟨t, ⟨base, _⟩ | ⟨hp, _⟩⟩ := entry_kinds hf mem
+  · unfold State.placesKnown at known
+    cases len : (entryRoots σ sig).nodes.length with
+    | zero => rw [len] at known; cases known
+    | succ n =>
+      rw [len, State.targetsKnown, entry_canon hf, base] at known
+      cases known
+  · exact ⟨t, hp⟩
+
+private theorem entry_ordinary {r ver : String} (hf : sig.formed = true)
+    (mem : (r, ver) ∈ (entryRoots σ sig).roots) (ordinary : (entryRoots σ sig).formal? r = none) :
+    ∃ t b, (r, t, b) ∈ sig.params ∧ (entryRoots σ sig).tyOf ver = some t := by
+  obtain ⟨t, ⟨node, hp | formal⟩ | ⟨hp, node⟩⟩ := entry_kinds hf mem
+  · exact ⟨t, false, hp, by rw [State.tyOf, node]; rfl⟩
+  · rw [ordinary] at formal
+    cases formal
+  · exact ⟨t, true, hp, by rw [State.tyOf, node]; rfl⟩
+
+/-- A known version is the binding of a reference parameter. In particular
+it already has content, without a validity test on its binding. -/
+theorem entry_present (ha : EntryArrival σ sig a) (cover : CoversUnder σ (entryRoots σ sig) a v)
+    {r ver : String} (mem : (r, ver) ∈ (entryRoots σ sig).roots)
+    (known : (entryRoots σ sig).placesKnown ver = true) :
+    ∃ h, contentIn (evalAll σ v (entryRoots σ sig)) ver = some h ∧ ∀ w, h ≠ .owned w := by
+  obtain ⟨t, hp⟩ := entry_known ha.1 mem known
+  obtain ⟨p, h, place, held, _, _, ref⟩ := ha.2.2.2.1 r t true hp
+  obtain ⟨_, _, _, _, _, captured⟩ := ref rfl
+  rw [(entryRoots_root_mem ha.1 mem).1]
+  refine ⟨h, entryRoots_root_content ha v cover hp place held, ?_⟩
+  rintro w rfl
+  cases captured
+
+theorem entry_lasts (laws : StateLaws σ) (ha : EntryArrival σ sig a)
+    (cover : CoversUnder σ (entryRoots σ sig) a v) (args : ArgumentsLed σ sig a)
+    (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
+    Lasts σ (entryRoots σ sig) v a [] := by
+  obtain ⟨T, roots, given⟩ := args.1
+  refine ⟨EntryPlaces σ sig a v T, ?_, fun _ mem => nomatch mem⟩
+  refine ⟨fun u tu x tx one two => aligned_led laws T a.store u tu x tx one.2 two.2,
+    fun x _ here => ⟨x, here.1, covers_self x⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro r ver p ty mem ordinary place typed
+    obtain ⟨t, b, hp, eq⟩ := entry_ordinary ha.1 mem ordinary
+    obtain rfl := Option.some.inj (typed.symm.trans eq)
+    obtain ⟨empty, root⟩ := roots _ _ _ _ hp place
+    exact ⟨empty, cover_mem.2 ⟨_, _, mem, .inl ⟨ordinary, place⟩⟩, _, root, by rw [empty]; exact .nil _ _⟩
+  · intro r ver d p h ty mem formal _ place _ capture typed
+    obtain ⟨x, t, hp, rfl, rfl⟩ := entry_observed ha.1 formal
+    change a.place x = some p at place
+    change (a.place x).bind a.entry.get? = some h at capture
+    rw [place, ha.2.1] at capture
+    have held : a.store.get? p = some h := capture
+    obtain ⟨el, ref⟩ := Option.isSome_iff_exists.1 (show (σ.referent t).isSome = true from
+      ((params_apart ha.1).2.2 _ hp).2)
+    have node : (⟨entryVerName (referentName x), .ver .base, el⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+      entryRoots_node_of ha.1 hp (by simp [paramNodes, ref])
+    rw [(entryRoots_root_mem ha.1 mem).1] at typed
+    obtain rfl := Option.some.inj (typed.symm.trans (entry_tyOf laws ha.1 node))
+    exact entry_placed laws ha cover hp place held ref (given _ _ _ _ _ hp place held ref)
+  · intro r ver _ mem _ _ h t ty content typed ref known
+    obtain ⟨tx, hp⟩ := entry_known ha.1 mem known
+    have tracks := entry_tracked (T := T) laws ha cover args hp (fun p g el => given r tx p g el hp)
+    rw [← (entryRoots_root_mem ha.1 mem).1] at tracks
+    exact tracks h t ty content typed ref known
+  · intro r ver _ mem _ _ known w content
+    obtain ⟨h, held, ne⟩ := entry_present ha cover mem known
+    exact ne w (Option.some.inj (held.symm.trans content))
+  · intro r ver _ mem special _ _
+    refine Bool.eq_false_iff.2 fun known => ?_
+    obtain ⟨t, hp⟩ := entry_known ha.1 mem known
+    rcases special with formal | binding
+    · rw [formal?_of_name (entryRoots_names_param ha.1 hp)] at formal
+      cases formal
+    · have plain : referentBinding r = none := own _ hp
+      rw [plain] at binding
+      cases binding
+  · intro r ver n old y mem found
+    obtain ⟨_, ⟨node, _⟩ | ⟨_, node⟩⟩ := entry_kinds ha.1 mem <;>
+      rw [node] at found <;> cases found <;> exact fun eq => nomatch eq
+  · intro r d formal
+    obtain ⟨x, t, hp, rfl, rfl⟩ := entry_observed ha.1 formal
+    exact ⟨formal?_of_name (entryRoots_names_param ha.1 hp), own _ hp⟩
+  · intro r ver _ r' ver' p q mem ordinary _ _ other formal place there
+    obtain ⟨_, _, hp, _⟩ := entry_ordinary ha.1 mem ordinary
+    obtain ⟨d, observed⟩ := Option.isSome_iff_exists.1 formal
+    exact separate.values r (own _ hp) p place r' ⟨ver', other⟩
+      (FormalsApart.listed_known _ (Growing.known_of_formal observed)) q there
+
+open StateProof.Growing
+
+/-- Project coverage back past the reads of the clauses. A formal can only
+look up entry versions of parameters, all of which were already present. -/
+theorem entry_cover (laws : StateLaws σ) (hf : sig.formed = true) {st : State σ}
+    (like : Extend.QuietWF (entryRoots σ sig) st) (cover : CoversUnder σ st a v) :
+    CoversUnder σ (entryRoots σ sig) a v := by
+  have w := entryRoots_wellFormed laws hf
+  have w' := like.2.wellFormed
+  have sub := like.1.adds.nodes
+  have grow := like.1.adds.extends.1
+  refine ⟨cover.1, cover.2.1, choosesIn_of_extends grow trivial cover.2.2.1, ?_,
+    factsHold_of_extends w w' grow trivial cover.2.2.2.2⟩
+  rintro ⟨r, ver⟩ mem
+  obtain ⟨p, place, agrees⟩ := cover.2.2.2.1 (r, ver) (by rw [like.1.roots]; exact mem)
+  refine ⟨p, place, ?_⟩
+  obtain ⟨eq, isVer⟩ := entryRoots_root_mem hf mem
+  subst ver
+  have has := has_of_isVer isVer
+  have content := content_cases v w w' sub (.inl has)
+  have typed := tyOf_cases w w' sub (.inl has)
+  change RootAgreement st _ _ _ r (entryVerName r) p at agrees
+  change RootAgreement _ _ _ _ r (entryVerName r) p
+  unfold RootAgreement at agrees ⊢
+  rw [like.1.formal?] at agrees
+  cases formal : (entryRoots σ sig).formal? r with
+  | none =>
+    rw [formal] at agrees
+    obtain ⟨now, types, initial⟩ := agrees
+    obtain ⟨then_, types'⟩ := initial (has_of_sub sub has)
+    exact ⟨now.trans content, fun h t held ty => types h t held (typed.trans ty),
+      fun _ => ⟨then_.trans content, fun h t held ty => types' h t held (typed.trans ty)⟩⟩
+  | some d =>
+    rw [formal] at agrees
+    obtain ⟨_, cap⟩ := wf_known w (r, d) (known_of_formal formal)
+    have value := contentValue_cases v w w' sub (.inl has)
+    refine formalAgreement_of_lookups (st := st) (st' := entryRoots σ sig) ?_
+      (content_cases v w w' sub (.inl (has_of_isVal cap))) ?_ value value typed typed isVer isVer agrees
+    · intro x hx
+      obtain ⟨y, _, _, _, rfl⟩ := entry_observed hf formal
+      change x ∈ sig.params.map Prod.fst at hx
+      obtain ⟨⟨z, t, b⟩, hp, rfl⟩ := List.mem_map.1 hx
+      have found := has_of_isVer (entryRoots_root_mem hf (entryRoots_root_param hf hp)).2
+      exact ⟨tyOf_cases w w' sub (.inl found), content_cases v w w' sub (.inl found)⟩
+    · obtain ⟨x, _, hp, _, rfl⟩ := entry_observed hf formal
+      have found := has_of_isVer (entryRoots_root_mem hf (entryRoots_root_param hf hp)).2
+      exact content_cases v w w' sub (.inl found)
+
+theorem lasts_entry (laws : StateLaws σ) (ha : EntryArrival σ sig a)
+    (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v) (args : ArgumentsLed σ sig a)
+    (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
+    Lasts σ (stateAtEntry σ sig).readMeasures v a [] := by
+  have like := entry_state laws ha.1
+  have initial := entry_cover laws ha.1 like cover
+  exact lasts_quiet (entryRoots_wellFormed laws ha.1) like.2.wellFormed like.1
+    (fun _ _ => rfl) initial cover (entry_lasts laws ha initial args own separate)
+
+/-- The entry obligation of `RunKeeps`. Take the machine at which this
+activation arrived, even if it now stands in a much later machine. -/
+theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    {s : StrandId} {act : ActId} {p : SPt} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
+    (into : SymCode.into (R.symbolic src) p = .entry sig) (arrival : EntryArrival (R.setting src) sig a)
+    (begins : R.BeginsAt src s act (m :: prior) p a) :
+    HoldsInState R src (fun st v a => Lasts (R.setting src) st v a []) p a (fun _ => True) := by
+  intro st state v _ cover
+  obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (FormsProof.state_made know.formed.1 state)
+  rw [into] at made
+  simp only [transferRule, Option.some.injEq] at made
+  subst made
+  subst eq
+  obtain ⟨g, hg, found⟩ := HeaderCounters.entry_own know.reads into
+  obtain ⟨_, found', _, names, _⟩ := know.reads.entry g hg
+  rw [found] at found'
+  cases found'
+  have own : ∀ x ∈ sig.params, referentBinding x.1 = none := fun x mem =>
+    (FormsProof.params_own know.reads hg x.1 (by rw [← names]; exact List.mem_map_of_mem mem)).1
+  refine lasts_entry know.laws arrival cover (ways.enters s act p sig a into arrival begins) own ?_
+  obtain ⟨n, earlier, f, _, _, suffix, ready, arrives, first, rfl, rfl, _⟩ := begins
+  have there := execution_suffix (m :: prior) n earlier ex suffix
+  obtain ⟨entry, place⟩ := EntryRows.first_places there arrives first
+  exact FormalsApart.entry_separate (act := f.readAct) arrival (by rw [entry]; exact place)
+    (EntryRecords.reading_outside h free there ready) own
 
 end HeldReferences
 end DescribeProof
