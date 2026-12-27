@@ -1,3 +1,4 @@
+import Fixtures.CallForms
 import Fixtures.CallValues
 import Fixtures.LedAlike
 import Fixtures.SelectedReferences
@@ -19,9 +20,9 @@ parameter the version is what the store holds. `versionsFollow` lets the two
 differ at and below whatever another parameter with a written row refers to, so
 it says nothing of a parameter that lies in there (`inside`).
 
-The rows of these programs write whole parameters and fields. The fixtures'
-reader of a source knows no window, so the calls of an operation table row are
-in `ReferentVersionsTesting.lean`, as states.
+The rows checked along the run write whole parameters and fields. The
+linked window program below checks the machine's call and its return.
+`ReferentVersionsTesting.lean` checks window versions in the symbolic state.
 -/
 
 namespace ReferentVersions
@@ -327,10 +328,9 @@ valid itself. -/
 
 /-! ## What the source machine admits as an in-place operation
 
-Resolve the call explicitly as the storage operation, so a failure of
-the provisional name resolver cannot explain a stopped row. Even with
-this resolution the row expects owned operands. A reference operand
-stops before the operation gets the window. -/
+Forcing a library call into the in-place operation branch stops at its
+reference operand. Link the same function with the supplied definition
+to check the call that actually takes a reference. -/
 
 private def taking : String :=
   "fn f(p: &Slots<u64, 4>) -> made: u64 writes(p.last), writes(p.len) contract {\n" ++
@@ -354,6 +354,30 @@ private def takingRow : Option String := do
   return why
 
 #guard takingRow == some "an operation on a reference"
+
+/-- The call in `f` occurs first in the text. Check both the value it
+returns and the length the caller reads through the original binding.
+`checkEnd` checks the argument passed to the host as well as the exit. -/
+private def takingProgram := taking ++ "\n" ++ FirstCaseCorners.textOf [
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let w = slots_new::<u64, 4>();",
+  "  place_back(window: &w, value: 7_u64);",
+  "  let y = f(p: &w);",
+  "  if y == 7_u64 {",
+  "    if w.len == 0_u64 {",
+  "      return std::process::exit_status(code: 7_u8);",
+  "    }",
+  "  }",
+  "  return std::process::exit_status(code: 1_u8);",
+  "}"]
+
+#eval FirstCaseCorners.expectNone "take_back through a reference parameter" <|
+  let elem : Kernel.Ty := .int 64 false
+  let win := Kernel.Ty.prelude "Slots" [elem] [.lit 4]
+  CallForms.checkEnd takingProgram
+    [("take_back", [win, elem], []), ("slots_new", [elem], [.lit 4]), ("place_back", [win, elem], [])] 7
+    (typed := fun prm => { prm with measure := fun _ step =>
+      if step.tokens.any (·.text == "len") then some (.word [Layout.len]) else none })
 
 /-! ## Instances that fail
 
