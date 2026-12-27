@@ -23,6 +23,19 @@ def Control.evaluatesArguments {P : Type} : Control P → Bool
   | .joinOne _ _ | .overlap _ _ _ => false
   | _ => true
 
+/-- A call into a body can leave its destination empty [OP-12].
+The values beside it, the shapes above it and the active bindings remain. -/
+def ArgumentStoresAgree (t store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
+  match c with
+  | .call _ _ dests _ =>
+      (∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.overlaps q = false) →
+        t.get? q = store.get? q) ∧
+      t.acts = store.acts ∧
+      ∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.covers q ≠ true) →
+        (t.get? q).map Held.shape = (store.get? q).map Held.shape
+  | _ => ∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
+      t.get? q = store.get? q
+
 /-- What the evaluation of a call's arguments gives, of a row at a point that
 makes a call: from the row's arrival `a` the acts before the call are taken to
 `a1`, and the values the call is given are the row's. Those acts make no
@@ -49,11 +62,7 @@ def ArgumentsGiven (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s 
     (c : Control SourcePt) (a1 : ArrivalAt (R.setting src)) (values : SValuation → Prop) : Prop :=
   ActsTaken (R.setting src) st before a a1 inputs values ∧ a1.entry = a.entry ∧ a1.place = a.place ∧
     a1.took = a.took ∧
-    (∀ q : Place,
-      (match c with
-        | .call _ _ dests _ => ∀ d ∈ dests, store.get? d = none → d.overlaps q = false
-        | _ => ∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
-      a1.store.get? q = store.get? q) ∧
+    ArgumentStoresAgree a1.store store events c ∧
     match c with
     | .call _ args _ _ | .start _ args _ _ _ =>
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →

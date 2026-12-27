@@ -97,7 +97,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   have beforeVacant : ∀ d, (∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false) →
       a1.store.get? d = store.get? d := by
     intro d off
-    refine given.2.2.2.2.1 d ?_
+    refine given.2.2.2.2.1.1 d ?_
     intro x hx gone
     exact off x (List.mem_filter.mpr ⟨hx, by rw [gone]; rfl⟩)
   refine { same := (taken u hu cu).same

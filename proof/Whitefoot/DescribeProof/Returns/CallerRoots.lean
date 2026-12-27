@@ -126,7 +126,7 @@ the callee's row as selected when the call began. This includes changes
 made by nested calls. The destination writes themselves come later. -/
 theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j e : Nat}
-    {before a : Store} {args : List (String × Held)} {entry resume : P} {dests : List Place}
+    {before a : Store} {args : List (String × Held)} {entry resume : SourcePt} {dests : List Place} {events : List RowEvent}
     (handles : RowsKeepHandles R) (quiet : HostValuesHoldNoHandle R)
     (walks : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (F : CallTurns w prog r ms p j e) (begun : Begun w (ms (j + 1)) before args)
@@ -134,16 +134,16 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     (run : RunningFrame R.code R.env (ms e) w.call.strand st f) (act : f.act = w.call.act)
     (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))
     (ran : R.result (ms e) st f = .ok store evs (.ret rs))
-    (shapes : ∀ q : Place, (∀ d ∈ dests, before.get? d = none → d.covers q = false) →
-      (a.get? q).map Held.shape = (before.get? q).map Held.shape)
-    (acts : ∀ x, x ∈ a.acts ↔ x ∈ before.acts) :
+    (agree : ArgumentStoresAgree a before events (.call entry args dests resume)) :
     let D := fun q => F.Covered q ∧ F.Kept q.root
     (∀ d, D d → KeptRoot w.call.strand st.holding w.call.act d.root) ∧
     (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
     KeptOutside (KeptRoot w.call.strand st.holding w.call.act) D
       (a.emptied ((Control.call entry args dests resume).vacated before)) store := by
   have same := after_arguments (s := w.call.strand) (held := st.holding) (act := w.call.act)
-    (entry := entry) (resume := resume) (args := args) (dests := dests) shapes acts
+    (entry := entry) (resume := resume) (args := args) (dests := dests) (a := a) (t := before)
+    (fun q free => agree.2.2 q fun d hd gone => Bool.eq_false_iff.mp (free d hd gone))
+    (fun x => by rw [agree.2.1])
   rw [← begun.stored] at same
   have reach : R.Reached (ms e) :=
     F.reached.earlier run.1 (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p))
