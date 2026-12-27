@@ -122,7 +122,7 @@ private theorem launched_own {b : Started SiteCode} {env : Env} {a n : Machine S
     (first : site.positions = site.first :: rest) : Launched b.code site fn g f := by
   obtain ⟨_, _, room⟩ := stepStrand_next_shape h
   obtain ⟨live, x, hs, active, owes, mode, callers, fr⟩ := ready
-  have id : x.id = s := foundId hs
+  have id : x.id = s := StepWalk.found_id hs
   obtain ⟨_, y, hy, _, _, _, below, frames⟩ := ready'
   have found : ∀ {u : Machine SourcePt} {z : Strand SourcePt}, (u.setStrand z).strand? s = some y →
       u.strands = a.strands → z.id = s → y = z := by
@@ -337,80 +337,93 @@ private theorem whole_begins {N : Root → Prop} (w : MemberAt) (own : ActId) {r
   | outside why => exact True.intro
   | finish ctl => cases ctl <;> exact True.intro
 
+/-- Where the step of a launch read what the members are given, the row takes
+the result of no earlier row. -/
+private theorem read_begins (names : ∀ f ∈ c.base.source.fns, FnNamesOf FirstReads.Unhashed f)
+    {s : SourceSite} {pt : SourcePt} (at_ : c.siteAt pt = some s) (form : s.form = .run)
+    (refs : List (String × Held)) (view : Root → Root) (act : ActId) (pos : SPos) :
+    FirstReads.Begins (fun r => r ≠ .binding act (hiddenName "result" pos))
+      (Code.rowAt c (SourcePt.asStatement view { pt with caller := some (.launch none refs pt.inside) }) act :
+        Row SourcePt) := by
+  obtain ⟨inFn, atPos, phase, _, _⟩ := site_point at_ form
+  cases found : c.siteAt { pt with caller := some (.launch none refs pt.inside) } with
+  | none =>
+    exact absurd (by simp [form, inFn, atPos, phase])
+      (List.find?_eq_none.mp found s (List.mem_of_find?_eq_some at_))
+  | some s' =>
+    rw [rowAt_site ((siteAt_viewed (c := c) view _).trans found)]
+    exact FirstReads.launch_begins names _ _ _
+
+/-- A run is launched at no point of its own first member. -/
+private theorem own_member {s : SourceSite} (w : MemberAt) (region : w.region = s.first) :
+    c.siteAt { fn := s.fn, pos := s.first, caller := some (.member w) } = none := by
+  unfold SiteCode.siteAt
+  rw [List.find?_eq_none]
+  intro s' _ yes
+  obtain ⟨front, last⟩ := Bool.and_eq_true_iff.mp yes
+  have same : s'.first = s.first := beq_iff_eq.mp (Bool.and_eq_true_iff.mp front).2
+  cases kind : s'.form with
+  | run =>
+    rw [kind] at last
+    have last : ((0 : Nat) == 0 && w.region != s'.first) = true := last
+    exact bne_iff_ne.mp (Bool.and_eq_true_iff.mp last).2 (region.trans same.symm)
+  | loop =>
+    rw [kind] at last
+    exact Bool.false_ne_true last
+  | certified =>
+    rw [kind] at last
+    exact Bool.false_ne_true last
+
+/-- Where a member that is no call began, its first row takes the result of no
+earlier row. -/
+private theorem entered_begins (names : ∀ f ∈ c.base.source.fns, FnNamesOf FirstReads.Unhashed f)
+    {s : SourceSite} (hs : s ∈ c.sites) (form : s.form = .run) {rest : List SPos}
+    (first : s.positions = s.first :: rest) (w : MemberAt) (fn : w.fn = s.fn) (region : w.region = s.first) :
+    FirstReads.Begins (fun r => r ≠ .binding w.base (hiddenName "result" s.first))
+      (c.rowAt { fn := s.fn, pos := s.first, caller := some (.member w.whole) } w.base) := by
+  have run : c.inRun s.fn s.first = true := List.any_eq_true.mpr ⟨s, hs, by simp [form, first]⟩
+  have has : c.hasMember w.whole = true := by
+    show (c.inRun w.fn w.region || _) = true
+    rw [fn, region, run]
+    rfl
+  have row : c.rowAt { fn := s.fn, pos := s.first, caller := some (.member w.whole) } w.base =
+      w.whole.row w.base (c.plainRow { fn := s.fn, pos := s.first } w.base) := by
+    unfold SiteCode.rowAt
+    rw [own_member w.whole region]
+    show (if c.hasMember w.whole then _ else _) = _
+    rw [ite_eq_left has]
+    rfl
+  have plain : c.plainRow { fn := s.fn, pos := s.first } w.base =
+      sourceRowOf c.base.params c.base.source posInfo { fn := s.fn, pos := s.first } w.base := by
+    unfold SiteCode.plainRow
+    cases c.base.source.fn? s.fn <;> rfl
+  rw [row, plain]
+  exact whole_begins w w.base (FirstReads.fresh_begins (pt := { fn := s.fn, pos := s.first }) names rfl
+    (fun _ _ _ _ => .inl rfl) w.base)
+
 /-- The row at a run's first statement after a step of its launch, as the
 source's statements have it, takes the result of no earlier row. -/
-theorem launched_begins (names : ∀ f ∈ c.base.source.fns, SourceNames.FnNamesOf FirstReads.Unhashed f)
+theorem launched_begins (names : ∀ f ∈ c.base.source.fns, FnNamesOf FirstReads.Unhashed f)
     {s : SourceSite} {fn : SourceFn} {g f : Frame SourcePt} (at_ : c.siteAt g.point = some s) (form : s.form = .run)
     {rest : List SPos} (first : s.positions = s.first :: rest) (launched : Launched c s fn g f) (view : Root → Root) :
-    FirstReads.Begins (fun r => r ≠ .binding (f.asStatement view).readAct (hiddenName "result" (f.asStatement view).point.pos))
+    FirstReads.Begins
+      (fun r => r ≠ .binding (f.asStatement view).readAct (hiddenName "result" (f.asStatement view).point.pos))
       (Code.rowAt c (f.asStatement view).point (f.asStatement view).act : Row SourcePt) := by
-  have hs : s ∈ c.sites := List.mem_of_find?_eq_some at_
-  obtain ⟨inFn, atPos, phase, _, _⟩ := site_point at_ form
-  rw [frame_reads]
-  obtain ⟨pt, act, dests, children, origin⟩ := f
+  have point_ : (f.asStatement view).point = f.point.asStatement view := rfl
+  have act_ : (f.asStatement view).act = (f.point.inside.map (·.base)).getD f.act := rfl
+  have reads_ : f.readAct = PointReading.act f.point f.act := rfl
+  rw [frame_reads, point_, act_, reads_]
   cases launched with
   | reads refs point _ =>
-    have point : pt = { g.point with caller := some (.launch none refs g.point.inside) } := point
-    subst point
-    cases found : c.siteAt { g.point with caller := some (.launch none refs g.point.inside) } with
-    | none =>
-      exact absurd (by simp [form, inFn, atPos, phase]) (List.find?_eq_none.mp found s hs)
-    | some s' =>
-      have viewed := (siteAt_viewed (c := c) view
-        { g.point with caller := some (.launch none refs g.point.inside) }).trans found
-      show FirstReads.Begins _ (Code.rowAt c (SourcePt.asStatement view
-        { g.point with caller := some (.launch none refs g.point.inside) }) _ : Row SourcePt)
-      rw [rowAt_site viewed]
-      exact FirstReads.launch_begins names _ _ _
+    rw [point]
+    exact read_begins names at_ form refs view _ _
   | begins e made point =>
-    have point : pt = e.1 := point
-    subst point
+    rw [point]
     rcases (entry_of made).role with ⟨eq, _⟩ | ⟨w, eq, fnEq, region, _⟩
-    · show FirstReads.Begins (fun r => r ≠ .binding (PointReading.act e.1 act)
-        (hiddenName "result" (e.1.asStatement view).pos)) (Code.rowAt c (e.1.asStatement view) _ : Row SourcePt)
-      rw [eq]
-      exact FirstReads.member_begins names rfl rfl _ _ _
-    · show FirstReads.Begins (fun r => r ≠ .binding (PointReading.act e.1 act)
-        (hiddenName "result" (e.1.asStatement view).pos))
-        (Code.rowAt c (e.1.asStatement view) ((e.1.inside.map (·.base)).getD act) : Row SourcePt)
-      rw [eq]
-      have out : c.siteAt { fn := s.fn, pos := s.first, caller := some (.member w.whole) } = none := by
-        unfold SiteCode.siteAt
-        rw [List.find?_eq_none]
-        intro s' _ yes
-        obtain ⟨front, last⟩ := Bool.and_eq_true_iff.mp yes
-        have same : s'.first = s.first := beq_iff_eq.mp (Bool.and_eq_true_iff.mp front).2
-        cases kind : s'.form with
-        | run =>
-          rw [kind] at last
-          have last : ((0 : Nat) == 0 && w.region != s'.first) = true := last
-          exact bne_iff_ne.mp (Bool.and_eq_true_iff.mp last).2 (region.trans same.symm)
-        | loop =>
-          rw [kind] at last
-          exact Bool.false_ne_true last
-        | certified =>
-          rw [kind] at last
-          exact Bool.false_ne_true last
-      have run : c.inRun s.fn s.first = true := List.any_eq_true.mpr ⟨s, hs, by simp [form, first]⟩
-      have has : c.hasMember w.whole = true := by
-        show (c.inRun w.fn w.region || _) = true
-        rw [fnEq, region, run]
-        rfl
-      have row : c.rowAt { fn := s.fn, pos := s.first, caller := some (.member w.whole) } w.base =
-          w.whole.row w.base (c.plainRow { fn := s.fn, pos := s.first } w.base) := by
-        unfold SiteCode.rowAt
-        rw [out]
-        show (if c.hasMember w.whole then _ else _) = _
-        rw [ite_eq_left has]
-        rfl
-      have plain : c.plainRow { fn := s.fn, pos := s.first } w.base =
-          sourceRowOf c.base.params c.base.source posInfo { fn := s.fn, pos := s.first } w.base := by
-        unfold SiteCode.plainRow
-        cases c.base.source.fn? s.fn <;> rfl
-      show FirstReads.Begins (fun r => r ≠ .binding w.base (hiddenName "result" s.first))
-        (c.rowAt { fn := s.fn, pos := s.first, caller := some (.member w.whole) } w.base)
-      rw [row, plain]
-      exact whole_begins w w.base (FirstReads.fresh_begins names rfl (fun _ _ _ _ => .inl rfl) w.base)
+    · rw [eq]
+      exact FirstReads.member_begins (pt := s.entry g.act s.first) (caller := g.act) names rfl rfl _ "result" s.first
+    · rw [eq]
+      exact entered_begins names (List.mem_of_find?_eq_some at_) form first w fnEq region
 
 /-! ## A step that keeps what a strand reads -/
 
