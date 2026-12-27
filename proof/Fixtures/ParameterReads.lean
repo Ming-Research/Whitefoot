@@ -27,19 +27,19 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
 include all live found idle mode frames
 
 example {acc st a held v} {name r : String} {path : SPath} {later : List (Act (R.setting src))}
-    (row : InRow R src m prior s f acc (.read name r path :: later) st a held)
-    (given : held v) (covers : CoversUnder (R.setting src) st a v) :
+    (row : InRow R src m prior s f acc (.read name r path :: later) st a held) :
+    held v → CoversUnder (R.setting src) st a v →
     formalValid st a r = true :=
-  ((all.waiting live found idle mode frames).atCut row given covers).read List.mem_cons_self
+  fun holds covers => ((all.waiting live found idle mode frames).atCut row holds covers).read List.mem_cons_self
 
 example {rd : ActReads (R.setting src)} {name p fuel steps q r ty extent later st a held b out v}
     (place : placeActs rd name fuel p = some (steps, q))
     (row : InRow R src m prior s f [] (steps ++ .form name r [] ty extent :: later) st a held)
     (taken : ActsTaken (R.setting src) st steps a b held out)
-    (valid : ValidWith m s f.readAct [] (st.applyAll steps) b)
-    (given : out v) (covers : CoversUnder (R.setting src) (st.applyAll steps) b v) :
+    (valid : ValidWith m s f.readAct [] (st.applyAll steps) b) :
+    out v → CoversUnder (R.setting src) (st.applyAll steps) b v →
     formalValid st a r = true ∧ formalValid (st.applyAll steps) b r = true :=
-  (all.waiting live found idle mode frames).formBoth place row taken valid given covers
+  (all.waiting live found idle mode frames).formBoth place row taken valid
 
 end Waiting
 
