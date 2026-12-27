@@ -1,3 +1,4 @@
+import Fixtures.CallValues
 import Fixtures.LedAlike
 import Fixtures.SelectedReferences
 
@@ -323,6 +324,36 @@ valid itself. -/
     (ss.flatMap fun edge => edge.2.flatMap (·.through)).count (binderName "a" [0]) == 2 &&
       ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty && s.unlike.isEmpty)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-! ## What the source machine admits as an in-place operation
+
+Resolve the call explicitly as the storage operation, so a failure of
+the provisional name resolver cannot explain a stopped row. Even with
+this resolution the row expects owned operands. A reference operand
+stops before the operation gets the window. -/
+
+private def taking : String :=
+  "fn f(p: &Slots<u64, 4>) -> made: u64 writes(p.last), writes(p.len) contract {\n" ++
+  "  requires p^.len > 0_u64;\n} {\n  let x = take_back(window: p);\n  return x;\n}\n"
+
+private def takingRow : Option String := do
+  let .derived tree _ := judgeRecord .source (bytesOf taking) | none
+  let src := readSource tree
+  let f ← src.fn? "f"
+  let stmt ← stmtAt f.body [0]
+  let call ← stmt.stmt.own.find? (·.prod == "call")
+  let prm : RowParams := { Fixture.params with callee := fun _ _ => .operation "take_back" }
+  let act : ActId := ([], 1)
+  let q := Place.binding ([], 0) "w"
+  let scope := scopeAt f [0]
+  let p ← scope.lookup "p"
+  let store : Store := { acts := [act, ([], 0)], roots := [
+    (.binding act p, .ref q), (q.root, .owned (StateCounter.CallValues.slots [7] 4))] }
+  let row := withExpr (Q := SourcePt) prm src act scope 60 (.node "expr" [call]) fun _ => .outside "returned"
+  let .stuck why := execRow {} row store [] | none
+  return why
+
+#guard takingRow == some "an operation on a reference"
 
 /-! ## Instances that fail
 
