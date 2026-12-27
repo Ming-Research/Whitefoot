@@ -138,7 +138,7 @@ variable (c : MemberCtx)
 launch names its offsets. One that a formation captured is the one the last of
 its holders declared outside the member keeps, or, of a reference the member
 forms itself, one of its own. The member finds no target at the header of a
-loop of its own. -/
+loop of its own (#2167). -/
 def fromOutside (q : TargetPlace) : Option TargetPlace :=
   let own := fun (loop : SPos) => c.member.region.isPrefixOf loop
   if (q.offsets.any fun o => match o with | .header loop .. => own loop | _ => false) ||

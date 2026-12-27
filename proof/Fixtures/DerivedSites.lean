@@ -328,6 +328,8 @@ def expected : List (String × Source × List Listed) := [
   ("the same beside another element of what it leads to in the inner loop's",
     nested [] (first := ["    let q = r;"]) (reaching 3 "q" (reaching 3 "r"
       ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]) ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
+  ("each element of an array, through a reference that a loop of the iteration rebinds (#2167)",
+    six (times 3 ["    let q = &a[i];", "    for (k in 0_u64..2_u64) {", "      set q^ = k;", "      set q = &a[i];", "    }"]), []),
   ("the elements of a parameter that is a run",
     pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[i] = i;"]), [([0], 1, .loop)]),
   ("one element of it", pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[0_u64] = i;"]), []),
