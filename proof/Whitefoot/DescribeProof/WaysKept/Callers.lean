@@ -103,7 +103,7 @@ theorem called_heads (h : DescribePremises w permits src env start received)
     quiet.trans (FrameSteps.row_quiet (R := w.realized src env start received) reachedEnd closing ran s other)
   -- The execution takes one machine to the other.
   have path : StepHeads.Path made n := by
-    refine reaches_path (suffix_reaches (earlier := earlier) later n (execution_suffix ms n later ex within) ?_) invMade
+    refine StepHeads.reaches_path (suffix_reaches (earlier := earlier) later n (execution_suffix ms n later ex within) ?_) invMade
     refine List.suffix_of_suffix_length_le row.before before ?_
     simp only [List.length_cons]
     omega

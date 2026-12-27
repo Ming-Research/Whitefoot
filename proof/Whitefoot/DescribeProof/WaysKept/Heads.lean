@@ -179,17 +179,25 @@ theorem spared_after {h : History} {r : Root} {i : Nat} {ts : List Place} {base 
   simp only [is, Bool.and_eq_true, Bool.not_eq_true'] at here
   exact Bool.eq_false_iff.2 (List.any_eq_false.1 here.2.1.1 z mem)
 
+/-- Every event since `m` spares each target of a reference still valid at `n`
+whose last binding predates those events. -/
+theorem spared_since {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
+    {z : Place} (mem : z ∈ ts) : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e = some ev →
+      invalidates machineRel ev z = false := by
+  intro e he ev is
+  obtain ⟨j, at_⟩ := List.getElem?_of_mem he
+  unfold stepEvents at at_
+  rw [List.getElem?_drop, Array.getElem?_toList] at at_
+  exact spared_after valid last (Nat.lt_of_lt_of_le old (Nat.le_add_right _ _)) at_ is mem
+
 /-- A reference that a root had at the machine `m` and that is valid at a later
 one keeps the head of every value above each place it refers to. -/
 theorem Path.valid (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
     {z : Place} (mem : z ∈ ts) (live : Alive m n z) {q : Place} (above : q.covers z = true)
-    (lt : q.path.length < z.path.length) : SameHead (m.store.get? q) (n.store.get? q) := by
-  refine path.above live (fun e he ev is => ?_) above lt
-  obtain ⟨j, at_⟩ := List.getElem?_of_mem he
-  unfold stepEvents at at_
-  rw [List.getElem?_drop, Array.getElem?_toList] at at_
-  exact spared_after valid last (Nat.lt_of_lt_of_le old (Nat.le_add_right _ _)) at_ is mem
+    (lt : q.path.length < z.path.length) : SameHead (m.store.get? q) (n.store.get? q) :=
+  path.above live (spared_since valid last old mem) above lt
 
 /-- The tag of the value at a place is part of its head. -/
 theorem head_tag {s t : Store} {q : Place} (h : SameHead (s.get? q) (t.get? q)) : tagAt t q = tagAt s q := by

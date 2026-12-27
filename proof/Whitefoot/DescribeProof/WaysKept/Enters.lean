@@ -202,8 +202,8 @@ theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 
         simp [beginType, other]
       exact here.trans h
     | _ => exact h
-  refine ⟨beginType sig act (rootType placeTy rt), fun x ty isRef p mem place => ?_,
-    fun x tx p held ty mem place there referent u hu => ?_⟩
+  refine ⟨⟨beginType sig act (rootType placeTy rt), fun x ty isRef p mem place => ?_,
+    fun x tx p held ty mem place there referent u hu => ?_⟩, ?_⟩
   · obtain rfl := bound x ty isRef p mem place
     have here : beginType sig act (rootType placeTy rt) (.binding act x) =
         (sig.params.find? (·.1 == x)).map (·.2.1) := by
@@ -248,6 +248,12 @@ theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 
       obtain rfl : Sel.elems base es = z := Option.some.inj sel
       exact .inl (led_lift lifted (arguments_led types.steps types.one roots
         (elements ty el t own (Option.mem_toList.1 isEl)) placed q mem'))
+  · intro x tx p base es ks ty mem place there referent
+    obtain rfl := bound x tx true p mem place
+    obtain ⟨t, z, _, sel, placed, _⟩ := passed x tx ty (.range base es ks) mem there referent
+    obtain rfl : Sel.elems base es = z := Option.some.inj sel
+    exact elements_slots (types.steps.layout ty) (base := base) (es := es) (ks := []) (r := base.root)
+      (Bool.and_eq_true_iff.1 (run_typed placed)).2
 
 end Begin
 

@@ -25,6 +25,8 @@ of the setting's type leads to, and each descriptor word is one the setting name
 
 - `parts`: a field, or a payload field of the variant the value holds.
 - `slots`: an element, or a map's entry.
+- `layout`: slots start at the value itself for a projection, or in the storage's
+  slots part. Either path leaves an index in every physical element address.
 - `words`: a word a reference may refer to [TYPE-2]. -/
 structure StepsCover (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty → Option Ty) : Prop where
   parts : ∀ (t : σ.Ty) (s v : Ty) (w : Owned) (i : Nat), placeTy t = some s →
@@ -33,6 +35,7 @@ structure StepsCover (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty �
   slots : ∀ (t : σ.Ty) (s v : Ty) (tag : Option Nat) (k : Nat), placeTy t = some s →
     (tc.primitive s || tc.handle s) = false → tc.elem s = some v →
     ∃ u, placeTy u = some v ∧ TypeStep σ tag t [Layout.slots, k] u
+  layout : ∀ t, σ.slotsPath t = [] ∨ σ.slotsPath t = [Layout.slots]
   words : ∀ (t : σ.Ty) (s : Ty) (z : Path), placeTy t = some s → wordPath tc s z = true → σ.word t z = true
 
 /-- The setting has a type for each type chapter 7 gives a root of a store

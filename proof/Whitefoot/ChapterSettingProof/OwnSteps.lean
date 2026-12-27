@@ -248,6 +248,9 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
       show (if I.cells.keyed s || (I.cells.entryView s).isSome then none else (I.cells.elem s).bind partMode) = _
       rw [keyed, own.2, elem]
       exact mode
+  layout t := by
+    show (if t.isRun then [] else [Layout.slots]) = [] ∨ (if t.isRun then [] else [Layout.slots]) = [Layout.slots]
+    cases t.isRun <;> simp
   words t s z known word := by
     obtain ⟨rfl, _⟩ := placeTy_spec known
     exact word

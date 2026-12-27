@@ -9,7 +9,9 @@ subscripts have, and finds an element's slot by the words of the layout and the
 length. `TypeLeads` says only that steps of the type lead to a path: an element is
 any slot of the slot sequence, selected by an offset now or not. So a change of
 those words leaves it, and a reference formed to a slot that no offset selects any
-longer still refers to such a part.
+longer still refers to such a part. A reference argument may also name the
+entry of a map. Its physical slot is a step of the map's type even though
+`walkPath` has no subscript for keys.
 -/
 
 namespace Kernel

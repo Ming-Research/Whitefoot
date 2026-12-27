@@ -37,6 +37,15 @@ theorem argument_led (cover : StepsCover σ tc placeTy)
     · exact .inl (typed part)
     · exact .inr ⟨by simpa using unwritten, wordPos_word cover roots there word⟩
 
+/-- A run cannot be a descriptor word, even for a read-only parameter. -/
+theorem run_typed {base : RunBase} {es : List Place}
+    (placed : argPlaced tc st rt b x t (.elems base es) = true) :
+    RowEdit.selectionTyped tc st rt t (.elems base es) = true := by
+  rcases Bool.or_eq_true_iff.1 placed with part | word
+  · exact part
+  · rw [← selectionPlaced_elems]
+    exact (Bool.and_eq_true_iff.1 word).2
+
 /-- The places of a reference to a run of elements that a call may pass. -/
 theorem arguments_led (cover : StepsCover σ tc placeTy)
     (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) (roots : RootsMatch placeTy rt T) {base : RunBase}
@@ -44,12 +53,7 @@ theorem arguments_led (cover : StepsCover σ tc placeTy)
     (placed : argPlaced tc st rt b x t (.elems base es) = true) : ∀ p ∈ es, PlaceLed σ T st p el := by
   intro p mem
   obtain ⟨v, is, names⟩ := known
-  have typed : RowEdit.selectionTyped tc st rt t (.elems base es) = true := by
-    rcases Bool.or_eq_true_iff.1 placed with part | word
-    · exact part
-    · rw [← selectionPlaced_elems]
-      exact (Bool.and_eq_true_iff.1 word).2
-  obtain ⟨storage, slots⟩ := Bool.and_eq_true_iff.1 typed
+  obtain ⟨storage, slots⟩ := Bool.and_eq_true_iff.1 (run_typed placed)
   obtain ⟨k, rfl⟩ := (ov_range_ok slots).1 p mem
   obtain ⟨s, at_, same⟩ := (Option.any_eq_true _ _).1 storage
   obtain ⟨s', address, open_⟩ := Option.bind_eq_some_iff.1 at_

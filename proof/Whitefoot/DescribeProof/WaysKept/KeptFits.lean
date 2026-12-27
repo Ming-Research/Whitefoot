@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.OwnProofs.PassedFits
+import Whitefoot.OwnProofs.TransferArguments
 
 /-!
 # What a call leaves where its caller's reference refers (#2136)
@@ -27,7 +28,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 def Wrote (events : List Event) (p : Place) : Prop := ∃ v, WrittenAt events p v
 
 /-- No place the events write is strictly above one they pass. -/
-theorem passed_spared {events : List Event} {q : Place} (passes : ∀ e ∈ events, Passes e q) :
+theorem passed_spared {events : List Event} {q : Place} (passes : ∀ e ∈ events, CallWrites.Passes e q) :
     Spared (Wrote events) q := by
   intro p wrote x above lt over
   obtain ⟨_, e, he, a, kind, writes, rfl, _⟩ := wrote
@@ -38,7 +39,7 @@ theorem passed_spared {events : List Event} {q : Place} (passes : ∀ e ∈ even
 
 /-- An event that ends no reference to a place passes it. -/
 theorem passes_of_kept {e : Event} {q : Place}
-    (spared : ∀ ev, invEvOf (fun _ => none) e = some ev → invalidates machineRel ev q = false) : Passes e q := by
+    (spared : ∀ ev, invEvOf (fun _ => none) e = some ev → invalidates machineRel ev q = false) : CallWrites.Passes e q := by
   intro a kind writes over
   have shape : ∀ {x : Place}, invalidates machineRel (.write x) q = false → x.covers q = true → x = q := by
     intro x none_ above
@@ -57,13 +58,13 @@ theorem passes_of_kept {e : Event} {q : Place}
   | read => simp [Access.writes, hk] at writes
   | write =>
     rw [hk] at spared
-    exact ⟨shape (spared (.write a.place) rfl) over, fun no => by cases no⟩
+    exact ⟨shape (spared (.write a.place) rfl) over, fun no => by rw [hk] at no; cases no⟩
   | consume =>
     rw [hk] at spared
     cases mark : a.updateTarget with
     | true =>
       rw [mark] at spared
-      exact ⟨shape (spared (.write a.place) rfl) over, fun _ => rfl⟩
+      exact ⟨shape (spared (.write a.place) rfl) over, fun _ => mark⟩
     | false =>
       rw [mark] at spared
       have none_ : a.place.covers q = false := spared (.consume a.place) rfl
@@ -82,8 +83,13 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
     (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root) {T : Ty}
     (fit : holdsFitExcept R.tc before T q [] = true)
     (kind : typedAt R.tc before rt T q = true ∨ wordTyped R.tc before rt T q = true)
-    (passes : ∀ e ∈ stepEvents m₁ (n.afterRow w.call.strand store evs), Passes e q) :
+    {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (valid : refValid (n.afterRow w.call.strand store evs).trace r = true)
+    (bound : lastBind (n.afterRow w.call.strand store evs).trace r = some (i, ts, base))
+    (old : i < m₁.trace.size) (mem : q ∈ ts) :
     holdsFitExcept R.tc store T q [] = true := by
+  have passes : ∀ e ∈ stepEvents m₁ (n.afterRow w.call.strand store evs), CallWrites.Passes e q :=
+    fun e he => passes_of_kept (spared_since valid bound old mem e he)
   by_cases constant : ∃ c, q.root = .constant c
   · obtain ⟨c, eq⟩ := constant
     exact FitEdit.fit_of_same (get?_of_root (by rw [eq]; exact h.consts path res c)) fit
@@ -97,12 +103,12 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
   have stands := h.standing present
   have inv₁ := inv_reaches h.reached.2.2.1 (inv_start R.code)
   have invₙ := inv_reaches reach.2.2.1 (inv_start R.code)
-  have way : StepHeads.Path m₁ n := reaches_path (CallScope.reaches_of_above path) inv₁
+  have way : StepHeads.Path m₁ n := StepHeads.reaches_path (CallScope.reaches_of_above path) inv₁
   have last : StepHeads.Path n (n.afterRow w.call.strand store evs) := (StepHeads.Path.refl n).row invₙ invₙ res w.call.strand
   have all := way.trans inv₁ last
   have parts := way.events last
   -- The events of the callee's last row, as the trace has them.
-  have rows : ∀ ev ∈ evs, ∀ e : Event, e.kind = ev.toEvKind → Passes e q := by
+  have rows : ∀ ev ∈ evs, ∀ e : Event, e.kind = ev.toEvKind → CallWrites.Passes e q := by
     intro ev mem e same a kind
     have grows := RowKept.trace_after n (ExitHistory.recording reach) w.call.strand store evs
     unfold Creation.appendEvents at grows
