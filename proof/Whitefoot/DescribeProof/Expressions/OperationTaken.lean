@@ -35,7 +35,8 @@ private theorem after_walk {r : StrandReach} {initial mid : Store} {own : List R
   rw [walk k [], List.nil_append] at ran
   apply Classical.byContradiction
   intro changed
-  obtain ⟨x, _, mem, writes, hits⟩ := (FrameStep.execRow_frame _ _ _ _ _ _ ran held).2.2 q (Ne.symm changed)
+  have edits := (FrameStep.execRow_frame _ _ _ _ _ _ ran held).2.2 q.root
+  obtain ⟨_, _, ⟨x, _, mem, writes, rfl, _⟩, hits⟩ := edits.changes rfl (Ne.symm changed)
   have no := apart x (List.mem_filterMap.2 ⟨_, mem, rfl⟩) writes
   rw [hits] at no
   cases no
