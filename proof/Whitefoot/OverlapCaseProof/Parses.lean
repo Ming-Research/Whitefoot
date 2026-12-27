@@ -81,6 +81,8 @@ theorem overlapCasePermitted : OverlapCasePermitted := by
   revert h
   cases hm : SourceSite.members overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 } with
   | none => intro h; exact absurd h Bool.false_ne_true
-  | some ms => intro h; exact ⟨ms, rfl, ((Bool.and_eq_true _ _).mp h).2⟩
+  | some ms =>
+    intro h
+    exact ⟨ms, rfl, ((Bool.and_eq_true _ _).mp (Option.any_some.symm.trans ((Bool.and_eq_true _ _).mp h).2)).1⟩
 
 end Kernel
