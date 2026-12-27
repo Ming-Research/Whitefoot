@@ -86,11 +86,11 @@ theorem at_origin {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     AtFormals T w (P a.store) := by
   cases origin with
   | point S inputs state stands => exact point S inputs state stands w given cover
-  | called q before after info S inputs args a1 targs own r into state stands taken =>
+  | called q before after info S inputs args a1 targs own r into state stands taken _ _ refs =>
     obtain ⟨edge, formed, call⟩ := call_transfer know accepts into state
     obtain ⟨⟨u, hu, cov, keeps⟩, _⟩ := given
     have old := along S inputs state stands before edge a1 args taken u hu cov
     have well := (Identities.acts_ok know.laws before S (know.states _ _ state) formed).2
-    exact old.in_place know.laws well call (by assumption) keeps
+    exact old.in_place know.laws well call refs keeps
 
 end Kernel.ReferentVersions

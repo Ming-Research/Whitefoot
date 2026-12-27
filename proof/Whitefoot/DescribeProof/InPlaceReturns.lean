@@ -104,10 +104,9 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     · cases no
     · exact (startedCallsPrecede acceptedCodeFormed R src h.accepts h.reads h.laws).alone _ _ _ starts call
 
-/-- What a call that the row made in place leaves its caller, from any
-continuation of the call and wherever its arguments are evaluated
-(`InPlaceCalls.kept`). -/
-theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
+section Return
+
+variable {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
@@ -122,9 +121,19 @@ theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
     {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
     (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1
-      args) :
-    ∃ own r targs, CalledInPlace R src made s g info.callee targs a1.store own r ∧
+      args)
+
+include h covered free so row noCall noJoin at_ given
+
+/-- The remaining acts can start at this return, using the very same
+result and history as the caller's store guarantee. -/
+theorem returned_with_edge :
+    info.refs = [] ∧ ∃ own r targs, CalledInPlace R src made s g info.callee targs a1.store own r ∧
       ValidAs made s g.readAct own (st.applyAll before) a1 ∧
+      EdgeFrom R src made earlier s g (callContinuation (R.setting src) (st.applyAll before) info)
+        { a1 with history := R.history src (made.afterRow s a1.store own).trace }
+        (FromCall (st.applyAll before) info a1 { a1 with history := R.history src (made.afterRow s a1.store own).trace }
+          (.owned r) args) ∧
       ∃ a2 params result, a2 = { a1 with history := R.history src (made.afterRow s a1.store own).trace } ∧
         StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
           (made.afterRow s a1.store own) ∧
@@ -132,9 +141,27 @@ theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
   obtain ⟨five, _, noStart⟩ := row_in_place h covered free so row noJoin ⟨start, before, info, after, at_.into⟩
   obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart given
   obtain ⟨listed, owed⟩ := continuation_given h.accepts h.reads at_.into five
-  obtain ⟨params, result, all⟩ := kept h covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed
-    here ran each
-  exact ⟨own, r, targs, here, valid, _, params, result, rfl, all⟩
+  obtain ⟨refs, params, result, all⟩ :=
+    kept_with_refs h covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed here ran each
+  refine ⟨refs, own, r, targs, here, valid, ?_, _, params, result, rfl, all⟩
+  exact .called start before after info st inputs args a1 targs own r at_.into at_.state
+    ⟨_, at_.traced, .inl rfl⟩ at_.taken here valid refs
+
+/-- What a call that the row made in place leaves its caller, from any
+continuation of the call and wherever its arguments are evaluated
+(`InPlaceCalls.kept`). -/
+theorem returned :
+    ∃ own r targs, CalledInPlace R src made s g info.callee targs a1.store own r ∧
+      ValidAs made s g.readAct own (st.applyAll before) a1 ∧
+      ∃ a2 params result, a2 = { a1 with history := R.history src (made.afterRow s a1.store own).trace } ∧
+        StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
+          (made.afterRow s a1.store own) ∧
+        result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
+  obtain ⟨_, own, r, targs, here, valid, _, rest⟩ :=
+    returned_with_edge h covered free so row noCall noJoin at_ given
+  exact ⟨own, r, targs, here, valid, rest⟩
+
+end Return
 
 end Source
 
