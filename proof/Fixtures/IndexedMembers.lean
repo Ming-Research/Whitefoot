@@ -6,12 +6,12 @@ namespace IndexedMembers
 
 open Kernel DerivedSites AccumulatedPlaces
 
-/-- The loop of `reduce` follows the construction of `cells`. -/
-def reduction (id steps : String) : IO Accepted := do
+/-- The loop of `reduce` follows the construction of its target array. -/
+def reduction (id root steps : String) : IO Accepted := do
   let bytes ← IO.FS.readBinFile s!"../tests/conformance/cases/par2-{id}.wf"
   let src := readSource (.node "program" (judgedItems (bytes.toList.map (·.toNat))))
   unless (src.fn? "reduce").isSome do throw <| IO.userError s!"{id}: missing reduce"
-  return { name := id, source := src, fn := "reduce", first := [1], cells := [(below "cells" 0 steps, "+wrap u64")] }
+  return { name := id, source := src, fn := "reduce", first := [1], cells := [(below root 0 steps, "+wrap u64")] }
 
 /-- Only the first element is observed. Adding one to the guarded index
 keeps each update off that element, even in another iteration. -/
@@ -27,9 +27,9 @@ def addingFirst (offset : Nat) : Source :=
       "      set h[j] = h[j] +wrap h[0_u64];", "    }"])
 
 #eval show IO Unit from do
-  let boxed ← reduction "pos-indexed-add-wrap" ".0[0]"
-  let guardedBox ← reduction "pos-indexed-measures" ".0[*]"
-  let copied ← reduction "neg-indexed-copied-cell-root-read" "[*]"
+  let boxed ← reduction "pos-indexed-add-wrap" "cells" ".0[0]"
+  let guardedBox ← reduction "pos-indexed-measures" "cells" ".0[*]"
+  let copied ← reduction "neg-indexed-copied-cell-root-read" "counts" "[*]"
   let cases : List Accepted := [
     { name := "operand outside the accumulated range", source := addingFirst 1, first := [6] },
     boxed, guardedBox, copied,
