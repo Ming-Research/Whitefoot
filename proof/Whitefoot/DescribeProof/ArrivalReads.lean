@@ -401,11 +401,25 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
     · exact .inl h
   refine SitePlaces.no_slots (.inl (by omega)) ?_
   show FirstReads.Begins _ ((R.code src).rowAt pt act)
+  have names : ∀ g ∈ (R.source src).fns, FnNamesOf Unhashed g := fun g hg => reads_unhashed reads hg
   unfold SiteCode.rowAt
   split
-  · exact fresh_begins (fun g hg => reads_unhashed reads hg) plain fresh _
+  · exact launch_begins names _ _ _
   · rw [plain]
-    exact launch_begins
+    show Begins _ ((R.code src).plainRow pt act)
+    have leave : (pt.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
+    unfold SiteCode.plainRow
+    split
+    · exact fresh_begins names plain fresh _
+    · rename_i k found
+      split
+      · unfold loopHeaderRow
+        split
+        · exact True.intro
+        · rename_i pi info
+          exact counter_apart (pt := pt) (names k (List.mem_of_find?_eq_some found)) info act
+      · simp only [leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        exact fresh_begins names plain fresh _
 
 /-- The slots agree at an arrival where they agreed at one whose store has what
 it has at the activation's bindings, under a valuation each name of a value

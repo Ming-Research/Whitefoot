@@ -79,7 +79,7 @@ theorem move_facing {fs gs : List (Frame P)} {md md' : Mode P} (move : Move c ne
     · exact absurd own (fresh _ begun)
     · exact h g (List.mem_cons_of_mem _ mem) own
 
-theorem step_facing (rows : w.Kept c G) (settle : RowsSettle c G) (stays : ∀ p q, w.stays p q → T p → T q)
+theorem step_facing (rows : w.Kept c G) (settle : RowsSettle c G) (stays : ∀ p q, w.near p q → T p → T q)
     {src : StepSource} (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
     (alloc : FrameStep.Allocated m act) (h : ∀ y ∈ m.strands, Facing T act y.facing) :
     ∀ y ∈ n.strands, Facing T act y.facing := by
@@ -105,7 +105,7 @@ theorem step_facing (rows : w.Kept c G) (settle : RowsSettle c G) (stays : ∀ p
 
 /-- What the points of a code's rows keep holds of each point an activation
 comes to after one it holds of. -/
-theorem path_facing (rows : w.Kept c G) (settle : RowsSettle c G) (stays : ∀ p q, w.stays p q → T p → T q)
+theorem path_facing (rows : w.Kept c G) (settle : RowsSettle c G) (stays : ∀ p q, w.near p q → T p → T q)
     (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n) (alloc : FrameStep.Allocated m act)
     (h : ∀ y ∈ m.strands, Facing T act y.facing) : ∀ y ∈ n.strands, Facing T act y.facing := by
   induction path with

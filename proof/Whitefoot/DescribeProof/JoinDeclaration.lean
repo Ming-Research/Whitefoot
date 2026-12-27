@@ -63,11 +63,17 @@ theorem join_slots (plain : f.point.caller = none) (phase : f.point.phase = 5 �
       f.point f.readAct = [] := by
   refine SitePlaces.no_slots_early (by omega) ?_
   show FirstReads.Begins _ ((R.code src).rowAt f.point f.act)
-  unfold SiteCode.rowAt
-  split
-  · exact FirstReads.phase_begins plain (by omega) _
-  · rw [plain]
-    exact SiteTargets.launch_begins
+  have noSite : (R.code src).siteAt f.point = none := by
+    cases site : (R.code src).siteAt f.point with
+    | none => rfl
+    | some z =>
+      have at_ := List.find?_some site
+      cases form : z.form <;> simp [form, plain] at at_
+      omega
+  have header : (f.point.phase == 2) = false ∧ (f.point.phase == runLeavePhase) = false := by
+    rcases phase with h | h <;> rw [h] <;> exact ⟨rfl, rfl⟩
+  simp only [SiteCode.rowAt, noSite, plain, SiteTargets.plainRow_source header.1 header.2]
+  exact FirstReads.phase_begins plain (by omega) _
 
 theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known : CodeKnown R src)
     (trace : ReadsTrace (R.setting src) (R.history src)) (logged : ExitHistory.Logged m.store m.trace)

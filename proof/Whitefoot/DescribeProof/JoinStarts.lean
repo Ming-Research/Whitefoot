@@ -112,7 +112,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 
 /-- What the points of a source's code owe is kept by its rows, which settle. -/
 theorem code_kept (h : DescribePremises w permits src env start received) :
-    (sourceOwing (R.source src)).Kept (R.started src start received) (R.code src).Good ∧
+    (siteOwing (R.source src)).Kept (R.started src start received) (R.code src).Good ∧
       RowsSettle (R.started src start received) (R.code src).Good :=
   ⟨kept (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
       (sitesFollow_of_formed h.contexts.sites) h.rows.texts,
@@ -215,19 +215,22 @@ theorem joinsReachTheirStarts : JoinsReachTheirStarts := by
         rw [← to1, ← kept, to_]
   -- The keys of the start and of the join.
   have good0 := (SourceStops.settled settle reach0 st0 mem0).1 g0 frame0
-  obtain ⟨_, k0, place0, _, _, _, starts0, _⟩ := own_execRow_finishes st0.reach (keptRows.rows _ g0.act good0) run0
+  obtain ⟨_, _, k0, place0, _, _, _, starts0, _⟩ := own_execRow_finishes st0.reach (keptRows.rows _ g0.act good0) run0
   obtain ⟨at0, begins, f0, fn0, binds0, next0', unmoved0⟩ := starts0
   have goodMade : (R.code src).Good g.point := by
     obtain ⟨_, st, found, _, _, _, rest, frames⟩ := row.ready
     exact (SourceStops.settled settle reachMade st (List.mem_of_find?_eq_some found)).1 g
       (by rw [frames]; exact List.mem_cons_self)
   have joins := own_execRow_finishes strand.reach (keptRows.rows _ g.act goodMade) row.row
-  obtain ⟨k1, place1, owes1, _, _, _, at1, five⟩ := joins
+  obtain ⟨_, k1, place1, owes1, _, _, _, at1, five⟩ := joins
+  rw [SourceJoins.owes_plain (Others.ready_plain h free reachMade row.ready)] at owes1
   obtain ⟨plain1, _, f1, fn1, _, binds1⟩ := owes1
   have position : k0.1 = k1.1 :=
     same_position (R := R) (src := src) (bound_position binds0) (bound_position binds1) (place0.symm.trans place1)
   -- The points of the activation since are of one function.
   have plain0 := Others.ready_plain h free reach0 ready0
+  have fn0 : (R.source src).fn? g0.point.fn = some f0 := fn0
+  have name0 : f0.name = g0.point.fn := by simpa using List.find?_some fn0
   have faced : ∀ y ∈ n0.strands, Facing (fun p : SourcePt => p.fn = g0.point.fn) g.act y.facing := by
     intro y mem k hk own
     obtain ⟨k', frame, same⟩ := facing_frame hk
@@ -242,7 +245,12 @@ theorem joinsReachTheirStarts : JoinsReachTheirStarts := by
     have inside := List.suffix_of_suffix_length_le sub0 within
       (by simp only [List.length_cons]; omega)
     have all := path_facing (T := fun p : SourcePt => p.fn = g0.point.fn) (act := g.act) keptRows settle
-      (fun p q same at_ => (show q.fn = p.fn from same).trans at_) reach0 (suffix_reaches later' x n0 later0 exX inside)
+      (fun p q same at_ => by
+        have found : (R.source src).fn? q.fn = some f0 := by
+          change (R.source src).fn? q.fn = (R.source src).fn? p.fn at same
+          rw [same, at_, fn0]
+        have name : f0.name = q.fn := by simpa using List.find?_some found
+        exact name.symm.trans name0) reach0 (suffix_reaches later' x n0 later0 exX inside)
       (frame_allocated reach0 mem0 (mem_framed.2 ⟨g0, frame0, own0⟩)) faced
     obtain ⟨_, st, found, _, _, mode, rest, frames⟩ := ready
     refine all st (List.mem_of_find?_eq_some found) k ?_ own
@@ -254,7 +262,6 @@ theorem joinsReachTheirStarts : JoinsReachTheirStarts := by
     omega
   have sameFn : g0.point.fn = g.point.fn := (since_fn made earlier (List.suffix_refl _) size g row.ready rfl).symm
   -- What the code has of the start.
-  have fn0 : (R.source src).fn? g0.point.fn = some f0 := fn0
   have fn1 : (R.source src).fn? g.point.fn = some f1 := fn1
   obtain rfl : f0 = f1 := by
     rw [sameFn, fn1] at fn0
@@ -284,17 +291,17 @@ theorem joinsReachTheirStarts : JoinsReachTheirStarts := by
     rw [Owing.dest_of found, kept, to1]
   have faces := (Owing.all keptRows settle reachX y mem).frames k' (by rw [Owing.facing_run mode]; exact frame)
   obtain ⟨k2, place2, owes2⟩ := faces.owed kid there
+  rw [SourceJoins.owes_plain (Others.ready_plain h free reachX ready)] at owes2
   obtain ⟨plain2, _, f2, fn2, owed, binds2⟩ := owes2
   have position2 : k0.1 = k2.1 :=
     same_position (R := R) (src := src) (bound_position binds0) (bound_position binds2) (place0.symm.trans place2)
   refine owed_reach (body := f2.body) plain0 plain2 (since_fn x later' within size k' ready own) (fun join => ?_)
     (by rw [← at0, position2]; exact owed)
   have good := (SourceStops.settled settle reachX y mem).1 k' frame
-  rcases good with steady | ⟨_, member⟩
-  · obtain ⟨tree', _, at', _⟩ := (steady.2.2 f2 fn2).joins join
-    intro none_
-    rw [none_] at at'
-    simp [stmtAt] at at'
-  · exact absurd plain2 member
+  have steady := SourceJoins.good_steady (c := R.code src) good plain2
+  obtain ⟨tree', _, at', _⟩ := (steady.2.2 f2 fn2).joins join
+  intro none_
+  rw [none_] at at'
+  simp [stmtAt] at at'
 
 end Kernel

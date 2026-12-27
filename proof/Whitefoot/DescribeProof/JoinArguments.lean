@@ -43,8 +43,9 @@ theorem join_arguments (h : DescribePremises w permits src env start received)
     obtain ⟨_, y, found, _, _, _, rest, frames⟩ := row.ready
     exact (SourceStops.settled settle (newest_reached before.execution) y (List.mem_of_find?_eq_some found)).1 g
       (by rw [frames]; exact List.mem_cons_self)
-  obtain ⟨k, _, owes, _, _, _, pos, five⟩ :=
+  obtain ⟨_, k, _, owes, _, _, _, pos, five⟩ :=
     own_execRow_finishes strand.reach (kept.rows _ g.act good) row.row
+  rw [SourceJoins.owes_plain here.caller] at owes
   obtain ⟨_, _, fn', found, _, tree, ck, at_, binds⟩ := owes
   have eqFn : fn' = fn := Option.some.inj (found.symm.trans here.fn_)
   subst fn'
@@ -61,7 +62,7 @@ theorem join_arguments (h : DescribePremises w permits src env start received)
   have into := (call_route h.accepts h.reads here.mem live call).1
   rw [source, acts] at into
   have ran := row.row
-  rcases here.row with own | outside
+  rcases here.row ran (fun _ eq => by cases eq) with own | ⟨_, _, eq⟩
   · rw [own, finish] at ran
     simp only [execRow, RowResult.ok.injEq, Control.joinOne.injEq] at ran
     obtain ⟨storeEq, eventsEq, destEq, nextEq⟩ := ran
@@ -72,7 +73,6 @@ theorem join_arguments (h : DescribePremises w permits src env start received)
       exact Opening.opens_away h.reads here.mem here.named fun _ => by rw [five]; decide
     · rw [here.own]
       exact destEq.symm
-  · rw [outside] at ran
-    cases ran
+  · cases eq
 
 end Kernel.DescribeProof.JoinEdges

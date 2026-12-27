@@ -130,7 +130,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pt : SourcePt} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
-  {name : String} {pos : SPos} {caller : Option ActId}
+  {name : String} {pos : SPos} {caller : Option SiteCaller}
   {acc : List RowEvent}
 
 theorem read_owned :
