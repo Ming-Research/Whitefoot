@@ -53,10 +53,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   With it, with `places`, by which the host supplies values, and with the
   names of the caller's bindings the trusted base gives (`StartTyped`), no step
   names a copy (`siteCode_copiesUnnamed`).
-
-- `reduces`: a site's join finds a value in each cell it reduces and in each
-  member's copy of it. It speaks of what the rows left there: that a copy holds
-  a value is #2186's, and that a reduced cell holds one is #2118's.
+- `reduces`: at a site's join an operation finds a value in each member's
+  copy (#2186) and in the reduced cell (#2118). A mark can leave copies
+  unwritten.
 
 No other premise is of a reason of chapter 12's. In an accepted source contexts are
 joined, joins have results and no statement starts a host function
