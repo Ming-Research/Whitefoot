@@ -148,25 +148,29 @@ theorem no_reduction [DecidableEq Ty] {R : SeqRun (Program C) (Point P) Ty} {clo
     siteAt c m s ≠ some .reduction := by
   have ordinary (ctl : Control P) : controlSite ctl ≠ some .reduction := by
     cases ctl <;> simp [controlSite]
-  unfold siteAt
+  intro hit
   cases found : m.strand? s with
-  | none => simp
+  | none => simp [siteAt, found] at hit
   | some st =>
-    cases st.pending with
+    simp only [siteAt, found] at hit
+    cases hp : st.pending with
     | cons p ps =>
+      simp only [hp] at hit
       cases p with
-      | release | endOfLife => simp
-      | drop => dsimp only; split <;> simp
+      | release | endOfLife => cases hit
+      | drop => dsimp only at hit; split at hit <;> cases hit
     | nil =>
+      simp only [hp] at hit
       cases md : st.mode with
-      | joining ids cs pt => simp [join_cells real at_ found md]
+      | joining ids cs pt => simp [md, join_cells real at_ found md] at hit
       | run =>
-        cases st.frames with
-        | nil => simp
+        cases top : st.frames with
+        | nil => simp [md, top] at hit
         | cons g gs =>
-          cases execRow st.reach (Code.rowAt c g.point g.act) m.store [] with
-          | stuck => simp
-          | ok _ _ ctl => exact ordinary ctl
-      | host | atomic => simp
+          simp only [md, top] at hit
+          cases row : execRow st.reach (Code.rowAt c g.point g.act) m.store [] with
+          | stuck => simp [row] at hit
+          | ok _ _ ctl => exact ordinary ctl (by simpa only [row] using hit)
+      | host | atomic => simp [md] at hit
 
 end Kernel.InOrder
