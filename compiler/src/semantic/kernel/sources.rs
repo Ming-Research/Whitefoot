@@ -31,7 +31,7 @@ pub(crate) mod own;
 pub(crate) mod payloads;
 pub(crate) mod range_text;
 pub(crate) mod separations;
-mod study;
+pub(crate) mod study;
 #[cfg(test)]
 mod tests;
 
@@ -607,6 +607,17 @@ pub(crate) fn judged<'f>(
     };
     let (sources, _) = judge_state(&mut state, &context, shortcuts)?;
     if std::env::var("WF_STUDY").as_deref() == Ok("on") {
+        if std::env::var_os("WF_CENSUS").is_some() {
+            let mut replay = if form.analysis.loops.values().any(|p| p.binder.is_none())
+                || form.blocks.iter().flat_map(|b| &b.instructions).any(|i| matches!(i,
+                    IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) if call.callee == function.id)) {
+                State::new(form, function.id, inputs.callees, types).and_then(|mut fresh| {
+                    judge_state(&mut fresh, &context, shortcuts)?;
+                    Ok(fresh)
+                }).ok()
+            } else { None };
+            study::record(function, form, &names, replay.as_mut());
+        }
         for row in std::env::var("WF_MEASURES").unwrap_or_default().split(';') {
             let Some((name, assignment)) = row.split_once(':') else { continue };
             if name != function.name { continue }

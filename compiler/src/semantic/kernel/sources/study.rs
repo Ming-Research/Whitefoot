@@ -110,3 +110,144 @@ pub(super) fn observe(state: &mut State<'_>, f: &CheckedFunction, assignment: &s
     } else { return Err(missing()) }
     Ok(())
 }
+
+use crate::ir::IrRootId;
+use crate::semantic::model::{CheckedMode, CheckedStatement as S};
+use std::fmt::Write;
+
+fn directions(state: &mut State<'_>, at: Point, facts: &[Fact], old: ValueId, new: ValueId)
+    -> Result<String, StateFailure>
+{
+    if old == new { return Ok("=".into()) }
+    let mut one = One::new(Shortcuts::On);
+    for (op, sign) in [(Written::Less, "-"), (Written::Greater, "+")] {
+        let mut goal = Goal::relation(relation(&sum(&[(new,1)],0), op, &sum(&[(old,1)],0)));
+        goal.assuming = facts.to_vec();
+        if let Some(j) = one.judge(state, at, &goal)? {
+            if matches!(j.outcome, Outcome::Proved) { return Ok(sign.into()) }
+        }
+    }
+    Ok("?".into())
+}
+
+fn scalar_loop(state: &mut State<'_>, f: &CheckedFunction, head: Point,
+               next: &[(IrBlockId, Option<crate::ir::IrNodeId>)]) -> Result<String, StateFailure> {
+    if next.is_empty() { return Ok("0".into()) }
+    let mut answers = vec![];
+    let form = state.form();
+    let mut inputs = vec![];
+    for &(from, _) in next {
+        let end = state.end(from);
+        if One::new(Shortcuts::On).contradictory(state, end)? { return Ok("!".into()) }
+        inputs.push((end, state.edge_facts(EdgeId { from, slot: 0 })?));
+    }
+    for (index, r) in form.analysis.roots.iter().enumerate() {
+        let IrRootKey::Storage(CheckedPlaceRoot::Binding(id)) = r.key else { continue };
+        if !matches!(form.analysis.types[r.ty.index()], CheckedType::Integer(_)) { continue }
+        let root = IrRootId(index as u32);
+        let Some(content) = state.content_at(root, head) else { continue };
+        if inputs.iter().all(|(at, _)| state.content_at(root, *at) == Some(content)) { continue }
+        let key = match f.parameters.iter().position(|p| p.binding == id) {
+            Some(i) if f.parameters[i].mode == CheckedMode::Own => Root::Parameter(i as u32),
+            Some(_) => continue,
+            None => Root::Local(id),
+        };
+        let Some(old) = state.value_of(head, &Read { root: key.clone(), steps: vec![],
+            version: Version::AtPoint, domain: DomainSide::ProvedBefore })? else { continue };
+        let mut signs = String::new();
+        for (end, facts) in &inputs {
+            let new = value(state, key.clone(), *end, Version::AtPoint)?;
+            signs.push_str(&directions(state, *end, facts, old, new)?);
+        }
+        if signs.contains(['+','-']) { answers.push(format!("{}:{signs}", id.0)); }
+    }
+    Ok(answers.join(","))
+}
+
+fn atomic_sites<'a>(body: &'a [S], result: &mut Vec<(&'a NodePath, Vec<&'a NodePath>, Vec<&'a NodePath>)>) {
+    for stmt in body {
+        match stmt {
+            S::Loop { body, .. } | S::CountedRange { body, .. } => atomic_sites(body, result),
+            S::Match { arms, .. } | S::ValueMatchLet { arms, .. } =>
+                for arm in arms { atomic_sites(&arm.body, result); },
+            S::Atomic { node_path, targets, body, .. } => result.push((node_path,
+                targets.iter().map(|t| &t.node_path).collect(), body.iter().map(S::statement_path).collect())),
+            _ => {}
+        }
+    }
+}
+
+pub(crate) fn key(f: &CheckedFunction) -> String {
+    format!("{}:{:?}:{:?}:{}", f.id.0, f.module, f.declaration, f.symbol)
+}
+
+pub(super) fn record(f: &CheckedFunction, form: &IrFunction, names: &Names, mut replay: Option<&mut State<'_>>) {
+    let mut sites = vec![];
+    if let Some(body) = &f.body { atomic_sites(body, &mut sites); }
+    let location = |path: &NodePath| {
+        let within = |p: &NodePath| path.components().starts_with(p.components());
+        for (i, (node, targets, body)) in sites.iter().enumerate() {
+            if within(node) {
+                if targets.iter().any(|p| within(p)) { return format!("t{i}") }
+                return format!("{}{i}", if body.iter().any(|p| within(p)) { "b" } else { "g" });
+            }
+        }
+        "_".to_string()
+    };
+    let mut out = String::new();
+    for (&header, plan) in &form.analysis.loops {
+        let start = Point { block: IrBlockId(header), index: 0 };
+        let node = form.analysis.regions.iter().find(|r| matches!(r.kind,
+            IrRegionKind::Loop(id) | IrRegionKind::CountedLoop(id) if id == plan.id)).and_then(|r| r.node);
+        let loc = node.map(|n| location(&form.analysis.nodes[n.index()])).unwrap_or_else(|| "?".into());
+        let answer = if plan.binder.is_some() { "counted".into() } else {
+            replay.as_deref_mut().and_then(|s| scalar_loop(s, f, start, &plan.next).ok()).unwrap_or_else(|| "X".into())
+        };
+        let edges = plan.next.iter().map(|(b,_)| b.0.to_string()).collect::<Vec<_>>().join(",");
+        write!(out, " L{}:{header}:{loc}:{edges}:{answer}", plan.id.0).unwrap();
+    }
+    for (b, block) in form.blocks.iter().enumerate() {
+        let mut events = vec![];
+        for (index, ins) in block.instructions.iter().enumerate() {
+            let IrInstruction::Analysis(instruction) = ins else { continue };
+            match instruction {
+                IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => {
+                    let path = &form.analysis.nodes[call.site.index()];
+                    let class = if matches!(instruction, IrAnalysisInstruction::ContextStart { .. }) { "s" }
+                        else if call.tail_transfer { "r" } else { "c" };
+                    let mut proof = vec![];
+                    if call.callee == f.id && let Some(state) = replay.as_deref_mut() {
+                        let at = Point { block: IrBlockId(b as u32), index };
+                        if One::new(Shortcuts::On).contradictory(state, at).ok() == Some(false) {
+                            for (pos, (arg, param)) in call.arguments.iter().zip(&f.parameters).enumerate() {
+                                if param.mode != CheckedMode::Own || !matches!(param.ty, CheckedType::Integer(_)) { continue }
+                                let Ok(old) = value(state, Root::Parameter(pos as u32), at, Version::Entry) else { continue };
+                                let Ok(new) = state.class(arg.value) else { continue };
+                                if directions(state, at, &[], old, new).as_deref() == Ok("-") {
+                                    proof.push(pos.to_string());
+                                }
+                            }
+                        }
+                    }
+                    events.push(format!("{class}{}:{}:{}:{}:{}:{}", call.callee.0, location(path),
+                        u8::from(call.formal_contract.is_some()), u8::from(f.waiting.calls.contains(path)),
+                        call.site.0, proof.join(".")));
+                }
+                IrAnalysisInstruction::Hold { target: 0, .. } => events.push("a".to_string()),
+                IrAnalysisInstruction::ContextAwait { .. } | IrAnalysisInstruction::ContextJoin { .. } =>
+                    events.push("j".to_string()),
+                _ => {}
+            }
+        }
+        let successors = match &block.terminator {
+            IrTerminator::Jump { target, .. } => vec![target.0.to_string()],
+            IrTerminator::Match { targets, .. } => targets.iter().map(|t| t.block.0.to_string()).collect(),
+            IrTerminator::IntegerMatch { targets, default, .. } => targets.iter().map(|t| t.block.0)
+                .chain(default.iter().map(|b| b.0)).map(|n| n.to_string()).collect(),
+            IrTerminator::Return { .. } => vec!["R".into()],
+            IrTerminator::Unreachable => vec![],
+        };
+        write!(out, " B{b}={}/{}", events.join(","), successors.join(",")).unwrap();
+    }
+    eprintln!("TRACE {} {} {} {} {}{}", key(f), format!("m{}", names.module), f.name, sites.len(), f.waiting.context_starts.len(), out);
+}
