@@ -304,9 +304,9 @@ theorem edge_arrival (covered : StepStaysCovered) {w : Witness R} {permits : Hos
     obtain ⟨q', hq', hcon, _⟩ := StateProof.HeaderBinder.plain_agrees hc formal hr
     have e : q = q' := Option.some.inj (hq.symm.trans hq')
     subst e
-    exact (select s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state (List.append_nil _).symm a'
+    exact ((select s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state (List.append_nil _).symm a'
       out taken v hv hc).2.1 r ver q hd ty rty (StateProof.mem_of_lookup _ hr) hq valid (hcon.symm.trans hg) ht referent
-        known
+        known).1
 
 /-- The counter's place holds an owned value where it holds what a live root of
 no reference's type does. -/

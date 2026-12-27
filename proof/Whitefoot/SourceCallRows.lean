@@ -1,4 +1,5 @@
 import Whitefoot.SourceRowsProof
+import Whitefoot.MemberRowsProof
 
 /-!
 # A row that calls a function writes nothing
@@ -180,11 +181,43 @@ theorem sourceRowWith_unwritten (mk : SourcePt → List Passed → P) (prm : Row
     | dsimp only
     | split
 
+private theorem plain_unwritten (c : SiteCode) (pt : SourcePt) (act : ActId) :
+    CallsUnwritten (c.plainRow pt act) := by
+  unfold SiteCode.plainRow
+  repeat' first
+    | exact sourceRowWith_unwritten _ _ _ _ _ _
+    | exact .apart (loopHeaderRow_finishes (fun _ h => h) _ _ _)
+    | exact .apart (edge_finishes (fun _ h => h) (fun _ _ _ _ h => h))
+    | split
+
+private theorem member_unwritten (w : MemberAt) (act : ActId) {row : Row SourcePt} (h : CallsUnwritten row) :
+    CallsUnwritten (w.row act row) := by
+  induction h with
+  | outside why => exact .outside _
+  | read p k _ ih => exact .read _ _ ih
+  | consume p k _ ih => exact .consume _ _ ih
+  | finish c =>
+    cases c
+    case tail => exact .outside _
+    all_goals exact .finish _
+  | apart ends =>
+    exact .apart (w.row_finishes act (fun c hc => by cases c <;> exact hc) ends)
+
 /-- So it is of every row of a source's code, a member's among them. -/
 theorem SiteCode.rowAt_unwritten (c : SiteCode) (pt : SourcePt) (act : ActId) :
     CallsUnwritten (Code.rowAt c pt act) := by
-  change CallsUnwritten (c.rowAt pt act)
-  unfold SiteCode.rowAt siteRow memberCallRow
+  refine c.rowAt_cases pt act (K := CallsUnwritten) ?_ (sourceRowWith_unwritten _ _ _ _ _ _)
+    (fun _ => plain_unwritten _ _ _) (.finish _) ?_ (fun w _ _ => member_unwritten w act (plain_unwritten _ _ _))
+  · intro s _
+    unfold siteRow
+    dsimp only
+    repeat' first
+      | exact .outside _
+      | exact .finish _
+      | exact .apart (readRefs_finishes _ (fun _ => .finish _ (fun h => h)) _ _)
+      | split
+  intro caller _ _ _
+  unfold memberCallRow
   repeat' first
     | exact .outside _
     | exact .finish _

@@ -282,7 +282,7 @@ def resolvesB (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String)
   !(st.holdersOf ref).isEmpty ||
     match contentIn (evalAll σ v st) (st.canon ref), (st.tyOf (st.canon ref)).bind σ.referent,
         (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
-    | some h, some ty, [t] => targetAt σ st v a.store t h ty &&
+    | some h, some ty, [t] => targetAt σ st v a.store t h ty && decide (InputsKept st t.cond) &&
         (h.typedPlaces ty).all fun x => (rootSpots σ st v a t.root).any fun u => ledB σ a.store u.1 u.2 x.1 x.2
     | _, _, _ => false
 
@@ -294,10 +294,10 @@ theorem resolvesB_sound {st : State σ} {v : SValuation} {a : ArrivalAt σ} {ref
   generalize one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = l at h
   match l, one, h with
   | [t], one, h =>
-    have h : (targetAt σ st v a.store t x ty &&
+    have h : (targetAt σ st v a.store t x ty && decide (InputsKept st t.cond) &&
       (x.typedPlaces ty).all fun y => (rootSpots σ st v a t.root).any fun u => ledB σ a.store u.1 u.2 y.1 y.2) = true := h
-    rw [Bool.and_eq_true] at h
-    refine ⟨t, rfl, h.1, fun y at_ => ?_⟩
+    rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    refine ⟨t, rfl, h.1.1, h.1.2, fun y at_ => ?_⟩
     obtain ⟨u, from_, led⟩ := List.any_eq_true.1 (List.all_eq_true.1 h.2 y at_)
     exact ⟨u, from_, ledB_sound led⟩
   | [], _, h => exact absurd h Bool.false_ne_true
@@ -310,11 +310,11 @@ theorem resolvesB_complete
     {h : Held} {t ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (type : st.tyOf (st.canon ref) = some t) (referent : σ.referent t = some ty) : resolvesB st v a ref = true := by
   by_cases none_ : st.holdersOf ref = []
-  · obtain ⟨target, one, leads, led⟩ := holds none_ h t ty content type referent
+  · obtain ⟨target, one, leads, kept, led⟩ := holds none_ h t ty content type referent
     unfold resolvesB
     rw [content, type, Option.bind_some, referent, one]
-    show (_ || (targetAt σ st v a.store target h ty && _)) = true
-    rw [leads, Bool.true_and, Bool.or_eq_true]
+    show (_ || (targetAt σ st v a.store target h ty && decide (InputsKept st target.cond) && _)) = true
+    rw [leads, decide_eq_true kept, Bool.true_and, Bool.true_and, Bool.or_eq_true]
     refine .inr (List.all_eq_true.2 fun x at_ => ?_)
     obtain ⟨u, from_, way⟩ := led x at_
     exact List.any_eq_true.2 ⟨u, from_, ledB_complete fields payloads way⟩

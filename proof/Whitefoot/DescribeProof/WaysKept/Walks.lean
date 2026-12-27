@@ -246,7 +246,7 @@ theorem selected_same_from {s t : Store} {idx : String → Option Int} {ty : σ.
           | inl q' =>
             obtain ⟨e, at_, eq⟩ := Option.map_eq_some_iff.1 hd
             cases eq
-            exact under _ _ _ (.range b es ks i rest z el e hz (of_guard_some hu) he at_) found
+            exact under _ _ _ (.range b es ks i rest z el q' hz (of_guard_some hu) he at_) found
           | inr _ => cases found
 
 theorem selected_same {s t : Store} {idx : String → Option Int} {ty : σ.Ty} {h : Held} {path : SPath} {q : Place}

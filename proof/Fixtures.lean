@@ -415,8 +415,12 @@ import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
 import Fixtures.RangesBelow
+import Fixtures.CallReach
 import Fixtures.SiblingArguments
 import Fixtures.RowCover
+import Fixtures.MemberReads
+import Fixtures.MemberBounds
+import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
@@ -429,8 +433,13 @@ import Fixtures.ReplacedSlots
 import Fixtures.SelectedRuns
 import Fixtures.WordReferents
 import Fixtures.StoreWays
+import Fixtures.LedAlike
 import Fixtures.EndedTemporaries
 import Fixtures.TemporaryWays
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
 import Fixtures.WaysAcrossCalls
+import Fixtures.FoundReads
+import Fixtures.EndedTemporariesTesting
+import Fixtures.KeptWays
+import Fixtures.KnownReferents

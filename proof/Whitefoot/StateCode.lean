@@ -548,7 +548,7 @@ def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List Strin
 A run's parent still held as a temporary (`rangeAt`) can instead have its
 capture in the valuation alone. The live binding in the history must have captured
 that base and those elements in order. -/
-private def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (memo : List (String × Option Held)) (ref : String) (allowTemporary : Bool) : Bool :=
   let x := st.canon ref
   let held := contentIn memo x
@@ -845,6 +845,21 @@ def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held)
   ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
     run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
 
+/-- The state's joins record each join input that a target's conditions name, where they
+record the join at all. A read through a reference passes over an input that no record of
+its join has (`State.readTargets`). -/
+def InputsKept {σ : StateSetting} (st : State σ) (c : Cond) : Prop :=
+  ∀ w ∈ c, (∀ e ∈ st.joins, e.2.1 ≠ w.join) ∨ ∃ e ∈ st.joins, e.2.1 = w.join ∧ w.input ∈ e.2.2
+
+instance {σ : StateSetting} (st : State σ) (c : Cond) : Decidable (InputsKept st c) := by
+  unfold InputsKept
+  infer_instance
+
+/-- A read through the reference finds the one target its paths select: the state
+records the inputs under which it is selected. -/
+def TargetKept (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) : Prop :=
+  ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] → InputsKept st t.cond
+
 /-- The places a reference with a target in the root `root` is taken from, each with its
 type: that of the root, where no parameter's reference gives it, and each that a root with
 a valid binding refers to, where its version has a known place and selects a target in
@@ -864,7 +879,7 @@ def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalA
     | _, _, _ => []
 
 /-- A reference value that no binding of the state holds resolves in the store as one of
-a binding does (`SelectedSource`), and steps of types lead to each place it holds from
+a binding does (`SelectedSource`), its join inputs are recorded, and steps of types lead to each place it holds from
 one it is taken from (`rootSpots`). The target of a reference that a loop's header saved
 says only that it lies somewhere below, so without the steps a write could pass that
 follows one of a whole variant above the place. -/
@@ -872,7 +887,7 @@ def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : 
   st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
     st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
     ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-      targetAt σ st v a.store t h ty = true ∧
+      targetAt σ st v a.store t h ty = true ∧ InputsKept st t.cond ∧
       ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootSpots σ st v a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
@@ -987,7 +1002,6 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         TakesSlots σ ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name))
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
-      (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
       ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
           contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
