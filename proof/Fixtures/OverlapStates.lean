@@ -550,13 +550,18 @@ def membersOf (visits : List Visit) : List (String × SPos × Nat) :=
 def member (fn : String) (p : SPos) : List (String × SPos × Nat) := [(fn, p, 0), (fn, p, memberReturnPhase)]
 
 /-- What fails of a program's run, and of the members it is to arrive at. -/
-def checkOf {σ : StateSetting} [DecidableEq σ.Ty] (what : String) (S : Subject σ)
-    (members : List (String × SPos × Nat)) : List String :=
-  let got := membersOf S.run.visits
+private def checkRun {σ : StateSetting} [DecidableEq σ.Ty] (what : String) (S : Subject σ)
+    (members : List Visit → List String) : List String :=
   let ms := inOrder S.code
   (S.failures ++ S.differs.map (fun d => s!"{d.what} otherwise at {d.at_}: {d.name}") ++
-    rowFailures ms S.code ++ frameFailures ms ++
-    if got == members then [] else [s!"the members passed are {got}"]).map (s!"{what}: " ++ ·)
+    rowFailures ms S.code ++ frameFailures ms ++ members S.run.visits).map (s!"{what}: " ++ ·)
+
+/-- A run with the given arrivals at call members. -/
+def checkOf {σ : StateSetting} [DecidableEq σ.Ty] (what : String) (S : Subject σ)
+    (members : List (String × SPos × Nat)) : List String :=
+  checkRun what S fun visits =>
+    let got := membersOf visits
+    if got == members then [] else [s!"the members passed are {got}"]
 
 /-- The same, of the program a text spells. -/
 def check (what source : String) (members : List (String × SPos × Nat)) : List String :=
@@ -642,17 +647,25 @@ def programs : List (String × String) := [
   ("a loop through a reference beside another", given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
     ([array "b" 3] ++ times 3 ["    set r^[i] = i;"] ++ times 3 ["    set b[i] = i;"]))]
 
-/-- What fails of a program, which is to have a site. -/
+/-- The run must actually enter a member that is no call. A site that is
+never launched, or a run of calls alone, cannot witness the reading. -/
+def entersMember (visits : List Visit) : List String :=
+  if visits.any fun x => x.frame.point.caller matches some (.member _) then []
+  else ["no statement of a non-call member ran"]
+
+/-- What fails of a program that exercises the reading of a member. -/
 def fails (what source : String) : List String :=
   match DeclaredPlaces.treeOf source with
   | none => [s!"{what}: the source has no tree"]
-  | some tree =>
-    let S := subject tree
-    if S.code.sites.isEmpty then [s!"{what}: no site"]
-    else checkOf what S (membersOf S.run.visits)
+  | some tree => checkRun what (subject tree) entersMember
 
 #eval show IO Unit from do
   let bad := programs.flatMap fun (what, source) => fails what source
+  let some tree := DeclaredPlaces.treeOf caseText | throw (IO.userError "no tree for the two calls")
+  let calls := subject tree (some [{ fn := "main", first := [2], count := 2 }])
+  let control := checkRun "calls" calls entersMember
+  unless control == ["calls: no statement of a non-call member ran"] do
+    throw (IO.userError s!"a site of calls alone: {control}")
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ### A reference that ended before the launch -/
