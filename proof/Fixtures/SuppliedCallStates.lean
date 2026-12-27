@@ -58,6 +58,8 @@ structure Prog where
   handles : List (String × String) := []
   /-- The declaration the caller reads in place of an instance's own. -/
   declaredAs : List (String × String) := []
+  /-- The parameters each source function writes through, as its row says. -/
+  through : List (String × List String) := []
 
 def Prog.linked (p : Prog) : Option Linked := link p.text p.picks p.handles p.env (own := p.own)
 
@@ -76,7 +78,7 @@ def Prog.rows (p : Prog) (keep : Cat → Bool) (name : String) : List (String ×
   match p.spec? name, host? name with
   | some app, _ => regions app keep
   | _, some fn => (fn.boundary.row.filter fun e => keep e.cat).map fun e => (e.root, { path := [] })
-  | _, _ => []
+  | _, _ => if keep .writes then ((p.through.lookup name).getD []).map fun x => (x, { path := [] }) else []
 
 def Prog.input (p : Prog) : ChapterInput where
   inv := Inventory.of p.own
@@ -159,7 +161,8 @@ def Prog.declared (p : Prog) (src : Source) (name : String) : Option (DeclaredFn
   | _, some fn => some (hostDeclared p fn)
   | _, _ => (p.written src name).map fun (ps, contract, ty) =>
       { params := contract.params, contract, resultTy := ty
-        ctx := { params := ps.map fun (x, t, _) => (x, t), results := [(contract.result, ty)] } }
+        ctx := { params := ps.map fun (x, t, _) => (x, t), written := (p.rows (· == .writes) name).map (·.1),
+                 results := [(contract.result, ty)] } }
 
 /-- The type of a place, its base's from the table. -/
 def Prog.placeTy (p : Prog) (place : Tree) : Option MT :=
@@ -394,6 +397,7 @@ def forms : List Prog := [
   { what := "results taken back out of hidden bindings", text := takenBack, picks := takenBackPicks, env := takenBackEnv
     own := pairOwn, tys := owned ["x", "y"] (boxed u8) ++ owned ["b", "v", "n", "m", "s"] u8 },
   { what := "a propagated host outcome", text := attempted, env := ends 0 65 [okV 4, okV 5, errV 6] [.owned (codeV 50)]
+    through := [("shut", ["f"])]
     tys := ("f", .ref (.one u8)) :: owned ["x", "d", "u", "a", "b", "c", "e", "s"] u8 ++
       owned ["r", "first", "second"] (Ty.prelude "Result" [u8, u8]) },
   { what := "a host call as a condition", text := asked, env := ends 0 21 [.agg false 0 .nil, .agg false 1 .nil]
