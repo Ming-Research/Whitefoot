@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.MemberBases
 import Whitefoot.CallProof.MemberStart
 import Whitefoot.CallProof.MemberHistory
 
@@ -64,5 +65,32 @@ theorem single_touch {u : Nat} {q : Place} (h : Touched ms u (u + 1) 0 q) :
   have same : u' = u := by rcases pre with lt | ⟨_, lt⟩ <;> omega
   subst u'
   exact ⟨m, z, w, d, prior, writes, covers⟩
+
+/-- A replacement of an ancestor also covers the disputed place.
+Localize that write using the history, then use the launch selection's
+base to rule it out, even if the selection is empty. -/
+theorem MemberInputs.base_untouched (I : MemberInputs c env r J view ms p)
+    (run : RunTo c env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (fresh : FreshIn ms j t n y a) (outer : OuterReads c env view ms p t y a)
+    (from_ : BegunFrom c env ms p (y, 0) x) (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root)
+    (free : ¬ Race (ms j).trace) (external : ∀ v l,
+      MemberLaunch c env ms p j st g members cells next v l → k.index ≠ l.index → ¬ OwnRoot v a.place.root)
+    {u : Nat} {w : Place} (after : j < u) (less : u < t)
+    (covers : w.covers a.place = true) (base : ListedBase view (ms j) g k.index w) :
+    ¬ Touched ms u (u + 1) 0 w := by
+  intro touched
+  obtain ⟨m, z, act, d, prior, writes, over⟩ := single_touch touched
+  have cov := ov_covers_trans over covers
+  obtain ⟨_, v, l, V, ne, _, listed⟩ := I.sibling_write run cut lt made named history L fresh outer
+    from_ passed refers after less prior writes cov
+  have launch : LaunchingAt c env (ms j) g := ⟨L.begins.begins.running.1, free, _, _, _, _, L.site⟩
+  have outside := external v l V ne
+  rw [(ov_covers_iff.mp cov).1] at outside
+  exact Bool.eq_false_iff.mp (base_spared I.read I.permitted (I.grounds _ _ launch)
+    L V ne base listed outside writes) over
 
 end Kernel.CallProof

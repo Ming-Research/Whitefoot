@@ -16,7 +16,7 @@ variable {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
 
 /-- Two different indices suffice to rule out a singleton run. Nothing
 about the form of another launch on this path is needed. -/
-private theorem pair_view {views : SourcePt → SiteView Q}
+theorem pair_view {views : SourcePt → SiteView Q}
     (read : ViewsHaveTheirMembers c.code J views)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (R : MemberLaunch c env ms p j st g members cells next z l)
