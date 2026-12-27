@@ -221,15 +221,20 @@ private def expect (what : String) (got : List (String × List (String × String
 A loop's header takes no new value for a binding whose referent the source fixes, whatever
 type the reading gives its name there. -/
 
-/-- The setting's code with no type for a bare name read at a loop's own position. -/
-def untyped (tree : Tree) : SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
+/-- A reading with no type for a bare name read at a loop's own position. -/
+private def untypedParams (tree : Tree) : SourceStateParams (sourceStateSettingOf (typeDeclsOf tree)) :=
   let sp := declaredParams tree none
   let atLoop := fun (f : SourceFn) (pos : SPos) =>
     (stmtAt f.body pos).any fun s => s.stmt.prod == "loop_stmt" || s.stmt.prod == "for_stmt"
-  let reading : SourceStateParams (sourceStateSettingOf (typeDeclsOf tree)) :=
-    { sp with
-      exprTy := fun f pos e => if atLoop f pos && e.tokens.length == 1 then none else sp.exprTy f pos e }
-  Kernel.srcCode DeclaredPlaces.params reading (readSource tree)
+  { sp with
+    exprTy := fun f pos e => if atLoop f pos && e.tokens.length == 1 then none else sp.exprTy f pos e }
+
+/-- Inspect candidates before the scope filter can mask a wrong one.
+Each program has one loop and keeps ordinary writable roots in scope. -/
+private def candidates {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) : List (List String) :=
+  src.fns.flatMap fun f =>
+    (buildFn DeclaredPlaces.params sp src f).headers.map fun (_, h) =>
+      h.anywhere.map fun (r, _) => (r.takeWhile (· != '@')).toString
 
 /-- Keep the overlay roots and the holder summaries separate. -/
 def changed {σ : StateSetting} (c : SrcCode σ) : List (List String × List String) :=
@@ -254,7 +259,13 @@ def rebound : List (String × List String) := [
     | none => ["no tree"]
     | some tree =>
       let typed := changed (symOf tree)
-      let bare := changed (untyped tree)
+      let sp := untypedParams tree
+      let src := readSource tree
+      let bare := changed (Kernel.srcCode DeclaredPlaces.params sp src)
+      let possible := candidates sp src
+      (if possible.length == 1 && possible.all (fun rs =>
+          roots.all (fun r => rs.contains r) && !rs.contains "r" && !rs.contains "p") then []
+       else [s!"with no type for a name, the possible roots are {repr possible}"]) ++
       (if typed == [(roots, ["w"])] then [] else [s!"the headers change {repr typed}"]) ++
         (if bare.length == 1 && bare.all (fun (rs, ws) =>
             (rs ++ ws).contains "w" && !(rs ++ ws).contains "r" && !(rs ++ ws).contains "p") then []
