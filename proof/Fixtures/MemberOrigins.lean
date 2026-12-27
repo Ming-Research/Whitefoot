@@ -255,6 +255,52 @@ def twoReaders := oneSite [readsObject, readsObject]
 def objectValue : Place := ⟨.frozen firstObject, []⟩
 def consumedObject : Access := { kind := .consume, place := objectValue }
 
+-- [EXEC-2, EFF-2, PAR-1] Check both directions for every path and view.
+-- A view may omit an external immutable read, and cannot authorize a
+-- change to the value. Private storage still follows member ownership.
+example {P Q : Type} (S : SitesOf Q) (m : Machine P) (y : StrandId) (k : MemberKey)
+    (a : Access) (root : (∃ n, a.place.root = .constant n) ∨ (∃ o, a.place.root = .frozen o)) :
+    accessCoveredB S m y k a = true ↔
+      OwnRoot y a.place.root ∨
+      (∀ z l, (z, l) ∈ m.members → l.origin = k.origin → l.site = k.site →
+        ¬ OwnRoot z a.place.root) ∧ a.kind = .read := by
+  unfold accessCoveredB
+  rw [Bool.or_eq_true, Bool.and_eq_true]
+  apply or_congr Iff.rfl
+  apply and_congr
+  · constructor
+    · intro all z l mem ho hs own
+      have check := List.all_eq_true.mp all (z, l) mem
+      unfold OwnRoot at own
+      simp [ho, hs, own] at check
+    · intro outside
+      apply List.all_eq_true.mpr
+      rintro ⟨z, l⟩ mem
+      by_cases ho : l.origin = k.origin
+      · by_cases hs : l.site = k.site
+        · have free := outside z l mem ho hs
+          simpa [ho, hs, OwnRoot] using free
+        · simp [hs]
+      · simp [ho]
+  · have read : (!a.writes) = true ↔ a.kind = .read := by simp [Access.writes]
+    rcases root with ⟨n, h⟩ | ⟨o, h⟩ <;> rw [h] <;> exact read
+
+-- Use the two actual launches, replacing the trace with one proposed
+-- access by the first inner member. Both sites have number zero. A root
+-- created by the outer member is external to its children [PAR-1].
+def nestedCover (r : Root) (kind : AccessKind) : Bool :=
+  (afterSteps nestedAdd takeAll [[], [], [0]]).any fun m =>
+    let a : Access := { kind, place := ⟨r, [0, 1]⟩ }
+    coveredInB addSites { m with trace := #[⟨[0, 0], .access a, [0, 0], false⟩] }
+
+#guard nestedCover (.frozen ([0], 0)) .read
+#guard !nestedCover (.frozen ([0], 0)) .consume
+#guard !nestedCover (.state ([0], 0)) .read
+#guard !nestedCover (.word ([0], 0)) .read
+#guard !nestedCover (.frozen ([0, 1], 0)) .read
+#guard !nestedCover (.frozen ([1], 0)) .read
+#guard nestedCover (.frozen ([0, 0], 0)) .write
+
 -- With exact read paths, either member may end the last handle.
 def memberFrozenSites : Sites :=
   { oneSite (List.replicate 2 { accesses := [rd ["F"]] }) with
