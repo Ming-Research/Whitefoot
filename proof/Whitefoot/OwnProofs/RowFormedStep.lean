@@ -14,9 +14,9 @@ import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 `rowFormedStep` proves `RowFormedStep`. A formation selects its
 places by the steps of its written place, from where the place starts: an
 own-mode binding, a constant, a parameter's entry target or the selection of a
-valid reference (`start`). At the boundary before its event each start exists,
-and the steps keep that where every place they read fits its type
-(`FormedFit.walk`):
+valid reference (`start`). At the boundary before its event each start exists.
+`FormedFit.steps` applies `Grounded.step` to carry existence and fit along the
+path. The length of selected entries has its own place (`lengthPlace_iff`).
 
 * a binding of the activation is live, since a formation reads only a live
   owner and a valid reference's own-mode roots are live, and `BoundaryShaped`

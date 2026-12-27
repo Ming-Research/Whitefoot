@@ -440,16 +440,6 @@ def Kinds (d : RowContext C P Ty) (runs : Nat → String → Option Bool) (u : S
 def Checked (d : RowContext C P Ty) (runs : Nat → String → Option Bool) : Prop :=
   ∀ e ∈ d.whole.evs, e.referencesFormed d.R.prog runs d.fn = true
 
-/-- No written place selects by keys: only the formation of a map's entries
-does. -/
-theorem no_keys {c : Ctx Ty} {p : RPlace Ty} (typed : stepsTyped c.tc c.body p = true) (k : Sym) : .keys k ∉ p.steps := by
-  intro mem
-  obtain ⟨_, steps⟩ := slot_path_typed typed (List.any_eq_true.mpr ⟨_, mem, rfl⟩)
-  obtain ⟨n, lt, at_⟩ := List.getElem_of_mem mem
-  have here := steps n lt
-  have get : p.steps[n]? = some (.keys k) := by rw [List.getElem?_eq_getElem lt, at_]
-  cases ty : c.body.placeTy c.tc (p.take n) <;> simp [slotStepTyped, ty, get] at here
-
 omit [DecidableEq Ty] in
 /-- What an event forms for a reference variable: a place it names, or one more
 step below it. -/
@@ -534,7 +524,7 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.who
   · by_cases some_ : ∃ k, .keys k ∈ (writtenSteps d.context p).2
     · obtain ⟨k, inside⟩ := some_
       have written := PlaceReads.written_sub inside
-      have clean := no_keys (J.direct q mem) k
+      have clean := EventCut.no_keys (J.direct q mem) k
       rcases steps with same | ⟨a, same, why⟩
       · rw [same] at written
         exact absurd written clean

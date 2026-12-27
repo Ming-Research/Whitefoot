@@ -193,11 +193,10 @@ omit [DecidableEq Ty] in
 theorem strikes_binding (y : String) (kind : AccessKind) (mark : Bool) (key : Option KeyRead) :
     Strikes (⟨kind, [bindingLoc y], mark, none, key⟩ : SAccess Ty) y := ⟨⟨.binding y, []⟩, rfl, rfl, by simp⟩
 
-/-- An operand's one access that is no read consumes a place of the binding it
-takes. -/
-theorem operand_strikes {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowTail.argAccesses kw c a x)
-    (nonread : sa.kind ≠ .read) (own : ∀ p, x = .own (.use p .move) → ∃ y, ownRoot c p = some y) :
-    ∃ y ∈ takes c x, Strikes sa y := by
+omit [DecidableEq Ty] in
+private theorem operand_move {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowTail.argAccesses kw c a x)
+    (nonread : sa.kind ≠ .read) :
+    ∃ p, x = .own (.use p .move) ∧ sa = ⟨.consume, resolve a p, false, some p, none⟩ := by
   cases x with
   | ref p => exact absurd (resolveAccesses_read mem) nonread
   | own l =>
@@ -212,11 +211,24 @@ theorem operand_strikes {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowTail.arg
       | move =>
         rcases List.mem_append.mp mem with h | h
         · exact absurd (resolveAccesses_read h) nonread
-        · obtain ⟨y, hy⟩ := own p rfl
-          obtain ⟨root, _, plain⟩ := RowTail.ownRoot_some hy
-          refine ⟨y, by simp [takes, hy], p, ?_, root, plain⟩
-          rw [List.mem_singleton.mp h]
-          exact RowEditEvents.resolve_own hy
+        · exact ⟨p, rfl, List.mem_singleton.mp h⟩
+
+omit [DecidableEq Ty] in
+/-- An operand's consumption takes a value without marking an update target. -/
+theorem operand_takes {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowTail.argAccesses kw c a x)
+    (nonread : sa.kind ≠ .read) : sa.kind = .consume ∧ sa.updateTarget = false := by
+  obtain ⟨_, _, rfl⟩ := operand_move mem nonread
+  exact ⟨rfl, rfl⟩
+
+/-- An operand's one access that is no read consumes a place of the binding it
+takes. -/
+theorem operand_strikes {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowTail.argAccesses kw c a x)
+    (nonread : sa.kind ≠ .read) (own : ∀ p, x = .own (.use p .move) → ∃ y, ownRoot c p = some y) :
+    ∃ y ∈ takes c x, Strikes sa y := by
+  obtain ⟨p, rfl, rfl⟩ := operand_move mem nonread
+  obtain ⟨y, hy⟩ := own p rfl
+  obtain ⟨root, _, plain⟩ := RowTail.ownRoot_some hy
+  exact ⟨y, by simp [takes, hy], p, RowEditEvents.resolve_own (a := a) hy, root, plain⟩
 
 omit [DecidableEq Ty] in
 /-- An access strikes the binding its location is rooted at. -/
