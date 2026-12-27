@@ -5,6 +5,7 @@ import Whitefoot.ConcurrencyProof.HandleMoves
 import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.OwnProofs.CallHistory
 import Whitefoot.OwnProofs.CallWaits
+import Whitefoot.OwnProofs.PassedValid
 import Whitefoot.OwnProofs.ReturnStep
 
 /-!
@@ -12,7 +13,8 @@ import Whitefoot.OwnProofs.ReturnStep
 
 While a call runs, `Spares` says of each write at a root that was there before
 the call that it lies under a place the call's written paths select, so the root
-is one a parameter of the callee refers to. `coveredUntilLeft` then puts it under
+is one a parameter of the callee refers to. `RowPremises.done`, the induction
+of `coveredUntilLeft`, then puts it under
 an entry of the callee's row, read in the store the callee first runs in
 (`write_covered`): until the callee ends it writes no destination of its
 results (`left_gone`). At every earlier turn and after the callee's last row,
@@ -46,8 +48,11 @@ theorem return_frames {rs : List Owned} (h : applyControl env m st f fs (.ret rs
       | (cases h; done)
       | (cases h; rw [emit_ended] at going; cases going; done)
       | (rename_i written; have same := lifecycleWrite_strands written; cases h
-         exact ⟨_, rfl, rfl, by rw [Strands.setStrand_strands, same]⟩)
-      | (cases h; exact ⟨_, rfl, rfl, by rw [Strands.setStrand_strands, Machine.lastReturn_strands]⟩)
+         rw [Strands.setStrand_strands, same]
+         refine ⟨_, ?_, ?_, rfl⟩ <;> rfl)
+      | (cases h
+         rw [Strands.setStrand_strands, Machine.lastReturn_strands]
+         refine ⟨_, ?_, ?_, rfl⟩ <;> rfl)
   | cons g rest =>
     simp only [applyControl] at h
     repeat' split at h
@@ -55,9 +60,9 @@ theorem return_frames {rs : List Owned} (h : applyControl env m st f fs (.ret rs
       | (cases h; done)
       | (cases h; rw [emit_ended] at going; cases going; done)
       | (rename_i written; have same := writePairs_strands written; cases h
-         exact ⟨_, rfl, rfl, by
-           rw [Strands.setStrand_strands, same]
-           simp only [Machine.dropActivation, Machine.dropActivations, Machine.emit_strands]⟩)
+         rw [Strands.setStrand_strands, same]
+         simp only [Machine.dropActivation, Machine.dropActivations, Machine.emit_strands]
+         refine ⟨_, ?_, ?_, rfl⟩ <;> rfl)
 
 end
 
@@ -111,7 +116,8 @@ theorem left_gone {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {
       unfold ReplaySteps.rowMachine
       rw [Strands.noteClaims_counts, StepWalk.counts_emit]
       rfl
-    refine gone _ rfl (fun here => ?_) strands
+    refine gone _ ?_ (fun here => ?_) strands
+    · rfl
     obtain ⟨h, hh, act⟩ := mem_framed.mp here
     rcases List.mem_cons.mp hh with rfl | hh
     · exact fresh (act.symm.trans (by simp only [counts]))
@@ -149,9 +155,7 @@ theorem written_refers {S store : Store} {act : ActId} {args : List (String × H
   · cases h with
     | owned v => cases hz
     | ref p ks =>
-      refine ⟨x, .one p, by simp only [rootSel, root], fun ok all => all.1 _ ?_⟩
-      obtain rfl := List.mem_singleton.mp hz
-      exact List.mem_singleton.mpr rfl
+      exact ⟨x, .one p, by simp only [rootSel, root], fun ok all => all.1 z hz⟩
     | range b es ks =>
       exact ⟨x, .elems b es, by simp only [rootSel, root], fun ok all => all.1 z hz⟩
   · rintro plain ⟨a, i, copy⟩
@@ -174,7 +178,8 @@ variable {T K C P Ty : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code
 `e`, at which its callee's last row runs. -/
 structure CallTurns (w : Ongoing R) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P) (p j e : Nat) :
     Prop where
-  run : RunTo R.code R.env ms p
+  premises : RowPremises prog R.code r R.env ms p
+  source : ¬ SuppliedRun r ms p w.call.act
   reached : R.Reached (ms p)
   rows : RowsStayLocalIn R.code R.env (ms p)
   begins : ∃ s st g, BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) w.call.act
@@ -187,9 +192,55 @@ structure CallTurns (w : Ongoing R) (prog : Prog T K) (r : Realization T P) (ms 
   counted : ∀ i, i ≤ p → MemberStands.Good R.code R.env (ms i)
   refers : ∀ d, w.chosen d → RefersTo (ms (j + 1)).store w.call.act d.root ∧ ¬ CopyRoot d.root
   unopened : ∀ o, RefersTo (ms (j + 1)).store w.call.act (.state o) → ¬ OpenedUnder R.code R.env r ms p w.call.act e o
-  covered : ∀ (t n : Nat) (s : StrandId) (x : ActId) (a : Access), t < p → MadeAt ms t n s x a →
-    BegunFrom R.code R.env ms p w.call.act x → PassedTo R.code R.env r ms p w.call.act t a.place →
-    ¬ OwnRelease (ms t) s a → Claim prog R.code r R.env ms t n j w.call.act a.writes a.place
+
+theorem CallTurns.run (F : CallTurns w prog r ms p j e) : RunTo R.code R.env ms p := F.premises.run
+
+/-- Turn the call that chapter 7 tracks (`call_begun`) into the interval
+used for the effect proof. The call itself allocates the next number of
+its origin, and a written place is selected by an actual entry binding. -/
+theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers : List (Frame P)}
+    {store : Store} {resume : P} {args : List (String × Held)} {writes : List (RPlace Ty)} {callee : Nat}
+    {body : Body Ty} {pos : 0 < ((ms j).counts g.origin).acts}
+    (premises : RowPremises prog R.code r R.env ms p) (reached : R.Reached (ms p))
+    (rows : RowsStayLocalIn R.code R.env (ms p)) (counted : ∀ i, i ≤ p → MemberStands.Good R.code R.env (ms i))
+    (running : RunningFrame R.code R.env (ms j) s st g)
+    (step : stepBy R.code R.env (ms j) s = some (ms (j + 1)))
+    (begun : Begun (calling R (ms j) s st g callers store resume args writes callee body pos) (ms (j + 1)) store args)
+    (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
+    (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s st.frames.length)
+    (unopened : ∀ o, RefersTo (ms (j + 1)).store (g.origin, ((ms j).counts g.origin).acts) (.state o) →
+      ¬ OpenedUnder R.code R.env r ms p (g.origin, ((ms j).counts g.origin).acts) e o)
+    {under : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (endFrame : RunningFrame R.code R.env (ms e) s under fr)
+    (act : fr.act = (g.origin, ((ms j).counts g.origin).acts)) (node : AtNode prog r fr.point fn i f b) :
+    CallTurns (calling R (ms j) s st g callers store resume args writes callee body pos) prog r ms p j e := by
+  let A : ActId := (g.origin, ((ms j).counts g.origin).acts)
+  obtain ⟨y, h, ready, is⟩ := begun.running
+  have starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) A := by
+    refine ⟨running, step, ?_, ?_⟩
+    · intro z hz k hk eq
+      have old := (frame_allocated running.1 hz (mem_framed.mpr ⟨k, hk, eq⟩)).1
+      exact Nat.lt_irrefl _ old
+    · obtain ⟨_, _, look, _, _, fs, frames⟩ := id ready
+      exact ⟨y, List.mem_of_find?_eq_some look, h, by rw [frames]; exact List.mem_cons_self, is⟩
+  have first : FirstRuns R.code R.env ms j A (j + 1) :=
+    ⟨Nat.lt_succ_self _, ⟨s, y, h, ready, is⟩, fun _ _ _ _ gt lt => by omega⟩
+  have source := not_supplied premises.run premises.laid premises.paths starts (Nat.lt_trans after last)
+    (Nat.le_of_lt last) endFrame act node
+  refine ⟨premises, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, begun.under, deep, ?_, counted,
+    ?_, unopened⟩
+  · intro d same lt
+    have eq : d.1 = g.origin := same
+    obtain ⟨_, _, look, _, _, fs, frames⟩ := id running
+    have inv := FrameStep.inv_reaches running.1 (FrameStep.inv_start R.code)
+    refine ⟨?_, ?_⟩
+    · rw [eq]
+      exact lt
+    · rw [eq]
+      exact inv.frames st (List.mem_of_find?_eq_some look) g (by rw [frames]; exact List.mem_cons_self)
+  · rintro d ⟨_, _, _, entry, _, _, v, arg, selected⟩
+    obtain ⟨refers, outside⟩ := written_refers begun.distinct begun.stored arg selected
+    exact ⟨refers, outside plain⟩
 
 /-- The places the callee's `writes` entries select where it first runs. -/
 def CallTurns.Covered (_ : CallTurns w prog r ms p j e) (d : Place) : Prop :=
@@ -263,7 +314,7 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
   have held : ∀ {o : ObjId}, a.place.root = .state o → ∀ {i : Nat}, j < i → i ≤ e → HeldLive.Counted (ms i) o := by
     intro o is i gt le
     rw [is] at old
-    obtain ⟨mem, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, Opened R x := old
+    obtain ⟨mem, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R x := old
     obtain ⟨z, _, _, there, _⟩ := (F.under i gt le).stack
     obtain ⟨_, _, _, _, _, _, holding⟩ := (F.under i gt le).parts there
     have mem : o ∈ z.holding := by
@@ -274,12 +325,12 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     refine ⟨plain, ?_⟩
     cases is : a.place.root with
     | binding b i =>
-      refine .inl ⟨b, i, is, fun from' => begun_after F.run begins ltj from' ?_⟩
+      refine .inl ⟨b, i, rfl, fun from' => begun_after F.run begins ltj from' ?_⟩
       rw [is] at old
       have old : b.1 = w.call.act.1 ∧ b.2 < w.call.act.2 := old
       exact F.numbered b old.1 old.2
     | state o =>
-      refine .inr ⟨o, is, fun op => F.unopened o (is ▸ refers) ?_, ?_⟩
+      refine .inr ⟨o, rfl, fun op => F.unopened o (is ▸ refers) ?_, ?_⟩
       · obtain ⟨t₀, y, h, fn, i, S, le₀, rest⟩ := op
         exact ⟨t₀, y, h, fn, i, S, Nat.le_trans le₀ le, rest⟩
       · rintro ⟨t₀, s₁, st₁, x₁, le₀, step, ⟨ev, mem, is'⟩, look₁, act₁, from₁⟩
@@ -300,7 +351,7 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     | shared => exact MemberObjects.not_zero (held is gt le) zero
     | frozen => rw [is] at old; exact (show False from old).elim
     | word => rw [is] at old; exact (show False from old).elim
-  rcases F.covered t n _ x a lt made from_ passed kept with
+  rcases F.premises.done t lt n _ x a made kept j s₀ st₀ g₀ w.call.act begins ltj F.source from_ passed with
     ⟨_, q, s', st, f, store, evs, ctl, running, is, step, ran, ends, at_⟩ |
       ⟨e₀, _, first, q, s, st, fr, fn, i, f, b, le', rest⟩
   · exfalso
@@ -420,7 +471,7 @@ theorem CallTurns.keeps_outside (F : CallTurns w prog r ms p j e)
   have here : R.Reached (ms e) :=
     F.reached.earlier reach (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p))
   obtain ⟨_, _, look, owes, mode, fs, frames⟩ := id running
-  have actor : st.actor = some f.act := running_actor running
+  have actor : st.actor = some w.call.act := (running_actor running).trans (congrArg some is)
   have bound := (FrameStep.inv_reaches reach (FrameStep.inv_start R.code)).bound
   refine row_outside (row := Code.rowAt R.code f.point f.act) (r := st.reach) ran bound kept ?_
   intro k a at_ writes old

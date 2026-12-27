@@ -35,8 +35,9 @@ theorem ancestors (edits : KeptOutside (fun _ => True) (Listed ws) a b)
   rw [Bool.or_eq_true]
   by_cases hit : ∃ v ∈ ws, v.2.covers p = true
   · obtain ⟨v, hv, over⟩ := hit
-    exact Or.inl (List.any_eq_true.mpr ⟨v, hv, Bool.and_eq_true.mpr
-      ⟨beq_iff_eq.mpr (separate w hw v hv (ov_covers_trans over above)), over⟩⟩)
+    refine Or.inl (List.any_eq_true.mpr ⟨v, hv, ?_⟩)
+    rw [Bool.and_eq_true, beq_iff_eq]
+    exact ⟨separate w hw v hv (ov_covers_trans over above), over⟩
   right
   have head := edits.head (q := p) trivial (by
     rintro d ⟨x, hx⟩
