@@ -826,7 +826,7 @@ gives:
 - an obligation of the iteration it does not prove, since the facts it would add
   are then missing too;
 - an invariant anywhere in the function, whose facts it does not read (#2148);
-- a step that names a range fact (#2148) or a type's invariant (#2149);
+- a step that names a range fact (#2148) or a type's invariant (#2207);
 - two accesses left overlapping that may accumulate one cell (#2115), or whose
   offsets the reading compares without all that the states say of them, such as
   the facts and values that depend on a branch taken (#2148), what the operation
