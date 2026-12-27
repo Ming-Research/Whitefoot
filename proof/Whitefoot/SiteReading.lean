@@ -783,9 +783,8 @@ def of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
 /-- The reading of a function's whole body, whose cell is what its reference
 parameter `x` leads to. -/
 def body (prm : RowParams) (src : Source) (f : SourceFn) (x : String) : MemberCtx :=
-  let m : SoloMember := .statement [] []
-  withCells { prm, src, f, outer := [], member := m, tys := secondCaseBindings src f, inner := declaredInside m f,
-              through := true } [x]
+  let c := MemberCtx.of prm src f [] (.statement [] [])
+  withCells { c with through := true } [x]
 
 /-- What the temporaries hold of cell `i` before the statement at a position;
 none where that is not known. -/
