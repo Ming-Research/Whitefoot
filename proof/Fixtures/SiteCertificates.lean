@@ -355,6 +355,7 @@ def savedRoot (src : Source) : Option Bool := do
 #eval show IO Unit from do
   let checks := [
     ("entry", typedLimit [byType], [true], "1"),
+    ("a held fact still owes the written read", typedLimit ["use small(b, a^[8_u64]);"], [true], "not derived"),
     ("returned before launch", freshLimit true, [true], "1"),
     ("returned inside the iteration", freshLimit false, [false], "not derived"),
     ("proved again", changedLimit "4_u64", [false], "1"),
@@ -397,15 +398,17 @@ def forkLimit (depth : Nat) (hasInvariant : Bool) : Source :=
     "struct Fork" ++ toString (i + 1) ++ " {", s!"  left: Fork{i};", s!"  right: Fork{i};", "}"]
   typedLimit [byType] (leaf ++ forks) (", tree: Fork" ++ toString depth)
 
-def carriedCount (src : Source) : Option Nat := do
+def forkPaths (src : Source) : Option (List (List Nat)) := do
   let l ← (certifiedOf src).head?
   let t ← (l.scope src).ctx.rootTy .localInvariant [] "tree"
-  return ((siteStateSetting src).carries t).length
+  let items : List (Lifted MT) := (siteStateSetting src).carries t
+  return items.map fun item => item.path.map Prod.fst
 
 #eval show IO Unit from do
-  let sizes := [carriedCount (forkLimit 12 false), carriedCount (forkLimit 3 true)]
-  unless sizes == [some 0, some 8] do
-    throw <| IO.userError s!"expected zero and eight carried invariants, got {reprStr sizes}"
+  let paths := [forkPaths (forkLimit 12 false), forkPaths (forkLimit 3 true)]
+  let ordered := (List.range 8).map fun i => [i / 4, i / 2 % 2, i % 2]
+  unless paths == [some [], some ordered] do
+    throw <| IO.userError s!"expected zero and eight paths in field order, got {reprStr paths}"
 
 /- Nine levels give 512 paths to one invariant through 18 distinct
 steps. The refusal must retain just the first excess witness [INV-2]. -/

@@ -32,11 +32,12 @@ invariants of a loop inside the member are the most that its entering state and
 each next-header input derive with only one another as facts (`undrawn`), and
 one that is not among them, or that does not read, is an obligation not proved.
 A local invariant whose certificate names a range fact or a type's invariant is
-not derived here, since no lookup of [PRF-2] is made (#2149).
+left for the local judgment. Separation certificates use the two lookups
+of [PRF-2] in `SiteJudges.lean`.
 
-What types and declarations give is the second whole program's reading
-(`SecondCaseState.lean`), over any source, with the effect rows the source's
-functions declare; part L3 replaces it (#762).
+`SiteTypes` supplies the single source's declared types, instantiated
+fields and carried clauses. It shares the expression reader with
+`SecondCaseState.lean`. The functions' effect rows come from the source.
 -/
 
 namespace Kernel
@@ -90,7 +91,7 @@ def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowReg
 /-- The clauses the actual types carry, including parts of runs [INV-2]. -/
 def siteRelSetting (src : Source) : RelSetting :=
   let d := SiteTypes.read src
-  { d.base with Carried := Lifted MT, carries := d.carries }
+  { d.base with Carried := Lifted MT, carries := d.byInstance }
 
 /-- The cells by which a run of the elements of an array or of another run is
 formed [REF-4]: the elements in the order of their offsets, one slot each. -/

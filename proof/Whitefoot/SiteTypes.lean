@@ -178,6 +178,16 @@ positions in REL-3. Only the latter carries its owned parts. -/
 def carries (d : SiteTypes) (t : MT) : List (Lifted MT) :=
   ((d.carried? t).bind Except.toOption).getD []
 
+/-- One lazy reading for each distinct owned instance used by the
+source signatures. Other roots use the same direct procedure. -/
+def byInstance (d : SiteTypes) : MT → List (Lifted MT) :=
+  let roots := d.signatures.flatMap fun (_, sig) =>
+    (sig.params ++ sig.results).filterMap fun (_, t) => t.referent?
+  let table := roots.eraseDups.map fun u => (MT.owned u, Thunk.mk fun _ => d.carries (.owned u))
+  fun t => match table.find? (fun pair => pair.1.same t) with
+    | some (_, items) => items.get
+    | none => d.carries t
+
 /-- Reject an incomplete declaration context before passing its carries
 to a total reader. This checks the same owned roots and referents as REL-3. -/
 def ready (d : SiteTypes) (fn : String) : Bool :=

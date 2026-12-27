@@ -35,8 +35,8 @@ theorem checked_list {xs : List (Lifted MT)} (h : d.checked inp t = some (.ok xs
     · cases h
     · rename_i ok
       cases h
-      exact ⟨(CarryLimit.carryLimitDecides d.base inp t d.sameTypes cl mem).1.mp ok,
-        CarryLimit.prunedListSame d.base inp t d.sameTypes cl mem⟩
+      exact ⟨(carryLimitDecides d.base inp t d.sameTypes cl mem).1.mp ok,
+        prunedListSame d.base inp t d.sameTypes cl mem⟩
   · cases h
 
 /-- The failure identifies the first excess and retains its distinct ways. -/
@@ -52,9 +52,25 @@ theorem checked_excess {r : CarryLimit.Refusal MT} (h : d.checked inp t = some (
     · rename_i no
       cases h
       obtain ⟨excess, ways, count, distinct, _⟩ :=
-        (CarryLimit.carryLimitDecides d.base inp t d.sameTypes cl mem).2 _ no
+        (carryLimitDecides d.base inp t d.sameTypes cl mem).2 _ no
       exact ⟨excess, ways, count, distinct⟩
     · cases h
   · cases h
+
+/-- Sharing the list at an instance preserves both its order and the
+distinction between instances with different arguments. -/
+theorem byInstance_eq : d.byInstance = d.carries := by
+  funext u
+  unfold byInstance
+  try dsimp only
+  split
+  · rename_i key items found
+    have hit := List.find?_some found
+    have same : key = u := (MT.same_iff key u).mp hit
+    obtain ⟨v, _, made⟩ := List.mem_map.mp (List.mem_of_find?_eq_some found)
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj made
+    subst u
+    rfl
+  · rfl
 
 end Kernel.SiteTypes
