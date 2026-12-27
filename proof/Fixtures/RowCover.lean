@@ -510,6 +510,8 @@ value throughout, so the premise holds of these. -/
   ((covering.filter fun x => x.2.counts.1 + x.2.counts.2 == 0).map (·.1)) []
 #eval expectEq "programs with no write at a passed place"
   ((covering.filter fun x => x.2.counts.2 == 0).map (·.1)) ["a guard that reads the parameter", "a constant"]
+#eval IO.println (s!"reads and writes compared at passed places, in one execution of each: " ++
+  ", ".intercalate (covering.map fun x => s!"{x.1} {x.2.counts}"))
 
 /- The build's `place_back` fetches the whole window before it writes the slot and
 the length, and its row names those two alone [PRE-1]. #2094 narrows the reads. -/
@@ -543,7 +545,7 @@ def accumulates : Case where
   prog := [main [node [1], node [4], finished, finished, node [5]]]
   code := [[fun act => .write (v act "n") (.owned (u 0)) (goTo (0, 1)),
       fun act => .finish (.overlap [((0, 2), []), ((0, 3), [])]
-        [⟨v act "n", .op (u 0) fun a b => u (natOf (.owned a) + natOf (.owned b))⟩] (0, 4)),
+        [{ cell := v act "n", family := .op (u 0) fun a b => u (natOf (.owned a) + natOf (.owned b)) }] (0, 4)),
       add, add, fun _ => goTo (0, 5), exit]]
   roots := [[(.binding "n", "u64")]]
 where
