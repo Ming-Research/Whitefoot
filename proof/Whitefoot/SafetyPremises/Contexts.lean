@@ -54,8 +54,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 No premise is of a reason of chapter 12's. In an accepted source contexts are
 joined, joins have results and no statement starts a host function
 (`siteCode_joinsDefined`); acceptance and the ownership premises give that
-statements begin on live objects outside every other and hold no self-tail
-call, and that guards only read (`statementStops_never`,
+statements begin on live objects outside every other, name at most one that
+may change more than once and hold no self-tail call, and that guards only read (`statementStops_never`,
 `guardStops_never`). No execution gives another, where the reader's parameters
 give none (`RowPremises.texts`, `siteCode_contextStops`) and no member waits
 (`noMemberWaits`).

@@ -224,6 +224,7 @@ theorem _root_.Kernel.siteStepsTaken : SiteStepsTaken := by
   have code := formed R src h.accepts h.reads
   have rows := rows_local (P := SourcePt) h.contexts.places free
   have known : MemberStacks.SourceRows (R.started src start received) := .of h.accepts.contexts h.contexts.sites h.rows.texts
+    h.rows.once
   have wf := accepted_wellFormed R src h.accepts h.reads h.laws
   exact {
     launches := fun s f ready launch =>

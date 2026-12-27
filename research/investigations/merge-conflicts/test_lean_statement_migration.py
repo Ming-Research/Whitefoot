@@ -13,6 +13,7 @@ import tempfile
 
 
 BASE = "ffb1849141e616403e03c8930aba86007ba8927f"
+LAYOUT_BASE = "b2bd93f292d07ee8e468433eef9772cf772a3750"
 CALLS = "a320c424db68ccc153710aa908a4cb88333af7dd"
 ENTRY = "48668984f8f3783cfb22566f1dc93f2228e6934c"
 FORMS = "baafb3ca1e68bf3059a31a4dfb1279c778312d87"
@@ -98,8 +99,8 @@ def test_replay(scratch, target):
 
 def test_sources(scratch):
     first, second, updated = [scratch / name for name in ("first", "second", "updated")]
-    command(0, "generate", BASE, first)
-    command(0, "generate", BASE, second)
+    command(0, "generate", LAYOUT_BASE, first)
+    command(0, "generate", LAYOUT_BASE, second)
     command(0, "generate", FORMS, updated)
     expected = sorted(p.relative_to(first) for p in first.rglob("*") if p.is_file())
     assert expected == sorted(p.relative_to(second) for p in second.rglob("*") if p.is_file())
@@ -159,7 +160,7 @@ def test_declarations():
     for module in ("DescribeStatements", "RowActsStatements", "SafetyPremises", "SafetyProof"):
         path = Path(ROOT) / module
         assert all(line.startswith("import ") for line in path.with_suffix(".lean").read_text().splitlines())
-        before = declarations(blob(BASE, f"{path}.lean").decode())
+        before = declarations(blob(LAYOUT_BASE, f"{path}.lean").decode())
         after = sum((declarations(part.read_text()) for part in path.glob("*.lean")), Counter())
         assert before == after, module
         counts[module] = sum(before.values())

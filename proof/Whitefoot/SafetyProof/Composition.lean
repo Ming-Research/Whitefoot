@@ -16,8 +16,6 @@ namespace Kernel
 
 open ReadyArrivalsProof
 
-variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-
 /-- The composition, for every start of the entry the trusted base makes. The
 seven statements it takes first are the parts' own, each stated for every
 code, so for the code that carries the start (`Started`). -/
@@ -28,6 +26,8 @@ def ChaptersGiveSafety : Prop :=
     (start : EntryStart) (base : R.TrustedBase permits src env start),
     R.Accepts src → (∃ w : Witness R, ChapterPremises w src env start base.entry.2.formed) →
     R.NeverStuckAt src env start ∧ R.FactsHoldAt src env start ∧ R.RaceFreeAt src env start
+
+variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
@@ -49,13 +49,13 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
       (h.ownership.types free) h.ownership.literals
   have ctx : StopsExcluded (R.started src start received) env .contexts :=
-    contextStopsExcluded accepts h.ownership choice h.contexts plain h.rows.texts free
+    contextStopsExcluded accepts h.ownership choice h.contexts plain h.rows.texts h.rows.once free
   have reads := readsOfRuns eventReads accepts h free
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none =>
     exact (siteCode_stops (c := R.started src start received) (sourceJudged accepts) h.contexts.sites (sitesFollow_of_formed h.contexts.sites)
-      h.rows.texts reach (noMemberWaits choice h.contexts plain free reach s) stuck).1 owner
+      h.rows.texts h.rows.once reach (noMemberWaits choice h.contexts plain free reach s) stuck).1 owner
   | some o =>
     cases o with
     | form => exact formStopsExcluded formedRows env h.rows.formed m s why reach stuck owner

@@ -32,7 +32,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   it gives that waits takes a reference, as each one PRE-2 declares does, so no
   start calls one (#2169 owes these two). The machine's and the rows' own
   reasons all have an owner, so no strand is stuck for a reason of no part
-  (`siteCode_stops`). -/
+  (`siteCode_stops`).
+- `once`: the rows and the judgment of SHARE-2 read one answer to whether the
+  state a handle names settles once (part L3, #1879). -/
 structure RowPremises : Prop where
   formed : SourceFormed (R.code src).base.params (R.code src).base.source
   typed : SourceTyped w.types (R.code src) (R.cells src) (R.answers src) (R.bodies src) w.nodeOf
@@ -41,5 +43,6 @@ structure RowPremises : Prop where
     ReferencesKinded (w.realized src env start received) w.types.runs
   modeled : StopsExcluded (R.started src start received) env .unmodeled
   texts : ReaderTexts (R.code src).base.params (R.code src).base.source
+  once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source
 
 end Kernel

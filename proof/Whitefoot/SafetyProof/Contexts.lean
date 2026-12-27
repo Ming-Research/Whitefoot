@@ -81,20 +81,22 @@ theorem sourceJudged (accepts : R.Accepts src) :
 /-- SHARE-2: each atomic statement of an accepted source begins outside every
 other, on an object with a handle that has not ended. -/
 theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env start received)
-    (h : ContextPremises w src env start received) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
+    (h : ContextPremises w src env start received) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source) :
     StatementsAreDefined (P := SourcePt) (R.started src start received) env := fun free _ _ _ reach stuck =>
   StatementStops.statementStops_never (R := w.realized src env start received)
-    (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts)
+    (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
     (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
     (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
 
 /-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
 reads one-word cells only before the statement's point. -/
 theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env start received)
-    (h : ContextPremises w src env start received) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
+    (h : ContextPremises w src env start received) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source) :
     GuardsAreDefined (P := SourcePt) (R.started src start received) env := fun free _ _ _ reach stuck =>
   StatementStops.guardStops_never (R := w.realized src env start received)
-    (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts)
+    (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
     (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
     (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
     own.transfers own.named
@@ -109,12 +111,13 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
       (Machine.start (R.started src start received)))
     (h : ContextPremises w src env start received) (plain : start.CallerPlain)
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
     (free : RaceFreeRuns (R.started src start received) env) :
     StopsExcluded (R.started src start received) env .contexts := by
   intro m s why reach stuck owner
-  rcases siteCode_contextStops (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts reach
-      (noMemberWaits choice h plain free reach s) stuck owner with statement | guard
-  · exact statementsDefined accepts own h texts free m s why reach stuck statement
-  · exact guardsDefined accepts own h texts free m s why reach stuck guard
+  rcases siteCode_contextStops (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts
+      once reach (noMemberWaits choice h plain free reach s) stuck owner with statement | guard
+  · exact statementsDefined accepts own h texts once free m s why reach stuck statement
+  · exact guardsDefined accepts own h texts once free m s why reach stuck guard
 
 end Kernel
