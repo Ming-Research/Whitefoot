@@ -337,6 +337,25 @@ struct Common {
     whole: bool,
 }
 
+/// What of a loop header's reference a description says.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Of {
+    /// The places it may name.
+    Places,
+    /// The key sets it depends on [SHARE-2].
+    KeySets,
+}
+
+impl Of {
+    /// The identity of a value the description leaves unknown.
+    fn part(self, part: TargetPart) -> TargetPart {
+        match self {
+            Self::Places => part,
+            Self::KeySets => TargetPart::KeySet(Box::new(part)),
+        }
+    }
+}
+
 /// One loop header's reference while the descriptions are solved.
 struct Carried {
     content: IrValueId,

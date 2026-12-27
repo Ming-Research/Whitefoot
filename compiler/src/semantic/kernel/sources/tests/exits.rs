@@ -9,6 +9,7 @@ use super::super::derivation::One;
 use super::super::obligations::{self, OwnKind};
 use super::super::own::OwnSlot;
 use super::super::{Answer, ExitAnswer, Slot, Sources};
+use super::super::super::state::State;
 use super::{forms_of, kept, with_sources_of};
 use crate::ir::IrTerminator;
 use crate::semantic::obligations::ObligationSubject;
@@ -207,7 +208,7 @@ fn a_propagated_error_s_exit_answers_its_reads() {
 #[test]
 fn a_clause_s_reads_are_judged_before_its_instance() {
     let items = "fn probe(rows: &Array<Array<Slots<u8, 8>, 4>, 4>, i: u64, j: u64) -> r: u64 pure contract {\n  requires j < 4_u64;\n  ensures r <= rows^[i][j].len;\n} {\n  return 0_u64;\n}\n";
-    with_sources_of(items, "probe", &mut one(), |kept, _, sources| {
+    with_sources_of(items, "probe", &mut one(), |kept, state, sources| {
         assert_eq!(held(state, sources), [Held::NotProved, Held::Proved]);
         let reads = reads(state, sources);
         let places = reads.iter().map(|read| sources.own.records[*read].site.components().to_vec()).collect::<Vec<_>>();

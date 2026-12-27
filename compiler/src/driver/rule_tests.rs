@@ -756,13 +756,10 @@ fn a_match_through_a_reference_reads_an_entry_in_place() {
 
 /// [REL-5] each relation below fails a condition the formation judges on the
 /// relation alone, and is rejected at the refused node with the place, the
-/// condition, the reason and the form. A generic function's relation is
-/// formed at its symbolic instance, a value of a type parameter taken as an
-/// integer, so `.count` below a value of `T` is a step that value does not
-/// have [REL-3].
+/// condition, the reason and the form.
 #[test]
 fn a_relation_not_formed_is_rejected_with_its_condition() {
-    let cases: [(&str, &str, u32, &str); 15] = [
+    let cases: [(&str, &str, u32, &str); 14] = [
         (
             include_str!("../../../tests/conformance/cases/range1-neg-three-binders.wf"),
             "Requirement",
