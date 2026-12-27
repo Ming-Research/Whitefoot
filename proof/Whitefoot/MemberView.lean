@@ -34,16 +34,14 @@ def asBase : Root → Root
   | .binding a n => if a = own ∨ a = w.owner own n ∨ a = w.home own n then .binding w.base n else .binding a n
   | r => r
 
-/-- An event, its places as the activation that reached the site has them. A
-reference bound in the member's activation by a step of another is the
-launch's, which the source does not make. -/
-def asBaseEvent (e : Event) : Event :=
+/-- A launch binding keeps its private root through every change of names.
+Its targets and support are places in the same reading as other events. -/
+def asBaseEvent (copied : Bool) (e : Event) : Event :=
   let g := w.asBase own
   { e with
     kind := match e.kind with
       | .access a => .access (a.renamed g)
       | .refBind r ts b =>
-        let copied := r.strand? == some own.1 && e.origin != own.1
         .refBind (if copied then r else g r) (ts.map (Place.renamed g))
           ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
       | .scopeEnd rs => .scopeEnd (rs.map g)
@@ -75,12 +73,25 @@ def viewNames : List (ActId × MemberAt) → Root → Root
   | [] => id
   | (own, w) :: rest => viewNames rest ∘ w.exchange own
 
-def viewEvent (xs : List (ActId × MemberAt)) (e : Event) : Event :=
-  xs.foldl (fun e x => x.2.asBaseEvent x.1 e) e
+/-- The launch binds the arguments of activation zero of each new origin.
+Look up the original binding before renaming anything. The member that got
+the copy may be waiting below a nested run with the same base. A later
+binding by the member itself has its own origin. -/
+def Machine.launchBinding (m : Machine SourcePt) (e : Event) : Bool :=
+  match e.kind with
+  | .refBind (.binding (child, 0) _) _ _ =>
+    (m.members.lookup child).any fun key => key.origin == e.origin
+  | _ => false
+
+def viewEvent (copied : Bool) (xs : List (ActId × MemberAt)) (e : Event) : Event :=
+  xs.foldl (fun e x => x.2.asBaseEvent x.1 copied e) e
+
+def Machine.readEvent (m : Machine SourcePt) (xs : List (ActId × MemberAt)) (e : Event) : Event :=
+  viewEvent (m.launchBinding e) xs e
 
 /-- A machine as the statements of its frames name it. -/
 def Machine.asSource (m : Machine SourcePt) : Machine SourcePt :=
-  { m with store := m.store.renamed (viewNames m.running), trace := m.trace.map (viewEvent m.running) }
+  { m with store := m.store.renamed (viewNames m.running), trace := m.trace.map (m.readEvent m.running) }
 
 /-- Where no member runs but calls, a machine is read as it is. -/
 theorem Machine.asSource_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none) :
@@ -95,7 +106,7 @@ theorem Machine.asSource_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.stra
       exact ih fun g hg => h g (List.mem_cons_of_mem _ hg)
   have none : m.running = [] :=
     List.flatMap_eq_nil_iff.mpr fun st hst => frames st.frames (plain st hst)
-  have same : viewEvent [] = id := rfl
+  have same : m.readEvent [] = id := rfl
   simp only [Machine.asSource, none, viewNames, Store.renamed_id, same, Array.map_id]
 
 theorem viewNames_rootMap (xs : List (ActId × MemberAt)) : RootMap (viewNames xs) := by
@@ -181,8 +192,9 @@ def Machine.asStatements (c : SiteCode) (m : Machine SourcePt) : Machine SourceP
   if c.sites.isEmpty then m
   else { m.asSource with strands := m.strands.map (Strand.asStatements c (viewNames m.running)) }
 
-/-- Whether every frame of a machine is outside any member but a call, and none
-stands between two statements. -/
+/-- The original state pieces require every frame to be plain or a call
+member, outside intermediate points. Even a run of calls may pass through a
+`.launch` frame after reading its reference arguments. -/
 def Machine.CallsOnly (c : SiteCode) (m : Machine SourcePt) : Prop :=
   ∀ st ∈ m.strands, ∀ f ∈ st.frames,
     (f.point.caller = none ∨ ∃ act, f.point.caller = some (.call act)) ∧ c.between f.point = false

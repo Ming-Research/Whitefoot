@@ -81,10 +81,10 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
 
 /-- What a piece takes of one execution in which no overlap site's permission is
-taken: every machine before the newest is described. Of the members that ran,
-each is a call (`calls`). A member that is no call runs in an activation of its
-own, whose arrivals are the source's only where the machine is read as the
-source's statements have it (`EveryViewed`). -/
+taken: every machine before the newest is described. Every machine in
+the prefix satisfies `CallsOnly`. A preparatory reference read leaves a
+`.launch` frame even for calls alone. That prefix and all its extensions
+are handled by `EveryViewed`. -/
 structure DescribedSoFar (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   execution : Execution (R.started src start received) env (m :: prior)
@@ -94,7 +94,7 @@ structure DescribedSoFar (src : SourceProgram) (env : Env) (start : EntryStart) 
 
 /-- A statement of every program a piece takes, where no execution has a race,
 and of every execution of it in which no overlap site's permission is taken and
-every member that ran is a call. -/
+every machine satisfies `CallsOnly`. -/
 def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)

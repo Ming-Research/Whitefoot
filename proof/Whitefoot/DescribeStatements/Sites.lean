@@ -49,10 +49,11 @@ can leave the return of a site's last member, so the versions over it take
 def SiteStepsTaken : Prop :=
   AcceptedCodeFormed → HeaderPartsFollow → EveryDescribed SiteStepsTake
 
-/-! ## Executions in which a member that is no call ran
+/-! ## Prefixes containing a machine outside `CallsOnly`
 
-Such a member runs its statements in an activation of its own, and each is a
-statement of the activation that reached the site [PAR-1, PAR-2]. What these
+These include a member running statements in an activation of its own
+[PAR-1, PAR-2] and a preparatory reference read even for a run of calls.
+After such a read, calls and returns stay under `MemberInnerSteps`. What these
 executions are described by is what the source's statements read of them
 (`Machine.asStatements`), at the strands that execute a row of the source next.
 The pieces above say nothing of them. The arrivals there are of three kinds,
@@ -83,7 +84,7 @@ def StepFrom (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : Stran
 end Reader
 
 /-- What is taken of one execution in which no overlap site's permission is
-taken and a member that is no call ran: every machine before the newest is
+taken and some machine fails `CallsOnly`: every machine before the newest is
 described as the source's statements have it. -/
 structure ViewedSoFar (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
@@ -92,7 +93,7 @@ structure ViewedSoFar (src : SourceProgram) (env : Env) (start : EntryStart) (re
   members : ∃ n ∈ m :: prior, ¬ n.CallsOnly (R.code src)
   before : ∀ ms, ms <:+ prior → R.DescribedAsSource src env start ms
 
-/-- `EveryDescribed`, of the executions in which a member that is no call ran. -/
+/-- `EveryDescribed`, for prefixes outside `DescribedSoFar.calls`. -/
 def EveryViewed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
@@ -137,11 +138,10 @@ end Reader
 reads is under the names of the members that run after the step what it was
 under those of the members before it (`Reader.NamesKept`).
 
-It is what the steps of the members leave for the launch (#2141): that no
-reference the store holds names a reference variable the launch gives, or a
-local the member has not bound, and that the copy a member is given holds what
-the variable does until then. A row of a member reads the store under the same
-condition (`MemberAt.sourceRow_run`). -/
+#2141 must compare the copies and the roots read here. A private input
+`%arg.r` can point to the reference variable `r` itself. Its owner must be
+tracked separately when establishing `MemberAt.sourceRow_asSource`'s condition
+on held values. -/
 def LaunchNamesKept : Prop :=
   AcceptedCodeFormed → EveryViewed fun R src _ _ m prior => ∀ m0 before s f, prior = m0 :: before →
     Ready (m0.asStatements (R.code src)) s f → (R.code src).launchesRun f.point = true →
@@ -166,7 +166,7 @@ def LoopStepsTaken : Prop :=
     ∀ s f, Ready (m.asStatements (R.code src)) s f → Reader.StepFrom m prior s (R.code src).loopStep →
       R.StrandDescribed src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) s f
 
-/-- What every other step of an execution in which a member that is no call ran
+/-- What every other step of a prefix outside `DescribedSoFar.calls`
 keeps and takes: what the pieces 2 to 6 say of the executions they speak of.
 
 - `strands`: a strand that executes a row of the source next is described, but
@@ -184,9 +184,8 @@ structure InnerSteps (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
     stepStrand (R.code src) env m s = .stop (.stuck why) →
     stuckOwner why = some .operations → R.SiteReached src
 
-/-- The steps of the executions in which a member that is no call ran, but for
-those of a site's own (#2141). The pieces 2 to 6 are stated of the executions
-whose members are calls, and this is the rest. -/
+/-- The remaining steps of `EveryViewed` (#2141), including those after
+the preparatory read of a run consisting entirely of calls. -/
 def MemberInnerSteps : Prop := AcceptedCodeFormed → HeaderPartsFollow → EveryViewed InnerSteps
 
 end Kernel

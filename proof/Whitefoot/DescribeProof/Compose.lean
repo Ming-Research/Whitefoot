@@ -330,8 +330,8 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
 
 /-! ## Every machine -/
 
-/-- Every machine of an execution that takes no group's permission and whose
-members are calls is described, by induction on the execution. -/
+/-- Every machine of an execution that takes no group's permission and satisfies
+`CallsOnly` throughout is described, by induction on the execution. -/
 theorem all_described (known : CodeKnown R src)
     (pieces : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → PiecesAt R src env start m prior) :
     ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt),
@@ -358,12 +358,12 @@ theorem all_described (known : CodeKnown R src)
     · exact newest_described known so (pieces m (m0 :: rest) so)
     · exact before ms shorter
 
-/-- An execution whose members are calls is read as it is. -/
+/-- An execution satisfying `CallsOnly` throughout is read as it is. -/
 theorem asStatements_calls {c : SiteCode} {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOnly c) :
     ms.map (Machine.asStatements c) = ms :=
   (List.map_congr_left fun n hn => Machine.asStatements_callsOnly (calls n hn)).trans (List.map_id _)
 
-/-- What is described of an execution whose members are calls is described of it
+/-- What is described of an execution satisfying `CallsOnly` throughout is described of it
 as the source's statements have it. -/
 theorem asSource_calls {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOnly (R.code src))
     (h : R.Described src env start ms) : R.DescribedAsSource src env start ms := by
@@ -378,8 +378,8 @@ theorem asSource_calls {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.C
     exact h.1 s f ready
 
 /-- Every machine of an execution that takes no group's permission is described
-as the source's statements have it: by the pieces while its members are calls,
-and from where one is not by what each kind of step gives. -/
+as the source's statements have it: by the pieces while `CallsOnly` holds,
+and from its first failure by what each kind of step gives. -/
 theorem all_viewed (known : CodeKnown R src)
     (pieces : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → PiecesAt R src env start m prior)
     (viewed : ∀ m prior, ViewedSoFar (R := R) src env start received m prior →

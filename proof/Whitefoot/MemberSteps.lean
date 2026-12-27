@@ -250,23 +250,21 @@ end Agree
 
 /-- Where an event is read under the names the store is: each running member's
 reading of it changes the roots it names as the member's exchange does, and
-does not take it for the launch's copy of a reference. -/
-def EventSeen : List (ActId × MemberAt) → Event → Prop
+a private launch binding needs no change of its root. -/
+def EventSeen (copied : Bool) : List (ActId × MemberAt) → Event → Prop
   | [], _ => True
   | (own, w) :: rest, e =>
-    (∀ r ts b, e.kind = .refBind r ts b → (r.strand? == some own.1 && e.origin != own.1) = false) ∧
+    (∀ r ts b, e.kind = .refBind r ts b → (if copied then r else w.asBase own r) = w.asBase own r) ∧
       (∀ r ∈ e.kind.rootsNamed, w.asBase own r = w.exchange own r) ∧
-      EventSeen rest (e.renamed (w.exchange own))
+      EventSeen copied rest (e.renamed (w.exchange own))
 
-theorem MemberAt.asBaseEvent_renamed (w : MemberAt) (own : ActId) {e : Event}
-    (own_ : ∀ r ts b, e.kind = .refBind r ts b → (r.strand? == some own.1 && e.origin != own.1) = false) :
-    w.asBaseEvent own e = e.renamed (w.asBase own) := by
+theorem MemberAt.asBaseEvent_renamed (w : MemberAt) (own : ActId) {copied : Bool} {e : Event}
+    (own_ : ∀ r ts b, e.kind = .refBind r ts b → (if copied then r else w.asBase own r) = w.asBase own r) :
+    w.asBaseEvent own copied e = e.renamed (w.asBase own) := by
   obtain ⟨s, k, o, h⟩ := e
   cases k with
   | refBind r ts b =>
-    have no := own_ r ts b rfl
-    simp only at no
-    simp only [MemberAt.asBaseEvent, Event.renamed, EvKind.renamed, no, Bool.false_eq_true, ite_false]
+    simp only [MemberAt.asBaseEvent, Event.renamed, EvKind.renamed, own_ r ts b rfl]
   | _ => rfl
 
 private theorem place_comp (h f : Root → Root) (p : Place) : (p.renamed f).renamed h = p.renamed (h ∘ f) := rfl
@@ -327,15 +325,15 @@ private theorem event_id (e : Event) : e.renamed id = e := by
 
 /-- The reading of an event a running member made is the event under the
 store's other names. -/
-theorem viewEvent_renamed : ∀ {xs : List (ActId × MemberAt)} {e : Event}, EventSeen xs e →
-    viewEvent xs e = e.renamed (viewNames xs)
+theorem viewEvent_renamed {copied : Bool} : ∀ {xs : List (ActId × MemberAt)} {e : Event}, EventSeen copied xs e →
+    viewEvent copied xs e = e.renamed (viewNames xs)
   | [], e, _ => (event_id e).symm
   | (own, w) :: rest, e, seen => by
     obtain ⟨mine, agree, more⟩ := seen
-    have here : w.asBaseEvent own e = e.renamed (w.exchange own) := by
+    have here : w.asBaseEvent own copied e = e.renamed (w.exchange own) := by
       rw [w.asBaseEvent_renamed own mine]
       exact congrArg (fun k => { e with kind := k }) (EvKind.renamed_agree agree)
-    show viewEvent rest (w.asBaseEvent own e) = e.renamed (viewNames rest ∘ w.exchange own)
+    show viewEvent copied rest (w.asBaseEvent own copied e) = e.renamed (viewNames rest ∘ w.exchange own)
     rw [here, viewEvent_renamed more, Event.renamed_comp]
 
 /-- A member's reading and its exchange agree at what the member's rows name,
@@ -454,11 +452,11 @@ theorem release_named (inj : ∀ a b, g a = g b → a = b) {s : StrandId} {p : P
 
 end Releases
 
-private theorem viewEvent_plain : ∀ (xs : List (ActId × MemberAt)) {e : Event},
-    (∀ (w : MemberAt) own, w.asBaseEvent own e = e) → viewEvent xs e = e
+private theorem viewEvent_plain {copied : Bool} : ∀ (xs : List (ActId × MemberAt)) {e : Event},
+    (∀ (w : MemberAt) own, w.asBaseEvent own copied e = e) → viewEvent copied xs e = e
   | [], _, _ => rfl
   | (own, w) :: rest, e, plain => by
-    show viewEvent rest (w.asBaseEvent own e) = e
+    show viewEvent copied rest (w.asBaseEvent own copied e) = e
     rw [plain w own]
     exact viewEvent_plain rest plain
 
@@ -466,13 +464,13 @@ private theorem viewEvent_plain : ∀ (xs : List (ActId × MemberAt)) {e : Event
 machine, that of the place the source names, where the running members read the
 place as their exchanges name it. -/
 theorem release_asSource (walk : Owned → List ObjId) (m : Machine SourcePt) (s : StrandId) (p : Place)
-    (seen : ∀ o, EventSeen m.running { strand := s, kind := .access { kind := .consume, place := p }, origin := o }) :
+    (seen : ∀ o, EventSeen false m.running { strand := s, kind := .access { kind := .consume, place := p }, origin := o }) :
     release walk m.asSource s (p.renamed (viewNames m.running)) =
-      (release walk m s p).map fun x => (x.1.named (viewNames m.running) (viewEvent m.running), x.2) :=
-  release_named (viewNames_injective m.running)
+      (release walk m s p).map fun x => (x.1.named (viewNames m.running) (m.readEvent m.running), x.2) :=
+  release_named (F := m.readEvent m.running) (viewNames_injective m.running)
     { consumed := fun o => viewEvent_renamed (seen o)
-      freed := fun _ _ => viewEvent_plain _ fun _ _ => rfl
-      handle := fun _ _ => viewEvent_plain _ fun _ _ => rfl } walk m
+      freed := fun _ _ => viewEvent_plain (copied := false) m.running fun _ _ => rfl
+      handle := fun _ _ => viewEvent_plain (copied := false) m.running fun _ _ => rfl } walk m
 
 /-! ## The validity of a reference -/
 
@@ -688,12 +686,13 @@ events use the store's names. Atomic statements completed by other strands
 can appear anywhere in the trace. -/
 theorem refValid_asSource (m : Machine SourcePt) {before : History} {bound : Event} {after : List Event} {r : Root}
     {ts : List Place} {b : RefSupport} (trace : m.trace = before.push bound ++ after.toArray)
-    (kind : bound.kind = .refBind r ts b) (seen : ∀ e ∈ bound :: after, EventSeen m.running e)
+    (kind : bound.kind = .refBind r ts b) (seen : ∀ e ∈ bound :: after, EventSeen (m.launchBinding e) m.running e)
     (calm : ∀ e ∈ after, MemberValid.OtherCompletion (viewNames m.running) r e) :
     refValid m.asSource.trace (viewNames m.running r) = refValid m.trace r := by
-  show refValid (m.trace.map (viewEvent m.running)) (viewNames m.running r) = _
+  show refValid (m.trace.map (m.readEvent m.running)) (viewNames m.running r) = _
   rw [trace]
-  exact refValid_named (viewNames_injective m.running) kind (fun e he => viewEvent_renamed (seen e he)) calm
+  exact refValid_named (F := m.readEvent m.running) (viewNames_injective m.running) kind
+    (fun e he => viewEvent_renamed (seen e he)) calm
 
 /-! ## Several members at once -/
 
