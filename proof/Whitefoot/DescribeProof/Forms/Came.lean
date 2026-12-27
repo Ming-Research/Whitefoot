@@ -241,7 +241,8 @@ private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase
       Continues (R.source src) fn p (.goto q) := by
     intro q name pos seven eight
     refine ⟨fun n mem => ?_, fun _ mem => nomatch mem⟩
-    obtain rfl := List.mem_singleton.mp mem
+    have dest : n = q := List.mem_singleton.mp mem
+    subst n
     refine ⟨name, ⟨?_, ?_⟩⟩
     · intro c _ inside
       rcases inside with pref | ⟨_, eq⟩
