@@ -227,6 +227,33 @@ theorem next_follows {S : State σ} {made : List String} {act : Act σ} {v w : S
       rw [ends_none (Bool.eq_false_iff.2 quiet)] at ends
       cases ends
 
+/-- Carry a property of the bindings and temporaries alongside selection.
+Both conclusions use the same incoming valuation, even at a join. -/
+theorem acts_with (laws : StateLaws σ) (P : State σ → SValuation → ArrivalAt σ → List String → Prop)
+    (stepP : ∀ S made act, S.WellFormed = true → Act.formedIn S act = true → Coded S act → ActKept S made act →
+      ∀ a b v w, CoversUnder σ S a v → Lasts σ S v a made → P S v a made →
+        FromAct S act a b (fun u => u = v) w → CoversUnder σ (S.perform act) b w →
+        P (S.perform act) w b (madeNext S made act))
+    {S : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop} (taken : ActsTaken σ S acts a b prior out) {made : List String}
+    (wS : S.WellFormed = true) (ok : ActsKept S made acts)
+    (here : ∀ v, prior v → CoversUnder σ S a v → Lasts σ S v a made ∧ P S v a made) :
+    ∀ w, out w → CoversUnder σ (S.applyAll acts) b w →
+      Lasts σ (S.applyAll acts) w b (madeAfter S made acts) ∧ P (S.applyAll acts) w b (madeAfter S made acts) := by
+  induction taken generalizing made with
+  | nil => exact here
+  | cons S act acts a a' b prior out _ rest ih =>
+    obtain ⟨formed, coded, kept, ok⟩ := ok
+    refine ih (perform_addsWF laws (wellFormed_iff.1 wS) act formed).2.wellFormed ok fun w from_ coverT => ?_
+    obtain ⟨v, batch, holds, cover, more⟩ := from_
+    have one : FromAct S act a a' (fun u => u = v) w := ⟨v, batch, rfl, cover, more⟩
+    obtain ⟨lasts, prop⟩ := here v holds cover
+    refine ⟨?_, stepP S made act wS formed coded kept a a' v w cover lasts prop one coverT⟩
+    obtain ⟨_, rfl, _, _, step⟩ := act_follows laws wS formed coded kept one coverT
+    obtain ⟨A, al, follows⟩ := lasts
+    obtain ⟨B, alT, stay, makes, _⟩ := step A al follows
+    exact ⟨B, alT, next_follows follows stay makes⟩
+
 /-- Along the acts of an edge every reference that is not ended keeps its target, and those
 the acts make have one. -/
 theorem acts_alive (laws : StateLaws σ) {S : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
@@ -234,15 +261,9 @@ theorem acts_alive (laws : StateLaws σ) {S : State σ} {acts : List (Act σ)} {
     (wS : S.WellFormed = true) (ok : ActsKept S made acts)
     (here : ∀ v, prior v → CoversUnder σ S a v → Lasts σ S v a made) :
     ∀ w, out w → CoversUnder σ (S.applyAll acts) b w → Lasts σ (S.applyAll acts) w b (madeAfter S made acts) := by
-  induction taken generalizing made with
-  | nil => exact here
-  | cons S act acts a a' b prior out _ rest ih =>
-    obtain ⟨formed, coded, kept, ok⟩ := ok
-    refine ih (perform_addsWF laws (wellFormed_iff.1 wS) act formed).2.wellFormed ok fun w from_ coverT => ?_
-    obtain ⟨v, holds, cover, _, step⟩ := act_follows laws wS formed coded kept from_ coverT
-    obtain ⟨A, al, follows⟩ := here v holds cover
-    obtain ⟨B, alT, stay, makes, _⟩ := step A al follows
-    exact ⟨B, alT, next_follows follows stay makes⟩
+  intro w hw cov
+  exact (acts_with laws (fun _ _ _ _ => True) (by intros; trivial) taken wS ok
+    (fun v hv cv => ⟨here v hv cv, trivial⟩) w hw cov).1
 
 /-- A reference keeps its target along acts that do not end it. -/
 theorem spared_alive (laws : StateLaws σ) {h : Held} {S : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
