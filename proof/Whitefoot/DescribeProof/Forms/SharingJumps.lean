@@ -318,7 +318,7 @@ theorem jumping_landed (reads : R.Reads src) (H : Here R src m prior s f strand 
     have own : s0.stmt.prod = "expr_stmt" := read.kind.symm.trans kind
     rw [dst]
     refine ⟨rfl, slots_unread ?_ H.fn_ H.stands (by rw [own]; decide)⟩
-    refine unread_coded rfl (by decide) ?_
+    refine unread_coded rfl (by simp [runLeavePhase]) ?_
     obtain ⟨pi', _, _, _, next⟩ := later_row (prm := R.params src) (sp := R.stateParams src) (src := R.source src)
       (pt := { fn := f.point.fn, pos := f.point.pos, phase := 1 }) rfl H.fn_ H.stands (by simp [listStage?])
       Nat.one_ne_zero (by show 1 ≠ 11; decide)

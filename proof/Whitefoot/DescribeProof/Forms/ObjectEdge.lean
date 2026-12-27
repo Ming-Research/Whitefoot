@@ -60,7 +60,7 @@ theorem sharing_prepares {R : Reader} {src : SourceProgram} {env : Env} {entrySt
   refine ⟨?_, fun why ran owner => (does.2 why ran owner).elim⟩
   intro t events c ran _
   obtain ⟨refs, rfl⟩ := does.1 _ _ _ ran
-  refine ⟨fun _ eq => by cases eq, ?_⟩
+  refine ⟨(fun _ eq => by cases eq), ?_⟩
   intro m1 st1 g step live _ _
   cases plainJump_step h free reach H.ready H.at_ step live _ _ _ ran
 
@@ -672,7 +672,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       (states_own h.accepts h.reads h.laws H.state _ _) place row mem rfl
       rfl rfl rfl rfl rfl rfl ?_ step found on⟩
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 8 } f.act) := by
-      refine unread_coded rfl (by decide) ?_
+      refine unread_coded rfl (by simp [runLeavePhase]) ?_
       obtain ⟨pi, _, _, whole, _, row⟩ := late_stands (prm := R.params src) (sp := R.stateParams src)
         (pt := { fn := name, pos, phase := 8 }) rfl fn_ stands (.inr (.inl rfl))
       rw [row f.act]
@@ -704,7 +704,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       simp only [stmtRow, early12, ↓reduceIte]
     obtain ⟨T, state⟩ := H.goes_on h.accepts h.reads mem rfl
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 13 } f.act) :=
-      unread_coded rfl (by decide) (unread_row (sp := R.stateParams src) rfl fn_ stands rfl
+      unread_coded rfl (by simp [runLeavePhase]) (unread_row (sp := R.stateParams src) rfl fn_ stands rfl
         (stated_edges h.accepts h.reads H.mem rfl named stands state))
     refine ⟨ends row, completed_edge h free reach validity others H
       (states_own h.accepts h.reads h.laws H.state _ _) place row mem rfl
