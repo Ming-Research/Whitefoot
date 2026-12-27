@@ -104,6 +104,11 @@ can reach the write, so a join must not look up this element. -/
 def absent : Source :=
   histogram ["    if 9_u64 < k {", "      set h[9_u64] = h[9_u64] +wrap 1_u64;", "    }"]
 
+def nextSubscript : Source :=
+  mainOf (array "h" 4 :: times 4 ["    let t = 0_u64;", "    for (j in 0_u64..3_u64) {",
+    "      if j == 0_u64 {", "        set t = h[j];", "      } else {", "        set h[j] = t +wrap 1_u64;", "      }",
+    "    }"])
+
 /-- A program whose loop at `first` of `fn` is a permitted site with these cells,
 each with its row or constant. -/
 structure Accepted where
@@ -237,9 +242,7 @@ def refused : List Refused := [
   { name := "another element written between the read and the write",
     source := histogram ["    let t = h[k];", "    set h[0_u64] = h[0_u64] +wrap 1_u64;", "    set h[k] = t +wrap 1_u64;"] },
   { name := "an element kept across the steps of the loop that counts the subscript",
-    source := mainOf (array "h" 4 :: times 4 ["    let t = 0_u64;", "    for (j in 0_u64..3_u64) {",
-      "      if j == 0_u64 {", "        set t = h[j];", "      } else {", "        set h[j] = t +wrap 1_u64;", "      }",
-      "    }"]), first := [1] },
+    source := nextSubscript, first := [1] },
   { name := "a callee that compares an element",
     source := histogram ["    below(p: &h[k], v: i);"]
       (over "below" ["  if p^ < 100_u64 {", "    set p^ = p^ +wrap v;", "  }"]) },
@@ -303,8 +306,20 @@ def Refused.problem (r : Refused) : Option String :=
       else none
     | _ => some s!"{r.name}: the member or the proof of its obligations is missing"
 
+/-- The first entry to the inner loop also loses the identity of the
+element when met with the back edge. Check the back edge on its own:
+even if t held h[j], it no longer holds the element at the next j. -/
+def binderChanged : Bool :=
+  (nextSubscript.fn? "main").any fun f =>
+    let c := MemberCtx.of DerivedSites.params nextSubscript f [] (.iteration [1])
+    let t := binderName "t" [1, 0, 0]
+    let j := binderName "j" [1, 0, 1, 0]
+    let before : HeldState := [(t, .old [.value j []])]
+    (c.after 0 false [1, 0, 1] before).held t == .varied
+
 #eval show IO Unit from do
-  let problems := accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem
+  let problems := accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
+    (if binderChanged then [] else ["a temporary kept across a change of the loop binder"])
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end AccumulatedPlaces
