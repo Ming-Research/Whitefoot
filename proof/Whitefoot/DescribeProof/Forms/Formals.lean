@@ -56,7 +56,7 @@ theorem write_known (st : State σ) (root : String) (place : SPath) (wk : WriteK
     | none => rfl
     | some ty => exact addNode_known _ _ _ _
 
-theorem through_known (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (wk : WriteKind)
+theorem writeThrough_known (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (wk : WriteKind)
     (ver : String) (region : Option (RowRegion × List (String × String))) :
     (st.writeThrough ref targets place wk ver region).known = st.known := by
   rw [writeThrough_eq]
@@ -105,7 +105,7 @@ theorem perform_known (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
   | write root place wk ver =>
     exact mem_same (write_known st root (place.canonical st.canon) (st.canonWrite wk) ver) mem
   | through ref place wk ver =>
-    exact mem_same (through_known st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon)
+    exact mem_same (writeThrough_known st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon)
       (st.canonWrite wk) ver none) mem
   | declare x root v ver =>
     have same : (st.declare x root v ver).known = st.known := by
