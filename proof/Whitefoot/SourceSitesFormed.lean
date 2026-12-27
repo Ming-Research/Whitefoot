@@ -339,9 +339,9 @@ private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {
       split <;> exact ⟨_, rfl⟩
 
 /-- No statement of a member of a derived site is atomic: an atomic statement
-is a waiting step [WAIT-1]. So no atomic statement completes while a member
-runs statements of its own, which is what the validity of a reference the
-member bound asks (`refValid_asSource`). -/
+is a waiting step [WAIT-1]. This rules out a completion by the member's own
+statements. Other strands can complete atomic statements in the meantime
+(`refValid_asSource`). -/
 theorem member_atomless (base : SourceCodeK) {w : MemberAt} (hw : (siteCodeOf base).hasMember w = true)
     {f : SourceFn} (fn : base.source.fn? w.fn = some f) {p : SPos} {t : Tree} (inside : w.region <+: p)
     (at' : stmtAt f.body p = some t) : t.stmt.prod ≠ "atomic_stmt" := by

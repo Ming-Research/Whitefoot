@@ -9,12 +9,12 @@ import Whitefoot.OwnProofs.RowLastBinding
 events. This file proves that the parts of a machine's step that no row makes
 do not depend on those names: whether a place covers another or overlaps it, a
 release a strand owes (`release_asSource`), and whether a reference is valid
-(`refValid_asSource`). A reference a member bound itself is valid in the
-reading exactly where it is in the machine, on the sole condition that no
-atomic statement completes after the binding: that completion ends references
-by the strand that holds them [SHARE-2], and the reading gives the member's to
-the strand that reached the site. No member of a derived site has an atomic
-statement (`member_atomless`, `SourceSitesFormed.lean`).
+(`refValid_asSource`). From a member's own binding of a reference on, the
+events must name the roots the store names (`EventSeen`). Completion of an
+atomic statement ends references by the strand that holds them [SHARE-2].
+The reading gives the member's to the strand that reached the site, so we
+exclude completions by those two strands alone. No statement of a member of
+a derived site is atomic (`member_atomless`, `SourceSitesFormed.lean`).
 
 `viewNames_member` says when the exchanges of several running members, each of
 another reaching activation, are one member's after the others', which is the
@@ -526,17 +526,24 @@ private theorem contains_renamed (inj : ∀ a b, g a = g b → a = b) (rs : List
   | nil => rfl
   | cons x xs ih => simp only [List.map_cons, List.contains_cons, beq_names inj, ih]
 
-private theorem kind_calm {k : EvKind} (calm : ∀ o, k ≠ .atomicEnd o) : ∀ o, k.renamed g ≠ .atomicEnd o := by
+private theorem atomic_of_renamed {k : EvKind} {o : ObjId} (h : k.renamed g = .atomicEnd o) :
+    k = .atomicEnd o := by
   cases k with
-  | atomicEnd o => exact absurd rfl (calm o)
-  | _ => exact fun _ h => nomatch h
+  | atomicEnd _ => exact h
+  | _ => cases h
+
+/-- The strand that completes an atomic statement is neither the holder's
+strand in the machine nor its strand in the source's reading. -/
+def OtherCompletion (g : Root → Root) (r : Root) (e : Event) : Prop :=
+  ∀ o, e.kind = .atomicEnd o → r.strand? ≠ some e.strand ∧ (g r).strand? ≠ some e.strand
 
 theorem survives_renamed (inj : ∀ a b, g a = g b → a = b) (r : Root) (ts : List Place) (b : RefSupport) {e : Event}
-    (calm : ∀ o, e.kind ≠ .atomicEnd o) :
+    (calm : OtherCompletion g r e) :
     survives (g r) (ts.map (Place.renamed g)) (support g b) (e.renamed g) = survives r ts b e := by
-  have here : completesState r ts b e = false := Creation.completes_none calm
+  have here : completesState r ts b e = false :=
+    Creation.completes_other fun o h => (calm o h).1
   have there : completesState (g r) (ts.map (Place.renamed g)) (support g b) (e.renamed g) = false :=
-    Creation.completes_none (kind_calm calm)
+    Creation.completes_other fun o h => (calm o (atomic_of_renamed (g := g) (k := e.kind) h)).2
   unfold survives
   rw [here, there]
   have write : ∀ w : Place,
@@ -627,7 +634,7 @@ alike, stay so with events and the same events under the other names. -/
 theorem valid_append (inj : ∀ a b, g a = g b → a = b) {r : Root} : ∀ (new : List Event) (t t' : History) (k : Nat)
     (ts : List Place) (b : RefSupport), t'.size = t.size → lastBind t r = some (k, ts, b) →
     lastBind t' (g r) = some (k, ts.map (Place.renamed g), support g b) → refValid t' (g r) = refValid t r →
-    (∀ e ∈ new, ∀ o, e.kind ≠ .atomicEnd o) →
+    (∀ e ∈ new, OtherCompletion g r e) →
     refValid (t' ++ (new.map (Event.renamed g)).toArray) (g r) = refValid (t ++ new.toArray) r
   | [], t, t', _, _, _, _, _, _, valid, _ => by simpa using valid
   | e :: new, t, t', k, ts, b, size, last, last', valid, calm => by
@@ -650,11 +657,11 @@ end MemberValid
 
 /-- A reference is valid in a trace read by `F` exactly where it is in the
 trace, on two conditions. From its last binding on, `F` gives each event under
-other names, whatever it makes of the events before. And no atomic statement
-completes after that binding. -/
+other names, whatever it makes of the events before. Any atomic statement
+completed after that binding belongs to another strand in both readings. -/
 theorem refValid_named (inj : ∀ a b, g a = g b → a = b) {F : Event → Event} {before : History} {bound : Event}
     {after : List Event} {r : Root} {ts : List Place} {b : RefSupport} (kind : bound.kind = .refBind r ts b)
-    (seen : ∀ e ∈ bound :: after, F e = e.renamed g) (calm : ∀ e ∈ after, ∀ o, e.kind ≠ .atomicEnd o) :
+    (seen : ∀ e ∈ bound :: after, F e = e.renamed g) (calm : ∀ e ∈ after, MemberValid.OtherCompletion g r e) :
     refValid ((before.push bound ++ after.toArray).map F) (g r) = refValid (before.push bound ++ after.toArray) r := by
   have split_ : (before.push bound ++ after.toArray).map F =
       (before.map F).push (bound.renamed g) ++ (after.map (Event.renamed g)).toArray := by
@@ -676,13 +683,13 @@ theorem refValid_named (inj : ∀ a b, g a = g b → a = b) {F : Event → Event
   · rw [Kernel.refValid_push_bind _ _ kind, Kernel.refValid_push_bind _ _ kind']
 
 /-- A reference a member bound is valid where the source's statements read it
-exactly where it is in the machine [REF-2, PAR-1]. The one condition on what
-the member runs is that no atomic statement completes after the binding: no
-member contains one [WAIT-1]. -/
+exactly where it is in the machine [REF-2, PAR-1]. From that binding on, the
+events use the store's names. Atomic statements completed by other strands
+can appear anywhere in the trace. -/
 theorem refValid_asSource (m : Machine SourcePt) {before : History} {bound : Event} {after : List Event} {r : Root}
     {ts : List Place} {b : RefSupport} (trace : m.trace = before.push bound ++ after.toArray)
     (kind : bound.kind = .refBind r ts b) (seen : ∀ e ∈ bound :: after, EventSeen m.running e)
-    (calm : ∀ e ∈ after, ∀ o, e.kind ≠ .atomicEnd o) :
+    (calm : ∀ e ∈ after, MemberValid.OtherCompletion (viewNames m.running) r e) :
     refValid m.asSource.trace (viewNames m.running r) = refValid m.trace r := by
   show refValid (m.trace.map (viewEvent m.running)) (viewNames m.running r) = _
   rw [trace]
