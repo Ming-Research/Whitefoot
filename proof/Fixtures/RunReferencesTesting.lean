@@ -12,7 +12,7 @@ return or a delivery. Each run of a program is compared with its symbolic
 code at every step, and each point's transfer is formed and goes on
 (`codeProblems`).
 
-What a run holds is read off the draft: a formation captures both endpoints
+What a run holds is read off the specification: a formation captures both endpoints
 once, and a range step over a run's referent selects among its elements
 [REF-4]; a reference keeps the path it was formed with until an assignment
 binds it again [REF-1]; a write changes the place it reaches, for every

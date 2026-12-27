@@ -43,7 +43,7 @@ use super::{ControlScope, StatementResult};
 /// its first actual out atomically.
 pub(in crate::semantic::check) struct CommitReadOut {
     place: ResolvedPlaceSet,
-    /// Whether the read-out owes the element-position judgment [MSR-2]. A
+    /// Whether the read-out owes the element-position judgment [STATE-1]. A
     /// measured place can itself carry a subscript [MSR-1], so `grid[0][1]`
     /// and `grid[1][1]` differ despite agreeing in their last offset; the
     /// flag never substitutes for that complete path.
@@ -113,7 +113,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// [OP-12] a read-out spends the target for the rest of the right-hand
     /// side, including later scalar reads or references of its descendants. A
     /// measure reads only its descriptor, so reading an enclosing run's
-    /// descriptor does not read a spent element [MSR-2].
+    /// descriptor does not read a spent element [STATE-1].
     pub(in crate::semantic::check) fn check_commit_places_live(
         &self,
         places: &Places,
@@ -127,7 +127,7 @@ impl<'unit> Checker<'_, 'unit> {
         // take ended is refused by that reference's use.
         if spent && !self.body.used_a_reference_the_take_ended() {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
+                SemanticRule::Own17,
                 node,
                 SemanticIssueKind::UseAfterMove {
                     mechanical_fix: REBIND_BEFORE_REUSE,
@@ -176,11 +176,8 @@ impl<'unit> Checker<'_, 'unit> {
             }
             target.ty
         };
-        let selectors = self.postcondition_selectors_for_signature(signature)?;
         let routed = self
-            .types
-            .declarations
-            .relation_postcondition_selectors(selectors)?
+            .postcondition_selectors_for_signature(signature)?
             .iter()
             .any(|selector| selector.variant.is_some());
         let targets = &mut self.body.commit_read_outs;
@@ -438,7 +435,7 @@ impl<'unit> Checker<'_, 'unit> {
         if met.iter().any(|meeting| !meeting.admitted()) {
             let (rule, kind) = if value {
                 (
-                    self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
+                    SemanticRule::Own17,
                     SemanticIssueKind::UseAfterMove {
                         mechanical_fix: repair,
                     },
@@ -503,7 +500,7 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(());
         }
         self.types.declarations.issue_node(
-            SemanticRule::Own1,
+            SemanticRule::Own17,
             node,
             SemanticIssueKind::UseAfterMove {
                 mechanical_fix: "return the target's type on every normal result without a routed failure, or move the old value in an ordinary statement before `set`",
@@ -645,7 +642,7 @@ impl<'unit> Checker<'_, 'unit> {
         if !mutation.admission.admits(places) {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
-        self.record_held_write(node, places);
+        self.body.note_atomic_write(node, places);
         self.types.invalidate_references_with_separation(
             bindings,
             places,
@@ -765,7 +762,7 @@ impl<'unit> Checker<'_, 'unit> {
             .live;
         if !reinitializes && !root_live {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own17),
+                SemanticRule::Own17,
                 target_node,
                 SemanticIssueKind::UseAfterMove {
                     mechanical_fix: REBIND_BEFORE_REUSE,
@@ -789,7 +786,7 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(());
         }
         self.types.declarations.issue_node(
-            self.types.declarations.cited(SemanticRule::Win3, SemanticRule::Win4),
+            SemanticRule::Win4,
             target_node,
             SemanticIssueKind::LinearAssignmentTarget {
                 target_type: self.types.checked_type_name(ty)?,
@@ -876,7 +873,7 @@ impl<'unit> Checker<'_, 'unit> {
             .get(&declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?
             .binding;
-        // [REF-1, ENT-5] the RHS captures before the holder is replaced.
+        // [REF-1, STATE-3] the RHS captures before the holder is replaced.
         // Include its new path alongside existing references when ending
         // offset spellings that read the old holder, without invalidating
         // any captured referent or treating this as a write through it.
@@ -1007,7 +1004,7 @@ impl BodyChecker {
         self.take_commit_storage_read_out(place, false)
     }
     /// Whether `place[offset]` is the read-out of an element target of the
-    /// commit now being checked [SET-1, MSR-2].
+    /// commit now being checked [SET-1, STATE-1].
     ///
     /// An element target is matched only at an offset provably the same as
     /// its own: reading one element out and reinitializing another would

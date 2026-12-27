@@ -1,4 +1,4 @@
-//! [STATE-4, DER-1, INV-1] generated functions whose loops are left from the
+//! [STATE-4, DER-1, REL-3] generated functions whose loops are left from the
 //! loops inside them, with facts a call states on some paths alone: what the
 //! derivation finds of their invariants, against every execution over small
 //! inputs. The reference is the source order of the statements: a goal one
@@ -323,7 +323,7 @@ impl Program {
         }
         let mut items = String::new();
         for (name, written, bound, elements) in CALLEES {
-            // [FN-9] a postcondition is about the result, so the argument is
+            // [REL-3] a postcondition is about the result, so the argument is
             // bounded through it.
             let (head, argument, body) = if elements {
                 ("c: &Array<u64, 4>) -> r: u64 reads(c)", "forall each(q in 0_u64..4_u64): c^[q]", "  let first = c^[0_u64];\n")
@@ -363,7 +363,7 @@ impl Program {
 /// others are longer and have no form of statement these lack.
 const SEEDS: [u64; 19] = [0, 1, 2, 3, 4, 13, 16, 17, 20, 23, 26, 27, 28, 29, 32, 34, 37, 38, 39];
 
-/// [STATE-4, DER-1, INV-1] over generated functions no goal is proved that an
+/// [STATE-4, DER-1, REL-3] over generated functions no goal is proved that an
 /// execution falsifies, and none refuted that an execution meets; and most of
 /// the goals about a marked path, whose facts that path's calls state, are
 /// proved.

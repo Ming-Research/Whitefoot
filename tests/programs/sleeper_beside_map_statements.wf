@@ -22,8 +22,8 @@ fn restate(map: Shared<ConcurrentHashMap<u64>>, at: u64, stop: DecisionCell, clo
   let open = Open();
   loop @run {
     for @batch (turn in 0_u64..1024_u64) {
-      atomic slot = &map[key] {
-        set slot^ = Some<u64>(value: turn);
+      atomic t = &map {
+        set t^[key] = Some<u64>(value: turn);
       }
     }
     let verdict = decision_cell_read(cell: &stop);
@@ -41,7 +41,8 @@ fn restate(map: Shared<ConcurrentHashMap<u64>>, at: u64, stop: DecisionCell, clo
 fn run(drivers: u64, clock: &Clock, wake: &Shared<Wake>) -> result: unit reads(wake), writes(clock) waits {
   doc "Starts a sleeper due in 50 ms and then more contexts than the runtime has threads for, each of which begins statements on a map entry of its own for up to two seconds.";
   let stop = decision_cell_new();
-  let map = shared_map_new::<u64>(capacity: 256_u64);
+  let map_map = map_new::<u64>(capacity: 256_u64);
+  let map = shared_new::<ConcurrentHashMap<u64>>(value: move map_map);
   let origin = now(clock: clock);
   let limit = instant_after(instant: origin, nanoseconds: 2000000000_u64);
   let due = instant_after(instant: origin, nanoseconds: 50000000_u64);

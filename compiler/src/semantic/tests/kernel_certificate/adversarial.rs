@@ -1,15 +1,14 @@
-//! [PRF-1, DER-1, STATE-3] certificates at corners the other fixtures leave
-//! out, each verdict read from the draft's rules: a multiplied step's
-//! relation is n * e for e as DER-1 writes the comparison, before the theory
-//! step tightens it; two steps repeat only where DER-1 writes them as one
-//! comparison; and a product folds to an application on a path to the step,
-//! whatever applications follow the step.
+//! [PRF-1, DER-1, STATE-3] certificates at corners the other fixtures leave out, each verdict read
+//! from the specification's rules: a multiplied step's relation is n * e for e as DER-1 writes the
+//! comparison, before the theory step tightens it; two steps repeat only where DER-1 writes them as
+//! one comparison; and a product folds to an application on a path to the step, whatever
+//! applications follow the step.
 
 use super::{fixture, named_step, prf1, verdict};
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
 use crate::semantic::kernel::certificate::{Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
-use crate::semantic::kernel::relation::recording::Site;
+use crate::semantic::kernel::relation::Site;
 use crate::semantic::kernel::relation::{CompareOp, Formed, Written, WrittenComparison};
 
 /// [PRF-1, DER-1] Substituting 0 leaves x - 10 and 2x - 20.
