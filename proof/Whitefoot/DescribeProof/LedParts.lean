@@ -41,7 +41,8 @@ theorem row_steps (eval : Term → Option Int) (path : SPath) :
   cases s with
   | field _ | payload _ _ => rfl
   | index x =>
-    simp only [Function.comp_apply, observedStep, keptStep, Term.norm, Term.normAt, Term.direct]
+    simp only [Function.comp_apply, observedStep, keptStep, Term.norm, Term.normAt, Term.direct,
+      Bool.false_eq_true, ↓reduceIte]
     cases eval (.name x) <;> rfl
 
 theorem row_part (eval : Term → Option Int) (r : RowRegion) :
@@ -55,10 +56,11 @@ theorem row_part (eval : Term → Option Int) (r : RowRegion) :
   | whole =>
     refine ⟨[], ?_, fun _ => rfl, .inr (by simp)⟩
     simp only [row_steps, List.map_append, List.append_nil]
+    rfl
   | _ =>
     dsimp only
     rw [List.append_assoc]
-    rw [← row_steps eval r.path]
+    erw [← row_steps eval r.path]
     exact ⟨_, rfl, by simp, .inl fixed⟩
 
 theorem term_steps (eval : Term → Option Int) (kept : Term → Bool) :
@@ -158,6 +160,7 @@ theorem checked_part (laws : StateLaws σ) {st : State σ} {derives : State σ �
       | none =>
         unfold PartAlike
         rw [part_index, part_index, element]
+        rfl
       | some el =>
         simp only [SStep.reads, Bool.not_eq_false', Bool.and_eq_true] at free
         exact PartAlike.index (bounded i rfl el element free.1 free.2)

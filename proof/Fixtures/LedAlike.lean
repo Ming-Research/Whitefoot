@@ -170,25 +170,6 @@ private def checkEdge (text fn : String) (pos : SPos) (prm : RowParams := Declar
   let bad := programs.flatMap StateJudgmentsProbe.Judged.problems
   unless bad.isEmpty do throw (IO.userError ("judging paths:\n" ++ "\n".intercalate bad))
 
--- Locate the separate subscript refusal when the caller passes a fresh slice.
-#eval show IO Unit from do
-  for actual in ["q", "&q^[0_u64..q^.len]", "&q^[0_u64..2_u64]"] do
-    let text := called.replace "inner(p: q," ("inner(p: " ++ actual ++ ",")
-    let some tree := treeOf text | throw (IO.userError text)
-    let c := symOf tree none (StateJudgmentsProbe.paramsFor [])
-    for (p, start, acts) in c.transfers srcDerives do
-      if p.fn == "outer" && p.pos == [1] then
-        let some st := start | throw (IO.userError "no state after the call")
-        for (act, n) in acts.zipIdx do
-          let some place := act.place? | continue
-          if place.path.subscripts.isEmpty then continue
-          let before := acts.take n
-          let check := fun view => (judgeSubscripts srcDerives view before place).isEmpty
-          let without := fun source => check { st with facts := st.facts.filter (·.source != source) }
-          let unread := (st.facts.filter fun f => !st.readsValues f.stated).map (·.id)
-          IO.println (s!"{actual}: formed {st.WellFormed}, unread {unread}, derived {check st}, " ++
-            s!"without formation {without .formation}, without call {without .call}")
-
 /-! ## The acts of `StoreWays.lean` -/
 
 open StoreWays in
