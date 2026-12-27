@@ -113,7 +113,7 @@ theorem machine_plain (h : DescribePremises w permits src env entryStart receive
     exact typed.callerPlain
   rcases reach.last with rfl | ⟨u, source, before, step⟩
   · exact CopiesUnnamed.start caller
-  · exact CopiesUnnamed.plain caller (SiteCode.rowAt_plain h.contexts.names)
+  · exact CopiesUnnamed.plain (c := R.started src entryStart received) caller (SiteCode.rowAt_plain h.contexts.names)
       (h.contexts.places u m source before (free u before) step) ⟨reach, .refl _⟩
 
 /-- Neither the trace before a row nor the row's own records refer into a
