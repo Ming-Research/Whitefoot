@@ -361,12 +361,11 @@ contract select from the arguments are apart where one is written
 (`comparedApart`), in the store the activation begins in. The program's first
 activation is left out: it has this from the trusted base.
 
-EFF-5's judgment of the call says it of chapter 9's places
-(`DescribePremises.compared`), over the same boundary (`CallReading`).
-`comparedApart_of_apart` takes it to the places the states compare, where an
-effect chapter 9 compares chooses each of them (`chosen`). That is left to #2165,
-with a range whose end is past the window's length: chapter 9's path does not
-stand there, and the states still select the elements the window has. -/
+`entryArgumentsApart` (`DescribeProof/EntryArguments.lean`) proves it in that store,
+from what chapter 9 says there of the function's own row and contract
+(`DescribePremises.apart`, `ranges` and `own`). Of a range whose end is past the
+window's length, where chapter 9's path does not stand, `ranges` speaks of the
+elements the window has. -/
 def EntryComparedApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   prior ≠ [] → ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
