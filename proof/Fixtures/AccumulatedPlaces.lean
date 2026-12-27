@@ -24,6 +24,7 @@ def told (c : SiteCell) : String :=
   root ++ String.join (c.shape.steps.map fun
     | .field i => s!".{i}"
     | .at n => s!"[{n}]"
+    | .length => ".len"
     | .any => "[*]")
 
 /-- The binding `x` declared at statement `i` of the body, with steps below

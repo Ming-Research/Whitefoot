@@ -88,8 +88,18 @@ def siteStateSetting (src : Source) : StateSetting :=
     typed := siteTyped src (typeFuel src * 2)
     theoryContra := ObligationProblem.contra (siteRelSetting src)
     theorySup := ObligationProblem.sup (siteRelSetting src)
+    projectionTy := fun t => ((siteElement? t).map fun e => MT.owned (.run false e)).getD t
+    measurePath := fun t _ m =>
+      if m == "len" && (siteElement? t).isSome then some [Layout.len] else none
+    apply := fun r vs =>
+      let (row, ts) := rowKeyParts r
+      (siteOperation row ts vs).toOption
+    rowFacts := fun r args result =>
+      match (rowKeyParts r).1, args with
+      | "box_array_filled", [count, _] => [.cmp .eq (.measure (.field result "inner") "len") count]
+      | _, _ => exactRowFacts r args result
     partSteps := fieldSteps src
-    partDepth := ((src.structs.map fun s => fieldDepth src (typeFuel src) (.owned (structTy s.1))).foldl max 0)
+    partDepth := ((src.structs.map fun s => fieldDepth src (typeFuel src) (.owned (structTy s.1))).foldl max 1)
     rowPaths := declaredRegions src false
     rowWrites := fun fn => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
       (declaredRegions src true fn x).map (x, ·) }
@@ -126,7 +136,15 @@ says it, but that an exact multiplication of two values that are no constants
 reads their intervals too. -/
 def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : String) (args : List String) :
     Option RowReading :=
-  if (rowKeyParts r).1 == "array_filled" then
+  if (rowKeyParts r).1 == "box_array_filled" then do
+    let [t] := (rowKeyParts r).2 | none
+    let [n, v] := args | none
+    let e ← siteTyOf src [t]
+    let nt ← st.tyOf (st.canon n)
+    let vt ← st.tyOf (st.canon v)
+    guard (nt.isInt 64 false && MT.same vt (.owned e))
+    return .always
+  else if (rowKeyParts r).1 == "array_filled" then
     match (rowKeyParts r).2, args, args.head?.bind fun x => st.tyOf (st.canon x) with
     | [t, n], [_], some ty =>
       match siteTyOf src [t], (arrayCount n).val with

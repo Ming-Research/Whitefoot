@@ -90,12 +90,13 @@ def cellShapeOf (place : RPlace String) (offsets : List SiteOffset) (ty : Option
   root := place.root
   steps := place.steps.map fun
     | .field i => .field i
+    | .measure _ => .length
     | .index _ (.at k) =>
       match offsets[k]? with
       | some (.lit n) => .at n
       | _ => .any
     | _ => .any
-  ty
+  ty := if place.steps.contains (.measure Layout.len) then none else ty
 
 def ResolvedPlace.shape (q : ResolvedPlace) : CellShape := cellShapeOf q.place q.offsets (q.ty.bind cellTy?)
 
@@ -156,7 +157,8 @@ def declaredInside (m : SoloMember) (f : SourceFn) : List String :=
 /-- Whether a type is known to hold no shared handle. -/
 def handleFree : MT → Bool
   | .owned (.int ..) | .owned .unit => true
-  | .owned t => t == Ty.bool || t == exitStatusTy || (arrayOf? (.owned t)).isSome ||
+  | .owned t => t == Ty.bool || t == exitStatusTy || (siteElement? (.owned t)).isSome ||
+    (siteInner? (.owned t)).isSome ||
     (structOf? (.owned t)).isSome
   | _ => false
 
@@ -172,6 +174,7 @@ def fieldIndex (src : Source) (x : String) : Option Nat :=
 /-- Whether a step is one `MemberCtx.readPlace` gives. -/
 def isPlain : StepR String → Bool
   | .field _ => true
+  | .measure m => m == Layout.len
   | .index t _ => t == arrayCell
   | _ => false
 
@@ -256,11 +259,17 @@ def selectSteps (p : SPos) : ResolvedPlace → List Tree → Option ResolvedPlac
   | q, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf x] =>
-      (c.fieldStep q.ty x.text).bind fun (i, ty) =>
+      if x.text == "len" && (q.ty.bind siteElement?).isSome then
+        if rest.isEmpty then
+          some { q with
+            place := ⟨q.place.root, q.place.steps ++ [.measure Layout.len]⟩
+            ty := some (.owned (.int 64 false)) }
+        else none
+      else (c.fieldStep q.ty x.text).bind fun (i, ty) =>
         selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.field i]⟩, offsets := q.offsets, ty } rest
     | [.leaf _, a, .leaf _] =>
-      match q.ty.bind arrayOf?, c.offsetOf p a with
-      | some (e, _), some o =>
+      match q.ty.bind siteElement?, c.offsetOf p a with
+      | some e, some o =>
         selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.index arrayCell (.at q.offsets.length)]⟩,
                         offsets := q.offsets ++ [o], ty := some (.owned e) } rest
       | _, _ => none
@@ -560,6 +569,7 @@ def projectArgument (q : SitePlace) (steps : List CellStep) : SitePlace :=
   let path := steps.zipIdx.map fun (step, i) =>
     match step with
     | .field f => StepR.field f
+    | .length => .measure Layout.len
     | .at n => .index arrayCell (.at (q.offsets.length + literals.idxOf n))
     | .any => .index arrayCell (.at (q.offsets.length + literals.length + i))
   { q with place := ⟨q.place.root, q.place.steps ++ path⟩,
@@ -1113,7 +1123,7 @@ def declTypes (d : Tree) : List (List String) :=
 /-- The boundary nodes of a call of function `name` that part L3's
 shared-access cell would judge [TYPE-12], standing in: one type node unless
 every parameter and result type of its declaration is one whose values hold
-integers, `Bool`s and `unit`s alone (`plainTyOf`). -/
+no shared handle or one-word cell (`plainTyOf`). -/
 def boundaryNodesOf (src : Source) (name : String) : List BNode :=
   match src.fnDecl? name with
   | some d => if (declTypes d).all fun ts => (plainTyOf src (typeFuel src) ts).isSome then [] else [.type 0]
@@ -1262,7 +1272,9 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
 
 /-- Through a call [PAR-4] restricts reads and writes of the entire referent.
 An access of a sibling part is neither an accumulation nor a read of an old
-value. The reading here resolves no measure of a referent. -/
+value. A length whose descriptor is outside the cell is an ordinary
+read. All operation cells this reading admits are integers or Bool, so
+neither their type nor a part of it has a measure. -/
 def BodyUse.ofAccess (param : String) (a : FootAccess SitePlace) : Option BodyUse :=
   match a.place, a.use with
   | none, _ => some .other
@@ -1270,6 +1282,10 @@ def BodyUse.ofAccess (param : String) (a : FootAccess SitePlace) : Option BodyUs
   | _, .cellRead _ old => some (.oldRead old)
   | _, .callWrite _ h y => some (.call h y)
   | _, .markWrite .. => some .other
+  | some q, .read =>
+    if q.place.root != .refParam param then none
+    else if q.place.steps.getLast? == some (.measure Layout.len) then some (.measureRead false)
+    else some .other
   | some q, _ => if q.place.root == .refParam param then some .other else none
 
 /-- What the body of the function named `g` does with the part `x` of what a

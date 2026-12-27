@@ -5,9 +5,8 @@ import Whitefoot.SecondCaseState
 # The types a source's overlap sites are read with
 
 The second whole program's reading (`SecondCaseState.lean`) with the source's own
-structs, their fields and arrays of any type read here at a literal length, one
-in another among them. A struct has a type here only where each of its fields
-has (`plainTyOf`), so no value of one holds a handle or a box. A type this file
+structs, their fields, fixed arrays and boxed runtime arrays. Each field and
+element must itself have a type read here, so none can hide a shared handle. A type this file
 does not read leaves a binding or a place without one, and the reading of a site
 then refuses what depends on it.
 
@@ -32,8 +31,25 @@ def structFields (src : Source) (name : String) : Option (List (String × List S
     fun d => (d.kids.filter (·.prod == "field")).filterMap fun f =>
       (fieldName f).bind fun x => (f.kids.find? (·.prod == "type")).map fun t => (x, t.tokens.map (·.text))
 
-/-- The type some tokens name that holds no handle and no box: an integer type,
-`Bool`, `unit`, an `Array` of such a type at a literal length, and a struct of
+/-- A full array whose length is stored in the value alone. -/
+def runtimeArray (e : Ty) : Ty := Ty.prelude "Array" [e]
+
+def boxedArray (e : Ty) : Ty := Ty.prelude "Box" [runtimeArray e]
+
+/-- Both forms of Array select their elements from the same slots. -/
+def siteElement? : MT → Option Ty
+  | .owned (.named (.prelude "Array") [e] [] _) => some e
+  | t => (arrayOf? t).map Prod.fst
+
+def siteInner? : MT → Option Ty
+  | .owned t => (boxContent t).filter fun u => (siteElement? (.owned u)).isSome
+  | _ => none
+
+def siteLength (t : MT) (v : Owned) : Option Nat :=
+  if (siteElement? t).isSome then v.arraySlots.map (·.length) else lengthOf? t v
+
+/-- The type some tokens name that holds no shared handle: an integer type,
+`Bool`, `unit`, an `Array` of such a type at a literal length, a boxed runtime array, or a struct of
 the source whose fields all have such types. `fuel` bounds the nesting. -/
 def plainTyOf (src : Source) : Nat → List String → Option Ty
   | 0, _ => none
@@ -43,6 +59,10 @@ def plainTyOf (src : Source) : Nat → List String → Option Ty
       match structFields src n with
       | some fields => if fields.all fun x => (plainTyOf src fuel x.2).isSome then some (structTy n) else none
       | none => if (src.aliases.lookup n).isSome then none else firstCaseTyOf [n]
+    | "Box" :: "<" :: "Array" :: "<" :: rest =>
+      match rest.reverse with
+      | ">" :: ">" :: e => (plainTyOf src fuel e.reverse).map boxedArray
+      | _ => none
     | "Array" :: "<" :: rest =>
       match rest.reverse with
       | ">" :: n :: "," :: e =>
@@ -61,22 +81,24 @@ def siteTyOf (src : Source) (ts : List String) : Option Ty :=
 
 /-- The position and the type of a field of a struct of the source. -/
 def fieldTy? (src : Source) (t : MT) (f : String) : Option (Nat × MT) :=
-  (structOf? t).bind fun name => (structFields src name).bind fun fields =>
+  if f == "inner" && (siteInner? t).isSome then (siteInner? t).map fun u => (0, .owned u)
+  else (structOf? t).bind fun name => (structFields src name).bind fun fields =>
     (fields.findIdx? (·.1 == f)).bind fun i =>
       (fields[i]?).bind fun x => (siteTyOf src x.2).map fun u => (i, .owned u)
 
 /-- The steps to the fields of a struct of the source. -/
 def fieldSteps (src : Source) (t : MT) : List (SStep × MT) :=
-  (((structOf? t).bind (structFields src)).getD []).filterMap fun x =>
+  if let some u := siteInner? t then [(.field "inner", .owned u)]
+  else (((structOf? t).bind (structFields src)).getD []).filterMap fun x =>
     (siteTyOf src x.2).map fun u => (SStep.field x.1, .owned u)
 
 /-- The type of the places below one of type `t` by steps of these forms. -/
 def siteTyBelow (src : Source) : MT → List CellStep → Option MT
   | t, [] => some t
+  | _, .length :: _ => none
   | t, .field i :: rest =>
-    (((structOf? t).bind (structFields src)).bind (·[i]?)).bind fun x =>
-      (siteTyOf src x.2).bind fun u => siteTyBelow src (.owned u) rest
-  | t, _ :: rest => (arrayOf? t).bind fun x => siteTyBelow src (.owned x.1) rest
+    ((fieldSteps src t)[i]?).bind fun x => siteTyBelow src x.2 rest
+  | t, _ :: rest => (siteElement? t).bind fun e => siteTyBelow src (.owned e) rest
 
 /-- The most fields below one another in a value of a type. -/
 def fieldDepth (src : Source) : Nat → MT → Nat
@@ -87,9 +109,11 @@ def fieldDepth (src : Source) : Nat → MT → Nat
 def siteTyped (src : Source) : Nat → Owned → MT → Bool
   | 0, _, _ => false
   | fuel + 1, v, t =>
-    match arrayOf? t, structOf? t with
-    | some (e, n), _ => v.arraySlots.any fun ps => ps.length == n && ps.toList.all fun p => p.any (siteTyped src fuel · (.owned e))
-    | none, some name =>
+    match siteInner? t, siteElement? t, structOf? t with
+    | some u, _, _ => (unbox v).any fun w => siteTyped src fuel w (.owned u)
+    | _, some e, _ => v.arraySlots.any fun ps =>
+      (arrayOf? t).all (fun x => ps.length == x.2) && ps.toList.all fun p => p.any (siteTyped src fuel · (.owned e))
+    | none, none, some name =>
       let tys := (((structFields src name).getD []).map fun x => siteTyOf src x.2)
       match v with
       | .agg false 0 ps =>
@@ -97,11 +121,26 @@ def siteTyped (src : Source) : Nat → Owned → MT → Bool
           | (some w, some u) => siteTyped src fuel w (.owned u)
           | _ => false
       | _ => false
-    | none, none => mtTyped v t
+    | none, none, none => mtTyped v t
 
 /-- What the relation language reads of a source's types: the second whole
 program's, with the fields of the source's structs. -/
-def siteRelSetting (src : Source) : RelSetting := { secondCaseRelSetting with field := fun t f => fieldTy? src t f }
+def siteRelSetting (src : Source) : RelSetting :=
+  { secondCaseRelSetting with
+    field := fieldTy? src
+    element := fun t => ((siteElement? t).orElse fun _ => runOf? t).map MT.owned
+    slot := fun t v z => (siteLength t v).bind fun n => if 0 ≤ z ∧ z.toNat < n then some z.toNat else none
+    hasMeasure := fun t m => m == "len" && ((siteElement? t).isSome || (runOf? t).isSome)
+    measure := fun t m v => if m == "len" then (siteLength t v).map Int.ofNat else none }
+
+/-- Use the prelude's boxed full-array layout in the machine and symbolic rows. -/
+def siteOperation (row : String) (ts : List String) (vs : List Owned) : Except String Owned :=
+  match row, ts, vs with
+  | "box_array_filled", [_], [count, value] =>
+    match u64Of? count with
+    | some n => .ok (rebox (Prelude.arrayFilled n value))
+    | none => .error "expected a u64 array count"
+  | _, _, _ => secondCaseParams.operation row ts vs
 
 /-! ## Typing -/
 
@@ -144,8 +183,10 @@ def sitePlaceTy (src : Source) (env : List (String × MT)) (p : Tree) : Option M
           | _ => none
         else
           match s.kids with
-          | [.leaf _, .leaf f] => (fieldTy? src t f.text).map (·.2)
-          | .leaf _ :: a :: _ => if a.prod == "atom" then (arrayOf? t).map fun (e, _) => MT.owned e else none
+          | [.leaf _, .leaf f] =>
+            if f.text == "len" && (siteElement? t).isSome then some (.owned (.int 64 false))
+            else (fieldTy? src t f.text).map (·.2)
+          | .leaf _ :: a :: _ => if a.prod == "atom" then (siteElement? t).map MT.owned else none
           | _ => none) (List.lookup x.text env)
   | _ => none
 
@@ -202,6 +243,10 @@ def siteExprTyIn (src : Source) (env : List (String × MT)) (e : Tree) : Option 
       if (structFields src n).isSome then (siteTyOf src [n]).map .owned
       else if (src.fn? n).isSome then (siteResult src n).map fun x => .owned x.2
       else if n == "array_filled" then (filledTy src ck).map .owned
+      else if n == "box_array_filled" then
+        match callTargs ck with
+        | [t] => (siteTyOf src [t]).map fun e => .owned (boxedArray e)
+        | _ => none
       else siteRowTy src env ck
     | _ => siteRowTy src env ck
   | _ => secondCaseExprTyIn src env e

@@ -32,6 +32,8 @@ def params : RowParams :=
   { secondCaseParams with
     callee := fun src path =>
       match src.expand path with
+      | ["box_array_filled"] => .operation "box_array_filled"
+      | ["ior"] => .operation "ior"
       | ["imin"] => .operation "imin"
       | ["imax"] => .operation "imax"
       | ["True"] => .construction 1 []
@@ -42,7 +44,19 @@ def params : RowParams :=
       | _ => secondCaseParams.callee src path
     step := fun src s =>
       match s.kids with
-      | [.leaf _, .leaf x] => fieldIndex src x.text
+      | [.leaf _, .leaf x] =>
+        if x.text == "inner" && !(src.structs.any fun s => s.2.contains "inner") then some 0
+        else if x.text == "len" then
+          match src.structs.filter fun s => s.2.contains x.text with
+          | [(_, fields)] => fields.findIdx? (· == x.text)
+          | _ => none
+        else fieldIndex src x.text
+      | _ => none
+    measure := fun src s =>
+      match s.kids with
+      | [.leaf _, .leaf x] =>
+        if x.text == "len" && !(src.structs.any fun d => d.2.contains "len") then some (.word [Layout.len])
+        else none
       | _ => none
     operation := fun row targs xs =>
       match row, targs, xs with
@@ -50,7 +64,7 @@ def params : RowParams :=
         match (arrayCount n).val with
         | some count => .ok (Prelude.arrayFilled count (.agg box tag ps))
         | none => .error "array_filled takes a literal count"
-      | _, _, _ => secondCaseParams.operation row targs xs }
+      | _, _, _ => siteOperation row targs xs }
 
 def derived (src : Source) : List Listed :=
   (sitesOf params src).map fun s => (s.first, s.count, s.form)

@@ -333,10 +333,18 @@ theorem siteCode_launchWordsApart {c : Started SiteCode} {env : Env} (answers : 
 
 /-! ## The element a place names -/
 
-/-- The path below a place that a field or element step of this reading
+/-- A length is a descriptor word, separate from the slot and all its fields. -/
+theorem arrayLengthApart (base : Place) (i : Nat) (rest : Path) :
+    (base.below [Layout.len]).overlaps (base.below (Layout.slotPath i ++ rest)) = false ∧
+    (base.below (Layout.slotPath i ++ rest)).overlaps (base.below [Layout.len]) = false :=
+  ⟨ov_below_apart base [] (u := Layout.len) (v := Layout.slots) [] (i :: rest) (by decide),
+   ov_below_apart base [] (u := Layout.slots) (v := Layout.len) (i :: rest) [] (by decide)⟩
+
+/-- The path below a place that a field, measure or element step of this reading
 selects. -/
 def plainPath (v : Valuation) : StepR String → Path
   | .field i => [i]
+  | .measure m => [m]
   | .index _ i => Layout.slotPath (v i)
   | _ => []
 
@@ -356,7 +364,7 @@ private theorem fold_plain (v : Valuation) (st : Store) : ∀ (ss : List (StepR 
     simp only [List.all_cons, Bool.and_eq_true] at plain
     simp only [List.foldl_cons, Option.bind_some] at h
     cases s with
-    | field i =>
+    | field i | measure i =>
       have rest := fold_plain v st ss _ x plain.2 h
       rw [rest]
       simp [Place.below, plainPath]
@@ -410,6 +418,7 @@ theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : Act
   rfl
 
 -- The axioms the theorems depend on, printed where they are built.
+#print axioms arrayLengthApart
 #print axioms siteCode_launchesSeparate
 #print axioms siteCode_launchWordsApart
 #print axioms concretize_kept

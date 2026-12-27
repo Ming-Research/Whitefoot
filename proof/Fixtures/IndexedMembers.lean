@@ -77,7 +77,16 @@ def control (id before after : String) : IO Source := do
   let missingBound := match loop.members DerivedSites.params unguarded with
     | some [(m, false)] => m.accesses.all (·.place.isSome) && !sitePermitted DerivedSites.params unguarded loop
     | _ => false
-  let problems := cases.filterMap Accepted.problem ++ clashes.filterMap Refused.problem ++
+  let failures := cases.filterMap fun a => (Accepted.problem a).map fun problem =>
+    match a.source.fn? a.fn with
+    | none => problem
+    | some f =>
+      let m := SoloMember.iteration a.first
+      let c := MemberCtx.of DerivedSites.params a.source f [] m
+      let missing := (c.accesses.filter fun x => x.place.isNone).length
+      let owes := m.unproved DerivedSites.params a.source f (soloCode DerivedSites.params a.source f [m])
+      s!"{problem}, unresolved {missing}, obligations {owes}"
+  let problems := failures ++ clashes.filterMap Refused.problem ++
     (if missingBound then [] else ["the unguarded index needs a bound on the constructor count"])
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 

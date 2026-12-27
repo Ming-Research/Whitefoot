@@ -338,6 +338,7 @@ def SourceSite.missingTarget (prm : RowParams) (src : Source) (s : SourceSite) (
 its array, at every dimension. -/
 def CellStep.inStore : CellStep → List (Option Nat)
   | .field i => [some i]
+  | .length => [some Layout.len]
   | .at n => (Layout.slotPath n).map some
   | .any => [some Layout.slots, none]
 

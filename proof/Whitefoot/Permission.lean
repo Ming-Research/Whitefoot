@@ -43,10 +43,12 @@ def Derived.name : Derived → String
   | .overCeiling => "over a ceiling"
 
 /-- A step of a cell's places below their root: a field, the element at a
-literal subscript, or any element. -/
+literal subscript, or any element. The length is a read-only step used
+when comparing an access to these places. -/
 inductive CellStep where
   | field (i : Nat)
   | at (n : Nat)
+  | length
   | any
   deriving DecidableEq, Repr
 
@@ -55,11 +57,12 @@ no one type. -/
 def CellStep.meets : CellStep → CellStep → Bool
   | .field i, .field j => i == j
   | .at n, .at m => n == m
+  | .length, .at _ | .at _, .length | .length, .any | .any, .length => false
   | _, _ => true
 
 /-- Whether a step selects every part that another may. -/
 def CellStep.covers : CellStep → CellStep → Bool
-  | .any, .field _ => false
+  | .any, .field _ | .any, .length => false
   | .any, _ => true
   | s, t => s == t
 
