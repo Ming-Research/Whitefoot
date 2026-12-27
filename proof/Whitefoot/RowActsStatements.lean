@@ -1,4 +1,5 @@
 import Whitefoot.DescribeStatements
+import Whitefoot.KnownReferents
 import Whitefoot.PathStands
 
 /-!
@@ -738,7 +739,13 @@ root no reference leads to. Such a binding refers to the whole of the root, by a
 references formed of whole places, none of which the source assigns again
 (`referentWithin`), and a reference that a key set chose is of a part [PRE-1, REF-2]. The
 acts form a reference below the root without the binding, and the row forms it through
-the binding, with the key sets the binding holds. -/
+the binding, with the key sets the binding holds.
+
+It is said of a binding in scope, which has a version in the state: of any other name
+neither the state nor the run says what is stored there. And it is said where the
+parameter whose referent the root is holds a valid reference (`formalValid`), without
+which `rootKeys` counts no key set. A run says of each binding by itself whether it is
+valid (`ValidFrom`), not that where a copy is valid the parameter it was made from is. -/
 def KeepsRootKeys (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s act pt (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act (SPt.of pt) a inputs →
@@ -750,11 +757,13 @@ def KeepsRootKeys (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) 
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn pt →
     ∀ r root p h, rd.referent r = some root → a1.place r = some p →
       (R.setting src).refValid a1.history p.root = true → a1.store.get? p = some h →
+      ((st.applyAll pre).rootVer r).isSome = true → formalValid (st.applyAll pre) a1 root = true →
       h.selectors = rootKeys (st.applyAll pre) a1 root
 
+/-- #2201, from what the states say of such a binding (`ReferentsKnown`, #2193). -/
 def RootKeysKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed KeepsRootKeys
+    ReferentsKnown → EveryDescribed KeepsRootKeys
 
 /-- An expression that moves a binding or exchanges two places writes, and one
 that reads through a reference reads at its target. A read has the type of its
@@ -762,10 +771,10 @@ root's version, which is the source's (`SourceRootsTyped`), and where the code
 does not know the root, the type of the reference's referent, which is what the
 store has there (`ReferentsTyped`). A subscript below a parameter's referent leads to
 one slot in the version and in the store (`ReferentsLedAlike`). A reference formed below
-one whose root the source knows has the key sets of that one (`RootKeysKept`). -/
+one whose root the source knows has the key sets of that one (`KeepsRootKeys`). -/
 def ExpressionsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       OthersAndAtomic → EveryDescribed ExpressionsTake
 
 /-! ## The forms of a statement -/
@@ -918,7 +927,7 @@ the arrival has the complete values the row can read at a walk
 does not change it (`FollowsAfter`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed StepsTakeEdges
 
@@ -929,7 +938,7 @@ passes the joins, headers and invariant statements between, its arrivals agreein
 with the moment (`Moment`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       FormsReachEdges → EveryDescribed ArrivalsReached
 
@@ -937,7 +946,7 @@ def EdgesReachArrivals : Prop :=
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed FormsTake
 
