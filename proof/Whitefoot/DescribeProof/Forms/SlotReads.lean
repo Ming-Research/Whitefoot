@@ -69,7 +69,7 @@ private theorem result_names {σ : StateSetting} {prm : RowParams} {source : Sou
   dsimp only at mem
   rcases List.mem_append.1 mem with mem | mem
   · rcases List.mem_append.1 mem with mem | mem
-    · cases row <;> first
+    · split at mem <;> first
         | (cases mem; done)
         | (split at mem
            · have eq := List.mem_singleton.1 mem
