@@ -76,17 +76,28 @@ private theorem set_sends (rd : ActReads σ) (fuel : Nat) {s : Tree}
         exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
       · exact empty
     · exact empty
-  have early : ¬leavePhase 0 ≤ pt.phase := by rw [zero]; decide
-  rw [ite_eq_right early, test, Option.getD_none, kind, zero]
-  repeat' first
-    | exact ordinary _
-    | exact continued _ _
-    | exact entered _
-    | exact handle _
-    | exact empty
-    | rw [update]
-    | split
-    | dsimp only
+  simp only [zero, Formed.early0, test, Option.getD_none, kind, ↓reduceIte]
+  split
+  · next p e target expr =>
+    rw [update]
+    cases declaredCall? prm sp src e with
+    | some dc =>
+      dsimp only
+      split
+      · exact entered _
+      · split
+        · exact continued _ _
+        · exact empty
+    | none =>
+      dsimp only
+      split
+      · exact handle _
+      · split
+        · split
+          · exact ordinary _
+          · exact empty
+        · exact empty
+  · exact empty
 
 /-- Appending a part move's leaves preserves the call's result name or
 the act that made the handle. -/
@@ -99,7 +110,7 @@ private theorem with_leaves {e : SymEdge σ} {x : String} (h : Supplies x e) (le
   · rw [called]
     exact ⟨passed, .inl ⟨_, rfl, name⟩⟩
   · rw [none_]
-    exact ⟨passed, .inr ⟨none_, ty, List.mem_append_left _ mem⟩⟩
+    exact ⟨passed, .inr ⟨rfl, ty, List.mem_append_left _ mem⟩⟩
 
 theorem set_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) (live : e.exit = none)
     (one : e.dst.phase = 1) (hs : stmtAt fn.body e.dst.pos = some s0)
