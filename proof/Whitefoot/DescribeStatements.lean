@@ -667,14 +667,20 @@ that made it: the activation can have made other calls there, in other passages
 of a loop, and the history one of those ended with counts other references as
 valid. The arrival `a2` after it has what the machine in which it ended
 (`CallEnds`) and the one it goes on from (`Control.goesOnFrom`) give it
-(`CallLeaves`). -/
+(`CallLeaves`). The parameters of that end are the arguments the state
+gives the call (`ReturnArgs`). In particular, when the row itself computes
+the result, it is those arguments that are all values. -/
 def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) (p q : SPt)
     (a a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
   ∃ prior made earlier g strand store events c atEnd,
     prior <:+ ms ∧ CallRow R src prior s act made earlier g strand store events c ∧ SPt.of g.point = p ∧
     a = R.reading src made earlier s g ∧
-    CallEnds R src prior s made earlier g store events [] atEnd c ∧
-    R.CallLeaves src (c.goesOnFrom made atEnd) atEnd p q a1 args a2
+    ∃ params, CallEnds R src prior s made earlier g store events params atEnd c ∧
+      R.CallLeaves src (c.goesOnFrom made atEnd) atEnd p q a1 args a2 ∧
+      ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+        R.stateAt src p = some st →
+        ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+          ReturnArgs (R.setting src) (st.applyAll before) info v params
 
 /-- Each reference of the roots of the state at `p` that is valid at `a'` was
 valid at `a`, an earlier arrival of activation `act` there. What other sources
