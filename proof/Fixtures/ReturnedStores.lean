@@ -169,7 +169,7 @@ def compare : Option (List (Bool × Bool)) := do
   (some [(true, true), (false, true), (true, false)])
 
 example (machine : Store) (wrote : (pair.emptied [token]).put count (some (.owned (u 9))) = some machine) :
-    ∃ b, b.get? token = pair.get? token ∧ b.get? count = machine.get? count ∧
+    ∃ b : Store, b.get? token = pair.get? token ∧ b.get? count = machine.get? count ∧
       StrandLocal.SameOn (KeptRoot [] [] ([], 1)) machine (b.emptied [token]) := by
   have away : ∀ d, d = count → ∀ x ∈ [token], x.overlaps d = false := by
     rintro d rfl x hx

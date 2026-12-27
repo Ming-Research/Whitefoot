@@ -134,7 +134,7 @@ theorem creates_new {src : StepSource} (reach : Reaches c env (Machine.start c) 
   cases use with
   | made _ absent _ => exact absent
   | counts eq _ => rcases eq with eq | eq | eq | eq <;> cases eq
-  | statement eq _ _ _ => rcases eq with eq | eq <;> cases eq
+  | statement eq _ _ _ => rcases eq with ⟨_, eq⟩ | eq <;> cases eq
   | over eq _ => cases eq
 
 end
