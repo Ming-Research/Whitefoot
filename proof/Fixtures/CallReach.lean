@@ -4,6 +4,7 @@ import Whitefoot.EntryReturnStatements
 import Whitefoot.PathStands
 import Whitefoot.RegionReads
 import Whitefoot.StateProof.Edges
+import Whitefoot.StateProof.PlacesSeen
 
 /-!
 # The places a call reaches along a written path [EFF-5, WIN-1]
@@ -41,8 +42,8 @@ def last : List (StepR T) := [.part "Slots<u64>" .last]
 
 theorem held : ownedAt st w = some (window 2 4) := by decide +kernel
 
-theorem shaped (steps : List (StepR T)) (one : ∃ s, steps = [s] ∧ (s.baseTy? = some "Slots<u64>" ∨ s.baseTy? = none)) :
-    FitsAlong cells positions st (RegionReads.Shaped cells) (.one w) steps := by
+theorem shaped {val : Valuation} (steps : List (StepR T)) (one : ∃ s, steps = [s] ∧ (s.baseTy? = some "Slots<u64>" ∨ s.baseTy? = none)) :
+    FitsAlong cells val st (RegionReads.Shaped cells) (.one w) steps := by
   obtain ⟨s, rfl, base⟩ := one
   refine ⟨fun q b a same is at_ => ?_, fun _ _ _ => trivial⟩
   cases same
@@ -123,6 +124,58 @@ theorem outside {p : Place} (apart : (slot 0).covers p = false) (apart' : (slot 
 theorem free : ¬ Reaches last (slot 2) := outside (by decide +kernel) (by decide +kernel)
 
 theorem length : ¬ Reaches last (w.below [Layout.len]) := outside (by decide +kernel) (by decide +kernel)
+
+/-! ## A declared interval ending past the length -/
+
+def bounds : Valuation := fun s => if s = 0 then 0 else 3
+
+def interval : List (StepR T) := [.range "Slots<u64>" 0 1]
+
+abbrev InInterval (p : Place) : Prop :=
+  CallReaches cells types bounds st (RegionReads.Shaped cells) (.one w) interval p
+
+/-- The state counts both filled slots and only support for the third index. -/
+theorem interval_places :
+    ({ path := [], selection := .interval "lo" "hi" } : RowRegion).places StateProbe.stSetting
+      (fun x => if x == "lo" then some 0 else some 3) (.arr RelProbe.u64) (.ref w []) (ownedAt st w) =
+      some [slot 0, slot 1] := by decide +kernel
+
+theorem past_end : stepsHeld cells bounds st (.one w) (stepsDuringCall interval) = false := by decide +kernel
+
+theorem clipped : StateProof.PlacesSeen.SelectsNow cells bounds st (.one w) (stepsDuringCall interval)
+    (.elems w.run [slot 0, slot 1]) :=
+  .inr ⟨[], "Slots<u64>", 0, 1, .one w, rfl, ⟨rfl, rfl⟩, by decide +kernel⟩
+
+theorem inside_interval : InInterval (slot 1) where
+  stands := ⟨_, clipped, slot 1, List.mem_cons_of_mem _ List.mem_cons_self, by decide +kernel⟩
+  variants := ⟨trivial, fun _ _ => trivial⟩
+  fits := shaped _ ⟨_, rfl, .inl rfl⟩
+  measures := by
+    intro i m at_
+    cases i <;> cases at_
+  writable := .inl (by decide +kernel)
+  around := around (by decide +kernel)
+
+/-- The third slot is allocated and named in the interval but outside the length. -/
+theorem outside_interval : ¬ InInterval (slot 2) := by
+  intro h
+  obtain ⟨X, sel, q, mem, under⟩ := h.stands
+  rcases sel with full | ⟨front, t, l, r, z, eq, pre, cut⟩
+  · exact Bool.false_ne_true (past_end.symm.trans full.1)
+  · have len := congrArg List.length eq
+    change 1 = (front ++ [StepR.range t l r]).length at len
+    rw [List.length_append, List.length_singleton] at len
+    have nil : front = [] := List.eq_nil_of_length_eq_zero (by omega)
+    subst front
+    change ([.range "Slots<u64>" 0 1] : List (StepR T)) = [StepR.range t l r] at eq
+    cases eq
+    have same : Sel.one w = z := Option.some.inj pre.2
+    subst z
+    have actual : (Sel.one w).rangeBelow cells st "Slots<u64>" (bounds 0) (bounds 1) =
+        some (.elems w.run [slot 0, slot 1]) := by decide +kernel
+    cases Option.some.inj (cut.symm.trans actual)
+    have mem : q = slot 0 ∨ q = slot 1 := by simpa [Sel.places] using mem
+    rcases mem with rfl | rfl <;> exact absurd under (by decide +kernel)
 
 /-! ## The caller's written length entry -/
 
