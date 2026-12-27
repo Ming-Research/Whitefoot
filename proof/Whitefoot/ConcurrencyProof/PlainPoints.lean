@@ -44,6 +44,7 @@ theorem overlap_unrealized {P : Type} {tc : TypeCells Ty} {val : Valuation} {pro
 goes on at such points. -/
 theorem rows_plain {c : Started SiteCode} {env : Env} (accepts : sourceRejections c.code.base.params c.code.base.source ty = [])
     (formed : SitesFormed c.code) (follow : SitesFollow c.code) (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source)
     {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {nodeOf : NodeMap SourcePt Ty}
     {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val) :
@@ -53,7 +54,7 @@ theorem rows_plain {c : Started SiteCode} {env : Env} (accepts : sourceRejection
   obtain ⟨fn, j, _, step, _⟩ := steps m s st f run
   have good : c.code.Good f.point := by
     obtain ⟨reach, _, found, _, _, _, frames⟩ := run
-    exact (SourceStops.settled (siteCode_rowsSettle accepts formed follow texts) reach st
+    exact (SourceStops.settled (siteCode_rowsSettle accepts formed follow texts once) reach st
       (List.mem_of_find?_eq_some found)).1 f (by rw [frames]; exact List.mem_cons_self)
   rw [row] at step
   cases site : c.code.siteAt f.point with
@@ -67,7 +68,7 @@ theorem rows_plain {c : Started SiteCode} {env : Env} (accepts : sourceRejection
       show RowEnds (Control.Settled (RowReasons.Bare c.code)) RowFine (c.code.rowAt f.point f.act)
       simp only [SiteCode.rowAt, site, plain]
       exact RowReasons.plainRow_ends texts plain (fun _ _ _ fn info rows =>
-        SourceJoins.rows_stand accepts texts (SourceJoins.good_steady good plain) fn info rows) f.act
+        SourceJoins.rows_stand accepts texts once (SourceJoins.good_steady good plain) fn info rows) f.act
     exact ends.exec row
   | some at_ =>
     have begins : (Code.rowAt c f.point f.act : Row SourcePt) =
@@ -92,25 +93,27 @@ stands at a point of the source with no caller, or at the point where a site
 would be launched. -/
 theorem barePoints {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : Started SiteCode} {env : Env}
     (accepts : sourceRejections c.code.base.params c.code.base.source ty = []) (formed : SitesFormed c.code) (follow : SitesFollow c.code)
-    (texts : ReaderTexts c.code.base.params c.code.base.source) {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source) {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
     {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine SourcePt} (reach : Reaches c env (Machine.start c) m) :
     ∀ st ∈ m.strands, ∀ f ∈ st.frames, RowReasons.Bare c.code f.point :=
   fun st mem => (SourceStops.settled_of_run (c := c) (G := RowReasons.Bare c.code) (.inl c.code.entry_caller)
-    (PlainPoints.rows_plain accepts formed follow texts real) reach st mem).1
+    (PlainPoints.rows_plain accepts formed follow texts once real) reach st mem).1
 
 /-- Such a point is no member's call, so the statement of each frame is read in
 the frame's own activation. -/
 theorem plainPoints {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : Started SiteCode} {env : Env}
     (accepts : sourceRejections c.code.base.params c.code.base.source ty = []) (formed : SitesFormed c.code) (follow : SitesFollow c.code)
-    (texts : ReaderTexts c.code.base.params c.code.base.source) {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source) {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
     {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine SourcePt} (reach : Reaches c env (Machine.start c) m) :
     ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.readAct = f.act := by
   intro st mem f frame
-  have point := barePoints accepts formed follow texts real reach st mem f frame
+  have point := barePoints accepts formed follow texts once real reach st mem f frame
   show (f.point.callAct?).getD f.act = f.act
   rcases point with plain | ⟨_, _, launched, _⟩
   · simp only [SourcePt.callAct?, plain, Option.getD_none]
@@ -121,7 +124,8 @@ of the source with no caller: at the point where a site would be launched the
 next row is the launch, which realizes no node. -/
 theorem plainPoints_running {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : Started SiteCode} {env : Env}
     (accepts : sourceRejections c.code.base.params c.code.base.source ty = []) (formed : SitesFormed c.code) (follow : SitesFollow c.code)
-    (texts : ReaderTexts c.code.base.params c.code.base.source) {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source) {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
     {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
@@ -130,7 +134,7 @@ theorem plainPoints_running {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c 
     obtain ⟨_, _, _, _, _, _, frames⟩ := run
     rw [frames]
     exact List.mem_cons_self
-  have point := barePoints accepts formed follow texts real run.1 st (List.mem_of_find?_eq_some run.2.2.1) f mine
+  have point := barePoints accepts formed follow texts once real run.1 st (List.mem_of_find?_eq_some run.2.2.1) f mine
   rcases point with plain | ⟨_, _, role, launched⟩
   · exact plain
   · exfalso
