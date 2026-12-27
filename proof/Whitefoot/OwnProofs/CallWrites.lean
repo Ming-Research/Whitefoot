@@ -977,9 +977,10 @@ private theorem control_unread (at' : w.At m) (h : R.StepFrom m w.call.strand st
   · intro entry args dest n walk starts x
     rw [Machine.afterRow_counts]
     refine foreign fun same => ?_
-    obtain ⟨_, _, applied, _⟩ := rowStep_of_stepFrom h pending mode stack res
+    obtain ⟨_, _, applied, committed⟩ := rowStep_of_stepFrom h pending mode stack res
     subst ctl
-    have home := Strands.started_home applied fun _ mem => h.next_reached.2.2.1.home mem
+    have home := Strands.started_home (home := R.order.home) applied fun y mem =>
+      h.next_reached.2.2.1.home (x := y) (by rw [committed]; exact mem)
     rw [Machine.afterRow_counts] at home
     have eq : f.origin ++ [(m.counts f.origin).started] = w.call.strand := home.symm.trans (same.trans own)
     have ids := reach.2.2.1.inv.ids st acts
@@ -1243,6 +1244,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
 
 /-! ## From the call to its return -/
 
+omit [DecidableEq Ty] in
 /-- An execution that has not ended had not ended before. -/
 theorem goes_before {d : Nat} (here : R.At m) (path : R.PassesAbove s d m n) (live : n.ended = none) :
     m.ended = none := by
@@ -1381,7 +1383,7 @@ theorem Ongoing.At.shift (at' : w.At m) (reach : R.Reached m) (sh : R.Shift m s 
     | nil =>
       obtain ⟨eq, tail⟩ := List.cons.inj frames
       refine ⟨_, [], { sh.f with point := sh.pt, origin := sh.origin }, sh.now,
-        ?_, (congrArg Frame.act eq).trans act, fun _ hk => by cases hk, held, hosts⟩
+        ?_, (congrArg Frame.act eq).trans act, (fun _ hk => by cases hk), held, hosts⟩
       exact congrArg (List.cons _) tail
     | cons k above =>
       obtain ⟨eq, tail⟩ := List.cons.inj frames
@@ -1391,7 +1393,7 @@ theorem Ongoing.At.shift (at' : w.At m) (reach : R.Reached m) (sh : R.Shift m s 
       · exact congrArg (List.cons _) tail
       · intro k hk
         rcases List.mem_cons.mp hk with rfl | mem
-        · exact saved _ List.mem_cons_self
+        · exact saved sh.f List.mem_cons_self
         · exact saved k (List.mem_cons_of_mem _ mem)
   · exact ⟨y, above, g, (sh.others same).trans found, frames, act, saved, held, hosts⟩
 
@@ -1468,6 +1470,7 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
       (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos).At m₁ := by
   obtain ⟨st₁, f₁, b, pos, there, head, body, act, live⟩ :=
     CallScope.begun run₀ point₀ row hb' hn' last called step after
+  rw [act] at live
   have before : R.Reached m₀ := after.before (src := .strand s) run₀.1.1 step
   have run := allAgree_of_agreeing returnAgrees R m₀ before
   have h : R.StepFrom m₀ s st₀ m₁ := ⟨before, run.agree, run₀.2.2.1, SeqRun.At.ran run₀ step, run.share, run, after.2.2.2.2, step⟩
@@ -1487,12 +1490,6 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
   · have before : st₀.mode = .host k d ws p v := mode
     rw [run₀.2.2.2.2.1] at before
     cases before
-  have same : (⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee⟩ : CallScope.Call) =
-      ⟨s, st₀.frames.length, _, callee⟩ := by
-    congr 1
-    exact act.symm
-  show CallScope.Live ⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee⟩ R _ b m₁
-  rw [same]
   exact live
 
 /-! ## The references a call keeps -/

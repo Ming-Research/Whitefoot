@@ -128,7 +128,7 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
     (hb' : R.prog[fn']? = some b') (hn' : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (step : R.Goes m₀ (.strand s) m₁)
     (after : R.Reached m₁) :
-    ∃ (st₁ : Strand P) (f₁ : Frame P) (b : Body Ty) (pos : 0 < f₁.act.2), m₁.strand? s = some st₁ ∧
+    ∃ (st₁ : Strand P) (f₁ : Frame P) (b : Body Ty) (_ : 0 < f₁.act.2), m₁.strand? s = some st₁ ∧
       st₁.frames.head? = some f₁ ∧ R.prog[callee]? = some b ∧
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧
       Live ⟨s, st₀.frames.length, f₁.act, callee⟩ R
