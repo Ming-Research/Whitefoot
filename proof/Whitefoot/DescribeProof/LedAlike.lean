@@ -204,25 +204,52 @@ theorem payload_one (laws : StateLaws σ) {ty : σ.Ty} {x y : Owned} {v : String
 
 /-! ## What an observation says of the parts -/
 
+/-- The observation follows the path up to the part being compared.
+It can stop early if it observes the whole enclosing value. -/
+inductive Spans (idx : String → Option Int) (t : ObservationPath) : ObservationPath → SPath → Prop where
+  | nil : Spans idx t [] []
+  | whole (path : SPath) : t = [] → Spans idx t [] path
+  | cons {s : ObservationStep} {p : SStep} {o : ObservationPath} {path : SPath} :
+      SameStep idx s p → Spans idx t o path → Spans idx t (s :: o) (p :: path)
+
 /-- Two contents observed alike along a path that goes on with `t` are observed alike by
 `t` at the place the path leads to in both. A step the observation has no position for
 is on no such path (`clean`). -/
-theorem same_down {idx i : String → Option Int} {o t : ObservationPath} {path : SPath} (along : Along idx o path) :
+theorem same_down {idx i : String → Option Int} {o t : ObservationPath} {path : SPath} (along : Spans idx t o path) :
     ∀ {base : Path} {ty ty' : σ.Ty} {x y c d : Owned} {q : Path},
-      (.missing ∉ o ∨ ∀ part ∈ observePath σ i (o ++ t) base ty (some x) false, part.typed = true) →
+      ((.missing ∉ o ∧ t.head? ≠ some .missing) ∨
+        ∀ part ∈ observePath σ i (o ++ t) base ty (some x) false, part.typed = true) →
       observePath σ i (o ++ t) base ty (some x) false = observePath σ i (o ++ t) base ty (some y) false →
       walkPath σ idx x ty path = some (q, ty') → walkPath σ idx y ty path = some (q, ty') →
       x.at? q = some c → y.at? q = some d →
-      observePath σ i t (base ++ q) ty' (some c) false = observePath σ i t (base ++ q) ty' (some d) false := by
+      observePath σ i t (base ++ q) ty' (some c) false = observePath σ i t (base ++ q) ty' (some d) false ∧
+        t.head? ≠ some .missing := by
   induction along with
   | nil =>
-    intro base ty ty' x y c d q _ same walkX _ atX atY
+    intro base ty ty' x y c d q clean same walkX _ atX atY
     simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walkX
     obtain ⟨rfl, rfl⟩ := walkX
     simp only [Owned.at?, Option.some.injEq] at atX atY
     subst atX atY
     rw [List.append_nil]
-    exact same
+    refine ⟨same, ?_⟩
+    rcases clean with clean | typed
+    · exact clean.2
+    cases t with
+    | nil => exact nofun
+    | cons s tail =>
+      intro lost
+      obtain rfl : s = .missing := Option.some.inj lost
+      rw [List.nil_append, observe_missing] at typed
+      exact nomatch typed _ List.mem_cons_self
+  | whole path empty =>
+    subst t
+    intro base ty ty' x y c d q _ same _ _ atX atY
+    rw [List.nil_append, observe_nil, observe_nil] at same
+    have eq : x = y := Option.some.inj (congrArg ObservedPart.value (List.cons.inj same).1)
+    subst y
+    cases atX.symm.trans atY
+    exact ⟨rfl, nofun⟩
   | @cons s p o path step below ih =>
     intro base ty ty' x y c d q clean same walkX walkY atX atY
     obtain ⟨ox, px, elx, stepX, partX, restX⟩ := walk_uncons walkX
@@ -243,10 +270,12 @@ theorem same_down {idx i : String → Option Int} {o t : ObservationPath} {path 
     rw [List.cons_append] at clean same
     -- From the first step on, both sides being at one part.
     have rest : ∀ (tail : px = py ∧ elx = ely),
-        (.missing ∉ o ∨ ∀ part ∈ observePath σ i (o ++ t) (base ++ px) elx (some x1) false, part.typed = true) →
+        ((.missing ∉ o ∧ t.head? ≠ some .missing) ∨
+          ∀ part ∈ observePath σ i (o ++ t) (base ++ px) elx (some x1) false, part.typed = true) →
         observePath σ i (o ++ t) (base ++ px) elx (some x1) false =
           observePath σ i (o ++ t) (base ++ px) elx (some y1) false →
-        observePath σ i t (base ++ q) ty' (some c) false = observePath σ i t (base ++ q) ty' (some d) false := by
+        observePath σ i t (base ++ q) ty' (some c) false = observePath σ i t (base ++ q) ty' (some d) false ∧
+          t.head? ≠ some .missing := by
       rintro ⟨rfl, rfl⟩ clean' same'
       have eq : r = r' := List.append_cancel_left (eqX.symm.trans eqY)
       subst eq
@@ -265,7 +294,8 @@ theorem same_down {idx i : String → Option Int} {o t : ObservationPath} {path 
       rw [observe_field i f _ base ty el k _ field] at clean same
       rw [observe_field i f _ base ty el k _ field] at same
       simp only [Option.isSome_some, ite_true, Option.bind_some, hereX, hereY] at clean same
-      exact rest ⟨rfl, rfl⟩ (clean.imp (fun out inside => out (List.mem_cons_of_mem _ inside)) id) same
+      exact rest ⟨rfl, rfl⟩
+        (clean.imp (fun out => ⟨fun inside => out.1 (List.mem_cons_of_mem _ inside), out.2⟩) id) same
     · next vn f _ _ =>
       obtain ⟨rfl, rfl⟩ := step
       obtain rfl : ox = .payload vn f := (Option.some.inj stepX).symm
@@ -289,7 +319,7 @@ theorem same_down {idx i : String → Option Int} {o t : ObservationPath} {path 
               rw [observe_payload i vn f _ base ty _ k vs _ variants field] at same
               simp only [Option.bind_some, chosen, chosen', ite_true, hereX, hereY] at clean same
               exact rest ⟨rfl, rfl⟩
-                (clean.imp (fun out inside => out (List.mem_cons_of_mem _ inside))
+                (clean.imp (fun out => ⟨fun inside => out.1 (List.mem_cons_of_mem _ inside), out.2⟩)
                   fun typed one inside => typed one (List.mem_cons_of_mem _ inside)) (List.cons.inj same).2
             · cases partY
           · cases partX
@@ -323,10 +353,10 @@ theorem same_down {idx i : String → Option Int} {o t : ObservationPath} {path 
             rw [hereX] at clean tail
             rw [hereY] at tail
             exact rest ⟨rfl, rfl⟩
-              (clean.imp (fun out inside => out (List.mem_cons_of_mem _ inside))
+              (clean.imp (fun out => ⟨fun inside => out.1 (List.mem_cons_of_mem _ inside), out.2⟩)
                 fun typed one inside => typed one (List.mem_append_right _ (List.mem_cons_of_mem _ inside))) tail
     · rcases clean with clean | clean
-      · exact absurd List.mem_cons_self clean
+      · exact absurd List.mem_cons_self clean.1
       · rw [observe_missing] at clean
         exact nomatch clean _ List.mem_cons_self
 
