@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.KnownReferents.Code
 import Whitefoot.DescribeProof.KnownReferents.Destinations
 import Whitefoot.DescribeProof.KnownReferents.Expressions
+import Whitefoot.DescribeProof.KnownReferents.Places
 
 /-!
 # The acts of an edge (part L8, #2193)
@@ -33,15 +34,15 @@ theorem edges_flat {α : Type} {xs : List α} {g : α → List (SymEdge σ)} (h 
 theorem edges_object {xs : List (SymEdge σ)} (o : Option (List (Act σ) × String)) (h : EdgeList F xs) :
     EdgeList F (xs.map ({ · with object := o })) := by
   intro e he
-  obtain ⟨e, he, rfl⟩ := List.mem_map.1 he
-  have w := h e he
+  obtain ⟨e, member, rfl⟩ := List.mem_map.1 he
+  have w := h e member
   exact ⟨w.acts, w.after, w.start⟩
 
 theorem edges_start {xs : List (SymEdge σ)} {x : List (Act σ) × CallInfo σ} (w : Walks F x.1) (h : EdgeList F xs) :
     EdgeList F (xs.map ({ · with start := some x })) := by
   intro e he
-  obtain ⟨e, he, rfl⟩ := List.mem_map.1 he
-  refine ⟨(h e he).acts, (h e he).after, fun y eq => ?_⟩
+  obtain ⟨e, member, rfl⟩ := List.mem_map.1 he
+  refine ⟨(h e member).acts, (h e member).after, fun y eq => ?_⟩
   cases eq
   exact w
 
@@ -49,7 +50,7 @@ theorem ends_walk (w : Walks F acts) : EdgeList F (exit.toList.map fun x =>
     ({ src := pt, k, dst := pt, passed := [], acts, call := none, exit := some x } : SymEdge σ)) := by
   intro e he
   obtain ⟨_, _, rfl⟩ := List.mem_map.1 he
-  exact ⟨w, fun _ eq => nomatch eq, fun _ eq => nomatch eq⟩
+  exact ⟨w, (fun _ eq => nomatch eq), fun _ eq => nomatch eq⟩
 
 theorem ends_call_walk (w : Walks F acts) (u : Walks F after) : EdgeList F (exit.toList.map fun x =>
     ({ src := pt, k, dst := pt, passed := [], acts, call := some { info, after, applies }, exit := some x } : SymEdge σ)) := by
@@ -88,7 +89,7 @@ theorem edge_walk (local_ : Locals est) (dest : ReachesSite f q) (w : Walks (sou
     EdgeList (sourceFixes sp f) (mkEdge f pt est k q acts none owns) := by
   intro e he
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, mem, rfl⟩ := List.mem_map.1 he
-  exact ⟨w.append (leaving_walk reads hf formal local_ (.inl dest) mem), fun _ e => nomatch e, fun _ e => nomatch e⟩
+  exact ⟨w.append (leaving_walk reads hf formal local_ (.inl dest) mem), (fun _ e => nomatch e), fun _ e => nomatch e⟩
 
 theorem call_edge_walk (local_ : Locals est) (dest : DestinationOK f pt q)
     (w : Walks (sourceFixes sp f) acts) (u : Walks (sourceFixes sp f) after) :

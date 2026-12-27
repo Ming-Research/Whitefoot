@@ -43,7 +43,7 @@ theorem list_atoms (atoms : HeldAtoms m.held) (call : Seen f q (m.written (.node
       (show ("atom_list" : String) ≠ "callee" by decide) (by rw [is]; decide))
   · next pr fs _ found =>
     have named : pr = "atom_list" ∨ pr = "fieldinit_list" := by
-      have hit : (pr == "atom_list" || pr == "fieldinit_list") = true := List.find?_some found
+      have hit := List.find?_some (p := fun k : Tree => k.prod == "atom_list" || k.prod == "fieldinit_list") found
       rcases Bool.or_eq_true_iff.1 hit with h | h
       · exact .inl (eq_of_beq h)
       · exact .inr (eq_of_beq h)
