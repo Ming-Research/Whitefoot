@@ -182,7 +182,7 @@ theorem present_of_there {g : Held} {ty : σ.Ty} (there : ReferentThere σ s ty 
   | ref a _ =>
     intro p hp
     obtain rfl := List.mem_singleton.1 (show p ∈ [a] from hp)
-    change ownedAt s a = some w at held
+    change ownedAt s p = some w at held
     rw [held]
     rfl
   | range b es ks =>
