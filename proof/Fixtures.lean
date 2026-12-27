@@ -4,6 +4,7 @@ import Fixtures.PreludeCalls
 import Fixtures.PreludeCallsTesting
 import Fixtures.PreludeRealization
 import Fixtures.IndexedMembers
+import Fixtures.IndexedInventory
 import Fixtures.MapPlaces
 import Fixtures.KeyReads
 import Fixtures.KeyReadsTesting
