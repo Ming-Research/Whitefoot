@@ -136,27 +136,6 @@ theorem node_kept {s t : Store} {p : Place} {h : Option Held} (put : s.put p h =
       show some (Owned.node (.agg false 0 (projectSlots t es))) = some (Owned.node (.agg false 0 (projectSlots s es)))
       simp only [Owned.node, projectSlots_length]
 
-/-- The place of a path below another. -/
-theorem placeBelow_append {c : Held} {q r : Path} {z : Place} (h : c.placeBelow q = some z) :
-    c.placeBelow (q ++ r) = some ⟨z.root, z.path ++ r⟩ := by
-  cases c with
-  | owned w => cases q <;> cases h
-  | ref p ks =>
-    have h : (⟨p.root, p.path ++ q⟩ : Place) = z := Option.some.inj h
-    subst h
-    show some (⟨p.root, p.path ++ (q ++ r)⟩ : Place) = some ⟨p.root, p.path ++ q ++ r⟩
-    rw [List.append_assoc]
-  | range b es ks =>
-    cases q with
-    | nil => cases h
-    | cons i q =>
-      obtain ⟨e, at_, h⟩ := Option.map_eq_some_iff.1 (show es[i]?.map _ = some z from h)
-      subst h
-      show es[i]?.map _ = _
-      rw [at_]
-      show some (⟨e.root, e.path ++ (q ++ r)⟩ : Place) = some ⟨e.root, e.path ++ q ++ r⟩
-      rw [List.append_assoc]
-
 /-- A place a path selects in a referent lies in a place of it. -/
 theorem placeBelow_held {c : Held} {q : Path} {z : Place} (h : c.placeBelow q = some z) :
     ∃ e ∈ heldPlaces c, e.covers z = true := by

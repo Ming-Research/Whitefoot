@@ -680,7 +680,7 @@ theorem foldl_placed_facts (ver : String) : ∀ (l : List PartKey) (acc : State 
       · rw [e]
         exact ⟨rfl, Growing.Kept.refl _⟩
       · rw [e]
-        have hq := addNode_quiet acc.1 x (.val (.read ver k.1)) t
+        have hq := addNode_quiet acc.1 x (.read ver k.1) t
         refine ⟨addNode_facts _ _ _ _, hq.roots, hq.adds.joins, hq.known, hq.names, fun y hy => ?_⟩
         have hne := Growing.ne_entry_of_made hmade y
         have hy' : (acc.1.addNode x (.val (.read ver k.1)) t).has (entryVerName y) = true := hy

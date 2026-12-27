@@ -193,6 +193,8 @@ structure Known (w : Witness R) (permits : HostPermits) (src : SourceProgram) (e
   ways : KeepsWays R src env start m prior
   selects : SelectsReferences R src env start m prior
   referents : TypesReferents R src env start m prior
+  led : LeadsAlike R src env start m prior
+  keys : KeepsRootKeys R src env start m prior
   writes : WritesTake R src env start m prior
   places : PlacesStep
   atoms : AtomsStep
@@ -234,6 +236,8 @@ theorem operands (H : Known w permits src env start received m prior) (ready : R
   ways := H.ways
   selects := H.selects
   referents := H.referents
+  led := H.led
+  keys := H.keys
   fn_ := at_.found
   reads := ⟨tree, fuel, at_.listed⟩
   edge := fun e => e.on

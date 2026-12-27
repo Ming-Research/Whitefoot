@@ -217,8 +217,8 @@ end Moves
 
 /-! ## The two atoms -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
@@ -231,7 +231,8 @@ theorem exprActs_atom {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
   unfold exprActs
   rw [kids] <;> rfl
 
-theorem literal_taken (given : OperandPremises env start received m prior s f K fn rd q written) {fuel : Nat} {t : Tok}
+theorem literal_taken (given : OperandPremises env start received m prior s f K fn rd q
+    written) {fuel : Nat} {t : Tok}
     (typed : (q, written (atomExpr (.node "atom" [.leaf t]))) ∈ typedExprs fn) :
     AtomTaken K rd fuel (.node "atom" [.leaf t]) := by
   intro fuel' name acts x gives later st b held acc k edge _ stands
@@ -263,7 +264,8 @@ theorem literal_taken (given : OperandPremises env start received m prior s f K 
           Bool.and_eq_true_iff.2 ⟨StateProof.inTypeRange_of_typed h.laws typed, typed⟩) gives
         (along.formed h.accepts h.reads h.laws).2 stands
 
-theorem move_taken (given : OperandPremises env start received m prior s f K fn rd q written) {fuel : Nat} {o : Tok} {p : Tree}
+theorem move_taken (given : OperandPremises env start received m prior s f K fn rd q
+    written) {fuel : Nat} {o : Tok} {p : Tree}
     (typed : (q, written (atomExpr (.node "atom" [.leaf o, p]))) ∈ typedExprs fn) :
     AtomTaken K rd fuel (.node "atom" [.leaf o, p]) := by
   intro fuel' name acts x gives later st b held acc k edge placed stands

@@ -1121,8 +1121,9 @@ permission. `apart` says that the function's row and contract hold two places
 apart in the store of each such machine (`RowApartHoldsAt`), and `ranges` that
 they do for the elements a range still has where its window lost others
 (`RowRangesApartHoldsAt`). `writes` says that chapters 7 and 9 list each write the acts make
-through a reference (`WriteActsListed`; #2170), without which neither the validity
-of that reference nor the row's entry for the write says anything of the act.
+through a reference (`WriteActsListed`; #2170), without which the row's entry for the
+write says nothing of the act. No proof takes it yet: #814 needs it for
+`ParametersReach.reached`.
 `regions` says that the regions a state reads of a parameter are the paths
 chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing
@@ -1571,7 +1572,8 @@ def WaysKept : Prop :=
 /-- Along a run of an activation, each live reference whose target the state
 reads has exactly one selected target, and it resolves to the place the
 reference holds (`SelectedSource`): at a point, and after some of the acts of
-one of its edges. Every path has to give the reference a known place
+one of its edges. A read through the reference finds that target too
+(`TargetKept`). Every path has to give the reference a known place
 (`placesKnown`): after a join that only one arm bound a root before, the state
 has that arm's target alone, while the run may have come by the other, and a copy
 of the root's reference has that target too. Each act and each clause through a
@@ -1594,13 +1596,15 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySta
       (st.applyAll pre).tyOf ((st.applyAll pre).canon ref) = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).readsTarget ref = true → (st.applyAll pre).placesKnown ref = true →
       LiveReference st a inputs pre a1 out v ref →
-      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ref h ty) ∧
+      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ref h ty ∧
+        TargetKept (R.setting src) (st.applyAll pre) v ref) ∧
     ∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
-      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty
+      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty ∧
+        TargetKept (R.setting src) (st.applyAll pre) v ver
 
 /-- #2161. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. What other activations leave

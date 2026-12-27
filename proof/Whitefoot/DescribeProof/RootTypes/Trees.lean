@@ -775,11 +775,6 @@ theorem body_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf 
     rw [e] at hs
     exact fit.kid (mem_bracedBlocks (by rw [e]; exact List.mem_cons_self) hs)
 
-/-- Each statement of a function is one the grammar derives. -/
-theorem stmt_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns)
-    {pos : SPos} {s : Tree} (h : stmtAt f.body pos = some s) : Each Derived s.stmt :=
-  down_stmt (each_down Derived) (down_stmtAt (each_down Derived) (body_derived reads hf) h)
-
 /-- A statement up to its guard has its nodes within the fuel its own nodes are
 read with. -/
 theorem before_small {s : Tree} (here : Each Derived s.stmt) :
@@ -807,6 +802,11 @@ theorem guard_kid {s g : Tree} (hg : atomicGuard? s = some g) : g ∈ s.stmt.kid
     rw [cut]
     exact List.mem_cons_of_mem _ List.mem_cons_self
   · cases hg
+
+/-- Each statement of a function is one the grammar derives. -/
+theorem stmt_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns)
+    {pos : SPos} {s : Tree} (h : stmtAt f.body pos = some s) : Each Derived s.stmt :=
+  down_stmt (each_down Derived) (down_stmtAt (each_down Derived) (body_derived reads hf) h)
 
 /-- The trees typed at one position are those of one tree, a statement up to
 its guard or a guard, which is fit and has its nodes within the fuel its own

@@ -20,8 +20,7 @@ namespace Kernel
 namespace DescribeProof
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-  {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
 
 /-! ## Where the names are -/
 
@@ -64,6 +63,8 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
   ways : KeepsWays R src env start m prior
   selects : SelectsReferences R src env start m prior
   referents : TypesReferents R src env start m prior
+  led : LeadsAlike R src env start m prior
+  keys : KeepsRootKeys R src env start m prior
   fn_ : (R.source src).fn? f.point.fn = some fn
   reads : ∃ tree fuel, (tree, rd, fuel, q, written) ∈
     rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
@@ -126,8 +127,8 @@ end Motive
 are walked with less fuel. -/
 def PlacesStep : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
-    (m : Machine SourcePt) (prior : List (Machine SourcePt))
-    (s : StrandId) (f : Frame SourcePt) (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
+    (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
     (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree),
     OperandPremises env start received m prior s f K fn rd q written →
     ∀ n, AtomsTo K fn rd q written n → PlacesTo K fn rd q written (n + 1)
@@ -135,8 +136,8 @@ def PlacesStep : Prop :=
 /-- The step for the other atoms (#2182): a literal, a `move` and a borrow. -/
 def AtomsStep : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
-    (m : Machine SourcePt) (prior : List (Machine SourcePt))
-    (s : StrandId) (f : Frame SourcePt) (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
+    (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
     (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree),
     OperandPremises env start received m prior s f K fn rd q written →
     ∀ n, PlacesTo K fn rd q written n → AtomsTo K fn rd q written n

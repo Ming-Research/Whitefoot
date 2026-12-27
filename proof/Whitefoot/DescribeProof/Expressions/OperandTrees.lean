@@ -470,7 +470,8 @@ theorem reading_written (reads : StateReading src prm sp bound) (hf : f ∈ src.
 /-- The operands of an expression over held values are atoms, and the reading
 types the tree the source wrote for each; the row's value at operands of the
 types it gives them is of the type it gives the expression; and the row's key
-reads back where no call names it. -/
+reads back, as the row alone where no call names it, and as the row and the type
+arguments the call writes where one does. -/
 theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {pt : SourcePt} {tree : Tree}
     {rd : ActReads σ} {fuel : Nat} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp src f pt) {e : Tree}
@@ -480,7 +481,9 @@ theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
       (∀ (ty : σ.Ty) (ts : List σ.Ty) (ws : List Owned) (w : Owned), rd.exprTy e = some ty →
         args.map (fun a => rd.exprTy (atomExpr a)) = ts.map some → TypedAs σ ts ws → σ.apply r ws = some w →
           σ.typed w ty = true) ∧
-      ((∃ ck, e.kids = [.node "call" ck]) ∨ rowKeyParts r = (r, [])) := by
+      ((∃ ck, e.kids = [.node "call" ck]) ∨ rowKeyParts r = (r, [])) ∧
+      ∀ ck row, e.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .operation row →
+        rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck) := by
   obtain ⟨m, atoms, back, types, _⟩ := reading_written reads hf listed
   rw [back] at mem
   have is' : (m.written e).prod = "expr" := typed_prod _ mem
@@ -512,8 +515,23 @@ theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
     have is : k.prod = "call" := by rw [← written_prod atoms, one] <;> rfl
     obtain ⟨l, rfl⟩ := node_of is (by decide)
     exact ⟨l, rfl⟩
+  have called : ∀ ck row, e.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .operation row →
+      rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck) := by
+    intro ck row kids target
+    obtain ⟨l, rfl⟩ := node_of is (by decide)
+    have kids : l = [.node "call" ck] := kids
+    subst kids
+    rw [written_node (by decide) (by decide)] at shape
+    have shape : [m.written (.node "call" ck)] = ks := (Tree.node.inj shape).2
+    rw [written_node (by decide) (by decide)] at shape
+    subst shape
+    have named : "call" ∈ exprNames := by decide
+    have below := W.derived _ (S.own (.node "call" (ck.map m.written)) List.mem_cons_self named) named
+    have read := reads.rowKeys f hf _ mem _ row rfl ((resolve_written (prm := prm) (src := src) atoms ck).trans target)
+    rw [targs_back atoms fun k hk => below.kid hk] at read
+    exact read
   rw [← shape] at mem
-  refine ⟨?_, ?_, key⟩
+  refine ⟨?_, ?_, key, called⟩
   · intro a ha
     have operands : ∀ {e : Tree} {args : List Tree}, rowApplied prm src e = some (r, args) → operandsOf e = args := by
       intro e args h

@@ -332,7 +332,7 @@ theorem row_ends {source : Source} {sp : SourceStateParams σ} {bound : List (St
           have typed := result ts ws w given typed applies
           exact row_named laws wf formed a len (fun x y mem => content_of_inputs keeps (values x y mem).1) applies
             (Bool.and_eq_true_iff.2 ⟨inTypeRange_of_typed laws typed, typed⟩)
-      exact ⟨.gives a.store [] (Held.owned w), K.here a.store (Held.owned w), a, _, taken, rfl,
+      exact ⟨WalkEnd.gives a.store [] (Held.owned w), K.here a.store (Held.owned w), a, _, taken, rfl,
         K.left_kept stand (applyRow_roots _ _ _ _ _), fun v out _ => value v _ (holds v out).1 (holds v out).2⟩
     | error why =>
       have walk : (operated prm row targs hs : (Held → Row Q) → Row Q) = fun _ => .outside why := by
@@ -359,15 +359,16 @@ end TheRow
 
 section TheExpression
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
 /-- The operands of an expression, in order: from an arrival the walker stands
 beside, their acts, the next of the edge, are taken, and after them each name
 stands for its operand's value. -/
-theorem operands_evaluated (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem operands_evaluated (given : OperandPremises env start received m prior s f K fn rd q
+    written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {ns : List Tree}
     {ps : List (List (Act (R.setting src)) × String)} (made : PartsOf rd fuel' ns ps)
     (typed : ∀ n ∈ ns, n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn) :
@@ -433,11 +434,11 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
   unfold rowApplied at applied
   unfold exprActs at gives
   dsimp only at applied gives
-  split at applied
+  split at gives
   · next a op b hk =>
+    rw [hk] at applied
+    have applied : some (rowKeyOf (String.join (op.tokens.map (·.text))) [], [a, b]) = some (r, args) := applied
     cases applied
-    rw [hk] at gives
-    try dsimp only at gives
     obtain ⟨⟨as, xa⟩, one, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨⟨bs, xb⟩, two, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨ty, _, gives⟩ := Option.bind_eq_some_iff.1 gives
@@ -445,80 +446,74 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
     refine ⟨_, [], [(as, xa), (bs, xb)], ty, rfl, fun k => ?_, .cons _ one (.cons _ two .nil), by simp, rfl,
       .inl ⟨rfl, fun ck is => ?_⟩⟩
     · unfold withExpr
-      try dsimp only
-      rw [hk]
-      rfl
+      rw [hk] <;> rfl
     · rw [hk] at is
       cases is
-  · next row rest hk =>
+  · next ak hk =>
+    rw [hk] at applied
+    have applied : none = some (r, args) := applied
     cases applied
-    rw [hk] at gives
-    try dsimp only at gives
+  · next row rest hk =>
+    rw [hk] at applied
+    have applied : some (rowKeyOf (String.join (row.tokens.map (·.text))) [], rest.filter (·.prod == "atom")) =
+      some (r, args) := applied
+    cases applied
     obtain ⟨ps, parts, gives⟩ := Option.bind_eq_some_iff.1 gives
     cases Option.some.inj gives
     refine ⟨_, [], ps, truth, rfl, fun k => ?_, parts_of _ 0 _ parts, rfl, rfl, .inl ⟨rfl, fun ck is => ?_⟩⟩
     · unfold withExpr
-      try dsimp only
-      rw [hk]
-      rfl
+      rw [hk] <;> rfl
     · rw [hk] at is
       simp at is
   · next ck hk =>
-    split at applied
-    · next row target =>
+    rw [hk] at applied
+    have applied : (match resolveCall prm source (.node "call" ck) with
+        | .operation row => some (rowKeyOf row (callTargs ck), (callArgs ck).map Prod.snd)
+        | _ => none) = some (r, args) := applied
+    cases target : resolveCall prm source (.node "call" ck) with
+    | operation row =>
+      rw [target] at applied gives
+      have applied : some (rowKeyOf row (callTargs ck), (callArgs ck).map Prod.snd) = some (r, args) := applied
       cases applied
+      try dsimp only at gives
       split at gives
-      · next form =>
-        rw [hk] at form
-        simp at form
-      · next form =>
-        rw [hk] at form
-        simp at form
-      · next form =>
-        rw [hk] at form
-        simp at form
-      · next form =>
-        obtain rfl := (Tree.node.inj (List.cons.inj (hk.symm.trans form)).1).2
-        rw [target] at gives
-        dsimp only at gives
-        split at gives
-        · cases gives
-        · obtain ⟨ps, parts, gives⟩ := Option.bind_eq_some_iff.1 gives
-          obtain ⟨ty, _, gives⟩ := Option.bind_eq_some_iff.1 gives
-          cases Option.some.inj gives
-          refine ⟨row, _, ps, ty, rfl, fun k => ?_, parts_of _ 0 _ parts, rfl, rfl, .inr ⟨ck, hk, target, rfl⟩⟩
-          unfold withExpr
-          dsimp only
-          split
-          · next form =>
-            rw [hk] at form
-            simp at form
-          · next form =>
-            rw [hk] at form
-            simp at form
-          · next form =>
-            rw [hk] at form
-            simp at form
-          · next form =>
-            obtain rfl := (Tree.node.inj (List.cons.inj (hk.symm.trans form)).1).2
-            rw [target]
-            rfl
-          · next none_ => exact absurd hk (none_ _)
       · cases gives
-    · cases applied
-  · cases applied
+      · obtain ⟨ps, parts, gives⟩ := Option.bind_eq_some_iff.1 gives
+        obtain ⟨ty, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+        cases Option.some.inj gives
+        refine ⟨row, _, ps, ty, rfl, fun k => ?_, parts_of _ 0 _ parts, rfl, rfl, .inr ⟨ck, hk, target, rfl⟩⟩
+        unfold withExpr
+        dsimp only
+        split
+        · next is =>
+          rw [hk] at is
+          simp at is
+        · next is =>
+          rw [hk] at is
+          simp at is
+        · next is =>
+          rw [hk] at is
+          simp at is
+        · next ck' is =>
+          have same : ck' = ck := by
+            rw [hk] at is
+            cases is
+            rfl
+          rw [same, target] <;> rfl
+        · next other => exact absurd hk (other ck)
+    | _ =>
+      rw [target] at applied
+      have applied : none = some (r, args) := applied
+      cases applied
+  · cases gives
 
 /-- **An operation.** An expression that applies a row of the operation table is
 evaluated as its acts are taken, whatever walks it: its name stands for the
-row's value at its operands' values, or it stops where an act is undefined. The
-key of a row that a call names, with the type arguments the call writes, reads
-back as the two. -/
-theorem operation_taken (given : OperandPremises env start received m prior s f K fn rd q written)
+row's value at its operands' values, or it stops where an act is undefined. -/
+theorem operation_taken (given : OperandPremises env start received m prior s f K fn rd q
+    written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} {r : String} {args : List Tree}
     (applied : rowApplied (R.params src) (R.source src) e = some (r, args)) (typed : (q, written e) ∈ typedExprs fn)
-    (key : ∀ ck row, e.kids = [.node "call" ck] →
-      resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation row →
-        rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck))
     {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel' name e =
       some (acts, x)) {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
@@ -531,7 +526,7 @@ theorem operation_taken (given : OperandPremises env start received m prior s f 
   obtain ⟨tree, top, listed⟩ := given.reads
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   obtain ⟨t, is, node⟩ := (given.edge edge).next.given h.accepts h.reads h.laws given.fn_ listed typed gives
-  obtain ⟨operands, result, spelled⟩ := applied_typed h.reads hf listed typed applied
+  obtain ⟨operands, result, spelled, key⟩ := applied_typed h.reads hf listed typed applied
   obtain ⟨spelling, targs, ps, ty, rfl, walk, made, rfl, rfl, call⟩ :=
     operation_shape applied gives Q f.readAct rd.names fuel
   have key : rowKeyParts (rowKeyOf spelling targs) = (spelling, targs) := by
