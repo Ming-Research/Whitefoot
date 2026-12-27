@@ -8,8 +8,8 @@ a rejection cites and under [PAR-3] the two accesses it names, or none where
 this reading does not form what [PAR-3] judges. "Left out" is listed where it
 forms all of that and withholds the verdict for what it leaves out
 (`onlyLeftOut`). A holding certificate makes its loop a site unless another of
-[PAR-1]'s conditions refuses it. An entry marked #2138 is a limit of the model:
-the draft judges its certificate, and this reading gives no verdict. The loop
+[PAR-1]'s conditions refuses it. An entry marked #2148, #2167 or #2190 is a
+limit of the model: the draft judges its certificate, and this reading gives no verdict. The loop
 with the invariant is a site nevertheless, since what separates its iterations
 is proved without it, and it can only add facts. The entry marked #2150 is the
 same limit for a write that may accumulate an element.
@@ -46,7 +46,16 @@ def fill (steps body : List String) (before after first clause : List String := 
     "}"] ++ after))))
 
 def row : List String := ["use words times (p + 1_u64 <= q);"]
-def guarded (x : String) : List String := ["if " ++ x ++ " < 64_u64 {", "  set a^[" ++ x ++ "] = i;", "}"]
+def guarded (x : String) (r : String := "a") : List String :=
+  ["if " ++ x ++ " < 64_u64 {", "  set " ++ r ++ "^[" ++ x ++ "] = i;", "}"]
+/-- `r` leads to an array that is no parameter's. -/
+def outer : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", "  let r = &c;"]
+/-- `r` leads to the run of all its elements. -/
+def run : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", "  let r = &c[0_u64..64_u64];"]
+
+/-- The inner range repeats both endpoints of the outer range. -/
+def nestedRun (index : String) : Source :=
+  fill [] [s!"set s^[{index}] = i;"] (first := run ++ ["  let s = &r^[0_u64..64_u64];"]) (range := "2_u64")
 
 /-- An access as the source writes it: whether it writes, the binding it goes
 to and what it indexes that by. -/
@@ -59,7 +68,7 @@ def accessText (a : FootAccess SitePlace) : String :=
         | .binding x | .refParam x | .constant x | .state x => named x
       let offsets := p.offsets.map fun
         | .lit n => toString n
-        | .value x _ => named x
+        | .value x _ | .captured x .. => named x
       root ++ String.join (offsets.map fun o => "[" ++ o ++ "]")
   (if a.use.writes then "write " else "read ") ++ place
 
@@ -117,10 +126,33 @@ def expected : List (String × Source × List (String × Bool)) := [
       "  if e < 64_u64 {", "    let seen = a^[e];", "  }", "}"], [("PAR-3: read a[e], write a[o]", false)]),
   ("an iteration that returns",
     fill [] (guarded "i" ++ ["if i == 9_u64 {", "  return unit;", "}"]), [("holds", false)]),
-  ("the binder's element after an invariant of the function, a limit of the model (#2138)",
+  ("the binder's element after an invariant of the function, a limit of the model (#2148)",
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words;"]), [("none", true)]),
   ("an element of one parameter from one of another",
     fill [] ["if i < 64_u64 {", "  let x = b^[i];", "  set a^[i] = x;", "}"] (second := true), [("holds", true)]),
+  ("the binder's element through an outer reference",
+    fill [] (guarded "i" "r") (first := outer), [("holds", true)]),
+  ("one element through the reference", fill [] ["set r^[0_u64] = i;"] (first := outer),
+    [("PAR-3: write c[0], write c[0]", false)]),
+  ("the binder's element of a run",
+    fill [] (guarded "i" "r") (first := run), [("holds", true)]),
+  ("one element of a run", fill [] ["set r^[0_u64] = i;"] (first := run),
+    [("PAR-3: write c[0][64][0], write c[0][64][0]", false)]),
+  ("repeated range endpoints, the binder's element", nestedRun "i", [("holds", true)]),
+  ("repeated range endpoints, one element", nestedRun "0_u64",
+    [("PAR-3: write c[0][64][0][64][0], write c[0][64][0][64][0]", false)]),
+  ("the binder's element of a run each iteration forms alike",
+    fill [] ["let m = 1_u64 + 1_u64;", "let q = &c[m..64_u64];", "if i < 62_u64 {", "  set q^[i] = i;", "}"]
+      (first := outer), [("holds", true)]),
+  ("the same from a value the launch gives",
+    fill [] ["if words < 3_u64 {", "  let m = words + 1_u64;", "  let q = &c[m..64_u64];", "  if i < 60_u64 {",
+      "    set q^[i] = i;", "  }", "}"] (first := outer), [("holds", true)]),
+  ("one element of runs that start apart",
+    fill [] ["if i < 60_u64 {", "  let m = i + 1_u64;", "  let q = &c[m..64_u64];", "  set q^[0_u64] = i;", "}"]
+      (first := outer), [("PAR-3: write c[m][64][0], write c[m][64][0]", false)]),
+  ("a run from an end that the cases of a branch give (#2148)",
+    fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = 1_u64;", "}", "let q = &c[k..64_u64];",
+      "if i < 60_u64 {", "  set q^[i] = i;", "}"] (first := outer), [("left out", false)]),
   ("one constant written to one element, which may accumulate (#2150)", fill [] ["set a^[0_u64] = 7_u64;"],
     [("left out", false)]),
   ("a sum of a binding declared outside, which accumulates",
@@ -129,11 +161,11 @@ def expected : List (String × Source × List (String × Bool)) := [
     [("holds", true)]),
   ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
     fill [] ("let k = i +wrap 1_u64;" :: guarded "k"), [("holds", true)]),
-  ("one element for each two iterations, by a quotient, a limit of the model (#2138)",
+  ("one element for each two iterations, by a quotient, a limit of the model (#2190)",
     fill [] ("let k = i / 2_u64;" :: guarded "k"), [("left out", false)]),
   ("one element, where a quotient of the binder is not used",
     fill [] ["let k = i / 2_u64;", "set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
-  ("a binding written by the only iteration (#2138)", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
+  ("a binding written by the only iteration (#2167)", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
     (clause := ["  requires count <= 1_u64;"]), [("left out", false)]),
   ("the same by each of two iterations", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
     (clause := ["  requires count <= 2_u64;"]), [("PAR-3: write s, write s", false)]),
@@ -141,14 +173,17 @@ def expected : List (String × Source × List (String × Bool)) := [
     [("holds", true)]),
   ("one element of the only iteration, by a remainder that ends the range [OP-17]",
     fill [] ["set a^[0_u64] = i;"] (first := ["  let n = words % 2_u64;"]) (range := "n"), [("holds", true)]),
-  ("an offset that is the binder's by the cases of a branch (#2138)",
+  ("an offset that is the binder's by the cases of a branch (#2148)",
     fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = i;", "} else {", "  let m = i + 0_u64;",
       "  set k = m;", "}", "if k < 64_u64 {", "  set a^[k] = i;", "}"], [("left out", false)]),
-  ("one element written in a branch one iteration takes (#2138)",
+  ("one element written in a branch one iteration takes (#2148)",
     fill [] ["if i == 1_u64 {", "  set a^[0_u64] = i;", "}"], [("left out", false)]),
-  ("the same reached through a reference formed before the branch (#2138)",
+  ("the same reached through a reference formed before the branch (#2148)",
     fill [] ["let r = &a^[0_u64];", "if i == 1_u64 {", "  set r^ = i;", "}"], [("left out", false)]),
-  ("a step that names a range fact (#2138)",
+  ("the same of a run formed before the branch (#2148)",
+    fill [] ["let q = &c[0_u64..64_u64];", "if i == 1_u64 {", "  set q^[0_u64] = i;", "}"] (first := outer),
+    [("left out", false)]),
+  ("a step that names a range fact (#2148)",
     fill (row ++ ["use small(p);"]) ("let o = words * i;" :: guarded "o")
       (clause := ["  requires forall small(k in 0_u64..count): k < count;"]), [("left out", false)]),
   ("an element no fact bounds", fill [] ["set a^[i] = i;"], [("none", false)])]
