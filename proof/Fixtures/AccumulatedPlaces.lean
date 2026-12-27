@@ -124,6 +124,7 @@ def accepted : List Accepted := [
   { name := "one constant", source := histogram ["    set h[k] = 7_u64;"], cells := [(below "h" 0 "[*]", "7 u64")] },
   { name := "the old value of an element in a temporary",
     source := histogram ["    let t = h[k];", "    set h[k] = t +wrap 1_u64;"] },
+  { name := "an element read into a variable that nothing uses", source := histogram ["    let x = h[0_u64];", addOne] },
   { name := "the result for an element in a temporary",
     source := histogram ["    let u = h[k] +wrap i;", "    set h[k] = u;"] },
   { name := "two elements by two rows",
@@ -143,10 +144,10 @@ structure Refused where
   first : SPos := [5]
 
 def refused : List Refused := [
-  { name := "an element read besides", source := histogram ["    let x = h[0_u64];", addOne] },
+  { name := "an element read besides", source := histogramWith ["    set a[i] = h[0_u64];", addOne], first := [6] },
   { name := "an element read besides that no iteration adds to, a limit of the model",
-    source := histogram ["    if k < 3_u64 {", "      let j = k + 1_u64;", "      set h[j] = h[j] +wrap 1_u64;",
-      "      let z = h[0_u64];", "    }"] },
+    source := histogramWith ["    if k < 3_u64 {", "      let j = k + 1_u64;", "      set h[j] = h[j] +wrap 1_u64;",
+      "      set a[i] = h[0_u64];", "    }"], first := [6] },
   { name := "two rows on elements through a parameter",
     source := referred ["    set h^[k] = h^[k] +wrap 1_u64;", "    set h^[k] = h^[k] *wrap 3_u64;"],
     fn := "count", first := [0] },

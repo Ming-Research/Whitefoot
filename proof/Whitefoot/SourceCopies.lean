@@ -1256,10 +1256,12 @@ private theorem selectSteps_root {c : MemberCtx} {p : SPos} : ∀ (steps : List 
   | s :: rest, q, z, h => by
     unfold MemberCtx.selectSteps at h
     split at h
-    · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-      exact selectSteps_root rest _ z h
+    · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
+      have same := selectSteps_root rest _ z h
+      exact same
     · split at h
-      · exact selectSteps_root rest _ z h
+      · have same := selectSteps_root rest _ z h
+        exact same
       · cases h
     · cases h
 
@@ -1359,8 +1361,8 @@ private theorem foldl_kept {A B : Type} {K : B → Prop} {f : B → A → B} : �
 private theorem joined_plain {l : List CellShape} (each : ∀ t ∈ l, RootPlain t.root) :
     ∀ t ∈ CellShape.joined l, RootPlain t.root := by
   unfold CellShape.joined
-  refine apart_plain (foldl_kept (K := fun l => ∀ t ∈ l, RootPlain t.root) _ (fun _ _ l each => ?_) _ each)
-  exact foldl_kept (K := fun l => ∀ t ∈ l, RootPlain t.root) l (fun s hs acc sofar => add_plain (each s hs) sofar) []
+  refine apart_plain (foldl_kept (K := fun l : List CellShape => ∀ t ∈ l, RootPlain t.root) _ (fun _ _ l each => ?_) _ each)
+  exact foldl_kept (K := fun l : List CellShape => ∀ t ∈ l, RootPlain t.root) l (fun s hs acc sofar => add_plain (each s hs) sofar) []
     fun _ h => nomatch h
 
 /-- The cells a site's launch lists have names of the source. -/
